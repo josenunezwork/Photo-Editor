@@ -1,0 +1,50 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useEditorStore } from '@/state/editorStore';
+import { useLibraryStore } from '@/state/libraryStore';
+import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
+import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
+import { emptyCanvasActionMeta } from '@/lib/shell/emptyCanvas';
+import { TooltipProvider } from '@/ui/primitives';
+import { ProjectHub, type ProjectHubProps } from './ProjectHub';
+
+function props(): ProjectHubProps {
+  return { projectsSlot: null, continueTabs: [], onActivateTab: vi.fn(), hasLiveDocument: false,
+    experienceMode: 'essentials', newMeta: emptyCanvasActionMeta('new'), openMeta: emptyCanvasActionMeta('open'),
+    pasteMeta: emptyCanvasActionMeta('paste'), sampleMeta: emptyCanvasActionMeta('sample'),
+    sampleTourItems: [], showMoreStartOptions: false, quickCanvasRequest: { width: 100, height: 100, dpi: 72, fill: 'transparent' },
+    onToggleMoreStartOptions: vi.fn(), onOpenNewDocumentSetup: vi.fn(), onOpenFilePicker: vi.fn(),
+    onImportFolder: vi.fn(), onPasteImage: vi.fn(), onCreateSample: vi.fn(), onCreateNewDocument: vi.fn(),
+    onOpenSampleTour: vi.fn(), recentPreview: [], recentAssets: {}, onOpenRecent: vi.fn() };
+}
+
+beforeEach(() => {
+  useLibraryStore.setState({ hydrated: true, projects: [], hubSection: 'start' });
+  useEditorStore.setState({ hubOpen: true, document: null });
+  useAgentWorkspaceStore.setState({ open: false, surface: 'legacy', liveRunGuard: false });
+});
+afterEach(cleanup);
+
+describe('Project Hub Ask entry', () => {
+  it('opens Ask with no photo without creating, picking or submitting anything', () => {
+    const input = props();
+    render(<TooltipProvider><ProjectHub {...input} /></TooltipProvider>);
+    fireEvent.click(screen.getByRole('button', { name: ASK_ENTRY_COPY.open }));
+    expect(useEditorStore.getState()).toMatchObject({ hubOpen: false, document: null });
+    expect(useAgentWorkspaceStore.getState()).toMatchObject({ open: true, surface: 'ask' });
+    expect(input.onCreateNewDocument).not.toHaveBeenCalled();
+    expect(input.onOpenNewDocumentSetup).not.toHaveBeenCalled();
+    expect(input.onOpenFilePicker).not.toHaveBeenCalled();
+  });
+
+  it('keeps a live legacy run and the Hub intact', () => {
+    useAgentWorkspaceStore.setState({ open: true, liveRunGuard: true });
+    render(<TooltipProvider><ProjectHub {...props()} /></TooltipProvider>);
+    const entry = screen.getByRole('button', { name: ASK_ENTRY_COPY.open }) as HTMLButtonElement;
+    expect(entry.disabled).toBe(true);
+    fireEvent.click(entry);
+    expect(useEditorStore.getState().hubOpen).toBe(true);
+    expect(useAgentWorkspaceStore.getState().surface).toBe('legacy');
+  });
+});

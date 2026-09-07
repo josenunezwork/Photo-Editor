@@ -19,6 +19,9 @@ import { ProjectCleanupNotice } from '@/ui/projects/ProjectCleanupNotice';
 import type { DocumentTabSummary } from '@/lib/document/documentTabs';
 import type { MatchRange } from '@/lib/command/commandPaletteCore';
 import { searchLibrary, type HubSearchResult } from '@/lib/library/hubSearch';
+import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
+import { openAskEntry } from '@/lib/shell/askEntryRouting';
+import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 
 import { ContinueStrip } from './ContinueStrip';
 import { RecentsSection, type RecentsSectionProps } from './RecentsSection';
@@ -127,6 +130,7 @@ export function ProjectHub(props: ProjectHubProps) {
   const { selectHubProject, setHubSearchHit, setHubSection } =
     useLibraryStore.getState();
   const setHubOpen = useEditorStore.getState().setHubOpen;
+  const legacyRunActive = useAgentWorkspaceStore(state => state.liveRunGuard);
 
   // Header dedup + gating (IMP10): the quick actions duplicate Start's tiles, and
   // the search surface is pointless against a provably-empty corpus. Both are pure
@@ -432,6 +436,11 @@ export function ProjectHub(props: ProjectHubProps) {
         <h1 className={clsx('min-w-[2.5rem] truncate text-[14px] font-semibold text-primary', mobileSearchOpen && 'max-sm:hidden')}>
           {activeMeta.label}
         </h1>
+
+        {__AGENT_RUNS__ ? <button type="button" aria-label={ASK_ENTRY_COPY.open} data-hub-open-ask
+          className={clsx('focus-ring inline-flex min-h-11 shrink-0 items-center rounded border border-accent-muted bg-accent-surface px-3 text-[12px] font-medium text-primary hover:bg-hover disabled:opacity-50', mobileSearchOpen && 'max-sm:hidden')}
+          disabled={legacyRunActive} title={legacyRunActive ? ASK_ENTRY_COPY.legacyBusy : ASK_ENTRY_COPY.description}
+          onClick={() => { if (openAskEntry(__AGENT_RUNS__)) setHubOpen(false); }}>{ASK_ENTRY_COPY.label}</button> : null}
 
         {/* Hub-wide search — gated on the library having content to search (empty
             profiles show no search affordance). Below sm it collapses to an
