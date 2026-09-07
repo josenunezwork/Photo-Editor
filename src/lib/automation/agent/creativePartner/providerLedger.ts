@@ -11,7 +11,7 @@ export function createCreativePartnerProviderLedgerV1(allowanceId: string, clock
   let epoch = 0;
   const rows: CreativePartnerProviderLedgerRowV1[] = [];
   const reservations = new Map<object, { index: number; epoch: number }>();
-  const usedRequests = new Set<string>(), usedCandidates = new Set<string>();
+  const usedRequests = new Set<string>(), usedCandidates = new Set<string>(), revisionRequests = new Set<string>();
   let active: { token: object; start: number } | null = null;
   const activeSpent = () => activeMillisecondsSpent + (active ? Math.max(0, clock.monotonic() - active.start) : 0);
   const state = (): CreativeAssignmentAllowanceV1['status'] => {
@@ -37,9 +37,10 @@ export function createCreativePartnerProviderLedgerV1(allowanceId: string, clock
         activeMillisecondsLimit: LIMITS.activeMilliseconds, expiresAt });
     },
     getRows: (): readonly CreativePartnerProviderLedgerRowV1[] => Object.freeze(rows.map(row => Object.freeze({ ...row }))),
-    canRequest: (purpose: CreativePartnerProviderPurposeV1) => room() && remaining() > (purpose === 'proposal' ? 2 : 0),
+    canRequest: (purpose: CreativePartnerProviderPurposeV1) => room() && remaining() > (purpose === 'proposal' ? 2 : purpose === 'revision' ? 1 : 0),
     reserve(requestId: string, purpose: CreativePartnerProviderPurposeV1, payloadDigest: string): object | null {
-      if (!room() || usedRequests.has(requestId) || remaining() <= (purpose === 'proposal' ? 2 : 0)) return null;
+      if (!room() || usedRequests.has(requestId) || remaining() <= (purpose === 'proposal' ? 2 : purpose === 'revision' ? 1 : 0)
+        || purpose === 'revision' && (automaticRevisionsSpent >= LIMITS.automaticRevisions || [...reservations.values()].some(entry => rows[entry.index]?.purpose === 'revision'))) return null;
       usedRequests.add(requestId);
       const token = Object.freeze({});
       const index = rows.length;
@@ -50,6 +51,10 @@ export function createCreativePartnerProviderLedgerV1(allowanceId: string, clock
     dispatch(token: object): boolean {
       const reservation = reservations.get(token);
       if (!reservation || reservation.epoch !== epoch || !room() || rows[reservation.index]?.outcome !== 'reserved') return false;
+      if (rows[reservation.index]!.purpose === 'revision') {
+        if (automaticRevisionsSpent >= LIMITS.automaticRevisions) return false;
+        automaticRevisionsSpent++; revisionRequests.add(rows[reservation.index]!.requestId);
+      }
       requestsSpent++;
       rows[reservation.index] = Object.freeze({ ...rows[reservation.index]!, dispatchedAt: clock.wall(), outcome: 'dispatched' });
       return true;
@@ -62,11 +67,14 @@ export function createCreativePartnerProviderLedgerV1(allowanceId: string, clock
       rows[reservation.index] = Object.freeze({ ...row, settledAt: clock.wall(), outcome: row.dispatchedAt === null ? 'not-sent' : outcome });
       reservations.delete(token);
     },
-    beginModelAttempt(candidateId: string, automaticRevision: boolean): boolean {
+    beginModelAttempt(candidateId: string, automaticRevision: boolean, revisionRequestId?: string): boolean {
+      const revisionAlreadyCharged = revisionRequestId !== undefined && revisionRequests.has(revisionRequestId);
+      if (revisionRequestId !== undefined && !revisionAlreadyCharged) return false;
       if (!room() || usedCandidates.has(candidateId) || modelAttemptsSpent >= LIMITS.modelAttempts
-        || automaticRevision && automaticRevisionsSpent >= LIMITS.automaticRevisions) return false;
+        || automaticRevision && !revisionAlreadyCharged && automaticRevisionsSpent >= LIMITS.automaticRevisions) return false;
       usedCandidates.add(candidateId); modelAttemptsSpent++;
-      if (automaticRevision) automaticRevisionsSpent++;
+      if (automaticRevision && !revisionAlreadyCharged) automaticRevisionsSpent++;
+      if (revisionAlreadyCharged) revisionRequests.delete(revisionRequestId!);
       return true;
     },
     beginActiveStage(): object | null {

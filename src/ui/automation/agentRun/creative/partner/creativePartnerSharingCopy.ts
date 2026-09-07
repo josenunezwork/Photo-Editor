@@ -1,0 +1,24 @@
+import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+export const CREATIVE_PARTNER_SHARING_COPY = Object.freeze({
+  title: 'Review Model Sharing', send: 'Send Reviewed Request', cancel: 'Cancel', sending: 'Sending reviewed request…',
+  detail: 'The model can prepare and check editable drafts within this agreement. Keep applies a draft.',
+  images: 'Selected Images', text: 'Selected Text', operations: 'Supported Treatments',
+  derived: 'Includes previews of drafts developed from these photos for model checking and revision.',
+  noDerived: 'Draft previews are not included in this agreement.',
+  limits: 'Up to 6 requests, 3 model draft attempts, 1 automatic revision and 120 seconds of active work. This agreement expires 30 minutes after you send it.',
+  retainedLimits: 'The remaining allowance and original expiry stay in effect. This review does not renew them.',
+  expiry: (expiresAt: number) => `Agreement expires ${new Date(expiresAt).toLocaleTimeString()}.`,
+  accounting: 'Failed requests and model draft attempts count toward the allowance. Changing involvement or keeping a draft does not renew it.',
+  cost: 'Request counts do not specify a price. Your provider may charge for these requests.',
+  stale: 'This review changed or expired. Prepare a fresh sharing review.', unavailable: 'This model route is unavailable. Your local draft remains available.',
+  sources: (count: number) => `${count} selected ${count === 1 ? 'photo' : 'photos'}`,
+  recipient: (provider: string, model: string) => `${provider === 'openai' ? 'OpenAI' : 'Gemini'} · ${model}`,
+  imageLimits: (edge: number, bytes: number) => `Each shared image is at most ${edge} pixels per edge and ${bytes.toLocaleString()} bytes.`,
+  image: (width: number, height: number, bytes: number) => `${width} × ${height} · ${bytes.toLocaleString()} bytes`,
+  remaining: (requests: number, attempts: number) => `${requests} requests and ${attempts} model draft attempts remain in this agreement.`,
+  context: 'Selected project context is included only through the text shown here.',
+});
+export const CREATIVE_PARTNER_OPERATION_COPY: Readonly<Record<CreativeAssignmentOperationValueV1['kind'], string>> = Object.freeze({
+  exposure: 'Exposure', temperature: 'Temperature and Tint', 'brightness-contrast': 'Brightness and Contrast', vibrance: 'Vibrance and Saturation',
+  clarity: 'Clarity', 'gaussian-blur': 'Gaussian Blur', sharpen: 'Sharpen',
+});

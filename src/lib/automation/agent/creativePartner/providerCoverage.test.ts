@@ -1,0 +1,74 @@
+import { describe, expect, it } from 'vitest';
+import { creativeAssignmentAttemptFixtureV1, creativeAssignmentSourceFixtureV1 } from './assignmentFixtures';
+import { createCreativePartnerCoverageV1 } from './providerCoverage';
+import type { CreativePartnerProviderRequestV1, CreativePartnerSharingScopeV1 } from './providerTypes';
+
+const scope = (): CreativePartnerSharingScopeV1 => ({ version: 'creative-partner-sharing-scope-v1', agreementId: 'agreement-1', assignmentId: 'assignment-1', sessionId: 'session-1', provider: 'openai', model: 'model-1', sources: [creativeAssignmentSourceFixtureV1()], referenceDigests: [], allowDerived: true, selectedText: ['Improve light'], context: null, operations: ['exposure'], maxImageBytes: 1024, maxImageEdge: 32 });
+const request = (): CreativePartnerProviderRequestV1 => ({ version: 'creative-partner-provider-request-v1', requestId: 'request-1', purpose: 'proposal', attempt: { ...creativeAssignmentAttemptFixtureV1(), origin: 'model' }, provider: 'openai', model: 'model-1', scope: { kind: 'whole-photo' }, graphDigest: 'b'.repeat(64), frameId: null, context: null, text: 'Improve light', clauses: [{ clauseId: 'clause-1', text: 'Improve light' }], operations: ['exposure'], images: [{ partId: 'part-1', role: 'original', source: creativeAssignmentSourceFixtureV1(), branchId: null, frameId: null, digest: 'c'.repeat(64), width: 9, height: 5, bytes: 100 }] });
+function fixture() {
+  let contextCurrent = true, attemptCurrent = true;
+  const coverage = createCreativePartnerCoverageV1(scope(), {
+    sourceIsCovered: (source, roots) => roots.some(root => root.sourceDigest === source.sourceDigest && root.documentId === source.documentId),
+    imageIsCurrentAndCovered: () => true, attemptIsCurrent: () => attemptCurrent, contextIsCurrent: () => contextCurrent,
+  })!;
+  return { coverage, staleContext() { contextCurrent = false; }, staleAttempt() { attemptCurrent = false; } };
+}
+describe('private reviewed CP coverage', () => {
+  it('cannot dispatch from a review descriptor or copied approval token', () => {
+    const { coverage } = fixture(), review = coverage.getReview()!;
+    expect(coverage.reserve(request(), 'd'.repeat(64))).toBeNull();
+    expect(coverage.approve({ ...review.token })).toBe(false);
+    expect(coverage.approve(review.token)).toBe(true);
+    expect(coverage.approve(review.token)).toBe(false);
+    expect(coverage.getReview()).toBeNull();
+    const token = coverage.reserve(request(), 'd'.repeat(64))!;
+    expect(coverage.port.getSnapshot().requestsSpent).toBe(0);
+    expect(coverage.beginDispatch({ ...token })).toBe(false);
+    expect(coverage.beginDispatch(token)).toBe(true);
+    expect(coverage.beginDispatch(token)).toBe(false);
+    expect(coverage.port.getSnapshot().requestsSpent).toBe(1);
+  });
+  it('rejects changed recipient, source, text, references and operation membership', () => {
+    const { coverage } = fixture(); coverage.approve(coverage.getReview()!.token);
+    const good = request();
+    const cases = [{ ...good, provider: 'gemini' }, { ...good, model: 'other-model' }, { ...good, text: 'other text' },
+      { ...good, operations: ['sharpen'] }, { ...good, attempt: { ...good.attempt, source: { ...good.attempt.source, documentId: 'another' } } },
+      { ...good, images: [{ ...good.images[0], role: 'reference' }] }];
+    for (const value of cases) expect(coverage.reserve(value, 'd'.repeat(64))).toBeNull();
+    expect(coverage.port.getSnapshot().requestsSpent).toBe(0);
+  });
+  it('rechecks context and source immediately before dispatch and makes late responses inert', () => {
+    const first = fixture(); first.coverage.approve(first.coverage.getReview()!.token);
+    const token = first.coverage.reserve(request(), 'd'.repeat(64))!;
+    first.staleContext(); expect(first.coverage.beginDispatch(token)).toBe(false);
+    expect(first.coverage.port.getSnapshot().requestsSpent).toBe(0);
+    const second = fixture(); second.coverage.approve(second.coverage.getReview()!.token);
+    const sent = second.coverage.reserve(request(), 'd'.repeat(64))!;
+    expect(second.coverage.beginDispatch(sent)).toBe(true);
+    second.staleAttempt(); expect(second.coverage.isCurrent(sent)).toBe(false);
+  });
+  it('preflight and local corrections spend nothing; Stop preserves accounting and requires Continue', () => {
+    const { coverage } = fixture(); coverage.approve(coverage.getReview()!.token);
+    expect(coverage.port.admit(request().attempt, 'propose')).toEqual({ code: 'admitted' });
+    expect(coverage.port.getSnapshot().requestsSpent).toBe(0);
+    expect(coverage.beginModelAttempt(creativeAssignmentAttemptFixtureV1(), 'local', { automaticRevision: false })).toBe(false);
+    const sent = coverage.reserve(request(), 'd'.repeat(64))!; coverage.beginDispatch(sent);
+    coverage.port.revoke();
+    expect(coverage.signal(sent)?.aborted).toBe(true);
+    coverage.settle(sent, 'cancelled');
+    expect(coverage.getLedger()[0]?.outcome).toBe('cancelled');
+    expect(coverage.port.continue(request().attempt.source)).toEqual({ code: 'covered' });
+    expect(coverage.port.getSnapshot().requestsSpent).toBe(1);
+    expect(coverage.isCurrent(sent)).toBe(false);
+  });
+  it('fresh exact scope review preserves spent allowance and original expiry', () => {
+    const { coverage } = fixture(); coverage.approve(coverage.getReview()!.token);
+    const sent = coverage.reserve(request(), 'd'.repeat(64))!; coverage.beginDispatch(sent); coverage.settle(sent, 'completed');
+    const original = coverage.port.getSnapshot();
+    const review = coverage.prepareScope({ ...scope(), selectedText: ['Improve light', 'Less light'] })!;
+    expect(coverage.reserve({ ...request(), requestId: 'next' }, 'd'.repeat(64))).toBeNull();
+    expect(coverage.approve(review.token)).toBe(true);
+    expect(coverage.port.getSnapshot()).toMatchObject({ requestsSpent: 1, expiresAt: original.expiresAt });
+    coverage.close(); expect(coverage.port.continue(request().attempt.source).code).toBe('refused');
+  });
+});

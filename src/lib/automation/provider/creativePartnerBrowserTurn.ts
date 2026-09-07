@@ -1,0 +1,82 @@
+import { getProviderKey } from '@/lib/library/providerKeyStore';
+import type { CreativePartnerCoverageV1 } from '@/lib/automation/agent/creativePartner/providerCoverage';
+import { consumeCreativePartnerPreparedRequestV1, type CreativePartnerPreparedRequestV1 } from '@/lib/automation/agent/creativePartner/providerRequest';
+import { CREATIVE_PARTNER_PROVIDER_LIMITS_V1 as LIMITS, type CreativePartnerProviderFailureV1, type CreativePartnerProviderRefusedV1 } from '@/lib/automation/agent/creativePartner/providerTypes';
+import { CREATIVE_PARTNER_PROPOSAL_TOOL_V1, CREATIVE_PARTNER_REVIEW_TOOL_V1, createCreativePartnerProviderWireV1 } from '@/lib/automation/agent/creativePartner/providerPrompt';
+import { agentBrowserProviderTurnAvailable, AGENT_BROWSER_PROVIDER_MODELS_V1, createAgentBrowserProviderResponderV1 } from './agentBrowserProviderTurn';
+import { readBoundedJsonResponseText } from './boundedJsonResponse';
+import { parseOpenAiAutomationResponse } from './responsesProtocol';
+
+export type CreativePartnerBrowserTurnResultV1 = Readonly<{ code: 'response'; request: CreativePartnerPreparedRequestV1['request']; payloadDigest: string; reply: unknown }> | CreativePartnerProviderRefusedV1;
+/** CP-only admitted runner; legacy one-turn grants and callers are untouched. */
+export async function runCreativePartnerBrowserTurnV1(input: {
+  readonly prepared: CreativePartnerPreparedRequestV1;
+  readonly coverage: CreativePartnerCoverageV1;
+  readonly signal: AbortSignal;
+  /** Test/cassette seam; production uses the existing vendor adapter. */
+  readonly fetcher?: typeof fetch;
+  readonly timeoutMs?: number;
+}): Promise<CreativePartnerBrowserTurnResultV1> {
+  if (!agentBrowserProviderTurnAvailable()) return { code: 'refused', reason: 'provider-unavailable' };
+  if (input.signal.aborted) return { code: 'refused', reason: 'cancelled' };
+  const material = consumeCreativePartnerPreparedRequestV1(input.prepared);
+  if (!material) return { code: 'refused', reason: 'invalid-request' };
+  const { request, payloadDigest } = material.prepared;
+  if (request.model !== AGENT_BROWSER_PROVIDER_MODELS_V1[request.provider]) return { code: 'refused', reason: 'provider-unavailable' };
+  const lease = input.coverage.reserve(request, payloadDigest);
+  if (!lease) return { code: 'refused', reason: 'permission-required' };
+  const controller = new AbortController();
+  const coveredSignal = input.coverage.signal(lease)!;
+  let outcome: CreativePartnerProviderFailureV1 | 'completed' = 'provider-request-failed';
+  let handle: ReturnType<typeof createAgentBrowserProviderResponderV1> | null = null;
+  let finishAbort: () => void = () => undefined;
+  const boundary = new Promise<CreativePartnerBrowserTurnResultV1>(resolve => { finishAbort = () => resolve({ code: 'refused', reason: outcome === 'completed' ? 'cancelled' : outcome }); });
+  const abort = () => { controller.abort(); if (outcome !== 'timeout') outcome = 'cancelled'; finishAbort(); };
+  input.signal.addEventListener('abort', abort, { once: true }); coveredSignal.addEventListener('abort', abort, { once: true });
+  const timeoutMs = Number.isFinite(input.timeoutMs) ? Math.max(1, Math.min(45_000, input.timeoutMs!)) : 45_000;
+  const timer = setTimeout(() => { outcome = 'timeout'; abort(); }, timeoutMs);
+  const current = () => !input.signal.aborted && !coveredSignal.aborted && !controller.signal.aborted && input.coverage.isCurrent(lease);
+  const assertCurrent = () => { if (!current()) { if (!controller.signal.aborted) outcome = 'stale-request'; throw new Error('closed'); } };
+  const run = async (): Promise<CreativePartnerBrowserTurnResultV1> => {
+    try {
+      assertCurrent();
+      const wire = createCreativePartnerProviderWireV1(request, material.captures);
+      if (new TextEncoder().encode(JSON.stringify(wire)).byteLength > LIMITS.requestBytes) { outcome = 'invalid-request'; throw new Error('closed'); }
+      const apiKey = await getProviderKey(request.provider);
+      assertCurrent();
+      if (apiKey === null) { outcome = 'provider-unavailable'; throw new Error('closed'); }
+      const boundedFetcher: typeof fetch = async (url, init) => {
+        assertCurrent();
+        if (!input.coverage.beginDispatch(lease)) { outcome = 'allowance-exhausted'; throw new Error('closed'); }
+        const response = await (input.fetcher ?? fetch)(url, { ...init, signal: controller.signal });
+        assertCurrent();
+        let body: string;
+        try { body = await readBoundedJsonResponseText(response, { maxBytes: LIMITS.responseBytes, signal: controller.signal }); }
+        catch { outcome = 'invalid-response'; throw new Error('closed'); }
+        assertCurrent();
+        return new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers });
+      };
+      handle = createAgentBrowserProviderResponderV1({ apiKey, provider: request.provider, signal: controller.signal, fetcher: boundedFetcher });
+      const raw = await handle.respond(wire);
+      assertCurrent();
+      const response = parseOpenAiAutomationResponse(raw);
+      const expected = request.purpose === 'review' ? CREATIVE_PARTNER_REVIEW_TOOL_V1 : CREATIVE_PARTNER_PROPOSAL_TOOL_V1;
+      if (response.errors.length || response.outputText.trim() || response.functionCalls.length !== 1 || response.functionCalls[0]?.name !== expected) {
+        outcome = 'invalid-response'; throw new Error('closed');
+      }
+      outcome = 'completed';
+      return Object.freeze({ code: 'response', request, payloadDigest, reply: response.functionCalls[0].arguments });
+    } catch { return { code: 'refused', reason: outcome === 'completed' ? 'invalid-response' : outcome }; }
+  };
+  try {
+    if (input.signal.aborted || coveredSignal.aborted) abort();
+    return await Promise.race([run(), boundary]);
+  } finally {
+    clearTimeout(timer); controller.abort();
+    input.signal.removeEventListener('abort', abort); coveredSignal.removeEventListener('abort', abort);
+    // Late key reads, replies and fetch attempts see a revoked local controller.
+    const responder = handle as ReturnType<typeof createAgentBrowserProviderResponderV1> | null;
+    responder?.dispose();
+    input.coverage.settle(lease, outcome);
+  }
+}

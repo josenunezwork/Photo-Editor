@@ -1,0 +1,92 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import { sha256Bytes } from '@/lib/automation/core/index';
+import { creativeAssignmentAttemptFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
+import { createCreativePartnerCoverageV1 } from '@/lib/automation/agent/creativePartner/providerCoverage';
+import { prepareCreativePartnerProviderRequestV1 } from '@/lib/automation/agent/creativePartner/providerRequest';
+import { requestCreativePartnerProviderV1 } from '@/lib/automation/agent/creativePartner/providerAdapter';
+import type { CreativePartnerProviderRequestV1 } from '@/lib/automation/agent/creativePartner/providerTypes';
+import { AGENT_BROWSER_PROVIDER_MODELS_V1 } from './agentBrowserProviderTurn';
+import { runCreativePartnerBrowserTurnV1 } from './creativePartnerBrowserTurn';
+const seams = vi.hoisted(() => ({ key: vi.fn(), available: true }));
+vi.mock('@/lib/library/providerKeyStore', () => ({ getProviderKey: seams.key }));
+vi.mock('./agentBrowserProviderTurn', async importOriginal => ({ ...await importOriginal<typeof import('./agentBrowserProviderTurn')>(), agentBrowserProviderTurnAvailable: () => seams.available }));
+const KEY = ['cp', 'fixture', 'private', 'credential'].join('-');
+async function fixture() {
+  const bytes = encodeRgba8Png({ width: 1, height: 1, data: new Uint8Array([100, 100, 100, 255]) });
+  const digest = await sha256Bytes(bytes);
+  const attempt = { ...creativeAssignmentAttemptFixtureV1(), origin: 'model' as const };
+  const request: CreativePartnerProviderRequestV1 = { version: 'creative-partner-provider-request-v1', requestId: 'request-1', purpose: 'proposal', attempt,
+    provider: 'openai', model: AGENT_BROWSER_PROVIDER_MODELS_V1.openai, scope: { kind: 'whole-photo' }, graphDigest: 'b'.repeat(64), frameId: null, context: null,
+    text: 'Improve light', clauses: [{ clauseId: 'clause-1', text: 'Improve light' }], operations: ['exposure'],
+    images: [{ partId: 'part-1', role: 'original', source: { ...attempt.source }, branchId: null, frameId: null, digest, width: 1, height: 1, bytes: bytes.length }] };
+  let current = true;
+  const coverage = createCreativePartnerCoverageV1({ version: 'creative-partner-sharing-scope-v1', agreementId: 'agreement-1', assignmentId: attempt.assignmentId, sessionId: attempt.sessionId,
+    provider: request.provider, model: request.model, sources: [attempt.source], referenceDigests: [], allowDerived: true,
+    selectedText: [request.text], context: null, operations: request.operations, maxImageBytes: 1_048_576, maxImageEdge: 1024 },
+    { sourceIsCovered: () => current, imageIsCurrentAndCovered: () => current, attemptIsCurrent: () => current, contextIsCurrent: () => current })!;
+  const captures = [{ partId: 'part-1', dataUrl: 'data:image/png;base64,' + btoa(String.fromCharCode(...bytes)) }];
+  const prepare = () => prepareCreativePartnerProviderRequestV1(request, captures, new AbortController().signal);
+  return { request, coverage, captures, prepare, stale() { current = false; } };
+}
+function response(requestId = 'request-1', exposureMilliEv = 200): Response {
+  return new Response(JSON.stringify({ output: [{ type: 'function_call', call_id: 'call-1', name: 'creative_partner_proposal', arguments: JSON.stringify({ version: 'creative-partner-proposal-v1', requestId, candidates: [{ operations: [{ kind: 'exposure', exposureMilliEv }] }] }) }] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+}
+beforeEach(() => { seams.available = true; seams.key.mockReset().mockResolvedValue(KEY); });
+afterEach(() => { vi.useRealTimers(); });
+describe('admitted CP browser transport', () => {
+  it('does not send before the exact review, then dispatches once without local identities on wire', async () => {
+    const { coverage, prepare } = await fixture(); const fetcher = vi.fn(async () => response());
+    const first = await prepare();
+    expect((await runCreativePartnerBrowserTurnV1({ prepared: first!, coverage, signal: new AbortController().signal, fetcher })).code).toBe('refused');
+    expect(fetcher).not.toHaveBeenCalled(); expect(seams.key).not.toHaveBeenCalled();
+    coverage.approve(coverage.getReview()!.token);
+    const prepared = (await prepare())!;
+    const result = await requestCreativePartnerProviderV1(prepared, (value, signal) => runCreativePartnerBrowserTurnV1({ prepared: value, coverage, signal, fetcher }), new AbortController().signal);
+    expect(result.code).toBe('proposed'); expect(fetcher).toHaveBeenCalledOnce();
+    expect(coverage.port.getSnapshot().requestsSpent).toBe(1);
+    const init = fetcher.mock.calls[0] as unknown as [unknown, RequestInit];
+    expect(String(init[1].body)).not.toMatch(/document-1|assignment-1|sourceDigest|resourceGeneration|agreement-1/);
+    expect(JSON.stringify(coverage.getLedger())).not.toContain(KEY);
+    expect(JSON.stringify(coverage.getLedger())).not.toContain('Improve light');
+  });
+  it('rejects forged prepared objects, wrong PNG bytes and changed currentness after key lookup', async () => {
+    const fixtureValue = await fixture(), { coverage, prepare, request, captures } = fixtureValue;
+    coverage.approve(coverage.getReview()!.token); const prepared = (await prepare())!;
+    const fetcher = vi.fn(async () => response());
+    expect((await runCreativePartnerBrowserTurnV1({ prepared: { ...prepared }, coverage, signal: new AbortController().signal, fetcher })).code).toBe('refused');
+    expect(await prepareCreativePartnerProviderRequestV1({ ...request, images: [{ ...request.images[0], digest: 'f'.repeat(64) }] }, captures, new AbortController().signal)).toBeNull();
+    seams.key.mockImplementationOnce(async () => { fixtureValue.stale(); return KEY; });
+    expect(await runCreativePartnerBrowserTurnV1({ prepared, coverage, signal: new AbortController().signal, fetcher })).toEqual({ code: 'refused', reason: 'stale-request' });
+    expect(fetcher).not.toHaveBeenCalled(); expect(coverage.port.getSnapshot().requestsSpent).toBe(0);
+  });
+  it('counts invalid replies and unavailable-network failures without refund', async () => {
+    const { coverage, prepare } = await fixture(); coverage.approve(coverage.getReview()!.token);
+    const prepared = (await prepare())!;
+    const result = await requestCreativePartnerProviderV1(prepared, (value, signal) => runCreativePartnerBrowserTurnV1({ prepared: value, coverage, signal, fetcher: async () => response('request-1', 99999) }), new AbortController().signal);
+    expect(result).toEqual({ code: 'refused', reason: 'invalid-response' }); expect(coverage.port.getSnapshot().requestsSpent).toBe(1);
+    const other = await fixture(); other.coverage.approve(other.coverage.getReview()!.token);
+    expect((await runCreativePartnerBrowserTurnV1({ prepared: (await other.prepare())!, coverage: other.coverage, signal: new AbortController().signal, fetcher: async () => { throw new Error('sensitive provider error'); } })).code).toBe('refused');
+    expect(other.coverage.port.getSnapshot().requestsSpent).toBe(1);
+  });
+  it('settles timeout even when fetch ignores abort and leaves a late response inert', async () => {
+    const { coverage, prepare } = await fixture(); coverage.approve(coverage.getReview()!.token);
+    const prepared = (await prepare())!;
+    let release!: (value: Response) => void;
+    const fetcher = vi.fn(() => new Promise<Response>(resolve => { release = resolve; }));
+    const running = runCreativePartnerBrowserTurnV1({ prepared, coverage, signal: new AbortController().signal, fetcher, timeoutMs: 20 });
+    expect(await running).toEqual({ code: 'refused', reason: 'timeout' });
+    expect(fetcher).toHaveBeenCalledOnce(); expect(coverage.port.getSnapshot().requestsSpent).toBe(1);
+    release(response()); await Promise.resolve();
+    expect(coverage.getLedger()[0]?.outcome).toBe('timeout');
+  });
+  it('retains Stop spend, cancels pending work and refuses direct browser transport outside agentic', async () => {
+    const { coverage, prepare } = await fixture(); coverage.approve(coverage.getReview()!.token);
+    const prepared = (await prepare())!; const fetcher = vi.fn(async () => { coverage.port.revoke(); return response(); });
+    expect(await runCreativePartnerBrowserTurnV1({ prepared, coverage, signal: new AbortController().signal, fetcher })).toEqual({ code: 'refused', reason: 'cancelled' });
+    expect(coverage.port.getSnapshot().requestsSpent).toBe(1);
+    seams.available = false; seams.key.mockClear();
+    expect(await runCreativePartnerBrowserTurnV1({ prepared, coverage, signal: new AbortController().signal, fetcher })).toEqual({ code: 'refused', reason: 'provider-unavailable' });
+    expect(seams.key).not.toHaveBeenCalled(); expect(fetcher).toHaveBeenCalledOnce();
+  });
+});

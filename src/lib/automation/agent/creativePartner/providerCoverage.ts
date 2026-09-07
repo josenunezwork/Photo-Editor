@@ -1,0 +1,104 @@
+import type { CreativeAssignmentAttemptV1, CreativeAssignmentSourceV1, ProjectContextManifestV1 } from './assignmentTypes';
+import type { CreativeAssignmentCoveragePortV1 } from './assignmentPorts';
+import { createCreativePartnerProviderLedgerV1, type CreativePartnerProviderClockV1 } from './providerLedger';
+import { canonicalCreativePartnerProviderV1, parseCreativePartnerProviderRequestV1, parseCreativePartnerSharingScopeV1 } from './providerValidation';
+import type { CreativePartnerProviderImageV1, CreativePartnerProviderLedgerRowV1, CreativePartnerProviderRequestV1, CreativePartnerSharingScopeV1 } from './providerTypes';
+
+export interface CreativePartnerCoverageHostV1 {
+  /** Trusted private source/descendant tickets; equal serialized descriptors are insufficient. */
+  sourceIsCovered(source: CreativeAssignmentSourceV1, roots: readonly CreativeAssignmentSourceV1[]): boolean;
+  imageIsCurrentAndCovered(image: CreativePartnerProviderImageV1, request: CreativePartnerProviderRequestV1): boolean;
+  attemptIsCurrent(attempt: CreativeAssignmentAttemptV1): boolean;
+  contextIsCurrent(context: ProjectContextManifestV1 | null): boolean;
+}
+export interface CreativePartnerCoverageReviewV1 { readonly token: object; readonly scope: CreativePartnerSharingScopeV1; }
+/** Host-local authority. Only the explicitly reviewed approval activates this factory. */
+export function createCreativePartnerCoverageV1(input: unknown, host: CreativePartnerCoverageHostV1, clock?: CreativePartnerProviderClockV1) {
+  let scope = parseCreativePartnerSharingScopeV1(input);
+  if (!scope) return null;
+  const identity = scope;
+  let pending: CreativePartnerCoverageReviewV1 | null = Object.freeze({ token: Object.freeze({}), scope });
+  let live = false, closed = false, generation = 0;
+  let ledger: ReturnType<typeof createCreativePartnerProviderLedgerV1> | null = null;
+  const leases = new Map<object, { reservation: object; request: CreativePartnerProviderRequestV1; generation: number; controller: AbortController }>();
+  const safely = (check: () => boolean) => { try { return check() === true; } catch { return false; } };
+  const scopeCurrent = () => scope !== null && safely(() => host.contextIsCurrent(scope!.context));
+  const sourceCovered = (source: CreativeAssignmentSourceV1) => scope !== null && safely(() => host.sourceIsCovered(source, scope!.sources));
+  const attemptCurrent = (attempt: CreativeAssignmentAttemptV1) => scope !== null && attempt.assignmentId === scope.assignmentId && attempt.sessionId === scope.sessionId
+    && sourceCovered(attempt.source) && safely(() => host.attemptIsCurrent(attempt));
+  const current = () => live && !closed && scopeCurrent() && ledger?.getSnapshot().status === 'current';
+  const requestCovered = (request: CreativePartnerProviderRequestV1): boolean => {
+    const active = scope;
+    return !!active && current() && attemptCurrent(request.attempt) && request.provider === active.provider && request.model === active.model
+      && canonicalCreativePartnerProviderV1(request.context) === canonicalCreativePartnerProviderV1(active.context)
+      && active.selectedText.includes(request.text) && request.clauses.every(clause => active.selectedText.includes(clause.text))
+      && request.operations.every(operation => active.operations.includes(operation))
+      && request.images.every(part => part.bytes <= active.maxImageBytes && part.width <= active.maxImageEdge && part.height <= active.maxImageEdge
+        && (part.role !== 'derived' || active.allowDerived) && (part.role !== 'reference' || active.referenceDigests.includes(part.digest))
+        && (part.role !== 'original' || active.sources.some(source => canonicalCreativePartnerProviderV1(source) === canonicalCreativePartnerProviderV1(part.source)))
+        && safely(() => host.imageIsCurrentAndCovered(part, request)));
+  };
+  const invalidateHandles = () => { generation++; for (const lease of leases.values()) lease.controller.abort(); };
+  const port: CreativeAssignmentCoveragePortV1 = {
+    getSnapshot: () => ledger?.getSnapshot() ?? Object.freeze({ allowanceId: null, status: 'none', requestsSpent: 0, requestsLimit: 6, modelAttemptsSpent: 0, modelAttemptsLimit: 3, automaticRevisionsSpent: 0, automaticRevisionsLimit: 1, activeMillisecondsSpent: 0, activeMillisecondsLimit: 120_000, expiresAt: null }),
+    admit(attempt, stage) {
+      if (!current()) return { code: 'refused', reason: 'permission-required' };
+      if (!attemptCurrent(attempt)) return { code: 'refused', reason: 'stale-attempt' };
+      return ledger!.canRequest(stage === 'evaluate' ? 'review' : 'proposal') ? { code: 'admitted' } : { code: 'refused', reason: 'allowance-exhausted' };
+    },
+    revoke() { live = false; invalidateHandles(); ledger?.stop(); },
+    continue(source) {
+      if (closed || !scopeCurrent() || !sourceCovered(source) || !ledger || !ledger.continue()) return { code: 'refused', reason: 'permission-required' };
+      live = true; return { code: 'covered' };
+    },
+  };
+  return Object.freeze({
+    port: Object.freeze(port),
+    getReview: () => pending,
+    approve(token: object): boolean {
+      if (closed || !pending || token !== pending.token || !scopeCurrent() || !scope!.sources.every(sourceCovered)) return false;
+      // Consuming the only prepared token prevents repeated approval from resetting accounting.
+      pending = null;
+      if (!ledger) ledger = createCreativePartnerProviderLedgerV1(identity.agreementId, clock);
+      else if (ledger.getSnapshot().status === 'revoked' && !ledger.continue()) return false;
+      if (ledger.getSnapshot().status !== 'current') return false;
+      live = true; return true;
+    },
+    prepareScope(replacement: unknown): CreativePartnerCoverageReviewV1 | null {
+      const next = parseCreativePartnerSharingScopeV1(replacement);
+      if (closed || !next || next.agreementId !== identity.agreementId || next.assignmentId !== identity.assignmentId || next.sessionId !== identity.sessionId) return null;
+      live = false; invalidateHandles(); ledger?.stop(); scope = next;
+      pending = Object.freeze({ token: Object.freeze({}), scope: next }); return pending;
+    },
+    reserve(inputRequest: unknown, payloadDigest: string): object | null {
+      const request = parseCreativePartnerProviderRequestV1(inputRequest);
+      if (!request || !/^[a-f0-9]{64}$/.test(payloadDigest) || !requestCovered(request)) return null;
+      const reservation = ledger!.reserve(request.requestId, request.purpose, payloadDigest);
+      if (!reservation) return null;
+      const token = Object.freeze({});
+      leases.set(token, { reservation, request, generation, controller: new AbortController() }); return token;
+    },
+    beginDispatch(token: object): boolean {
+      const lease = leases.get(token);
+      return !!lease && lease.generation === generation && !lease.controller.signal.aborted && requestCovered(lease.request) && ledger!.dispatch(lease.reservation);
+    },
+    isCurrent(token: object): boolean {
+      const lease = leases.get(token);
+      return !!lease && lease.generation === generation && !lease.controller.signal.aborted && requestCovered(lease.request);
+    },
+    signal(token: object): AbortSignal | null { return leases.get(token)?.controller.signal ?? null; },
+    settle(token: object, outcome: Exclude<CreativePartnerProviderLedgerRowV1['outcome'], 'reserved' | 'dispatched' | 'not-sent'>): void {
+      const lease = leases.get(token);
+      if (!lease) return;
+      ledger!.settle(lease.reservation, outcome); leases.delete(token);
+    },
+    beginModelAttempt(attempt: CreativeAssignmentAttemptV1, candidateId: string, options: { automaticRevision: boolean; revisionRequestId?: string }): boolean {
+      return current() && attempt.origin === 'model' && attemptCurrent(attempt) && ledger!.beginModelAttempt(candidateId, options.automaticRevision, options.revisionRequestId);
+    },
+    beginActiveStage(): object | null { return current() ? ledger!.beginActiveStage() : null; },
+    endActiveStage(token: object): boolean { return ledger?.endActiveStage(token) ?? false; },
+    getLedger: () => ledger?.getRows() ?? Object.freeze([]),
+    close(): void { live = false; closed = true; invalidateHandles(); ledger?.close(); },
+  });
+}
+export type CreativePartnerCoverageV1 = NonNullable<ReturnType<typeof createCreativePartnerCoverageV1>>;

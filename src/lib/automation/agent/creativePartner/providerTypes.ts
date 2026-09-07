@@ -1,4 +1,4 @@
-import type { CreativeAssignmentAttemptV1, CreativeAssignmentOperationValueV1, CreativeAssignmentSourceV1, ProjectContextManifestV1 } from './assignmentTypes';
+import type { CreativeAssignmentAttemptV1, CreativeAssignmentOperationValueV1, CreativeAssignmentSourceV1, CreativeAssignmentScopeV1, ProjectContextManifestV1 } from './assignmentTypes';
 
 export const CREATIVE_PARTNER_PROVIDER_LIMITS_V1 = Object.freeze({ requests: 6, modelAttempts: 3, automaticRevisions: 1, activeMilliseconds: 120_000, lifetimeMilliseconds: 1_800_000, imageBytes: 1_048_576, imageEdge: 1024, requestBytes: 3_000_000, responseBytes: 65_536 });
 export type CreativePartnerProviderV1 = 'openai' | 'gemini';
@@ -24,6 +24,7 @@ export interface CreativePartnerProviderRequestV1 {
   readonly attempt: CreativeAssignmentAttemptV1;
   readonly provider: CreativePartnerProviderV1;
   readonly model: string;
+  readonly scope: CreativeAssignmentScopeV1;
   readonly graphDigest: string;
   readonly frameId: string | null;
   readonly context: ProjectContextManifestV1 | null;

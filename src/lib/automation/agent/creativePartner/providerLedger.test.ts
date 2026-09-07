@@ -80,3 +80,15 @@ describe('covered provider accounting', () => {
     expect(second.ledger.reserve('expired', 'review', 'digest')).toBeNull();
   });
 });
+
+it('charges automatic revision at dispatch and correlates its single model render without double spending', () => {
+  const { ledger } = fixture();
+  const token = ledger.reserve('revision-1', 'revision', 'digest')!;
+  expect(ledger.reserve('revision-race', 'revision', 'digest')).toBeNull();
+  expect(ledger.dispatch(token)).toBe(true); ledger.settle(token, 'completed');
+  expect(ledger.getSnapshot().automaticRevisionsSpent).toBe(1);
+  expect(ledger.reserve('revision-2', 'revision', 'digest')).toBeNull();
+  expect(ledger.beginModelAttempt('revision-render', true, 'revision-1')).toBe(true);
+  expect(ledger.getSnapshot()).toMatchObject({ automaticRevisionsSpent: 1, modelAttemptsSpent: 1 });
+  expect(ledger.beginModelAttempt('second-render', true, 'revision-1')).toBe(false);
+});
