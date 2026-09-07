@@ -28,7 +28,7 @@ function until(controller: CreativeAssignmentControllerV1, predicate: (view: Cre
     });
   });
 }
-const finished = (controller: CreativeAssignmentControllerV1) => until(controller, (view) => view.currentDraft !== null && view.execution === 'idle');
+const finished = (controller: CreativeAssignmentControllerV1) => until(controller, (view) => view.currentDraft !== null && (view.execution === 'idle' || view.execution === 'awaiting-choice' && view.decision?.kind === 'partial'));
 
 function prepared(request: CreativeAssignmentStageRequestV1 & { draft: CreativeAssignmentDraftV1 }): CreativeAssignmentNativeResultV1 {
   const frame: CreativeAssignmentFrameV1 = { frameId: `frame-${request.attempt.intentRevision}`,
@@ -824,6 +824,63 @@ describe('Creative Partner W1 local lifecycle', () => {
     expect(f.stages.evaluate.mock.calls[2]![0].frame.frameId).toBe('reminted-final');
     expect(f.controller.client.getView().displayedFrame?.frameId).toBe('reminted-final');
     expect(f.controller.client.getView().currentDraft?.branchId).toBe('final-0');
+  });
+
+  it('authors one justified revision and uses its exact already-charged request without a deterministic charge', async () => {
+    const renderRevision = vi.fn<CreativeAssignmentStagePortsV1['render']>(async request => prepared(request));
+    const hasDispatchedRevision = vi.fn(async () => true);
+    const proposeRevision = vi.fn<CreativeAssignmentStagePortsV1['propose']>(async request => {
+      f.setAllowance({ ...f.controller.client.getView().allowance, requestsSpent: 3, automaticRevisionsSpent: 1 });
+      const draft = await createCreativeAssignmentDraftV1({ assignmentId: request.attempt.assignmentId, branchId: 'fresh-revision',
+        parentBranchId: request.attempt.parentBranchId, intentRevision: request.attempt.intentRevision, graph: { ...request.graph,
+          operations: [{ instanceId: 'exposure', scope: { kind: 'whole-photo' }, kind: 'exposure', exposureMilliEv: 500 }] } });
+      return { code: 'proposed', drafts: [draft!] };
+    });
+    const f = fixture(false, { getOrigin: () => 'model', renderRevision, proposeRevision, hasDispatchedRevision, now: () => 1000,
+      admitRevision: () => ({ capability: 'admitted', protection: 'compatible' }) });
+    f.setAllowance({ allowanceId: 'allowance-1', status: 'current', requestsSpent: 2, requestsLimit: 6,
+      modelAttemptsSpent: 1, modelAttemptsLimit: 3, automaticRevisionsSpent: 0, automaticRevisionsLimit: 1,
+      activeMillisecondsSpent: 10, activeMillisecondsLimit: 120000, expiresAt: 2000 });
+    f.stages.interpret.mockImplementation(async request => ({ code: 'interpreted', brief: { ...request.brief,
+      clauses: [{ ...creativeAssignmentBriefFixtureV1().clauses[0]!, acceptanceMethod: 'semantic-advisory',
+        operation: { kind: 'exposure', exposureMilliEv: 250 } }],
+    }, graph: { ...request.graph, operations: [{ instanceId: 'exposure', scope: { kind: 'whole-photo' }, kind: 'exposure', exposureMilliEv: 250 }] } }));
+    f.stages.evaluate.mockImplementation(async request => ({ code: 'evaluated', evaluation: { disposition: 'present',
+      branchId: request.draft.branchId, clauseIds: ['clause-1'], evidence: [...request.evidence, {
+        evidenceId: `semantic-${request.draft.branchId}`, binding: { ...request.evidence[0]!.binding,
+          attempt: { ...request.attempt, source: { ...request.attempt.source } } }, clauseIds: ['clause-1'],
+        channel: 'semantic', requestId: `review-${request.draft.branchId}`, inspectedPartIds: ['part-1'],
+        verdict: request.draft.branchId === 'fresh-revision' ? 'supports' : 'uncertain', observation: 'A bounded semantic observation',
+      }] } }));
+    f.send(); await until(f.controller, view => view.execution === 'idle' && view.currentDraft?.branchId === 'fresh-revision');
+    expect(proposeRevision).toHaveBeenCalledTimes(1);
+    expect(proposeRevision.mock.calls[0]![0].attempt.parentBranchId).toBe('branch-1');
+    expect(hasDispatchedRevision).toHaveBeenCalledTimes(1);
+    expect(f.stages.render).toHaveBeenCalledTimes(2);
+    expect(renderRevision).not.toHaveBeenCalled();
+    expect(f.controller.client.getView().allowance.automaticRevisionsSpent).toBe(1);
+  });
+
+  it('viewing a taste branch does not choose it and Done restores the favorite without Stop', async () => {
+    const render = vi.fn<CreativeAssignmentStagePortsV1['render']>(async request => prepared(request));
+    const f = fixture(false, { taste: { render, screen: async () => 'distinct' } });
+    f.send(); await finished(f.controller);
+    const favorite = f.controller.client.getView().currentDraft!.branchId;
+    f.controller.client.dispatch({ type: 'start-taste', context: f.controller.client.getView().inputContext! });
+    await until(f.controller, view => view.execution === 'awaiting-choice');
+    const question = f.controller.client.getView();
+    const branchId = question.decision!.branchIds[1]!;
+    expect(f.controller.client.dispatch({ type: 'view-taste', branchId, decisionId: question.decision!.decisionId,
+      context: question.inputContext! }).code).toBe('accepted');
+    await until(f.controller, view => view.execution === 'awaiting-choice' && view.currentDraft?.branchId === branchId);
+    const viewed = f.controller.client.getView();
+    expect(viewed.decision?.decisionId).toBe(question.decision!.decisionId);
+    expect(f.controller.client.dispatch({ type: 'finish-taste', decisionId: viewed.decision!.decisionId, context: viewed.inputContext! }).code).toBe('accepted');
+    await finished(f.controller);
+    expect(f.controller.client.getView().currentDraft?.branchId).toBe(favorite);
+    expect(render).toHaveBeenCalledTimes(2);
+    expect(f.coverage.revoke).not.toHaveBeenCalled();
+    expect(f.coverage.admit).not.toHaveBeenCalled();
   });
 
 });

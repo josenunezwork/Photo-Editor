@@ -12,7 +12,7 @@ export function canDelegateAssignmentDecisionV1(
   involvement: CreativeAssignmentInvolvementV1,
 ): boolean {
   if (!decision.delegatedResolutionAllowed) return false;
-  return (decision.kind === 'meaningful-local' && involvement !== 'guide')
+  return ((decision.kind === 'meaningful-local' || decision.kind === 'revision-choice') && involvement !== 'guide')
     || (decision.kind === 'taste' && involvement === 'finish-draft');
 }
 
