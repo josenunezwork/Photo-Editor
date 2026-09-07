@@ -23,6 +23,8 @@ export interface CreativePartnerNativeKeepPortsV1 {
   readonly resources: (preparation: CreativePartnerKeepPreparationV1, compiled: CreativeAssignmentCompiledV1) => CreativePartnerResourceOwnerV1 | null;
   readonly onRecovery: () => void;
   readonly onPublication: (preparation: CreativePartnerKeepPreparationV1, publication: ExactAgentPublication) => void;
+  /** Runs the final synchronous command inside the candidate's already-held context transaction. */
+  readonly withPublication?: (preparation: CreativePartnerKeepPreparationV1, action: () => unknown) => unknown | Promise<unknown>;
   readonly gate?: Pick<AutomationExecutionGate, 'runExclusive'>;
 }
 
@@ -70,13 +72,27 @@ export function createCreativePartnerNativeKeepV1(ports: CreativePartnerNativeKe
         if (!current() || original !== data() || !ports.releasePreview(p)) {
           owner?.disposeRetainedData(); return refuse(p.signal.aborted ? 'cancelled' : 'stale-frame');
         }
-        if (owner && !owner.prepare()) return rollback() ? refuse('publication-refused') : recovery();
+        let resourcesPrepared = false;
         const active = () => current() && data() === original && JSON.stringify(built.document) === model
-          && (!owner || owner.verifyInstalled());
+          && (!resourcesPrepared || !owner || owner.verifyInstalled());
         attempted = true;
         const result = await executeExactAgentDocumentCommand({ expectedDocument: p.anchor.document,
           label: 'Keep Creative Partner Draft', executionAuthority: AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE,
           signal: p.signal, assertActive: active,
+          async withPublication(action) {
+            let open = true; let entered = false; let reentered = false;
+            const prepareAndPublish = () => {
+              if (!open || entered) { if (entered) reentered = true; return undefined; }
+              entered = true;
+              if (!current() || data() !== original || JSON.stringify(built.document) !== model) return undefined;
+              // No old mask is removed while asynchronous project-context validation is pending.
+              if (owner && !owner.prepare() || reentered) return undefined;
+              resourcesPrepared = true;
+              return action();
+            };
+            try { return ports.withPublication ? await ports.withPublication(p, prepareAndPublish) : prepareAndPublish(); }
+            finally { open = false; }
+          },
           build: () => ({ ok: true, after: built.document, receipt: { reviewId: p.review.reviewId, branchId: p.draft.branchId, graphDigest: p.draft.graphDigest } }),
           ...(owner ? { resourceRedo: owner.redo, resourceUndo: owner.undo, resourceMemoryBytes: owner.retainedMemoryBytes,
             resourceDisposeRetainedData: owner.disposeRetainedData } : {}),

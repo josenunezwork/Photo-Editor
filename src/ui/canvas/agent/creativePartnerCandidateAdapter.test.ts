@@ -10,7 +10,7 @@ import type { CreativeAssignmentAttemptV1, CreativeAssignmentDraftV1 } from '@/l
 import { createCreativePartnerCandidateAdapterV1, type CreativePartnerCandidateAdapterDependenciesV1 } from './creativePartnerCandidateAdapter';
 import type { DisplayedTransientFrameV1 } from './agentDisplayedTransientFrameInspection';
 
-async function harness() {
+async function harness(overrides: Partial<CreativePartnerCandidateAdapterDependenciesV1> = {}) {
   const sourceDocument = createDocument({ id: 'source', name: 'Source', width: 2, height: 2,
     layers: [createRasterLayer({ id: 'base', name: 'Base', width: 2, height: 2 })], activeLayerId: 'base' });
   useEditorStore.getState().setDocument(sourceDocument);
@@ -33,7 +33,7 @@ async function harness() {
       live = null; const callback = onClear; onClear = undefined; callback?.(); return { code: 'cleared' };
     }), previewTransientResources: () => ({ code: 'installed', installedLayerIds: [] }),
     awaitDisplayedTransientFrame: (_owner, token) => new Promise(resolve => waits.set(token, resolve)),
-    liveFrame: () => live, markDirty: vi.fn(), onRecovery: vi.fn(),
+    liveFrame: () => live, markDirty: vi.fn(), onRecovery: vi.fn(), ...overrides,
   };
   const adapter = (await createCreativePartnerCandidateAdapterV1(ports))!;
   if (!adapter) throw new Error('Source admission');
@@ -316,5 +316,35 @@ describe('Creative Partner private manual reconciliation', () => {
     const h = await keptManualHarness(); h.tune(0.2); const controller = new AbortController();
     const pending = h.adapter.prepareManualDemonstration(1, controller.signal); controller.abort();
     expect((await pending).code).toBe('refused'); expect(h.adapter.getSource()).toBe(h.keptSource); h.adapter.dispose();
+  });
+});
+
+
+describe('candidate-held context publication closure', () => {
+  it('binds evidence during prepare and keeps the actual native outcome after a late context failure', async () => {
+    const order: string[] = []; const digest = 'd'.repeat(64); let bindings = 0;
+    const h = await harness({ capturePublicationContext: () => { bindings++; return { manifestDigest: digest, isCurrent: () => true,
+      async withPublication(action) { order.push('context-active'); const before = useEditorStore.getState().history.undoStack.length;
+        action(); expect(useEditorStore.getState().history.undoStack).toHaveLength(before + 1); order.push('native-committed'); throw new Error('Late context transaction failure'); } }; } });
+    const r = await h.request(1); const pending = h.adapter.native.prepare(r.attempt, r.draft, r.controller.signal);
+    await vi.waitFor(() => expect(h.waits.size).toBe(1)); h.present(); const result = await pending;
+    if (result.code !== 'draft-ready') throw new Error(result.reason);
+    expect(result.evidence.every(evidence => evidence.binding.contextManifestDigest === digest)).toBe(true);
+    const review = h.adapter.preparePublicationReview(r.attempt, r.draft.branchId); if ('code' in review) throw new Error(review.reason);
+    expect((await h.adapter.keep(review)).code).toBe('committed'); expect(bindings).toBe(1);
+    expect(order).toEqual(['context-active', 'native-committed']); h.adapter.dispose();
+  });
+  it('refuses a configured context binder that cannot resolve its private ticket', async () => {
+    const h = await harness({ capturePublicationContext: () => null }); const r = await h.request(1);
+    expect(await h.adapter.native.prepare(r.attempt, r.draft, r.controller.signal)).toEqual({ code: 'refused', reason: 'stale-context' });
+    expect(h.waits.size).toBe(0); h.adapter.dispose();
+  });
+  it('does not publish when the held context declines to invoke the action', async () => {
+    const h = await harness({ capturePublicationContext: () => ({ manifestDigest: 'd'.repeat(64), isCurrent: () => true,
+      withPublication: () => ({ code: 'committed' }) }) });
+    const r = await h.request(1); const pending = h.adapter.native.prepare(r.attempt, r.draft, r.controller.signal);
+    await vi.waitFor(() => expect(h.waits.size).toBe(1)); h.present(); await pending;
+    const review = h.adapter.preparePublicationReview(r.attempt, r.draft.branchId); if ('code' in review) throw new Error(review.reason);
+    expect((await h.adapter.keep(review)).code).toBe('refused'); expect(useEditorStore.getState().history.undoStack).toHaveLength(0); h.adapter.dispose();
   });
 });

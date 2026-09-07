@@ -28,10 +28,18 @@ import { sha256Bytes, canonicalStableJson } from '@/lib/automation/core';
 import { displayedTransientFrameIsLiveV1, type DisplayedTransientFrameV1 } from './agentDisplayedTransientFrameInspection';
 import { proveCreativePartnerMaskedGraphV1, proveCreativePartnerNativeGraphV1, type CreativePartnerNativeProofV1 } from './creativePartnerNativeProof';
 
+/** Host-only closure over the actual accepted project context ticket; never a serializable grant. */
+export interface CreativePartnerPublicationContextV1 {
+  readonly manifestDigest: string | null;
+  readonly isCurrent: () => boolean;
+  readonly withPublication: (action: () => unknown) => unknown | Promise<unknown>;
+}
 export interface CreativePartnerCandidateAdapterDependenciesV1 {
   readonly expectedDocument: Document;
   /** Host-only qualification switch; canonical/provider input cannot select a native backend. */
   readonly nativeStrategy?: 'raster-carrier-v1' | 'masked-adjustment-v1';
+  /** Capture once during preparation. A configured binder returning null refuses admission. */
+  readonly capturePublicationContext?: (attempt: CreativeAssignmentAttemptV1, draft: CreativeAssignmentDraftV1) => CreativePartnerPublicationContextV1 | null;
   readonly readEnvironment: () => (CreativePartnerNativeEnvironmentV1 & Readonly<{ renderer: Compositor; bridge: LayerResourceBridge }>) | null;
   readonly compiler: CreativeAssignmentCompilerPortV1;
   readonly ownerToken: string;
@@ -94,6 +102,7 @@ export interface CreativePartnerCandidateAdapterV1 {
 }
 interface Candidate {
   readonly inputAttempt: CreativeAssignmentAttemptV1;
+  readonly publicationContext: CreativePartnerPublicationContextV1 | null;
   readonly attempt: CreativeAssignmentAttemptV1;
   readonly draft: CreativeAssignmentDraftV1;
   readonly ids: CreativeAssignmentNativeIdsV1;
@@ -215,7 +224,8 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       && JSON.stringify(live.document) === anchorModel
       && (pendingOwner?.verifyInstalled() || [...committedResources.values()].every(value => registry.isInstalled(value.handle))) && (!committedWitness || renderer.layerResourceWitnessMatches(committedWitness));
   };
-  const current = (c: Candidate) => anchorCurrent() && !c.controller.signal.aborted && c.epoch === epoch
+  const contextCurrent = (c: Candidate) => { try { return !c.publicationContext || c.publicationContext.isCurrent(); } catch { return false; } };
+  const current = (c: Candidate) => contextCurrent(c) && anchorCurrent() && !c.controller.signal.aborted && c.epoch === epoch
     && c.anchor.document === anchor.document && c.anchor.history === anchor.history && JSON.stringify(c.compiled.document) === c.model
     && (c.lease === null || c.resourceWitnesses.every(witness => renderer.layerResourceWitnessMatches(witness)))
     && c.masks.every(m => masks.get(m.region.acceptanceId) === m);
@@ -264,7 +274,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     if (!c.frame || !c.proof || !displayedCurrent(c)) return refused('stale-frame');
     const evidence: CreativeAssignmentEvidenceV1[] = c.proof.kinds.map(kind => ({ evidenceId: createId('cp-evidence'),
       binding: { attempt: c.attempt, branchId: c.draft.branchId, graphDigest: c.draft.graphDigest, frameId: c.frame!.frameId,
-        renderGeneration: c.frame!.renderGeneration, quality: 'exact', contextManifestDigest: null }, clauseIds: [], channel: 'mechanical',
+        renderGeneration: c.frame!.renderGeneration, quality: 'exact', contextManifestDigest: c.publicationContext?.manifestDigest ?? null }, clauseIds: [], channel: 'mechanical',
       kind, status: 'proven', proofDigest: c.proof!.proofDigest, reason: null }));
     return Object.freeze({ code: 'draft-ready', draft: c.draft, frame: c.frame, evidence: Object.freeze(evidence) });
   }
@@ -317,6 +327,10 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     finally { signal.removeEventListener('abort', abortVisit); ports.markDirty(); }
   }
   const executeKeep = createCreativePartnerNativeKeepV1({ compiler: ports.compiler,
+    withPublication(p, action) {
+      const c = claimCandidates.get(p); if (!c) return undefined;
+      return c.publicationContext ? c.publicationContext.withPublication(action) : action();
+    },
     claim(ticket) { const value = claims.get(ticket.token); claims.delete(ticket.token); return value ?? null; },
     isCurrent(p) { const c = claimCandidates.get(p); return !!c && current(c) && !!c.proof && p.review.finalFrameId === c.frame?.frameId
       && p.review.proofDigests.length === 1 && p.review.proofDigests[0] === c.proof.proofDigest
@@ -416,6 +430,16 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         const compiled = ports.compiler.compile({ sourceDocument, anchorDocument: anchor.document, graph: draft.graph, ownedIds: nativeIds, regions: draft.graph.regions });
         if (compiled.code !== 'compiled') return compiled;
         if (!anchorCurrent() || signal.aborted || invocation !== preparationEpoch) return refused('stale-attempt');
+        let publicationContext: CreativePartnerPublicationContextV1 | null = null;
+        if (ports.capturePublicationContext) {
+          try {
+            const context = ports.capturePublicationContext(inputAttempt, draft);
+            if (!context || context.manifestDigest !== null && !/^[a-f0-9]{64}$/.test(context.manifestDigest)
+              || typeof context.isCurrent !== 'function' || typeof context.withPublication !== 'function') return refused('stale-context');
+            publicationContext = Object.freeze({ manifestDigest: context.manifestDigest, isCurrent: context.isCurrent, withPublication: context.withPublication });
+            if (!publicationContext.isCurrent() || !anchorCurrent() || signal.aborted) return refused('stale-context');
+          } catch { return refused('stale-context'); }
+        }
         // Admission failures retain the previous checked draft. Only a valid replacement revokes its frame.
         if (!sameWorkScope(attempt)) {
           epoch++;
@@ -425,7 +449,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         const replaced = candidates.get(draft.branchId);
         if (replaced) release(replaced);
         const controller = new AbortController();
-        const c: Candidate = { inputAttempt, attempt, draft, ids: nativeIds, compiled, anchor, masks: accepted as Mask[], controller,
+        const c: Candidate = { inputAttempt, publicationContext, attempt, draft, ids: nativeIds, compiled, anchor, masks: accepted as Mask[], controller,
           detach: () => signal.removeEventListener('abort', abort), epoch, model: JSON.stringify(compiled.document),
           lease: null, displayed: null, frame: null, proof: null, releasedForKeep: false, visit: 0, resourceWitnesses: [] };
         const abort = () => { controller.abort(); clear(c); if (candidates.get(c.draft.branchId) === c) candidates.delete(c.draft.branchId); };

@@ -85,3 +85,40 @@ describe('Creative Partner exact native Keep ticket', () => {
     expect(compiler.compile).not.toHaveBeenCalled();
   });
 });
+
+
+describe('native resource settlement inside final context transaction', () => {
+  function ownerFixture() {
+    let installed = false;
+    const owner: CreativePartnerResourceOwnerV1 = { retainedMemoryBytes: 16,
+      prepare: vi.fn(() => { installed = true; return true; }), verifyInstalled: () => installed,
+      rollbackUnpublished: vi.fn(() => { installed = false; return true; }),
+      undo: () => { installed = false; }, redo: () => { installed = true; }, disposeRetainedData: vi.fn(), isBlocked: () => false };
+    return owner;
+  }
+  it('retains before resources until the active context callback and publishes synchronously there', async () => {
+    const owner = ownerFixture(); let contextActive = false;
+    const originalPrepare = owner.prepare;
+    owner.prepare = vi.fn(() => { expect(contextActive).toBe(true); return originalPrepare(); });
+    const h = await harness({ resources: () => owner, onPublication: () => { expect(contextActive).toBe(true); },
+      async withPublication(_preparation, action) {
+        expect(owner.prepare).not.toHaveBeenCalled(); await Promise.resolve(); expect(owner.prepare).not.toHaveBeenCalled();
+        contextActive = true; action(); contextActive = false;
+      } });
+    expect((await h.keep(h.ticket)).code).toBe('committed'); expect(owner.prepare).toHaveBeenCalledOnce();
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+  });
+  it('closes the resource action when context validation declines publication', async () => {
+    const owner = ownerFixture(); let delayed: (() => unknown) | null = null;
+    const h = await harness({ resources: () => owner, withPublication(_p, action) { delayed = action; } });
+    expect((await h.keep(h.ticket)).code).toBe('refused');
+    (delayed as unknown as () => unknown)(); expect(owner.prepare).not.toHaveBeenCalled();
+    expect(owner.disposeRetainedData).toHaveBeenCalledOnce(); expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  });
+  it('does not enter resources when Stop arrives during context validation', async () => {
+    const owner = ownerFixture(); const state: { stop: AbortController | null } = { stop: null };
+    const h = await harness({ resources: () => owner, async withPublication(_p, action) { await Promise.resolve(); state.stop!.abort(); action(); } }); state.stop = h.controller;
+    expect((await h.keep(h.ticket)).code).toBe('refused'); expect(owner.prepare).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  });
+});

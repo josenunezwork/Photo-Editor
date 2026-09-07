@@ -59,6 +59,13 @@ export interface ExecuteExactAgentDocumentCommandOptions<TReceipt extends object
    * returns to any async successor or digest work. It is never provider data.
    */
   readonly onExactPublication?: (publication: ExactAgentPublication) => void;
+  /**
+   * Trusted local final-boundary wrapper. It must call the supplied synchronous action while
+   * its own external-context transaction is active. Returned values never prove publication.
+   * The execution gate remains held until the wrapper settles; the action is then closed.
+   */
+  readonly withPublication?: (action: () => ExactAgentDocumentCommandResult<TReceipt, TRejection>) => unknown | Promise<unknown>;
+
   /** Exact local step retained with the command for the operator-only history recorder. */
   readonly historyRecipeMintWitness?: HistoryRecipeMintWitnessV1;
 }
@@ -213,7 +220,7 @@ export async function executeExactAgentDocumentCommand<TReceipt extends object, 
   if (observed !== options.expectedDocument) return result('document-changed');
   try {
     if (options.executionAuthority?.kind === 'automation-execution-already-exclusive-v1') {
-      return executeExactAgentDocumentCommandWhileExclusive(options);
+      return await executeExactAgentDocumentCommandWhileExclusive(options);
     }
     return await (options.gate ?? automationExecutionGate).runExclusive(() => executeExactAgentDocumentCommandWhileExclusive(options), { signal: options.signal });
   } catch (error) {
@@ -223,9 +230,9 @@ export async function executeExactAgentDocumentCommand<TReceipt extends object, 
 }
 
 /** @internal Call only while the supplied automation execution gate is exclusively held. */
-function executeExactAgentDocumentCommandWhileExclusive<TReceipt extends object, TRejection extends string = 'plan-rejected'>(
+async function executeExactAgentDocumentCommandWhileExclusive<TReceipt extends object, TRejection extends string = 'plan-rejected'>(
   options: ExecuteExactAgentDocumentCommandOptions<TReceipt, TRejection> & { readonly rejectionCodes?: readonly TRejection[] },
-): ExactAgentDocumentCommandResult<TReceipt, TRejection> {
+): Promise<ExactAgentDocumentCommandResult<TReceipt, TRejection>> {
   if (!active(options)) return result('cancelled');
   let before: Document | null;
   try { before = useEditorStore.getState().document; } catch { return result('commit-failed'); }
@@ -252,38 +259,55 @@ function executeExactAgentDocumentCommandWhileExclusive<TReceipt extends object,
   if (options.historyRecipeMintWitness && !bindHistoryRecipeMintWitnessPlanV1(options.historyRecipeMintWitness, before, plan.after)) return result('plan-rejected');
   const receipt = inertReceipt(plan.receipt, before, plan.after);
   if (!receipt) return result('plan-rejected');
-  if (!active(options)) return result('cancelled');
-  // Every injected validator/predicate has returned. Re-read authoritative model
-  // and history state without another caller callback before the one publication.
-  const finalState = useEditorStore.getState();
-  if (finalState.document !== before || finalState.history !== historyBefore) return result('document-changed');
-  if (fingerprint(before) !== beforeFingerprint || fingerprint(plan.after) !== afterFingerprint) return result('plan-rejected');
-  try {
-    const mutationOptions = options.isolationToken || options.historyRecipeMintWitness || options.resourceDisposeRetainedData
-      ? {
-        ...(options.isolationToken ? { isolationToken: options.isolationToken } : {}),
-        ...(options.resourceDisposeRetainedData ? { disposeRetainedSnapshots: options.resourceDisposeRetainedData } : {}),
-        ...(options.historyRecipeMintWitness ? {
-          recipeMintWitness: options.historyRecipeMintWitness,
-        } : {}),
+  let entered = false; let closed = false; let reentered = false;
+  let observedOutcome: ExactAgentDocumentCommandResult<TReceipt, TRejection> | null = null;
+  const publishNative = (): ExactAgentDocumentCommandResult<TReceipt, TRejection> => {
+    if (!active(options)) return result('cancelled');
+    // Every injected validator/predicate has returned. Re-read authoritative model
+    // and history state without another caller callback before the one publication.
+    if (reentered) return result('commit-failed');
+    const finalState = useEditorStore.getState();
+    if (finalState.document !== before || finalState.history !== historyBefore) return result('document-changed');
+    if (fingerprint(before) !== beforeFingerprint || fingerprint(plan.after) !== afterFingerprint) return result('plan-rejected');
+    try {
+      const mutationOptions = options.isolationToken || options.historyRecipeMintWitness || options.resourceDisposeRetainedData
+        ? {
+          ...(options.isolationToken ? { isolationToken: options.isolationToken } : {}),
+          ...(options.resourceDisposeRetainedData ? { disposeRetainedSnapshots: options.resourceDisposeRetainedData } : {}),
+          ...(options.historyRecipeMintWitness ? {
+            recipeMintWitness: options.historyRecipeMintWitness,
+          } : {}),
+        }
+        : undefined;
+      const witness = options.resourceRedo && options.resourceUndo
+        ? useEditorStore.getState().commitCompletedDocumentResourceCommand(options.label, before, plan.after, options.resourceRedo, options.resourceUndo, undefined, options.resourceMemoryBytes, mutationOptions)
+        : useEditorStore.getState().commitDocumentChange(options.label, before, plan.after, mutationOptions);
+      const state = useEditorStore.getState();
+      if (!isExactAgentCommitWitnessV1({ witness, before, after: plan.after, published: state.document, historyBefore, historyAfter: state.history, label: options.label })) {
+        return result(publicationMayHaveOccurred(before, historyBefore) ? 'commit-state-uncertain' : 'commit-failed');
       }
-      : undefined;
-    const witness = options.resourceRedo && options.resourceUndo
-      ? useEditorStore.getState().commitCompletedDocumentResourceCommand(options.label, before, plan.after, options.resourceRedo, options.resourceUndo, undefined, options.resourceMemoryBytes, mutationOptions)
-      : useEditorStore.getState().commitDocumentChange(options.label, before, plan.after, mutationOptions);
-    const state = useEditorStore.getState();
-    if (!isExactAgentCommitWitnessV1({ witness, before, after: plan.after, published: state.document, historyBefore, historyAfter: state.history, label: options.label })) {
+      if (!state.document) return result('commit-state-uncertain');
+      try {
+        options.onExactPublication?.(Object.freeze({ before, after: plan.after, published: state.document, historyBefore, historyAfter: state.history, label: options.label }));
+      } catch {
+        // Publication has already been proven. A presentation observer cannot
+        // retroactively turn that fact into a failed command.
+      }
+      return result('committed', receipt as TReceipt);
+    } catch {
       return result(publicationMayHaveOccurred(before, historyBefore) ? 'commit-state-uncertain' : 'commit-failed');
     }
-    if (!state.document) return result('commit-state-uncertain');
-    try {
-      options.onExactPublication?.(Object.freeze({ before, after: plan.after, published: state.document, historyBefore, historyAfter: state.history, label: options.label }));
-    } catch {
-      // Publication has already been proven. A presentation observer cannot
-      // retroactively turn that fact into a failed command.
-    }
-    return result('committed', receipt as TReceipt);
-  } catch {
-    return result(publicationMayHaveOccurred(before, historyBefore) ? 'commit-state-uncertain' : 'commit-failed');
-  }
+  };
+  const publishOnce = (): ExactAgentDocumentCommandResult<TReceipt, TRejection> => {
+    if (closed || entered) { if (entered) reentered = true; return result('commit-failed'); }
+    entered = true; // Before predicates: a reentrant callback cannot enter the command twice.
+    try { observedOutcome = publishNative(); }
+    catch { observedOutcome = result(publicationMayHaveOccurred(before, historyBefore) ? 'commit-state-uncertain' : 'commit-failed'); }
+    return observedOutcome;
+  };
+  if (!options.withPublication) return publishOnce();
+  try { await options.withPublication(publishOnce); }
+  catch { /* An external transaction failure cannot erase an observed native publication. */ }
+  finally { closed = true; }
+  return observedOutcome ?? result('commit-failed');
 }

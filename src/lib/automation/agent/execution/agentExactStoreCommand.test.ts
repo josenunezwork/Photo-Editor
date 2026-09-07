@@ -221,3 +221,69 @@ describe('exact publication after injected callback', () => {
     expect(result.code).not.toBe('committed'); expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
   });
 });
+
+describe('one-shot final publication transaction boundary', () => {
+  const options = () => {
+    const document = fixture(); useEditorStore.getState().setDocument(document);
+    return { expectedDocument: document, label: 'Context Keep', gate: gate(),
+      build: (current: typeof document) => ({ ok: true as const, after: rename(current), receipt: { checked: true } }) };
+  };
+  it('ignores wrapper verdicts and closes an action that was never invoked', async () => {
+    const o = options(); let delayed: (() => unknown) | null = null;
+    const result = await executeExactAgentDocumentCommand({ ...o, withPublication(action) { delayed = action; return { code: 'committed' }; } });
+    expect(result.code).toBe('commit-failed');
+    expect((delayed as unknown as () => unknown)()).toEqual({ code: 'commit-failed' });
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  });
+  it('preserves the exact native outcome after a late transaction rejection', async () => {
+    const o = options(); let publications = 0;
+    const result = await executeExactAgentDocumentCommand({ ...o, onExactPublication: () => { publications++; },
+      async withPublication(action) { expect(action().code).toBe('committed'); throw new Error('IDB transaction aborted after native action'); } });
+    expect(result).toEqual({ code: 'committed', receipt: { checked: true } }); expect(publications).toBe(1);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+  });
+  it('rejects repeated action calls without another history command', async () => {
+    const o = options(); const results: string[] = [];
+    const result = await executeExactAgentDocumentCommand({ ...o, withPublication(action) { results.push(action().code, action().code); } });
+    expect(results).toEqual(['committed', 'commit-failed']); expect(result.code).toBe('committed');
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+  });
+  it('marks entry before calling a potentially reentrant final predicate', async () => {
+    const o = options(); let action: (() => unknown) | null = null;
+    const result = await executeExactAgentDocumentCommand({ ...o, assertActive: () => { action?.(); return true; },
+      withPublication(publish) { action = publish; return publish(); } });
+    expect(result.code).toBe('commit-failed'); expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  });
+  it('holds the execution gate across asynchronous context validation', async () => {
+    const o = options(); let resume!: () => void; let entered!: () => void;
+    const ready = new Promise<void>(resolve => { entered = resolve; }); const held = new Promise<void>(resolve => { resume = resolve; });
+    const order: string[] = [];
+    const pending = executeExactAgentDocumentCommand({ ...o, async withPublication(action) { order.push('context'); entered(); await held; order.push(action().code); } });
+    await ready;
+    const queued = o.gate.runExclusive(() => { order.push('next'); });
+    expect(order).toEqual(['context']); resume();
+    expect((await pending).code).toBe('committed'); await queued; expect(order).toEqual(['context', 'committed', 'next']);
+  });
+  it.each(['signal', 'document', 'history', 'before-alias', 'after-alias'] as const)('rechecks %s inside the final synchronous action', async change => {
+    const o = options(); const controller = new AbortController(); let after: ReturnType<typeof fixture> | null = null;
+    const outcome = await executeExactAgentDocumentCommand({ ...o, signal: controller.signal,
+      build(current) { after = rename(current); return { ok: true, after, receipt: { checked: true } }; },
+      async withPublication(action) {
+        await Promise.resolve();
+        if (change === 'signal') controller.abort();
+        else if (change === 'document') useEditorStore.setState({ document: { ...o.expectedDocument } });
+        else if (change === 'history') useEditorStore.setState({ history: { ...useEditorStore.getState().history } });
+        else if (change === 'before-alias') o.expectedDocument.name = 'Mutated';
+        else after!.name = 'Mutated';
+        return action();
+      } });
+    expect(outcome.code).toBe(change === 'signal' ? 'cancelled' : change.endsWith('alias') ? 'plan-rejected' : 'document-changed');
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  });
+  it('closes a saved action after a wrapper throws before publication', async () => {
+    const o = options(); let delayed: (() => unknown) | null = null;
+    const outcome = await executeExactAgentDocumentCommand({ ...o, withPublication(action) { delayed = action; throw new Error('Context unavailable'); } });
+    expect(outcome.code).toBe('commit-failed'); expect((delayed as unknown as () => unknown)()).toEqual({ code: 'commit-failed' });
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  });
+});
