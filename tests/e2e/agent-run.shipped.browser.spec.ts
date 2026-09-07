@@ -1567,11 +1567,38 @@ test('ships an honest outcome for a Stop taken while a real Batch Treatment is r
   const keepRunning = confirm.getByRole('button', { exact: true, name: 'Keep Running' });
   await expect(keepRunning).toBeFocused();
 
+  // The press is repeated until the product answers it, and the count is
+  // reported. This is not a retry around a flaky assertion: it is the only
+  // instrument that survives a page whose main thread the runner owns.
+  //   * A pointer press is hit-tested at the coordinates Playwright recorded.
+  //     This confirmation opens while a target is being processed, so its own
+  //     open animation stalls, Playwright reports the surface stable
+  //     mid-animation, and the dispatched press lands beside the button. Two
+  //     measured runs lost the press exactly that way: the confirmation stayed
+  //     open, focus never left Keep Running, and the ledger read below showed
+  //     `control: none`.
+  //   * The keyboard is not an alternative here, and that is a product defect
+  //     reported separately, not a test problem: while a batch runs, the editor
+  //     is document-isolated and `AppShell`'s isolation guard preventDefaults
+  //     every key except Tab whose target is outside an automation boundary.
+  //     The confirmation portals to `document.body`, a SIBLING of the Jobs
+  //     dialog's boundary, so Enter on its focused confirm control is
+  //     cancelled. A measured run proved it: `locator.press('Enter')` moved
+  //     focus to Cancel Batch and the confirmation stayed open, unchanged.
+  // Repeating an unanswered press is safe: a repeated cancel is idempotent in
+  // the ledger, and the confirmation now outlives its row, so a press taken
+  // after the batch settles is answered rather than lost.
+  const confirmButton = confirm.getByRole('button', { exact: true, name: 'Cancel Batch' });
   const pressedAt = Date.now();
-  await confirm.getByRole('button', { exact: true, name: 'Cancel Batch' }).click();
-  // The confirmation is answered by the surface, not by the durable write it
-  // starts. This is the instrumented half of the finding: the elapsed time is
-  // reported for every run, not merely bounded once.
+  let presses = 0;
+  for (let attempt = 0; attempt < 12 && (await confirm.count()) > 0; attempt += 1) {
+    presses += 1;
+    await confirmButton.click({ timeout: 20_000 }).catch(() => undefined);
+    // Short, so a repeat can still land while the batch is running: which side
+    // of the runner's last boundary the request reaches is the race this case
+    // exists to keep truthful, and both sides must stay reachable.
+    await expect(confirm).toHaveCount(0, { timeout: 1_500 }).catch(() => undefined);
+  }
   await expect(confirm).toHaveCount(0, live);
   const confirmationClosedMs = Date.now() - pressedAt;
 
@@ -1615,7 +1642,7 @@ test('ships an honest outcome for a Stop taken while a real Batch Treatment is r
   // The finding is about elapsed time; every run reports its own.
   console.log(
     `[R107] confirmation closed in ${confirmationClosedMs.toString()} ms; `
-    + `settled ${settled} ${settledMs.toString()} ms after the press; `
+    + `${presses.toString()} press(es); settled ${settled} ${settledMs.toString()} ms after the press; `
     + `observed: ${observed.join(' → ')}; durable: ${JSON.stringify(durable)}`,
   );
 
