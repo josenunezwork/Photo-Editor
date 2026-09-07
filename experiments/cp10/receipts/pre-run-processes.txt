@@ -1,0 +1,2 @@
+11586 /bin/zsh -lc ps -axo pid,command | rg 'playwright|vitest|vite|tsc|check-bundle|npm run build' > /private/tmp/cp10-evidence/pre-run-processes.txt\012sw_vers > /private/tmp/cp10-evidence/host-sw-vers.txt\012sysctl hw.model hw.memsize hw.logicalcpu > /private/tmp/cp10-evidence/host-hardware.txt\012npx playwright test --config=experiments/cp10/playwright.cp10.config.ts > /private/tmp/cp10-evidence/stage-profile.log 2>&1
+11612 rg playwright|vitest|vite|tsc|check-bundle|npm run build

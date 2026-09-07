@@ -1,0 +1,15 @@
+[WebServer] (node:11646) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+[WebServer] (Use `node --trace-warnings ...` to show where the warning was created)
+
+Running 4 tests using 1 worker
+
+(node:11652) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+[WebServer] [BABEL] Note: The code generator has deoptimised the styling of /private/tmp/cp10-resources/src/ui/automation/agentRun/AgentRunWorkspace.tsx as it exceeds the max of 500KB.
+[WebServer] (node:11646) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+  ✓  1 [chromium-agent-run] › experiments/cp10/cp10-stage.agent-run.browser.spec.ts:119:3 › CP10 plain UI timing 384x240 (7.2s)
+  ✓  2 [chromium-agent-run] › experiments/cp10/cp10-stage.agent-run.browser.spec.ts:119:3 › CP10 plain UI timing 2000x1500 (13.0s)
+  ✓  3 [chromium-agent-run] › experiments/cp10/cp10-stage.agent-run.browser.spec.ts:119:3 › CP10 instrumented UI timing 384x240 (3.1s)
+  ✓  4 [chromium-agent-run] › experiments/cp10/cp10-stage.agent-run.browser.spec.ts:119:3 › CP10 instrumented UI timing 2000x1500 (14.1s)
+
+  4 passed (39.4s)

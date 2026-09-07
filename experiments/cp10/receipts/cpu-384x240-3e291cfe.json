@@ -1,0 +1,4101 @@
+{
+  "profile": {
+    "nodes": [
+      {
+        "id": 1,
+        "callFrame": {
+          "functionName": "(root)",
+          "scriptId": "0",
+          "url": "",
+          "lineNumber": -1,
+          "columnNumber": -1
+        },
+        "hitCount": 0,
+        "children": [
+          2,
+          3,
+          20,
+          21,
+          33,
+          52,
+          53,
+          78,
+          79,
+          98,
+          144,
+          148,
+          259
+        ]
+      },
+      {
+        "id": 2,
+        "callFrame": {
+          "functionName": "(program)",
+          "scriptId": "0",
+          "url": "",
+          "lineNumber": -1,
+          "columnNumber": -1
+        },
+        "hitCount": 5
+      },
+      {
+        "id": 3,
+        "callFrame": {
+          "functionName": "",
+          "scriptId": "6",
+          "url": "",
+          "lineNumber": -1,
+          "columnNumber": -1
+        },
+        "hitCount": 0,
+        "children": [
+          4
+        ]
+      },
+      {
+        "id": 4,
+        "callFrame": {
+          "functionName": "captureSnapshot",
+          "scriptId": "5",
+          "url": "",
+          "lineNumber": 260,
+          "columnNumber": 19
+        },
+        "hitCount": 0,
+        "children": [
+          5
+        ]
+      },
+      {
+        "id": 5,
+        "callFrame": {
+          "functionName": "visitNode",
+          "scriptId": "5",
+          "url": "",
+          "lineNumber": 273,
+          "columnNumber": 24
+        },
+        "hitCount": 0,
+        "children": [
+          6
+        ]
+      },
+      {
+        "id": 6,
+        "callFrame": {
+          "functionName": "visitChild",
+          "scriptId": "5",
+          "url": "",
+          "lineNumber": 328,
+          "columnNumber": 27
+        },
+        "hitCount": 0,
+        "children": [
+          7
+        ]
+      },
+      {
+        "id": 7,
+        "callFrame": {
+          "functionName": "visitNode",
+          "scriptId": "5",
+          "url": "",
+          "lineNumber": 273,
+          "columnNumber": 24
+        },
+        "hitCount": 0,
+        "children": [
+          8
+        ]
+      },
+      {
+        "id": 8,
+        "callFrame": {
+          "functionName": "visitChild",
+          "scriptId": "5",
+          "url": "",
+          "lineNumber": 328,
+          "columnNumber": 27
+        },
+        "hitCount": 0,
+        "children": [
+          9
+        ]
+      },
+      {
+        "id": 9,
+        "callFrame": {
+          "functionName": "visitNode",
+          "scriptId": "5",
+          "url": "",
+          "lineNumber": 273,
+          "columnNumber": 24
+        },
+        "hitCount": 0,
+        "children": [
+          10
+        ]
+      },
+      {
+        "id": 10,
+        "callFrame": {
+          "functionName": "visitChild",
+          "scriptId": "5",
+          "url": "",
+          "lineNumber": 328,
+          "columnNumber": 27
+        },
+        "hitCount": 0,
+        "children": [
+          11
+        ]
+      },
+      {
+        "id": 11,
+        "callFrame": {
+          "functionName": "visitNode",
+          "scriptId": "5",
+          "url": "",
+          "lineNumber": 273,
+          "columnNumber": 24
+        },
+        "hitCount": 0,
+        "children": [
+          12
+        ]
+      },
+      {
+        "id": 12,
+        "callFrame": {
+          "functionName": "visitChild",
+          "scriptId": "5",
+          "url": "",
+          "lineNumber": 328,
+          "columnNumber": 27
+        },
+        "hitCount": 0,
+        "children": [
+          13
+        ]
+      },
+      {
+        "id": 13,
+        "callFrame": {
+          "functionName": "visitNode",
+          "scriptId": "5",
+          "url": "",
+          "lineNumber": 273,
+          "columnNumber": 24
+        },
+        "hitCount": 0,
+        "children": [
+          14
+        ]
+      },
+      {
+        "id": 14,
+        "callFrame": {
+          "functionName": "visitChild",
+          "scriptId": "5",
+          "url": "",
+          "lineNumber": 328,
+          "columnNumber": 27
+        },
+        "hitCount": 0,
+        "children": [
+          15
+        ]
+      },
+      {
+        "id": 15,
+        "callFrame": {
+          "functionName": "visitNode",
+          "scriptId": "5",
+          "url": "",
+          "lineNumber": 273,
+          "columnNumber": 24
+        },
+        "hitCount": 0,
+        "children": [
+          16
+        ]
+      },
+      {
+        "id": 16,
+        "callFrame": {
+          "functionName": "visitChild",
+          "scriptId": "5",
+          "url": "",
+          "lineNumber": 328,
+          "columnNumber": 27
+        },
+        "hitCount": 0,
+        "children": [
+          17
+        ]
+      },
+      {
+        "id": 17,
+        "callFrame": {
+          "functionName": "visitNode",
+          "scriptId": "5",
+          "url": "",
+          "lineNumber": 273,
+          "columnNumber": 24
+        },
+        "hitCount": 0,
+        "children": [
+          18
+        ]
+      },
+      {
+        "id": 18,
+        "callFrame": {
+          "functionName": "visitChild",
+          "scriptId": "5",
+          "url": "",
+          "lineNumber": 328,
+          "columnNumber": 27
+        },
+        "hitCount": 0,
+        "children": [
+          19
+        ]
+      },
+      {
+        "id": 19,
+        "callFrame": {
+          "functionName": "visitNode",
+          "scriptId": "5",
+          "url": "",
+          "lineNumber": 273,
+          "columnNumber": 24
+        },
+        "hitCount": 2,
+        "positionTicks": [
+          {
+            "line": 398,
+            "ticks": 1
+          },
+          {
+            "line": 393,
+            "ticks": 1
+          }
+        ]
+      },
+      {
+        "id": 20,
+        "callFrame": {
+          "functionName": "(idle)",
+          "scriptId": "0",
+          "url": "",
+          "lineNumber": -1,
+          "columnNumber": -1
+        },
+        "hitCount": 17
+      },
+      {
+        "id": 21,
+        "callFrame": {
+          "functionName": "",
+          "scriptId": "363",
+          "url": "",
+          "lineNumber": 0,
+          "columnNumber": 1
+        },
+        "hitCount": 1,
+        "children": [
+          22
+        ],
+        "positionTicks": [
+          {
+            "line": 1,
+            "ticks": 1
+          }
+        ]
+      },
+      {
+        "id": 22,
+        "callFrame": {
+          "functionName": "evaluate",
+          "scriptId": "357",
+          "url": "",
+          "lineNumber": 296,
+          "columnNumber": 10
+        },
+        "hitCount": 0,
+        "children": [
+          23
+        ]
+      },
+      {
+        "id": 23,
+        "callFrame": {
+          "functionName": "",
+          "scriptId": "540",
+          "url": "",
+          "lineNumber": 0,
+          "columnNumber": 0
+        },
+        "hitCount": 0,
+        "children": [
+          24
+        ]
+      },
+      {
+        "id": 24,
+        "callFrame": {
+          "functionName": "querySelectorAll",
+          "scriptId": "369",
+          "url": "",
+          "lineNumber": 6754,
+          "columnNumber": 18
+        },
+        "hitCount": 0,
+        "children": [
+          25
+        ]
+      },
+      {
+        "id": 25,
+        "callFrame": {
+          "functionName": "_queryEngineAll",
+          "scriptId": "369",
+          "url": "",
+          "lineNumber": 6802,
+          "columnNumber": 17
+        },
+        "hitCount": 0,
+        "children": [
+          26
+        ]
+      },
+      {
+        "id": 26,
+        "callFrame": {
+          "functionName": "queryAll",
+          "scriptId": "369",
+          "url": "",
+          "lineNumber": 5156,
+          "columnNumber": 14
+        },
+        "hitCount": 0,
+        "children": [
+          27
+        ]
+      },
+      {
+        "id": 27,
+        "callFrame": {
+          "functionName": "queryRole",
+          "scriptId": "369",
+          "url": "",
+          "lineNumber": 5098,
+          "columnNumber": 18
+        },
+        "hitCount": 0,
+        "children": [
+          28
+        ]
+      },
+      {
+        "id": 28,
+        "callFrame": {
+          "functionName": "query",
+          "scriptId": "369",
+          "url": "",
+          "lineNumber": 5140,
+          "columnNumber": 16
+        },
+        "hitCount": 0,
+        "children": [
+          29
+        ]
+      },
+      {
+        "id": 29,
+        "callFrame": {
+          "functionName": "match",
+          "scriptId": "369",
+          "url": "",
+          "lineNumber": 5100,
+          "columnNumber": 16
+        },
+        "hitCount": 0,
+        "children": [
+          30
+        ]
+      },
+      {
+        "id": 30,
+        "callFrame": {
+          "functionName": "isElementHiddenForAria",
+          "scriptId": "369",
+          "url": "",
+          "lineNumber": 3175,
+          "columnNumber": 31
+        },
+        "hitCount": 0,
+        "children": [
+          31
+        ]
+      },
+      {
+        "id": 31,
+        "callFrame": {
+          "functionName": "isElementStyleVisibilityVisible",
+          "scriptId": "369",
+          "url": "",
+          "lineNumber": 2793,
+          "columnNumber": 40
+        },
+        "hitCount": 0,
+        "children": [
+          32
+        ]
+      },
+      {
+        "id": 32,
+        "callFrame": {
+          "functionName": "checkVisibility",
+          "scriptId": "0",
+          "url": "",
+          "lineNumber": -1,
+          "columnNumber": -1
+        },
+        "hitCount": 1,
+        "positionTicks": [
+          {
+            "line": 2794,
+            "ticks": 1
+          }
+        ]
+      },
+      {
+        "id": 33,
+        "callFrame": {
+          "functionName": "",
+          "scriptId": "358",
+          "url": "",
+          "lineNumber": -1,
+          "columnNumber": -1
+        },
+        "hitCount": 0,
+        "children": [
+          34
+        ]
+      },
+      {
+        "id": 34,
+        "callFrame": {
+          "functionName": "captureSnapshot",
+          "scriptId": "5",
+          "url": "",
+          "lineNumber": 260,
+          "columnNumber": 19
+        },
+        "hitCount": 0,
+        "children": [
+          35
+        ]
+      },
+      {
+        "id": 35,
+        "callFrame": {
+          "functionName": "visitNode",
+          "scriptId": "5",
+          "url": "",
+          "lineNumber": 273,
+          "columnNumber": 24
+        },
+        "hitCount": 0,
+        "children": [
+          36
+        ]
+      },
+      {
+        "id": 36,
+        "callFrame": {
+          "functionName": "visitChild",
+          "scriptId": "5",
+          "url": "",
+          "lineNumber": 328,
+          "columnNumber": 27
+        },
+        "hitCount": 0,
+        "children": [
+          37
+        ]
+      },
+      {
+        "id": 37,
+        "callFrame": {
+          "functionName": "visitNode",
+          "scriptId": "5",
+          "url": "",
+          "lineNumber": 273,
+          "columnNumber": 24
+        },
+        "hitCount": 0,
+        "children": [
+          38
+        ]
+      },
+      {
+        "id": 38,
+        "callFrame": {
+          "functionName": "visitChild",
+          "scriptId": "5",
+          "url": "",
+          "lineNumber": 328,
+          "columnNumber": 27
+        },
+        "hitCount": 0,
+        "children": [
+          39
+        ]
+      },
+      {
+        "id": 39,
+        "callFrame": {
+          "functionName": "visitNode",
+          "scriptId": "5",
+          "url": "",
+          "lineNumber": 273,
+          "columnNumber": 24
+        },
+        "hitCount": 0,
+        "children": [
+          40
+        ]
+      },
+      {
+        "id": 40,
+        "callFrame": {
+          "functionName": "visitChild",
+          "scriptId": "5",
+          "url": "",
+          "lineNumber": 328,
+          "columnNumber": 27
+        },
+        "hitCount": 0,
+        "children": [
+          41
+        ]
+      },
+      {
+        "id": 41,
+        "callFrame": {
+          "functionName": "visitNode",
+          "scriptId": "5",
+          "url": "",
+          "lineNumber": 273,
+          "columnNumber": 24
+        },
+        "hitCount": 0,
+        "children": [
+          42
+        ]
+      },
+      {
+        "id": 42,
+        "callFrame": {
+          "functionName": "visitChild",
+          "scriptId": "5",
+          "url": "",
+          "lineNumber": 328,
+          "columnNumber": 27
+        },
+        "hitCount": 0,
+        "children": [
+          43
+        ]
+      },
+      {
+        "id": 43,
+        "callFrame": {
+          "functionName": "visitNode",
+          "scriptId": "5",
+          "url": "",
+          "lineNumber": 273,
+          "columnNumber": 24
+        },
+        "hitCount": 1,
+        "children": [
+          44
+        ],
+        "positionTicks": [
+          {
+            "line": 381,
+            "ticks": 1
+          }
+        ]
+      },
+      {
+        "id": 44,
+        "callFrame": {
+          "functionName": "visitChild",
+          "scriptId": "5",
+          "url": "",
+          "lineNumber": 328,
+          "columnNumber": 27
+        },
+        "hitCount": 0,
+        "children": [
+          45
+        ]
+      },
+      {
+        "id": 45,
+        "callFrame": {
+          "functionName": "visitNode",
+          "scriptId": "5",
+          "url": "",
+          "lineNumber": 273,
+          "columnNumber": 24
+        },
+        "hitCount": 0,
+        "children": [
+          46
+        ]
+      },
+      {
+        "id": 46,
+        "callFrame": {
+          "functionName": "visitChild",
+          "scriptId": "5",
+          "url": "",
+          "lineNumber": 328,
+          "columnNumber": 27
+        },
+        "hitCount": 0,
+        "children": [
+          47
+        ]
+      },
+      {
+        "id": 47,
+        "callFrame": {
+          "functionName": "visitNode",
+          "scriptId": "5",
+          "url": "",
+          "lineNumber": 273,
+          "columnNumber": 24
+        },
+        "hitCount": 0,
+        "children": [
+          48
+        ]
+      },
+      {
+        "id": 48,
+        "callFrame": {
+          "functionName": "visitChild",
+          "scriptId": "5",
+          "url": "",
+          "lineNumber": 328,
+          "columnNumber": 27
+        },
+        "hitCount": 0,
+        "children": [
+          49
+        ]
+      },
+      {
+        "id": 49,
+        "callFrame": {
+          "functionName": "visitNode",
+          "scriptId": "5",
+          "url": "",
+          "lineNumber": 273,
+          "columnNumber": 24
+        },
+        "hitCount": 0,
+        "children": [
+          50
+        ]
+      },
+      {
+        "id": 50,
+        "callFrame": {
+          "functionName": "visitChild",
+          "scriptId": "5",
+          "url": "",
+          "lineNumber": 328,
+          "columnNumber": 27
+        },
+        "hitCount": 0,
+        "children": [
+          51
+        ]
+      },
+      {
+        "id": 51,
+        "callFrame": {
+          "functionName": "visitNode",
+          "scriptId": "5",
+          "url": "",
+          "lineNumber": 273,
+          "columnNumber": 24
+        },
+        "hitCount": 1,
+        "children": [
+          260
+        ],
+        "positionTicks": [
+          {
+            "line": 276,
+            "ticks": 1
+          }
+        ]
+      },
+      {
+        "id": 260,
+        "callFrame": {
+          "functionName": "visitChild",
+          "scriptId": "5",
+          "url": "",
+          "lineNumber": 328,
+          "columnNumber": 27
+        },
+        "hitCount": 0,
+        "children": [
+          261
+        ]
+      },
+      {
+        "id": 261,
+        "callFrame": {
+          "functionName": "visitNode",
+          "scriptId": "5",
+          "url": "",
+          "lineNumber": 273,
+          "columnNumber": 24
+        },
+        "hitCount": 0,
+        "children": [
+          262
+        ]
+      },
+      {
+        "id": 262,
+        "callFrame": {
+          "functionName": "visitChild",
+          "scriptId": "5",
+          "url": "",
+          "lineNumber": 328,
+          "columnNumber": 27
+        },
+        "hitCount": 0,
+        "children": [
+          263
+        ]
+      },
+      {
+        "id": 263,
+        "callFrame": {
+          "functionName": "visitNode",
+          "scriptId": "5",
+          "url": "",
+          "lineNumber": 273,
+          "columnNumber": 24
+        },
+        "hitCount": 0,
+        "children": [
+          264
+        ]
+      },
+      {
+        "id": 264,
+        "callFrame": {
+          "functionName": "visitChild",
+          "scriptId": "5",
+          "url": "",
+          "lineNumber": 328,
+          "columnNumber": 27
+        },
+        "hitCount": 0,
+        "children": [
+          265
+        ]
+      },
+      {
+        "id": 265,
+        "callFrame": {
+          "functionName": "visitNode",
+          "scriptId": "5",
+          "url": "",
+          "lineNumber": 273,
+          "columnNumber": 24
+        },
+        "hitCount": 0,
+        "children": [
+          266
+        ]
+      },
+      {
+        "id": 266,
+        "callFrame": {
+          "functionName": "visitChild",
+          "scriptId": "5",
+          "url": "",
+          "lineNumber": 328,
+          "columnNumber": 27
+        },
+        "hitCount": 0,
+        "children": [
+          267
+        ]
+      },
+      {
+        "id": 267,
+        "callFrame": {
+          "functionName": "visitNode",
+          "scriptId": "5",
+          "url": "",
+          "lineNumber": 273,
+          "columnNumber": 24
+        },
+        "hitCount": 0,
+        "children": [
+          268
+        ]
+      },
+      {
+        "id": 268,
+        "callFrame": {
+          "functionName": "visitChild",
+          "scriptId": "5",
+          "url": "",
+          "lineNumber": 328,
+          "columnNumber": 27
+        },
+        "hitCount": 0,
+        "children": [
+          269
+        ]
+      },
+      {
+        "id": 269,
+        "callFrame": {
+          "functionName": "visitNode",
+          "scriptId": "5",
+          "url": "",
+          "lineNumber": 273,
+          "columnNumber": 24
+        },
+        "hitCount": 0,
+        "children": [
+          270
+        ]
+      },
+      {
+        "id": 270,
+        "callFrame": {
+          "functionName": "visitChild",
+          "scriptId": "5",
+          "url": "",
+          "lineNumber": 328,
+          "columnNumber": 27
+        },
+        "hitCount": 0,
+        "children": [
+          271
+        ]
+      },
+      {
+        "id": 271,
+        "callFrame": {
+          "functionName": "visitNode",
+          "scriptId": "5",
+          "url": "",
+          "lineNumber": 273,
+          "columnNumber": 24
+        },
+        "hitCount": 1,
+        "positionTicks": [
+          {
+            "line": 393,
+            "ticks": 1
+          }
+        ]
+      },
+      {
+        "id": 52,
+        "callFrame": {
+          "functionName": "",
+          "scriptId": "0",
+          "url": "",
+          "lineNumber": -1,
+          "columnNumber": -1
+        },
+        "hitCount": 1
+      },
+      {
+        "id": 53,
+        "callFrame": {
+          "functionName": "dispatchDiscreteEvent",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 5448,
+          "columnNumber": 38
+        },
+        "hitCount": 0,
+        "children": [
+          54
+        ]
+      },
+      {
+        "id": 54,
+        "callFrame": {
+          "functionName": "dispatchEvent",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 5472,
+          "columnNumber": 30
+        },
+        "hitCount": 0,
+        "children": [
+          55
+        ]
+      },
+      {
+        "id": 55,
+        "callFrame": {
+          "functionName": "dispatchEventWithEnableCapturePhaseSelectiveHydrationWithoutDiscreteEventReplay",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 5480,
+          "columnNumber": 96
+        },
+        "hitCount": 0,
+        "children": [
+          56
+        ]
+      },
+      {
+        "id": 56,
+        "callFrame": {
+          "functionName": "dispatchEventForPluginEventSystem",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 7158,
+          "columnNumber": 50
+        },
+        "hitCount": 0,
+        "children": [
+          57,
+          116
+        ]
+      },
+      {
+        "id": 57,
+        "callFrame": {
+          "functionName": "batchedUpdates",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 3578,
+          "columnNumber": 31
+        },
+        "hitCount": 0,
+        "children": [
+          58
+        ]
+      },
+      {
+        "id": 58,
+        "callFrame": {
+          "functionName": "batchedUpdates$1",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 18961,
+          "columnNumber": 33
+        },
+        "hitCount": 0,
+        "children": [
+          59
+        ]
+      },
+      {
+        "id": 59,
+        "callFrame": {
+          "functionName": "processDispatchQueueItemsInOrder",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 7048,
+          "columnNumber": 49
+        },
+        "hitCount": 0,
+        "children": [
+          60
+        ]
+      },
+      {
+        "id": 60,
+        "callFrame": {
+          "functionName": "executeDispatch",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 7042,
+          "columnNumber": 32
+        },
+        "hitCount": 0,
+        "children": [
+          61
+        ]
+      },
+      {
+        "id": 61,
+        "callFrame": {
+          "functionName": "invokeGuardedCallbackAndCatchFirstError",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 3740,
+          "columnNumber": 56
+        },
+        "hitCount": 0,
+        "children": [
+          62
+        ]
+      },
+      {
+        "id": 62,
+        "callFrame": {
+          "functionName": "invokeGuardedCallback",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 3735,
+          "columnNumber": 38
+        },
+        "hitCount": 0,
+        "children": [
+          63
+        ]
+      },
+      {
+        "id": 63,
+        "callFrame": {
+          "functionName": "invokeGuardedCallbackDev",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 3660,
+          "columnNumber": 73
+        },
+        "hitCount": 0,
+        "children": [
+          64
+        ]
+      },
+      {
+        "id": 64,
+        "callFrame": {
+          "functionName": "dispatchEvent",
+          "scriptId": "0",
+          "url": "",
+          "lineNumber": -1,
+          "columnNumber": -1
+        },
+        "hitCount": 0,
+        "children": [
+          65
+        ]
+      },
+      {
+        "id": 65,
+        "callFrame": {
+          "functionName": "callCallback2",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 3676,
+          "columnNumber": 36
+        },
+        "hitCount": 0,
+        "children": [
+          66
+        ]
+      },
+      {
+        "id": 66,
+        "callFrame": {
+          "functionName": "onClick",
+          "scriptId": "693",
+          "url": "http://127.0.0.1:4203/src/ui/automation/agentRun/creative/CreativeSessionCorrection.tsx",
+          "lineNumber": 24,
+          "columnNumber": 149
+        },
+        "hitCount": 0,
+        "children": [
+          67
+        ]
+      },
+      {
+        "id": 67,
+        "callFrame": {
+          "functionName": "contextualAction",
+          "scriptId": "580",
+          "url": "http://127.0.0.1:4203/src/ui/automation/agentRun/creative/CreativeSessionExperience.tsx",
+          "lineNumber": 75,
+          "columnNumber": 27
+        },
+        "hitCount": 0,
+        "children": [
+          68
+        ]
+      },
+      {
+        "id": 68,
+        "callFrame": {
+          "functionName": "emit",
+          "scriptId": "580",
+          "url": "http://127.0.0.1:4203/src/ui/automation/agentRun/creative/CreativeSessionExperience.tsx",
+          "lineNumber": 54,
+          "columnNumber": 15
+        },
+        "hitCount": 0,
+        "children": [
+          69
+        ]
+      },
+      {
+        "id": 69,
+        "callFrame": {
+          "functionName": "dispatchCreativeIntent",
+          "scriptId": "567",
+          "url": "http://127.0.0.1:4203/src/ui/automation/agentRun/AgentRunWorkspace.tsx",
+          "lineNumber": 6032,
+          "columnNumber": 33
+        },
+        "hitCount": 0,
+        "children": [
+          70,
+          74
+        ]
+      },
+      {
+        "id": 70,
+        "callFrame": {
+          "functionName": "getView",
+          "scriptId": "907",
+          "url": "http://127.0.0.1:4203/src/ui/canvas/agent/creativeSessionCanvasHost.ts",
+          "lineNumber": 857,
+          "columnNumber": 18
+        },
+        "hitCount": 0,
+        "children": [
+          71
+        ]
+      },
+      {
+        "id": 71,
+        "callFrame": {
+          "functionName": "baseCurrent",
+          "scriptId": "907",
+          "url": "http://127.0.0.1:4203/src/ui/canvas/agent/creativeSessionCanvasHost.ts",
+          "lineNumber": 410,
+          "columnNumber": 22
+        },
+        "hitCount": 0,
+        "children": [
+          72
+        ]
+      },
+      {
+        "id": 72,
+        "callFrame": {
+          "functionName": "layerResourceWitnessMatches",
+          "scriptId": "68",
+          "url": "http://127.0.0.1:4203/src/engine/Compositor.ts",
+          "lineNumber": 1323,
+          "columnNumber": 29
+        },
+        "hitCount": 0,
+        "children": [
+          73
+        ]
+      },
+      {
+        "id": 73,
+        "callFrame": {
+          "functionName": "getError",
+          "scriptId": "0",
+          "url": "",
+          "lineNumber": -1,
+          "columnNumber": -1
+        },
+        "hitCount": 1,
+        "positionTicks": [
+          {
+            "line": 1327,
+            "ticks": 1
+          }
+        ]
+      },
+      {
+        "id": 74,
+        "callFrame": {
+          "functionName": "dispatch",
+          "scriptId": "907",
+          "url": "http://127.0.0.1:4203/src/ui/canvas/agent/creativeSessionCanvasHost.ts",
+          "lineNumber": 1086,
+          "columnNumber": 18
+        },
+        "hitCount": 0,
+        "children": [
+          75
+        ]
+      },
+      {
+        "id": 75,
+        "callFrame": {
+          "functionName": "request",
+          "scriptId": "582",
+          "url": "http://127.0.0.1:4203/src/automationRuntime/creativeSessionCoordinator.ts",
+          "lineNumber": 81,
+          "columnNumber": 17
+        },
+        "hitCount": 0,
+        "children": [
+          76
+        ]
+      },
+      {
+        "id": 76,
+        "callFrame": {
+          "functionName": "prepare",
+          "scriptId": "907",
+          "url": "http://127.0.0.1:4203/src/ui/canvas/agent/creativeSessionCanvasHost.ts",
+          "lineNumber": 445,
+          "columnNumber": 13
+        },
+        "hitCount": 0,
+        "children": [
+          77
+        ]
+      },
+      {
+        "id": 77,
+        "callFrame": {
+          "functionName": "buildCreativeRegionMaskResourceV1",
+          "scriptId": "923",
+          "url": "http://127.0.0.1:4203/src/lib/automation/agent/creative/regions/regionalMaskResources.ts",
+          "lineNumber": 2,
+          "columnNumber": 49
+        },
+        "hitCount": 1,
+        "positionTicks": [
+          {
+            "line": 3,
+            "ticks": 1
+          }
+        ]
+      },
+      {
+        "id": 116,
+        "callFrame": {
+          "functionName": "getClosestInstanceFromNode",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 8831,
+          "columnNumber": 43
+        },
+        "hitCount": 0
+      },
+      {
+        "id": 78,
+        "callFrame": {
+          "functionName": "coerceRef",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 9916,
+          "columnNumber": 26
+        },
+        "hitCount": 1,
+        "positionTicks": [
+          {
+            "line": 9917,
+            "ticks": 1
+          }
+        ]
+      },
+      {
+        "id": 79,
+        "callFrame": {
+          "functionName": "",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 18674,
+          "columnNumber": 42
+        },
+        "hitCount": 0,
+        "children": [
+          80
+        ]
+      },
+      {
+        "id": 80,
+        "callFrame": {
+          "functionName": "flushSyncCallbacks",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 9153,
+          "columnNumber": 35
+        },
+        "hitCount": 0,
+        "children": [
+          81
+        ]
+      },
+      {
+        "id": 81,
+        "callFrame": {
+          "functionName": "performSyncWorkOnRoot",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 18913,
+          "columnNumber": 38
+        },
+        "hitCount": 0,
+        "children": [
+          82,
+          92
+        ]
+      },
+      {
+        "id": 82,
+        "callFrame": {
+          "functionName": "renderRootSync",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 19145,
+          "columnNumber": 31
+        },
+        "hitCount": 0,
+        "children": [
+          83
+        ]
+      },
+      {
+        "id": 83,
+        "callFrame": {
+          "functionName": "workLoopSync",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 19187,
+          "columnNumber": 29
+        },
+        "hitCount": 0,
+        "children": [
+          84
+        ]
+      },
+      {
+        "id": 84,
+        "callFrame": {
+          "functionName": "performUnitOfWork",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 19244,
+          "columnNumber": 34
+        },
+        "hitCount": 0,
+        "children": [
+          85
+        ]
+      },
+      {
+        "id": 85,
+        "callFrame": {
+          "functionName": "beginWork$1",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 19802,
+          "columnNumber": 32
+        },
+        "hitCount": 0,
+        "children": [
+          86
+        ]
+      },
+      {
+        "id": 86,
+        "callFrame": {
+          "functionName": "beginWork",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 15924,
+          "columnNumber": 26
+        },
+        "hitCount": 0,
+        "children": [
+          87,
+          111
+        ]
+      },
+      {
+        "id": 87,
+        "callFrame": {
+          "functionName": "updateFunctionComponent",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 14600,
+          "columnNumber": 40
+        },
+        "hitCount": 0,
+        "children": [
+          88
+        ]
+      },
+      {
+        "id": 88,
+        "callFrame": {
+          "functionName": "renderWithHooks",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 11575,
+          "columnNumber": 32
+        },
+        "hitCount": 0,
+        "children": [
+          89,
+          91
+        ]
+      },
+      {
+        "id": 89,
+        "callFrame": {
+          "functionName": "AgentRunWorkspace",
+          "scriptId": "567",
+          "url": "http://127.0.0.1:4203/src/ui/automation/agentRun/AgentRunWorkspace.tsx",
+          "lineNumber": 467,
+          "columnNumber": 33
+        },
+        "hitCount": 0,
+        "children": [
+          90
+        ]
+      },
+      {
+        "id": 90,
+        "callFrame": {
+          "functionName": "agentGoalRequiresLocalRegionReview",
+          "scriptId": "584",
+          "url": "http://127.0.0.1:4203/src/lib/automation/agent/agentExecutionPolicy.ts",
+          "lineNumber": 145,
+          "columnNumber": 50
+        },
+        "hitCount": 1,
+        "positionTicks": [
+          {
+            "line": 153,
+            "ticks": 1
+          }
+        ]
+      },
+      {
+        "id": 91,
+        "callFrame": {
+          "functionName": "BudgetMeter",
+          "scriptId": "632",
+          "url": "http://127.0.0.1:4203/src/ui/automation/agentRun/run/AgentRunSettingsDisclosure.tsx",
+          "lineNumber": 28,
+          "columnNumber": 20
+        },
+        "hitCount": 1,
+        "positionTicks": [
+          {
+            "line": 56,
+            "ticks": 1
+          }
+        ]
+      },
+      {
+        "id": 111,
+        "callFrame": {
+          "functionName": "updateForwardRef",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 14346,
+          "columnNumber": 33
+        },
+        "hitCount": 0,
+        "children": [
+          112
+        ]
+      },
+      {
+        "id": 112,
+        "callFrame": {
+          "functionName": "renderWithHooks",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 11575,
+          "columnNumber": 32
+        },
+        "hitCount": 0,
+        "children": [
+          113
+        ]
+      },
+      {
+        "id": 113,
+        "callFrame": {
+          "functionName": "",
+          "scriptId": "324",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-7JWWTOYV.js?v=b968c291",
+          "lineNumber": 204,
+          "columnNumber": 33
+        },
+        "hitCount": 0,
+        "children": [
+          114
+        ]
+      },
+      {
+        "id": 114,
+        "callFrame": {
+          "functionName": "jsxWithValidation",
+          "scriptId": "325",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-S725DACQ.js?v=b968c291",
+          "lineNumber": 808,
+          "columnNumber": 34
+        },
+        "hitCount": 0,
+        "children": [
+          115
+        ]
+      },
+      {
+        "id": 115,
+        "callFrame": {
+          "functionName": "jsxDEV",
+          "scriptId": "325",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-S725DACQ.js?v=b968c291",
+          "lineNumber": 604,
+          "columnNumber": 23
+        },
+        "hitCount": 1,
+        "positionTicks": [
+          {
+            "line": 605,
+            "ticks": 1
+          }
+        ]
+      },
+      {
+        "id": 92,
+        "callFrame": {
+          "functionName": "commitRoot",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 19323,
+          "columnNumber": 27
+        },
+        "hitCount": 0,
+        "children": [
+          93
+        ]
+      },
+      {
+        "id": 93,
+        "callFrame": {
+          "functionName": "commitRootImpl",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 19336,
+          "columnNumber": 31
+        },
+        "hitCount": 0,
+        "children": [
+          94
+        ]
+      },
+      {
+        "id": 94,
+        "callFrame": {
+          "functionName": "flushPassiveEffects",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 19490,
+          "columnNumber": 36
+        },
+        "hitCount": 0,
+        "children": [
+          95
+        ]
+      },
+      {
+        "id": 95,
+        "callFrame": {
+          "functionName": "flushPassiveEffectsImpl",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 19519,
+          "columnNumber": 40
+        },
+        "hitCount": 0,
+        "children": [
+          96
+        ]
+      },
+      {
+        "id": 96,
+        "callFrame": {
+          "functionName": "commitPassiveMountEffects",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 18156,
+          "columnNumber": 42
+        },
+        "hitCount": 0,
+        "children": [
+          97
+        ]
+      },
+      {
+        "id": 97,
+        "callFrame": {
+          "functionName": "commitPassiveMountEffects_begin",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 18160,
+          "columnNumber": 48
+        },
+        "hitCount": 1,
+        "positionTicks": [
+          {
+            "line": 18169,
+            "ticks": 1
+          }
+        ]
+      },
+      {
+        "id": 98,
+        "callFrame": {
+          "functionName": "request",
+          "scriptId": "582",
+          "url": "http://127.0.0.1:4203/src/automationRuntime/creativeSessionCoordinator.ts",
+          "lineNumber": 81,
+          "columnNumber": 17
+        },
+        "hitCount": 0,
+        "children": [
+          99,
+          117
+        ]
+      },
+      {
+        "id": 99,
+        "callFrame": {
+          "functionName": "showCandidate",
+          "scriptId": "907",
+          "url": "http://127.0.0.1:4203/src/ui/canvas/agent/creativeSessionCanvasHost.ts",
+          "lineNumber": 440,
+          "columnNumber": 36
+        },
+        "hitCount": 0,
+        "children": [
+          100
+        ]
+      },
+      {
+        "id": 100,
+        "callFrame": {
+          "functionName": "showCandidate",
+          "scriptId": "907",
+          "url": "http://127.0.0.1:4203/src/ui/canvas/agent/creativeSessionCanvasHost.ts",
+          "lineNumber": 145,
+          "columnNumber": 23
+        },
+        "hitCount": 0,
+        "children": [
+          101,
+          105
+        ]
+      },
+      {
+        "id": 101,
+        "callFrame": {
+          "functionName": "sourceCurrent",
+          "scriptId": "907",
+          "url": "http://127.0.0.1:4203/src/ui/canvas/agent/creativeSessionCanvasHost.ts",
+          "lineNumber": 67,
+          "columnNumber": 24
+        },
+        "hitCount": 0,
+        "children": [
+          102
+        ]
+      },
+      {
+        "id": 102,
+        "callFrame": {
+          "functionName": "sourceResourcesAreCurrent",
+          "scriptId": "907",
+          "url": "http://127.0.0.1:4203/src/ui/canvas/agent/creativeSessionCanvasHost.ts",
+          "lineNumber": 421,
+          "columnNumber": 31
+        },
+        "hitCount": 0,
+        "children": [
+          103
+        ]
+      },
+      {
+        "id": 103,
+        "callFrame": {
+          "functionName": "documentResourceWitnessMatches",
+          "scriptId": "68",
+          "url": "http://127.0.0.1:4203/src/engine/Compositor.ts",
+          "lineNumber": 1359,
+          "columnNumber": 32
+        },
+        "hitCount": 0,
+        "children": [
+          104
+        ]
+      },
+      {
+        "id": 104,
+        "callFrame": {
+          "functionName": "getError",
+          "scriptId": "0",
+          "url": "",
+          "lineNumber": -1,
+          "columnNumber": -1
+        },
+        "hitCount": 1,
+        "positionTicks": [
+          {
+            "line": 1368,
+            "ticks": 1
+          }
+        ]
+      },
+      {
+        "id": 105,
+        "callFrame": {
+          "functionName": "",
+          "scriptId": "35",
+          "url": "http://127.0.0.1:4203/src/ui/canvas/CanvasView.tsx",
+          "lineNumber": 1523,
+          "columnNumber": 48
+        },
+        "hitCount": 0,
+        "children": [
+          106
+        ]
+      },
+      {
+        "id": 106,
+        "callFrame": {
+          "functionName": "createMask",
+          "scriptId": "35",
+          "url": "http://127.0.0.1:4203/src/ui/canvas/CanvasView.tsx",
+          "lineNumber": 1988,
+          "columnNumber": 20
+        },
+        "hitCount": 0,
+        "children": [
+          107
+        ]
+      },
+      {
+        "id": 107,
+        "callFrame": {
+          "functionName": "createMask",
+          "scriptId": "68",
+          "url": "http://127.0.0.1:4203/src/engine/Compositor.ts",
+          "lineNumber": 1401,
+          "columnNumber": 12
+        },
+        "hitCount": 0,
+        "children": [
+          108
+        ]
+      },
+      {
+        "id": 108,
+        "callFrame": {
+          "functionName": "Framebuffer",
+          "scriptId": "266",
+          "url": "http://127.0.0.1:4203/src/engine/gl/framebuffer.ts",
+          "lineNumber": 7,
+          "columnNumber": 13
+        },
+        "hitCount": 0,
+        "children": [
+          109
+        ]
+      },
+      {
+        "id": 109,
+        "callFrame": {
+          "functionName": "attach",
+          "scriptId": "266",
+          "url": "http://127.0.0.1:4203/src/engine/gl/framebuffer.ts",
+          "lineNumber": 63,
+          "columnNumber": 8
+        },
+        "hitCount": 0,
+        "children": [
+          110
+        ]
+      },
+      {
+        "id": 110,
+        "callFrame": {
+          "functionName": "checkFramebufferStatus",
+          "scriptId": "0",
+          "url": "",
+          "lineNumber": -1,
+          "columnNumber": -1
+        },
+        "hitCount": 1,
+        "positionTicks": [
+          {
+            "line": 73,
+            "ticks": 1
+          }
+        ]
+      },
+      {
+        "id": 117,
+        "callFrame": {
+          "functionName": "prove",
+          "scriptId": "907",
+          "url": "http://127.0.0.1:4203/src/ui/canvas/agent/creativeSessionCanvasHost.ts",
+          "lineNumber": 559,
+          "columnNumber": 11
+        },
+        "hitCount": 0,
+        "children": [
+          118,
+          124,
+          131
+        ]
+      },
+      {
+        "id": 118,
+        "callFrame": {
+          "functionName": "displayedCandidateMatchesDocument",
+          "scriptId": "907",
+          "url": "http://127.0.0.1:4203/src/ui/canvas/agent/creativeSessionCanvasHost.ts",
+          "lineNumber": 234,
+          "columnNumber": 37
+        },
+        "hitCount": 0,
+        "children": [
+          119
+        ]
+      },
+      {
+        "id": 119,
+        "callFrame": {
+          "functionName": "displayedCurrent",
+          "scriptId": "907",
+          "url": "http://127.0.0.1:4203/src/ui/canvas/agent/creativeSessionCanvasHost.ts",
+          "lineNumber": 111,
+          "columnNumber": 27
+        },
+        "hitCount": 0,
+        "children": [
+          120
+        ]
+      },
+      {
+        "id": 120,
+        "callFrame": {
+          "functionName": "sourceCurrent",
+          "scriptId": "907",
+          "url": "http://127.0.0.1:4203/src/ui/canvas/agent/creativeSessionCanvasHost.ts",
+          "lineNumber": 67,
+          "columnNumber": 24
+        },
+        "hitCount": 0,
+        "children": [
+          121
+        ]
+      },
+      {
+        "id": 121,
+        "callFrame": {
+          "functionName": "sourceResourcesAreCurrent",
+          "scriptId": "907",
+          "url": "http://127.0.0.1:4203/src/ui/canvas/agent/creativeSessionCanvasHost.ts",
+          "lineNumber": 421,
+          "columnNumber": 31
+        },
+        "hitCount": 0,
+        "children": [
+          122
+        ]
+      },
+      {
+        "id": 122,
+        "callFrame": {
+          "functionName": "documentResourceWitnessMatches",
+          "scriptId": "68",
+          "url": "http://127.0.0.1:4203/src/engine/Compositor.ts",
+          "lineNumber": 1359,
+          "columnNumber": 32
+        },
+        "hitCount": 0,
+        "children": [
+          123
+        ]
+      },
+      {
+        "id": 123,
+        "callFrame": {
+          "functionName": "getError",
+          "scriptId": "0",
+          "url": "",
+          "lineNumber": -1,
+          "columnNumber": -1
+        },
+        "hitCount": 2,
+        "positionTicks": [
+          {
+            "line": 1368,
+            "ticks": 2
+          }
+        ]
+      },
+      {
+        "id": 124,
+        "callFrame": {
+          "functionName": "makeFrame",
+          "scriptId": "907",
+          "url": "http://127.0.0.1:4203/src/ui/canvas/agent/creativeSessionCanvasHost.ts",
+          "lineNumber": 628,
+          "columnNumber": 24
+        },
+        "hitCount": 0,
+        "children": [
+          125
+        ]
+      },
+      {
+        "id": 125,
+        "callFrame": {
+          "functionName": "capture",
+          "scriptId": "907",
+          "url": "http://127.0.0.1:4203/src/ui/canvas/agent/creativeSessionCanvasHost.ts",
+          "lineNumber": 433,
+          "columnNumber": 18
+        },
+        "hitCount": 0,
+        "children": [
+          126
+        ]
+      },
+      {
+        "id": 126,
+        "callFrame": {
+          "functionName": "value",
+          "scriptId": "899",
+          "url": "",
+          "lineNumber": 11,
+          "columnNumber": 24
+        },
+        "hitCount": 0,
+        "children": [
+          127
+        ]
+      },
+      {
+        "id": 127,
+        "callFrame": {
+          "functionName": "captureCreativeNativeSnapshot",
+          "scriptId": "68",
+          "url": "http://127.0.0.1:4203/src/engine/Compositor.ts",
+          "lineNumber": 1299,
+          "columnNumber": 31
+        },
+        "hitCount": 0,
+        "children": [
+          128
+        ]
+      },
+      {
+        "id": 128,
+        "callFrame": {
+          "functionName": "captureRawTextureSnapshot",
+          "scriptId": "244",
+          "url": "http://127.0.0.1:4203/src/engine/gl/rawTextureSnapshot.ts",
+          "lineNumber": 94,
+          "columnNumber": 41
+        },
+        "hitCount": 0,
+        "children": [
+          129
+        ]
+      },
+      {
+        "id": 129,
+        "callFrame": {
+          "functionName": "value",
+          "scriptId": "899",
+          "url": "",
+          "lineNumber": 11,
+          "columnNumber": 24
+        },
+        "hitCount": 0,
+        "children": [
+          130
+        ]
+      },
+      {
+        "id": 130,
+        "callFrame": {
+          "functionName": "readPixels",
+          "scriptId": "0",
+          "url": "",
+          "lineNumber": -1,
+          "columnNumber": -1
+        },
+        "hitCount": 10,
+        "positionTicks": [
+          {
+            "line": 18,
+            "ticks": 10
+          }
+        ]
+      },
+      {
+        "id": 131,
+        "callFrame": {
+          "functionName": "provePreservation",
+          "scriptId": "930",
+          "url": "http://127.0.0.1:4203/src/lib/automation/agent/creative/regions/regionalPreservationCore.ts",
+          "lineNumber": 99,
+          "columnNumber": 21
+        },
+        "hitCount": 15,
+        "children": [
+          132,
+          136,
+          137
+        ],
+        "positionTicks": [
+          {
+            "line": 121,
+            "ticks": 14
+          },
+          {
+            "line": 119,
+            "ticks": 1
+          }
+        ]
+      },
+      {
+        "id": 132,
+        "callFrame": {
+          "functionName": "",
+          "scriptId": "930",
+          "url": "http://127.0.0.1:4203/src/lib/automation/agent/creative/regions/regionalPreservationCore.ts",
+          "lineNumber": 101,
+          "columnNumber": 24
+        },
+        "hitCount": 0,
+        "children": [
+          133
+        ]
+      },
+      {
+        "id": 133,
+        "callFrame": {
+          "functionName": "creativeSourcePixelsAreOpaqueV1",
+          "scriptId": "928",
+          "url": "http://127.0.0.1:4203/src/lib/automation/agent/creative/regions/regionalCandidateAdmission.ts",
+          "lineNumber": 8,
+          "columnNumber": 47
+        },
+        "hitCount": 0,
+        "children": [
+          134
+        ]
+      },
+      {
+        "id": 134,
+        "callFrame": {
+          "functionName": "creativeNativeColorPixelsAreValidV1",
+          "scriptId": "928",
+          "url": "http://127.0.0.1:4203/src/lib/automation/agent/creative/regions/regionalCandidateAdmission.ts",
+          "lineNumber": 1,
+          "columnNumber": 51
+        },
+        "hitCount": 0,
+        "children": [
+          135
+        ]
+      },
+      {
+        "id": 135,
+        "callFrame": {
+          "functionName": "value",
+          "scriptId": "899",
+          "url": "",
+          "lineNumber": 11,
+          "columnNumber": 24
+        },
+        "hitCount": 3,
+        "positionTicks": [
+          {
+            "line": 18,
+            "ticks": 3
+          }
+        ]
+      },
+      {
+        "id": 136,
+        "callFrame": {
+          "functionName": "creativeAcceptedRegionIsValidV1",
+          "scriptId": "921",
+          "url": "http://127.0.0.1:4203/src/lib/automation/agent/creative/regions/reviewedRegion.ts",
+          "lineNumber": 4,
+          "columnNumber": 47
+        },
+        "hitCount": 0
+      },
+      {
+        "id": 137,
+        "callFrame": {
+          "functionName": "evaluateCreativePreservationProfileV1",
+          "scriptId": "930",
+          "url": "http://127.0.0.1:4203/src/lib/automation/agent/creative/regions/regionalPreservationCore.ts",
+          "lineNumber": 28,
+          "columnNumber": 53
+        },
+        "hitCount": 0,
+        "children": [
+          138,
+          140,
+          145
+        ]
+      },
+      {
+        "id": 138,
+        "callFrame": {
+          "functionName": "evidenceMatchesBinding",
+          "scriptId": "930",
+          "url": "http://127.0.0.1:4203/src/lib/automation/agent/creative/regions/regionalPreservationCore.ts",
+          "lineNumber": 10,
+          "columnNumber": 31
+        },
+        "hitCount": 0,
+        "children": [
+          139
+        ]
+      },
+      {
+        "id": 139,
+        "callFrame": {
+          "functionName": "creativeAcceptedRegionIsValidV1",
+          "scriptId": "921",
+          "url": "http://127.0.0.1:4203/src/lib/automation/agent/creative/regions/reviewedRegion.ts",
+          "lineNumber": 4,
+          "columnNumber": 47
+        },
+        "hitCount": 0
+      },
+      {
+        "id": 140,
+        "callFrame": {
+          "functionName": "",
+          "scriptId": "930",
+          "url": "http://127.0.0.1:4203/src/lib/automation/agent/creative/regions/regionalPreservationCore.ts",
+          "lineNumber": 34,
+          "columnNumber": 22
+        },
+        "hitCount": 0,
+        "children": [
+          141
+        ]
+      },
+      {
+        "id": 141,
+        "callFrame": {
+          "functionName": "creativeSourcePixelsAreOpaqueV1",
+          "scriptId": "928",
+          "url": "http://127.0.0.1:4203/src/lib/automation/agent/creative/regions/regionalCandidateAdmission.ts",
+          "lineNumber": 8,
+          "columnNumber": 47
+        },
+        "hitCount": 0,
+        "children": [
+          142
+        ]
+      },
+      {
+        "id": 142,
+        "callFrame": {
+          "functionName": "creativeNativeColorPixelsAreValidV1",
+          "scriptId": "928",
+          "url": "http://127.0.0.1:4203/src/lib/automation/agent/creative/regions/regionalCandidateAdmission.ts",
+          "lineNumber": 1,
+          "columnNumber": 51
+        },
+        "hitCount": 0,
+        "children": [
+          143
+        ]
+      },
+      {
+        "id": 143,
+        "callFrame": {
+          "functionName": "value",
+          "scriptId": "899",
+          "url": "",
+          "lineNumber": 11,
+          "columnNumber": 24
+        },
+        "hitCount": 5,
+        "positionTicks": [
+          {
+            "line": 18,
+            "ticks": 5
+          }
+        ]
+      },
+      {
+        "id": 145,
+        "callFrame": {
+          "functionName": "",
+          "scriptId": "930",
+          "url": "http://127.0.0.1:4203/src/lib/automation/agent/creative/regions/regionalPreservationCore.ts",
+          "lineNumber": 35,
+          "columnNumber": 20
+        },
+        "hitCount": 0,
+        "children": [
+          146
+        ]
+      },
+      {
+        "id": 146,
+        "callFrame": {
+          "functionName": "value",
+          "scriptId": "899",
+          "url": "",
+          "lineNumber": 11,
+          "columnNumber": 24
+        },
+        "hitCount": 4,
+        "children": [
+          147
+        ],
+        "positionTicks": [
+          {
+            "line": 18,
+            "ticks": 4
+          }
+        ]
+      },
+      {
+        "id": 147,
+        "callFrame": {
+          "functionName": "",
+          "scriptId": "930",
+          "url": "http://127.0.0.1:4203/src/lib/automation/agent/creative/regions/regionalPreservationCore.ts",
+          "lineNumber": 35,
+          "columnNumber": 100
+        },
+        "hitCount": 1,
+        "positionTicks": [
+          {
+            "line": 36,
+            "ticks": 1
+          }
+        ]
+      },
+      {
+        "id": 144,
+        "callFrame": {
+          "functionName": "(garbage collector)",
+          "scriptId": "0",
+          "url": "",
+          "lineNumber": -1,
+          "columnNumber": -1
+        },
+        "hitCount": 2
+      },
+      {
+        "id": 148,
+        "callFrame": {
+          "functionName": "performWorkUntilDeadline",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 376,
+          "columnNumber": 47
+        },
+        "hitCount": 0,
+        "children": [
+          149
+        ]
+      },
+      {
+        "id": 149,
+        "callFrame": {
+          "functionName": "flushWork",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 154,
+          "columnNumber": 26
+        },
+        "hitCount": 0,
+        "children": [
+          150
+        ]
+      },
+      {
+        "id": 150,
+        "callFrame": {
+          "functionName": "workLoop",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 183,
+          "columnNumber": 25
+        },
+        "hitCount": 0,
+        "children": [
+          151
+        ]
+      },
+      {
+        "id": 151,
+        "callFrame": {
+          "functionName": "performConcurrentWorkOnRoot",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 18706,
+          "columnNumber": 44
+        },
+        "hitCount": 0,
+        "children": [
+          152,
+          175
+        ]
+      },
+      {
+        "id": 152,
+        "callFrame": {
+          "functionName": "renderRootSync",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 19145,
+          "columnNumber": 31
+        },
+        "hitCount": 0,
+        "children": [
+          153
+        ]
+      },
+      {
+        "id": 153,
+        "callFrame": {
+          "functionName": "workLoopSync",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 19187,
+          "columnNumber": 29
+        },
+        "hitCount": 0,
+        "children": [
+          154
+        ]
+      },
+      {
+        "id": 154,
+        "callFrame": {
+          "functionName": "performUnitOfWork",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 19244,
+          "columnNumber": 34
+        },
+        "hitCount": 0,
+        "children": [
+          155
+        ]
+      },
+      {
+        "id": 155,
+        "callFrame": {
+          "functionName": "beginWork$1",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 19802,
+          "columnNumber": 32
+        },
+        "hitCount": 0,
+        "children": [
+          156
+        ]
+      },
+      {
+        "id": 156,
+        "callFrame": {
+          "functionName": "beginWork",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 15924,
+          "columnNumber": 26
+        },
+        "hitCount": 0,
+        "children": [
+          157
+        ]
+      },
+      {
+        "id": 157,
+        "callFrame": {
+          "functionName": "updateFunctionComponent",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 14600,
+          "columnNumber": 40
+        },
+        "hitCount": 0,
+        "children": [
+          158
+        ]
+      },
+      {
+        "id": 158,
+        "callFrame": {
+          "functionName": "renderWithHooks",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 11575,
+          "columnNumber": 32
+        },
+        "hitCount": 1,
+        "children": [
+          159
+        ],
+        "positionTicks": [
+          {
+            "line": 11576,
+            "ticks": 1
+          }
+        ]
+      },
+      {
+        "id": 159,
+        "callFrame": {
+          "functionName": "AgentRunWorkspace",
+          "scriptId": "567",
+          "url": "http://127.0.0.1:4203/src/ui/automation/agentRun/AgentRunWorkspace.tsx",
+          "lineNumber": 467,
+          "columnNumber": 33
+        },
+        "hitCount": 0,
+        "children": [
+          160,
+          168
+        ]
+      },
+      {
+        "id": 160,
+        "callFrame": {
+          "functionName": "getView",
+          "scriptId": "907",
+          "url": "http://127.0.0.1:4203/src/ui/canvas/agent/creativeSessionCanvasHost.ts",
+          "lineNumber": 857,
+          "columnNumber": 18
+        },
+        "hitCount": 0,
+        "children": [
+          161
+        ]
+      },
+      {
+        "id": 161,
+        "callFrame": {
+          "functionName": "getView",
+          "scriptId": "582",
+          "url": "http://127.0.0.1:4203/src/automationRuntime/creativeSessionCoordinator.ts",
+          "lineNumber": 38,
+          "columnNumber": 18
+        },
+        "hitCount": 0,
+        "children": [
+          162
+        ]
+      },
+      {
+        "id": 162,
+        "callFrame": {
+          "functionName": "currentFrame",
+          "scriptId": "582",
+          "url": "http://127.0.0.1:4203/src/automationRuntime/creativeSessionCoordinator.ts",
+          "lineNumber": 37,
+          "columnNumber": 23
+        },
+        "hitCount": 0,
+        "children": [
+          163
+        ]
+      },
+      {
+        "id": 163,
+        "callFrame": {
+          "functionName": "displayedCurrent",
+          "scriptId": "907",
+          "url": "http://127.0.0.1:4203/src/ui/canvas/agent/creativeSessionCanvasHost.ts",
+          "lineNumber": 111,
+          "columnNumber": 27
+        },
+        "hitCount": 0,
+        "children": [
+          164
+        ]
+      },
+      {
+        "id": 164,
+        "callFrame": {
+          "functionName": "sourceCurrent",
+          "scriptId": "907",
+          "url": "http://127.0.0.1:4203/src/ui/canvas/agent/creativeSessionCanvasHost.ts",
+          "lineNumber": 67,
+          "columnNumber": 24
+        },
+        "hitCount": 0,
+        "children": [
+          165
+        ]
+      },
+      {
+        "id": 165,
+        "callFrame": {
+          "functionName": "sourceResourcesAreCurrent",
+          "scriptId": "907",
+          "url": "http://127.0.0.1:4203/src/ui/canvas/agent/creativeSessionCanvasHost.ts",
+          "lineNumber": 421,
+          "columnNumber": 31
+        },
+        "hitCount": 0,
+        "children": [
+          166
+        ]
+      },
+      {
+        "id": 166,
+        "callFrame": {
+          "functionName": "documentResourceWitnessMatches",
+          "scriptId": "68",
+          "url": "http://127.0.0.1:4203/src/engine/Compositor.ts",
+          "lineNumber": 1359,
+          "columnNumber": 32
+        },
+        "hitCount": 0,
+        "children": [
+          167
+        ]
+      },
+      {
+        "id": 167,
+        "callFrame": {
+          "functionName": "getError",
+          "scriptId": "0",
+          "url": "",
+          "lineNumber": -1,
+          "columnNumber": -1
+        },
+        "hitCount": 1,
+        "positionTicks": [
+          {
+            "line": 1368,
+            "ticks": 1
+          }
+        ]
+      },
+      {
+        "id": 168,
+        "callFrame": {
+          "functionName": "getContext",
+          "scriptId": "907",
+          "url": "http://127.0.0.1:4203/src/ui/canvas/agent/creativeSessionCanvasHost.ts",
+          "lineNumber": 877,
+          "columnNumber": 14
+        },
+        "hitCount": 0,
+        "children": [
+          169
+        ]
+      },
+      {
+        "id": 169,
+        "callFrame": {
+          "functionName": "displayedCandidateMatchesDocument",
+          "scriptId": "907",
+          "url": "http://127.0.0.1:4203/src/ui/canvas/agent/creativeSessionCanvasHost.ts",
+          "lineNumber": 234,
+          "columnNumber": 37
+        },
+        "hitCount": 0,
+        "children": [
+          170
+        ]
+      },
+      {
+        "id": 170,
+        "callFrame": {
+          "functionName": "displayedCurrent",
+          "scriptId": "907",
+          "url": "http://127.0.0.1:4203/src/ui/canvas/agent/creativeSessionCanvasHost.ts",
+          "lineNumber": 111,
+          "columnNumber": 27
+        },
+        "hitCount": 0,
+        "children": [
+          171
+        ]
+      },
+      {
+        "id": 171,
+        "callFrame": {
+          "functionName": "sourceCurrent",
+          "scriptId": "907",
+          "url": "http://127.0.0.1:4203/src/ui/canvas/agent/creativeSessionCanvasHost.ts",
+          "lineNumber": 67,
+          "columnNumber": 24
+        },
+        "hitCount": 0,
+        "children": [
+          172
+        ]
+      },
+      {
+        "id": 172,
+        "callFrame": {
+          "functionName": "sourceResourcesAreCurrent",
+          "scriptId": "907",
+          "url": "http://127.0.0.1:4203/src/ui/canvas/agent/creativeSessionCanvasHost.ts",
+          "lineNumber": 421,
+          "columnNumber": 31
+        },
+        "hitCount": 0,
+        "children": [
+          173
+        ]
+      },
+      {
+        "id": 173,
+        "callFrame": {
+          "functionName": "documentResourceWitnessMatches",
+          "scriptId": "68",
+          "url": "http://127.0.0.1:4203/src/engine/Compositor.ts",
+          "lineNumber": 1359,
+          "columnNumber": 32
+        },
+        "hitCount": 0,
+        "children": [
+          174
+        ]
+      },
+      {
+        "id": 174,
+        "callFrame": {
+          "functionName": "getError",
+          "scriptId": "0",
+          "url": "",
+          "lineNumber": -1,
+          "columnNumber": -1
+        },
+        "hitCount": 1,
+        "positionTicks": [
+          {
+            "line": 1368,
+            "ticks": 1
+          }
+        ]
+      },
+      {
+        "id": 175,
+        "callFrame": {
+          "functionName": "finishConcurrentRender",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 18802,
+          "columnNumber": 39
+        },
+        "hitCount": 0,
+        "children": [
+          176
+        ]
+      },
+      {
+        "id": 176,
+        "callFrame": {
+          "functionName": "commitRoot",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 19323,
+          "columnNumber": 27
+        },
+        "hitCount": 0,
+        "children": [
+          177
+        ]
+      },
+      {
+        "id": 177,
+        "callFrame": {
+          "functionName": "commitRootImpl",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 19336,
+          "columnNumber": 31
+        },
+        "hitCount": 0,
+        "children": [
+          178
+        ]
+      },
+      {
+        "id": 178,
+        "callFrame": {
+          "functionName": "commitMutationEffects",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 17708,
+          "columnNumber": 38
+        },
+        "hitCount": 0,
+        "children": [
+          179
+        ]
+      },
+      {
+        "id": 179,
+        "callFrame": {
+          "functionName": "commitMutationEffectsOnFiber",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 17740,
+          "columnNumber": 45
+        },
+        "hitCount": 0,
+        "children": [
+          180
+        ]
+      },
+      {
+        "id": 180,
+        "callFrame": {
+          "functionName": "recursivelyTraverseMutationEffects",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 17717,
+          "columnNumber": 51
+        },
+        "hitCount": 0,
+        "children": [
+          181
+        ]
+      },
+      {
+        "id": 181,
+        "callFrame": {
+          "functionName": "commitMutationEffectsOnFiber",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 17740,
+          "columnNumber": 45
+        },
+        "hitCount": 0,
+        "children": [
+          182
+        ]
+      },
+      {
+        "id": 182,
+        "callFrame": {
+          "functionName": "recursivelyTraverseMutationEffects",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 17717,
+          "columnNumber": 51
+        },
+        "hitCount": 0,
+        "children": [
+          183
+        ]
+      },
+      {
+        "id": 183,
+        "callFrame": {
+          "functionName": "commitMutationEffectsOnFiber",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 17740,
+          "columnNumber": 45
+        },
+        "hitCount": 0,
+        "children": [
+          184
+        ]
+      },
+      {
+        "id": 184,
+        "callFrame": {
+          "functionName": "recursivelyTraverseMutationEffects",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 17717,
+          "columnNumber": 51
+        },
+        "hitCount": 0,
+        "children": [
+          185
+        ]
+      },
+      {
+        "id": 185,
+        "callFrame": {
+          "functionName": "commitMutationEffectsOnFiber",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 17740,
+          "columnNumber": 45
+        },
+        "hitCount": 0,
+        "children": [
+          186
+        ]
+      },
+      {
+        "id": 186,
+        "callFrame": {
+          "functionName": "recursivelyTraverseMutationEffects",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 17717,
+          "columnNumber": 51
+        },
+        "hitCount": 0,
+        "children": [
+          187
+        ]
+      },
+      {
+        "id": 187,
+        "callFrame": {
+          "functionName": "commitMutationEffectsOnFiber",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 17740,
+          "columnNumber": 45
+        },
+        "hitCount": 0,
+        "children": [
+          188
+        ]
+      },
+      {
+        "id": 188,
+        "callFrame": {
+          "functionName": "recursivelyTraverseMutationEffects",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 17717,
+          "columnNumber": 51
+        },
+        "hitCount": 0,
+        "children": [
+          189
+        ]
+      },
+      {
+        "id": 189,
+        "callFrame": {
+          "functionName": "commitMutationEffectsOnFiber",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 17740,
+          "columnNumber": 45
+        },
+        "hitCount": 0,
+        "children": [
+          190
+        ]
+      },
+      {
+        "id": 190,
+        "callFrame": {
+          "functionName": "recursivelyTraverseMutationEffects",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 17717,
+          "columnNumber": 51
+        },
+        "hitCount": 0,
+        "children": [
+          191
+        ]
+      },
+      {
+        "id": 191,
+        "callFrame": {
+          "functionName": "commitMutationEffectsOnFiber",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 17740,
+          "columnNumber": 45
+        },
+        "hitCount": 0,
+        "children": [
+          192
+        ]
+      },
+      {
+        "id": 192,
+        "callFrame": {
+          "functionName": "recursivelyTraverseMutationEffects",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 17717,
+          "columnNumber": 51
+        },
+        "hitCount": 0,
+        "children": [
+          193
+        ]
+      },
+      {
+        "id": 193,
+        "callFrame": {
+          "functionName": "commitMutationEffectsOnFiber",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 17740,
+          "columnNumber": 45
+        },
+        "hitCount": 0,
+        "children": [
+          194
+        ]
+      },
+      {
+        "id": 194,
+        "callFrame": {
+          "functionName": "recursivelyTraverseMutationEffects",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 17717,
+          "columnNumber": 51
+        },
+        "hitCount": 0,
+        "children": [
+          195
+        ]
+      },
+      {
+        "id": 195,
+        "callFrame": {
+          "functionName": "commitMutationEffectsOnFiber",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 17740,
+          "columnNumber": 45
+        },
+        "hitCount": 0,
+        "children": [
+          196
+        ]
+      },
+      {
+        "id": 196,
+        "callFrame": {
+          "functionName": "recursivelyTraverseMutationEffects",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 17717,
+          "columnNumber": 51
+        },
+        "hitCount": 0,
+        "children": [
+          197
+        ]
+      },
+      {
+        "id": 197,
+        "callFrame": {
+          "functionName": "commitMutationEffectsOnFiber",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 17740,
+          "columnNumber": 45
+        },
+        "hitCount": 0,
+        "children": [
+          198
+        ]
+      },
+      {
+        "id": 198,
+        "callFrame": {
+          "functionName": "recursivelyTraverseMutationEffects",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 17717,
+          "columnNumber": 51
+        },
+        "hitCount": 0,
+        "children": [
+          199
+        ]
+      },
+      {
+        "id": 199,
+        "callFrame": {
+          "functionName": "commitMutationEffectsOnFiber",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 17740,
+          "columnNumber": 45
+        },
+        "hitCount": 0,
+        "children": [
+          200
+        ]
+      },
+      {
+        "id": 200,
+        "callFrame": {
+          "functionName": "recursivelyTraverseMutationEffects",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 17717,
+          "columnNumber": 51
+        },
+        "hitCount": 0,
+        "children": [
+          201
+        ]
+      },
+      {
+        "id": 201,
+        "callFrame": {
+          "functionName": "commitMutationEffectsOnFiber",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 17740,
+          "columnNumber": 45
+        },
+        "hitCount": 0,
+        "children": [
+          202
+        ]
+      },
+      {
+        "id": 202,
+        "callFrame": {
+          "functionName": "recursivelyTraverseMutationEffects",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 17717,
+          "columnNumber": 51
+        },
+        "hitCount": 0,
+        "children": [
+          203
+        ]
+      },
+      {
+        "id": 203,
+        "callFrame": {
+          "functionName": "commitMutationEffectsOnFiber",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 17740,
+          "columnNumber": 45
+        },
+        "hitCount": 0,
+        "children": [
+          204
+        ]
+      },
+      {
+        "id": 204,
+        "callFrame": {
+          "functionName": "recursivelyTraverseMutationEffects",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 17717,
+          "columnNumber": 51
+        },
+        "hitCount": 0,
+        "children": [
+          205
+        ]
+      },
+      {
+        "id": 205,
+        "callFrame": {
+          "functionName": "commitMutationEffectsOnFiber",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 17740,
+          "columnNumber": 45
+        },
+        "hitCount": 0,
+        "children": [
+          206
+        ]
+      },
+      {
+        "id": 206,
+        "callFrame": {
+          "functionName": "recursivelyTraverseMutationEffects",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 17717,
+          "columnNumber": 51
+        },
+        "hitCount": 0,
+        "children": [
+          207
+        ]
+      },
+      {
+        "id": 207,
+        "callFrame": {
+          "functionName": "commitMutationEffectsOnFiber",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 17740,
+          "columnNumber": 45
+        },
+        "hitCount": 0,
+        "children": [
+          208
+        ]
+      },
+      {
+        "id": 208,
+        "callFrame": {
+          "functionName": "recursivelyTraverseMutationEffects",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 17717,
+          "columnNumber": 51
+        },
+        "hitCount": 0,
+        "children": [
+          209
+        ]
+      },
+      {
+        "id": 209,
+        "callFrame": {
+          "functionName": "commitMutationEffectsOnFiber",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 17740,
+          "columnNumber": 45
+        },
+        "hitCount": 0,
+        "children": [
+          210
+        ]
+      },
+      {
+        "id": 210,
+        "callFrame": {
+          "functionName": "recursivelyTraverseMutationEffects",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 17717,
+          "columnNumber": 51
+        },
+        "hitCount": 0,
+        "children": [
+          211
+        ]
+      },
+      {
+        "id": 211,
+        "callFrame": {
+          "functionName": "commitMutationEffectsOnFiber",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 17740,
+          "columnNumber": 45
+        },
+        "hitCount": 0,
+        "children": [
+          212
+        ]
+      },
+      {
+        "id": 212,
+        "callFrame": {
+          "functionName": "recursivelyTraverseMutationEffects",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 17717,
+          "columnNumber": 51
+        },
+        "hitCount": 0,
+        "children": [
+          213
+        ]
+      },
+      {
+        "id": 213,
+        "callFrame": {
+          "functionName": "commitMutationEffectsOnFiber",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 17740,
+          "columnNumber": 45
+        },
+        "hitCount": 0,
+        "children": [
+          214
+        ]
+      },
+      {
+        "id": 214,
+        "callFrame": {
+          "functionName": "recursivelyTraverseMutationEffects",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 17717,
+          "columnNumber": 51
+        },
+        "hitCount": 0,
+        "children": [
+          215
+        ]
+      },
+      {
+        "id": 215,
+        "callFrame": {
+          "functionName": "commitMutationEffectsOnFiber",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 17740,
+          "columnNumber": 45
+        },
+        "hitCount": 0,
+        "children": [
+          216
+        ]
+      },
+      {
+        "id": 216,
+        "callFrame": {
+          "functionName": "recursivelyTraverseMutationEffects",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 17717,
+          "columnNumber": 51
+        },
+        "hitCount": 0,
+        "children": [
+          217
+        ]
+      },
+      {
+        "id": 217,
+        "callFrame": {
+          "functionName": "commitMutationEffectsOnFiber",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 17740,
+          "columnNumber": 45
+        },
+        "hitCount": 0,
+        "children": [
+          218
+        ]
+      },
+      {
+        "id": 218,
+        "callFrame": {
+          "functionName": "recursivelyTraverseMutationEffects",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 17717,
+          "columnNumber": 51
+        },
+        "hitCount": 0,
+        "children": [
+          219
+        ]
+      },
+      {
+        "id": 219,
+        "callFrame": {
+          "functionName": "commitMutationEffectsOnFiber",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 17740,
+          "columnNumber": 45
+        },
+        "hitCount": 0,
+        "children": [
+          220
+        ]
+      },
+      {
+        "id": 220,
+        "callFrame": {
+          "functionName": "recursivelyTraverseMutationEffects",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 17717,
+          "columnNumber": 51
+        },
+        "hitCount": 0,
+        "children": [
+          221
+        ]
+      },
+      {
+        "id": 221,
+        "callFrame": {
+          "functionName": "commitMutationEffectsOnFiber",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 17740,
+          "columnNumber": 45
+        },
+        "hitCount": 0,
+        "children": [
+          222
+        ]
+      },
+      {
+        "id": 222,
+        "callFrame": {
+          "functionName": "recursivelyTraverseMutationEffects",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 17717,
+          "columnNumber": 51
+        },
+        "hitCount": 0,
+        "children": [
+          223
+        ]
+      },
+      {
+        "id": 223,
+        "callFrame": {
+          "functionName": "commitMutationEffectsOnFiber",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 17740,
+          "columnNumber": 45
+        },
+        "hitCount": 0,
+        "children": [
+          224
+        ]
+      },
+      {
+        "id": 224,
+        "callFrame": {
+          "functionName": "recursivelyTraverseMutationEffects",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 17717,
+          "columnNumber": 51
+        },
+        "hitCount": 0,
+        "children": [
+          225
+        ]
+      },
+      {
+        "id": 225,
+        "callFrame": {
+          "functionName": "commitMutationEffectsOnFiber",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 17740,
+          "columnNumber": 45
+        },
+        "hitCount": 0,
+        "children": [
+          226
+        ]
+      },
+      {
+        "id": 226,
+        "callFrame": {
+          "functionName": "recursivelyTraverseMutationEffects",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 17717,
+          "columnNumber": 51
+        },
+        "hitCount": 0,
+        "children": [
+          227
+        ]
+      },
+      {
+        "id": 227,
+        "callFrame": {
+          "functionName": "commitMutationEffectsOnFiber",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 17740,
+          "columnNumber": 45
+        },
+        "hitCount": 0,
+        "children": [
+          228
+        ]
+      },
+      {
+        "id": 228,
+        "callFrame": {
+          "functionName": "recursivelyTraverseMutationEffects",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 17717,
+          "columnNumber": 51
+        },
+        "hitCount": 0,
+        "children": [
+          229
+        ]
+      },
+      {
+        "id": 229,
+        "callFrame": {
+          "functionName": "commitMutationEffectsOnFiber",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 17740,
+          "columnNumber": 45
+        },
+        "hitCount": 0,
+        "children": [
+          230
+        ]
+      },
+      {
+        "id": 230,
+        "callFrame": {
+          "functionName": "recursivelyTraverseMutationEffects",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 17717,
+          "columnNumber": 51
+        },
+        "hitCount": 0,
+        "children": [
+          231
+        ]
+      },
+      {
+        "id": 231,
+        "callFrame": {
+          "functionName": "commitMutationEffectsOnFiber",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 17740,
+          "columnNumber": 45
+        },
+        "hitCount": 0,
+        "children": [
+          232
+        ]
+      },
+      {
+        "id": 232,
+        "callFrame": {
+          "functionName": "recursivelyTraverseMutationEffects",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 17717,
+          "columnNumber": 51
+        },
+        "hitCount": 0,
+        "children": [
+          233
+        ]
+      },
+      {
+        "id": 233,
+        "callFrame": {
+          "functionName": "commitMutationEffectsOnFiber",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 17740,
+          "columnNumber": 45
+        },
+        "hitCount": 0,
+        "children": [
+          234
+        ]
+      },
+      {
+        "id": 234,
+        "callFrame": {
+          "functionName": "recursivelyTraverseMutationEffects",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 17717,
+          "columnNumber": 51
+        },
+        "hitCount": 0,
+        "children": [
+          235
+        ]
+      },
+      {
+        "id": 235,
+        "callFrame": {
+          "functionName": "commitMutationEffectsOnFiber",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 17740,
+          "columnNumber": 45
+        },
+        "hitCount": 0,
+        "children": [
+          236
+        ]
+      },
+      {
+        "id": 236,
+        "callFrame": {
+          "functionName": "recursivelyTraverseMutationEffects",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 17717,
+          "columnNumber": 51
+        },
+        "hitCount": 0,
+        "children": [
+          237
+        ]
+      },
+      {
+        "id": 237,
+        "callFrame": {
+          "functionName": "commitMutationEffectsOnFiber",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 17740,
+          "columnNumber": 45
+        },
+        "hitCount": 0,
+        "children": [
+          238
+        ]
+      },
+      {
+        "id": 238,
+        "callFrame": {
+          "functionName": "recursivelyTraverseMutationEffects",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 17717,
+          "columnNumber": 51
+        },
+        "hitCount": 0,
+        "children": [
+          239
+        ]
+      },
+      {
+        "id": 239,
+        "callFrame": {
+          "functionName": "commitMutationEffectsOnFiber",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 17740,
+          "columnNumber": 45
+        },
+        "hitCount": 0,
+        "children": [
+          240
+        ]
+      },
+      {
+        "id": 240,
+        "callFrame": {
+          "functionName": "recursivelyTraverseMutationEffects",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 17717,
+          "columnNumber": 51
+        },
+        "hitCount": 0,
+        "children": [
+          241
+        ]
+      },
+      {
+        "id": 241,
+        "callFrame": {
+          "functionName": "commitMutationEffectsOnFiber",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 17740,
+          "columnNumber": 45
+        },
+        "hitCount": 0,
+        "children": [
+          242
+        ]
+      },
+      {
+        "id": 242,
+        "callFrame": {
+          "functionName": "recursivelyTraverseMutationEffects",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 17717,
+          "columnNumber": 51
+        },
+        "hitCount": 0,
+        "children": [
+          243
+        ]
+      },
+      {
+        "id": 243,
+        "callFrame": {
+          "functionName": "commitMutationEffectsOnFiber",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 17740,
+          "columnNumber": 45
+        },
+        "hitCount": 0,
+        "children": [
+          244
+        ]
+      },
+      {
+        "id": 244,
+        "callFrame": {
+          "functionName": "recursivelyTraverseMutationEffects",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 17717,
+          "columnNumber": 51
+        },
+        "hitCount": 0,
+        "children": [
+          245
+        ]
+      },
+      {
+        "id": 245,
+        "callFrame": {
+          "functionName": "commitMutationEffectsOnFiber",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 17740,
+          "columnNumber": 45
+        },
+        "hitCount": 0,
+        "children": [
+          246
+        ]
+      },
+      {
+        "id": 246,
+        "callFrame": {
+          "functionName": "recursivelyTraverseMutationEffects",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 17717,
+          "columnNumber": 51
+        },
+        "hitCount": 0,
+        "children": [
+          247
+        ]
+      },
+      {
+        "id": 247,
+        "callFrame": {
+          "functionName": "commitMutationEffectsOnFiber",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 17740,
+          "columnNumber": 45
+        },
+        "hitCount": 0,
+        "children": [
+          248
+        ]
+      },
+      {
+        "id": 248,
+        "callFrame": {
+          "functionName": "recursivelyTraverseMutationEffects",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 17717,
+          "columnNumber": 51
+        },
+        "hitCount": 0,
+        "children": [
+          249
+        ]
+      },
+      {
+        "id": 249,
+        "callFrame": {
+          "functionName": "commitMutationEffectsOnFiber",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 17740,
+          "columnNumber": 45
+        },
+        "hitCount": 0,
+        "children": [
+          250
+        ]
+      },
+      {
+        "id": 250,
+        "callFrame": {
+          "functionName": "recursivelyTraverseMutationEffects",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 17717,
+          "columnNumber": 51
+        },
+        "hitCount": 0,
+        "children": [
+          251
+        ]
+      },
+      {
+        "id": 251,
+        "callFrame": {
+          "functionName": "commitMutationEffectsOnFiber",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 17740,
+          "columnNumber": 45
+        },
+        "hitCount": 0,
+        "children": [
+          252
+        ]
+      },
+      {
+        "id": 252,
+        "callFrame": {
+          "functionName": "recursivelyTraverseMutationEffects",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 17717,
+          "columnNumber": 51
+        },
+        "hitCount": 0,
+        "children": [
+          253
+        ]
+      },
+      {
+        "id": 253,
+        "callFrame": {
+          "functionName": "commitMutationEffectsOnFiber",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 17740,
+          "columnNumber": 45
+        },
+        "hitCount": 0,
+        "children": [
+          254
+        ]
+      },
+      {
+        "id": 254,
+        "callFrame": {
+          "functionName": "commitUpdate",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 8464,
+          "columnNumber": 29
+        },
+        "hitCount": 0,
+        "children": [
+          255
+        ]
+      },
+      {
+        "id": 255,
+        "callFrame": {
+          "functionName": "updateProperties",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 7784,
+          "columnNumber": 33
+        },
+        "hitCount": 0,
+        "children": [
+          256
+        ]
+      },
+      {
+        "id": 256,
+        "callFrame": {
+          "functionName": "updateDOMProperties",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 7497,
+          "columnNumber": 36
+        },
+        "hitCount": 0,
+        "children": [
+          257
+        ]
+      },
+      {
+        "id": 257,
+        "callFrame": {
+          "functionName": "setValueForProperty",
+          "scriptId": "27",
+          "url": "http://127.0.0.1:4203/node_modules/.vite/deps/chunk-KDCVS43I.js?v=b968c291",
+          "lineNumber": 1215,
+          "columnNumber": 36
+        },
+        "hitCount": 0,
+        "children": [
+          258
+        ]
+      },
+      {
+        "id": 258,
+        "callFrame": {
+          "functionName": "removeAttribute",
+          "scriptId": "0",
+          "url": "",
+          "lineNumber": -1,
+          "columnNumber": -1
+        },
+        "hitCount": 1,
+        "positionTicks": [
+          {
+            "line": 1251,
+            "ticks": 1
+          }
+        ]
+      },
+      {
+        "id": 259,
+        "callFrame": {
+          "functionName": "render",
+          "scriptId": "35",
+          "url": "http://127.0.0.1:4203/src/ui/canvas/CanvasView.tsx",
+          "lineNumber": 2103,
+          "columnNumber": 19
+        },
+        "hitCount": 1,
+        "positionTicks": [
+          {
+            "line": 2105,
+            "ticks": 1
+          }
+        ]
+      }
+    ],
+    "startTime": 978976844781,
+    "endTime": 978977160498,
+    "samples": [
+      2,
+      19,
+      20,
+      32,
+      20,
+      51,
+      20,
+      2,
+      21,
+      20,
+      20,
+      20,
+      20,
+      20,
+      20,
+      20,
+      20,
+      20,
+      43,
+      52,
+      73,
+      77,
+      78,
+      90,
+      91,
+      97,
+      104,
+      110,
+      115,
+      116,
+      2,
+      123,
+      130,
+      130,
+      130,
+      130,
+      130,
+      130,
+      130,
+      130,
+      130,
+      130,
+      2,
+      135,
+      135,
+      135,
+      2,
+      136,
+      139,
+      143,
+      143,
+      144,
+      143,
+      143,
+      143,
+      146,
+      146,
+      146,
+      147,
+      146,
+      131,
+      131,
+      131,
+      131,
+      131,
+      131,
+      131,
+      131,
+      131,
+      131,
+      131,
+      131,
+      131,
+      131,
+      131,
+      131,
+      123,
+      2,
+      167,
+      174,
+      158,
+      258,
+      259,
+      144,
+      271,
+      19,
+      20,
+      20,
+      20,
+      20,
+      20
+    ],
+    "timeDeltas": [
+      207861,
+      1655,
+      1009,
+      1257,
+      1039,
+      1157,
+      1257,
+      1248,
+      1258,
+      1266,
+      1249,
+      1269,
+      1249,
+      1262,
+      1260,
+      1086,
+      1255,
+      1234,
+      1242,
+      1263,
+      1246,
+      1251,
+      1025,
+      1257,
+      1320,
+      1242,
+      1264,
+      1250,
+      1262,
+      793,
+      460,
+      1279,
+      1267,
+      1304,
+      1237,
+      1259,
+      1253,
+      1258,
+      1298,
+      1244,
+      1253,
+      1254,
+      1251,
+      1261,
+      1251,
+      1254,
+      1264,
+      300,
+      662,
+      291,
+      1247,
+      1264,
+      1244,
+      1251,
+      1257,
+      1257,
+      1111,
+      1257,
+      1253,
+      1256,
+      1279,
+      1255,
+      1250,
+      1254,
+      1252,
+      1256,
+      1260,
+      1284,
+      1257,
+      1259,
+      1255,
+      1257,
+      1255,
+      1258,
+      1249,
+      1052,
+      215,
+      1046,
+      1265,
+      1257,
+      1245,
+      1257,
+      1246,
+      1253,
+      1254,
+      1256,
+      1261,
+      1057,
+      1033,
+      1265,
+      1257
+    ]
+  }
+}

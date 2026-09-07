@@ -1,0 +1,116 @@
+{
+  "sourceSha": "3e291cfe",
+  "width": 384,
+  "height": 240,
+  "browser": "149.0.7827.55",
+  "instrumented": false,
+  "warm": [
+    {
+      "start": 6123.099999904633,
+      "end": 6219.199999928474,
+      "elapsedMs": 96.10000002384186,
+      "trusted": true,
+      "sawPending": true,
+      "phases": [
+        "computing",
+        "preview-ready"
+      ],
+      "proof": "preserve-complement",
+      "probes": [],
+      "firstPendingAt": 6132.799999952316,
+      "readyObservedAt": 6219.199999928474
+    },
+    {
+      "start": 6288.599999904633,
+      "end": 6362.899999976158,
+      "elapsedMs": 74.30000007152557,
+      "trusted": true,
+      "sawPending": true,
+      "phases": [
+        "computing",
+        "preview-ready"
+      ],
+      "proof": "preserve-complement",
+      "probes": [],
+      "firstPendingAt": 6295.599999904633,
+      "readyObservedAt": 6362.899999976158
+    },
+    {
+      "start": 6429.299999952316,
+      "end": 6502.299999952316,
+      "elapsedMs": 73,
+      "trusted": true,
+      "sawPending": true,
+      "phases": [
+        "computing",
+        "preview-ready"
+      ],
+      "proof": "preserve-complement",
+      "probes": [],
+      "firstPendingAt": 6436.599999904633,
+      "readyObservedAt": 6502.299999952316
+    },
+    {
+      "start": 6570.899999976158,
+      "end": 6641.5,
+      "elapsedMs": 70.60000002384186,
+      "trusted": true,
+      "sawPending": true,
+      "phases": [
+        "computing",
+        "preview-ready"
+      ],
+      "proof": "preserve-complement",
+      "probes": [],
+      "firstPendingAt": 6577.699999928474,
+      "readyObservedAt": 6641.5
+    },
+    {
+      "start": 6729.599999904633,
+      "end": 6804.599999904633,
+      "elapsedMs": 75,
+      "trusted": true,
+      "sawPending": true,
+      "phases": [
+        "computing",
+        "preview-ready"
+      ],
+      "proof": "preserve-complement",
+      "probes": [],
+      "firstPendingAt": 6736.799999952316,
+      "readyObservedAt": 6804.599999904633
+    }
+  ],
+  "startedAt": "2026-09-07T00:47:24.771Z",
+  "sourceHash": "f857588ac3ac1d6ac744a2995c8141b834d015785cb37e70443910a1c5aafda4",
+  "backend": {
+    "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/149.0.0.0 Safari/537.36",
+    "hardwareConcurrency": 18,
+    "renderer": "WebKit WebGL",
+    "vendor": "WebKit",
+    "version": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+    "unmaskedRenderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5 Pro, Unspecified Version)",
+    "unmaskedVendor": "Google Inc. (Apple)",
+    "floatRenderable": true
+  },
+  "cold": {
+    "start": 5524.399999976158,
+    "end": 5576.5,
+    "elapsedMs": 52.10000002384186,
+    "trusted": true,
+    "sawPending": true,
+    "phases": [
+      "preview-ready"
+    ],
+    "proof": "whole-photo-exact",
+    "probes": [],
+    "firstPendingAt": null,
+    "readyObservedAt": 5576.5
+  },
+  "history": {
+    "redoCount": 0,
+    "undoCount": 0
+  },
+  "outcome": "passed",
+  "finishedAt": "2026-09-07T00:47:31.601Z"
+}

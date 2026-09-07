@@ -1,0 +1,180 @@
+{
+  "sourceSha": "3e291cfe",
+  "tileEdge": 512,
+  "negatives": [
+    "missing-tile",
+    "repeated-tile",
+    "reordered-tile",
+    "wrong-placement",
+    "incorrect-partial-edge",
+    "wrong-gl-orientation",
+    "source-drift",
+    "wrong-storage",
+    "nonfinite-native-value",
+    "fractional-alpha",
+    "protected-pixel-changed"
+  ],
+  "producerAliasAfterCopy": "passed",
+  "outputs": [
+    {
+      "storage": "rgba16f-float32",
+      "width": 513,
+      "height": 515,
+      "accepted": true,
+      "reason": null,
+      "expectedTiles": 4,
+      "consumedTiles": 4,
+      "examinedChannels": 1056780,
+      "protectedChannels": 214672,
+      "maxError": 2.9685450542160652e-8,
+      "correlationChecksum": [
+        4039573509,
+        3711005481
+      ],
+      "functionalElapsedMs": 83.39529199999998,
+      "largestConsumedStageMs": 78.99629200000004,
+      "trackedWorkingArrayBytes": 34078720,
+      "caveat": "Synthetic Node CPU experiment. Array bytes are instrumented ownership accounting, not RSS/VRAM. No GPU/native proof/publication qualification; functional elapsed is not application latency."
+    },
+    {
+      "storage": "rgba16f-float32",
+      "width": 2000,
+      "height": 1500,
+      "accepted": true,
+      "reason": null,
+      "expectedTiles": 12,
+      "consumedTiles": 12,
+      "examinedChannels": 12000000,
+      "protectedChannels": 2437504,
+      "maxError": 2.9685450542160652e-8,
+      "correlationChecksum": [
+        4057231849,
+        3310889637
+      ],
+      "functionalElapsedMs": 856.2093750000001,
+      "largestConsumedStageMs": 122.96333299999998,
+      "trackedWorkingArrayBytes": 34078720,
+      "caveat": "Synthetic Node CPU experiment. Array bytes are instrumented ownership accounting, not RSS/VRAM. No GPU/native proof/publication qualification; functional elapsed is not application latency."
+    },
+    {
+      "storage": "rgba16f-float32",
+      "width": 4000,
+      "height": 3000,
+      "accepted": true,
+      "reason": null,
+      "expectedTiles": 48,
+      "consumedTiles": 48,
+      "examinedChannels": 48000000,
+      "protectedChannels": 9750004,
+      "maxError": 2.9685450542160652e-8,
+      "correlationChecksum": [
+        4002183496,
+        1674142396
+      ],
+      "functionalElapsedMs": 3189.919833,
+      "largestConsumedStageMs": 68.20499999999993,
+      "trackedWorkingArrayBytes": 34078720,
+      "caveat": "Synthetic Node CPU experiment. Array bytes are instrumented ownership accounting, not RSS/VRAM. No GPU/native proof/publication qualification; functional elapsed is not application latency."
+    },
+    {
+      "storage": "rgba16f-float32",
+      "width": 6000,
+      "height": 4000,
+      "accepted": true,
+      "reason": null,
+      "expectedTiles": 96,
+      "consumedTiles": 96,
+      "examinedChannels": 96000000,
+      "protectedChannels": 19500000,
+      "maxError": 2.9685450542160652e-8,
+      "correlationChecksum": [
+        1923585277,
+        581419897
+      ],
+      "functionalElapsedMs": 6423.237875000001,
+      "largestConsumedStageMs": 69.78608399999939,
+      "trackedWorkingArrayBytes": 34078720,
+      "caveat": "Synthetic Node CPU experiment. Array bytes are instrumented ownership accounting, not RSS/VRAM. No GPU/native proof/publication qualification; functional elapsed is not application latency."
+    },
+    {
+      "storage": "rgba8",
+      "width": 513,
+      "height": 515,
+      "accepted": true,
+      "reason": null,
+      "expectedTiles": 4,
+      "consumedTiles": 4,
+      "examinedChannels": 1056780,
+      "protectedChannels": 214672,
+      "maxError": 0.0019530949634757322,
+      "correlationChecksum": [
+        1634392394,
+        2330221190
+      ],
+      "functionalElapsedMs": 38.992041999999856,
+      "largestConsumedStageMs": 31.6633329999986,
+      "trackedWorkingArrayBytes": 8912896,
+      "caveat": "Synthetic Node CPU experiment. Array bytes are instrumented ownership accounting, not RSS/VRAM. No GPU/native proof/publication qualification; functional elapsed is not application latency."
+    },
+    {
+      "storage": "rgba8",
+      "width": 2000,
+      "height": 1500,
+      "accepted": true,
+      "reason": null,
+      "expectedTiles": 12,
+      "consumedTiles": 12,
+      "examinedChannels": 12000000,
+      "protectedChannels": 2437504,
+      "maxError": 0.0019530949634757322,
+      "correlationChecksum": [
+        1684476593,
+        249600581
+      ],
+      "functionalElapsedMs": 298.0199590000011,
+      "largestConsumedStageMs": 32.73620800000026,
+      "trackedWorkingArrayBytes": 8912896,
+      "caveat": "Synthetic Node CPU experiment. Array bytes are instrumented ownership accounting, not RSS/VRAM. No GPU/native proof/publication qualification; functional elapsed is not application latency."
+    },
+    {
+      "storage": "rgba8",
+      "width": 4000,
+      "height": 3000,
+      "accepted": true,
+      "reason": null,
+      "expectedTiles": 48,
+      "consumedTiles": 48,
+      "examinedChannels": 48000000,
+      "protectedChannels": 9750004,
+      "maxError": 0.0019530949634757322,
+      "correlationChecksum": [
+        1757568513,
+        2076162373
+      ],
+      "functionalElapsedMs": 1073.376791999999,
+      "largestConsumedStageMs": 21.217083000001367,
+      "trackedWorkingArrayBytes": 8912896,
+      "caveat": "Synthetic Node CPU experiment. Array bytes are instrumented ownership accounting, not RSS/VRAM. No GPU/native proof/publication qualification; functional elapsed is not application latency."
+    },
+    {
+      "storage": "rgba8",
+      "width": 6000,
+      "height": 4000,
+      "accepted": true,
+      "reason": null,
+      "expectedTiles": 96,
+      "consumedTiles": 96,
+      "examinedChannels": 96000000,
+      "protectedChannels": 19500000,
+      "maxError": 0.0019530949634757322,
+      "correlationChecksum": [
+        961559937,
+        2920005653
+      ],
+      "functionalElapsedMs": 2143.1545000000006,
+      "largestConsumedStageMs": 21.370833000000857,
+      "trackedWorkingArrayBytes": 8912896,
+      "caveat": "Synthetic Node CPU experiment. Array bytes are instrumented ownership accounting, not RSS/VRAM. No GPU/native proof/publication qualification; functional elapsed is not application latency."
+    }
+  ]
+}

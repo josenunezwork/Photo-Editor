@@ -1,0 +1,3 @@
+hw.model: Mac17,8
+hw.memsize: 68719476736
+hw.logicalcpu: 18

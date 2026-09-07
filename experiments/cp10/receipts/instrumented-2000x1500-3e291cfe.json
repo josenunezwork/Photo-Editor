@@ -1,0 +1,2088 @@
+{
+  "sourceSha": "3e291cfe",
+  "width": 2000,
+  "height": 1500,
+  "browser": "149.0.7827.55",
+  "instrumented": true,
+  "warm": [
+    {
+      "start": 2517.0999999046326,
+      "end": 4019.7999999523163,
+      "elapsedMs": 1502.7000000476837,
+      "trusted": true,
+      "sawPending": true,
+      "phases": [
+        "computing",
+        "preview-ready"
+      ],
+      "proof": "preserve-complement",
+      "probes": [
+        {
+          "name": "Uint8.some",
+          "start": 2523.1999999284744,
+          "elapsedMs": 1.399999976158142,
+          "inputBytes": 3000000,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Uint8.some",
+          "start": 2524.5999999046326,
+          "elapsedMs": 0,
+          "inputBytes": 3000000,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Float32.slice",
+          "start": 2534.0999999046326,
+          "elapsedMs": 0.7000000476837158,
+          "inputBytes": 12000000,
+          "outputBytes": 12000000,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "readPixels",
+          "start": 2549.7999999523163,
+          "elapsedMs": 43.299999952316284,
+          "inputBytes": null,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "native-capture",
+          "start": 2548.7999999523163,
+          "elapsedMs": 44.5,
+          "inputBytes": null,
+          "outputBytes": 48000000,
+          "width": 2000,
+          "height": 1500,
+          "storage": "rgba16f-float32"
+        },
+        {
+          "name": "readPixels",
+          "start": 2594,
+          "elapsedMs": 37.699999928474426,
+          "inputBytes": null,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "native-capture",
+          "start": 2593.5999999046326,
+          "elapsedMs": 38.5,
+          "inputBytes": null,
+          "outputBytes": 48000000,
+          "width": 2000,
+          "height": 1500,
+          "storage": "rgba16f-float32"
+        },
+        {
+          "name": "readPixels",
+          "start": 2633.0999999046326,
+          "elapsedMs": 37.700000047683716,
+          "inputBytes": null,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "native-capture",
+          "start": 2632.5,
+          "elapsedMs": 38.39999997615814,
+          "inputBytes": null,
+          "outputBytes": 48000000,
+          "width": 2000,
+          "height": 1500,
+          "storage": "rgba16f-float32"
+        },
+        {
+          "name": "readPixels",
+          "start": 2671.7999999523163,
+          "elapsedMs": 38.5,
+          "inputBytes": null,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "native-capture",
+          "start": 2671.2999999523163,
+          "elapsedMs": 39.39999997615814,
+          "inputBytes": null,
+          "outputBytes": 48000000,
+          "width": 2000,
+          "height": 1500,
+          "storage": "rgba16f-float32"
+        },
+        {
+          "name": "Float32.every",
+          "start": 2710.899999976158,
+          "elapsedMs": 49.39999997615814,
+          "inputBytes": 48000000,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Float32.every",
+          "start": 2762,
+          "elapsedMs": 47.09999990463257,
+          "inputBytes": 48000000,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Float32.every",
+          "start": 2810.399999976158,
+          "elapsedMs": 45.299999952316284,
+          "inputBytes": 48000000,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Float32.every",
+          "start": 2858.7999999523163,
+          "elapsedMs": 46.5,
+          "inputBytes": 48000000,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Uint8.some",
+          "start": 2912.2999999523163,
+          "elapsedMs": 1.399999976158142,
+          "inputBytes": 3000000,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Uint8.some",
+          "start": 2913.6999999284744,
+          "elapsedMs": 0,
+          "inputBytes": 3000000,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Float32.slice",
+          "start": 2913.6999999284744,
+          "elapsedMs": 3,
+          "inputBytes": 48000000,
+          "outputBytes": 48000000,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Float32.slice",
+          "start": 2916.6999999284744,
+          "elapsedMs": 2.899999976158142,
+          "inputBytes": 48000000,
+          "outputBytes": 48000000,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Float32.slice",
+          "start": 2919.5999999046326,
+          "elapsedMs": 3.3000000715255737,
+          "inputBytes": 48000000,
+          "outputBytes": 48000000,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Float32.slice",
+          "start": 2922.899999976158,
+          "elapsedMs": 3.1999999284744263,
+          "inputBytes": 48000000,
+          "outputBytes": 48000000,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Uint8.slice",
+          "start": 2926.0999999046326,
+          "elapsedMs": 0.30000007152557373,
+          "inputBytes": 3000000,
+          "outputBytes": 3000000,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Uint8.some",
+          "start": 2929.5,
+          "elapsedMs": 1.2999999523162842,
+          "inputBytes": 3000000,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Uint8.some",
+          "start": 2930.7999999523163,
+          "elapsedMs": 0,
+          "inputBytes": 3000000,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Float32.every",
+          "start": 2930.7999999523163,
+          "elapsedMs": 45.10000002384186,
+          "inputBytes": 48000000,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Float32.every",
+          "start": 2977.5999999046326,
+          "elapsedMs": 45.300000071525574,
+          "inputBytes": 48000000,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Float32.every",
+          "start": 3024.1999999284744,
+          "elapsedMs": 45.5,
+          "inputBytes": 48000000,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Float32.every",
+          "start": 3070.6999999284744,
+          "elapsedMs": 46.89999997615814,
+          "inputBytes": 48000000,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Float32.some",
+          "start": 3118.7999999523163,
+          "elapsedMs": 45.799999952316284,
+          "inputBytes": 48000000,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Float32.some",
+          "start": 3164.5999999046326,
+          "elapsedMs": 51.90000009536743,
+          "inputBytes": 48000000,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Float32.some",
+          "start": 3216.5,
+          "elapsedMs": 52.199999928474426,
+          "inputBytes": 48000000,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Float32.some",
+          "start": 3268.6999999284744,
+          "elapsedMs": 53.700000047683716,
+          "inputBytes": 48000000,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        }
+      ],
+      "firstPendingAt": 2533.5,
+      "readyObservedAt": 4019.7999999523163
+    },
+    {
+      "start": 4207.099999904633,
+      "end": 5703.5,
+      "elapsedMs": 1496.4000000953674,
+      "trusted": true,
+      "sawPending": true,
+      "phases": [
+        "computing",
+        "preview-ready"
+      ],
+      "proof": "preserve-complement",
+      "probes": [
+        {
+          "name": "Uint8.some",
+          "start": 4233,
+          "elapsedMs": 1.2999999523162842,
+          "inputBytes": 3000000,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Uint8.some",
+          "start": 4234.299999952316,
+          "elapsedMs": 0.10000002384185791,
+          "inputBytes": 3000000,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Float32.slice",
+          "start": 4242.699999928474,
+          "elapsedMs": 0.8000000715255737,
+          "inputBytes": 12000000,
+          "outputBytes": 12000000,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "readPixels",
+          "start": 4255.599999904633,
+          "elapsedMs": 47.5,
+          "inputBytes": null,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "native-capture",
+          "start": 4255.199999928474,
+          "elapsedMs": 48.300000071525574,
+          "inputBytes": null,
+          "outputBytes": 48000000,
+          "width": 2000,
+          "height": 1500,
+          "storage": "rgba16f-float32"
+        },
+        {
+          "name": "readPixels",
+          "start": 4305.299999952316,
+          "elapsedMs": 37.60000002384186,
+          "inputBytes": null,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "native-capture",
+          "start": 4303.799999952316,
+          "elapsedMs": 39.39999997615814,
+          "inputBytes": null,
+          "outputBytes": 48000000,
+          "width": 2000,
+          "height": 1500,
+          "storage": "rgba16f-float32"
+        },
+        {
+          "name": "readPixels",
+          "start": 4344.399999976158,
+          "elapsedMs": 39,
+          "inputBytes": null,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "native-capture",
+          "start": 4343.399999976158,
+          "elapsedMs": 40.299999952316284,
+          "inputBytes": null,
+          "outputBytes": 48000000,
+          "width": 2000,
+          "height": 1500,
+          "storage": "rgba16f-float32"
+        },
+        {
+          "name": "readPixels",
+          "start": 4384.799999952316,
+          "elapsedMs": 40.799999952316284,
+          "inputBytes": null,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "native-capture",
+          "start": 4384,
+          "elapsedMs": 42,
+          "inputBytes": null,
+          "outputBytes": 48000000,
+          "width": 2000,
+          "height": 1500,
+          "storage": "rgba16f-float32"
+        },
+        {
+          "name": "Float32.every",
+          "start": 4426.099999904633,
+          "elapsedMs": 45.300000071525574,
+          "inputBytes": 48000000,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Float32.every",
+          "start": 4472.5,
+          "elapsedMs": 46.5,
+          "inputBytes": 48000000,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Float32.every",
+          "start": 4520.299999952316,
+          "elapsedMs": 48.89999997615814,
+          "inputBytes": 48000000,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Float32.every",
+          "start": 4570.299999952316,
+          "elapsedMs": 46.200000047683716,
+          "inputBytes": 48000000,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Uint8.some",
+          "start": 4641.099999904633,
+          "elapsedMs": 1.4000000953674316,
+          "inputBytes": 3000000,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Uint8.some",
+          "start": 4642.5,
+          "elapsedMs": 0,
+          "inputBytes": 3000000,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Float32.slice",
+          "start": 4642.5,
+          "elapsedMs": 3.399999976158142,
+          "inputBytes": 48000000,
+          "outputBytes": 48000000,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Float32.slice",
+          "start": 4645.899999976158,
+          "elapsedMs": 3.100000023841858,
+          "inputBytes": 48000000,
+          "outputBytes": 48000000,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Float32.slice",
+          "start": 4649,
+          "elapsedMs": 3.0999999046325684,
+          "inputBytes": 48000000,
+          "outputBytes": 48000000,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Float32.slice",
+          "start": 4652.099999904633,
+          "elapsedMs": 2.8000000715255737,
+          "inputBytes": 48000000,
+          "outputBytes": 48000000,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Uint8.slice",
+          "start": 4655,
+          "elapsedMs": 0.19999992847442627,
+          "inputBytes": 3000000,
+          "outputBytes": 3000000,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Uint8.some",
+          "start": 4658.099999904633,
+          "elapsedMs": 1.3000000715255737,
+          "inputBytes": 3000000,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Uint8.some",
+          "start": 4659.399999976158,
+          "elapsedMs": 0,
+          "inputBytes": 3000000,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Float32.every",
+          "start": 4659.399999976158,
+          "elapsedMs": 48.60000002384186,
+          "inputBytes": 48000000,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Float32.every",
+          "start": 4709.099999904633,
+          "elapsedMs": 45.800000071525574,
+          "inputBytes": 48000000,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Float32.every",
+          "start": 4755.899999976158,
+          "elapsedMs": 46.60000002384186,
+          "inputBytes": 48000000,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Float32.every",
+          "start": 4803.5,
+          "elapsedMs": 49,
+          "inputBytes": 48000000,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Float32.some",
+          "start": 4853.599999904633,
+          "elapsedMs": 52.5,
+          "inputBytes": 48000000,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Float32.some",
+          "start": 4906.099999904633,
+          "elapsedMs": 52,
+          "inputBytes": 48000000,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Float32.some",
+          "start": 4958.099999904633,
+          "elapsedMs": 52,
+          "inputBytes": 48000000,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Float32.some",
+          "start": 5010.099999904633,
+          "elapsedMs": 52.40000009536743,
+          "inputBytes": 48000000,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        }
+      ],
+      "firstPendingAt": 4242.199999928474,
+      "readyObservedAt": 5703.5
+    },
+    {
+      "start": 5773.399999976158,
+      "end": 7224.099999904633,
+      "elapsedMs": 1450.6999999284744,
+      "trusted": true,
+      "sawPending": true,
+      "phases": [
+        "computing",
+        "preview-ready"
+      ],
+      "proof": "preserve-complement",
+      "probes": [
+        {
+          "name": "Uint8.some",
+          "start": 5778.299999952316,
+          "elapsedMs": 1.399999976158142,
+          "inputBytes": 3000000,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Uint8.some",
+          "start": 5779.699999928474,
+          "elapsedMs": 0,
+          "inputBytes": 3000000,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Float32.slice",
+          "start": 5789.899999976158,
+          "elapsedMs": 1.100000023841858,
+          "inputBytes": 12000000,
+          "outputBytes": 12000000,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "readPixels",
+          "start": 5804.199999928474,
+          "elapsedMs": 42.10000002384186,
+          "inputBytes": null,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "native-capture",
+          "start": 5803.699999928474,
+          "elapsedMs": 43,
+          "inputBytes": null,
+          "outputBytes": 48000000,
+          "width": 2000,
+          "height": 1500,
+          "storage": "rgba16f-float32"
+        },
+        {
+          "name": "readPixels",
+          "start": 5847.799999952316,
+          "elapsedMs": 37.89999997615814,
+          "inputBytes": null,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "native-capture",
+          "start": 5846.799999952316,
+          "elapsedMs": 39.299999952316284,
+          "inputBytes": null,
+          "outputBytes": 48000000,
+          "width": 2000,
+          "height": 1500,
+          "storage": "rgba16f-float32"
+        },
+        {
+          "name": "readPixels",
+          "start": 5887.299999952316,
+          "elapsedMs": 35.700000047683716,
+          "inputBytes": null,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "native-capture",
+          "start": 5886.299999952316,
+          "elapsedMs": 37,
+          "inputBytes": null,
+          "outputBytes": 48000000,
+          "width": 2000,
+          "height": 1500,
+          "storage": "rgba16f-float32"
+        },
+        {
+          "name": "readPixels",
+          "start": 5924,
+          "elapsedMs": 38.799999952316284,
+          "inputBytes": null,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "native-capture",
+          "start": 5923.399999976158,
+          "elapsedMs": 39.699999928474426,
+          "inputBytes": null,
+          "outputBytes": 48000000,
+          "width": 2000,
+          "height": 1500,
+          "storage": "rgba16f-float32"
+        },
+        {
+          "name": "Float32.every",
+          "start": 5963.199999928474,
+          "elapsedMs": 46.10000002384186,
+          "inputBytes": 48000000,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Float32.every",
+          "start": 6010.599999904633,
+          "elapsedMs": 45.90000009536743,
+          "inputBytes": 48000000,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Float32.every",
+          "start": 6057.599999904633,
+          "elapsedMs": 45.90000009536743,
+          "inputBytes": 48000000,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Float32.every",
+          "start": 6104.699999928474,
+          "elapsedMs": 47.39999997615814,
+          "inputBytes": 48000000,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Uint8.some",
+          "start": 6156.199999928474,
+          "elapsedMs": 1.3000000715255737,
+          "inputBytes": 3000000,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Uint8.some",
+          "start": 6157.5,
+          "elapsedMs": 0,
+          "inputBytes": 3000000,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Float32.slice",
+          "start": 6157.5,
+          "elapsedMs": 3.0999999046325684,
+          "inputBytes": 48000000,
+          "outputBytes": 48000000,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Float32.slice",
+          "start": 6160.699999928474,
+          "elapsedMs": 3.3000000715255737,
+          "inputBytes": 48000000,
+          "outputBytes": 48000000,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Float32.slice",
+          "start": 6164,
+          "elapsedMs": 2.899999976158142,
+          "inputBytes": 48000000,
+          "outputBytes": 48000000,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Float32.slice",
+          "start": 6166.899999976158,
+          "elapsedMs": 2.6999999284744263,
+          "inputBytes": 48000000,
+          "outputBytes": 48000000,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Uint8.slice",
+          "start": 6169.599999904633,
+          "elapsedMs": 0.20000004768371582,
+          "inputBytes": 3000000,
+          "outputBytes": 3000000,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Uint8.some",
+          "start": 6172.799999952316,
+          "elapsedMs": 1.2000000476837158,
+          "inputBytes": 3000000,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Uint8.some",
+          "start": 6174,
+          "elapsedMs": 0,
+          "inputBytes": 3000000,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Float32.every",
+          "start": 6174,
+          "elapsedMs": 47.59999990463257,
+          "inputBytes": 48000000,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Float32.every",
+          "start": 6222.899999976158,
+          "elapsedMs": 45.5,
+          "inputBytes": 48000000,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Float32.every",
+          "start": 6269.599999904633,
+          "elapsedMs": 46.90000009536743,
+          "inputBytes": 48000000,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Float32.every",
+          "start": 6317.599999904633,
+          "elapsedMs": 48,
+          "inputBytes": 48000000,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Float32.some",
+          "start": 6366.699999928474,
+          "elapsedMs": 52.200000047683716,
+          "inputBytes": 48000000,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Float32.some",
+          "start": 6419,
+          "elapsedMs": 52.09999990463257,
+          "inputBytes": 48000000,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Float32.some",
+          "start": 6471.099999904633,
+          "elapsedMs": 52.5,
+          "inputBytes": 48000000,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Float32.some",
+          "start": 6523.599999904633,
+          "elapsedMs": 52.200000047683716,
+          "inputBytes": 48000000,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        }
+      ],
+      "firstPendingAt": 5789,
+      "readyObservedAt": 7224.099999904633
+    },
+    {
+      "start": 7298.299999952316,
+      "end": 10659.5,
+      "elapsedMs": 3361.2000000476837,
+      "trusted": true,
+      "sawPending": true,
+      "phases": [
+        "computing",
+        "preview-ready"
+      ],
+      "proof": "preserve-complement",
+      "probes": [
+        {
+          "name": "Uint8.some",
+          "start": 7302.899999976158,
+          "elapsedMs": 1.5,
+          "inputBytes": 3000000,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Uint8.some",
+          "start": 7304.399999976158,
+          "elapsedMs": 0,
+          "inputBytes": 3000000,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Float32.slice",
+          "start": 7314,
+          "elapsedMs": 0.7999999523162842,
+          "inputBytes": 12000000,
+          "outputBytes": 12000000,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "readPixels",
+          "start": 7328.299999952316,
+          "elapsedMs": 41.5,
+          "inputBytes": null,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "native-capture",
+          "start": 7328,
+          "elapsedMs": 41.89999997615814,
+          "inputBytes": null,
+          "outputBytes": 48000000,
+          "width": 2000,
+          "height": 1500,
+          "storage": "rgba16f-float32"
+        },
+        {
+          "name": "readPixels",
+          "start": 7371.099999904633,
+          "elapsedMs": 36.60000002384186,
+          "inputBytes": null,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "native-capture",
+          "start": 7370,
+          "elapsedMs": 37.699999928474426,
+          "inputBytes": null,
+          "outputBytes": 48000000,
+          "width": 2000,
+          "height": 1500,
+          "storage": "rgba16f-float32"
+        },
+        {
+          "name": "readPixels",
+          "start": 7408.699999928474,
+          "elapsedMs": 36.60000002384186,
+          "inputBytes": null,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "native-capture",
+          "start": 7407.799999952316,
+          "elapsedMs": 37.60000002384186,
+          "inputBytes": null,
+          "outputBytes": 48000000,
+          "width": 2000,
+          "height": 1500,
+          "storage": "rgba16f-float32"
+        },
+        {
+          "name": "readPixels",
+          "start": 7446.199999928474,
+          "elapsedMs": 48.700000047683716,
+          "inputBytes": null,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "native-capture",
+          "start": 7445.599999904633,
+          "elapsedMs": 49.5,
+          "inputBytes": null,
+          "outputBytes": 48000000,
+          "width": 2000,
+          "height": 1500,
+          "storage": "rgba16f-float32"
+        },
+        {
+          "name": "Float32.every",
+          "start": 7495.099999904633,
+          "elapsedMs": 46.10000002384186,
+          "inputBytes": 48000000,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Float32.every",
+          "start": 7542.5,
+          "elapsedMs": 49.09999990463257,
+          "inputBytes": 48000000,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Float32.every",
+          "start": 7592.699999928474,
+          "elapsedMs": 47.60000002384186,
+          "inputBytes": 48000000,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Float32.every",
+          "start": 7641.299999952316,
+          "elapsedMs": 47.60000002384186,
+          "inputBytes": 48000000,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Uint8.some",
+          "start": 7692.799999952316,
+          "elapsedMs": 1.399999976158142,
+          "inputBytes": 3000000,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Uint8.some",
+          "start": 7694.199999928474,
+          "elapsedMs": 0,
+          "inputBytes": 3000000,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Float32.slice",
+          "start": 7694.299999952316,
+          "elapsedMs": 3,
+          "inputBytes": 48000000,
+          "outputBytes": 48000000,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Float32.slice",
+          "start": 7697.299999952316,
+          "elapsedMs": 3.399999976158142,
+          "inputBytes": 48000000,
+          "outputBytes": 48000000,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Float32.slice",
+          "start": 7700.699999928474,
+          "elapsedMs": 3.100000023841858,
+          "inputBytes": 48000000,
+          "outputBytes": 48000000,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Float32.slice",
+          "start": 7703.799999952316,
+          "elapsedMs": 2.700000047683716,
+          "inputBytes": 48000000,
+          "outputBytes": 48000000,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Uint8.slice",
+          "start": 7706.5,
+          "elapsedMs": 0.2999999523162842,
+          "inputBytes": 3000000,
+          "outputBytes": 3000000,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Uint8.some",
+          "start": 7709.699999928474,
+          "elapsedMs": 1.3000000715255737,
+          "inputBytes": 3000000,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Uint8.some",
+          "start": 7711,
+          "elapsedMs": 0,
+          "inputBytes": 3000000,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Float32.every",
+          "start": 7711,
+          "elapsedMs": 47.59999990463257,
+          "inputBytes": 48000000,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Float32.every",
+          "start": 7759.699999928474,
+          "elapsedMs": 45.60000002384186,
+          "inputBytes": 48000000,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Float32.every",
+          "start": 7806.699999928474,
+          "elapsedMs": 47.39999997615814,
+          "inputBytes": 48000000,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Float32.every",
+          "start": 7855.099999904633,
+          "elapsedMs": 47.800000071525574,
+          "inputBytes": 48000000,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Float32.some",
+          "start": 7903.899999976158,
+          "elapsedMs": 52.10000002384186,
+          "inputBytes": 48000000,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Float32.some",
+          "start": 7956,
+          "elapsedMs": 52.299999952316284,
+          "inputBytes": 48000000,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Float32.some",
+          "start": 8008.299999952316,
+          "elapsedMs": 51.799999952316284,
+          "inputBytes": 48000000,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Float32.some",
+          "start": 8060.099999904633,
+          "elapsedMs": 51.800000071525574,
+          "inputBytes": 48000000,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        }
+      ],
+      "firstPendingAt": 7313.399999976158,
+      "readyObservedAt": 10659.5
+    },
+    {
+      "start": 10757.399999976158,
+      "end": 12213.699999928474,
+      "elapsedMs": 1456.2999999523163,
+      "trusted": true,
+      "sawPending": true,
+      "phases": [
+        "computing",
+        "preview-ready"
+      ],
+      "proof": "preserve-complement",
+      "probes": [
+        {
+          "name": "Uint8.some",
+          "start": 10764.399999976158,
+          "elapsedMs": 1.5,
+          "inputBytes": 3000000,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Uint8.some",
+          "start": 10765.899999976158,
+          "elapsedMs": 0,
+          "inputBytes": 3000000,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Float32.slice",
+          "start": 10775.299999952316,
+          "elapsedMs": 0.7999999523162842,
+          "inputBytes": 12000000,
+          "outputBytes": 12000000,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "readPixels",
+          "start": 10787.699999928474,
+          "elapsedMs": 43.200000047683716,
+          "inputBytes": null,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "native-capture",
+          "start": 10787.399999976158,
+          "elapsedMs": 43.699999928474426,
+          "inputBytes": null,
+          "outputBytes": 48000000,
+          "width": 2000,
+          "height": 1500,
+          "storage": "rgba16f-float32"
+        },
+        {
+          "name": "readPixels",
+          "start": 10832.699999928474,
+          "elapsedMs": 38.10000002384186,
+          "inputBytes": null,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "native-capture",
+          "start": 10831.399999976158,
+          "elapsedMs": 39.5,
+          "inputBytes": null,
+          "outputBytes": 48000000,
+          "width": 2000,
+          "height": 1500,
+          "storage": "rgba16f-float32"
+        },
+        {
+          "name": "readPixels",
+          "start": 10872.299999952316,
+          "elapsedMs": 37.60000002384186,
+          "inputBytes": null,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "native-capture",
+          "start": 10871.099999904633,
+          "elapsedMs": 39.10000002384186,
+          "inputBytes": null,
+          "outputBytes": 48000000,
+          "width": 2000,
+          "height": 1500,
+          "storage": "rgba16f-float32"
+        },
+        {
+          "name": "readPixels",
+          "start": 10911,
+          "elapsedMs": 40.799999952316284,
+          "inputBytes": null,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "native-capture",
+          "start": 10910.399999976158,
+          "elapsedMs": 41.89999997615814,
+          "inputBytes": null,
+          "outputBytes": 48000000,
+          "width": 2000,
+          "height": 1500,
+          "storage": "rgba16f-float32"
+        },
+        {
+          "name": "Float32.every",
+          "start": 10952.299999952316,
+          "elapsedMs": 48.10000002384186,
+          "inputBytes": 48000000,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Float32.every",
+          "start": 11001.5,
+          "elapsedMs": 45.699999928474426,
+          "inputBytes": 48000000,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Float32.every",
+          "start": 11048.299999952316,
+          "elapsedMs": 47.200000047683716,
+          "inputBytes": 48000000,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Float32.every",
+          "start": 11096.599999904633,
+          "elapsedMs": 48.300000071525574,
+          "inputBytes": 48000000,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Uint8.some",
+          "start": 11148.899999976158,
+          "elapsedMs": 1.2999999523162842,
+          "inputBytes": 3000000,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Uint8.some",
+          "start": 11150.199999928474,
+          "elapsedMs": 0,
+          "inputBytes": 3000000,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Float32.slice",
+          "start": 11150.299999952316,
+          "elapsedMs": 3.5,
+          "inputBytes": 48000000,
+          "outputBytes": 48000000,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Float32.slice",
+          "start": 11153.799999952316,
+          "elapsedMs": 3.200000047683716,
+          "inputBytes": 48000000,
+          "outputBytes": 48000000,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Float32.slice",
+          "start": 11157,
+          "elapsedMs": 3.299999952316284,
+          "inputBytes": 48000000,
+          "outputBytes": 48000000,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Float32.slice",
+          "start": 11160.299999952316,
+          "elapsedMs": 5.700000047683716,
+          "inputBytes": 48000000,
+          "outputBytes": 48000000,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Uint8.slice",
+          "start": 11166,
+          "elapsedMs": 0.19999992847442627,
+          "inputBytes": 3000000,
+          "outputBytes": 3000000,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Uint8.some",
+          "start": 11169.099999904633,
+          "elapsedMs": 1.4000000953674316,
+          "inputBytes": 3000000,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Uint8.some",
+          "start": 11170.5,
+          "elapsedMs": 0,
+          "inputBytes": 3000000,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Float32.every",
+          "start": 11170.5,
+          "elapsedMs": 50.199999928474426,
+          "inputBytes": 48000000,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Float32.every",
+          "start": 11221.699999928474,
+          "elapsedMs": 49.700000047683716,
+          "inputBytes": 48000000,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Float32.every",
+          "start": 11272.699999928474,
+          "elapsedMs": 48.60000002384186,
+          "inputBytes": 48000000,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Float32.every",
+          "start": 11322.599999904633,
+          "elapsedMs": 46.800000071525574,
+          "inputBytes": 48000000,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Float32.some",
+          "start": 11370.5,
+          "elapsedMs": 52.199999928474426,
+          "inputBytes": 48000000,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Float32.some",
+          "start": 11422.699999928474,
+          "elapsedMs": 51.800000071525574,
+          "inputBytes": 48000000,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Float32.some",
+          "start": 11474.5,
+          "elapsedMs": 52.199999928474426,
+          "inputBytes": 48000000,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        },
+        {
+          "name": "Float32.some",
+          "start": 11526.699999928474,
+          "elapsedMs": 51.39999997615814,
+          "inputBytes": 48000000,
+          "outputBytes": null,
+          "width": null,
+          "height": null,
+          "storage": null
+        }
+      ],
+      "firstPendingAt": 10774.599999904633,
+      "readyObservedAt": 12213.699999928474
+    }
+  ],
+  "startedAt": "2026-09-07T00:47:47.883Z",
+  "sourceHash": "b1f3945f77b279fc2f74e599894f516a2a541efbdc74f9ceb6ae66ad9e628379",
+  "backend": {
+    "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/149.0.0.0 Safari/537.36",
+    "hardwareConcurrency": 18,
+    "renderer": "WebKit WebGL",
+    "vendor": "WebKit",
+    "version": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+    "unmaskedRenderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5 Pro, Unspecified Version)",
+    "unmaskedVendor": "Google Inc. (Apple)",
+    "floatRenderable": true
+  },
+  "cold": {
+    "start": 1565.6999999284744,
+    "end": 1714.0999999046326,
+    "elapsedMs": 148.39999997615814,
+    "trusted": true,
+    "sawPending": true,
+    "phases": [
+      "preview-ready"
+    ],
+    "proof": "whole-photo-exact",
+    "probes": [
+      {
+        "name": "readPixels",
+        "start": 1579.5,
+        "elapsedMs": 39.199999928474426,
+        "inputBytes": null,
+        "outputBytes": null,
+        "width": null,
+        "height": null,
+        "storage": null
+      },
+      {
+        "name": "native-capture",
+        "start": 1578.1999999284744,
+        "elapsedMs": 40.700000047683716,
+        "inputBytes": null,
+        "outputBytes": 48000000,
+        "width": 2000,
+        "height": 1500,
+        "storage": "rgba16f-float32"
+      },
+      {
+        "name": "Float32.every",
+        "start": 1618.8999999761581,
+        "elapsedMs": 50.299999952316284,
+        "inputBytes": 48000000,
+        "outputBytes": null,
+        "width": null,
+        "height": null,
+        "storage": null
+      }
+    ],
+    "firstPendingAt": null,
+    "readyObservedAt": 1714.0999999046326
+  },
+  "profiledAction": {
+    "start": 12432.099999904633,
+    "end": 13907.899999976158,
+    "elapsedMs": 1475.8000000715256,
+    "trusted": true,
+    "sawPending": true,
+    "phases": [
+      "computing",
+      "preview-ready"
+    ],
+    "proof": "preserve-complement",
+    "probes": [
+      {
+        "name": "Uint8.some",
+        "start": 12437.199999928474,
+        "elapsedMs": 1.399999976158142,
+        "inputBytes": 3000000,
+        "outputBytes": null,
+        "width": null,
+        "height": null,
+        "storage": null
+      },
+      {
+        "name": "Uint8.some",
+        "start": 12438.599999904633,
+        "elapsedMs": 0,
+        "inputBytes": 3000000,
+        "outputBytes": null,
+        "width": null,
+        "height": null,
+        "storage": null
+      },
+      {
+        "name": "Float32.slice",
+        "start": 12449.399999976158,
+        "elapsedMs": 0.8999999761581421,
+        "inputBytes": 12000000,
+        "outputBytes": 12000000,
+        "width": null,
+        "height": null,
+        "storage": null
+      },
+      {
+        "name": "readPixels",
+        "start": 12462.599999904633,
+        "elapsedMs": 47,
+        "inputBytes": null,
+        "outputBytes": null,
+        "width": null,
+        "height": null,
+        "storage": null
+      },
+      {
+        "name": "native-capture",
+        "start": 12462.299999952316,
+        "elapsedMs": 47.700000047683716,
+        "inputBytes": null,
+        "outputBytes": 48000000,
+        "width": 2000,
+        "height": 1500,
+        "storage": "rgba16f-float32"
+      },
+      {
+        "name": "readPixels",
+        "start": 12511.399999976158,
+        "elapsedMs": 40.299999952316284,
+        "inputBytes": null,
+        "outputBytes": null,
+        "width": null,
+        "height": null,
+        "storage": null
+      },
+      {
+        "name": "native-capture",
+        "start": 12510.299999952316,
+        "elapsedMs": 41.5,
+        "inputBytes": null,
+        "outputBytes": 48000000,
+        "width": 2000,
+        "height": 1500,
+        "storage": "rgba16f-float32"
+      },
+      {
+        "name": "readPixels",
+        "start": 12553.299999952316,
+        "elapsedMs": 39.10000002384186,
+        "inputBytes": null,
+        "outputBytes": null,
+        "width": null,
+        "height": null,
+        "storage": null
+      },
+      {
+        "name": "native-capture",
+        "start": 12551.899999976158,
+        "elapsedMs": 40.699999928474426,
+        "inputBytes": null,
+        "outputBytes": 48000000,
+        "width": 2000,
+        "height": 1500,
+        "storage": "rgba16f-float32"
+      },
+      {
+        "name": "readPixels",
+        "start": 12593.299999952316,
+        "elapsedMs": 41.5,
+        "inputBytes": null,
+        "outputBytes": null,
+        "width": null,
+        "height": null,
+        "storage": null
+      },
+      {
+        "name": "native-capture",
+        "start": 12592.799999952316,
+        "elapsedMs": 42.10000002384186,
+        "inputBytes": null,
+        "outputBytes": 48000000,
+        "width": 2000,
+        "height": 1500,
+        "storage": "rgba16f-float32"
+      },
+      {
+        "name": "Float32.every",
+        "start": 12635,
+        "elapsedMs": 49.09999990463257,
+        "inputBytes": 48000000,
+        "outputBytes": null,
+        "width": null,
+        "height": null,
+        "storage": null
+      },
+      {
+        "name": "Float32.every",
+        "start": 12685.199999928474,
+        "elapsedMs": 45.300000071525574,
+        "inputBytes": 48000000,
+        "outputBytes": null,
+        "width": null,
+        "height": null,
+        "storage": null
+      },
+      {
+        "name": "Float32.every",
+        "start": 12731.699999928474,
+        "elapsedMs": 51.5,
+        "inputBytes": 48000000,
+        "outputBytes": null,
+        "width": null,
+        "height": null,
+        "storage": null
+      },
+      {
+        "name": "Float32.every",
+        "start": 12784.199999928474,
+        "elapsedMs": 49,
+        "inputBytes": 48000000,
+        "outputBytes": null,
+        "width": null,
+        "height": null,
+        "storage": null
+      },
+      {
+        "name": "Uint8.some",
+        "start": 12837.199999928474,
+        "elapsedMs": 1.399999976158142,
+        "inputBytes": 3000000,
+        "outputBytes": null,
+        "width": null,
+        "height": null,
+        "storage": null
+      },
+      {
+        "name": "Uint8.some",
+        "start": 12838.599999904633,
+        "elapsedMs": 0,
+        "inputBytes": 3000000,
+        "outputBytes": null,
+        "width": null,
+        "height": null,
+        "storage": null
+      },
+      {
+        "name": "Float32.slice",
+        "start": 12838.699999928474,
+        "elapsedMs": 3.200000047683716,
+        "inputBytes": 48000000,
+        "outputBytes": 48000000,
+        "width": null,
+        "height": null,
+        "storage": null
+      },
+      {
+        "name": "Float32.slice",
+        "start": 12841.899999976158,
+        "elapsedMs": 3.1999999284744263,
+        "inputBytes": 48000000,
+        "outputBytes": 48000000,
+        "width": null,
+        "height": null,
+        "storage": null
+      },
+      {
+        "name": "Float32.slice",
+        "start": 12845.099999904633,
+        "elapsedMs": 6,
+        "inputBytes": 48000000,
+        "outputBytes": 48000000,
+        "width": null,
+        "height": null,
+        "storage": null
+      },
+      {
+        "name": "Float32.slice",
+        "start": 12851.099999904633,
+        "elapsedMs": 3.4000000953674316,
+        "inputBytes": 48000000,
+        "outputBytes": 48000000,
+        "width": null,
+        "height": null,
+        "storage": null
+      },
+      {
+        "name": "Uint8.slice",
+        "start": 12854.5,
+        "elapsedMs": 0.19999992847442627,
+        "inputBytes": 3000000,
+        "outputBytes": 3000000,
+        "width": null,
+        "height": null,
+        "storage": null
+      },
+      {
+        "name": "Uint8.some",
+        "start": 12857.599999904633,
+        "elapsedMs": 1.3000000715255737,
+        "inputBytes": 3000000,
+        "outputBytes": null,
+        "width": null,
+        "height": null,
+        "storage": null
+      },
+      {
+        "name": "Uint8.some",
+        "start": 12858.899999976158,
+        "elapsedMs": 0,
+        "inputBytes": 3000000,
+        "outputBytes": null,
+        "width": null,
+        "height": null,
+        "storage": null
+      },
+      {
+        "name": "Float32.every",
+        "start": 12858.899999976158,
+        "elapsedMs": 47.299999952316284,
+        "inputBytes": 48000000,
+        "outputBytes": null,
+        "width": null,
+        "height": null,
+        "storage": null
+      },
+      {
+        "name": "Float32.every",
+        "start": 12907.5,
+        "elapsedMs": 46,
+        "inputBytes": 48000000,
+        "outputBytes": null,
+        "width": null,
+        "height": null,
+        "storage": null
+      },
+      {
+        "name": "Float32.every",
+        "start": 12954.5,
+        "elapsedMs": 46.299999952316284,
+        "inputBytes": 48000000,
+        "outputBytes": null,
+        "width": null,
+        "height": null,
+        "storage": null
+      },
+      {
+        "name": "Float32.every",
+        "start": 13001.899999976158,
+        "elapsedMs": 47.5,
+        "inputBytes": 48000000,
+        "outputBytes": null,
+        "width": null,
+        "height": null,
+        "storage": null
+      },
+      {
+        "name": "Float32.some",
+        "start": 13050.5,
+        "elapsedMs": 52.299999952316284,
+        "inputBytes": 48000000,
+        "outputBytes": null,
+        "width": null,
+        "height": null,
+        "storage": null
+      },
+      {
+        "name": "Float32.some",
+        "start": 13102.799999952316,
+        "elapsedMs": 52.299999952316284,
+        "inputBytes": 48000000,
+        "outputBytes": null,
+        "width": null,
+        "height": null,
+        "storage": null
+      },
+      {
+        "name": "Float32.some",
+        "start": 13155.099999904633,
+        "elapsedMs": 52.300000071525574,
+        "inputBytes": 48000000,
+        "outputBytes": null,
+        "width": null,
+        "height": null,
+        "storage": null
+      },
+      {
+        "name": "Float32.some",
+        "start": 13207.5,
+        "elapsedMs": 52.5,
+        "inputBytes": 48000000,
+        "outputBytes": null,
+        "width": null,
+        "height": null,
+        "storage": null
+      }
+    ],
+    "firstPendingAt": 12448.599999904633,
+    "readyObservedAt": 13907.899999976158
+  },
+  "history": {
+    "redoCount": 0,
+    "undoCount": 0
+  },
+  "outcome": "passed",
+  "finishedAt": "2026-09-07T00:48:01.817Z"
+}
