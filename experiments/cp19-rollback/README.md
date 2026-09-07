@@ -1,8 +1,8 @@
 # CP19 native browser upgrade and compatible rollback
 
-This experiment builds the unmodified standalone application at candidate `389e96d8` and rollback `24a74ead`. The rollback is schema-five compatible; a schema-four binary must fail with `VersionError`. The separately bundled `fixtureProbe.ts` is test-only and is never included in either application artifact.
+This experiment builds the unmodified standalone application at a candidate revision and at the compatible rollback `24a74ead`. The candidate defaults to the tree the script runs in (override with `CP19_CANDIDATE_SHA`); the 2026-09-06 run below used `389e96d8`, the 2026-09-07 run used the tree under review. The rollback is schema-five compatible; a schema-four binary must fail with `VersionError`. The separately bundled `fixtureProbe.ts` is test-only and is never included in either application artifact.
 
-Run `node experiments/cp19-rollback/build-fixtures.mjs`, then `npx playwright test --config experiments/cp19-rollback/playwright.cp19-rollback.config.ts --list` and the same command without `--list`. Both application artifacts are served serially at one origin, with Chromium service workers blocked solely to force the selected artifact rather than a previously installed cache. Each build's actual SHA is recorded in the evidence. Coordinate the browser slot with the other native verification lanes.
+Run `node experiments/cp19-rollback/build-fixtures.mjs`, then `npx playwright test --config experiments/cp19-rollback/playwright.cp19-rollback.config.ts --list` and the same command without `--list`. `CP19_SKIP_APP_BUILD=1` rebuilds only the probe bundles. The artifact matrix is a separate pair: `node experiments/cp19-rollback/build-final-artifacts.mjs`, then `npx playwright test --config experiments/cp19-rollback/playwright.cp19-artifacts.config.ts`. Strict TypeScript for the whole experiment is `npx tsc -p experiments/cp19-rollback`; lint is `npx eslint experiments/cp19-rollback`. Both application artifacts are served serially at one origin, with Chromium service workers blocked solely to force the selected artifact rather than a previously installed cache. Each build's actual SHA is recorded in the evidence. Coordinate the browser slot with the other native verification lanes.
 
 The browser seeds native IndexedDB Library/Jobs version-four stores and two editable 2×2 native snapshots (head plus distinct saved history) in the unchanged tile database. It checks legacy project, example, memory-event and historical Jobs records through upgrade, writes a current named direction and canonical idle series record through candidate production APIs, reloads, and then boots the older compatible application. Rollback inspection and collection must retain unknown new series envelopes without activating them. Future context remains stored and returns an explicit refusal. The actual rollback project UI opens the retained saved-history snapshot.
 
@@ -23,21 +23,105 @@ Passed one serial Chromium 149.0.7827.55 scenario, zero retries, 1.9 s test / 2.
 
 The full structured receipt and screenshots are local at `/private/tmp/cp19-rollback-evidence`. These native IndexedDB fixtures use synthetic tiny photos and intentionally inert historical Jobs records. They qualify storage fidelity and native reopening, not photographic quality, performance, execution of a legacy queued job, every historical schema variant, mounted context UX, or service-worker rollback behavior. Service workers were blocked to force loading each selected unmodified artifact at the same origin. No complete release or Node 24 qualification is implied by this bounded run.
 
-## Prepared artifact and cold-install matrix — not run
+## Observed qualification — 2026-09-07 (candidate `c1358b64`)
 
-The four `*-artifacts*` experiment files prepare standalone, hosted and agentic artifact inspection plus a real service-worker cold-install offline Library path. Preparation uses source `827bfd0228c6f0044d726adcfcfbbc303915a6c2`. The artifact triplet and its four browser cases have **not run**: work stopped for the Claude handoff before builds or browser launch. Four cases collected successfully; experiment ESLint and strict TypeScript checking passed. These preparation checks are not artifact or offline qualification.
+Re-run on the gate tree `0a9a1677` with this experiment's own commits on top. The candidate is now
+the tree under review rather than a revision frozen into `build-fixtures.mjs`; the rollback target
+stays the documented compatible build `24a74ead`. Node 24.20.0, Chromium 149.0.7827.55, one worker,
+zero retries. Root's serialized final gate had finished before any build started; no build here
+overlapped another.
 
-`build-final-artifacts.mjs` builds each mode into `/private/tmp/cp19-final-artifacts-output`, records the actual source SHA and Node version, runs client privacy inspection, and inventories maintenance precaching and hosted service-worker behavior. Hosted configuration is synthetic and its browser services are locally mocked; no real hosted services or providers are used. `ask-artifacts.browser.spec.ts` checks the shipped Hub Ask entry, initial document/history preservation, provider availability and credential absence in each mode. Its standalone offline case installs the worker before opening Ask, disconnects, and creates, saves, reloads and deletes a native Library document through shipped UI/automation APIs, inspecting native IndexedDB retention and cleanup. It does not qualify cold first-use Ask loading; coordinate that separate behavior with CP17/CP18.
+### Artifact matrix
 
-Before running, advance this isolated worktree to the root's repaired final artifact checkpoint and record its exact SHA. Root reported that its later `baa6` pin changes removed static cross-import violations, but bundle budgets remain red: boot 536.06 KiB / 524 KiB and Agent 582.84 KiB / 487 KiB. Those are root-reported results, not results from this matrix. Do not treat the current preparation baseline as the final freeze or skip failed budget checks.
+Four artifacts built into `/private/tmp/cp19-final-artifacts-output` and served at 4239–4242. The
+fourth is the Agent-disabled configuration (`GIMPSHOP_AGENT_RUNS=0`), standalone in every other
+respect so the flag is the only attributable difference. Hosted configuration is synthetic and its
+browser services are locally route-controlled; no hosted service and no provider was contacted.
 
-Use the reviewed Node 24 runtime, keep output outside root `dist`, and obtain the coordinated browser/GPU slot before the final command:
+| Artifact | privacy inspection | key-shaped literals | provider endpoint strings | install precache | Ask |
+|---|---|---|---|---|---|
+| standalone | passed (standalone policy) | 0 of 203 emitted files | 0 | 78 URLs, no `agent-lazy/` | Hub + editor, model route disabled |
+| hosted | passed (hosted policy) | 0 of 209 | 0 | none (kill-switch worker) | Hub + editor, model route disabled |
+| agentic | passed (agentic policy) | 0 of 203 | 3 (`_headers`, `index.html`, one `agent-lazy` chunk) | 78 URLs, no `agent-lazy/` | Hub + editor, model route enabled |
+| Agent-disabled | passed (standalone policy) | 0 of 199 | 0 | 78 URLs | absent everywhere |
 
-```sh
-export PATH=/Users/josenunez/.npm/_npx/387698761821791d/node_modules/node/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
-node experiments/cp19-rollback/build-final-artifacts.mjs
-npx playwright test --config experiments/cp19-rollback/playwright.cp19-artifacts.config.ts --list
-npx playwright test --config experiments/cp19-rollback/playwright.cp19-artifacts.config.ts
-```
+The credential grep reads `KEY_SHAPED_LITERAL` and `PROVIDER_BROWSER_TRANSPORT` out of
+`scripts/inspect-client-privacy-dist.ts` at run time rather than transcribing them, so the scan
+cannot drift away from the rule the build enforces. `npm run privacy:inspect:dist` (standalone,
+Agent-disabled, and hosted policies) and `npm run agentic:inspect:dist` were additionally run by
+hand against these four directories: all four passed.
 
-The three local servers use ports 4239–4241. Browser receipts and runner evidence will be written to `/private/tmp/cp19-final-artifact-evidence`; absence of receipts currently means unrun. Runtime selectors, hosted mock behavior and the offline cleanup path remain unverified until the actual run. CP18 owns the canonical artifact suite; this bounded matrix complements it and does not replace full release gates.
+Nine browser cases passed in 30.3 s. Ask opens from both the top-bar shortcut and the Hub in all
+three Agent-enabled artifacts, with no document or History change across either opening and zero
+provider egress. The agentic artifact's BYO-key disclosure reports "No key stored" and an empty
+`providerKeys` store until the operator saves a key through the shipped write-only field, after
+which it reports one stored key and the field reads back empty. The Agent-disabled artifact has no
+Hub Ask control, no top-bar shortcut and no `editor.window.agent-run` in the command catalog, while
+`editor.window.creative-studio` and the whole project route stay available.
+
+### Offline outcomes (standalone artifact, real service worker)
+
+- **Warm.** With the on-demand Ask segment already fetched, an offline reload boots the shell,
+  reopens the sample document and opens Ask with its provider boundary intact.
+- **Cold.** With the segment never fetched, an offline Ask open stops inside
+  `AskWorkspaceLoadBoundary`: "Ask Could Not Load" with no retry or reload control, no escalation to
+  the app-wide preload boundary, and the editor, its seven-layer document and an unsaved flip all
+  still present and unchanged. Back to Editor is focused and returns without loss. This mirrors the
+  shipped suite's pin against the served artifact rather than the dev server.
+- **Library.** Offline project creation, document save and post-reload reconciliation all work, and
+  the `library-maintenance` chunk is install-precached in every non-hosted artifact.
+
+### Defect found: offline project delete is refused
+
+Offline **delete** does not work. `deleteProject` →
+`libraryMaintenance.deleteProjectWithTileIntegrity` →
+`automationJobsDatabase.captureSeriesDraftCleanupV1`
+(`src/lib/automation/project/jobs/database.ts:2042`) awaits
+`@/lib/automation/agent/creativePartner/series/seriesPersistence`, which `vite.config.ts:610` pins
+into the `agent-project` chunk and therefore emits under `agent-project-lazy/` — a root
+`buildPrecacheManifest` deliberately excludes from install precache. That `await import(...)` is
+unguarded, unlike the sibling `./projectDocuments` import on the same path. Offline the fetch
+rejects, the confirmation dialog shows `Failed to fetch dynamically imported module:
+…/agent-project-lazy/agent-project-*.js`, the delete never commits and the project row survives.
+The same delete succeeds with the network up. `ask-artifacts.browser.spec.ts` pins this as a named
+KNOWN DEFECT case that goes red the moment it is fixed; nothing here was changed to hide it. The
+owning files are outside this experiment.
+
+### Schema-5 rollback
+
+Candidate `c1358b64414b0717bc90024f049ee99d040be8e3`, compatible rollback
+`24a74ead3361953b44a6df21ce806674430cd5dc`. One serial case, 1.8 s. Library and Jobs advanced 4 → 5,
+tiles stayed at 2, and both version-four openers returned `VersionError` before and after rollback.
+The candidate additionally wrote its **new** context rows through its own production API — a named
+direction that owns the preview it created, producing a `context-owned-preview` claim and the
+`lifecycle` row, neither of which exists at the rollback revision. Those writers live in a
+candidate-only probe entry (`candidateProbe.ts`), because importing them from the shared probe would
+fail the rollback probe's build. After booting the older artifact the retained
+`creativeContinuity` rows were three `context-record`, one `context-owned-preview`, one
+`context-state` and the `lifecycle` row — byte-identical to the candidate's, unread. The injected
+future context payload still returned `{ code: 'refused', reason: 'corrupt-store' }`, the unknown
+series envelope survived explicit inert collection with `writesEnabled: false` /
+`influenceEnabled: false`, zero external requests and zero browser writes were observed, and the
+real project UI reopened the retained native history snapshot. Receipts and screenshots:
+`/private/tmp/cp19-rollback-evidence`.
+
+### Mutation audits
+
+| # | Mutation | Result |
+|---|---|---|
+| M1 | Append `sk-` + 28 chars to `assets/library-maintenance-*.js` in the standalone artifact | `privacy:inspect:dist` fails with "embeds a provider credential"; the rule recorded in `matrix.json` is byte-equal to the build's and flags the same file; restored to sha256 `0ffb7966…`, passes again |
+| M2 | Point the Agent-disabled case at the standalone origin | red: `[data-hub-open-ask]` expected 0, received 1 |
+| M3 | `setOffline(false)` in the cold-offline Ask case | red: "Ask Could Not Load" region never appears |
+| M4 | `setOffline(false)` in the delete-defect case | red: the delete succeeds and no error dialog remains — the defect is offline-specific |
+| M5 | Serve the candidate artifact where the rollback belongs | red on the documented rollback SHA pin |
+| M6 | Stub out `saveProjectDirectionWithExampleV1` in the candidate probe | red: zero `context-owned-preview` rows |
+
+Every mutated file was restored byte-identically (sha256 checked before and after).
+
+### Boundaries
+
+This matrix qualifies artifact composition, Ask's entry points and provider boundary, the offline
+outcomes named above, and one bounded storage rollback. It is not a release gate: it does not run
+the bundle budget, the full Playwright suites, any hosted service, any provider call, or any
+deployment. The hosted artifact is built from a synthetic configuration. CP18 owns the canonical
+artifact suite.

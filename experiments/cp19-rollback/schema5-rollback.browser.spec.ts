@@ -108,6 +108,8 @@ test('native Chromium preserves populated v4 Library and Jobs through candidate 
   expect(rollback.tiles.digest).toBe(legacy.tiles.digest);
   expect(rollback.library.rows.creativeContinuity).toEqual(future.library.rows.creativeContinuity);
   // The rollback build has no reader for either new row kind; both must survive it unread.
+  // Non-vacuity first: an equality between two empty lists would prove nothing.
+  expect(rows(rollback.library, 'creativeContinuity', 'context-owned-preview')).toHaveLength(1);
   expect(rows(rollback.library, 'creativeContinuity', 'context-owned-preview'))
     .toEqual(rows(owned.snapshot.library, 'creativeContinuity', 'context-owned-preview'));
   expect((rollback.library.rows.creativeContinuity ?? []).some(row => (row as { id?: unknown }).id === 'lifecycle')).toBe(true);
