@@ -75,6 +75,7 @@ export const ASK_REFUSAL_COPY: Readonly<Record<CreativeAssignmentRefusalV1, stri
 
 export const ASK_DECISION_COPY: Readonly<Record<CreativeAssignmentDecisionKindV1, string>> = {
   'revision-choice': 'Try Another Revision',
+  demonstration: 'Review This Edit',
   'meaningful-local': 'Choose a Direction', taste: 'Choose a Direction', clarification: 'One Detail to Resolve',
   permission: 'Review Sharing', target: 'Review the Area', constraint: 'Resolve This Constraint',
   'keep-review': 'Review This Draft', partial: ASK_COPY.partial, 'no-change': 'No Change Recommended', recovery: 'Review Required',
