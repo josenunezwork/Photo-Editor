@@ -1,0 +1,41 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+import { describe, expect, it } from 'vitest';
+
+import { ASK_ENTRY_COPY, commandSearchDescription } from './askEntryCopy';
+
+/*
+ * R59: an Agent-disabled build (`GIMPSHOP_AGENT_RUNS=0`) has no Ask entry —
+ * `ProjectHub.tsx:440`, `MenuBar.tsx:3259` and `AutomationPanel.tsx:121` all
+ * gate theirs on `__AGENT_RUNS__` — so the command palette's accessible
+ * description must not tell the reader to describe a change in Ask.
+ *
+ * `__AGENT_RUNS__` is a Vite `define` (`vite.config.ts:784`), replaced textually
+ * at transform time and pinned to `true` for Vitest (`vitest.config.ts:13`), so
+ * it cannot be flipped at runtime. Both build flags are exercised through the
+ * copy selector, and the source assertion below pins the one call site that
+ * feeds the flag into it.
+ */
+describe('command palette description across build flags', () => {
+  it('offers Ask only in a build that ships the Ask entry', () => {
+    expect(commandSearchDescription(true)).toBe(
+      'Search tools, adjustments, presets, and menu commands. Describe a change in Ask.',
+    );
+    expect(commandSearchDescription(false)).toBe('Search tools, adjustments, presets, and menu commands.');
+  });
+
+  it('keeps the shared sentence identical in both builds and adds only the Ask sentence', () => {
+    expect(commandSearchDescription(false)).toBe(ASK_ENTRY_COPY.searchDescription);
+    expect(commandSearchDescription(true)).toBe(
+      commandSearchDescription(false) + ASK_ENTRY_COPY.searchDescriptionAskSuffix,
+    );
+    expect(commandSearchDescription(false)).not.toContain('Ask');
+  });
+
+  it('feeds the palette description from the build flag rather than a fixed sentence', () => {
+    const palette = readFileSync(resolve(import.meta.dirname, '../../ui/layout/CommandPalette.tsx'), 'utf8');
+    expect(palette).toContain('{commandSearchDescription(__AGENT_RUNS__)}');
+    expect(palette).not.toContain('{ASK_ENTRY_COPY.searchDescription}');
+  });
+});

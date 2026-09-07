@@ -11,6 +11,9 @@
  * `CreativeStudioRoot.test.tsx` clicks the same button with the module NOT
  * mocked, so a broken import cannot hide behind these doubles.
  */
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useEffect, type ReactNode } from 'react';
@@ -220,5 +223,51 @@ describe('CreativeStudioRoot Agent Run goal draft', () => {
     pending.finish?.({ code: 'resume-required' });
     await waitFor(() => expect(draftButton().hasAttribute('disabled')).toBe(false));
     expect(offer).toHaveBeenCalledOnce();
+  });
+});
+
+/*
+ * R59: an Agent-disabled build (`GIMPSHOP_AGENT_RUNS=0`) ships no Agent Run
+ * workspace, so the Delivery stage must not offer a goal that nothing can read.
+ * CP3 §12 keeps the rest of the Studio: "Agent-disabled configurations retain
+ * independently available Studio/project workflows", so Create Editable Document
+ * and its paragraph stay exactly as they are.
+ *
+ * `__AGENT_RUNS__` is a Vite `define` pinned to `true` under Vitest
+ * (`vitest.config.ts:13`), so the flag reaches the component as a defaulted prop
+ * and the source assertion pins that default to the define.
+ */
+describe('CreativeStudioRoot delivery in an Agent-disabled build', () => {
+  afterEach(() => { cleanup(); offer.mockReset(); offer.mockResolvedValue({ code: 'draft-published', text: 'Objective: ...' }); });
+
+  it('offers the Agent Run goal draft when the build ships Agent Runs', async () => {
+    const user = userEvent.setup({ applyAccept: false });
+    render(<Harness actions={makeStudioActions()}><CreativeStudioRoot active agentRunsEnabled focusRequest={1} onClose={vi.fn()} onPause={vi.fn()} /></Harness>);
+    await reachApprovedDelivery(user);
+
+    expect(draftButton()).toBeTruthy();
+    expect(screen.getByText(/Writes this direction into the Agent Run goal box/)).toBeTruthy();
+  });
+
+  it('drops the goal-draft button and its explanation when the build has no Agent Run', async () => {
+    const user = userEvent.setup({ applyAccept: false });
+    const actions = makeStudioActions();
+    render(<Harness actions={actions}><CreativeStudioRoot active agentRunsEnabled={false} focusRequest={1} onClose={vi.fn()} onPause={vi.fn()} /></Harness>);
+    await reachApprovedDelivery(user);
+
+    expect(screen.queryByRole('button', { name: 'Draft This Direction as an Agent Run Goal' })).toBeNull();
+    expect(screen.queryByText(/Writes this direction into the Agent Run goal box/)).toBeNull();
+    expect(offer).not.toHaveBeenCalled();
+
+    // The rest of Delivery is untouched: the Studio workflow itself is not
+    // deleted behind the Agent gate.
+    expect(screen.getByRole('button', { name: 'Create Editable Document' }).hasAttribute('disabled')).toBe(false);
+    expect(screen.getByText(/Creates exactly one new local, unsaved editable tab/)).toBeTruthy();
+  });
+
+  it('takes the build flag as the shipped default', () => {
+    const source = readFileSync(resolve(import.meta.dirname, 'CreativeStudioRoot.tsx'), 'utf8');
+    expect(source).toContain('agentRunsEnabled = __AGENT_RUNS__');
+    expect(source).toContain('{agentRunsEnabled ? <><button');
   });
 });

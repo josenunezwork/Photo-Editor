@@ -5,7 +5,7 @@ import { clsx } from 'clsx';
 import { ArrowRight, CircleX, CornerDownLeft, Search, Sparkles, Star, X } from 'lucide-react';
 
 import { publishAskWorkspaceDraft } from '@/lib/shell/askWorkspaceDraft';
-import { ASK_ENTRY_COPY, askDraftOfferAriaLabel } from '@/lib/shell/askEntryCopy';
+import { ASK_ENTRY_COPY, askDraftOfferAriaLabel, commandSearchDescription } from '@/lib/shell/askEntryCopy';
 import {
   COMMAND_PALETTE_AGENT_OFFER_ROW_ID,
   COMMAND_PALETTE_AGENT_OPEN_COMMAND_ID,
@@ -296,7 +296,7 @@ export function CommandPalette({
             {ASK_ENTRY_COPY.searchTitle}
           </DialogPrimitive.Title>
           <DialogPrimitive.Description className="sr-only">
-            {ASK_ENTRY_COPY.searchDescription}
+            {commandSearchDescription(__AGENT_RUNS__)}
           </DialogPrimitive.Description>
 
           <div className="flex items-center gap-2 border-b border-border bg-panel-raised px-3">

@@ -9,7 +9,13 @@ export const ASK_ENTRY_COPY = Object.freeze({
   draftKeyboardHint: 'Enter to draft in Ask',
   searchTitle: 'Search Commands',
   searchLoadFailure: 'Search Commands could not load. Reload the app to restore it.',
-  searchDescription: 'Search tools, adjustments, presets, and menu commands. Describe a change in Ask.',
+  // Agent-disabled builds (`GIMPSHOP_AGENT_RUNS=0`) have no Ask surface at all —
+  // `ProjectHub`, `MenuBar` and `AutomationPanel` all drop their entries — so the
+  // palette description must not advertise one. The base sentence ships in every
+  // build; `commandSearchDescription` appends the Ask sentence only where the
+  // entry actually exists.
+  searchDescription: 'Search tools, adjustments, presets, and menu commands.',
+  searchDescriptionAskSuffix: ' Describe a change in Ask.',
   searchPlaceholder: 'Search commands, presets, tools, and filters…',
   draftTooLong: 'Shorten this request to 2,000 characters before bringing it into Ask.',
   legacyBusy: 'Finish or stop the current Agent Run before opening Ask',
@@ -19,6 +25,16 @@ export const ASK_ENTRY_COPY = Object.freeze({
 
 export function askDraftOfferAriaLabel(text: string): string {
   return `Draft “${text}” in Ask; nothing starts until you send the request`;
+}
+
+/**
+ * The command palette's accessible description. Pass `__AGENT_RUNS__`: the Ask
+ * sentence is only true in a build that ships the Ask entry.
+ */
+export function commandSearchDescription(agentRunsEnabled: boolean): string {
+  return agentRunsEnabled
+    ? ASK_ENTRY_COPY.searchDescription + ASK_ENTRY_COPY.searchDescriptionAskSuffix
+    : ASK_ENTRY_COPY.searchDescription;
 }
 
 export function commandSearchLauncherCopy(countLabel: string, shortcut: string) {
