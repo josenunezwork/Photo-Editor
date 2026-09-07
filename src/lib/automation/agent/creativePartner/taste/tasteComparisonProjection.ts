@@ -13,7 +13,7 @@ export function tasteFramesMatchQuestionV1(decision: CreativeAssignmentDecisionV
   return parsed.every((frame, index) => frame !== null && frame.quality === 'exact'
     && frame.branchId === decision.branchIds[index]
     && canonicalStableJson(frame.attempt, CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1) === binding)
-    && parsed[0]!.frameId !== parsed[1]!.frameId;
+    && parsed[0]!.frameId !== parsed[1]!.frameId && parsed[0]!.graphDigest !== parsed[1]!.graphDigest;
 }
 
 /** Full native-render captures only. This inherits the existing engineering difference floor, not a taste score. */

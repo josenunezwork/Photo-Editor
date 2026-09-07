@@ -52,6 +52,7 @@ describe('local taste activity', () => {
       graphDigest: String(i).repeat(64), attempt, renderGeneration: 0, quality: 'exact' }));
     expect(tasteFramesMatchQuestionV1(decision, frames)).toBe(true);
     expect(tasteFramesMatchQuestionV1(decision, [frames[0]!, { ...frames[1]!, quality: 'progressive' }])).toBe(false);
+    expect(tasteFramesMatchQuestionV1(decision, [frames[0]!, { ...frames[1]!, graphDigest: frames[0]!.graphDigest }])).toBe(false);
     expect(tasteFramesMatchQuestionV1(decision, [frames[0]!, { ...frames[1]!, attempt: { ...attempt, workEpoch: 3 } }])).toBe(false);
   });
   it('revisits from the recorded parent without refunding questions or rewriting previous answers', () => {
