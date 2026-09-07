@@ -136,9 +136,10 @@ raster, whole-photo pointwise graph (exposure + temperature), `masked-adjustment
 session History at start. Raw receipts: `/private/tmp/cp10-evidence/product/4000x3000-*-cycles20.json`
 and `/private/tmp/cp-claude-evidence/source-tiers/`.
 
-**These numbers were measured with one gate lifted that is not lifted in the tree.** See
-[Not yet admitted](#not-yet-admitted) below. The registry declares the tier with `hostAdmitted: false`
-for exactly this reason, so nothing here is advertised as available.
+**These numbers were measured with one gate lifted that was not lifted in the tree at the time.** That
+gate has since landed and the whole tier was re-measured with no patch at all: see
+[Live on the unpatched tree](#live-on-the-unpatched-tree). The section below is kept as the original
+observation; treat the live section's numbers as the current ones.
 
 ### Streamed proof, per backend
 
@@ -222,19 +223,18 @@ the real adapter. Every refusal retained zero carriers.
 | `comparison-capture` | refused `capacity` | comparison |
 | `region-registry-proof` | refused by the budget | not run at 12 MP: the cell holds four frames and four clones directly, 768 MB, which is what the budget exists to refuse |
 
-### Not yet admitted
+### Not yet admitted (superseded — see [Live on the unpatched tree](#live-on-the-unpatched-tree))
 
-In the tree as committed, a 12 MP source is admitted by the adapter — the session gate charges the
+At the time this section was written, in the tree as committed, a 12 MP source was admitted by the adapter — the session gate charges the
 streamed term, the source digest streams over 192 tiles with a 420 B maximum SHA input and no
 full-resolution carrier — and then `prepare` refuses `unsupported`, with History 0 and the source
 unchanged (`/private/tmp/cp10-evidence/product/4000x3000-*-cycles0.json`, admission 2344.4 ms).
 
-The refusal comes from `src/lib/automation/agent/creativePartner/ownedGraphCompiler.ts`, whose
-pristine-shape branch bounds every source at 3 MP. That file belongs to CP06, so this lane proposes
-the change rather than making it: see
-`/private/tmp/claude-501/-Users-josenunez-Projects-Photo-Editor/1f909c4a-7167-4b2b-b19c-0dde3081c422/scratchpad/proposals/source-tiers-ownedGraphCompiler.md`.
-Until it lands, `streamedTierQualification.hostAdmitted` stays `false` and the registry advertises
-nothing above 3 MP.
+The refusal came from `src/lib/automation/agent/creativePartner/ownedGraphCompiler.ts`, whose
+pristine-shape branch bounded every source at 3 MP. Lane `tier-enablement` has since replaced that
+literal with the registry's own per-path admission and split
+`regionalCorrectionAdmission.ts`'s shared grid bound per entry point, so the pristine shape is
+recognised above 3 MP without raising any full-frame caller's cap.
 
 
 ## S1 tier two — 24 MP
@@ -245,8 +245,9 @@ Version)`, Chromium via Playwright, Node 24.20.0, one 6000x4000 generated opaque
 whole-photo pointwise graph, `masked-adjustment-v1`, empty session History at start. Raw receipts:
 `/private/tmp/cp10-evidence/product/6000x4000-*-cycles20.json`.
 
-The same caveat as tier one applies in full: **measured with the `ownedGraphCompiler.ts` gate lifted,
-which is not lifted in the tree.** `hostAdmitted` remains `false`.
+The same caveat as tier one applied at the time: **measured with the `ownedGraphCompiler.ts` gate
+lifted, which was not lifted in the tree.** That gate has since landed and this tier was re-measured
+without it; see [Live on the unpatched tree](#live-on-the-unpatched-tree).
 
 ### Streamed proof, per backend
 
@@ -341,3 +342,113 @@ Spatial operations at any tier above 3 MP; regional, protected, manual, provider
 above 3 MP; any device other than the one declared; any maximum-dimension shape other than the two
 measured; imported-photograph or aesthetic quality; and the mounted public Ask UI, which this harness
 does not drive.
+
+
+## Live on the unpatched tree
+
+Run 2026-09-07 by lane `tier-enablement`, after landing the two changes the tier was waiting on:
+`ownedGraphCompiler.ts` reads the release registry's per-path admission instead of its
+`3_000_000` literal, and `regionalCorrectionAdmission.ts` splits its shared source-pixel grid bound
+per entry point so a pristine raster above 3 MP is recognised as pristine while every full-frame
+caller keeps refusing at 3 MP. **No patch of any kind was applied for these runs**, and the registry
+flag `streamedTierQualification.hostAdmitted` was only set to `true` after they were green.
+
+**Declared configuration**, unchanged from the sections above and not generalisable past it: Apple
+M5 Pro, `ANGLE (Apple, ANGLE Metal Renderer: Apple M5 Pro, Unspecified Version)`, Chromium via
+Playwright, Node 24.20.0, one generated opaque identity raster per cell, whole-photo pointwise graph
+(exposure + temperature), `masked-adjustment-v1` strategy, empty session History at start.
+
+Command, one cell at a time on port 4203:
+
+```sh
+CP10_LIFECYCLE_20=1 CP10_REQUIRE_SCALE=1 CP10_REQUIRE_STREAMING=1 CP10_REQUIRE_PROGRESSIVE=1 \
+  npx playwright test --config experiments/cp10/playwright.cp10.config.ts \
+  experiments/cp10/cp10-product.agent-run.browser.spec.ts --grep '<size> RGBA8=<bool>'
+```
+
+All four cells returned `qualified`: 4000x3000 RGBA16F (2.1 m), 4000x3000 RGBA8 (1.1 m), 6000x4000
+RGBA16F (3.4 m), 6000x4000 RGBA8 (1.5 m). Receipts:
+`/private/tmp/cp-claude-evidence/tier-enablement/product-receipts/`.
+
+### Streamed proof and lifecycle, per tier and backend
+
+| | 12 MP RGBA16F | 12 MP RGBA8 | 24 MP RGBA16F | 24 MP RGBA8 |
+|---|---|---|---|---|
+| tiles read / expected | 192 / 192 | 192 / 192 | 384 / 384 | 384 / 384 |
+| bytes examined | 192,000,000 | 48,000,000 | 384,000,000 | 96,000,000 |
+| alpha/finite channels examined | 48,000,000 | 48,000,000 | 96,000,000 | 96,000,000 |
+| largest single readback | 1,048,576 B | 262,144 B | 1,048,576 B | 262,144 B |
+| largest SHA input | 420 B | 420 B | 420 B | 420 B |
+| full-resolution CPU carrier held | none | none | none | none |
+| cancel at display / after first tile read | refused / refused | refused / refused | refused / refused | refused / refused |
+| distinct kept digests, each re-derived by the independent oracle | 2 | 2 | 2 | 2 |
+| History after two Keeps, then `undo, undo, redo, redo` | exact | exact | exact | exact |
+| progressive frames, Keep unavailable on every one | 23 | 23 | 23 | 23 |
+| prepare/release cycles | 20 | 20 | 20 | 20 |
+| native texture bytes across those cycles (single value) | 480,000,000 | 240,000,000 | 960,000,000 | 480,000,000 |
+| retained native capture bytes per cycle | 0 | 0 | 0 | 0 |
+
+### Peaks, accounted versus measured
+
+| | 12 MP RGBA16F | 12 MP RGBA8 | 24 MP RGBA16F | 24 MP RGBA8 |
+|---|---|---|---|---|
+| GPU texture peak (separate ceiling, not the proof budget) | 576,000,000 B | 288,000,000 B | 1,152,000,000 B | 576,000,000 B |
+| proof-pool reserved peak | 17,433,600 B | 4,359,168 B | 25,625,600 B | 6,407,168 B |
+| unchanged proof ceiling | 536,870,912 B | 536,870,912 B | 536,870,912 B | 536,870,912 B |
+| declared document bytes | 192,000,000 B | 192,000,000 B | 384,000,000 B | 384,000,000 B |
+| History bytes after the run | 0 | 0 | 0 | 0 |
+
+No ceiling was changed and no term was lowered. The proof-pool peak is two orders of magnitude below
+the unchanged 512 MiB proof ceiling at every cell, because the streamed term is size-independent.
+
+### Timing — observations for the configuration above, not a promise
+
+CP2 §9's S0 targets are not inherited here; these are this tier's own measured numbers, and the exact
+settle is far outside the S0 one-second target at both tiers on both backends. What stays inside it
+is the progressive draft, which appears in single-digit milliseconds and cannot enable Keep.
+
+| | 12 MP RGBA16F | 12 MP RGBA8 | 24 MP RGBA16F | 24 MP RGBA8 |
+|---|---|---|---|---|
+| acknowledgement (admission incl. streamed source digest) | 2523.0 ms | 1039.7 ms | 4460.5 ms | 1912.9 ms |
+| first displayed frame — 20 cycles median / max | 7.0 / 11.1 ms | 6.9 / 11.1 ms | 7.0 / 12.9 ms | 11.1 / 14.5 ms |
+| exact settle — Keeps | 4546.1 / 3683.8 ms | 1428.9 / 1835.8 ms | 5913.4 / 6135.6 ms | 2550.8 / 2580.4 ms |
+| exact settle — 20 cycles min / median / p95 / max | 3533.1 / 4107.5 / 4816.5 / 5669.6 ms | 1408.4 / 2354.9 / 2614.3 / 2729.7 ms | 5989.9 / 6644.1 / 7628.8 / 8097.8 ms | 2593.1 / 2942.1 / 3021.4 / 3025.4 ms |
+| Keep | 15.3 / 13.5 ms | 12.7 / 14.3 ms | 13.6 / 11.1 ms | 11.8 / 8.9 ms |
+| four History steps, each re-proved by the independent oracle | 11,721.6 ms | 5083.2 ms | 16,483.5 ms | 6708.6 ms |
+| whole fixture | 122,837.7 ms | 59,822.9 ms | 197,865.2 ms | 83,343.5 ms |
+
+### Refusal matrix, at the declared ceiling
+
+`CP_PROOF_CENSUS=1 npx vitest run
+src/ui/canvas/agent/creativePartnerCandidateAdapter.parity.browser.test.ts --no-file-parallelism`,
+50/50 passing. The S1 cells read their extent off the registry, so they now run at 6000x4000 — the
+declared ceiling — on the real adapter, on both backends. Every refusal retained zero carriers and
+left the source unchanged. Receipts: `/private/tmp/cp-claude-evidence/tier-enablement/census-receipts/`.
+
+| path | 24 MP outcome, both backends | stage |
+|---|---|---|
+| `whole-photo-stream` | measured | prepare + Keep |
+| `region-carrier-proof` | refused `capacity` | region adoption |
+| `masked-stage-proof` | refused `capacity` | region adoption |
+| `frozen-protection` | refused `capacity` | region adoption |
+| `manual-capture` | refused `capacity` | manual prepare |
+| `provider-capture` | refused `capacity` | provider original capture |
+| `comparison-capture` | refused `capacity` | comparison |
+| `region-registry-proof` | not run above 3 MP | that cell holds four frames and four clones directly, which is what the budget exists to refuse |
+
+### The mounted public journey
+
+This harness does not drive the Ask UI, so the tier is separately proved through it by
+`tests/e2e/cp-tiers.agent-run.browser.spec.ts` (agent config, port 4193): import a 4000x3000 and then
+a 6000x4000 photo, ask “Make it brighter”, watch a labelled progressive draft with Keep disabled,
+then the exact settle with Keep enabled, Keep, and a native Undo. Both passed — 11.8 s and 13.3 s —
+with the source digest byte-identical before the draft, after Keep and after Undo. That is a
+different evidence channel from everything above and neither substitutes for the other.
+
+### What this section still does not claim
+
+Spatial operations above 3 MP; regional, protected, manual, provider or comparison work above 3 MP;
+any device other than the one declared; any maximum-dimension shape other than the two measured;
+imported-photograph or aesthetic quality. One further boundary is now worth stating plainly: the
+tier is a **pristine** identity raster tier, so a second assignment on a photo that already carries a
+kept adjustment is an already-edited stack, which has no streamed receipt and refuses above 3 MP.

@@ -56,7 +56,9 @@ async function readTierSourceIdentity(page: Page) {
     if (!pixels) return null;
     let opaque = true;
     for (let index = 3; index < pixels.data.length; index += 4) if (pixels.data[index] !== 255) { opaque = false; break; }
-    const digest = await crypto.subtle.digest('SHA-256', pixels.data);
+    // `readLayerPixels` types its buffer as `ArrayBufferLike`; WebCrypto wants a plain `ArrayBuffer`
+    // view, and a copy here is a per-observation cost of three, not a retained carrier.
+    const digest = await crypto.subtle.digest('SHA-256', new Uint8Array(pixels.data).buffer);
     return { width: pixels.width, height: pixels.height, opaque,
       digest: Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('') };
   });
