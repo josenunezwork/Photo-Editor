@@ -68,12 +68,46 @@ const EXPECTED_REACH: Readonly<Record<string, Readonly<Record<string, Reach>>>> 
   '320 reflow floor': { composer: 'reachable', jobs: 'covered by other chrome', keep: 'reachable', send: 'reachable' },
 };
 
+/**
+ * Where the app-wide Jobs launcher sits RELATIVE TO ASK, which is the rule the
+ * launcher's escape actually states. Centre reachability alone cannot state it:
+ * once the composer stopped overflowing the column, the send control's centre
+ * moved clear of the launcher by a couple of pixels, and a two-pixel gap is not
+ * a rule — the next line of composer copy closes it. Behind the narrow modal
+ * sheet an overlap is correct: everything behind an `aria-modal` surface is
+ * meant to be out of reach.
+ */
+type LauncherBand = 'clear of the Ask column' | 'behind the modal sheet' | 'over the Ask column';
+
+async function launcherBandOf(page: Page, jobs: Locator, host: Locator): Promise<LauncherBand> {
+  const launcher = await jobs.boundingBox();
+  const column = await host.boundingBox();
+  expect(launcher, 'the Jobs launcher should have a layout box').not.toBeNull();
+  expect(column, 'the Ask host should have a layout box').not.toBeNull();
+  const overlaps = launcher!.x < column!.x + column!.width && column!.x < launcher!.x + launcher!.width
+    && launcher!.y < column!.y + column!.height && column!.y < launcher!.y + launcher!.height;
+  if (!overlaps) return 'clear of the Ask column';
+  return await page.locator('[data-agent-workspace-sheet="open"]').count() > 0
+    ? 'behind the modal sheet'
+    : 'over the Ask column';
+}
+
 async function expectTargetFloor(locator: Locator, label: string) {
   const box = await locator.boundingBox();
   expect(box, `${label} should have a layout box`).not.toBeNull();
   expect(Math.round(box!.width), `${label} width`).toBeGreaterThanOrEqual(TARGET_FLOOR);
   expect(Math.round(box!.height), `${label} height`).toBeGreaterThanOrEqual(TARGET_FLOOR);
 }
+
+/** Pinned exactly, for the same reason the reach table is. */
+const EXPECTED_LAUNCHER_BAND: Readonly<Record<string, LauncherBand>> = {
+  '1440 x 1000 suite desktop': 'clear of the Ask column',
+  '1440 x 900 laptop': 'clear of the Ask column',
+  '900 narrow breakpoint': 'clear of the Ask column',
+  '1440 at 200% browser zoom': 'behind the modal sheet',
+  '375 phone': 'behind the modal sheet',
+  '320 reflow floor': 'behind the modal sheet',
+};
 
 async function expectWithinViewportWidth(page: Page, locator: Locator, label: string) {
   const viewport = page.viewportSize();
@@ -103,6 +137,7 @@ test('CP18 public Ask stays operable and mounted across breakpoints and 200% zoo
 
   const geometry: Record<string, unknown>[] = [];
   const reach: Record<string, Record<string, Reach>> = {};
+  const launcherBand: Record<string, LauncherBand> = {};
   for (const layout of LAYOUTS) {
     await page.setViewportSize({ height: layout.height, width: layout.width });
     // The composer is the same DOM node at every width: a remount here would
@@ -123,6 +158,7 @@ test('CP18 public Ask stays operable and mounted across breakpoints and 200% zoo
     await expectTargetFloor(send, `${layout.label} send`);
     await expectTargetFloor(keep, `${layout.label} keep`);
     await expectTargetFloor(jobs, `${layout.label} jobs launcher`);
+    launcherBand[layout.label] = await launcherBandOf(page, jobs, host);
     await expectWithinViewportWidth(page, composer, `${layout.label} composer`);
     await expectWithinViewportWidth(page, keep, `${layout.label} keep`);
 
@@ -133,6 +169,7 @@ test('CP18 public Ask stays operable and mounted across breakpoints and 200% zoo
     await attachCpEvidence(testInfo, `cp-ui-${layout.label.replace(/[^a-z0-9]+/gi, '-')}.png`, await page.screenshot(), 'image/png');
   }
   expect(reach).toEqual(EXPECTED_REACH);
+  expect(launcherBand).toEqual(EXPECTED_LAUNCHER_BAND);
 
   // Nothing about resizing the window may publish, and the words survive the
   // whole sweep back at the starting width.
@@ -140,7 +177,7 @@ test('CP18 public Ask stays operable and mounted across breakpoints and 200% zoo
   expect(await readCcDocument(page)).toEqual(original);
   await expect(composer).toHaveValue('Keep these words across every width');
   expect(await composer.evaluate((element, prior) => element === prior, node)).toBe(true);
-  await attachCpEvidence(testInfo, 'cp-ui-breakpoint-geometry.json', JSON.stringify({ geometry, reach }), 'application/json');
+  await attachCpEvidence(testInfo, 'cp-ui-breakpoint-geometry.json', JSON.stringify({ geometry, launcherBand, reach }), 'application/json');
   await node?.dispose();
   errors.assertClean();
 });
