@@ -402,7 +402,28 @@ export const PRECACHED_JS_GZIP_BUDGET_BYTES = 1126 * KB;
 // kB are separately charged under their unchanged fences; this reprice never
 // excuses eager residency. Entry, boot, install, non-Agent and WASM budgets
 // remain unchanged. Evidence: .codex/north-star-creative-continuity.md.
-export const ON_DEMAND_JS_GZIP_BUDGET_BYTES = 487 * KB;
+// Creative Partner, 2026-09-07: 487 -> 637 kB. Owner decision (“up ceiling”)
+// after the CP00–CP19 continuation landed on codex/creative-partner at b2bf1cbb.
+// Same Node 24.20 gate: entry 200.85; boot 523.45 (green, unchanged 524 fence);
+// install 1069.09 (green); Agent 633.66; non-Agent 349.66 kB gzip. The Agent
+// delta since the pre-CP baseline 3e291cfe (485.00) is +148.66 kB and is live
+// Creative Partner code: the Ask host, assignment coordinator/lifecycle/modes,
+// canonical contracts, native proof and streaming, regions, taste, provider
+// adapter and covered exploration, context storage/UI, series runtime/review,
+// demonstration and Activity. Read-only sourcemap attribution
+// (/private/tmp/cp-claude-evidence/root-findings.md R34): zero source modules
+// ship in more than one chunk; every candidate cut re-lands inside this same
+// fence because the code is fetched only when Ask opens; the jobs database
+// already sits in install precache; the only other exits are precache
+// (forbidden for an optional surface) or the non-Agent root with 1.54 kB of
+// headroom, which would misname the fetcher. Boot was repaired to green by
+// first-use loading instead (approved-mask authority, palette synonyms,
+// regional blur), so this reprice never excuses eager residency. Legacy
+// creative surfaces stay until public parity (no route is retirement-ready).
+// Accept ceil(633.66 + 2.5) = 637 for build/hash churn. Entry, boot, install,
+// non-Agent and WASM budgets remain unchanged. Evidence:
+// .codex/cp-execution-ledger.md § final gate and closeout.
+export const ON_DEMAND_JS_GZIP_BUDGET_BYTES = 637 * KB;
 // Optional editor surfaces must remain measured even though they deliberately
 // avoid the install path. This is an aggregate (rather than a feature-size
 // exemption): a new first-use root has to be explicitly named below and pays
