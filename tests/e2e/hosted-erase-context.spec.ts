@@ -17,21 +17,22 @@ import { expect, test, type Page, type Route } from '@playwright/test';
  * or Supabase request leaves the browser: `signOut({ scope: 'local' })` is local
  * by contract and the access-session route is fulfilled here.
  *
- * KNOWN DEFECT — this case is pinned `test.fail()` and proves nothing about Erase
- * until the pin is removed. Hosted **Sign out** currently replaces the editor with
- * the error boundary ("Error: `Tooltip` must be used within `TooltipProvider`")
- * before the choice dialog can render, so the erase control is unreachable:
- * `App.tsx` mounts the gate above `AppShell`, `AppShell.tsx:708` is where
- * `TooltipProvider` lives, and `HostedAccessGateImpl` renders `SignOutChoiceDialog`
- * outside it with `showCloseButton` true, which makes `Dialog.tsx:103` render a
- * `Tooltip` with no provider. `HostedAccessGateImpl.test.tsx:167` supplies a
- * provider the production tree does not, which is why the unit suite is green.
+ * R60 wrote this case pinned `test.fail()` against a shipped defect: hosted
+ * **Sign out** replaced the editor with the error boundary ("Error: `Tooltip`
+ * must be used within `TooltipProvider`") before the choice dialog could render,
+ * so the erase control was unreachable. `App.tsx` mounts the gate above
+ * `AppShell`, `AppShell` is where the editor's `TooltipProvider` lives, and the
+ * gate rendered `SignOutChoiceDialog` outside it with `showCloseButton` true,
+ * which makes the shared `Dialog` render a `Tooltip` with no provider. The gate's
+ * unit suite stayed green because it supplied a provider the production tree does
+ * not.
  *
- * With `SignOutChoiceDialog` wrapped in a `TooltipProvider` this whole case passes
- * in 6.9 s. That file is not this lane's to edit; the verified one-line patch is in
- * `scratchpad/proposals/disabled-docs-hygiene-HostedAccessGateImpl.md`. When it
- * lands, this test starts passing, Playwright reports "expected to fail" as a
- * failure, and the `test.fail()` line below is what you delete.
+ * R61 fixed that at the gate — `HostedAccessGateImpl` now wraps its own surfaces
+ * in a `TooltipProvider`, and `HostedAccessGateImpl.test.tsx` renders the gate the
+ * way `App.tsx` composes it, with no provider above — and removed the pin. This
+ * case is now R60's real positive proof of Erase, so a red here is a real defect:
+ * either the sign-out journey broke again or Erase stopped clearing the context
+ * rows.
  */
 
 const SUPABASE_ORIGIN = 'https://abcdefghijklmnopqrst.supabase.co';
@@ -196,8 +197,6 @@ async function openCompatibilityDatabase(page: Page): Promise<Readonly<{ version
 }
 
 test('Erase Local Data removes every saved context row and leaves the compatibility opener working', async ({ page }) => {
-  // Delete this line together with the gate fix; see the KNOWN DEFECT note above.
-  test.fail();
   await seedHostedSession(page);
   await page.route(`${SUPABASE_ORIGIN}/functions/v1/access-session`, async (route) => {
     const request = route.request().postDataJSON() as { action?: unknown };
