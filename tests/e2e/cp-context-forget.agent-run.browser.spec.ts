@@ -48,7 +48,9 @@ test('CP12 public Forget: one project loses its saved context while another proj
   const boundToA = secondHost.getByRole('article', { name: CONTEXT_COPY.record('Evening amber'), exact: true });
   await boundToA.getByRole('button', { name: CONTEXT_COPY.include, exact: true }).click();
   await expect(boundToA.getByText(CONTEXT_COPY.included, { exact: true })).toBeVisible();
-  await secondHost.getByRole('button', { name: CONTEXT_COPY.return, exact: true }).click();
+  // Scope to the context panel's own control: the host still renders a second
+  // "Back to Conversation" that Lane A1 owns removing.
+  await secondHost.getByTestId('ask-context-panel').getByRole('button', { name: CONTEXT_COPY.return, exact: true }).click();
   const pendingKeep = await submitPublicAsk(second, 'Make it brighter');
   await expect(pendingKeep).toBeEnabled();
 
@@ -73,7 +75,7 @@ test('CP12 public Forget: one project loses its saved context while another proj
   await expect(retained).toBeVisible();
   await retained.getByRole('button', { name: CONTEXT_COPY.include, exact: true }).click();
   await expect(retained.getByText(CONTEXT_COPY.included, { exact: true })).toBeVisible();
-  await host.getByRole('button', { name: CONTEXT_COPY.return, exact: true }).click();
+  await host.getByTestId('ask-context-panel').getByRole('button', { name: CONTEXT_COPY.return, exact: true }).click();
   await submitPublicAsk(page, 'Make it brighter');
   const kept = await keepPublicAsk(page, 1);
   expect(kept.layers[0]!.effects.map(effect => effect.type)).toEqual(['exposure', 'color-temperature']);
