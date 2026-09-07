@@ -173,7 +173,11 @@
         "src/engine/gl/fboPool.ts",
         "src/engine/gl/fboPool.test.ts",
         "src/engine/ResourceManager.ts",
-        "src/engine/ResourceManager.test.ts"
+        "src/engine/ResourceManager.test.ts",
+        "experiments/cp10/nativeProductQualification.ts",
+        "experiments/cp10/nativeProductAccounting.ts",
+        "experiments/cp10/cp10-product.agent-run.browser.spec.ts",
+        "experiments/cp10/native-product-report.md"
       ]
     },
     "CP12": {
