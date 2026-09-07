@@ -296,7 +296,11 @@ import {
   validateRegionalGaussianBlurMask,
   type SpatialRegionalGaussianBlurRequest,
 } from './pixelOps/spatialRegionalGaussianBlur';
-import { consumeApprovedMaskCapabilityV1, consumeApprovedMaskCapabilityV2 } from '@/lib/automation/spatial/approvedMaskAuthority';
+// `approvedMaskAuthority` is reached only when an approved-mask Regional Blur
+// arrives from the already-lazy Local Region Cleanup workspace, so it loads on
+// that first use instead of boot. It drags spatialMaskStore and
+// localSegmentationAcceptedStore with it; a static import here was the only
+// boot-path edge to all three.
 import {
   commitWholeLayerPixelOpTransaction,
   wholeLayerPixelOpPublicationIsExact,
@@ -6550,6 +6554,7 @@ export function CanvasView() {
     let invertStoredMask = false;
     if (approvedMaskAuthority) {
       const approved = approvedMaskAuthority;
+      const { consumeApprovedMaskCapabilityV1, consumeApprovedMaskCapabilityV2 } = await import('@/lib/automation/spatial/approvedMaskAuthority');
       if ('acceptedProvenanceDigest' in approved.context) {
         const polarity = await consumeApprovedMaskCapabilityV2(approved.capability, { ...approved.context, alpha8: snapshot.alpha8, width: snapshot.width, height: snapshot.height, family: 'regional-gaussian-blur', stdDev: 8, hashMask: approved.hashMask });
         if (polarity !== 'background-complement') return canvasActionNoOp('The approved Regional Blur mask is no longer current.', revisionBefore);
