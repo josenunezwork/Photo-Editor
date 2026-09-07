@@ -18,6 +18,7 @@ export interface AssignmentLifecycleV1 {
   readonly pendingInput: AssignmentWorkInputV1 | null;
   readonly publicationAttempt: Readonly<{ reviewId: string; branchId: string }> | null;
   readonly disposed: boolean;
+  readonly tasteAvailable: boolean;
 }
 
 const ACTIONS: readonly CreativeAssignmentActionV1[] = [
@@ -42,7 +43,7 @@ export function assignmentActionAvailabilityV1(state: AssignmentLifecycleV1): Cr
   function action(id: CreativeAssignmentActionV1): CreativeAssignmentActionAvailabilityV1 {
     const refused = (reason: CreativeAssignmentRefusalV1): CreativeAssignmentActionAvailabilityV1 => ({ enabled: false, reason });
     if (state.disposed) return refused('cancelled');
-    if (id === 'start-taste' || id === 'answer-taste') return refused('unsupported');
+    if ((id === 'start-taste' || id === 'answer-taste') && !state.tasteAvailable) return refused('unsupported');
     if (id === 'set-involvement' || id === 'dismiss-preview') return { enabled: true };
     if (id === 'stop') return stopped && !committing ? refused('cancelled') : { enabled: true };
     if (id === 'reconcile-source') return committing ? refused('busy') : view.publication === 'uncertain'
@@ -55,10 +56,15 @@ export function assignmentActionAvailabilityV1(state: AssignmentLifecycleV1): Cr
     if (id === 'pause') return busy && !committing && view.execution !== 'pause-requested'
       ? { enabled: true } : refused('busy');
     if (busy || committing || view.execution === 'paused') return refused('busy');
+    if (id === 'answer-taste') return view.decision?.kind === 'taste' && !view.decision.delegatedResolutionAllowed ? { enabled: true } : refused('needs-clarification');
+    if (id === 'start-taste') return !view.decision && view.currentDraft && view.displayedFrame?.quality === 'exact' && view.presentation === 'exact-draft'
+      && view.currentDraft.graph.protection === null && view.currentDraft.graph.operations.some((item) => item.scope.kind === 'whole-photo'
+        && (item.kind === 'exposure' || item.kind === 'temperature' && item.tintPermille === 0)) ? { enabled: true } : refused('proof-unavailable');
     if (id === 'keep') return view.publicationReview !== null && view.currentDraft !== null && view.displayedFrame?.quality === 'exact'
       && view.presentation === 'exact-draft' && view.publication !== 'committed'
       && (!view.decision || view.decision.kind === 'keep-review' || view.decision.kind === 'partial')
       ? { enabled: true } : refused('proof-unavailable');
+    if (id === 'choose-direction' && state.tasteAvailable && view.decision?.kind === 'taste' && !view.decision.delegatedResolutionAllowed) return refused('needs-clarification');
     if (id === 'choose-direction') return view.decision && (view.decision.kind === 'meaningful-local' || view.decision.kind === 'taste')
       ? { enabled: true } : refused('needs-clarification');
     if (id === 'accept-region') return view.currentDraft !== null && view.displayedFrame?.quality === 'exact'
@@ -76,11 +82,11 @@ export function refreshAssignmentLifecycleV1(state: AssignmentLifecycleV1): Assi
 export function createAssignmentLifecycleV1(input: Readonly<{
   sessionId: string; assignmentId: string; source: CreativeAssignmentSourceV1 | null;
   graph: CreativeAssignmentGraphV1 | null; allowance: CreativeAssignmentAllowanceV1;
-  involvement: CreativeAssignmentInvolvementV1;
+  involvement: CreativeAssignmentInvolvementV1; tasteAvailable?: boolean;
 }>): AssignmentLifecycleV1 {
   const state: AssignmentLifecycleV1 = {
     graph: input.graph, workEpoch: 0, intentRevision: 0, lastInput: null, pendingInput: null,
-    publicationAttempt: null, disposed: false,
+    publicationAttempt: null, disposed: false, tasteAvailable: input.tasteAvailable ?? false,
     view: {
       sessionId: input.sessionId, assignmentId: input.assignmentId, viewRevision: 0,
       brief: null, source: input.source, sourceStatus: input.source ? 'current' : 'unavailable',

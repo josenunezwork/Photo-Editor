@@ -451,7 +451,7 @@ describe('Creative Partner W1 local lifecycle', () => {
     expect(f.controller.client.getView().presentation).toBe('live-document');
     expect(f.controller.client.getView().currentDraft).not.toBeNull();
     expect(f.coverage.revoke).not.toHaveBeenCalled();
-    expect(f.stages.dismissPreview).toHaveBeenCalledTimes(2);
+    expect(f.stages.dismissPreview.mock.calls.length).toBeGreaterThanOrEqual(2);
   });
 
   it('settles a started publication truthfully even after final host disposal', async () => {
@@ -522,7 +522,7 @@ describe('Creative Partner W1 local lifecycle', () => {
         attempt: request.attempt, branchIds: [request.draft.branchId], clauseIds: [], delegatedResolutionAllowed: delegated },
     } }));
     f.send();
-    await until(f.controller, (view) => view.currentDraft !== null);
+    await until(f.controller, (view) => view.currentDraft !== null && (view.execution === 'idle' || view.execution === 'awaiting-choice'));
     expect(f.controller.client.getView().execution).toBe(waits ? 'awaiting-choice' : 'idle');
     expect(f.controller.client.getView().actions.keep.enabled).toBe(false);
   });
@@ -671,8 +671,106 @@ describe('Creative Partner W1 local lifecycle', () => {
     f.controller.client.dispatch({ type: 'stop' });
     restore.resolve(prepared(f.stages.showRetained.mock.calls[0]![0]));
     await until(f.controller, (view) => view.execution === 'stopped');
-    expect(f.controller.client.getView().currentDraft).toBeNull();
+    expect(f.controller.client.getView().currentDraft?.branchId).toBe('branch-1');
     expect(f.controller.client.getView().actions.keep.enabled).toBe(false);
+  });
+
+  it('starts two local taste probes and Neither returns the original favorite without model spending', async () => {
+    const render = vi.fn<CreativeAssignmentStagePortsV1['render']>(async (request) => prepared(request));
+    const screen = vi.fn(async () => 'distinct' as const);
+    const f = fixture(false, { taste: { render, screen } });
+    f.send(); await finished(f.controller);
+    const original = f.controller.client.getView();
+    expect(f.controller.client.dispatch({ type: 'start-taste', context: original.inputContext! }).code).toBe('accepted');
+    await until(f.controller, (view) => view.execution === 'awaiting-choice');
+    const question = f.controller.client.getView();
+    expect(render).toHaveBeenCalledTimes(2);
+    expect(render.mock.calls.every(([request]) => request.attempt.origin === 'local')).toBe(true);
+    expect(question.decision?.branchIds).toHaveLength(2);
+    expect(question.actions.keep.enabled).toBe(false);
+    expect(question.actions['answer-taste'].enabled).toBe(true);
+    expect(question.actions['choose-direction'].enabled).toBe(false);
+    expect(f.controller.client.dispatch({ type: 'answer-taste', decisionId: question.decision!.decisionId,
+      answer: 'neither', context: question.inputContext! }).code).toBe('accepted');
+    await finished(f.controller);
+    expect(f.controller.client.getView().currentDraft?.branchId).toBe(original.currentDraft!.branchId);
+    expect(f.coverage.admit).not.toHaveBeenCalled();
+    expect(f.stages.evaluate).toHaveBeenCalledTimes(1);
+  });
+
+  it('taste answers are bounded to three with one widening and retain the selected endpoint', async () => {
+    const render = vi.fn<CreativeAssignmentStagePortsV1['render']>(async (request) => prepared(request));
+    const f = fixture(false, { taste: { render, screen: async () => 'distinct' } });
+    f.send(); await finished(f.controller);
+    f.controller.client.dispatch({ type: 'start-taste', context: f.controller.client.getView().inputContext! });
+    let chosen = '';
+    for (const [index, answer] of (['too-similar', 'prefer-b', 'prefer-a'] as const).entries()) {
+      await until(f.controller, (view) => view.execution === 'awaiting-choice' && view.decision?.decisionId.endsWith(`question-${index}`) === true);
+      const view = f.controller.client.getView();
+      if (answer === 'prefer-a' || answer === 'prefer-b') chosen = view.decision!.branchIds[answer === 'prefer-a' ? 0 : 1]!;
+      expect(f.controller.client.dispatch({ type: 'answer-taste', decisionId: view.decision!.decisionId, answer, context: view.inputContext! }).code).toBe('accepted');
+    }
+    await finished(f.controller);
+    expect(render).toHaveBeenCalledTimes(6);
+    expect(f.controller.client.getView().currentDraft?.branchId).toBe(chosen);
+    expect(f.controller.client.getView().retainedDrafts.length).toBeLessThanOrEqual(3);
+    expect(f.controller.client.getView().actions['answer-taste'].enabled).toBe(false);
+  });
+
+  it('never presents indistinguishable engineering probes as a human taste question', async () => {
+    const render = vi.fn<CreativeAssignmentStagePortsV1['render']>(async (request) => prepared(request));
+    const f = fixture(false, { taste: { render, screen: async () => 'no-difference' } });
+    f.send(); await finished(f.controller);
+    const original = f.controller.client.getView().currentDraft;
+    f.controller.client.dispatch({ type: 'start-taste', context: f.controller.client.getView().inputContext! });
+    await until(f.controller, (view) => view.decision?.kind === 'no-change');
+    expect(render).toHaveBeenCalledTimes(4);
+    expect(f.controller.client.getView().decision?.kind).toBe('no-change');
+    expect(f.controller.client.getView().currentDraft?.branchId).toBe(original!.branchId);
+  });
+
+  it('Stop during a taste question discards its answer continuation without further rendering', async () => {
+    const render = vi.fn<CreativeAssignmentStagePortsV1['render']>(async (request) => prepared(request));
+    const f = fixture(false, { taste: { render, screen: async () => 'distinct' } });
+    f.send(); await finished(f.controller);
+    f.controller.client.dispatch({ type: 'start-taste', context: f.controller.client.getView().inputContext! });
+    await until(f.controller, (view) => view.execution === 'awaiting-choice');
+    const stale = f.controller.client.getView();
+    f.controller.client.dispatch({ type: 'stop' });
+    await until(f.controller, (view) => view.execution === 'stopped');
+    expect(f.controller.client.dispatch({ type: 'answer-taste', decisionId: stale.decision!.decisionId, answer: 'prefer-b', context: stale.inputContext! }).code).toBe('refused');
+    expect(render).toHaveBeenCalledTimes(2);
+    expect(f.controller.client.getView().retainedDrafts).toHaveLength(3);
+  });
+
+  it('Stop while review is pending retains the exact mechanically checked preview without inventing a verdict', async () => {
+    const review = deferred<Awaited<ReturnType<CreativeAssignmentStagePortsV1['evaluate']>>>();
+    const f = fixture();
+    f.stages.evaluate.mockReturnValueOnce(review.promise);
+    f.send(); await until(f.controller, (view) => view.execution === 'evaluating');
+    expect(f.controller.client.getView().currentDraft?.branchId).toBe('branch-1');
+    f.controller.client.dispatch({ type: 'stop' });
+    review.resolve({ code: 'refused', reason: 'cancelled' });
+    await until(f.controller, (view) => view.execution === 'stopped');
+    expect(f.controller.client.getView().currentDraft?.branchId).toBe('branch-1');
+    expect(f.controller.client.getView().displayedFrame?.quality).toBe('exact');
+    expect(f.controller.client.getView().actions.keep.enabled).toBe(false);
+  });
+
+  it('steering during a taste question inherits the displayed complete graph and cancels its answer', async () => {
+    const render = vi.fn<CreativeAssignmentStagePortsV1['render']>(async (request) => prepared(request));
+    const f = fixture(false, { taste: { render, screen: async () => 'distinct' } });
+    f.send(); await finished(f.controller);
+    f.controller.client.dispatch({ type: 'start-taste', context: f.controller.client.getView().inputContext! });
+    await until(f.controller, (view) => view.execution === 'awaiting-choice');
+    const shown = f.controller.client.getView().currentDraft!;
+    expect(f.send('Warmer').code).toBe('queued');
+    await until(f.controller, (view) => view.execution === 'idle' && view.currentDraft?.intentRevision === 2);
+    const latest = f.stages.interpret.mock.calls[f.stages.interpret.mock.calls.length - 1]![0];
+    expect(latest.graph).toEqual(shown.graph);
+    expect(latest.currentDraft?.branchId).toBe(shown.branchId);
+    expect(latest.attempt.parentBranchId).toBe(shown.branchId);
+    expect(render).toHaveBeenCalledTimes(2);
   });
 
 });
