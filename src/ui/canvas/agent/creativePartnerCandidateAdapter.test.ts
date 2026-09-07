@@ -213,6 +213,7 @@ describe('Creative Partner private native candidate correlation', () => {
     if (result.code !== 'draft-ready') throw new Error(result.reason);
     const review = h.adapter.preparePublicationReview(r.attempt, r.draft.branchId); if ('code' in review) throw new Error(review.reason);
     expect((await h.adapter.keep(review)).code).toBe('committed');
+    const kept = h.adapter.readOnlyKeptGraph(); expect(kept?.draft).toEqual(r.draft); expect(kept?.isCurrent()).toBe(true);
     const next = await h.request(2);
     expect((await h.adapter.captureProviderImage({ attempt: next.attempt, role: 'derived', frame: result.frame }, next.controller.signal)).code).toBe('refused');
     expect((await h.adapter.captureProviderImage({ attempt: next.attempt, role: 'derived', committedBranchId: 'foreign' }, next.controller.signal)).code).toBe('refused');
@@ -220,7 +221,7 @@ describe('Creative Partner private native candidate correlation', () => {
     if (captured.code !== 'captured') throw new Error(captured.reason);
     expect(captured.part.source).toEqual(h.adapter.getSource()); expect(captured.part.frameId).not.toBe(result.frame.frameId);
     expect(captured.part.branchId).toBe(r.draft.branchId); expect(captured.isCurrent()).toBe(true);
-    useEditorStore.getState().undo(); expect(captured.isCurrent()).toBe(false); h.adapter.dispose();
+    useEditorStore.getState().undo(); expect(captured.isCurrent()).toBe(false); expect(kept?.isCurrent()).toBe(false); expect(h.adapter.readOnlyKeptGraph()).toBeNull(); h.adapter.dispose();
   });
 
   it('retains unique per-branch attempts within one work scope without weakening exact attempt authority', async () => {

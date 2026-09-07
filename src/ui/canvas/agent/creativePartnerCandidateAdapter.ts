@@ -7,7 +7,7 @@ import type { CreativePartnerProviderImageV1, CreativePartnerProviderCaptureV1 }
 import { CREATIVE_PARTNER_PROVIDER_LIMITS_V1 } from '@/lib/automation/agent/creativePartner/providerTypes';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { createId } from '@/model/Layer';
-import type { LayerResourceBridge } from '@/state/editorStore';
+import { commandPublishedForDocument, type LayerResourceBridge } from '@/state/editorStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import type { TransientDocumentPreviewPresentation } from '@/lib/shell/transientDocumentPreview';
 import type { CreativeAssignmentCompilerPortV1, CreativeAssignmentCompiledV1, CreativeAssignmentNativeIdsV1, CreativeAssignmentNativePortV1, CreativeAssignmentNativeResultV1 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
@@ -45,6 +45,14 @@ export interface CreativePartnerComparisonCaptureV1 {
   readonly pixels: Readonly<{ width: number; height: number; data: Uint8Array }>;
   readonly thumbnail: Readonly<{ imageUrl: string; width: number; height: number; coordinate: 'top-left' }>;
 }
+export interface CreativePartnerKeptGraphSnapshotV1 {
+  readonly draft: CreativeAssignmentDraftV1;
+  readonly currentSource: CreativeAssignmentSourceV1;
+  /** Locally minted receipt IDs; the exact native command identity remains private. */
+  readonly publicationId: string;
+  readonly commandId: string;
+  readonly isCurrent: () => boolean;
+}
 export interface CreativePartnerNativeProviderCaptureV1 {
   readonly code: 'captured';
   readonly part: CreativePartnerProviderImageV1;
@@ -56,6 +64,7 @@ export interface CreativePartnerCandidateAdapterV1 {
   /** Original/reference both mean the immutable admitted original, not a regional protection reference. */
   captureProviderImage(input: Readonly<{ attempt: CreativeAssignmentAttemptV1; role: 'original' | 'reference' | 'derived'; frame?: CreativeAssignmentFrameV1; committedBranchId?: string }>, signal: AbortSignal): Promise<CreativePartnerNativeProviderCaptureV1 | CreativeAssignmentRefusedV1>;
   captureComparison(frame: CreativeAssignmentFrameV1, signal: AbortSignal, retainedBytes: number): Promise<CreativePartnerComparisonCaptureV1 | CreativeAssignmentRefusedV1>;
+  readOnlyKeptGraph(): CreativePartnerKeptGraphSnapshotV1 | null;
   getSource(): CreativeAssignmentSourceV1;
   isFrameCurrent(frame: CreativeAssignmentFrameV1): boolean;
   adoptRegion(input: Readonly<{ region: CreativeAssignmentRegionV1; alpha8: Uint8Array; frame: CreativeAssignmentFrameV1 }>, signal: AbortSignal): Promise<Readonly<{ code: 'accepted'; region: CreativeAssignmentRegionV1 }> | CreativeAssignmentRefusedV1>;
@@ -146,6 +155,9 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
   let epoch = 0;
   let preparationEpoch = 0;
   let active: Candidate | null = null;
+  let committedDraft: CreativeAssignmentDraftV1 | null = null;
+  let committedPublicationId: string | null = null;
+  let committedCommand: object | null = null;
   let committedBranchId: string | null = null;
   let committedCaptureFrameId: string | null = null;
   let committedIds: CreativeAssignmentNativeIdsV1 | null = null;
@@ -287,6 +299,8 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     onPublication(p, publication) {
       const c = claimCandidates.get(p)!;
       committedIds = p.commitIds;
+      committedDraft = c.draft; committedPublicationId = p.review.reviewId; committedCommand = commandPublishedForDocument(publication.published) ?? null;
+      if (!committedCommand) block();
       committedBranchId = c.draft.branchId; committedCaptureFrameId = createId('cp-kept-frame');
       committedMask = c.masks[0] ?? null;
       const carrier = committedIds.regionCarriers[0];
@@ -411,6 +425,14 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         return Object.freeze({ code: 'captured', frame, pixels: Object.freeze(pixels),
           thumbnail: Object.freeze({ imageUrl: pngDataUrl(png), width: thumb.width, height: thumb.height, coordinate: 'top-left' }) });
       } catch { return refused('proof-unavailable'); }
+    },
+    readOnlyKeptGraph() {
+      if (!anchorCurrent() || !committedDraft || !committedPublicationId || !committedCommand) return null;
+      const draft = committedDraft; const currentSource = source; const command = committedCommand;
+      const publicationId = committedPublicationId;
+      return Object.freeze({ draft, currentSource, publicationId, commandId: publicationId,
+        isCurrent: () => anchorCurrent() && source === currentSource && committedDraft === draft
+          && committedPublicationId === publicationId && commandPublishedForDocument(anchor.document) === command });
     },
     getSource: () => source,
     isFrameCurrent(frame) { const c = frames.get(frame); return !!c && c.frame === frame && displayedCurrent(c); },
