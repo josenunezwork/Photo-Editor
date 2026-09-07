@@ -21,7 +21,7 @@ export interface AssignmentLifecycleV1 {
 }
 
 const ACTIONS: readonly CreativeAssignmentActionV1[] = [
-  'submit', 'steer', 'choose-direction', 'accept-region', 'set-scope', 'set-involvement', 'dismiss-preview',
+  'submit', 'steer', 'choose-direction', 'answer-taste', 'accept-region', 'set-scope', 'set-involvement', 'dismiss-preview',
   'pause', 'continue', 'stop', 'reconcile-source', 'keep',
 ];
 
@@ -42,6 +42,7 @@ export function assignmentActionAvailabilityV1(state: AssignmentLifecycleV1): Cr
   function action(id: CreativeAssignmentActionV1): CreativeAssignmentActionAvailabilityV1 {
     const refused = (reason: CreativeAssignmentRefusalV1): CreativeAssignmentActionAvailabilityV1 => ({ enabled: false, reason });
     if (state.disposed) return refused('cancelled');
+    if (id === 'answer-taste') return refused('unsupported');
     if (id === 'set-involvement' || id === 'dismiss-preview') return { enabled: true };
     if (id === 'stop') return stopped && !committing ? refused('cancelled') : { enabled: true };
     if (id === 'reconcile-source') return committing ? refused('busy') : view.publication === 'uncertain'
@@ -60,6 +61,8 @@ export function assignmentActionAvailabilityV1(state: AssignmentLifecycleV1): Cr
       ? { enabled: true } : refused('proof-unavailable');
     if (id === 'choose-direction') return view.decision && (view.decision.kind === 'meaningful-local' || view.decision.kind === 'taste')
       ? { enabled: true } : refused('needs-clarification');
+    if (id === 'accept-region') return view.currentDraft !== null && view.displayedFrame?.quality === 'exact'
+      && view.presentation === 'exact-draft' ? { enabled: true } : refused('stale-frame');
     return view.currentDraft !== null ? { enabled: true } : refused('needs-target');
   }
   return Object.freeze(Object.fromEntries(ACTIONS.map((id) => [id, Object.freeze(action(id))])) as Record<CreativeAssignmentActionV1, CreativeAssignmentActionAvailabilityV1>);
@@ -85,7 +88,7 @@ export function createAssignmentLifecycleV1(input: Readonly<{
       currentDraft: null, retainedDrafts: Object.freeze([]), displayedFrame: null, publicationReview: null, inputContext: null,
       decision: null, successor: null, allowance: Object.freeze({ ...input.allowance }),
       involvement: Object.freeze({ selected: input.involvement, effective: input.involvement, pending: null, revision: 0, qualified: Object.freeze(['guide'] as const) }),
-      actions: {} as CreativeAssignmentViewV1['actions'], announcement: null,
+      actions: {} as CreativeAssignmentViewV1['actions'], announcement: null, refusal: null,
     },
   };
   return refreshAssignmentLifecycleV1(state);

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createCreativeAssignmentDraftV1 } from '@/lib/automation/agent/creativePartner/assignmentCanonical';
-import { creativeAssignmentSourceFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
+import { creativeAssignmentRegionFixtureV1, creativeAssignmentSourceFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
 import type {
   CreativeAssignmentControllerV1, CreativeAssignmentNativeResultV1, CreativeAssignmentStagePortsV1,
@@ -287,5 +287,129 @@ describe('Creative Partner W1 local lifecycle', () => {
     expect(f.controller.client.getView().involvement.qualified).toEqual(['guide']);
     expect(f.controller.client.dispatch({ type: 'set-involvement', involvement: 'finish-draft' })).toEqual({ code: 'refused', reason: 'unsupported' });
     expect(f.stages.observe).not.toHaveBeenCalled();
+  });
+
+  it('leaves an asynchronous unsupported refusal visible without any fallback', async () => {
+    const f = fixture();
+    f.stages.interpret.mockResolvedValueOnce({ code: 'refused', reason: 'unsupported' });
+    f.send('Unsupported request');
+    await until(f.controller, (view) => view.refusal === 'unsupported');
+    expect(f.controller.client.getView().execution).toBe('idle');
+    expect(f.stages.propose).not.toHaveBeenCalled();
+    expect(f.coverage.admit).not.toHaveBeenCalled();
+    f.send('Supported request');
+    expect(f.controller.client.getView().refusal).toBeNull();
+    await finished(f.controller);
+  });
+
+  it('verifies the canonical draft digest before native rendering', async () => {
+    const f = fixture();
+    f.stages.propose.mockImplementationOnce(async (request) => ({ code: 'proposed', drafts: [{
+      assignmentId: request.attempt.assignmentId, branchId: 'branch-1', parentBranchId: null,
+      intentRevision: request.attempt.intentRevision, sourceDigest: request.graph.sourceDigest,
+      graphDigest: 'f'.repeat(64), graph: request.graph,
+    }] }));
+    f.send(); await until(f.controller, (view) => view.refusal === 'invalid-input');
+    expect(f.stages.render).not.toHaveBeenCalled();
+  });
+
+  it('refuses semantic optimism presented instead of native mechanical evidence', async () => {
+    const f = fixture();
+    f.stages.render.mockImplementationOnce(async (request) => {
+      const result = prepared(request);
+      if (result.code !== 'draft-ready') return result;
+      return { ...result, evidence: [{ evidenceId: 'opinion-1', binding: result.evidence[0]!.binding,
+        clauseIds: [], channel: 'semantic', requestId: 'request-1', verdict: 'supports', inspectedPartIds: ['part-1'], observation: 'Looks correct' }] };
+    });
+    f.send(); await until(f.controller, (view) => view.refusal === 'proof-unavailable');
+    expect(f.stages.evaluate).not.toHaveBeenCalled();
+    expect(f.controller.client.getView().actions.keep.enabled).toBe(false);
+  });
+
+  it('binds evidence to the frame render generation rather than the source lifetime', async () => {
+    const f = fixture();
+    f.stages.render.mockImplementationOnce(async (request) => {
+      const result = prepared(request);
+      if (result.code !== 'draft-ready') return result;
+      return { ...result, frame: { ...result.frame, renderGeneration: 5 },
+        evidence: result.evidence.map((item) => ({ ...item, binding: { ...item.binding, renderGeneration: 5 } })) };
+    });
+    f.send(); await finished(f.controller);
+    expect(f.controller.client.getView().displayedFrame?.renderGeneration).toBe(5);
+  });
+
+  it('keeps no-change as a decision without enabling a native Keep', async () => {
+    const f = fixture();
+    f.stages.evaluate.mockImplementationOnce(async (request) => ({ code: 'evaluated',
+      evaluation: { disposition: 'no-change', branchId: request.draft.branchId, clauseIds: [], evidence: request.evidence } }));
+    f.send(); await until(f.controller, (view) => view.decision?.kind === 'no-change');
+    prepareReview(f.controller);
+    expect(f.controller.client.getView().actions.keep.enabled).toBe(false);
+    expect(f.controller.client.getView().actions['choose-direction'].enabled).toBe(false);
+  });
+
+  it('uses a host-bound target decision and keeps region acceptance separate from Keep', async () => {
+    const f = fixture(); f.send(); await finished(f.controller);
+    prepareReview(f.controller);
+    const exact = f.controller.client.getView().displayedFrame!;
+    f.controller.host.notify({ type: 'region-review-started', decisionId: 'area-choice', frame: exact });
+    expect(f.controller.client.getView().decision?.kind).toBe('target');
+    expect(f.controller.client.getView().actions.keep.enabled).toBe(false);
+    const region = { ...creativeAssignmentRegionFixtureV1(), referenceBranchId: exact.branchId, referenceFrameId: exact.frameId };
+    expect(f.controller.client.dispatch({ type: 'accept-region', region, context: f.controller.client.getView().inputContext! }).code).toBe('accepted');
+    expect(f.controller.client.getView().scope).toEqual({ kind: 'region', regionId: region.regionId });
+    expect(f.controller.client.getView().decision).toBeNull();
+    expect(f.stages.render).toHaveBeenCalledTimes(1);
+    f.controller.client.dispatch({ type: 'set-scope', scope: { kind: 'whole-photo' }, context: f.controller.client.getView().inputContext! });
+    f.send('Brighter overall');
+    await until(f.controller, (view) => view.currentDraft?.intentRevision === 2 && view.execution === 'idle');
+    expect(f.stages.interpret.mock.calls[1]![0].scope).toEqual({ kind: 'whole-photo' });
+    expect(f.stages.interpret.mock.calls[1]![0].graph.regions).toHaveLength(1);
+  });
+
+  it('cancels only the matching region decision and preserves the exact candidate', async () => {
+    const f = fixture(); f.send(); await finished(f.controller);
+    const frame = f.controller.client.getView().displayedFrame!;
+    f.controller.host.notify({ type: 'region-review-started', decisionId: 'area-choice', frame });
+    f.controller.host.notify({ type: 'region-review-cancelled', decisionId: 'unrelated-choice' });
+    expect(f.controller.client.getView().decision?.decisionId).toBe('area-choice');
+    f.controller.host.notify({ type: 'region-review-cancelled', decisionId: 'area-choice' });
+    expect(f.controller.client.getView().decision).toBeNull();
+    expect(f.controller.client.getView().displayedFrame).toBe(frame);
+    expect(f.stages.release).not.toHaveBeenCalled();
+  });
+
+  it('refuses a stale publication review and ignores an unrelated commit settlement', async () => {
+    const f = fixture(); f.send(); await finished(f.controller);
+    const review = prepareReview(f.controller);
+    f.controller.host.notify({ type: 'publication-review-prepared', review: { ...review, finalFrameId: 'different-frame' } });
+    expect(f.controller.client.getView().publicationReview).toEqual(review);
+    const before = f.controller.client.getView();
+    f.controller.host.notify({ type: 'publication-settled', outcome: committed(review) });
+    expect(f.controller.client.getView()).toBe(before);
+  });
+
+  it('explicit Continue retries interrupted local work with fresh attempt bindings', async () => {
+    const f = fixture();
+    const old = deferred<Awaited<ReturnType<CreativeAssignmentStagePortsV1['observe']>>>();
+    f.stages.observe.mockReturnValueOnce(old.promise);
+    f.send(); f.controller.client.dispatch({ type: 'stop' });
+    old.resolve({ code: 'observed', source: f.source });
+    await until(f.controller, (view) => view.execution === 'stopped');
+    f.controller.client.dispatch({ type: 'continue' });
+    await finished(f.controller);
+    expect(f.stages.observe.mock.calls[1]![0].attempt.workEpoch).toBeGreaterThan(f.stages.observe.mock.calls[0]![0].attempt.workEpoch);
+    expect(f.stages.interpret).toHaveBeenCalledTimes(1);
+    expect(f.coverage.admit).not.toHaveBeenCalled();
+  });
+
+  it('retains a stable detached view and accepts no publication facts through client dispatch', () => {
+    const f = fixture();
+    const view = f.controller.client.getView();
+    expect(f.controller.client.getView()).toBe(view);
+    expect(Object.isFrozen(view.involvement.qualified)).toBe(true);
+    expect(Object.isFrozen(view.source)).toBe(true);
+    expect(f.controller.client.dispatch({ type: 'publication-started', reviewId: 'fake', branchId: 'fake' } as unknown as CreativeAssignmentInputV1))
+      .toEqual({ code: 'refused', reason: 'invalid-input' });
   });
 });

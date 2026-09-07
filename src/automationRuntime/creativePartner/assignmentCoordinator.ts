@@ -118,7 +118,13 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
     return current(attempt);
   }
   function stageRefused(reason: CreativeAssignmentRefusalV1): void {
-    update({ execution: 'idle', decision: null,
+    const rendered = state.view.execution === 'rendering' || state.view.execution === 'evaluating';
+    const sourceInvalid = reason === 'stale-source' || reason === 'ownership-changed';
+    if (rendered || sourceInvalid) options.stages.dismissPreview();
+    if (sourceInvalid) options.coverage.revoke();
+    update({ execution: 'idle', decision: null, refusal: reason,
+      ...(rendered || sourceInvalid ? { presentation: 'live-document' as const, displayedFrame: null, publicationReview: null } : {}),
+      ...(sourceInvalid ? { sourceStatus: 'changed' as const, allowance: options.coverage.getSnapshot() } : {}),
       announcement: announce(reason === 'stale-source' ? 'source-changed' : 'idle') });
   }
   function candidateMatches(attempt: CreativeAssignmentAttemptV1, draft: CreativeAssignmentDraftV1): boolean {
@@ -256,7 +262,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
     const signal = interruption.begin(attempt);
     if (!signal) return;
     presentationDismissed = false;
-    update({ execution: 'interpreting', successor: null, decision: null, publicationReview: null,
+    update({ execution: 'interpreting', successor: null, decision: null, publicationReview: null, refusal: null,
       publication: 'none', announcement: announce('working'),
       inputContext: Object.freeze({ sourceDigest: attempt.source.sourceDigest, intentRevision: attempt.intentRevision,
         workEpoch: nextEpoch, parentBranchId: attempt.parentBranchId, decisionId: null }) },
@@ -295,14 +301,14 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
     update({ source: next, sourceStatus: next ? 'changed' : 'unavailable', presentation: 'live-document',
       displayedFrame: null, publicationReview: null, decision: null, execution: 'idle',
       successor: state.view.successor ? Object.freeze({ ...state.view.successor, status: 'blocked' }) : null,
-      allowance: options.coverage.getSnapshot(), announcement: announce('source-changed') }, { workEpoch: state.workEpoch + 1 });
+      allowance: options.coverage.getSnapshot(), refusal: next ? 'stale-source' : 'needs-source', announcement: announce('source-changed') }, { workEpoch: state.workEpoch + 1 });
   }
   function stop(): void {
     interruption.abort(); resumeStage?.(false); resumeStage = null;
     options.coverage.revoke();
     update({ execution: interruption.hasPending() || state.publicationAttempt ? 'stopping' : 'stopped',
       successor: null, decision: null, publicationReview: null, allowance: options.coverage.getSnapshot(),
-      announcement: announce('stopped') }, { workEpoch: state.workEpoch + 1, pendingInput: null });
+      refusal: 'cancelled', announcement: announce('stopped') }, { workEpoch: state.workEpoch + 1, pendingInput: null });
   }
   function dispatch(raw: CreativeAssignmentInputV1): CreativeAssignmentDispatchResultV1 {
     const input = parseCreativeAssignmentInputV1(raw);
@@ -311,6 +317,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
     if (!availability.enabled) return refused(availability.reason);
     switch (input.type) {
       case 'submit': case 'steer': return submit(input);
+      case 'answer-taste': return refused('unsupported');
       case 'stop': stop(); break;
       case 'dismiss-preview': dismiss(); break;
       case 'pause': update({ execution: 'pause-requested' }); break;
@@ -332,10 +339,10 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
         }
         if (resumeStage) {
           const resume = resumeStage; resumeStage = null;
-          update({ execution: 'interpreting', announcement: announce('working') }); resume(true);
+          update({ execution: 'interpreting', refusal: null, announcement: announce('working') }); resume(true);
         } else {
           const unfinished = state.lastInput && state.view.currentDraft?.intentRevision !== state.intentRevision;
-          update({ execution: 'idle', announcement: announce(state.view.currentDraft ? 'draft-ready' : 'idle') });
+          update({ execution: 'idle', refusal: null, announcement: announce(state.view.currentDraft ? 'draft-ready' : 'idle') });
           // Explicit Continue may retry interrupted work against fresh bindings. A settled draft is not rerun.
           if (unfinished && state.lastInput) start({ ...state.lastInput, context: context() });
         }
@@ -352,7 +359,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
         update({ sourceStatus: 'current', currentDraft: null, retainedDrafts: [], displayedFrame: null,
           publication: 'none', publicationReview: null, successor: null, decision: null, scope: Object.freeze({ kind: 'whole-photo' }),
           brief: state.view.brief ? Object.freeze({ ...state.view.brief, clauses: Object.freeze([]) }) : null,
-          inputContext: null, execution: 'idle', announcement: announce('idle') }, { graph: nextGraph, pendingInput: null });
+          inputContext: null, execution: 'idle', refusal: null, announcement: announce('idle') }, { graph: nextGraph, pendingInput: null });
         break;
       }
       case 'choose-direction': {
@@ -383,6 +390,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
           inputContext: Object.freeze({ ...context(), decisionId: null }) }, { graph: nextGraph });
         break;
       }
+      default: { const unhandled: never = input; void unhandled; return refused('unsupported'); }
     }
     return Object.freeze({ code: 'accepted' });
   }
@@ -391,6 +399,28 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
     switch (event.type) {
       case 'source-changed': sourceChanged(event.source ? parseCreativeAssignmentSourceV1(event.source) : null); break;
       case 'coverage-changed': syncAllowance(); break;
+      case 'region-review-started': {
+        const frame = parseCreativeAssignmentFrameV1(event.frame);
+        const currentFrame = state.view.displayedFrame;
+        if (!frame || !currentFrame || !state.view.currentDraft || !state.view.actions['accept-region'].enabled
+          || frame.frameId !== currentFrame.frameId || frame.branchId !== currentFrame.branchId
+          || frame.graphDigest !== currentFrame.graphDigest || frame.renderGeneration !== currentFrame.renderGeneration
+          || !assignmentAttemptsMatchV1(frame.attempt, currentFrame.attempt)) return;
+        const evaluation = parseCreativeAssignmentEvaluationV1({ disposition: 'ask', evidence: [],
+          decision: { decisionId: event.decisionId, kind: 'target', attempt: frame.attempt,
+            branchIds: [frame.branchId], clauseIds: [], delegatedResolutionAllowed: false } });
+        if (!evaluation || evaluation.disposition !== 'ask') return;
+        update({ decision: evaluation.decision, execution: 'awaiting-choice', publicationReview: null,
+          inputContext: Object.freeze({ ...context(), decisionId: evaluation.decision.decisionId }),
+          announcement: announce('choice-required') });
+        break;
+      }
+      case 'region-review-cancelled': {
+        if (state.view.decision?.kind !== 'target' || state.view.decision.decisionId !== event.decisionId) return;
+        update({ decision: null, execution: 'idle', inputContext: Object.freeze({ ...context(), decisionId: null }),
+          announcement: announce('draft-ready') });
+        break;
+      }
       case 'publication-review-prepared': {
         const review = parseCreativeAssignmentPublicationReviewV1(event.review);
         const frame = state.view.displayedFrame;
@@ -446,6 +476,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
         drain();
         break;
       }
+      default: { const unhandled: never = event; void unhandled; }
     }
   }
   return Object.freeze({
