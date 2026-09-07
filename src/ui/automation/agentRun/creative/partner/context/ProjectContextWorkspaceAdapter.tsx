@@ -1,19 +1,22 @@
 import { useState, useSyncExternalStore, type ReactNode } from 'react';
-import type { ProjectContextManifestV1, ProjectContextPayloadV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import type { ContextDependencyV1, ProjectContextManifestV1, ProjectContextPayloadV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { CreativeAssignmentActionAvailabilityV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import { AgentProjectBriefEditor } from '@/ui/automation/agentRun/AgentProjectBriefEditor';
 import { ReferenceTray } from '@/ui/automation/agentRun/creative/references/ReferenceTray';
 import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { useLibraryStore } from '@/state/libraryStore';
 import { AskContextPanel } from './AskContextPanel';
 import { SaveDirectionPanel } from './SaveDirectionPanel';
 import { SaveUnresolvedChoicePanel } from './SaveUnresolvedChoicePanel';
 import type { ContextRecordPresentation } from './contextPresentationTypes';
-import type { ProjectContextController } from './projectContextController';
-import { CONTEXT_COPY as COPY } from './contextCopy';
+import type { ProjectContextController, ProjectContextControllerOptions } from './projectContextController';
+import { useProjectContextController } from './useProjectContextController';
+import { CONTEXT_COPY as COPY, CONTEXT_FIELD_CLASS } from './contextCopy';
 
 export interface ProjectContextWorkspaceAdapterProps {
   readonly controller: ProjectContextController;
   readonly consumedManifest: ProjectContextManifestV1 | null;
+  readonly consumedDependencies?: readonly ContextDependencyV1[];
   readonly canCaptureDirection: boolean;
   readonly captureUnavailableReason?: string;
   readonly sharing?: ReactNode;
@@ -21,8 +24,38 @@ export interface ProjectContextWorkspaceAdapterProps {
   readonly allowGlobalErase?: boolean;
 }
 
+export type ProjectContextWorkspaceMountProps = Omit<ProjectContextWorkspaceAdapterProps, 'controller'>
+  & Omit<ProjectContextControllerOptions, 'projectId' | 'captureDirection'> & {
+    readonly captureDirection?: (projectId: string) => ReturnType<NonNullable<ProjectContextControllerOptions['captureDirection']>>;
+  };
+
+/** Unsaved editor documents have no implicit project; choosing one is an explicit context action. */
+export function ProjectContextWorkspaceMount(props: ProjectContextWorkspaceMountProps) {
+  const projects = useLibraryStore(state => state.projects);
+  const [projectId, setProjectId] = useState('');
+  const selected = projects.find(project => project.id === projectId);
+  return <div className="space-y-3">
+    <label className="block space-y-1 text-[12px] text-primary">{COPY.projectSelection}
+      <select className={CONTEXT_FIELD_CLASS} value={selected?.id ?? ''} onChange={event => setProjectId(event.target.value)}>
+        <option value="">{COPY.chooseProject}</option>
+        {projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}
+      </select>
+    </label>
+    {selected ? <SelectedProjectContextWorkspace key={selected.id} {...props} projectId={selected.id} />
+      : <><p className="text-[12px] text-secondary">{COPY.noProject}</p>
+        <button type="button" className={ASK_CONTROL_CLASS} onClick={props.onReturnToConversation}>{COPY.return}</button></>}
+  </div>;
+}
+
+function SelectedProjectContextWorkspace({ projectId, assignmentId, installContext, invalidateContext, captureDirection, ...presentation }:
+  ProjectContextWorkspaceMountProps & { readonly projectId: string }) {
+  const { controller } = useProjectContextController({ projectId, assignmentId, installContext, invalidateContext,
+    captureDirection: captureDirection ? () => captureDirection(projectId) : undefined });
+  return <ProjectContextWorkspaceAdapter {...presentation} controller={controller} />;
+}
+
 /** Storage/controller actions are real; native capture and current consumption remain Canvas-owned. */
-export function ProjectContextWorkspaceAdapter({ controller, consumedManifest, canCaptureDirection, captureUnavailableReason, sharing,
+export function ProjectContextWorkspaceAdapter({ controller, consumedManifest, consumedDependencies, canCaptureDirection, captureUnavailableReason, sharing,
   onReturnToConversation, allowGlobalErase = false }: ProjectContextWorkspaceAdapterProps) {
   const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot);
   const [editingBrief, setEditingBrief] = useState(false);
@@ -60,6 +93,7 @@ export function ProjectContextWorkspaceAdapter({ controller, consumedManifest, c
     {note && <SaveUnresolvedChoicePanel payload={note} availability={available} pending={state.busy} feedback={feedback}
       onTextChange={text => setNote({ ...note, text })} onSave={payload => { void controller.save(payload).then(saved => { if (saved) setNote(null); }); }} onCancel={() => setNote(null)} />}
     <AskContextPanel projectId={state.project?.id ?? null} records={records} includedManifest={state.includedManifest} consumedManifest={consumedManifest}
+      consumedDependencies={consumedDependencies}
       currentness={available} operationStatus={!state.direction && !note ? feedback : undefined} sharing={sharing}
       onInspect={dependency => controller.inspect(dependency.id)} onSetIncluded={(dependency, included) => { void controller.setIncluded(dependency, included); }}
       onDelete={dependency => { void controller.delete(dependency); }} onStartFresh={controller.startFresh}

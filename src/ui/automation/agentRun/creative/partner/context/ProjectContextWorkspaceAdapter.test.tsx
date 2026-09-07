@@ -12,7 +12,7 @@ import { loadProjectContextV1 } from '@/lib/library/creativeContinuityDb';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { CreativeProjectExampleV1 } from '@/lib/automation/agent/creative/creativeSessionTypes';
 import { createProjectContextController, type ProjectContextController } from './projectContextController';
-import { ProjectContextWorkspaceAdapter } from './ProjectContextWorkspaceAdapter';
+import { ProjectContextWorkspaceAdapter, ProjectContextWorkspaceMount } from './ProjectContextWorkspaceAdapter';
 import { CONTEXT_COPY as COPY } from './contextCopy';
 import { useProjectContextController } from './useProjectContextController';
 
@@ -30,7 +30,7 @@ beforeEach(async () => {
     sourceDigest: 'a'.repeat(64), sourceGeneration: 1, candidateId: 'candidate', treatment: { templateId: 'temperature-v1', temperaturePermille: 180 },
     previewDigest: await sha256Blob(pngFixture()), createdAt: 1 };
 });
-afterEach(() => { cleanup(); for (const owner of owners.splice(0)) owner.dispose(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+afterEach(async () => { cleanup(); for (const owner of owners.splice(0)) owner.dispose(); await Promise.resolve(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 async function setup() {
   const install = vi.fn(() => true), capture = vi.fn(async () => ({ example, preview: pngFixture(), isCurrent: () => true }));
   const owner = createProjectContextController({ projectId: 'project', assignmentId: 'assignment', installContext: install, invalidateContext: vi.fn(), captureDirection: capture });
@@ -40,6 +40,21 @@ async function setup() {
 }
 
 describe('mounted context adapter with real persistence', () => {
+  it('requires explicit project selection before mounting stored context or capturing a direction', async () => {
+    const install = vi.fn(() => true), capture = vi.fn(async (_projectId: string) => ({ example, preview: pngFixture(), isCurrent: () => true }));
+    render(<ProjectContextWorkspaceMount assignmentId="assignment" installContext={install} invalidateContext={vi.fn()}
+      captureDirection={capture} canCaptureDirection consumedManifest={null} onReturnToConversation={vi.fn()} />);
+    expect(screen.getByText(COPY.noProject)).not.toBeNull();
+    expect(screen.queryByRole('button', { name: COPY.saveDirectionOpen })).toBeNull();
+    expect(install).not.toHaveBeenCalled(); expect(capture).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByRole('combobox', { name: COPY.projectSelection }), { target: { value: 'project' } });
+    await waitFor(() => expect((screen.getByRole('button', { name: COPY.saveDirectionOpen }) as HTMLButtonElement).disabled).toBe(false));
+    expect(install).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: COPY.saveDirectionOpen }));
+    await screen.findByRole('textbox', { name: COPY.directionName });
+    expect(capture).toHaveBeenCalledExactlyOnceWith('project');
+  });
+
   it('keeps the real hook usable after StrictMode reconnect and revokes on unmount', async () => {
     const invalidate = vi.fn();
     const install = vi.fn(() => true);

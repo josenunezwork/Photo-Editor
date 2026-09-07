@@ -1,5 +1,6 @@
 export const CONTEXT_COPY = Object.freeze({
   title: 'Context', saved: 'Saved in This Project', included: 'Included in This Assignment', consumed: 'Used for This Draft',
+  projectSelection: 'Project Context', chooseProject: 'Choose a project…',
   notIncluded: 'Not Included in This Assignment', notConsumed: 'Not Used for This Draft', historical: 'Earlier Context',
   empty: 'No saved directions or choices are available in this project.', noProject: 'Select a Library project to save project context.',
   local: 'Saving keeps this context on this device. Sharing with a model requires a separate review.',

@@ -31,8 +31,10 @@ export interface AskContextPanelProps {
   readonly records: readonly ContextRecordPresentation[];
   /** CP12 current selection; no manifest means no admitted inclusion. */
   readonly includedManifest: ProjectContextManifestV1 | null;
-  /** CP03 supplies only the manifest actually consumed by the displayed current draft. */
+  /** Manifest identity for the displayed draft's explicit selected context. */
   readonly consumedManifest: ProjectContextManifestV1 | null;
+  /** Actual supported clause provenance; selection alone never proves use. */
+  readonly consumedDependencies?: readonly ContextDependencyV1[];
   readonly currentness: CreativeAssignmentActionAvailabilityV1;
   readonly startFreshAvailability?: CreativeAssignmentActionAvailabilityV1;
   readonly operationStatus?: ReactNode;
@@ -47,7 +49,11 @@ export interface AskContextPanelProps {
 }
 
 export function contextContainsDependency(manifest: ProjectContextManifestV1 | null, projectId: string | null, dependency: ContextDependencyV1): boolean {
-  return manifest !== null && manifest.projectId === projectId && manifest.dependencies.some(item => item.kind === dependency.kind
+  return manifest !== null && manifest.projectId === projectId && contextDependenciesContain(manifest.dependencies, dependency);
+}
+
+export function contextDependenciesContain(dependencies: readonly ContextDependencyV1[], dependency: ContextDependencyV1): boolean {
+  return dependencies.some(item => item.kind === dependency.kind
     && item.id === dependency.id && item.revision === dependency.revision && item.digest === dependency.digest);
 }
 

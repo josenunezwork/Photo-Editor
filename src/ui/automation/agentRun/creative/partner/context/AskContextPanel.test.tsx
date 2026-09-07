@@ -22,8 +22,12 @@ describe('authoritative Context presentation', () => {
     expect(screen.getByText(COPY.notConsumed)).not.toBeNull();
     expect(input.onSetIncluded).not.toHaveBeenCalled();
     rerender(<AskContextPanel {...input} consumedManifest={contextManifestFixture()} />);
+    expect(screen.getByText(COPY.notConsumed)).not.toBeNull();
+    rerender(<AskContextPanel {...input} consumedManifest={contextManifestFixture()} consumedDependencies={[contextRecordFixture().dependency]} />);
     expect(screen.getByText(COPY.consumed)).not.toBeNull();
-    rerender(<AskContextPanel {...input} consumedManifest={{ ...contextManifestFixture(), lifecycleDigest: 'e'.repeat(64) }} />);
+    rerender(<AskContextPanel {...input} consumedManifest={contextManifestFixture()} consumedDependencies={[{ ...contextRecordFixture().dependency, revision: 99 }]} />);
+    expect(screen.getByText(COPY.notConsumed)).not.toBeNull();
+    rerender(<AskContextPanel {...input} consumedManifest={{ ...contextManifestFixture(), lifecycleDigest: 'e'.repeat(64) }} consumedDependencies={[contextRecordFixture().dependency]} />);
     expect(screen.getByText(COPY.notConsumed)).not.toBeNull();
   });
 
