@@ -68,9 +68,14 @@ export function createCreativePartnerStreamedPreservationV1(input: Readonly<{
   const onAbort = () => { fail('cancelled'); };
   const current = (): boolean => {
     if (failure || finished) return false;
-    if (signal.aborted) return fail('cancelled');
-    if (!pool.isCurrent(lease)) return fail('released');
-    try { return isCurrent() || fail('stale'); } catch { return fail('stale'); }
+    try {
+      const sourceCurrent = isCurrent();
+      // A host currentness read may synchronously trigger cancellation or resource disposal.
+      if (failure || finished) return false;
+      if (signal.aborted) return fail('cancelled');
+      if (!pool.isCurrent(lease)) return fail('released');
+      return sourceCurrent || fail('stale');
+    } catch { return fail('stale'); }
   };
   try {
     if (!current()) return null;

@@ -35,7 +35,7 @@ export function createCreativePartnerPreviewSchedulerV1(input: Readonly<{
   signal.addEventListener('abort', stop, { once: true });
   if (signal.aborted) stop();
   const current = () => {
-    try { return !disposed && !controller.signal.aborted && isCurrent(); } catch { return false; }
+    try { return isCurrent() && !disposed && !controller.signal.aborted; } catch { return false; }
   };
   const refusal = (): CreativeAssignmentRefusedV1 => Object.freeze({ code: 'refused', reason: controller.signal.aborted ? 'cancelled' : 'stale-frame' });
   const matches = (value: CreativeAssignmentFrameV1, quality: 'exact' | 'progressive') => {

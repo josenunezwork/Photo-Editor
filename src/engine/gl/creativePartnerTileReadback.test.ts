@@ -56,6 +56,11 @@ describe('bounded native tile readback', () => {
     expect(readCreativePartnerNativeTileV1(h.input)).toBe(false); expect(h.input.target.every(value => value === 0)).toBe(true);
     expect(h.state.get(h.gl.READ_FRAMEBUFFER_BINDING)).toBe(h.originalFramebuffer); expect(h.gl.deleteFramebuffer).toHaveBeenCalledTimes(1);
   });
+  it('rechecks cancellation triggered inside the post-read currentness callback', () => {
+    const h = harness(); let calls = 0;
+    expect(readCreativePartnerNativeTileV1({ ...h.input, isCurrent: () => { if (++calls === 2) h.controller.abort(); return true; } })).toBe(false);
+    expect(h.input.target.every(value => value === 0)).toBe(true);
+  });
   it('restores state and deletes the framebuffer after a thrown read or incomplete framebuffer', () => {
     for (const incomplete of [false, true]) {
       const h = harness(); if (incomplete) h.gl.checkFramebufferStatus.mockReturnValue(-1); else h.gl.readPixels.mockImplementation(() => { throw new Error('driver'); });

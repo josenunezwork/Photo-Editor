@@ -15,7 +15,7 @@ function setup() {
     requestFrame: (callback: () => void) => { const id = ++sequence; callbacks.set(id, callback); return id; }, cancelFrame: (id: number) => { callbacks.delete(id); } };
   const scheduler = createCreativePartnerPreviewSchedulerV1(input)!;
   const tick = async () => { const tasks = [...callbacks.values()]; callbacks.clear(); tasks.forEach(task => task()); for (let i = 0; i < 8; i += 1) await Promise.resolve(); };
-  return { scheduler, draw, callbacks, frame, controller, onProgressive, tick, stale: () => { live = false; } };
+  return { input, scheduler, draw, callbacks, frame, controller, onProgressive, tick, stale: () => { live = false; } };
 }
 describe('one-candidate progressive cadence', () => {
   it('coalesces a burst into one draw and reports only progressive display', async () => {
@@ -41,6 +41,13 @@ describe('one-candidate progressive cadence', () => {
     const h = setup(); h.draw.progressive.mockResolvedValue({ ...h.frame, quality: 'exact' }); h.scheduler.requestProgressive(); await h.tick(); expect(h.onProgressive).not.toHaveBeenCalled();
     h.draw.exact.mockResolvedValue({ code: 'draft-ready', draft: (await h.draw.exact()).draft, frame: { ...h.frame, quality: 'exact', graphDigest: 'c'.repeat(64) }, evidence: [] });
     await expect(h.scheduler.settle()).resolves.toEqual({ code: 'refused', reason: 'stale-frame' });
+  });
+  it('suppresses presentation when the currentness callback synchronously cancels', async () => {
+    const h = setup(); let cancelOnRead = false;
+    const scheduler = createCreativePartnerPreviewSchedulerV1({ ...h.input, isCurrent: () => { if (cancelOnRead) h.controller.abort(); return true; } })!;
+    h.draw.progressive.mockImplementation(async () => { cancelOnRead = true; return h.frame; });
+    scheduler.requestProgressive(); await h.tick(); expect(h.onProgressive).not.toHaveBeenCalled();
+    await expect(scheduler.settle()).resolves.toEqual({ code: 'refused', reason: 'cancelled' });
   });
   it('rejects source drift after a native await', async () => {
     const h = setup(), pending = deferred<Awaited<ReturnType<typeof h.draw.exact>>>(); const result = await h.draw.exact(); h.draw.exact.mockReturnValue(pending.promise);

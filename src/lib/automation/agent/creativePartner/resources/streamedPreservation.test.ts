@@ -95,6 +95,12 @@ describe('streamed exhaustive preservation evidence', () => {
     const lost = setup(); lost.pool.dispose(); expect(lost.stream.finish()).toBeNull();
     for (const value of [abort, stale, disposed, lost]) expect(value.pool.snapshot().reservedBytes).toBe(0);
   });
+  it('rechecks a resource revocation triggered by the host currentness callback', () => {
+    const { input, stream, pool } = setup(); stream.dispose(); let revoke = false;
+    const consumer = createCreativePartnerStreamedPreservationV1({ ...input, isCurrent: () => { if (revoke) pool.dispose(); return true; } })!;
+    expect(consumer.consume(tileData(consumer.next()!, 'rgba16f-float32', 'preserve-unit'))).toBe(true);
+    revoke = true; expect(consumer.finish()).toBeNull(); expect(consumer.snapshot().failure).toBe('released');
+  });
   it('refuses progressive evidence and reserves only one reusable tile', () => {
     const { input, stream, pool } = setup('rgba16f-float32', 'composition-hdr', 6000, 4000);
     expect(stream.snapshot().privateBytes).toBe(256 * 256 * 65); stream.dispose();
