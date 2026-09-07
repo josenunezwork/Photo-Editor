@@ -26,7 +26,7 @@ CP10 fresh M5 Pro/ANGLE Metal profile: four scenarios pass. Five plain warm samp
 
 ## Initial exact production ownership
 
-The [machine-readable exact file manifest](cp-ownership.json) reserves 263 paths without overlaps. A reservation does not bypass dependency-ready dispatch. CP01 initial production is active; CP12/14 compatibility foundations may proceed independently of later canonical payloads.
+The [machine-readable exact file manifest](cp-ownership.json) reserves 273 paths without overlaps. A reservation does not bypass dependency-ready dispatch. CP01 initial production is active; CP12/14 compatibility foundations may proceed independently of later canonical payloads.
 
 CP01 alone owns these files under `src/lib/automation/agent/creativePartner/`: `assignmentTypes.ts`, `assignmentValidation.ts`, `assignmentCanonical.ts`, `assignmentEvents.ts`, `assignmentView.ts`, `assignmentPorts.ts`, `assignmentFixtures.ts`, `assignmentValidation.test.ts`, `assignmentCanonical.test.ts`. Fixtures are test-only. CP00 owns the native proof test named above.
 
@@ -61,3 +61,5 @@ Each packet needs actual mounted, native, artifact/privacy, performance and qual
 **W1 dispatch:** canonical type/port commit `cd35ff5b` integrated; CP02/03/04/05/06 and CP19 host are active in isolated worktrees. CP12/14 compatibility foundations proceed independently. Strict raw-input validators/fixtures remain the next mandatory CP01 join. Baseline `npm run verify` passed at `3e291cfe`; full coverage/browser/artifact checks remain later gates.
 
 **W1 contract join:** `412a343b` integrates strict canonical contracts, native compiler, detached region review, controlled Ask leaves, provider ledger and both schema-5 compatibility foundations. CP18 independently passes 189/189 integrated tests across 15 files and typecheck. CP02 actual native factory/browser qualification and CP18 hostile cross-packet authority tests are reserved. Compatibility records are candidate rollback foundations pending build and review.
+
+**Compatibility review:** independent red team reproduced retained Jobs drafts after actual Library project deletion. CP12/14 own an incarnation-bound durable cleanup journal and post-commit retry; CP19-cleanup owns factual store/UI outcomes and explicit retry. No schema-5 rollback release is qualified until this populated-data join and build pass.

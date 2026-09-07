@@ -379,6 +379,22 @@
         "src/lib/automation/recipe/historyRecipeMintWitness.ts",
         "src/lib/automation/recipe/historyRecipeMintWitness.test.ts"
       ]
+    },
+    "CP19-cleanup": {
+      "agent": "cp_cleanup",
+      "worktree": "/private/tmp/cp19-cleanup",
+      "files": [
+        "src/state/libraryStore.ts",
+        "src/state/libraryStore.test.ts",
+        "src/ui/projects/ProjectDetail.tsx",
+        "src/ui/projects/ProjectDetail.test.ts",
+        "src/ui/panels/ProjectPanel.tsx",
+        "src/ui/panels/ProjectPanel.test.tsx",
+        "src/ui/hub/ProjectHub.tsx",
+        "src/ui/projects/ProjectCleanupNotice.tsx",
+        "src/ui/projects/ProjectCleanupNotice.test.tsx",
+        "src/ui/projects/projectCleanupCopy.ts"
+      ]
     }
   }
 }
