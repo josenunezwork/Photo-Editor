@@ -76,7 +76,7 @@ export function AskDecisionSlot({ view, onKeep, external, onUseCurrentPhoto, onR
   };
 
   return <section aria-labelledby={`${id}-title`} data-ask-decision={recovery ? 'recovery' : receipt ? 'kept' : decision?.kind ?? 'keep-review'}
-    className={`grid shrink-0 gap-2 border-t border-border px-3 py-3 ${recovery ? 'bg-warn-surface' : 'bg-panel'}`}>
+    className={`grid shrink-0 gap-2 border-t border-border px-3 py-3 [@media(max-height:640px)]:gap-1 [@media(max-height:640px)]:py-2 ${recovery ? 'bg-warn-surface' : 'bg-panel'}`}>
     <h3 id={`${id}-title`} ref={headingRef} tabIndex={-1} data-agent-run-sheet-focus-target="true" className="text-[12px] font-medium text-primary outline-none">
       {recovery ? ASK_DECISION_COPY.recovery : view.publication === 'committing' ? ASK_COPY.keeping
         : receipt ? partial ? ASK_COPY.partial : ASK_COPY.kept

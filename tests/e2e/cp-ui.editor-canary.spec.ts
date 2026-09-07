@@ -16,6 +16,10 @@ const LAYOUTS = [
   { height: 900, label: '1440 x 900 laptop', width: 1440 },
   { height: 900, label: '900 narrow breakpoint', width: 900 },
   { height: 500, label: '1440 at 200% browser zoom', width: 720 },
+  // CP1 §3's compacted chrome at full desktop width: the Ask column, not the narrow
+  // sheet, on a shell only 500 px tall. This is where the header used to hide the
+  // involvement selector, the view switcher and Show Editor Panels behind its own scroll.
+  { height: 500, label: '1440 x 500 short desktop', width: 1440 },
   { height: 812, label: '375 phone', width: 375 },
   { height: 720, label: '320 reflow floor', width: 320 },
 ] as const;
@@ -24,6 +28,19 @@ const LAYOUTS = [
 const TARGET_FLOOR = 44;
 
 type Reach = 'reachable' | 'below the viewport' | 'covered by other chrome';
+
+/**
+ * Whether the header band shows its own controls or hides them behind its own
+ * scrollbar. `shrink` on that band is what keeps the composer on screen, so a
+ * scrolling header is not a crash — it is the header quietly withdrawing the
+ * involvement selector, the Context/Activity switcher and Show Editor Panels.
+ */
+type HeaderBand = 'fits' | 'scrolls';
+
+async function headerBandOf(host: Locator): Promise<HeaderBand> {
+  return host.locator('[data-ask-header-band="true"]').evaluate(element =>
+    element.scrollHeight <= element.clientHeight + 1 ? 'fits' as const : 'scrolls' as const);
+}
 
 /**
  * What a real press at the control's own centre would actually hit. A centre
@@ -60,12 +77,42 @@ async function reachOf(locator: Locator): Promise<Reach> {
  * `aria-modal` sheet and everything behind it is meant to be out of reach.
  */
 const EXPECTED_REACH: Readonly<Record<string, Readonly<Record<string, Reach>>>> = {
-  '1440 x 1000 suite desktop': { composer: 'reachable', jobs: 'reachable', keep: 'reachable', send: 'reachable' },
-  '1440 x 900 laptop': { composer: 'reachable', jobs: 'reachable', keep: 'reachable', send: 'reachable' },
-  '900 narrow breakpoint': { composer: 'reachable', jobs: 'reachable', keep: 'reachable', send: 'reachable' },
-  '1440 at 200% browser zoom': { composer: 'reachable', jobs: 'covered by other chrome', keep: 'reachable', send: 'reachable' },
-  '375 phone': { composer: 'reachable', jobs: 'covered by other chrome', keep: 'reachable', send: 'reachable' },
-  '320 reflow floor': { composer: 'reachable', jobs: 'covered by other chrome', keep: 'reachable', send: 'reachable' },
+  '1440 x 1000 suite desktop': { composer: 'reachable', jobs: 'reachable', keep: 'reachable', panels: 'reachable', send: 'reachable', switcher: 'reachable' },
+  '1440 x 900 laptop': { composer: 'reachable', jobs: 'reachable', keep: 'reachable', panels: 'reachable', send: 'reachable', switcher: 'reachable' },
+  '900 narrow breakpoint': { composer: 'reachable', jobs: 'reachable', keep: 'reachable', panels: 'reachable', send: 'reachable', switcher: 'reachable' },
+  '1440 at 200% browser zoom': { composer: 'reachable', jobs: 'covered by other chrome', keep: 'reachable', panels: 'reachable', send: 'reachable', switcher: 'reachable' },
+  '1440 x 500 short desktop': { composer: 'reachable', jobs: 'reachable', keep: 'reachable', panels: 'reachable', send: 'reachable', switcher: 'reachable' },
+  '375 phone': { composer: 'reachable', jobs: 'covered by other chrome', keep: 'reachable', panels: 'reachable', send: 'reachable', switcher: 'reachable' },
+  '320 reflow floor': { composer: 'reachable', jobs: 'covered by other chrome', keep: 'reachable', panels: 'reachable', send: 'reachable', switcher: 'reachable' },
+};
+
+/**
+ * R40, pinned exactly for the same reason the reach table is, and pinned honestly.
+ *
+ * Before the compacted chrome, BOTH 500 px-tall layouts scrolled their headers, and at
+ * 1440 × 500 the shared switcher and Show Editor Panels were `covered by other chrome`
+ * — measured 2026-09-07, header 178/212 at 720 × 500 and 70/212 at 1440 × 500. Both are
+ * repaired here in the way that matters: every control in the reach table above is
+ * `reachable` at every size, and at 200% browser zoom the header now fits outright
+ * (160/160, down from 212 intrinsic, after identity, scope and the photo name became
+ * one block). The surviving overflow is the one CP1 §3 calls secondary.
+ *
+ * `scrolls` at 1440 × 500 is a measurement, not an aspiration: 132 px of band against a
+ * 167 px header. In the editor column the shell keeps roughly 400 px for the whole Ask
+ * surface and the one decision and the composer take most of it, so the involvement
+ * selector — deliberately last in the header — is what the band gives back. Closing it
+ * needs a layout decision this lane does not own (a short-viewport sheet presentation in
+ * `AgentWorkspaceShell`); it is not closed by shrinking a 44 × 44 target, which the
+ * floors below would catch anyway.
+ */
+const EXPECTED_HEADER: Readonly<Record<string, HeaderBand>> = {
+  '1440 x 1000 suite desktop': 'fits',
+  '1440 x 900 laptop': 'fits',
+  '900 narrow breakpoint': 'fits',
+  '1440 at 200% browser zoom': 'fits',
+  '1440 x 500 short desktop': 'scrolls',
+  '375 phone': 'fits',
+  '320 reflow floor': 'fits',
 };
 
 /**
@@ -105,6 +152,7 @@ const EXPECTED_LAUNCHER_BAND: Readonly<Record<string, LauncherBand>> = {
   '1440 x 900 laptop': 'clear of the Ask column',
   '900 narrow breakpoint': 'clear of the Ask column',
   '1440 at 200% browser zoom': 'behind the modal sheet',
+  '1440 x 500 short desktop': 'clear of the Ask column',
   '375 phone': 'behind the modal sheet',
   '320 reflow floor': 'behind the modal sheet',
 };
@@ -138,6 +186,7 @@ test('CP18 public Ask stays operable and mounted across breakpoints and 200% zoo
   const geometry: Record<string, unknown>[] = [];
   const reach: Record<string, Record<string, Reach>> = {};
   const launcherBand: Record<string, LauncherBand> = {};
+  const headerBand: Record<string, HeaderBand> = {};
   for (const layout of LAYOUTS) {
     await page.setViewportSize({ height: layout.height, width: layout.width });
     // The composer is the same DOM node at every width: a remount here would
@@ -152,23 +201,37 @@ test('CP18 public Ask stays operable and mounted across breakpoints and 200% zoo
     await expect(host.locator('[data-ask-decision]')).toHaveCount(1);
     await expect(keep).toHaveCount(1);
 
+    // R40's own controls: the shared Context/Activity switcher and the manual-panels
+    // escape are measured beside Keep and send, because the compacted header is only
+    // an improvement if they stay pressable rather than scrolling out of the band.
+    const switcher = host.getByRole('button', { name: ASK_COPY.context, exact: true });
+    const panels = host.getByRole('button', { name: ASK_COPY.showEditorPanels, exact: true });
     reach[layout.label] = {
-      composer: await reachOf(composer), jobs: await reachOf(jobs), keep: await reachOf(keep), send: await reachOf(send),
+      composer: await reachOf(composer), jobs: await reachOf(jobs), keep: await reachOf(keep),
+      panels: await reachOf(panels), send: await reachOf(send), switcher: await reachOf(switcher),
     };
     await expectTargetFloor(send, `${layout.label} send`);
     await expectTargetFloor(keep, `${layout.label} keep`);
     await expectTargetFloor(jobs, `${layout.label} jobs launcher`);
+    await expectTargetFloor(panels, `${layout.label} show editor panels`);
+    await expectTargetFloor(switcher, `${layout.label} view switcher`);
     launcherBand[layout.label] = await launcherBandOf(page, jobs, host);
+    headerBand[layout.label] = await headerBandOf(host);
     await expectWithinViewportWidth(page, composer, `${layout.label} composer`);
     await expectWithinViewportWidth(page, keep, `${layout.label} keep`);
 
     geometry.push({
       composer: await composer.boundingBox(), jobs: await jobs.boundingBox(), keep: await keep.boundingBox(),
       label: layout.label, send: await send.boundingBox(), viewport: page.viewportSize(),
+      header: await host.locator('[data-ask-header-band="true"]').evaluate(element =>
+        ({ clientHeight: element.clientHeight, scrollHeight: element.scrollHeight })),
     });
     await attachCpEvidence(testInfo, `cp-ui-${layout.label.replace(/[^a-z0-9]+/gi, '-')}.png`, await page.screenshot(), 'image/png');
   }
+  // Attached before the pinned comparisons so a red table still ships its measurements.
+  await attachCpEvidence(testInfo, 'cp-ui-breakpoint-geometry.json', JSON.stringify({ geometry, headerBand, launcherBand, reach }), 'application/json');
   expect(reach).toEqual(EXPECTED_REACH);
+  expect(headerBand).toEqual(EXPECTED_HEADER);
   expect(launcherBand).toEqual(EXPECTED_LAUNCHER_BAND);
 
   // Nothing about resizing the window may publish, and the words survive the
@@ -177,7 +240,6 @@ test('CP18 public Ask stays operable and mounted across breakpoints and 200% zoo
   expect(await readCcDocument(page)).toEqual(original);
   await expect(composer).toHaveValue('Keep these words across every width');
   expect(await composer.evaluate((element, prior) => element === prior, node)).toBe(true);
-  await attachCpEvidence(testInfo, 'cp-ui-breakpoint-geometry.json', JSON.stringify({ geometry, launcherBand, reach }), 'application/json');
   await node?.dispose();
   errors.assertClean();
 });

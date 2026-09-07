@@ -95,7 +95,7 @@ export function AskExperience(props: AskExperienceProps) {
       canAdmitCurrentPhoto={canAdmitCurrentPhoto}
       titleId={`${id}-title`} bodyId={`${id}-body`} conversationButtonRef={conversationButtonRef} />}
     body={<>
-      <div className="grid shrink-0 gap-2 px-3 pt-3">
+      <div className="grid shrink-0 gap-2 px-3 pt-3 [@media(max-height:640px)]:gap-1 [@media(max-height:640px)]:pt-2">
         <p className="text-[12px] leading-5 text-secondary">{unboundAdmission ? ASK_COPY.readyToAdmit : showProgressive ? ASK_COPY.checkingDraft : askStageCopy(view)}</p>
         {showProgressive ? <p data-ask-draft-label="true" className="w-fit rounded border border-border px-2 py-1 text-[11px] leading-4 text-secondary">{ASK_COPY.draftPreview}</p> : null}
         {/* The one live status source for this workspace (CP1 §12). Everything else that

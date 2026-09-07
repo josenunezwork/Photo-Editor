@@ -35,6 +35,12 @@ export interface AskWorkspaceFrameProps {
  *     already keeps it on screen; the sticky is the belt to that braces, so an
  *     unforeseen intrinsic minimum can push content past the frame without ever
  *     pushing the submit out of reach.
+ *
+ * Below the short-viewport threshold the body's readable floor is the wrong
+ * constant: at a 500 px layout height a 96 px body floor is the difference between
+ * a header that fits and a header that has to scroll its own controls. The body is
+ * the band CP1 §3 says scrolls independently, so at that height it gives its floor
+ * back first and the header, the one decision and the composer stay put.
  */
 export function AskWorkspaceFrame({ presentation, titleId, header, body, decision, composer }: AskWorkspaceFrameProps) {
   const hidden = presentation === 'sheet-peek' || presentation === 'editor-panels';
@@ -42,8 +48,8 @@ export function AskWorkspaceFrame({ presentation, titleId, header, body, decisio
     data-automation-workspace-host="true" className={hidden ? 'hidden' : 'flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overscroll-contain bg-panel'}>
     <div className="min-h-0 shrink overflow-y-auto overscroll-contain" data-ask-header-band="true">{header}</div>
     {/* A short visual viewport must scroll rather than collapse status and body controls to zero. */}
-    <div className="flex min-h-24 flex-1 flex-col overflow-y-auto overscroll-contain">{body}</div>
-    <div className="max-h-[45%] min-h-0 shrink-0 overflow-y-auto overscroll-contain" data-ask-decision-band="true">{decision}</div>
+    <div className="flex min-h-24 flex-1 flex-col overflow-y-auto overscroll-contain [@media(max-height:640px)]:min-h-8">{body}</div>
+    <div className="max-h-[45%] min-h-0 shrink-0 overflow-y-auto overscroll-contain [@media(max-height:640px)]:max-h-[40%]" data-ask-decision-band="true">{decision}</div>
     <div className="sticky bottom-0 z-10 shrink-0 bg-panel" data-ask-composer-band="true">{composer}</div>
   </section>;
 }
