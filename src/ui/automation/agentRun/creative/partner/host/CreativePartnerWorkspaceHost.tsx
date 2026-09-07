@@ -387,7 +387,13 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
           const outcome = await live.keep(review);
           if (outcome.code === 'refused') setFailure(ASK_REFUSAL_COPY[outcome.reason]);
         }} presentation={presentation} activeBody={body} onBodyChange={setBody}
-        onShowEditorPanels={showEditorPanels} onRequestReview={requestReview} onRequestPeek={() => setPeekRequested(true)}
+        onShowEditorPanels={showEditorPanels} onRequestReview={requestReview}
+        /* R97 — View Photo asks the surface in front of the canvas to step back. The
+           shell computes a peek only for its sheet and manual presentations; beside the
+           column the photo is already in view and the request reaches nothing, so the
+           control is not offered there rather than offered and inert. The shell stays
+           the single source of truth: this reads the presentation it reports. */
+        onRequestPeek={presentation === 'column' ? undefined : () => setPeekRequested(true)}
         onClose={showEditorPanels} onOpenPhoto={() => { void actionsRef.current?.openFilePicker(); }}
         onCreateDocument={actions?.openNewDocumentSetup ? () => { showEditorPanels(); actionsRef.current?.openNewDocumentSetup?.(); } : undefined}
         onReconcileSource={() => { void admitSource(); }} sourceLabel={view.source ? sourceLabel.current : currentDocument?.name}

@@ -304,6 +304,36 @@ describe('Ask production workspace host', () => {
     expect(actions.createCreativePartnerSession).toHaveBeenCalledTimes(1);
   });
 
+  /**
+   * R97 — the peek the control asks for is computed by `AgentWorkspaceShell` for its
+   * sheet and manual presentations only. Beside the column the photo is already in
+   * view and the request reaches nothing, so the escape is withdrawn there instead of
+   * standing in the header as a focusable no-op.
+   */
+  it('offers View Photo only where a surface is actually covering the photo', async () => {
+    sessionFixture();
+    const props = { active: true, onLegacy: vi.fn() };
+    const mounted = render(<CreativePartnerWorkspaceHost {...props} presentation="column" />);
+    await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
+    expect(screen.queryByRole('button', { name: ASK_COPY.viewPhoto })).toBeNull();
+    // The other escape is unconditional, so its presence tells a withdrawn control
+    // apart from a header that failed to render.
+    expect(screen.getByRole('button', { name: ASK_COPY.showEditorPanels })).toBeTruthy();
+    // `sheet-peek` and `editor-panels` are the states the control asks FOR: the whole Ask
+    // surface is withdrawn behind the strip there, so the header is measured with hidden
+    // elements included. The column is the only presentation that renders no control.
+    const rendered: string[] = [];
+    for (const presentation of ['column', 'sheet-review', 'sheet-peek', 'editor-panels'] as const) {
+      mounted.rerender(<CreativePartnerWorkspaceHost {...props} presentation={presentation} />);
+      if (screen.queryByRole('button', { hidden: true, name: ASK_COPY.viewPhoto })) rendered.push(presentation);
+    }
+    expect(rendered).toEqual(['sheet-review', 'sheet-peek', 'editor-panels']);
+    mounted.rerender(<CreativePartnerWorkspaceHost {...props} presentation="sheet-review" />);
+    expect(screen.getByRole('button', { name: ASK_COPY.viewPhoto })).toBeTruthy();
+    mounted.rerender(<CreativePartnerWorkspaceHost {...props} presentation="column" />);
+    expect(screen.queryByRole('button', { hidden: true, name: ASK_COPY.viewPhoto })).toBeNull();
+  });
+
   it('consumes an Ask-only draft once on activation without admission or execution', async () => {
     const { dispatch, admitSource } = sessionFixture();
     expect(publishAskWorkspaceDraft('A softer portrait')).toBe('published');
