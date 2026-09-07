@@ -69,3 +69,93 @@ export async function proveCreativePartnerNativeGraphV1(input: Readonly<{
   } catch { return null; }
   finally { renderer.invalidate(); }
 }
+
+/** Float32 mask normalization and mix, followed by one native destination quantization. */
+export function creativePartnerMaskedSampleBoundV1(outside: number, inside: number, alpha8: number, storage: 'rgba16f-float32' | 'rgba8'): number {
+  if (![outside, inside].every(Number.isFinite) || !Number.isInteger(alpha8) || alpha8 < 0 || alpha8 > 255) return NaN;
+  if (alpha8 === 0 || alpha8 === 255) return 0;
+  const q = alpha8 / 255;
+  const expected = outside * (1 - q) + inside * q;
+  // Five rounded float32 operations cover normalized A8 and either native mix evaluation order.
+  const u = 2 ** -24;
+  const arithmetic = (5 * u / (1 - 5 * u)) * (Math.abs(outside) + Math.abs(inside));
+  const magnitude = Math.abs(expected) + arithmetic;
+  const quantum = storage === 'rgba8' ? 1 / 255 : magnitude < 2 ** -14 ? 2 ** -24 : 2 ** (Math.floor(Math.log2(magnitude)) - 10);
+  return arithmetic + quantum;
+}
+
+function maskedFrameValid(frame: RawTextureSnapshot | null, width: number, height: number, storage: 'rgba16f-float32' | 'rgba8'): frame is RawTextureSnapshot {
+  if (![width, height].every(value => Number.isSafeInteger(value) && value > 0) || !frame || frame.version !== 1 || frame.role !== 'resource-color' || frame.origin !== 'webgl-lower-left' || frame.storage !== storage || frame.width !== width || frame.height !== height
+    || frame.data.length !== width * height * 4 || (storage === 'rgba8' ? !(frame.data instanceof Uint8Array) : !(frame.data instanceof Float32Array))) return false;
+  const maximum = storage === 'rgba8' ? 255 : 65504;
+  for (let i = 0; i < frame.data.length; i++) {
+    const value = frame.data[i]!;
+    if (!Number.isFinite(value) || Math.abs(value) > maximum || i % 4 === 3 && value !== (storage === 'rgba8' ? 255 : 1)) return false;
+  }
+  return true;
+}
+
+/** Exhaustive linear native stage equation; the host supplies only privately rebuilt role documents. */
+export function creativePartnerMaskedFramesMatchV1(outside: RawTextureSnapshot, inside: RawTextureSnapshot, candidate: RawTextureSnapshot, alpha8: Uint8Array): boolean {
+  const { width, height, storage } = candidate;
+  if (storage !== 'rgba8' && storage !== 'rgba16f-float32' || alpha8.length !== width * height
+    || !maskedFrameValid(outside, width, height, storage) || !maskedFrameValid(inside, width, height, storage) || !maskedFrameValid(candidate, width, height, storage)) return false;
+  const scale = storage === 'rgba8' ? 255 : 1;
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const mask = alpha8[(height - 1 - y) * width + x]!;
+    const offset = (y * width + x) * 4;
+    const q = mask / 255;
+    for (let channel = 0; channel < 3; channel++) {
+      const a = outside.data[offset + channel]! / scale; const b = inside.data[offset + channel]! / scale;
+      const actual = candidate.data[offset + channel]! / scale;
+      if (mask === 0 ? actual !== a : mask === 255 ? actual !== b
+        : Math.abs(actual - (a * (1 - q) + b * q)) > creativePartnerMaskedSampleBoundV1(a, b, mask, storage)) return false;
+    }
+  }
+  return true;
+}
+
+/** Separate CP backend: literal globals, then one masked native adjustment per ordered region. */
+export async function proveCreativePartnerMaskedGraphV1(input: Readonly<{
+  renderer: Compositor; sourceDocument: Document; compiled: CreativeAssignmentCompiledV1; draft: CreativeAssignmentDraftV1;
+  masks: readonly CreativePartnerAcceptedMaskV1[]; isCurrent: () => boolean;
+}>): Promise<CreativePartnerNativeProofV1 | null> {
+  const { renderer, compiled, draft, masks } = input;
+  const { width, height } = input.sourceDocument;
+  const storage = renderer.deepColorReadbackSupported() ? 'rgba16f-float32' : 'rgba8';
+  if (compiled.strategy !== 'masked-adjustment-v1' || draft.graph.protection !== null || masks.length > 3
+    || compiled.resourcePlan.length !== compiled.proofStages.length || compiled.proofStages.length > 3
+    || !input.isCurrent() || !creativePreservationAllocationBudgetV1(width, height, storage, width * height * (4 + masks.length) + 32 * 1024 * 1024).allowed) return null;
+  const capture = (document: Document) => { renderer.invalidate(); return renderer.captureCreativeNativeSnapshot(document); };
+  try {
+    const final = capture(compiled.document);
+    if (!maskedFrameValid(final, width, height, storage) || !input.isCurrent()) return null;
+    let previousIndex = -1;
+    for (let stageIndex = 0; stageIndex < compiled.proofStages.length; stageIndex++) {
+      const stage = compiled.proofStages[stageIndex]!;
+      const resource = compiled.resourcePlan[stageIndex]!;
+      const mask = masks.find(value => value.region.regionId === stage.regionId);
+      const index = compiled.document.layers.findIndex(layer => layer.id === stage.adjustmentLayerId);
+      const layer = compiled.document.layers[index];
+      const nativeMask = renderer.resources.getMask(stage.adjustmentLayerId);
+      if (!mask || mask.region.polarity !== 'edit-inside' || resource.kind !== 'mask-only' || resource.targetLayerId !== stage.adjustmentLayerId
+        || resource.regionId !== stage.regionId || index <= previousIndex || index < 1 || !layer || layer.type !== 'adjustment'
+        || !layer.hasMask || !layer.maskEnabled || layer.opacity !== 1 || layer.adjustmentScope !== 'backdrop'
+        || !nativeMask || nativeMask.width !== width || nativeMask.height !== height || !input.isCurrent()) return null;
+      previousIndex = index;
+      const outsideDocument = { ...compiled.document, layers: compiled.document.layers.slice(0, index) };
+      const insideDocument = { ...compiled.document, layers: [...outsideDocument.layers, { ...layer, hasMask: false }] };
+      const stageDocument = { ...compiled.document, layers: compiled.document.layers.slice(0, index + 1) };
+      const outside = capture(outsideDocument); const inside = capture(insideDocument);
+      const candidate = index === compiled.document.layers.length - 1 ? final : capture(stageDocument);
+      if (!outside || !inside || !candidate || !input.isCurrent() || !creativePartnerMaskedFramesMatchV1(outside, inside, candidate, mask.alpha8)) return null;
+    }
+    const nativeDigest = await sha256Bytes(new Uint8Array(final.data.buffer, final.data.byteOffset, final.data.byteLength).slice());
+    if (!input.isCurrent()) return null;
+    const proofDigest = await sha256Text(JSON.stringify({ domain: 'creative-partner-masked-native-proof-v1', nativeDigest,
+      graphDigest: draft.graphDigest, masks: masks.map(mask => mask.region.maskDigest), stages: compiled.proofStages, width, height, storage }));
+    return input.isCurrent() ? Object.freeze({ nativeDigest, proofDigest,
+      kinds: Object.freeze(compiled.proofStages.length ? ['whole-photo-exact', 'preserve-complement'] as const : ['whole-photo-exact'] as const) }) : null;
+  } catch { return null; }
+  finally { renderer.invalidate(); }
+}

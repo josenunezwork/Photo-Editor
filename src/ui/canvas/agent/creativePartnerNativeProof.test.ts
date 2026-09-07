@@ -7,7 +7,7 @@ import { creativeAssignmentRegionFixtureV1 } from '@/lib/automation/agent/creati
 import { reviewedSelectionAlpha8DigestV1 } from '@/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan';
 import type { CreativeAssignmentCompiledV1 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
 import type { CreativeAssignmentDraftV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
-import { proveCreativePartnerNativeGraphV1 } from './creativePartnerNativeProof';
+import { creativePartnerMaskedFramesMatchV1, creativePartnerMaskedSampleBoundV1, proveCreativePartnerNativeGraphV1 } from './creativePartnerNativeProof';
 
 function fixture() {
   const source = createDocument({ id: 'document-1', name: 'Proof', width: 2, height: 2,
@@ -57,5 +57,29 @@ describe('Creative Partner exhaustive native proof adapter', () => {
     const f = fixture(); const graph = { ...f.draft.graph, protection: { regionId: f.input.mask.region.regionId,
       referenceBranchId: 'frozen', referenceFrameId: 'frozen-frame', referenceGraphDigest: 'c'.repeat(64) } };
     expect(await proveCreativePartnerNativeGraphV1({ ...f.input, draft: { ...f.draft, graph } })).toBeNull();
+  });
+});
+
+
+describe('Creative Partner masked native arithmetic', () => {
+  const frame = (value: number): RawTextureSnapshot => ({ version: 1, role: 'resource-color', origin: 'webgl-lower-left', width: 1, height: 1,
+    storage: 'rgba16f-float32', data: new Float32Array([value, value, value, 1]) });
+  it.each([[-65504, 64992, 128], [-4, 3.96875, 128], [2 ** -24, 0, 128], [1.9990234375, 2, 128], [65504, 65504, 128]])(
+    'bounds destination quantization without accepting material corruption (%s,%s,%s)', (outside, inside, mask) => {
+      const expected = outside * (1 - mask / 255) + inside * mask / 255;
+      const bound = creativePartnerMaskedSampleBoundV1(outside, inside, mask, 'rgba16f-float32');
+      expect(Number.isFinite(bound)).toBe(true);
+      expect(creativePartnerMaskedFramesMatchV1(frame(outside), frame(inside), frame(expected), new Uint8Array([mask]))).toBe(true);
+      expect(creativePartnerMaskedFramesMatchV1(frame(outside), frame(inside), frame(expected + Math.max(bound * 4, 0.01)), new Uint8Array([mask]))).toBe(false);
+    });
+  it('keeps cancellation bounds tied to the destination and endpoints exact', () => {
+    expect(creativePartnerMaskedSampleBoundV1(-65504, 64992, 128, 'rgba16f-float32')).toBeLessThan(0.1);
+    expect(creativePartnerMaskedFramesMatchV1(frame(-2), frame(4), frame(-2), new Uint8Array([0]))).toBe(true);
+    expect(creativePartnerMaskedFramesMatchV1(frame(-2), frame(4), frame(-1.999), new Uint8Array([0]))).toBe(false);
+    expect(creativePartnerMaskedFramesMatchV1(frame(-2), frame(4), frame(4), new Uint8Array([255]))).toBe(true);
+    expect(creativePartnerMaskedFramesMatchV1(frame(-2), frame(4), frame(4.001), new Uint8Array([255]))).toBe(false);
+  });
+  it.each([NaN, Infinity, -Infinity, 65505])('refuses non-native output %s', value => {
+    expect(creativePartnerMaskedFramesMatchV1(frame(0), frame(1), frame(value), new Uint8Array([128]))).toBe(false);
   });
 });

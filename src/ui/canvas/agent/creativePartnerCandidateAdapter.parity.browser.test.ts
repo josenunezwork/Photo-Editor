@@ -4,12 +4,12 @@ import { startModuleBrowserServer } from '@/test/moduleBrowserServer';
 
 /** Native adapter qualification. The mounted Canvas/Ask handoff is a separate CP19 browser gate. */
 describe('Creative Partner native candidate, proof and history', () => {
-  it.each([false, true].flatMap(forceRgba8 => (['basic', 'gaussian', 'sharpen'] as const).map(recipe => ({ forceRgba8, recipe }))))('qualifies native regional/history/capture behavior or refuses its closed-envelope limit ($recipe, RGBA8=$forceRgba8)', async ({ forceRgba8, recipe }) => {
+  it.each([false, true].flatMap(masked => [false, true].flatMap(forceRgba8 => (['basic', 'gaussian', 'sharpen'] as const).map(recipe => ({ forceRgba8, recipe, masked })))))('qualifies native regional/history/capture behavior or refuses its closed-envelope limit ($recipe, RGBA8=$forceRgba8, masked=$masked)', async ({ forceRgba8, recipe, masked }) => {
     const { server, url } = await startModuleBrowserServer();
     const browser = await chromium.launch({ headless: true, args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
     try {
       const page = await browser.newPage(); await page.goto(url);
-      const result = await page.evaluate(async ({ fallback, recipe }) => {
+      const result = await page.evaluate(async ({ fallback, recipe, masked }) => {
         const docs = await (0, eval)('import("/src/model/Document.ts")') as typeof import('@/model/Document');
         const layers = await (0, eval)('import("/src/model/Layer.ts")') as typeof import('@/model/Layer');
         const engine = await (0, eval)('import("/src/engine/Compositor.ts")') as typeof import('@/engine/Compositor');
@@ -41,7 +41,7 @@ describe('Creative Partner native candidate, proof and history', () => {
         let liveFrame: import('./agentDisplayedTransientFrameInspection').DisplayedTransientFrameV1 | null = null;
         let sequence = 0; let token = '';
         const temporary = new Set<string>(); const recoveries: string[] = [];
-        const adapter = await native.createCreativePartnerCandidateAdapterV1({ expectedDocument: source, compiler: compiler.CREATIVE_ASSIGNMENT_COMPILER_V1,
+        const adapter = await native.createCreativePartnerCandidateAdapterV1({ expectedDocument: source, nativeStrategy: masked ? 'masked-adjustment-v1' : 'raster-carrier-v1', compiler: compiler.CREATIVE_ASSIGNMENT_COMPILER_V1,
           ownerToken: 'native-test', presentation: { visualLabel: 'Native test', announceShown: 'Shown', announceCleared: 'Cleared' },
           readEnvironment: () => { const s = store.useEditorStore.getState(); return s.document ? { document: s.document, history: s.history, renderer, bridge, documentEpoch: 1, contextGeneration: 1 } : null; },
           liveFrame: () => liveFrame, markDirty: () => undefined, onRecovery: () => recoveries.push('recovery'),
@@ -57,7 +57,13 @@ describe('Creative Partner native candidate, proof and history', () => {
             for (const resource of request.resources) {
               temporary.add(resource.layerId);
               if (resource.kind === 'duplicate-raster') { if (!renderer.copyLayerTexture(resource.sourceLayerId, resource.layerId)) return { code: 'unavailable' }; }
-              else renderer.resources.uploadMaskData(resource.layerId, resource.width, resource.height, resource.data);
+              else {
+                if (renderer.layerResourceAbsent(resource.layerId)) {
+                  const layer = preview?.layers.find(value => value.id === resource.layerId);
+                  if (!layer) return { code: 'unavailable' }; renderer.createMask(layer, 0);
+                }
+                renderer.resources.uploadMaskData(resource.layerId, resource.width, resource.height, resource.data);
+              }
             }
             return { code: 'installed', installedLayerIds: [...temporary] };
           },
@@ -74,8 +80,9 @@ describe('Creative Partner native candidate, proof and history', () => {
         const originalDigest = adapter.getSource().sourceDigest;
         let revision = 0;
         let parentBranchId: string | null = null;
-        const request = async (temperature: number, region: import('@/lib/automation/agent/creativePartner/assignmentTypes').CreativeAssignmentRegionV1 | null) => {
+        const request = async (temperature: number, region: import('@/lib/automation/agent/creativePartner/assignmentTypes').CreativeAssignmentRegionV1 | readonly import('@/lib/automation/agent/creativePartner/assignmentTypes').CreativeAssignmentRegionV1[] | null) => {
           const n = ++revision;
+          const regions: readonly import('@/lib/automation/agent/creativePartner/assignmentTypes').CreativeAssignmentRegionV1[] = region === null ? [] : 'regionId' in region ? [region] : region;
           const graph: import('@/lib/automation/agent/creativePartner/assignmentTypes').CreativeAssignmentGraphV1 = { version: 'creative-assignment-graph-v1', sourceDigest: originalDigest,
             operations: [{ instanceId: 'global-exposure', scope: { kind: 'whole-photo' }, kind: 'exposure', exposureMilliEv: 250 },
               ...(recipe !== 'basic' ? [{ instanceId: 'contrast', scope: { kind: 'whole-photo' as const }, kind: 'brightness-contrast' as const, brightnessPermille: 80, contrastPermille: -90 }] : []),
@@ -86,8 +93,8 @@ describe('Creative Partner native candidate, proof and history', () => {
                 ...(recipe === 'gaussian' ? [{ instanceId: 'soften', scope: { kind: 'whole-photo' as const }, kind: 'gaussian-blur' as const, stdDevMilliPixels: 1250 }]
                   : [{ instanceId: 'detail', scope: { kind: 'whole-photo' as const }, kind: 'sharpen' as const, stdDevMilliPixels: 750, scalePermille: 600, thresholdPermille: 30 }]),
               ] : []),
-              ...(region ? [{ instanceId: 'local-temperature', scope: { kind: 'region' as const, regionId: region.regionId }, kind: 'temperature' as const, temperaturePermille: -120, tintPermille: 0 }] : [])],
-            regions: region ? [region] : [], protection: null };
+              ...regions.map(region => ({ instanceId: `local-temperature-${region.regionId}`, scope: { kind: 'region' as const, regionId: region.regionId }, kind: 'temperature' as const, temperaturePermille: region.regionId === 'region' ? -120 : region.regionId === 'region-2' ? -70 : -20, tintPermille: 0 }))],
+            regions, protection: null };
           const attempt: import('@/lib/automation/agent/creativePartner/assignmentTypes').CreativeAssignmentAttemptV1 = { sessionId: 'session', assignmentId: 'assignment', intentRevision: n,
             workEpoch: n, attemptId: `attempt-${n}`, source: adapter.getSource(), parentBranchId, origin: 'local' };
           const draft = await canonical.createCreativeAssignmentDraftV1({ assignmentId: 'assignment', branchId: `branch-${n}`, parentBranchId, intentRevision: n, graph });
@@ -129,7 +136,7 @@ describe('Creative Partner native candidate, proof and history', () => {
           let first: Awaited<ReturnType<typeof request>>;
           try { first = await request(180, adopted.region); }
           catch (error) {
-            if (fallback || recipe !== 'sharpen' || !(error instanceof Error) || error.message !== 'Preparation 2: proof-unavailable') throw error;
+            if (masked || fallback || recipe !== 'sharpen' || !(error instanceof Error) || error.message !== 'Preparation 2: proof-unavailable') throw error;
             renderer.invalidate();
             const nativeGlobal = renderer.captureCreativeNativeSnapshot({ ...source, layers: [{ ...source.layers[0]!, effects: [
               { id: 'range-exposure', type: 'exposure', params: { exposure: 0.25, blackLevel: 0 }, enabled: true, opacity: 1 },
@@ -164,17 +171,48 @@ describe('Creative Partner native candidate, proof and history', () => {
           const repeated = await adapter.keep(secondReview);
           const count = store.useEditorStore.getState().history.undoStack.length;
           const counts = store.useEditorStore.getState().document!.layers.map(l => l.effects.length);
+          let extra: { snapshots: number[][]; undo: number[][]; redo: number[][]; refinedIdChanged: boolean; retainedIdStable: boolean; removedAbsent: boolean } | null = null;
+          if (masked && recipe === 'basic') {
+            const inspect = await request(40, adopted.region);
+            const adopt = async (regionId: string, generation: number, seed: number, frame: typeof inspect.result.frame) => {
+              const bytes = Uint8Array.from({ length: width * height }, (_, i) => [0, 43, 128, 255, 201][(i + seed) % 5]!);
+              const result = await adapter.adoptRegion({ frame, alpha8: bytes, region: { ...adopted.region, regionId,
+                acceptanceId: `accepted-${regionId}-${generation}`, source: adapter.getSource(), referenceBranchId: frame.branchId,
+                referenceFrameId: frame.frameId, maskGeneration: generation, maskDigest: maskDigest.reviewedSelectionAlpha8DigestV1(width, height, bytes)! } }, new AbortController().signal);
+              if (result.code !== 'accepted') throw new Error(`Extra adoption: ${result.reason}`); bytes.fill(0); return result.region;
+            };
+            const secondRegion = await adopt('region-2', 1, 1, inspect.result.frame);
+            const thirdRegion = await adopt('region-3', 1, 2, inspect.result.frame);
+            const publish = async (value: Awaited<ReturnType<typeof request>>) => {
+              const review = adapter.preparePublicationReview(value.attempt, value.result.draft.branchId);
+              if ('code' in review) throw new Error(`Extra review: ${review.reason}`);
+              const kept = await adapter.keep(review); if (kept.code !== 'committed') throw new Error(`Extra Keep: ${kept.code}`);
+              return read();
+            };
+            const thirdPixels = await publish(await request(90, [adopted.region, secondRegion, thirdRegion]));
+            const threeIds = store.useEditorStore.getState().document!.layers.map(layer => layer.id);
+            const beforeRefine = await request(90, [adopted.region, secondRegion, thirdRegion]);
+            const refined = await adopt('region', 2, 3, beforeRefine.result.frame);
+            const fourthPixels = await publish(await request(90, [refined, secondRegion, thirdRegion]));
+            const refinedIds = store.useEditorStore.getState().document!.layers.map(layer => layer.id);
+            const fifthPixels = await publish(await request(-30, [refined, thirdRegion]));
+            extra = { snapshots: [thirdPixels, fourthPixels, fifthPixels], undo: [], redo: [],
+              refinedIdChanged: threeIds[1] !== refinedIds[1], retainedIdStable: threeIds[2] === refinedIds[2] && threeIds[3] === refinedIds[3],
+              removedAbsent: renderer.layerResourceAbsent(refinedIds[2]!) };
+            for (let i = 0; i < 3; i++) { store.useEditorStore.getState().undo(); extra.undo.push(read()); }
+          }
           adapter.dispose();
           store.useEditorStore.getState().undo(); const undoSecond = read();
           store.useEditorStore.getState().undo(); const undoFirst = read();
           const absent = renderer.layerResourceAbsent(firstIds[1]!);
           store.useEditorStore.getState().redo(); const redoFirst = read();
           store.useEditorStore.getState().redo(); const redoSecond = read();
+          if (extra) for (let i = 0; i < 3; i++) { store.useEditorStore.getState().redo(); extra.redo.push(read()); }
           return { kind: 'qualified' as const, float: renderer.deepColorReadbackSupported(), sourceUnchanged: JSON.stringify(source) === sourceModel,
             sourcePixels, firstPixels, secondPixels, undoSecond, undoFirst, redoFirst, redoSecond, absent, firstIds, secondIds,
-            count, counts, originalTopCornerError, originalBottomCornerError, originalReferenceMatches, derivedDiffers, providerDimensions, captureMatches, forgedFrameAccepted, forgedReview, repeated, evidenceKinds: second.result.evidence.map(e => e.channel === 'mechanical' ? e.kind : e.channel), recoveries };
+            count, counts, extra, originalTopCornerError, originalBottomCornerError, originalReferenceMatches, derivedDiffers, providerDimensions, captureMatches, forgedFrameAccepted, forgedReview, repeated, evidenceKinds: second.result.evidence.map(e => e.channel === 'mechanical' ? e.kind : e.channel), recoveries };
         } finally { adapter.dispose(); store.useEditorStore.getState().setDocument(null); renderer.dispose(); }
-      }, { fallback: forceRgba8, recipe });
+      }, { fallback: forceRgba8, recipe, masked });
       if (result.kind === 'closed-envelope-refusal') {
         expect(forceRgba8).toBe(false); expect(recipe).toBe('sharpen'); expect(result.minimum).toBeLessThan(0);
         expect(result.count).toBe(0); expect(result.sourceUnchanged).toBe(true); expect(result.recoveries).toEqual([]); return;
@@ -183,11 +221,17 @@ describe('Creative Partner native candidate, proof and history', () => {
       expect(result.captureMatches).toBe(true); expect(result.forgedFrameAccepted).toBe(false); expect(result.forgedReview.code).toBe('refused'); expect(result.repeated.code).toBe('refused');
       expect(result.originalTopCornerError).toBeLessThanOrEqual(6); expect(result.originalBottomCornerError).toBeLessThanOrEqual(6);
       expect(result.originalReferenceMatches).toBe(true); expect(result.derivedDiffers).toBe(true); expect(result.providerDimensions).toEqual([9, 5]);
-      expect(result.count).toBe(2); expect(result.counts).toEqual(recipe === 'basic' ? [2, 3] : [6, 7]); expect(result.firstIds).toEqual(result.secondIds);
+      expect(result.count).toBe(2); expect(result.counts).toEqual(masked ? recipe === 'basic' ? [2, 1] : [6, 1] : recipe === 'basic' ? [2, 3] : [6, 7]); expect(result.firstIds).toEqual(result.secondIds);
       expect(result.evidenceKinds).toEqual(['whole-photo-exact', 'preserve-complement']);
       expect(result.firstPixels).not.toEqual(result.secondPixels); expect(result.undoSecond).toEqual(result.firstPixels);
       expect(result.undoFirst).toEqual(result.sourcePixels); expect(result.redoFirst).toEqual(result.firstPixels); expect(result.redoSecond).toEqual(result.secondPixels);
       expect(result.absent).toBe(true); expect(result.recoveries).toEqual([]);
+      if (masked && recipe === 'basic') {
+        expect(result.extra).not.toBeNull(); const extra = result.extra!;
+        expect(extra.refinedIdChanged).toBe(true); expect(extra.retainedIdStable).toBe(true); expect(extra.removedAbsent).toBe(true);
+        expect(extra.undo).toEqual([extra.snapshots[1], extra.snapshots[0], result.secondPixels]);
+        expect(extra.redo).toEqual(extra.snapshots);
+      }
     } finally { await browser.close(); await server.close(); }
   }, 60_000);
 });

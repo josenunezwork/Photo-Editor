@@ -73,6 +73,9 @@ export function createCreativePartnerNativeResourceRegistryV1(onRecovery: () => 
       if (state(entry) !== 'absent') return null;
       const handle = Object.freeze({ token: Object.freeze({}) }); registeredOwners.add(owner); entries.set(handle, entry); return handle;
     },
+    isInstalled(handle: CreativePartnerNativeResourceHandleV1) {
+      const entry = entries.get(handle); return !!entry && entry.references > 0 && state(entry) === 'installed';
+    },
     release(handle: CreativePartnerNativeResourceHandleV1) {
       const entry = entries.get(handle);
       if (entry?.registrationHeld) { entry.registrationHeld = false; drop(entry); }
