@@ -303,6 +303,18 @@ export async function revokeCreativeMemorySettlementV1(projectId: string, assign
   });
 }
 
+/** Synchronous metadata projection for the shared transaction; pixels still require the checked reader. */
+export function inspectCreativeExampleStorageV1(projectId: string, projects: readonly { id: string }[],
+  values: readonly unknown[], continuity: readonly unknown[]): CreativeExampleSnapshotResultV1 {
+  const rows = rowsFrom(values);
+  if (!rows || !withinQuota(totals(rows, projectId, continuity))) return { code: 'refused', reason: 'corrupt-store' };
+  if (!projects.some(project => project.id === projectId)) return { code: 'refused', reason: 'project-missing' };
+  return { code: 'ready', examples: rows.filter((row): row is ExampleRow => row.kind === 'example' && row.projectId === projectId)
+    .map(({ example, width, height, revision }) => ({ example, width, height, revision })),
+    events: memoryClosed(rows, projectId) ? [] : rows.filter((row): row is EventRow => row.kind === 'event' && row.projectId === projectId).map(row => row.event),
+    totals: totals(rows, projectId, continuity), memoryPaused: memoryClosed(rows, projectId) };
+}
+
 export async function loadCreativeExamplesV1(projectId: string): Promise<CreativeExampleSnapshotResultV1> {
   let capturedEpoch: string | null = null;
   const result = await runCreativeExampleTransactionV1<CreativeExampleSnapshotResultV1>('readonly', (projects, values, _store, continuity) => {
