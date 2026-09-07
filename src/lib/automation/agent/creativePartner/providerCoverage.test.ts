@@ -106,3 +106,37 @@ it('revalidates a paused current agreement without requiring new approval or rep
   expect(coverage.port.continue(request().attempt.source)).toEqual({ code: 'covered' });
   expect(coverage.port.getSnapshot().requestsSpent).toBe(1);
 });
+
+it('reports uncovered correction text and treatments before a request is ever prepared', () => {
+  const { coverage, staleContext } = fixture();
+  const covered = { selectedText: ['Improve light'], operations: ['exposure'] as const };
+  // A pending review is not coverage: nothing is covered until its own explicit approval.
+  expect(coverage.selectionCovered(covered)).toBe(false);
+  coverage.approve(coverage.getReview()!.token);
+  expect(coverage.selectionCovered(covered)).toBe(true);
+  expect(coverage.selectionCovered({ selectedText: [], operations: [] })).toBe(true);
+  // CP2 §5: added text or an added treatment is new selected material.
+  expect(coverage.selectionCovered({ ...covered, selectedText: ['Improve light', 'A little less'] })).toBe(false);
+  expect(coverage.selectionCovered({ selectedText: ['A little less'], operations: ['exposure'] })).toBe(false);
+  expect(coverage.selectionCovered({ selectedText: ['Improve light'], operations: ['sharpen'] })).toBe(false);
+  // Reporting the gap spends nothing and grants nothing.
+  expect(coverage.port.getSnapshot().requestsSpent).toBe(0);
+  staleContext();
+  expect(coverage.selectionCovered(covered)).toBe(false);
+});
+
+it('treats a stopped or replaced agreement as uncovered until it is revalidated or approved', () => {
+  const { coverage } = fixture(); coverage.approve(coverage.getReview()!.token);
+  const covered = { selectedText: ['Improve light'], operations: ['exposure'] as const };
+  coverage.port.revoke();
+  expect(coverage.selectionCovered(covered)).toBe(false);
+  expect(coverage.port.continue(request().attempt.source)).toEqual({ code: 'covered' });
+  expect(coverage.selectionCovered(covered)).toBe(true);
+  const review = coverage.prepareScope({ ...scope(), selectedText: ['A little less'] })!;
+  expect(coverage.selectionCovered({ selectedText: ['A little less'], operations: ['exposure'] })).toBe(false);
+  expect(coverage.approve(review.token)).toBe(true);
+  expect(coverage.selectionCovered({ selectedText: ['A little less'], operations: ['exposure'] })).toBe(true);
+  // The revised agreement no longer covers the words it replaced, and renews no counters.
+  expect(coverage.selectionCovered(covered)).toBe(false);
+  expect(coverage.port.getSnapshot().requestsSpent).toBe(0);
+});

@@ -2,7 +2,7 @@ import { freezeDto } from '@/lib/automation/agent/trust/agentAuthorityProfile';
 import type { CreativeAssignmentCoveragePortV1, CreativeAssignmentNativeResultV1, CreativeAssignmentStagePortsV1, CreativeAssignmentStageRequestV1 } from './assignmentPorts';
 import type { CreativeAssignmentAllowanceV1, CreativeAssignmentAttemptV1, CreativeAssignmentDraftV1, CreativeAssignmentFrameV1, CreativeAssignmentGraphV1, CreativeAssignmentOperationValueV1, CreativeAssignmentRefusalV1, CreativeAssignmentRefusedV1 } from './assignmentTypes';
 import { createCreativeAssignmentDraftV1, digestCreativeAssignmentGraphV1, verifyCreativeAssignmentDraftV1 } from './assignmentCanonical';
-import { createCreativePartnerCoverageV1, type CreativePartnerCoverageHostV1, type CreativePartnerCoverageReviewV1, type CreativePartnerCoverageV1 } from './providerCoverage';
+import { createCreativePartnerCoverageV1, type CreativePartnerCoverageHostV1, type CreativePartnerCoverageReviewV1, type CreativePartnerCoverageSelectionV1, type CreativePartnerCoverageV1 } from './providerCoverage';
 import { requestCreativePartnerProviderV1, type CreativePartnerProviderTransportV1 } from './providerAdapter';
 import { prepareCreativePartnerProviderRequestV1, type CreativePartnerPreparedRequestV1 } from './providerRequest';
 import { canonicalCreativePartnerProviderV1 } from './providerValidation';
@@ -19,6 +19,13 @@ export interface CreativePartnerStageCaptureV1 {
   /** Closure over the actual native capture/frame ticket, never over this serialized descriptor alone. */
   isCurrent(): boolean;
 }
+/**
+ * The runtime's coverage port plus the revised-coverage preflight this composition owns. The
+ * runtime treats the extra member as optional, so a host predating it keeps the earlier behaviour.
+ */
+export type CreativePartnerCoveragePortV1 = CreativeAssignmentCoveragePortV1 & Readonly<{
+  coversRequest(request: CreativeAssignmentStageRequestV1): boolean;
+}>;
 export interface CreativePartnerProviderStageOptionsV1 {
   readonly localStages: CreativeAssignmentStagePortsV1;
   readonly host: Omit<CreativePartnerCoverageHostV1, 'imageIsCurrentAndCovered'>;
@@ -31,6 +38,24 @@ export interface CreativePartnerProviderStageOptionsV1 {
   interpretModel?: CreativeAssignmentStagePortsV1['interpret'];
   onCoverageChanged(): void;
 }
+/**
+ * The words this submission is actually sending. `brief.originalText` stays the assignment's first
+ * request — truthful history — so a later correction must carry its own wording instead. Hosts that
+ * predate the runtime supplying it keep the earlier meaning.
+ */
+const submittedText = (request: CreativeAssignmentStageRequestV1): string => {
+  const supplied = (request as CreativeAssignmentStageRequestV1 & Readonly<{ text?: unknown }>).text;
+  return typeof supplied === 'string' && supplied.trim().length > 0 ? supplied : request.brief.originalText;
+};
+/**
+ * Exactly the text and treatments a request built from this brief may carry. The sharing review
+ * declares it and the coverage-gap signal re-derives it from the same place, so a review can never
+ * declare one selection while a later request carries another.
+ */
+const sharingSelection = (request: CreativeAssignmentStageRequestV1): CreativePartnerCoverageSelectionV1 => Object.freeze({
+  selectedText: Object.freeze([...new Set([submittedText(request), ...request.brief.clauses.map(clause => clause.wording)])]),
+  operations: Object.freeze([...new Set(request.brief.clauses.flatMap(clause => clause.operation ? [clause.operation.kind] : []))]),
+});
 const workKey = (attempt: CreativeAssignmentAttemptV1): string => { const { attemptId: _attemptId, ...work } = attempt; return canonicalCreativePartnerProviderV1(work); };
 const refused = (reason: CreativeAssignmentRefusedV1['reason']): CreativeAssignmentRefusedV1 => Object.freeze({ code: 'refused', reason });
 const ASSIGNMENT_REFUSALS: ReadonlySet<string> = new Set<CreativeAssignmentRefusalV1>([
@@ -68,11 +93,14 @@ export function createCreativePartnerProviderStagesV1(options: CreativePartnerPr
     const captured = captures.get(part.partId);
     return !!captured && safe(captured.isCurrent) && canonicalCreativePartnerProviderV1(captured.part) === canonicalCreativePartnerProviderV1(part);
   };
-  const port = Object.freeze<CreativeAssignmentCoveragePortV1>({
+  const port = Object.freeze<CreativePartnerCoveragePortV1>({
     getSnapshot: () => coverage?.port.getSnapshot() ?? noAllowance,
     admit: (attempt, stage) => coverage?.port.admit(attempt, stage) ?? refused('permission-required'),
     revoke() { abortStages(); coverage?.port.revoke(); notify(); },
     continue(source) { const result = coverage?.port.continue(source) ?? refused('permission-required'); notify(); return result; },
+    // Non-spending CP2 §5 preflight for the runtime: does the reviewed agreement already cover the
+    // material this submission would send? A `false` means revised coverage, never a refusal.
+    coversRequest: request => coverage?.selectionCovered(sharingSelection(request)) ?? false,
   });
   async function capture(request: CreativeAssignmentStageRequestV1, role: CreativePartnerProviderImageV1['role'], frame: CreativeAssignmentFrameV1 | null, signal: AbortSignal): Promise<CreativePartnerStageCaptureV1 | CreativeAssignmentRefusedV1> {
     if (!current(request.attempt, signal)) return refused('stale-attempt');
@@ -138,13 +166,13 @@ export function createCreativePartnerProviderStagesV1(options: CreativePartnerPr
       if (!graphDigest || !current(request.attempt, signal)) return refused('stale-attempt');
       const scope = coverage?.getReview()?.scope;
       // The operation set is the explicit submitted clause vocabulary, not an expanded catalog.
-      const operations = [...new Set(request.brief.clauses.flatMap(clause => clause.operation ? [clause.operation.kind] : []))];
+      const operations = sharingSelection(request).operations;
       if (!operations.length || scope) return refused('permission-required');
       const descriptor: CreativePartnerProviderRequestV1 = {
         version: 'creative-partner-provider-request-v1', requestId: id('request'), purpose,
         attempt: structuredClone(request.attempt), provider: approvedRecipient!.provider, model: approvedRecipient!.model,
         scope: structuredClone(request.scope), graphDigest: frame?.graphDigest ?? graphDigest, frameId: frame?.frameId ?? null,
-        context: structuredClone(request.brief.context), text: request.brief.originalText,
+        context: structuredClone(request.brief.context), text: submittedText(request),
         clauses: request.brief.clauses.map(clause => ({ clauseId: clause.clauseId, text: clause.wording })), operations,
         images: held.map(image => structuredClone(image.part)),
       };
@@ -234,8 +262,8 @@ export function createCreativePartnerProviderStagesV1(options: CreativePartnerPr
       const scope: CreativePartnerSharingScopeV1 = { version: 'creative-partner-sharing-scope-v1', agreementId: agreementId ?? id('agreement'),
         assignmentId: request.attempt.assignmentId, sessionId: request.attempt.sessionId, provider: recipient.provider, model: recipient.model,
         sources: [structuredClone(original.part.source)], referenceDigests: [original.part.digest], allowDerived: true,
-        selectedText: [...new Set([request.brief.originalText, ...request.brief.clauses.map(clause => clause.wording)])], context: structuredClone(request.brief.context),
-        operations: [...new Set(request.brief.clauses.flatMap(clause => clause.operation ? [clause.operation.kind] : []))], maxImageBytes: 1_048_576, maxImageEdge: 1024 };
+        ...sharingSelection(request), context: structuredClone(request.brief.context),
+        maxImageBytes: 1_048_576, maxImageEdge: 1024 };
       const review = coverage ? coverage.prepareScope(scope) : (coverage = createCreativePartnerCoverageV1(scope, { ...options.host, imageIsCurrentAndCovered: capturedCurrent }))?.getReview() ?? null;
       if (!review) { captures.delete(original.part.partId); return refused('invalid-input'); }
       for (const old of pendingImages) captures.delete(old.part.partId);

@@ -1,4 +1,4 @@
-import type { CreativeAssignmentAttemptV1, CreativeAssignmentSourceV1, ProjectContextManifestV1 } from './assignmentTypes';
+import type { CreativeAssignmentAttemptV1, CreativeAssignmentOperationValueV1, CreativeAssignmentSourceV1, ProjectContextManifestV1 } from './assignmentTypes';
 import type { CreativeAssignmentCoveragePortV1 } from './assignmentPorts';
 import { createCreativePartnerProviderLedgerV1, type CreativePartnerProviderClockV1 } from './providerLedger';
 import { canonicalCreativePartnerProviderV1, parseCreativePartnerProviderRequestV1, parseCreativePartnerSharingScopeV1 } from './providerValidation';
@@ -12,6 +12,11 @@ export interface CreativePartnerCoverageHostV1 {
   contextIsCurrent(context: ProjectContextManifestV1 | null): boolean;
 }
 export interface CreativePartnerCoverageReviewV1 { readonly token: object; readonly scope: CreativePartnerSharingScopeV1; }
+/** The exact text and treatments a prepared request may carry, derived from one submitted brief. */
+export interface CreativePartnerCoverageSelectionV1 {
+  readonly selectedText: readonly string[];
+  readonly operations: readonly CreativeAssignmentOperationValueV1['kind'][];
+}
 /** Host-local authority. Only the explicitly reviewed approval activates this factory. */
 export function createCreativePartnerCoverageV1(input: unknown, host: CreativePartnerCoverageHostV1, clock?: CreativePartnerProviderClockV1) {
   const initialScope = parseCreativePartnerSharingScopeV1(input);
@@ -67,6 +72,18 @@ export function createCreativePartnerCoverageV1(input: unknown, host: CreativePa
       if (ledger.getSnapshot().status !== 'current') return false;
       scope = review.scope; pending = null;
       live = true; return true;
+    },
+    /**
+     * CP2 §5: added text, an added treatment or any other new selected material requires revised
+     * coverage. This reports that gap *before* a request is prepared, so the runtime can raise the
+     * sharing decision again instead of preparing a request `reserve` would silently refuse. It
+     * grants nothing: only `approve` installs a scope, and the ledger is untouched here.
+     */
+    selectionCovered(selection: CreativePartnerCoverageSelectionV1): boolean {
+      const active = scope;
+      return !!active && current()
+        && selection.selectedText.every(text => active.selectedText.includes(text))
+        && selection.operations.every(operation => active.operations.includes(operation));
     },
     cancelScopeReview(): void {
       pending = null;

@@ -27,7 +27,7 @@ import {
   assignmentInputContextsMatchV1, createAssignmentLifecycleV1, refreshAssignmentLifecycleV1,
   type AssignmentLifecycleV1, type AssignmentWorkInputV1,
 } from './assignmentLifecycle';
-import { assignmentModeWaitsForBoundaryV1, canDelegateAssignmentDecisionV1 } from './assignmentScheduling';
+import { assignmentModeWaitsForBoundaryV1, assignmentUnservedBriefRefusalV1, canDelegateAssignmentDecisionV1 } from './assignmentScheduling';
 import { creativeAssignmentContextConflictClauseIdsV1 } from '@/lib/automation/agent/creativePartner/contextInfluence';
 import { projectCreativeAssignmentEvidenceV1 } from '@/lib/automation/agent/creativePartner/assignmentEvidence';
 import { projectCreativeAssignmentCompletenessV1 } from '@/lib/automation/agent/creativePartner/assignmentCompleteness';
@@ -39,7 +39,14 @@ export interface CreativeAssignmentCoordinatorOptionsV1 {
   readonly source: CreativeAssignmentSourceV1 | null;
   readonly graph: CreativeAssignmentGraphV1 | null;
   readonly stages: CreativeAssignmentStagePortsV1;
-  readonly coverage: CreativeAssignmentCoveragePortV1;
+  /**
+   * CP2 §5: `coversRequest` reports whether the reviewed agreement already covers the material this
+   * submission would send. It is optional so a host predating the signal keeps the earlier
+   * behaviour, where uncovered material is refused at dispatch instead of reviewed again.
+   */
+  readonly coverage: CreativeAssignmentCoveragePortV1 & Readonly<{
+    coversRequest?(request: CreativeAssignmentStageRequestV1): boolean;
+  }>;
   /** Chosen by explicit host routing, never inferred from allowance or local failure. */
   readonly getOrigin?: () => CreativeAssignmentAttemptV1['origin'];
   /** Local prepared request only. Opens the exact host sharing review and sends nothing. */
@@ -181,13 +188,26 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
     if (admission.code === 'refused') { stageRefused(admission.reason); return false; }
     return !state.disposed && state.workEpoch === attempt.workEpoch && state.view.sourceStatus === 'current';
   }
+  /**
+   * CP2 §5: an admitted attempt whose words, clauses or treatments the reviewed agreement never
+   * selected is not covered work. Reported before any request is prepared, so the person sees a
+   * revised sharing review rather than a refusal for a review they were never offered.
+   */
+  function coverageGap(request: CreativeAssignmentStageRequestV1): boolean {
+    if (request.attempt.origin === 'local' || !options.coverage.coversRequest) return false;
+    try { return options.coverage.coversRequest(request) !== true; } catch { return true; }
+  }
   async function sharingBoundary(request: CreativeAssignmentStageRequestV1): Promise<boolean> {
     if (request.attempt.origin === 'local') return current(request.attempt);
     const admitted = options.coverage.admit(request.attempt, 'propose');
     syncAllowance();
     if (!current(request.attempt)) return false;
-    if (admitted.code === 'admitted') return true;
-    if (admitted.reason !== 'permission-required' || !options.onSharingNeeded) { stageRefused(admitted.reason); return false; }
+    const gap = admitted.code === 'admitted' && coverageGap(request);
+    if (admitted.code === 'admitted' && !gap) return true;
+    // A revised review keeps the spent counters and the earlier reviewed scope; only the selected
+    // material changes, and approving it renews no allowance.
+    const reason: CreativeAssignmentRefusalV1 = admitted.code === 'refused' ? admitted.reason : 'permission-required';
+    if (reason !== 'permission-required' || !options.onSharingNeeded) { stageRefused(reason); return false; }
     const decision: CreativeAssignmentDecisionV1 = Object.freeze({ decisionId: `${request.attempt.attemptId}:sharing`, kind: 'permission',
       attempt: request.attempt, branchIds: Object.freeze([]), clauseIds: Object.freeze(request.brief.clauses.map((clause) => clause.clauseId)),
       delegatedResolutionAllowed: false });
@@ -197,7 +217,9 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
     if (!current(request.attempt)) { resumeStage?.(false); resumeStage = null; return false; }
     options.onSharingNeeded(Object.freeze({ ...request }));
     if (!await continuation || !await boundary(request.attempt)) return false;
-    return covered(request.attempt, 'propose') && current(request.attempt);
+    if (!covered(request.attempt, 'propose') || !current(request.attempt)) return false;
+    if (!coverageGap(request)) return true;
+    stageRefused('permission-required'); return false;
   }
   function candidateMatches(attempt: CreativeAssignmentAttemptV1, draft: CreativeAssignmentDraftV1): boolean {
     return draft.assignmentId === attempt.assignmentId && draft.intentRevision === attempt.intentRevision
@@ -304,7 +326,10 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
         assignmentId: attempt.assignmentId, originalText: state.view.brief?.originalText ?? input.text, intentRevision: attempt.intentRevision,
         clauses: state.view.brief?.clauses ?? [], context: contextSnapshot?.manifest ?? null,
         involvement: state.view.involvement.effective });
-      let request: CreativeAssignmentStageRequestV1 = { attempt, brief: initialBrief, graph: state.graph, currentDraft: state.view.currentDraft, scope: state.view.scope, contextMaterial: contextSnapshot?.material ?? null };
+      // CP1 §5: `originalText` stays the assignment's first request. The words this submission is
+      // actually making travel beside it, so a correction is never sent as the original instruction.
+      let request: CreativeAssignmentStageRequestV1 & Readonly<{ text: string }> = { attempt, brief: initialBrief, graph: state.graph,
+        currentDraft: state.view.currentDraft, scope: state.view.scope, contextMaterial: contextSnapshot?.material ?? null, text: input.text };
       if (!await boundary(attempt)) return;
       const observed = await options.stages.observe(request, signal);
       if (!await boundary(attempt)) return;
@@ -323,7 +348,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
           if (!matched) return clause;
           const { instanceId: _instanceId, scope: _scope, ...operation } = matched;
           return Object.freeze({ ...clause, operation, assessment: 'unattempted' as const });
-        })) }) } : await options.stages.interpret({ ...request, text: input.text }, signal);
+        })) }) } : await options.stages.interpret(request, signal);
       if (!await boundary(attempt)) return;
       if (interpreted.code === 'refused') { stageRefused(interpreted.reason); return; }
       const brief = parseCreativeAssignmentBriefV1(interpreted.brief);
@@ -344,6 +369,8 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
           inputContext: Object.freeze({ ...context(), decisionId: decision.decisionId }), announcement: announce('choice-required') });
         return;
       }
+      const unserved = assignmentUnservedBriefRefusalV1(brief);
+      if (unserved) { stageRefused(unserved); return; }
       if (!await sharingBoundary(request)) return;
       const directDraft = directGraph ? await createCreativeAssignmentDraftV1({ assignmentId: attempt.assignmentId,
         branchId: `${attempt.attemptId}:demonstrated`, parentBranchId: attempt.parentBranchId, intentRevision: attempt.intentRevision, graph: directGraph }) : null;

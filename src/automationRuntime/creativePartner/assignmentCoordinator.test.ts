@@ -94,6 +94,12 @@ function committed(review: CreativeAssignmentPublicationReviewV1): CreativeAssig
     publicationId: review.reviewId, commandId: `command-${review.reviewId}`, ownedGraphDigest: review.graphDigest } };
 }
 
+/** A clause the local grammar could not serve, for attempt-level announcement cases. */
+function unservedClause(wording: string, clauseId: string, support: 'unsupported' | 'guided' | 'needs-clarification' | 'needs-target') {
+  return { clauseId, wording, required: true, acceptanceMethod: 'mechanical' as const, operation: null,
+    scope: { kind: 'whole-photo' as const }, support, assessment: 'unserved' as const, dependsOn: [], conflictsWith: [] };
+}
+
 describe('Creative Partner W1 local lifecycle', () => {
   it('prepares a checked local draft and enables Keep only after the real host review', async () => {
     const f = fixture();
@@ -304,6 +310,41 @@ describe('Creative Partner W1 local lifecycle', () => {
     f.send('Supported request');
     expect(f.controller.client.getView().refusal).toBeNull();
     await finished(f.controller);
+  });
+
+  it('announces an unsupported-only request as unsupported instead of asking for an answer', async () => {
+    const f = fixture();
+    f.stages.interpret.mockImplementationOnce(async (request) => ({ code: 'interpreted', graph: request.graph,
+      brief: { ...request.brief, clauses: [unservedClause('Give it a vintage film look', 'clause-1', 'unsupported')] } }));
+    f.send('Give it a vintage film look');
+    await until(f.controller, (view) => view.refusal !== null);
+    // CP1 §5/§7: every clause says "not supported here yet", so the attempt may not ask a question
+    // it has nothing to ask about. It states the reason it actually has and offers no draft.
+    expect(f.controller.client.getView().refusal).toBe('unsupported');
+    expect(f.stages.propose).not.toHaveBeenCalled();
+    expect(f.controller.client.getView().currentDraft).toBeNull();
+    expect(f.controller.client.getView().brief?.clauses.map((clause) => clause.support)).toEqual(['unsupported']);
+  });
+
+  it('announces a request only another editing workflow could serve as unsupported', async () => {
+    const f = fixture();
+    f.stages.interpret.mockImplementationOnce(async (request) => ({ code: 'interpreted', graph: request.graph,
+      brief: { ...request.brief, clauses: [unservedClause('Remove the car', 'clause-1', 'guided')] } }));
+    f.send('Remove the car');
+    await until(f.controller, (view) => view.refusal !== null);
+    expect(f.controller.client.getView().refusal).toBe('unsupported');
+    expect(f.stages.propose).not.toHaveBeenCalled();
+  });
+
+  it('leaves a genuinely ambiguous clause to its clarification question', async () => {
+    const f = fixture();
+    f.stages.interpret.mockImplementationOnce(async (request) => ({ code: 'interpreted', graph: request.graph,
+      brief: { ...request.brief, clauses: [unservedClause('Make it warmer or cooler', 'clause-1', 'needs-clarification')] } }));
+    f.send('Make it warmer or cooler');
+    await finished(f.controller);
+    // Ambiguity is not unsupported meaning: this attempt still reaches the stage that owns the question.
+    expect(f.stages.propose).toHaveBeenCalledTimes(1);
+    expect(f.controller.client.getView().refusal).toBeNull();
   });
 
   it('verifies the canonical draft digest before native rendering', async () => {
