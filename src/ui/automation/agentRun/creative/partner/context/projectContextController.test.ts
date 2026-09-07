@@ -6,7 +6,8 @@ import type { CreativeProjectExampleV1 } from '@/lib/automation/agent/creative/c
 import type { ProjectContextPayloadV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { loadProjectStrict, saveProject } from '@/lib/library/libraryDb';
 import { loadCreativeExamplesV1 } from '@/lib/library/creativeExampleDb';
-import { deleteProjectContextRecordV1, loadProjectContextV1, withCurrentProjectContextV1 } from '@/lib/library/creativeContinuityDb';
+import { deleteProjectContextRecordV1, forgetProjectContextV1, loadProjectContextV1, saveProjectContextRecordV1,
+  saveProjectDirectionWithExampleV1, withCurrentProjectContextV1 } from '@/lib/library/creativeContinuityDb';
 import { createProjectContextController, type ProjectContextController, type ProjectContextControllerOptions } from './projectContextController';
 
 const owners: ProjectContextController[] = [];
@@ -142,6 +143,113 @@ describe('project Context controller with actual Library transactions', () => {
     expect(await input.owner.includeReviewed(selection)).toBe(false);
     expect(input.installContext).not.toHaveBeenCalled();
     expect(input.owner.getSnapshot().failure).toBe('stale');
+  });
+
+  it('retires an installed selection when another tab deletes it, without any polling loop', async () => {
+    const input = controller(); await input.owner.refresh(); await input.owner.save(written, 'written');
+    await input.owner.setIncluded(input.owner.getSnapshot().dependencies.written!, true);
+    const inventory = input.owner.getSnapshot().inventory;
+    if (inventory?.code !== 'ready') throw new Error('Missing inventory');
+    const observing = input.owner.observeContextChanges();
+    try {
+      // The other tab writes through the same real storage API this owner never called.
+      expect(await deleteProjectContextRecordV1({ projectId: 'project', id: 'written',
+        expectedProjectRevision: inventory.projectRevision, expectedRevision: 1 })).toMatchObject({ code: 'deleted' });
+      await vi.waitFor(() => expect(input.invalidateContext).toHaveBeenCalledOnce());
+      await vi.waitFor(() => expect(input.owner.getSnapshot()).toMatchObject({ includedManifest: null, selectedRecordIds: [], failure: 'stale' }));
+      expect(input.invalidateContext).toHaveBeenCalledOnce();
+    } finally { observing(); }
+  });
+
+  it('retires an installed selection when another tab forgets the whole project', async () => {
+    const input = controller(); await input.owner.refresh(); await input.owner.save(written, 'written');
+    await input.owner.setIncluded(input.owner.getSnapshot().dependencies.written!, true);
+    const inventory = input.owner.getSnapshot().inventory;
+    if (inventory?.code !== 'ready') throw new Error('Missing inventory');
+    const observing = input.owner.observeContextChanges();
+    try {
+      expect(await forgetProjectContextV1({ projectId: 'project', expectedProjectRevision: inventory.projectRevision })).toMatchObject({ code: 'forgotten' });
+      await vi.waitFor(() => expect(input.invalidateContext).toHaveBeenCalledOnce());
+      await vi.waitFor(() => expect(input.owner.getSnapshot()).toMatchObject({ includedManifest: null, failure: 'stale' }));
+    } finally { observing(); }
+  });
+
+  it('retires an installed selection when another tab saves new context in this project', async () => {
+    const input = controller(); await input.owner.refresh(); await input.owner.save(written, 'written');
+    await input.owner.setIncluded(input.owner.getSnapshot().dependencies.written!, true);
+    const inventory = input.owner.getSnapshot().inventory;
+    if (inventory?.code !== 'ready') throw new Error('Missing inventory');
+    const observing = input.owner.observeContextChanges();
+    try {
+      expect(await saveProjectContextRecordV1({ projectId: 'project', assignmentId: null, id: 'from-another-tab',
+        expectedProjectRevision: inventory.projectRevision, expectedRevision: null,
+        payload: { ...written, text: 'Keep natural skin' } })).toMatchObject({ code: 'saved' });
+      await vi.waitFor(() => expect(input.invalidateContext).toHaveBeenCalledOnce());
+      await vi.waitFor(() => expect(input.owner.getSnapshot()).toMatchObject({ includedManifest: null, failure: 'stale' }));
+    } finally { observing(); }
+  });
+
+  it('retires an installed selection when another tab saves a named direction in this project', async () => {
+    const input = controller(); await input.owner.refresh(); await input.owner.save(written, 'written');
+    await input.owner.setIncluded(input.owner.getSnapshot().dependencies.written!, true);
+    const inventory = input.owner.getSnapshot().inventory;
+    if (inventory?.code !== 'ready') throw new Error('Missing inventory');
+    const observing = input.owner.observeContextChanges();
+    try {
+      expect(await saveProjectDirectionWithExampleV1({ projectId: 'project', assignmentId: 'assignment', id: 'direction-elsewhere',
+        expectedProjectRevision: inventory.projectRevision, expectedRevision: null,
+        payload: { version: 'project-context-payload-v1', kind: 'direction', scope: 'project', name: 'Soft amber', property: 'temperature',
+          reference: { exampleId: example.id, previewDigest: example.previewDigest } } }, example, pngFixture())).toMatchObject({ code: 'saved' });
+      await vi.waitFor(() => expect(input.invalidateContext).toHaveBeenCalledOnce());
+      await vi.waitFor(() => expect(input.owner.getSnapshot()).toMatchObject({ includedManifest: null, failure: 'stale' }));
+    } finally { observing(); }
+  });
+
+  it('ignores a hint about another project and keeps this project’s installed selection', async () => {
+    await saveProject({ id: 'other', name: 'Other project', createdAt: 1, updatedAt: 1, documents: [] });
+    const elsewhere = await loadProjectContextV1('other');
+    if (elsewhere.code !== 'ready') throw new Error('Missing other inventory');
+    expect(await saveProjectContextRecordV1({ projectId: 'other', assignmentId: null, id: 'elsewhere',
+      expectedProjectRevision: elsewhere.projectRevision, expectedRevision: null, payload: written })).toMatchObject({ code: 'saved' });
+    const input = controller(); await input.owner.refresh(); await input.owner.save(written, 'written');
+    await input.owner.setIncluded(input.owner.getSnapshot().dependencies.written!, true);
+    const unchanged = input.owner.getSnapshot();
+    const installed = unchanged.includedManifest;
+    expect(installed).not.toBeNull();
+    let published = 0;
+    const counting = input.owner.subscribe(() => { published += 1; });
+    const observing = input.owner.observeContextChanges();
+    try {
+      const after = await loadProjectContextV1('other');
+      if (after.code !== 'ready') throw new Error('Missing other inventory');
+      expect(await deleteProjectContextRecordV1({ projectId: 'other', id: 'elsewhere',
+        expectedProjectRevision: after.projectRevision, expectedRevision: 1 })).toMatchObject({ code: 'deleted' });
+      // Long enough for a refresh of this project to complete against fake-indexeddb
+      // had one been started; the point of the case is that none was.
+      await new Promise(resolve => { setTimeout(resolve, 50); });
+      expect(input.invalidateContext).not.toHaveBeenCalled();
+      // Untouched, not merely still valid: an unrelated project's hint costs this
+      // owner no storage read, so it publishes no new snapshot at all.
+      expect(published).toBe(0);
+      expect(input.owner.getSnapshot()).toBe(unchanged);
+      expect(input.owner.getSnapshot().includedManifest).toBe(installed);
+    } finally { observing(); counting(); }
+  });
+
+  it('stops observing when the owner releases the subscription', async () => {
+    const input = controller(); await input.owner.refresh(); await input.owner.save(written, 'written');
+    await input.owner.setIncluded(input.owner.getSnapshot().dependencies.written!, true);
+    const inventory = input.owner.getSnapshot().inventory;
+    if (inventory?.code !== 'ready') throw new Error('Missing inventory');
+    input.owner.observeContextChanges()();
+    expect(await deleteProjectContextRecordV1({ projectId: 'project', id: 'written',
+      expectedProjectRevision: inventory.projectRevision, expectedRevision: 1 })).toMatchObject({ code: 'deleted' });
+    await Promise.resolve(); await Promise.resolve();
+    // A released owner is not told; the selection is retired by the next authoritative read.
+    expect(input.invalidateContext).not.toHaveBeenCalled();
+    expect(input.owner.getSnapshot().includedManifest).not.toBeNull();
+    await input.owner.refresh();
+    expect(input.invalidateContext).toHaveBeenCalledOnce();
   });
 
   it('revokes the synchronous host install if the owner deactivates before IDB completion', async () => {

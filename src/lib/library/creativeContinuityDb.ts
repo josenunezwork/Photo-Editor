@@ -85,6 +85,63 @@ const ownerExample = (payload: ProjectContextPayloadV1) => payload.kind === 'dir
 const canonicalBudget = { maxDepth: 20, maxNodes: 65_536, maxStringCodeUnits: 64 * 1024, maxUtf8Bytes: 2 * 1024 * 1024 };
 const same = (a: unknown, b: unknown) => canonicalStableJson(a, canonicalBudget) === canonicalStableJson(b, canonicalBudget);
 
+/**
+ * Cross-tab context hints (ADR 0083, CP3 §5). A hint carries no authority and no
+ * content: it names a project whose stored context just changed so an interested
+ * owner re-reads the authoritative revision for itself. Losing a hint is never a
+ * correctness failure — publication, dispatch and continuation each revalidate
+ * inside their own transaction regardless.
+ *
+ * The channel belongs to the listeners: it is opened by the first subscriber and
+ * closed with the last, so a process with no mounted context owner opens no
+ * channel and holds nothing open. A writer therefore broadcasts only while it is
+ * itself observing, which is exactly the mounted Context case; a headless writer
+ * still notifies every in-process listener.
+ */
+const CREATIVE_CONTEXT_HINT_CHANNEL_V1 = 'gimpshop-creative-context-v1';
+const CREATIVE_CONTEXT_HINT_MESSAGE_V1 = 'project-context-changed-v1';
+export type ProjectContextChangedListenerV1 = (projectId: string) => void;
+const contextHintListeners = new Set<ProjectContextChangedListenerV1>();
+let contextHintChannel: BroadcastChannel | null = null;
+
+function deliverProjectContextChangedV1(projectId: string): void {
+  if (!validId(projectId)) return;
+  // Copy first: a listener may unsubscribe itself while being notified.
+  for (const listener of [...contextHintListeners]) {
+    try { listener(projectId); } catch { /* One owner's failure cannot silence its peers. */ }
+  }
+}
+
+/** Observe hints for any project. The listener must re-read storage; it is given no state. */
+export function subscribeProjectContextChangedV1(listener: ProjectContextChangedListenerV1): () => void {
+  contextHintListeners.add(listener);
+  if (!contextHintChannel && typeof BroadcastChannel === 'function') {
+    try {
+      const channel = new BroadcastChannel(CREATIVE_CONTEXT_HINT_CHANNEL_V1);
+      channel.onmessage = (event: MessageEvent<unknown>) => {
+        const data: unknown = event.data;
+        if (isExactDataRecord(data) && data.version === CREATIVE_CONTEXT_HINT_MESSAGE_V1 && typeof data.projectId === 'string') {
+          deliverProjectContextChangedV1(data.projectId);
+        }
+      };
+      contextHintChannel = channel;
+    } catch { contextHintChannel = null; }
+  }
+  return () => {
+    contextHintListeners.delete(listener);
+    if (contextHintListeners.size > 0) return;
+    try { contextHintChannel?.close(); } catch { /* An already-closed channel is still closed. */ }
+    contextHintChannel = null;
+  };
+}
+
+function announceProjectContextChangedV1(projectId: string): void {
+  deliverProjectContextChangedV1(projectId);
+  if (!validId(projectId)) return;
+  try { contextHintChannel?.postMessage({ version: CREATIVE_CONTEXT_HINT_MESSAGE_V1, projectId }); }
+  catch { /* A hint that cannot leave this tab is still only a hint. */ }
+}
+
 function parseContext(values: readonly unknown[], projectId: string): ParsedContext | null {
   const usage = creativeContinuityMetadataUsageV1(values, projectId);
   if (!Number.isFinite(usage.totalBytes)) return null;
@@ -226,7 +283,7 @@ export async function saveProjectContextRecordV1(input: SaveProjectContextRecord
   try {
     const checked = await loadCreativeExamplesV1(request.projectId);
     if (checked.code !== 'ready') return refused(checked.reason === 'project-missing' ? 'project-missing' : 'reference-unavailable');
-    return await runCreativeExampleTransactionV1('readwrite', (projects, values, _store, continuity, store) => {
+    const result = await runCreativeExampleTransactionV1<ProjectContextWriteResultV1>('readwrite', (projects, values, _store, continuity, store) => {
       if (!projects.some(project => project.id === request.projectId)) return refused('project-missing');
       const examples = inspectCreativeExampleStorageV1(request.projectId, projects, values, continuity);
       const parsed = parseContext(continuity, request.projectId);
@@ -264,6 +321,8 @@ export async function saveProjectContextRecordV1(input: SaveProjectContextRecord
       if (!continuity.some(value => isExactDataRecord(value) && value.id === 'lifecycle')) store.put(after[after.length - 1]);
       return { code: 'saved', revision, projectRevision };
     });
+    if (result.code === 'saved') announceProjectContextChangedV1(request.projectId);
+    return result;
   } catch { return refused('storage-unavailable'); }
 }
 
@@ -280,7 +339,7 @@ export async function deleteProjectContextRecordV1(input: Readonly<{
     || !positive(input.expectedProjectRevision) || !positive(input.expectedRevision)) return refused('invalid');
   const request = { ...input };
   try {
-    return await runCreativeExampleTransactionV1('readwrite', (projects, values, exampleStore, continuity, store) => {
+    const result = await runCreativeExampleTransactionV1<ProjectContextWriteResultV1>('readwrite', (projects, values, exampleStore, continuity, store) => {
       if (!projects.some(project => project.id === request.projectId)) return refused('project-missing');
       const parsed = parseContext(continuity, request.projectId);
       if (!parsed) return refused('corrupt-store');
@@ -312,6 +371,8 @@ export async function deleteProjectContextRecordV1(input: Readonly<{
       store.put(state); store.put(tombstone);
       return { code: 'deleted', projectRevision, revision: row.revision, preview };
     });
+    if (result.code === 'deleted') announceProjectContextChangedV1(request.projectId);
+    return result;
   } catch { return refused('storage-unavailable'); }
 }
 
@@ -328,7 +389,7 @@ export async function forgetProjectContextV1(input: Readonly<{
   if (!validId(input.projectId) || !positive(input.expectedProjectRevision)) return { code: 'refused', reason: 'invalid' };
   const request = { ...input };
   try {
-    return await runCreativeExampleTransactionV1<ProjectContextForgetResultV1>('readwrite', (projects, values, exampleStore, continuity, store) => {
+    const result = await runCreativeExampleTransactionV1<ProjectContextForgetResultV1>('readwrite', (projects, values, exampleStore, continuity, store) => {
       if (!projects.some(project => project.id === request.projectId)) return { code: 'refused', reason: 'project-missing' };
       const parsed = parseContext(continuity, request.projectId);
       if (!parsed) return { code: 'refused', reason: 'corrupt-store' };
@@ -355,6 +416,8 @@ export async function forgetProjectContextV1(input: Readonly<{
       store.put(fence);
       return { code: 'forgotten', projectRevision, fence: { epoch: fence.epoch, revision: fence.revision }, removed };
     });
+    if (result.code === 'forgotten') announceProjectContextChangedV1(request.projectId);
+    return result;
   } catch { return { code: 'refused', reason: 'storage-unavailable' }; }
 }
 
@@ -564,7 +627,7 @@ export async function saveProjectDirectionWithExampleV1(input: SaveProjectContex
   try {
     const prepared = await prepareCreativeExampleSaveV1(example, preview);
     if (prepared.code !== 'ready') return refused(prepared.reason === 'quota' ? 'quota' : 'reference-unavailable');
-    return await runCreativeExampleTransactionV1('readwrite', (projects, values, exampleStore, continuity, store) => {
+    const result = await runCreativeExampleTransactionV1<ProjectContextWriteResultV1>('readwrite', (projects, values, exampleStore, continuity, store) => {
       if (!projects.some(project => project.id === request.projectId)) return refused('project-missing');
       const parsed = parseContext(continuity, request.projectId);
       if (!parsed) return refused('corrupt-store');
@@ -604,5 +667,7 @@ export async function saveProjectDirectionWithExampleV1(input: SaveProjectContex
       if (!continuity.includes(lifecycle)) store.put(lifecycle);
       return { code: unchanged && saved.code === 'unchanged' ? 'unchanged' : 'saved', revision, projectRevision };
     });
+    if (result.code === 'saved') announceProjectContextChangedV1(request.projectId);
+    return result;
   } catch { return refused('storage-unavailable'); }
 }

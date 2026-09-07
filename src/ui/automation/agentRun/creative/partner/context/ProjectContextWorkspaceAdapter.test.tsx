@@ -8,7 +8,7 @@ import { pngFixture } from '@/lib/referenceImages/testFixtures';
 import { sha256Blob } from '@/lib/automation/core/digest';
 import { loadProjectStrict, saveProject } from '@/lib/library/libraryDb';
 import { loadCreativeExamplesV1, saveCreativeExampleV1 } from '@/lib/library/creativeExampleDb';
-import { loadProjectContextV1 } from '@/lib/library/creativeContinuityDb';
+import { deleteProjectContextRecordV1, loadProjectContextV1, saveProjectContextRecordV1 } from '@/lib/library/creativeContinuityDb';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { CreativeProjectExampleV1 } from '@/lib/automation/agent/creative/creativeSessionTypes';
 import { createProjectContextController, type ProjectContextController } from './projectContextController';
@@ -89,6 +89,43 @@ describe('mounted context adapter with real persistence', () => {
     await waitFor(() => expect((screen.getByRole('button', { name: COPY.delete }) as HTMLButtonElement).disabled).toBe(false));
     view.unmount();
     expect(invalidate).toHaveBeenCalledOnce();
+  });
+
+  it('withdraws a mounted inclusion when another tab deletes the record, and stops listening on unmount', async () => {
+    const invalidate = vi.fn();
+    function Mounted() {
+      const { controller } = useProjectContextController({ projectId: 'project', assignmentId: 'assignment',
+        installContext: () => true, invalidateContext: invalidate });
+      return <ProjectContextWorkspaceAdapter controller={controller} consumedManifest={null} canCaptureDirection={false} onReturnToConversation={vi.fn()} />;
+    }
+    const view = render(<Mounted />);
+    await waitFor(() => expect((screen.getByRole('button', { name: COPY.saveNote }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByRole('button', { name: COPY.saveNote }));
+    fireEvent.change(screen.getByRole('textbox', { name: COPY.note }), { target: { value: 'Review the evening sky' } });
+    fireEvent.click(screen.getByRole('button', { name: COPY.save }));
+    await screen.findByRole('article');
+    fireEvent.click(screen.getByRole('button', { name: COPY.include }));
+    await waitFor(() => expect(screen.getByText(COPY.included)).not.toBeNull());
+    invalidate.mockClear();
+    const inventory = await loadProjectContextV1('project');
+    if (inventory.code !== 'ready') throw new Error('Missing inventory');
+    const record = inventory.records[0]!;
+    // Another tab's write, through the same real storage API this mount never called.
+    await act(async () => {
+      await deleteProjectContextRecordV1({ projectId: 'project', id: record.id,
+        expectedProjectRevision: inventory.projectRevision, expectedRevision: record.revision });
+      await waitFor(() => expect(invalidate).toHaveBeenCalledOnce());
+    });
+    await waitFor(() => expect(screen.queryByRole('article')).toBeNull());
+    expect(screen.getByText(COPY.storageFailure.stale)).not.toBeNull();
+    view.unmount();
+    invalidate.mockClear();
+    // The unmounted owner is no longer a listener: a later write reaches nobody.
+    await saveProjectContextRecordV1({ projectId: 'project', assignmentId: null, id: 'afterwards',
+      expectedProjectRevision: (await loadProjectContextV1('project') as { projectRevision: number }).projectRevision,
+      expectedRevision: null, payload: { version: 'project-context-payload-v1', scope: 'project', kind: 'veto',
+        origin: 'written', text: 'No orange skin', reference: null } });
+    expect(invalidate).not.toHaveBeenCalled();
   });
 
   it('invalidates the previous assignment owner rather than its replacement on a session change', async () => {

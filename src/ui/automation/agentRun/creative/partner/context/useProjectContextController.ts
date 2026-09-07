@@ -29,7 +29,11 @@ export function useProjectContextController(options: ProjectContextControllerOpt
     });
     window.addEventListener('focus', refresh);
     document.addEventListener('visibilitychange', visibility);
+    // A background tab receives neither focus nor visibilitychange, so the cross-tab
+    // hint is what lets another tab's delete or Forget reach this owner at all.
+    const unobserve = controller.observeContextChanges();
     return () => {
+      unobserve();
       window.removeEventListener('focus', refresh); document.removeEventListener('visibilitychange', visibility); unsubscribe();
       owners.delete(controller);
       controller.deactivate();

@@ -4,7 +4,8 @@ import { probeAiExampleEncodedDimensions } from '@/lib/image/encodedDimensions';
 import { sha256Blob } from '@/lib/automation/core/digest';
 import type { ContextDependencyV1, ProjectContextManifestV1, ProjectContextMaterialV1, ProjectContextPayloadV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { digestProjectContextPayloadV1 } from '@/lib/automation/agent/creativePartner/assignmentCanonical';
-import { forgetProjectContextV1, loadProjectContextV1, readProjectContextV1, resolveProjectContextMaterialV1, withCurrentProjectContextV1, saveProjectContextRecordV1,
+import { forgetProjectContextV1, loadProjectContextV1, readProjectContextV1, resolveProjectContextMaterialV1, subscribeProjectContextChangedV1,
+  withCurrentProjectContextV1, saveProjectContextRecordV1,
   saveProjectDirectionWithExampleV1, deleteProjectContextRecordV1, type ProjectContextForgetCountsV1, type ProjectContextSnapshotV1,
   type ProjectContextTicketV1, type ProjectContextRecordV1, type ProjectContextWriteResultV1, type ProjectContextRefusalV1 } from '@/lib/library/creativeContinuityDb';
 import { readCreativeExamplePreviewV1, deleteCreativeExampleV1 } from '@/lib/library/creativeExampleDb';
@@ -159,6 +160,20 @@ export function createProjectContextController(options: ProjectContextController
     getSnapshot: () => snapshot,
     subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },
     refresh,
+    /**
+     * Observe another tab's context writes. The hint is advisory and carries no
+     * state: this owner re-reads the authoritative revision through `refresh`,
+     * which is the same check that runs on focus, and only that read may retire
+     * an installed selection. Polling is deliberately absent — a missed hint
+     * still cannot publish, because publication revalidates in its own
+     * transaction.
+     */
+    observeContextChanges(): () => void {
+      return subscribeProjectContextChangedV1(projectId => {
+        if (disposed || projectId !== options.projectId) return;
+        void refresh();
+      });
+    },
     async setIncluded(dependency: ContextDependencyV1, included: boolean) {
       const current = snapshot.dependencies[dependency.id];
       if (!current || current.revision !== dependency.revision || current.digest !== dependency.digest || current.kind !== dependency.kind) return false;
