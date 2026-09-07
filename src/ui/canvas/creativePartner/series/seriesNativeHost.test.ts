@@ -170,6 +170,33 @@ describe('detached CP series native host', () => {
     host.dispose();
   });
 
+  // R41 — Stop mid-render used to be reported as "The exact draft has not finished
+  // checking", which reads as a failed check of the person's own photo. Every guard
+  // below fires for several reasons; an aborted signal is the one it must name.
+  it('names a Stop mid-render as cancelled rather than a missing proof or a stale source', async () => {
+    const f = fixture(); const controller = new AbortController(); const createRenderer = f.deps.createRenderer;
+    const host = createSeriesNativeHostV1({ ...f.deps, createRenderer: () => {
+      const base = createRenderer();
+      // The Stop lands after the candidate is composited and while its native proof runs.
+      return { ...base, prove: (source, compiled, draft, isCurrent) => { controller.abort(); return base.prove(source, compiled, draft, isCurrent); } };
+    } });
+    expect(await host.preparation.prepare(f.request, controller.signal)).toEqual({ code: 'refused', reason: 'cancelled' });
+    // A later attempt on the same stopped signal is cancelled too, never "busy".
+    expect(await host.preparation.prepare(f.request, controller.signal)).toEqual({ code: 'refused', reason: 'cancelled' });
+    expect(await host.preparation.inspectSource(f.request, controller.signal, true)).toEqual({ code: 'refused', reason: 'cancelled' });
+    expect(f.revokeUrl).not.toHaveBeenCalled(); host.dispose();
+  });
+
+  it('names a Stop during a pending source read as cancelled', async () => {
+    const f = fixture(); const controller = new AbortController(); let resume: ((pixels: { width: number; height: number; data: Uint8Array }) => void) | null = null;
+    const host = createSeriesNativeHostV1({ ...f.deps, readResource: () => new Promise(resolve => { resume = resolve; }) });
+    const pending = host.preparation.prepare(f.request, controller.signal);
+    await vi.waitFor(() => expect(resume).not.toBeNull());
+    controller.abort(); resume!({ width: 64, height: 32, data: f.data });
+    expect(await pending).toEqual({ code: 'refused', reason: 'cancelled' });
+    expect(f.revokeUrl).not.toHaveBeenCalled(); host.dispose();
+  });
+
   it('rejects late work after navigation disposal without publishing a preview', async () => {
     const f = fixture(); let resume: ((header: ProjectDocumentSnapshotHeader) => void) | null = null;
     const host = createSeriesNativeHostV1({ ...f.deps, readHeader: () => new Promise(resolve => { resume = resolve; }) });

@@ -27,6 +27,7 @@ import {
   hasAutomationJobAttentionCondition,
   type AutomationJobPlan,
 } from './types';
+import { settleCreativeSeriesStoppedTargetV1 } from './creativeSeriesContinuation';
 
 const TEST_MUTATION_AUTHORITY = Object.freeze({
   assertActive: () => undefined,
@@ -2790,6 +2791,47 @@ describe('CR9 — a rollout runs only while its session grant is alive', () => {
     expect((await database.listItems(jobId)).items.map(item => item.status)).toEqual(['skipped', 'pending']);
     expect((await database.load(jobId)).job?.status).toBe('interrupted');
   });
+
+  // R54 — a Stop that lands after the recorded intent leaves an UNCONFIRMED receipt on
+  // the stopped target. The receipt is written before the restore point is minted and the
+  // recipe runs only after a durable `prepared` receipt, so a stored `intent` proves the
+  // head was never installed. Both endings below are real Stop endings: a refused mint is
+  // a clean skip, a thrown binding is an uncertain item, and neither published anything.
+  for (const ending of ['refused-mint', 'thrown-binding'] as const) {
+    it(`settles a series target stopped at ${ending} as retryable, not as unresolved publication`, async () => {
+      const database = new AutomationJobsDatabase({ databaseName: `series-stop-${ending}`, indexedDb: new IDBFactory() });
+      const current = rolloutProject(); const jobId = await submitRollout(database, current, true);
+      const compiled = await createProjectLookExecutableRecipeV1(MINTED); if (compiled.status !== 'accepted') throw new Error('fixture executable');
+      const commitHead = vi.fn(async () => ({ status: 'refused' as const, reason: 'unused' }));
+      const captureEditableSnapshot = vi.fn(async () => ({ tileDocumentId: 'unused', estimatedBytes: 4, fidelity: 'editable' as const }));
+      const port = {
+        readTargetRef: () => ({ isSnapshot: true, headTileDocumentId: 'library/head-a', versionCount: 0 }),
+        // The Stop revoked this execution before the restore point existed.
+        mintTargetRestorePoint: async () => {
+          if (ending === 'thrown-binding') throw new Error('This series draft is no longer bound to the reviewed set.');
+          return { status: 'refused' as const, reason: 'This series draft is no longer bound to the reviewed set.' };
+        },
+        commitHead, captureEditableSnapshot, createVersionId: () => 'version-a', now: () => 7,
+      };
+      const lease = { assertActive: () => undefined, documentId: 'transient', leaseId: 'lease', mutationAuthority: TEST_MUTATION_AUTHORITY, sourceDocumentId: 'source', sourceTabId: 'source-tab', tabId: 'transient' };
+      const base = runtime([]);
+      const seriesRuntime: AutomationRuntime = { ...base, actions: { ...base.actions!, withTransientLibrarySnapshotDocument: async (_request, callback) => callback(lease) } };
+      const coordinator = new AutomationJobCoordinator({ database, ownerId: 'series-tab', getProject: async () => current,
+        getRuntime: () => seriesRuntime, projectLookRolloutGate: { hasLiveGrant: () => true, claimTarget: () => true, createTargetPort: () => port,
+          prepareSeriesTarget: async () => ({ executable: compiled.executable, port, finish: () => undefined }), revoke: () => undefined } });
+      await coordinator.runNext();
+
+      const stopped = (await database.listItems(jobId)).items[0]!;
+      expect(stopped.status).toBe(ending === 'refused-mint' ? 'skipped' : 'uncertain');
+      // The proof of no publication: an `intent` receipt, no installed head, and a
+      // Library head that is still exactly the pre-run tile the receipt names.
+      expect(stopped.libraryVersion).toMatchObject({ state: 'intent', currentTileId: null, priorTileId: 'library/head-a' });
+      expect(commitHead).not.toHaveBeenCalled(); expect(captureEditableSnapshot).not.toHaveBeenCalled();
+      expect(current.documents[1]?.source).toEqual({ kind: 'snapshot', tileDocumentId: 'library/head-a' });
+      expect((await database.load(jobId)).job?.status).toBe('interrupted');
+      expect(settleCreativeSeriesStoppedTargetV1(stopped, current.documents[1])).toBe('cancelled');
+    });
+  }
 
   it('claims it once a live grant exists, and parks it again when the port vanishes', async () => {
     const database = new AutomationJobsDatabase({

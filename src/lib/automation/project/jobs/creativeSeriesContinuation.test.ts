@@ -7,7 +7,7 @@ import type { CreativeSeriesIntentV1, CreativeSeriesManifestV1 } from '@/lib/aut
 import type { LibraryProject } from '@/lib/library/types';
 import { AutomationJobsDatabase } from './database';
 import { buildProjectLookRolloutSubmissionV1 } from './projectLookRolloutPlan';
-import { classifyCreativeSeriesRemainingV1, createCreativeSeriesContinuationLoaderV1, type CreativeSeriesContinuationSnapshotV1 } from './creativeSeriesContinuation';
+import { classifyCreativeSeriesRemainingV1, createCreativeSeriesContinuationLoaderV1, settleCreativeSeriesStoppedTargetV1, type CreativeSeriesContinuationSnapshotV1 } from './creativeSeriesContinuation';
 
 async function fixture(): Promise<CreativeSeriesContinuationSnapshotV1> {
   const ids = ['canary', 'done', 'pending', 'not-selected', 'excluded'];
@@ -35,6 +35,11 @@ async function fixture(): Promise<CreativeSeriesContinuationSnapshotV1> {
   return { job: (await database.load('job')).job!, items: (await database.listItems('job')).items, corruptCount: 0, project, assignment: { id: 'assignment', recordDigest: 'assignment-digest', scope: { kind: 'project', projectId: 'project' }, lifecycle: 'active' } };
 }
 
+/** The receipt a Stop leaves on `pending`: the reservation this run made, with no installed head. */
+function preparedReceipt(value: CreativeSeriesContinuationSnapshotV1) {
+  return { ...value.items[0]!.libraryVersion!, state: 'prepared' as const, versionId: 'pending-prior', priorTileId: 'pending-head', currentTileId: null };
+}
+
 describe('fresh remaining series classification', () => {
   it('keeps only original selected unfinished targets and the unchanged saved anchor', async () => {
     const value = await fixture(); const result = await classifyCreativeSeriesRemainingV1(value, 'fresh-review');
@@ -51,16 +56,69 @@ describe('fresh remaining series classification', () => {
     expect(await classifyCreativeSeriesRemainingV1(value, 'fresh-review')).toMatchObject({ status: 'ready', remainingTargetIds: ['pending'] });
   });
   it('refuses unresolved publication, corrupt/missing/reordered items and changed selected scope', async () => {
-    for (const change of ['uncertain', 'intent', 'prepared', 'missing', 'reordered', 'corrupt', 'selected'] as const) {
+    for (const change of ['uncertain', 'running', 'moved-head', 'missing', 'reordered', 'corrupt', 'selected'] as const) {
       const value = await fixture();
+      // No receipt at all and no truthful ending: nothing proves what this attempt did.
       if (change === 'uncertain') Object.assign(value.items[1]!, { status: 'uncertain', startedAt: 4, endedAt: 5, skipReason: 'Unknown.' });
-      if (change === 'prepared' || change === 'intent') Object.assign(value.items[1]!, { status: 'skipped', endedAt: 5, skipReason: 'Not run.', libraryVersion: { ...value.items[0]!.libraryVersion!, state: change, priorTileId: 'pending-head', currentTileId: null } });
+      // Still running under a dead lease: an attempt that never ended cannot be settled from outside it.
+      if (change === 'running') Object.assign(value.items[1]!, { status: 'running', startedAt: 4, libraryVersion: preparedReceipt(value) });
+      // The recipe ran AND the head moved, so the missing finish write may simply be missing.
+      if (change === 'moved-head') {
+        Object.assign(value.items[1]!, { status: 'uncertain', startedAt: 4, endedAt: 5, skipReason: 'Unknown.', libraryVersion: preparedReceipt(value) });
+        value.project!.documents[2]!.source = { kind: 'snapshot', tileDocumentId: 'pending-after' };
+      }
       if (change === 'missing') Object.assign(value, { items: value.items.slice(1) });
       if (change === 'reordered') Object.assign(value, { items: [...value.items].reverse() });
       if (change === 'corrupt') Object.assign(value, { corruptCount: 1 });
       if (change === 'selected') value.job!.plan.creativeSeries = { ...value.job!.plan.creativeSeries!, acceptanceJson: JSON.stringify({ manifestDigest: value.job!.plan.creativeSeries!.manifestDigest, selectedTargetIds: ['done', 'not-selected'], selectedCount: 2 }) };
       expect((await classifyCreativeSeriesRemainingV1(value, 'fresh-review')).status, change).toBe('refused');
     }
+  });
+
+  // R54 — Stop landed while `pending` was mid-publication, so the stopped target carries an
+  // unconfirmed receipt. Refusing every receipt made "Use Saved Example and Review Remaining"
+  // honestly unavailable for a target that provably published nothing, about one Stop in four.
+  it('admits a stopped target whose receipt proves no publication and keeps an attempted one blocked', async () => {
+    const table = [
+      // `intent` is written before the restore point is minted and the recipe runs only
+      // after a durable `prepared` receipt: no head can have been installed.
+      { state: 'intent', status: 'skipped', head: 'pending-head', settlement: 'cancelled' },
+      { state: 'intent', status: 'uncertain', head: 'pending-head', settlement: 'cancelled' },
+      // `prepared` means the recipe ran, so only the live head settles it.
+      { state: 'prepared', status: 'skipped', head: 'pending-head', settlement: 'cancelled' },
+      { state: 'prepared', status: 'uncertain', head: 'pending-head', settlement: 'cancelled' },
+      { state: 'prepared', status: 'uncertain', head: 'pending-after', settlement: 'uncertain' },
+    ] as const;
+    for (const row of table) {
+      const value = await fixture(); const stopped = value.items[1]!;
+      Object.assign(stopped, row.status === 'skipped' ? { status: 'skipped', endedAt: 5, skipReason: 'Stopped.' }
+        : { status: 'uncertain', startedAt: 4, endedAt: 5, skipReason: 'Stopped.' });
+      Object.assign(stopped, { libraryVersion: { ...preparedReceipt(value), state: row.state } });
+      value.project!.documents[2]!.source = { kind: 'snapshot', tileDocumentId: row.head };
+      const ref = value.project!.documents[2]!;
+      expect(settleCreativeSeriesStoppedTargetV1(value.items[1]!, ref), `${row.state}/${row.status}/${row.head}`).toBe(row.settlement);
+      const result = await classifyCreativeSeriesRemainingV1(value, 'fresh-review');
+      if (row.settlement === 'uncertain') {
+        expect(result, `${row.state}/${row.status}/${row.head}`).toEqual({ status: 'refused', reason: 'unresolved-publication' });
+        continue;
+      }
+      // The original job and its counters stay exactly as the Stop left them.
+      expect(result, `${row.state}/${row.status}/${row.head}`).toMatchObject({ status: 'ready', remainingTargetIds: ['pending'] });
+      expect(value.job?.status).toBe('interrupted');
+      expect(value.items[1]).toMatchObject({ status: row.status, libraryVersion: { state: row.state } });
+    }
+  });
+
+  it('never treats a confirmed or reconciling receipt as retryable work', async () => {
+    const value = await fixture(); const done = value.items[0]!; const ref = value.project!.documents[1]!;
+    expect(settleCreativeSeriesStoppedTargetV1(done, ref)).toBe('committed');
+    Object.assign(done, { reviewDecision: 'put-back', libraryVersion: { ...done.libraryVersion!, state: 'put-back', currentTileId: 'done-head', alternateVersionId: 'outgoing' } });
+    expect(settleCreativeSeriesStoppedTargetV1(done, ref)).toBe('committed');
+    const journalling = await fixture();
+    Object.assign(journalling.items[0]!, { libraryReviewJournal: { version: 1, operationId: 'operation', state: 'intent',
+      expectedReceipt: journalling.items[0]!.libraryVersion!, expectedProjectUpdatedAt: 4, expectedHeadRevisionAtAdd: 4,
+      expectedVersionRevisionAtSave: 3, expectedVersionSavedAt: 4, savedAt: 5 } });
+    expect(settleCreativeSeriesStoppedTargetV1(journalling.items[0]!, journalling.project!.documents[1])).toBe('uncertain');
   });
   it('refuses changed saved anchors, assignments, active jobs and stale read-only loader bindings', async () => {
     for (const change of ['anchor', 'assignment', 'status'] as const) {

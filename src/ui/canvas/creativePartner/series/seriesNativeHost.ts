@@ -121,7 +121,10 @@ export function createSeriesNativeHostV1(overrides: Partial<SeriesNativeHostDeps
       && (ref.versions?.length ?? 0) === request.head.versionCount;
   };
   const execute = async (input: SeriesNativeRequestV1 | (SeriesNativeSourceV1 & { mode: 'inspect'; includePreview: boolean }), signal: AbortSignal): Promise<SeriesNativeResultV1 | SeriesNativeInspectionV1> => {
-    if (disposed || busy || saving || sourcePreview !== null || signal.aborted || [...tickets.values()].some(entry => entry.snapshot !== null)) return refused('busy');
+    if (disposed || busy || saving || sourcePreview !== null || [...tickets.values()].some(entry => entry.snapshot !== null)) return refused('busy');
+    // A Stop is a cancellation, not a busy host: an attempt that never starts
+    // because its signal is already aborted reports the outcome it actually had.
+    if (signal.aborted) return refused('cancelled');
     let request: typeof input;
     try { request = JSON.parse(canonicalStableJson(input, { maxDepth: 16, maxNodes: 4096, maxStringCodeUnits: 32768, maxUtf8Bytes: 131072 })) as typeof input; }
     catch { return refused('invalid-input'); }
@@ -130,10 +133,15 @@ export function createSeriesNativeHostV1(overrides: Partial<SeriesNativeHostDeps
     busy = true;
     let renderer: SeriesNativeRendererV1 | null = null; let previewUrl: string | null = null;
     const active = () => !disposed && !signal.aborted && !renderer?.lost();
+    // Every non-throwing guard below fires for several different reasons, and an
+    // aborted signal is one of them. Stop mid-render is a cancelled attempt, not a
+    // missing proof or a changed source: report the reason the attempt actually had
+    // so the person is told their Stop landed rather than that checking failed.
+    const stop = (reason: CreativeAssignmentRefusalV1): SeriesNativeResultV1 => refused(signal.aborted ? 'cancelled' : reason);
     try {
-      if (!await current(request) || !active()) return refused('stale-source');
+      if (!await current(request) || !active()) return stop('stale-source');
       const header = await deps.readHeader(request.head.headTileDocumentId);
-      if (!header || header.fidelity !== 'editable' || !active()) return refused('unsupported');
+      if (!header || header.fidelity !== 'editable' || !active()) return stop('unsupported');
       const source = structuredClone(header.document); const { width, height } = source;
       if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < 1 || height < 1 || width * height > 3_000_000) return refused('capacity');
       const pristine = creativeInitialSourceShapeIsEligibleV1(source);
@@ -152,7 +160,7 @@ export function createSeriesNativeHostV1(overrides: Partial<SeriesNativeHostDeps
       for (const id of rasterIds) {
         const resourceId = header.layerSourceResourceIds.get(id); const layer = source.layers.find(entry => entry.id === id)!;
         const pixels = resourceId ? await deps.readResource(request.head.headTileDocumentId, resourceId) : null;
-        if (!active() || !validPixels(pixels, width, height)) return refused('proof-unavailable');
+        if (!active() || !validPixels(pixels, width, height)) return stop('proof-unavailable');
         const owned = { width, height, data: new Uint8Array(pixels.data) };
         if (!renderer.install(layer, owned)) return refused('proof-unavailable');
         layers.set(id, owned);
@@ -160,7 +168,7 @@ export function createSeriesNativeHostV1(overrides: Partial<SeriesNativeHostDeps
       for (const id of maskIds) {
         const resourceId = header.layerMaskResourceIds.get(id); const layer = source.layers.find(entry => entry.id === id)!;
         const pixels = resourceId ? await deps.readResource(request.head.headTileDocumentId, resourceId) : null;
-        if (!active() || !validPixels(pixels, width, height)) return refused('proof-unavailable');
+        if (!active() || !validPixels(pixels, width, height)) return stop('proof-unavailable');
         const owned = { width, height, data: new Uint8Array(pixels.data) };
         if (!renderer.installMask(layer, owned)) return refused('proof-unavailable');
         masks.set(id, owned);
@@ -172,16 +180,16 @@ export function createSeriesNativeHostV1(overrides: Partial<SeriesNativeHostDeps
         if (!raw || !creativeSourcePixelsAreOpaqueV1(raw)) return null;
         return sha256Bytes(new Uint8Array(raw.data.buffer, raw.data.byteOffset, raw.data.byteLength).slice());
       })();
-      if (!sourceDigest || !active()) return refused('proof-unavailable');
+      if (!sourceDigest || !active()) return stop('proof-unavailable');
       const beforeReadback = renderer.composite(source);
       const before = { width: beforeReadback.width, height: beforeReadback.height, data: new Uint8Array(beforeReadback.data) };
       if (!validPixels(before, width, height)) return refused('proof-unavailable');
       const measurements = measureProjectSeriesV1({ width, height, pixels: before.data });
       if (request.mode === 'inspect') {
-        if (!active() || !await current(request) || !active()) return refused('stale-source');
+        if (!active() || !await current(request) || !active()) return stop('stale-source');
         if (request.includePreview) {
           const png = new Uint8Array(encodeRgba8Png(before));
-          if (png.byteLength > 12 * 1024 * 1024 || !active()) return refused('capacity');
+          if (png.byteLength > 12 * 1024 * 1024 || !active()) return stop('capacity');
           const url = deps.createUrl(png); const token = Object.freeze({});
           sourcePreview = { token, pixels: before, url };
           return { code: 'inspected', sourceDigest, measurements, preview: Object.freeze({ token, width, height, sourceDigest, previewUrl: url }) };
@@ -213,7 +221,7 @@ export function createSeriesNativeHostV1(overrides: Partial<SeriesNativeHostDeps
             operations: values.map(value => ({ ...value, instanceId: `series-${value.kind}`, scope: { kind: 'whole-photo' } })) } });
       }
       if (!draft || draft.sourceDigest !== sourceDigest || draft.graph.regions.length !== 0 || draft.graph.protection !== null
-        || draft.graph.operations.some(value => value.scope.kind !== 'whole-photo' || value.kind !== 'exposure' && (value.kind !== 'temperature' || value.tintPermille !== 0)) || !active()) return refused('stale-source');
+        || draft.graph.operations.some(value => value.scope.kind !== 'whole-photo' || value.kind !== 'exposure' && (value.kind !== 'temperature' || value.tintPermille !== 0)) || !active()) return stop('stale-source');
       const nativeEffects = new Map<string, string>();
       const adjustmentLayerId = topology?.code === 'topology-supported' && topology.tier === 'S3' ? createId('cp-series-adjustment') : null;
       const compile = (candidate: CreativeAssignmentDraftV1) => compileCreativeAssignmentGraphV1({ sourceDocument: source, anchorDocument: source, graph: candidate.graph, regions: [],
@@ -257,14 +265,14 @@ export function createSeriesNativeHostV1(overrides: Partial<SeriesNativeHostDeps
       }
       if (!validPixels(after, width, height) || proveProjectSeriesOutputV1({ width, height, pixels: before.data }, { width, height, pixels: after.data }) !== 'passed') return refused('proof-unavailable');
       const proof = await renderer.prove(source, compiled, draft, active);
-      if (!proof || !active()) return refused('proof-unavailable');
+      if (!proof || !active()) return stop('proof-unavailable');
       const evidence: SeriesPreparedEvidenceV1 = Object.freeze({ draftId: draft.branchId, graphDigest: draft.graphDigest, sourceDigest,
         outputDigest: proof.nativeDigest, proofDigest: proof.proofDigest });
       if (request.mode === 'exact-rebuild' && !sameEvidence(evidence, request.evidence)) return refused('proof-unavailable');
       const unchanged = sourceDigest === proof.nativeDigest;
       const png = new Uint8Array(encodeRgba8Png(projectSeriesRehearsalSampleV1(after)));
       if (png.byteLength > 256 * 1024 || totalPreviewBytes + png.byteLength > 4 * 1024 * 1024) return refused('capacity');
-      if (!active() || !await current(request) || !active()) return refused('stale-source');
+      if (!active() || !await current(request) || !active()) return stop('stale-source');
       previewUrl = deps.createUrl(png);
       const token = Object.freeze({}); const ownedUrl = previewUrl;
       const nativeEvidence = Object.freeze({ sourceDigest, graphDigest: draft.graphDigest, outputDigest: proof.nativeDigest,

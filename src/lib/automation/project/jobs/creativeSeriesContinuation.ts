@@ -1,4 +1,4 @@
-import type { LibraryProject } from '@/lib/library/types';
+import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import type { AgentAssignmentRecordV1 } from '@/lib/automation/agent/delegation/agentAssignmentRecord';
 import type { ProjectSeriesPreparationInputV1 } from '@/lib/automation/agent/project/projectSeriesAdaptation';
 import { digestCreativeSeriesManifestV1, parseCreativeSeriesIntentV1, parseCreativeSeriesManifestV1, parseCreativeSeriesAcceptanceV1 } from '@/lib/automation/agent/creative/creativeSeriesManifest';
@@ -20,6 +20,43 @@ export interface CreativeSeriesContinuationInputV1 {
 export type CreativeSeriesRemainingResultV1 =
   | Readonly<{ status: 'ready'; preparation: ProjectSeriesPreparationInputV1; remainingTargetIds: readonly string[] }>
   | Readonly<{ status: 'refused'; reason: 'job-unavailable' | 'evidence-invalid' | 'assignment-changed' | 'anchor-changed' | 'unresolved-publication' | 'nothing-remaining' }>;
+
+/**
+ * The truthful terminal state of one target after a Stop.
+ *
+ * `committed` — a head was installed (including one later put back), so this
+ * target is finished and never re-enters remaining work.
+ * `cancelled` — nothing was published and the attempt is over, so an explicitly
+ * selected fresh review may retry it.
+ * `uncertain` — a publication was attempted and its outcome is unknown. It
+ * blocks remaining review until the existing restore/journal reconciliation
+ * settles it; it never auto-resumes.
+ *
+ * The Library receipt is the authority, not the item status, because the
+ * receipt is written immediately before and after each Library mutation and its
+ * stored state machine only moves forward:
+ *
+ * - `intent` is written before the restore point is minted, and the recipe —
+ *   the only caller of `commitHead` — runs only after a `prepared` receipt was
+ *   durably recorded. A stored `intent` therefore PROVES no head was installed.
+ * - `prepared` means the recipe ran, so a commit may have landed and only the
+ *   finish write may have been lost. Just one fact settles it: a live head that
+ *   is still the receipt's own pre-run tile proves the swap never happened.
+ * - No receipt at all means no reservation was ever made, but only an attempt
+ *   that ended in a truthful non-publishing status is retryable; an uncertain
+ *   or still-running one without a receipt stays unresolved.
+ */
+export type CreativeSeriesStoppedSettlementV1 = 'committed' | 'cancelled' | 'uncertain';
+export function settleCreativeSeriesStoppedTargetV1(item: AutomationJobItem, ref: LibraryDocumentRef | undefined): CreativeSeriesStoppedSettlementV1 {
+  if (item.libraryReviewJournal && item.libraryReviewJournal.state !== 'settled') return 'uncertain';
+  const receipt = item.libraryVersion;
+  if (receipt?.state === 'committed' || receipt?.state === 'put-back') return 'committed';
+  // An attempt that has not ended at all cannot be settled from outside it.
+  if (item.status === 'running' || item.status === 'succeeded') return 'uncertain';
+  if (!receipt) return item.status === 'pending' || item.status === 'skipped' ? 'cancelled' : 'uncertain';
+  if (receipt.state === 'intent') return 'cancelled';
+  return ref?.source.kind === 'snapshot' && ref.source.tileDocumentId === receipt.priorTileId ? 'cancelled' : 'uncertain';
+}
 
 /** Suggests a new inspection scope only. No old recipe, acceptance, or grant is reused. */
 export async function classifyCreativeSeriesRemainingV1(snapshot: CreativeSeriesContinuationSnapshotV1, continuationId: string): Promise<CreativeSeriesRemainingResultV1> {
@@ -48,14 +85,13 @@ export async function classifyCreativeSeriesRemainingV1(snapshot: CreativeSeries
       if (!witness || witness.ordinal !== ordinal || witness.documentRefId !== refId || !original || witness.headTileDocumentId !== original.headTileId
         || !item || item.jobId !== job.id || item.ordinal !== ordinal || item.documentRefId !== refId
         || item.attachmentId !== job.plan.attachments[ordinal]?.id) return refuse('evidence-invalid');
-      if (item.libraryReviewJournal && item.libraryReviewJournal.state !== 'settled') return refuse('unresolved-publication');
-      const receipt = item.libraryVersion;
       // Confirmed publication remains excluded even after Put Back. A newly
-      // inspected continuation cannot silently reapply a completed target.
-      if (receipt?.state === 'committed' || receipt?.state === 'put-back') continue;
-      if (item.status === 'uncertain' || item.status === 'running' || item.status === 'succeeded'
-        || receipt !== undefined) return refuse('unresolved-publication');
-      if (item.status !== 'pending' && item.status !== 'skipped') return refuse('evidence-invalid');
+      // inspected continuation cannot silently reapply a completed target, and a
+      // genuinely uncertain one must settle before any remaining review is offered.
+      const settlement = settleCreativeSeriesStoppedTargetV1(item, project.documents.find(value => value.id === refId));
+      if (settlement === 'committed') continue;
+      if (settlement === 'uncertain') return refuse('unresolved-publication');
+      if (item.status !== 'pending' && item.status !== 'skipped' && item.status !== 'uncertain') return refuse('evidence-invalid');
       remaining.push(refId);
     }
     if (!remaining.length) return refuse('nothing-remaining');
