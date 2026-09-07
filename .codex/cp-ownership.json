@@ -405,7 +405,11 @@
         "src/ui/automation/agentRun/creative/partner/activity/ActivityCard.tsx",
         "src/ui/automation/agentRun/creative/partner/activity/activityProjection.ts",
         "src/ui/automation/agentRun/creative/partner/activity/activityProjection.test.ts",
-        "src/ui/automation/agentRun/creative/partner/activity/activityCopy.ts"
+        "src/ui/automation/agentRun/creative/partner/activity/activityCopy.ts",
+        "src/ui/automation/agentRun/creative/partner/series/seriesReviewController.ts",
+        "src/ui/automation/agentRun/creative/partner/series/seriesReviewController.test.ts",
+        "src/ui/automation/agentRun/creative/partner/series/SeriesWorkspace.tsx",
+        "src/ui/automation/agentRun/creative/partner/series/SeriesWorkspace.test.tsx"
       ]
     },
     "ROOT": {
