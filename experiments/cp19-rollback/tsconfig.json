@@ -1,0 +1,19 @@
+// Strict TypeScript check for this experiment only. It mirrors `tsconfig.scripts.json`
+// (Node + Vite ambient types, `@/*` browser aliases) because the browser specs import
+// shipped copy modules and the automation bridge type, but it is a separate project so
+// the experiment never enters `npm run typecheck` or `typecheck:scripts`.
+// Run: `npx tsc -p experiments/cp19-rollback`
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "incremental": false,
+    "allowJs": true,
+    "checkJs": false,
+    "lib": ["DOM", "DOM.Iterable", "ES2022"],
+    "types": ["vite/client", "node"],
+    "baseUrl": "../..",
+    "paths": { "@/*": ["src/*"] }
+  },
+  "include": ["**/*.ts", "**/*.mjs", "../../src/vite-env.d.ts", "../../src/types"]
+}

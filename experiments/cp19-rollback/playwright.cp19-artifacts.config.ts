@@ -9,5 +9,6 @@ export default defineConfig({
     { command: 'node serve-final-artifacts.mjs standalone', url: 'http://127.0.0.1:4239/__matrix', reuseExistingServer: false },
     { command: 'node serve-final-artifacts.mjs hosted', url: 'http://127.0.0.1:4240/__matrix', reuseExistingServer: false },
     { command: 'node serve-final-artifacts.mjs agentic', url: 'http://127.0.0.1:4241/__matrix', reuseExistingServer: false },
+    { command: 'node serve-final-artifacts.mjs agentDisabled', url: 'http://127.0.0.1:4242/__matrix', reuseExistingServer: false },
   ],
 });
