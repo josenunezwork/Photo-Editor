@@ -27,6 +27,7 @@ export function RegionMaskOverlay({ alpha8, width, height, controller, viewport,
   const canvas = useRef<HTMLCanvasElement>(null);
   const pointers = useRef(new Map<number, { pointerId: number; clientX: number; clientY: number }>());
   const navigating = useRef(false);
+  const navigationCallback = useRef(onNavigationGesture);
   const keyboardDown = useRef(false);
   const [cursor, setCursor] = useState({ x: Math.floor(width / 2) + 0.5, y: Math.floor(height / 2) + 0.5 });
   const point = (event: ReactPointerEvent<HTMLDivElement>, clip = false) => {
@@ -38,12 +39,21 @@ export function RegionMaskOverlay({ alpha8, width, height, controller, viewport,
     return { x: clip ? Math.max(0, Math.min(width, x)) : x, y: clip ? Math.max(0, Math.min(height, y)) : y,
       pressure: event.pointerType === 'pen' ? event.pressure : 1 };
   };
-  useEffect(() => () => { controller?.cancelStroke(); }, [controller]);
+  useEffect(() => { navigationCallback.current = onNavigationGesture; }, [onNavigationGesture]);
+  useEffect(() => {
+    const activePointers = pointers.current;
+    return () => {
+      const wasNavigating = navigating.current;
+      navigating.current = false; keyboardDown.current = false; activePointers.clear();
+      controller?.cancelStroke();
+      if (wasNavigating) navigationCallback.current?.({ phase: 'end', pointers: [] });
+    };
+  }, [controller]);
   useEffect(() => {
     if (refining) return;
     keyboardDown.current = false; pointers.current.clear();
-    if (navigating.current) onNavigationGesture?.({ phase: 'end', pointers: [] });
-    navigating.current = false;
+    const wasNavigating = navigating.current; navigating.current = false;
+    if (wasNavigating) onNavigationGesture?.({ phase: 'end', pointers: [] });
   }, [refining, onNavigationGesture]);
   useEffect(() => {
     const element = canvas.current;

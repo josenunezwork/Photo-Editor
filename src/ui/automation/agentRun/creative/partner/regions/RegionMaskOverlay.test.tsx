@@ -27,8 +27,8 @@ function setup(viewport?: Readonly<{ zoom: number; panX: number; panY: number }>
   const controller = createRegionReviewControllerV1({ frame, retainedRegionCount: 0, allocateId: kind => kind, isFrameCurrent: () => true, adoptRegion: adopt, releaseRegion: vi.fn() });
   controller.stageRectangle({ x: 0, y: 0, w: 4, h: 4 }); controller.beginRefinement(); controller.configureBrush({ mode: 'add', size: 1, softness: 0 });
   const navigation = vi.fn();
-  render(<RegionMaskOverlay alpha8={null} width={16} height={16} controller={controller} viewport={viewport} onNavigationGesture={navigation} />);
-  return { controller, adopt, navigation, surface: screen.getByRole('application', { name: COPY.keyboardRefinement }) };
+  const rendered = render(<RegionMaskOverlay alpha8={null} width={16} height={16} controller={controller} viewport={viewport} onNavigationGesture={navigation} />);
+  return { controller, adopt, navigation, ...rendered, surface: screen.getByRole('application', { name: COPY.keyboardRefinement }) };
 }
 describe('detached refinement input ownership', () => {
   it('paints a keyboard stroke, retains input provenance, and cancels the innermost gesture with Escape', () => {
@@ -56,6 +56,31 @@ describe('detached refinement input ownership', () => {
     expect(f.controller.getPreviewMask()).toEqual(initial);
     fireEvent(f.surface, new TestPointer('pointerup', { bubbles: true, pointerId: 1 }));
     expect(f.navigation).toHaveBeenLastCalledWith({ phase: 'end', pointers: [] }); expect(f.adopt).not.toHaveBeenCalled();
+  });
+  it('ends active navigation once on unmount using the current host callback', () => {
+    const f = setup(); const initial = f.controller.getPreviewMask();
+    fireEvent(f.surface, new TestPointer('pointerdown', { bubbles: true, pointerId: 1, clientX: 85, clientY: 85 }));
+    fireEvent(f.surface, new TestPointer('pointerdown', { bubbles: true, pointerId: 2, clientX: 120, clientY: 120 }));
+    const currentNavigation = vi.fn();
+    f.rerender(<RegionMaskOverlay alpha8={null} width={16} height={16} controller={f.controller} onNavigationGesture={currentNavigation} />);
+    expect(currentNavigation).not.toHaveBeenCalled();
+    f.unmount();
+    expect(currentNavigation).toHaveBeenCalledExactlyOnceWith({ phase: 'end', pointers: [] });
+    expect(f.navigation).toHaveBeenCalledTimes(1);
+    expect(f.controller.getPreviewMask()).toEqual(initial);
+    expect(f.controller.getView().refinement?.activeStroke).toBe(false);
+    expect(f.adopt).not.toHaveBeenCalled();
+  });
+  it('does not end navigation twice when source invalidation precedes unmount', () => {
+    const f = setup();
+    fireEvent(f.surface, new TestPointer('pointerdown', { bubbles: true, pointerId: 1, clientX: 85, clientY: 85 }));
+    fireEvent(f.surface, new TestPointer('pointerdown', { bubbles: true, pointerId: 2, clientX: 120, clientY: 120 }));
+    act(() => f.controller.invalidate());
+    expect(f.navigation).toHaveBeenCalledTimes(2);
+    expect(f.navigation).toHaveBeenLastCalledWith({ phase: 'end', pointers: [] });
+    f.unmount();
+    expect(f.navigation).toHaveBeenCalledTimes(2);
+    expect(f.adopt).not.toHaveBeenCalled();
   });
   it('cancels pointer cancellation and source invalidation without accepting or mutating the staged mask', () => {
     const f = setup(); const initial = f.controller.getPreviewMask();
