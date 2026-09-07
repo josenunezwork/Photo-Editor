@@ -26,6 +26,7 @@ export function applyCreativeAssignmentContextV1(request: CreativeAssignmentStag
   const clauses: CreativeAssignmentClauseV1[] = brief.clauses.filter(clause => (clause.contextDependencies?.length ?? 0) === 0);
   let graph = originalGraph;
   let serial = 0;
+  const vetoClauseIds = new Set<string>();
   const id = (): string => `context-${material.manifestDigest.slice(0, 16)}-${serial++}`;
   const add = (wording: string, dependencies: readonly ContextDependencyV1[], operation: CreativeAssignmentOperationValueV1 | null,
     support: CreativeAssignmentClauseV1['support'], conflictsWith: readonly string[] = []): void => {
@@ -59,7 +60,8 @@ export function applyCreativeAssignmentContextV1(request: CreativeAssignmentStag
       add(copy.unresolvedTemperature, [entry.dependency], null, 'needs-clarification');
     } else if (payload.kind === 'veto' && payload.origin === 'compared') {
       const contradicted = graph.operations.some(operation => operation.kind === 'temperature' && operation.scope.kind === 'whole-photo' && operation.temperaturePermille === entry.temperaturePermille);
-      add(copy.comparedVeto(entry.temperaturePermille!), [entry.dependency], null, contradicted ? 'needs-clarification' : 'guided');
+      add(copy.comparedVeto(entry.temperaturePermille!), [entry.dependency], contradicted ? temperature(entry.temperaturePermille!) : null, contradicted ? 'needs-clarification' : 'guided');
+      if (contradicted) vetoClauseIds.add(clauses[clauses.length - 1]!.clauseId);
     } else if (payload.kind === 'unresolved-choice' && payload.status === 'resolved') {
       add(copy.resolvedChoice(payload.text), [entry.dependency], null, 'already-satisfied');
     } else if (payload.kind === 'veto' && payload.origin === 'written' || payload.kind === 'unresolved-choice') {
@@ -73,6 +75,20 @@ export function applyCreativeAssignmentContextV1(request: CreativeAssignmentStag
       standing.keep.length ? copy.standingKeep(standing.keep) : null, standing.avoid.length ? copy.standingAvoid(standing.avoid) : null,
       standing.successChecks.length ? copy.standingChecks(standing.successChecks) : null].filter((text): text is string => text !== null);
     for (const text of wording.length ? wording : [copy.emptyBrief]) add(text, [dependency], null, 'needs-clarification');
+  }
+  // Link counterpart clauses when present. A checked veto can also contradict an
+  // inherited kept slot without a current clause; its typed conflict still gates staging.
+  for (let index = 0; index < clauses.length; index++) {
+    const clause = clauses[index]!;
+    if (!creativeAssignmentClauseHasContextConflictV1(clause)) continue;
+    const value = valueOf(clause);
+    const counterparts = clauses.filter(other => other.clauseId !== clause.clauseId && valueOf(other) !== null
+      && (vetoClauseIds.has(clause.clauseId) ? valueOf(other) === value : valueOf(other) !== value));
+    clauses[index] = { ...clause, conflictsWith: [...new Set([...clause.conflictsWith, ...counterparts.map(other => other.clauseId)])] };
+    for (const other of counterparts) {
+      const otherIndex = clauses.findIndex(item => item.clauseId === other.clauseId);
+      clauses[otherIndex] = { ...clauses[otherIndex]!, conflictsWith: [...new Set([...clauses[otherIndex]!.conflictsWith, clause.clauseId])] };
+    }
   }
   if (clauses.length > 8) return { code: 'refused', reason: 'capacity' };
   const nextBrief = parseCreativeAssignmentBriefV1({ ...brief, clauses });
@@ -92,4 +108,20 @@ export function creativeAssignmentConsumedContextDependenciesV1(brief: CreativeA
     for (const dependency of clause.contextDependencies ?? []) result.set(`${dependency.kind}:${dependency.id}`, { ...dependency });
   }
   return Object.freeze([...result.values()].map(dependency => Object.freeze(dependency)));
+}
+
+/** Checked property conflicts require a constraint decision before proposal or rendering. */
+export function creativeAssignmentClauseHasContextConflictV1(clause: CreativeAssignmentClauseV1): boolean {
+  return clause.required && clause.support === 'needs-clarification' && (clause.contextDependencies?.length ?? 0) > 0 && valueOf(clause) !== null;
+}
+
+export function creativeAssignmentContextConflictClauseIdsV1(brief: CreativeAssignmentBriefV1): readonly string[] {
+  const checked = parseCreativeAssignmentBriefV1(brief);
+  if (!checked) return [];
+  const result = new Set<string>();
+  for (const clause of checked.clauses) if (creativeAssignmentClauseHasContextConflictV1(clause)) {
+    result.add(clause.clauseId);
+    for (const other of clause.conflictsWith) result.add(other);
+  }
+  return Object.freeze([...result]);
 }

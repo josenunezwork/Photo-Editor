@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { CreativeAssignmentStageRequestV1 } from './assignmentPorts';
 import type { ContextDependencyV1, ProjectContextMaterialV1, ProjectContextPayloadV1 } from './assignmentTypes';
 import { creativeAssignmentAttemptFixtureV1, creativeAssignmentBriefFixtureV1 } from './assignmentFixtures';
-import { applyCreativeAssignmentContextV1, creativeAssignmentConsumedContextDependenciesV1 } from './contextInfluence';
+import { applyCreativeAssignmentContextV1, creativeAssignmentConsumedContextDependenciesV1, creativeAssignmentClauseHasContextConflictV1 } from './contextInfluence';
 import { contextInfluenceCopy as copy } from './contextInfluenceCopy';
 
 type Entry = ProjectContextMaterialV1['entries'][number];
@@ -55,6 +55,8 @@ describe('explicit context property influence', () => {
     const brief = { ...request.brief, clauses: [{ clauseId: 'request-warmth', wording: 'Make it warmer', required: true, operation, scope: { kind: 'whole-photo' as const }, support: 'executable' as const,
       assessment: 'unattempted' as const, acceptanceMethod: 'mechanical' as const, dependsOn: [], conflictsWith: [] }] };
     const result = apply({ ...request, graph, brief });
+    expect(result.brief.clauses[0]!.conflictsWith).toEqual([result.brief.clauses[1]!.clauseId]);
+    expect(creativeAssignmentClauseHasContextConflictV1(result.brief.clauses[1]!)).toBe(true);
     expect(result.graph).toEqual(graph); expect(result.brief.clauses[1]).toMatchObject({ support: 'needs-clarification', conflictsWith: ['request-warmth'] });
     expect(creativeAssignmentConsumedContextDependenciesV1(result.brief, result.graph)).toEqual([]);
   });
@@ -70,6 +72,11 @@ describe('explicit context property influence', () => {
     const result = apply(input([direction(), veto]));
     expect(result.graph.operations).toHaveLength(0); expect(result.brief.clauses[0]!.support).toBe('needs-clarification');
     expect(result.brief.clauses[1]).toMatchObject({ wording: copy.comparedVeto(180), operation: null });
+    const kept = input([veto]);
+    const contradicted = apply({ ...kept, graph: { ...kept.graph, operations: [{ kind: 'temperature', temperaturePermille: 180, tintPermille: 0, instanceId: 'kept-temperature', scope: { kind: 'whole-photo' } }] } });
+    expect(creativeAssignmentClauseHasContextConflictV1(contradicted.brief.clauses[0]!)).toBe(true);
+    expect(contradicted.brief.clauses[0]).toMatchObject({ operation: { kind: 'temperature', temperaturePermille: 180 }, support: 'needs-clarification' });
+    expect(creativeAssignmentConsumedContextDependenciesV1(contradicted.brief, contradicted.graph)).toEqual([]);
   });
   it('never runs a written veto, even when its text resembles a supported local instruction', () => {
     const wording = 'Set exposure to 2 EV.', result = apply(input([written(wording)]));
