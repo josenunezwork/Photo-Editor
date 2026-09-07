@@ -87,7 +87,7 @@ export function createCreativePartnerProviderLedgerV1(allowanceId: string, clock
       settleActive(); return true;
     },
     stop(): void { settleActive(); status = 'revoked'; epoch++; abandonReservations(); },
-    continue(): boolean { if (state() !== 'revoked') return false; status = 'current'; return room(); },
+    continue(): boolean { const current = state(); if (current !== 'revoked' && current !== 'current') return false; status = 'current'; return room(); },
     close(): void { settleActive(); status = 'closed'; epoch++; abandonReservations(); },
   });
 }

@@ -99,3 +99,10 @@ it('coarse propose preflight leaves the final revision and review to exact reque
   expect(coverage.reserve({ ...request(), requestId: 'optional' }, 'd'.repeat(64))).toBeNull();
   expect(coverage.reserve({ ...request(), requestId: 'revision', purpose: 'revision' }, 'd'.repeat(64))).not.toBeNull();
 });
+
+it('revalidates a paused current agreement without requiring new approval or replenishing counts', () => {
+  const { coverage } = fixture(); coverage.approve(coverage.getReview()!.token);
+  const sent = coverage.reserve(request(), 'd'.repeat(64))!; coverage.beginDispatch(sent); coverage.settle(sent, 'completed');
+  expect(coverage.port.continue(request().attempt.source)).toEqual({ code: 'covered' });
+  expect(coverage.port.getSnapshot().requestsSpent).toBe(1);
+});

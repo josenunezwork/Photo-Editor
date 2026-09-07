@@ -1,0 +1,112 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import { sha256Bytes } from '@/lib/automation/core/index';
+import { runCreativePartnerBrowserTurnV1 } from '@/lib/automation/provider/creativePartnerBrowserTurn';
+import { AGENT_BROWSER_PROVIDER_MODELS_V1 } from '@/lib/automation/provider/agentBrowserProviderTurn';
+import { creativeAssignmentAttemptFixtureV1, creativeAssignmentBriefFixtureV1 } from './assignmentFixtures';
+import type { CreativeAssignmentStagePortsV1, CreativeAssignmentStageRequestV1 } from './assignmentPorts';
+import { createCreativePartnerProviderStagesV1 } from './providerStageComposition';
+import { createCreativeAssignmentDraftV1 } from './assignmentCanonical';
+const seams = vi.hoisted(() => ({ key: vi.fn() }));
+vi.mock('@/lib/library/providerKeyStore', () => ({ getProviderKey: seams.key }));
+vi.mock('@/lib/automation/provider/agentBrowserProviderTurn', async original => ({ ...await original<typeof import('@/lib/automation/provider/agentBrowserProviderTurn')>(), agentBrowserProviderTurnAvailable: () => true }));
+beforeEach(() => seams.key.mockReset().mockResolvedValue(['cp', 'stage', 'test', 'credential'].join('-')));
+async function fixture() {
+  const png = encodeRgba8Png({ width: 1, height: 1, data: new Uint8Array([120, 110, 100, 255]) });
+  const digest = await sha256Bytes(png);
+  let captureId = 0, live = true;
+  const request: CreativeAssignmentStageRequestV1 = { attempt: { ...creativeAssignmentAttemptFixtureV1(), origin: 'model' },
+    brief: creativeAssignmentBriefFixtureV1(), graph: { version: 'creative-assignment-graph-v1', sourceDigest: 'a'.repeat(64), operations: [], regions: [], protection: null },
+    currentDraft: null, scope: { kind: 'whole-photo' } };
+  const local: CreativeAssignmentStagePortsV1 = {
+    observe: vi.fn<CreativeAssignmentStagePortsV1['observe']>(async value => ({ code: 'observed', source: value.attempt.source })),
+    interpret: vi.fn<CreativeAssignmentStagePortsV1['interpret']>(async value => ({ code: 'interpreted', brief: value.brief, graph: value.graph })),
+    propose: vi.fn<CreativeAssignmentStagePortsV1['propose']>(async () => ({ code: 'refused', reason: 'unsupported' })),
+    render: vi.fn<CreativeAssignmentStagePortsV1['render']>(async value => ({ code: 'draft-ready', draft: value.draft,
+      frame: { frameId: 'frame-' + value.draft.branchId, branchId: value.draft.branchId, graphDigest: value.draft.graphDigest, attempt: value.attempt, renderGeneration: 1, quality: 'exact' }, evidence: [] })),
+    evaluate: vi.fn<CreativeAssignmentStagePortsV1['evaluate']>(async () => ({ code: 'refused', reason: 'unsupported' })), dismissPreview: vi.fn(), release: vi.fn(),
+  };
+  const fetcher = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+    const body = JSON.parse(String(init?.body)) as { tools: Array<{ name: string; parameters: { properties: {
+      requestId: { enum: string[] }; judgments: { items: { properties: { inspectedPartIds: { items: { enum: string[] } } } } };
+    } } }> };
+    const tool = body.tools[0]!; const requestId = tool.parameters.properties.requestId.enum[0];
+    const reply = tool.name === 'creative_partner_review'
+      ? { version: 'creative-partner-semantic-review-v1', requestId, judgments: [{ clauseId: 'clause-1', verdict: 'supports', inspectedPartIds: tool.parameters.properties.judgments.items.properties.inspectedPartIds.items.enum, observation: 'The requested adjustment is visible.' }] }
+      : { version: 'creative-partner-proposal-v1', requestId, candidates: [{ operations: [{ kind: 'temperature', temperaturePermille: 180, tintPermille: 0 }] }] };
+    return new Response(JSON.stringify({ output: [{ type: 'function_call', call_id: 'call-1', name: tool.name, arguments: JSON.stringify(reply) }] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  });
+  const evaluate = vi.fn(async (value: Parameters<CreativeAssignmentStagePortsV1['evaluate']>[0]) => ({ code: 'evaluated' as const, evaluation: { disposition: 'present' as const, branchId: value.draft.branchId, clauseIds: ['clause-1'], evidence: value.evidence } }));
+  const helper = createCreativePartnerProviderStagesV1({ localStages: local,
+    host: { sourceIsCovered: () => live, attemptIsCurrent: () => live, contextIsCurrent: () => live },
+    capture: async (value, role, frame) => { const partId = `part-${++captureId}`; return {
+      part: { partId, role, source: { ...value.attempt.source }, branchId: role === 'derived' ? frame?.branchId ?? value.currentDraft?.branchId ?? 'candidate' : 'reference-branch', frameId: role === 'derived' ? frame?.frameId ?? 'current-frame' : 'reference-frame', digest, width: 1, height: 1, bytes: png.length },
+      capture: { partId, dataUrl: 'data:image/png;base64,' + btoa(String.fromCharCode(...png)) }, isCurrent: () => live,
+    }; },
+    transport: value => runCreativePartnerBrowserTurnV1({ ...value, fetcher }),
+    applyOperations: (value, operations, instanceIds) => ({ ...value.graph, operations: operations.map((operation, index) => ({ ...operation, instanceId: instanceIds[index]!, scope: value.scope })) }),
+    evaluateModel: evaluate, onCoverageChanged: vi.fn(),
+  });
+  const approve = async () => { const review = await helper.prepareSharing(request, { provider: 'openai', model: AGENT_BROWSER_PROVIDER_MODELS_V1.openai }, new AbortController().signal); if ('code' in review) throw new Error(review.reason); expect(helper.approveSharing(review.token)).toBe(true); };
+  return { request, helper, fetcher, local, evaluate, approve, stale() { live = false; } };
+}
+const signal = () => new AbortController().signal;
+describe('CP07 actual stage composition', () => {
+  it('separates review and route selection from execution, preserving local routing', async () => {
+    const { helper, request, fetcher, local, approve } = await fixture();
+    await approve(); expect(fetcher).not.toHaveBeenCalled(); expect(helper.getOrigin()).toBe('local');
+    helper.setRoute('model'); expect(fetcher).not.toHaveBeenCalled(); expect(helper.getOrigin()).toBe('model');
+    expect((await helper.stages.propose({ ...request, attempt: { ...request.attempt, origin: 'local' } }, signal())).code).toBe('refused');
+    expect(local.propose).toHaveBeenCalledOnce(); expect(fetcher).not.toHaveBeenCalled();
+    expect(helper.coverage.getSnapshot().requestsSpent).toBe(0);
+  });
+  it('joins initial proposal, counted native render and exact before/after review under one ledger', async () => {
+    const { helper, request, fetcher, evaluate, approve } = await fixture(); await approve();
+    const proposed = await helper.stages.propose(request, signal()); expect(proposed.code).toBe('proposed'); if (proposed.code !== 'proposed') return;
+    const draft = proposed.drafts[0]!;
+    const rendered = await helper.stages.render({ ...request, draft }, signal()); expect(rendered.code).toBe('draft-ready'); if (rendered.code !== 'draft-ready') return;
+    expect((await helper.stages.evaluate({ ...request, ...rendered, draft }, signal())).code).toBe('evaluated');
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(helper.coverage.getSnapshot()).toMatchObject({ requestsSpent: 2, modelAttemptsSpent: 1, automaticRevisionsSpent: 0 });
+    const semantic = (evaluate.mock.calls[0] as unknown as [unknown, { code: string; request: { frameId: string; images: Array<{ role: string }> } }])[1];
+    expect(semantic.code).toBe('received'); expect(semantic.request.frameId).toBe(rendered.frame.frameId);
+    expect(semantic.request.images.map(part => part.role)).toEqual(['reference', 'derived']);
+  });
+  it('charges a model revision request and its render exactly once, refusing a second revision', async () => {
+    const { helper, request, approve } = await fixture(); await approve();
+    const revision = await helper.proposeRevision(request, signal()); expect(revision.code).toBe('proposed'); if (revision.code !== 'proposed') return;
+    expect(helper.coverage.getSnapshot().automaticRevisionsSpent).toBe(1);
+    expect((await helper.stages.render({ ...request, draft: revision.drafts[0]! }, signal())).code).toBe('draft-ready');
+    expect(helper.coverage.getSnapshot()).toMatchObject({ requestsSpent: 1, modelAttemptsSpent: 1, automaticRevisionsSpent: 1 });
+    expect((await helper.proposeRevision(request, signal())).code).toBe('refused');
+    expect(helper.coverage.getSnapshot().requestsSpent).toBe(1);
+  });
+  it('charges deterministic revision without inventing another provider request', async () => {
+    const { helper, request, fetcher, approve } = await fixture(); await approve();
+    const draft = (await createCreativeAssignmentDraftV1({ assignmentId: request.attempt.assignmentId, branchId: 'local-revision', parentBranchId: null, intentRevision: request.attempt.intentRevision, graph: request.graph }))!;
+    expect((await helper.renderRevision({ ...request, draft }, signal())).code).toBe('draft-ready');
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(helper.coverage.getSnapshot()).toMatchObject({ requestsSpent: 0, modelAttemptsSpent: 1, automaticRevisionsSpent: 1 });
+  });
+  it('retains accounting across replacement review and cannot Continue into pending sharing', async () => {
+    const { helper, request, approve } = await fixture(); await approve(); await helper.stages.propose(request, signal());
+    const old = helper.coverage.getSnapshot();
+    const review = await helper.prepareSharing({ ...request, brief: { ...request.brief, originalText: 'A changed reviewed goal' } }, { provider: 'openai', model: AGENT_BROWSER_PROVIDER_MODELS_V1.openai }, signal());
+    expect('code' in review).toBe(false);
+    expect(helper.coverage.continue(request.attempt.source).code).toBe('refused');
+    if ('code' in review) return;
+    expect(helper.approveSharing(review.token)).toBe(true);
+    expect(helper.coverage.getSnapshot()).toMatchObject({ requestsSpent: 1, expiresAt: old.expiresAt });
+  });
+});
+
+it('admits a coordinator-owned alternative attempt within the same work and counts failed rendering', async () => {
+  const { helper, request, local, approve } = await fixture(); await approve();
+  const proposed = await helper.stages.propose(request, signal()); if (proposed.code !== 'proposed') throw new Error('proposal');
+  vi.mocked(local.render).mockResolvedValueOnce({ code: 'refused', reason: 'capacity' });
+  const attempt = { ...request.attempt, attemptId: 'alternative-attempt' };
+  expect(await helper.stages.render({ ...request, attempt, draft: proposed.drafts[0]! }, signal())).toEqual({ code: 'refused', reason: 'capacity' });
+  expect(helper.coverage.getSnapshot()).toMatchObject({ modelAttemptsSpent: 1, requestsSpent: 1 });
+  expect((await helper.stages.render({ ...request, attempt, draft: proposed.drafts[0]! }, signal())).code).toBe('refused');
+  expect(local.render).toHaveBeenCalledOnce();
+});

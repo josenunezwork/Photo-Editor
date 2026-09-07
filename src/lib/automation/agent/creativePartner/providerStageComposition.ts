@@ -1,0 +1,202 @@
+import { freezeDto } from '@/lib/automation/agent/trust/agentAuthorityProfile';
+import type { CreativeAssignmentCoveragePortV1, CreativeAssignmentNativeResultV1, CreativeAssignmentStagePortsV1, CreativeAssignmentStageRequestV1 } from './assignmentPorts';
+import type { CreativeAssignmentAllowanceV1, CreativeAssignmentAttemptV1, CreativeAssignmentDraftV1, CreativeAssignmentFrameV1, CreativeAssignmentGraphV1, CreativeAssignmentOperationValueV1, CreativeAssignmentRefusedV1 } from './assignmentTypes';
+import { createCreativeAssignmentDraftV1, digestCreativeAssignmentGraphV1, verifyCreativeAssignmentDraftV1 } from './assignmentCanonical';
+import { createCreativePartnerCoverageV1, type CreativePartnerCoverageHostV1, type CreativePartnerCoverageReviewV1, type CreativePartnerCoverageV1 } from './providerCoverage';
+import { requestCreativePartnerProviderV1, type CreativePartnerProviderTransportV1 } from './providerAdapter';
+import { prepareCreativePartnerProviderRequestV1, type CreativePartnerPreparedRequestV1 } from './providerRequest';
+import { canonicalCreativePartnerProviderV1 } from './providerValidation';
+import type { CreativePartnerProviderCaptureV1, CreativePartnerProviderImageV1, CreativePartnerProviderRequestV1, CreativePartnerProviderV1, CreativePartnerSharingScopeV1 } from './providerTypes';
+
+type RenderRequest = Parameters<CreativeAssignmentStagePortsV1['render']>[0];
+type EvaluateRequest = Parameters<CreativeAssignmentStagePortsV1['evaluate']>[0];
+type EvaluateResult = Awaited<ReturnType<CreativeAssignmentStagePortsV1['evaluate']>>;
+export type CreativePartnerSemanticTransportResultV1 = Readonly<{ code: 'received'; request: CreativePartnerProviderRequestV1; reply: unknown }> | Readonly<{ code: 'unavailable' }>;
+export interface CreativePartnerStageCaptureV1 {
+  readonly code?: 'captured';
+  readonly part: CreativePartnerProviderImageV1;
+  readonly capture: CreativePartnerProviderCaptureV1;
+  /** Closure over the actual native capture/frame ticket, never over this serialized descriptor alone. */
+  isCurrent(): boolean;
+}
+export interface CreativePartnerProviderStageOptionsV1 {
+  readonly localStages: CreativeAssignmentStagePortsV1;
+  readonly host: Omit<CreativePartnerCoverageHostV1, 'imageIsCurrentAndCovered'>;
+  capture(request: CreativeAssignmentStageRequestV1, role: CreativePartnerProviderImageV1['role'], frame: CreativeAssignmentFrameV1 | null, signal: AbortSignal): Promise<CreativePartnerStageCaptureV1 | CreativeAssignmentRefusedV1>;
+  transport(input: Readonly<{ prepared: CreativePartnerPreparedRequestV1; coverage: CreativePartnerCoverageV1; signal: AbortSignal; activeStage: object }>): ReturnType<CreativePartnerProviderTransportV1>;
+  applyOperations(request: CreativeAssignmentStageRequestV1, values: readonly CreativeAssignmentOperationValueV1[], instanceIds: readonly string[]): CreativeAssignmentGraphV1 | CreativeAssignmentRefusedV1;
+  evaluateModel(request: EvaluateRequest, semantic: CreativePartnerSemanticTransportResultV1, allowance: CreativeAssignmentAllowanceV1): Promise<EvaluateResult>;
+  /** Explicit model interpretation may preserve unsupported clauses; it cannot grant capabilities. */
+  interpretModel?: CreativeAssignmentStagePortsV1['interpret'];
+  onCoverageChanged(): void;
+}
+const workKey = (attempt: CreativeAssignmentAttemptV1): string => { const { attemptId: _attemptId, ...work } = attempt; return canonicalCreativePartnerProviderV1(work); };
+const refused = (reason: CreativeAssignmentRefusedV1['reason']): CreativeAssignmentRefusedV1 => Object.freeze({ code: 'refused', reason });
+const stageFailure = (reason: string): CreativeAssignmentRefusedV1 => refused(reason === 'allowance-exhausted' || reason === 'expired' ? 'allowance-exhausted'
+  : reason === 'permission-required' ? 'permission-required' : reason === 'cancelled' ? 'cancelled' : reason === 'stale-context' ? 'stale-context'
+    : reason === 'stale-request' || reason === 'stale-attempt' ? 'stale-attempt' : 'provider-unavailable');
+const noAllowance: CreativeAssignmentAllowanceV1 = Object.freeze({ allowanceId: null, status: 'none', requestsSpent: 0, requestsLimit: 6, modelAttemptsSpent: 0, modelAttemptsLimit: 3, automaticRevisionsSpent: 0, automaticRevisionsLimit: 1, activeMillisecondsSpent: 0, activeMillisecondsLimit: 120_000, expiresAt: null });
+
+/** Runtime-owned composition. Review/route selection never starts work; submitted stages do. */
+export function createCreativePartnerProviderStagesV1(options: CreativePartnerProviderStageOptionsV1) {
+  let coverage: CreativePartnerCoverageV1 | null = null;
+  let route: 'local' | 'model' = 'local', serial = 0, disposed = false, preparationEpoch = 0;
+  let agreementId: string | null = null;
+  let pendingImages: readonly CreativePartnerStageCaptureV1[] = [];
+  const activeAborters = new Set<() => void>();
+  const abortStages = () => { for (const abort of activeAborters) abort(); };
+  const captures = new Map<string, CreativePartnerStageCaptureV1>();
+  const drafts = new Map<string, { digest: string; attempt: string; purpose: 'proposal' | 'revision' | 'deterministic-revision'; requestId: string | null }>();
+  const id = (kind: string) => `cp-${kind}-${++serial}`;
+  const safe = (read: () => boolean) => { try { return read() === true; } catch { return false; } };
+  const notify = () => { try { options.onCoverageChanged(); } catch { /* Presentation cannot mint or roll back coverage. */ } };
+  const current = (attempt: CreativeAssignmentAttemptV1, signal: AbortSignal) => !disposed && !signal.aborted && safe(() => options.host.attemptIsCurrent(attempt));
+  const capturedCurrent = (part: CreativePartnerProviderImageV1) => {
+    const captured = captures.get(part.partId);
+    return !!captured && safe(captured.isCurrent) && canonicalCreativePartnerProviderV1(captured.part) === canonicalCreativePartnerProviderV1(part);
+  };
+  const port = Object.freeze<CreativeAssignmentCoveragePortV1>({
+    getSnapshot: () => coverage?.port.getSnapshot() ?? noAllowance,
+    admit: (attempt, stage) => coverage?.port.admit(attempt, stage) ?? refused('permission-required'),
+    revoke() { abortStages(); coverage?.port.revoke(); notify(); },
+    continue(source) { const result = coverage?.port.continue(source) ?? refused('permission-required'); notify(); return result; },
+  });
+  async function capture(request: CreativeAssignmentStageRequestV1, role: CreativePartnerProviderImageV1['role'], frame: CreativeAssignmentFrameV1 | null, signal: AbortSignal): Promise<CreativePartnerStageCaptureV1 | CreativeAssignmentRefusedV1> {
+    if (!current(request.attempt, signal)) return refused('stale-attempt');
+    let result: CreativePartnerStageCaptureV1 | CreativeAssignmentRefusedV1;
+    try { result = await options.capture(request, role, frame, signal); } catch { return refused('proof-unavailable'); }
+    if (result.code === 'refused') return result;
+    if (!current(request.attempt, signal) || !safe(result.isCurrent) || result.part.role !== role || result.capture.partId !== result.part.partId
+      || captures.has(result.part.partId) || frame && (result.part.frameId !== frame.frameId || result.part.branchId !== frame.branchId)) return refused('stale-frame');
+    // Preserve the native currentness closure while owning immutable text and descriptor copies.
+    const snapshot = Object.freeze({ part: freezeDto(structuredClone(result.part)), capture: Object.freeze({ ...result.capture }), isCurrent: result.isCurrent });
+    captures.set(snapshot.part.partId, snapshot); return snapshot;
+  }
+  async function active<T>(request: CreativeAssignmentStageRequestV1, signal: AbortSignal, run: (token: object, activeSignal: AbortSignal) => Promise<T>): Promise<T | CreativeAssignmentRefusedV1> {
+    if (!current(request.attempt, signal) || !coverage) return refused('permission-required');
+    const token = coverage.beginActiveStage();
+    if (!token) return refused('allowance-exhausted');
+    const owner = coverage, controller = new AbortController();
+    let timeout = false;
+    let settle!: (value: CreativeAssignmentRefusedV1) => void;
+    const boundary = new Promise<CreativeAssignmentRefusedV1>(resolve => { settle = resolve; });
+    const abort = () => { controller.abort(); settle(refused(timeout ? 'allowance-exhausted' : 'cancelled')); };
+    activeAborters.add(abort);
+    signal.addEventListener('abort', abort, { once: true });
+    const snapshot = owner.port.getSnapshot();
+    const timer = setTimeout(() => { timeout = true; abort(); }, Math.max(1, snapshot.activeMillisecondsLimit - snapshot.activeMillisecondsSpent));
+    try {
+      if (signal.aborted) abort();
+      const result = await Promise.race([run(token, controller.signal), boundary]);
+      return current(request.attempt, controller.signal) && owner.activeStageIsCurrent(token) ? result : refused(timeout ? 'allowance-exhausted' : 'cancelled');
+    } catch { return refused('provider-unavailable'); }
+    finally { activeAborters.delete(abort); clearTimeout(timer); controller.abort(); signal.removeEventListener('abort', abort); owner.endActiveStage(token); notify(); }
+  }
+  async function send(request: CreativeAssignmentStageRequestV1, purpose: 'proposal' | 'review' | 'revision', token: object, signal: AbortSignal, frame: CreativeAssignmentFrameV1 | null = null) {
+    const held: CreativePartnerStageCaptureV1[] = [];
+    try {
+      const roles: readonly CreativePartnerProviderImageV1['role'][] = purpose === 'review' ? ['reference', 'derived'] : request.currentDraft ? ['derived'] : ['original'];
+      for (const role of roles) {
+        const image = await capture(request, role, role === 'derived' ? frame : null, signal);
+        if (image.code === 'refused') return image;
+        held.push(image);
+      }
+      const graphDigest = await digestCreativeAssignmentGraphV1(request.graph);
+      if (!graphDigest || !current(request.attempt, signal)) return refused('stale-attempt');
+      const scope = coverage?.getReview()?.scope;
+      // The operation set is the explicit submitted clause vocabulary, not an expanded catalog.
+      const operations = [...new Set(request.brief.clauses.flatMap(clause => clause.operation ? [clause.operation.kind] : []))];
+      if (!operations.length || scope) return refused('permission-required');
+      const descriptor: CreativePartnerProviderRequestV1 = {
+        version: 'creative-partner-provider-request-v1', requestId: id('request'), purpose,
+        attempt: structuredClone(request.attempt), provider: approvedRecipient!.provider, model: approvedRecipient!.model,
+        scope: structuredClone(request.scope), graphDigest: frame?.graphDigest ?? graphDigest, frameId: frame?.frameId ?? null,
+        context: structuredClone(request.brief.context), text: request.brief.originalText,
+        clauses: request.brief.clauses.map(clause => ({ clauseId: clause.clauseId, text: clause.wording })), operations,
+        images: held.map(image => structuredClone(image.part)),
+      };
+      const prepared = await prepareCreativePartnerProviderRequestV1(descriptor, held.map(image => ({ ...image.capture })), signal);
+      if (!prepared || !coverage || !current(request.attempt, signal)) return refused('stale-attempt');
+      const owner = coverage;
+      return await requestCreativePartnerProviderV1(prepared, (value, activeSignal) => options.transport({ prepared: value, coverage: owner, signal: activeSignal, activeStage: token }), signal);
+    } finally { for (const image of held) captures.delete(image.part.partId); }
+  }
+  let approvedRecipient: Readonly<{ provider: CreativePartnerProviderV1; model: string }> | null = null;
+  async function propose(request: CreativeAssignmentStageRequestV1, signal: AbortSignal, purpose: 'proposal' | 'revision') {
+    return active(request, signal, async (token, activeSignal) => {
+      const result = await send(request, purpose, token, activeSignal);
+      if (result.code !== 'proposed') return result.code === 'refused' ? stageFailure(result.reason) : refused('provider-unavailable');
+      const built: CreativeAssignmentDraftV1[] = [];
+      for (const candidate of result.proposal.candidates) {
+        const graph = options.applyOperations(request, candidate.operations, candidate.operations.map(() => id('operation')));
+        if ('code' in graph) return graph;
+        const draft = await createCreativeAssignmentDraftV1({ assignmentId: request.attempt.assignmentId, branchId: id('branch'), parentBranchId: request.attempt.parentBranchId, intentRevision: request.attempt.intentRevision, graph });
+        if (!draft || !current(request.attempt, activeSignal)) return refused('stale-attempt');
+        drafts.set(draft.branchId, { digest: draft.graphDigest, attempt: workKey(request.attempt), purpose, requestId: result.request.requestId });
+        built.push(draft);
+      }
+      return Object.freeze({ code: 'proposed' as const, drafts: Object.freeze(built) });
+    });
+  }
+  async function render(request: RenderRequest, signal: AbortSignal): Promise<CreativeAssignmentNativeResultV1> {
+    return active(request, signal, async (_token, activeSignal) => {
+      const registered = drafts.get(request.draft.branchId);
+      if (!registered || registered.digest !== request.draft.graphDigest || registered.attempt !== workKey(request.attempt)
+        || !await verifyCreativeAssignmentDraftV1(request.draft)) return refused('invalid-input');
+      if (!coverage!.beginModelAttempt(request.attempt, request.draft.branchId, { automaticRevision: registered.purpose !== 'proposal',
+        ...(registered.purpose === 'revision' ? { revisionRequestId: registered.requestId! } : {}) })) return refused('allowance-exhausted');
+      return options.localStages.render(request, activeSignal);
+    });
+  }
+  const stages = Object.freeze<CreativeAssignmentStagePortsV1>({
+    observe: (request, signal) => request.attempt.origin === 'local' ? options.localStages.observe(request, signal) : active(request, signal, (_token, stageSignal) => options.localStages.observe(request, stageSignal)),
+    interpret: (request, signal) => request.attempt.origin === 'local' ? options.localStages.interpret(request, signal) : active(request, signal, (_token, stageSignal) => (options.interpretModel ?? options.localStages.interpret)(request, stageSignal)),
+    propose: (request, signal) => request.attempt.origin === 'local' ? options.localStages.propose(request, signal) : propose(request, signal, 'proposal'),
+    render: (request, signal) => request.attempt.origin === 'local' ? options.localStages.render(request, signal) : render(request, signal),
+    evaluate: (request, signal) => request.attempt.origin === 'local' ? options.localStages.evaluate(request, signal) : active(request, signal, async (token, stageSignal) => {
+      const result = await send(request, 'review', token, stageSignal, request.frame);
+      if (!current(request.attempt, stageSignal)) return refused('cancelled');
+      return options.evaluateModel(request, result.code === 'review-response' ? { code: 'received', request: result.request, reply: result.reply } : { code: 'unavailable' }, coverage!.port.getSnapshot());
+    }),
+    dismissPreview: () => options.localStages.dismissPreview(),
+    release(attempt) { const key = workKey(attempt); for (const [branchId, draft] of drafts) if (draft.attempt === key) drafts.delete(branchId); options.localStages.release(attempt); },
+  });
+  return Object.freeze({
+    stages, coverage: port,
+    getLedger: () => coverage?.getLedger() ?? Object.freeze([]),
+    getOrigin: () => route,
+    setRoute(value: 'local' | 'model'): void { route = value; },
+    getSharingReview: () => coverage?.getReview() ? Object.freeze({ review: coverage.getReview()!, images: pendingImages.map(image => ({ ...image.capture, ...image.part })) }) : null,
+    async prepareSharing(request: CreativeAssignmentStageRequestV1, recipient: Readonly<{ provider: CreativePartnerProviderV1; model: string }>, signal: AbortSignal): Promise<CreativePartnerCoverageReviewV1 | CreativeAssignmentRefusedV1> {
+      const epoch = ++preparationEpoch;
+      abortStages();
+      const original = await capture(request, 'original', null, signal);
+      if (original.code === 'refused') return original;
+      if (epoch !== preparationEpoch || !current(request.attempt, signal)) { captures.delete(original.part.partId); return refused('cancelled'); }
+      for (const old of pendingImages) captures.delete(old.part.partId);
+      pendingImages = [original];
+      const scope: CreativePartnerSharingScopeV1 = { version: 'creative-partner-sharing-scope-v1', agreementId: agreementId ?? id('agreement'),
+        assignmentId: request.attempt.assignmentId, sessionId: request.attempt.sessionId, provider: recipient.provider, model: recipient.model,
+        sources: [structuredClone(original.part.source)], referenceDigests: [original.part.digest], allowDerived: true,
+        selectedText: [...new Set([request.brief.originalText, ...request.brief.clauses.map(clause => clause.wording)])], context: structuredClone(request.brief.context),
+        operations: [...new Set(request.brief.clauses.flatMap(clause => clause.operation ? [clause.operation.kind] : []))], maxImageBytes: 1_048_576, maxImageEdge: 1024 };
+      const review = coverage ? coverage.prepareScope(scope) : (coverage = createCreativePartnerCoverageV1(scope, { ...options.host, imageIsCurrentAndCovered: capturedCurrent }))?.getReview() ?? null;
+      if (!review) return refused('invalid-input');
+      agreementId = scope.agreementId; notify(); return review;
+    },
+    approveSharing(token: object): boolean {
+      const review = coverage?.getReview();
+      if (!review || !pendingImages.every(image => safe(image.isCurrent)) || !coverage!.approve(token)) return false;
+      approvedRecipient = { provider: review.scope.provider, model: review.scope.model };
+      for (const image of pendingImages) captures.delete(image.part.partId); pendingImages = []; notify(); return true;
+    },
+    cancelSharing(): void { preparationEpoch++; coverage?.cancelScopeReview(); for (const image of pendingImages) captures.delete(image.part.partId); pendingImages = []; notify(); },
+    proposeRevision: (request: CreativeAssignmentStageRequestV1, signal: AbortSignal) => propose(request, signal, 'revision'),
+    async renderRevision(request: RenderRequest, signal: AbortSignal): Promise<CreativeAssignmentNativeResultV1> {
+      if (request.attempt.origin !== 'model' || drafts.has(request.draft.branchId) || !await verifyCreativeAssignmentDraftV1(request.draft)) return refused('invalid-input');
+      drafts.set(request.draft.branchId, { digest: request.draft.graphDigest, attempt: workKey(request.attempt), purpose: 'deterministic-revision', requestId: null });
+      return render(request, signal);
+    },
+    dispose(): void { disposed = true; abortStages(); preparationEpoch++; coverage?.close(); pendingImages = []; captures.clear(); drafts.clear(); notify(); },
+  });
+}
