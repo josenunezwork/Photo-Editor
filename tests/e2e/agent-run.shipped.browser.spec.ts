@@ -2,6 +2,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import { join, sep } from 'node:path';
 
 import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test';
+import { inspectLibraryProjectBriefGoalBlockV1 } from '@/lib/automation/agent/brief/agentBriefProjectCompiler';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { AGENT_PLAN_LOCAL_PREVIEW_CONSENT_COPY } from '@/ui/automation/agentRun/workspace/copy';
 import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
@@ -625,17 +626,17 @@ function watchForeignTraffic(page: Page): { foreign: () => readonly string[]; co
  * inside the page from a throwaway 2D canvas — decode-side IO only — because a
  * drag payload cannot be delivered to the page any other way from a test.
  */
-async function dropShippedPngs(page: Page, target: Locator, names: readonly string[]): Promise<void> {
-  const dataTransfer = await page.evaluateHandle(async (fileNames: string[]) => {
+async function dropShippedPngs(page: Page, target: Locator, names: readonly string[], edge = 16): Promise<void> {
+  const dataTransfer = await page.evaluateHandle(async ({ fileNames, size }: { fileNames: string[]; size: number }) => {
     const transfer = new DataTransfer();
     for (let index = 0; index < fileNames.length; index += 1) {
       const canvas = document.createElement('canvas');
-      canvas.width = 16;
-      canvas.height = 16;
+      canvas.width = size;
+      canvas.height = size;
       const context = canvas.getContext('2d');
       if (context) {
         context.fillStyle = `hsl(${((index * 71) % 360).toString()}, 70%, 50%)`;
-        context.fillRect(0, 0, 16, 16);
+        context.fillRect(0, 0, size, size);
       }
       const blob = await new Promise<Blob | null>((resolve) => {
         canvas.toBlob((result) => resolve(result), 'image/png');
@@ -643,7 +644,7 @@ async function dropShippedPngs(page: Page, target: Locator, names: readonly stri
       if (blob) transfer.items.add(new File([blob], fileNames[index], { type: 'image/png' }));
     }
     return transfer;
-  }, names as string[]);
+  }, { fileNames: names as string[], size: edge });
   await target.dispatchEvent('dragover', { dataTransfer });
   await target.dispatchEvent('drop', { dataTransfer });
   await dataTransfer.dispose();
@@ -652,6 +653,13 @@ async function dropShippedPngs(page: Page, target: Locator, names: readonly stri
 async function openShippedProjectDetail(page: Page, projectId: string): Promise<Locator> {
   const detail = page.locator(`[data-project-detail="${projectId}"]`);
   if ((await detail.count()) === 0 || !(await detail.isVisible())) {
+    // Returning from the editor re-enters the hub on the detail it left, so the
+    // card grid is not on screen at all. Leave any other project's detail
+    // first, then take the card route.
+    const back = page.locator('[data-project-detail-back="true"]');
+    if (await back.isVisible()) {
+      await back.click();
+    }
     await page.getByRole('button', { exact: true, name: 'Projects' }).click();
     const section = page.locator('[data-hub-section="projects"]');
     await expect(section).toBeVisible();
@@ -1004,5 +1012,491 @@ test('ships the global Jobs launcher, its empty inbox, and a keyboard-safe close
 
   expect(traffic.companion()).toEqual([]);
   expect(traffic.foreign()).toEqual([]);
+  errors.assertClean();
+});
+
+/* ========================================================================== *
+ * R75 — Standing Brief and a real job's pause/resume/stop/return, on the
+ * artifact a static-host user receives
+ *
+ * The R57 matrix left two CP3 §12 rows still unproven here even after its own
+ * six cases landed:
+ *
+ *  - **Standing Brief.** R57 added no case for it on either artifact; the dev
+ *    server got its first one in `standing-brief.agent-run.browser.spec.ts`.
+ *    The row's required parity is persistence, deletion, disclosure and
+ *    membership, and all four are driven below through displayed UI.
+ *  - **Jobs pause / stop / return.** R57's Jobs cases own the launcher, the
+ *    empty inbox and the deep link; the row's *control* half — pause, resume,
+ *    stop, and returning to the workspace with the job's state truthfully
+ *    shown — was dev-only, and dev proves it on SEEDED records injected
+ *    through `/src/**`. No built artifact can be seeded that way, so the case
+ *    below drives a REAL queued batch with real dropped photos and takes the
+ *    controls the product actually offers for the state that job is really in.
+ *
+ * Same instrument rules as the rest of this file: real UI interaction, the
+ * unconditional `window.gimpshopAutomation` bridge, DOM assertions and request
+ * observation; no `/src/**` module is ever evaluated by the shipped page. The
+ * one source import this section adds is the product's own goal-block
+ * compiler, evaluated in the Playwright RUNNER so the expected brief block is
+ * compiled rather than re-typed — a change to the block format then fails as a
+ * compiler change, never as a stale sentence in a test.
+ * ========================================================================== */
+
+const SHIPPED_BRIEF_PROJECT = 'Shipped Standing Brief';
+const SHIPPED_BRIEF_OBJECTIVE = 'Warm evening light across the whole set';
+const SHIPPED_BRIEF_KEEP = ['Skin tones stay natural', 'Sky detail stays visible'];
+const SHIPPED_BRIEF_CONSTRAINTS = ['Highlights stay recoverable'];
+const SHIPPED_BRIEF_SUCCESS = ['Every photo reads as one evening set'];
+
+type ShippedBriefField = 'objective' | 'keep' | 'avoid' | 'successChecks';
+
+/** The exact goal block the shipped product will compile from the four fields. */
+function shippedBriefGoalBlock(): string {
+  const inspection = inspectLibraryProjectBriefGoalBlockV1(
+    SHIPPED_BRIEF_PROJECT,
+    {
+      avoid: SHIPPED_BRIEF_CONSTRAINTS,
+      keep: SHIPPED_BRIEF_KEEP,
+      objective: SHIPPED_BRIEF_OBJECTIVE,
+      successChecks: SHIPPED_BRIEF_SUCCESS,
+      updatedAt: 0,
+    },
+    [],
+  );
+  if (!inspection.ok) {
+    throw new Error(
+      `The fixture brief is not publishable by the product compiler: ${inspection.code}`,
+    );
+  }
+  return inspection.text;
+}
+
+/**
+ * A reload can land on the recovery prompt when the previous tab was dirty.
+ * It is an ordinary Radix dialog, so everything behind it goes `aria-hidden`
+ * and the hub's own controls resolve to empty accessible names. Answer it the
+ * way eight legacy specs already do, and only when it is actually there.
+ */
+async function dismissShippedRecoveryPrompt(page: Page): Promise<void> {
+  const restore = page.getByRole('dialog', { name: 'Restore previous tabs?' });
+  if (await restore.isVisible()) {
+    await restore.getByRole('button', { name: 'Discard' }).click();
+    await expect(restore).toHaveCount(0);
+  }
+}
+
+/** Idempotent: the standing-brief disclosure is a toggle, never click it blindly. */
+async function openShippedBriefEditor(detail: Locator): Promise<Locator> {
+  const toggle = detail.locator('[data-project-brief-toggle="true"]');
+  await expect(toggle).toBeVisible();
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') {
+    await toggle.click();
+  }
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  // The editor arrives with its own lazy chunk in a built artifact.
+  const editor = detail.locator('[data-project-brief-editor="true"]');
+  await expect(editor).toBeVisible({ timeout: 30_000 });
+  return editor;
+}
+
+function shippedBriefField(editor: Locator, key: ShippedBriefField): Locator {
+  return editor.locator(`[data-project-brief-field="${key}"]`);
+}
+
+async function fillShippedBrief(editor: Locator): Promise<void> {
+  await shippedBriefField(editor, 'objective').fill(SHIPPED_BRIEF_OBJECTIVE);
+  await shippedBriefField(editor, 'keep').fill(SHIPPED_BRIEF_KEEP.join('\n'));
+  await shippedBriefField(editor, 'avoid').fill(SHIPPED_BRIEF_CONSTRAINTS.join('\n'));
+  await shippedBriefField(editor, 'successChecks').fill(SHIPPED_BRIEF_SUCCESS.join('\n'));
+  // Blur the last field so the editor's own `onBlur` flush runs: the debounced
+  // save is a timer, and the reload assertion below must not race it.
+  await editor.locator('[data-project-brief-publish="true"]').focus();
+}
+
+test('ships the Standing Brief handoff: a member document reveals the compiled goal in the legacy workspace, and the brief persists then clears', async ({
+  page,
+}) => {
+  // CP3 §12 row "Standing Brief": persistence, deletion, disclosure and
+  // membership, on the standalone artifact for the first time.
+  test.setTimeout(180_000);
+  expectMergedArtifact();
+  const errors = collectBrowserErrors(page);
+  const traffic = watchForeignTraffic(page);
+
+  await openShippedEditor(page);
+  const project = await createShippedProject(page, SHIPPED_BRIEF_PROJECT);
+  const detail = await openShippedProjectDetail(page, project.id);
+  await dropShippedPngs(page, detail, ['brief-source.png']);
+  await expect(detail.locator('[data-project-doc-tile]')).toHaveCount(1);
+
+  // Membership is established the way a person establishes it: by opening one
+  // of THIS project's documents, which is what registers the hub open link the
+  // handoff reads. Scope to the tile — the detail header's own "Open AI and
+  // automation for this project" control also starts with "Open ".
+  await detail
+    .locator('[data-project-doc-tile]')
+    .first()
+    .getByRole('button', { name: /^Open / })
+    .click();
+  await expect(page.locator('.app-chrome')).toHaveAttribute('data-hub-open', 'false');
+  await expect
+    .poll(async () => (await shippedStatus(page)).document !== null, { timeout: 30_000 })
+    .toBe(true);
+  const beforeHandoff = await shippedStatus(page);
+
+  await page.getByRole('button', { name: 'Back to the Project Hub' }).click();
+  const hubDetail = await openShippedProjectDetail(page, project.id);
+  const editor = await openShippedBriefEditor(hubDetail);
+
+  // Disclosure: the consent sentence is displayed, and the publish control is
+  // described by that exact element rather than by an unlabelled tooltip.
+  const consent = editor.locator('#project-brief-consent-copy');
+  await expect(consent).toBeVisible();
+  expect((await consent.innerText()).trim().length).toBeGreaterThan(0);
+  const publish = editor.locator('[data-project-brief-publish="true"]');
+  await expect(publish).toHaveAttribute('aria-describedby', 'project-brief-consent-copy');
+
+  await fillShippedBrief(editor);
+  await expect(publish).toHaveAttribute('aria-disabled', 'false');
+  await publish.click();
+
+  // The handoff opened the LEGACY workspace with the compiled brief drafted,
+  // and started nothing: no history entry, no document revision.
+  await expect(page.locator('.app-chrome')).toHaveAttribute('data-hub-open', 'false');
+  const workspace = agentRunWorkspace(page);
+  await expect(workspace).toBeVisible();
+  await expect(workspace.getByLabel('Agent Run goal')).toHaveValue(shippedBriefGoalBlock());
+  // Membership from the other side: the compiled block names its own project.
+  expect(shippedBriefGoalBlock()).toContain(SHIPPED_BRIEF_PROJECT);
+  const afterHandoff = await shippedStatus(page);
+  expect(afterHandoff.history).toEqual(beforeHandoff.history);
+  expect(afterHandoff.document?.revision).toBe(beforeHandoff.document?.revision);
+
+  // Persistence: a full reload of the built artifact, then back through the
+  // public hub route.
+  await page.reload();
+  await dismissShippedRecoveryPrompt(page);
+  await expect(page.locator('#project-hub')).toBeVisible({ timeout: 30_000 });
+  const reloadedDetail = await openShippedProjectDetail(page, project.id);
+  await expect(
+    reloadedDetail.locator('[data-project-brief-toggle="true"]'),
+  ).toContainText('Brief set');
+  const reloadedEditor = await openShippedBriefEditor(reloadedDetail);
+  await expect(shippedBriefField(reloadedEditor, 'objective')).toHaveValue(SHIPPED_BRIEF_OBJECTIVE);
+  await expect(shippedBriefField(reloadedEditor, 'keep')).toHaveValue(SHIPPED_BRIEF_KEEP.join('\n'));
+  await expect(shippedBriefField(reloadedEditor, 'avoid')).toHaveValue(SHIPPED_BRIEF_CONSTRAINTS.join('\n'));
+  await expect(shippedBriefField(reloadedEditor, 'successChecks')).toHaveValue(SHIPPED_BRIEF_SUCCESS.join('\n'));
+
+  // Deletion: Clear Brief empties the visible fields and the durable record.
+  await reloadedEditor.locator('[data-project-brief-clear="true"]').click();
+  await expect(reloadedEditor.locator('[data-project-brief-notice]')).toBeVisible();
+  for (const key of ['objective', 'keep', 'avoid', 'successChecks'] as const) {
+    await expect(shippedBriefField(reloadedEditor, key)).toHaveValue('');
+  }
+
+  await page.reload();
+  await dismissShippedRecoveryPrompt(page);
+  await expect(page.locator('#project-hub')).toBeVisible({ timeout: 30_000 });
+  const clearedDetail = await openShippedProjectDetail(page, project.id);
+  await expect(
+    clearedDetail.locator('[data-project-brief-toggle="true"]'),
+  ).toContainText('Not set');
+  const clearedEditor = await openShippedBriefEditor(clearedDetail);
+  await expect(shippedBriefField(clearedEditor, 'objective')).toHaveValue('');
+
+  expect(traffic.companion(), 'the shipped artifact has no companion route').toEqual([]);
+  errors.assertClean();
+});
+
+test('states the honest inbox position instead of revealing a standing brief to a non-member document', async ({
+  page,
+}) => {
+  // Membership, negatively: with a live document on screen the handoff COULD
+  // take the surface, so a handoff that ignored project membership would
+  // visibly reveal the goal here.
+  test.setTimeout(180_000);
+  expectMergedArtifact();
+  const errors = collectBrowserErrors(page);
+
+  await openShippedEditor(page);
+  const bystander = await createShippedProject(page, 'Shipped Standing Brief Bystander');
+  const bystanderDetail = await openShippedProjectDetail(page, bystander.id);
+  await dropShippedPngs(page, bystanderDetail, ['bystander-source.png']);
+  await expect(bystanderDetail.locator('[data-project-doc-tile]')).toHaveCount(1);
+  await bystanderDetail
+    .locator('[data-project-doc-tile]')
+    .first()
+    .getByRole('button', { name: /^Open / })
+    .click();
+  await expect(page.locator('.app-chrome')).toHaveAttribute('data-hub-open', 'false');
+  await expect
+    .poll(async () => (await shippedStatus(page)).document !== null, { timeout: 30_000 })
+    .toBe(true);
+  await page.getByRole('button', { name: 'Back to the Project Hub' }).click();
+
+  const project = await createShippedProject(page, SHIPPED_BRIEF_PROJECT);
+  const detail = await openShippedProjectDetail(page, project.id);
+  const editor = await openShippedBriefEditor(detail);
+  await fillShippedBrief(editor);
+
+  const publish = editor.locator('[data-project-brief-publish="true"]');
+  await publish.click();
+
+  // The open document is not a member of this project, so the goal is NOT
+  // revealed: the hub keeps the surface and the legacy workspace never takes it.
+  await expect(editor.locator('[data-project-brief-notice="success"]')).toBeVisible();
+  await expect(page.locator('.app-chrome')).toHaveAttribute('data-hub-open', 'true');
+  await expect(agentRunWorkspace(page)).toHaveCount(0);
+
+  // A second copy cannot overwrite the waiting one. The honest answer is a
+  // queue position, and it still starts nothing.
+  await publish.click();
+  const queued = editor.locator('[data-project-brief-notice="neutral"]');
+  await expect(queued).toBeVisible();
+  await expect(queued).toContainText('1');
+  await expect(page.locator('.app-chrome')).toHaveAttribute('data-hub-open', 'true');
+  await expect(agentRunWorkspace(page)).toHaveCount(0);
+  errors.assertClean();
+});
+
+/** The status words a Jobs row displays; used to record what this case observed. */
+const SHIPPED_JOB_STATUS_WORDS =
+  /(Queued|Running|Paused|Succeeded|Failed|Cancelled|Interrupted)/u;
+
+async function shippedJobStatus(row: Locator): Promise<string> {
+  // A row that is between two sections for one frame is not an error; returning
+  // a word keeps `expect.poll` retrying, where a thrown `innerText` would not.
+  if ((await row.count()) !== 1) return 'absent';
+  return SHIPPED_JOB_STATUS_WORDS.exec(await row.innerText())?.[1] ?? 'unknown';
+}
+
+/**
+ * Records every status the row displays while `ready` is still false, so a red
+ * run reports the state the job actually reached instead of a bare timeout,
+ * and so the case can prove afterwards that it acted on a LIVE job.
+ */
+async function pollShippedJobRow(
+  row: Locator,
+  observed: string[],
+  ready: () => Promise<boolean>,
+  message: string,
+  timeout = 90_000,
+): Promise<void> {
+  await expect
+    .poll(
+      async () => {
+        const status = await shippedJobStatus(row);
+        if (observed.at(-1) !== status) observed.push(status);
+        return ready();
+      },
+      { intervals: [150, 250, 500], message, timeout },
+    )
+    .toBe(true);
+}
+
+/**
+ * Pauses the batch and waits for the paused boundary the product promises.
+ *
+ * The row's own "Pause request recorded." acknowledgement is deliberately NOT
+ * asserted: it is a transient sentence held in the row's component state, and
+ * a queued job settles into Paused in the same mutation and remounts under
+ * Saved, which takes the sentence with it. A retrying matcher cannot sample a
+ * transient sentence (e2e-discipline §Canvas Reply trap 3), so this waits on
+ * the durable outcome instead.
+ */
+async function pauseShippedBatch(row: Locator, observed: string[]): Promise<Locator> {
+  const pause = row.getByRole('button', { name: /^Pause( After Current Target)?$/u });
+  await pollShippedJobRow(
+    row,
+    observed,
+    async () => (await pause.count()) === 1 && (await pause.isEnabled()),
+    'The live batch never offered a pause control.',
+  );
+  await pause.click();
+  const resume = row.getByRole('button', { exact: true, name: 'Resume' });
+  await pollShippedJobRow(
+    row,
+    observed,
+    async () => (await resume.count()) === 1 && (await resume.isVisible()),
+    'The paused batch never offered Resume.',
+  );
+  return resume;
+}
+
+/**
+ * Foreign-origin traffic, scheme-aware. `watchForeignTraffic` above counts any
+ * request whose origin differs from the artifact's, and a batch export creates
+ * `blob:` download requests of its own — those have no origin and are not
+ * egress. This variant is used by the batch-control case for that reason and
+ * keeps the companion check identical.
+ */
+function watchShippedRemoteTraffic(page: Page): { foreign: () => readonly string[]; companion: () => readonly string[] } {
+  const origin = new URL(test.info().project.use.baseURL as string).origin;
+  const foreign: string[] = [];
+  const companion: string[] = [];
+  page.on('request', (request) => {
+    const url = request.url();
+    if (url.includes('/__gimpshop/local-ai/')) companion.push(url);
+    if (!/^https?:/u.test(url)) return;
+    if (new URL(url).origin !== origin) foreign.push(url);
+  });
+  return { companion: () => companion, foreign: () => foreign };
+}
+
+test('ships pause, resume and stop for a real Batch Treatment, and returns to the workspace with the job state truthfully shown', async ({
+  page,
+}) => {
+  // CP3 §12 row "Jobs launcher / review inbox", control half. The dev cases for
+  // this journey drive SEEDED job records injected through `/src/**`, which a
+  // built artifact cannot do, so this case queues a REAL batch over real
+  // dropped photos and takes the controls the product offers for the state
+  // that job is genuinely in. Enough targets are queued that the batch is
+  // still live throughout; the recorded status timeline is the evidence.
+  test.setTimeout(300_000);
+  expectMergedArtifact();
+  const errors = collectBrowserErrors(page);
+  const traffic = watchShippedRemoteTraffic(page);
+
+  await openShippedEditor(page);
+  const project = await createShippedProject(page, 'Shipped Batch Controls');
+  const detail = await openShippedProjectDetail(page, project.id);
+  const photos = Array.from({ length: 20 }, (_, index) => `control-${(index + 1).toString()}.png`);
+  // Twenty 512 px sources rather than the 16 px stamps the other cases use. The
+  // batch has to still be live while a person works the controls, and the
+  // runway is bought with TARGET COUNT rather than target size on purpose: each
+  // target's work blocks the page's main thread, and a 1024 px source froze the
+  // inbox past the config's 15 s expect budget between clicks (measured). More,
+  // smaller targets keep the same runway with responsive controls. Nothing
+  // else about the ingest path differs.
+  await dropShippedPngs(page, detail, photos, 512);
+  await expect(detail.locator('[data-project-doc-tile]')).toHaveCount(photos.length);
+
+  const planner = await openAutomateProject(page, detail);
+  await planner.getByRole('button', { name: 'Use a Recipe Instead' }).click();
+  await planner.locator('#project-automation-recipe').selectOption('product-cleanup-white-bg');
+  const queue = planner.getByRole('button', { name: 'Queue Automation' });
+  await expect(queue).toBeEnabled();
+  await queue.click();
+  await expect(planner.getByRole('heading', { name: 'Batch Treatment Submitted' })).toBeVisible({ timeout: 60_000 });
+
+  await planner.getByRole('button', { name: 'View Jobs' }).click();
+  const jobs = page.getByRole('dialog', { name: 'Automation Jobs' });
+  await expect(jobs).toBeVisible();
+  const row = jobs.locator('[data-automation-job]').filter({ hasText: 'Product Cleanup White BG' });
+  await expect(row).toBeVisible({ timeout: 60_000 });
+  await expect(row).toContainText('Project: Shipped Batch Controls');
+  await expect(row.getByRole('progressbar')).toHaveAccessibleName(
+    new RegExp(`^\\d+ of ${photos.length.toString()} targets completed$`, 'u'),
+  );
+
+  const observed: string[] = [];
+  const cancel = row.getByRole('button', { exact: true, name: 'Cancel' });
+  const confirm = page.getByRole('alertdialog');
+  // A target's work runs on the page's main thread, so a control taken while
+  // the batch is live is answered a target-boundary later, not a frame later.
+  // These budgets are for that wait alone; every assertion below is still an
+  // assertion about what the product does, not a relaxed one.
+  const live = { timeout: 60_000 };
+
+  // ── Running ─────────────────────────────────────────────────────────────
+  // The controls this case takes are the ones a person sees on a job that is
+  // genuinely running, so the row is first held to that state by name.
+  await pollShippedJobRow(
+    row,
+    observed,
+    async () => (await shippedJobStatus(row)) === 'Running',
+    'The queued batch never started running.',
+  );
+  await expect(
+    row.getByRole('button', { exact: true, name: 'Pause After Current Target' }),
+  ).toBeEnabled(live);
+  await expect(cancel).toBeEnabled(live);
+
+  // ── Pause ───────────────────────────────────────────────────────────────
+  const resume = await pauseShippedBatch(row, observed);
+  expect(observed, `observed job statuses: ${observed.join(' → ')}`).toContain('Running');
+  expect(observed, `observed job statuses: ${observed.join(' → ')}`).toContain('Paused');
+  expect(
+    observed,
+    `this case must act on a live job; observed: ${observed.join(' → ')}`,
+  ).not.toContain('Succeeded');
+  // The pause settles at a completed target boundary, which is what makes a
+  // resume defensible; the row says so in the product's own words.
+  await expect(row).toContainText('Resume continues only the remaining targets.', live);
+
+  // ── Stop, refused ───────────────────────────────────────────────────────
+  // Taken at the paused boundary, where the runner is idle and the product's
+  // own "terminally cancelled" contract applies. A cancel requested mid-target
+  // is only a REQUEST honoured at the next boundary, and it queues behind the
+  // runner's own IndexedDB transactions — measured at 14.1 s on an eight-target
+  // 1024 px batch, by which time the runner had passed its own last boundary
+  // and settled Succeeded — so a short batch can outrun its own cancel. That
+  // latency is reported as a finding rather than asserted here.
+  await cancel.click();
+  await expect(confirm).toBeVisible(live);
+  await expect(confirm).toHaveAccessibleName('Cancel Paused Batch?');
+  await expect(confirm).toContainText(
+    'The remaining targets will not start. This saved batch will be terminally cancelled.'
+    + ' Prior browser download requests cannot be retracted. Confirm any requested files were saved.',
+  );
+  // The keep control holds focus, so a stray Enter keeps the batch.
+  const keepPaused = confirm.getByRole('button', { exact: true, name: 'Keep Paused' });
+  await expect(keepPaused).toBeFocused();
+  await keepPaused.click();
+  await expect(confirm).toHaveCount(0, live);
+  await expect(row).not.toContainText('Cancelled');
+  await expect(resume).toBeVisible();
+
+  // ── Resume ──────────────────────────────────────────────────────────────
+  await resume.click();
+  await pollShippedJobRow(
+    row,
+    observed,
+    async () => (await resume.count()) === 0,
+    'Resume did not return the batch to the live sections.',
+  );
+  await expect(row).toContainText(/Queued|Running/u, live);
+
+  // ── Stop ────────────────────────────────────────────────────────────────
+  await pauseShippedBatch(row, observed);
+  await cancel.click();
+  await expect(confirm).toBeVisible(live);
+  await expect(confirm).toHaveAccessibleName('Cancel Paused Batch?');
+  await expect(confirm.getByRole('button', { exact: true, name: 'Keep Paused' })).toBeFocused();
+  await confirm.getByRole('button', { exact: true, name: 'Cancel Batch' }).click();
+  await expect(confirm).toHaveCount(0, live);
+  await pollShippedJobRow(
+    row,
+    observed,
+    async () => (await shippedJobStatus(row)) === 'Cancelled',
+    'The stopped batch never settled as Cancelled.',
+    60_000,
+  );
+
+  // ── Return ──────────────────────────────────────────────────────────────
+  // Escape hands the planner back; the planner's own close returns to the
+  // project it was opened from; and the global launcher shows the same job in
+  // the same terminal state it really has. (The inbox header's own Close
+  // control is a known defect on this deep link — R74 — so the return is taken
+  // with Escape, exactly as the R57 cases above do.)
+  await page.keyboard.press('Escape');
+  await expect(jobs).toHaveCount(0);
+  await expect(planner.getByRole('heading', { name: 'Batch Treatment Submitted' })).toBeVisible();
+  await planner.getByRole('button', { name: 'Close project automation' }).click();
+  await expect(planner).toHaveCount(0);
+  await expect(page.locator(`[data-project-detail="${project.id}"]`)).toBeVisible();
+
+  const launcher = page.locator('[data-automation-jobs-launcher="true"]');
+  await expect(launcher).toBeVisible({ timeout: 30_000 });
+  await launcher.click();
+  await expect(jobs).toBeVisible();
+  const returned = jobs.locator('[data-automation-job]').filter({ hasText: 'Product Cleanup White BG' });
+  await expect(returned).toBeVisible();
+  await expect(returned).toContainText('Cancelled');
+  await expect(returned.getByRole('button', { exact: true, name: 'Resume' })).toHaveCount(0);
+
+  expect(traffic.companion(), 'the shipped artifact has no companion route').toEqual([]);
+  expect(traffic.foreign(), 'a local batch may not leave this origin').toEqual([]);
   errors.assertClean();
 });

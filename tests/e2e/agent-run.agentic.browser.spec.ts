@@ -1,5 +1,6 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { PNG } from 'pngjs';
+import { inspectLibraryProjectBriefGoalBlockV1 } from '@/lib/automation/agent/brief/agentBriefProjectCompiler';
 import { CREATIVE_PARTNER_SHARING_COPY } from '@/ui/automation/agentRun/creative/partner/creativePartnerSharingCopy';
 import { CREATIVE_PARTNER_PROPOSAL_TOOL_V1, CREATIVE_PARTNER_REVIEW_TOOL_V1 } from '@/lib/automation/agent/creativePartner/providerPrompt';
 import { join } from 'node:path';
@@ -1047,17 +1048,17 @@ async function createAgenticProject(page: Page, name: string): Promise<AgenticLi
   }, name);
 }
 
-async function dropAgenticPngs(page: Page, target: Locator, names: readonly string[]): Promise<void> {
-  const dataTransfer = await page.evaluateHandle(async (fileNames: string[]) => {
+async function dropAgenticPngs(page: Page, target: Locator, names: readonly string[], edge = 16): Promise<void> {
+  const dataTransfer = await page.evaluateHandle(async ({ fileNames, size }: { fileNames: string[]; size: number }) => {
     const transfer = new DataTransfer();
     for (let index = 0; index < fileNames.length; index += 1) {
       const canvas = document.createElement('canvas');
-      canvas.width = 16;
-      canvas.height = 16;
+      canvas.width = size;
+      canvas.height = size;
       const context = canvas.getContext('2d');
       if (context) {
         context.fillStyle = `hsl(${((index * 71) % 360).toString()}, 70%, 50%)`;
-        context.fillRect(0, 0, 16, 16);
+        context.fillRect(0, 0, size, size);
       }
       const blob = await new Promise<Blob | null>((resolve) => {
         canvas.toBlob((result) => resolve(result), 'image/png');
@@ -1065,7 +1066,7 @@ async function dropAgenticPngs(page: Page, target: Locator, names: readonly stri
       if (blob) transfer.items.add(new File([blob], fileNames[index], { type: 'image/png' }));
     }
     return transfer;
-  }, names as string[]);
+  }, { fileNames: names as string[], size: edge });
   await target.dispatchEvent('dragover', { dataTransfer });
   await target.dispatchEvent('drop', { dataTransfer });
   await dataTransfer.dispose();
@@ -1074,6 +1075,13 @@ async function dropAgenticPngs(page: Page, target: Locator, names: readonly stri
 async function openAgenticProjectDetail(page: Page, projectId: string): Promise<Locator> {
   const detail = page.locator(`[data-project-detail="${projectId}"]`);
   if ((await detail.count()) === 0 || !(await detail.isVisible())) {
+    // Returning from the editor re-enters the hub on the detail it left, so the
+    // card grid is not on screen at all. Leave any other project's detail
+    // first, then take the card route.
+    const back = page.locator('[data-project-detail-back="true"]');
+    if (await back.isVisible()) {
+      await back.click();
+    }
     await page.getByRole('button', { exact: true, name: 'Projects' }).click();
     const section = page.locator('[data-hub-section="projects"]');
     await expect(section).toBeVisible();
@@ -1518,4 +1526,447 @@ test('CP18 agentic Ask: a cancelled revised review is re-raised by Continue and 
   const evidencePath = testInfo.outputPath('cp-cancel-continue-send.json');
   await writeFile(evidencePath, JSON.stringify({ original: f.original, prompts: f.prompts }, null, 2));
   await testInfo.attach('cp-cancel-continue-send', { path: evidencePath, contentType: 'application/json' });
+});
+
+/* ========================================================================== *
+ * R75 — Standing Brief and a real job's pause/resume/stop/return, on the
+ * ADR 0046 agentic artifact
+ *
+ * R57's six cases left two CP3 §12 rows still unproven on this artifact: the
+ * Standing Brief row, which had no case on ANY artifact until the dev suite
+ * got one, and the control half of the Jobs row — pause, resume, stop, and
+ * returning to the workspace with the job's state truthfully shown — which
+ * dev proves only on SEEDED records injected through `/src/**`.
+ *
+ * This is the artifact where a provider origin is actually reachable, so each
+ * case additionally proves the journey never reaches `api.openai.com` or
+ * `generativelanguage.googleapis.com`: a standing brief is copied into a goal
+ * composer and a Batch Treatment runs locally, and neither is a provider
+ * conversation. Every provider request is intercepted and recorded rather than
+ * allowed, so a regression is a refused dispatch, never real egress.
+ *
+ * The one source import this section adds is the product's own goal-block
+ * compiler, evaluated in the Playwright RUNNER so the expected brief block is
+ * compiled rather than re-typed. No `/src/**` module is evaluated by the page.
+ * ========================================================================== */
+
+const AGENTIC_BRIEF_PROJECT = 'Agentic Standing Brief';
+const AGENTIC_BRIEF_OBJECTIVE = 'Warm evening light across the whole set';
+const AGENTIC_BRIEF_KEEP = ['Skin tones stay natural', 'Sky detail stays visible'];
+const AGENTIC_BRIEF_CONSTRAINTS = ['Highlights stay recoverable'];
+const AGENTIC_BRIEF_SUCCESS = ['Every photo reads as one evening set'];
+
+type AgenticBriefField = 'objective' | 'keep' | 'avoid' | 'successChecks';
+
+function agenticBriefGoalBlock(): string {
+  const inspection = inspectLibraryProjectBriefGoalBlockV1(
+    AGENTIC_BRIEF_PROJECT,
+    {
+      avoid: AGENTIC_BRIEF_CONSTRAINTS,
+      keep: AGENTIC_BRIEF_KEEP,
+      objective: AGENTIC_BRIEF_OBJECTIVE,
+      successChecks: AGENTIC_BRIEF_SUCCESS,
+      updatedAt: 0,
+    },
+    [],
+  );
+  if (!inspection.ok) {
+    throw new Error(
+      `The fixture brief is not publishable by the product compiler: ${inspection.code}`,
+    );
+  }
+  return inspection.text;
+}
+
+/**
+ * A reload can land on the recovery prompt when the previous tab was dirty. It
+ * is an ordinary Radix dialog, so everything behind it goes `aria-hidden` and
+ * the hub's own controls resolve to empty accessible names.
+ */
+async function dismissAgenticRecoveryPrompt(page: Page): Promise<void> {
+  const restore = page.getByRole('dialog', { name: 'Restore previous tabs?' });
+  if (await restore.isVisible()) {
+    await restore.getByRole('button', { name: 'Discard' }).click();
+    await expect(restore).toHaveCount(0);
+  }
+}
+
+/** Idempotent: the standing-brief disclosure is a toggle, never click it blindly. */
+async function openAgenticBriefEditor(detail: Locator): Promise<Locator> {
+  const toggle = detail.locator('[data-project-brief-toggle="true"]');
+  await expect(toggle).toBeVisible();
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') {
+    await toggle.click();
+  }
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  const editor = detail.locator('[data-project-brief-editor="true"]');
+  await expect(editor).toBeVisible({ timeout: 30_000 });
+  return editor;
+}
+
+function agenticBriefField(editor: Locator, key: AgenticBriefField): Locator {
+  return editor.locator(`[data-project-brief-field="${key}"]`);
+}
+
+async function fillAgenticBrief(editor: Locator): Promise<void> {
+  await agenticBriefField(editor, 'objective').fill(AGENTIC_BRIEF_OBJECTIVE);
+  await agenticBriefField(editor, 'keep').fill(AGENTIC_BRIEF_KEEP.join('\n'));
+  await agenticBriefField(editor, 'avoid').fill(AGENTIC_BRIEF_CONSTRAINTS.join('\n'));
+  await agenticBriefField(editor, 'successChecks').fill(AGENTIC_BRIEF_SUCCESS.join('\n'));
+  // Blur the last field so the editor's own `onBlur` flush runs before reload.
+  await editor.locator('[data-project-brief-publish="true"]').focus();
+}
+
+test('CP3 §12 Standing Brief in the agentic artifact: a member document reveals the compiled goal, the brief persists and clears, and no provider is contacted', async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  const errors = collectBrowserErrors(page);
+  const provider = await recordAndBlockProviderTraffic(page);
+
+  await openAgenticEditor(page);
+  const project = await createAgenticProject(page, AGENTIC_BRIEF_PROJECT);
+  const detail = await openAgenticProjectDetail(page, project.id);
+  await dropAgenticPngs(page, detail, ['brief-source.png']);
+  await expect(detail.locator('[data-project-doc-tile]')).toHaveCount(1);
+
+  // Membership is established the way a person establishes it: by opening one
+  // of THIS project's documents. Scope to the tile — the detail header's own
+  // "Open AI and automation for this project" control also starts with "Open ".
+  await detail
+    .locator('[data-project-doc-tile]')
+    .first()
+    .getByRole('button', { name: /^Open / })
+    .click();
+  await expect(page.locator('.app-chrome')).toHaveAttribute('data-hub-open', 'false');
+  await expect
+    .poll(async () => (await agenticStatus(page)).document !== null, { timeout: 30_000 })
+    .toBe(true);
+  const beforeHandoff = await agenticStatus(page);
+
+  await page.getByRole('button', { name: 'Back to the Project Hub' }).click();
+  const hubDetail = await openAgenticProjectDetail(page, project.id);
+  const editor = await openAgenticBriefEditor(hubDetail);
+
+  // Disclosure: the consent sentence is displayed and the publish control is
+  // described by that exact element.
+  const consent = editor.locator('#project-brief-consent-copy');
+  await expect(consent).toBeVisible();
+  expect((await consent.innerText()).trim().length).toBeGreaterThan(0);
+  const publish = editor.locator('[data-project-brief-publish="true"]');
+  await expect(publish).toHaveAttribute('aria-describedby', 'project-brief-consent-copy');
+
+  await fillAgenticBrief(editor);
+  await expect(publish).toHaveAttribute('aria-disabled', 'false');
+  await publish.click();
+
+  // The handoff opened the LEGACY workspace with the compiled brief drafted and
+  // started nothing: no history entry, no document revision, no dispatch.
+  await expect(page.locator('.app-chrome')).toHaveAttribute('data-hub-open', 'false');
+  const workspace = agentRunWorkspace(page);
+  await expect(workspace).toBeVisible();
+  await expect(workspace.getByLabel('Agent Run goal')).toHaveValue(agenticBriefGoalBlock());
+  expect(agenticBriefGoalBlock()).toContain(AGENTIC_BRIEF_PROJECT);
+  const afterHandoff = await agenticStatus(page);
+  expect(afterHandoff.history).toEqual(beforeHandoff.history);
+  expect(afterHandoff.document?.revision).toBe(beforeHandoff.document?.revision);
+  expect(provider.dispatched(), 'drafting a goal is not a provider conversation').toEqual([]);
+
+  // Persistence across a full reload of the built agentic artifact.
+  await page.reload();
+  await dismissAgenticRecoveryPrompt(page);
+  await expect(page.locator('#project-hub')).toBeVisible({ timeout: 30_000 });
+  const reloadedDetail = await openAgenticProjectDetail(page, project.id);
+  await expect(
+    reloadedDetail.locator('[data-project-brief-toggle="true"]'),
+  ).toContainText('Brief set');
+  const reloadedEditor = await openAgenticBriefEditor(reloadedDetail);
+  await expect(agenticBriefField(reloadedEditor, 'objective')).toHaveValue(AGENTIC_BRIEF_OBJECTIVE);
+  await expect(agenticBriefField(reloadedEditor, 'keep')).toHaveValue(AGENTIC_BRIEF_KEEP.join('\n'));
+  await expect(agenticBriefField(reloadedEditor, 'avoid')).toHaveValue(AGENTIC_BRIEF_CONSTRAINTS.join('\n'));
+  await expect(agenticBriefField(reloadedEditor, 'successChecks')).toHaveValue(AGENTIC_BRIEF_SUCCESS.join('\n'));
+
+  // Deletion: Clear Brief empties the visible fields and the durable record.
+  await reloadedEditor.locator('[data-project-brief-clear="true"]').click();
+  await expect(reloadedEditor.locator('[data-project-brief-notice]')).toBeVisible();
+  for (const key of ['objective', 'keep', 'avoid', 'successChecks'] as const) {
+    await expect(agenticBriefField(reloadedEditor, key)).toHaveValue('');
+  }
+
+  await page.reload();
+  await dismissAgenticRecoveryPrompt(page);
+  await expect(page.locator('#project-hub')).toBeVisible({ timeout: 30_000 });
+  const clearedDetail = await openAgenticProjectDetail(page, project.id);
+  await expect(
+    clearedDetail.locator('[data-project-brief-toggle="true"]'),
+  ).toContainText('Not set');
+  const clearedEditor = await openAgenticBriefEditor(clearedDetail);
+  await expect(agenticBriefField(clearedEditor, 'objective')).toHaveValue('');
+
+  expect(provider.dispatched()).toEqual([]);
+  errors.assertClean();
+});
+
+test('CP3 §12 Standing Brief in the agentic artifact: a non-member document gets the honest inbox position, not the goal', async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  const errors = collectBrowserErrors(page);
+  const provider = await recordAndBlockProviderTraffic(page);
+
+  await openAgenticEditor(page);
+  const bystander = await createAgenticProject(page, 'Agentic Standing Brief Bystander');
+  const bystanderDetail = await openAgenticProjectDetail(page, bystander.id);
+  await dropAgenticPngs(page, bystanderDetail, ['bystander-source.png']);
+  await expect(bystanderDetail.locator('[data-project-doc-tile]')).toHaveCount(1);
+  await bystanderDetail
+    .locator('[data-project-doc-tile]')
+    .first()
+    .getByRole('button', { name: /^Open / })
+    .click();
+  await expect(page.locator('.app-chrome')).toHaveAttribute('data-hub-open', 'false');
+  await expect
+    .poll(async () => (await agenticStatus(page)).document !== null, { timeout: 30_000 })
+    .toBe(true);
+  await page.getByRole('button', { name: 'Back to the Project Hub' }).click();
+
+  const project = await createAgenticProject(page, AGENTIC_BRIEF_PROJECT);
+  const detail = await openAgenticProjectDetail(page, project.id);
+  const editor = await openAgenticBriefEditor(detail);
+  await fillAgenticBrief(editor);
+
+  const publish = editor.locator('[data-project-brief-publish="true"]');
+  await publish.click();
+
+  // The open document is not a member of this project, so the goal is NOT
+  // revealed: the hub keeps the surface and the legacy workspace never takes it.
+  await expect(editor.locator('[data-project-brief-notice="success"]')).toBeVisible();
+  await expect(page.locator('.app-chrome')).toHaveAttribute('data-hub-open', 'true');
+  await expect(agentRunWorkspace(page)).toHaveCount(0);
+
+  // A second copy cannot overwrite the waiting one: the honest answer is a
+  // queue position, and it still starts nothing.
+  await publish.click();
+  const queued = editor.locator('[data-project-brief-notice="neutral"]');
+  await expect(queued).toBeVisible();
+  await expect(queued).toContainText('1');
+  await expect(page.locator('.app-chrome')).toHaveAttribute('data-hub-open', 'true');
+  await expect(agentRunWorkspace(page)).toHaveCount(0);
+
+  expect(provider.dispatched()).toEqual([]);
+  errors.assertClean();
+});
+
+/** The status words a Jobs row displays; used to record what this case observed. */
+const AGENTIC_JOB_STATUS_WORDS =
+  /(Queued|Running|Paused|Succeeded|Failed|Cancelled|Interrupted)/u;
+
+async function agenticJobStatus(row: Locator): Promise<string> {
+  // A row that is between two sections for one frame is not an error; returning
+  // a word keeps `expect.poll` retrying, where a thrown `innerText` would not.
+  if ((await row.count()) !== 1) return 'absent';
+  return AGENTIC_JOB_STATUS_WORDS.exec(await row.innerText())?.[1] ?? 'unknown';
+}
+
+/**
+ * Records every status the row displays while `ready` is still false, so a red
+ * run reports the state the job actually reached instead of a bare timeout,
+ * and so the case can prove afterwards that it acted on a LIVE job.
+ */
+async function pollAgenticJobRow(
+  row: Locator,
+  observed: string[],
+  ready: () => Promise<boolean>,
+  message: string,
+  timeout = 90_000,
+): Promise<void> {
+  await expect
+    .poll(
+      async () => {
+        const status = await agenticJobStatus(row);
+        if (observed.at(-1) !== status) observed.push(status);
+        return ready();
+      },
+      { intervals: [150, 250, 500], message, timeout },
+    )
+    .toBe(true);
+}
+
+/**
+ * Pauses the batch and waits for the paused boundary the product promises.
+ *
+ * The row's own "Pause request recorded." acknowledgement is deliberately NOT
+ * asserted: it is a transient sentence held in the row's component state, and
+ * a queued job settles into Paused in the same mutation and remounts under
+ * Saved, which takes the sentence with it. A retrying matcher cannot sample a
+ * transient sentence (e2e-discipline §Canvas Reply trap 3), so this waits on
+ * the durable outcome instead.
+ */
+async function pauseAgenticBatch(row: Locator, observed: string[]): Promise<Locator> {
+  const pause = row.getByRole('button', { name: /^Pause( After Current Target)?$/u });
+  await pollAgenticJobRow(
+    row,
+    observed,
+    async () => (await pause.count()) === 1 && (await pause.isEnabled()),
+    'The live batch never offered a pause control.',
+  );
+  await pause.click();
+  const resume = row.getByRole('button', { exact: true, name: 'Resume' });
+  await pollAgenticJobRow(
+    row,
+    observed,
+    async () => (await resume.count()) === 1 && (await resume.isVisible()),
+    'The paused batch never offered Resume.',
+  );
+  return resume;
+}
+
+test('CP3 §12 Jobs control in the agentic artifact: a real Batch Treatment pauses, resumes and stops, and the workspace returns to its true state', async ({
+  page,
+}) => {
+  // The dev cases for this journey drive SEEDED job records injected through
+  // `/src/**`, which a built artifact cannot do, so this case queues a REAL
+  // batch over real dropped photos and takes the controls the product offers
+  // for the state that job is genuinely in.
+  test.setTimeout(300_000);
+  const errors = collectBrowserErrors(page);
+  const provider = await recordAndBlockProviderTraffic(page);
+
+  await openAgenticEditor(page);
+  const project = await createAgenticProject(page, 'Agentic Batch Controls');
+  const detail = await openAgenticProjectDetail(page, project.id);
+  const photos = Array.from({ length: 20 }, (_, index) => `control-${(index + 1).toString()}.png`);
+  // Twenty 512 px sources rather than the 16 px stamps the other cases use. The
+  // batch has to still be live while a person works the controls, and the
+  // runway is bought with TARGET COUNT rather than target size on purpose: each
+  // target's work blocks the page's main thread, and a 1024 px source froze the
+  // inbox past the config's 15 s expect budget between clicks (measured). More,
+  // smaller targets keep the same runway with responsive controls. Nothing
+  // else about the ingest path differs.
+  await dropAgenticPngs(page, detail, photos, 512);
+  await expect(detail.locator('[data-project-doc-tile]')).toHaveCount(photos.length);
+
+  const planner = await openAgenticAutomateProject(page, detail);
+  await planner.getByRole('button', { name: 'Use a Recipe Instead' }).click();
+  await planner.locator('#project-automation-recipe').selectOption('product-cleanup-white-bg');
+  const queue = planner.getByRole('button', { name: 'Queue Automation' });
+  await expect(queue).toBeEnabled();
+  await queue.click();
+  await expect(planner.getByRole('heading', { name: 'Batch Treatment Submitted' })).toBeVisible({ timeout: 60_000 });
+
+  await planner.getByRole('button', { name: 'View Jobs' }).click();
+  const jobs = page.getByRole('dialog', { name: 'Automation Jobs' });
+  await expect(jobs).toBeVisible();
+  const row = jobs.locator('[data-automation-job]').filter({ hasText: 'Product Cleanup White BG' });
+  await expect(row).toBeVisible({ timeout: 60_000 });
+  await expect(row).toContainText('Project: Agentic Batch Controls');
+  await expect(row.getByRole('progressbar')).toHaveAccessibleName(
+    new RegExp(`^\\d+ of ${photos.length.toString()} targets completed$`, 'u'),
+  );
+
+  const observed: string[] = [];
+  const cancel = row.getByRole('button', { exact: true, name: 'Cancel' });
+  const confirm = page.getByRole('alertdialog');
+  // A target's work runs on the page's main thread, so a control taken while
+  // the batch is live is answered a target-boundary later, not a frame later.
+  // These budgets are for that wait alone; every assertion below is still an
+  // assertion about what the product does, not a relaxed one.
+  const live = { timeout: 60_000 };
+
+  // ── Running ─────────────────────────────────────────────────────────────
+  // The controls this case takes are the ones a person sees on a job that is
+  // genuinely running, so the row is first held to that state by name.
+  await pollAgenticJobRow(
+    row,
+    observed,
+    async () => (await agenticJobStatus(row)) === 'Running',
+    'The queued batch never started running.',
+  );
+  await expect(
+    row.getByRole('button', { exact: true, name: 'Pause After Current Target' }),
+  ).toBeEnabled(live);
+  await expect(cancel).toBeEnabled(live);
+
+  // ── Pause ───────────────────────────────────────────────────────────────
+  const resume = await pauseAgenticBatch(row, observed);
+  expect(observed, `observed job statuses: ${observed.join(' → ')}`).toContain('Running');
+  expect(observed, `observed job statuses: ${observed.join(' → ')}`).toContain('Paused');
+  expect(
+    observed,
+    `this case must act on a live job; observed: ${observed.join(' → ')}`,
+  ).not.toContain('Succeeded');
+  // The pause settles at a completed target boundary, which is what makes a
+  // resume defensible; the row says so in the product's own words.
+  await expect(row).toContainText('Resume continues only the remaining targets.', live);
+
+  // ── Stop, refused ───────────────────────────────────────────────────────
+  // Taken at the paused boundary, where the runner is idle and the product's
+  // own "terminally cancelled" contract applies. A cancel requested mid-target
+  // is only a REQUEST honoured at the next boundary, and it queues behind the
+  // runner's own IndexedDB transactions — measured at 14.1 s on an eight-target
+  // 1024 px batch, by which time the runner had passed its own last boundary
+  // and settled Succeeded — so a short batch can outrun its own cancel. That
+  // latency is reported as a finding rather than asserted here.
+  await cancel.click();
+  await expect(confirm).toBeVisible(live);
+  await expect(confirm).toHaveAccessibleName('Cancel Paused Batch?');
+  await expect(confirm).toContainText(
+    'The remaining targets will not start. This saved batch will be terminally cancelled.'
+    + ' Prior browser download requests cannot be retracted. Confirm any requested files were saved.',
+  );
+  // The keep control holds focus, so a stray Enter keeps the batch.
+  const keepPaused = confirm.getByRole('button', { exact: true, name: 'Keep Paused' });
+  await expect(keepPaused).toBeFocused();
+  await keepPaused.click();
+  await expect(confirm).toHaveCount(0, live);
+  await expect(row).not.toContainText('Cancelled');
+  await expect(resume).toBeVisible();
+
+  // ── Resume ──────────────────────────────────────────────────────────────
+  await resume.click();
+  await pollAgenticJobRow(
+    row,
+    observed,
+    async () => (await resume.count()) === 0,
+    'Resume did not return the batch to the live sections.',
+  );
+  await expect(row).toContainText(/Queued|Running/u, live);
+
+  // ── Stop ────────────────────────────────────────────────────────────────
+  await pauseAgenticBatch(row, observed);
+  await cancel.click();
+  await expect(confirm).toBeVisible(live);
+  await expect(confirm).toHaveAccessibleName('Cancel Paused Batch?');
+  await expect(confirm.getByRole('button', { exact: true, name: 'Keep Paused' })).toBeFocused();
+  await confirm.getByRole('button', { exact: true, name: 'Cancel Batch' }).click();
+  await expect(confirm).toHaveCount(0, live);
+  await pollAgenticJobRow(
+    row,
+    observed,
+    async () => (await agenticJobStatus(row)) === 'Cancelled',
+    'The stopped batch never settled as Cancelled.',
+    60_000,
+  );
+
+  // ── Return ──────────────────────────────────────────────────────────────
+  // The inbox header's own Close control is a known defect on this deep link
+  // (R74), so the return is taken with Escape, exactly as the R57 cases do.
+  await page.keyboard.press('Escape');
+  await expect(jobs).toHaveCount(0);
+  await expect(planner.getByRole('heading', { name: 'Batch Treatment Submitted' })).toBeVisible();
+  await planner.getByRole('button', { name: 'Close project automation' }).click();
+  await expect(planner).toHaveCount(0);
+  await expect(page.locator(`[data-project-detail="${project.id}"]`)).toBeVisible();
+
+  const launcher = page.locator('[data-automation-jobs-launcher="true"]');
+  await expect(launcher).toBeVisible({ timeout: 30_000 });
+  await launcher.click();
+  await expect(jobs).toBeVisible();
+  const returned = jobs.locator('[data-automation-job]').filter({ hasText: 'Product Cleanup White BG' });
+  await expect(returned).toBeVisible();
+  await expect(returned).toContainText('Cancelled');
+  await expect(returned.getByRole('button', { exact: true, name: 'Resume' })).toHaveCount(0);
+
+  expect(provider.dispatched(), 'a local Batch Treatment must contact no provider').toEqual([]);
+  errors.assertClean();
 });
