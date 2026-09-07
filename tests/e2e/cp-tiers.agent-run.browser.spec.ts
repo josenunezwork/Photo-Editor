@@ -1,0 +1,175 @@
+import { PNG } from 'pngjs';
+import { expect, test, type Page } from '@playwright/test';
+import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { CREATIVE_ASSIGNMENT_RELEASE_PROFILES_V1 } from '@/lib/automation/agent/creativePartner/capabilityRelease';
+import { CREATIVE_MAX_SOURCE_PIXELS_V1 } from '@/lib/automation/agent/creative/regions/regionalPreservationBudget';
+import { creativeRegionPixelFixtureV1 } from './creative-region-fixtures';
+import { attachCpEvidence, openPublicAsk } from './cp-acceptance-fixtures';
+import { expectCcHitTarget } from './cc-fixtures';
+import { collectBrowserErrors, openFreshEditor } from './helpers';
+
+/**
+ * The mounted public journey for CP2 §10's S1 streamed source tier. Every other proof of this tier
+ * drives the native adapter and the compiler directly; this one goes through the displayed Ask UI on
+ * a source the tier had to be admitted for, so "12 MP works" means a person can actually do it.
+ *
+ * `readCcDocument` is deliberately not reused. It serialises every pixel of every layer across CDP,
+ * which is 48 million numbers at 12 MP. The observations below split that in two: a cheap metadata
+ * read that any poll may call, and one pixel-identity read taken only at the three moments identity
+ * matters, hashing inside the page so only a digest crosses the boundary.
+ */
+const TIER = CREATIVE_ASSIGNMENT_RELEASE_PROFILES_V1['whole-photo-seven-v1'].streamedTierQualification!;
+
+function tierSourcePng(width: number, height: number) {
+  // The same pixels as every other CP fixture, resampled to this extent: this file owns no
+  // independent colour pattern. Nearest-neighbour upsampling also keeps the PNG small to transfer.
+  const source = creativeRegionPixelFixtureV1();
+  const image = new PNG({ width, height });
+  for (let y = 0; y < height; y += 1) {
+    const sourceY = Math.floor(y * source.height / height);
+    for (let x = 0; x < width; x += 1) {
+      const offset = (sourceY * source.width + Math.floor(x * source.width / width)) * 4;
+      image.data.set(source.opaqueRgba8.subarray(offset, offset + 4), (y * width + x) * 4);
+    }
+  }
+  return PNG.sync.write(image);
+}
+
+async function readTierMeta(page: Page) {
+  return await page.evaluate(async () => {
+    const { useEditorStore } = await import('/src/state/editorStore.ts');
+    const state = useEditorStore.getState(), document = state.document;
+    if (!document) return null;
+    return { id: document.id, width: document.width, height: document.height,
+      undo: state.history.undoStack.length, redo: state.history.redoStack.length,
+      selection: document.selection !== null, layers: document.layers.length,
+      effects: (document.layers[0]?.effects ?? []).map(effect => ({ id: effect.id, type: effect.type, params: { ...effect.params } })) };
+  });
+}
+
+/** One full-resolution readback, hashed in the page; only the digest crosses CDP. */
+async function readTierSourceIdentity(page: Page) {
+  return await page.evaluate(async () => {
+    const { useEditorStore } = await import('/src/state/editorStore.ts');
+    const state = useEditorStore.getState(), base = state.document?.layers[0];
+    const pixels = base && base.type === 'raster' ? state.resourceBridge?.readLayerPixels?.(base) ?? null : null;
+    if (!pixels) return null;
+    let opaque = true;
+    for (let index = 3; index < pixels.data.length; index += 4) if (pixels.data[index] !== 255) { opaque = false; break; }
+    const digest = await crypto.subtle.digest('SHA-256', pixels.data);
+    return { width: pixels.width, height: pixels.height, opaque,
+      digest: Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('') };
+  });
+}
+
+async function importTierFixture(page: Page, name: string, width: number, height: number) {
+  const base64 = Buffer.from(tierSourcePng(width, height)).toString('base64');
+  const transfer = await page.evaluateHandle(({ bytes, filename }) => {
+    const binary = atob(bytes), data = new DataTransfer();
+    data.items.add(new File([Uint8Array.from(binary, character => character.charCodeAt(0))], filename, { type: 'image/png' }));
+    return data;
+  }, { bytes: base64, filename: `${name}.png` });
+  try {
+    const workspace = page.locator('#canvas-workspace');
+    await workspace.dispatchEvent('dragover', { dataTransfer: transfer });
+    await workspace.dispatchEvent('drop', { dataTransfer: transfer });
+  } finally { await transfer.dispose(); }
+  await expect.poll(async () => {
+    const meta = await readTierMeta(page);
+    return meta ? { ...meta, id: undefined, effects: meta.effects.length } : null;
+  }, { timeout: 180_000 }).toEqual({ id: undefined, width, height, layers: 1, undo: 0, redo: 0, selection: false, effects: 0 });
+  const identity = await readTierSourceIdentity(page);
+  expect(identity).toMatchObject({ width, height, opaque: true });
+  return { meta: (await readTierMeta(page))!, identity: identity! };
+}
+
+type AskSample = Readonly<{ draftPreview: boolean; keep: 'absent' | 'disabled' | 'enabled' }>;
+interface SampleBridge { readonly cpRecordTierSample: (sample: AskSample) => void }
+
+/** Sample every mutation of the Ask host, so the invariant holds over every frame a person saw. */
+async function recordAskSamples(page: Page): Promise<AskSample[]> {
+  const samples: AskSample[] = [];
+  await page.exposeFunction('cpRecordTierSample', (sample: AskSample) => { samples.push(sample); });
+  await page.evaluate(keepName => {
+    const host = document.querySelector('[data-creative-partner-host="true"]');
+    if (!host) throw new Error('cp-tiers: the Ask host is not mounted');
+    const record = () => {
+      const keep = Array.from(host.querySelectorAll('button')).find(button => button.textContent?.trim() === keepName);
+      (window as unknown as SampleBridge).cpRecordTierSample({
+        draftPreview: host.querySelector('[data-ask-draft-label="true"]') !== null,
+        keep: !keep ? 'absent' : keep.disabled ? 'disabled' : 'enabled',
+      });
+    };
+    record();
+    new MutationObserver(record).observe(host, { attributes: true, characterData: true, childList: true, subtree: true });
+  }, ASK_COPY.keep);
+  return samples;
+}
+
+/**
+ * Both measured extents of the tier. 12 MP is the journey this lane had to enable; 6000x4000 is the
+ * declared ceiling and its widest measured edge, run here as the same public journey rather than as
+ * a separate observation, because the import stayed well inside the test budget.
+ */
+for (const [width, height] of [[4000, 3000], [6000, 4000]] as const) {
+test(`CP06 public Ask on a ${width}x${height} streamed-tier photo: a labelled draft, unkeepable until it settles, then one reversible Keep`, async ({ page }, testInfo) => {
+  test.setTimeout(600_000);
+  // The tier this journey needs must actually be advertised, or everything below would be a 3 MP
+  // journey wearing a 12 MP name.
+  expect(TIER.hostAdmitted).toBe(true);
+  expect(TIER.operations).toContain('exposure');
+  expect(Math.max(width, height)).toBeLessThanOrEqual(TIER.maximumDimension);
+  const errors = collectBrowserErrors(page);
+  await openFreshEditor(page);
+  const original = await importTierFixture(page, `CP06 streamed tier ${width}x${height}`, width, height);
+  expect(original.meta.width * original.meta.height).toBeGreaterThan(CREATIVE_MAX_SOURCE_PIXELS_V1);
+  expect(original.meta.width * original.meta.height).toBeLessThanOrEqual(TIER.qualifiedPixels);
+
+  const host = await openPublicAsk(page);
+  const samples = await recordAskSamples(page);
+  await host.locator('[data-ask-composer="true"]').fill('Make it brighter');
+  const submit = host.locator('form button[type="submit"]');
+  await expectCcHitTarget(submit);
+  await submit.click();
+
+  const keep = host.getByRole('button', { name: ASK_COPY.keep, exact: true });
+  await expect(keep).toBeEnabled({ timeout: 180_000 });
+  // Nothing about showing a draft touches the photo.
+  const beforeKeep = (await readTierMeta(page))!;
+  expect({ undo: beforeKeep.undo, redo: beforeKeep.redo, effects: beforeKeep.effects.length }).toEqual({ undo: 0, redo: 0, effects: 0 });
+  expect(await readTierSourceIdentity(page)).toEqual(original.identity);
+
+  const displayed = samples.filter(sample => sample.draftPreview);
+  await attachCpEvidence(testInfo, `cp-tiers-${width}x${height}-samples.json`,
+    JSON.stringify({ displayedFrames: displayed.length, samples }), 'application/json');
+  // The progressive label appeared before the exact settle, and while it was up Keep was never a
+  // control a person could press.
+  expect(displayed.length).toBeGreaterThan(0);
+  expect(displayed.every(sample => sample.keep !== 'enabled')).toBe(true);
+  await expect(host.locator('[data-ask-draft-label="true"]')).toHaveCount(0);
+  await expect(host.getByText(ASK_COPY.checkedDraft, { exact: true })).toBeVisible();
+
+  await expectCcHitTarget(keep);
+  await keep.click();
+  await expect.poll(async () => (await readTierMeta(page))?.undo, { timeout: 180_000 }).toBe(1);
+  const kept = (await readTierMeta(page))!;
+  expect(kept.effects.map(effect => effect.type)).toEqual(['exposure']);
+  expect(kept.effects[0]!.params.exposure).toBeGreaterThan(0);
+  // One Keep is one editable change over the unchanged source, never a new raster.
+  expect(await readTierSourceIdentity(page)).toEqual(original.identity);
+  await expect(host.locator('[data-ask-decision="kept"]')).toHaveCount(1);
+  await expect(host.getByText(ASK_COPY.keptReceipt, { exact: true })).toBeVisible();
+
+  await host.getByRole('heading', { name: ASK_COPY.title, exact: true }).click();
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(async () => (await readTierMeta(page))?.undo, { timeout: 180_000 }).toBe(0);
+  const undone = (await readTierMeta(page))!;
+  expect({ effects: undone.effects.length, width: undone.width, height: undone.height, layers: undone.layers })
+    .toEqual({ effects: 0, width: original.meta.width, height: original.meta.height, layers: 1 });
+  expect(await readTierSourceIdentity(page)).toEqual(original.identity);
+
+  await attachCpEvidence(testInfo, `cp-tiers-${width}x${height}-receipt.json`,
+    JSON.stringify({ original, kept, undone, tier: { qualifiedPixels: TIER.qualifiedPixels, maximumDimension: TIER.maximumDimension } }), 'application/json');
+  errors.assertClean();
+});
+}
