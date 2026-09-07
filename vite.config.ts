@@ -237,6 +237,20 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // save/delete/reconciliation. Its async boundary defers parsing on empty Hub
   // boot; this is not an on-demand network family or a precache byte eviction.
   { chunk: 'library-maintenance', match: 'exact', path: 'src/lib/library/libraryMaintenance.ts' },
+  // The approved-mask authority graph, evicted from boot when `CanvasView`
+  // stopped importing it eagerly. It stays install-precached in `assets/` —
+  // this is a boot-parse eviction, not an on-demand network family, and the
+  // local mask capability must keep working offline.
+  //
+  // The pin exists for the NAME, not the routing: unpinned, Rollup emitted the
+  // store pair as `assets/localSegmentationAcceptedStore-*.js`, and
+  // `check-segmentation-lazy-boundary.ts` rightly reds on any `assets/` chunk
+  // whose file name says "local segmentation" — the playbook's "a chunk name is
+  // a product contract, not a substring heuristic". Naming the whole graph once
+  // also spends one chunk of framing instead of two.
+  { chunk: 'approved-mask-authority', match: 'exact', path: 'src/lib/automation/spatial/approvedMaskAuthority.ts' },
+  { chunk: 'approved-mask-authority', match: 'exact', path: 'src/lib/automation/spatial/spatialMaskStore.ts' },
+  { chunk: 'approved-mask-authority', match: 'exact', path: 'src/lib/automation/spatial/localSegmentationAcceptedStore.ts' },
   // ── cr-precache-evict (2026-09-05, north-star §11.38) ──────────────────────
   // Two install-precache evictions, kept as ONE contiguous block at the head of
   // the list because `manualChunkForPinnedSource` returns the FIRST match: these
@@ -885,6 +899,7 @@ export default defineConfig(({ command }) => {
           if (manualChunkForPinnedSource(id) === 'project-automation') return 'project-automation';
           if (manualChunkForPinnedSource(id) === 'agent-provider') return 'agent-provider';
           if (manualChunkForPinnedSource(id) === 'library-maintenance') return 'library-maintenance';
+          if (manualChunkForPinnedSource(id) === 'approved-mask-authority') return 'approved-mask-authority';
           if (manualChunkForPinnedSource(id) === 'whole-layer-filters') return 'whole-layer-filters';
           if (manualChunkForPinnedSource(id) === 'whole-layer-pixel-ops') return 'whole-layer-pixel-ops';
           if (manualChunkForPinnedSource(id) === 'cull-mode') return 'cull-mode';

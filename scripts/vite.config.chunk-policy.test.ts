@@ -122,6 +122,26 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
     expect(viteConfigSource).toContain("if (manualChunkForPinnedSource(id) === 'library-maintenance') return 'library-maintenance';");
   });
 
+  it('names the approved-mask authority graph so its chunk file cannot claim to be local segmentation', () => {
+    // The pin exists for the emitted NAME. Unpinned, Rollup named the shared
+    // store chunk after `localSegmentationAcceptedStore.ts` and
+    // `check-segmentation-lazy-boundary.ts` red-gated an `assets/` file whose
+    // name said "local segmentation" while its contents were the reviewed eager
+    // pair. All three modules answer to one name, which stays in `assets/`:
+    // this is a boot-parse eviction, not an on-demand network family.
+    for (const path of [
+      'src/lib/automation/spatial/approvedMaskAuthority.ts',
+      'src/lib/automation/spatial/spatialMaskStore.ts',
+      'src/lib/automation/spatial/localSegmentationAcceptedStore.ts',
+    ]) {
+      expect(manualChunkForPinnedSource(`/project/${path}`)).toBe('approved-mask-authority');
+    }
+    expect(emittedChunkFileName('approved-mask-authority')).toBe('assets/[name]-[hash].js');
+    const manifest = JSON.parse(buildPrecacheManifest(['assets/approved-mask-authority-abc123.js'])) as string[];
+    expect(manifest).toContain('./assets/approved-mask-authority-abc123.js');
+    expect(viteConfigSource).toContain("if (manualChunkForPinnedSource(id) === 'approved-mask-authority') return 'approved-mask-authority';");
+  });
+
   it('keeps CP native tile proof and provider definitions behind the Agent first-use boundary', () => {
     expect(manualChunkForPinnedSource('/project/src/engine/gl/creativePartnerTileReadback.ts')).toBe('agent-run');
     expect(manualChunkForPinnedSource('/project/src/lib/automation/agent/agentProviderTurn.ts')).toBe('agent-run');
