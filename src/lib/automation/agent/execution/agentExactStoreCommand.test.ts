@@ -280,6 +280,23 @@ describe('one-shot final publication transaction boundary', () => {
     expect(outcome.code).toBe(change === 'signal' ? 'cancelled' : change.endsWith('alias') ? 'plan-rejected' : 'document-changed');
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
   });
+  it('refuses an action a synchronous wrapper queued in a microtask instead of running', async () => {
+    const o = options(); let publications = 0; let late: unknown = null; let ran = false;
+    const outcome = await executeExactAgentDocumentCommand({ ...o, onExactPublication: () => { publications++; },
+      withPublication(action) { queueMicrotask(() => { ran = true; late = action(); }); return undefined; } });
+    // The wrapper's transaction has already returned, so the queued action is refused before any write.
+    expect(ran).toBe(true); expect(late).toEqual({ code: 'commit-failed' });
+    expect(outcome.code).toBe('commit-failed'); expect(publications).toBe(0);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    expect(useEditorStore.getState().document).toBe(o.expectedDocument);
+  });
+  it('still publishes for a wrapper that awaits before running the action', async () => {
+    const o = options(); let publications = 0;
+    const outcome = await executeExactAgentDocumentCommand({ ...o, onExactPublication: () => { publications++; },
+      async withPublication(action) { await Promise.resolve(); return action(); } });
+    expect(outcome).toEqual({ code: 'committed', receipt: { checked: true } }); expect(publications).toBe(1);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+  });
   it('closes a saved action after a wrapper throws before publication', async () => {
     const o = options(); let delayed: (() => unknown) | null = null;
     const outcome = await executeExactAgentDocumentCommand({ ...o, withPublication(action) { delayed = action; throw new Error('Context unavailable'); } });

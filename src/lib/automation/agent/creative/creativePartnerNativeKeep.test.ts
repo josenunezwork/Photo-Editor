@@ -115,6 +115,18 @@ describe('native resource settlement inside final context transaction', () => {
     (delayed as unknown as () => unknown)(); expect(owner.prepare).not.toHaveBeenCalled();
     expect(owner.disposeRetainedData).toHaveBeenCalledOnce(); expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
   });
+  it('refuses an action the host queued in a microtask after its transaction returned', async () => {
+    const owner = ownerFixture(); let ran = false; let late: unknown = 'not-run';
+    const h = await harness({ resources: () => owner,
+      withPublication(_preparation, action) { queueMicrotask(() => { ran = true; late = action(); }); return undefined; } });
+    expect((await h.keep(h.ticket)).code).toBe('refused');
+    // The host transaction has already returned: the late action installs nothing and publishes nothing.
+    expect(ran).toBe(true); expect(late).toBeUndefined();
+    expect(owner.prepare).not.toHaveBeenCalled(); expect(h.ports.onPublication).not.toHaveBeenCalled();
+    expect(owner.disposeRetainedData).toHaveBeenCalledOnce();
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    expect(useEditorStore.getState().document).toBe(h.document);
+  });
   it('does not enter resources when Stop arrives during context validation', async () => {
     const owner = ownerFixture(); const state: { stop: AbortController | null } = { stop: null };
     const h = await harness({ resources: () => owner, async withPublication(_p, action) { await Promise.resolve(); state.stop!.abort(); action(); } }); state.stop = h.controller;

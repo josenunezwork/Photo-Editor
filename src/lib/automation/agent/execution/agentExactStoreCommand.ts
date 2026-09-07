@@ -306,8 +306,13 @@ async function executeExactAgentDocumentCommandWhileExclusive<TReceipt extends o
     return observedOutcome;
   };
   if (!options.withPublication) return publishOnce();
-  try { await options.withPublication(publishOnce); }
-  catch { /* An external transaction failure cannot erase an observed native publication. */ }
+  try {
+    const returned: unknown = options.withPublication(publishOnce);
+    // A wrapper that returns a non-thenable has already finished. Close synchronously, before
+    // yielding to any microtask it queued: awaiting a plain value still runs that queued action
+    // first, and a wrapper which returned without publishing must not publish afterwards.
+    if (typeof (returned as { then?: unknown } | null | undefined)?.then === 'function') await returned;
+  } catch { /* An external transaction failure cannot erase an observed native publication. */ }
   finally { closed = true; }
   return observedOutcome ?? result('commit-failed');
 }

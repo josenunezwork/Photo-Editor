@@ -90,8 +90,15 @@ export function createCreativePartnerNativeKeepV1(ports: CreativePartnerNativeKe
               resourcesPrepared = true;
               return action();
             };
-            try { return ports.withPublication ? await ports.withPublication(p, prepareAndPublish) : prepareAndPublish(); }
-            finally { open = false; }
+            try {
+              if (!ports.withPublication) return prepareAndPublish();
+              const returned: unknown = ports.withPublication(p, prepareAndPublish);
+              // Same lifetime rule as the exact command: a host wrapper that returns a non-thenable
+              // has finished, so close before yielding to a microtask it queued. A late action must
+              // not install native resources or publish after the transaction has already returned.
+              if (typeof (returned as { then?: unknown } | null | undefined)?.then !== 'function') return returned;
+              return await returned;
+            } finally { open = false; }
           },
           build: () => ({ ok: true, after: built.document, receipt: { reviewId: p.review.reviewId, branchId: p.draft.branchId, graphDigest: p.draft.graphDigest } }),
           ...(owner ? { resourceRedo: owner.redo, resourceUndo: owner.undo, resourceMemoryBytes: owner.retainedMemoryBytes,
