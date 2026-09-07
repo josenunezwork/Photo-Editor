@@ -22,7 +22,7 @@ import { createCreativePartnerNativeKeepV1 } from '@/lib/automation/agent/creati
 import { createCreativePartnerFrozenReferenceResourceOwnerV1, createCreativePartnerNativeResourceRegistryV1, createCreativePartnerAdjustmentMaskResourceOwnerV1, type CreativePartnerNativeResourceHandleV1, createCreativePartnerRegionResourceOwnerV1, creativePartnerRegionSnapshotV1 } from '@/lib/automation/agent/creative/creativePartnerNativeResources';
 import { buildCreativeRegionMaskResourceV1 } from '@/lib/automation/agent/creative/regions/regionalMaskResources';
 import { creativeInitialSourceShapeIsEligibleV1 } from '@/lib/automation/agent/creative/regions/regionalCorrectionAdmission';
-import { creativePreservationAllocationBudgetV1 } from '@/lib/automation/agent/creative/regions/regionalPreservationBudget';
+import { creativePreservationAllocationBudgetV1, CREATIVE_MAX_SOURCE_PIXELS_V1 } from '@/lib/automation/agent/creative/regions/regionalPreservationBudget';
 import { reviewedSelectionAlpha8DigestV1 } from '@/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan';
 import { sha256Bytes, canonicalStableJson } from '@/lib/automation/core';
 import { displayedTransientFrameIsLiveV1, type DisplayedTransientFrameV1 } from './agentDisplayedTransientFrameInspection';
@@ -150,18 +150,39 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
   if (!simpleSource && (!topology || topology.code !== 'topology-supported'
     || topology.tier === 'S2' && initial.document.layers[0]!.locked)) return null;
   const maskedStrategy = ports.nativeStrategy === 'masked-adjustment-v1';
-  const tier = topology?.code === 'topology-supported' ? topology.tier : 'S0';
   const original = initial.document;
+  /**
+   * CP2 §10 S1. Above 3 MP the only admitted shape is the pristine opaque identity raster the
+   * streamed proof can examine without ever holding a full-resolution carrier. `simpleSource` cannot
+   * report that shape here because its own grid check is the unchanged 3 MP cap, so the shape is read
+   * off the classified topology instead: exactly one raster, no existing effects and no mask, which is
+   * a pristine source the classifier can only label `S2` because it never sees a pristine one above
+   * 3 MP. Labelling it `S1` keeps the release registry's qualified tier honest rather than borrowing
+   * S2's already-edited qualification.
+   */
+  const streamedOnly = original.width * original.height > CREATIVE_MAX_SOURCE_PIXELS_V1;
+  const streamedSourceShape = streamedOnly && topology?.code === 'topology-supported'
+    && topology.tier === 'S2' && topology.existingEffectCount === 0
+    && topology.requiredMaskLayerIds.length === 0 && original.layers.length === 1;
+  if (streamedOnly && !streamedSourceShape) return null;
+  const tier = streamedSourceShape ? 'S1' as const : topology?.code === 'topology-supported' ? topology.tier : 'S0';
   const sourceDocument = structuredClone(original);
   const sourceModel = JSON.stringify(original);
   const renderer = initial.renderer; const initialBridge = initial.bridge;
   const initialContextGeneration = initial.contextGeneration;
   const baseId = original.layers[0]!.id;
   const storage = renderer.deepColorReadbackSupported() ? 'rgba16f-float32' : 'rgba8';
-  // Session-level admission, deliberately conservative: this gate stands in front of every path the
-  // adapter can later reach, and each of those re-checks its own measured term before allocating.
+  // Session-level admission. At or below 3 MP it stays the deliberately conservative blanket charge:
+  // that gate stands in front of every path the adapter can later reach, and each of those re-checks
+  // its own measured term before allocating.
+  //
+  // Above 3 MP only the streamed whole-photo path is admitted, so the session is charged exactly that
+  // path's term and nothing else. Every heavier path — manual anchor, provider capture, comparison
+  // sample, region adoption, frozen protection — re-checks its own term below and refuses `capacity`,
+  // because their source-pixel caps are unchanged at 3 MP.
   if (!creativePreservationAllocationBudgetV1(original.width, original.height, storage,
-    original.width * original.height * 4 + 32 * 1024 * 1024, 'conservative-default').allowed) return null;
+    streamedOnly ? 32 * 1024 * 1024 : original.width * original.height * 4 + 32 * 1024 * 1024,
+    streamedOnly ? 'whole-photo-stream' : 'conservative-default').allowed) return null;
   const witnesses: LayerResourceResidencyWitnessV1[] = [];
   const requiredLayers = topology?.code === 'topology-supported' ? topology.requiredRasterLayerIds : [baseId];
   for (const id of requiredLayers) {
@@ -174,8 +195,15 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       const mask = renderer.resources.getMask(id);
       if (!mask || mask.width !== original.width || mask.height !== original.height) return null;
     }
-    for (const id of topology.opaqueRasterLayerIds) {
-      if (!creativeSourcePixelsAreOpaqueV1(renderer.captureCreativeNativeSnapshot(original, id))) return null;
+    // The per-layer probe holds one full-resolution carrier, which is what an S1 admission exists to
+    // avoid, and it is only needed where the composite is not the layer. The S1 shape is a single
+    // opaque raster at opacity 1 with normal blend and no mask, so its composite IS that layer, and
+    // the streamed digest below examines every alpha sample of exactly those pixels. Skipping the
+    // probe there removes a carrier without removing the opacity requirement.
+    if (!streamedSourceShape) {
+      for (const id of topology.opaqueRasterLayerIds) {
+        if (!creativeSourcePixelsAreOpaqueV1(renderer.captureCreativeNativeSnapshot(original, id))) return null;
+      }
     }
   }
   // Streamed admitted source: bounded tile reads and an incremental raw SHA over the composited
@@ -526,6 +554,10 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       if (signal.aborted || !runtimeCurrent() || pendingResources || !committedDraft || !committedIds || !committedBranchId
         || committedDraft.graph.regions.length || committedDraft.graph.protection || committedIds.regionCarriers.length
         || committedIds.regionAdjustments.length || committedIds.protectionLayerId !== null) return refused('unsupported');
+      // Both halves of the manual anchor capture a full native frame and hash a detached copy of it,
+      // so both are charged `single-frame-capture` before anything is read.
+      if (!creativePreservationAllocationBudgetV1(sourceDocument.width, sourceDocument.height, storage,
+        32 * 1024 * 1024, 'single-frame-capture').allowed) return refused('capacity');
       const environment = ports.readEnvironment(); const beforeAnchor = anchor; const previousSource = source;
       const draft = committedDraft; const ownedIds = committedIds; const baseBranchId = committedBranchId;
       const state = useEditorStore.getState();
@@ -566,6 +598,8 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     },
     async acceptManualDemonstration(prepared, signal) {
       const held = demonstrations.get(prepared); demonstrations.delete(prepared);
+      if (!creativePreservationAllocationBudgetV1(sourceDocument.width, sourceDocument.height, storage,
+        32 * 1024 * 1024, 'single-frame-capture').allowed) return refused('capacity');
       if (!held || signal.aborted || !prepared.isCurrent() || anchor !== held.beforeAnchor || source !== prepared.previousSource
         || !committedIds || !committedDraft || committedBranchId !== prepared.baseBranchId) return refused('stale-source');
       try {
@@ -607,8 +641,11 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       const isCurrent = () => !signal.aborted && anchorCurrent() && source === captureSource
         && (role !== 'derived' || (fromCommit ? committedBranchId === capturedBranchId && committedCaptureFrameId === capturedAnchorFrameId
           : !!frame && adapter.isFrameCurrent(frame)));
-      if (!isCurrent() || !creativePreservationAllocationBudgetV1(sourceDocument.width, sourceDocument.height, storage,
-        32 * 1024 * 1024, 'single-frame-capture').allowed) return refused('stale-frame');
+      // A budget refusal is not a stale frame: this path retains a full-resolution frame and its hash
+      // copy, so above its unchanged 3 MP cap it has no room, and the caller is told exactly that.
+      if (!creativePreservationAllocationBudgetV1(sourceDocument.width, sourceDocument.height, storage,
+        32 * 1024 * 1024, 'single-frame-capture').allowed) return refused('capacity');
+      if (!isCurrent()) return refused('stale-frame');
       try {
         const document = role === 'derived' ? fromCommit ? anchor.document : c!.compiled.document : sourceDocument;
         if (fromCommit) {
@@ -639,8 +676,10 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       // Bounded thumbnail/PNG/base64 scratch and retained caller captures; the sampled composite pair
       // itself is the `bounded-sample-capture` term rather than a hand-declared `width * height * 8`.
       const scratch = retainedBytes + 4 * 1024 * 1024;
-      if (!Number.isSafeInteger(retainedBytes) || retainedBytes < 0
-        || !creativePreservationAllocationBudgetV1(width, height, storage, scratch, 'bounded-sample-capture').allowed) return refused('unsupported');
+      if (!Number.isSafeInteger(retainedBytes) || retainedBytes < 0) return refused('unsupported');
+      // The sampled composite pair is a full-resolution array, so this path keeps the unchanged 3 MP
+      // cap and reports a budget refusal as `capacity` rather than as an unsupported request.
+      if (!creativePreservationAllocationBudgetV1(width, height, storage, scratch, 'bounded-sample-capture').allowed) return refused('capacity');
       if (!c || signal.aborted || !adapter.isFrameCurrent(frame)) return refused('stale-frame');
       try {
         const pixels = capturePixels(c.compiled.document, Math.max(width, height));
@@ -677,6 +716,11 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     getSource: () => source,
     isFrameCurrent(frame) { const c = frames.get(frame); return !!c && c.frame === frame && displayedCurrent(c); },
     async adoptRegion(input, signal) {
+      // A retained region holds a full-resolution alpha plane, and the raster-carrier strategy also
+      // freezes a full reference frame for it. Both are charged before either is allocated, so an
+      // over-cap source is refused before the alpha copy rather than after it.
+      if (!creativePreservationAllocationBudgetV1(sourceDocument.width, sourceDocument.height, storage,
+        32 * 1024 * 1024, maskedStrategy ? 'masked-stage-proof' : 'region-carrier-proof').allowed) return refused('capacity');
       const c = frames.get(input.frame);
       const region = parseCreativeAssignmentRegionV1(input.region);
       if (!maskedStrategy && tier !== 'S0' || !c || !region || !adapter.isFrameCurrent(input.frame) || signal.aborted || !same(region.source, c.attempt.source)

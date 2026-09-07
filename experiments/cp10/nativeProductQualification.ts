@@ -47,6 +47,12 @@ export async function qualifyNativeProduct(input: NativeProductScenario) {
   const timings: Record<string, number> = {}, lifecycle: unknown[] = [], progressive: unknown[] = [];
   let stageStarted = 0, stagePending = false, firstPaintMs: number | null = null, cancelAtDisplay: AbortController | null = null;
   const fixtureStarted = performance.now(); let oracleReservedBytes = 0;
+  /**
+   * Streamed-coverage receipt. `digestCreativePartnerNativeSourceV1` refuses unless it examined every
+   * byte of every tile, so recording its own counters here is the coverage evidence for this size:
+   * `examinedBytes === width * height * bytesPerPixel` and `tileCount === ceil(w/256) * ceil(h/256)`.
+   */
+  let coverage: Readonly<{ tileCount: number; examinedBytes: number; examinedChannels: number; expectedTiles: number; expectedBytes: number }> | null = null;
   let cancelAtNativeRead: AbortController | null = null, nativeReadCancellationEntered = false;
   const readNativeTile = renderer.readCreativeNativeCaptureTileInto.bind(renderer);
   renderer.readCreativeNativeCaptureTileInto = async (ticket, read) => {
@@ -61,7 +67,10 @@ export async function qualifyNativeProduct(input: NativeProductScenario) {
     try {
       const result = await digestCreativePartnerNativeSourceV1({ capture, pool, signal: controller.signal,
         isCurrent: () => renderer.creativeNativeCaptureIsCurrent(capture), readTileInto: (tile, target, lease) => renderer.readCreativeNativeCaptureTileInto(capture, { tile, target, lease, pool, signal: controller.signal, isCurrent: () => true }) });
-      if (!result) throw new Error('Independent native oracle digest failed'); oracleReservedBytes = Math.max(oracleReservedBytes, result.reservedWorkingBytes); return result.sourceDigest;
+      if (!result) throw new Error('Independent native oracle digest failed'); oracleReservedBytes = Math.max(oracleReservedBytes, result.reservedWorkingBytes);
+      coverage = Object.freeze({ tileCount: result.tileCount, examinedBytes: result.examinedBytes, examinedChannels: result.examinedChannels,
+        expectedTiles: Math.ceil(width / 256) * Math.ceil(height / 256), expectedBytes: width * height * (capture.storage === 'rgba8' ? 4 : 16) });
+      return result.sourceDigest;
     } finally { renderer.releaseCreativeNativeCapture(capture); pool.dispose(); }
   };
   const dependencies = {
@@ -101,7 +110,10 @@ export async function qualifyNativeProduct(input: NativeProductScenario) {
   };
   try {
     observation.phase('admission'); const started = performance.now(); adapter = await createCreativePartnerCandidateAdapterV1(dependencies); timings.admissionMs = performance.now() - started;
-    if (!adapter) return { code: 'refused' as const, input, gpu, timings, uploadBytes, native: renderer.creativeNativeAllocationStats(), observation: observation.snapshot(), historyCount: useEditorStore.getState().history.undoStack.length, sourceUnchanged: JSON.stringify(source) === sourceModel };
+    if (!adapter) return { code: 'refused' as const, input, gpu, timings, uploadBytes,
+      refusal: Object.freeze({ stage: 'admission', reason: 'capacity' as const }), native: renderer.creativeNativeAllocationStats(),
+      observation: observation.snapshot(), historyCount: useEditorStore.getState().history.undoStack.length,
+      sourceUnchanged: JSON.stringify(source) === sourceModel };
     const owner = adapter, initialDigest = owner.getSource().sourceDigest;
     requireTrue(await readExact(source) === initialDigest, 'Initial source SHA mismatch');
     let revision = 0, parentBranchId: string | null = null;
@@ -141,7 +153,13 @@ export async function qualifyNativeProduct(input: NativeProductScenario) {
     };
     const keptDigests: string[] = [];
     for (const temperature of [180, 40]) {
-      const staged = await prepare(temperature); if (staged.result.code !== 'draft-ready') throw new Error(`Native preparation refused: ${staged.result.reason}`);
+      const staged = await prepare(temperature);
+      // A refused preparation is a real product outcome at this size, not a harness failure: record it
+      // as a receipt with the reason so a size the tree does not yet admit still leaves evidence.
+      if (staged.result.code !== 'draft-ready') return { code: 'refused' as const, input, gpu, timings, uploadBytes,
+        refusal: Object.freeze({ stage: 'prepare', reason: staged.result.reason }), native: renderer.creativeNativeAllocationStats(),
+        observation: observation.snapshot(), historyCount: useEditorStore.getState().history.undoStack.length,
+        sourceUnchanged: JSON.stringify(source) === sourceModel };
       parentBranchId = staged.result.draft.branchId; const expectedDigest = await expected(temperature);
       requireTrue(preview && await readExact(preview) === expectedDigest, 'Preview differs from independent native document');
       const review = owner.preparePublicationReview(staged.attempt, staged.result.draft.branchId); if ('code' in review) throw new Error('Publication review unavailable');
@@ -161,7 +179,7 @@ export async function qualifyNativeProduct(input: NativeProductScenario) {
     const declaredDocumentBytes = estimateDocumentRetainedBytes(useEditorStore.getState().document!);
     requireTrue(declaredDocumentBytes + history.estimatedMemoryBytes <= MAX_DOCUMENT_TAB_SESSION_BYTES, 'Retained document plus History exceeds tab allowance');
     return { code: 'qualified' as const, input, gpu, timings: { ...timings, fixtureMs: performance.now() - fixtureStarted }, progressive, lifecycle,
-      initialDigest, keptDigests, cancellation: cancelledStage.result.code, nativeReadCancellation: nativeReadCancellationEntered ? nativeCancelledStage.result.code : 'unavailable', uploadBytes, oracleReservedBytes, historyBytes: history.estimatedMemoryBytes, declaredDocumentBytes,
+      initialDigest, keptDigests, coverage, cancellation: cancelledStage.result.code, nativeReadCancellation: nativeReadCancellationEntered ? nativeCancelledStage.result.code : 'unavailable', uploadBytes, oracleReservedBytes, historyBytes: history.estimatedMemoryBytes, declaredDocumentBytes,
       native: renderer.creativeNativeAllocationStats(), observation: observation.snapshot(), limits: { documentTabBytes: MAX_DOCUMENT_TAB_SESSION_BYTES, sessionBytes: MAX_DOCUMENT_TABS_SESSION_BYTES, proofBytes: 512 * 1024 * 1024 },
       qualification: 'Actual native adapter, compositor and History; reduced-resolution preview, public Ask UI and driver/RSS measurement are separate.' };
   } finally {
@@ -311,8 +329,10 @@ export async function measureCreativeProofPathV1(input: CreativeProofPathScenari
       const adopted = await owner.adoptRegion({ frame, alpha8, region: { regionId, acceptanceId: `${regionId}-accepted`,
         source: owner.getSource(), referenceBranchId: frame.branchId, referenceFrameId: frame.frameId, width, height,
         mapping: 'identity-v1', maskGeneration: 1, maskDigest: digest, provenance: 'drawn', polarity: 'edit-inside' } }, new AbortController().signal);
-      if (adopted.code !== 'accepted') throw new Error(`Adoption ${regionId}: ${adopted.reason}`);
-      return adopted.region;
+      // A refused adoption is an outcome of the path being walked, not a harness failure: reporting it
+      // as `error` would hide which refusal reason the production guard actually returned.
+      if (adopted.code !== 'accepted') return { code: 'refused' as const, reason: adopted.reason };
+      return { code: 'accepted' as const, region: adopted.region };
     };
     const alphaFor = (offset: number) => Uint8Array.from({ length: count }, (_, index) => [0, 255, 32, 170, 0, 85, 255][(index + offset) % 7]!);
 
@@ -329,8 +349,9 @@ export async function measureCreativeProofPathV1(input: CreativeProofPathScenari
       const global = await request(180, []);
       if (global.code === 'refused') return finish({ code: 'refused', detail: { stage: 'prepare-global', reason: global.reason } });
       const region = await adopt(global.result.frame, 'measured-region', alphaFor(0));
+      if (region.code === 'refused') return finish({ code: 'refused', detail: { stage: 'adopt-region', reason: region.reason } });
       await mark('region-before');
-      const local = await request(180, [region]);
+      const local = await request(180, [region.region]);
       if (local.code === 'refused') return finish({ code: 'refused', detail: { stage: 'prepare-region', reason: local.reason } });
       await mark('region-prepared');
       await publish(local);
@@ -338,8 +359,11 @@ export async function measureCreativeProofPathV1(input: CreativeProofPathScenari
     } else if (path === 'masked-stage-proof') {
       const global = await request(180, []);
       if (global.code === 'refused') return finish({ code: 'refused', detail: { stage: 'prepare-global', reason: global.reason } });
-      const regions = [await adopt(global.result.frame, 'area-one', alphaFor(0)),
+      const adopted = [await adopt(global.result.frame, 'area-one', alphaFor(0)),
         await adopt(global.result.frame, 'area-two', alphaFor(2)), await adopt(global.result.frame, 'area-three', alphaFor(4))];
+      const refusedAdoption = adopted.find(entry => entry.code === 'refused');
+      if (refusedAdoption?.code === 'refused') return finish({ code: 'refused', detail: { stage: 'adopt-masked', reason: refusedAdoption.reason } });
+      const regions = adopted.flatMap(entry => entry.code === 'accepted' ? [entry.region] : []);
       await mark('masked-before');
       const local = await request(180, regions);
       if (local.code === 'refused') return finish({ code: 'refused', detail: { stage: 'prepare-masked', reason: local.reason } });
@@ -349,7 +373,9 @@ export async function measureCreativeProofPathV1(input: CreativeProofPathScenari
     } else if (path === 'frozen-protection') {
       const global = await request(180, []);
       if (global.code === 'refused') return finish({ code: 'refused', detail: { stage: 'prepare-global', reason: global.reason } });
-      const region = await adopt(global.result.frame, 'protected-area', alphaFor(0));
+      const adoptedRegion = await adopt(global.result.frame, 'protected-area', alphaFor(0));
+      if (adoptedRegion.code === 'refused') return finish({ code: 'refused', detail: { stage: 'adopt-protection', reason: adoptedRegion.reason } });
+      const region = adoptedRegion.region;
       const treated = await request(180, [region]);
       if (treated.code === 'refused') return finish({ code: 'refused', detail: { stage: 'prepare-treated', reason: treated.reason } });
       await publish(treated);

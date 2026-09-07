@@ -3,6 +3,50 @@ import { CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1, CREATIVE_ASSIGNMENT_W1_OPERAT
 import { parseCreativeAssignmentGraphV1, parseCreativeAssignmentOperationValueV1, parseCreativeAssignmentSourceV1 } from './assignmentValidation';
 
 export type CreativeAssignmentReleaseProfileIdV1 = 'w1-local-v1' | 'whole-photo-seven-v1' | 'masked-pointwise-v1';
+
+/**
+ * CP2 §10's S1 row, declared rather than inferred: "No 24 MP support claim without maximum dimension,
+ * current session/history, op family and backend." A source tier listed here is admitted above
+ * `resourceQualifiedPixels`, and ONLY for the dimensions, operations and backends named here — the
+ * streamed whole-photo proof is what makes it affordable, and it is the only path whose retention does
+ * not scale with the source. Spatial operations are deliberately absent: they are qualified at 3 MP
+ * and nothing above it has been measured for their halo/seam behaviour.
+ */
+export interface CreativeAssignmentStreamedTierQualificationV1 {
+  readonly sourceTiers: readonly CreativeAssignmentSourceV1['sourceTier'][];
+  readonly qualifiedPixels: number;
+  /** Both source edges must fit; a 12 MP panorama is not a qualified 12 MP photo. */
+  readonly maximumDimension: number;
+  readonly operations: readonly CreativeAssignmentOperationValueV1['kind'][];
+  readonly precisionModes: readonly ('rgba16f' | 'rgba8')[];
+  /** Observations on one declared configuration, never a universal performance promise. */
+  readonly observedOn: string;
+  readonly evidence: string;
+  /**
+   * False while a gate OUTSIDE the streamed proof still refuses the tier. The measurements below were
+   * taken with those gates lifted, and `blockedBy` names each one, so turning the tier on is a single
+   * literal once they land. Until then the registry must not advertise it: the mounted path refuses,
+   * and a registry that promises what the runtime refuses is worse than one that promises less.
+   */
+  readonly hostAdmitted: boolean;
+  readonly blockedBy: readonly string[];
+}
+
+/**
+ * The tier's own envelope — exactly what its receipts bought, never what the profile merely allows.
+ * Exported so the envelope can be exercised in both directions without mutating the frozen registry.
+ */
+export function creativeAssignmentStreamedTierAdmitsV1(
+  qualification: CreativeAssignmentStreamedTierQualificationV1 | null,
+  source: CreativeAssignmentSourceV1,
+  scope: CreativeAssignmentScopeV1,
+): boolean {
+  return qualification !== null && qualification.hostAdmitted && scope.kind === 'whole-photo'
+    && qualification.sourceTiers.includes(source.sourceTier)
+    && source.width * source.height <= qualification.qualifiedPixels
+    && Math.max(source.width, source.height) <= qualification.maximumDimension;
+}
+
 export interface CreativeAssignmentReleaseProfileV1 {
   readonly profileId: CreativeAssignmentReleaseProfileIdV1;
   readonly hostEnabled: boolean;
@@ -15,6 +59,8 @@ export interface CreativeAssignmentReleaseProfileV1 {
   /** A policy ceiling is not an empirical size/performance qualification. */
   readonly maximumPolicyPixels: number;
   readonly resourceQualifiedPixels: number | null;
+  /** Null until a tier's complete per-tier receipts exist on both backends. */
+  readonly streamedTierQualification: CreativeAssignmentStreamedTierQualificationV1 | null;
   readonly admission: 'existing-bounded-release' | 'native-and-resource-qualified' | 'pending-resource-qualification' | 'pending-native-and-resource-qualification';
   readonly nativeEvidence: Readonly<{
     boundary: 'factory' | 'compositor-core';
@@ -27,27 +73,54 @@ export interface CreativeAssignmentReleaseProfileV1 {
 }
 
 const precisionModes = Object.freeze(['rgba16f', 'rgba8'] as const);
+/**
+ * The mapped operations whose result at a pixel depends on that pixel alone. Derived by exclusion so
+ * that a newly mapped operation is spatial-by-default here and must be named to become pointwise.
+ */
+const CREATIVE_ASSIGNMENT_SPATIAL_OPERATIONS_V1 = Object.freeze(['clarity', 'gaussian-blur', 'sharpen'] as const);
+export const CREATIVE_ASSIGNMENT_POINTWISE_OPERATIONS_V1: readonly CreativeAssignmentOperationValueV1['kind'][] =
+  Object.freeze(CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1.filter(kind =>
+    !(CREATIVE_ASSIGNMENT_SPATIAL_OPERATIONS_V1 as readonly string[]).includes(kind)));
+
+/**
+ * S1 tier one. Receipts: `experiments/cp10/native-product-report.md` and
+ * `/private/tmp/cp-claude-evidence/source-tiers/`, produced by the CP10 product harness running the
+ * real adapter, Compositor and History at 4000x3000 on both backends.
+ */
+const CREATIVE_ASSIGNMENT_S1_QUALIFICATION_V1: CreativeAssignmentStreamedTierQualificationV1 = Object.freeze({
+  sourceTiers: Object.freeze(['S1'] as const),
+  qualifiedPixels: 12_000_000,
+  maximumDimension: 4000,
+  operations: CREATIVE_ASSIGNMENT_POINTWISE_OPERATIONS_V1,
+  precisionModes,
+  observedOn: 'Apple M5 Pro, ANGLE Metal Renderer, Chromium (Playwright)',
+  evidence: 'experiments/cp10/native-product-report.md#s1-tier-one-12-mp',
+  hostAdmitted: false,
+  blockedBy: Object.freeze([
+    'src/lib/automation/agent/creativePartner/ownedGraphCompiler.ts: the pristine-shape branch bounds every source at 3 MP (CP06)',
+  ] as const),
+});
 /** Reviewed program checkpoints, not runtime tickets and not model-selectable authority. */
 export const CREATIVE_ASSIGNMENT_RELEASE_PROFILES_V1: Readonly<Record<CreativeAssignmentReleaseProfileIdV1, CreativeAssignmentReleaseProfileV1>> = Object.freeze({
   'w1-local-v1': Object.freeze({
     profileId: 'w1-local-v1', hostEnabled: true, strategy: 'raster-carrier-v1', sourceTiers: Object.freeze(['S0'] as const),
     wholePhotoOperations: CREATIVE_ASSIGNMENT_W1_OPERATIONS_V1, localOperations: CREATIVE_ASSIGNMENT_W1_OPERATIONS_V1,
     maximumRegionBindings: 1, maximumProtectedAppearances: 0, maximumPolicyPixels: 3_000_000, resourceQualifiedPixels: null,
-    admission: 'existing-bounded-release',
+    streamedTierQualification: null, admission: 'existing-bounded-release',
     nativeEvidence: Object.freeze({ boundary: 'factory', width: 9, height: 5, precisionModes, evidenceCommit: '1d81bac5', caseCount: 2 }),
   }),
   'whole-photo-seven-v1': Object.freeze({
-    profileId: 'whole-photo-seven-v1', hostEnabled: true, strategy: 'raster-carrier-v1', sourceTiers: Object.freeze(['S0', 'S2', 'S3'] as const),
+    profileId: 'whole-photo-seven-v1', hostEnabled: true, strategy: 'raster-carrier-v1', sourceTiers: Object.freeze(['S0', 'S1', 'S2', 'S3'] as const),
     wholePhotoOperations: CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1, localOperations: Object.freeze([]),
     maximumRegionBindings: 0, maximumProtectedAppearances: 0, maximumPolicyPixels: 3_000_000, resourceQualifiedPixels: 3_000_000,
-    admission: 'native-and-resource-qualified',
+    streamedTierQualification: CREATIVE_ASSIGNMENT_S1_QUALIFICATION_V1, admission: 'native-and-resource-qualified',
     nativeEvidence: Object.freeze({ boundary: 'factory', width: 2000, height: 1500, precisionModes, evidenceCommit: '7da9302a', caseCount: 6 }),
   }),
   'masked-pointwise-v1': Object.freeze({
     profileId: 'masked-pointwise-v1', hostEnabled: false, strategy: 'masked-adjustment-v1', sourceTiers: Object.freeze(['S0', 'S2', 'S3'] as const),
     wholePhotoOperations: CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1, localOperations: CREATIVE_ASSIGNMENT_W1_OPERATIONS_V1,
     maximumRegionBindings: 3, maximumProtectedAppearances: 1, maximumPolicyPixels: 3_000_000, resourceQualifiedPixels: null,
-    admission: 'pending-native-and-resource-qualification',
+    streamedTierQualification: null, admission: 'pending-native-and-resource-qualification',
     nativeEvidence: Object.freeze({ boundary: 'compositor-core', width: 9, height: 5, precisionModes, evidenceCommit: 'f0763c32', caseCount: 24 }),
   }),
 });
@@ -87,10 +160,16 @@ export function creativeAssignmentOperationSupportV1(input: Readonly<{
   const profile = CREATIVE_ASSIGNMENT_RELEASE_PROFILES_V1[input.profileId ?? creativeAssignmentDefaultReleaseProfileV1(input.graph)];
   if (!profile || !profile.hostEnabled) return 'guided';
   if (profile.admission !== 'existing-bounded-release' && profile.resourceQualifiedPixels === null) return 'guided';
-  const maximumPixels = Math.min(profile.maximumPolicyPixels, profile.resourceQualifiedPixels ?? profile.maximumPolicyPixels);
+  // A source tier with its own streamed qualification is measured on its own row and never inherits
+  // the profile's 3 MP resource qualification; every other tier is unchanged.
+  const streamed = profile.streamedTierQualification;
+  const tierQualified = creativeAssignmentStreamedTierAdmitsV1(streamed, source, scope);
+  const maximumPixels = tierQualified ? streamed!.qualifiedPixels
+    : Math.min(profile.maximumPolicyPixels, profile.resourceQualifiedPixels ?? profile.maximumPolicyPixels);
   if (!profile.sourceTiers.includes(source.sourceTier) || source.width * source.height > maximumPixels
     || (graph.protection === null ? 0 : 1) > profile.maximumProtectedAppearances || graph.regions.length > profile.maximumRegionBindings) return 'guided';
-  const operations = scope.kind === 'whole-photo' ? profile.wholePhotoOperations : profile.localOperations;
+  const operations = tierQualified ? streamed!.operations
+    : scope.kind === 'whole-photo' ? profile.wholePhotoOperations : profile.localOperations;
   if (!operations.includes(operation.kind) || operation.kind === 'temperature' && operation.tintPermille !== 0 && (scope.kind === 'region' || profile.profileId === 'w1-local-v1')) return 'guided';
   if (scope.kind === 'region' && !graph.regions.some(region => region.regionId === scope.regionId && region.polarity === 'edit-inside')) return 'needs-target';
   return 'executable';

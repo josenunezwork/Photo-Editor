@@ -1,6 +1,7 @@
 import { chromium, type Page } from '@playwright/test';
 import { describe, expect, it } from 'vitest';
 import { startModuleBrowserServer } from '@/test/moduleBrowserServer';
+import { CREATIVE_ASSIGNMENT_RELEASE_PROFILES_V1 } from '@/lib/automation/agent/creativePartner/capabilityRelease';
 
 /** Native adapter qualification. The mounted Canvas/Ask handoff is a separate CP19 browser gate. */
 describe('Creative Partner native candidate, proof and history', () => {
@@ -659,6 +660,18 @@ describe.runIf(process.env.CP_PROOF_CENSUS === '1')('Creative Partner proof-path
     // measured at a size the unchanged budget admits and confirmed at 3 MP once the term is measured.
     (!fallback && (path === 'frozen-protection' || path === 'masked-stage-proof') ? [[2000, 1500], [1400, 1050]] : [[2000, 1500]])
       .map(([width, height]) => ({ path, fallback, width: width!, height: height! }))));
+
+  /**
+   * The S1 refusal matrix: at 12 MP the streamed whole-photo path is admitted and every path that
+   * retains a full-resolution frame refuses `capacity`, on the real adapter rather than by reading the
+   * budget function back to itself. `region-registry-proof` is deliberately absent — that cell holds
+   * four native frames and four clones directly, without the adapter, so running it at 12 MP would
+   * allocate the 768 MB the budget exists to refuse; its refusal is pinned in
+   * `regionalPreservationBudget.test.ts` instead.
+   */
+  const tierCells = (['whole-photo-stream', 'region-carrier-proof', 'masked-stage-proof', 'frozen-protection',
+    'manual-capture', 'provider-capture', 'comparison-capture'] as const)
+    .flatMap(path => [false, true].map(fallback => ({ path, fallback, width: 4000, height: 3000 })));
   it.each(cells)('records $path allocations at $width x$height (RGBA8=$fallback)', async ({ path, fallback, width, height }) => {
     const { server, url } = await startModuleBrowserServer();
     const browser = await chromium.launch({ headless: true,
@@ -694,4 +707,46 @@ describe.runIf(process.env.CP_PROOF_CENSUS === '1')('Creative Partner proof-path
       expect(receipt.census.collectable).toBe(true);
     } finally { await browser.close(); await server.close(); }
   }, 600_000);
+
+  it.each(tierCells)('records the S1 $path outcome at $width x$height (RGBA8=$fallback)', async ({ path, fallback, width, height }) => {
+    const { server, url } = await startModuleBrowserServer();
+    const browser = await chromium.launch({ headless: true,
+      args: ['--enable-webgl', '--ignore-gpu-blocklist', '--js-flags=--expose-gc', '--enable-precise-memory-info'] });
+    try {
+      const page = await browser.newPage();
+      await page.goto(url);
+      type Receipt = Readonly<{ path: string; storage: string; code: string; detail: Record<string, unknown>;
+        sourceUnchanged: boolean; recoveries: readonly string[];
+        census: Readonly<{ collectable: boolean; peakLiveBytes: number; peakLiveCarriers: number;
+          peakLiveCarrierEquivalents: number; peakLiveBytesPerPixel: number }>;
+        gpu: Readonly<{ peakBytes: number }> }>;
+      const receipt = await page.evaluate(async scenario => {
+        const harness = await (0, eval)('import("/experiments/cp10/nativeProductQualification.ts")') as {
+          measureCreativeProofPathV1(input: typeof scenario): Promise<unknown>;
+        };
+        return await harness.measureCreativeProofPathV1(scenario);
+      }, { width, height, fallback, path }) as Receipt;
+      const { mkdir, writeFile } = await import('node:fs/promises');
+      const directory = '/private/tmp/cp-claude-evidence/source-tiers/receipts';
+      await mkdir(directory, { recursive: true });
+      await writeFile(`${directory}/${path}-${width}x${height}-${fallback ? 'rgba8' : 'rgba16f'}.json`,
+        `${JSON.stringify({ observedAt: new Date().toISOString(), receipt }, null, 2)}\n`);
+      console.info('CP_SOURCE_TIER_RECEIPT', JSON.stringify({ path, width, height, storage: receipt.storage,
+        code: receipt.code, detail: receipt.detail, peakLiveBytes: receipt.census.peakLiveBytes,
+        peakLiveCarriers: receipt.census.peakLiveCarriers, bytesPerPixel: receipt.census.peakLiveBytesPerPixel,
+        collectable: receipt.census.collectable, gpuPeak: receipt.gpu.peakBytes }));
+      expect(receipt.code).not.toBe('error');
+      expect(receipt.sourceUnchanged).toBe(true);
+      expect(receipt.recoveries).toEqual([]);
+      // Read the expectation off the registry rather than restating it, so this cell tracks whatever
+      // the tier currently claims. While a host gate outside the streamed path still refuses the tier
+      // nothing at 12 MP is admitted at all; once it lifts, the streamed path is the only one that is,
+      // and every retaining path refuses `capacity`. Either way nothing above 3 MP retains a carrier.
+      const admitted = CREATIVE_ASSIGNMENT_RELEASE_PROFILES_V1['whole-photo-seven-v1'].streamedTierQualification?.hostAdmitted ?? false;
+      expect(receipt.census.peakLiveCarriers).toBeLessThanOrEqual(1);
+      if (!admitted) expect(receipt.code).toBe('refused');
+      else if (path === 'whole-photo-stream') expect(receipt.code).toBe('measured');
+      else { expect(receipt.code).toBe('refused'); expect(receipt.detail.reason).toBe('capacity'); }
+    } finally { await browser.close(); await server.close(); }
+  }, 900_000);
 });

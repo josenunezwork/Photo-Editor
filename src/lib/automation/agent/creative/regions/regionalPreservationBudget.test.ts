@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { CREATIVE_PARTNER_PROOF_WORKING_BYTES_V1 } from '@/lib/automation/agent/creativePartner/resources/resourceAdmission';
-import { CREATIVE_MAX_PROOF_BYTES_V1, creativePreservationAllocationBudgetV1, type CreativePreservationProofPathV1 } from './regionalPreservationBudget';
+import { CREATIVE_PARTNER_MAX_PROOF_PIXELS_V1 } from '@/lib/automation/agent/creativePartner/resources/tileCoverage';
+import { CREATIVE_MAX_PROOF_BYTES_V1, CREATIVE_MAX_SOURCE_PIXELS_V1, CREATIVE_STREAMED_SOURCE_PIXELS_V1,
+  creativePreservationAllocationBudgetV1, creativePreservationSourcePixelCapV1, type CreativePreservationProofPathV1 } from './regionalPreservationBudget';
 
 /**
  * Every number below comes from one CP10 carrier-census receipt under
@@ -82,6 +84,42 @@ describe('creative evidence peak memory admission precedes allocation', () => {
       expect(creativePreservationAllocationBudgetV1(2000, 1500, 'rgba16f-float32', CREATIVE_MAX_PROOF_BYTES_V1, path).allowed).toBe(false);
     }
     expect(creativePreservationAllocationBudgetV1(2000, 1500, 'rgba16f-float32', CREATIVE_MAX_PROOF_BYTES_V1, 'whole-photo-stream').allowed).toBe(false);
+  });
+
+  /**
+   * The raised source-pixel tier belongs to the streamed path alone. Every other path bills whole
+   * frames per pixel, so a raise there would be a promise the 512 MiB ceiling cannot keep — and these
+   * numbers say so arithmetically rather than by assertion: at 12 MP the cheapest per-pixel term still
+   * on the 3 MP cap (`bounded-sample-capture`, 8 B/px) would be admitted by BYTES alone, which is
+   * exactly why the cap, not the ceiling, is what refuses it.
+   */
+  it('raises the source-pixel cap for the streamed path only', () => {
+    expect(creativePreservationSourcePixelCapV1('whole-photo-stream')).toBe(CREATIVE_STREAMED_SOURCE_PIXELS_V1);
+    expect(CREATIVE_STREAMED_SOURCE_PIXELS_V1).toBeGreaterThan(CREATIVE_MAX_SOURCE_PIXELS_V1);
+    for (const { path } of RECEIPTS) expect(creativePreservationSourcePixelCapV1(path)).toBe(CREATIVE_MAX_SOURCE_PIXELS_V1);
+    // 4000x3000 = 12 MP: admitted streamed, refused on every path that retains a frame.
+    expect(creativePreservationAllocationBudgetV1(4000, 3000, 'rgba16f-float32', 32 * 1024 * 1024, 'whole-photo-stream'))
+      .toEqual({ allowed: true, requiredBytes: 128 * 1024 * 1024 + 32 * 1024 * 1024, limitBytes: CREATIVE_MAX_PROOF_BYTES_V1 });
+    for (const { path } of RECEIPTS) for (const storage of ['rgba16f-float32', 'rgba8'] as const) {
+      expect(creativePreservationAllocationBudgetV1(4000, 3000, storage, 0, path))
+        .toEqual({ allowed: false, requiredBytes: 0, limitBytes: CREATIVE_MAX_PROOF_BYTES_V1 });
+    }
+    // The cheapest retained term would fit the unchanged ceiling by bytes; the cap is what refuses it.
+    expect(12_000_000 * 8).toBeLessThan(CREATIVE_MAX_PROOF_BYTES_V1);
+  });
+
+  it('never lets the streamed tier outgrow the unchanged proof ceiling or the tile-coverage extent', () => {
+    // Size-independent by construction, so the raise cannot move the required bytes at all.
+    expect(creativePreservationAllocationBudgetV1(4000, 3000, 'rgba16f-float32', 0, 'whole-photo-stream').requiredBytes)
+      .toBe(creativePreservationAllocationBudgetV1(2000, 1500, 'rgba16f-float32', 0, 'whole-photo-stream').requiredBytes);
+    expect(CREATIVE_MAX_PROOF_BYTES_V1).toBe(512 * 1024 * 1024);
+    expect(CREATIVE_PARTNER_PROOF_WORKING_BYTES_V1).toBe(128 * 1024 * 1024);
+    // One pixel above the tier still refuses, so the tier is a fence and not a hint.
+    expect(creativePreservationAllocationBudgetV1(CREATIVE_STREAMED_SOURCE_PIXELS_V1 / 3000 + 1, 3000,
+      'rgba8', 0, 'whole-photo-stream').allowed).toBe(false);
+    expect(creativePreservationAllocationBudgetV1(CREATIVE_STREAMED_SOURCE_PIXELS_V1 / 3000, 3000,
+      'rgba8', 0, 'whole-photo-stream').allowed).toBe(true);
+    expect(CREATIVE_STREAMED_SOURCE_PIXELS_V1).toBeLessThanOrEqual(CREATIVE_PARTNER_MAX_PROOF_PIXELS_V1);
   });
 
   it('refuses more than3MP and unknown/invalid retained allocations without creating arrays', () => {

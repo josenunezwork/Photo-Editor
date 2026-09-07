@@ -3,6 +3,19 @@ export const CREATIVE_MAX_SOURCE_PIXELS_V1 = 3_000_000;
 export const CREATIVE_MAX_PROOF_BYTES_V1 = 512 * 1024 * 1024;
 
 /**
+ * CP2 §10 S1, tier one: the streamed whole-photo path alone is admitted above
+ * `CREATIVE_MAX_SOURCE_PIXELS_V1`, because it is the only measured path whose retention does not
+ * scale with the source at all — the CP10 carrier census recorded 0 B/px retained and charges the
+ * pool ceiling instead (see `CREATIVE_PROOF_PATH_TERMS_V1` below). Every other path still holds
+ * whole frames per pixel, so each keeps the 3 MP cap and refuses above it.
+ *
+ * This is a resource admission ceiling, not a support claim. What is qualified — maximum dimension,
+ * operation family, backend and session/History load — is declared by the release registry
+ * (`capabilityRelease.ts`) from the receipts in `experiments/cp10/native-product-report.md`.
+ */
+export const CREATIVE_STREAMED_SOURCE_PIXELS_V1 = 12_000_000;
+
+/**
  * The streamed whole-photo proof holds no full-resolution CPU frame at all: it leases bounded tiles
  * from `createCreativePartnerProofBufferPoolV1`, which refuses any limit above
  * `CREATIVE_PARTNER_PROOF_WORKING_BYTES_V1`. That pool ceiling is therefore a provable upper bound on
@@ -67,6 +80,15 @@ const CREATIVE_PROOF_PATH_TERMS_V1 = new Map<CreativePreservationProofPathV1,
   ['whole-photo-stream', Object.freeze({ carriers: 0, planeBytes: 0, fixedBytes: CREATIVE_STREAMED_WORKING_BYTES_V1 })],
 ]);
 
+/**
+ * How large a source each path may be asked to prove. Only the streamed whole-photo path carries the
+ * raised S1 tier; naming it here rather than at the call sites means a new path is capped at 3 MP by
+ * construction, and a path that starts retaining full frames cannot inherit the tier by accident.
+ */
+export function creativePreservationSourcePixelCapV1(path: CreativePreservationProofPathV1): number {
+  return path === 'whole-photo-stream' ? CREATIVE_STREAMED_SOURCE_PIXELS_V1 : CREATIVE_MAX_SOURCE_PIXELS_V1;
+}
+
 /** Call BEFORE capturing any native carrier. Unknown retained scratch or an unknown path must refuse. */
 export function creativePreservationAllocationBudgetV1(
   width: number,
@@ -77,10 +99,11 @@ export function creativePreservationAllocationBudgetV1(
 ): Readonly<{ allowed: boolean; requiredBytes: number; limitBytes: number }> {
   const refused = Object.freeze({ allowed: false, requiredBytes: 0, limitBytes: CREATIVE_MAX_PROOF_BYTES_V1 });
   if (![width, height].every(value => Number.isSafeInteger(value) && value > 0)) return refused;
-  if (width * height > CREATIVE_MAX_SOURCE_PIXELS_V1 || !Number.isSafeInteger(additionalRetainedBytes) || additionalRetainedBytes < 0) return refused;
+  if (!Number.isSafeInteger(additionalRetainedBytes) || additionalRetainedBytes < 0) return refused;
   if (storage !== 'rgba16f-float32' && storage !== 'rgba8') return refused;
   const term = CREATIVE_PROOF_PATH_TERMS_V1.get(path);
   if (!term) return refused;
+  if (width * height > creativePreservationSourcePixelCapV1(path)) return refused;
   const carrierBytesPerPixel = storage === 'rgba16f-float32' ? 16 : 4;
   const requiredBytes = width * height * (term.carriers * carrierBytesPerPixel + term.planeBytes) + term.fixedBytes + additionalRetainedBytes;
   if (!Number.isSafeInteger(requiredBytes)) return refused;
