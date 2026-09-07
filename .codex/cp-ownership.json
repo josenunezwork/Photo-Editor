@@ -221,7 +221,11 @@
         "src/ui/automation/agentRun/creative/partner/context/ProjectContextWorkspaceAdapter.tsx",
         "src/ui/automation/agentRun/creative/partner/context/ProjectContextWorkspaceAdapter.test.tsx",
         "src/ui/automation/agentRun/creative/partner/context/ProjectContextReturnAdapter.tsx",
-        "src/ui/automation/agentRun/creative/partner/context/ProjectContextReturnAdapter.test.tsx"
+        "src/ui/automation/agentRun/creative/partner/context/ProjectContextReturnAdapter.test.tsx",
+        "src/ui/projects/ProjectDetail.tsx",
+        "src/ui/projects/ProjectDetail.test.ts",
+        "src/lib/shell/projectContextHandoff.ts",
+        "src/lib/shell/projectContextHandoff.test.ts"
       ]
     },
     "CP14": {
@@ -421,7 +425,8 @@
         "src/ui/automation/agentRun/creative/partner/series/seriesReviewController.ts",
         "src/ui/automation/agentRun/creative/partner/series/seriesReviewController.test.ts",
         "src/ui/automation/agentRun/creative/partner/series/SeriesWorkspace.tsx",
-        "src/ui/automation/agentRun/creative/partner/series/SeriesWorkspace.test.tsx"
+        "src/ui/automation/agentRun/creative/partner/series/SeriesWorkspace.test.tsx",
+        "tests/e2e/cp-series-review.agent-run.browser.spec.ts"
       ]
     },
     "ROOT": {
@@ -439,8 +444,6 @@
       "files": [
         "src/state/libraryStore.ts",
         "src/state/libraryStore.test.ts",
-        "src/ui/projects/ProjectDetail.tsx",
-        "src/ui/projects/ProjectDetail.test.ts",
         "src/ui/panels/ProjectPanel.tsx",
         "src/ui/panels/ProjectPanel.test.tsx",
         "src/ui/projects/ProjectCleanupNotice.tsx",
