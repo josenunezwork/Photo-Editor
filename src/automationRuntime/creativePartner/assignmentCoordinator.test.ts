@@ -412,4 +412,99 @@ describe('Creative Partner W1 local lifecycle', () => {
     expect(f.controller.client.dispatch({ type: 'publication-started', reviewId: 'fake', branchId: 'fake' } as unknown as CreativeAssignmentInputV1))
       .toEqual({ code: 'refused', reason: 'invalid-input' });
   });
+
+  it('rechecks currentness after listeners Stop at the render boundary', async () => {
+    const f = fixture();
+    const unsubscribe = f.controller.client.subscribe(() => {
+      if (f.controller.client.getView().execution === 'rendering') f.controller.client.dispatch({ type: 'stop' });
+    });
+    f.send(); await until(f.controller, (view) => view.execution === 'stopped'); unsubscribe();
+    expect(f.stages.render).not.toHaveBeenCalled();
+    expect(f.stages.release).toHaveBeenCalledTimes(1);
+  });
+
+  it('never installs a late render over a manually changed photo', async () => {
+    const f = fixture();
+    const late = deferred<CreativeAssignmentNativeResultV1>();
+    let request: Parameters<CreativeAssignmentStagePortsV1['render']>[0] | null = null;
+    f.stages.render.mockImplementationOnce(async (input) => { request = input; return late.promise; });
+    f.send(); await until(f.controller, (view) => view.execution === 'rendering');
+    const human = { ...f.source, historyEpoch: 8, sourceDigest: 'c'.repeat(64) };
+    f.controller.host.notify({ type: 'source-changed', source: human });
+    late.resolve(prepared(request!));
+    await vi.waitFor(() => expect(f.stages.release).toHaveBeenCalledTimes(1));
+    expect(f.controller.client.getView().source).toEqual(human);
+    expect(f.controller.client.getView().currentDraft).toBeNull();
+    expect(f.stages.evaluate).not.toHaveBeenCalled();
+  });
+
+  it('dismissal during work does not stop it or redisplay the arriving draft', async () => {
+    const f = fixture();
+    const observation = deferred<Awaited<ReturnType<CreativeAssignmentStagePortsV1['observe']>>>();
+    f.stages.observe.mockReturnValueOnce(observation.promise);
+    f.send(); f.controller.client.dispatch({ type: 'dismiss-preview' });
+    observation.resolve({ code: 'observed', source: f.source });
+    await finished(f.controller);
+    expect(f.controller.client.getView().presentation).toBe('live-document');
+    expect(f.controller.client.getView().currentDraft).not.toBeNull();
+    expect(f.coverage.revoke).not.toHaveBeenCalled();
+    expect(f.stages.dismissPreview).toHaveBeenCalledTimes(2);
+  });
+
+  it('settles a started publication truthfully even after final host disposal', async () => {
+    const f = fixture(); f.send(); await finished(f.controller);
+    const review = beginKeep(f.controller);
+    f.controller.host.dispose();
+    f.controller.host.notify({ type: 'publication-settled', outcome: committed(review) });
+    expect(f.controller.client.getView().publication).toBe('committed');
+    expect(f.controller.client.getView().actions.submit.enabled).toBe(false);
+    expect(f.controller.client.getView().source?.revision).toBe(1);
+    expect(f.stages.render).toHaveBeenCalledTimes(1);
+  });
+
+  it('retains at most three candidates and releases only the displaced attempt', async () => {
+    const f = fixture();
+    for (let index = 1; index <= 4; index++) {
+      f.send(`Direction ${index}`);
+      await until(f.controller, (view) => view.currentDraft?.intentRevision === index && view.execution === 'idle');
+    }
+    expect(f.controller.client.getView().retainedDrafts.map((draft) => draft.branchId)).toEqual(['branch-2', 'branch-3', 'branch-4']);
+    expect(f.stages.release).toHaveBeenCalledTimes(1);
+    expect(f.stages.release).toHaveBeenCalledWith(expect.objectContaining({ attemptId: 'attempt-1' }));
+    expect(f.controller.client.getView().displayedFrame?.branchId).toBe('branch-4');
+  });
+
+  it('requires a fresh host admission after a source invalidation without inventing a digest', async () => {
+    const f = fixture(); f.send(); await finished(f.controller);
+    f.controller.host.notify({ type: 'source-invalidated', available: true });
+    expect(f.controller.client.getView().sourceStatus).toBe('changed');
+    expect(f.controller.client.getView().source).toEqual(f.source);
+    expect(f.controller.client.getView().displayedFrame).toBeNull();
+    expect(f.controller.client.dispatch({ type: 'reconcile-source', source: f.source })).toEqual({ code: 'refused', reason: 'stale-source' });
+    const admitted = { ...f.source, historyEpoch: 2, revision: 2, sourceDigest: 'e'.repeat(64) };
+    f.controller.host.notify({ type: 'source-changed', source: admitted });
+    expect(f.controller.client.dispatch({ type: 'reconcile-source', source: admitted }).code).toBe('accepted');
+    expect(f.controller.client.getView().sourceStatus).toBe('current');
+    expect(f.stages.render).toHaveBeenCalledTimes(1);
+  });
+
+  it('allows a fresh identical host admission but never a copied pre-invalidation stamp alone', () => {
+    const f = fixture();
+    f.controller.host.notify({ type: 'source-invalidated', available: true });
+    expect(f.controller.client.dispatch({ type: 'reconcile-source', source: f.source }).code).toBe('refused');
+    f.controller.host.notify({ type: 'source-changed', source: { ...f.source } });
+    expect(f.controller.client.dispatch({ type: 'reconcile-source', source: f.source }).code).toBe('accepted');
+    expect(f.stages.observe).not.toHaveBeenCalled();
+  });
+
+  it('records a proven Keep but requires readmission after unmatched source invalidation during it', async () => {
+    const f = fixture(); f.send(); await finished(f.controller);
+    const review = beginKeep(f.controller); f.send('Queued direction');
+    f.controller.host.notify({ type: 'source-invalidated', available: true });
+    f.controller.host.notify({ type: 'publication-settled', outcome: committed(review) });
+    expect(f.controller.client.getView().publication).toBe('committed');
+    expect(f.controller.client.getView().sourceStatus).toBe('changed');
+    expect(f.controller.client.getView().successor?.status).toBe('blocked');
+    expect(f.stages.render).toHaveBeenCalledTimes(1);
+  });
 });

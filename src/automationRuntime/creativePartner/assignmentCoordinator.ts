@@ -65,6 +65,8 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
   const retained = new Map<string, RetainedCandidate>();
   let resumeStage: ((resume: boolean) => void) | null = null;
   let publicationSourceChange: CreativeAssignmentSourceV1 | null | undefined;
+  let publicationInvalidation: boolean | null = null;
+  let sourceAdmissionFresh = source !== null;
   let presentationDismissed = false;
   let attemptSerial = 0;
 
@@ -121,7 +123,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
     const rendered = state.view.execution === 'rendering' || state.view.execution === 'evaluating';
     const sourceInvalid = reason === 'stale-source' || reason === 'ownership-changed';
     if (rendered || sourceInvalid) options.stages.dismissPreview();
-    if (sourceInvalid) options.coverage.revoke();
+    if (sourceInvalid) { sourceAdmissionFresh = false; options.coverage.revoke(); }
     update({ execution: 'idle', decision: null, refusal: reason,
       ...(rendered || sourceInvalid ? { presentation: 'live-document' as const, displayedFrame: null, publicationReview: null } : {}),
       ...(sourceInvalid ? { sourceStatus: 'changed' as const, allowance: options.coverage.getSnapshot() } : {}),
@@ -294,7 +296,8 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
       publicationSourceChange = next;
       return;
     }
-    if (next && state.view.source && assignmentSourcesMatchV1(next, state.view.source)) return;
+    sourceAdmissionFresh = next !== null;
+    if (next && state.view.source && state.view.sourceStatus === 'current' && assignmentSourcesMatchV1(next, state.view.source)) return;
     interruption.abort(); resumeStage?.(false); resumeStage = null;
     options.coverage.revoke();
     options.stages.dismissPreview();
@@ -302,6 +305,17 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
       displayedFrame: null, publicationReview: null, decision: null, execution: 'idle',
       successor: state.view.successor ? Object.freeze({ ...state.view.successor, status: 'blocked' }) : null,
       allowance: options.coverage.getSnapshot(), refusal: next ? 'stale-source' : 'needs-source', announcement: announce('source-changed') }, { workEpoch: state.workEpoch + 1 });
+  }
+  function invalidateSource(available: boolean): void {
+    if (state.publicationAttempt) { publicationInvalidation = available; return; }
+    sourceAdmissionFresh = false;
+    interruption.abort(); resumeStage?.(false); resumeStage = null;
+    options.coverage.revoke(); options.stages.dismissPreview();
+    update({ sourceStatus: available ? 'changed' : 'unavailable', presentation: 'live-document',
+      displayedFrame: null, publicationReview: null, decision: null, execution: 'idle',
+      successor: state.view.successor ? Object.freeze({ ...state.view.successor, status: 'blocked' }) : null,
+      allowance: options.coverage.getSnapshot(), refusal: available ? 'stale-source' : 'needs-source',
+      announcement: announce('source-changed') }, { workEpoch: state.workEpoch + 1 });
   }
   function stop(): void {
     interruption.abort(); resumeStage?.(false); resumeStage = null;
@@ -349,7 +363,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
         break;
       }
       case 'reconcile-source': {
-        if (!state.view.source || !assignmentSourcesMatchV1(input.source, state.view.source)) return refused('stale-source');
+        if (!sourceAdmissionFresh || !state.view.source || !assignmentSourcesMatchV1(input.source, state.view.source)) return refused('stale-source');
         if (interruption.hasPending()) return refused('busy');
         for (const item of retained.values()) release(item.attempt);
         retained.clear();
@@ -398,6 +412,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
     if (state.disposed && !(event.type === 'publication-settled' && state.publicationAttempt)) return;
     switch (event.type) {
       case 'source-changed': sourceChanged(event.source ? parseCreativeAssignmentSourceV1(event.source) : null); break;
+      case 'source-invalidated': invalidateSource(event.available); break;
       case 'coverage-changed': syncAllowance(); break;
       case 'region-review-started': {
         const frame = parseCreativeAssignmentFrameV1(event.frame);
@@ -439,6 +454,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
         if (state.publicationAttempt || interruption.hasPending() || !state.view.actions.keep.enabled
           || event.branchId !== state.view.currentDraft?.branchId || event.reviewId !== state.view.publicationReview?.reviewId) return;
         publicationSourceChange = undefined;
+        publicationInvalidation = null;
         update({ publication: 'committing' }, { publicationAttempt: Object.freeze({ reviewId: event.reviewId, branchId: event.branchId }) });
         break;
       }
@@ -463,6 +479,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
             presentation: 'live-document', displayedFrame: null, execution: stopped ? 'stopped' : 'idle',
             inputContext: Object.freeze({ ...context(), sourceDigest: anchor.sourceDigest }),
             allowance: options.coverage.getSnapshot(), announcement: announce('committed') }, { publicationAttempt: null });
+          sourceAdmissionFresh = true;
           if (publicationSourceChange !== undefined && (!publicationSourceChange || !assignmentSourcesMatchV1(publicationSourceChange, anchor))) {
             sourceChanged(publicationSourceChange);
           }
@@ -471,7 +488,9 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
           if (state.pendingInput) update({ successor: state.view.successor ? Object.freeze({ ...state.view.successor, status: 'blocked' }) : null }, { pendingInput: null });
           if (publicationSourceChange !== undefined) sourceChanged(publicationSourceChange);
         }
+        if (publicationInvalidation !== null) invalidateSource(publicationInvalidation);
         publicationSourceChange = undefined;
+        publicationInvalidation = null;
         applyPendingMode();
         drain();
         break;
