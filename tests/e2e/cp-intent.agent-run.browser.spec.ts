@@ -1,0 +1,185 @@
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import { ASK_COPY, ASK_REFUSAL_COPY, ASK_SUPPORT_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { expectCcHitTarget, importCcFixture, readCcDocument } from './cc-fixtures';
+import { attachCpEvidence, cpCanvasArtifact, openPublicAsk, submitPublicAsk } from './cp-acceptance-fixtures';
+import { collectBrowserErrors, openFreshEditor } from './helpers';
+
+/**
+ * CP1 §5 and §13.2/§13.4: the bounded local grammar must report what it did and
+ * did not understand, must never map unknown aesthetic wording onto the one
+ * warming operation it happens to own, and must never reach for a provider
+ * because local parsing failed.
+ */
+
+/** Every HTTP request that leaves the app origin, so a parsing failure can be proven local. */
+function collectExternalRequests(page: Page): string[] {
+  const appOrigin = new URL(test.info().project.use.baseURL as string).origin;
+  const external: string[] = [];
+  page.on('request', request => {
+    const url = new URL(request.url());
+    if ((url.protocol === 'http:' || url.protocol === 'https:') && url.origin !== appOrigin) external.push(request.url());
+  });
+  return external;
+}
+
+/** Submit words that the grammar may legitimately refuse; no Keep is implied. */
+async function submitAskWords(host: Locator, text: string) {
+  const composer = host.locator('[data-ask-composer="true"]');
+  await composer.fill(text);
+  const submit = host.locator('form button[type="submit"]');
+  await expectCcHitTarget(submit);
+  await submit.click();
+}
+
+/** A closed <details> keeps its contents out of the accessibility tree, and the
+ * element itself carries no accessible name here, so address it structurally. */
+function askDetails(host: Locator, summary: string) {
+  return host.locator(`details:has(> summary:text-is(${JSON.stringify(summary)}))`);
+}
+
+function askInterpretation(host: Locator) {
+  return askDetails(host, ASK_COPY.interpretation).locator('li');
+}
+
+async function openAskInterpretation(host: Locator) {
+  const details = askDetails(host, ASK_COPY.interpretation);
+  await expect(details).toHaveCount(1);
+  if ((await details.getAttribute('open')) === null) await details.locator('summary').click();
+  await expect(details).toHaveAttribute('open', '');
+  return details.locator('li');
+}
+
+function askRemaining(host: Locator) {
+  return host.locator(`section[aria-label=${JSON.stringify(ASK_COPY.remaining)}]`);
+}
+
+test('CP18 public intent: supported paraphrases report their own dispositions and stay local', async ({ page }, testInfo) => {
+  const errors = collectBrowserErrors(page);
+  const external = collectExternalRequests(page);
+  await openFreshEditor(page);
+  const original = await importCcFixture(page, 'CP18 supported paraphrases');
+  const host = await openPublicAsk(page);
+
+  await submitPublicAsk(page, 'Make it warmer');
+  expect(await readCcDocument(page)).toEqual(original);
+  const clauses = await openAskInterpretation(host);
+  await expect(clauses).toHaveCount(1);
+  await expect(clauses.first()).toContainText('Make it warmer');
+  await expect(clauses.first()).toContainText(ASK_SUPPORT_COPY.executable);
+  await expect(askRemaining(host)).toHaveCount(0);
+
+  // A refinement of the same property refines the same clause; it does not
+  // accumulate a second warmth instruction.
+  await submitPublicAsk(page, 'A little more warmth');
+  await expect(clauses).toHaveCount(1);
+  await expect(clauses.first()).toContainText('A little more warmth');
+  await expect(clauses.first()).toContainText(ASK_SUPPORT_COPY.executable);
+
+  // A different photographic property is a second supported clause.
+  await submitPublicAsk(page, 'Brighten it slightly');
+  await expect(clauses).toHaveCount(2);
+  await expect(clauses.nth(1)).toContainText('Brighten it slightly');
+  await expect(clauses.nth(1)).toContainText(ASK_SUPPORT_COPY.executable);
+  await expect(askRemaining(host)).toHaveCount(0);
+  expect(await readCcDocument(page)).toEqual(original);
+
+  const kept = await (async () => {
+    const keep = host.getByRole('button', { name: ASK_COPY.keep, exact: true });
+    await expectCcHitTarget(keep);
+    await keep.click();
+    await expect.poll(async () => (await readCcDocument(page))?.undo).toBe(1);
+    return (await readCcDocument(page))!;
+  })();
+  expect(kept.layers[0]!.sourceHash).toBe(original.layers[0]!.sourceHash);
+  expect(kept.layers[0]!.effects.map(effect => effect.type).sort()).toEqual(['color-temperature', 'exposure']);
+  expect(external).toEqual([]);
+  await attachCpEvidence(testInfo, 'cp-intent-paraphrases.json', JSON.stringify({ original, kept, external }), 'application/json');
+  errors.assertClean();
+});
+
+test('CP18 public intent: an ambiguous phrase, an unsupported request and a short reply stay in Ask', async ({ page }, testInfo) => {
+  const errors = collectBrowserErrors(page);
+  const external = collectExternalRequests(page);
+  await openFreshEditor(page);
+  const original = await importCcFixture(page, 'CP18 unresolved intent');
+  const host = await openPublicAsk(page);
+  const composer = host.locator('[data-ask-composer="true"]');
+
+  // 1. Ambiguous: one clause naming two opposite directions of the same axis.
+  //    The attempt as a whole is refused for an answer; the clause says why.
+  await submitAskWords(host, 'Make it warmer or cooler');
+  await expect(host.getByText(ASK_REFUSAL_COPY['needs-clarification'], { exact: true })).toBeVisible();
+  await expect(host.getByRole('button', { name: ASK_COPY.keep, exact: true })).toHaveCount(0);
+  await expect(host.getByRole('button', { name: ASK_COPY.keepPartial, exact: true })).toHaveCount(0);
+  expect(await readCcDocument(page)).toEqual(original);
+  const clauses = await openAskInterpretation(host);
+  await expect(clauses).toHaveCount(1);
+  await expect(clauses.first()).toContainText('Make it warmer or cooler');
+  await expect(clauses.first()).toContainText(ASK_SUPPORT_COPY['needs-clarification']);
+
+  // 2. Unknown aesthetic wording is never mapped onto the one warming operation
+  //    this grammar owns, and never reaches for a model because it failed.
+  const beforeUnsupported = await cpCanvasArtifact(page, testInfo, 'cp-intent-before-unsupported');
+  await submitAskWords(host, 'Give it a vintage film look');
+  await expect(clauses).toHaveCount(2);
+  await expect(clauses.nth(1)).toContainText('Give it a vintage film look');
+  await expect(clauses.nth(1)).toContainText(ASK_SUPPORT_COPY.unsupported);
+  await expect(askRemaining(host).getByText(ASK_SUPPORT_COPY.unsupported, { exact: true })).toHaveCount(1);
+  expect(await readCcDocument(page)).toEqual(original);
+  expect((await cpCanvasArtifact(page, testInfo, 'cp-intent-after-unsupported')).hash).toBe(beforeUnsupported.hash);
+
+  // 3. A bare short reply weakens nothing: "less" alone carries no property, so
+  //    it may not quietly reduce the warmth this session already discussed.
+  await submitAskWords(host, 'less');
+  await expect(clauses).toHaveCount(3);
+  await expect(clauses.nth(2)).toContainText(ASK_SUPPORT_COPY.unsupported);
+  await expect(askRemaining(host).getByText(ASK_SUPPORT_COPY.unsupported, { exact: true })).toHaveCount(2);
+  await expect(host.getByRole('button', { name: ASK_COPY.keep, exact: true })).toHaveCount(0);
+  expect(await readCcDocument(page)).toEqual(original);
+  expect((await cpCanvasArtifact(page, testInfo, 'cp-intent-after-short-reply')).hash).toBe(beforeUnsupported.hash);
+
+  // Ask itself stays available for the next words in every one of those cases.
+  await composer.fill('Make it warmer');
+  await expect(host.locator('form button[type="submit"]')).toBeEnabled();
+  expect(external).toEqual([]);
+  await attachCpEvidence(testInfo, 'cp-intent-unresolved.json', JSON.stringify({ original, external }), 'application/json');
+  errors.assertClean();
+});
+
+test('CP18 public intent: a partial draft shows both dispositions and publishes nothing', async ({ page }, testInfo) => {
+  const errors = collectBrowserErrors(page);
+  const external = collectExternalRequests(page);
+  await openFreshEditor(page);
+  const original = await importCcFixture(page, 'CP18 partial request');
+  const host = await openPublicAsk(page);
+  const before = await cpCanvasArtifact(page, testInfo, 'cp-intent-partial-source');
+
+  await submitAskWords(host, 'Make it warmer and give it a vintage film look');
+  const clauses = await openAskInterpretation(host);
+  await expect(clauses).toHaveCount(2);
+  await expect(clauses.first()).toContainText('Make it warmer');
+  await expect(clauses.first()).toContainText(ASK_SUPPORT_COPY.executable);
+  await expect(clauses.nth(1)).toContainText('give it a vintage film look');
+  await expect(clauses.nth(1)).toContainText(ASK_SUPPORT_COPY.unsupported);
+  // The partial heading, not the "still to address" one: a draft does exist.
+  await expect(askRemaining(host).getByRole('heading', { name: ASK_COPY.partial, exact: true })).toBeVisible();
+  await expect(askRemaining(host).getByText(ASK_SUPPORT_COPY.unsupported, { exact: true })).toHaveCount(1);
+
+  // The supported clause alone was drafted; the unknown look invented nothing
+  // and published nothing.
+  const keepPartial = host.getByRole('button', { name: ASK_COPY.keepPartial, exact: true });
+  await expect(keepPartial).toBeVisible();
+  expect(await readCcDocument(page)).toEqual(original);
+  expect((await cpCanvasArtifact(page, testInfo, 'cp-intent-partial-draft')).hash).not.toBe(before.hash);
+
+  // CP1 §13.4 asks for the unmet work to survive an actual Keep. Today the
+  // runtime never escalates a partial draft to an exact proof, so its Keep is
+  // refused for this named reason and the scenario cannot reach Keep at all.
+  // This assertion is deliberately the one that goes red when partial drafts
+  // become keepable — extend the scenario through Keep at that point.
+  await expect(host.locator('[id$="-keep-reason"]')).toHaveText(ASK_REFUSAL_COPY['proof-unavailable']);
+  await expect(keepPartial).toBeDisabled();
+  expect(external).toEqual([]);
+  await attachCpEvidence(testInfo, 'cp-intent-partial.json', JSON.stringify({ original, external }), 'application/json');
+  errors.assertClean();
+});
