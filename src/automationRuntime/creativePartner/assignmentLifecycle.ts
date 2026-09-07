@@ -87,7 +87,7 @@ export function createAssignmentLifecycleV1(input: Readonly<{
       scope: Object.freeze({ kind: 'whole-photo' }), execution: 'idle', publication: 'none', presentation: 'live-document',
       currentDraft: null, retainedDrafts: Object.freeze([]), displayedFrame: null, publicationReview: null, inputContext: null,
       decision: null, successor: null, allowance: Object.freeze({ ...input.allowance }),
-      involvement: Object.freeze({ selected: input.involvement, effective: input.involvement, pending: null, revision: 0, qualified: Object.freeze(['guide'] as const) }),
+      involvement: Object.freeze({ selected: input.involvement, effective: input.involvement, pending: null, revision: 0, qualified: Object.freeze(['guide', 'collaborate', 'finish-draft'] as const) }),
       actions: {} as CreativeAssignmentViewV1['actions'], announcement: null, refusal: null,
     },
   };

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createCreativeAssignmentDraftV1 } from '@/lib/automation/agent/creativePartner/assignmentCanonical';
-import { creativeAssignmentRegionFixtureV1, creativeAssignmentSourceFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
+import { creativeAssignmentBriefFixtureV1, creativeAssignmentRegionFixtureV1, creativeAssignmentSourceFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
 import type {
   CreativeAssignmentControllerV1, CreativeAssignmentNativeResultV1, CreativeAssignmentStagePortsV1,
@@ -282,10 +282,12 @@ describe('Creative Partner W1 local lifecycle', () => {
     expect(f.coverage.continue).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps W3 modes visibly unqualified instead of granting autonomy from a label', () => {
+  it('defaults to collaboration and changes cadence without starting work or granting coverage', () => {
     const f = fixture();
-    expect(f.controller.client.getView().involvement.qualified).toEqual(['guide']);
-    expect(f.controller.client.dispatch({ type: 'set-involvement', involvement: 'finish-draft' })).toEqual({ code: 'refused', reason: 'unsupported' });
+    expect(f.controller.client.getView().involvement.qualified).toEqual(['guide', 'collaborate', 'finish-draft']);
+    expect(f.controller.client.getView().involvement.effective).toBe('collaborate');
+    expect(f.controller.client.dispatch({ type: 'set-involvement', involvement: 'finish-draft' })).toEqual({ code: 'accepted' });
+    expect(f.coverage.admit).not.toHaveBeenCalled();
     expect(f.stages.observe).not.toHaveBeenCalled();
   });
 
@@ -507,4 +509,52 @@ describe('Creative Partner W1 local lifecycle', () => {
     expect(f.controller.client.getView().successor?.status).toBe('blocked');
     expect(f.stages.render).toHaveBeenCalledTimes(1);
   });
+  it.each([
+    ['guide', 'meaningful-local', true, true], ['collaborate', 'meaningful-local', true, false],
+    ['collaborate', 'taste', true, true], ['finish-draft', 'taste', true, false],
+    ['finish-draft', 'permission', false, true], ['finish-draft', 'taste', false, true],
+  ] as const)('applies %s cadence to %s only when delegation is covered', async (mode, kind, delegated, waits) => {
+    const f = fixture();
+    f.controller.client.dispatch({ type: 'set-involvement', involvement: mode });
+    f.stages.evaluate.mockImplementation(async (request) => ({ code: 'evaluated', evaluation: {
+      disposition: 'ask', evidence: request.evidence, decision: { decisionId: 'decision-1', kind,
+        attempt: request.attempt, branchIds: [request.draft.branchId], clauseIds: [], delegatedResolutionAllowed: delegated },
+    } }));
+    f.send();
+    await until(f.controller, (view) => view.currentDraft !== null);
+    expect(f.controller.client.getView().execution).toBe(waits ? 'awaiting-choice' : 'idle');
+    expect(f.controller.client.getView().actions.keep.enabled).toBe(false);
+  });
+
+  it('a mode switch releases only the current submitted covered creative choice', async () => {
+    const f = fixture();
+    f.controller.client.dispatch({ type: 'set-involvement', involvement: 'guide' });
+    f.stages.evaluate.mockImplementation(async (request) => ({ code: 'evaluated', evaluation: {
+      disposition: 'ask', evidence: request.evidence, decision: { decisionId: 'decision-1', kind: 'meaningful-local',
+        attempt: request.attempt, branchIds: [request.draft.branchId], clauseIds: [], delegatedResolutionAllowed: true },
+    } }));
+    f.send(); await until(f.controller, (view) => view.execution === 'awaiting-choice');
+    f.controller.client.dispatch({ type: 'set-involvement', involvement: 'collaborate' });
+    expect(f.controller.client.getView().decision).toBeNull();
+    expect(f.stages.render).toHaveBeenCalledTimes(1);
+    expect(f.coverage.admit).not.toHaveBeenCalled();
+  });
+
+  it('projects mechanical fulfillment and preserves an unserved clause after Keep', async () => {
+    const f = fixture();
+    f.stages.interpret.mockImplementation(async (request) => ({ code: 'interpreted', graph: {
+      ...request.graph, operations: [{ instanceId: 'exposure', scope: { kind: 'whole-photo' }, kind: 'exposure', exposureMilliEv: 250 }],
+    }, brief: { ...request.brief, clauses: [
+      { ...creativeAssignmentBriefFixtureV1().clauses[0]!, operation: { kind: 'exposure', exposureMilliEv: 250 } },
+      { ...creativeAssignmentBriefFixtureV1().clauses[0]!, clauseId: 'unsupported', operation: null, support: 'unsupported' },
+    ] } }));
+    f.send(); await finished(f.controller);
+    expect(f.controller.client.getView().brief?.clauses.map((clause) => clause.assessment)).toEqual(['mechanically-verified', 'unserved']);
+    expect(f.controller.client.getView().announcement?.code).toBe('partial');
+    const review = beginKeep(f.controller);
+    f.controller.host.notify({ type: 'publication-settled', outcome: committed(review) });
+    expect(f.controller.client.getView().announcement?.code).toBe('partial');
+    expect(f.controller.client.getView().brief?.clauses[1]?.assessment).toBe('unserved');
+  });
+
 });

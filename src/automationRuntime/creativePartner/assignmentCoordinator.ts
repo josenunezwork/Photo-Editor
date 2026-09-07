@@ -21,7 +21,9 @@ import {
   assignmentInputContextsMatchV1, createAssignmentLifecycleV1, refreshAssignmentLifecycleV1,
   type AssignmentLifecycleV1, type AssignmentWorkInputV1,
 } from './assignmentLifecycle';
-import { assignmentModeWaitsForBoundaryV1 } from './assignmentScheduling';
+import { assignmentModeWaitsForBoundaryV1, canDelegateAssignmentDecisionV1 } from './assignmentScheduling';
+import { projectCreativeAssignmentEvidenceV1 } from '@/lib/automation/agent/creativePartner/assignmentEvidence';
+import { projectCreativeAssignmentCompletenessV1 } from '@/lib/automation/agent/creativePartner/assignmentCompleteness';
 
 export interface CreativeAssignmentCoordinatorOptionsV1 {
   readonly sessionId: string;
@@ -30,6 +32,8 @@ export interface CreativeAssignmentCoordinatorOptionsV1 {
   readonly graph: CreativeAssignmentGraphV1 | null;
   readonly stages: CreativeAssignmentStagePortsV1;
   readonly coverage: CreativeAssignmentCoveragePortV1;
+  /** Chosen by explicit host routing, never inferred from allowance or local failure. */
+  readonly getOrigin?: () => CreativeAssignmentAttemptV1['origin'];
 }
 
 interface RetainedCandidate {
@@ -58,7 +62,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
   }
   let state = createAssignmentLifecycleV1({
     sessionId: options.sessionId, assignmentId: options.assignmentId, source, graph,
-    involvement: 'guide', allowance: options.coverage.getSnapshot(),
+    involvement: 'collaborate', allowance: options.coverage.getSnapshot(),
   });
   const interruption = createAssignmentInterruptionV1();
   const listeners = new Set<() => void>();
@@ -129,6 +133,13 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
       ...(sourceInvalid ? { sourceStatus: 'changed' as const, allowance: options.coverage.getSnapshot() } : {}),
       announcement: announce(reason === 'stale-source' ? 'source-changed' : 'idle') });
   }
+  function covered(attempt: CreativeAssignmentAttemptV1, stage: 'interpret' | 'propose' | 'evaluate'): boolean {
+    if (attempt.origin === 'local') return true;
+    const admission = options.coverage.admit(attempt, stage);
+    syncAllowance();
+    if (admission.code === 'refused') { stageRefused(admission.reason); return false; }
+    return current(attempt);
+  }
   function candidateMatches(attempt: CreativeAssignmentAttemptV1, draft: CreativeAssignmentDraftV1): boolean {
     return draft.assignmentId === attempt.assignmentId && draft.intentRevision === attempt.intentRevision
       && draft.parentBranchId === attempt.parentBranchId && draft.sourceDigest === state.graph?.sourceDigest
@@ -177,7 +188,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
         sourceChanged(observedSource); return;
       }
       update({ execution: 'interpreting' });
-      if (!current(attempt)) return;
+      if (!current(attempt) || !covered(attempt, 'interpret')) return;
       const interpreted = await options.stages.interpret({ ...request, text: input.text }, signal);
       if (!await boundary(attempt)) return;
       if (interpreted.code === 'refused') { stageRefused(interpreted.reason); return; }
@@ -189,7 +200,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
       }
       request = { ...request, brief, graph: interpretedGraph };
       update({ brief, execution: 'proposing' });
-      if (!current(attempt)) return;
+      if (!current(attempt) || !covered(attempt, 'propose')) return;
       const proposed = await options.stages.propose(request, signal);
       if (!await boundary(attempt)) return;
       if (proposed.code === 'refused') { stageRefused(proposed.reason); return; }
@@ -215,7 +226,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
       }
       const checkedEvidence = Object.freeze(evidence as CreativeAssignmentEvidenceV1[]);
       update({ execution: 'evaluating' });
-      if (!current(attempt)) return;
+      if (!current(attempt) || !covered(attempt, 'evaluate')) return;
       const evaluated = await options.stages.evaluate({ ...request, draft, frame, evidence: checkedEvidence }, signal);
       if (!await boundary(attempt)) return;
       if (evaluated.code === 'refused') { stageRefused(evaluated.reason); return; }
@@ -229,17 +240,25 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
       if (evaluation.disposition !== 'ask' && evaluation.branchId !== draft.branchId && evaluation.branchId !== null) {
         stageRefused('stale-frame'); return;
       }
-      const candidate = Object.freeze({ attempt, draft, frame, evidence: checkedEvidence });
+      const mergedEvidence = Object.freeze([...new Map([...checkedEvidence, ...evaluation.evidence].map((item) => [item.evidenceId, item])).values()]);
+      const projection = projectCreativeAssignmentEvidenceV1({ draft, frame, currentAttempt: attempt,
+        contextManifestDigest: brief.context?.manifestDigest ?? null, evidence: mergedEvidence });
+      if (projection.status !== 'checked') { stageRefused('proof-unavailable'); return; }
+      const completeness = projectCreativeAssignmentCompletenessV1(brief, projection);
+      const assessedBrief = Object.freeze({ ...brief, clauses: Object.freeze(brief.clauses.map((clause) =>
+        Object.freeze({ ...clause, assessment: completeness.clauses.find((row) => row.clauseId === clause.clauseId)!.assessment }))) });
+      const candidate = Object.freeze({ attempt, draft, frame, evidence: mergedEvidence });
       retain(candidate); keptResources = true;
-      const decision = evaluation.disposition === 'ask' ? evaluation.decision : evaluation.disposition === 'no-change'
+      const decision = evaluation.disposition === 'ask'
+        ? canDelegateAssignmentDecisionV1(evaluation.decision, state.view.involvement.effective) ? null : evaluation.decision : evaluation.disposition === 'no-change'
         ? Object.freeze({ decisionId: `${attempt.attemptId}:no-change`, kind: 'no-change' as const, attempt,
           branchIds: Object.freeze([draft.branchId]), clauseIds: evaluation.clauseIds, delegatedResolutionAllowed: false }) : null;
-      update({ currentDraft: draft, displayedFrame: frame, retainedDrafts: Object.freeze([...retained.values()].map((item) => item.draft)),
+      update({ brief: assessedBrief, currentDraft: draft, displayedFrame: frame, retainedDrafts: Object.freeze([...retained.values()].map((item) => item.draft)),
         decision, execution: decision ? 'awaiting-choice' : 'idle',
         presentation: presentationDismissed ? 'live-document' : 'exact-draft',
         publication: 'none', publicationReview: null,
         inputContext: Object.freeze({ ...context(), parentBranchId: draft.branchId, decisionId: decision?.decisionId ?? null }),
-        announcement: announce(decision ? 'choice-required' : 'draft-ready') }, { graph: draft.graph });
+        announcement: announce(decision ? 'choice-required' : completeness.status === 'partial' ? 'partial' : 'draft-ready') }, { graph: draft.graph });
       if (presentationDismissed && current(attempt)) options.stages.dismissPreview();
     } catch {
       if (current(attempt)) stageRefused('proof-unavailable');
@@ -259,7 +278,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
     const nextEpoch = state.workEpoch + 1;
     const attempt = parseCreativeAssignmentAttemptV1({ sessionId: state.view.sessionId, assignmentId: state.view.assignmentId,
       intentRevision: state.intentRevision + 1, workEpoch: nextEpoch, attemptId: `attempt-${++attemptSerial}`,
-      source: state.view.source, parentBranchId: state.view.currentDraft?.branchId ?? null, origin: 'local' });
+      source: state.view.source, parentBranchId: state.view.currentDraft?.branchId ?? null, origin: options.getOrigin?.() ?? 'local' });
     if (!attempt) { stageRefused('invalid-input'); return; }
     const signal = interruption.begin(attempt);
     if (!signal) return;
@@ -342,6 +361,11 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
         update({ involvement: Object.freeze({ ...previous, selected: input.involvement,
           effective: pending ? previous.effective : input.involvement, pending: pending ? input.involvement : null,
           revision: previous.revision + 1 }) });
+        const decision = state.view.decision;
+        if (!pending && decision && canDelegateAssignmentDecisionV1(decision, input.involvement)) {
+          update({ decision: null, execution: 'idle', inputContext: Object.freeze({ ...context(), decisionId: null }),
+            announcement: announce('draft-ready') });
+        }
         break;
       }
       case 'continue': {
@@ -478,7 +502,8 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
           update({ source: anchor, sourceStatus: 'current', publication: 'committed', publicationReview: null,
             presentation: 'live-document', displayedFrame: null, execution: stopped ? 'stopped' : 'idle',
             inputContext: Object.freeze({ ...context(), sourceDigest: anchor.sourceDigest }),
-            allowance: options.coverage.getSnapshot(), announcement: announce('committed') }, { publicationAttempt: null });
+            allowance: options.coverage.getSnapshot(), announcement: announce(state.view.brief?.clauses.some((clause) => clause.required
+              && !['mechanically-verified', 'visually-supported', 'human-confirmed'].includes(clause.assessment)) ? 'partial' : 'committed') }, { publicationAttempt: null });
           sourceAdmissionFresh = true;
           if (publicationSourceChange !== undefined && (!publicationSourceChange || !assignmentSourcesMatchV1(publicationSourceChange, anchor))) {
             sourceChanged(publicationSourceChange);
