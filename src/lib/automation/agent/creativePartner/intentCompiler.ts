@@ -107,12 +107,15 @@ function interpretCreativeAssignmentV1(input: CreativeAssignmentStageRequestV1 &
   if (route === 'model' && attempt.origin !== 'model') return { code: 'refused', reason: 'invalid-input' };
   const request = { ...input, attempt, brief, graph, scope: scopeProbe.clauses[0]!.scope };
   const words = input.text.split(/\s+(?:and|but|then)\s+|[;,\n]+/iu).map(piece => piece.trim()).filter(Boolean);
+  // CP0 §35 / R101: the eight-clause canonical budget is a semantic limit on ONE submission.
+  // This is where it is spent, and it is the only place the words a person just wrote are capped.
   if (words.length === 0 || words.length > 8) return { code: 'refused', reason: 'capacity' };
   const parsed = words.map(wording => ({ wording, ...parseClause(wording, request) }));
   const counts = new Map<string, number>();
   for (const item of parsed) if (item.operation) { const key = `${scopeKey(item.scope)}:${item.operation.kind}`; counts.set(key, (counts.get(key) ?? 0) + 1); }
   const operations = [...graph.operations];
   const clauses: CreativeAssignmentClauseV1[] = [...brief.clauses];
+  const submittedIds = new Set<string>();
   for (let index = 0; index < parsed.length; index++) {
     const item = parsed[index]!;
     const duplicate = item.operation !== null && (counts.get(`${scopeKey(item.scope)}:${item.operation.kind}`) ?? 0) > 1;
@@ -123,13 +126,20 @@ function interpretCreativeAssignmentV1(input: CreativeAssignmentStageRequestV1 &
     const clause: CreativeAssignmentClauseV1 = { clauseId, wording: item.wording, required: true, acceptanceMethod, operation: item.operation, scope: { ...item.scope }, support,
       assessment: support === 'executable' ? 'unattempted' : 'unserved', dependsOn: [], conflictsWith: [] };
     if (previous >= 0 && !duplicate) clauses[previous] = clause; else clauses.push(clause);
+    submittedIds.add(clauseId);
     if (route === 'model' || support !== 'executable' || !item.operation) continue;
     const slot = operations.findIndex(operation => operation.kind === item.operation!.kind && sameScope(operation.scope, item.scope));
     const instanceId = slot >= 0 ? operations[slot]!.instanceId : `owned-${attempt.intentRevision}-${index}`;
     const operation: CreativeAssignmentOperationV1 = { ...item.operation, scope: { ...item.scope }, instanceId };
     if (slot >= 0) operations[slot] = operation; else operations.push(operation);
   }
-  if (clauses.length > 8 || operations.length > 8) return { code: 'refused', reason: 'capacity' };
+  // R101: clauses carried in from earlier submissions (CP1 §5) stay listed with their unmet
+  // state, so they may not spend this submission's budget — eight accumulated carries must not
+  // refuse the next executable request outright, which is what counting the whole brief did.
+  // They keep a budget of their own so the brief stays bounded, and nothing is evicted: over it
+  // the request is refused, and explicit withdrawal is how a person makes room.
+  const carried = clauses.filter(clause => !submittedIds.has(clause.clauseId));
+  if (carried.length > 8 || operations.length > 8) return { code: 'refused', reason: 'capacity' };
   const scopeOrder = (scope: CreativeAssignmentScopeV1): number => scope.kind === 'whole-photo' ? -1 : graph.regions.findIndex(region => region.regionId === scope.regionId);
   operations.sort((a, b) => scopeOrder(a.scope) - scopeOrder(b.scope) || order.indexOf(a.kind) - order.indexOf(b.kind));
   const nextGraph = parseCreativeAssignmentGraphV1({ ...graph, operations }), nextBrief = parseCreativeAssignmentBriefV1({ ...brief, clauses });

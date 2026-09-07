@@ -7,7 +7,7 @@ import { seekCreativeAssignmentRevisionV1 } from './assignmentRevisionPolicy';
 import { projectCreativeAssignmentCompletenessV1 } from './assignmentCompleteness';
 import { creativeAssignmentAttemptFixtureV1, creativeAssignmentBriefFixtureV1, creativeAssignmentRegionFixtureV1 } from './assignmentFixtures';
 import type { CreativeAssignmentStageRequestV1 } from './assignmentPorts';
-import type { CreativeAssignmentBriefV1, CreativeAssignmentGraphV1 } from './assignmentTypes';
+import type { CreativeAssignmentBriefV1, CreativeAssignmentClauseV1, CreativeAssignmentGraphV1 } from './assignmentTypes';
 import { applyCreativeAssignmentOperationValuesV1, interpretCreativeAssignmentLocallyV1, interpretCreativeAssignmentForModelV1 } from './intentCompiler';
 import { CREATIVE_ASSIGNMENT_RELEASE_PROFILES_V1 } from './capabilityRelease';
 
@@ -99,6 +99,31 @@ describe('bounded local assignment interpretation', () => {
     const input = request('Warm it');
     expect(interpretCreativeAssignmentLocallyV1({ ...input, attempt: { ...input.attempt, intentRevision: 2 } })).toEqual({ code: 'refused', reason: 'invalid-input' });
     expect(interpretCreativeAssignmentLocallyV1(request(Array(9).fill('warm it').join(' and ')))).toEqual({ code: 'refused', reason: 'capacity' });
+  });
+
+  it('spends the eight-clause budget on this submission, not on the clauses carried into it', () => {
+    // CP1 §5 / R101: unmet clauses stay listed across submissions. Eight of them accumulated
+    // used to fill the canonical budget, so the next perfectly ordinary request was refused
+    // `capacity` — a carried clause blocking a new one, which the carried-clause rule forbids.
+    const carried = (index: number): CreativeAssignmentClauseV1 => ({ clauseId: `carried-${index.toString()}`,
+      wording: `Give it look ${index.toString()}`, required: true, acceptanceMethod: 'mechanical', operation: null,
+      scope: { kind: 'whole-photo' }, support: 'unsupported', assessment: 'unserved', dependsOn: [], conflictsWith: [] });
+    const withCarried = (count: number, text: string): ReturnType<typeof request> => {
+      const input = request(text);
+      return { ...input, brief: { ...input.brief, clauses: Array.from({ length: count }, (_, index) => carried(index)) } };
+    };
+    const result = interpret(withCarried(8, 'Warm it'));
+    expect(result.graph.operations).toMatchObject([{ kind: 'temperature' }]);
+    // Nothing was evicted to make room: every carried clause is still listed with its own state.
+    expect(result.brief.clauses.filter(clause => clause.clauseId.startsWith('carried-'))).toHaveLength(8);
+    expect(result.brief.clauses.filter(clause => clause.support === 'unsupported')).toHaveLength(8);
+    expect(result.brief.clauses.at(-1)).toMatchObject({ wording: 'Warm it', support: 'executable' });
+    // The per-submission budget itself is unchanged in both directions.
+    expect(interpretCreativeAssignmentLocallyV1(withCarried(8, Array(9).fill('warm it').join(' and '))))
+      .toEqual({ code: 'refused', reason: 'capacity' });
+    // Carried clauses are bounded too — over their own budget the request is refused, never
+    // served by quietly dropping the oldest thing the person still wants.
+    expect(interpretCreativeAssignmentLocallyV1(withCarried(9, 'Warm it'))).toEqual({ code: 'refused', reason: 'capacity' });
   });
 
   it.each([

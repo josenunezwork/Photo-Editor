@@ -127,7 +127,11 @@ function contextManifest(value: unknown): boolean {
 function brief(value: unknown): boolean {
   if (!fields(value, 'version assignmentId originalText intentRevision clauses context involvement') || value.version !== 'creative-assignment-v1'
     || !id(value.assignmentId) || !text(value.originalText, 2000) || !integer(value.intentRevision) || !oneOf(value.involvement, 'guide|collaborate|finish-draft')
-    || !(value.context === null || contextManifest(value.context)) || !list(value.clauses, 8, item => {
+    // CP0 §35 / R101: the canonical eight-clause budget is a semantic limit on ONE submission,
+    // spent in `intentCompiler`. Clauses carried in from earlier submissions stay listed with
+    // their unmet state (CP1 §5) and have their own eight-clause budget there, so the stored list
+    // holds both. The per-submission limit is unchanged; this is storage, not a wider request.
+    || !(value.context === null || contextManifest(value.context)) || !list(value.clauses, 16, item => {
       if (!fields(item, 'clauseId wording operation scope support assessment dependsOn conflictsWith required acceptanceMethod', 'contextDependencies') || !id(item.clauseId) || !text(item.wording, 2000)
         || !(item.operation === null || operation(item.operation, false)) || !scope(item.scope) || typeof item.required !== 'boolean'
         || !oneOf(item.acceptanceMethod, 'mechanical|semantic-advisory|human') || !oneOf(item.support, 'executable|needs-target|needs-clarification|guided|unsupported|already-satisfied')
