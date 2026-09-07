@@ -123,6 +123,8 @@ src/
           instruments/ # bounded live treatment controls and retained directions
           references/ # explicit local references and inspectable project examples
           planner/    # exact provider sharing review and bounded model directions
+          partner/    # persistent Ask presentation and explicit decisions
+            regions/  # detached region review and display overlays
         hooks/        # Agent Run policy, keyboard, receipt, rewind, and candidate hooks
       agentShift/     # scheduled browser-shift status and operator controls
       aiTreatment/    # AI Treatment planning, preview, and canary review
@@ -146,6 +148,9 @@ src/
         creative/     # ephemeral creative session contracts and checked candidate continuity
           regions/    # detached region admission, native mask resources, and preservation proof
         creativePlanner/ # bounded creative model proposals and comparative evidence
+        creativePartner/ # finite assignment graphs, contracts, and capability admission
+          regions/    # detached region staging and reviewed mask algebra
+          series/     # draft series persistence and compatibility
         delegation/   # assignments, delegation profiles, persistence, and track records
         execution/    # canvas admission, exact command gates, publication witnesses, and cross-document execution
         ghost/        # provider-free planning previews and reversible staging

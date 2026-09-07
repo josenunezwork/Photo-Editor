@@ -581,6 +581,11 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-project', match: 'exact', path: 'src/ui/automation/agentRun/project/ProjectSeriesContinuationPanel.tsx' },
   { chunk: 'agent-project', match: 'exact', path: 'src/ui/automation/agentRun/project/projectSeriesContinuation.ts' },
   { chunk: 'agent-project', match: 'exact', path: 'src/ui/automation/agentRun/project/projectSeriesContinuationCopy.ts' },
+  // Creative Partner keeps optional assignment work out of the editor boot
+  // graph. Series is an independently opened project surface and must precede
+  // the broader assignment prefix (manual chunk pins are first-match wins).
+  { chunk: 'agent-project', match: 'prefix', path: 'src/lib/automation/agent/creativePartner/series/' },
+  { chunk: 'agent-run', match: 'prefix', path: 'src/lib/automation/agent/creativePartner/' },
   { chunk: 'agent-run', match: 'prefix', path: 'src/lib/automation/agent/creative/' },
   { chunk: 'agent-run', match: 'prefix', path: 'src/lib/automation/agent/creativePlanner/' },
   { chunk: 'agent-run', match: 'prefix', path: 'src/ui/automation/agentRun/' },

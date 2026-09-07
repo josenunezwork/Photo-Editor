@@ -470,6 +470,13 @@ describe('the 2026-09-05 eviction pins resolve to their roots, in order', () => 
     }
   });
 
+  it('keeps Creative Partner assignments optional and series in its project family', () => {
+    expect(manualChunkForPinnedSource('/src/lib/automation/agent/creativePartner/assignmentValidation.ts')).toBe('agent-run');
+    expect(manualChunkForPinnedSource('/src/lib/automation/agent/creativePartner/ownedGraphCompiler.ts')).toBe('agent-run');
+    expect(manualChunkForPinnedSource('/src/lib/automation/agent/creativePartner/series/seriesPersistence.ts')).toBe('agent-project');
+    expect(manualChunkForPinnedSource('/src/ui/automation/agentRun/creative/partner/AskExperience.tsx')).toBe('agent-run');
+  });
+
   it('leaves the neighbours with a precached fetcher unpinned', () => {
     // The other half of the contract. If one of these ever resolved to
     // `project-automation`, an install-precached chunk would statically import a

@@ -461,6 +461,8 @@ src/ui/automation/agentRun/creative/           continuous asking and reviewed co
 src/ui/automation/agentRun/creative/instruments/ bounded treatment controls and retained directions
 src/ui/automation/agentRun/creative/references/ local reference and project-example presentation
 src/ui/automation/agentRun/creative/planner/    exact sharing review and bounded model directions
+src/ui/automation/agentRun/creative/partner/    persistent Ask presentation and explicit decisions
+src/ui/automation/agentRun/creative/partner/regions/ detached region review and display overlays
 src/ui/automation/agentRun/hooks/              policy, keyboard, receipt, rewind, candidate hooks
 src/ui/automation/agentShift/                  scheduled browser-shift status and controls
 src/ui/automation/aiTreatment/                 treatment planning, preview, canary review
@@ -477,6 +479,9 @@ src/lib/automation/agent/capability/           capability catalog, tool names, s
 src/lib/automation/agent/creative/             ephemeral session contracts and candidate continuity
 src/lib/automation/agent/creative/regions/     detached masks, native admission and preservation
 src/lib/automation/agent/creativePlanner/      bounded model proposals and comparative evidence
+src/lib/automation/agent/creativePartner/      finite assignment graphs, contracts and capability admission
+src/lib/automation/agent/creativePartner/regions/ detached region staging and reviewed mask algebra
+src/lib/automation/agent/creativePartner/series/ draft series persistence and compatibility
 src/lib/automation/agent/delegation/           assignments, profiles, track records
 src/lib/automation/agent/execution/            admission, exact gates, witnesses, cross-document work
 src/lib/automation/agent/ghost/                provider-free previews and reversible staging
