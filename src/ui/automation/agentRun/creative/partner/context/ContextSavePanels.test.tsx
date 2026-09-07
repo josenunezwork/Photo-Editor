@@ -39,6 +39,7 @@ describe('explicit context save', () => {
     const input = directionProps();
     const { rerender } = render(<SaveDirectionPanel {...input} pending />);
     expect((screen.getByRole('textbox', { name: COPY.directionName }) as HTMLInputElement).value).toBe(input.payload.name);
+    expect((screen.getByRole('button', { name: COPY.cancel }) as HTMLButtonElement).disabled).toBe(true);
     rerender(<SaveDirectionPanel {...input} feedback={<p role="status">{COPY.quota}</p>} />);
     expect(screen.getByText(COPY.quota)).not.toBeNull();
     expect(screen.queryByText(COPY.savedResult)).toBeNull();

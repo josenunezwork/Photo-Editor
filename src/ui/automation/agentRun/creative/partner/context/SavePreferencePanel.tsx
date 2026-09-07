@@ -53,6 +53,6 @@ export function SavePreferencePanel({ payload, scope = 'assignment', onScopeChan
     {!activeAvailability.enabled && <p className="text-[12px] text-secondary">{ASK_REFUSAL_COPY[activeAvailability.reason]}</p>}
     {feedback}
     <div className="flex flex-wrap gap-2"><button type="submit" className={ASK_PRIMARY_CLASS} disabled={!enabled}>{pending ? COPY.pending : scope === 'project' ? COPY.save : COPY.useForEdit}</button>
-      <button type="button" className={ASK_CONTROL_CLASS} onClick={onCancel}>{COPY.cancel}</button></div>
+      <button type="button" className={ASK_CONTROL_CLASS} disabled={pending} onClick={() => { if (!pending) onCancel(); }}>{COPY.cancel}</button></div>
   </form>;
 }

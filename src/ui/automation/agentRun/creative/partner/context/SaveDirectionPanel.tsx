@@ -40,6 +40,6 @@ export function SaveDirectionPanel({ payload, previewUrl, temperatureSelected, a
     {!availability.enabled && <p className="text-[12px] text-secondary">{ASK_REFUSAL_COPY[availability.reason]}</p>}
     {feedback}
     <div className="flex flex-wrap gap-2"><button type="submit" className={ASK_PRIMARY_CLASS} disabled={!enabled}>{pending ? COPY.pending : COPY.save}</button>
-      <button type="button" className={ASK_CONTROL_CLASS} onClick={onCancel}>{COPY.cancel}</button></div>
+      <button type="button" className={ASK_CONTROL_CLASS} disabled={pending} onClick={() => { if (!pending) onCancel(); }}>{COPY.cancel}</button></div>
   </form>;
 }
