@@ -323,7 +323,9 @@
         "src/lib/automation/provider/creativePartnerBrowserTurn.test.ts",
         "src/ui/automation/agentRun/creative/partner/CreativePartnerSharingReview.tsx",
         "src/ui/automation/agentRun/creative/partner/creativePartnerSharingCopy.ts",
-        "src/ui/automation/agentRun/creative/partner/CreativePartnerSharingReview.test.tsx"
+        "src/ui/automation/agentRun/creative/partner/CreativePartnerSharingReview.test.tsx",
+        "src/lib/automation/agent/creativePartner/providerStageComposition.ts",
+        "src/lib/automation/agent/creativePartner/providerStageComposition.test.ts"
       ]
     },
     "CP08": {
@@ -347,7 +349,8 @@
         "src/lib/automation/agent/creativePartner/existingGraphAdmission.ts",
         "src/lib/automation/agent/creativePartner/existingGraphAdmission.test.ts",
         "src/lib/automation/agent/creativePartner/existingGraphSnapshot.ts",
-        "src/lib/automation/agent/creativePartner/existingGraphSnapshot.test.ts"
+        "src/lib/automation/agent/creativePartner/existingGraphSnapshot.test.ts",
+        "src/ui/canvas/agent/cp11ExistingGraph.parity.browser.test.ts"
       ]
     },
     "CP15": {
