@@ -20,7 +20,7 @@ async function harness() {
   const raw = { version: 1, role: 'resource-color', origin: 'webgl-lower-left', width: 2, height: 2,
     storage: 'rgba8', data: new Uint8Array([50, 60, 70, 255, 60, 70, 80, 255, 70, 80, 90, 255, 80, 90, 100, 255]) };
   const renderer = { deepColorReadbackSupported: () => false, captureLayerResourceWitness: () => ({}),
-    captureCreativeNativeSnapshot: () => structuredClone(raw), layerResourceWitnessMatches: () => resourcesCurrent,
+    captureCreativeNativeSnapshot: () => structuredClone(raw), captureCompositeSample: () => ({ width: 2, height: 2, data: raw.data }), layerResourceWitnessMatches: () => resourcesCurrent,
     isContextLost: () => !resourcesCurrent, layerResourceAbsent: () => true, invalidate: () => undefined } as unknown as Compositor;
   const bridge = {} as LayerResourceBridge;
   let onClear: (() => void) | undefined;
@@ -124,4 +124,58 @@ describe('Creative Partner private native candidate correlation', () => {
     if (next.code === 'draft-ready' && original.code === 'draft-ready') expect(next.frame.frameId).not.toBe(original.frame.frameId);
     h.adapter.dispose();
   });
+  it('retains three branches under one attempt and requires the selected fresh frame for Keep', async () => {
+    const h = await harness(); const r = await h.request(1);
+    const drafts = await Promise.all(['favorite', 'probe-a', 'probe-b', 'overflow'].map(branchId => createCreativeAssignmentDraftV1({ assignmentId: r.draft.assignmentId, intentRevision: r.draft.intentRevision, parentBranchId: r.draft.parentBranchId, graph: r.draft.graph, branchId })));
+    for (let i = 0; i < 3; i++) {
+      const pending = h.adapter.native.prepare(r.attempt, drafts[i]!, r.controller.signal);
+      await vi.waitFor(() => expect(h.waits.size).toBe(i + 1)); h.present(); expect((await pending).code).toBe('draft-ready');
+    }
+    expect((await h.adapter.native.prepare(r.attempt, drafts[3]!, r.controller.signal)).code).toBe('refused');
+    expect(h.adapter.preparePublicationReview(r.attempt, 'favorite')).toHaveProperty('code', 'refused');
+    const selected = h.adapter.native.show(r.attempt, 'favorite', r.controller.signal);
+    await vi.waitFor(() => expect(h.waits.size).toBe(4)); h.present(); expect((await selected).code).toBe('draft-ready');
+    const oldReview = h.adapter.preparePublicationReview(r.attempt, 'favorite'); if ('code' in oldReview) throw new Error(oldReview.reason);
+    const redisplayed = h.adapter.native.show(r.attempt, 'favorite', r.controller.signal);
+    await vi.waitFor(() => expect(h.waits.size).toBe(5)); h.present(); expect((await redisplayed).code).toBe('draft-ready');
+    expect((await h.adapter.keep(oldReview)).code).toBe('refused');
+    const fresh = h.adapter.preparePublicationReview(r.attempt, 'favorite'); if ('code' in fresh) throw new Error(fresh.reason);
+    expect((await h.adapter.keep(fresh)).code).toBe('committed'); expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+    h.adapter.dispose();
+  });
+  it('an aborted show and late same-branch display cannot clear a newer visit', async () => {
+    const h = await harness(); const r = await h.request(1);
+    const prepared = h.adapter.native.prepare(r.attempt, r.draft, r.controller.signal);
+    await vi.waitFor(() => expect(h.waits.size).toBe(1)); h.present(); await prepared;
+    const visitSignal = new AbortController();
+    const earlier = h.adapter.native.show(r.attempt, r.draft.branchId, visitSignal.signal);
+    await vi.waitFor(() => expect(h.waits.size).toBe(2)); const old = h.lease(); visitSignal.abort();
+    expect(h.adapter.native.isCurrent(r.attempt)).toBe(true);
+    const latest = h.adapter.native.show(r.attempt, r.draft.branchId, r.controller.signal);
+    await vi.waitFor(() => expect(h.waits.size).toBe(3)); h.present(); const result = await latest;
+    h.present(old); expect((await earlier).code).toBe('refused');
+    if (result.code !== 'draft-ready') throw new Error(result.reason);
+    expect(h.adapter.isFrameCurrent(result.frame)).toBe(true); h.adapter.native.release(r.attempt);
+    expect(h.adapter.native.isCurrent(r.attempt)).toBe(false); expect(h.adapter.isFrameCurrent(result.frame)).toBe(false);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0); h.adapter.dispose();
+  });
+  it('captures detached source-sized top-left pixels only from an exact current frame within budget', async () => {
+    const h = await harness(); const r = await h.request(1);
+    const pending = h.adapter.native.prepare(r.attempt, r.draft, r.controller.signal);
+    await vi.waitFor(() => expect(h.waits.size).toBe(1)); h.present(); const result = await pending;
+    if (result.code !== 'draft-ready') throw new Error(result.reason);
+    expect((await h.adapter.captureComparison({ ...result.frame }, r.controller.signal, 0)).code).toBe('refused');
+    expect((await h.adapter.captureComparison(result.frame, r.controller.signal, 512 * 1024 * 1024)).code).toBe('refused');
+    const captured = await h.adapter.captureComparison(result.frame, r.controller.signal, 0);
+    if (captured.code !== 'captured') throw new Error(captured.reason);
+    expect(Array.from(captured.pixels.data.slice(0, 4))).toEqual([70, 80, 90, 255]);
+    expect(captured.thumbnail.imageUrl).toMatch(/^data:image\/png;base64,/);
+    captured.pixels.data.fill(0);
+    const second = await h.adapter.captureComparison(result.frame, r.controller.signal, 16);
+    if (second.code !== 'captured') throw new Error(second.reason);
+    expect(second.pixels.data[0]).toBe(70);
+    h.adapter.dismissPreview();
+    expect((await h.adapter.captureComparison(result.frame, r.controller.signal, 0)).code).toBe('refused'); h.adapter.dispose();
+  });
+
 });

@@ -94,6 +94,13 @@ describe('Creative Partner native candidate, proof and history', () => {
         try {
           const global = await request(180, null);
           const forgedFrameAccepted = adapter.isFrameCurrent({ ...global.result.frame });
+          const capture = await adapter.captureComparison(global.result.frame, new AbortController().signal, 0);
+          if (capture.code !== 'captured' || !preview) throw new Error('Native comparison capture refused');
+          const captureOracle = renderer.readCompositePixelsSrgb(preview).data;
+          const captureMatches = capture.pixels.data.every((value, index) => {
+            const row = Math.floor(index / (width * 4)); const channel = index % (width * 4);
+            return value === captureOracle[(height - 1 - row) * width * 4 + channel];
+          });
           const alpha8 = Uint8Array.from({ length: width * height }, (_, i) => [0, 255, 32, 170, 0, 85, 255][i % 7]!);
           const adopted = await adapter.adoptRegion({ frame: global.result.frame, alpha8,
             region: { regionId: 'region', acceptanceId: 'accepted-region', source: global.attempt.source, referenceBranchId: global.result.draft.branchId,
@@ -126,11 +133,11 @@ describe('Creative Partner native candidate, proof and history', () => {
           store.useEditorStore.getState().redo(); const redoSecond = read();
           return { float: renderer.deepColorReadbackSupported(), sourceUnchanged: JSON.stringify(source) === sourceModel,
             sourcePixels, firstPixels, secondPixels, undoSecond, undoFirst, redoFirst, redoSecond, absent, firstIds, secondIds,
-            count, counts, forgedFrameAccepted, forgedReview, repeated, evidenceKinds: second.result.evidence.map(e => e.channel === 'mechanical' ? e.kind : e.channel), recoveries };
+            count, counts, captureMatches, forgedFrameAccepted, forgedReview, repeated, evidenceKinds: second.result.evidence.map(e => e.channel === 'mechanical' ? e.kind : e.channel), recoveries };
         } finally { adapter.dispose(); store.useEditorStore.getState().setDocument(null); renderer.dispose(); }
       }, forceRgba8);
       expect(result.float).toBe(!forceRgba8); expect(result.sourceUnchanged).toBe(true);
-      expect(result.forgedFrameAccepted).toBe(false); expect(result.forgedReview.code).toBe('refused'); expect(result.repeated.code).toBe('refused');
+      expect(result.captureMatches).toBe(true); expect(result.forgedFrameAccepted).toBe(false); expect(result.forgedReview.code).toBe('refused'); expect(result.repeated.code).toBe('refused');
       expect(result.count).toBe(2); expect(result.counts).toEqual([2, 3]); expect(result.firstIds).toEqual(result.secondIds);
       expect(result.evidenceKinds).toEqual(['whole-photo-exact', 'preserve-complement']);
       expect(result.firstPixels).not.toEqual(result.secondPixels); expect(result.undoSecond).toEqual(result.firstPixels);
