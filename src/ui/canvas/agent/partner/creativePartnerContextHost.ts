@@ -20,10 +20,15 @@ export function createCreativePartnerContextHostV1(options: Readonly<{
     if (disposed || before.publication === 'committing' || before.publication === 'uncertain') return false;
     const manifest = parseProjectContextManifestV1(manifestValue), material = manifest && parseProjectContextMaterialV1(materialValue, manifest);
     if (!manifest || !material) return false;
-    const same = selected?.manifest.manifestDigest === manifest.manifestDigest;
-    if (same) return true;
-    assignment.host.notify({ type: 'context-installed', manifest, material });
-    if (!same && assignment.client.getView().viewRevision === before.viewRevision) return false;
+    if (selected?.manifest.manifestDigest === manifest.manifestDigest) return true;
+    // Only an explicit acknowledgment establishes installation. A coordinator without the
+    // acknowledging channel cannot state one, and a generic view change never proves it.
+    if (!assignment.host.installContext) return false;
+    const result = assignment.host.installContext({ type: 'context-installed', manifest, material });
+    if (result.code === 'refused') return false;
+    // `unchanged` means the canonical selection was byte-equal and no view was produced, so
+    // this host keeps the private ticket it already holds rather than adopting a new one.
+    if (result.code === 'unchanged') return true;
     epoch++; selected = Object.freeze({ manifest, ticket }); options.changed(); return true;
   };
   const invalidate = () => {

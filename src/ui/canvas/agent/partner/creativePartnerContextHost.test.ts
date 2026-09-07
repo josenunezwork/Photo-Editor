@@ -2,20 +2,27 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ProjectContextTicketV1 } from '@/lib/library/creativeContinuityDb';
 import { creativeAssignmentAttemptFixtureV1, creativeAssignmentBriefFixtureV1, creativeAssignmentViewFixtureV1, projectContextMaterialFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import { createCreativeAssignmentDraftV1 } from '@/lib/automation/agent/creativePartner/assignmentCanonical';
+import type { CreativeAssignmentContextInstallationResultV1 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
 import { createCreativePartnerContextHostV1 } from './creativePartnerContextHost';
 
 const boundary = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/library/creativeContinuityDb', () => ({ withCurrentProjectContextV1: boundary }));
-function fixture() {
+function fixture(acknowledging = true) {
   let view = creativeAssignmentViewFixtureV1();
+  // A generic view change is exactly what must never be read as an installation.
   const notify = vi.fn(() => { view = { ...view, viewRevision: view.viewRevision + 1 }; });
   const changed = vi.fn();
-  const assignment = { client: { getView: () => view, subscribe: () => () => undefined, dispatch: vi.fn(() => ({ code: 'accepted' as const })) }, host: { notify, dispose: vi.fn() } };
+  let outcome: CreativeAssignmentContextInstallationResultV1 = { code: 'installed' };
+  const installContext = vi.fn(() => { view = { ...view, viewRevision: view.viewRevision + 1 }; return outcome; });
+  const assignment = { client: { getView: () => view, subscribe: () => () => undefined, dispatch: vi.fn(() => ({ code: 'accepted' as const })) },
+    host: acknowledging ? { notify, installContext, dispose: vi.fn() } : { notify, dispose: vi.fn() } };
   const host = createCreativePartnerContextHostV1({ assignment: () => assignment, changed });
   const ticket = Object.freeze({}) as ProjectContextTicketV1;
   boundary.mockReset();
   boundary.mockImplementation(async (_ticket: unknown, _digest: string, action: () => unknown) => ({ status: 'action-ran', value: action(), storage: 'completed' }));
-  return { host, ticket, notify, changed, committing() { view = { ...view, publication: 'committing' }; } };
+  return { host, ticket, notify, installContext, changed,
+    acknowledge(next: CreativeAssignmentContextInstallationResultV1) { outcome = next; },
+    committing() { view = { ...view, publication: 'committing' }; } };
 }
 async function request(context: Awaited<ReturnType<typeof projectContextMaterialFixtureV1>> | null) {
   const attempt = creativeAssignmentAttemptFixtureV1(), brief = { ...creativeAssignmentBriefFixtureV1(), context: context?.manifest ?? null };
@@ -61,5 +68,45 @@ describe('private project context host ticket binding', () => {
     boundary.mockResolvedValue({ status: 'stale', reason: 'stale' });
     expect(await f.host.contextDispatch(context.manifest.manifestDigest, send)).toBe(false);
     expect(send).toHaveBeenCalledOnce();
+  });
+});
+
+describe('explicit context installation acknowledgment', () => {
+  it('binds the private ticket only on an actual installed outcome', async () => {
+    const f = fixture(), context = await projectContextMaterialFixtureV1();
+    expect(f.host.install(context.manifest, f.ticket, [], null, context.material)).toBe(true);
+    expect(f.installContext).toHaveBeenCalledExactlyOnceWith({ type: 'context-installed', manifest: context.manifest, material: context.material });
+    expect(f.host.contextIsCurrent(context.manifest)).toBe(true);
+    expect(f.changed).toHaveBeenCalledOnce();
+    expect(f.notify).not.toHaveBeenCalled();
+  });
+
+  it('keeps the original private ticket when the coordinator reports the selection unchanged', async () => {
+    const f = fixture(), context = await projectContextMaterialFixtureV1();
+    f.acknowledge({ code: 'unchanged' });
+    expect(f.host.install(context.manifest, f.ticket, [], null, context.material)).toBe(true);
+    expect(f.installContext).toHaveBeenCalledOnce();
+    // No new ticket was adopted, so the host still holds exactly what it held before.
+    expect(f.host.contextIsCurrent(context.manifest)).toBe(false);
+    expect(f.host.contextIsCurrent(null)).toBe(true);
+    expect(f.changed).not.toHaveBeenCalled();
+  });
+
+  it('refuses every refusal and never infers installation from a view change', async () => {
+    for (const reason of ['invalid-input', 'cancelled', 'busy', 'stale-context'] as const) {
+      const f = fixture(), context = await projectContextMaterialFixtureV1();
+      f.acknowledge({ code: 'refused', reason });
+      expect(f.host.install(context.manifest, f.ticket, [], null, context.material)).toBe(false);
+      expect(f.host.contextIsCurrent(context.manifest)).toBe(false);
+      expect(f.changed).not.toHaveBeenCalled();
+    }
+  });
+
+  it('refuses on a coordinator that cannot acknowledge, without a fire-and-forget install', async () => {
+    const f = fixture(false), context = await projectContextMaterialFixtureV1();
+    expect(f.host.install(context.manifest, f.ticket, [], null, context.material)).toBe(false);
+    expect(f.host.contextIsCurrent(context.manifest)).toBe(false);
+    expect(f.notify).not.toHaveBeenCalled();
+    expect(f.changed).not.toHaveBeenCalled();
   });
 });
