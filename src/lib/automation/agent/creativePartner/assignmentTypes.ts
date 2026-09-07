@@ -48,9 +48,11 @@ export interface CreativeAssignmentRegionV1 {
   readonly polarity: 'edit-inside' | 'protect-inside';
 }
 export interface CreativeAssignmentProtectionV1 {
+  /** May reuse an edit-inside treatment binding without removing its local operations. */
   readonly regionId: string;
   readonly referenceBranchId: string;
   readonly referenceFrameId: string;
+  /** Frozen appearance identity is independent of the region's original acceptance frame. */
   readonly referenceGraphDigest: string;
 }
 export interface CreativeAssignmentGraphV1 {

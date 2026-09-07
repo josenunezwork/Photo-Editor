@@ -102,8 +102,10 @@ function graph(value: unknown): boolean {
   if (!fields(value.protection, 'regionId referenceBranchId referenceFrameId referenceGraphDigest')) return false;
   const p = value.protection;
   const target = regions.find(item => item.regionId === p.regionId);
-  return target !== undefined && target.polarity === 'protect-inside' && target.referenceBranchId === p.referenceBranchId && target.referenceFrameId === p.referenceFrameId
-    && digest(p.referenceGraphDigest) && regions.filter(item => item.polarity === 'protect-inside').length === 1;
+  // Reusing a treated area's mask preserves its earlier local stack. Protection names a
+  // separately inspected frozen frame, not necessarily the frame used to accept that mask.
+  return target !== undefined && id(p.referenceBranchId) && id(p.referenceFrameId) && digest(p.referenceGraphDigest)
+    && regions.every(item => item.polarity !== 'protect-inside' || item.regionId === p.regionId);
 }
 function contextManifest(value: unknown): boolean {
   return fields(value, 'version projectId projectRevision lifecycleDigest dependencies manifestDigest') && value.version === 'project-context-manifest-v1'
@@ -162,6 +164,8 @@ function input(value: unknown): boolean {
   switch (value.type) {
     case 'submit': return fields(value, 'type text context') && text(value.text, 2000) && (value.context === null || inputContext(value.context));
     case 'steer': return fields(value, 'type text context') && text(value.text, 2000) && inputContext(value.context);
+    case 'view-taste': return fields(value, 'type decisionId branchId context') && id(value.decisionId) && id(value.branchId) && inputContext(value.context) && (value.context as Data).decisionId === value.decisionId;
+    case 'finish-taste': return fields(value, 'type decisionId context') && id(value.decisionId) && inputContext(value.context) && (value.context as Data).decisionId === value.decisionId;
     case 'start-taste': return fields(value, 'type context') && inputContext(value.context);
     case 'answer-taste': return fields(value, 'type decisionId answer context') && id(value.decisionId) && oneOf(value.answer, 'prefer-a|prefer-b|neither|too-similar') && inputContext(value.context) && (value.context as Data).decisionId === value.decisionId;
     case 'choose-direction': return fields(value, 'type decisionId branchId context') && id(value.decisionId) && id(value.branchId) && inputContext(value.context) && (value.context as Data).decisionId === value.decisionId;

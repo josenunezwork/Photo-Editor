@@ -55,7 +55,13 @@ describe('Creative Partner finite detached contracts', () => {
     expect(parseCreativeAssignmentGraphV1(graph)).toBeNull();
     const protection = { regionId: region.regionId, referenceBranchId: region.referenceBranchId, referenceFrameId: region.referenceFrameId, referenceGraphDigest: 'b'.repeat(64) };
     expect(parseCreativeAssignmentGraphV1({ ...graph, protection })).not.toBeNull();
-    expect(parseCreativeAssignmentGraphV1({ ...graph, protection: { ...protection, referenceFrameId: 'other' } })).toBeNull();
+    expect(parseCreativeAssignmentGraphV1({ ...graph, protection: { ...protection, referenceFrameId: 'later-frozen-frame' } })).not.toBeNull();
+    expect(parseCreativeAssignmentGraphV1({ ...graph, protection: { ...protection, referenceFrameId: '' } })).toBeNull();
+    const treated = creativeAssignmentGraphFixtureV1();
+    const reused = { ...treated, protection: { ...protection, referenceBranchId: 'kept-H1', referenceFrameId: 'kept-H1-frame' } };
+    expect(parseCreativeAssignmentGraphV1(reused)).toEqual(reused);
+    expect(parseCreativeAssignmentGraphV1(reused)!.operations).toHaveLength(3);
+    expect(parseCreativeAssignmentGraphV1({ ...treated, protection: { ...protection, regionId: 'missing' } })).toBeNull();
   });
   it('rejects clause cycles, unsupported success and a mechanical claim for semantic judgment', () => {
     const brief = creativeAssignmentBriefFixtureV1(); const clause = brief.clauses[0]!;
@@ -112,6 +118,10 @@ describe('Creative Partner finite detached contracts', () => {
     const context = { sourceDigest: 'a'.repeat(64), intentRevision: 1, workEpoch: 1, parentBranchId: null, decisionId: 'decision-1' };
     expect(parseCreativeAssignmentInputV1({ type: 'set-scope', scope: { kind: 'whole-photo' }, context })).not.toBeNull();
     expect(parseCreativeAssignmentInputV1({ type: 'choose-direction', decisionId: 'other', branchId: 'branch-1', context })).toBeNull();
+    expect(parseCreativeAssignmentInputV1({ type: 'view-taste', decisionId: 'decision-1', branchId: 'branch-1', context })).not.toBeNull();
+    expect(parseCreativeAssignmentInputV1({ type: 'finish-taste', decisionId: 'decision-1', context })).not.toBeNull();
+    expect(parseCreativeAssignmentInputV1({ type: 'finish-taste', decisionId: 'other', context })).toBeNull();
+    expect(parseCreativeAssignmentInputV1({ type: 'view-taste', decisionId: 'decision-1', branchId: 'branch-1', context, answer: 'prefer-a' })).toBeNull();
     const decision = { decisionId: 'decision-1', kind: 'permission', attempt: creativeAssignmentAttemptFixtureV1(), branchIds: [], clauseIds: [], delegatedResolutionAllowed: false };
     expect(parseCreativeAssignmentEvaluationV1({ disposition: 'ask', decision, evidence: [] })).not.toBeNull();
     expect(parseCreativeAssignmentEvaluationV1({ disposition: 'ask', decision: { ...decision, delegatedResolutionAllowed: true }, evidence: [] })).toBeNull();
