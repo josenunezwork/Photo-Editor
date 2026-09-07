@@ -982,6 +982,8 @@ test('CP18 agentic Ask: a correction needs revised coverage and spends the same 
   const evidencePath = testInfo.outputPath('cp49-revised-coverage-wire.json');
   await writeFile(evidencePath, JSON.stringify({ original, prompts }, null, 2));
   await testInfo.attach('cp49-revised-coverage-wire', { path: evidencePath, contentType: 'application/json' });
+});
+
 /* ========================================================================== *
  * R57 — the CP3 §12 rows that had NO agentic-artifact case at all
  *
