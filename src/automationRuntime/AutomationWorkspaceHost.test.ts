@@ -6,8 +6,10 @@ import {
   AUTOMATION_JOBS_LAUNCHER_BASE_CLASS,
   automationJobsOpenRequest,
   automationJobsFocusAttentionForSource,
+  automationJobsLauncherAskColumnBandV1,
   automationJobsLauncherSummary,
   automationJobsLauncherPositionClass,
+  type AutomationJobsLauncherBandInputV1,
 } from './AutomationWorkspaceHost';
 import { openJobProjectDestination } from '@/ui/automation/shared/automationWorkspaceNavigation';
 import { AiTreatmentRunOverlay } from '@/ui/automation/aiTreatment/AiTreatmentRunOverlay';
@@ -72,6 +74,34 @@ describe('openJobProjectDestination', () => {
     expect(AUTOMATION_JOBS_LAUNCHER_BASE_CLASS).toContain('min-h-11');
     expect(automationJobsLauncherPositionClass(false)).toBe('bottom-3 right-3 sm:bottom-4 sm:right-4');
     expect(automationJobsLauncherPositionClass(true)).toBe('top-3 right-3 sm:top-4 sm:right-4');
+  });
+
+  it('yields the lower-right corner to the Ask column, which puts its submit there', () => {
+    // CP1 §3 — measured in Chromium at 1440 x 900 and 900 x 900, this launcher
+    // was what `document.elementFromPoint` returned at the Ask send control's
+    // own centre. The escape is the same upper corner a live treatment already
+    // takes, so there is one rule and one position, not two.
+    expect(automationJobsLauncherPositionClass(false, true)).toBe('top-3 right-3 sm:top-4 sm:right-4');
+    expect(automationJobsLauncherPositionClass(true, true)).toBe('top-3 right-3 sm:top-4 sm:right-4');
+    expect(automationJobsLauncherPositionClass(false, false)).toBe('bottom-3 right-3 sm:bottom-4 sm:right-4');
+  });
+
+  it('reads the Ask column band from the desktop column only', () => {
+    const column: AutomationJobsLauncherBandInputV1 = {
+      editorPanelsVisible: false, hubOpen: false, narrowViewport: false,
+      surface: 'ask', workspaceOpen: true, zenMode: false,
+    };
+    expect(automationJobsLauncherAskColumnBandV1(column)).toBe(true);
+    // A closed workspace, the legacy surface, restored editor panels, Hub and
+    // Zen all hand the column back; below the agent breakpoint Ask is a z-50
+    // modal sheet that already stands over this z-40 launcher, so moving it
+    // there would only hide it behind the same sheet.
+    expect(automationJobsLauncherAskColumnBandV1({ ...column, workspaceOpen: false })).toBe(false);
+    expect(automationJobsLauncherAskColumnBandV1({ ...column, surface: 'legacy' })).toBe(false);
+    expect(automationJobsLauncherAskColumnBandV1({ ...column, editorPanelsVisible: true })).toBe(false);
+    expect(automationJobsLauncherAskColumnBandV1({ ...column, narrowViewport: true })).toBe(false);
+    expect(automationJobsLauncherAskColumnBandV1({ ...column, hubOpen: true })).toBe(false);
+    expect(automationJobsLauncherAskColumnBandV1({ ...column, zenMode: true })).toBe(false);
   });
 
   it('closes Jobs and Automate Project before routing and focusing the selected project', () => {

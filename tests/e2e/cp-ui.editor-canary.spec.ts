@@ -43,20 +43,29 @@ async function reachOf(locator: Locator): Promise<Reach> {
 }
 
 /**
- * Today's measured truth, asserted exactly. The non-reachable
- * entries are product defects this canary found and CP18 reported rather than
- * fixed: the app-wide fixed Jobs button covers the send control at laptop
- * heights, and the composer row falls below the layout viewport once the shell
- * is short. Delete each entry as it is repaired — a repair goes red here and
+ * Today's measured truth, asserted exactly.
+ *
+ * Every Ask control is now reachable at every size. Two defects this canary
+ * found are repaired here and each row above is the proof of one of them: the
+ * app-wide fixed Jobs button used to cover the send control at both laptop
+ * heights (it now yields the lower-right corner while the Ask column holds it),
+ * and the composer row used to fall below the layout viewport once the shell
+ * was short (the frame now pins the decision and the composer and lets only the
+ * header give room back). `toEqual` is the point: a repair goes red here and
  * says so, and so does a new regression at any other size.
+ *
+ * `jobs` is the launcher itself, pinned so the escape above cannot be "solved"
+ * by putting it somewhere a person cannot press. Inside the narrow sheet it is
+ * legitimately covered: below the 899 px agent breakpoint Ask is an
+ * `aria-modal` sheet and everything behind it is meant to be out of reach.
  */
 const EXPECTED_REACH: Readonly<Record<string, Readonly<Record<string, Reach>>>> = {
-  '1440 x 1000 suite desktop': { composer: 'reachable', keep: 'reachable', send: 'reachable' },
-  '1440 x 900 laptop': { composer: 'reachable', keep: 'reachable', send: 'covered by other chrome' },
-  '900 narrow breakpoint': { composer: 'reachable', keep: 'reachable', send: 'covered by other chrome' },
-  '1440 at 200% browser zoom': { composer: 'below the viewport', keep: 'below the viewport', send: 'below the viewport' },
-  '375 phone': { composer: 'reachable', keep: 'reachable', send: 'reachable' },
-  '320 reflow floor': { composer: 'below the viewport', keep: 'reachable', send: 'below the viewport' },
+  '1440 x 1000 suite desktop': { composer: 'reachable', jobs: 'reachable', keep: 'reachable', send: 'reachable' },
+  '1440 x 900 laptop': { composer: 'reachable', jobs: 'reachable', keep: 'reachable', send: 'reachable' },
+  '900 narrow breakpoint': { composer: 'reachable', jobs: 'reachable', keep: 'reachable', send: 'reachable' },
+  '1440 at 200% browser zoom': { composer: 'reachable', jobs: 'covered by other chrome', keep: 'reachable', send: 'reachable' },
+  '375 phone': { composer: 'reachable', jobs: 'covered by other chrome', keep: 'reachable', send: 'reachable' },
+  '320 reflow floor': { composer: 'reachable', jobs: 'covered by other chrome', keep: 'reachable', send: 'reachable' },
 };
 
 async function expectTargetFloor(locator: Locator, label: string) {
@@ -81,6 +90,9 @@ test('CP18 public Ask stays operable and mounted across breakpoints and 200% zoo
   const original = await importCcFixture(page, 'CP18 responsive Ask');
   const host = await openPublicAsk(page);
   const composer = host.locator('[data-ask-composer="true"]');
+  // App-wide, outside the Ask host on purpose: it is the chrome that used to
+  // land on Ask's submit, so it is measured beside the controls it can cover.
+  const jobs = page.locator('[data-automation-jobs-launcher="true"]');
   const node = await composer.elementHandle();
 
   // A checked draft puts the one review seat on screen, so every layout below is
@@ -106,17 +118,19 @@ test('CP18 public Ask stays operable and mounted across breakpoints and 200% zoo
     await expect(keep).toHaveCount(1);
 
     reach[layout.label] = {
-      composer: await reachOf(composer), keep: await reachOf(keep), send: await reachOf(send),
+      composer: await reachOf(composer), jobs: await reachOf(jobs), keep: await reachOf(keep), send: await reachOf(send),
     };
     await expectTargetFloor(send, `${layout.label} send`);
     await expectTargetFloor(keep, `${layout.label} keep`);
+    await expectTargetFloor(jobs, `${layout.label} jobs launcher`);
     await expectWithinViewportWidth(page, composer, `${layout.label} composer`);
     await expectWithinViewportWidth(page, keep, `${layout.label} keep`);
 
     geometry.push({
-      composer: await composer.boundingBox(), keep: await keep.boundingBox(),
+      composer: await composer.boundingBox(), jobs: await jobs.boundingBox(), keep: await keep.boundingBox(),
       label: layout.label, send: await send.boundingBox(), viewport: page.viewportSize(),
     });
+    await attachCpEvidence(testInfo, `cp-ui-${layout.label.replace(/[^a-z0-9]+/gi, '-')}.png`, await page.screenshot(), 'image/png');
   }
   expect(reach).toEqual(EXPECTED_REACH);
 
