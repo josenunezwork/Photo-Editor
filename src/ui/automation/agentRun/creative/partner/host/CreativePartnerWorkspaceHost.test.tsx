@@ -9,6 +9,8 @@ import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { publishAskWorkspaceDraft, useAskWorkspaceDraftStore } from '@/lib/shell/askWorkspaceDraft';
 import { useAgentWorkspaceStore, openAgentWorkspace } from '@/lib/shell/agentWorkspaceLayout';
+import { publishProjectContextHandoffV1, useProjectContextHandoffStore } from '@/lib/shell/projectContextHandoff';
+import { CREATIVE_PARTNER_HOST_COPY as HOST_COPY } from './creativePartnerHostCopy';
 import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { CreativePartnerWorkspaceHost } from './CreativePartnerWorkspaceHost';
 
@@ -17,6 +19,7 @@ vi.mock('@/ui/canvas/CanvasActionsContext', () => ({ useCanvasActions: () => act
 
 afterEach(() => {
   cleanup();
+  useProjectContextHandoffStore.setState({ pending: null, assignmentOccupied: false });
   useAskWorkspaceDraftStore.setState({ pending: null, composerOccupied: false });
   vi.clearAllMocks();
   useEditorStore.setState({ document: null });
@@ -35,6 +38,7 @@ function sessionFixture() {
   const providerView = { route: 'local' as const, provider: 'openai' as const, model: 'test', available: false, status: 'idle' as const, failure: null, review: null };
   const session: CreativePartnerCanvasSessionV1 = {
     getTasteReview: () => null,
+    context: { install: vi.fn(() => false), invalidate: vi.fn(), canCaptureDirection: () => false, captureDirection: async () => null },
     demonstration: createCreativePartnerDemonstrationAdapterV1({ native: () => null, readEnvironment: () => null, subscribeInvalidation: () => () => undefined, reconciled: () => false, assignment: { client: { getView: () => view, subscribe: () => () => undefined, dispatch }, host: { notify: vi.fn(), dispose: vi.fn() } } }),
     provider: { getView: () => providerView, subscribe: () => () => undefined, setRoute: vi.fn(), setProvider: vi.fn(), approve: vi.fn(() => false), cancel: vi.fn() },
     client: { getView: () => view, subscribe: () => () => undefined, dispatch },
@@ -79,6 +83,22 @@ describe('Ask production workspace host', () => {
     expect(publishAskWorkspaceDraft('Replace hidden words')).toBe('occupied');
     mounted.unmount();
     expect(useAskWorkspaceDraftStore.getState().composerOccupied).toBe(false);
+  });
+
+  it('retains a queued project selection while words are unsent and claims only on the explicit review click', async () => {
+    const { session, dispatch, admitSource } = sessionFixture();
+    render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />);
+    const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
+    fireEvent.change(composer, { target: { value: 'Keep my current words' } });
+    act(() => { publishProjectContextHandoffV1({ projectId: 'review-project', projectRevision: 1, records: [], briefRevision: null }, 'edit-context'); });
+    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.context }));
+    expect((screen.getByRole('button', { name: HOST_COPY.reviewProjectContext }) as HTMLButtonElement).disabled).toBe(true);
+    expect(useProjectContextHandoffStore.getState().pending?.projectId).toBe('review-project');
+    expect(useProjectContextHandoffStore.getState().assignmentOccupied).toBe(true);
+    fireEvent.change(composer, { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: HOST_COPY.reviewProjectContext }));
+    expect(useProjectContextHandoffStore.getState().pending).toBeNull();
+    expect(session.context.install).not.toHaveBeenCalled(); expect(dispatch).not.toHaveBeenCalled(); expect(admitSource).not.toHaveBeenCalled();
   });
 
   it('refuses legacy navigation during native publication and exits through the same safe disposer afterward', async () => {

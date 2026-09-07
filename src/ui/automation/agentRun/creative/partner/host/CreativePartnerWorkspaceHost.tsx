@@ -1,3 +1,6 @@
+import { ProjectContextWorkspaceMount } from '@/ui/automation/agentRun/creative/partner/context/ProjectContextWorkspaceAdapter';
+import { creativeAssignmentConsumedContextDependenciesV1 } from '@/lib/automation/agent/creativePartner/contextInfluence';
+import { useProjectContextHandoffStore, claimProjectContextHandoffV1, setProjectContextAssignmentOccupiedV1, type ProjectContextHandoffV1 } from '@/lib/shell/projectContextHandoff';
 import { DemonstrationHistoryPanel } from '@/ui/automation/agentRun/creative/partner/demonstration/DemonstrationHistoryPanel';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -39,6 +42,11 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
   const sessionRef = useRef<CreativePartnerCanvasSessionV1 | null>(null);
   const [view, setView] = useState<CreativeAssignmentViewV1 | null>(null);
   const [draft, setDraft] = useState<AskDraft>({ text: '', context: null });
+  const pendingContext = useProjectContextHandoffStore(state => state.pending);
+  const [contextHandoff, setContextHandoff] = useState<ProjectContextHandoffV1 | null>(null);
+  const assignmentOccupied = !!view?.brief || draft.text.trim().length > 0;
+  useLayoutEffect(() => { setProjectContextAssignmentOccupiedV1(assignmentOccupied); }, [assignmentOccupied]);
+  useEffect(() => () => setProjectContextAssignmentOccupiedV1(false), []);
   const pendingDraft = useAskWorkspaceDraftStore(state => state.pending);
   useLayoutEffect(() => { setAskWorkspaceComposerOccupied(draft.text.trim().length > 0); }, [draft.text]);
   useEffect(() => () => setAskWorkspaceComposerOccupied(false), []);
@@ -221,7 +229,17 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
         onCreateDocument={actions?.openNewDocumentSetup ? () => { showEditorPanels(); actionsRef.current?.openNewDocumentSetup?.(); } : undefined}
         onReconcileSource={() => { void admitSource(); }} sourceLabel={view.source ? sourceLabel.current : currentDocument?.name}
         messages={messages} composerRef={composerRef} onMarkArea={startRegion}
-        slots={{ sourceActions: <>{session && <DemonstrationHistoryPanel controller={session.demonstration} />}<button type="button" className={ASK_CONTROL_CLASS} disabled={!view.actions['start-taste'].enabled}
+        slots={{ context: session ? <>{pendingContext && <section className="space-y-2 rounded border border-border p-3">
+          <p className="text-[12px] text-secondary">{assignmentOccupied ? COPY.contextQueued : COPY.contextReady}</p>
+          <button type="button" className={ASK_CONTROL_CLASS} disabled={assignmentOccupied} onClick={() => {
+            const claimed = claimProjectContextHandoffV1(pendingContext.id); if (claimed) setContextHandoff(claimed);
+          }}>{COPY.reviewProjectContext}</button></section>}
+          <ProjectContextWorkspaceMount assignmentId={view.assignmentId} handoff={contextHandoff} installContext={session.context.install}
+            invalidateContext={session.context.invalidate} captureDirection={session.context.captureDirection}
+            canCaptureDirection={session.context.canCaptureDirection()} captureUnavailableReason={COPY.directionUnavailable}
+            consumedManifest={view.currentDraft ? view.brief?.context ?? null : null}
+            consumedDependencies={view.currentDraft && view.brief ? creativeAssignmentConsumedContextDependenciesV1(view.brief, view.currentDraft.graph) : []}
+            onReturnToConversation={() => setBody('conversation')} /></> : undefined, sourceActions: <>{session && <DemonstrationHistoryPanel controller={session.demonstration} />}<button type="button" className={ASK_CONTROL_CLASS} disabled={!view.actions['start-taste'].enabled}
           onClick={() => { const context = sessionRef.current?.client.getView().inputContext; if (context) onInput({ type: 'start-taste', context }); }}>{COPY.compareTaste}</button></>, activity: <ActivityPanel cards={view.brief ? [projectAssignmentActivity(view, {
           title: view.brief.originalText, project: null, direction: null, updatedAt: activityUpdatedAt.current,
         })] : []} onOpenReview={target => {

@@ -14,6 +14,8 @@ import type { CreativePartnerProviderControlsV1, CreativePartnerProviderViewV1 }
 export function createCreativePartnerProviderHostV1(options: Readonly<{
   localStages: CreativePartnerProviderStageOptionsV1['localStages'];
   capture: CreativePartnerProviderStageOptionsV1['capture'];
+  contextIsCurrent?: CreativePartnerProviderStageOptionsV1['host']['contextIsCurrent'];
+  contextDispatch?: CreativePartnerProviderStageOptionsV1['contextDispatch'];
   getAssignment: () => CreativeAssignmentViewV1;
   isCurrent: () => boolean;
   onCoverageChanged: () => void;
@@ -31,7 +33,7 @@ export function createCreativePartnerProviderHostV1(options: Readonly<{
   const equal = (a: unknown, b: unknown) => canonicalCreativePartnerProviderV1(a) === canonicalCreativePartnerProviderV1(b);
   const composition = createCreativePartnerProviderStagesV1({
     localStages: options.localStages, capture: options.capture,
-    transport: runCreativePartnerBrowserTurnV1,
+    transport: runCreativePartnerBrowserTurnV1, contextDispatch: options.contextDispatch,
     applyOperations: applyCreativeAssignmentOperationValuesV1,
     evaluateModel: evaluateCreativeAssignmentModelV1,
     host: {
@@ -46,7 +48,8 @@ export function createCreativePartnerProviderHostV1(options: Readonly<{
           && context.workEpoch === attempt.workEpoch && context.intentRevision === attempt.intentRevision
           && equal(view.source, attempt.source);
       },
-      contextIsCurrent: context => context === null && options.getAssignment().brief?.context == null && options.isCurrent(),
+      contextIsCurrent: context => options.isCurrent() && (options.contextIsCurrent ? options.contextIsCurrent(context)
+        : context === null && options.getAssignment().brief?.context == null),
     },
     onCoverageChanged() { options.onCoverageChanged(); refresh(); },
   });

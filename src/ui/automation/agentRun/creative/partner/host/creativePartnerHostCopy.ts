@@ -1,6 +1,10 @@
 export const CREATIVE_PARTNER_HOST_COPY = Object.freeze({
   title: 'Ask',
   route: 'Editing Method',
+  reviewProjectContext: 'Review Queued Project Context',
+  contextQueued: 'This project selection is queued while the current assignment or unsent draft is open.',
+  contextReady: 'A saved project selection is ready to review. Nothing is included until you choose it.',
+  directionUnavailable: 'Show a checked whole-photo temperature draft before saving this direction.',
   compareTaste: 'Compare Two Treatments',
   local: 'On This Device',
   model: 'Use a Model',

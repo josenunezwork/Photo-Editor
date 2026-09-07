@@ -6,8 +6,9 @@ import { createHistoryState } from '@/state/history';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
 import type { CreativeAssignmentFrameV1, CreativeAssignmentPublicationReviewV1, CreativeAssignmentAttemptV1, CreativeAssignmentDraftV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
-import type { CreativePartnerCandidateAdapterV1 } from '@/ui/canvas/agent/creativePartnerCandidateAdapter';
-import { creativeAssignmentSourceFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
+import type { CreativePartnerCandidateAdapterV1, CreativePartnerCandidateAdapterDependenciesV1 } from '@/ui/canvas/agent/creativePartnerCandidateAdapter';
+import type { ProjectContextTicketV1 } from '@/lib/library/creativeContinuityDb';
+import { creativeAssignmentSourceFixtureV1, projectContextMaterialFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import { createCreativePartnerCanvasSessionV1, type CreativePartnerCanvasDependenciesV1 } from './creativePartnerCanvasHost';
 import type { CreativePartnerCanvasSessionV1 } from './creativePartnerCanvasTypes';
 
@@ -19,6 +20,7 @@ afterEach(() => { for (const session of sessions.splice(0)) session.dispose(); v
 function fixture() {
   const document = createBlankDocument(9, 5);
   const source = { ...creativeAssignmentSourceFixtureV1(), documentId: document.id, revision: document.revision };
+  let candidateDeps: CreativePartnerCandidateAdapterDependenciesV1 | null = null;
   let frame: CreativeAssignmentFrameV1 | null = null;
   let originalReview: CreativeAssignmentPublicationReviewV1 | null = null;
   let frameSerial = 0;
@@ -26,7 +28,7 @@ function fixture() {
   const rendered = (attempt: CreativeAssignmentAttemptV1, draft: CreativeAssignmentDraftV1) => {
     frame = { attempt, branchId: draft.branchId, frameId: `native-frame-${++frameSerial}`, graphDigest: draft.graphDigest, quality: 'exact' as const, renderGeneration: frameSerial };
     return { code: 'draft-ready' as const, draft, frame, evidence: [{ evidenceId: 'native-proof', binding: {
-      attempt, branchId: draft.branchId, graphDigest: draft.graphDigest, frameId: frame.frameId, renderGeneration: frameSerial, quality: 'exact' as const, contextManifestDigest: null,
+      attempt, branchId: draft.branchId, graphDigest: draft.graphDigest, frameId: frame.frameId, renderGeneration: frameSerial, quality: 'exact' as const, contextManifestDigest: candidateDeps?.capturePublicationContext?.(attempt, draft)?.manifestDigest ?? null,
     }, clauseIds: [], channel: 'mechanical' as const, kind: 'whole-photo-exact' as const, status: 'proven' as const, proofDigest: 'd'.repeat(64), reason: null }] };
   };
   const adapter: CreativePartnerCandidateAdapterV1 = {
@@ -56,7 +58,7 @@ function fixture() {
     keep: vi.fn<CreativePartnerCandidateAdapterV1['keep']>(async review => ({ code: 'refused', reason: 'publication-refused', reviewId: review.reviewId })),
     dismissPreview: vi.fn(() => true), recoveryRequired: () => false, dispose: vi.fn(),
   };
-  mocked.create.mockResolvedValue(adapter);
+  mocked.create.mockImplementation(async (deps: CreativePartnerCandidateAdapterDependenciesV1) => { candidateDeps = deps; return adapter; });
   const environment = { document, history: createHistoryState(), bridge: {} as LayerResourceBridge, renderer: {} as Compositor, documentEpoch: 0, contextGeneration: 1 };
   let admissionAvailable = true;
   useEditorStore.setState({ document });
@@ -82,6 +84,22 @@ describe('private Creative Partner host boundaries (mock native adapter)', () =>
     expect(f.session.client.dispatch({ type: 'submit', text: 'Warmer', context: null })).toEqual({ code: 'refused', reason: 'needs-source' });
     expect(f.adapter.native.prepare).not.toHaveBeenCalled();
     expect(useEditorStore.getState().document).toBe(before);
+  });
+
+  it('installs checked context without executing and consumes it only on an explicit new intent', async () => {
+    const f = fixture(), saved = await projectContextMaterialFixtureV1();
+    await f.session.admitSource(f.document);
+    expect(f.session.context.install(saved.manifest, Object.freeze({}) as ProjectContextTicketV1, [], null, saved.material)).toBe(true);
+    expect(f.adapter.native.prepare).not.toHaveBeenCalled();
+    expect(f.session.client.dispatch({ type: 'submit', text: 'Make it brighter', context: f.session.client.getView().inputContext }).code).toBe('accepted');
+    await vi.waitFor(() => expect(f.session.client.getView().currentDraft).not.toBeNull());
+    const view = f.session.client.getView();
+    expect(view.brief?.context?.manifestDigest).toBe(saved.manifest.manifestDigest);
+    expect(view.currentDraft?.graph.operations.some(operation => operation.kind === 'temperature' && operation.temperaturePermille === 180)).toBe(true);
+    expect(view.brief?.clauses.some(clause => clause.contextDependencies?.length)).toBe(true);
+    f.session.context.invalidate();
+    expect(f.session.client.getView().currentDraft).toBeNull();
+    expect(f.session.client.getView().publicationReview).toBeNull();
   });
 
   it('mounts real History review and refreshes it after every manual source change', async () => {
