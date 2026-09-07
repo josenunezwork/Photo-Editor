@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { CreativeAssignmentStageRequestV1 } from './assignmentPorts';
 import type { ContextDependencyV1, ProjectContextMaterialV1, ProjectContextPayloadV1 } from './assignmentTypes';
 import { creativeAssignmentAttemptFixtureV1, creativeAssignmentBriefFixtureV1 } from './assignmentFixtures';
-import { applyCreativeAssignmentContextV1, creativeAssignmentConsumedContextDependenciesV1, creativeAssignmentClauseHasContextConflictV1 } from './contextInfluence';
+import { applyCreativeAssignmentContextV1, creativeAssignmentConsumedContextDependenciesV1, creativeAssignmentClauseHasContextConflictV1, creativeAssignmentContextConflictClauseIdsV1 } from './contextInfluence';
 import { contextInfluenceCopy as copy } from './contextInfluenceCopy';
 
 type Entry = ProjectContextMaterialV1['entries'][number];
@@ -57,6 +57,8 @@ describe('explicit context property influence', () => {
     const result = apply({ ...request, graph, brief });
     expect(result.brief.clauses[0]!.conflictsWith).toEqual([result.brief.clauses[1]!.clauseId]);
     expect(creativeAssignmentClauseHasContextConflictV1(result.brief.clauses[1]!)).toBe(true);
+    expect(creativeAssignmentContextConflictClauseIdsV1(result.brief)).toEqual([result.brief.clauses[1]!.clauseId, 'request-warmth']);
+    expect(apply({ ...request, brief: result.brief, graph: result.graph }).brief).toEqual(result.brief);
     expect(result.graph).toEqual(graph); expect(result.brief.clauses[1]).toMatchObject({ support: 'needs-clarification', conflictsWith: ['request-warmth'] });
     expect(creativeAssignmentConsumedContextDependenciesV1(result.brief, result.graph)).toEqual([]);
   });

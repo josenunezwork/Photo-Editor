@@ -23,7 +23,9 @@ export function applyCreativeAssignmentContextV1(request: CreativeAssignmentStag
   const material = parseProjectContextMaterialV1(request.contextMaterial, brief.context);
   if (!material) return { code: 'refused', reason: 'stale-context' };
   const previousContext = brief.clauses.filter(clause => (clause.contextDependencies?.length ?? 0) > 0);
-  const clauses: CreativeAssignmentClauseV1[] = brief.clauses.filter(clause => (clause.contextDependencies?.length ?? 0) === 0);
+  const previousIds = new Set(previousContext.map(clause => clause.clauseId));
+  const clauses: CreativeAssignmentClauseV1[] = brief.clauses.filter(clause => !previousIds.has(clause.clauseId)).map(clause => ({ ...clause,
+    dependsOn: clause.dependsOn.filter(id => !previousIds.has(id)), conflictsWith: clause.conflictsWith.filter(id => !previousIds.has(id)) }));
   let graph = originalGraph;
   let serial = 0;
   const vetoClauseIds = new Set<string>();
