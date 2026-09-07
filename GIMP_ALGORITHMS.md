@@ -495,7 +495,11 @@ returning. An implementation that instead premultiplied `layer.rgb` would be wro
 every `compositeAtop` mode.
 
 Adjustment layers do not reach `blend_rgba` at all; `adjustmentMixFragmentShader` folds the same factor into its
-own `clamp(uOpacity * clipBase * blendIf, 0, 1)`, testing the adjusted result as *This Layer*.
+own `clamp(uOpacity * mask * clipBase * blendIf, 0, 1)`, testing the adjusted result as *This Layer*.
+The layer mask is applied once after the complete adjustment stack. Zero coverage returns the original
+backdrop and full coverage returns the adjusted result exactly; fractional coverage mixes the two in
+linear light. A per-effect selection mask is a separate operation and cannot substitute for this final
+layer mask when several adjustments share a region.
 
 ### Fidelity caveats
 

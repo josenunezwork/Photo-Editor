@@ -4,7 +4,7 @@ Read [program](north-star-creative-partner.md), [contracts](cp0-contracts-and-de
 
 ## Authorization and baseline
 
-Owner, 2026-09-06: “start implementation until you finish.” Integration `/private/tmp/creative-partner`, branch `codex/creative-partner`, baseline `3e291cfe`; original checkout stays on the clean planning branch. Isolated worktrees use independent dependencies. Actual runtime is Node 26.3.0/npm 11.16.0; Node 24 qualification remains separate until run. No provider calls or deployment.
+Owner, 2026-09-06: “start implementation until you finish.” Integration `/private/tmp/creative-partner`, branch `codex/creative-partner`, baseline `3e291cfe`; original checkout stays on the clean planning branch. Isolated worktrees use independent dependencies. Initial runtime was Node 26.3.0/npm 11.16.0; the integrated static gate also passes on Node 24.20.0 at `24a74ead`. No provider calls or deployment.
 
 ## W0 decisions and evidence
 
@@ -26,7 +26,7 @@ CP10 fresh M5 Pro/ANGLE Metal profile: four scenarios pass. Five plain warm samp
 
 ## Initial exact production ownership
 
-The [machine-readable exact file manifest](cp-ownership.json) reserves 295 paths without overlaps. A reservation does not bypass dependency-ready dispatch. CP01 initial production is active; CP12/14 compatibility foundations may proceed independently of later canonical payloads.
+The [machine-readable exact file manifest](cp-ownership.json) reserves 319 paths without overlaps. A reservation does not bypass dependency-ready dispatch. CP01 initial production is active; CP12/14 compatibility foundations may proceed independently of later canonical payloads.
 
 CP01 alone owns these files under `src/lib/automation/agent/creativePartner/`: `assignmentTypes.ts`, `assignmentValidation.ts`, `assignmentCanonical.ts`, `assignmentEvents.ts`, `assignmentView.ts`, `assignmentPorts.ts`, `assignmentFixtures.ts`, `assignmentValidation.test.ts`, `assignmentCanonical.test.ts`. Fixtures are test-only. CP00 owns the native proof test named above.
 
@@ -77,3 +77,11 @@ Each packet needs actual mounted, native, artifact/privacy, performance and qual
 **Mounted gates:** `npm run verify` passes at `24a74ead` with the explicit Node24.20.0 executable path; standalone privacy passes. Bundle gate is red (boot531.95/524kB, Agent521.67/487kB), under matched-baseline investigation without fence changes. CP11 independently passes30nativeS2/S3cells bothbackends/all7ops on9x5fixtures. First public Ask case exposes ring/source observer invalidation; CP19 fixes before repeating.
 
 **Entry ownership:** CP17 now owns the fourteen exact general Ask navigation/mailbox files, including ProjectHub transferred after the cleanup owner completed. Immediate phase adds a real no-photo public Hub entry and isolated draft intake without automatic submission. Existing recipe/Studio/project-specific legacy handoffs keep their recipient until separately qualified. CP19 retains AppShell/layout/private Ask host composition.
+
+**Public native journey:** CP18 independently passes actual import, Ask, pointer region review, local Keep, later global Keep and exact native Undo/Redo on `e90b03a6` plus the ring correction now integrated as `84fd67d1`. Stop, same-node composer/caret through Context/manual panels, external selection invalidation, and explicit second-photo readmission also pass in bounded cohorts. Fresh no-photo Hub entry is a reproduced remaining failure assigned to CP17; the complete six-case suite is not yet green. Successful image/native receipts are retained by CP18.
+
+**Native masked adjustment core:** `c90e3a9a` integrates the 24-case real RGBA16F/RGBA8 matrix and the compositor change. Existing compositor regressions pass 48/48. This qualifies mask-once whole-stack behavior on 9×5 fixtures, including fractional overlap, order, HDR, exact endpoints and state restoration. CP01/06/02 now implement the Creative Partner admission/resource join; source-size qualification remains separate.
+
+**Performance and bundle disposition:** matched native tile diagnostics reduce 24 MP float total time from 24.523 s to 11.918 s, but one tile stage still reaches 69.7 ms. The analytic fixture does not qualify the production graph or source hash. Matched Node24 bundle baseline is already over boot budget (525.190/524 kB); CP adds 6.755 kB boot and 36.670 kB Agent at `24a74ead`. Empty-Hub Agent loading is being repaired, and measured redundant legacy creative surfaces are candidates for retirement only after public replacement parity. Existing fences remain unchanged.
+
+**Current integration wave:** CP17 owns public Ask routing and recipient-specific drafts; CP13 owns actual persisted-context controller/adapters; CP16 owns explicit demonstration selection/controller/native adapter; CP12 owns the additive create-only snapshot seam used by CP14. CP19 owns private provider controls/host composition and transient resource cleanup. These are implementation assignments, not completion claims.

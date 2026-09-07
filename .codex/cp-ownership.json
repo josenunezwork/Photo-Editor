@@ -174,7 +174,11 @@
         "src/lib/library/creativeContinuityDb.test.ts",
         "src/lib/library/creativeContinuityCompatibility.test.ts",
         "src/lib/library/creativeContinuityLifecycle.test.ts",
-        "src/lib/hosted/localPrivacy.test.ts"
+        "src/lib/hosted/localPrivacy.test.ts",
+        "src/lib/library/projectDocuments.ts",
+        "src/lib/library/projectDocuments.test.ts",
+        "src/lib/platform/tileStore.ts",
+        "src/lib/platform/tileStore.test.ts"
       ]
     },
     "CP13": {
@@ -262,7 +266,14 @@
         "src/ui/automation/agentRun/creative/partner/demonstration/FollowThisEditReview.tsx",
         "src/ui/automation/agentRun/creative/partner/demonstration/FollowThisEditReview.test.tsx",
         "src/ui/automation/agentRun/creative/partner/demonstration/followThisEditCopy.ts",
-        "src/ui/automation/agentRun/creative/partner/demonstration/followThisEditCopy.test.ts"
+        "src/ui/automation/agentRun/creative/partner/demonstration/followThisEditCopy.test.ts",
+        "src/ui/automation/agentRun/creative/partner/demonstration/DemonstrationHistoryPanel.tsx",
+        "src/ui/automation/agentRun/creative/partner/demonstration/DemonstrationHistoryPanel.test.tsx",
+        "src/ui/automation/agentRun/creative/partner/demonstration/demonstrationWorkspaceController.ts",
+        "src/ui/automation/agentRun/creative/partner/demonstration/demonstrationWorkspaceController.test.ts",
+        "src/ui/canvas/agent/partner/creativePartnerDemonstrationAdapter.ts",
+        "src/ui/canvas/agent/partner/creativePartnerDemonstrationAdapter.test.ts",
+        "tests/e2e/cp-demonstration.agent-run.browser.spec.ts"
       ]
     },
     "CP18": {
