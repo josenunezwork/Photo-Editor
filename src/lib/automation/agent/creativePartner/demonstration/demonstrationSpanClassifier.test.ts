@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDocument } from '@/model/Document';
-import { createRasterLayer } from '@/model/Layer';
+import { createAdjustmentLayer, createRasterLayer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import type { Command } from '@/state/history';
 import { createExactHistoryRecipeMintWitnessV1, bindHistoryRecipeMintWitnessPlanV1, consumeHistoryRecipeMintWitnessV1 } from '@/lib/automation/recipe/historyRecipeMintWitness';
@@ -41,6 +41,29 @@ describe('explicit trusted manual span classification', () => {
     expect(useEditorStore.getState().document).toBe(current.document);
     expect(useEditorStore.getState().history).toBe(current.history);
     expect(doSpy).not.toHaveBeenCalled(); expect(undoSpy).not.toHaveBeenCalled();
+  });
+
+  it('admits only the global-only shape under the explicit masked strategy', () => {
+    tune(0.5); const current = snapshot();
+    const ownedIds = { ...current.ownedIds, strategy: 'masked-adjustment-v1' as const, regionCarriers: [] as const, regionAdjustments: [], protectionLayerId: null };
+    const global = { ...current, ownedIds };
+    expect(classifyDemonstrationSpanV1(selection(global), global)).toMatchObject({ code: 'classified', after: { exposureMilliEv: 500 } });
+    const local = { ...global, ownedIds: { ...ownedIds, regionAdjustments: [{ regionId: 'area', layerId: 'adjustment', effects: [] }] } };
+    expect(classifyDemonstrationSpanV1(selection(local), local)).toEqual({ code: 'refused', reason: 'unsupported-span' });
+    const protectedValue = { ...global, ownedIds: { ...ownedIds, protectionLayerId: 'protected' } };
+    expect(classifyDemonstrationSpanV1(selection(protectedValue), protectedValue)).toEqual({ code: 'refused', reason: 'unsupported-span' });
+  });
+
+  it('recognizes a native whole-photo adjustment-layer value without moving it onto the source raster', () => {
+    const base = createRasterLayer({ id: 'photo', name: 'Photo', width: 9, height: 5 });
+    const adjustment = createAdjustmentLayer({ id: 'global-adjustment', name: 'Ask', width: 9, height: 5,
+      effects: [mapCreativeAssignmentTreatmentV1(exposure, 'exposure-node')!] });
+    useEditorStore.getState().setDocument(createDocument({ id: 'backdrop-photo', name: 'Photo', width: 9, height: 5, layers: [base, adjustment] }));
+    useEditorStore.getState().setEffectParam('global-adjustment', 'exposure-node', 'exposure', 0.5);
+    const current = snapshot();
+    const next = { ...current, ownedIds: { ...current.ownedIds, adjustmentLayerId: 'global-adjustment' } };
+    expect(classifyDemonstrationSpanV1(selection(next), next)).toMatchObject({ code: 'classified', before: exposure, after: { exposureMilliEv: 500 } });
+    expect(useEditorStore.getState().document!.layers[0].effects).toHaveLength(0);
   });
 
   it('uses first before and final absolute after across repeated tuning, including exact decimal units', () => {
