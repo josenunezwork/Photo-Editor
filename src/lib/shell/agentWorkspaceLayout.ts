@@ -127,6 +127,10 @@ export function isAgentWorkspaceRegionId(value: unknown): value is AgentWorkspac
 interface AgentWorkspaceLayoutState {
   /** Whether the dedicated agent workspace occupies the right column. */
   open: boolean;
+  /** Ask and the legacy workspace share one shell; this preference grants no work. */
+  surface: 'legacy' | 'ask';
+  /** Restores the manual dock without unmounting the live Ask assignment. */
+  editorPanelsVisible: boolean;
   /** Persisted column width in CSS px, always within the clamp. */
   width: number;
   /** Whether the full-width ledger drawer is expanded. */
@@ -174,6 +178,9 @@ interface AgentWorkspaceLayoutState {
 interface AgentWorkspaceLayoutActions {
   openWorkspace: () => void;
   closeWorkspace: () => void;
+  setSurface: (surface: 'legacy' | 'ask') => void;
+  showEditorPanels: () => void;
+  returnToWorkspace: () => void;
   setWidth: (width: number) => void;
   setLedgerOpen: (open: boolean) => void;
   toggleLedger: () => void;
@@ -188,6 +195,8 @@ export type AgentWorkspaceLayoutStore =
 
 export const useAgentWorkspaceStore = create<AgentWorkspaceLayoutStore>((set) => ({
   open: false,
+  surface: 'legacy',
+  editorPanelsVisible: false,
   width: loadAgentWorkspaceWidth(),
   ledgerOpen: loadAgentWorkspaceLedgerOpen(),
   ledgerHost: null,
@@ -196,8 +205,11 @@ export const useAgentWorkspaceStore = create<AgentWorkspaceLayoutStore>((set) =>
   parkable: false,
   parkRun: null,
   openWorkspace: () =>
-    set((state) => ({ open: true, focusRequest: state.focusRequest + 1 })),
-  closeWorkspace: () => set({ open: false }),
+    set((state) => ({ open: true, editorPanelsVisible: false, focusRequest: state.focusRequest + 1 })),
+  closeWorkspace: () => set({ open: false, editorPanelsVisible: false }),
+  setSurface: (surface) => set((state) => ({ surface, editorPanelsVisible: false, focusRequest: state.focusRequest + 1 })),
+  showEditorPanels: () => set((state) => state.open && state.surface === 'ask' ? { editorPanelsVisible: true } : {}),
+  returnToWorkspace: () => set((state) => ({ editorPanelsVisible: false, focusRequest: state.focusRequest + 1 })),
   setLiveRunGuard: (liveRunGuard) => set({ liveRunGuard }),
   setParkable: (parkable) => set({ parkable }),
   setParkRun: (parkRun) => set({ parkRun }),

@@ -26,6 +26,8 @@ beforeEach(() => {
     ledgerHost: null,
     ledgerOpen: false,
     open: false,
+    surface: 'legacy',
+    editorPanelsVisible: false,
     parkable: false,
     parkRun: null,
     width: AGENT_WORKSPACE_DEFAULT_WIDTH,
@@ -123,6 +125,30 @@ describe('agent workspace regions', () => {
 });
 
 describe('opening the agent workspace', () => {
+  it('restores the manual dock without closing Ask or replacing its presentation channels', () => {
+    const parkRun = async () => 'parked' as const;
+    useEditorStore.setState({ experienceMode: 'essentials', showPanels: false });
+    const store = useAgentWorkspaceStore.getState();
+    store.openWorkspace();
+    store.setSurface('ask');
+    store.setParkRun(parkRun);
+    store.showEditorPanels();
+
+    expect(useAgentWorkspaceStore.getState()).toMatchObject({ open: true, surface: 'ask', editorPanelsVisible: true, parkRun });
+    expect(useEditorStore.getState()).toMatchObject({ experienceMode: 'essentials', showPanels: false });
+    const focus = useAgentWorkspaceStore.getState().focusRequest;
+    openAgentWorkspace();
+    expect(useAgentWorkspaceStore.getState()).toMatchObject({ open: true, surface: 'ask', editorPanelsVisible: false, parkRun, focusRequest: focus + 1 });
+  });
+
+  it('does not collapse the legacy workspace or open a closed workspace through manual-panel presentation', () => {
+    useAgentWorkspaceStore.getState().showEditorPanels();
+    expect(useAgentWorkspaceStore.getState()).toMatchObject({ open: false, editorPanelsVisible: false });
+    openAgentWorkspace();
+    useAgentWorkspaceStore.getState().showEditorPanels();
+    expect(useAgentWorkspaceStore.getState()).toMatchObject({ open: true, surface: 'legacy', editorPanelsVisible: false });
+  });
+
   it('opens without rewriting the experience mode or the panel dock', () => {
     useEditorStore.setState({ experienceMode: 'essentials', showPanels: false });
 
