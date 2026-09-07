@@ -4,6 +4,8 @@
 
 **Status, 2026-09-06:** detailed implementation plan; product implementation has not started. The owner accepted the creative-partner direction and requested detailed UI/UX planning with parallel agents and waves. Twelve returning Astra specialists developed the engineering/experience packets after the fourteen-agent design audit. The integrating root reconciled their contracts. Planning baseline is clean `main` at `29f2682e`; planning branch is `codex/creative-partner-plan`. None of this prose, an interactive mockup, or prior CC test evidence establishes new CP runtime behavior, accepted new authority, creative quality, or deployment.
 
+**Implementation started, 2026-09-06:** the owner authorized completion of the program. The [execution ledger](cp-execution-ledger.md) supersedes historical planning-only status. Root integration is `/private/tmp/creative-partner` on `codex/creative-partner`, based on `3e291cfe`. CP0 assigns CP-A–F to ADRs 0080–0085.
+
 ## 1. Product promise and definition of done
 
 **You can keep shaping the result without starting over, and choose how much of the creative work to delegate.** Ask follows the photograph and the assignment. The agent develops detached editable drafts; one exact Keep publishes the selected result. A selected mode controls creative participation. Task scope, provider sharing and publication have distinct meanings.

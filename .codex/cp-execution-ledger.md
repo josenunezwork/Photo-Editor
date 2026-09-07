@@ -1,0 +1,56 @@
+# Creative Partner — implementation ledger
+
+Read [program](north-star-creative-partner.md), [contracts](cp0-contracts-and-decisions.md) and [runbook](cp4-execution-and-verification.md). Root alone owns this ledger and integration.
+
+## Authorization and baseline
+
+Owner, 2026-09-06: “start implementation until you finish.” Integration `/private/tmp/creative-partner`, branch `codex/creative-partner`, baseline `3e291cfe`; original checkout stays on the clean planning branch. Isolated worktrees use independent dependencies. Actual runtime is Node 26.3.0/npm 11.16.0; Node 24 qualification remains separate until run. No provider calls or deployment.
+
+## W0 decisions and evidence
+
+- D01: CP00 proof `d5ae76f6` passes 2/2 native RGBA16F/RGBA8 cases, two native commands and exact Undo/Redo, typecheck and focused lint. This proves a test-local ordered graph/native command experiment, not mounted CP Keep.
+- D02: six-module CP01 revision-1 interface is frozen. Canonical source, commit anchor and protected reference remain separate; private grants/resources never serialize. Production parser/consumer proof remains W1.
+- D03/D11: copied-raster regional algebra requires opaque composition. Estimated 24 MP regional resident cost exceeds 512 MiB. S1 whole-photo and separately qualified regional scopes remain explicit; no ceiling raise, implicit flattening or blanket multilayer claim.
+- D04: global operations precede regional corrective native nodes. Regional parameters are absolute on their own node, never a sum of temperature scalars. Relative language replaces owned slots. An absent temperature differs from a zero node that clamps HDR; preserve the user's zero node.
+- D05: W1 one region; W2 up to three retained bindings and one frozen protected reference. Protection requires complete-graph composition proof; an earlier complement proof does not cover a later global change.
+- D06: CP0's finite model/local budgets and mode-release rules are accepted architecture; W3 qualifies execution.
+- D07: Library v5/creativeContinuity and separate Jobs v5/seriesDrafts reserved. Compatible openers are rollback targets. Authoritative context checks and synchronous Keep must linearize inside an overlapping active storage transaction. Erase preserves saved projects/human briefs while clearing sidecar influence.
+- D08: Prepare saves no source/target versions. Final exact series Keep journals and uses archive-head CAS. Explicit failed-preparation retry never weakens V1 uncertain-execution refusal.
+- D09: W1 explicit Ask pilot in stable AgentWorkspaceShell, legacy fallback. Composer stays mounted through manual-panel return; only status portals to peek. CP17 later migrates defaults after parity.
+- D10: actual human/live-model evidence is separate from functional qualification. External evaluation requires eligible sources and concrete request authorization; local implementation continues.
+- D12: explicit settled manual value-only history yields an inert absolute interpretation; never replay the recorder's add-effect operation onto the already-edited result.
+
+CP18 current baseline: 324 cases collected across Agent/editor/shipped/agentic configurations; 76/76 focused tests; native regional 3/3 and selected public-UI continuity 2/2 pass, zero retries/skips/failures. Known adjustment authoring expected failure remains source-confirmed, not rerun. Receipts: `/private/tmp/cp18-evidence-receipts`.
+
+CP10 fresh M5 Pro/ANGLE Metal profile: four scenarios pass. Five plain warm samples per size: 384×240 median 74.3 ms (70.6–96.1); 3 MP median 1482.1 ms (1443.7–3352.8), all above one second. Four native captures copy 192 MB; repeated scans/digest dominate beyond GPU readback. Raw receipts `/private/tmp/cp10-evidence`. No optimization gain claimed.
+
+## Initial exact production ownership
+
+CP01 alone owns these files under `src/lib/automation/agent/creativePartner/`: `assignmentTypes.ts`, `assignmentValidation.ts`, `assignmentCanonical.ts`, `assignmentEvents.ts`, `assignmentView.ts`, `assignmentPorts.ts`, `assignmentFixtures.ts`, `assignmentValidation.test.ts`, `assignmentCanonical.test.ts`. Fixtures are test-only. CP00 owns the native proof test named above.
+
+Root owns docs/index/ADR/PLAN/CHANGELOG/build/bundle configuration. Before later production dispatch, root records each activated exact path manifest here. Unlisted existing files default to CP19; Library/Jobs/browser exceptions remain explicitly assigned. No shared checkout writers or overlapping file owners.
+
+## Packet status
+
+| Packet | Owner | Current join |
+|---|---|---|
+| CP00/01 | architecture_reset | W0 proof passes; CP01 starts after ADR checkpoint |
+| CP02 | recovery_confidence | Native adapter ready for CP01/06-A |
+| CP03 | involvement_modes | Runtime ready for CP01 |
+| CP04 | navigation_surface | Ask UI ready for CP01 fixtures |
+| CP05 | spatial_dialogue | Region seam ready for CP01/02 |
+| CP06 | capability_truth | Compiler ordering ready for CP01 |
+| CP07/08 | Pending dispatch | Provider/evidence follow CP01 contracts |
+| CP09 | creative_directions | Taste seam ready for CP01/02/06 |
+| CP10 | latency_presence | Fresh profile passes; streaming follows native ports |
+| CP11 | Pending dispatch | S2/S3 whole-photo inventory ready; native proof remains |
+| CP12 | memory_continuity | Storage prototype ready for CP01/0083 |
+| CP13 | journey | Context UI ready for CP01/12 |
+| CP14 | series_delegation | Draft-first design ready for CP01/0084 |
+| CP15 | Pending dispatch | Activity follows CP14 view contract |
+| CP16 | radical_concepts | Demonstration seam ready for CP01/03/06/11 |
+| CP17 | Root, later delegate | Route migration follows mounted parity |
+| CP18 | quality_critic | Current baseline passes; independent CP tests follow implementation |
+| CP19 | Root / cp_host | Stable shell pilot and private Canvas seams ready |
+
+Each packet needs actual mounted, native, artifact/privacy, performance and quality dispositions; source compilation alone is not completion. Later updates record exact commits, commands and publication state.

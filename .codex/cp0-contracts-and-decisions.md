@@ -140,7 +140,18 @@ If measurement shows these defaults cannot produce useful behavior, change them 
 | CP-E | Detached series artifacts, final exact set publication, navigation lifetime and crash recovery | Draft-first series Finish |
 | CP-F | Explicit manual demonstration as a bounded proposal input | Follow This Edit interpretation |
 
-Numerical ADR identifiers: **unassigned**. CP00 root first reconciles current registry, declined slots, active schedules/authors and worktrees; then records one numerical allocation here and in the program before any author starts. Each actual ADR states its symbol, assigned number, scope and true approval status. Existing sufficient authority may cover portions of a symbol, but the owner must write that disposition with evidence. Reading this plan is not acceptance of a new authority model.
+Numerical ADR allocation, **2026-09-06 implementation checkpoint**: root reconciled the registry through 0079, declined slots, program schedules and active CP authors; no competing CP reservation was found. The owner instructed “start implementation until you finish.” Root accepts the specified architecture under that authorization; actual product sharing, saving, targeting and Keep still require their explicit user actions. This committed schedule is the allocation authority.
+
+| Symbol | Assigned ADR | Scope |
+|---|---|---|
+| CP-A | 0080 | Continuous owned graphs and exact successive Keep |
+| CP-B | 0081 | Covered finite model exploration |
+| CP-C | 0082 | Composed photographic operations and reviewed regions |
+| CP-D | 0083 | Explicit context, schema compatibility and revocation |
+| CP-E | 0084 | Detached series drafts and exact set publication |
+| CP-F | 0085 | Explicit bounded manual demonstration |
+
+Root authors/integrates the records with the corresponding packet owner and independent reviewer. Library schema **5**, store **creativeContinuity**, is reserved to CP12. Separate Jobs schema **5**, draft sidecar **seriesDrafts**, is reserved to CP14. Compatibility openers and verified rollback targets must precede positive writes; an unchanged v4 binary is not a supported downgrade.
 
 Provider assistance uses only existing admitted agentic/browser or configured same-device companion transports. No standalone/hosted browser-provider escape hatch, new backend, arbitrary code executor, automatic cloud transfer or credentials in artifacts. A provider can author inert typed suggestions, never source identities, grants or publication evidence.
 
