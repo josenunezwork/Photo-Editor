@@ -20,7 +20,7 @@ export function ActivityCard({ card, onOpenReview, onStop }: {
       <button type="button" className="focus-ring min-h-11 rounded border border-control px-3 hover:bg-hover"
         onClick={() => onOpenReview(card.review)}>{COPY.openReview}</button>
       {card.canStop && onStop ? <button type="button" className="focus-ring min-h-11 rounded border border-control px-3 hover:bg-hover"
-        onClick={() => onStop(card.review)}>{COPY.stop}</button> : null}
+        onClick={() => onStop(card.review)}>{card.review.kind === 'assignment' ? COPY.stopAssignment : COPY.stop}</button> : null}
     </div>
   </article>;
 }

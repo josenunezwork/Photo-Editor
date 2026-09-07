@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SeriesPreparationStateV1, SeriesTargetPreparationStateV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
-import type { AutomationJobItem } from '@/lib/automation/project/jobs/types';
+import { seriesPreparationStateFixtureV1, seriesPublicationJournalFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import { countSeriesTargets, exactSeriesSelection, filterSeriesTargets, projectSeriesTargets } from './seriesView';
 
 const evidence = { draftId: 'draft', graphDigest: 'g', outputDigest: 'o', proofDigest: 'p', sourceDigest: 's' };
@@ -11,10 +11,6 @@ function state(targets: readonly SeriesTargetPreparationStateV1[]): SeriesPrepar
       initialAttemptsLimit: 1, rebuildAttemptsLimit: 1, targetActiveMillisecondsLimit: 60000, setActiveMillisecondsLimit: 1200000, activeMillisecondsSpent: 10,
       targets: targets.map(target => ({ documentRefId: target.documentRefId, initialAttemptsSpent: target.phase === 'not-started' ? 0 : 1, rebuildAttemptsSpent: 0, activeMillisecondsSpent: 0 })) }, targets };
 }
-function item(overrides: Partial<AutomationJobItem>): AutomationJobItem {
-  return { jobId: 'job', ordinal: 0, attachmentId: 'attachment', documentRefId: 'photo', status: 'succeeded', startedAt: 0, endedAt: 1, exportCount: 0, skipReason: null, ...overrides };
-}
-
 describe('Series all-target accounting', () => {
   it('preserves the stopped 9-ready / 1-failed / 13-not-started trace without implying any saved versions', () => {
     const prepared: SeriesTargetPreparationStateV1[] = Array.from({ length: 23 }, (_, index) => {
@@ -46,16 +42,21 @@ describe('Series all-target accounting', () => {
     expect(cards.every(card => !card.canSelect)).toBe(true);
   });
 
-  it('requires correlated saved evidence; a verdict or successful job item alone is not publication', () => {
-    const input = state([{ documentRefId: 'photo', phase: 'ready', evidence }]);
-    const verdict = item({ reviewDecision: 'kept' });
-    const project = (items: readonly AutomationJobItem[], scopeRevision = 1) => projectSeriesTargets(input, [], ['photo'], { seriesId: 'series', scopeRevision, jobId: 'job', items });
-    expect(project([verdict])[0]?.status).toBe('ready');
-    const saved = item({ libraryVersion: { version: 1, state: 'committed', versionId: 'v', priorTileId: 'prior', currentTileId: 'current', alternateVersionId: null, projectUpdatedAt: 1, at: 1 } });
-    expect(project([saved])[0]).toMatchObject({ status: 'saved', canSelect: false, selected: false });
-    expect(project([saved], 2)[0]?.status).toBe('ready');
-    expect(project([{ ...saved, jobId: 'other' }])[0]?.status).toBe('ready');
-    expect(project([{ ...saved, status: 'uncertain' }])[0]?.status).toBe('unknown');
+  it('projects only the canonical publication journal and treats hydrated dispatch as uncertain', async () => {
+    const journal = await seriesPublicationJournalFixtureV1();
+    const input = seriesPreparationStateFixtureV1();
+    const target = journal.targets[0]!;
+    const committed = { ...target, status: 'committed' as const, projectUpdatedAtAfter: 102, savedAt: 103 };
+    const project = (targets: typeof journal.targets, live = false) => projectSeriesTargets(input, [], [], { journal: { ...journal, targets }, live });
+    expect(project([committed])[0]).toMatchObject({ status: 'saved', canSelect: false, selected: false });
+    expect(project([{ ...target, status: 'dispatching', expectedProjectUpdatedAt: 100, startedAt: 101 }])[0]?.status).toBe('unknown');
+    expect(project([{ ...target, status: 'dispatching', expectedProjectUpdatedAt: 100, startedAt: 101 }], true)[0]?.status).toBe('saving');
+    expect(project([{ ...target, status: 'refused', reason: 'stale-source', publicationDisposition: 'not-committed' }])[0]?.status).toBe('save-refused');
+    expect(project(journal.targets)[0]?.status).toBe('save-not-started');
+    expect(projectSeriesTargets(input, [], [], { journal: { ...journal, targets: [committed], manifest: {
+      ...journal.manifest, scope: { ...journal.manifest.scope, scopeRevision: 2 } } }, live: false })[0]?.status).toBe('not-started');
+    expect(projectSeriesTargets(input, [], [], { journal: { ...journal, targets: [committed], manifest: {
+      ...journal.manifest, scope: { ...journal.manifest.scope, targetRefIds: [...journal.manifest.scope.targetRefIds].reverse() } } }, live: false })[0]?.status).toBe('not-started');
   });
 
   it('binds the complete ordered selected set and rejects stale, duplicate, excluded or reordered IDs', () => {

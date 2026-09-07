@@ -117,6 +117,8 @@ export interface SeriesGroupReviewProps {
   readonly onConfirmGroup: (groupId: string, confirmed: boolean) => void;
   readonly onChooseNeutral: (documentRefId: string) => void;
   readonly neutralArea?: SeriesNeutralAreaProps;
+  readonly canChooseNeutral?: boolean;
+  readonly canPreserveMood?: boolean;
 }
 export function SeriesGroupReview(props: SeriesGroupReviewProps) {
   const id = useId();
@@ -135,14 +137,14 @@ export function SeriesGroupReview(props: SeriesGroupReviewProps) {
         {!target.groupId ? <option value="" disabled>{COPY.group}</option> : null}
         {props.groups.map(group => <option key={group.id} value={group.id}>{props.groupNames[group.id] ?? group.id}</option>)}
       </select></label>
-      <label className="flex min-h-11 items-center gap-2"><input type="checkbox" className="focus-ring h-4 w-4" checked={target.preserveColorMood}
+      <label className="flex min-h-11 items-center gap-2"><input type="checkbox" className="focus-ring h-4 w-4" checked={target.preserveColorMood} disabled={props.canPreserveMood === false}
         onChange={event => props.onPreserveMood(target.documentRefId, event.target.checked)} />{COPY.preserveMood}</label>
       <div className="flex flex-wrap gap-2">
         <button type="button" className={CONTROL} disabled={!target.groupId || target.status === 'unavailable'}
           onClick={() => { if (target.groupId) props.onUseExample(target.documentRefId, target.groupId); }}>{COPY.useExample}</button>
         <button type="button" className={CONTROL} onClick={() => props.onExclude(target.documentRefId, target.status !== 'excluded')}>
           {target.status === 'excluded' ? COPY.include : COPY.exclude}</button>
-        <button type="button" className={CONTROL} disabled={target.status === 'unavailable'} onClick={() => props.onChooseNeutral(target.documentRefId)}>{COPY.neutral}</button>
+        <button type="button" className={CONTROL} disabled={props.canChooseNeutral === false || target.status === 'unavailable'} onClick={() => props.onChooseNeutral(target.documentRefId)}>{COPY.neutral}</button>
       </div>
     </fieldset>)}
     {props.neutralArea ? <SeriesNeutralAreaPicker {...props.neutralArea} disabled={props.disabled || props.neutralArea.disabled} /> : null}

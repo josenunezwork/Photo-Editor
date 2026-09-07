@@ -1,0 +1,88 @@
+import { useId, useSyncExternalStore } from 'react';
+import { ActivityPanel } from '@/ui/automation/agentRun/creative/partner/activity/ActivityPanel';
+import { projectSeriesActivity } from '@/ui/automation/agentRun/creative/partner/activity/activityProjection';
+import { SeriesGroupReview } from './SeriesGroupReview';
+import { SeriesReviewPanel } from './SeriesReviewPanel';
+import { SERIES_COPY as COPY, seriesGroupName, seriesTargetLabel } from './seriesCopy';
+import type { SeriesReviewController } from './seriesReviewController';
+
+const CONTROL = 'focus-ring min-h-11 rounded border border-control px-3 text-[12px] text-primary hover:bg-hover disabled:opacity-50';
+/** The application retains controller/runtime lifetime; mounting this view only subscribes. */
+export function SeriesWorkspace({ controller, onReturn }: {
+  readonly controller: SeriesReviewController;
+  readonly onReturn: () => void;
+}) {
+  const id = useId();
+  const view = useSyncExternalStore(controller.subscribe, controller.getView, controller.getView);
+  const snapshot = view.snapshot;
+  const groupNames = Object.fromEntries(view.groups.map((group, index) => [group.groupId, seriesGroupName(/^lighting-group-[123]$/.test(group.groupId) ? Number(group.groupId.slice(-1)) - 1 : index)]));
+  const groupProps = {
+    groups: view.groups.map(group => ({ id: group.groupId, anchorRefId: group.anchorRefId, targetRefIds: group.targetRefIds })),
+    groupNames, targets: view.targets.filter(target => view.consideredIds.includes(target.documentRefId)), confirmedGroupIds: view.confirmedGroupIds,
+    disabled: snapshot.busy, onMove: controller.move, onUseExample: controller.useExample, onExclude: controller.exclude,
+    onConfirmGroup: controller.confirmGroup, onPreserveMood: () => undefined, onChooseNeutral: () => undefined,
+    canChooseNeutral: false, canPreserveMood: false,
+  };
+  if (view.phase === 'loading' || view.phase === 'unavailable') return <section className="grid gap-3 p-3 text-[12px] text-primary">
+    <p role="status">{view.phase === 'loading' ? COPY.loading : view.message}</p>
+    <button type="button" className={CONTROL} onClick={onReturn}>{COPY.cancel}</button>
+  </section>;
+  if (view.phase === 'activity' && snapshot.preparation) return <div className="grid min-w-0 gap-3">
+    <ActivityPanel cards={[snapshot, ...view.otherSeries].flatMap(entry => entry.preparation ? [projectSeriesActivity(entry.preparation,
+      { title: COPY.title, project: view.projectName, direction: view.exampleName, updatedAt: entry.journal?.updatedAt ?? 0 }, view.presentations,
+      entry.journal ? { journal: entry.journal, live: true } : undefined,
+      { live: true, canStop: entry.busy && !entry.stopRequested, snapshotsAvailable: Object.keys(entry.previewUrls).length > 0 })] : [])}
+      onOpenReview={target => controller.showReview(target.id)} onStop={target => controller.stop(target.id)} />
+    <button type="button" className={`${CONTROL} mx-3`} onClick={() => controller.showReview()}>{COPY.returnReview}</button>
+  </div>;
+  if (view.phase === 'setup' || !snapshot.preparation) return <section aria-labelledby={id} className="grid min-w-0 gap-4 p-3 text-[12px] text-primary">
+    <h2 id={id} className="text-[13px] font-medium">{COPY.scope}</h2>
+    <p className="break-words text-secondary">{view.projectName} · {COPY.example}: {view.exampleName}</p>
+    <p className="leading-5 text-secondary">{COPY.draftConsequence}</p>
+    <p className="leading-5 text-secondary">{COPY.adaptationScope}</p>
+    <p className="leading-5 text-secondary">{COPY.neutralNotQualified}</p>
+    <p className="leading-5 text-secondary">{view.contextIncluded ? COPY.contextIncluded : COPY.noContextSelected}</p>
+    {view.message ? <p role="status">{view.message}</p> : null}
+    {!view.targets.length ? <p>{COPY.empty}</p> : null}
+    <div className="grid min-w-0 gap-2">{view.targets.map(target => <label key={target.documentRefId} className="flex min-h-11 min-w-0 items-center gap-3 rounded border border-border p-2">
+      <input type="checkbox" className="focus-ring h-4 w-4 shrink-0" checked={view.consideredIds.includes(target.documentRefId)} disabled={snapshot.busy}
+        aria-label={seriesTargetLabel(COPY.includeInSet, target.name)} onChange={event => controller.include(target.documentRefId, event.target.checked)} />
+      {target.thumbnailUrl ? <img src={target.thumbnailUrl} alt="" loading="lazy" className="h-11 w-11 shrink-0 object-contain" /> : null}
+      <span className="min-w-0 break-words">{target.name}{target.reason ? <span className="block text-secondary">{target.reason}</span> : null}</span>
+    </label>)}</div>
+    <SeriesGroupReview {...groupProps} />
+    {view.groups.length < 3 ? <div className="grid min-w-0 gap-2">{view.targets.filter(target => view.consideredIds.includes(target.documentRefId)
+      && target.status !== 'excluded' && target.status !== 'unavailable').map(target => <button key={target.documentRefId} type="button" className={CONTROL}
+        disabled={snapshot.busy} onClick={() => controller.addGroup(target.documentRefId)}>{seriesTargetLabel(COPY.groupNew, target.name)}</button>)}</div> : null}
+    <div className="flex flex-wrap gap-3">
+      <button type="button" className={CONTROL} disabled={!view.canPrepare} onClick={() => { void controller.prepare(); }}>{COPY.prepare}</button>
+      <button type="button" className={CONTROL} onClick={onReturn}>{COPY.cancel}</button>
+    </div>
+  </section>;
+  const inspected = view.targets.find(target => target.documentRefId === view.inspectedId);
+  const comparison = inspected ? <section className="grid gap-3 rounded border border-border p-3 text-[12px]">
+    <h3 className="break-words font-medium">{inspected.name}</h3>
+    <p className="text-secondary">{COPY.previewScope}</p>
+    <div className="grid min-w-0 gap-3 sm:grid-cols-2">
+      <figure><figcaption>{COPY.sourcePreview}</figcaption>{inspected.thumbnailUrl ? <img src={inspected.thumbnailUrl} alt={seriesTargetLabel(COPY.sourcePreview, inspected.name)} className="max-h-80 w-full object-contain" /> : <p>{COPY.noPreview}</p>}</figure>
+      <figure><figcaption>{COPY.draftPreview}</figcaption>{snapshot.previewUrls[inspected.documentRefId] ? <img src={snapshot.previewUrls[inspected.documentRefId]} alt={seriesTargetLabel(COPY.draftPreview, inspected.name)} className="max-h-80 w-full object-contain" /> : <p>{COPY.noPreview}</p>}</figure>
+    </div>
+    <button type="button" className={CONTROL} onClick={() => controller.inspect(null)}>{COPY.closeComparison}</button>
+  </section> : null;
+  return <div className="grid min-w-0 gap-3">
+    <div className="flex flex-wrap gap-3 px-3 pt-3">
+      <button type="button" className={CONTROL} onClick={() => controller.showActivity()}>{COPY.openActivity}</button>
+      <button type="button" className={CONTROL} disabled={snapshot.preparation !== null} onClick={() => controller.editScope()}>{COPY.editScope}</button>
+    </div>
+    <SeriesReviewPanel state={snapshot.preparation} projectName={view.projectName} exampleName={view.exampleName}
+      targets={view.presentations} selectedIds={view.selectedIds} filter={view.filter} canPrepare={false}
+      canStop={snapshot.busy && !snapshot.stopRequested} canReviewRemaining={snapshot.remainingRefIds.length > 0} publicationBusy={snapshot.journal?.status === 'running' || snapshot.journal?.status === 'stopping'}
+      publicationStopping={snapshot.busy && snapshot.stopRequested} partial={view.targets.some(target => ['failed', 'unavailable', 'needs-decision', 'unknown', 'save-refused'].includes(target.status))}
+      publications={snapshot.journal ? { journal: snapshot.journal, live: true } : undefined} blockedReason={view.message}
+      keepReview={{ reviewedIds: snapshot.review?.selectedRefIds ?? [], canKeep: view.canKeep, blockedReason: view.message, canReview: view.canReviewSelection, onReview: () => { void controller.reviewSelection(); }, onKeep: () => { void controller.keep(); } }}
+      comparison={comparison} onFilter={controller.setFilter} onSelect={controller.select} onInspect={controller.inspect}
+      onPrepare={() => undefined} onStop={() => controller.stop()} onReviewRemaining={() => controller.reviewRemaining()} onCancel={onReturn} />
+    {snapshot.journal && !snapshot.busy ? <p className="px-3 text-[12px] text-secondary">{COPY.subsetSettled}</p> : null}
+    {!snapshot.remainingRefIds.length && snapshot.preparation.status === 'stopped' ? <p className="px-3 text-[12px] text-secondary">{COPY.remainingUnavailable}</p> : null}
+  </div>;
+}

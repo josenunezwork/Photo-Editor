@@ -2,7 +2,7 @@ export const ACTIVITY_COPY = {
   title: 'Activity', empty: 'No assignments or saved jobs to review.',
   history: 'Activity records assignment and Library results. Native document Undo and History remain in the editor.',
   attention: 'Needs Attention', current: 'Current Work', parked: 'Parked Work', completed: 'Completed Results',
-  openReview: 'Open Review', stop: 'Stop Remaining Work',
+  openReview: 'Open Review', stopAssignment: 'Stop', stop: 'Stop Remaining Work',
   live: 'Live assignment', metadata: 'Saved job metadata', preparation: 'Series preparation metadata', needsDecision: 'Needs a decision', unavailable: 'Source unavailable', unknown: 'Completion unconfirmed',
   snapshotsUnavailable: 'Historical snapshots are unavailable. Saved metadata does not restart work.',
   partial: 'Some requested work remains unfinished.', draft: 'Checked draft; not saved',

@@ -1,0 +1,71 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { CreativePartnerSeriesRuntimeV1, CreativePartnerSeriesSnapshotV1 } from '@/automationRuntime/creativePartnerSeriesRuntime';
+import { seriesPreparationStateFixtureV1, seriesPublicationJournalFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
+import type { LibraryProject } from '@/lib/library/types';
+import type { ProjectContextSnapshotV1 } from '@/lib/library/creativeContinuityDb';
+import { SeriesWorkspace } from './SeriesWorkspace';
+import { createSeriesReviewController } from './seriesReviewController';
+import { SERIES_COPY as COPY, seriesKeepCopy, seriesTargetLabel } from './seriesCopy';
+import { ACTIVITY_COPY } from '@/ui/automation/agentRun/creative/partner/activity/activityCopy';
+afterEach(cleanup);
+
+async function setup() {
+  const journal = await seriesPublicationJournalFixtureV1();
+  const preparation = seriesPreparationStateFixtureV1();
+  let snapshot: CreativePartnerSeriesSnapshotV1 = { preparation: null, manifest: null, journal: null, review: null, previewUrls: {}, refusal: null, busy: false, stopRequested: false, remainingRefIds: [] };
+  const listeners = new Set<() => void>();
+  const update = (patch: Partial<CreativePartnerSeriesSnapshotV1>) => { snapshot = { ...snapshot, ...patch }; for (const listener of listeners) listener(); };
+  const runtime: CreativePartnerSeriesRuntimeV1 = {
+    getSnapshot: () => snapshot, subscribe: listener => { listeners.add(listener); return () => { listeners.delete(listener); }; },
+    prepare: vi.fn(async () => { update({ preparation: { ...preparation, status: 'settled', targets: journal.manifest.targets.map(target => ({ documentRefId: target.documentRefId, phase: 'ready', evidence: target.evidence! })) }, manifest: journal.manifest, previewUrls: { 'target-1': 'blob:draft-1', 'target-2': 'blob:draft-2' } }); return true; }),
+    prepareKeep: vi.fn(async selectedRefIds => { update({ review: { ...journal.review, selectedRefIds } }); return true; }),
+    keep: vi.fn(async () => { update({ journal: { ...journal, status: 'settled', targets: [{ ...journal.targets[0]!, status: 'committed', projectUpdatedAtAfter: 200, savedAt: 201 }] }, review: null }); return true; }),
+    createRemaining: vi.fn(() => null), stop: vi.fn(() => update({ stopRequested: true })), dispose: vi.fn(),
+  };
+  const project: LibraryProject = { id: 'project-1', name: 'Portraits', createdAt: 1, updatedAt: 2, documents: ['example-1', 'target-1', 'target-2'].map(id => ({
+    id, title: id, width: 32, height: 32, layerCount: 1, thumbnail: `blob:${id}`, addedAt: 1, source: { kind: 'snapshot', tileDocumentId: `tile-${id}`, fidelity: 'editable' } })) };
+  const context: ProjectContextSnapshotV1 = { code: 'ready', projectId: project.id, projectRevision: 1, records: [], brief: null, paused: false,
+    totals: { projectExamples: 0, projectEvents: 0, projectMetadataBytes: 0, totalImageBytes: 0, totalMetadataBytes: 0 } };
+  const controller = createSeriesReviewController({ runtime, projectId: project.id, exampleRefId: 'example-1', readProject: async () => project, readContext: async () => context });
+  await controller.load();
+  return { controller, runtime, update };
+}
+
+describe('SeriesWorkspace public controls against a controlled runtime', () => {
+  it('runs explicit scope/group/preparation/subset/review/Keep/Activity intents without navigation authority', async () => {
+    const input = await setup(); render(<SeriesWorkspace controller={input.controller} onReturn={vi.fn()} />);
+    expect(input.runtime.prepare).not.toHaveBeenCalled();
+    expect(screen.getByText(COPY.neutralNotQualified)).toBeTruthy();
+    fireEvent.click(screen.getByRole('checkbox', { name: COPY.groupConfirm }));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: COPY.prepare })); });
+    expect(input.runtime.prepare).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('img', { name: seriesTargetLabel(COPY.draftPreview, 'target-1') })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: seriesTargetLabel(COPY.inspect, 'target-1') }));
+    expect(screen.getByRole('img', { name: seriesTargetLabel(COPY.draftPreview, 'target-1') })).toBeTruthy();
+    fireEvent.click(screen.getByRole('checkbox', { name: seriesTargetLabel(COPY.select, 'target-1') }));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: COPY.reviewSelected })); });
+    expect(input.runtime.prepareKeep).toHaveBeenCalledExactlyOnceWith(['target-1']);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: seriesKeepCopy(1) })); });
+    expect(input.runtime.keep).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByRole('button', { name: COPY.openActivity }));
+    expect(screen.getByRole('heading', { name: ACTIVITY_COPY.title, level: 2 })).toBeTruthy();
+    expect(screen.getByText(ACTIVITY_COPY.history)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: ACTIVITY_COPY.openReview }));
+    expect(screen.getByRole('heading', { name: COPY.title, level: 2 })).toBeTruthy();
+    expect(input.runtime.stop).not.toHaveBeenCalled(); expect(input.runtime.dispose).not.toHaveBeenCalled();
+  });
+  it('keeps the application runtime alive through view unmount and displays real Stop request state', async () => {
+    const input = await setup(); const mounted = render(<SeriesWorkspace controller={input.controller} onReturn={vi.fn()} />);
+    fireEvent.click(screen.getByRole('checkbox', { name: COPY.groupConfirm }));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: COPY.prepare })); });
+    act(() => input.update({ busy: true }));
+    fireEvent.click(screen.getByRole('button', { name: COPY.stopPreparing }));
+    expect(input.runtime.stop).toHaveBeenCalledOnce();
+    expect((screen.getByRole('button', { name: COPY.stopping }) as HTMLButtonElement).disabled).toBe(true);
+    mounted.unmount(); expect(input.runtime.dispose).not.toHaveBeenCalled();
+    render(<SeriesWorkspace controller={input.controller} onReturn={vi.fn()} />);
+    expect(screen.getByRole('button', { name: COPY.stopping })).toBeTruthy();
+  });
+});

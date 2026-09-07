@@ -1,5 +1,20 @@
 export const SERIES_COPY = {
-  title: 'Series Review', prepare: 'Prepare Series Drafts', stopPreparing: 'Stop Preparing', stopRemaining: 'Stop Remaining Work',
+  title: 'Series Review', savedSource: 'Saved Library photo', loading: 'Loading the reviewed project…',
+  localSnapshotRequired: 'Choose an available local Library snapshot in a project with Cloud backup off.',
+  outsideReviewedSet: 'Outside the reviewed set', projectUnavailable: 'The project is unavailable. Reopen it from the Library and try again.',
+  scopeLimit: 'A series can consider up to 23 photos plus its saved example. Remove a photo from the set before adding another.',
+  chooseAnchorFirst: 'Choose another saved example for this lighting group before moving or excluding its current example.',
+  scope: 'Choose the Series Photos', includeInSet: 'Consider this photo', editScope: 'Edit Series Scope',
+  groupNew: 'Start a Lighting Group', reviewSelected: 'Review Selected Drafts', openActivity: 'Activity', returnReview: 'Return to Series Review',
+  draftPreview: 'Rendered Draft Preview', sourcePreview: 'Saved Source Preview', closeComparison: 'Close Comparison',
+  previewScope: 'This comparison uses bounded previews. Keep revalidates the exact prepared graph and source.',
+  adaptationScope: 'This series applies the supported exposure and temperature treatment from the kept example. Lighting groups adapt exposure locally.',
+  neutralNotQualified: 'Neutral-area correction and per-photo color-mood preservation are not available for this series yet.',
+  remainingChooseAnchor: 'Review this new remaining set and choose a saved example in each lighting group. The earlier series and its results remain separate.', remainingUnavailable: 'The remaining set changed or contains an uncertain outcome. Return to its review before preparing another set.', remainingNotQualified: 'Remaining photos need a fresh runtime review before another preparation can start.',
+  contextIncluded: 'The project context selected for this assignment is included in this series.', noContextSelected: 'No saved project context is included in this series.',
+  subsetSettled: 'This saved selection is closed. Unselected checked drafts remain available to inspect; saving another selection is not available yet.',
+  otherSeriesActive: 'A different series is active. Return to its review before opening this project series.',
+ prepare: 'Prepare Series Drafts', stopPreparing: 'Stop Preparing', stopRemaining: 'Stop Remaining Work',
   stopping: 'Stopping…', reviewRemaining: 'Review Remaining Photos', cancel: 'Return to This Photo',
   empty: 'Choose photos to include in this series.', example: 'Saved Example',
   draftConsequence: 'Preparing drafts leaves the source photos unchanged. Saving requires a separate review of the exact selected drafts.',
@@ -8,7 +23,7 @@ export const SERIES_COPY = {
   all: 'All', attention: 'Needs Attention', changed: 'Changed', unchanged: 'Unchanged', excluded: 'Excluded',
   ready: 'Checked draft; not saved', 'not-started': 'Not started', preparing: 'Preparing draft', unavailable: 'Unavailable',
   'needs-decision': 'Needs a decision', failed: 'Could not prepare', saved: 'Saved version confirmed',
-  unknown: 'Completion unconfirmed', 'put-back': 'Previous version restored',
+  saving: 'Saving this version…', 'save-refused': 'Could not save; no version committed', 'save-not-started': 'Saving not started', unknown: 'Completion unconfirmed', 'put-back': 'Previous version restored',
   unchangedResult: 'Unchanged recommendation', excludedResult: 'Excluded by you',
   inspect: 'Compare Source and Draft', select: 'Select draft for Keep', group: 'Lighting group',
   move: 'Move to Group', useExample: 'Use as Example', exclude: 'Exclude', include: 'Include',
@@ -22,7 +37,7 @@ export const SERIES_COPY = {
   neutralAccept: 'Use This Neutral Area', neutralDetails: 'Area Details', x: 'Left', y: 'Top', width: 'Width', height: 'Height',
   zoomIn: 'Zoom in', zoomOut: 'Zoom out', neutralArea: 'Neutral area rectangle',
   putBack: 'Put Back the Previous Version', putBackConsequence: 'Restore only the exact reviewed Library head. Later manual work is preserved.',
-  reviewStale: 'The selected drafts or their sources changed. Review the exact set again.',
+  reviewSelectionFirst: 'Review the exact selected drafts before Keep.', reviewStale: 'The selected drafts or their sources changed. Review the exact set again.',
   noKeep: 'Choose at least one current checked draft to review.',
   partial: 'Some requested work remains unfinished.', noPreview: 'Preview unavailable',
   missingTarget: 'Target details are unavailable.', notInScope: 'Not included in the admitted scope',
@@ -34,3 +49,5 @@ export const seriesKeepCopy = (count: number): string => `Keep These ${count} Dr
 export const seriesBudgetCopy = (attempts: number, count: number, activeMs: number): string =>
   `${attempts} local attempts used across ${count} targets · ${Math.floor(activeMs / 1000)} seconds of active preparation`;
 export const seriesTargetLabel = (action: string, name: string): string => `${action}: “${name}”`;
+
+export const seriesGroupName = (index: number): string => `Lighting Group ${index + 1}`;

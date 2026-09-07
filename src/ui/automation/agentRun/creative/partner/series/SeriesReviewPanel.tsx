@@ -62,7 +62,7 @@ export function SeriesReviewPanel(props: SeriesReviewPanelProps) {
     {busy ? <p className="text-[12px] text-secondary">{COPY.stopConsequence}</p> : null}
     <SeriesContactSheet targets={targets} filter={props.filter} onFilter={props.onFilter} onSelect={props.onSelect} onInspect={props.onInspect} />
     {props.comparison}
-    {props.keepReview ? <SeriesKeepReview {...props.keepReview} canKeep={props.keepReview.canKeep && !busy} targets={targets} selectedIds={props.selectedIds} /> : null}
+    {props.keepReview ? <SeriesKeepReview {...props.keepReview} canKeep={props.keepReview.canKeep && !busy} canReview={props.keepReview.canReview && !busy} targets={targets} selectedIds={props.selectedIds} /> : null}
     <SeriesResultReview targets={targets} partial={props.partial} putBackActions={props.putBackActions} />
     <div className="flex flex-wrap gap-3">
       <button type="button" className={CONTROL} disabled={!props.canReviewRemaining || busy} onClick={props.onReviewRemaining}>{COPY.reviewRemaining}</button>

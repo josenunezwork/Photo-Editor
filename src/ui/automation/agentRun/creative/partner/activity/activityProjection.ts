@@ -1,6 +1,6 @@
 import type { SeriesPreparationStateV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { countSeriesTargets, projectSeriesTargets, type SeriesPublicationPresentation, type SeriesTargetPresentation } from '@/ui/automation/agentRun/creative/partner/series/seriesView';
-import { seriesBudgetCopy } from '@/ui/automation/agentRun/creative/partner/series/seriesCopy';
+import { seriesBudgetCopy, seriesCountCopy } from '@/ui/automation/agentRun/creative/partner/series/seriesCopy';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import type { AutomationJobItem, AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import { ACTIVITY_COPY as COPY, activityOutcomeCopy, activityProgressCopy } from './activityCopy';
@@ -88,7 +88,8 @@ export function projectSeriesActivity(state: SeriesPreparationStateV1, identity:
   const unknownCount = targets.filter(target => target.status === 'unknown').length;
   const unknown = unknownCount > 0;
   const partial = context.partialRequest === true || counts.attention > 0 || counts.unavailable > 0 || (state.status === 'stopped' && counts.pending > 0);
-  const busy = state.status === 'preparing' || state.status === 'stopping';
+  const busy = state.status === 'preparing' || state.status === 'stopping'
+    || publications?.live === true && (publications.journal.status === 'running' || publications.journal.status === 'stopping');
   const attention = partial || counts.ready > 0;
   const complete = counts.total > 0 && counts.pending === 0 && counts.excluded < counts.total;
   const attempts = state.budget.targets.reduce((sum, target) => sum + target.initialAttemptsSpent + target.rebuildAttemptsSpent, 0);
@@ -96,13 +97,13 @@ export function projectSeriesActivity(state: SeriesPreparationStateV1, identity:
     ...identity, key: `series:${state.scope.seriesId}`, review: { kind: 'series', id: state.scope.seriesId },
     section: attention ? 'attention' : busy ? 'current' : complete ? 'completed' : 'parked',
     origin: context.live ? 'live' : 'preparation', status: unknown ? COPY.unknown
-      : targets.some(target => target.status === 'failed') ? COPY.failed
+      : targets.some(target => target.status === 'failed' || target.status === 'save-refused') ? COPY.failed
       : targets.some(target => target.status === 'needs-decision') ? COPY.needsDecision
       : counts.unavailable > 0 ? COPY.unavailable
       : counts.ready > 0 ? COPY.draft : busy ? COPY.working : counts.saved > 0 ? COPY.saved
       : counts.unchanged > 0 ? COPY.unchanged : COPY.stopped,
     progress: activityProgressCopy(counts.total - counts.pending - unknownCount, counts.total),
-    detail: seriesBudgetCopy(attempts, state.scope.targetRefIds.length, state.budget.activeMillisecondsSpent),
+    detail: `${seriesCountCopy(counts.total, counts.selected, counts.attention, counts.unchanged, counts.excluded, counts.unavailable, counts.pending, counts.saved, counts.ready)} · ${seriesBudgetCopy(attempts, state.scope.targetRefIds.length, state.budget.activeMillisecondsSpent)}`,
     partial, snapshotsAvailable: context.snapshotsAvailable === true,
     // Preparation metadata alone never proves that a live controller can accept Stop.
     canStop: context.live === true && context.canStop === true,
