@@ -110,7 +110,11 @@ describe('CanvasView transient-resource plane wiring', () => {
     for (const reason of ['source-changed', 'replaced', 'renderer-unavailable'] as const) {
       expect(source).toContain(`clearActiveTransientDocumentPreview('${reason}')`);
     }
-    expect(source).toContain('useEffect(() => () => {\n    clearActiveTransientDocumentPreview(\'renderer-unavailable\');');
+    // Teardown now revokes displayed-frame proofs before releasing the lease.
+    // Keep that ordering and the generation/unmount cleanup binding explicit.
+    expect(source).toMatch(
+      /useEffect\(\(\) => \(\) => \{\s*renderHaltedRef\.current = true;\s*revokeAllDisplayedTransientFrames\(\);\s*clearActiveTransientDocumentPreview\('renderer-unavailable'\);\s*\}, \[canvasGeneration, clearActiveTransientDocumentPreview, revokeAllDisplayedTransientFrames\]\);/u,
+    );
   });
 
   it('never writes the store, History, a checkpoint or a receipt from the plane', () => {
@@ -139,6 +143,10 @@ describe('CanvasView transient-resource plane wiring', () => {
     ].map((match) => match[1]!);
     expect(importSpecifiers).toContain('@/lib/shell/transientResourcePlane');
     expect(source).toContain("import type { RegionReviewControllerV1 } from '@/lib/automation/agent/creativePartner/regions/regionReviewController';");
+    // Geometry names its request contract here; its implementation stays lazy.
+    expect(source.split('\n').filter(line => line.startsWith('import ') && line.includes('@/lib/automation/agent/recipe/agentRecipeActions')))
+      .toEqual(["import type { AgentDocumentGeometryV1 } from '@/lib/automation/agent/recipe/agentRecipeActions';"]);
+    expect(source.split('@/lib/automation/agent/recipe/agentRecipeActions')).toHaveLength(2);
     expect(lifecycle).not.toMatch(/(?:from|import)\s*(?:\()?['"]@\/(?:automationRuntime|lib\/automation\/agent|ui\/automation)\//u);
     // CR1's pinned inventory of agent-library edges, unchanged by Cut 0.
     expect(
@@ -154,6 +162,7 @@ describe('CanvasView transient-resource plane wiring', () => {
       '@/lib/automation/agent/creativePartner/regions/regionReviewController',
       '@/lib/automation/agent/execution/agentCanvasCapability',
       '@/lib/automation/agent/execution/agentExactResourceCommand',
+      '@/lib/automation/agent/recipe/agentRecipeActions',
       '@/lib/automation/agent/selection/agentColorRangeSelection',
     ]);
   });

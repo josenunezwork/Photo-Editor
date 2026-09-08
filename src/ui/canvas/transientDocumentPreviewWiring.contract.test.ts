@@ -124,7 +124,7 @@ describe('CanvasView transient-document preview wiring', () => {
     // command), some through both a static and a dynamic edge. The CR1
     // boundary is that it gains none: the seam is agent-agnostic and the
     // proposal mapper stays in the on-demand graph. This is a pinned
-    // inventory, so a tenth module reds this guard.
+    // inventory; the added geometry request contract is checked as type-only below.
     expect(
       [...new Set(importSpecifiers.filter((specifier) => specifier.startsWith('@/lib/automation/agent/')))].sort(),
     ).toEqual([
@@ -138,8 +138,13 @@ describe('CanvasView transient-document preview wiring', () => {
       '@/lib/automation/agent/creativePartner/regions/regionReviewController',
       '@/lib/automation/agent/execution/agentCanvasCapability',
       '@/lib/automation/agent/execution/agentExactResourceCommand',
+      '@/lib/automation/agent/recipe/agentRecipeActions',
       '@/lib/automation/agent/selection/agentColorRangeSelection',
     ]);
+    // Geometry names its request contract here; its implementation stays lazy.
+    expect(source.split('\n').filter(line => line.startsWith('import ') && line.includes('@/lib/automation/agent/recipe/agentRecipeActions')))
+      .toEqual(["import type { AgentDocumentGeometryV1 } from '@/lib/automation/agent/recipe/agentRecipeActions';"]);
+    expect(source.split('@/lib/automation/agent/recipe/agentRecipeActions')).toHaveLength(2);
     expect(importSpecifiers).not.toContain('@/lib/automation/agent/review/agentProposalPreviewDocument');
 
     for (const specifier of importSpecifiers) {

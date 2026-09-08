@@ -14,6 +14,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+- Agent Run whole-document flips and 90° rotations preserve raster sources and layer masks through Undo and Redo, and stop with recovery required if exact resources cannot be restored safely.
+- Resource-backed Undo and Redo verify the published document and history cursor against the restored resources. Failed replay restores the previous state where possible and preserves recovery evidence when the outcome is uncertain.
 - Levels Input and Output sliders now keep pointer and keyboard gestures in Undo history, preserve the original value on track jumps, and leave unrelated drafts unchanged when a constrained adjustment does nothing.
 - Ask can prepare a fresh Keep review after Stop followed by Continue or after cancelling Mark Area, while an in-flight Keep retains its settlement and recovery state.
 - Mask painting now falls back to complete resource snapshots when GPU tile formats differ, preserving Undo on float-capable renderers.
