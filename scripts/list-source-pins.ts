@@ -15,6 +15,7 @@ export type SourcePinDependent =
   | 'sha-pin:current'
   | 'sha-pin:evidence'
   | 'sha-pin:historical'
+  | `browser-module:${string}`
   | `source-reader:${string}`;
 
 export interface SourcePinEntry {
@@ -103,6 +104,17 @@ function parseSourceFile(source: string, fileName: string): ts.SourceFile {
     true,
     scriptKind(fileName),
   );
+}
+
+function parseSourceFileStrict(source: string, fileName: string): ts.SourceFile {
+  const sourceFile = parseSourceFile(source, fileName);
+  const diagnostics = (sourceFile as ts.SourceFile & {
+    readonly parseDiagnostics: readonly ts.Diagnostic[];
+  }).parseDiagnostics;
+  if (diagnostics.length === 0) return sourceFile;
+  const diagnostic = diagnostics[0]!;
+  const message = ts.flattenDiagnosticMessageText(diagnostic.messageText, ' ');
+  throw new Error(`source pins: could not parse ${fileName}: ${message}`);
 }
 
 function lexicalScope(declaration: ts.Node): ts.Node {
@@ -807,6 +819,98 @@ export function parseSourceReaderTest(
   };
 }
 
+const TEST_FILE_PATTERN = /\.test\.tsx?$/u;
+const BROWSER_SPEC_PATTERN = /^tests\/e2e\/.*\.spec\.tsx?$/u;
+const SOURCE_TEST_HELPER_PATTERN = /^src\/test\/.*\.tsx?$/u;
+const SOURCE_TEST_HELPER_EXTENSIONS = ['.ts', '.tsx'] as const;
+
+function sourceTestHelperImportPath(
+  importingTest: string,
+  specifier: string,
+): string | null {
+  if (specifier.startsWith('@/test/')) {
+    const candidate = `src/test/${specifier.slice('@/test/'.length)}`;
+    if (candidate.split('/').some((part) => part === '.' || part === '..')) {
+      throw new Error(`source pins: helper import escapes src/test in ${importingTest}: ${specifier}`);
+    }
+    return candidate;
+  }
+  if (!specifier.startsWith('.')) return null;
+  const candidate = posix.normalize(posix.join(posix.dirname(importingTest), specifier));
+  return candidate.startsWith('src/test/') ? candidate : null;
+}
+
+function importedSourceTestHelpers(
+  importingTest: string,
+  source: string,
+  helperPaths: ReadonlySet<string>,
+): string[] {
+  const sourceFile = parseSourceFileStrict(source, importingTest);
+  const imported = new Set<string>();
+  for (const statement of sourceFile.statements) {
+    if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier)) continue;
+    const candidate = sourceTestHelperImportPath(importingTest, statement.moduleSpecifier.text);
+    if (!candidate) continue;
+    const possibilities = SOURCE_TEST_HELPER_EXTENSIONS
+      .map((extension) => candidate.endsWith(extension) ? candidate : `${candidate}${extension}`)
+      .filter((path) => helperPaths.has(path));
+    if (possibilities.length !== 1) {
+      throw new Error(
+        `source pins: expected one src/test helper for ${statement.moduleSpecifier.text} in ${importingTest}`,
+      );
+    }
+    imported.add(possibilities[0]!);
+  }
+  return [...imported].sort(compareText);
+}
+
+function browserModulePath(specifier: string, specPath: string): string {
+  if (!specifier.startsWith('/src/')) {
+    throw new Error(`source pins: browser module must start with /src/ in ${specPath}: ${specifier}`);
+  }
+  if (
+    specifier.includes('?')
+    || specifier.includes('#')
+    || specifier.includes('\\')
+    || specifier.includes('%')
+  ) {
+    throw new Error(`source pins: unsupported browser module path in ${specPath}: ${specifier}`);
+  }
+  const parts = specifier.slice(1).split('/');
+  if (
+    parts.some((part) => part.length === 0 || part === '.' || part === '..')
+    || !/\.[cm]?[jt]sx?$/u.test(parts.at(-1) ?? '')
+  ) {
+    throw new Error(`source pins: unsupported browser module path in ${specPath}: ${specifier}`);
+  }
+  const normalized = posix.normalize(posix.join(REPOSITORY_SENTINEL, ...parts));
+  const relative = posix.relative(REPOSITORY_SENTINEL, normalized);
+  if (!relative.startsWith('src/') || relative === 'src') {
+    throw new Error(`source pins: browser module escapes src in ${specPath}: ${specifier}`);
+  }
+  return relative;
+}
+
+function literalBrowserModulePaths(specPath: string, source: string): string[] {
+  const sourceFile = parseSourceFileStrict(source, specPath);
+  const paths = new Set<string>();
+  const visit = (node: ts.Node): void => {
+    if (
+      ts.isCallExpression(node)
+      && node.expression.kind === ts.SyntaxKind.ImportKeyword
+      && node.arguments.length === 1
+    ) {
+      const argument = node.arguments[0]!;
+      if (ts.isStringLiteral(argument) || ts.isNoSubstitutionTemplateLiteral(argument)) {
+        if (argument.text.startsWith('/src/')) paths.add(browserModulePath(argument.text, specPath));
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sourceFile);
+  return [...paths].sort(compareText);
+}
+
 async function filesUnder(directory: string, repositoryPath: string): Promise<string[]> {
   const files: string[] = [];
   const entries = await readdir(directory, { withFileTypes: true });
@@ -882,22 +986,54 @@ export async function buildSourcePinInventory(
     }
   }
 
-  for (const directoryName of ['scripts', 'src', 'tests'] as const) {
-    const directory = resolveFileSystemPath(repositoryRoot, directoryName);
-    const testFiles = (await filesUnder(directory, directoryName))
-      .filter((path) => /\.test\.tsx?$/u.test(path));
-    for (const testPath of testFiles) {
-      const source = await readFile(resolveFileSystemPath(repositoryRoot, testPath), 'utf8');
-      if (!source.includes('readFile(') && !source.includes('readFileSync(')) continue;
-      const parsed = parseSourceReaderTest(testPath, source);
-      for (const path of parsed.paths) {
-        addPin(entries, {
-          dependent: `source-reader:${testPath}`,
-          match: 'exact',
-          path,
-        });
+  const allFiles = (await Promise.all(['scripts', 'src', 'tests'].map(async (directoryName) =>
+    filesUnder(resolveFileSystemPath(repositoryRoot, directoryName), directoryName)))).flat();
+  const testFiles = allFiles.filter((path) => TEST_FILE_PATTERN.test(path));
+  const allHelperPaths = new Set(allFiles.filter((path) => SOURCE_TEST_HELPER_PATTERN.test(path)));
+  const helperSources = new Map<string, string>();
+  for (const helperPath of allHelperPaths) {
+    const source = await readFile(resolveFileSystemPath(repositoryRoot, helperPath), 'utf8');
+    if (source.includes('readFile(') || source.includes('readFileSync(')) {
+      helperSources.set(helperPath, source);
+    }
+  }
+  const helperConsumers = new Map<string, string[]>();
+  for (const testPath of testFiles) {
+    const source = await readFile(resolveFileSystemPath(repositoryRoot, testPath), 'utf8');
+    for (const helperPath of importedSourceTestHelpers(testPath, source, allHelperPaths)) {
+      const consumers = helperConsumers.get(helperPath) ?? [];
+      consumers.push(testPath);
+      helperConsumers.set(helperPath, consumers);
+    }
+  }
+  for (const [helperPath, source] of helperSources) {
+    const parsed = parseSourceReaderTest(helperPath, source);
+    for (const path of parsed.paths) {
+      for (const consumer of helperConsumers.get(helperPath) ?? []) {
+        addPin(entries, { dependent: `source-reader:${consumer}`, match: 'exact', path });
       }
-      unresolved.push(...parsed.unresolved);
+    }
+    unresolved.push(...parsed.unresolved);
+  }
+
+  for (const testPath of testFiles) {
+    const source = await readFile(resolveFileSystemPath(repositoryRoot, testPath), 'utf8');
+    if (!source.includes('readFile(') && !source.includes('readFileSync(')) continue;
+    const parsed = parseSourceReaderTest(testPath, source);
+    for (const path of parsed.paths) {
+      addPin(entries, {
+        dependent: `source-reader:${testPath}`,
+        match: 'exact',
+        path,
+      });
+    }
+    unresolved.push(...parsed.unresolved);
+  }
+
+  for (const specPath of allFiles.filter((path) => BROWSER_SPEC_PATTERN.test(path))) {
+    const source = await readFile(resolveFileSystemPath(repositoryRoot, specPath), 'utf8');
+    for (const path of literalBrowserModulePaths(specPath, source)) {
+      addPin(entries, { dependent: `browser-module:${specPath}`, match: 'exact', path });
     }
   }
 

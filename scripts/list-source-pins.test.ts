@@ -300,6 +300,140 @@ describe('source-pin inventory presentation and validation', () => {
   });
 });
 
+describe('source-pin inventory adapters', () => {
+  const createFixture = (): string => {
+    const root = mkdtempSync(resolve(tmpdir(), 'gimpshop-source-pin-adapters-'));
+    mkdirSync(resolve(root, 'scripts'), { recursive: true });
+    mkdirSync(resolve(root, 'src', 'test'), { recursive: true });
+    mkdirSync(resolve(root, 'src', 'feature'), { recursive: true });
+    mkdirSync(resolve(root, 'tests', 'e2e'), { recursive: true });
+    writeFileSync(resolve(root, 'src', 'target.ts'), 'export {};');
+    writeFileSync(resolve(root, 'src', 'second.ts'), 'export {};');
+    writeFileSync(resolve(root, 'scripts', 'check-docs.ts'), [
+      `const HISTORICAL_LIVE_EVALUATOR_SOURCE_SHA256 = Object.freeze({ 'src/target.ts': '${A_DIGEST}' });`,
+      `const CURRENT_LIVE_EVALUATOR_SOURCE_SHA256 = Object.freeze({ 'src/target.ts': '${B_DIGEST}' });`,
+      `const PINNED_HISTORICAL_EVIDENCE_SHA256 = Object.freeze({ 'src/target.ts': '${C_DIGEST}' });`,
+    ].join('\n'));
+    return root;
+  };
+
+  it('attributes a one-hop source-test helper to exact direct test consumers', async () => {
+    const root = createFixture();
+    try {
+      writeFileSync(resolve(root, 'src', 'test', 'reader.ts'), [
+        "import { readFileSync } from 'node:fs';",
+        "export const source = readFileSync(new URL('../target.ts', import.meta.url), 'utf8');",
+        'export const walked = readFileSync(path, \'utf8\');',
+      ].join('\n'));
+      writeFileSync(resolve(root, 'src', 'feature', 'alias.test.ts'),
+        "import '@/test/reader';\n");
+      writeFileSync(resolve(root, 'src', 'feature', 'sibling.test.ts'),
+        "import '../test/reader';\n");
+
+      const first = await buildSourcePinInventory(root);
+      const target = first.entries.find((entry) => entry.path === 'src/target.ts');
+      expect(target?.dependents).toEqual(expect.arrayContaining([
+        'source-reader:src/feature/alias.test.ts',
+        'source-reader:src/feature/sibling.test.ts',
+      ]));
+      expect(first.unresolved).toContainEqual(expect.objectContaining({
+        test: 'src/test/reader.ts',
+        reason: 'computed',
+      }));
+
+      writeFileSync(resolve(root, 'src', 'feature', 'alias.test.ts'), 'export {};\n');
+      const second = await buildSourcePinInventory(root);
+      expect(second.entries.find((entry) => entry.path === 'src/target.ts')?.dependents)
+        .not.toContain('source-reader:src/feature/alias.test.ts');
+      expect(second.entries.find((entry) => entry.path === 'src/target.ts')?.dependents)
+        .toContain('source-reader:src/feature/sibling.test.ts');
+    } finally {
+      rmSync(root, { force: true, recursive: true });
+    }
+  });
+
+  it('does not traverse helper imports and terminates helper cycles', async () => {
+    const root = createFixture();
+    try {
+      writeFileSync(resolve(root, 'src', 'test', 'first.ts'), [
+        "import './second';",
+        "import { readFileSync } from 'node:fs';",
+        "readFileSync(new URL('../target.ts', import.meta.url), 'utf8');",
+      ].join('\n'));
+      writeFileSync(resolve(root, 'src', 'test', 'second.ts'), [
+        "import './first';",
+        "import { readFileSync } from 'node:fs';",
+        "readFileSync(new URL('../second.ts', import.meta.url), 'utf8');",
+      ].join('\n'));
+      writeFileSync(resolve(root, 'src', 'feature', 'consumer.test.ts'), "import '@/test/first';\n");
+
+      const inventory = await buildSourcePinInventory(root);
+      expect(inventory.entries.find((entry) => entry.path === 'src/target.ts')?.dependents)
+        .toContain('source-reader:src/feature/consumer.test.ts');
+      expect(inventory.entries.find((entry) => entry.path === 'src/second.ts')?.dependents ?? [])
+        .not.toContain('source-reader:src/feature/consumer.test.ts');
+    } finally {
+      rmSync(root, { force: true, recursive: true });
+    }
+  });
+
+  it('fails closed for traversing, dangling, and malformed helper imports', async () => {
+    const root = createFixture();
+    try {
+      writeFileSync(resolve(root, 'src', 'feature', 'traversal.test.ts'),
+        "import '@/test/../outside';\n");
+      await expect(buildSourcePinInventory(root)).rejects.toThrow(/escapes src\/test/u);
+
+      writeFileSync(resolve(root, 'src', 'feature', 'traversal.test.ts'),
+        "import '@/test/missing';\n");
+      await expect(buildSourcePinInventory(root)).rejects.toThrow(/expected one src\/test helper/u);
+
+      writeFileSync(resolve(root, 'src', 'feature', 'traversal.test.ts'), 'import {\n');
+      await expect(buildSourcePinInventory(root)).rejects.toThrow(/could not parse/u);
+    } finally {
+      rmSync(root, { force: true, recursive: true });
+    }
+  });
+
+  it('collects only literal browser modules and exposes missing targets as dangling pins', async () => {
+    const root = createFixture();
+    try {
+      writeFileSync(resolve(root, 'tests', 'e2e', 'browser.spec.ts'), [
+        "await import('/src/target.ts');",
+        'await import(\n  `/src/second.ts`\n);',
+        "await import('/src/' + name);",
+        "fetch('/src/not-a-module.ts');",
+        "// await import('/src/comment.ts');",
+      ].join('\n'));
+      const inventory = await buildSourcePinInventory(root);
+      expect(inventory.entries.find((entry) => entry.path === 'src/target.ts')?.dependents)
+        .toContain('browser-module:tests/e2e/browser.spec.ts');
+      expect(inventory.entries.find((entry) => entry.path === 'src/second.ts')?.dependents)
+        .toContain('browser-module:tests/e2e/browser.spec.ts');
+
+      rmSync(resolve(root, 'src', 'target.ts'));
+      expect((await danglingSourcePinEntries(inventory, root)).map((entry) => entry.path))
+        .toContain('src/target.ts');
+    } finally {
+      rmSync(root, { force: true, recursive: true });
+    }
+  });
+
+  it('rejects malformed browser paths without treating computed imports as pins', async () => {
+    const root = createFixture();
+    try {
+      writeFileSync(resolve(root, 'tests', 'e2e', 'browser.spec.ts'),
+        "await import('/src/../outside.ts');\n");
+      await expect(buildSourcePinInventory(root)).rejects.toThrow(/unsupported browser module path/u);
+
+      writeFileSync(resolve(root, 'tests', 'e2e', 'browser.spec.ts'), 'await import(\n');
+      await expect(buildSourcePinInventory(root)).rejects.toThrow(/could not parse/u);
+    } finally {
+      rmSync(root, { force: true, recursive: true });
+    }
+  });
+});
+
 describe('live source-pin inventory', () => {
   it('contains the required chunk, source-reader, and current-SHA examples', async () => {
     const inventory = await buildSourcePinInventory(repositoryRoot);
@@ -315,6 +449,16 @@ describe('live source-pin inventory', () => {
     expect(byPath.get('src/ui/automation/agentRun/AgentRunWorkspace.tsx')?.dependents).toContain(
       'source-reader:src/ui/automation/shared/qr1ExhaustiveDeps.behavior.test.ts',
     );
+    expect(byPath.get('src/ui/automation/agentRun/AgentRunWorkspace.tsx')?.dependents)
+      .toEqual(expect.arrayContaining([
+        'source-reader:src/ui/automation/agentRun/AgentRunWorkspace.regions.test.ts',
+        'source-reader:src/ui/automation/agentRun/run/AgentRunDecisionRegion.membership.test.ts',
+        'source-reader:src/ui/automation/agentRun/run/AgentRunHistoryRegion.membership.test.ts',
+        'source-reader:src/ui/automation/agentRun/run/AgentRunIntakeRegion.membership.test.ts',
+        'source-reader:src/ui/automation/agentRun/run/AgentRunReceiptRegion.membership.test.ts',
+        'source-reader:src/ui/automation/agentRun/run/AgentRunStreamRegion.membership.test.ts',
+        'source-reader:src/ui/automation/agentRun/workspace/AgentBriefScopePill.test.tsx',
+      ]));
     expect(byPath.get('src/ui/automation/projectMission/ProjectMissionWorkspace.tsx')?.dependents).toContain(
       'source-reader:src/ui/automation/shared/qr1abExhaustiveDeps.behavior.test.ts',
     );

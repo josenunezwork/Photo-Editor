@@ -30,11 +30,15 @@ Read every dependent before moving:
   `scripts/check-*-boundary.ts` guard.
 - `source-reader:<test>` — rewrite that test's path literal before the move and retain what the
   assertion proves.
+- `browser-module:<spec>` — rewrite the literal `/src/...` dynamic import in that browser spec.
 - `docs-check-literal` — update the path in `scripts/check-docs.ts` without weakening its check.
 
-Also grep the basename across `src/`, `scripts/`, and `tests/`. The inventory propagates literals
-through simple local reader helpers, but it cannot infer every runtime-computed value or the output
-of a repo-wide walker; those cases stay visible in the unresolved bucket.
+Also grep the basename across `src/`, `scripts/`, and `tests/`. The inventory propagates exact
+reader paths from a `src/test` helper to tests that import that helper directly, and records literal
+`/src/*.ts(x)` browser imports. It does not follow helper-to-helper imports, resolve barrels or
+extensionless browser paths, discover computed browser imports or `eval`, or infer every
+runtime-computed reader value or repo-wide walker; those reader cases stay visible in the unresolved
+bucket. This remains an inventory aid, not an import-graph or runtime-proof tool.
 
 ## 2. Classify source-text readers
 
