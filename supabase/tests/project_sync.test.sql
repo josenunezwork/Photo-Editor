@@ -455,6 +455,21 @@ reset role;
 select is(current_setting('gimpshop_test.abandoned')::jsonb ->> 'outcome', 'abandoned', 'abandon records retryable cleanup');
 select is(current_setting('gimpshop_test.cleanup_pending')::jsonb ->> 'outcome', 'pending', 'cleanup remains pending while object exists');
 select is(current_setting('gimpshop_test.cleanup_done')::jsonb ->> 'outcome', 'cleaned', 'cleanup completes after exact object absence');
+update public.project_backup_operations
+set completed_at = clock_timestamp() - interval '31 days'
+where user_id = '30000000-0000-4000-8000-000000000001'
+  and operation_id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1';
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"30000000-0000-4000-8000-000000000001","role":"authenticated"}', true);
+select public.list_project_backup_cleanup_v2(100);
+reset role;
+select is(
+  (select count(*) from public.project_backup_operations
+   where user_id = '30000000-0000-4000-8000-000000000001'
+     and operation_id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1'),
+  0::bigint,
+  'a real abandoned write prunes after exact cleanup completes and retention elapses'
+);
 
 -- Strict validators reject unknown or incomplete metadata.
 select is(public.project_backup_validate_metadata_v2('{"id":"bad"}'::jsonb), false, 'incomplete metadata is rejected');

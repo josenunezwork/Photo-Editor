@@ -855,9 +855,7 @@ begin
     return v_result;
   end if;
 
-  -- Ordinary no-op/conflicting deletes use a separate retained-history reserve.
-  -- An exact active delete bypasses this admission threshold so history churn
-  -- cannot prevent an owner from removing live cloud metadata.
+  -- Prepared upload capabilities have a smaller account-level concurrency cap.
   if (
     select count(*)
     from public.project_backup_operations
@@ -1454,6 +1452,9 @@ begin
     return v_operation.result_payload;
   end if;
 
+  -- Ordinary no-op/conflicting deletes use a separate retained-history reserve.
+  -- An exact active delete bypasses this admission threshold so history churn
+  -- cannot prevent an owner from removing live cloud metadata.
   if (
     select count(*)
     from public.project_backup_operations
@@ -1722,6 +1723,12 @@ begin
     and operation.operation_id = complete_project_backup_cleanup_v2.operation_id
   for update;
   perform 1
+  from public.project_backup_upload_items as item
+  where item.user_id = v_user_id
+    and item.operation_id = complete_project_backup_cleanup_v2.operation_id
+  order by item.object_path
+  for update;
+  perform 1
   from public.project_backup_cleanup_items as item
   where item.user_id = v_user_id
     and item.operation_id = complete_project_backup_cleanup_v2.operation_id
@@ -1743,6 +1750,17 @@ begin
   where item.user_id = v_user_id
     and item.operation_id = complete_project_backup_cleanup_v2.operation_id
     and item.state = 'pending';
+  -- A terminal upload item stops blocking retention only after its exact cleanup
+  -- row is complete. Missing cleanup inventory therefore remains fail closed.
+  delete from public.project_backup_upload_items as upload
+  using public.project_backup_cleanup_items as cleanup
+  where upload.user_id = v_user_id
+    and upload.operation_id = complete_project_backup_cleanup_v2.operation_id
+    and upload.state = 'pending'
+    and cleanup.user_id = upload.user_id
+    and cleanup.operation_id = upload.operation_id
+    and cleanup.object_path = upload.object_path
+    and cleanup.state = 'removed';
   return jsonb_build_object('outcome', 'cleaned', 'operationId', operation_id::text);
 end;
 $$;
