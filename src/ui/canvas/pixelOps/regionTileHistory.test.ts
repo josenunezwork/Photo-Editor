@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { rawTileGlY, type RawTextureTileSnapshot } from '@/engine/gl/rawTextureTileSnapshot';
+import { captureRawTextureTiles, rawTileGlY, type RawTextureTileSnapshot } from '@/engine/gl/rawTextureTileSnapshot';
 
 import {
   clampRegionRect,
@@ -67,6 +67,33 @@ class FakeDrawable {
         this.data.set((tile.data as Float32Array).subarray(row * tile.width * 4, (row + 1) * tile.width * 4), start);
       }
     }
+  }
+}
+
+/**
+ * Minimal renderer bridge for the mask-paint settlement boundary. It models
+ * the negotiated float backup and the always-RGBA8 live mask separately, so
+ * the planner is exercised with the same source-id routing as the compositor.
+ */
+class FakeGlMaskHistoryBridge {
+  private readonly gl = {
+    RGBA16F: 1, RGBA8: 2, R16F: 3, R8: 4, RGBA: 5, RED: 6, FLOAT: 7, HALF_FLOAT: 8, UNSIGNED_BYTE: 9,
+    FRAMEBUFFER: 10, FRAMEBUFFER_BINDING: 11, COLOR_ATTACHMENT0: 12, TEXTURE_2D: 13, FRAMEBUFFER_COMPLETE: 14,
+    PACK_ALIGNMENT: 15, UNPACK_ALIGNMENT: 16,
+    createFramebuffer: () => ({}), deleteFramebuffer: () => undefined, bindFramebuffer: () => undefined,
+    framebufferTexture2D: () => undefined, checkFramebufferStatus: () => 14,
+    getParameter: () => 4, pixelStorei: () => undefined, bindTexture: () => undefined,
+    readPixels: (_x: number, _y: number, _width: number, _height: number, _format: number, _type: number, data: Float32Array | Uint8Array) => data.fill(128),
+  } as unknown as WebGL2RenderingContext;
+  private readonly floatBackup = {
+    width: 4, height: 4, internalFormat: 1, format: 5, type: 7, handle: {}, uploadSubPixels: () => undefined,
+  } as never;
+  private readonly rgba8Mask = {
+    width: 4, height: 4, internalFormat: 2, format: 5, type: 9, handle: {}, uploadSubPixels: () => undefined,
+  } as never;
+
+  captureTiles(sourceId: string, rects: readonly { x: number; y: number; width: number; height: number }[]): RawTextureTileSnapshot[] {
+    return captureRawTextureTiles(this.gl, sourceId === 'backup' ? this.floatBackup : this.rgba8Mask, 'resource-mask', rects);
   }
 }
 
@@ -224,6 +251,23 @@ describe('region tile history — fail-closed capture', () => {
     );
 
     expect(plan.status).toBe('unavailable');
+  });
+
+  it('rejects the float-backup/RGBA8-mask pair before brush settlement can publish it', () => {
+    const bridge = new FakeGlMaskHistoryBridge();
+    const plan = planRegionTileHistoryFromRects(
+      { captureTiles: (sourceId, rects) => bridge.captureTiles(sourceId, rects) },
+      'backup',
+      'mask-layer',
+      [{ x: 0, y: 0, width: 4, height: 4 }],
+      1024,
+      1024,
+    );
+
+    // The brush settlement must preserve its complete backup/final command
+    // for this unavailable plan. Publishing these retained tiles would make
+    // the first Undo reject them at the RGBA8 mask restore target.
+    expect(plan).toEqual({ status: 'unavailable' });
   });
 
   it('rejects a rect that lies entirely outside the drawable', () => {

@@ -266,6 +266,26 @@ describe('raster session-machine behavior wiring', () => {
     expect(snapshot).not.toContain('() => restoreTarget(target, session.backupId)');
   });
 
+  it('routes brush settlement through the compatible tile planner before keeping its full-resource fallback', () => {
+    const brush = sliceRequired(source, 'const finishPaint = useCallback(', '// One quiet refusal hint');
+    const noOp = sliceRequired(brush, "if (plan.status === 'no-op')", "if (plan.status === 'tiles')");
+    const tiles = sliceRequired(brush, "if (plan.status === 'tiles')", "const finalId = createId('paint-final')");
+    const fallback = sliceRequired(brush, "const finalId = createId('paint-final')", 'strokeRef.current = null;\n    },');
+
+    expectInOrder(brush, [
+      'filterTileRectsByCoverage',
+      'planTileHistory(target, backupId, rects)',
+      "if (plan.status === 'no-op')",
+      "if (plan.status === 'tiles')",
+      "const finalId = createId('paint-final')",
+    ]);
+    expectInOrder(noOp, ['disposeBackup(backupId)', 'strokeRef.current = null']);
+    expectInOrder(tiles, ['strokeRef.current = null', 'commitRegionTileCommand', 'disposeBackup(backupId)']);
+    expectInOrder(fallback, ['copyTarget(target, finalId)', 'commitCompletedResourceCommand', 'restoreTarget(target, finalId)', 'restoreTarget(target, backupId)']);
+    expect(brush).not.toContain('captureDrawableTiles(target.layer.id');
+    expect(brush).not.toContain('pruneIdenticalRawTextureTilePairs');
+  });
+
   it.each([
     ['Clone', 'begin', '[applyBoundedSpotHeal, applyImage, cloneAlignedOffsetRef, cloneRef, cloneSourceRef, compositorRef, copyTarget, getDrawableTarget, showToast, toolOptions]'],
     ['Clone', 'continue', '[applyImage, cloneRef, document, getDrawableTarget, restoreTarget, toolOptions]'],

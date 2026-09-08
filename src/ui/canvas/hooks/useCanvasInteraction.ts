@@ -15,8 +15,6 @@ import {
 import type { Compositor } from '@/engine/Compositor';
 import {
   filterTileRectsByCoverage,
-  pruneIdenticalRawTextureTilePairs,
-  rawTextureTilesByteLength,
   tileRectsForDirtyRect,
 } from '@/engine/gl/rawTextureTileSnapshot';
 import { errorMessage } from '@/lib/platform/errors';
@@ -2397,72 +2395,40 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
               : 'Brush stroke';
       const eraserLeavesVisibleContent = activeTool !== 'eraser'
         || (useEditorStore.getState().resourceBridge?.captureHistogram(target.layer)?.sampleCount ?? 0) > 0;
-      const bridge = useEditorStore.getState().resourceBridge;
       const dirtyRect = combinedStrokeDirtyRect([session.stroke, ...session.mirrorStrokes]);
 
       // The whole GPU backup is needed only while painting: coverage is
       // recomposited from pristine pixels on every move. Once the gesture is
       // complete, retain exact 256px CPU tile pairs instead of two full GPU
       // drawable copies in history.
-      if (bridge?.captureDrawableTiles && bridge.restoreDrawableTilesChecked && dirtyRect) {
-        let tileHistory: { before: ReturnType<NonNullable<typeof bridge.captureDrawableTiles>>; after: ReturnType<NonNullable<typeof bridge.captureDrawableTiles>> } | null = null;
-        let tileConstructionSucceeded = false;
-        try {
-          const rects = filterTileRectsByCoverage(
-            tileRectsForDirtyRect(dirtyRect, target.width, target.height),
-            session.stroke.coverage,
-            target.width,
-          );
-          const beforeTiles = bridge.captureDrawableTiles(target.layer.id, target.kind, backupId, rects);
-          const afterTiles = bridge.captureDrawableTiles(target.layer.id, target.kind, target.layer.id, rects);
-          if (beforeTiles.length !== rects.length || afterTiles.length !== rects.length || beforeTiles.length === 0) {
-            throw new Error('Raster tile capture returned an incomplete tile grid.');
-          }
-          tileHistory = pruneIdenticalRawTextureTilePairs(beforeTiles, afterTiles);
-          tileConstructionSucceeded = true;
-          if (tileHistory.before.length === 0) tileHistory = null;
-        } catch {
-          tileHistory = null;
-        }
+      if (dirtyRect) {
+        const rects = filterTileRectsByCoverage(
+          tileRectsForDirtyRect(dirtyRect, target.width, target.height),
+          session.stroke.coverage,
+          target.width,
+        );
+        const plan = planTileHistory(target, backupId, rects);
 
-        if (tileConstructionSucceeded && !tileHistory) {
+        if (plan.status === 'no-op') {
           // A covered tile can still be byte-identical (for example painting
           // transparent pixels with an eraser). Do not retain a no-op command.
-          bridge.disposeBackup(backupId);
+          useEditorStore.getState().resourceBridge?.disposeBackup(backupId);
           strokeRef.current = null;
           return;
         }
 
-        // Construction is the only fallible phase that may choose the full
-        // resource fallback. Once publication starts, a throw is ambiguous;
-        // never attempt to publish a second command in that case.
-        if (tileHistory) {
-          let retainedBefore = tileHistory.before;
-          let retainedAfter = tileHistory.after;
-          const restoreChecked = (desired: typeof retainedBefore, expectedCurrent: typeof retainedBefore) => {
-            const liveBridge = useEditorStore.getState().resourceBridge;
-            if (!liveBridge?.restoreDrawableTilesChecked) throw new Error('Checked raster tile restore is unavailable.');
-            liveBridge.restoreDrawableTilesChecked(target.layer.id, target.kind, desired, expectedCurrent);
-          };
+        if (plan.status === 'tiles') {
           strokeRef.current = null;
-          commitCompletedResourceCommand(
+          commitRegionTileCommand(
             label,
-            () => restoreChecked(retainedAfter, retainedBefore),
-            () => restoreChecked(retainedBefore, retainedAfter),
-            undefined,
-            rawTextureTilesByteLength(retainedBefore) + rawTextureTilesByteLength(retainedAfter),
+            target,
+            plan.diff,
             {
               consumesFreshCanvas: target.kind === 'layer' && eraserLeavesVisibleContent,
               coalesceKey: `brush-gesture:${backupId}`,
-              disposeRetainedSnapshots: () => {
-                // The command retirement hook is intentionally idempotent; dropping
-                // references permits the typed-array backing stores to be reclaimed.
-                retainedBefore = [];
-                retainedAfter = [];
-              },
             },
           );
-          bridge.disposeBackup(backupId);
+          useEditorStore.getState().resourceBridge?.disposeBackup(backupId);
           return;
         }
       }
@@ -2485,7 +2451,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       );
       strokeRef.current = null;
     },
-    [activeTool, applyStrokeCoverage, commitCompletedResourceCommand, copyTarget, document, getDrawableTarget, restoreTarget, strokeRef, toolOptions],
+    [activeTool, applyStrokeCoverage, commitCompletedResourceCommand, commitRegionTileCommand, copyTarget, document, getDrawableTarget, planTileHistory, restoreTarget, strokeRef, toolOptions],
   );
 
   // One quiet refusal hint per quick-mask session: the flag re-arms whenever the
