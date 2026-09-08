@@ -139,21 +139,29 @@ test.describe('Levels slider browser lifecycle', () => {
 
     const gamma = page.getByRole('slider', { exact: true, name: 'Gamma' });
     await gamma.focus();
-    await page.keyboard.down('ArrowRight');
     const numeric = gamma.locator('xpath=../../..').getByRole('spinbutton');
-    await numeric.click();
-    await expect.poll(() => levelsProbe(page)).toMatchObject({ draft: false, gamma: 1.01, history: 1 });
+    const numericBox = await numeric.boundingBox();
+    if (!numericBox) throw new Error('The Gamma number field has no bounding box.');
+
+    await page.keyboard.down('ArrowRight');
+    // A locator click waits for actionability while the held Arrow key repeats and re-renders this
+    // controlled control. The raw physical press below moves focus immediately, which is the event
+    // ordering under qualification; release follows before the direct numeric command.
+    await page.mouse.click(numericBox.x + numericBox.width / 2, numericBox.y + numericBox.height / 2);
+    await page.keyboard.up('ArrowRight');
+    await expect.poll(() => levelsProbe(page)).toMatchObject({ draft: false, history: 1 });
+    const afterSliderCommit = await levelsProbe(page);
+    expect(afterSliderCommit.gamma).toBeGreaterThan(1);
 
     await numeric.fill('2');
     await expect.poll(() => levelsProbe(page)).toMatchObject({ draft: false, gamma: 2, history: 2 });
 
     const afterNumericUndo = await undoLevels(page);
-    expect(afterNumericUndo.gamma).toBeCloseTo(1.01, 5);
+    expect(afterNumericUndo.gamma).toBeCloseTo(afterSliderCommit.gamma, 5);
     expect(afterNumericUndo.history).toBe(1);
     const afterSliderUndo = await undoLevels(page);
     expect(afterSliderUndo.gamma).toBe(1);
     expect(afterSliderUndo.history).toBe(0);
-    await page.keyboard.up('ArrowRight');
     errors.assertClean();
   });
 });
