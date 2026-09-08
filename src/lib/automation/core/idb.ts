@@ -122,24 +122,28 @@ export function createAutomationIdbEnvelope(config: AutomationIdbEnvelopeConfig)
     work: (tx: IDBTransaction) => Promise<T>,
   ): Promise<T> => {
     const db = await open();
-    const tx = db.transaction(stores as string | string[], mode);
-    const completion = new Promise<void>((resolve, reject) => {
-      tx.oncomplete = () => resolve();
-      tx.onabort = () => reject(tx.error ?? new Error(config.messages.transactionAborted));
-      tx.onerror = () => reject(tx.error ?? new Error(config.messages.transactionFailed));
-    });
     try {
-      const result = await work(tx);
-      await completion;
-      return result;
-    } catch (error) {
+      const tx = db.transaction(stores as string | string[], mode);
+      const completion = new Promise<void>((resolve, reject) => {
+        tx.oncomplete = () => resolve();
+        tx.onabort = () => reject(tx.error ?? new Error(config.messages.transactionAborted));
+        tx.onerror = () => reject(tx.error ?? new Error(config.messages.transactionFailed));
+      });
       try {
-        tx.abort();
-      } catch {
-        // A request/transaction error may already have completed the abort.
+        const result = await work(tx);
+        await completion;
+        return result;
+      } catch (error) {
+        // Retain the terminal rejection before aborting, but do not await it:
+        // injected or browser transactions can fail to dispatch a terminal event.
+        void completion.catch(() => undefined);
+        try {
+          tx.abort();
+        } catch {
+          // A request/transaction error may already have completed the abort.
+        }
+        throw error;
       }
-      void completion.catch(() => undefined);
-      throw error;
     } finally {
       db.close();
     }

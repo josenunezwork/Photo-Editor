@@ -208,41 +208,37 @@ function openDb(): Promise<IDBDatabase> {
   });
 }
 
-function runStore<T>(mode: IDBTransactionMode, work: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
-  return openDb().then(
-    (db) =>
-      new Promise<T>((resolve, reject) => {
-        const tx = db.transaction(STORE, mode);
-        const request = work(tx.objectStore(STORE));
-        let result: T;
-        let settled = false;
-
-        request.onsuccess = () => {
-          result = request.result;
-        };
-        request.onerror = () => {
-          settled = true;
-          db.close();
-          reject(request.error ?? new Error('Recovery store operation failed.'));
-        };
-        tx.oncomplete = () => {
-          db.close();
-
-          if (!settled) {
-            settled = true;
-            resolve(result);
-          }
-        };
-        tx.onabort = () => {
-          db.close();
-
-          if (!settled) {
-            settled = true;
-            reject(tx.error ?? new Error('Recovery transaction aborted.'));
-          }
-        };
-      }),
-  );
+async function runStore<T>(mode: IDBTransactionMode, work: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+  const db = await openDb();
+  try {
+    const tx = db.transaction(STORE, mode);
+    const completion = new Promise<void>((resolve, reject) => {
+      tx.oncomplete = () => resolve();
+      tx.onabort = () => reject(tx.error ?? new Error('Recovery transaction aborted.'));
+      tx.onerror = () => reject(tx.error ?? new Error('Recovery transaction failed.'));
+    });
+    try {
+      const request = work(tx.objectStore(STORE));
+      const result = await new Promise<T>((resolve, reject) => {
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error ?? new Error('Recovery store operation failed.'));
+      });
+      await completion;
+      return result;
+    } catch (error) {
+      // Do not wait for abort completion: recovery's mutation queue must keep
+      // progressing even when a faulty transaction never dispatches it.
+      void completion.catch(() => undefined);
+      try {
+        tx.abort();
+      } catch {
+        // A transaction can already be terminal when work rejects.
+      }
+      throw error;
+    }
+  } finally {
+    db.close();
+  }
 }
 
 function enqueueRecoveryMutation<T>(work: () => Promise<T>): Promise<T> {

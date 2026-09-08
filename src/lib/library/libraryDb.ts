@@ -229,55 +229,41 @@ function openDb(): Promise<IDBDatabase> {
   });
 }
 
-function runStore<T>(
+async function runStore<T>(
   storeName: string,
   mode: IDBTransactionMode,
   work: (store: IDBObjectStore) => IDBRequest<T>,
 ): Promise<T> {
-  return openDb().then(
-    (db) =>
-      new Promise<T>((resolve, reject) => {
-        const tx = db.transaction(storeName, mode);
-        let request: IDBRequest<T>;
-        try {
-          request = work(tx.objectStore(storeName));
-        } catch (error) {
-          // A multi-request erase must not commit its clear if the following
-          // lifecycle-fence write throws synchronously.
-          tx.abort();
-          db.close();
-          reject(error);
-          return;
-        }
-        let result: T;
-        let settled = false;
-
-        request.onsuccess = () => {
-          result = request.result;
-        };
-        request.onerror = () => {
-          settled = true;
-          db.close();
-          reject(request.error ?? new Error('Library store operation failed.'));
-        };
-        tx.oncomplete = () => {
-          db.close();
-
-          if (!settled) {
-            settled = true;
-            resolve(result);
-          }
-        };
-        tx.onabort = () => {
-          db.close();
-
-          if (!settled) {
-            settled = true;
-            reject(tx.error ?? new Error('Library transaction aborted.'));
-          }
-        };
-      }),
-  );
+  const db = await openDb();
+  try {
+    const tx = db.transaction(storeName, mode);
+    const completion = new Promise<void>((resolve, reject) => {
+      tx.oncomplete = () => resolve();
+      tx.onabort = () => reject(tx.error ?? new Error('Library transaction aborted.'));
+      tx.onerror = () => reject(tx.error ?? new Error('Library transaction failed.'));
+    });
+    try {
+      const request = work(tx.objectStore(storeName));
+      const result = await new Promise<T>((resolve, reject) => {
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error ?? new Error('Library store operation failed.'));
+      });
+      await completion;
+      return result;
+    } catch (error) {
+      // Preserve the work/request failure and return promptly even if an
+      // injected transaction fails to announce its abort.
+      void completion.catch(() => undefined);
+      try {
+        tx.abort();
+      } catch {
+        // A transaction can already be terminal when work rejects.
+      }
+      throw error;
+    }
+  } finally {
+    db.close();
+  }
 }
 
 function enqueueLibraryMutation<T>(work: () => Promise<T>): Promise<T> {
