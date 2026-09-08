@@ -221,10 +221,26 @@ async function executeWhileExclusive<TRuntime extends object, TBridge extends ob
     desiredPlan: readonly AgentDocumentGeometryResourcePlanEntry[], desiredBundle: AgentDocumentGeometryResourceBundle) => {
     const state = useEditorStore.getState();
     const replayRuntime = options.adapter.currentRuntime();
-    if (state.document !== predecessor || !replayRuntime || !options.adapter.currentBridge() || !options.adapter.runtimeHealthy(replayRuntime)
+    const replayBridge = options.adapter.currentBridge();
+    if (state.document !== predecessor || !replayRuntime || !replayBridge || !options.adapter.runtimeHealthy(replayRuntime)
       || !captureEquals(replayRuntime, predecessorPlan, predecessorBundle)) throw new Error('Geometry history predecessor is unavailable.');
     options.adapter.restoreChecked(replayRuntime, desiredPlan, desiredBundle, AGENT_DOCUMENT_GEOMETRY_MAX_BUNDLE_BYTES_V1);
-    if (!captureEquals(replayRuntime, desiredPlan, desiredBundle)) throw new Error('Geometry history restore could not be verified.');
+    if (options.adapter.currentRuntime() !== replayRuntime || options.adapter.currentBridge() !== replayBridge
+      || !options.adapter.runtimeHealthy(replayRuntime) || !captureEquals(replayRuntime, desiredPlan, desiredBundle)) {
+      throw new Error('Geometry history restore could not be verified.');
+    }
+  };
+  const compensate = (plan: readonly AgentDocumentGeometryResourcePlanEntry[], desiredBundle: AgentDocumentGeometryResourceBundle) => {
+    const recoveryRuntime = options.adapter.currentRuntime();
+    const recoveryBridge = options.adapter.currentBridge();
+    if (!recoveryRuntime || !recoveryBridge || !options.adapter.runtimeHealthy(recoveryRuntime)) {
+      throw new Error('Geometry history compensation runtime is unavailable.');
+    }
+    options.adapter.restoreChecked(recoveryRuntime, plan, desiredBundle, AGENT_DOCUMENT_GEOMETRY_MAX_BUNDLE_BYTES_V1);
+    if (options.adapter.currentRuntime() !== recoveryRuntime || options.adapter.currentBridge() !== recoveryBridge
+      || !options.adapter.runtimeHealthy(recoveryRuntime) || !captureEquals(recoveryRuntime, plan, desiredBundle)) {
+      throw new Error('Geometry history compensation could not be verified.');
+    }
   };
 
   let publishedAfter: Document | null = null;
@@ -251,6 +267,10 @@ async function executeWhileExclusive<TRuntime extends object, TBridge extends ob
     resourceUndo: () => {
       if (!publishedAfter) throw new Error('Geometry history successor is unavailable.');
       replay(publishedAfter, afterPlan, snapshot('after'), beforePlan, snapshot('before'));
+    },
+    resourceReplayRecovery: {
+      compensateRedo: () => compensate(beforePlan, snapshot('before')),
+      compensateUndo: () => compensate(afterPlan, snapshot('after')),
     },
     onExactPublication: ({ published, historyAfter }) => {
       publishedAfter = published;

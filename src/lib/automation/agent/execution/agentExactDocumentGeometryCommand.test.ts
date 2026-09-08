@@ -144,6 +144,14 @@ describe('exact Agent whole-document geometry command', () => {
     expect(fake.restoreCalls()).toBe(1);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
     expect(useEditorStore.getState().document?.layers[0]?.offset.x).toBe(0);
+    const published = useEditorStore.getState().document;
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document).toBe(document);
+    expect(fake.live()).toEqual(bundle());
+    useEditorStore.getState().redo();
+    expect(useEditorStore.getState().document).toEqual(published);
+    expect(fake.live()).toEqual(expected);
+    expect(fake.restoreCalls()).toBe(3);
     expect(fake.captures[0]!.entries[0]!.source!.data.some((value) => value !== 0)).toBe(true);
     expect(fake.captures.slice(1).every((captured) => captured.entries.every((entry) =>
       (entry.source?.data.every((value) => value === 0) ?? true)
@@ -360,6 +368,49 @@ describe('exact Agent whole-document geometry command', () => {
     expect(useEditorStore.getState().document?.revision).toBe(8);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
     expect(useEditorStore.getState().automationDocumentIsolationActive).toBe(false);
+    useEditorStore.getState().clearHistory();
+  });
+
+  it('compensates checked GPU bytes when public Undo or Redo resource apply fails', async () => {
+    const document = fixture(); useEditorStore.getState().setDocument(document);
+    const fake = transitionHarness();
+    await expect(executeAgentDocumentGeometryCommand({ operation: 'flip-horizontal' }, {
+      expectedDocument: document,
+      expectedRevision: 7,
+      adapter: fake.adapter,
+      gate: gate(),
+    })).resolves.toMatchObject({ code: 'committed' });
+    const published = useEditorStore.getState().document;
+    const afterResources = cloneBundle(fake.resource(fake.runtimeA));
+    const historyAfterCommit = useEditorStore.getState().history;
+
+    fake.setAfterRestore(() => {
+      fake.setAfterRestore(null);
+      throw new Error('Injected Undo resource apply fault.');
+    });
+    expect(() => useEditorStore.getState().undo()).toThrow('Injected Undo resource apply fault.');
+    expect(useEditorStore.getState().document).toBe(published);
+    expect(useEditorStore.getState().history).toBe(historyAfterCommit);
+    expect(fake.resource(fake.runtimeA)).toEqual(afterResources);
+    expect(useEditorStore.getState().automationIsolationQuarantine).toBeNull();
+
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document).toBe(document);
+    expect(fake.resource(fake.runtimeA)).toEqual(bundle());
+    const historyAfterUndo = useEditorStore.getState().history;
+    fake.setAfterRestore(() => {
+      fake.setAfterRestore(null);
+      throw new Error('Injected Redo resource apply fault.');
+    });
+    expect(() => useEditorStore.getState().redo()).toThrow('Injected Redo resource apply fault.');
+    expect(useEditorStore.getState().document).toBe(document);
+    expect(useEditorStore.getState().history).toBe(historyAfterUndo);
+    expect(fake.resource(fake.runtimeA)).toEqual(bundle());
+    expect(useEditorStore.getState().automationIsolationQuarantine).toBeNull();
+
+    useEditorStore.getState().redo();
+    expect(useEditorStore.getState().document).toEqual(published);
+    expect(fake.resource(fake.runtimeA)).toEqual(afterResources);
     useEditorStore.getState().clearHistory();
   });
 
