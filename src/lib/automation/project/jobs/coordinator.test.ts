@@ -2783,6 +2783,7 @@ describe('CR9 — a rollout runs only while its session grant is alive', () => {
     const port = { readTargetRef: () => null, mintTargetRestorePoint: async () => ({ status: 'refused' as const, reason: 'unused' }), commitHead: async () => ({ status: 'refused' as const, reason: 'unused' }), captureEditableSnapshot: async () => ({ tileDocumentId: 'unused', estimatedBytes: 4, fidelity: 'editable' as const }), createVersionId: () => 'version', now: () => 1 };
     const prepare = vi.fn(async () => ({ executable: compiled.executable, port, finish: vi.fn() })); const revoke = vi.fn();
     const coordinator = new AutomationJobCoordinator({ database, ownerId: 'series-tab', getProject: async () => current,
+      cloudBackupBlocksLocalMutation: () => false,
       // This host lacks the exact editable transient seam, which is a proven
       // clean skip before native mutation. It must still stop the whole series.
       getRuntime: () => runtime([]), projectLookRolloutGate: { hasLiveGrant: () => true, claimTarget: () => true, createTargetPort: () => port, prepareSeriesTarget: prepare, revoke } });
@@ -2817,6 +2818,7 @@ describe('CR9 — a rollout runs only while its session grant is alive', () => {
       const base = runtime([]);
       const seriesRuntime: AutomationRuntime = { ...base, actions: { ...base.actions!, withTransientLibrarySnapshotDocument: async (_request, callback) => callback(lease) } };
       const coordinator = new AutomationJobCoordinator({ database, ownerId: 'series-tab', getProject: async () => current,
+        cloudBackupBlocksLocalMutation: () => false,
         getRuntime: () => seriesRuntime, projectLookRolloutGate: { hasLiveGrant: () => true, claimTarget: () => true, createTargetPort: () => port,
           prepareSeriesTarget: async () => ({ executable: compiled.executable, port, finish: () => undefined }), revoke: () => undefined } });
       await coordinator.runNext();
@@ -2874,6 +2876,7 @@ describe('CR9 — a rollout runs only while its session grant is alive', () => {
     const coordinator = new AutomationJobCoordinator({
       database,
       ownerId: 'counted-tab',
+      cloudBackupBlocksLocalMutation: () => false,
       getProject: async () => current,
       getRuntime: () => runtime([]),
       projectLookRolloutGate: {

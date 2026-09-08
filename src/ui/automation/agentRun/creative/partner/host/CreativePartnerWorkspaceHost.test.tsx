@@ -23,6 +23,7 @@ import type { SeriesDraftRecordV1 } from '@/lib/automation/agent/creativePartner
 import { SERIES_COPY } from '@/ui/automation/agentRun/creative/partner/series/seriesCopy';
 import { ACTIVITY_COPY } from '@/ui/automation/agentRun/creative/partner/activity/activityCopy';
 import { useLibraryStore } from '@/state/libraryStore';
+import { HostedAccessGate } from '@/ui/hosted/HostedAccessGate';
 import { CreativePartnerWorkspaceHost, creativePartnerSeriesContextSelectionV1, dispatchWrittenIntentionV1, rebindDemonstratedDraftV1 } from './CreativePartnerWorkspaceHost';
 
 const actions = vi.hoisted(() => ({ createCreativePartnerSession: vi.fn(), openFilePicker: vi.fn() }));
@@ -211,7 +212,7 @@ describe('Ask series mount and saved Activity', () => {
 
   it('creates the app-lifetime helper only on the explicit Review a Series action and never disposes it', async () => {
     const { session } = sessionFixture();
-    const mounted = render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />);
+    const mounted = render(<HostedAccessGate><CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} /></HostedAccessGate>);
     await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
     expect(seriesHost.get).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: ASK_COPY.activity }));
