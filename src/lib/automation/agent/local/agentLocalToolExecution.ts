@@ -569,7 +569,7 @@ export async function executeAgentLocalToolV1(
       if (!geometry && !capability) return rejected(input, 'resize-capability-unavailable');
       const outcome = await (geometry ? geometryAction!(input.args as import('@/lib/automation/agent/recipe/agentRecipeActions').AgentDocumentGeometryV1,
         { assertActive: assertObservedActive, expectedDocument: input.observedDocument, expectedRevision: revisionBefore, signal: input.signal,
-          onCheckedDocumentSuccessor: input.onCheckedDocumentSuccessor },
+          onCheckedDocumentSuccessor: publishCheckedSuccessor },
       ) : executeAgentResizeCanvasV1(
         { documentId: input.observedDocument.id, revision: revisionBefore },
         input.args,

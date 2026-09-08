@@ -607,6 +607,32 @@ describe('agent local tool execution', () => {
     }))).resolves.toEqual({ kind: 'rejected', code: 'resize-capability-unavailable', revision: 4 });
   });
 
+  it('retains the exact checked successor from a committed document geometry action', async () => {
+    const document = fixture(); useEditorStore.getState().setDocument(document);
+    const successors: ReturnType<typeof fixture>[] = [];
+    const executed = await executeAgentLocalToolV1(input(document, {
+      tool: 'gimpshop.resize_canvas',
+      args: { operation: 'flip-horizontal' },
+      onCheckedDocumentSuccessor: (successor) => successors.push(successor),
+      actions: {
+        executeAgentDocumentGeometry: async (_request: unknown, options: {
+          onCheckedDocumentSuccessor?: (successor: ReturnType<typeof fixture>) => void;
+        }) => {
+          const before = useEditorStore.getState().document!;
+          useEditorStore.getState().commitDocumentChange('Geometry flip', before, { ...before });
+          const published = useEditorStore.getState().document!;
+          options.onCheckedDocumentSuccessor?.(published);
+          return {
+            code: 'committed' as const,
+            receipt: { revisionBefore: before.revision, revisionAfter: published.revision },
+          };
+        },
+      } as unknown as ExecuteAgentLocalToolInputV1['actions'],
+    }));
+    expect(executed).toMatchObject({ kind: 'committed', revisionBefore: 4, revisionAfter: 5 });
+    expect(successors).toEqual([useEditorStore.getState().document]);
+  });
+
   it('settles a queued dispatcher mutation as cancelled before the shared lock releases', async () => {
     const document = fixture();
     useEditorStore.getState().setDocument(document);
