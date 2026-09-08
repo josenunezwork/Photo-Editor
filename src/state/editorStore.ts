@@ -577,6 +577,10 @@ export interface CompletedDocumentResourceReplayRecovery {
   readonly compensateRedo: () => void;
   /** Restore the exact pre-Undo resources after a failed Undo attempt. */
   readonly compensateUndo: () => void;
+  /** Verify the exact post-Redo resources after each observable publication boundary. */
+  readonly verifyPublishedRedo: () => void;
+  /** Verify the exact post-Undo resources after each observable publication boundary. */
+  readonly verifyPublishedUndo: () => void;
 }
 
 /** Retained CPU data for resource-only commands (for example raster tile pairs). */
@@ -1098,6 +1102,11 @@ interface CompletedDocumentCommandWitness {
    * subscribers run so a synchronous follow-up cannot erase its identity.
    */
   initialPublishedAfter: Document | null;
+  resourceReplayPublication: {
+    readonly direction: 'redo' | 'undo';
+    readonly target: Document;
+    readonly verify: () => void;
+  } | null;
 }
 
 const completedDocumentCommandWitnesses = new WeakMap<Command, CompletedDocumentCommandWitness>();
@@ -1154,6 +1163,8 @@ interface ActiveHistoryReplay {
   readonly command: Command;
   readonly direction: 'redo' | 'undo';
   readonly sourceHistory: HistoryState;
+  readonly retainedCommands: Set<Command>;
+  phase: 'replaying' | 'model-verified' | 'cursor-verified';
   terminalFailure: boolean;
 }
 
@@ -1313,19 +1324,19 @@ export const useEditorStore = create<EditorState>((set, get) => {
     }
   };
 
-  const quarantineCompletedDocumentResourceReplay = (documentId: string): readonly unknown[] => {
+  const quarantineCompletedDocumentResourceReplay = (
+    documentId: string,
+    retainedHistory?: HistoryState,
+  ): readonly unknown[] => {
     const publicationErrors: unknown[] = [];
     const replay = activeHistoryReplay;
-    const sourceHistory = replay?.sourceHistory;
+    const quarantineHistory = retainedHistory ?? replay?.sourceHistory;
     if (replay) {
-      // Install the terminal marker and retain the whole source timeline before
-      // subscribers can substitute a target model or detach retained snapshots.
+      // Install the terminal marker and retain the exact replay command before
+      // inspecting any History object that a subscriber has already observed.
       replay.terminalFailure = true;
-      for (const command of [...replay.sourceHistory.undoStack, ...replay.sourceHistory.redoStack]) {
-        resourceReplayQuarantinedCommands.add(command);
-      }
+      resourceReplayQuarantinedCommands.add(replay.command);
     }
-    const currentDocument = get().document;
     const isolation = activeDocumentIsolation;
     if (isolation) {
       // A callback may have opened a strict isolation and failed before it
@@ -1337,8 +1348,35 @@ export const useEditorStore = create<EditorState>((set, get) => {
         documentId,
         mode: 'strict',
         phase: 'quarantined',
-        ownedDocuments: new Set(currentDocument?.id === documentId ? [currentDocument] : []),
+        ownedDocuments: new Set(),
       };
+    }
+
+    // The private isolation above is the fail-closed boundary. Everything
+    // below may inspect state or History objects already exposed to synchronous
+    // subscribers, so failures are reported without releasing that boundary.
+    try {
+      const currentDocument = get().document;
+      if (currentDocument?.id === documentId) {
+        activeDocumentIsolation?.ownedDocuments.add(currentDocument);
+      }
+    } catch (error) {
+      publicationErrors.push(error);
+    }
+    if (replay) {
+      for (const command of replay.retainedCommands) {
+        resourceReplayQuarantinedCommands.add(command);
+      }
+    }
+    if (quarantineHistory) {
+      try {
+        for (const command of quarantineHistory.undoStack) resourceReplayQuarantinedCommands.add(command);
+        for (const command of quarantineHistory.redoStack) resourceReplayQuarantinedCommands.add(command);
+      } catch (error) {
+        // The private block is already installed. Preserve it and report any
+        // subscriber mutation that made the exposed History non-inspectable.
+        publicationErrors.push(error);
+      }
     }
 
     const held = activeDocumentIsolation;
@@ -1355,7 +1393,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
         set({
           automationDocumentIsolationActive: true,
           automationIsolationQuarantine: quarantine,
-          ...(sourceHistory ? { history: sourceHistory } : {}),
+          ...(quarantineHistory ? { history: quarantineHistory } : {}),
         });
       } catch (error) {
         publicationErrors.push(error);
@@ -1363,13 +1401,78 @@ export const useEditorStore = create<EditorState>((set, get) => {
       const published = get();
       return published.automationDocumentIsolationActive === true
         && published.automationIsolationQuarantine === quarantine
-        && (!sourceHistory || published.history === sourceHistory);
+        && (!quarantineHistory || published.history === quarantineHistory);
     };
 
     if (!publish() && !publish()) {
       publicationErrors.push(new Error('Document resource replay quarantine was not published by the host.'));
     }
     return publicationErrors;
+  };
+
+  const retainHistoryCommandsForActiveReplay = (history: HistoryState): void => {
+    const replay = activeHistoryReplay;
+    if (!replay) return;
+    for (const command of history.undoStack) replay.retainedCommands.add(command);
+    for (const command of history.redoStack) replay.retainedCommands.add(command);
+  };
+
+  const verifyCompletedDocumentResourceReplayAfterHistoryPublication = (
+    command: Command,
+    commandWitness: CompletedDocumentCommandWitness | undefined,
+    direction: 'redo' | 'undo',
+    settledHistory: HistoryState,
+    cursorPublicationComplete: boolean,
+    notificationErrors: readonly unknown[],
+    fatalError: unknown | null,
+  ): void => {
+    const publication = commandWitness?.resourceReplayPublication;
+    if (!publication) {
+      if (fatalError !== null) throw fatalError;
+      return;
+    }
+
+    const assertBoundary = (): void => {
+      const replay = activeHistoryReplay;
+      const state = get();
+      if (activeHistoryTransaction !== command
+        || completedDocumentCommandWitnesses.get(command) !== commandWitness
+        || replay?.command !== command
+        || replay.direction !== direction
+        || replay.phase !== 'model-verified'
+        || publication.direction !== direction
+        || state.document !== publication.target
+        || state.history !== settledHistory
+        || activeDocumentIsolation !== null) {
+        throw new Error('Document resource replay lost its verified publication boundary.');
+      }
+    };
+
+    try {
+      assertBoundary();
+      const verificationResult: unknown = publication.verify();
+      assertSynchronousDocumentResourceReplayCallbackResult(verificationResult);
+      assertBoundary();
+      if (!cursorPublicationComplete) {
+        throw new Error('Document resource replay did not retain its published History cursor.');
+      }
+    } catch (verificationError) {
+      const errors = [
+        ...notificationErrors,
+        ...(fatalError !== null ? [fatalError] : []),
+        verificationError,
+        ...quarantineCompletedDocumentResourceReplay(commandWitness.before.id, settledHistory),
+      ];
+      throw new CleanupAggregateError(
+        errors,
+        'Document resource replay was published, but resource verification failed.',
+      );
+    }
+
+    commandWitness.resourceReplayPublication = null;
+    const replay = activeHistoryReplay;
+    if (replay) replay.phase = 'cursor-verified';
+    if (fatalError !== null) throw fatalError;
   };
 
   const assertDocumentReplacementAllowed = (
@@ -2879,7 +2982,12 @@ export const useEditorStore = create<EditorState>((set, get) => {
         ...(options?.recipeMintWitness ? { recipeMintWitness: undefined } : {}),
       };
       if (options?.recipeMintWitness) command.recipeMintWitness = consumeHistoryRecipeMintWitnessV1(options.recipeMintWitness, before, committedAfter, command) ?? undefined;
-      completedDocumentCommandWitnesses.set(command, { before, after: committedAfter, initialPublishedAfter: null });
+      completedDocumentCommandWitnesses.set(command, {
+        before,
+        after: committedAfter,
+        initialPublishedAfter: null,
+        resourceReplayPublication: null,
+      });
       return pushCompletedCommand(command, options, after, before, afterSelectedLayerIds);
     },
     commitCompletedDocumentResourceCommand: (label, before, after, redo, undo, backupIds, memoryBytes, options) => {
@@ -2887,6 +2995,8 @@ export const useEditorStore = create<EditorState>((set, get) => {
         ? Object.freeze({
           compensateRedo: options.resourceReplayRecovery.compensateRedo,
           compensateUndo: options.resourceReplayRecovery.compensateUndo,
+          verifyPublishedRedo: options.resourceReplayRecovery.verifyPublishedRedo,
+          verifyPublishedUndo: options.resourceReplayRecovery.verifyPublishedUndo,
         })
         : undefined;
       if (replayRecovery && !options?.isolationToken) {
@@ -2905,6 +3015,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
         before,
         after: committedAfter,
         initialPublishedAfter: null,
+        resourceReplayPublication: null,
       };
       let replayDirection: 'redo' | 'undo' | null = null;
       const replay = (
@@ -2941,7 +3052,8 @@ export const useEditorStore = create<EditorState>((set, get) => {
           const ownsTransaction = completedDocumentCommandWitnesses.get(transaction) === commandWitness;
           const ownsReplay = replay?.command === transaction
             && replay.direction === direction
-            && replay.sourceHistory === history;
+            && replay.sourceHistory === history
+            && replay.phase === 'replaying';
           const isExpectedDirection = direction === 'undo'
             ? history.undoStack[history.undoStack.length - 1] === transaction
               && (currentDocument === commandWitness.initialPublishedAfter || currentDocument === commandWitness.after)
@@ -2958,6 +3070,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
         assertReplayAdmitted();
 
         replayDirection = direction;
+        commandWitness.resourceReplayPublication = null;
         const predecessor = get().document;
         try {
           try {
@@ -2970,8 +3083,59 @@ export const useEditorStore = create<EditorState>((set, get) => {
               assertSynchronousDocumentResourceReplayCallbackResult(callbackResult);
             }
             assertReplayAdmitted();
-            setDocumentFromCommand(target, undefined, selectedLayerIds);
+            let modelPublicationError: unknown | null = null;
+            try {
+              setDocumentFromCommand(target, undefined, selectedLayerIds);
+            } catch (error) {
+              modelPublicationError = error;
+            }
+
+            if (replayRecovery && get().document === target) {
+              const modelHistory = get().history;
+              const verify = direction === 'redo'
+                ? replayRecovery.verifyPublishedRedo
+                : replayRecovery.verifyPublishedUndo;
+              const assertModelBoundary = (): void => {
+                const activeReplay = activeHistoryReplay;
+                const state = get();
+                if (activeHistoryTransaction !== transaction
+                  || completedDocumentCommandWitnesses.get(transaction) !== commandWitness
+                  || activeReplay?.command !== transaction
+                  || activeReplay.direction !== direction
+                  || activeReplay.phase !== 'replaying'
+                  || replayDirection !== direction
+                  || state.document !== target
+                  || state.history !== modelHistory
+                  || activeDocumentIsolation !== null) {
+                  throw new Error('Document resource replay lost its model publication boundary.');
+                }
+              };
+              try {
+                assertModelBoundary();
+                const verificationResult: unknown = verify();
+                assertSynchronousDocumentResourceReplayCallbackResult(verificationResult);
+                assertModelBoundary();
+              } catch (verificationError) {
+                const errors = [
+                  ...(modelPublicationError !== null ? [modelPublicationError] : []),
+                  verificationError,
+                  ...quarantineCompletedDocumentResourceReplay(commandWitness.before.id),
+                ];
+                throw new CleanupAggregateError(
+                  errors,
+                  'Document resource replay was published, but resource verification failed.',
+                );
+              }
+              commandWitness.resourceReplayPublication = { direction, target, verify };
+              const activeReplay = activeHistoryReplay;
+              if (activeReplay) activeReplay.phase = 'model-verified';
+            }
+            if (modelPublicationError !== null) throw modelPublicationError;
+            if (replayRecovery && get().document !== target) {
+              throw new Error('Document resource replay lost its exact published model.');
+            }
           } catch (error) {
+            if (activeHistoryReplay?.terminalFailure) throw error;
             const callbackCompletionUncertain = error instanceof UncertainDocumentResourceReplayCallbackError;
             if (!replayRecovery || (!callbackCompletionUncertain && get().document === target)) {
               // Zustand applies a target model before notifying subscribers.
@@ -3313,11 +3477,23 @@ export const useEditorStore = create<EditorState>((set, get) => {
         command: result.command,
         direction: 'undo',
         sourceHistory: historyBefore,
+        retainedCommands: new Set([
+          result.command,
+          ...historyBefore.undoStack,
+          ...historyBefore.redoStack,
+          ...result.history.undoStack,
+          ...result.history.redoStack,
+        ]),
+        phase: 'replaying',
         terminalFailure: false,
       };
       historyCommandsInFlight.add(result.command);
       let reconciled = false;
+      let cursorPublicationHistory: HistoryState | null = null;
+      const cursorNotificationErrors: unknown[] = [];
+      let cursorFatalError: unknown | null = null;
       try {
+        try {
         try {
           result.command.undo();
         } catch (error) {
@@ -3339,16 +3515,20 @@ export const useEditorStore = create<EditorState>((set, get) => {
               redoStack,
               estimatedMemoryBytes: estimateRetainedMemory(undoStack, redoStack),
             };
+            cursorPublicationHistory = reconciledHistory;
+            retainHistoryCommandsForActiveReplay(reconciledHistory);
             try {
               set({ history: reconciledHistory, dirty: get().document !== null });
             } catch (publicationError) {
               if (get().history !== reconciledHistory
                 || (!resourcePublicationObserved && get().document !== expectedDocument)) throw publicationError;
+              cursorNotificationErrors.push(publicationError);
             }
             reconciled = true;
           } else if (current !== historyBefore) {
             // An explicit Clear History detached the timeline; never recreate
             // the just-inverted command from stale history.
+            cursorPublicationHistory = result.history;
             reconciled = true;
           } else {
             // Same-history subscriber failure: ordinary result publication below
@@ -3369,30 +3549,61 @@ export const useEditorStore = create<EditorState>((set, get) => {
               redoStack,
               estimatedMemoryBytes: estimateRetainedMemory(undoStack, redoStack),
             };
+            cursorPublicationHistory = reconciledHistory;
+            retainHistoryCommandsForActiveReplay(reconciledHistory);
             set({ history: reconciledHistory, dirty: get().document !== null });
+          } else {
+            cursorPublicationHistory = result.history;
           }
           reconciled = true;
         }
         if (!reconciled) {
+          cursorPublicationHistory = result.history;
           try {
             set({ history: result.history, dirty: get().document !== null });
           } catch (error) {
             const expectedDocument = witness?.before ?? resourceWitness?.undoDocument;
             if (!expectedDocument || get().history !== result.history || get().document !== expectedDocument) throw error;
+            cursorNotificationErrors.push(error);
           }
         }
+        } catch (error) {
+          cursorFatalError = error;
+        }
+        const currentHistory = get().history;
+        const expectedCursorHistory = cursorPublicationHistory ?? result.history;
+        const cursorPublicationComplete = currentHistory === expectedCursorHistory;
+        const settledHistory = cursorPublicationComplete || currentHistory !== historyBefore
+          ? expectedCursorHistory
+          : historyBefore;
+        verifyCompletedDocumentResourceReplayAfterHistoryPublication(
+          result.command,
+          witness,
+          'undo',
+          settledHistory,
+          cursorPublicationComplete,
+          cursorNotificationErrors,
+          cursorFatalError,
+        );
       } finally {
+        const terminalReplayFailure = activeHistoryReplay?.terminalFailure === true
+          || resourceReplayQuarantinedCommands.has(result.command);
         activeHistoryReplay = null;
         historyCommandsInFlight.delete(result.command);
-        const current = get().history;
-        if (!current.undoStack.includes(result.command) && !current.redoStack.includes(result.command)) {
-          try {
-            disposeCommandsThatRemainDetached([result.command]);
-          } catch {
-            publishHistoryCleanupWarning();
+        try {
+          if (!terminalReplayFailure) {
+            const current = get().history;
+            if (!current.undoStack.includes(result.command) && !current.redoStack.includes(result.command)) {
+              try {
+                disposeCommandsThatRemainDetached([result.command]);
+              } catch {
+                publishHistoryCleanupWarning();
+              }
+            }
           }
+        } finally {
+          activeHistoryTransaction = null;
         }
-        activeHistoryTransaction = null;
       }
     },
     redo: () => {
@@ -3418,11 +3629,23 @@ export const useEditorStore = create<EditorState>((set, get) => {
         command: result.command,
         direction: 'redo',
         sourceHistory: historyBefore,
+        retainedCommands: new Set([
+          result.command,
+          ...historyBefore.undoStack,
+          ...historyBefore.redoStack,
+          ...result.history.undoStack,
+          ...result.history.redoStack,
+        ]),
+        phase: 'replaying',
         terminalFailure: false,
       };
       historyCommandsInFlight.add(result.command);
       let reconciled = false;
+      let cursorPublicationHistory: HistoryState | null = null;
+      const cursorNotificationErrors: unknown[] = [];
+      let cursorFatalError: unknown | null = null;
       try {
+        try {
         try {
           result.command.do();
         } catch (error) {
@@ -3444,14 +3667,18 @@ export const useEditorStore = create<EditorState>((set, get) => {
               redoStack,
               estimatedMemoryBytes: estimateRetainedMemory(undoStack, redoStack),
             };
+            cursorPublicationHistory = reconciledHistory;
+            retainHistoryCommandsForActiveReplay(reconciledHistory);
             try {
               set({ history: reconciledHistory, dirty: get().document !== null });
             } catch (publicationError) {
               if (get().history !== reconciledHistory
                 || (!resourcePublicationObserved && get().document !== expectedDocument)) throw publicationError;
+              cursorNotificationErrors.push(publicationError);
             }
             reconciled = true;
           } else if (current !== historyBefore) {
+            cursorPublicationHistory = result.history;
             reconciled = true;
           }
         }
@@ -3467,41 +3694,72 @@ export const useEditorStore = create<EditorState>((set, get) => {
               redoStack,
               estimatedMemoryBytes: estimateRetainedMemory(undoStack, redoStack),
             };
+            cursorPublicationHistory = reconciledHistory;
+            retainHistoryCommandsForActiveReplay(reconciledHistory);
             set({ history: reconciledHistory, dirty: get().document !== null });
+          } else {
+            cursorPublicationHistory = result.history;
           }
           reconciled = true;
         }
         if (!reconciled) {
+          cursorPublicationHistory = result.history;
           try {
             set({ history: result.history, dirty: get().document !== null });
           } catch (error) {
             const expectedDocument = witness?.after ?? resourceWitness?.redoDocument;
             if (!expectedDocument || get().history !== result.history || get().document !== expectedDocument) throw error;
+            cursorNotificationErrors.push(error);
           }
         }
+        } catch (error) {
+          cursorFatalError = error;
+        }
+        const currentHistory = get().history;
+        const expectedCursorHistory = cursorPublicationHistory ?? result.history;
+        const cursorPublicationComplete = currentHistory === expectedCursorHistory;
+        const settledHistory = cursorPublicationComplete || currentHistory !== historyBefore
+          ? expectedCursorHistory
+          : historyBefore;
+        verifyCompletedDocumentResourceReplayAfterHistoryPublication(
+          result.command,
+          witness,
+          'redo',
+          settledHistory,
+          cursorPublicationComplete,
+          cursorNotificationErrors,
+          cursorFatalError,
+        );
       } finally {
+        const terminalReplayFailure = activeHistoryReplay?.terminalFailure === true
+          || resourceReplayQuarantinedCommands.has(result.command);
         activeHistoryReplay = null;
         historyCommandsInFlight.delete(result.command);
-        const current = get().history;
-        if (!current.undoStack.includes(result.command) && !current.redoStack.includes(result.command)) {
-          try {
-            disposeCommandsThatRemainDetached([result.command]);
-          } catch {
-            publishHistoryCleanupWarning();
+        try {
+          if (!terminalReplayFailure) {
+            const current = get().history;
+            if (!current.undoStack.includes(result.command) && !current.redoStack.includes(result.command)) {
+              try {
+                disposeCommandsThatRemainDetached([result.command]);
+              } catch {
+                publishHistoryCleanupWarning();
+              }
+            }
+            // Redo can push the far end of the undo stack past the depth/memory
+            // bound. Those commands were previously discarded without their
+            // disposers running; release them here, after publication, so the
+            // helper's re-check sees the timeline they were detached from.
+            if (result.retiredCommands.length > 0) {
+              try {
+                disposeCommandsThatRemainDetached(result.retiredCommands);
+              } catch {
+                publishHistoryCleanupWarning();
+              }
+            }
           }
+        } finally {
+          activeHistoryTransaction = null;
         }
-        // Redo can push the far end of the undo stack past the depth/memory
-        // bound. Those commands were previously discarded without their
-        // disposers running; release them here, after publication, so the
-        // helper's re-check sees the timeline they were detached from.
-        if (result.retiredCommands.length > 0) {
-          try {
-            disposeCommandsThatRemainDetached(result.retiredCommands);
-          } catch {
-            publishHistoryCleanupWarning();
-          }
-        }
-        activeHistoryTransaction = null;
       }
     },
     jumpToHistory: (entryIndex) => {

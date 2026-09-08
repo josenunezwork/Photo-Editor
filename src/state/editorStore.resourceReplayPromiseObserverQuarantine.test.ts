@@ -25,7 +25,12 @@ it('quarantines when a pending replay Promise prevents rejection observation', (
     undefined,
     {
       isolationToken: publicationToken,
-      resourceReplayRecovery: { compensateRedo: vi.fn(), compensateUndo },
+      resourceReplayRecovery: {
+        compensateRedo: vi.fn(),
+        compensateUndo,
+        verifyPublishedRedo: vi.fn(),
+        verifyPublishedUndo: vi.fn(),
+      },
     },
   );
   const postimage = useEditorStore.getState().document;

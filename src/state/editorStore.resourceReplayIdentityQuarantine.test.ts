@@ -23,7 +23,12 @@ it('quarantines without compensation after resource replay loses the exact model
     undefined,
     {
       isolationToken: publicationToken,
-      resourceReplayRecovery: { compensateRedo: vi.fn(), compensateUndo },
+      resourceReplayRecovery: {
+        compensateRedo: vi.fn(),
+        compensateUndo,
+        verifyPublishedRedo: vi.fn(),
+        verifyPublishedUndo: vi.fn(),
+      },
     },
   );
   const history = useEditorStore.getState().history;

@@ -153,7 +153,12 @@ describe('completed document resource command replay publication proof', () => {
       undefined,
       {
         isolationToken: token,
-        resourceReplayRecovery: { compensateRedo: vi.fn(), compensateUndo },
+        resourceReplayRecovery: {
+          compensateRedo: vi.fn(),
+          compensateUndo,
+          verifyPublishedRedo: vi.fn(),
+          verifyPublishedUndo: vi.fn(),
+        },
       },
     );
     const command = latestUndoCommand();
@@ -261,6 +266,8 @@ describe('completed document resource command replay publication proof', () => {
     const token = useEditorStore.getState().acquireDocumentIsolation(before.id);
     const redo = vi.fn();
     const undo = vi.fn();
+    const verifyPublishedRedo = vi.fn();
+    const verifyPublishedUndo = vi.fn();
     useEditorStore.getState().commitCompletedDocumentResourceCommand(
       'First resource edit',
       before,
@@ -269,7 +276,16 @@ describe('completed document resource command replay publication proof', () => {
       undo,
       undefined,
       undefined,
-      { consumesFreshCanvas: true, isolationToken: token },
+      {
+        consumesFreshCanvas: true,
+        isolationToken: token,
+        resourceReplayRecovery: {
+          compensateRedo: vi.fn(),
+          compensateUndo: vi.fn(),
+          verifyPublishedRedo,
+          verifyPublishedUndo,
+        },
+      },
     );
     const wrapper = latestUndoCommand();
     const initiallyPublished = useEditorStore.getState().document;
@@ -278,12 +294,14 @@ describe('completed document resource command replay publication proof', () => {
     useEditorStore.getState().releaseDocumentIsolation(token, () => (
       useEditorStore.getState().document === initiallyPublished
     ));
-    expect(() => wrapper.undo()).toThrow('capability is not active');
+    expect(() => wrapper.undo()).toThrow('only be replayed by History');
     useEditorStore.getState().undo();
     expect(undo).toHaveBeenCalledOnce();
+    expect(verifyPublishedUndo).toHaveBeenCalledTimes(2);
     expect(useEditorStore.getState().documentStartContext).toBe('blank-canvas');
     useEditorStore.getState().redo();
     expect(redo).toHaveBeenCalledOnce();
+    expect(verifyPublishedRedo).toHaveBeenCalledTimes(2);
     expect(useEditorStore.getState().documentStartContext).toBeNull();
   });
 
@@ -414,7 +432,12 @@ describe('completed document resource command replay publication proof', () => {
       undefined,
       {
         isolationToken: publicationToken,
-        resourceReplayRecovery: { compensateRedo, compensateUndo },
+        resourceReplayRecovery: {
+          compensateRedo,
+          compensateUndo,
+          verifyPublishedRedo: vi.fn(),
+          verifyPublishedUndo: vi.fn(),
+        },
       },
     );
     const command = latestUndoCommand();

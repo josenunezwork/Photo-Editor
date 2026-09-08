@@ -23,7 +23,12 @@ it('quarantines an async resource replay callback before model or cursor publica
     undefined,
     {
       isolationToken: publicationToken,
-      resourceReplayRecovery: { compensateRedo: vi.fn(), compensateUndo },
+      resourceReplayRecovery: {
+        compensateRedo: vi.fn(),
+        compensateUndo,
+        verifyPublishedRedo: vi.fn(),
+        verifyPublishedUndo: vi.fn(),
+      },
     },
   );
   const postimage = useEditorStore.getState().document;

@@ -24,7 +24,12 @@ it('does not reconcile Redo when a quarantine subscriber substitutes the exact t
     undefined,
     {
       isolationToken: publicationToken,
-      resourceReplayRecovery: { compensateRedo, compensateUndo: vi.fn() },
+      resourceReplayRecovery: {
+        compensateRedo,
+        compensateUndo: vi.fn(),
+        verifyPublishedRedo: vi.fn(),
+        verifyPublishedUndo: vi.fn(),
+      },
     },
   );
   const initialPostimage = useEditorStore.getState().document;

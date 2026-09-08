@@ -21,7 +21,12 @@ it('quarantines an async resource compensation instead of treating it as restore
     undefined,
     {
       isolationToken: publicationToken,
-      resourceReplayRecovery: { compensateRedo: vi.fn(), compensateUndo },
+      resourceReplayRecovery: {
+        compensateRedo: vi.fn(),
+        compensateUndo,
+        verifyPublishedRedo: vi.fn(),
+        verifyPublishedUndo: vi.fn(),
+      },
     },
   );
   const postimage = useEditorStore.getState().document;

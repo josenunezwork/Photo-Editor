@@ -177,7 +177,14 @@ describe('exact agent document command', () => {
     useEditorStore.getState().setDocument(document);
     const compensateRedo = () => undefined;
     const compensateUndo = () => undefined;
-    const resourceReplayRecovery = { compensateRedo, compensateUndo } as const;
+    const verifyPublishedRedo = () => undefined;
+    const verifyPublishedUndo = () => undefined;
+    const resourceReplayRecovery = {
+      compensateRedo,
+      compensateUndo,
+      verifyPublishedRedo,
+      verifyPublishedUndo,
+    } as const;
     const resourceRedo = () => undefined;
     const resourceUndo = () => undefined;
     await expect(executeExactAgentDocumentCommand({

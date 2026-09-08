@@ -25,7 +25,12 @@ it('retains a terminal replay quarantine when compensation and its subscriber no
     {
       isolationToken: publicationToken,
       disposeRetainedSnapshots,
-      resourceReplayRecovery: { compensateRedo: vi.fn(), compensateUndo },
+      resourceReplayRecovery: {
+        compensateRedo: vi.fn(),
+        compensateUndo,
+        verifyPublishedRedo: vi.fn(),
+        verifyPublishedUndo: vi.fn(),
+      },
     },
   );
   const postimage = useEditorStore.getState().document;
