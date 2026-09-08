@@ -23,6 +23,7 @@ import { decideProjectSeriesExposureV1, PROJECT_SERIES_TEMPERATURE_SEARCH_V1, pr
 import type { SeriesNativeArtifactEvidenceV1 } from '@/lib/automation/agent/creativePartner/series/seriesArtifactRegistry';
 import { projectSeriesRehearsalSampleV1 } from '@/ui/automation/agentRun/project/projectSeriesRehearsalAdapter';
 import { proveCreativePartnerMaskedGraphV1, type CreativePartnerNativeProofV1 } from '@/ui/canvas/agent/creativePartnerNativeProof';
+import { projectSyncAuthorityProjection, useLibraryStore } from '@/state/libraryStore';
 
 export interface SeriesNativeSourceV1 { readonly projectId: string; readonly projectIncarnation: string; readonly head: SeriesSourceHeadV1 }
 export type SeriesNativeRequestV1 = SeriesNativeSourceV1 & (
@@ -50,11 +51,15 @@ export interface SeriesNativeHostDepsV1 {
   readResource(tileId: string, resourceId: string): Promise<PixelBuffer | null>;
   createRenderer(): SeriesNativeRendererV1;
   createUrl(png: Uint8Array): string; revokeUrl(url: string): void;
+  cloudBackupAllowsLocalMutation(projectId: string): boolean;
 }
 const defaults: SeriesNativeHostDepsV1 = {
   readProject: loadProjectStrict, readIncarnation: readProjectIncarnationV1,
   readHeader: loadProjectDocumentSnapshotHeader, readResource: loadProjectDocumentSnapshotResource,
   createUrl: png => URL.createObjectURL(new Blob([new Uint8Array(png)], { type: 'image/png' })), revokeUrl: url => URL.revokeObjectURL(url),
+  cloudBackupAllowsLocalMutation: projectId => (
+    projectSyncAuthorityProjection(useLibraryStore.getState(), projectId) === 'local-only'
+  ),
   createRenderer() {
     const renderer = new Compositor(document.createElement('canvas'));
     const witnesses = new Map<string, LayerResourceResidencyWitnessV1>();
@@ -116,7 +121,7 @@ export function createSeriesNativeHostV1(overrides: Partial<SeriesNativeHostDeps
     if (disposed || await deps.readIncarnation(request.projectId) !== request.projectIncarnation) return false;
     const project = await deps.readProject(request.projectId);
     const ref = project?.documents.find(entry => entry.id === request.head.documentRefId);
-    return !!project && !project.sync?.enabled && !!ref && ref.source.kind === 'snapshot'
+    return !!project && deps.cloudBackupAllowsLocalMutation(request.projectId) && !!ref && ref.source.kind === 'snapshot'
       && ref.source.tileDocumentId === request.head.headTileDocumentId && (ref.revisionAtAdd ?? null) === request.head.headRevisionAtAdd
       && (ref.versions?.length ?? 0) === request.head.versionCount;
   };

@@ -50,6 +50,8 @@ export interface SeriesReviewControllerDeps {
   readonly readProject?: (id: string) => Promise<LibraryProject | null>;
   readonly readSaved?: typeof automationJobsDatabase.listSeriesDraftRecordsV1;
   readonly readContext?: (id: string) => Promise<ProjectContextSnapshotV1>;
+  /** Live, account-bound Cloud-backup authority supplied by the owning UI. */
+  readonly isAccountBoundBackup: (projectId: string) => boolean;
 }
 
 /** UI subscription/choices only. The application retains the CP14 runtime across navigation. */
@@ -159,7 +161,7 @@ export function createSeriesReviewController(deps: SeriesReviewControllerDeps) {
       const [loaded, savedContext] = await Promise.all([(deps.readProject ?? loadProjectStrict)(deps.projectId), (deps.readContext ?? loadProjectContextV1)(deps.projectId)]);
       if (disposed || ownedGeneration !== generation) return;
       const example = loaded?.documents.find(ref => ref.id === deps.exampleRefId);
-      if (!loaded || loaded.sync?.enabled || example?.source.kind !== 'snapshot' || savedContext.code !== 'ready' || savedContext.paused) {
+      if (!loaded || deps.isAccountBoundBackup(deps.projectId) || example?.source.kind !== 'snapshot' || savedContext.code !== 'ready' || savedContext.paused) {
         unavailable = true; message = COPY.localSnapshotRequired; phase = 'unavailable'; return;
       }
       project = loaded;

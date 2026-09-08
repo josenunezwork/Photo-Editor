@@ -6,6 +6,7 @@ import {
   MAX_REMOTE_THUMBNAIL_BYTES,
   asSyncClient,
   createProjectSyncApi,
+  projectArchiveSha256,
   remoteProjectRowFromColumns,
   remoteRowFromProject,
   type SyncClient,
@@ -18,6 +19,9 @@ import {
 // ---------------------------------------------------------------------------
 
 const USER_ID = '02b2b048-11ff-4d0d-bdf8-d8d10688cf18';
+const GENERATION = '44444444-4444-4444-8444-444444444444';
+const OPERATION_ID = '55555555-5555-4555-8555-555555555555';
+const SHA256 = 'a'.repeat(64);
 
 function rawRow(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
@@ -28,6 +32,7 @@ function rawRow(overrides: Record<string, unknown> = {}): Record<string, unknown
     created_at_ms: 1_700_000_000_000,
     updated_at_ms: 1_700_000_100_000,
     rev: 3,
+    backup_generation: GENERATION,
     documents: [rawDoc()],
     ...overrides,
   };
@@ -52,8 +57,7 @@ function rawDoc(overrides: Record<string, unknown> = {}): Record<string, unknown
 function fakeClient(handlers: {
   select?: (columns: string) => SyncResult;
   selectEq?: (column: string, value: string) => SyncResult;
-  upsert?: (values: unknown, options: unknown) => SyncResult;
-  deleteEq?: (column: string, value: string) => SyncResult;
+  rpc?: (name: string, args: Readonly<Record<string, unknown>> | undefined) => SyncResult;
   upload?: (path: string, body: unknown, options: unknown) => SyncResult;
   download?: (path: string) => SyncResult;
   remove?: (paths: string[]) => SyncResult;
@@ -61,9 +65,7 @@ function fakeClient(handlers: {
   const calls: Record<string, unknown[]> = {
     select: [],
     selectEq: [],
-    upsert: [],
-    upsertSelect: [],
-    deleteEq: [],
+    rpc: [],
     upload: [],
     download: [],
     remove: [],
@@ -84,25 +86,6 @@ function fakeClient(handlers: {
             },
           });
         },
-        upsert(values: unknown, options: unknown) {
-          calls.upsert.push([values, options]);
-          return {
-            select(columns = '*') {
-              calls.upsertSelect.push(columns);
-              const result = handlers.upsert ? handlers.upsert(values, options) : ok([values]);
-              return Promise.resolve(result);
-            },
-          };
-        },
-        delete() {
-          return {
-            eq(column: string, value: string) {
-              calls.deleteEq.push([column, value]);
-              const result = handlers.deleteEq ? handlers.deleteEq(column, value) : ok(null);
-              return Promise.resolve(result);
-            },
-          };
-        },
       };
     },
     storage: {
@@ -120,11 +103,20 @@ function fakeClient(handlers: {
             calls.remove.push([paths]);
             return Promise.resolve(handlers.remove ? handlers.remove(paths) : ok(null));
           },
-          list() {
-            return Promise.resolve(ok([]));
-          },
         };
       },
+    },
+    rpc(name, args) {
+      calls.rpc.push([name, args]);
+      if (handlers.rpc) return Promise.resolve(handlers.rpc(name, args));
+      return Promise.resolve(ok(name === 'get_project_backup_protocol_v2' ? {
+        protocolVersion: 2,
+        legacyMutationsDenied: true,
+        maxManifestItems: 64,
+        maxObjectBytes: MAX_PROJECT_ARCHIVE_BYTES,
+        prepareTtlSeconds: 900,
+        idempotencyRetentionSeconds: 2_592_000,
+      } : null));
     },
   };
   return { client, calls };
@@ -155,7 +147,7 @@ describe('asSyncClient', () => {
 
 describe('remoteProjectRowFromColumns', () => {
   it('maps snake_case columns into a camelCase row', () => {
-    const row = remoteProjectRowFromColumns(rawRow());
+    const row = remoteProjectRowFromColumns(rawRow(), USER_ID);
     expect(row).toEqual({
       id: 'proj-1',
       name: 'Trip photos',
@@ -164,6 +156,7 @@ describe('remoteProjectRowFromColumns', () => {
       createdAtMs: 1_700_000_000_000,
       updatedAtMs: 1_700_000_100_000,
       rev: 3,
+      backupGeneration: GENERATION,
       documents: [
         {
           id: 'doc-1',
@@ -181,7 +174,7 @@ describe('remoteProjectRowFromColumns', () => {
   });
 
   it('defaults missing notes and null color tag', () => {
-    const row = remoteProjectRowFromColumns(rawRow({ notes: undefined, color_tag: null }));
+    const row = remoteProjectRowFromColumns(rawRow({ notes: undefined, color_tag: null }), USER_ID);
     expect(row.notes).toBe('');
     expect(row.colorTag).toBeNull();
   });
@@ -204,24 +197,24 @@ describe('remoteProjectRowFromColumns', () => {
     ['doc with zero width', rawRow({ documents: [rawDoc({ width: 0 })] })],
     ['doc thumbnail over cap', rawRow({ documents: [rawDoc({ thumbnail: 'x'.repeat(MAX_REMOTE_THUMBNAIL_BYTES + 1) })] })],
   ])('rejects a malformed row (%s)', (_label, value) => {
-    expect(() => remoteProjectRowFromColumns(value)).toThrow(HostedApiError);
+    expect(() => remoteProjectRowFromColumns(value, USER_ID)).toThrow(HostedApiError);
   });
 
   it('accepts a null thumbnail', () => {
-    const row = remoteProjectRowFromColumns(rawRow({ documents: [rawDoc({ thumbnail: null })] }));
+    const row = remoteProjectRowFromColumns(rawRow({ documents: [rawDoc({ thumbnail: null })] }), USER_ID);
     expect(row.documents[0].thumbnail).toBeNull();
   });
 
   it('carries valid cull rating and flag inbound', () => {
     const row = remoteProjectRowFromColumns(rawRow({
       documents: [rawDoc({ rating: 4, flag: 'pick' })],
-    }));
+    }), USER_ID);
     expect(row.documents[0].rating).toBe(4);
     expect(row.documents[0].flag).toBe('pick');
   });
 
   it('omits cull fields when absent', () => {
-    const row = remoteProjectRowFromColumns(rawRow({ documents: [rawDoc()] }));
+    const row = remoteProjectRowFromColumns(rawRow({ documents: [rawDoc()] }), USER_ID);
     expect(row.documents[0]).not.toHaveProperty('rating');
     expect(row.documents[0]).not.toHaveProperty('flag');
   });
@@ -234,7 +227,7 @@ describe('remoteProjectRowFromColumns', () => {
     ['unknown flag', { flag: 'maybe' }],
     ['non-string flag', { flag: 1 }],
   ])('drops an invalid cull value (%s) but still accepts the document', (_label, patch) => {
-    const row = remoteProjectRowFromColumns(rawRow({ documents: [rawDoc(patch)] }));
+    const row = remoteProjectRowFromColumns(rawRow({ documents: [rawDoc(patch)] }), USER_ID);
     // The document survives; only the bad editorial field is dropped.
     expect(row.documents).toHaveLength(1);
     expect(row.documents[0].id).toBe('doc-1');
@@ -292,6 +285,7 @@ describe('remoteRowFromProject', () => {
       createdAtMs: 1_700_000_000_000,
       updatedAtMs: 1_700_000_100_000,
       rev: 0,
+      backupGeneration: '',
       documents: [
         {
           id: 'doc-snap',
@@ -346,7 +340,7 @@ describe('remoteRowFromProject', () => {
     expect(serialized).not.toContain('secret.jpg');
     expect(serialized).not.toContain('handle');
     expect(Object.keys(row)).toEqual([
-      'id', 'name', 'notes', 'colorTag', 'createdAtMs', 'updatedAtMs', 'rev', 'documents',
+      'id', 'name', 'notes', 'colorTag', 'createdAtMs', 'updatedAtMs', 'rev', 'backupGeneration', 'documents',
     ]);
     expect(Object.keys(row.documents[0])).toEqual([
       'id', 'title', 'width', 'height', 'layerCount', 'addedAt', 'kind', 'archived', 'thumbnail',
@@ -453,7 +447,7 @@ describe('remoteRowFromProject', () => {
   it('carries prior archived state and last-known rev forward', () => {
     const prior = remoteProjectRowFromColumns(rawRow({
       documents: [rawDoc({ id: 'doc-snap', archived: true })],
-    }));
+    }), USER_ID);
     const row = remoteRowFromProject(sampleProject(), prior);
     expect(row.rev).toBe(prior.rev);
     expect(row.documents.find((doc) => doc.id === 'doc-snap')?.archived).toBe(true);
@@ -484,127 +478,252 @@ describe('remoteRowFromProject', () => {
 // ---------------------------------------------------------------------------
 // API
 // ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// API
+// ---------------------------------------------------------------------------
+
+function protocolV2() {
+  return {
+    protocolVersion: 2,
+    legacyMutationsDenied: true,
+    maxManifestItems: 64,
+    maxObjectBytes: MAX_PROJECT_ARCHIVE_BYTES,
+    prepareTtlSeconds: 900,
+    idempotencyRetentionSeconds: 2_592_000,
+  } as const;
+}
+
+const preparedPath = `${USER_ID}/v2/proj-1/${GENERATION}/${OPERATION_ID}/doc-1/${SHA256}.gimpshop`;
 
 describe('createProjectSyncApi', () => {
-  it('requires a user id', () => {
+  it('requires a UUID user id', async () => {
     const { client } = fakeClient();
-    expect(() => createProjectSyncApi(client, '')).toThrow(HostedApiError);
+    await expect(createProjectSyncApi(client, '')).rejects.toBeInstanceOf(HostedApiError);
+    await expect(createProjectSyncApi(client, 'not-a-user')).rejects.toBeInstanceOf(HostedApiError);
   });
 
-  it('lists and validates remote rows', async () => {
-    const { client, calls } = fakeClient({ select: () => ({ data: [rawRow()], error: null }) });
-    const api = createProjectSyncApi(client, USER_ID);
-    const rows = await api.listRemote();
-    expect(rows).toHaveLength(1);
-    expect(rows[0].colorTag).toBe('blue');
-    expect(calls.select[0]).toContain('color_tag');
-  });
-
-  it('fetchRemote returns null for an empty result and the first row otherwise', async () => {
-    const empty = fakeClient({ selectEq: () => ({ data: [], error: null }) });
-    await expect(createProjectSyncApi(empty.client, USER_ID).fetchRemote('proj-1')).resolves.toBeNull();
-    expect(empty.calls.selectEq[0]).toEqual(['id', 'proj-1']);
-
-    const hit = fakeClient({ selectEq: () => ({ data: [rawRow()], error: null }) });
-    await expect(createProjectSyncApi(hit.client, USER_ID).fetchRemote('proj-1'))
-      .resolves.toMatchObject({ id: 'proj-1' });
-  });
-
-  it('upsertRemote maps camel→snake, injects user_id, and never sends rev', async () => {
-    const { client, calls } = fakeClient({
-      upsert: (values) => ({ data: [{ ...(values as Record<string, unknown>), rev: 8 }], error: null }),
+  it('keeps owner-scoped legacy reads available when the exact capability barrier is absent', async () => {
+    const { client } = fakeClient({
+      select: () => ({ data: [rawRow({ documents: [rawDoc({ archived: true })] })], error: null }),
+      rpc: () => ({ data: { ...protocolV2(), legacyMutationsDenied: false }, error: null }),
     });
-    const api = createProjectSyncApi(client, USER_ID);
-    const row = remoteRowFromProject(sampleProject());
-    const result = await api.upsertRemote(row);
-    expect(result).toEqual({ rev: 8 });
+    const api = await createProjectSyncApi(client, USER_ID);
 
-    const [values, options] = calls.upsert[0] as [Record<string, unknown>, Record<string, unknown>];
-    expect(values.user_id).toBe(USER_ID);
-    expect(values.color_tag).toBe('blue');
-    expect(values.created_at_ms).toBe(1_700_000_000_000);
-    expect(values).not.toHaveProperty('rev');
-    expect(values).not.toHaveProperty('server_updated_at');
-    expect(values).not.toHaveProperty('colorTag');
-    expect(options).toEqual({ onConflict: 'user_id,id' });
+    expect(api.mutations).toBeNull();
+    const rows = await api.listRemote();
+    expect(rows[0].documents[0].archive).toEqual({
+      version: 'legacy', path: `${USER_ID}/proj-1/doc-1`,
+    });
   });
 
-  it('deleteRemote targets the id and rejects malformed ids', async () => {
+  it('enables the mutation adapter only for the exact v2 capability', async () => {
     const { client, calls } = fakeClient();
-    const api = createProjectSyncApi(client, USER_ID);
-    await api.deleteRemote('proj-1');
-    expect(calls.deleteEq[0]).toEqual(['id', 'proj-1']);
-    await expect(api.deleteRemote('bad id')).rejects.toBeInstanceOf(HostedApiError);
+    const api = await createProjectSyncApi(client, USER_ID);
+
+    expect(api.mutations).not.toBeNull();
+    expect(calls.rpc[0]).toEqual(['get_project_backup_protocol_v2', undefined]);
   });
 
-  it('uploadDocumentArchive builds the owner-scoped path and sets the zip content type', async () => {
-    const { client, calls } = fakeClient();
-    const api = createProjectSyncApi(client, USER_ID);
-    await api.uploadDocumentArchive('proj-1', 'doc-1', new Uint8Array([1, 2, 3]));
-    const [path, , options] = calls.upload[0] as [string, unknown, Record<string, unknown>];
-    expect(path).toBe(`${USER_ID}/proj-1/doc-1`);
-    expect(options).toEqual({ contentType: 'application/zip', upsert: true });
+  it('lists and fetches validated rows through the read-only table surface', async () => {
+    const { client, calls } = fakeClient({
+      select: () => ({ data: [rawRow()], error: null }),
+      selectEq: () => ({ data: [rawRow()], error: null }),
+    });
+    const api = await createProjectSyncApi(client, USER_ID);
+
+    await expect(api.listRemote()).resolves.toMatchObject([{ id: 'proj-1', backupGeneration: GENERATION }]);
+    await expect(api.fetchRemote('proj-1')).resolves.toMatchObject({ id: 'proj-1' });
+    expect(calls.select[0]).toContain('backup_generation');
+    expect(calls.selectEq[0]).toEqual(['id', 'proj-1']);
   });
 
-  it('uploadDocumentArchive pre-checks the 50 MiB cap without calling storage', async () => {
-    const { client, calls } = fakeClient();
-    const api = createProjectSyncApi(client, USER_ID);
-    const oversized = { length: MAX_PROJECT_ARCHIVE_BYTES + 1 } as unknown as Uint8Array;
-    await expect(api.uploadDocumentArchive('proj-1', 'doc-1', oversized))
-      .rejects.toMatchObject({ code: 'project_sync_payload_too_large' });
-    expect(calls.upload).toHaveLength(0);
-  });
-
-  it('uploadDocumentArchive rejects path-traversing ids', async () => {
-    const { client } = fakeClient();
-    const api = createProjectSyncApi(client, USER_ID);
-    await expect(api.uploadDocumentArchive('../other', 'doc-1', new Uint8Array()))
-      .rejects.toBeInstanceOf(HostedApiError);
-  });
-
-  it('downloadDocumentArchive normalizes a Blob-like body to bytes', async () => {
-    const blob = { arrayBuffer: () => Promise.resolve(new Uint8Array([9, 8, 7]).buffer) };
-    const { client } = fakeClient({ download: () => ({ data: blob, error: null }) });
-    const api = createProjectSyncApi(client, USER_ID);
-    const bytes = await api.downloadDocumentArchive('proj-1', 'doc-1');
-    expect(Array.from(bytes)).toEqual([9, 8, 7]);
-  });
-
-  it('removeProjectObjects maps every doc id to a path and skips empty lists', async () => {
-    const { client, calls } = fakeClient();
-    const api = createProjectSyncApi(client, USER_ID);
-    await api.removeProjectObjects('proj-1', ['doc-1', 'doc-2']);
-    expect(calls.remove[0]).toEqual([[`${USER_ID}/proj-1/doc-1`, `${USER_ID}/proj-1/doc-2`]]);
-
-    await api.removeProjectObjects('proj-1', []);
-    expect(calls.remove).toHaveLength(1);
-  });
-
-  it('normalizes a supabase error envelope into a HostedApiError', async () => {
-    const { client } = fakeClient({ select: () => ({ data: null, error: { message: 'permission denied' } }) });
-    const api = createProjectSyncApi(client, USER_ID);
-    const error = await api.listRemote().catch((reason: unknown) => reason);
-    expect(error).toBeInstanceOf(HostedApiError);
-    expect(error).toMatchObject({ code: 'project_sync_failed', message: 'permission denied' });
-  });
-
-  it('normalizes a thrown transport error into a retryable HostedApiError', async () => {
-    const reject = () => Promise.reject(new Error('offline'));
-    const client: SyncClient = {
-      from() {
-        return {
-          select() {
-            return Object.assign(Promise.reject(new Error('offline')), { eq: reject });
-          },
-          upsert() { return { select: reject }; },
-          delete() { return { eq: reject }; },
-        };
-      },
-      storage: { from() { return {} as never; } },
+  it('sends the exact begin RPC envelope and accepts server-constructed paths', async () => {
+    const { client, calls } = fakeClient({
+      rpc: (name) => ({ data: name === 'get_project_backup_protocol_v2' ? protocolV2() : {
+        outcome: 'ready', operationId: OPERATION_ID,
+        target: { generation: GENERATION, rev: 3, exists: true },
+        expiresAt: '2030-01-01T00:00:00.000Z',
+        uploads: [{ documentId: 'doc-1', path: preparedPath, sha256: SHA256, byteLength: 3 }],
+      }, error: null }),
+    });
+    const api = await createProjectSyncApi(client, USER_ID);
+    const request = {
+      version: 'project-backup-write-v2' as const,
+      operationId: OPERATION_ID,
+      projectId: 'proj-1',
+      expected: { generation: GENERATION, rev: 3, exists: true },
+      explicitCreate: false,
+      manifest: [{ documentId: 'doc-1', sha256: SHA256, byteLength: 3 }],
     };
-    const api = createProjectSyncApi(client, USER_ID);
+
+    await expect(api.mutations?.beginWrite(request)).resolves.toMatchObject({ outcome: 'ready' });
+    expect(calls.rpc[1]).toEqual(['begin_project_backup_write_v2', { request }]);
+  });
+
+  it('accepts projectless terminal begin replay and absent-operation cleanup terminals', async () => {
+    const { client } = fakeClient({
+      rpc: (name) => {
+        if (name === 'get_project_backup_protocol_v2') return { data: protocolV2(), error: null };
+        if (name === 'begin_project_backup_write_v2') return { data: {
+          outcome: 'committed', operationId: OPERATION_ID,
+          generation: GENERATION, rev: 9, exists: true,
+        }, error: null };
+        return { data: { outcome: 'operation_mismatch', operationId: OPERATION_ID }, error: null };
+      },
+    });
+    const api = await createProjectSyncApi(client, USER_ID);
+    const request = {
+      version: 'project-backup-write-v2' as const,
+      operationId: OPERATION_ID,
+      projectId: 'proj-1',
+      expected: null,
+      explicitCreate: true,
+      manifest: [],
+    };
+
+    await expect(api.mutations?.beginWrite(request)).resolves.toEqual({
+      outcome: 'committed', operationId: OPERATION_ID,
+      generation: GENERATION, rev: 9, exists: true,
+    });
+    await expect(api.mutations?.abandonWrite(OPERATION_ID)).resolves.toEqual({
+      outcome: 'operation_mismatch', operationId: OPERATION_ID, paths: [],
+    });
+    await expect(api.mutations?.completeCleanup(OPERATION_ID)).resolves.toBe('operation_mismatch');
+  });
+
+  it('hash-checks prepared bytes before upload and uses immutable storage options', async () => {
+    const bytes = new Uint8Array([1, 2, 3]);
+    const digest = await projectArchiveSha256(bytes);
+    const path = `${USER_ID}/v2/proj-1/${GENERATION}/${OPERATION_ID}/doc-1/${digest}.gimpshop`;
+    const { client, calls } = fakeClient();
+    const api = await createProjectSyncApi(client, USER_ID);
+
+    await api.mutations?.uploadPreparedArchive({
+      documentId: 'doc-1', path, sha256: digest, byteLength: bytes.length,
+    }, bytes);
+    expect(calls.upload[0]).toEqual([path, bytes, { contentType: 'application/zip', upsert: false }]);
+
+    await expect(api.mutations?.uploadPreparedArchive({
+      documentId: 'doc-1', path, sha256: SHA256, byteLength: bytes.length,
+    }, bytes)).rejects.toMatchObject({ code: 'project_sync_archive_mismatch' });
+    expect(calls.upload).toHaveLength(1);
+  });
+
+  it('does not start an unfenced verification read after an ambiguous upload failure', async () => {
+    const bytes = new Uint8Array([1, 2, 3]);
+    const digest = await projectArchiveSha256(bytes);
+    const path = `${USER_ID}/v2/proj-1/${GENERATION}/${OPERATION_ID}/doc-1/${digest}.gimpshop`;
+    const { client, calls } = fakeClient({
+      upload: () => ({ data: null, error: { message: 'already exists' } }),
+      download: () => ({ data: bytes, error: null }),
+    });
+    const api = await createProjectSyncApi(client, USER_ID);
+
+    await expect(api.mutations?.uploadPreparedArchive({
+      documentId: 'doc-1', path, sha256: digest, byteLength: bytes.length,
+    }, bytes)).rejects.toMatchObject({ code: 'project_sync_failed' });
+    expect(calls.download).toEqual([]);
+  });
+
+  it('commits only the exact metadata allowlist and validates a flat success fence', async () => {
+    const { client, calls } = fakeClient({
+      rpc: (name) => ({ data: name === 'get_project_backup_protocol_v2' ? protocolV2() : {
+        outcome: 'committed', operationId: OPERATION_ID,
+        generation: GENERATION, rev: 4, exists: true,
+      }, error: null }),
+    });
+    const api = await createProjectSyncApi(client, USER_ID);
+    const row = remoteRowFromProject(sampleProject()) as ReturnType<typeof remoteRowFromProject> & { secret?: string };
+    row.secret = 'never send';
+
+    await expect(api.mutations?.commitWrite(OPERATION_ID, row)).resolves.toEqual({
+      outcome: 'committed', operationId: OPERATION_ID,
+      generation: GENERATION, rev: 4, exists: true,
+    });
+    const rpc = calls.rpc[1] as [string, { operation_id: string; metadata: Record<string, unknown> }];
+    expect(rpc[0]).toBe('commit_project_backup_write_v2');
+    expect(rpc[1].operation_id).toBe(OPERATION_ID);
+    expect(Object.keys(rpc[1].metadata)).toEqual([
+      'id', 'name', 'notes', 'colorTag', 'createdAtMs', 'updatedAtMs', 'documents',
+    ]);
+    expect(JSON.stringify(rpc[1].metadata)).not.toContain('secret');
+  });
+
+  it('uses the exact delete and cleanup RPC argument names', async () => {
+    const cleanupPath = `${USER_ID}/proj-1/doc-1`;
+    const { client, calls } = fakeClient({
+      rpc: (name) => {
+        if (name === 'get_project_backup_protocol_v2') return { data: protocolV2(), error: null };
+        if (name === 'delete_project_backup_v2') return { data: {
+          outcome: 'deleted', operationId: OPERATION_ID,
+          generation: GENERATION, rev: 5, exists: false, cleanupPaths: [cleanupPath],
+        }, error: null };
+        if (name === 'list_project_backup_cleanup_v2') return { data: [{ operationId: OPERATION_ID, paths: [cleanupPath] }], error: null };
+        return { data: { outcome: 'cleaned', operationId: OPERATION_ID }, error: null };
+      },
+    });
+    const api = await createProjectSyncApi(client, USER_ID);
+    const request = {
+      version: 'project-backup-delete-v2' as const,
+      operationId: OPERATION_ID,
+      projectId: 'proj-1',
+      expected: { generation: GENERATION, rev: 4, exists: true },
+    };
+
+    await expect(api.mutations?.deleteRemote(request)).resolves.toMatchObject({ outcome: 'deleted' });
+    await expect(api.mutations?.listCleanup(12)).resolves.toEqual([{ operationId: OPERATION_ID, paths: [cleanupPath] }]);
+    await expect(api.mutations?.completeCleanup(OPERATION_ID)).resolves.toBe('cleaned');
+    expect(calls.rpc.slice(1)).toEqual([
+      ['delete_project_backup_v2', { request }],
+      ['list_project_backup_cleanup_v2', { limit: 12 }],
+      ['complete_project_backup_cleanup_v2', { operation_id: OPERATION_ID }],
+    ]);
+  });
+
+  it('hash-checks v2 downloads before returning bytes and retains legacy decode reads', async () => {
+    const bytes = new Uint8Array([9, 8, 7]);
+    const digest = await projectArchiveSha256(bytes);
+    const v2Path = `${USER_ID}/v2/proj-1/${GENERATION}/${OPERATION_ID}/doc-1/${digest}.gimpshop`;
+    const { client } = fakeClient({ download: () => ({ data: bytes, error: null }) });
+    const api = await createProjectSyncApi(client, USER_ID);
+
+    await expect(api.downloadDocumentArchive({
+      version: 'v2', path: v2Path, sha256: digest, byteLength: bytes.length,
+    })).resolves.toEqual(bytes);
+    await expect(api.downloadDocumentArchive({
+      version: 'v2', path: v2Path, sha256: SHA256, byteLength: bytes.length,
+    })).rejects.toMatchObject({ code: 'project_sync_archive_mismatch' });
+    await expect(api.downloadDocumentArchive({
+      version: 'legacy', path: `${USER_ID}/proj-1/doc-1`,
+    })).resolves.toEqual(bytes);
+  });
+
+  it('rejects non-owner and malformed server paths', async () => {
+    const { client } = fakeClient({
+      rpc: (name) => ({ data: name === 'get_project_backup_protocol_v2' ? protocolV2() : {
+        outcome: 'ready', operationId: OPERATION_ID,
+        target: { generation: GENERATION, rev: 3, exists: true },
+        expiresAt: '2030-01-01T00:00:00.000Z',
+        uploads: [{ documentId: 'doc-1', path: `other-user/v2/proj-1/${GENERATION}/${OPERATION_ID}/doc-1/${SHA256}.gimpshop`, sha256: SHA256, byteLength: 3 }],
+      }, error: null }),
+    });
+    const api = await createProjectSyncApi(client, USER_ID);
+    await expect(api.mutations?.beginWrite({
+      version: 'project-backup-write-v2', operationId: OPERATION_ID, projectId: 'proj-1',
+      expected: null, explicitCreate: true,
+      manifest: [{ documentId: 'doc-1', sha256: SHA256, byteLength: 3 }],
+    })).rejects.toMatchObject({ code: 'project_sync_invalid_response' });
+  });
+
+  it('normalizes transport failures without enabling a direct mutation fallback', async () => {
+    const { client } = fakeClient({
+      select: () => ({ data: null, error: { message: 'permission denied' } }),
+    });
+    const api = await createProjectSyncApi(client, USER_ID);
     const error = await api.listRemote().catch((reason: unknown) => reason);
-    expect(error).toMatchObject({ code: 'project_sync_unavailable', status: 0 });
-    expect((error as HostedApiError).details.retryable).toBe(true);
+    expect(error).toMatchObject({ code: 'project_sync_failed', message: 'permission denied' });
+    expect(api).not.toHaveProperty('upsertRemote');
+    expect(api).not.toHaveProperty('deleteRemote');
+    expect(api).not.toHaveProperty('uploadDocumentArchive');
   });
 });

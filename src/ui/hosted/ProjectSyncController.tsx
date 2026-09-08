@@ -6,11 +6,16 @@ import {
   adoptRemoteProjectIfCurrentV1,
   beginProjectSyncConsentV1,
   commitProjectSyncMetaIfCurrentV1,
+  commitDisabledProjectSyncMetaIfCurrentV2,
   disableProjectSyncConsentV1,
   installRemoteProjectLocalOnlyV1,
   loadProjectSyncAuthoritiesForAccountV1,
   readProjectIncarnationV1,
+  readProjectSyncDeleteFenceV2,
+  readProjectSyncOperationV2,
   readProjectSyncAuthorityV1,
+  reserveProjectSyncOperationV2,
+  clearProjectSyncOperationV2,
 } from '@/lib/library/libraryDb';
 import {
   deleteProjectDocumentSnapshot,
@@ -39,90 +44,127 @@ import { registerProjectSyncBackend, useLibraryStore } from '@/state/libraryStor
  */
 export default function ProjectSyncController({
   getSyncClient,
+  isAuthorityCurrent,
+  leaseId,
+  sessionGeneration,
   userId,
 }: {
   getSyncClient: () => unknown;
+  isAuthorityCurrent: (binding: {
+    userId: string;
+    sessionGeneration: number;
+    leaseId: string;
+  }) => boolean;
+  leaseId: string;
+  sessionGeneration: number;
   userId: string;
 }): null {
   useEffect(() => {
-    let engine: ProjectSyncEngine;
+    let engine: ProjectSyncEngine | null = null;
     let cancelled = false;
-    try {
-      const client = asSyncClient(getSyncClient());
-      const api = createProjectSyncApi(client, userId);
-      engine = createSyncEngine({
-        accountId: userId,
-        api,
-        store: {
-          getProjects: () => useLibraryStore.getState().projects,
-          getRemoteProjects: () => useLibraryStore.getState().remoteProjects,
-          readAuthority: (projectId) => readProjectSyncAuthorityV1(userId, projectId),
-          beginConsent: (projectId) => beginProjectSyncConsentV1(userId, projectId),
-          disableConsent: disableProjectSyncConsentV1,
-          commitSyncMeta: commitProjectSyncMetaIfCurrentV1,
-          adoptRemote: adoptRemoteProjectIfCurrentV1,
-          installRemoteLocalOnly: installRemoteProjectLocalOnlyV1,
-          readProjectIncarnation: readProjectIncarnationV1,
-          deleteLocalProject: (projectId, expectedIncarnation) => (
-            useLibraryStore.getState().deleteProject(projectId, expectedIncarnation)
-          ),
-          publishAuthority: (authority) => {
-            if (authority.status === 'missing') return;
-            const state = useLibraryStore.getState();
-            state.applySyncProjectPostimage(authority.project);
-            state.setProjectSyncAuthority(userId, authority.project.id, authority.status === 'enabled');
+    const binding = { userId, sessionGeneration, leaseId };
+    const current = () => !cancelled && isAuthorityCurrent(binding);
+    if (current()) useLibraryStore.getState().beginSyncAuthorityProjection(userId);
+    void (async () => {
+      try {
+        if (!current()) return;
+        const client = asSyncClient(getSyncClient());
+        const api = await createProjectSyncApi(client, userId);
+        if (!current()) return;
+        const authorities = await loadProjectSyncAuthoritiesForAccountV1(userId);
+        if (!current()) return;
+        engine = createSyncEngine({
+          accountId: userId,
+          api,
+          store: {
+            getProjects: () => useLibraryStore.getState().projects,
+            getRemoteProjects: () => useLibraryStore.getState().remoteProjects,
+            readAuthority: (projectId) => readProjectSyncAuthorityV1(userId, projectId),
+            beginConsent: (projectId) => beginProjectSyncConsentV1(userId, projectId),
+            disableConsent: disableProjectSyncConsentV1,
+            commitSyncMeta: commitProjectSyncMetaIfCurrentV1,
+            commitDisabledSyncMeta: commitDisabledProjectSyncMetaIfCurrentV2,
+            adoptRemote: adoptRemoteProjectIfCurrentV1,
+            installRemoteLocalOnly: installRemoteProjectLocalOnlyV1,
+            readProjectIncarnation: readProjectIncarnationV1,
+            readDisabledDeleteFence: (projectId) => readProjectSyncDeleteFenceV2(userId, projectId),
+            readOperation: (projectId) => readProjectSyncOperationV2(userId, projectId),
+            reserveOperation: (projectId, kind, fingerprint, fence) => (
+              reserveProjectSyncOperationV2(userId, projectId, kind, fingerprint, fence)
+            ),
+            clearOperation: (projectId, operationId) => (
+              clearProjectSyncOperationV2(projectId, userId, operationId)
+            ),
+            deleteLocalProject: (projectId, expectedIncarnation) => (
+              useLibraryStore.getState().deleteProject(projectId, expectedIncarnation)
+            ),
+            publishAuthority: (authority) => {
+              if (authority.status === 'missing') return;
+              const state = useLibraryStore.getState();
+              state.applySyncProjectPostimage(authority.project);
+              state.setProjectSyncAuthority(userId, authority.project.id, authority.status === 'enabled');
+            },
+            publishMutation: (result) => {
+              if (result.status === 'missing') return;
+              const state = useLibraryStore.getState();
+              state.applySyncProjectPostimage(result.project, result.status === 'changed');
+              if (result.status !== 'conflict') {
+                state.setProjectSyncAuthority(userId, result.project.id, result.authority?.enabled === true);
+              }
+            },
+            materializeRemotePendingDocument: (projectId, documentId, saved, expectedIncarnation) => (
+              useLibraryStore.getState().materializeRemotePendingDocument(
+                projectId,
+                documentId,
+                saved,
+                expectedIncarnation,
+              )
+            ),
+            setRemoteProjects: (list) => useLibraryStore.getState().setRemoteProjects(list),
+            setSyncBusy: (projectId, label) => useLibraryStore.getState().setSyncBusy(projectId, label),
           },
-          publishMutation: (result) => {
-            if (result.status === 'missing') return;
-            const state = useLibraryStore.getState();
-            state.applySyncProjectPostimage(result.project, result.status === 'changed');
-            if (result.status !== 'conflict') {
-              state.setProjectSyncAuthority(userId, result.project.id, result.authority?.enabled === true);
-            }
+          codec: { snapshotToSyncArchive, syncArchiveToSnapshot },
+          snapshots: {
+            loadProjectDocumentSnapshot,
+            saveProjectDocumentSnapshotDetailed,
+            deleteProjectDocumentSnapshot,
           },
-          materializeRemotePendingDocument: (projectId, documentId, saved, expectedIncarnation) => (
-            useLibraryStore.getState().materializeRemotePendingDocument(
-              projectId,
-              documentId,
-              saved,
-              expectedIncarnation,
-            )
-          ),
-          setRemoteProjects: (list) => useLibraryStore.getState().setRemoteProjects(list),
-          setSyncBusy: (projectId, label) => useLibraryStore.getState().setSyncBusy(projectId, label),
-        },
-        codec: { snapshotToSyncArchive, syncArchiveToSnapshot },
-        snapshots: {
-          loadProjectDocumentSnapshot,
-          saveProjectDocumentSnapshotDetailed,
-          deleteProjectDocumentSnapshot,
-        },
-        now: Date.now,
-      });
-    } catch {
-      // The Supabase client was not structurally usable; nothing to wire up.
-      return undefined;
-    }
-
-    registerProjectSyncBackend(engine);
-    void loadProjectSyncAuthoritiesForAccountV1(userId).then((authorities) => {
-      if (cancelled) return;
-      useLibraryStore.getState().setSyncAuthorityProjection(
-        userId,
-        authorities.flatMap((authority) => authority.status === 'enabled' ? [authority.project.id] : []),
-      );
-    }).catch(() => {
-      if (cancelled) return;
-      useLibraryStore.getState().clearSyncAuthorityProjection();
-    });
-    engine.watchStore((listener) => useLibraryStore.subscribe(
-      (state, previous) => listener(state.projects, previous.projects),
-    ));
-    void engine.refresh().catch(() => undefined);
+          now: Date.now,
+        });
+        if (!current()) {
+          engine.dispose();
+          engine = null;
+          return;
+        }
+        registerProjectSyncBackend(engine);
+        useLibraryStore.getState().setSyncAuthorityProjection(
+          userId,
+          authorities.flatMap((authority) => authority.status === 'enabled' ? [authority.project.id] : []),
+          authorities.flatMap((authority) => (
+            authority.status === 'local-only' && authority.reason === 'disabled' ? [authority.project.id] : []
+          )),
+        );
+        engine.watchStore((listener) => useLibraryStore.subscribe(
+          (state, previous) => listener(state.projects, previous.projects),
+        ));
+        if (!current()) {
+          engine.dispose();
+          engine = null;
+          registerProjectSyncBackend(null);
+          return;
+        }
+        for (const authority of authorities) {
+          if (authority.status === 'enabled') void engine.backupNow(authority.project.id);
+        }
+        void engine.refresh().catch(() => undefined);
+      } catch {
+        if (current()) useLibraryStore.getState().beginSyncAuthorityProjection(userId);
+      }
+    })();
 
     return () => {
       cancelled = true;
-      engine.dispose();
+      engine?.dispose();
       registerProjectSyncBackend(null);
       const state = useLibraryStore.getState();
       state.setRemoteProjects([]);
@@ -131,7 +173,7 @@ export default function ProjectSyncController({
         state.setSyncBusy(projectId, null);
       }
     };
-  }, [getSyncClient, userId]);
+  }, [getSyncClient, isAuthorityCurrent, leaseId, sessionGeneration, userId]);
 
   return null;
 }

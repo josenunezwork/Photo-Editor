@@ -42,7 +42,7 @@ function preparedReceipt(value: CreativeSeriesContinuationSnapshotV1) {
 
 describe('fresh remaining series classification', () => {
   it('keeps only original selected unfinished targets and the unchanged saved anchor', async () => {
-    const value = await fixture(); const result = await classifyCreativeSeriesRemainingV1(value, 'fresh-review');
+    const value = await fixture(); const result = await classifyCreativeSeriesRemainingV1(value, 'fresh-review', false);
     expect(result.status).toBe('ready'); if (result.status !== 'ready') return;
     expect(result.remainingTargetIds).toEqual(['pending']); expect(result.preparation.intent.id).toBe('fresh-review');
     expect(result.preparation.heads.map(head => head.documentRefId)).toEqual(['canary', 'pending']);
@@ -53,7 +53,7 @@ describe('fresh remaining series classification', () => {
     const value = await fixture(); const first = value.items[0]!; const next = value.items[1]!;
     Object.assign(first, { reviewDecision: 'put-back', libraryVersion: { ...first.libraryVersion!, state: 'put-back', currentTileId: 'done-head', alternateVersionId: 'outgoing' } });
     Object.assign(next, { status: 'skipped', endedAt: 5, skipReason: 'Not run.' });
-    expect(await classifyCreativeSeriesRemainingV1(value, 'fresh-review')).toMatchObject({ status: 'ready', remainingTargetIds: ['pending'] });
+    expect(await classifyCreativeSeriesRemainingV1(value, 'fresh-review', false)).toMatchObject({ status: 'ready', remainingTargetIds: ['pending'] });
   });
   it('refuses unresolved publication, corrupt/missing/reordered items and changed selected scope', async () => {
     for (const change of ['uncertain', 'running', 'moved-head', 'missing', 'reordered', 'corrupt', 'selected'] as const) {
@@ -71,7 +71,7 @@ describe('fresh remaining series classification', () => {
       if (change === 'reordered') Object.assign(value, { items: [...value.items].reverse() });
       if (change === 'corrupt') Object.assign(value, { corruptCount: 1 });
       if (change === 'selected') value.job!.plan.creativeSeries = { ...value.job!.plan.creativeSeries!, acceptanceJson: JSON.stringify({ manifestDigest: value.job!.plan.creativeSeries!.manifestDigest, selectedTargetIds: ['done', 'not-selected'], selectedCount: 2 }) };
-      expect((await classifyCreativeSeriesRemainingV1(value, 'fresh-review')).status, change).toBe('refused');
+      expect((await classifyCreativeSeriesRemainingV1(value, 'fresh-review', false)).status, change).toBe('refused');
     }
   });
 
@@ -97,7 +97,7 @@ describe('fresh remaining series classification', () => {
       value.project!.documents[2]!.source = { kind: 'snapshot', tileDocumentId: row.head };
       const ref = value.project!.documents[2]!;
       expect(settleCreativeSeriesStoppedTargetV1(value.items[1]!, ref), `${row.state}/${row.status}/${row.head}`).toBe(row.settlement);
-      const result = await classifyCreativeSeriesRemainingV1(value, 'fresh-review');
+      const result = await classifyCreativeSeriesRemainingV1(value, 'fresh-review', false);
       if (row.settlement === 'uncertain') {
         expect(result, `${row.state}/${row.status}/${row.head}`).toEqual({ status: 'refused', reason: 'unresolved-publication' });
         continue;
@@ -126,9 +126,9 @@ describe('fresh remaining series classification', () => {
       if (change === 'anchor') value.project!.documents[0]!.source = { kind: 'snapshot', tileDocumentId: 'later-canary' };
       if (change === 'assignment') Object.assign(value.assignment!, { recordDigest: 'changed' });
       if (change === 'status') Object.assign(value.job!, { status: 'queued' });
-      expect((await classifyCreativeSeriesRemainingV1(value, 'fresh-review')).status).toBe('refused');
+      expect((await classifyCreativeSeriesRemainingV1(value, 'fresh-review', false)).status).toBe('refused');
     }
-    const value = await fixture(); const loader = createCreativeSeriesContinuationLoaderV1('job', { read: async () => value, createId: () => 'fresh-review' });
+    const value = await fixture(); const loader = createCreativeSeriesContinuationLoaderV1('job', { read: async () => value, createId: () => 'fresh-review', isAccountBoundBackup: () => false });
     const loaded = await loader(); expect(loaded?.sourceJobId).toBe('job'); expect(await loaded?.isCurrent()).toBe(true);
     value.project!.documents[2]!.source = { kind: 'snapshot', tileDocumentId: 'manual-later-target' }; value.project!.updatedAt++;
     expect(await loaded?.isCurrent()).toBe(false); expect(loaded?.preparation.heads[1]?.headTileId).toBe('pending-head');

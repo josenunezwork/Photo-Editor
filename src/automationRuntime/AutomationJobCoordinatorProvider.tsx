@@ -17,7 +17,7 @@ import {
 } from '@/lib/automation/project/jobs/index';
 import { consumeAdaptiveBatchApproval } from '@/lib/automation/project/jobs/adaptiveCanary';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
-import { useLibraryStore } from '@/state/libraryStore';
+import { projectSyncAuthorityProjection, useLibraryStore } from '@/state/libraryStore';
 import { useEditorStore } from '@/state/editorStore';
 import { automationExecutionGate, type AutomationExecutionCapability } from '@/lib/automation/recipe/executionGate';
 import { useCanvasActions, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -528,6 +528,9 @@ export function AutomationJobCoordinatorProvider({ children }: { children: React
       materialization: { ensureReadPermission: queryOnlyReadPermission },
       resolveLookPreset: resolveCurrentLookPreset,
       runProjectBatch: runAutomationProjectBatchWhileExclusive,
+      cloudBackupBlocksLocalMutation: (projectId) => (
+        projectSyncAuthorityProjection(useLibraryStore.getState(), projectId) !== 'local-only'
+      ),
       // Explicit writer rollout: this host supplies transient isolation,
       // local measurement, native mutation, and browser export plumbing.
       adaptiveExecutionCapability: true,

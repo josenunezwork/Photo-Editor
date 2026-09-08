@@ -12,7 +12,17 @@ import { SeriesWorkspace, SeriesWorkspaceMount } from './SeriesWorkspace';
 import { createSeriesReviewController, type SeriesReviewControllerDeps } from './seriesReviewController';
 import { SERIES_COPY as COPY, seriesKeepCopy, seriesTargetLabel, seriesUnknownRecordsCopy } from './seriesCopy';
 import { ACTIVITY_COPY } from '@/ui/automation/agentRun/creative/partner/activity/activityCopy';
+import { HostedAccessContext, type HostedAccessContextValue } from '@/ui/hosted/HostedAccessContext';
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+
+const hostedAccess: HostedAccessContextValue = {
+  billingBusy: null, config: { enabled: false, supabaseUrl: '', supabaseAnonKey: '', turnstileSiteKey: '', billingPriceLabel: '', supportEmail: null, privacyUrl: '', termsUrl: '' },
+  deleteAccount: async () => false, deleteBusy: false, enabled: false, error: null, grant: null, userId: null, getSyncClient: null,
+  openBillingPortal: async () => undefined, retryAccess: async () => undefined, signOutBusy: false, signOut: async () => undefined, startCheckout: async () => undefined, userEmail: null,
+};
+function renderWorkspaceMount(runtime: CreativePartnerSeriesRuntimeV1) {
+  return render(<HostedAccessContext.Provider value={hostedAccess}><SeriesWorkspaceMount runtime={runtime} onReturn={vi.fn()} /></HostedAccessContext.Provider>);
+}
 
 async function setup(readSaved: SeriesReviewControllerDeps['readSaved'] = async () => ({ status: 'ready', records: [], unknownRecords: 0 })) {
   const journal = await seriesPublicationJournalFixtureV1();
@@ -46,7 +56,7 @@ async function setup(readSaved: SeriesReviewControllerDeps['readSaved'] = async 
     id, title: id, width: 32, height: 32, layerCount: 1, thumbnail: `blob:${id}`, addedAt: 1, source: { kind: 'snapshot', tileDocumentId: `tile-${id}`, fidelity: 'editable' } })) };
   const context: ProjectContextSnapshotV1 = { code: 'ready', projectId: project.id, projectRevision: 1, records: [], brief: null, paused: false,
     totals: { projectExamples: 0, projectEvents: 0, projectMetadataBytes: 0, totalImageBytes: 0, totalMetadataBytes: 0 } };
-  const controller = createSeriesReviewController({ runtime, projectId: project.id, exampleRefId: 'example-1', readProject: async () => project, readContext: async () => context, readSaved });
+  const controller = createSeriesReviewController({ runtime, projectId: project.id, exampleRefId: 'example-1', isAccountBoundBackup: () => false, readProject: async () => project, readContext: async () => context, readSaved });
   await controller.load();
   return { controller, runtime, update, project, context };
 }
@@ -79,7 +89,7 @@ describe('SeriesWorkspace public controls against a controlled runtime', () => {
     vi.spyOn(libraryDb, 'loadProjectsStrict').mockResolvedValue([input.project]);
     vi.spyOn(libraryDb, 'loadProjectStrict').mockResolvedValue(input.project);
     vi.spyOn(contextDb, 'loadProjectContextV1').mockResolvedValue(input.context);
-    const mounted = render(<SeriesWorkspaceMount runtime={input.runtime} onReturn={vi.fn()} />);
+    const mounted = renderWorkspaceMount(input.runtime);
     await screen.findByRole('option', { name: input.project.name });
     expect((screen.getByRole('combobox', { name: COPY.project }) as HTMLSelectElement).value).toBe('');
     expect((screen.getByRole('button', { name: COPY.openSeriesReview }) as HTMLButtonElement).disabled).toBe(true);
@@ -90,7 +100,7 @@ describe('SeriesWorkspace public controls against a controlled runtime', () => {
     expect(screen.getByRole('heading', { name: COPY.scope })).toBeTruthy();
     fireEvent.click(screen.getByRole('checkbox', { name: COPY.groupConfirm }));
     mounted.unmount();
-    render(<SeriesWorkspaceMount runtime={input.runtime} onReturn={vi.fn()} />);
+    renderWorkspaceMount(input.runtime);
     expect((screen.getByRole('checkbox', { name: COPY.groupConfirm }) as HTMLInputElement).checked).toBe(true);
     expect(input.runtime.prepare).not.toHaveBeenCalled(); expect(input.runtime.dispose).not.toHaveBeenCalled();
   });

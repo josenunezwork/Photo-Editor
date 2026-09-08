@@ -59,7 +59,11 @@ export function settleCreativeSeriesStoppedTargetV1(item: AutomationJobItem, ref
 }
 
 /** Suggests a new inspection scope only. No old recipe, acceptance, or grant is reused. */
-export async function classifyCreativeSeriesRemainingV1(snapshot: CreativeSeriesContinuationSnapshotV1, continuationId: string): Promise<CreativeSeriesRemainingResultV1> {
+export async function classifyCreativeSeriesRemainingV1(
+  snapshot: CreativeSeriesContinuationSnapshotV1,
+  continuationId: string,
+  accountBoundBackup: boolean,
+): Promise<CreativeSeriesRemainingResultV1> {
   const refuse = (reason: Extract<CreativeSeriesRemainingResultV1, { status: 'refused' }>['reason']): CreativeSeriesRemainingResultV1 => ({ status: 'refused', reason });
   try {
     const job = decodeAutomationJobRecord(snapshot.job);
@@ -75,7 +79,7 @@ export async function classifyCreativeSeriesRemainingV1(snapshot: CreativeSeries
       || scope.canaryDocumentRefId !== manifest.canaryRefId || scope.rehearsalDigest !== manifestDigest
       || scope.targetWitnesses.length !== acceptance.selectedCount || snapshot.items.length !== acceptance.selectedCount) return refuse('evidence-invalid');
     const project = snapshot.project; const assignment = snapshot.assignment;
-    if (!project || project.id !== manifest.projectId || project.sync?.enabled || !assignment || assignment.id !== manifest.assignmentId
+    if (!project || project.id !== manifest.projectId || accountBoundBackup || !assignment || assignment.id !== manifest.assignmentId
       || assignment.recordDigest !== manifest.assignmentDigest || assignment.lifecycle === 'closed' || assignment.scope.kind !== 'project' || assignment.scope.projectId !== manifest.projectId) return refuse('assignment-changed');
     const remaining: string[] = [];
     for (let ordinal = 0; ordinal < acceptance.selectedTargetIds.length; ordinal++) {
@@ -124,17 +128,18 @@ export async function classifyCreativeSeriesRemainingV1(snapshot: CreativeSeries
 export interface CreativeSeriesContinuationLoaderDepsV1 {
   readonly read: (jobId: string) => Promise<CreativeSeriesContinuationSnapshotV1>;
   readonly createId: () => string;
+  readonly isAccountBoundBackup: (projectId: string) => boolean;
 }
 /** A read-only, fresh-state loader for the explicit Jobs continuation panel. */
 export function createCreativeSeriesContinuationLoaderV1(jobId: string, deps: CreativeSeriesContinuationLoaderDepsV1) {
   return async (): Promise<CreativeSeriesContinuationInputV1 | null> => {
     try {
-      const id = deps.createId(); const snapshot = structuredClone(await deps.read(jobId)); const result = await classifyCreativeSeriesRemainingV1(snapshot, id);
+      const id = deps.createId(); const snapshot = structuredClone(await deps.read(jobId)); const result = await classifyCreativeSeriesRemainingV1(snapshot, id, snapshot.project !== null && deps.isAccountBoundBackup(snapshot.project.id));
       if (result.status !== 'ready') return null;
       const fingerprint = JSON.stringify(snapshot);
       return { sourceJobId: jobId, preparation: result.preparation, titles: new Map(snapshot.project!.documents.map(ref => [ref.id, ref.title])),
         isCurrent: async () => {
-          try { const next = structuredClone(await deps.read(jobId)); return JSON.stringify(next) === fingerprint && (await classifyCreativeSeriesRemainingV1(next, id)).status === 'ready'; }
+          try { const next = structuredClone(await deps.read(jobId)); return JSON.stringify(next) === fingerprint && (await classifyCreativeSeriesRemainingV1(next, id, next.project !== null && deps.isAccountBoundBackup(next.project.id))).status === 'ready'; }
           catch { return false; }
         },
       };
@@ -142,12 +147,16 @@ export function createCreativeSeriesContinuationLoaderV1(jobId: string, deps: Cr
   };
 }
 
-export async function loadCreativeSeriesRemainingV1(jobId: string): Promise<CreativeSeriesContinuationInputV1 | null> {
+export async function loadCreativeSeriesRemainingV1(
+  jobId: string,
+  isAccountBoundBackup: (projectId: string) => boolean,
+): Promise<CreativeSeriesContinuationInputV1 | null> {
   const [jobs, library, assignments, ids] = await Promise.all([
     import('./database'), import('@/lib/library/libraryDb'), import('@/lib/automation/agent/delegation/agentAssignmentStore'), import('@/model/Layer'),
   ]);
   return createCreativeSeriesContinuationLoaderV1(jobId, {
     createId: () => ids.createId('series-remaining'),
+    isAccountBoundBackup,
     read: async id => {
       const [loaded, listed] = await Promise.all([jobs.automationJobsDatabase.load(id), jobs.automationJobsDatabase.listItems(id)]);
       const scope = loaded.job?.plan.projectLookRollout;

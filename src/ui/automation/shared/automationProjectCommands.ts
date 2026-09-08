@@ -14,7 +14,7 @@
 
 import { projectRollup } from '@/lib/library/projectStats';
 import { snapshotBytesForRefs } from '@/lib/library/projectDocuments';
-import { useLibraryStore } from '@/state/libraryStore';
+import { projectSyncAuthorityProjection, useLibraryStore } from '@/state/libraryStore';
 import {
   AUTOMATION_PROJECT_COLOR_TAGS,
   isProjectColorTag,
@@ -55,7 +55,11 @@ function projectBusyLabel(projectId: string): string | undefined {
 function automationProjectSummary(
   project: Parameters<typeof toLibraryProjectSummary>[0],
 ): AutomationLibraryProjectSummary {
-  return toLibraryProjectSummary(project, projectBusyLabel(project.id));
+  return toLibraryProjectSummary(
+    project,
+    projectBusyLabel(project.id),
+    projectSyncAuthorityProjection(useLibraryStore.getState(), project.id) === 'enabled',
+  );
 }
 
 function requireProject(projectId: string, context: string): Parameters<typeof toLibraryProjectSummary>[0] {

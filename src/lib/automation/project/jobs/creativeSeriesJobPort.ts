@@ -132,6 +132,8 @@ export interface CreativeSeriesSubmissionDepsV1 {
   readonly readComposite: (tileId: string) => Promise<{ width: number; height: number; data: Uint8Array } | null>;
   readonly deleteSnapshot: (tileId: string) => Promise<void>;
   readonly now: () => number;
+  /** Current account's explicit Cloud-backup authority for a project. */
+  readonly isAccountBoundBackup: (projectId: string) => boolean;
 }
 
 /** Closed values go through CC4's sole mapper, then the existing checked compiler. */
@@ -169,7 +171,7 @@ export function createCreativeSeriesSubmissionCoreV1(registry: CreativeSeriesArt
       const acceptance = manifest && manifestDigest && canonical.parseCreativeSeriesAcceptanceV1(input.acceptance, manifest, manifestDigest);
       if (!intent || !manifest || !manifestDigest || !acceptance) return { status: 'refused' };
       const project = await deps.readProject(manifest.projectId);
-      if (!project || project.updatedAt !== manifest.projectUpdatedAt || project.sync?.enabled
+      if (!project || project.updatedAt !== manifest.projectUpdatedAt || deps.isAccountBoundBackup(manifest.projectId)
         || !await deps.assignmentCurrent(manifest.assignmentId, manifest.assignmentDigest, manifest.projectId)) return { status: 'refused' };
       const selected = manifest.targets.filter((target): target is Extract<CreativeSeriesTargetDecisionV1, { disposition: 'candidate' }> => target.disposition === 'candidate' && acceptance.selectedTargetIds.includes(target.documentRefId));
       const approved = new Map<string, { token: object; artifact: CreativeSeriesVerifiedArtifactV1 }>();
@@ -210,9 +212,9 @@ export function createCreativeSeriesSubmissionCoreV1(registry: CreativeSeriesArt
         revoke: () => { revoked = true; remaining.length = 0; interruptUnclaimed(); },
         async prepareTarget(plan, liveProject, items, refId, basePort) {
           const refuse = () => { execution.revoke(); return null; };
-          if (!active() || executingTarget || remaining[0] !== refId || JSON.stringify(plan) !== exactPlan || !allArtifactsLive() || !liveProject || liveProject.sync?.enabled
+          if (!active() || executingTarget || remaining[0] !== refId || JSON.stringify(plan) !== exactPlan || !allArtifactsLive() || !liveProject || deps.isAccountBoundBackup(manifest.projectId)
             || !await deps.assignmentCurrent(manifest.assignmentId, manifest.assignmentDigest, manifest.projectId)
-            || !plan.projectLookRollout || rollout.assertProjectLookRolloutCurrentV1(plan.projectLookRollout, liveProject, items).status !== 'current') return refuse();
+            || !plan.projectLookRollout || rollout.assertProjectLookRolloutCurrentV1(plan.projectLookRollout, liveProject, items, deps.isAccountBoundBackup(manifest.projectId)).status !== 'current') return refuse();
           // Reparse stored evidence at consumption as well; persisted strings
           // never bypass the canonical grammar, digest, or complete membership.
           const storedIntent = canonical.parseCreativeSeriesIntentV1(JSON.parse(plan.creativeSeries!.intentJson));

@@ -61,6 +61,7 @@ describe('classifyProjectLookTargetsV1', () => {
     canaryDocumentRefId: 'doc-canary',
     openDocumentRefIds: new Set<string>(),
     aggregateSnapshotBytes: 0,
+    accountBoundBackup: false,
   };
 
   it('admits snapshot-backed refs in exact project order and never the canary', () => {
@@ -107,12 +108,25 @@ describe('classifyProjectLookTargetsV1', () => {
     const result = classifyProjectLookTargetsV1({
       ...base,
       project: project([snapshotRef('doc-canary'), snapshotRef('doc-a')], {
-        sync: { enabled: true } as LibraryProject['sync'],
+        sync: { enabled: false } as LibraryProject['sync'],
       }),
+      accountBoundBackup: true,
     });
 
     expect(result.runnable).toEqual([]);
     expect(result.skipped.map((skip) => skip.reason)).toEqual(['cloud-backup']);
+  });
+
+  it('does not infer Cloud authority from legacy project sync metadata', () => {
+    const result = classifyProjectLookTargetsV1({
+      ...base,
+      project: project([snapshotRef('doc-canary'), snapshotRef('doc-a')], {
+        sync: { enabled: true } as LibraryProject['sync'],
+      }),
+      accountBoundBackup: false,
+    });
+
+    expect(result.runnable.map((target) => target.documentRefId)).toEqual(['doc-a']);
   });
 
   it('sums estimates so individually-passing targets cannot collectively overflow', () => {
@@ -253,25 +267,25 @@ describe('the project-update chain', () => {
       snapshotRef('doc-b'),
     ], { updatedAt: 1_100 });
 
-    expect(assertProjectLookRolloutCurrentV1(scope, live, [committedA])).toEqual({ status: 'current' });
+    expect(assertProjectLookRolloutCurrentV1(scope, live, [committedA], false)).toEqual({ status: 'current' });
   });
 
   it('revokes on an unrelated project mutation, a deleted target, a moved head, and a reorder', () => {
     const documents = [snapshotRef('doc-canary'), snapshotRef('doc-a'), snapshotRef('doc-b')];
 
-    expect(assertProjectLookRolloutCurrentV1(scope, project(documents, { updatedAt: 1_050 }), []))
+    expect(assertProjectLookRolloutCurrentV1(scope, project(documents, { updatedAt: 1_050 }), [], false))
       .toEqual({ status: 'revoked', reason: 'project-drifted' });
-    expect(assertProjectLookRolloutCurrentV1(scope, project([snapshotRef('doc-canary'), snapshotRef('doc-a')]), []))
+    expect(assertProjectLookRolloutCurrentV1(scope, project([snapshotRef('doc-canary'), snapshotRef('doc-a')]), [], false))
       .toEqual({ status: 'revoked', reason: 'target-missing' });
     expect(assertProjectLookRolloutCurrentV1(scope, project([
       snapshotRef('doc-canary'),
       snapshotRef('doc-a', { source: { kind: 'snapshot', tileDocumentId: 'library/somebody-else' } }),
       snapshotRef('doc-b'),
-    ]), [])).toEqual({ status: 'revoked', reason: 'head-moved' });
+    ]), [], false)).toEqual({ status: 'revoked', reason: 'head-moved' });
     expect(assertProjectLookRolloutCurrentV1(scope, project([
       snapshotRef('doc-b'), snapshotRef('doc-canary'), snapshotRef('doc-a'),
-    ]), [])).toEqual({ status: 'revoked', reason: 'target-reordered' });
-    expect(assertProjectLookRolloutCurrentV1(scope, null, []))
+    ]), [], false)).toEqual({ status: 'revoked', reason: 'target-reordered' });
+    expect(assertProjectLookRolloutCurrentV1(scope, null, [], false))
       .toEqual({ status: 'revoked', reason: 'project-missing' });
   });
 });
@@ -279,7 +293,7 @@ describe('the project-update chain', () => {
 describe('durable rehearsal correlation', () => {
   it('round-trips the exact digest and rejects invalid evidence instead of dropping it', async () => {
     const current = project([snapshotRef('canary'), snapshotRef('target')]);
-    const targets = classifyProjectLookTargetsV1({ project: current, canaryDocumentRefId: 'canary', openDocumentRefIds: new Set(), aggregateSnapshotBytes: 0 }).runnable;
+    const targets = classifyProjectLookTargetsV1({ project: current, canaryDocumentRefId: 'canary', openDocumentRefIds: new Set(), aggregateSnapshotBytes: 0, accountBoundBackup: false }).runnable;
     const base = { dedupeKey: 'rehearsal', assignmentId: 'assignment', assignmentRecordDigest: 'assignment-digest', project: current, canaryDocumentRefId: 'canary', executable: await executable(), targets, excluded: [] };
     const submission = buildProjectLookRolloutSubmissionV1({ ...base, rehearsalDigest: 'a'.repeat(64) });
     expect(decodeProjectLookRolloutPlanV1(submission.plan)?.scope.rehearsalDigest).toBe('a'.repeat(64));

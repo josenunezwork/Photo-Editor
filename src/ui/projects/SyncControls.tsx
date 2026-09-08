@@ -38,6 +38,7 @@ import {
  */
 
 const BACKEND_UNAVAILABLE = 'Cloud backup unavailable';
+const DELETE_RETRY_PREFIX = 'Cloud copy deletion failed:';
 
 /**
  * A disabled cloud action must remain discoverable to keyboard users. Native
@@ -140,6 +141,7 @@ export function ProjectCardSyncBadge({ project }: { project: LibraryProject }) {
 export function BrowserRefreshButton() {
   const hosted = useHostedAccess();
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   if (!hosted.enabled || !hosted.grant) {
     return null;
   }
@@ -151,13 +153,12 @@ export function BrowserRefreshButton() {
       return;
     }
     setBusy(true);
+    setError(null);
     void Promise.resolve(backend.refresh())
-      .catch(() => {
-        /* Errors surface through the store's sync meta; nothing to do here. */
-      })
+      .catch(() => setError('Cloud projects could not be refreshed.'))
       .finally(() => setBusy(false));
   };
-  return (
+  return (<>
     <Tooltip content={disabled ? disabledReason : 'Refresh cloud projects'}>
       {disabled ? (
         <DisabledCloudAction
@@ -179,7 +180,8 @@ export function BrowserRefreshButton() {
       </button>
       )}
     </Tooltip>
-  );
+    {error ? <span className="sr-only" role="alert">{error}</span> : null}
+  </>);
 }
 
 /**
@@ -199,12 +201,14 @@ export function RemoteProjectActions({
   const hosted = useHostedAccess();
   const busyLabel = useLibraryStore((state) => state.syncBusy[remoteId]);
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
   if (!hosted.enabled || !hosted.grant) {
     return null;
   }
   const backend = getProjectSyncBackend();
   const busy = Boolean(busyLabel);
   const disabled = !backend || busy;
+  const deleteDisabled = disabled || !backend?.canMutateCloud;
   const disabledReason = busy ? busyLabel ?? 'Cloud action in progress…' : BACKEND_UNAVAILABLE;
 
   const setDialog = (open: boolean) => {
@@ -216,17 +220,17 @@ export function RemoteProjectActions({
     if (!backend) {
       return;
     }
-    void Promise.resolve(backend.downloadRemoteProject(remoteId)).catch(() => {
-      /* Busy label + error surface through the store. */
-    });
+    setActionError(null);
+    void Promise.resolve(backend.downloadRemoteProject(remoteId))
+      .catch(() => setActionError('This cloud project could not be downloaded.'));
   };
   const confirmDelete = () => {
     if (!backend) {
       return;
     }
-    void Promise.resolve(backend.deleteRemoteProject(remoteId)).catch(() => {
-      /* Surfaced through the store. */
-    });
+    setActionError(null);
+    void Promise.resolve(backend.deleteRemoteProject(remoteId))
+      .catch(() => setActionError('This cloud project could not be deleted.'));
     setDialog(false);
   };
 
@@ -254,7 +258,7 @@ export function RemoteProjectActions({
           <Download aria-hidden="true" className="h-3 w-3" />
           {busy ? busyLabel : 'Download'}
         </button>}
-        {disabled ? (
+        {deleteDisabled ? (
           <Tooltip content={disabledReason}>
             <DisabledCloudAction
               ariaLabel={'Delete ' + remoteName + ' from cloud'}
@@ -274,6 +278,7 @@ export function RemoteProjectActions({
           <Trash2 aria-hidden="true" className="h-3 w-3" />
         </button>}
       </div>
+      {actionError ? <p className="mt-1 text-[11px] text-primary" role="alert">{actionError}</p> : null}
       <Dialog
         description={
           'Permanently delete the cloud backup of “' +
@@ -322,6 +327,7 @@ export function PlaceholderDownloadButton({
 }) {
   const hosted = useHostedAccess();
   const busyLabel = useLibraryStore((state) => state.syncBusy[projectId]);
+  const [error, setError] = useState<string | null>(null);
   if (!hosted.enabled || !hosted.grant) {
     return null;
   }
@@ -332,11 +338,11 @@ export function PlaceholderDownloadButton({
     if (!backend) {
       return;
     }
-    void Promise.resolve(backend.downloadRemoteDocument(projectId, documentId)).catch(() => {
-      /* Surfaced through the store. */
-    });
+    setError(null);
+    void Promise.resolve(backend.downloadRemoteDocument(projectId, documentId))
+      .catch(() => setError('This cloud document could not be downloaded.'));
   };
-  return (
+  return (<>
     <Tooltip content={disabled ? disabledReason : 'Download this document from the cloud'} side="top">
       {disabled ? (
         <DisabledCloudAction
@@ -356,7 +362,8 @@ export function PlaceholderDownloadButton({
         <Download aria-hidden="true" className="h-3 w-3" />
       </button>}
     </Tooltip>
-  );
+    {error ? <span className="sr-only" role="alert">{error}</span> : null}
+  </>);
 }
 
 /**
@@ -378,6 +385,10 @@ export function CloudBackupSection({
     state.syncAuthorityAccountId === hosted.userId
     && state.syncAuthorityByProjectId[project.id] === true
   ));
+  const accountBoundDisabled = useLibraryStore((state) => (
+    state.syncAuthorityAccountId === hosted.userId
+    && state.syncAuthorityByProjectId[project.id] === false
+  ));
   const updateProjectSyncMeta = useLibraryStore((state) => state.updateProjectSyncMeta);
   const [disableOpen, setDisableOpen] = useState(false);
   if (!hosted.enabled || !hosted.grant) {
@@ -390,8 +401,10 @@ export function CloudBackupSection({
   const state = syncStateForProject(project, busyLabel, authorityEnabled);
   const label = syncBadgeLabel(state, project, busyLabel);
   const handleCount = handleSourceDocCount(project);
-  const controlsDisabled = !backend || busy;
+  const writeControlsDisabled = !backend || busy || !backend.canMutateCloud;
+  const toggleDisabled = !backend || busy || (!enabled && !backend.canMutateCloud);
   const controlsDisabledReason = busy ? busyLabel ?? 'Cloud backup is in progress…' : BACKEND_UNAVAILABLE;
+  const deleteNeedsRetry = accountBoundDisabled && project.sync?.lastError?.startsWith(DELETE_RETRY_PREFIX) === true;
 
   const setDialog = (open: boolean) => {
     setDisableOpen(open);
@@ -399,7 +412,7 @@ export function CloudBackupSection({
   };
 
   const toggle = () => {
-    if (!backend || busy) {
+    if (!backend || busy || (!enabled && !backend.canMutateCloud)) {
       return;
     }
     if (enabled) {
@@ -448,7 +461,7 @@ export function CloudBackupSection({
           <label className="text-[12px] text-primary" htmlFor="cloud-backup-toggle">
             Back up this project to your account
           </label>
-          {controlsDisabled ? (
+          {toggleDisabled ? (
             <Tooltip content={controlsDisabledReason}>
               <DisabledCloudAction
                 ariaChecked={enabled}
@@ -486,7 +499,7 @@ export function CloudBackupSection({
         {enabled ? (
           <div className="mt-3 flex flex-wrap items-center gap-2" data-cloud-backup-status="true">
             <SyncBadge label={label} state={state} title={syncBadgeTitle(state, project, label)} />
-            {controlsDisabled ? (
+            {writeControlsDisabled ? (
               <Tooltip content={controlsDisabledReason}>
                 <DisabledCloudAction
                   ariaLabel={state === 'error' ? 'Retry cloud backup' : 'Back up now'}
@@ -519,10 +532,24 @@ export function CloudBackupSection({
             ) : null}
           </div>
         ) : (
-          <p className="mt-2 text-[11px] leading-4 text-muted">
-            Off — this project stays on this device only. Turn on backup to keep a copy in your account
-            and restore it on any device.
-          </p>
+          <div className="mt-2">
+            <p className="text-[11px] leading-4 text-muted">
+              {deleteNeedsRetry
+                ? 'Backup is off. The cloud copy still needs to be deleted.'
+                : 'Off — this project stays on this device only. Turn on backup to keep a copy in your account and restore it on any device.'}
+            </p>
+            {deleteNeedsRetry ? (
+              <button
+                className="focus-ring-danger mt-2 h-7 rounded border border-danger bg-danger-action px-2.5 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-danger-action-hover disabled:cursor-not-allowed disabled:opacity-40"
+                data-cloud-delete-retry="true"
+                disabled={writeControlsDisabled}
+                onClick={() => disableBackup(true)}
+                type="button"
+              >
+                Retry deleting cloud copy
+              </button>
+            ) : null}
+          </div>
         )}
 
         {enabled && handleCount > 0 ? (

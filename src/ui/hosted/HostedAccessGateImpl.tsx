@@ -33,7 +33,7 @@ import {
 import { hostedAccessConfig } from '@/lib/hosted/config';
 import { eraseLocalWorkspaceData } from '@/lib/hosted/localPrivacy';
 import { clearProjectSyncConsentsV1 } from '@/lib/library/libraryDb';
-import { getProjectSyncBackend } from '@/state/libraryStore';
+import { getProjectSyncBackend, useLibraryStore } from '@/state/libraryStore';
 import {
   billingReturnNotice,
   denialMessage,
@@ -189,8 +189,35 @@ export default function HostedAccessGateImpl({ children }: { children: ReactNode
 
   const currentIdentity = useCallback(() => identityFor(sessionEnvelopeRef.current), [identityFor]);
 
+  const revokeProjectSyncAuthority = useCallback(() => {
+    getProjectSyncBackend()?.invalidateForAuthChange();
+    useLibraryStore.getState().clearSyncAuthorityProjection();
+  }, []);
+
+  const isProjectSyncAuthorityCurrent = useCallback((expected: {
+    userId: string;
+    sessionGeneration: number;
+    leaseId: string;
+  }) => {
+    const identity = currentIdentity();
+    const current = gateStateRef.current;
+    return identity?.userId === expected.userId
+      && identity.generation === expected.sessionGeneration
+      && current.phase === 'granted'
+      && current.generation === expected.sessionGeneration
+      && current.userId === expected.userId
+      && current.grant.leaseId === expected.leaseId
+      && Date.parse(current.grant.expiresAt) > Date.now();
+  }, [currentIdentity]);
+
   const commitSession = useCallback((nextSession: Session | null) => {
     const previous = sessionEnvelopeRef.current;
+    if (previous.session && previous.session.user.id !== nextSession?.user.id) {
+      // Auth callbacks can arrive before React tears down the account-bound
+      // controller. Fence its owner synchronously before publishing the new
+      // identity so the old engine cannot start another request in that gap.
+      revokeProjectSyncAuthority();
+    }
     abortOperations();
     const generation = sessionGenerationRef.current + 1;
     sessionGenerationRef.current = generation;
@@ -215,7 +242,7 @@ export default function HostedAccessGateImpl({ children }: { children: ReactNode
       leaseRef.current = null;
       return { phase: 'checking' };
     });
-  }, [abortOperations]);
+  }, [abortOperations, revokeProjectSyncAuthority]);
 
   useEffect(() => {
     if (!client) return undefined;
@@ -254,12 +281,19 @@ export default function HostedAccessGateImpl({ children }: { children: ReactNode
     if (result.granted) {
       if (Date.parse(result.expiresAt) <= Date.now()) {
         leaseRef.current = null;
+        revokeProjectSyncAuthority();
         setGateState({
           phase: 'error',
           message: 'The admission service returned an already-expired lease. Reconnect to continue.',
           requestId: result.requestId,
         });
         return false;
+      }
+      const current = gateStateRef.current;
+      if (current.phase !== 'granted' || current.generation !== expected.generation
+        || current.userId !== expected.userId || current.grant.leaseId !== result.leaseId) {
+        revokeProjectSyncAuthority();
+        useLibraryStore.getState().beginSyncAuthorityProjection(expected.userId);
       }
       leaseRef.current = { leaseId: result.leaseId, token: expected.accessToken };
       setBillingError(null);
@@ -274,6 +308,7 @@ export default function HostedAccessGateImpl({ children }: { children: ReactNode
     }
 
     leaseRef.current = null;
+    revokeProjectSyncAuthority();
     if (isCapacityDenial(result)) {
       setGateState({ capacity: result, phase: 'capacity' });
     } else {
@@ -284,7 +319,7 @@ export default function HostedAccessGateImpl({ children }: { children: ReactNode
       });
     }
     return true;
-  }, [currentIdentity]);
+  }, [currentIdentity, revokeProjectSyncAuthority]);
 
   const claimAccess = useCallback(async (
     envelope: SessionEnvelope,
@@ -292,7 +327,10 @@ export default function HostedAccessGateImpl({ children }: { children: ReactNode
   ): Promise<HostedAccessGrant | HostedAccessDenialResponse | null> => {
     const expected = identityFor(envelope);
     if (!expected || !sessionIdentityMatches(currentIdentity(), expected)) return null;
-    if (!options.silent) setGateState({ phase: 'checking' });
+    if (!options.silent) {
+      revokeProjectSyncAuthority();
+      setGateState({ phase: 'checking' });
+    }
     const operation = beginOperation();
 
     try {
@@ -309,12 +347,13 @@ export default function HostedAccessGateImpl({ children }: { children: ReactNode
       if (options.silent && currentGate.phase === 'granted'
         && Date.parse(currentGate.grant.expiresAt) > Date.now()) return null;
       const detail = displayError(error);
+      revokeProjectSyncAuthority();
       setGateState({ phase: 'error', ...detail });
       return null;
     } finally {
       operation.finish();
     }
-  }, [applyClaimResult, beginOperation, config, currentIdentity, identityFor]);
+  }, [applyClaimResult, beginOperation, config, currentIdentity, identityFor, revokeProjectSyncAuthority]);
 
   const consumeBillingReturn = useCallback(() => {
     if (!billingReturnRef.current) return;
@@ -406,8 +445,11 @@ export default function HostedAccessGateImpl({ children }: { children: ReactNode
         }, { signal: operation.controller.signal });
         if ('granted' in result) applyClaimResult(result, expected);
       } catch (error) {
-        if (sessionIdentityMatches(currentIdentity(), expected) && Date.parse(grant.expiresAt) <= Date.now()) {
+        if (sessionIdentityMatches(currentIdentity(), expected)
+          && grantIsCurrent(gateStateRef.current.phase === 'granted' ? gateStateRef.current : null, expected)
+          && Date.parse(grant.expiresAt) <= Date.now()) {
           leaseRef.current = null;
+          revokeProjectSyncAuthority();
           const detail = displayError(error);
           setGateState({ phase: 'error', ...detail });
         }
@@ -421,6 +463,7 @@ export default function HostedAccessGateImpl({ children }: { children: ReactNode
       if (document.visibilityState !== 'visible') return;
       if (Date.parse(grant.expiresAt) <= Date.now()) {
         leaseRef.current = null;
+        revokeProjectSyncAuthority();
         setGateState({
           phase: 'error',
           message: 'Your hosted access lease expired while the app was inactive. Reconnect to continue.',
@@ -436,7 +479,7 @@ export default function HostedAccessGateImpl({ children }: { children: ReactNode
       window.clearInterval(interval);
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
-  }, [applyClaimResult, beginOperation, config, currentIdentity, gateState, identityFor, sessionEnvelope]);
+  }, [applyClaimResult, beginOperation, config, currentIdentity, gateState, identityFor, revokeProjectSyncAuthority, sessionEnvelope]);
 
   useEffect(() => {
     const identity = identityFor(sessionEnvelope);
@@ -445,21 +488,20 @@ export default function HostedAccessGateImpl({ children }: { children: ReactNode
     const expiresAtMs = Date.parse(expiresAt);
     const delayMs = Number.isFinite(expiresAtMs) ? Math.max(0, expiresAtMs - Date.now()) : 0;
     const expiryTimer = window.setTimeout(() => {
+      const current = gateStateRef.current;
+      if (current.phase !== 'granted' || current.generation !== identity.generation
+        || current.grant.leaseId !== leaseId || current.grant.expiresAt !== expiresAt) return;
       leaseRef.current = null;
-      setGateState((current) => {
-        if (current.phase !== 'granted' || current.generation !== identity.generation
-          || current.grant.leaseId !== leaseId
-          || current.grant.expiresAt !== expiresAt) return current;
-        return {
-          phase: 'error',
-          message: 'Your hosted access lease expired before it could be renewed. Reconnect to continue.',
-          requestId,
-        };
+      revokeProjectSyncAuthority();
+      setGateState({
+        phase: 'error',
+        message: 'Your hosted access lease expired before it could be renewed. Reconnect to continue.',
+        requestId,
       });
     }, delayMs);
 
     return () => window.clearTimeout(expiryTimer);
-  }, [gateState, identityFor, sessionEnvelope]);
+  }, [gateState, identityFor, revokeProjectSyncAuthority, sessionEnvelope]);
 
   const retryAccess = useCallback(async () => {
     if (sessionEnvelope.session) {
@@ -701,8 +743,14 @@ export default function HostedAccessGateImpl({ children }: { children: ReactNode
       >
         {workspaceActivated ? children : null}
       </div>
-      {currentGrant && userId && getSyncClient ? (
-        <ProjectSyncController getSyncClient={getSyncClient} userId={userId} />
+      {currentGrant && grantBinding && sessionIdentity && userId && getSyncClient ? (
+        <ProjectSyncController
+          getSyncClient={getSyncClient}
+          isAuthorityCurrent={isProjectSyncAuthorityCurrent}
+          leaseId={currentGrant.leaseId}
+          sessionGeneration={sessionIdentity.generation}
+          userId={userId}
+        />
       ) : null}
       {/*
         * The gate is mounted ABOVE `AppShell` (see `App.tsx`), and `AppShell` is

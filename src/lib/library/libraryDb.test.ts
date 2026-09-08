@@ -42,6 +42,8 @@ import {
   recentAssetId,
   readProjectIncarnationV1,
   readProjectSyncAuthorityV1,
+  reserveProjectSyncOperationV2,
+  clearProjectSyncOperationV2,
   restoreProjectDocumentVersion,
   saveProject,
   saveRecentAsset,
@@ -474,6 +476,68 @@ describe('libraryDb projects', () => {
       expect((await loadProject(projectA.id))?.notes).toBe('Keep A');
       expect((await loadProjectSyncAuthoritiesForAccountV1(accountB)).map((entry) => entry.status))
         .toEqual(['local-only', 'enabled']);
+    });
+
+    it('persists and reuses one exact v2 operation identity before remote I/O', async () => {
+      const project = makeProject();
+      await saveProject(project);
+      await beginProjectSyncConsentV1(accountA, project.id);
+      const authority = await readProjectSyncAuthorityV1(accountA, project.id);
+      expect(authority.status).toBe('enabled');
+      if (authority.status !== 'enabled') return;
+      const fingerprint = 'a'.repeat(64);
+
+      const first = await reserveProjectSyncOperationV2(
+        accountA, project.id, 'write', fingerprint, authority.fence,
+      );
+      const second = await reserveProjectSyncOperationV2(
+        accountA, project.id, 'write', fingerprint, authority.fence,
+      );
+
+      expect(first.status).toBe('ready');
+      expect(second).toEqual(first.status === 'ready'
+        ? { status: 'ready', operation: first.operation, reused: true }
+        : null);
+      if (first.status !== 'ready') return;
+      await expect(clearProjectSyncOperationV2(project.id, accountB, first.operation.operationId))
+        .resolves.toBe(false);
+      await expect(clearProjectSyncOperationV2(project.id, accountA, first.operation.operationId))
+        .resolves.toBe(true);
+    });
+
+    it('does not reuse a v2 operation across consent epochs or request fingerprints', async () => {
+      const project = makeProject();
+      await saveProject(project);
+      await beginProjectSyncConsentV1(accountA, project.id);
+      const firstAuthority = await readProjectSyncAuthorityV1(accountA, project.id);
+      expect(firstAuthority.status).toBe('enabled');
+      if (firstAuthority.status !== 'enabled') return;
+      const first = await reserveProjectSyncOperationV2(
+        accountA, project.id, 'write', 'a'.repeat(64), firstAuthority.fence,
+      );
+      expect(first.status).toBe('ready');
+
+      expect(await reserveProjectSyncOperationV2(
+        accountA, project.id, 'write', 'b'.repeat(64), firstAuthority.fence,
+      )).toMatchObject({ status: 'occupied' });
+      await beginProjectSyncConsentV1(accountA, project.id);
+      const rebound = await readProjectSyncAuthorityV1(accountA, project.id);
+      expect(rebound.status).toBe('enabled');
+      if (rebound.status !== 'enabled') return;
+      expect(await reserveProjectSyncOperationV2(
+        accountA, project.id, 'write', 'a'.repeat(64), rebound.fence,
+      )).toMatchObject({ status: 'occupied' });
+    });
+
+    it('admits remote-only delete identities without creating local consent', async () => {
+      const result = await reserveProjectSyncOperationV2(
+        accountA, 'remote-only', 'delete', 'c'.repeat(64), null,
+      );
+      expect(result).toMatchObject({
+        status: 'ready',
+        operation: { projectIncarnation: null, consentEpoch: null, kind: 'delete' },
+      });
+      await expect(readProjectSyncAuthorityV1(accountA, 'remote-only')).resolves.toEqual({ status: 'missing' });
     });
   });
 

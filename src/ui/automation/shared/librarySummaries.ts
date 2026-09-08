@@ -55,7 +55,11 @@ export type AutomationProjectSyncState = 'local' | 'syncing' | 'synced' | 'error
 export function deriveProjectSyncState(
   sync: LibraryProjectSyncMeta | undefined,
   busyLabel: string | undefined,
+  accountBoundBackup = false,
 ): AutomationProjectSyncState {
+  if (!accountBoundBackup) {
+    return 'local';
+  }
   if (busyLabel !== undefined && busyLabel.length > 0) {
     return 'syncing';
   }
@@ -68,7 +72,7 @@ export function deriveProjectSyncState(
   if (sync.replacedRemoteAt !== null) {
     return 'conflict';
   }
-  if (sync.enabled && sync.syncedAt !== null) {
+  if (sync.syncedAt !== null) {
     return 'synced';
   }
   return 'local';
@@ -136,6 +140,7 @@ export function toLibraryDocumentSummary(ref: LibraryDocumentRef): AutomationLib
 export function toLibraryProjectSummary(
   project: LibraryProject,
   busyLabel?: string,
+  accountBoundBackup = false,
 ): AutomationLibraryProjectSummary {
   return {
     id: project.id,
@@ -148,7 +153,7 @@ export function toLibraryProjectSummary(
     openCount: typeof project.openCount === 'number' && Number.isFinite(project.openCount) && project.openCount > 0
       ? project.openCount
       : 0,
-    syncState: deriveProjectSyncState(project.sync, busyLabel),
+    syncState: deriveProjectSyncState(project.sync, busyLabel, accountBoundBackup),
     documents: project.documents.map(toLibraryDocumentSummary),
   };
 }

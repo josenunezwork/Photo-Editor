@@ -214,7 +214,7 @@ import type { AutomationEditorStatus } from '@/lib/automation/recipe/status';
 import type { AutomationExecutionGate } from '@/lib/automation/recipe/executionGate';
 import type { Document as EditorDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
-import { useLibraryStore } from '@/state/libraryStore';
+import { projectSyncAuthorityProjection, useLibraryStore } from '@/state/libraryStore';
 import {
   publishEditorCoachKeylessSessionV1,
   useCanvasActions,
@@ -8795,9 +8795,8 @@ export function AgentRunWorkspace({
   const spatialGoal = agentGoalRequiresLocalRegionReview(goal);
   const selectedHandoffProject =
     libraryProjects.find((project) => project.id === handoffProjectId) ?? null;
-  const selectedProjectUsesCloudBackup = Boolean(
-    selectedHandoffProject?.sync?.enabled,
-  );
+  const selectedProjectUsesCloudBackup = selectedHandoffProject !== null
+    && projectSyncAuthorityProjection(useLibraryStore.getState(), selectedHandoffProject.id) === 'enabled';
   const localReviewReason = !currentDocument
     ? 'Open or create a document before starting Local Region Review.'
     : !actions

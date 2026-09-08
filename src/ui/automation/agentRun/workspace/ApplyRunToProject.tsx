@@ -20,7 +20,7 @@ import { assessProjectSnapshotCapacity } from '@/lib/library/projectDocuments';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
-import { useLibraryStore } from '@/state/libraryStore';
+import { projectSyncAuthorityProjection, useLibraryStore } from '@/state/libraryStore';
 import { getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import {
   AGENT_RUN_RECIPE_MINT_REFUSAL_COPY,
@@ -226,6 +226,7 @@ async function resolveProjectLookRolloutOfferV1(
   const capacity = await assessProjectSnapshotCapacity(document, 'editable');
   const classification = planModule.classifyProjectLookTargetsV1({
     project,
+    accountBoundBackup: projectSyncAuthorityProjection(useLibraryStore.getState(), project.id) !== 'local-only',
     canaryDocumentRefId: link.refId,
     openDocumentRefIds,
     aggregateSnapshotBytes: capacity.aggregateBytes ?? 0,

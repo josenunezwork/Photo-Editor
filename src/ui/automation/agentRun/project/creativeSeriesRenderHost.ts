@@ -11,6 +11,7 @@ import { buildCreativeSeriesDocumentV1 } from '@/lib/automation/agent/creative/c
 import type { CreativeDocumentBuildResultV1, CreativeSeriesDocumentInputV1 } from '@/lib/automation/agent/creative/creativeSessionTypes';
 import { createCreativeSeriesArtifactRegistryV1, type CreativeSeriesArtifactRegistryV1, type CreativeSeriesRenderPortV1, type CreativeSeriesRenderRequestV1, type CreativeSeriesRenderResultV1 } from '@/lib/automation/project/jobs/creativeSeriesJobPort';
 import { projectSeriesRehearsalSampleV1 } from './projectSeriesRehearsalAdapter';
+import { projectSyncAuthorityProjection, useLibraryStore } from '@/state/libraryStore';
 
 interface SeriesPixels { readonly width: number; readonly height: number; readonly data: Uint8Array }
 interface SeriesCompositor {
@@ -150,6 +151,9 @@ export function createCreativeSeriesSubmissionHostV1(registry: CreativeSeriesArt
     ownsTransient = () => !!origin && controller.isCreativeSeriesOwnedTransientV1({ runId: origin.runId, sourceDocument: origin.sourceDocument, currentDocument: editor.useEditorStore.getState().document });
     core = jobs.createCreativeSeriesSubmissionCoreV1(registry, {
       readProject: loadProjectStrict,
+      isAccountBoundBackup: (projectId) => (
+        projectSyncAuthorityProjection(useLibraryStore.getState(), projectId) !== 'local-only'
+      ),
       assignmentCurrent: async (id, digest, projectId) => {
         const result = await assignments.listAgentAssignmentsV1();
         return result.status === 'ready' && result.assignments.some(value => value.id === id && value.recordDigest === digest && value.lifecycle !== 'closed' && value.scope.kind === 'project' && value.scope.projectId === projectId);

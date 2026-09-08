@@ -305,6 +305,40 @@ export interface ProjectSyncFenceV1 {
   readonly expectedSync: LibraryProjectSyncMeta | undefined;
 }
 
+/**
+ * Durable caller-owned identity for one v2 RPC operation. This record carries
+ * no upload authority by itself: write reservations are admitted only while the
+ * complete consent fence is current, and every remote call rechecks that fence.
+ */
+export interface ProjectSyncOperationV2 {
+  readonly id: readonly ['project-sync-operation-v2', string];
+  readonly version: 'project-sync-operation-v2';
+  readonly projectIncarnation: string | null;
+  readonly boundUserId: string;
+  readonly consentEpoch: string | null;
+  readonly operationId: string;
+  readonly kind: 'write' | 'delete';
+  readonly requestFingerprint: string;
+}
+
+/** Exact disabled-consent binding created by an explicit disable-and-delete action. */
+export interface ProjectSyncDeleteFenceV2 {
+  readonly mode: 'disabled-delete';
+  readonly projectId: string;
+  readonly projectIncarnation: string;
+  readonly boundUserId: string;
+  readonly consentEpoch: string;
+  readonly projectUpdatedAt: number;
+  readonly expectedSync: LibraryProjectSyncMeta | undefined;
+}
+
+export type ProjectSyncOperationReservationV2 =
+  | { readonly status: 'ready'; readonly operation: ProjectSyncOperationV2; readonly reused: boolean }
+  | { readonly status: 'occupied'; readonly operation: ProjectSyncOperationV2 }
+  | { readonly status: 'conflict'; readonly reason:
+      'disabled' | 'account-mismatch' | 'incarnation-mismatch' | 'project-changed' | 'sync-changed' | 'malformed-consent' }
+  | { readonly status: 'missing' };
+
 export type ProjectSyncAuthorityStateV1 =
   | { readonly status: 'enabled'; readonly project: LibraryProject; readonly fence: ProjectSyncFenceV1 }
   | { readonly status: 'local-only'; readonly project: LibraryProject; readonly reason:
@@ -1645,12 +1679,18 @@ export async function deleteProject(id: string): Promise<void> {
 
 const projectIncarnationKey = (id: string) => ['project-incarnation-v1', id];
 const projectSyncConsentKeyV1 = (id: string) => ['project-sync-consent-v1', id];
+const projectSyncOperationKeyV2 = (id: string) => ['project-sync-operation-v2', id];
 const seriesCleanupKey = (operationId: string) => ['series-cleanup-v1', operationId];
 
 const UUID_V1 = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const PROJECT_SYNC_CONSENT_KEYS_V1 = [
   'id', 'version', 'projectIncarnation', 'boundUserId', 'consentEpoch', 'enabled',
 ] as const;
+const PROJECT_SYNC_OPERATION_KEYS_V2 = [
+  'id', 'version', 'projectIncarnation', 'boundUserId', 'consentEpoch', 'operationId', 'kind',
+  'requestFingerprint',
+] as const;
+const SHA256_V1 = /^[0-9a-f]{64}$/;
 
 function isProjectSyncConsentKeyV1(value: unknown, projectId?: string): boolean {
   return Array.isArray(value) && value.length === 2 && value[0] === 'project-sync-consent-v1'
@@ -1677,6 +1717,38 @@ function parseProjectSyncConsentV1(value: unknown, projectId?: string): ProjectS
 
 function rawProjectSyncConsentV1(rows: ProjectRows, projectId: string): unknown {
   return rows.values.find((value) => isRecord(value) && isProjectSyncConsentKeyV1(value.id, projectId));
+}
+
+function isProjectSyncOperationKeyV2(value: unknown, projectId?: string): boolean {
+  return Array.isArray(value) && value.length === 2 && value[0] === 'project-sync-operation-v2'
+    && typeof value[1] === 'string' && (projectId === undefined || value[1] === projectId);
+}
+
+function parseProjectSyncOperationV2(value: unknown, projectId?: string): ProjectSyncOperationV2 | null {
+  if (!isRecord(value) || !isProjectSyncOperationKeyV2(value.id, projectId)) return null;
+  const keys = Object.keys(value).sort();
+  if (keys.length !== PROJECT_SYNC_OPERATION_KEYS_V2.length
+    || !PROJECT_SYNC_OPERATION_KEYS_V2.every((key) => keys.includes(key))) return null;
+  if (!PROJECT_SYNC_OPERATION_KEYS_V2.every((key) => {
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+    return descriptor !== undefined && 'value' in descriptor;
+  })) return null;
+  if (value.version !== 'project-sync-operation-v2'
+    || (value.projectIncarnation !== null
+      && (typeof value.projectIncarnation !== 'string' || !UUID_V1.test(value.projectIncarnation)))
+    || typeof value.boundUserId !== 'string' || !UUID_V1.test(value.boundUserId)
+    || (value.consentEpoch !== null
+      && (typeof value.consentEpoch !== 'string' || !UUID_V1.test(value.consentEpoch)))
+    || typeof value.operationId !== 'string' || !UUID_V1.test(value.operationId)
+    || (value.kind !== 'write' && value.kind !== 'delete')
+    || typeof value.requestFingerprint !== 'string' || !SHA256_V1.test(value.requestFingerprint)) return null;
+  if ((value.kind === 'write' && (value.projectIncarnation === null || value.consentEpoch === null))
+    || utf8ByteLength(JSON.stringify(value)) > 1024) return null;
+  return value as unknown as ProjectSyncOperationV2;
+}
+
+function rawProjectSyncOperationV2(rows: ProjectRows, projectId: string): unknown {
+  return rows.values.find((value) => isRecord(value) && isProjectSyncOperationKeyV2(value.id, projectId));
 }
 
 function tolerantProjectIncarnationV1(rows: ProjectRows, id: string): string | null {
@@ -1707,12 +1779,12 @@ function authorityFromRowsV1(
   if (raw === undefined) return { status: 'local-only', project, reason: 'missing-consent' };
   const consent = parseProjectSyncConsentV1(raw, projectId);
   if (!consent) return { status: 'local-only', project, reason: 'malformed-consent' };
-  if (!consent.enabled) return { status: 'local-only', project, reason: 'disabled' };
   if (consent.boundUserId !== accountId) return { status: 'local-only', project, reason: 'account-mismatch' };
   const incarnation = tolerantProjectIncarnationV1(rows, projectId);
   if (incarnation === null || incarnation !== consent.projectIncarnation) {
     return { status: 'local-only', project, reason: 'incarnation-mismatch' };
   }
+  if (!consent.enabled) return { status: 'local-only', project, reason: 'disabled' };
   return {
     status: 'enabled',
     project,
@@ -1778,6 +1850,28 @@ export async function readProjectSyncAuthorityV1(
   return transactProjectRows((rows) => authorityFromRowsV1(rows, accountId, projectId));
 }
 
+export async function readProjectSyncDeleteFenceV2(
+  accountId: string,
+  projectId: string,
+): Promise<ProjectSyncDeleteFenceV2 | null> {
+  return transactProjectRows((rows) => {
+    const authority = authorityFromRowsV1(rows, accountId, projectId);
+    if (authority.status !== 'local-only' || authority.reason !== 'disabled') return null;
+    const consent = parseProjectSyncConsentV1(rawProjectSyncConsentV1(rows, projectId), projectId);
+    const incarnation = tolerantProjectIncarnationV1(rows, projectId);
+    if (!consent || incarnation !== consent.projectIncarnation) return null;
+    return {
+      mode: 'disabled-delete',
+      projectId,
+      projectIncarnation: consent.projectIncarnation,
+      boundUserId: consent.boundUserId,
+      consentEpoch: consent.consentEpoch,
+      projectUpdatedAt: authority.project.updatedAt,
+      expectedSync: authority.project.sync,
+    };
+  });
+}
+
 export async function loadProjectSyncAuthoritiesForAccountV1(
   accountId: string,
 ): Promise<readonly ProjectSyncAuthorityStateV1[]> {
@@ -1818,6 +1912,107 @@ export async function beginProjectSyncConsentV1(
   });
 }
 
+/**
+ * Reserves or reuses a durable v2 operation id before its first RPC. A write
+ * must present the exact current consent fence. A remote-only delete passes no
+ * fence and is admitted only when there is no local project with the same id;
+ * its explicit delete action remains its authority boundary.
+ */
+export async function reserveProjectSyncOperationV2(
+  accountId: string,
+  projectId: string,
+  kind: 'write' | 'delete',
+  requestFingerprint: string,
+  fence: ProjectSyncFenceV1 | ProjectSyncDeleteFenceV2 | null,
+): Promise<ProjectSyncOperationReservationV2> {
+  if (!UUID_V1.test(accountId) || !SHA256_V1.test(requestFingerprint)) {
+    throw new Error('The Cloud backup operation identity is malformed.');
+  }
+  if (kind === 'write' && (fence === null || 'mode' in fence)) {
+    throw new Error('A Cloud backup write requires an exact consent fence.');
+  }
+  if (fence !== null && (fence.projectId !== projectId || fence.boundUserId !== accountId)) {
+    throw new Error('The Cloud backup operation fence does not match its owner.');
+  }
+  return transactProjectRows((rows, store) => {
+    if (fence !== null && !('mode' in fence)) {
+      const conflict = conflictForFenceV1(rows, fence);
+      if (conflict) {
+        if (conflict.status === 'missing') return { status: 'missing' };
+        if (conflict.status === 'conflict') return { status: 'conflict', reason: conflict.reason };
+        throw new Error('The Cloud backup consent fence returned an invalid result.');
+      }
+    } else if (fence !== null) {
+      const project = rows.projects.find((candidate) => candidate.id === projectId);
+      if (!project) return { status: 'missing' };
+      const consent = parseProjectSyncConsentV1(rawProjectSyncConsentV1(rows, projectId), projectId);
+      const incarnation = tolerantProjectIncarnationV1(rows, projectId);
+      if (!consent || consent.enabled || consent.boundUserId !== fence.boundUserId
+        || consent.projectIncarnation !== fence.projectIncarnation
+        || consent.consentEpoch !== fence.consentEpoch || incarnation !== fence.projectIncarnation
+        || project.updatedAt !== fence.projectUpdatedAt
+        || !sameProjectSyncMetaV1(project.sync, fence.expectedSync)) {
+        return { status: 'conflict', reason: !consent ? 'malformed-consent' : 'disabled' };
+      }
+    } else if (rows.projects.some((project) => project.id === projectId)) {
+      return { status: 'conflict', reason: 'disabled' };
+    }
+    const raw = rawProjectSyncOperationV2(rows, projectId);
+    const existing = parseProjectSyncOperationV2(raw, projectId);
+    const projectIncarnation = fence?.projectIncarnation ?? null;
+    const consentEpoch = fence?.consentEpoch ?? null;
+    if (existing
+      && existing.boundUserId === accountId
+      && existing.projectIncarnation === projectIncarnation
+      && existing.consentEpoch === consentEpoch
+      && existing.kind === kind
+      && existing.requestFingerprint === requestFingerprint) {
+      return { status: 'ready', operation: existing, reused: true };
+    }
+    if (existing) return { status: 'occupied', operation: existing };
+    const operation: ProjectSyncOperationV2 = {
+      id: projectSyncOperationKeyV2(projectId) as ['project-sync-operation-v2', string],
+      version: 'project-sync-operation-v2',
+      projectIncarnation,
+      boundUserId: accountId,
+      consentEpoch,
+      operationId: crypto.randomUUID(),
+      kind,
+      requestFingerprint,
+    };
+    store.put(operation);
+    return { status: 'ready', operation, reused: false };
+  });
+}
+
+/** Removes only the exact durable operation identity observed by the caller. */
+export async function clearProjectSyncOperationV2(
+  projectId: string,
+  accountId: string,
+  operationId: string,
+): Promise<boolean> {
+  if (!UUID_V1.test(accountId) || !UUID_V1.test(operationId)) return false;
+  return transactProjectRows((rows, store) => {
+    const operation = parseProjectSyncOperationV2(rawProjectSyncOperationV2(rows, projectId), projectId);
+    if (!operation || operation.operationId !== operationId) return false;
+    const current = authorityFromRowsV1(rows, accountId, projectId);
+    if (operation.boundUserId !== accountId && current.status !== 'enabled') return false;
+    store.delete(projectSyncOperationKeyV2(projectId));
+    return true;
+  });
+}
+
+/** Reads only the current account's exact durable v2 operation identity. */
+export async function readProjectSyncOperationV2(
+  accountId: string,
+  projectId: string,
+): Promise<ProjectSyncOperationV2 | null> {
+  return transactProjectRows((rows) => {
+    const operation = parseProjectSyncOperationV2(rawProjectSyncOperationV2(rows, projectId), projectId);
+    return operation?.boundUserId === accountId ? operation : null;
+  });
+}
+
 export async function disableProjectSyncConsentV1(
   fence: ProjectSyncFenceV1,
   nextSync: LibraryProjectSyncMeta,
@@ -1839,6 +2034,39 @@ export async function disableProjectSyncConsentV1(
     store.put(authority);
     store.put(next);
     return { status: 'changed', project: next, authority };
+  });
+}
+
+/** Publishes delete progress only under the exact disabled-consent postimage. */
+export async function commitDisabledProjectSyncMetaIfCurrentV2(
+  fence: ProjectSyncDeleteFenceV2,
+  nextSync: LibraryProjectSyncMeta,
+): Promise<ProjectSyncMutationResultV1> {
+  return transactProjectRows((rows, store) => {
+    const project = rows.projects.find((candidate) => candidate.id === fence.projectId);
+    if (!project) return { status: 'missing' };
+    const consent = parseProjectSyncConsentV1(rawProjectSyncConsentV1(rows, fence.projectId), fence.projectId);
+    const incarnation = tolerantProjectIncarnationV1(rows, fence.projectId);
+    if (!consent) return { status: 'conflict', project, reason: 'malformed-consent' };
+    if (consent.enabled || consent.boundUserId !== fence.boundUserId
+      || consent.projectIncarnation !== fence.projectIncarnation
+      || consent.consentEpoch !== fence.consentEpoch || incarnation !== fence.projectIncarnation) {
+      return { status: 'conflict', project, reason: consent.boundUserId !== fence.boundUserId
+        ? 'account-mismatch' : 'disabled' };
+    }
+    if (project.updatedAt !== fence.projectUpdatedAt) {
+      return { status: 'conflict', project, reason: 'project-changed' };
+    }
+    if (!sameProjectSyncMetaV1(project.sync, fence.expectedSync)) {
+      return { status: 'conflict', project, reason: 'sync-changed' };
+    }
+    const next = { ...project, sync: nextSync };
+    assertProjectStorable(next);
+    if (sameProjectSyncMetaV1(project.sync, nextSync)) {
+      return { status: 'no-op', project, authority: consent };
+    }
+    store.put(next);
+    return { status: 'changed', project: next, authority: consent };
   });
 }
 
@@ -1905,6 +2133,7 @@ export async function installRemoteProjectLocalOnlyV1(
     store.put(localOnly);
     store.put({ id: projectIncarnationKey(project.id), incarnation: crypto.randomUUID() });
     store.delete(projectSyncConsentKeyV1(project.id));
+    store.delete(projectSyncOperationKeyV2(project.id));
     cancelMaintenanceForReferences(store, afterIds);
     return { status: 'changed', project: localOnly, authority: null };
   }));
@@ -1926,6 +2155,12 @@ export async function clearProjectSyncConsentsV1(accountId?: string): Promise<{
       } else {
         retained.set(projectId, consent);
       }
+    }
+    for (const value of rows.values) {
+      if (!isRecord(value) || !isProjectSyncOperationKeyV2(value.id)) continue;
+      const key = value.id as ['project-sync-operation-v2', string];
+      const operation = parseProjectSyncOperationV2(value, key[1]);
+      if (!operation || accountId === undefined || operation.boundUserId === accountId) store.delete(key);
     }
     const changedProjects: LibraryProject[] = [];
     for (const project of rows.projects) {
@@ -1992,7 +2227,8 @@ async function loadLibraryMaintenance(): Promise<LibraryMaintenance> {
     readRows: () => runStore<unknown[]>(PROJECTS_STORE, 'readonly', store => store.getAll()),
     deleteCleanupMarker: async operationId => { await runStore(PROJECTS_STORE, 'readwrite', store => store.delete(seriesCleanupKey(operationId))); },
     projectIncarnation, readProjectIncarnation: readProjectIncarnationV1, projectIncarnationKey,
-    projectSyncConsentKey: projectSyncConsentKeyV1, seriesCleanupKey,
+    projectSyncConsentKey: projectSyncConsentKeyV1, projectSyncOperationKey: projectSyncOperationKeyV2,
+    seriesCleanupKey,
     jsonBytes: creativeContinuityJsonBytes, journalDroppedTiles,
     pendingError: (project, operationId, cause) => new ProjectDeletionCleanupPendingError(project, operationId, cause),
   });

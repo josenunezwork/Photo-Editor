@@ -28,12 +28,16 @@
  *   structurally cannot leak them.
  */
 
-import { remoteRowFromProject } from '@/lib/hosted/projectSync';
+import { MAX_PROJECT_ARCHIVE_BYTES, projectArchiveSha256, remoteRowFromProject } from '@/lib/hosted/projectSync';
 import type {
   ProjectColorTag,
   ProjectSyncApi,
+  DeleteProjectBackupV2,
+  ProjectBackupFenceV2,
+  PreparedUploadV2,
   RemoteDocumentMeta,
   RemoteProjectRow,
+  RemoteProjectWriteV2,
   SyncableProject,
   SyncableProjectDocument,
   SyncableProjectDocumentSource,
@@ -52,8 +56,11 @@ import type {
 import type {
   ProjectMutationResult,
   ProjectSyncAuthorityStateV1,
+  ProjectSyncDeleteFenceV2,
   ProjectSyncFenceV1,
   ProjectSyncMutationResultV1,
+  ProjectSyncOperationV2,
+  ProjectSyncOperationReservationV2,
 } from '@/lib/library/libraryDb';
 import type { ProjectSyncBackend, RemoteProjectSummary } from '@/state/libraryStore';
 
@@ -78,6 +85,11 @@ export interface SyncEngineStore {
   disableConsent(fence: ProjectSyncFenceV1, sync: LibraryProjectSyncMeta): Promise<ProjectSyncMutationResultV1>;
   /** Publishes sync metadata only when the exact durable fence remains current. */
   commitSyncMeta(fence: ProjectSyncFenceV1, sync: LibraryProjectSyncMeta): Promise<ProjectSyncMutationResultV1>;
+  /** Publishes delete status only under the exact disabled-consent postimage. */
+  commitDisabledSyncMeta(
+    fence: ProjectSyncDeleteFenceV2,
+    sync: LibraryProjectSyncMeta,
+  ): Promise<ProjectSyncMutationResultV1>;
   /** Adopts a remote row from the fresh durable project preimage under the fence. */
   adoptRemote(
     fence: ProjectSyncFenceV1,
@@ -87,6 +99,19 @@ export interface SyncEngineStore {
   installRemoteLocalOnly(project: LibraryProject): Promise<ProjectSyncMutationResultV1>;
   /** Returns the current project incarnation, creating it for a legacy project. */
   readProjectIncarnation(projectId: string): Promise<string | null>;
+  /** Reads the exact same-account disabled binding used to retry a requested delete. */
+  readDisabledDeleteFence(projectId: string): Promise<ProjectSyncDeleteFenceV2 | null>;
+  /** Reads the current account's durable operation for delete-cleanup recovery. */
+  readOperation(projectId: string): Promise<ProjectSyncOperationV2 | null>;
+  /** Persists a caller-owned v2 operation id before its first remote request. */
+  reserveOperation(
+    projectId: string,
+    kind: 'write' | 'delete',
+    requestFingerprint: string,
+    fence: ProjectSyncFenceV1 | ProjectSyncDeleteFenceV2 | null,
+  ): Promise<ProjectSyncOperationReservationV2>;
+  /** Clears only the exact completed/superseded local operation record. */
+  clearOperation(projectId: string, operationId: string): Promise<boolean>;
   /** Deletes only the exact project incarnation and its local consent row. */
   deleteLocalProject(projectId: string, expectedIncarnation: string): Promise<void>;
   /** Mirrors one durable authority read into the account-bound UI projection. */
@@ -292,6 +317,14 @@ function applyColorTag(project: LibraryProject, colorTag: ProjectColorTag | null
   }
 }
 
+function sameRemoteDocumentMetadata(left: RemoteDocumentMeta, right: RemoteDocumentMeta): boolean {
+  return left.id === right.id && left.title === right.title
+    && left.width === right.width && left.height === right.height
+    && left.layerCount === right.layerCount && left.addedAt === right.addedAt
+    && left.kind === right.kind && left.thumbnail === right.thumbnail
+    && left.rating === right.rating && left.flag === right.flag;
+}
+
 // ---------------------------------------------------------------------------
 // Engine
 // ---------------------------------------------------------------------------
@@ -308,6 +341,7 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
     pendingRefresh: RemoteProjectRow | null | undefined;
     runner: Promise<void> | null;
     busyToken: symbol | null;
+    remoteFence: ProjectBackupFenceV2 | null;
   }
 
   const owners = new Map<string, ProjectOperationOwner>();
@@ -325,6 +359,7 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
         pendingRefresh: undefined,
         runner: null,
         busyToken: null,
+        remoteFence: null,
       };
       owners.set(projectId, owner);
     }
@@ -364,6 +399,80 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
     return authority.status === 'enabled' && sameFence(authority.fence, fence);
   }
 
+  async function requestFingerprint(value: unknown): Promise<string> {
+    return projectArchiveSha256(new TextEncoder().encode(JSON.stringify(value)));
+  }
+
+  async function resumePendingCleanup(): Promise<void> {
+    const mutations = api.mutations;
+    if (!mutations || !active) return;
+    const batches = await mutations.listCleanup();
+    if (!active) return;
+    for (const batch of batches) {
+      if (!active) return;
+      if (batch.paths.length > 0) await mutations.removeCleanupObjects(batch.paths);
+      if (!active) return;
+      await mutations.completeCleanup(batch.operationId);
+    }
+  }
+
+  async function finishCleanup(
+    operationId: string,
+    paths: readonly string[],
+    owner: ProjectOperationOwner,
+    generation: number,
+  ): Promise<boolean> {
+    const mutations = api.mutations;
+    if (!mutations || !ownerIsCurrent(owner, generation)) return false;
+    if (paths.length > 0) await mutations.removeCleanupObjects(paths);
+    if (!ownerIsCurrent(owner, generation)) return false;
+    return await mutations.completeCleanup(operationId) !== 'pending';
+  }
+
+  async function reserveOperation(
+    projectId: string,
+    kind: 'write' | 'delete',
+    fingerprint: string,
+    fence: ProjectSyncFenceV1 | ProjectSyncDeleteFenceV2 | null,
+    owner: ProjectOperationOwner,
+    generation: number,
+  ): Promise<string> {
+    const mutations = api.mutations;
+    if (!mutations) throw new Error('Cloud backup writes require the v2 server protocol.');
+    for (;;) {
+      if (!ownerIsCurrent(owner, generation)) throw new Error('Cloud backup authority changed.');
+      if (fence && !('mode' in fence) && !await mayWriteRemote(owner, generation, fence)) {
+        throw new Error('Cloud backup authority changed.');
+      }
+      const result = await store.reserveOperation(projectId, kind, fingerprint, fence);
+      if (!ownerIsCurrent(owner, generation)) throw new Error('Cloud backup authority changed.');
+      if (result.status === 'ready') return result.operation.operationId;
+      if (result.status === 'missing' || result.status === 'conflict') {
+        throw new Error('Cloud backup authority changed.');
+      }
+      const prior = result.operation;
+      if (prior.boundUserId === accountId) {
+        if (prior.kind === 'write') {
+          const cleanup = await mutations.abandonWrite(prior.operationId);
+          if (!ownerIsCurrent(owner, generation)) throw new Error('Cloud backup authority changed.');
+          if (cleanup.outcome !== 'operation_mismatch'
+            && !await finishCleanup(cleanup.operationId, cleanup.paths, owner, generation)) {
+            throw new Error('Cloud backup cleanup is still pending.');
+          }
+        } else {
+          const batches = await mutations.listCleanup();
+          if (!ownerIsCurrent(owner, generation)) throw new Error('Cloud backup authority changed.');
+          const cleanup = batches.find((batch) => batch.operationId === prior.operationId);
+          if (cleanup && !await finishCleanup(cleanup.operationId, cleanup.paths, owner, generation)) {
+            throw new Error('Cloud backup cleanup is still pending.');
+          }
+        }
+      }
+      if (!ownerIsCurrent(owner, generation)) throw new Error('Cloud backup authority changed.');
+      await store.clearOperation(projectId, prior.operationId);
+    }
+  }
+
   function clearTimer(projectId: string): void {
     const timer = debounceTimers.get(projectId);
     if (timer) clearTimeout(timer);
@@ -375,6 +484,7 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
     owner.generation += 1;
     owner.pendingBackup = false;
     owner.pendingRefresh = undefined;
+    owner.remoteFence = null;
     clearTimer(projectId);
     owner.busyToken = null;
     store.setSyncBusy(projectId, null);
@@ -418,9 +528,13 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
   async function pullRemote(
     fence: ProjectSyncFenceV1,
     row: RemoteProjectRow,
+    owner: ProjectOperationOwner,
+    generation: number,
   ): Promise<ProjectSyncMutationResultV1> {
-    const result = await store.adoptRemote(fence, (fresh) => buildRemoteProject(fresh, row));
-    store.publishMutation(result);
+    const result = await store.adoptRemote(fence, (fresh) => (
+      ownerIsCurrent(owner, generation) ? buildRemoteProject(fresh, row) : fresh
+    ));
+    if (ownerIsCurrent(owner, generation)) store.publishMutation(result);
     return result;
   }
 
@@ -430,10 +544,11 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
    * the download or reconstruction fails so the document is not silently lost.
    */
   async function materializeArchivedDoc(
-    projectId: string,
+    _projectId: string,
     doc: RemoteDocumentMeta,
   ): Promise<LibraryDocumentRef> {
-    const bytes = await api.downloadDocumentArchive(projectId, doc.id);
+    if (!doc.archive) throw new Error('The cloud document has no downloadable archive reference.');
+    const bytes = await api.downloadDocumentArchive(doc.archive);
     const snapshot = await codec.syncArchiveToSnapshot(bytes);
     const saved = await snapshots.saveProjectDocumentSnapshotDetailed({
       document: snapshot.document,
@@ -470,82 +585,186 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
     owner: ProjectOperationOwner,
     generation: number,
     fence: ProjectSyncFenceV1,
-  ): Promise<{ rev: number; tooLarge: number; noOp: boolean }> {
-    const priorArchived = new Map<string, boolean>();
-    for (const doc of remote?.documents ?? []) {
-      priorArchived.set(doc.id, doc.archived);
-    }
-
+  ): Promise<{
+    rev: number;
+    noOp: boolean;
+    conflictFence?: ProjectBackupFenceV2;
+    retryOperation?: true;
+  }> {
+    const mutations = api.mutations;
+    if (!mutations) throw new Error('Cloud backup writes require the v2 server protocol.');
+    const priorDocuments = new Map((remote?.documents ?? []).map((document) => [document.id, document] as const));
     const snapshotDocs = local.documents.filter((ref) => ref.source.kind === 'snapshot');
-    const toUpload = snapshotDocs.filter((ref) => !priorArchived.get(ref.id));
-
-    const localIds = new Set(local.documents.map((ref) => ref.id));
-    const removedObjectIds = [...priorArchived.entries()]
-      .filter(([id, archived]) => archived && !localIds.has(id))
-      .map(([id]) => id);
-
-    // Nothing to change and we already hold the current rev → skip the round-trip.
-    // This is what stops a pull (which bumps `updatedAt`) from immediately
-    // provoking a redundant echo push.
-    if (
-      remote
-      && remote.rev === (local.sync?.remoteRev ?? null)
-      && remote.updatedAtMs === local.updatedAt
-      && toUpload.length === 0
-      && removedObjectIds.length === 0
-    ) {
-      return { rev: remote.rev, tooLarge: 0, noOp: true };
-    }
-
-    // Every snapshot doc that will be archived on the server after this push:
-    // the ones already archived that still exist locally, plus the ones we upload.
-    const archivedIds = new Set<string>();
-    for (const ref of snapshotDocs) {
-      if (priorArchived.get(ref.id)) archivedIds.add(ref.id);
-    }
-
-    let tooLarge = 0;
-    for (let index = 0; index < toUpload.length; index += 1) {
-      const ref = toUpload[index];
+    const archives = new Map<string, { bytes: Uint8Array; sha256: string }>();
+    for (let index = 0; index < snapshotDocs.length; index += 1) {
+      const ref = snapshotDocs[index];
       if (!ownerIsCurrent(owner, generation)) throw new Error('Cloud backup authority changed.');
-      store.setSyncBusy(local.id, `Backing up ${(index + 1).toString()} of ${toUpload.length.toString()}…`);
+      store.setSyncBusy(local.id, `Preparing ${(index + 1).toString()} of ${snapshotDocs.length.toString()}…`);
       if (ref.source.kind !== 'snapshot') continue;
       const snapshot = await snapshots.loadProjectDocumentSnapshot(ref.source.tileDocumentId);
       if (!ownerIsCurrent(owner, generation)) throw new Error('Cloud backup authority changed.');
       if (!snapshot) {
-        // The tile snapshot vanished (e.g. budget eviction); skip it rather than
-        // aborting the whole backup.
-        continue;
+        throw new Error(`“${ref.title}” could not be read for backup.`);
       }
       let archive: Uint8Array;
       try {
         archive = await codec.snapshotToSyncArchive(snapshot);
       } catch {
-        // Oversized (> the 50 MiB object cap) — codec throws. Skip + count.
-        tooLarge += 1;
-        continue;
+        throw new Error(`“${ref.title}” could not be encoded for backup.`);
       }
-      if (!await mayWriteRemote(owner, generation, fence)) throw new Error('Cloud backup authority changed.');
-      await api.uploadDocumentArchive(local.id, ref.id, archive);
+      if (archive.length > MAX_PROJECT_ARCHIVE_BYTES) {
+        throw new Error(`“${ref.title}” is too large to back up.`);
+      }
       if (!ownerIsCurrent(owner, generation)) throw new Error('Cloud backup authority changed.');
-      archivedIds.add(ref.id);
+      archives.set(ref.id, { bytes: archive, sha256: await projectArchiveSha256(archive) });
     }
 
     const row = remoteRowFromProject(toSyncableProject(local), remote);
-    for (const doc of row.documents) {
-      doc.archived = archivedIds.has(doc.id);
+    const localDocuments = new Map(local.documents.map((document) => [document.id, document] as const));
+    for (const document of row.documents) {
+      const localDocument = localDocuments.get(document.id);
+      const predecessor = priorDocuments.get(document.id);
+      if (localDocument?.source.kind !== 'placeholder'
+        || localDocument.source.reason !== 'remote-pending' || !predecessor?.archive) continue;
+      if (!sameRemoteDocumentMetadata(document, predecessor)) {
+        throw new Error(`“${document.title}” must be downloaded before changing its cloud metadata.`);
+      }
+      document.archive = predecessor.archive;
+      document.archived = true;
     }
-    if (!await mayWriteRemote(owner, generation, fence)) throw new Error('Cloud backup authority changed.');
-    const { rev } = await api.upsertRemote(row);
+    const manifest = [...archives.entries()].flatMap(([documentId, archive]) => {
+      const prior = priorDocuments.get(documentId)?.archive;
+      return prior?.version === 'v2' && prior.sha256 === archive.sha256
+        && prior.byteLength === archive.bytes.length
+        ? [] : [{ documentId, sha256: archive.sha256, byteLength: archive.bytes.length }];
+    });
+    const expected = remote
+      ? { generation: remote.backupGeneration, rev: remote.rev, exists: true } as const
+      : owner.remoteFence;
+    const beginIdentity = {
+      version: 'project-backup-write-v2' as const,
+      projectId: local.id,
+      expected,
+      explicitCreate: remote === null,
+      manifest,
+    };
+    const operationId = await reserveOperation(
+      local.id,
+      'write',
+      await requestFingerprint({ begin: beginIdentity, metadata: row }),
+      fence,
+      owner,
+      generation,
+    );
+    const prepared = await mutations.beginWrite({
+      version: 'project-backup-write-v2',
+      operationId,
+      projectId: local.id,
+      expected,
+      explicitCreate: remote === null,
+      manifest,
+    });
     if (!ownerIsCurrent(owner, generation)) throw new Error('Cloud backup authority changed.');
-
-    if (removedObjectIds.length > 0) {
-      if (!await mayWriteRemote(owner, generation, fence)) throw new Error('Cloud backup authority changed.');
-      await api.removeProjectObjects(local.id, removedObjectIds);
-      if (!ownerIsCurrent(owner, generation)) throw new Error('Cloud backup authority changed.');
+    if (prepared.outcome === 'conflict') {
+      if (!await finishCleanup(operationId, prepared.cleanupPaths ?? [], owner, generation)) {
+        throw new Error('Cloud backup cleanup is still pending.');
+      }
+      await store.clearOperation(local.id, operationId);
+      return { rev: prepared.current.rev, noOp: false, conflictFence: prepared.current };
     }
+    if (prepared.outcome === 'committed' || prepared.outcome === 'current') {
+      await store.clearOperation(local.id, operationId);
+      owner.remoteFence = null;
+      return { rev: prepared.rev, noOp: true };
+    }
+    if (prepared.outcome === 'abandoned') {
+      if (!await finishCleanup(operationId, prepared.cleanupPaths, owner, generation)) {
+        throw new Error('Cloud backup cleanup is still pending.');
+      }
+      await store.clearOperation(local.id, operationId);
+      return { rev: remote?.rev ?? 0, noOp: false, retryOperation: true };
+    }
+    if (prepared.outcome === 'operation_mismatch') {
+      await store.clearOperation(local.id, operationId);
+      throw new Error('The Cloud backup operation id was reused with different input.');
+    }
+    if (prepared.outcome !== 'ready') throw new Error('The Cloud backup prepare response was unsupported.');
+    const preparedByDocument = new Map(prepared.uploads.map((item) => [item.documentId, item] as const));
+    for (let index = 0; index < prepared.uploads.length; index += 1) {
+        const item = prepared.uploads[index];
+        const archive = archives.get(item.documentId);
+        if (!archive || archive.sha256 !== item.sha256 || archive.bytes.length !== item.byteLength) {
+          throw new Error('The prepared Cloud backup upload does not match the local manifest.');
+        }
+        if (!await mayWriteRemote(owner, generation, fence)) throw new Error('Cloud backup authority changed.');
+        store.setSyncBusy(local.id, `Backing up ${(index + 1).toString()} of ${prepared.uploads.length.toString()}…`);
+        try {
+          await mutations.uploadPreparedArchive(item, archive.bytes);
+        } catch (uploadError) {
+          if (!ownerIsCurrent(owner, generation)) throw new Error('Cloud backup authority changed.');
+          try {
+            await api.downloadDocumentArchive({
+              version: 'v2',
+              path: item.path,
+              sha256: item.sha256,
+              byteLength: item.byteLength,
+            });
+          } catch {
+            throw uploadError;
+          }
+        }
+        if (!ownerIsCurrent(owner, generation)) throw new Error('Cloud backup authority changed.');
+      }
 
-    return { rev, tooLarge, noOp: false };
+      for (let documentIndex = 0; documentIndex < row.documents.length; documentIndex += 1) {
+        const doc = row.documents[documentIndex]!;
+        const localDocument = localDocuments.get(doc.id);
+        const archive = archives.get(doc.id);
+        const preparedItem: PreparedUploadV2 | undefined = preparedByDocument.get(doc.id);
+        const prior = priorDocuments.get(doc.id)?.archive;
+        if (archive && preparedItem) {
+          doc.archive = {
+            version: 'v2', path: preparedItem.path, sha256: preparedItem.sha256, byteLength: preparedItem.byteLength,
+          };
+        } else if (archive && prior?.version === 'v2'
+          && prior.sha256 === archive.sha256 && prior.byteLength === archive.bytes.length) {
+          doc.archive = prior;
+        } else if (doc.archive && localDocument?.source.kind === 'placeholder'
+          && localDocument.source.reason === 'remote-pending') {
+          // A remote-pending placeholder's exact predecessor archive was
+          // preflighted above; keep it during unrelated metadata pushes.
+        } else {
+          delete doc.archive;
+        }
+        const committedDocument = row.documents[documentIndex]!;
+        committedDocument.archived = committedDocument.archive !== undefined;
+      }
+      const write: RemoteProjectWriteV2 = {
+        id: row.id,
+        name: row.name,
+        notes: row.notes,
+        colorTag: row.colorTag,
+        createdAtMs: row.createdAtMs,
+        updatedAtMs: row.updatedAtMs,
+        documents: row.documents,
+      };
+      if (!await mayWriteRemote(owner, generation, fence)) throw new Error('Cloud backup authority changed.');
+      const committed = await mutations.commitWrite(operationId, write);
+      if (!ownerIsCurrent(owner, generation)) throw new Error('Cloud backup authority changed.');
+      if (committed.outcome === 'conflict') {
+        if (!await finishCleanup(operationId, committed.cleanupPaths, owner, generation)) {
+          throw new Error('Cloud backup cleanup is still pending.');
+        }
+        await store.clearOperation(local.id, operationId);
+        return { rev: committed.current.rev, noOp: false, conflictFence: committed.current };
+      }
+      if (committed.outcome === 'operation_mismatch') {
+        await store.clearOperation(local.id, operationId);
+        throw new Error('The Cloud backup operation id was reused with different input.');
+      }
+      await store.clearOperation(local.id, operationId);
+      owner.remoteFence = null;
+    return { rev: committed.rev, noOp: committed.outcome === 'current' };
   }
 
   function scheduleDebouncedBackup(projectId: string): void {
@@ -580,12 +799,12 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
         && (result.reason === 'project-changed' || result.reason === 'sync-changed');
     }
     if (row.updatedAtMs > authority.project.updatedAt) {
-      const result = await pullRemote(authority.fence, row);
+      const result = await pullRemote(authority.fence, row, owner, generation);
       return result.status === 'conflict'
         && (result.reason === 'project-changed' || result.reason === 'sync-changed');
     }
     if (authority.project.updatedAt > row.updatedAtMs) {
-      owner.pendingBackup = true;
+      if (api.mutations) owner.pendingBackup = true;
       return false;
     }
     if (authority.project.sync?.remoteRev !== row.rev) {
@@ -616,24 +835,33 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
     try {
       const remote = await api.fetchRemote(local.id);
       if (!ownerIsCurrent(owner, generation)) return false;
+      if (remote) owner.remoteFence = {
+        generation: remote.backupGeneration,
+        rev: remote.rev,
+        exists: true,
+      };
       let replaced = false;
       if (remote && remote.rev !== local.sync?.remoteRev) {
         if (remote.updatedAtMs > local.updatedAt) {
-          const result = await pullRemote(fence, remote);
+          const result = await pullRemote(fence, remote, owner, generation);
           return result.status === 'conflict'
             && (result.reason === 'project-changed' || result.reason === 'sync-changed');
         }
         replaced = true;
       }
-      const { rev, tooLarge, noOp } = await push(local, remote, owner, generation, fence);
+      const pushed = await push(local, remote, owner, generation, fence);
+      if (pushed.retryOperation) return true;
+      if (pushed.conflictFence) {
+        owner.remoteFence = pushed.conflictFence;
+        return true;
+      }
+      const { rev, noOp } = pushed;
       if (!ownerIsCurrent(owner, generation)) return false;
       const result = await store.commitSyncMeta(fence, {
         enabled: true,
         syncedAt: now(),
         remoteRev: rev,
-        lastError: tooLarge > 0
-          ? `${tooLarge.toString()} document${tooLarge === 1 ? '' : 's'} too large to back up`
-          : null,
+        lastError: null,
         replacedRemoteAt: replaced ? now() : (noOp ? local.sync?.replacedRemoteAt ?? null : null),
       });
       if (!ownerIsCurrent(owner, generation)) return false;
@@ -662,6 +890,7 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
   }
 
   async function drain(projectId: string, owner: ProjectOperationOwner, generation: number): Promise<void> {
+    let retries = 0;
     while (ownerIsCurrent(owner, generation)) {
       const refreshRow = owner.pendingRefresh;
       const wantsBackup = owner.pendingBackup;
@@ -683,7 +912,27 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
         if (!ownerIsCurrent(owner, generation)) return;
         store.publishAuthority(fresh);
         if (fresh.status !== 'enabled') return;
-        if (await backupAttempt(owner, generation, fresh)) owner.pendingBackup = true;
+        if (await backupAttempt(owner, generation, fresh)) {
+          retries += 1;
+          if (retries <= 2) {
+            owner.pendingBackup = true;
+          } else {
+            const latest = await store.readAuthority(projectId);
+            if (latest.status === 'enabled' && ownerIsCurrent(owner, generation)) {
+              const result = await store.commitSyncMeta(latest.fence, {
+                ...latest.project.sync,
+                enabled: true,
+                syncedAt: latest.project.sync?.syncedAt ?? null,
+                remoteRev: latest.project.sync?.remoteRev ?? null,
+                lastError: 'Cloud backup stopped after repeated server conflicts.',
+                replacedRemoteAt: latest.project.sync?.replacedRemoteAt ?? null,
+              });
+              if (ownerIsCurrent(owner, generation)) store.publishMutation(result);
+            }
+          }
+        } else {
+          retries = 0;
+        }
       }
     }
   }
@@ -724,6 +973,12 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
 
   async function refresh(): Promise<void> {
     if (!active) return;
+    try {
+      await resumePendingCleanup();
+    } catch {
+      // The server retains pending cleanup inventory for the next refresh.
+    }
+    if (!active) return;
     const rows = await api.listRemote();
     if (!active) return;
     const rowById = new Map(rows.map((row) => [row.id, row] as const));
@@ -753,13 +1008,108 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
   }
 
   async function enableBackup(projectId: string): Promise<void> {
+    if (!api.mutations) throw new Error('Cloud backup writes are unavailable until the server protocol is upgraded.');
     const prior = invalidateOwner(projectId);
+    const owner = ownerFor(projectId);
+    const generation = owner.generation;
     if (prior) await prior;
-    if (!active) return;
+    if (!ownerIsCurrent(owner, generation)) return;
     const result = await store.beginConsent(projectId);
-    if (!active) return;
+    if (!ownerIsCurrent(owner, generation)) {
+      if (result.status !== 'missing' && result.status !== 'conflict' && result.authority?.enabled) {
+        await store.disableConsent({
+          projectId,
+          projectIncarnation: result.authority.projectIncarnation,
+          boundUserId: result.authority.boundUserId,
+          consentEpoch: result.authority.consentEpoch,
+          projectUpdatedAt: result.project.updatedAt,
+          expectedSync: result.project.sync,
+        }, {
+          enabled: false,
+          syncedAt: null,
+          remoteRev: null,
+          lastError: null,
+          replacedRemoteAt: null,
+        });
+      }
+      return;
+    }
     store.publishMutation(result);
     if (result.status === 'changed' || result.status === 'no-op') await requestBackup(projectId);
+  }
+
+  async function prepareRemoteDelete(
+    row: RemoteProjectRow,
+    owner: ProjectOperationOwner,
+    generation: number,
+    fence: ProjectSyncFenceV1 | ProjectSyncDeleteFenceV2 | null,
+  ): Promise<DeleteProjectBackupV2> {
+    const identity = {
+      version: 'project-backup-delete-v2' as const,
+      projectId: row.id,
+      expected: { generation: row.backupGeneration, rev: row.rev, exists: true } as const,
+    };
+    const operationId = await reserveOperation(
+      row.id,
+      'delete',
+      await requestFingerprint(identity),
+      fence,
+      owner,
+      generation,
+    );
+    return { ...identity, operationId };
+  }
+
+  async function executeRemoteDelete(
+    request: DeleteProjectBackupV2,
+    owner: ProjectOperationOwner,
+    generation: number,
+  ): Promise<void> {
+    const mutations = api.mutations;
+    if (!mutations) throw new Error('Cloud backup deletion requires the v2 server protocol.');
+    const result = await mutations.deleteRemote(request);
+    if (!ownerIsCurrent(owner, generation)) return;
+    if (result.outcome === 'operation_mismatch') {
+      await store.clearOperation(request.projectId, request.operationId);
+      throw new Error('The Cloud backup delete operation id was reused with different input.');
+    }
+    if (result.outcome === 'conflict') {
+      if (!await finishCleanup(request.operationId, result.cleanupPaths, owner, generation)) {
+        throw new Error('Cloud backup cleanup is still pending.');
+      }
+      await store.clearOperation(request.projectId, request.operationId);
+      throw new Error('The cloud project changed before it could be deleted.');
+    }
+    if (!await finishCleanup(result.operationId, result.cleanupPaths, owner, generation)) {
+      throw new Error('Cloud backup cleanup is still pending.');
+    }
+    if (!ownerIsCurrent(owner, generation)) return;
+    await store.clearOperation(request.projectId, request.operationId);
+  }
+
+  async function finishPendingDeleteCleanup(
+    projectId: string,
+    owner: ProjectOperationOwner,
+    generation: number,
+  ): Promise<void> {
+    const mutations = api.mutations;
+    if (!mutations) throw new Error('Cloud backup deletion requires the v2 server protocol.');
+    const operation = await store.readOperation(projectId);
+    if (!operation || operation.kind !== 'delete') return;
+    if (!ownerIsCurrent(owner, generation)) return;
+    const batches = await mutations.listCleanup();
+    if (!ownerIsCurrent(owner, generation)) return;
+    const batch = batches.find((candidate) => candidate.operationId === operation.operationId);
+    if (batch) {
+      if (!await finishCleanup(batch.operationId, batch.paths, owner, generation)) {
+        throw new Error('Cloud backup cleanup is still pending.');
+      }
+    } else if (await mutations.completeCleanup(operation.operationId) === 'pending') {
+      throw new Error('Cloud backup cleanup is still pending.');
+    }
+    if (ownerIsCurrent(owner, generation)) {
+      await store.clearOperation(projectId, operation.operationId);
+    }
   }
 
   async function disableBackup(projectId: string, opts: { deleteRemote: boolean }): Promise<void> {
@@ -769,33 +1119,67 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
     const authority = await store.readAuthority(projectId);
     if (!ownerIsCurrent(owner, generation)) return;
     store.publishAuthority(authority);
+    let deleteFence: ProjectSyncDeleteFenceV2 | null = null;
     if (authority.status === 'enabled') {
       const result = await store.disableConsent(authority.fence, {
         enabled: false,
         syncedAt: null,
         remoteRev: null,
-        lastError: null,
+        lastError: opts.deleteRemote ? 'Cloud copy deletion is pending.' : null,
         replacedRemoteAt: null,
       });
       if (!ownerIsCurrent(owner, generation)) return;
       store.publishMutation(result);
+      if (result.status === 'conflict') {
+        return;
+      }
+      if (result.status !== 'missing' && result.authority) {
+        deleteFence = {
+          mode: 'disabled-delete',
+          projectId,
+          projectIncarnation: result.authority.projectIncarnation,
+          boundUserId: result.authority.boundUserId,
+          consentEpoch: result.authority.consentEpoch,
+          projectUpdatedAt: result.project.updatedAt,
+          expectedSync: result.project.sync,
+        };
+      }
+    } else if (opts.deleteRemote && authority.status === 'local-only' && authority.reason === 'disabled') {
+      deleteFence = await store.readDisabledDeleteFence(projectId);
     }
     if (prior) await prior;
     if (!ownerIsCurrent(owner, generation)) return;
-    if (opts.deleteRemote) {
-      const local = store.getProjects().find((project) => project.id === projectId);
-      const docIds = local ? local.documents.map((ref) => ref.id) : [];
+    if (opts.deleteRemote && deleteFence) {
       try {
-        await api.deleteRemote(projectId);
+        const row = await api.fetchRemote(projectId);
         if (!ownerIsCurrent(owner, generation)) return;
-        if (docIds.length > 0) {
-          await api.removeProjectObjects(projectId, docIds);
-          if (!ownerIsCurrent(owner, generation)) return;
+        if (row) {
+          const request = await prepareRemoteDelete(row, owner, generation, deleteFence);
+          await executeRemoteDelete(request, owner, generation);
+        } else {
+          await finishPendingDeleteCleanup(projectId, owner, generation);
         }
-      } catch {
-        // Best effort: disabling always succeeds locally even if the cloud copy
-        // could not be reached. The remote row's owner-scoped RLS + account
-        // deletion remain the backstop.
+        if (!ownerIsCurrent(owner, generation)) return;
+        const cleared = await store.commitDisabledSyncMeta(deleteFence, {
+          enabled: false,
+          syncedAt: null,
+          remoteRev: null,
+          lastError: null,
+          replacedRemoteAt: null,
+        });
+        if (ownerIsCurrent(owner, generation)) store.publishMutation(cleared);
+      } catch (error) {
+        if (ownerIsCurrent(owner, generation)) {
+          const failed = await store.commitDisabledSyncMeta(deleteFence, {
+            enabled: false,
+            syncedAt: null,
+            remoteRev: null,
+            lastError: `Cloud copy deletion failed: ${messageOf(error)}`,
+            replacedRemoteAt: null,
+          });
+          if (ownerIsCurrent(owner, generation)) store.publishMutation(failed);
+        }
+        throw error;
       }
     }
   }
@@ -805,6 +1189,7 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
     if (prior) await prior;
     const owner = ownerFor(remoteId);
     const generation = owner.generation;
+    if (!ownerIsCurrent(owner, generation)) return;
     const token = Symbol(remoteId);
     owner.busyToken = token;
     const savedTileIds: string[] = [];
@@ -882,7 +1267,11 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
     store.setSyncBusy(projectId, 'Downloading 1 of 1…');
     let saved: SavedProjectDocumentSnapshot | null = null;
     try {
-      const bytes = await api.downloadDocumentArchive(projectId, documentId);
+      const row = await api.fetchRemote(projectId);
+      if (!ownerIsCurrent(owner, generation)) return;
+      const remoteDocument = row?.documents.find((document) => document.id === documentId);
+      if (!remoteDocument?.archive) throw new Error('The cloud document is no longer downloadable.');
+      const bytes = await api.downloadDocumentArchive(remoteDocument.archive);
       if (!ownerIsCurrent(owner, generation)) return;
       const snapshot = await codec.syncArchiveToSnapshot(bytes);
       if (!ownerIsCurrent(owner, generation)) return;
@@ -909,6 +1298,7 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
         await snapshots.deleteProjectDocumentSnapshot(saved.tileDocumentId);
         saved = null;
       }
+      let recorded = false;
       if (ownerIsCurrent(owner, generation)) {
         const authority = await store.readAuthority(projectId);
         if (authority.status === 'enabled' && ownerIsCurrent(owner, generation)) {
@@ -919,9 +1309,13 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
             lastError: messageOf(error),
             replacedRemoteAt: authority.project.sync?.replacedRemoteAt ?? null,
           });
-          if (ownerIsCurrent(owner, generation)) store.publishMutation(result);
+          if (ownerIsCurrent(owner, generation)) {
+            store.publishMutation(result);
+            recorded = true;
+          }
         }
       }
+      if (!recorded) throw error;
     } finally {
       if (saved) {
         await snapshots.deleteProjectDocumentSnapshot(saved.tileDocumentId);
@@ -938,31 +1332,26 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
     if (prior) await prior;
     const owner = ownerFor(remoteId);
     const generation = owner.generation;
-    // Fetch first so we know which archived objects to purge, then delete.
-    let row: RemoteProjectRow | null = null;
-    try {
-      row = await api.fetchRemote(remoteId);
-    } catch {
-      row = null;
+    const authority = await store.readAuthority(remoteId);
+    if (!ownerIsCurrent(owner, generation)) return;
+    store.publishAuthority(authority);
+    if (authority.status === 'enabled') {
+      await disableBackup(remoteId, { deleteRemote: true });
+      return;
+    }
+    if (authority.status === 'local-only') {
+      throw new Error('Delete the local project or enable Cloud backup before deleting its cloud copy.');
+    }
+    const row = await api.fetchRemote(remoteId);
+    if (!ownerIsCurrent(owner, generation)) return;
+    if (row) {
+      const request = await prepareRemoteDelete(row, owner, generation, null);
+      await executeRemoteDelete(request, owner, generation);
     }
     if (!ownerIsCurrent(owner, generation)) return;
-    await api.deleteRemote(remoteId);
-    if (!ownerIsCurrent(owner, generation)) return;
-    const objectIds = row ? row.documents.filter((doc) => doc.archived).map((doc) => doc.id) : [];
-    if (objectIds.length > 0) {
-      await api.removeProjectObjects(remoteId, objectIds);
-      if (!ownerIsCurrent(owner, generation)) return;
-    }
 
     store.setRemoteProjects(store.getRemoteProjects().filter((summary) => summary.id !== remoteId));
 
-    const authority = await store.readAuthority(remoteId);
-    if (authority.status === 'enabled' && ownerIsCurrent(owner, generation)) {
-      const result = await store.disableConsent(authority.fence, {
-        enabled: false, syncedAt: null, remoteRev: null, lastError: null, replacedRemoteAt: null,
-      });
-      if (ownerIsCurrent(owner, generation)) store.publishMutation(result);
-    }
   }
 
   async function deleteLocalAndCloudProject(projectId: string): Promise<void> {
@@ -976,21 +1365,60 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
       ? authority.fence.projectIncarnation
       : await store.readProjectIncarnation(projectId);
     if (!incarnation || !ownerIsCurrent(owner, generation)) return;
+    let deleteFence: ProjectSyncDeleteFenceV2 | null = null;
     if (authority.status === 'enabled') {
       const result = await store.disableConsent(authority.fence, {
-        enabled: false, syncedAt: null, remoteRev: null, lastError: null, replacedRemoteAt: null,
+        enabled: false,
+        syncedAt: null,
+        remoteRev: null,
+        lastError: 'Cloud copy deletion is pending.',
+        replacedRemoteAt: null,
       });
       if (!ownerIsCurrent(owner, generation)) return;
       store.publishMutation(result);
-      if (result.status === 'conflict') return;
+      if (result.status === 'conflict') {
+        return;
+      }
+      if (result.status !== 'missing' && result.authority) {
+        deleteFence = {
+          mode: 'disabled-delete',
+          projectId,
+          projectIncarnation: result.authority.projectIncarnation,
+          boundUserId: result.authority.boundUserId,
+          consentEpoch: result.authority.consentEpoch,
+          projectUpdatedAt: result.project.updatedAt,
+          expectedSync: result.project.sync,
+        };
+      }
+    } else if (authority.status === 'local-only' && authority.reason === 'disabled') {
+      deleteFence = await store.readDisabledDeleteFence(projectId);
     }
     if (prior) await prior;
     if (!ownerIsCurrent(owner, generation)) return;
-    const local = store.getProjects().find((project) => project.id === projectId);
-    const docIds = local?.documents.map((ref) => ref.id) ?? [];
-    await api.deleteRemote(projectId);
-    if (!ownerIsCurrent(owner, generation)) return;
-    if (docIds.length > 0) await api.removeProjectObjects(projectId, docIds);
+    if (deleteFence) {
+      try {
+        const row = await api.fetchRemote(projectId);
+        if (!ownerIsCurrent(owner, generation)) return;
+        if (row) {
+          const request = await prepareRemoteDelete(row, owner, generation, deleteFence);
+          await executeRemoteDelete(request, owner, generation);
+        } else {
+          await finishPendingDeleteCleanup(projectId, owner, generation);
+        }
+      } catch (error) {
+        if (ownerIsCurrent(owner, generation)) {
+          const failed = await store.commitDisabledSyncMeta(deleteFence, {
+            enabled: false,
+            syncedAt: null,
+            remoteRev: null,
+            lastError: `Cloud copy deletion failed: ${messageOf(error)}`,
+            replacedRemoteAt: null,
+          });
+          if (ownerIsCurrent(owner, generation)) store.publishMutation(failed);
+        }
+        throw error;
+      }
+    }
     if (!ownerIsCurrent(owner, generation)) return;
     await store.deleteLocalProject(projectId, incarnation);
   }
@@ -1028,6 +1456,7 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
   }
 
   return {
+    canMutateCloud: api.mutations !== null,
     refresh,
     enableBackup,
     disableBackup,

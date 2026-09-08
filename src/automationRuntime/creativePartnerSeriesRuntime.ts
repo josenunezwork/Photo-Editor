@@ -58,6 +58,8 @@ export interface CreativePartnerSeriesRuntimeDepsV1 {
   read: typeof automationJobsDatabase.readSeriesDraftRecordV1; restore: (...args: Parameters<typeof restoreProjectDocumentVersion>) => ReturnType<typeof restoreProjectDocumentVersion>;
   put: typeof automationJobsDatabase.putSeriesDraftRecordV1;
   id(): string; now(): number;
+  /** Current account's explicit Cloud-backup authority. Legacy project metadata is Local-only. */
+  isAccountBoundBackup(projectId: string): boolean;
 }
 const headFor = (project: LibraryProject, id: string): SeriesSourceHeadV1 | null => {
   const ref = project.documents.find(value => value.id === id);
@@ -84,7 +86,8 @@ function createRuntime(input: RuntimeInput, remaining: RemainingAdmission | null
       return discardFreshProjectDocumentSnapshotV1(receipt);
     },
     read: id => automationJobsDatabase.readSeriesDraftRecordV1(id), restore: restoreProjectDocumentVersion,
-    put: value => automationJobsDatabase.putSeriesDraftRecordV1(value), id: () => crypto.randomUUID(), now: () => Date.now(), ...input,
+    put: value => automationJobsDatabase.putSeriesDraftRecordV1(value), id: () => crypto.randomUUID(), now: () => Date.now(),
+    isAccountBoundBackup: () => false, ...input,
   };
   let state: CreativePartnerSeriesSnapshotV1 = Object.freeze({ sourceInspection: null, putBackReview: null, putBackJournals: Object.freeze([]), preparation: null, manifest: null, journal: null, review: null, previewUrls: Object.freeze({}), refusal: null, busy: false, stopRequested: false, remainingRefIds: Object.freeze([]) });
   const children = new Set<CreativePartnerSeriesRuntimeV1>(); const failedWithoutPublication = new Set<string>();
@@ -130,7 +133,7 @@ function createRuntime(input: RuntimeInput, remaining: RemainingAdmission | null
   const current = async (manifest: SeriesDraftManifestV1): Promise<boolean> => {
     if (disposed || !config || await deps.readIncarnation(manifest.scope.projectId) !== manifest.projectIncarnation) return false;
     const project = await deps.readProject(manifest.scope.projectId);
-    if (!project || project.sync?.enabled || project.updatedAt !== manifest.projectUpdatedAt
+    if (!project || deps.isAccountBoundBackup(manifest.scope.projectId) || project.updatedAt !== manifest.projectUpdatedAt
       || !sameHead(headFor(project, manifest.scope.exampleRefId), manifest.exampleSourceHead)) return false;
     if (manifest.targets.some(target => target.sourceHead && (!sameHead(headFor(project, target.documentRefId), target.sourceHead)
       || target.disposition === 'ready' && deps.isOpen(manifest.scope.projectId, target.documentRefId)))) return false;
@@ -210,7 +213,7 @@ function createRuntime(input: RuntimeInput, remaining: RemainingAdmission | null
         }
         const project = await deps.readProject(scope.projectId); const incarnation = await deps.readIncarnation(scope.projectId);
         const context = await deps.readContext(config.contextSelection);
-        if (!project || !incarnation || project.sync?.enabled || context.status !== 'current') return refuse('stale-context');
+        if (!project || !incarnation || deps.isAccountBoundBackup(scope.projectId) || context.status !== 'current') return refuse('stale-context');
         const exampleHead = headFor(project, scope.exampleRefId);
         if (!exampleHead) return refuse('needs-source');
         const inspection = await timed(60000, signal => deps.native.preparation.inspectSource({ projectId: scope.projectId, projectIncarnation: incarnation, head: exampleHead }, signal));

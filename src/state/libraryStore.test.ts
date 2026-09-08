@@ -26,6 +26,7 @@ import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from './editorStore';
 import {
   getProjectSyncBackend,
+  projectSyncAuthorityProjection,
   registerProjectSyncBackend,
   useLibraryStore,
   type ProjectSyncBackend,
@@ -1223,9 +1224,19 @@ describe('useLibraryStore', () => {
   });
 
   it('keeps the Cloud backup authority projection bound to one account', () => {
+    useLibraryStore.getState().beginSyncAuthorityProjection('account-a');
+    expect(projectSyncAuthorityProjection(useLibraryStore.getState(), 'p-1')).toBe('unknown');
+
     useLibraryStore.getState().setSyncAuthorityProjection('account-a', ['p-1']);
     expect(useLibraryStore.getState().syncAuthorityAccountId).toBe('account-a');
     expect(useLibraryStore.getState().syncAuthorityByProjectId).toEqual({ 'p-1': true });
+    expect(projectSyncAuthorityProjection(useLibraryStore.getState(), 'p-1')).toBe('enabled');
+    expect(projectSyncAuthorityProjection(useLibraryStore.getState(), 'p-2')).toBe('local-only');
+
+    useLibraryStore.getState().beginSyncAuthorityProjection('account-b');
+    useLibraryStore.getState().setProjectSyncAuthority('account-b', 'p-2', true);
+    expect(useLibraryStore.getState().syncAuthorityReady).toBe(false);
+    expect(projectSyncAuthorityProjection(useLibraryStore.getState(), 'p-2')).toBe('unknown');
 
     useLibraryStore.getState().setProjectSyncAuthority('account-b', 'p-2', true);
     expect(useLibraryStore.getState().syncAuthorityAccountId).toBe('account-b');
@@ -1240,6 +1251,7 @@ describe('useLibraryStore', () => {
     expect(getProjectSyncBackend()).toBeNull();
 
     const backend: ProjectSyncBackend = {
+      canMutateCloud: true,
       refresh: vi.fn(async () => {}),
       enableBackup: vi.fn(async () => {}),
       disableBackup: vi.fn(async () => {}),

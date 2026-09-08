@@ -21,6 +21,7 @@ function fixture(width = 64, height = 32) {
   });
   const dispose = vi.fn(); const revokeUrl = vi.fn(); let count = 0;
   const deps: SeriesNativeHostDepsV1 = {
+    cloudBackupAllowsLocalMutation: () => true,
     readProject: async () => project, readIncarnation: async () => 'generation', readHeader: async () => header,
     readResource: async () => ({ width, height, data }), createUrl: () => `blob:preview-${++count}`, revokeUrl,
     createRenderer: () => ({ install: () => true, installMask: () => true, raw: () => ({ version: 1, role: 'resource-color', width, height, origin: 'webgl-lower-left', storage: 'rgba8', data: new Uint8Array(data) }),

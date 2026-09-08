@@ -7,6 +7,8 @@ const controllerMocks = vi.hoisted(() => ({
   asSyncClient: vi.fn(),
   beginProjectSyncConsentV1: vi.fn(),
   commitProjectSyncMetaIfCurrentV1: vi.fn(),
+  commitDisabledProjectSyncMetaIfCurrentV2: vi.fn(),
+  clearProjectSyncOperationV2: vi.fn(),
   createProjectSyncApi: vi.fn(),
   deleteProjectDocumentSnapshot: vi.fn(),
   disableProjectSyncConsentV1: vi.fn(),
@@ -15,8 +17,11 @@ const controllerMocks = vi.hoisted(() => ({
   loadProjectSyncAuthoritiesForAccountV1: vi.fn(),
   loadProjectDocumentSnapshot: vi.fn(),
   readProjectIncarnationV1: vi.fn(),
+  readProjectSyncDeleteFenceV2: vi.fn(),
+  readProjectSyncOperationV2: vi.fn(),
   readProjectSyncAuthorityV1: vi.fn(),
   registerProjectSyncBackend: vi.fn(),
+  reserveProjectSyncOperationV2: vi.fn(),
   saveProjectDocumentSnapshotDetailed: vi.fn(),
   snapshotToSyncArchive: vi.fn(),
   subscribe: vi.fn(),
@@ -27,11 +32,16 @@ vi.mock('@/lib/library/libraryDb', () => ({
   adoptRemoteProjectIfCurrentV1: controllerMocks.adoptRemoteProjectIfCurrentV1,
   beginProjectSyncConsentV1: controllerMocks.beginProjectSyncConsentV1,
   commitProjectSyncMetaIfCurrentV1: controllerMocks.commitProjectSyncMetaIfCurrentV1,
+  commitDisabledProjectSyncMetaIfCurrentV2: controllerMocks.commitDisabledProjectSyncMetaIfCurrentV2,
+  clearProjectSyncOperationV2: controllerMocks.clearProjectSyncOperationV2,
   disableProjectSyncConsentV1: controllerMocks.disableProjectSyncConsentV1,
   installRemoteProjectLocalOnlyV1: controllerMocks.installRemoteProjectLocalOnlyV1,
   loadProjectSyncAuthoritiesForAccountV1: controllerMocks.loadProjectSyncAuthoritiesForAccountV1,
   readProjectIncarnationV1: controllerMocks.readProjectIncarnationV1,
+  readProjectSyncDeleteFenceV2: controllerMocks.readProjectSyncDeleteFenceV2,
+  readProjectSyncOperationV2: controllerMocks.readProjectSyncOperationV2,
   readProjectSyncAuthorityV1: controllerMocks.readProjectSyncAuthorityV1,
+  reserveProjectSyncOperationV2: controllerMocks.reserveProjectSyncOperationV2,
 }));
 
 vi.mock('@/lib/hosted/projectSync', async (importOriginal) => ({
@@ -69,11 +79,18 @@ import ProjectSyncController from './ProjectSyncController';
 const USER_ID = '11111111-1111-4111-8111-111111111111';
 const INCARNATION = '22222222-2222-4222-8222-222222222222';
 const CONSENT_EPOCH = '33333333-3333-4333-8333-333333333333';
+const BACKUP_GENERATION = '44444444-4444-4444-8444-444444444444';
+const OPERATION_ID = '55555555-5555-4555-8555-555555555555';
+const CONTROLLER_PROPS = {
+  isAuthorityCurrent: () => true,
+  leaseId: 'lease-1',
+  sessionGeneration: 1,
+} as const;
 
 interface ApiHarness {
   api: ProjectSyncApi;
   deleteRemote: ReturnType<typeof vi.fn<(id: string) => Promise<void>>>;
-  downloadDocumentArchive: ReturnType<typeof vi.fn<(projectId: string, docId: string) => Promise<Uint8Array>>>;
+  downloadDocumentArchive: ReturnType<typeof vi.fn<ProjectSyncApi['downloadDocumentArchive']>>;
   fetchRemote: ReturnType<typeof vi.fn<(id: string) => Promise<RemoteProjectRow | null>>>;
   listRemote: ReturnType<typeof vi.fn<() => Promise<RemoteProjectRow[]>>>;
   removeProjectObjects: ReturnType<typeof vi.fn<(projectId: string, docIds: string[]) => Promise<void>>>;
@@ -138,6 +155,7 @@ function remoteRow(overrides: Partial<RemoteProjectRow> = {}): RemoteProjectRow 
     name: 'Remote project',
     notes: '',
     rev: 2,
+    backupGeneration: BACKUP_GENERATION,
     updatedAtMs: 3_000,
     ...overrides,
   };
@@ -155,23 +173,51 @@ function createApi(rows: RemoteProjectRow[] = []): ApiHarness {
     docId: string,
     bytes: Uint8Array,
   ) => Promise<void>>(async () => undefined);
-  const downloadDocumentArchive = vi.fn<(
-    projectId: string,
-    docId: string,
-  ) => Promise<Uint8Array>>(async () => new Uint8Array());
+  const downloadDocumentArchive = vi.fn<ProjectSyncApi['downloadDocumentArchive']>(async () => new Uint8Array());
   const removeProjectObjects = vi.fn<(
     projectId: string,
     docIds: string[],
   ) => Promise<void>>(async () => undefined);
   return {
     api: {
-      deleteRemote,
+      getProtocol: async () => null,
       downloadDocumentArchive,
       fetchRemote,
       listRemote,
-      removeProjectObjects,
-      uploadDocumentArchive,
-      upsertRemote,
+      mutations: {
+        beginWrite: async (request) => ({
+          outcome: 'ready' as const,
+          operationId: request.operationId,
+          target: request.expected ?? { generation: BACKUP_GENERATION, rev: 0, exists: false as const },
+          expiresAt: '2030-01-01T00:00:00.000Z',
+          uploads: [],
+        }),
+        uploadPreparedArchive: async (_item, bytes) => uploadDocumentArchive('', '', bytes),
+        commitWrite: async (operationId, row) => {
+          const committed = await upsertRemote({
+            ...row,
+            backupGeneration: BACKUP_GENERATION,
+            documents: [...row.documents],
+            rev: 9,
+          });
+          return {
+            outcome: 'committed' as const,
+            operationId,
+            generation: BACKUP_GENERATION,
+            rev: committed.rev,
+            exists: true as const,
+          };
+        },
+        abandonWrite: async (operationId) => ({ outcome: 'abandoned' as const, operationId, paths: [] }),
+        deleteRemote: async (request) => {
+          await deleteRemote(request.projectId);
+          return { outcome: 'deleted' as const, operationId: request.operationId, generation: BACKUP_GENERATION,
+            rev: request.expected.rev + 1, exists: false as const, cleanupPaths: [] };
+        },
+        listCleanup: async () => [],
+        removeCleanupObjects: async (paths) => removeProjectObjects('', [...paths]),
+        completeCleanup: async () => 'cleaned' as const,
+      },
     },
     deleteRemote,
     downloadDocumentArchive,
@@ -197,6 +243,7 @@ function createStoreState(projects: LibraryProject[] = []) {
     setRemoteProjects: vi.fn<(list: RemoteProjectSummary[]) => void>(),
     setSyncBusy: vi.fn<(projectId: string, label: string | null) => void>(),
     setSyncAuthorityProjection: vi.fn(),
+    beginSyncAuthorityProjection: vi.fn(),
     setProjectSyncAuthority: vi.fn(),
     clearSyncAuthorityProjection: vi.fn(),
     applySyncProjectPostimage: vi.fn(),
@@ -303,6 +350,28 @@ function installHarness(projects: LibraryProject[] = [], rows: RemoteProjectRow[
   });
   controllerMocks.loadProjectSyncAuthoritiesForAccountV1.mockResolvedValue([]);
   controllerMocks.readProjectIncarnationV1.mockResolvedValue(INCARNATION);
+  controllerMocks.readProjectSyncDeleteFenceV2.mockResolvedValue(null);
+  controllerMocks.readProjectSyncOperationV2.mockResolvedValue(null);
+  controllerMocks.reserveProjectSyncOperationV2.mockImplementation(async (
+    _accountId: string,
+    projectId: string,
+    kind: 'write' | 'delete',
+    requestFingerprint: string,
+  ) => ({
+    status: 'ready',
+    reused: false,
+    operation: {
+      id: ['project-sync-operation-v2', projectId],
+      version: 'project-sync-operation-v2',
+      projectIncarnation: kind === 'write' ? INCARNATION : null,
+      boundUserId: USER_ID,
+      consentEpoch: kind === 'write' ? CONSENT_EPOCH : null,
+      operationId: OPERATION_ID,
+      kind,
+      requestFingerprint,
+    },
+  }));
+  controllerMocks.clearProjectSyncOperationV2.mockResolvedValue(true);
   return { apiHarness, storeState };
 }
 
@@ -320,6 +389,8 @@ beforeEach(() => {
   controllerMocks.asSyncClient.mockReset();
   controllerMocks.beginProjectSyncConsentV1.mockReset();
   controllerMocks.commitProjectSyncMetaIfCurrentV1.mockReset();
+  controllerMocks.commitDisabledProjectSyncMetaIfCurrentV2.mockReset();
+  controllerMocks.clearProjectSyncOperationV2.mockReset();
   controllerMocks.createProjectSyncApi.mockReset();
   controllerMocks.deleteProjectDocumentSnapshot.mockReset();
   controllerMocks.disableProjectSyncConsentV1.mockReset();
@@ -328,8 +399,11 @@ beforeEach(() => {
   controllerMocks.installRemoteProjectLocalOnlyV1.mockReset();
   controllerMocks.loadProjectSyncAuthoritiesForAccountV1.mockReset();
   controllerMocks.readProjectIncarnationV1.mockReset();
+  controllerMocks.readProjectSyncDeleteFenceV2.mockReset();
+  controllerMocks.readProjectSyncOperationV2.mockReset();
   controllerMocks.readProjectSyncAuthorityV1.mockReset();
   controllerMocks.registerProjectSyncBackend.mockReset();
+  controllerMocks.reserveProjectSyncOperationV2.mockReset();
   controllerMocks.saveProjectDocumentSnapshotDetailed.mockReset();
   controllerMocks.snapshotToSyncArchive.mockReset();
   controllerMocks.subscribe.mockReset();
@@ -350,7 +424,7 @@ afterEach(() => {
 describe('ProjectSyncController lifecycle', () => {
   it('registers the real engine, refreshes once, watches projects, and clears hosted state on unmount', async () => {
     const getSyncClient = vi.fn(() => ({ opaqueTestClient: true }));
-    const view = render(<ProjectSyncController getSyncClient={getSyncClient} userId={USER_ID} />);
+    const view = render(<ProjectSyncController {...CONTROLLER_PROPS} getSyncClient={getSyncClient} userId={USER_ID} />);
     const backend = await registeredBackend();
     await waitFor(() => expect(apiHarness.listRemote).toHaveBeenCalledTimes(1));
 
@@ -389,13 +463,74 @@ describe('ProjectSyncController lifecycle', () => {
     });
     const getSyncClient = vi.fn(() => ({ incomplete: true }));
 
-    render(<ProjectSyncController getSyncClient={getSyncClient} userId={USER_ID} />);
+    render(<ProjectSyncController {...CONTROLLER_PROPS} getSyncClient={getSyncClient} userId={USER_ID} />);
 
     await waitFor(() => expect(getSyncClient).toHaveBeenCalledTimes(1));
     expect(controllerMocks.createProjectSyncApi).not.toHaveBeenCalled();
     expect(controllerMocks.registerProjectSyncBackend).not.toHaveBeenCalled();
     expect(controllerMocks.subscribe).not.toHaveBeenCalled();
     expect(apiHarness.listRemote).not.toHaveBeenCalled();
+  });
+
+  it('does not register when the exact auth and lease binding changes during protocol discovery', async () => {
+    let resolveApi: ((api: ProjectSyncApi) => void) | undefined;
+    controllerMocks.createProjectSyncApi.mockReturnValue(new Promise<ProjectSyncApi>((resolve) => {
+      resolveApi = resolve;
+    }));
+    let authorityCurrent = true;
+    render(<ProjectSyncController
+      {...CONTROLLER_PROPS}
+      getSyncClient={() => ({})}
+      isAuthorityCurrent={() => authorityCurrent}
+      userId={USER_ID}
+    />);
+    await waitFor(() => expect(controllerMocks.createProjectSyncApi).toHaveBeenCalledTimes(1));
+
+    authorityCurrent = false;
+    resolveApi!(apiHarness.api);
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(controllerMocks.loadProjectSyncAuthoritiesForAccountV1).not.toHaveBeenCalled();
+    expect(controllerMocks.registerProjectSyncBackend).not.toHaveBeenCalled();
+    expect(apiHarness.listRemote).not.toHaveBeenCalled();
+  });
+
+  it('keeps the current account projection unknown when its sidecars cannot be loaded', async () => {
+    controllerMocks.loadProjectSyncAuthoritiesForAccountV1.mockRejectedValueOnce(new Error('IndexedDB unavailable'));
+    render(<ProjectSyncController {...CONTROLLER_PROPS} getSyncClient={() => ({})} userId={USER_ID} />);
+
+    await waitFor(() => expect(storeState.beginSyncAuthorityProjection).toHaveBeenCalledTimes(2));
+    expect(storeState.clearSyncAuthorityProjection).not.toHaveBeenCalled();
+    expect(controllerMocks.registerProjectSyncBackend).not.toHaveBeenCalled();
+  });
+
+  it('queues a fresh backup after authority loading so edits during setup are not missed', async () => {
+    const initial = project({ id: 'p1', name: 'Before setup', sync: syncMeta({ remoteRev: null }) });
+    installHarness([initial]);
+    apiHarness.listRemote.mockRejectedValueOnce(new Error('initial list unavailable'));
+    let resolveAuthorities: ((value: readonly unknown[]) => void) | undefined;
+    controllerMocks.loadProjectSyncAuthoritiesForAccountV1.mockReturnValue(new Promise((resolve) => {
+      resolveAuthorities = resolve;
+    }));
+    render(<ProjectSyncController {...CONTROLLER_PROPS} getSyncClient={() => ({})} userId={USER_ID} />);
+    await waitFor(() => expect(controllerMocks.loadProjectSyncAuthoritiesForAccountV1).toHaveBeenCalledTimes(1));
+    storeState.projects = [{ ...initial, name: 'Edited during setup', updatedAt: initial.updatedAt + 1 }];
+    resolveAuthorities!([{
+      status: 'enabled',
+      project: initial,
+      fence: {
+        projectId: 'p1',
+        projectIncarnation: INCARNATION,
+        boundUserId: USER_ID,
+        consentEpoch: CONSENT_EPOCH,
+        projectUpdatedAt: initial.updatedAt,
+        expectedSync: initial.sync,
+      },
+    }]);
+
+    await waitFor(() => expect(apiHarness.upsertRemote).toHaveBeenCalledTimes(1));
+    expect(apiHarness.upsertRemote.mock.calls[0]?.[0].name).toBe('Edited during setup');
   });
 });
 
@@ -413,7 +548,7 @@ describe('ProjectSyncController sync safety', () => {
       layerPixels: new Map(),
       maskPixels: new Map(),
     }));
-    render(<ProjectSyncController getSyncClient={() => ({})} userId={USER_ID} />);
+    render(<ProjectSyncController {...CONTROLLER_PROPS} getSyncClient={() => ({})} userId={USER_ID} />);
     const backend = await registeredBackend();
     await waitFor(() => expect(apiHarness.listRemote).toHaveBeenCalledTimes(1));
 
@@ -435,7 +570,7 @@ describe('ProjectSyncController sync safety', () => {
       sync: undefined,
     })]);
 
-    render(<ProjectSyncController getSyncClient={() => ({})} userId={USER_ID} />);
+    render(<ProjectSyncController {...CONTROLLER_PROPS} getSyncClient={() => ({})} userId={USER_ID} />);
     const backend = await registeredBackend();
     await waitFor(() => expect(apiHarness.listRemote).toHaveBeenCalledTimes(1));
     await backend.enableBackup('handle-project');
@@ -465,7 +600,7 @@ describe('ProjectSyncController sync safety', () => {
     });
     installHarness([local], [remote]);
 
-    render(<ProjectSyncController getSyncClient={() => ({})} userId={USER_ID} />);
+    render(<ProjectSyncController {...CONTROLLER_PROPS} getSyncClient={() => ({})} userId={USER_ID} />);
 
     await registeredBackend();
     await waitFor(() => expect(controllerMocks.adoptRemoteProjectIfCurrentV1).toHaveBeenCalledTimes(1));
@@ -481,7 +616,7 @@ describe('ProjectSyncController sync safety', () => {
   it('records an opted-in push failure and always clears the busy state', async () => {
     installHarness([project({ id: 'project-1', sync: undefined })]);
     apiHarness.upsertRemote.mockRejectedValueOnce(new Error('Cloud storage unavailable'));
-    render(<ProjectSyncController getSyncClient={() => ({})} userId={USER_ID} />);
+    render(<ProjectSyncController {...CONTROLLER_PROPS} getSyncClient={() => ({})} userId={USER_ID} />);
     const backend = await registeredBackend();
     await waitFor(() => expect(apiHarness.listRemote).toHaveBeenCalledTimes(1));
 

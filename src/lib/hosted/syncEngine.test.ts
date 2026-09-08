@@ -8,7 +8,11 @@ import {
   type SyncEngineStore,
 } from '@/lib/hosted/syncEngine';
 import type {
+  BeginProjectBackupWriteV2,
+  DeleteProjectBackupV2,
+  PreparedUploadV2,
   ProjectSyncApi,
+  RemoteProjectWriteV2,
   RemoteDocumentMeta,
   RemoteProjectRow,
 } from '@/lib/hosted/projectSync';
@@ -27,6 +31,7 @@ import type {
   ProjectSyncAuthorityStateV1,
   ProjectSyncFenceV1,
   ProjectSyncMutationResultV1,
+  ProjectSyncOperationV2,
 } from '@/lib/library/libraryDb';
 import type { Document } from '@/model/Document';
 import type { RemoteProjectSummary } from '@/state/libraryStore';
@@ -36,6 +41,8 @@ import type { RemoteProjectSummary } from '@/state/libraryStore';
 // ---------------------------------------------------------------------------
 
 const NOW = 5_000_000;
+const ACCOUNT_ID = '11111111-1111-4111-8111-111111111111';
+const BACKUP_GENERATION = '44444444-4444-4444-8444-444444444444';
 
 function enabledSync(overrides: Partial<LibraryProjectSyncMeta> = {}): LibraryProjectSyncMeta {
   return {
@@ -88,7 +95,7 @@ function makeProject(overrides: Partial<LibraryProject> = {}): LibraryProject {
 }
 
 function remoteDoc(id: string, overrides: Partial<RemoteDocumentMeta> = {}): RemoteDocumentMeta {
-  return {
+  const document: RemoteDocumentMeta = {
     id,
     title: `${id}.png`,
     width: 100,
@@ -98,12 +105,20 @@ function remoteDoc(id: string, overrides: Partial<RemoteDocumentMeta> = {}): Rem
     kind: 'snapshot',
     archived: true,
     thumbnail: null,
+    archive: {
+      version: 'v2',
+      path: `${ACCOUNT_ID}/v2/p1/${BACKUP_GENERATION}/55555555-5555-4555-8555-555555555555/${id}/${'a'.repeat(64)}.gimpshop`,
+      sha256: 'a'.repeat(64),
+      byteLength: 1,
+    },
     ...overrides,
   };
+  if (!document.archived || document.kind !== 'snapshot') delete document.archive;
+  return document;
 }
 
 function makeRow(overrides: Partial<RemoteProjectRow> = {}): RemoteProjectRow {
-  return {
+  const row: RemoteProjectRow = {
     id: 'p1',
     name: 'Project one',
     notes: '',
@@ -111,8 +126,21 @@ function makeRow(overrides: Partial<RemoteProjectRow> = {}): RemoteProjectRow {
     createdAtMs: 1_000,
     updatedAtMs: 2_000,
     rev: 1,
+    backupGeneration: BACKUP_GENERATION,
     documents: [],
     ...overrides,
+  };
+  return {
+    ...row,
+    documents: row.documents.map((document) => document.archive?.version === 'v2'
+      ? {
+          ...document,
+          archive: {
+            ...document.archive,
+            path: document.archive.path.replace('/v2/p1/', `/v2/${row.id}/`),
+          },
+        }
+      : document),
   };
 }
 
@@ -121,7 +149,7 @@ function makeRow(overrides: Partial<RemoteProjectRow> = {}): RemoteProjectRow {
 // ---------------------------------------------------------------------------
 
 function createFakeStore(projects: LibraryProject[] = []) {
-  const accountId = '11111111-1111-4111-8111-111111111111';
+  const accountId = ACCOUNT_ID;
   const incarnation = '22222222-2222-4222-8222-222222222222';
   const epoch = '33333333-3333-4333-8333-333333333333';
   const state = {
@@ -132,6 +160,7 @@ function createFakeStore(projects: LibraryProject[] = []) {
     applied: [] as LibraryProject[],
     metaUpdates: [] as Array<[string, LibraryProjectSyncMeta | undefined]>,
     authorityLog: [] as Array<[string, boolean]>,
+    operations: new Map<string, ProjectSyncOperationV2>(),
   };
   const fenceFor = (project: LibraryProject): ProjectSyncFenceV1 => ({
     projectId: project.id,
@@ -146,7 +175,7 @@ function createFakeStore(projects: LibraryProject[] = []) {
     if (!project) return { status: 'missing' };
     return project.sync?.enabled
       ? { status: 'enabled', project, fence: fenceFor(project) }
-      : { status: 'local-only', project, reason: 'missing-consent' };
+      : { status: 'local-only', project, reason: project.sync?.enabled === false ? 'disabled' : 'missing-consent' };
   };
   const applySync = (
     fence: ProjectSyncFenceV1,
@@ -232,6 +261,49 @@ function createFakeStore(projects: LibraryProject[] = []) {
     readProjectIncarnation: async (projectId) => (
       state.projects.some((candidate) => candidate.id === projectId) ? incarnation : null
     ),
+    readDisabledDeleteFence: async (projectId) => {
+      const project = state.projects.find((candidate) => candidate.id === projectId);
+      if (!project || project.sync?.enabled !== false) return null;
+      return {
+        mode: 'disabled-delete' as const,
+        projectId,
+        projectIncarnation: incarnation,
+        boundUserId: accountId,
+        consentEpoch: epoch,
+        projectUpdatedAt: project.updatedAt,
+        expectedSync: project.sync,
+      };
+    },
+    readOperation: async (projectId) => state.operations.get(projectId) ?? null,
+    commitDisabledSyncMeta: async (fence, sync) => applySync(fence, sync, false),
+    reserveOperation: async (projectId, kind, requestFingerprint, fence) => {
+      const existing = state.operations.get(projectId);
+      if (existing) {
+        return existing.kind === kind && existing.requestFingerprint === requestFingerprint
+          && existing.projectIncarnation === (fence?.projectIncarnation ?? null)
+          && existing.consentEpoch === (fence?.consentEpoch ?? null)
+          ? { status: 'ready' as const, operation: existing, reused: true }
+          : { status: 'occupied' as const, operation: existing };
+      }
+      const operation: ProjectSyncOperationV2 = {
+        id: ['project-sync-operation-v2', projectId],
+        version: 'project-sync-operation-v2',
+        projectIncarnation: fence?.projectIncarnation ?? null,
+        boundUserId: accountId,
+        consentEpoch: fence?.consentEpoch ?? null,
+        operationId: `55555555-5555-4555-8555-${(state.operations.size + 1).toString().padStart(12, '0')}`,
+        kind,
+        requestFingerprint,
+      };
+      state.operations.set(projectId, operation);
+      return { status: 'ready' as const, operation, reused: false };
+    },
+    clearOperation: async (projectId, operationId) => {
+      const existing = state.operations.get(projectId);
+      if (!existing || existing.operationId !== operationId) return false;
+      state.operations.delete(projectId);
+      return true;
+    },
     deleteLocalProject: async (projectId) => {
       state.projects = state.projects.filter((candidate) => candidate.id !== projectId);
     },
@@ -296,8 +368,19 @@ function createFakeApi(initialRows: RemoteProjectRow[] = []) {
     upload: [] as Array<[string, string]>,
     download: [] as Array<[string, string]>,
     remove: [] as Array<[string, string[]]>,
+    begin: [] as BeginProjectBackupWriteV2[],
+    deletes: [] as DeleteProjectBackupV2[],
   };
+  const prepared = new Map<string, BeginProjectBackupWriteV2>();
   const api: ProjectSyncApi = {
+    getProtocol: async () => ({
+      protocolVersion: 2,
+      legacyMutationsDenied: true,
+      maxManifestItems: 64,
+      maxObjectBytes: 52_428_800,
+      prepareTtlSeconds: 900,
+      idempotencyRetentionSeconds: 2_592_000,
+    }),
     listRemote: async () => {
       calls.list += 1;
       return [...rows.values()];
@@ -306,30 +389,75 @@ function createFakeApi(initialRows: RemoteProjectRow[] = []) {
       calls.fetch.push(id);
       return rows.get(id) ?? null;
     },
-    upsertRemote: async (row) => {
-      revCounter += 1;
-      const saved: RemoteProjectRow = { ...row, rev: revCounter };
-      rows.set(row.id, saved);
-      calls.upsert.push(saved);
-      return { rev: revCounter };
-    },
-    deleteRemote: async (id) => {
-      calls.deleteRemote.push(id);
-      rows.delete(id);
-    },
-    uploadDocumentArchive: async (projectId, docId, bytes) => {
-      calls.upload.push([projectId, docId]);
-      objects.set(`${projectId}/${docId}`, bytes);
-    },
-    downloadDocumentArchive: async (projectId, docId) => {
+    downloadDocumentArchive: async (ref) => {
+      const segments = ref.path.split('/');
+      const projectId = segments[2] ?? segments[1] ?? '';
+      const docId = segments[5] ?? segments[2] ?? '';
       calls.download.push([projectId, docId]);
-      const bytes = objects.get(`${projectId}/${docId}`);
+      const bytes = objects.get(ref.path);
       if (!bytes) return new TextEncoder().encode(`archive:${projectId}/${docId}`);
       return bytes;
     },
-    removeProjectObjects: async (projectId, docIds) => {
-      calls.remove.push([projectId, docIds]);
-      for (const docId of docIds) objects.delete(`${projectId}/${docId}`);
+    mutations: {
+      beginWrite: async (request) => {
+        calls.begin.push(request);
+        prepared.set(request.operationId, request);
+        return {
+          outcome: 'ready' as const,
+          operationId: request.operationId,
+          target: request.expected ?? { generation: BACKUP_GENERATION, rev: 0, exists: false },
+          expiresAt: '2030-01-01T00:00:00.000Z',
+          uploads: request.manifest.map((item): PreparedUploadV2 => ({
+            ...item,
+            path: `${ACCOUNT_ID}/v2/${request.projectId}/${request.expected?.generation ?? BACKUP_GENERATION}/${request.operationId}/${item.documentId}/${item.sha256}.gimpshop`,
+          })),
+        };
+      },
+      uploadPreparedArchive: async (item, bytes) => {
+        const segments = item.path.split('/');
+        calls.upload.push([segments[2] ?? '', item.documentId]);
+        objects.set(item.path, bytes);
+      },
+      commitWrite: async (operationId, write: RemoteProjectWriteV2) => {
+        revCounter += 1;
+        const request = prepared.get(operationId);
+        const saved: RemoteProjectRow = {
+          ...write,
+          documents: [...write.documents],
+          rev: revCounter,
+          backupGeneration: request?.expected?.generation ?? BACKUP_GENERATION,
+        };
+        rows.set(write.id, saved);
+        calls.upsert.push(saved);
+        return {
+          outcome: 'committed' as const,
+          operationId,
+          generation: saved.backupGeneration,
+          rev: saved.rev,
+          exists: true as const,
+        };
+      },
+      abandonWrite: async (operationId) => ({ outcome: 'abandoned' as const, operationId, paths: [] }),
+      deleteRemote: async (request) => {
+        calls.deleteRemote.push(request.projectId);
+        calls.deletes.push(request);
+        const existing = rows.get(request.projectId);
+        rows.delete(request.projectId);
+        return {
+          outcome: 'deleted' as const,
+          operationId: request.operationId,
+          generation: BACKUP_GENERATION,
+          rev: request.expected.rev + 1,
+          exists: false as const,
+          cleanupPaths: existing?.documents.flatMap((document) => document.archive ? [document.archive.path] : []) ?? [],
+        };
+      },
+      listCleanup: async () => [],
+      removeCleanupObjects: async (paths) => {
+        calls.remove.push(['cleanup', [...paths]]);
+        for (const path of paths) objects.delete(path);
+      },
+      completeCleanup: async () => 'cleaned' as const,
     },
   };
   return { api, rows, objects, calls };
@@ -401,7 +529,7 @@ function createHarness(overrides: HarnessOverrides = {}) {
   });
   const codec = createFakeCodec({ oversizedTileIds: overrides.oversizedTileIds });
   const engine = createSyncEngine({
-    accountId: '11111111-1111-4111-8111-111111111111',
+    accountId: ACCOUNT_ID,
     api,
     store,
     codec,
@@ -526,13 +654,45 @@ describe('createSyncEngine — backupNow', () => {
 
   it('does not re-upload a document already archived remotely', async () => {
     const local = makeProject({ id: 'p1', updatedAt: 5_000, sync: enabledSync({ remoteRev: 2 }), documents: [snapshotRef('d1')] });
-    const row = makeRow({ id: 'p1', updatedAtMs: 2_000, rev: 2, documents: [remoteDoc('d1', { archived: true })] });
+    const row = makeRow({ id: 'p1', updatedAtMs: 2_000, rev: 2, documents: [remoteDoc('d1', {
+      archived: true,
+      archive: {
+        version: 'v2',
+        path: `${ACCOUNT_ID}/v2/p1/${BACKUP_GENERATION}/55555555-5555-4555-8555-555555555555/d1/62a3de30cf532874874b3311ef2de50aebf2082d74e8d0668c7cbf2ad543c2be.gimpshop`,
+        sha256: '62a3de30cf532874874b3311ef2de50aebf2082d74e8d0668c7cbf2ad543c2be',
+        byteLength: 15,
+      },
+    })] });
     const { engine, calls } = createHarness({ projects: [local], rows: [row] });
 
     await engine.backupNow('p1');
 
     expect(calls.upload).toEqual([]);
     expect(calls.upsert).toHaveLength(1);
+  });
+
+  it('preserves an exact remote-pending archive during an unrelated metadata push', async () => {
+    const remoteDocument = remoteDoc('pending');
+    const local = makeProject({
+      id: 'p1',
+      name: 'Renamed project',
+      updatedAt: 5_000,
+      sync: enabledSync({ remoteRev: 1 }),
+      documents: [{
+        ...snapshotRef('pending'),
+        source: { kind: 'placeholder', reason: 'remote-pending' },
+      }],
+    });
+    const { engine, calls } = createHarness({
+      projects: [local],
+      rows: [makeRow({ id: 'p1', rev: 1, updatedAtMs: 4_000, documents: [remoteDocument] })],
+    });
+
+    await engine.backupNow('p1');
+
+    expect(calls.upload).toEqual([]);
+    expect(calls.upsert).toHaveLength(1);
+    expect(calls.upsert[0]?.documents[0]?.archive).toEqual(remoteDocument.archive);
   });
 
   it('pulls instead of pushing when a rev drift reveals a newer remote', async () => {
@@ -632,6 +792,7 @@ describe('createSyncEngine — backupNow', () => {
     releaseFetch!(null);
     await pending;
     await engine.backupNow('p1');
+    await engine.downloadRemoteProject('remote-after-auth');
 
     expect(controlled.api.fetchRemote).toHaveBeenCalledTimes(1);
     expect(controlled.calls.upload).toEqual([]);
@@ -642,7 +803,8 @@ describe('createSyncEngine — backupNow', () => {
   it('records lastError without throwing when a push fails', async () => {
     const local = makeProject({ id: 'p1', sync: enabledSync({ remoteRev: null }), documents: [snapshotRef('d1')] });
     const { engine, state, api } = createHarness({ projects: [local], rows: [] });
-    api.upsertRemote = () => Promise.reject(new Error('network down'));
+    if (!api.mutations) throw new Error('Expected the v2 mutation fake.');
+    api.mutations.commitWrite = () => Promise.reject(new Error('network down'));
 
     await expect(engine.backupNow('p1')).resolves.toBeUndefined();
 
@@ -651,7 +813,44 @@ describe('createSyncEngine — backupNow', () => {
     expect(state.syncBusy.p1).toBeUndefined();
   });
 
-  it('skips oversized documents and summarizes them in lastError', async () => {
+  it('retires a local reservation when the server never inserted its operation', async () => {
+    const local = makeProject({ id: 'p1', name: 'Changed metadata', sync: enabledSync({ remoteRev: null }) });
+    const apiHarness = createFakeApi();
+    if (!apiHarness.api.mutations) throw new Error('Expected the v2 mutation fake.');
+    apiHarness.api.mutations.abandonWrite = vi.fn(async (operationId) => ({
+      outcome: 'operation_mismatch' as const,
+      operationId,
+      paths: [],
+    }));
+    apiHarness.api.mutations.completeCleanup = vi.fn(async () => 'cleaned' as const);
+    const fakeStore = createFakeStore([local]);
+    fakeStore.state.operations.set('p1', {
+      id: ['project-sync-operation-v2', 'p1'],
+      version: 'project-sync-operation-v2',
+      projectIncarnation: '22222222-2222-4222-8222-222222222222',
+      boundUserId: ACCOUNT_ID,
+      consentEpoch: '33333333-3333-4333-8333-333333333333',
+      operationId: '55555555-5555-4555-8555-000000000099',
+      kind: 'write',
+      requestFingerprint: '0'.repeat(64),
+    });
+    const engine = createSyncEngine({
+      accountId: ACCOUNT_ID,
+      api: apiHarness.api,
+      store: fakeStore.store,
+      codec: createFakeCodec(),
+      snapshots: createFakeSnapshots().snapshots,
+      now: () => NOW,
+    });
+
+    await engine.backupNow('p1');
+
+    expect(apiHarness.api.mutations.abandonWrite).toHaveBeenCalledTimes(1);
+    expect(apiHarness.api.mutations.completeCleanup).not.toHaveBeenCalled();
+    expect(apiHarness.calls.upsert).toHaveLength(1);
+  });
+
+  it('aborts the backup when a required snapshot cannot be encoded', async () => {
     const local = makeProject({ id: 'p1', sync: enabledSync({ remoteRev: null }), documents: [snapshotRef('big'), snapshotRef('ok')] });
     const { engine, state, calls } = createHarness({
       projects: [local],
@@ -661,10 +860,32 @@ describe('createSyncEngine — backupNow', () => {
 
     await engine.backupNow('p1');
 
-    expect(calls.upload).toEqual([['p1', 'ok']]);
-    expect(calls.upsert).toHaveLength(1);
-    expect(calls.upsert[0].documents.find((d) => d.id === 'big')?.archived).toBe(false);
-    expect(last(state.metaUpdates)?.[1]).toMatchObject({ lastError: '1 document too large to back up' });
+    expect(calls.upload).toEqual([]);
+    expect(calls.upsert).toHaveLength(0);
+    expect(last(state.metaUpdates)?.[1]).toMatchObject({ lastError: '“big.png” could not be encoded for backup.' });
+  });
+
+  it('does not advance remote metadata when a required snapshot is missing', async () => {
+    const local = makeProject({ id: 'p1', updatedAt: 5_000, sync: enabledSync(), documents: [snapshotRef('changed', {
+      width: 640,
+      height: 480,
+    })] });
+    const prior = makeRow({ id: 'p1', updatedAtMs: 4_000, documents: [remoteDoc('changed', {
+      width: 100,
+      height: 80,
+    })] });
+    const { engine, state, calls, rows } = createHarness({
+      projects: [local],
+      rows: [prior],
+      missingTileIds: new Set(['tile-changed']),
+    });
+
+    await engine.backupNow('p1');
+
+    expect(calls.begin).toEqual([]);
+    expect(calls.upsert).toEqual([]);
+    expect(rows.get('p1')?.documents[0]).toMatchObject({ width: 100, height: 80 });
+    expect(last(state.metaUpdates)?.[1]?.lastError).toBe('“changed.png” could not be read for backup.');
   });
 });
 
@@ -747,7 +968,7 @@ describe('createSyncEngine — enable/disable', () => {
     await engine.disableBackup('p1', { deleteRemote: true });
 
     expect(calls.deleteRemote).toEqual(['p1']);
-    expect(calls.remove).toEqual([['p1', ['d1', 'd2']]]);
+    expect(calls.remove).toHaveLength(0);
   });
 });
 
@@ -791,7 +1012,10 @@ describe('createSyncEngine — download', () => {
       sync: enabledSync(),
       documents: [snapshotRef('a'), { ...snapshotRef('b'), source: { kind: 'placeholder', reason: 'remote-pending' } }],
     });
-    const { engine, state } = createHarness({ projects: [local], rows: [] });
+    const { engine, state } = createHarness({
+      projects: [local],
+      rows: [makeRow({ id: 'p1', documents: [remoteDoc('b')] })],
+    });
 
     await engine.downloadRemoteDocument('p1', 'b');
 
@@ -824,7 +1048,11 @@ describe('createSyncEngine — download', () => {
       sync: enabledSync(),
       documents: [{ ...snapshotRef('b'), source: { kind: 'placeholder', reason: 'remote-pending' } }],
     });
-    const { engine, state } = createHarness({ projects: [local], savedFidelity: 'editable' });
+    const { engine, state } = createHarness({
+      projects: [local],
+      rows: [makeRow({ id: 'p1', documents: [remoteDoc('b')] })],
+      savedFidelity: 'editable',
+    });
 
     await engine.downloadRemoteDocument('p1', 'b');
 
@@ -845,7 +1073,7 @@ describe('createSyncEngine — download', () => {
     const archive = new Promise<Uint8Array>((resolve) => { releaseArchive = resolve; });
     // Build a focused harness with a controlled archive promise instead of a
     // timing-dependent mock delay.
-    const controlled = createFakeApi();
+    const controlled = createFakeApi([makeRow({ id: 'p1', documents: [remoteDoc('b')] })]);
     controlled.api.downloadDocumentArchive = async () => archive;
     const fakeStore = createFakeStore([local]);
     const fakeSnapshots = createFakeSnapshots();
@@ -896,7 +1124,8 @@ describe('createSyncEngine — deleteRemoteProject', () => {
     await engine.deleteRemoteProject('remote-1');
 
     expect(calls.deleteRemote).toEqual(['remote-1']);
-    expect(calls.remove).toEqual([['remote-1', ['a']]]);
+    expect(calls.remove).toHaveLength(1);
+    expect(calls.remove[0]?.[1]).toEqual([row.documents[0].archive?.path]);
     expect(state.remoteProjects).toEqual([]);
   });
 
@@ -911,6 +1140,49 @@ describe('createSyncEngine — deleteRemoteProject', () => {
     // Local documents are never destroyed by a remote deletion.
     const project = state.projects.find((p) => p.id === 'remote-1')!;
     expect(project.documents).toHaveLength(1);
+  });
+
+  it('keeps the local project and retries a combined delete after a pre-delete fetch failure', async () => {
+    const local = makeProject({ id: 'p1', sync: enabledSync() });
+    const row = makeRow({ id: 'p1' });
+    const harness = createHarness({ projects: [local], rows: [row] });
+    const originalFetch = harness.api.fetchRemote;
+    harness.api.fetchRemote = vi.fn()
+      .mockRejectedValueOnce(new Error('fetch unavailable'))
+      .mockImplementation(originalFetch);
+
+    await expect(harness.engine.deleteLocalAndCloudProject('p1')).rejects.toThrow('fetch unavailable');
+    expect(harness.state.projects).toHaveLength(1);
+    expect(harness.state.projects[0]?.sync?.lastError).toContain('Cloud copy deletion failed:');
+
+    await harness.engine.deleteLocalAndCloudProject('p1');
+    expect(harness.calls.deleteRemote).toEqual(['p1']);
+    expect(harness.state.projects).toEqual([]);
+  });
+
+  it('resumes owned cleanup before deleting local state when the remote row is already gone', async () => {
+    const local = makeProject({ id: 'p1', sync: enabledSync(), documents: [snapshotRef('a')] });
+    const row = makeRow({ id: 'p1', documents: [remoteDoc('a')] });
+    const harness = createHarness({ projects: [local], rows: [row] });
+    if (!harness.api.mutations) throw new Error('Expected the v2 mutation fake.');
+    const cleanupPath = row.documents[0]!.archive!.path;
+    harness.api.mutations.removeCleanupObjects = vi.fn()
+      .mockRejectedValueOnce(new Error('storage unavailable'))
+      .mockResolvedValue(undefined);
+    harness.api.mutations.listCleanup = vi.fn(async () => {
+      const operation = harness.state.operations.get('p1');
+      return operation ? [{ operationId: operation.operationId, paths: [cleanupPath] }] : [];
+    });
+
+    await expect(harness.engine.deleteLocalAndCloudProject('p1')).rejects.toThrow('storage unavailable');
+    expect(harness.rows.has('p1')).toBe(false);
+    expect(harness.state.projects).toHaveLength(1);
+
+    await harness.engine.deleteLocalAndCloudProject('p1');
+    expect(harness.api.mutations.listCleanup).toHaveBeenCalledTimes(1);
+    expect(harness.api.mutations.removeCleanupObjects).toHaveBeenCalledTimes(2);
+    expect(harness.state.operations.has('p1')).toBe(false);
+    expect(harness.state.projects).toEqual([]);
   });
 });
 
@@ -942,7 +1214,7 @@ describe('createSyncEngine — watchStore', () => {
     await vi.advanceTimersByTimeAsync(3_000);
 
     expect(calls.fetch).toHaveLength(1);
-    expect(calls.upsert).toHaveLength(1);
+    await vi.waitFor(() => expect(calls.upsert).toHaveLength(1));
   });
 
   it('does not schedule a push when updatedAt is unchanged (analytics-only write)', async () => {

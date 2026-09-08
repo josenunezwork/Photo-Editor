@@ -80,7 +80,7 @@ async function fixture(targetCount = 3, excludedRefIds: readonly string[] = ['ta
     saveSnapshot: vi.fn<CreativePartnerSeriesRuntimeDepsV1['saveSnapshot']>(async (_snapshot, id) => ({ tileDocumentId: id, estimatedBytes: 100, fidelity: 'editable' })),
     discardSnapshot: vi.fn(async () => ({ status: 'deleted' as const })),
     read: async id => rows.get(id) ?? null, restore: vi.fn<CreativePartnerSeriesRuntimeDepsV1['restore']>(),
-    publish, put, id: () => `id-${++sequence}`, now: () => now++,
+    publish, put, id: () => `id-${++sequence}`, now: () => now++, isAccountBoundBackup: () => false,
   };
   const runtime = createCreativePartnerSeriesRuntimeV1(deps);
   return { runtime, deps, native, configuration, project, rows, writes, tickets };

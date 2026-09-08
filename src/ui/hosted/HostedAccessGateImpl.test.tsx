@@ -57,6 +57,7 @@ vi.mock('./ProjectSyncController', () => ({
 import type { HostedAccessConfig } from '@/lib/hosted/config';
 import { HostedApiError, type HostedAccessGrant, type HostedCapacityResponse } from '@/lib/hosted/types';
 import { dialogCloseMeta } from '@/lib/shell/dialogMeta';
+import { registerProjectSyncBackend, type ProjectSyncBackend } from '@/state/libraryStore';
 
 import { useHostedAccess } from './HostedAccessContext';
 import HostedAccessGateImpl from './HostedAccessGateImpl';
@@ -195,6 +196,7 @@ function deferred<T>() {
 }
 
 beforeEach(() => {
+  registerProjectSyncBackend(null);
   hostedMocks.accessSession.mockReset();
   hostedMocks.createBillingPortalSession.mockReset();
   hostedMocks.createCheckoutSession.mockReset();
@@ -217,6 +219,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  registerProjectSyncBackend(null);
   cleanup();
   vi.useRealTimers();
   window.turnstile = undefined;
@@ -343,6 +346,34 @@ describe('HostedAccessGateImpl admission states', () => {
     expect(workspaceBoundary?.getAttribute('aria-hidden')).toBe('true');
     expect(workspaceBoundary?.inert).toBe(true);
     expect(screen.queryByText('Project sync active')).toBeNull();
+  });
+
+  it('synchronously invalidates the registered sync owner before an auth identity transition', async () => {
+    const installed = installClient({ data: { session: signedInSession }, error: null });
+    hostedMocks.accessSession.mockResolvedValue(accessGrant());
+    const invalidateForAuthChange = vi.fn();
+    registerProjectSyncBackend({
+      canMutateCloud: true,
+      refresh: vi.fn(),
+      enableBackup: vi.fn(),
+      disableBackup: vi.fn(),
+      backupNow: vi.fn(),
+      downloadRemoteProject: vi.fn(),
+      downloadRemoteDocument: vi.fn(),
+      deleteRemoteProject: vi.fn(),
+      deleteLocalAndCloudProject: vi.fn(),
+      invalidateForAuthChange,
+    } satisfies ProjectSyncBackend);
+    renderGate();
+    await screen.findByText('Editor workspace');
+    invalidateForAuthChange.mockClear();
+
+    act(() => installed.emitAuth({
+      access_token: 'new-user-session-token',
+      user: { email: 'second@gimpshop.test', id: 'user-test-2' },
+    }));
+
+    expect(invalidateForAuthChange).toHaveBeenCalled();
   });
 
   it('fails closed when an active hosted lease expires while the page is visible', async () => {

@@ -3,6 +3,8 @@ import type { CreativePartnerSeriesRuntimeV1 } from '@/automationRuntime/creativ
 import { loadProjectsStrict } from '@/lib/library/libraryDb';
 import type { LibraryProject } from '@/lib/library/types';
 import type { ProjectContextSelectionV1 } from '@/lib/library/creativeContinuityDb';
+import { projectSyncAuthorityProjection, useLibraryStore } from '@/state/libraryStore';
+import { useHostedAccess } from '@/ui/hosted/HostedAccessGate';
 import { ActivityPanel } from '@/ui/automation/agentRun/creative/partner/activity/ActivityPanel';
 import { projectSeriesActivity } from '@/ui/automation/agentRun/creative/partner/activity/activityProjection';
 import { SeriesContactSheet } from './SeriesContactSheet';
@@ -128,11 +130,15 @@ export function SeriesWorkspaceMount({ runtime, onReturn, contextSelection }: {
   readonly onReturn: () => void;
   readonly contextSelection?: ProjectContextSelectionV1;
 }) {
+  const hosted = useHostedAccess();
   const [binding, setBinding] = useState<Readonly<{ runtime: CreativePartnerSeriesRuntimeV1; controller: SeriesReviewController }> | null>(null);
   const controller = binding?.runtime === runtime ? binding.controller : retainedControllers.get(runtime) ?? null;
   const [projects, setProjects] = useState<readonly LibraryProject[]>([]);
   const [projectId, setProjectId] = useState(''); const [exampleRefId, setExampleRefId] = useState('');
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'unavailable'>('loading');
+  const backupProjection = useLibraryStore((state) => (
+    projectSyncAuthorityProjection(state, projectId, hosted.userId)
+  ));
   useEffect(() => {
     if (controller) return;
     let cancelled = false; setLoadState('loading'); setProjectId(''); setExampleRefId('');
@@ -142,7 +148,10 @@ export function SeriesWorkspaceMount({ runtime, onReturn, contextSelection }: {
   }, [controller, runtime]);
   if (controller) return <SeriesWorkspace controller={controller} onReturn={onReturn} />;
   const project = projects.find(item => item.id === projectId);
-  const valid = loadState === 'ready' && !!project && !project.sync?.enabled && project.documents.some(ref => ref.id === exampleRefId && ref.source.kind === 'snapshot');
+  const projectHasAccountBoundBackup = (candidateProjectId: string): boolean => (
+    projectSyncAuthorityProjection(useLibraryStore.getState(), candidateProjectId, hosted.userId) !== 'local-only'
+  );
+  const valid = loadState === 'ready' && !!project && backupProjection === 'local-only' && project.documents.some(ref => ref.id === exampleRefId && ref.source.kind === 'snapshot');
   return <section data-series-launch="true" className="grid min-w-0 gap-3 p-3 text-[12px] text-primary">
     <h2 className="text-[13px] font-medium">{COPY.chooseSavedExample}</h2>
     <p className="leading-5 text-secondary">{COPY.savedExampleConsequence}</p>
@@ -151,11 +160,11 @@ export function SeriesWorkspaceMount({ runtime, onReturn, contextSelection }: {
     <label className="grid min-w-0 gap-1">{COPY.project}
       <select className={CONTROL} value={projectId} disabled={loadState !== 'ready'} onChange={event => { setProjectId(event.target.value); setExampleRefId(''); }}>
         <option value="" disabled>{COPY.chooseProject}</option>
-        {projects.map(item => <option key={item.id} value={item.id} disabled={item.sync?.enabled}>{item.name}</option>)}
+        {projects.map(item => <option key={item.id} value={item.id} disabled={projectHasAccountBoundBackup(item.id)}>{item.name}</option>)}
       </select>
     </label>
     <label className="grid min-w-0 gap-1">{COPY.example}
-      <select className={CONTROL} value={exampleRefId} disabled={!project || project.sync?.enabled} onChange={event => setExampleRefId(event.target.value)}>
+      <select className={CONTROL} value={exampleRefId} disabled={!project || backupProjection !== 'local-only'} onChange={event => setExampleRefId(event.target.value)}>
         <option value="" disabled>{COPY.chooseExample}</option>
         {project?.documents.map(ref => <option key={ref.id} value={ref.id} disabled={ref.source.kind !== 'snapshot'}>{ref.title}</option>)}
       </select>
@@ -165,6 +174,7 @@ export function SeriesWorkspaceMount({ runtime, onReturn, contextSelection }: {
       <button type="button" className={CONTROL} disabled={!valid} onClick={() => {
         if (!valid) return;
         const next = createSeriesReviewController({ runtime, projectId, exampleRefId,
+          isAccountBoundBackup: projectHasAccountBoundBackup,
           ...(contextSelection?.projectId === projectId ? { contextSelection } : {}) });
         retainedControllers.set(runtime, next); setBinding({ runtime, controller: next }); void next.load();
       }}>{COPY.openSeriesReview}</button>

@@ -15,6 +15,7 @@ import {
 import { encodePixelsToBlob, type PixelBuffer } from '@/lib/export/encode';
 import {
   createProjectSyncApi,
+  projectArchiveSha256,
   remoteRowFromProject,
   type SyncClient,
   type SyncResult,
@@ -176,13 +177,6 @@ function recordingSyncClient(): { client: SyncClient; sent: (string | Uint8Array
         select() {
           return Object.assign(Promise.resolve(ok([])), { eq: () => Promise.resolve(ok([])) });
         },
-        upsert(values: unknown) {
-          sent.push(JSON.stringify(values));
-          return { select: () => Promise.resolve(ok([{ ...(values as object), rev: 1 }])) };
-        },
-        delete() {
-          return { eq: () => Promise.resolve(ok(null)) };
-        },
       };
     },
     storage: {
@@ -195,9 +189,29 @@ function recordingSyncClient(): { client: SyncClient; sent: (string | Uint8Array
           },
           download: () => Promise.resolve(ok(new Uint8Array())),
           remove: () => Promise.resolve(ok(null)),
-          list: () => Promise.resolve(ok([])),
         };
       },
+    },
+    rpc(name, args) {
+      if (name === 'get_project_backup_protocol_v2') return Promise.resolve(ok({
+        protocolVersion: 2,
+        legacyMutationsDenied: true,
+        maxManifestItems: 64,
+        maxObjectBytes: 52_428_800,
+        prepareTtlSeconds: 900,
+        idempotencyRetentionSeconds: 2_592_000,
+      }));
+      if (name === 'commit_project_backup_write_v2') {
+        sent.push(JSON.stringify(args?.metadata));
+        return Promise.resolve(ok({
+          outcome: 'committed',
+          operationId: args?.operation_id,
+          generation: '44444444-4444-4444-8444-444444444444',
+          rev: 1,
+          exists: true,
+        }));
+      }
+      return Promise.resolve(ok(null));
     },
   };
   return { client, sent };
@@ -275,16 +289,24 @@ describe('a stored provider key never leaves the device', () => {
 
   it('never reaches the cloud-backup upload payload', async () => {
     const archive = await projectArchive('Campaign');
+    const operationId = '55555555-5555-4555-8555-555555555555';
+    const userId = '11111111-1111-4111-8111-111111111111';
 
     const leaky = recordingSyncClient();
-    const leakyApi = createProjectSyncApi(leaky.client, 'user-1');
-    await leakyApi.upsertRemote(remoteRowFromProject(syncableProject(SENTINEL)));
+    const leakyApi = await createProjectSyncApi(leaky.client, userId);
+    await leakyApi.mutations?.commitWrite(operationId, remoteRowFromProject(syncableProject(SENTINEL)));
     expect(containsSentinel(...leaky.sent)).toBe(true);
 
     const captured = recordingSyncClient();
-    const api = createProjectSyncApi(captured.client, 'user-1');
-    await api.upsertRemote(remoteRowFromProject(syncableProject('Trip photos')));
-    await api.uploadDocumentArchive('proj-1', 'doc-1', archive);
+    const api = await createProjectSyncApi(captured.client, userId);
+    await api.mutations?.commitWrite(operationId, remoteRowFromProject(syncableProject('Trip photos')));
+    const digest = await projectArchiveSha256(archive);
+    await api.mutations?.uploadPreparedArchive({
+      documentId: 'doc-1',
+      path: `${userId}/v2/proj-1/44444444-4444-4444-8444-444444444444/${operationId}/doc-1/${digest}.gimpshop`,
+      sha256: digest,
+      byteLength: archive.length,
+    }, archive);
     expect(captured.sent.length).toBeGreaterThan(0);
     expect(containsSentinel(...captured.sent)).toBe(false);
     expect(containsSentinel(archiveText(archive))).toBe(false);

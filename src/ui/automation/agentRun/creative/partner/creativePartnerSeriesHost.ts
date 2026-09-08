@@ -3,6 +3,7 @@ import type { CreativePartnerKeptGraphSnapshotV1 } from '@/ui/canvas/agent/creat
 import { useEditorStore } from '@/state/editorStore';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
+import { projectSyncAuthorityProjection, useLibraryStore } from '@/state/libraryStore';
 
 type KeptGraphBinding = Readonly<{ read: () => CreativePartnerKeptGraphSnapshotV1 | null }>;
 /**
@@ -59,7 +60,10 @@ export function disposeCreativePartnerSeriesHostV1(): void {
 export function getCreativePartnerSeriesRuntimeV1(): CreativePartnerSeriesRuntimeV1 {
   if (!runtime) {
     runtime = createCreativePartnerSeriesRuntimeV1({ readKeptGraph: readCreativePartnerKeptGraphV1,
-      isOpen: creativePartnerSeriesTargetIsOpenV1 });
+      isOpen: creativePartnerSeriesTargetIsOpenV1,
+      isAccountBoundBackup: (projectId) => (
+        projectSyncAuthorityProjection(useLibraryStore.getState(), projectId) !== 'local-only'
+      ) });
     if (typeof window !== 'undefined') window.addEventListener('pagehide', pageHidden);
   }
   return runtime;

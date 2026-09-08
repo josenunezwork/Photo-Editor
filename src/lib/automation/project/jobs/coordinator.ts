@@ -77,6 +77,8 @@ export interface AutomationJobCoordinatorOptions {
    * evidence of what happened, never permission to continue.
    */
   projectLookRolloutGate?: ProjectLookRolloutGateV1;
+  /** Live joined account/consent projection used by rollout currentness checks. */
+  cloudBackupBlocksLocalMutation?: (projectId: string) => boolean;
 }
 
 /** CR9 — the in-memory grant, seen by the coordinator as three questions. */
@@ -864,7 +866,12 @@ export class AutomationJobCoordinator {
               const witness = rollout.scope.targetWitnesses.find((entry) => entry.documentRefId === item.documentRefId);
               const liveProject = await this.options.getProject(rollout.scope.projectId);
               const ledgerNow = await this.options.database.listItems(job.id);
-              const currentness = rolloutModule!.assertProjectLookRolloutCurrentV1(rollout.scope, liveProject, ledgerNow.items);
+              const currentness = rolloutModule!.assertProjectLookRolloutCurrentV1(
+                rollout.scope,
+                liveProject,
+                ledgerNow.items,
+                this.options.cloudBackupBlocksLocalMutation?.(rollout.scope.projectId) !== false,
+              );
               if (!witness || currentness.status !== 'current') {
                 this.options.projectLookRolloutGate?.revoke(job.id, currentness.status === 'current' ? 'target-missing' : currentness.reason);
                 requireMutation(

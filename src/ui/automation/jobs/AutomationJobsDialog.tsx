@@ -46,7 +46,7 @@ import { dispatchAutomationPanelCommand } from '@/lib/shell/panelDock';
 import { enqueueInteractiveAgentRunRecovery } from '@/automationRuntime/interactiveAgentRunRecoveryBridge';
 import { automationJobAllowsSeriesReviewV1 } from '@/lib/automation/project/jobs/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
-import { useLibraryStore } from '@/state/libraryStore';
+import { projectSyncAuthorityProjection, useLibraryStore } from '@/state/libraryStore';
 import { ConfirmDialog } from '@/ui/primitives/ConfirmDialog';
 
 import { AUTOMATION_JOB_SERIES_COPY } from './automationJobSeriesCopy';
@@ -757,7 +757,10 @@ function JobRow({
   const readSeriesProject = useCallback(() => seriesProject.current, []);
   const loadRemainingSeries = useCallback(async () => {
     const { loadCreativeSeriesRemainingV1 } = await import('@/lib/automation/project/jobs/creativeSeriesContinuation');
-    return loadCreativeSeriesRemainingV1(job.id);
+    return loadCreativeSeriesRemainingV1(
+      job.id,
+      (projectId) => projectSyncAuthorityProjection(useLibraryStore.getState(), projectId) !== 'local-only',
+    );
   }, [job.id]);
   const decideSeries = useCallback(async (request: ProjectSeriesReviewDecisionRequestV1) => {
     if (request.jobId !== job.id) return { status: 'unavailable' as const };

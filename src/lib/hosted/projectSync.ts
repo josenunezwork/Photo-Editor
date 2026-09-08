@@ -44,6 +44,10 @@ export const PROJECT_COLOR_TAGS: readonly ProjectColorTag[] = [
  */
 export type RemoteDocumentKind = 'snapshot' | 'device-file';
 
+export type RemoteArchiveRefV2 =
+  | { readonly version: 'v2'; readonly path: string; readonly sha256: string; readonly byteLength: number }
+  | { readonly version: 'legacy'; readonly path: string };
+
 /** Per-document metadata carried in the `projects.documents` jsonb column. */
 export interface RemoteDocumentMeta {
   id: string;
@@ -54,6 +58,7 @@ export interface RemoteDocumentMeta {
   addedAt: number;
   kind: RemoteDocumentKind;
   archived: boolean;
+  archive?: RemoteArchiveRefV2;
   thumbnail: string | null;
   /**
    * Lightroom-style cull metadata that DOES sync (editorial, exactly like
@@ -75,6 +80,8 @@ export interface RemoteProjectRow {
   updatedAtMs: number;
   /** Server-owned drift counter; never sent by the client. */
   rev: number;
+  /** Persistent server fence generation, retained across row deletion. */
+  backupGeneration: string;
   documents: RemoteDocumentMeta[];
 }
 
@@ -115,6 +122,129 @@ export interface SyncableProject {
   readonly documents: readonly SyncableProjectDocument[];
 }
 
+export interface ProjectBackupFenceV2 {
+  readonly generation: string;
+  readonly rev: number;
+  readonly exists: boolean;
+}
+
+export interface ProjectBackupProtocolV2 {
+  readonly protocolVersion: 2;
+  readonly legacyMutationsDenied: true;
+  readonly maxManifestItems: 64;
+  readonly maxObjectBytes: 52_428_800;
+  readonly prepareTtlSeconds: 900;
+  readonly idempotencyRetentionSeconds: 2_592_000;
+}
+
+export interface BeginProjectBackupWriteV2 {
+  readonly version: 'project-backup-write-v2';
+  readonly operationId: string;
+  readonly projectId: string;
+  readonly expected: ProjectBackupFenceV2 | null;
+  readonly explicitCreate: boolean;
+  readonly manifest: readonly {
+    readonly documentId: string;
+    readonly sha256: string;
+    readonly byteLength: number;
+  }[];
+}
+
+export interface PreparedUploadV2 {
+  readonly documentId: string;
+  readonly path: string;
+  readonly sha256: string;
+  readonly byteLength: number;
+}
+
+export type BeginWriteResultV2 =
+  | {
+      readonly outcome: 'ready';
+      readonly operationId: string;
+      readonly target: ProjectBackupFenceV2;
+      readonly expiresAt: string;
+      readonly uploads: readonly PreparedUploadV2[];
+    }
+  | {
+      readonly outcome: 'conflict';
+      readonly operationId: string;
+      readonly current: ProjectBackupFenceV2;
+      readonly cleanupPaths?: readonly string[];
+    }
+  | {
+      readonly outcome: 'committed' | 'current';
+      readonly operationId: string;
+      readonly generation: string;
+      readonly rev: number;
+      readonly exists: true;
+    }
+  | { readonly outcome: 'abandoned'; readonly operationId: string; readonly cleanupPaths: readonly string[] }
+  | { readonly outcome: 'operation_mismatch'; readonly operationId: string };
+
+export interface RemoteProjectWriteV2 {
+  readonly id: string;
+  readonly name: string;
+  readonly notes: string;
+  readonly colorTag: ProjectColorTag | null;
+  readonly createdAtMs: number;
+  readonly updatedAtMs: number;
+  readonly documents: readonly RemoteDocumentMeta[];
+}
+
+export type CommitWriteResultV2 =
+  | {
+      readonly outcome: 'committed' | 'current';
+      readonly operationId: string;
+      readonly generation: string;
+      readonly rev: number;
+      readonly exists: true;
+    }
+  | {
+      readonly outcome: 'conflict';
+      readonly operationId: string;
+      readonly current: ProjectBackupFenceV2;
+      readonly cleanupPaths: readonly string[];
+    }
+  | { readonly outcome: 'operation_mismatch'; readonly operationId: string };
+
+export interface DeleteProjectBackupV2 {
+  readonly version: 'project-backup-delete-v2';
+  readonly operationId: string;
+  readonly projectId: string;
+  readonly expected: ProjectBackupFenceV2;
+}
+
+export type DeleteResultV2 =
+  | {
+      readonly outcome: 'deleted' | 'current';
+      readonly operationId: string;
+      readonly generation: string;
+      readonly rev: number;
+      readonly exists: false;
+      readonly cleanupPaths: readonly string[];
+    }
+  | {
+      readonly outcome: 'conflict';
+      readonly operationId: string;
+      readonly current: ProjectBackupFenceV2;
+      readonly cleanupPaths: readonly string[];
+    }
+  | { readonly outcome: 'operation_mismatch'; readonly operationId: string };
+
+export interface CleanupBatchV2 {
+  readonly operationId: string;
+  readonly paths: readonly string[];
+}
+
+export type ProjectSyncRpcName =
+  | 'get_project_backup_protocol_v2'
+  | 'begin_project_backup_write_v2'
+  | 'commit_project_backup_write_v2'
+  | 'abandon_project_backup_write_v2'
+  | 'delete_project_backup_v2'
+  | 'list_project_backup_cleanup_v2'
+  | 'complete_project_backup_cleanup_v2';
+
 // ---------------------------------------------------------------------------
 // Narrow structural supabase-js surface
 // ---------------------------------------------------------------------------
@@ -129,25 +259,14 @@ export interface SyncSelectBuilder extends PromiseLike<SyncResult> {
   eq(column: string, value: string): PromiseLike<SyncResult>;
 }
 
-export interface SyncUpsertBuilder {
-  select(columns?: string): PromiseLike<SyncResult>;
-}
-
-export interface SyncDeleteBuilder {
-  eq(column: string, value: string): PromiseLike<SyncResult>;
-}
-
 export interface SyncTable {
   select(columns?: string): SyncSelectBuilder;
-  upsert(values: unknown, options?: unknown): SyncUpsertBuilder;
-  delete(): SyncDeleteBuilder;
 }
 
 export interface SyncStorageBucket {
   upload(path: string, body: unknown, options?: unknown): PromiseLike<SyncResult>;
   download(path: string): PromiseLike<SyncResult>;
   remove(paths: string[]): PromiseLike<SyncResult>;
-  list(prefix?: string, options?: unknown): PromiseLike<SyncResult>;
 }
 
 export interface SyncStorage {
@@ -157,12 +276,13 @@ export interface SyncStorage {
 export interface SyncClient {
   from(table: string): SyncTable;
   storage: SyncStorage;
+  rpc(name: ProjectSyncRpcName, args?: Readonly<Record<string, unknown>>): PromiseLike<SyncResult>;
 }
 
 const PROJECTS_TABLE = 'projects';
 const PROJECT_FILES_BUCKET = 'project-files';
 const PROJECT_ARCHIVE_CONTENT_TYPE = 'application/zip';
-const PROJECT_COLUMNS = 'id,name,notes,color_tag,documents,created_at_ms,updated_at_ms,rev';
+const PROJECT_COLUMNS = 'id,name,notes,color_tag,documents,created_at_ms,updated_at_ms,rev,backup_generation';
 
 /** Storage object cap (50 MiB) — mirrors the bucket's `file_size_limit`. */
 export const MAX_PROJECT_ARCHIVE_BYTES = 50 * 1024 * 1024;
@@ -173,6 +293,8 @@ export const MAX_REMOTE_DOCUMENTS = 64;
 
 /** Structural id/path token guard — mirrors the migration's `projects_id_format`. */
 const ID_PATTERN = /^[A-Za-z0-9_.:-]{1,64}$/;
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const SHA256_PATTERN = /^[0-9a-f]{64}$/;
 
 // ---------------------------------------------------------------------------
 // Errors
@@ -231,7 +353,7 @@ async function runSync<T>(
  */
 export function asSyncClient(value: unknown): SyncClient {
   if (!isRecord(value) || typeof value.from !== 'function' || !isRecord(value.storage)
-    || typeof value.storage.from !== 'function') {
+    || typeof value.storage.from !== 'function' || typeof value.rpc !== 'function') {
     throw syncFailure(
       'project_sync_unavailable',
       'The cloud backup client is unavailable.',
@@ -261,6 +383,42 @@ function isValidId(value: unknown): value is string {
   return typeof value === 'string' && ID_PATTERN.test(value);
 }
 
+function isUuid(value: unknown): value is string {
+  return typeof value === 'string' && UUID_PATTERN.test(value);
+}
+
+function exactKeys(value: Record<string, unknown>, required: readonly string[], optional: readonly string[] = []): boolean {
+  const allowed = new Set([...required, ...optional]);
+  const keys = Object.keys(value);
+  return required.every((key) => keys.includes(key)) && keys.every((key) => allowed.has(key));
+}
+
+function validateArchiveRefV2(
+  value: unknown,
+  userId: string,
+  projectId: string,
+  documentId: string,
+): RemoteArchiveRefV2 {
+  const segments = typeof value === 'object' && value !== null && 'path' in value
+    && typeof value.path === 'string' ? value.path.split('/') : [];
+  if (!isRecord(value) || value.version !== 'v2'
+    || !exactKeys(value, ['version', 'path', 'sha256', 'byteLength'])
+    || typeof value.path !== 'string' || segments.length !== 7
+    || segments[0] !== userId || segments[1] !== 'v2' || segments[2] !== projectId
+    || !isUuid(segments[3]) || !isUuid(segments[4]) || segments[5] !== documentId
+    || typeof value.sha256 !== 'string' || !SHA256_PATTERN.test(value.sha256)
+    || segments[6] !== `${value.sha256}.gimpshop`
+    || !isBoundedInt(value.byteLength, 1, MAX_PROJECT_ARCHIVE_BYTES)) {
+    throw syncFailure('project_sync_invalid_response', 'A backed-up document has an invalid archive reference.');
+  }
+  return {
+    version: 'v2',
+    path: value.path,
+    sha256: value.sha256,
+    byteLength: value.byteLength,
+  };
+}
+
 function isColorTag(value: unknown): value is ProjectColorTag {
   return typeof value === 'string' && (PROJECT_COLOR_TAGS as readonly string[]).includes(value);
 }
@@ -273,6 +431,11 @@ function isValidThumbnail(value: unknown): value is string | null {
 function validateRemoteDocument(value: unknown): RemoteDocumentMeta {
   if (!isRecord(value)) {
     throw syncFailure('project_sync_invalid_response', 'A backed-up document was malformed.');
+  }
+  if (!exactKeys(value, [
+    'id', 'title', 'width', 'height', 'layerCount', 'addedAt', 'kind', 'archived', 'thumbnail',
+  ], ['archive', 'rating', 'flag'])) {
+    throw syncFailure('project_sync_invalid_response', 'A backed-up document has unexpected fields.');
   }
   if (!isValidId(value.id)) {
     throw syncFailure('project_sync_invalid_response', 'A backed-up document has an invalid id.');
@@ -294,6 +457,9 @@ function validateRemoteDocument(value: unknown): RemoteDocumentMeta {
   }
   if (typeof value.archived !== 'boolean') {
     throw syncFailure('project_sync_invalid_response', 'A backed-up document has an invalid archived flag.');
+  }
+  if ((!value.archived || value.kind !== 'snapshot') && value.archive !== undefined) {
+    throw syncFailure('project_sync_invalid_response', 'A backed-up document has an invalid archive reference.');
   }
   if (!isValidThumbnail(value.thumbnail)) {
     throw syncFailure('project_sync_invalid_response', 'A backed-up document thumbnail exceeds the size cap.');
@@ -325,7 +491,7 @@ function validateRemoteDocument(value: unknown): RemoteDocumentMeta {
  * Validates one raw `public.projects` row (snake_case columns) into a
  * `RemoteProjectRow`. Throws on any shape/range/size violation.
  */
-export function remoteProjectRowFromColumns(value: unknown): RemoteProjectRow {
+export function remoteProjectRowFromColumns(value: unknown, userId: string): RemoteProjectRow {
   if (!isRecord(value)) {
     throw syncFailure('project_sync_invalid_response', 'A cloud project row was malformed.');
   }
@@ -349,9 +515,22 @@ export function remoteProjectRowFromColumns(value: unknown): RemoteProjectRow {
   if (!isBoundedInt(value.rev, 1, Number.MAX_SAFE_INTEGER)) {
     throw syncFailure('project_sync_invalid_response', 'A cloud project row has an invalid revision.');
   }
+  if (!isUuid(value.backup_generation)) {
+    throw syncFailure('project_sync_invalid_response', 'A cloud project row has an invalid backup generation.');
+  }
   if (!Array.isArray(value.documents) || value.documents.length > MAX_REMOTE_DOCUMENTS) {
     throw syncFailure('project_sync_invalid_response', 'A cloud project row has an invalid document list.');
   }
+  const projectId = value.id;
+  const documents = value.documents.map(validateRemoteDocument).map((document, index) => {
+    const raw = (value.documents as unknown[])[index];
+    if (!document.archived || document.kind !== 'snapshot') return document;
+    const archiveValue = isRecord(raw) ? raw.archive : undefined;
+    document.archive = archiveValue === undefined
+      ? { version: 'legacy', path: objectPath(userId, projectId, document.id) }
+      : validateArchiveRefV2(archiveValue, userId, projectId, document.id);
+    return document;
+  });
   return {
     id: value.id,
     name: value.name,
@@ -360,7 +539,8 @@ export function remoteProjectRowFromColumns(value: unknown): RemoteProjectRow {
     createdAtMs: value.created_at_ms,
     updatedAtMs: value.updated_at_ms,
     rev: value.rev,
-    documents: value.documents.map(validateRemoteDocument),
+    backupGeneration: value.backup_generation,
+    documents,
   };
 }
 
@@ -397,8 +577,10 @@ export function remoteRowFromProject(
   prior?: RemoteProjectRow | null,
 ): RemoteProjectRow {
   const priorArchived = new Map<string, boolean>();
+  const priorArchives = new Map<string, RemoteArchiveRefV2>();
   for (const doc of prior?.documents ?? []) {
     priorArchived.set(doc.id, doc.archived);
+    if (doc.archive) priorArchives.set(doc.id, doc.archive);
   }
 
   const documents: RemoteDocumentMeta[] = project.documents.map((doc) => {
@@ -421,6 +603,8 @@ export function remoteRowFromProject(
       archived: priorArchived.get(doc.id) ?? false,
       thumbnail: thumbnail ?? null,
     };
+    const archive = priorArchives.get(doc.id);
+    if (archive) meta.archive = archive;
     // Cull metadata rides along (editorial, syncs). Only valid values are
     // emitted; `versions[]`/analytics/handles remain structurally absent because
     // this builder reads a fixed field set and never spreads the source record.
@@ -443,21 +627,8 @@ export function remoteRowFromProject(
     // `rev` is server-owned; a locally-built row carries the last-known value
     // for callers but is never written back (see `columnsForUpsert`).
     rev: prior?.rev ?? 0,
+    backupGeneration: prior?.backupGeneration ?? '',
     documents,
-  };
-}
-
-/** Maps a `RemoteProjectRow` to the writable snake_case columns (never rev/server_updated_at). */
-function columnsForUpsert(row: RemoteProjectRow, userId: string): Record<string, unknown> {
-  return {
-    user_id: userId,
-    id: row.id,
-    name: row.name,
-    notes: row.notes,
-    color_tag: row.colorTag,
-    documents: row.documents,
-    created_at_ms: row.createdAtMs,
-    updated_at_ms: row.updatedAtMs,
   };
 }
 
@@ -480,13 +651,26 @@ async function toUint8Array(data: unknown): Promise<Uint8Array> {
 // ---------------------------------------------------------------------------
 
 export interface ProjectSyncApi {
+  getProtocol(): Promise<ProjectBackupProtocolV2 | null>;
   listRemote(): Promise<RemoteProjectRow[]>;
   fetchRemote(id: string): Promise<RemoteProjectRow | null>;
-  upsertRemote(row: RemoteProjectRow): Promise<{ rev: number }>;
-  deleteRemote(id: string): Promise<void>;
-  uploadDocumentArchive(projectId: string, docId: string, bytes: Uint8Array): Promise<void>;
-  downloadDocumentArchive(projectId: string, docId: string): Promise<Uint8Array>;
-  removeProjectObjects(projectId: string, docIds: string[]): Promise<void>;
+  downloadDocumentArchive(ref: RemoteArchiveRefV2): Promise<Uint8Array>;
+  readonly mutations: ProjectSyncMutationApiV2 | null;
+}
+
+export interface ProjectSyncMutationApiV2 {
+  beginWrite(request: BeginProjectBackupWriteV2): Promise<BeginWriteResultV2>;
+  uploadPreparedArchive(item: PreparedUploadV2, bytes: Uint8Array): Promise<void>;
+  commitWrite(operationId: string, project: RemoteProjectWriteV2): Promise<CommitWriteResultV2>;
+  abandonWrite(operationId: string): Promise<{
+    outcome: 'abandoned' | 'current' | 'operation_mismatch';
+    operationId: string;
+    paths: readonly string[];
+  }>;
+  deleteRemote(request: DeleteProjectBackupV2): Promise<DeleteResultV2>;
+  listCleanup(limit?: number): Promise<readonly CleanupBatchV2[]>;
+  removeCleanupObjects(paths: readonly string[]): Promise<void>;
+  completeCleanup(operationId: string): Promise<'cleaned' | 'pending' | 'operation_mismatch'>;
 }
 
 function assertPathToken(value: string, label: string): void {
@@ -501,23 +685,277 @@ function objectPath(userId: string, projectId: string, docId: string): string {
   return `${userId}/${projectId}/${docId}`;
 }
 
+function isOwnerObjectPath(userId: string, value: unknown): value is string {
+  if (typeof value !== 'string' || value.length > 1_024) return false;
+  const segments = value.split('/');
+  if (segments[0] !== userId) return false;
+  if (segments.length === 3) return isValidId(segments[1]) && isValidId(segments[2]);
+  return segments.length === 7 && segments[1] === 'v2' && isValidId(segments[2])
+    && isUuid(segments[3]) && isUuid(segments[4]) && isValidId(segments[5])
+    && /^[0-9a-f]{64}\.gimpshop$/.test(segments[6]);
+}
+
+export async function projectArchiveSha256(bytes: Uint8Array): Promise<string> {
+  const copy = new Uint8Array(bytes);
+  const digest = await crypto.subtle.digest('SHA-256', copy);
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+function validateFence(value: unknown): ProjectBackupFenceV2 {
+  if (!isRecord(value) || !exactKeys(value, ['generation', 'rev', 'exists'])
+    || !isUuid(value.generation) || !isBoundedInt(value.rev, 0, Number.MAX_SAFE_INTEGER)
+    || typeof value.exists !== 'boolean') {
+    throw syncFailure('project_sync_invalid_response', 'The cloud backup fence was malformed.');
+  }
+  return { generation: value.generation, rev: value.rev, exists: value.exists };
+}
+
+function validatePreparedUpload(
+  value: unknown,
+  userId: string,
+  request: BeginProjectBackupWriteV2,
+  target: ProjectBackupFenceV2,
+): PreparedUploadV2 {
+  const segments = isRecord(value) && typeof value.path === 'string' ? value.path.split('/') : [];
+  if (!isRecord(value) || !exactKeys(value, ['documentId', 'path', 'sha256', 'byteLength'])
+    || !isValidId(value.documentId) || !isOwnerObjectPath(userId, value.path)
+    || typeof value.sha256 !== 'string' || !SHA256_PATTERN.test(value.sha256)
+    || segments[2] !== request.projectId || segments[3] !== target.generation
+    || segments[4] !== request.operationId
+    || segments[5] !== value.documentId || segments[6] !== `${value.sha256}.gimpshop`
+    || !isBoundedInt(value.byteLength, 1, MAX_PROJECT_ARCHIVE_BYTES)) {
+    throw syncFailure('project_sync_invalid_response', 'The prepared Cloud backup upload was malformed.');
+  }
+  return {
+    documentId: value.documentId,
+    path: value.path,
+    sha256: value.sha256,
+    byteLength: value.byteLength,
+  };
+}
+
+function validateProtocol(value: unknown): ProjectBackupProtocolV2 | null {
+  if (!isRecord(value) || !exactKeys(value, [
+    'protocolVersion', 'legacyMutationsDenied', 'maxManifestItems', 'maxObjectBytes',
+    'prepareTtlSeconds', 'idempotencyRetentionSeconds',
+  ])) return null;
+  return value.protocolVersion === 2 && value.legacyMutationsDenied === true
+    && value.maxManifestItems === 64 && value.maxObjectBytes === MAX_PROJECT_ARCHIVE_BYTES
+    && value.prepareTtlSeconds === 900 && value.idempotencyRetentionSeconds === 2_592_000
+    ? value as unknown as ProjectBackupProtocolV2 : null;
+}
+
+function validateBeginResult(
+  value: unknown,
+  userId: string,
+  request: BeginProjectBackupWriteV2,
+): BeginWriteResultV2 {
+  if (!isRecord(value) || value.operationId !== request.operationId || typeof value.outcome !== 'string') {
+    throw syncFailure('project_sync_invalid_response', 'The Cloud backup prepare response was malformed.');
+  }
+  if (value.outcome === 'operation_mismatch') {
+    if (!exactKeys(value, ['outcome', 'operationId'])) throw syncFailure('project_sync_invalid_response', 'The Cloud backup prepare response was malformed.');
+    return { outcome: value.outcome, operationId: value.operationId };
+  }
+  if (value.outcome === 'ready') {
+    if (!exactKeys(value, ['outcome', 'operationId', 'target', 'expiresAt', 'uploads'])
+      || typeof value.expiresAt !== 'string' || !Number.isFinite(Date.parse(value.expiresAt))
+      || !Array.isArray(value.uploads) || value.uploads.length > MAX_REMOTE_DOCUMENTS) {
+      throw syncFailure('project_sync_invalid_response', 'The Cloud backup prepare response was malformed.');
+    }
+    const target = validateFence(value.target);
+    const uploads = value.uploads.map((item) => validatePreparedUpload(item, userId, request, target));
+    const manifest = new Map(request.manifest.map((item) => [item.documentId, item] as const));
+    if (uploads.length !== manifest.size || uploads.some((item) => {
+      const expected = manifest.get(item.documentId);
+      return !expected || expected.sha256 !== item.sha256 || expected.byteLength !== item.byteLength;
+    })) {
+      throw syncFailure('project_sync_invalid_response', 'The Cloud backup prepare response did not match its manifest.');
+    }
+    return {
+      outcome: 'ready',
+      operationId: value.operationId,
+      target,
+      expiresAt: value.expiresAt,
+      uploads,
+    };
+  }
+  if (value.outcome === 'conflict') {
+    if (!exactKeys(value, ['outcome', 'operationId', 'current'], ['cleanupPaths'])) {
+      throw syncFailure('project_sync_invalid_response', 'The Cloud backup prepare response was malformed.');
+    }
+    const result: BeginWriteResultV2 = {
+      outcome: 'conflict',
+      operationId: value.operationId,
+      current: validateFence(value.current),
+    };
+    return value.cleanupPaths === undefined ? result : {
+      ...result,
+      cleanupPaths: validateCleanupPaths(value.cleanupPaths, userId, MAX_REMOTE_DOCUMENTS),
+    };
+  }
+  if (value.outcome === 'committed' || value.outcome === 'current') {
+    if (!exactKeys(value, ['outcome', 'operationId', 'generation', 'rev', 'exists'])
+      || !isUuid(value.generation) || !isBoundedInt(value.rev, 0, Number.MAX_SAFE_INTEGER)
+      || value.exists !== true) {
+      throw syncFailure('project_sync_invalid_response', 'The Cloud backup terminal prepare response was malformed.');
+    }
+    return {
+      outcome: value.outcome,
+      operationId: value.operationId,
+      generation: value.generation,
+      rev: value.rev,
+      exists: true,
+    };
+  }
+  if (value.outcome === 'abandoned') {
+    if (!exactKeys(value, ['outcome', 'operationId', 'cleanupPaths'])) {
+      throw syncFailure('project_sync_invalid_response', 'The Cloud backup terminal prepare response was malformed.');
+    }
+    return {
+      outcome: 'abandoned',
+      operationId: value.operationId,
+      cleanupPaths: validateCleanupPaths(value.cleanupPaths, userId, MAX_REMOTE_DOCUMENTS),
+    };
+  }
+  throw syncFailure('project_sync_invalid_response', 'The Cloud backup prepare response was malformed.');
+}
+
+function validateCleanupPaths(value: unknown, userId: string, maximum = 100): readonly string[] {
+  if (!Array.isArray(value) || value.length > maximum
+    || !value.every((path) => isOwnerObjectPath(userId, path))) {
+    throw syncFailure('project_sync_invalid_response', 'The Cloud backup cleanup inventory was malformed.');
+  }
+  return value;
+}
+
+function validateCommitResult(value: unknown, userId: string, operationId: string): CommitWriteResultV2 {
+  if (!isRecord(value) || value.operationId !== operationId || typeof value.outcome !== 'string') {
+    throw syncFailure('project_sync_invalid_response', 'The Cloud backup commit response was malformed.');
+  }
+  if (value.outcome === 'operation_mismatch') {
+    if (!exactKeys(value, ['outcome', 'operationId'])) throw syncFailure('project_sync_invalid_response', 'The Cloud backup commit response was malformed.');
+    return { outcome: value.outcome, operationId: value.operationId };
+  }
+  if (value.outcome === 'committed' || value.outcome === 'current') {
+    if (!exactKeys(value, ['outcome', 'operationId', 'generation', 'rev', 'exists'])
+      || !isUuid(value.generation) || !isBoundedInt(value.rev, 0, Number.MAX_SAFE_INTEGER)
+      || value.exists !== true) {
+      throw syncFailure('project_sync_invalid_response', 'The Cloud backup commit response was malformed.');
+    }
+    return {
+      outcome: value.outcome,
+      operationId: value.operationId,
+      generation: value.generation,
+      rev: value.rev,
+      exists: true,
+    };
+  }
+  if (value.outcome === 'conflict') {
+    if (!exactKeys(value, ['outcome', 'operationId', 'current', 'cleanupPaths'])) {
+      throw syncFailure('project_sync_invalid_response', 'The Cloud backup commit response was malformed.');
+    }
+    return {
+      outcome: 'conflict',
+      operationId: value.operationId,
+      current: validateFence(value.current),
+      cleanupPaths: validateCleanupPaths(value.cleanupPaths, userId, MAX_REMOTE_DOCUMENTS),
+    };
+  }
+  throw syncFailure('project_sync_invalid_response', 'The Cloud backup commit response was malformed.');
+}
+
+function validateDeleteResult(value: unknown, userId: string, operationId: string): DeleteResultV2 {
+  if (!isRecord(value) || value.operationId !== operationId || typeof value.outcome !== 'string') {
+    throw syncFailure('project_sync_invalid_response', 'The Cloud backup delete response was malformed.');
+  }
+  if (value.outcome === 'operation_mismatch') {
+    if (!exactKeys(value, ['outcome', 'operationId'])) throw syncFailure('project_sync_invalid_response', 'The Cloud backup delete response was malformed.');
+    return { outcome: value.outcome, operationId: value.operationId };
+  }
+  if (value.outcome === 'deleted' || value.outcome === 'current') {
+    if (!exactKeys(value, ['outcome', 'operationId', 'generation', 'rev', 'exists', 'cleanupPaths'])
+      || !isUuid(value.generation) || !isBoundedInt(value.rev, 0, Number.MAX_SAFE_INTEGER)
+      || value.exists !== false) {
+      throw syncFailure('project_sync_invalid_response', 'The Cloud backup delete response was malformed.');
+    }
+    return {
+      outcome: value.outcome,
+      operationId: value.operationId,
+      generation: value.generation,
+      rev: value.rev,
+      exists: false,
+      cleanupPaths: validateCleanupPaths(value.cleanupPaths, userId, MAX_REMOTE_DOCUMENTS),
+    };
+  }
+  if (value.outcome === 'conflict') {
+    if (!exactKeys(value, ['outcome', 'operationId', 'current', 'cleanupPaths'])) {
+      throw syncFailure('project_sync_invalid_response', 'The Cloud backup delete response was malformed.');
+    }
+    return {
+      outcome: 'conflict',
+      operationId: value.operationId,
+      current: validateFence(value.current),
+      cleanupPaths: validateCleanupPaths(value.cleanupPaths, userId, MAX_REMOTE_DOCUMENTS),
+    };
+  }
+  throw syncFailure('project_sync_invalid_response', 'The Cloud backup delete response was malformed.');
+}
+
+function writableProject(row: RemoteProjectWriteV2): RemoteProjectWriteV2 {
+  return {
+    id: row.id,
+    name: row.name,
+    notes: row.notes,
+    colorTag: row.colorTag,
+    createdAtMs: row.createdAtMs,
+    updatedAtMs: row.updatedAtMs,
+    documents: row.documents.map((document) => ({
+      id: document.id,
+      title: document.title,
+      width: document.width,
+      height: document.height,
+      layerCount: document.layerCount,
+      addedAt: document.addedAt,
+      kind: document.kind,
+      archived: document.archived,
+      thumbnail: document.thumbnail,
+      ...(document.rating !== undefined ? { rating: document.rating } : {}),
+      ...(document.flag !== undefined ? { flag: document.flag } : {}),
+      ...(document.archive !== undefined ? { archive: document.archive } : {}),
+    })),
+  };
+}
+
 /**
  * Builds the cloud-backup API bound to a supabase client and the signed-in user
- * id. All server access is direct table/Storage under owner-scoped RLS; there
- * are no Edge Functions in this path.
+ * id. Reads use owner-scoped table/Storage access. Mutations are exposed only
+ * after the exact v2 capability barrier and use the CAS RPC protocol.
  */
-export function createProjectSyncApi(client: SyncClient, userId: string): ProjectSyncApi {
-  if (!userId) {
+export async function createProjectSyncApi(client: SyncClient, userId: string): Promise<ProjectSyncApi> {
+  if (!isUuid(userId)) {
     throw syncFailure('project_sync_unavailable', 'Cloud backup requires a signed-in user.', 0);
   }
 
-  return {
+  const getProtocol = async (): Promise<ProjectBackupProtocolV2 | null> => {
+    try {
+      return validateProtocol(await runSync<unknown>(
+        'protocol',
+        client.rpc('get_project_backup_protocol_v2'),
+      ));
+    } catch {
+      return null;
+    }
+  };
+  const protocol = await getProtocol();
+  const readApi: Omit<ProjectSyncApi, 'mutations'> = {
+    getProtocol,
     async listRemote() {
       const data = await runSync<unknown>('list', client.from(PROJECTS_TABLE).select(PROJECT_COLUMNS));
       if (!Array.isArray(data)) {
         throw syncFailure('project_sync_invalid_response', 'The cloud project list was malformed.');
       }
-      return data.map(remoteProjectRowFromColumns);
+      return data.map((row) => remoteProjectRowFromColumns(row, userId));
     },
 
     async fetchRemote(id) {
@@ -529,54 +967,109 @@ export function createProjectSyncApi(client: SyncClient, userId: string): Projec
         throw syncFailure('project_sync_invalid_response', 'The cloud project response was malformed.');
       }
       if (data.length === 0) return null;
-      return remoteProjectRowFromColumns(data[0]);
+      return remoteProjectRowFromColumns(data[0], userId);
     },
-
-    async upsertRemote(row) {
-      const data = await runSync<unknown>(
-        'upsert',
-        client.from(PROJECTS_TABLE).upsert(columnsForUpsert(row, userId), { onConflict: 'user_id,id' }).select(PROJECT_COLUMNS),
-      );
-      const first = Array.isArray(data) ? data[0] : data;
-      const saved = remoteProjectRowFromColumns(first);
-      return { rev: saved.rev };
-    },
-
-    async deleteRemote(id) {
-      if (!isValidId(id)) {
-        throw syncFailure('project_sync_invalid_payload', 'Invalid project id for cloud deletion.', 0);
+    async downloadDocumentArchive(ref: RemoteArchiveRefV2) {
+      if (!isOwnerObjectPath(userId, ref.path)) {
+        throw syncFailure('project_sync_invalid_payload', 'Invalid cloud backup archive path.', 0);
       }
-      await runSync<unknown>('delete', client.from(PROJECTS_TABLE).delete().eq('id', id));
-    },
-
-    async uploadDocumentArchive(projectId, docId, bytes) {
-      if (bytes.length > MAX_PROJECT_ARCHIVE_BYTES) {
-        throw syncFailure(
-          'project_sync_payload_too_large',
-          `The backup archive exceeds the ${MAX_PROJECT_ARCHIVE_BYTES}-byte object cap.`,
-          0,
-        );
+      const data = await runSync<unknown>('download', client.storage.from(PROJECT_FILES_BUCKET).download(ref.path));
+      const bytes = await toUint8Array(data);
+      if (ref.version === 'v2') {
+        if (bytes.length !== ref.byteLength || await projectArchiveSha256(bytes) !== ref.sha256) {
+          throw syncFailure('project_sync_archive_mismatch', 'The downloaded backup archive failed its integrity check.');
+        }
       }
-      const path = objectPath(userId, projectId, docId);
-      await runSync<unknown>(
-        'upload',
-        client.storage.from(PROJECT_FILES_BUCKET).upload(path, bytes, {
-          contentType: PROJECT_ARCHIVE_CONTENT_TYPE,
-          upsert: true,
-        }),
-      );
-    },
-
-    async downloadDocumentArchive(projectId, docId) {
-      const path = objectPath(userId, projectId, docId);
-      const data = await runSync<unknown>('download', client.storage.from(PROJECT_FILES_BUCKET).download(path));
-      return toUint8Array(data);
-    },
-
-    async removeProjectObjects(projectId, docIds) {
-      if (docIds.length === 0) return;
-      const paths = docIds.map((docId) => objectPath(userId, projectId, docId));
-      await runSync<unknown>('remove', client.storage.from(PROJECT_FILES_BUCKET).remove(paths));
+      return bytes;
     },
   };
+  if (!protocol) return { ...readApi, mutations: null };
+
+  const mutations: ProjectSyncMutationApiV2 = {
+    async beginWrite(request) {
+      return validateBeginResult(await runSync<unknown>(
+        'begin-write',
+        client.rpc('begin_project_backup_write_v2', { request }),
+      ), userId, request);
+    },
+    async uploadPreparedArchive(item, bytes) {
+      if (bytes.length !== item.byteLength || await projectArchiveSha256(bytes) !== item.sha256
+        || !isOwnerObjectPath(userId, item.path)) {
+        throw syncFailure('project_sync_archive_mismatch', 'The prepared backup archive does not match its manifest.', 0);
+      }
+      await runSync<unknown>('upload', client.storage.from(PROJECT_FILES_BUCKET).upload(item.path, bytes, {
+        contentType: PROJECT_ARCHIVE_CONTENT_TYPE,
+        upsert: false,
+      }));
+    },
+    async commitWrite(operationId, project) {
+      return validateCommitResult(await runSync<unknown>(
+        'commit-write',
+        client.rpc('commit_project_backup_write_v2', {
+          operation_id: operationId,
+          metadata: writableProject(project),
+        }),
+      ), userId, operationId);
+    },
+    async abandonWrite(operationId) {
+      const value = await runSync<unknown>(
+        'abandon-write',
+        client.rpc('abandon_project_backup_write_v2', { operation_id: operationId }),
+      );
+      if (!isRecord(value) || value.operationId !== operationId) {
+        throw syncFailure('project_sync_invalid_response', 'The Cloud backup abandon response was malformed.');
+      }
+      if (value.outcome === 'operation_mismatch' && exactKeys(value, ['outcome', 'operationId'])) {
+        return { outcome: 'operation_mismatch', operationId, paths: [] };
+      }
+      if (!exactKeys(value, ['outcome', 'operationId', 'cleanupPaths'])
+        || (value.outcome !== 'abandoned' && value.outcome !== 'current')) {
+        throw syncFailure('project_sync_invalid_response', 'The Cloud backup abandon response was malformed.');
+      }
+      return {
+        outcome: value.outcome,
+        operationId,
+        paths: validateCleanupPaths(value.cleanupPaths, userId, MAX_REMOTE_DOCUMENTS),
+      };
+    },
+    async deleteRemote(request) {
+      return validateDeleteResult(await runSync<unknown>(
+        'delete',
+        client.rpc('delete_project_backup_v2', { request }),
+      ), userId, request.operationId);
+    },
+    async listCleanup(limit = 100) {
+      const value = await runSync<unknown>(
+        'list-cleanup',
+        client.rpc('list_project_backup_cleanup_v2', { limit }),
+      );
+      if (!Array.isArray(value) || value.length > 100) {
+        throw syncFailure('project_sync_invalid_response', 'The Cloud backup cleanup list was malformed.');
+      }
+      return value.map((entry): CleanupBatchV2 => {
+        if (!isRecord(entry) || !exactKeys(entry, ['operationId', 'paths']) || !isUuid(entry.operationId)) {
+          throw syncFailure('project_sync_invalid_response', 'The Cloud backup cleanup list was malformed.');
+        }
+        return { operationId: entry.operationId, paths: validateCleanupPaths(entry.paths, userId) };
+      });
+    },
+    async removeCleanupObjects(paths) {
+      if (paths.length === 0) return;
+      const exact = validateCleanupPaths([...paths], userId);
+      await runSync<unknown>('remove-cleanup', client.storage.from(PROJECT_FILES_BUCKET).remove([...exact]));
+    },
+    async completeCleanup(operationId) {
+      const value = await runSync<unknown>(
+        'complete-cleanup',
+        client.rpc('complete_project_backup_cleanup_v2', { operation_id: operationId }),
+      );
+      if (!isRecord(value) || !exactKeys(value, ['outcome', 'operationId'])
+        || (value.outcome !== 'cleaned' && value.outcome !== 'pending' && value.outcome !== 'operation_mismatch')
+        || value.operationId !== operationId) {
+        throw syncFailure('project_sync_invalid_response', 'The Cloud backup cleanup response was malformed.');
+      }
+      return value.outcome;
+    },
+  };
+  return { ...readApi, mutations };
 }

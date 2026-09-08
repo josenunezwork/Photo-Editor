@@ -69,29 +69,31 @@ describe('isProjectColorTag', () => {
 
 describe('deriveProjectSyncState', () => {
   it('is local when there is no sync meta and no busy label', () => {
-    expect(deriveProjectSyncState(undefined, undefined)).toBe('local');
+    expect(deriveProjectSyncState(undefined, undefined, false)).toBe('local');
   });
 
   it('prioritizes an active busy label as syncing over everything else', () => {
-    expect(deriveProjectSyncState(undefined, 'Backing up 2 of 5…')).toBe('syncing');
-    expect(deriveProjectSyncState(syncMeta({ lastError: 'boom' }), 'Backing up…')).toBe('syncing');
+    expect(deriveProjectSyncState(undefined, 'Backing up 2 of 5…', true)).toBe('syncing');
+    expect(deriveProjectSyncState(syncMeta({ lastError: 'boom' }), 'Backing up…', true)).toBe('syncing');
     // An empty label is treated as absent.
-    expect(deriveProjectSyncState(undefined, '')).toBe('local');
+    expect(deriveProjectSyncState(undefined, '', false)).toBe('local');
   });
 
   it('maps lastError to error, then replacedRemoteAt to conflict', () => {
-    expect(deriveProjectSyncState(syncMeta({ lastError: 'network' }), undefined)).toBe('error');
-    expect(deriveProjectSyncState(syncMeta({ replacedRemoteAt: 42 }), undefined)).toBe('conflict');
+    expect(deriveProjectSyncState(syncMeta({ lastError: 'network' }), undefined, true)).toBe('error');
+    expect(deriveProjectSyncState(syncMeta({ replacedRemoteAt: 42 }), undefined, true)).toBe('conflict');
     // error wins over conflict when both are set.
-    expect(deriveProjectSyncState(syncMeta({ lastError: 'x', replacedRemoteAt: 42 }), undefined)).toBe('error');
+    expect(deriveProjectSyncState(syncMeta({ lastError: 'x', replacedRemoteAt: 42 }), undefined, true)).toBe('error');
   });
 
-  it('maps an enabled, healthy, synced project to synced', () => {
-    expect(deriveProjectSyncState(syncMeta({ enabled: true, syncedAt: 999 }), undefined)).toBe('synced');
-    // Enabled but never synced falls back to local.
-    expect(deriveProjectSyncState(syncMeta({ enabled: true, syncedAt: null }), undefined)).toBe('local');
-    // Synced timestamp present but disabled is not "synced".
-    expect(deriveProjectSyncState(syncMeta({ enabled: false, syncedAt: 999 }), undefined)).toBe('local');
+  it('uses current-account authority, never legacy persisted enabled metadata', () => {
+    const legacySynced = syncMeta({ enabled: true, syncedAt: 999 });
+    expect(deriveProjectSyncState(legacySynced, undefined, false)).toBe('local');
+    expect(deriveProjectSyncState(syncMeta({ lastError: 'stale account error' }), undefined, false)).toBe('local');
+    expect(deriveProjectSyncState(syncMeta({ replacedRemoteAt: 42 }), undefined, false)).toBe('local');
+    expect(deriveProjectSyncState(legacySynced, 'Stale account upload…', false)).toBe('local');
+    expect(deriveProjectSyncState(legacySynced, undefined, true)).toBe('synced');
+    expect(deriveProjectSyncState(syncMeta({ enabled: true, syncedAt: null }), undefined, true)).toBe('local');
   });
 });
 
@@ -131,7 +133,7 @@ describe('toLibraryDocumentSummary', () => {
 
 describe('toLibraryProjectSummary', () => {
   it('defaults optional metadata and derives the sync state from the busy label', () => {
-    const summary = toLibraryProjectSummary(project(), 'Backing up 1 of 2…');
+    const summary = toLibraryProjectSummary(project(), 'Backing up 1 of 2…', true);
 
     expect(summary).toMatchObject({
       id: 'p1',
@@ -153,7 +155,7 @@ describe('toLibraryProjectSummary', () => {
       openCount: 4,
       sync: syncMeta({ enabled: true, syncedAt: 6_000 }),
       documents: [ref({ source: { kind: 'handle', handle: {} as FileSystemFileHandle } })],
-    }));
+    }), undefined, true);
 
     expect(summary.notes).toBe('A note');
     expect(summary.colorTag).toBe('blue');
@@ -168,7 +170,7 @@ describe('toLibraryProjectSummary', () => {
   });
 
   it('clamps a negative or non-finite openCount to zero', () => {
-    expect(toLibraryProjectSummary(project({ openCount: -3 })).openCount).toBe(0);
-    expect(toLibraryProjectSummary(project({ openCount: Number.NaN })).openCount).toBe(0);
+    expect(toLibraryProjectSummary(project({ openCount: -3 }), undefined, false).openCount).toBe(0);
+    expect(toLibraryProjectSummary(project({ openCount: Number.NaN }), undefined, false).openCount).toBe(0);
   });
 });

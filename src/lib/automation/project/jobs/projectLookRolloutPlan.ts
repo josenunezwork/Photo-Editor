@@ -85,6 +85,8 @@ export interface ProjectLookTargetClassificationInputV1 {
   readonly excludedDocumentRefIds?: ReadonlySet<string>;
   /** Current durable snapshot residency, from `assessProjectSnapshotCapacity`. */
   readonly aggregateSnapshotBytes: number;
+  /** Current account's explicit Cloud-backup authority for this project. */
+  readonly accountBoundBackup: boolean;
 }
 
 function refIsSnapshot(ref: LibraryDocumentRef): boolean {
@@ -109,7 +111,7 @@ export function classifyProjectLookTargetsV1(
   // push selects snapshot ids that are not already archived remotely, so a
   // CHANGED head tile is not proven to upload. Guessing at that protocol
   // would tell someone their backup is current when it is not.
-  const cloudBacked = input.project.sync?.enabled === true;
+  const cloudBacked = input.accountBoundBackup;
   let projectedAggregateBytes = input.aggregateSnapshotBytes;
 
   for (const ref of input.project.documents) {
@@ -295,8 +297,10 @@ export function assertProjectLookRolloutCurrentV1(
   scope: ProjectLookRolloutPlanV1,
   project: LibraryProject | null,
   items: readonly AutomationJobItem[],
+  accountBoundBackup: boolean,
 ): ProjectLookCurrentnessVerdictV1 {
   if (!project || project.id !== scope.projectId) return { status: 'revoked', reason: 'project-missing' };
+  if (accountBoundBackup) return { status: 'revoked', reason: 'project-drifted' };
   if (project.updatedAt !== projectLookRolloutExpectedUpdatedAtV1(scope, items)) {
     return { status: 'revoked', reason: 'project-drifted' };
   }

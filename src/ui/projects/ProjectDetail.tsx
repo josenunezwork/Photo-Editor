@@ -462,7 +462,8 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
   const showCloudDeleteOption = Boolean(
     hosted.enabled &&
       hosted.grant &&
-      accountBoundBackup,
+      accountBoundBackup &&
+      getProjectSyncBackend()?.canMutateCloud,
   );
 
   const openDeleteDialog = () => {

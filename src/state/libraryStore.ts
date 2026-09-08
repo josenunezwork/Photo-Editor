@@ -103,6 +103,8 @@ export interface RemoteProjectSummary {
  * backend, so every seam-driven store path no-ops (see `getProjectSyncBackend`).
  */
 export interface ProjectSyncBackend {
+  /** True only after the server reports v2 and the legacy mutation barrier. */
+  readonly canMutateCloud: boolean;
   /** Pulls the remote project list into `remoteProjects` and reconciles metadata. */
   refresh(): Promise<void>;
   /** Opts a local project into Cloud backup and performs the first push. */
@@ -198,6 +200,8 @@ interface LibraryState {
   syncBusy: Record<string, string | undefined>;
   /** Account whose joined Cloud-backup authority is projected below. */
   syncAuthorityAccountId: string | null;
+  /** False while the current hosted account's exact sidecars are loading. */
+  syncAuthorityReady: boolean;
   /** Exact sidecar join projected for rendering only; IndexedDB remains authority. */
   syncAuthorityByProjectId: Record<string, boolean | undefined>;
 
@@ -418,10 +422,29 @@ interface LibraryState {
   setRemoteProjects: (list: RemoteProjectSummary[]) => void;
   /** Sets (or, with `null`, clears) a project's ephemeral sync busy label. */
   setSyncBusy: (projectId: string, label: string | null) => void;
-  setSyncAuthorityProjection: (accountId: string, enabledProjectIds: readonly string[]) => void;
+  setSyncAuthorityProjection: (
+    accountId: string,
+    enabledProjectIds: readonly string[],
+    disabledProjectIds?: readonly string[],
+  ) => void;
+  beginSyncAuthorityProjection: (accountId: string) => void;
   setProjectSyncAuthority: (accountId: string, projectId: string, enabled: boolean) => void;
   clearSyncAuthorityProjection: () => void;
   applySyncProjectPostimage: (project: LibraryProject, reorder?: boolean) => void;
+}
+
+export type ProjectSyncAuthorityProjection = 'unknown' | 'enabled' | 'local-only';
+
+/** Canonical account-bound projection used by UI and local-only admission gates. */
+export function projectSyncAuthorityProjection(
+  state: Readonly<Pick<LibraryState,
+    'syncAuthorityAccountId' | 'syncAuthorityByProjectId' | 'syncAuthorityReady'>>,
+  projectId: string,
+  expectedAccountId?: string | null,
+): ProjectSyncAuthorityProjection {
+  if (!state.syncAuthorityReady
+    || (expectedAccountId !== undefined && state.syncAuthorityAccountId !== expectedAccountId)) return 'unknown';
+  return state.syncAuthorityByProjectId[projectId] === true ? 'enabled' : 'local-only';
 }
 
 /** Newest-updated-first ordering, matching the `loadProjects` sort. */
@@ -476,6 +499,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
   remoteProjects: [],
   syncBusy: {},
   syncAuthorityAccountId: null,
+  syncAuthorityReady: true,
   syncAuthorityByProjectId: {},
 
   hydrateLibrary: async () => {
@@ -900,10 +924,15 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     });
   },
 
-  setSyncAuthorityProjection: (accountId, enabledProjectIds) => {
+  setSyncAuthorityProjection: (accountId, enabledProjectIds, disabledProjectIds = []) => {
     const byProjectId: Record<string, boolean> = {};
     for (const projectId of enabledProjectIds) byProjectId[projectId] = true;
-    set({ syncAuthorityAccountId: accountId, syncAuthorityByProjectId: byProjectId });
+    for (const projectId of disabledProjectIds) byProjectId[projectId] = false;
+    set({ syncAuthorityAccountId: accountId, syncAuthorityReady: true, syncAuthorityByProjectId: byProjectId });
+  },
+
+  beginSyncAuthorityProjection: (accountId) => {
+    set({ syncAuthorityAccountId: accountId, syncAuthorityReady: false, syncAuthorityByProjectId: {} });
   },
 
   setProjectSyncAuthority: (accountId, projectId, enabled) => {
@@ -916,7 +945,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
   },
 
   clearSyncAuthorityProjection: () => {
-    set({ syncAuthorityAccountId: null, syncAuthorityByProjectId: {} });
+    set({ syncAuthorityAccountId: null, syncAuthorityReady: true, syncAuthorityByProjectId: {} });
   },
 
   applySyncProjectPostimage: (project, reorder = false) => {
