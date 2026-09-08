@@ -11,6 +11,7 @@ import {
   createAgentProjectLookGrantV1,
 } from '@/lib/automation/agent/project/agentProjectLookGrant';
 import type { LibraryProject } from '@/lib/library/types';
+import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 
 import {
   isCreativeSeriesOwnedTransientV1,
@@ -21,6 +22,7 @@ import {
   projectLookReservationSentenceV1,
   type ProjectLookRolloutPortDepsV1,
 } from './agentProjectLookRolloutController';
+import { liveCaptureLibrarySnapshot } from './AutomationJobCoordinatorProvider';
 
 const NOW = 1_724_800_000_000;
 
@@ -108,6 +110,35 @@ describe('the rollout gate', () => {
     // No capture means no way to install a result, and no way back either.
     // Parking is the honest outcome; running is not.
     expect(gate.createTargetPort('job-1')).toBeNull();
+  });
+
+  it('uses the replacement Canvas capture after a target port has already been created', async () => {
+    const registry = createAgentProjectLookGrantRegistryV1();
+    grantFor(registry, 'job-1');
+    const source = {} as CanvasActions & { readonly receiver?: CanvasActions };
+    const first = vi.fn(async function (this: CanvasActions) {
+      return { tileDocumentId: 'first', estimatedBytes: 1, fidelity: 'editable' as const };
+    });
+    const second = vi.fn(async function (this: CanvasActions) {
+      expect(this).toBe(source);
+      return { tileDocumentId: 'second', estimatedBytes: 2, fidelity: 'editable' as const };
+    });
+    source.captureLibrarySnapshot = first;
+    const gate = createProjectLookRolloutGateV1({
+      ...deps(),
+      get captureLibrarySnapshot() {
+        return liveCaptureLibrarySnapshot(() => source);
+      },
+      registry,
+    });
+    const port = gate.createTargetPort('job-1');
+    source.captureLibrarySnapshot = second;
+
+    await expect(port?.captureEditableSnapshot()).resolves.toEqual({
+      tileDocumentId: 'second', estimatedBytes: 2, fidelity: 'editable',
+    });
+    expect(first).not.toHaveBeenCalled();
+    expect(second).toHaveBeenCalledWith('editable');
   });
 
   it('every coordinator revocation reason ends the grant', () => {

@@ -5,8 +5,10 @@ import type {
   AutomationCriticEvidencePortV1,
   AutomationCriticEvidenceResultV1,
   AutomationCriticEvidenceTokenV1,
+  AutomationActionsAdapter,
   AutomationRuntime,
 } from '@/lib/automation/recipe/runtime';
+import { AUTOMATION_PHOTO_ACTIONS } from '@/lib/automation/recipe/recipeTypes';
 import type {
   AgentImageInspectionMetric,
   AgentImageInspectionV1,
@@ -28,6 +30,84 @@ import {
  * be a stable, non-empty token that no other baseline store shares.
  */
 const CRITIC_EVIDENCE_SAMPLER_VERSION_V1 = 'automation-critic-evidence-v1';
+
+const OPTIONAL_AUTOMATION_ACTION_KEYS = [
+  'adaptiveEqualize', 'anisotropicSmooth', 'cannyEdges', 'contentAwareFill',
+  'crosshatchImage', 'dehazeImage', 'ditherImage', 'denoiseImage',
+  'equalizeImage', 'extractImagePalette', 'halftoneImage', 'inkSketch',
+  'lowPolyImage', 'matchColorToBelow', 'medianDenoise', 'generateNormalMap',
+  'oilPaintImage', 'pixelArtImage', 'pixelSortImage', 'quantizeColors',
+  'retinexImage', 'stippleImage', 'surfaceBlur', 'superpixelMosaic', 'tvDenoise',
+  'openImageFile', 'showToast', 'withRevertedDocumentState',
+  'withTransientImageDocument', 'withTransientLibrarySnapshotDocument',
+  'snapshotComposite',
+] as const satisfies readonly (keyof AutomationActionsAdapter)[];
+
+const REQUIRED_AUTOMATION_ACTION_KEYS = [
+  'exportComposite', 'fitToWindow', 'resizeCanvas',
+] as const satisfies readonly (keyof AutomationActionsAdapter)[];
+
+const _AUTOMATION_ACTION_KEYS = [
+  ...REQUIRED_AUTOMATION_ACTION_KEYS,
+  ...OPTIONAL_AUTOMATION_ACTION_KEYS,
+  'criticEvidence',
+] as const satisfies readonly (keyof AutomationActionsAdapter)[];
+
+type AutomationActionKey = (typeof _AUTOMATION_ACTION_KEYS)[number];
+type AdapterKeySetIsExact = Exclude<keyof AutomationActionsAdapter, AutomationActionKey> extends never
+  ? Exclude<AutomationActionKey, keyof AutomationActionsAdapter> extends never ? true : false
+  : false;
+const _adapterKeySetIsExact: AdapterKeySetIsExact = true;
+
+if (AUTOMATION_PHOTO_ACTIONS.map((action) => action.method).join(',')
+  !== OPTIONAL_AUTOMATION_ACTION_KEYS.slice(0, AUTOMATION_PHOTO_ACTIONS.length).join(',')) {
+  throw new Error('Automation action adapter must track the closed photo-action manifest.');
+}
+
+function createLiveForwarder(
+  source: CanvasActions,
+  key: Exclude<AutomationActionKey, 'criticEvidence'>,
+): (...args: unknown[]) => unknown {
+  return (...args: unknown[]) => {
+    const current = Reflect.get(source, key, source);
+    if (typeof current !== 'function') {
+      throw new TypeError(`Automation action ${key} is unavailable.`);
+    }
+    return Reflect.apply(current, source, args);
+  };
+}
+
+/**
+ * A closed, live-read projection of the Canvas authority. Properties name the
+ * stable recipe schema; reading an optional property's value names its current
+ * availability. Each call looks up the latest Canvas command again.
+ */
+export function createAutomationActionsAdapter(source: CanvasActions): AutomationActionsAdapter {
+  const adapter = Object.create(null) as Record<string, unknown>;
+  for (const key of REQUIRED_AUTOMATION_ACTION_KEYS) {
+    Object.defineProperty(adapter, key, {
+      configurable: false,
+      enumerable: true,
+      value: createLiveForwarder(source, key),
+      writable: false,
+    });
+  }
+  for (const key of OPTIONAL_AUTOMATION_ACTION_KEYS) {
+    const wrapper = createLiveForwarder(source, key);
+    Object.defineProperty(adapter, key, {
+      configurable: false,
+      enumerable: true,
+      get: () => typeof Reflect.get(source, key, source) === 'function' ? wrapper : undefined,
+    });
+  }
+  Object.defineProperty(adapter, 'criticEvidence', {
+    configurable: false,
+    enumerable: true,
+    value: createCriticEvidencePort(source),
+    writable: false,
+  });
+  return Object.freeze(adapter) as unknown as AutomationActionsAdapter;
+}
 
 function documentMutationOptions(authority?: AutomationDocumentMutationAuthority) {
   if (!authority) return undefined;
@@ -176,9 +256,7 @@ export function useAutomationRuntime(): AutomationRuntime {
   const setBackgroundColor = useEditorStore((state) => state.setBackgroundColor);
 
   return useMemo<AutomationRuntime>(() => ({
-    // CR8 — the actions object is extended, never replaced: every shipped
-    // capability keeps its identity and the advisory port rides beside them.
-    actions: actions === null ? null : { ...actions, criticEvidence: createCriticEvidencePort(actions) },
+    actions: actions === null ? null : createAutomationActionsAdapter(actions),
     editor: {
       addTextLayer: (request, authority) => addTextLayer(request, documentMutationOptions(authority)),
       applyLayerStylePreset: (presetId, authority) => applyLayerStylePreset(presetId, documentMutationOptions(authority)),

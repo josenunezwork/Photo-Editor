@@ -20,6 +20,7 @@ import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useEditorStore } from '@/state/editorStore';
 import { automationExecutionGate, type AutomationExecutionCapability } from '@/lib/automation/recipe/executionGate';
+import { useCanvasActions, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { runAutomationProjectBatchWhileExclusive, withAutomationRuntimeSession, type AutomationRuntimeSession } from '@/lib/automation/recipe/runtime';
 import {
   detachAiTreatmentCanaryPlan,
@@ -433,6 +434,30 @@ export async function queryOnlyReadPermission(handle: FileSystemFileHandle): Pro
   }
 }
 
+type CaptureLibrarySnapshot = NonNullable<Parameters<typeof createProjectLookRolloutGateV1>[0]['captureLibrarySnapshot']>;
+
+/**
+ * A target port retains this wrapper, not a Canvas callback. The wrapper reads
+ * the current callback when it is invoked, so a command-only Canvas rerender
+ * cannot make an in-flight rollout write through a stale receiver.
+ */
+export function liveCaptureLibrarySnapshot(
+  readActions: () => CanvasActions | null,
+): CaptureLibrarySnapshot | null {
+  const source = readActions();
+  if (!source || typeof Reflect.get(source, 'captureLibrarySnapshot', source) !== 'function') return null;
+  return ((...args: Parameters<CaptureLibrarySnapshot>) => {
+    const currentSource = readActions();
+    const current = currentSource
+      ? Reflect.get(currentSource, 'captureLibrarySnapshot', currentSource)
+      : undefined;
+    if (typeof current !== 'function') {
+      throw new TypeError('Library snapshot capture is unavailable.');
+    }
+    return Reflect.apply(current, currentSource, args);
+  }) as CaptureLibrarySnapshot;
+}
+
 /**
  * The only React-owned integration point for durable automation jobs. The DB
  * fence remains the cross-tab authority; this provider merely supplies a
@@ -440,6 +465,9 @@ export async function queryOnlyReadPermission(handle: FileSystemFileHandle): Pro
  */
 export function AutomationJobCoordinatorProvider({ children }: { children: ReactNode }) {
   const [runner, setRunner] = useState<AutomationJobRunnerState>(() => ({ capability: automationExecutionGate.getCapability(), latestPumpFailure: null }));
+  const canvasActions = useCanvasActions();
+  const canvasActionsRef = useRef<CanvasActions | null>(canvasActions);
+  canvasActionsRef.current = canvasActions;
   const runtime = useAutomationRuntime();
   const runtimeRef = useRef(runtime);
   runtimeRef.current = runtime;
@@ -514,10 +542,7 @@ export function AutomationJobCoordinatorProvider({ children }: { children: React
         pushVersionMode: (projectId, refId, next, versionId, options) =>
           useLibraryStore.getState().pushDocumentVersionModeV1(projectId, refId, next, versionId, options),
         get captureLibrarySnapshot() {
-          const actions = runtimeRef.current.actions as { captureLibrarySnapshot?: unknown } | null;
-          return typeof actions?.captureLibrarySnapshot === 'function'
-            ? actions.captureLibrarySnapshot as NonNullable<Parameters<typeof createProjectLookRolloutGateV1>[0]['captureLibrarySnapshot']>
-            : null;
+          return liveCaptureLibrarySnapshot(() => canvasActionsRef.current);
         },
       }),
       onChanged: (jobId, change) => publishJobChange(jobId, change?.urgent ?? true),

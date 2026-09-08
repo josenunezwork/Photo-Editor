@@ -106,11 +106,11 @@ function selectedSource(project: LibraryProject, documentRefId: string): Library
 
 type LocalCanaryActions = Omit<NonNullable<AutomationRuntime['actions']>, 'withTransientImageDocument'> & {
   withTransientImageDocument: NonNullable<NonNullable<AutomationRuntime['actions']>['withTransientImageDocument']>;
-  snapshotComposite: (request: { documentId: string }) => Promise<{ dataUrl: string } | null>;
+  snapshotComposite: NonNullable<NonNullable<AutomationRuntime['actions']>['snapshotComposite']>;
 };
 
 function requireLocalRuntime(runtime: AutomationRuntime): LocalCanaryActions {
-  const candidate = runtime.actions as (NonNullable<AutomationRuntime['actions']> & { snapshotComposite?: unknown }) | null;
+  const candidate = runtime.actions;
   if (!candidate?.withTransientImageDocument || typeof candidate.snapshotComposite !== 'function'
     || !runtime.editor.measureAdaptiveTarget || !runtime.editor.applyAdaptiveDecision) {
     throw new Error('Disposable Adaptive Batch Treatment testing is unavailable in this editor.');

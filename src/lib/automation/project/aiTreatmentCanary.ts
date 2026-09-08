@@ -126,11 +126,11 @@ export function detachAiTreatmentCanaryPlan(
 }
 
 function snapshotActions(runtime: AutomationRuntime): SnapshotActions {
-  const actions = runtime.actions as (typeof runtime.actions & Partial<SnapshotActions>) | null;
+  const actions = runtime.actions;
   if (!actions || typeof actions.snapshotComposite !== 'function') {
     throw new Error('AI treatment canary capture is not ready.');
   }
-  return actions as SnapshotActions;
+  return { snapshotComposite: actions.snapshotComposite };
 }
 
 function captureFrom(snapshot: CompositeSnapshot | null, phase: 'before' | 'after'): AiTreatmentCanaryCapture {

@@ -1,4 +1,4 @@
-import type { AutomationCanvasActions, AutomationDocumentLease, AutomationDocumentMutationAuthority, AutomationExecutionAuthority, AutomationTransientDocumentLease, CanvasActionOutcome, CanvasMutationOptions, ExportRequest, SizeRequest } from '@/lib/automation/agent/canvasPort';
+import type { AutomationCanvasActions, AutomationDocumentLease, AutomationDocumentMutationAuthority, AutomationExecutionAuthority, AutomationTransientDocumentLease, CanvasActionOutcome, CanvasMutationOptions, CompositeSnapshot, CompositeSnapshotRequest, ExportRequest, SizeRequest } from '@/lib/automation/agent/canvasPort';
 import type { AgentImageInspectionV1 } from '@/lib/automation/agent/agentImageInspection';
 import type { AgentCheckpointDiffResultV1 } from '@/lib/automation/agent/agentObservationContractV2';
 
@@ -127,11 +127,9 @@ export interface AutomationActionsAdapter extends AutomationPhotoActionAdapter {
    * runtime fixture stays assignable; a host that cannot serve it makes every
    * snapshot target refuse rather than falling back to a flattened `File`.
    */
-  withTransientLibrarySnapshotDocument?: <T>(
-    request: { readonly tileDocumentId: string; readonly title: string },
-    callback: (lease: AutomationTransientDocumentLease) => Promise<T>,
-    options?: { isolateDocument?: boolean },
-  ) => Promise<T>;
+  withTransientLibrarySnapshotDocument?: AutomationCanvasActions['withTransientLibrarySnapshotDocument'];
+  /** Local-only composite evidence; no capture or export capability follows it. */
+  snapshotComposite?: (request?: CompositeSnapshotRequest) => Promise<CompositeSnapshot | null>;
   /** CR8 — optional local pixel-check evidence. Existing fixtures stay assignable. */
   criticEvidence?: AutomationCriticEvidencePortV1;
 }
