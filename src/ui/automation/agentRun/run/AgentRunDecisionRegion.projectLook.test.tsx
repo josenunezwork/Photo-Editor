@@ -18,7 +18,8 @@
  *   4. a photo already holding five saved versions is named and skipped, never
  *      quietly rotated.
  */
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { useLayoutEffect } from 'react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -37,6 +38,7 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { ApplyRunToProject } from '@/ui/automation/agentRun/workspace/ApplyRunToProject';
+import { PROJECT_LOOK_ROLLOUT_COPY_V1, projectLookRolloutCloudRefusalSentenceV1 } from '@/ui/automation/agentRun/workspace/projectLookRolloutCopy';
 
 const listAssignments = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/automation/agent/delegation/agentAssignmentStore', () => ({
@@ -151,6 +153,20 @@ function renderBranch(
   );
 }
 
+/** Resolves the target authority after the rollout state commits, before passive effects run. */
+function ResolveAuthorityDuringFirstTargetRender() {
+  useLayoutEffect(() => {
+    const observer = new MutationObserver(() => {
+      if (!document.body.textContent?.includes(PROJECT_LOOK_ROLLOUT_COPY_V1.authorityPending)) return;
+      observer.disconnect();
+      useLibraryStore.getState().setSyncAuthorityProjection('account-1', []);
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, []);
+  return null;
+}
+
 afterEach(() => {
   cleanup();
   agentProjectLookGrantRegistry.revokeAll('unmounted');
@@ -177,6 +193,9 @@ beforeEach(() => {
     projects: [
       project([snapshotRef('doc-canary'), snapshotRef('doc-a'), snapshotRef('doc-b')]),
     ],
+    syncAuthorityAccountId: null,
+    syncAuthorityReady: true,
+    syncAuthorityByProjectId: {},
   });
   localStorage.clear();
 });
@@ -338,6 +357,76 @@ describe('the count the button shows', () => {
   });
 });
 
+describe('Cloud-backup authority', () => {
+  it('withholds the offer while unknown, then recovers when the same account resolves local-only', async () => {
+    useLibraryStore.getState().beginSyncAuthorityProjection('account-1');
+    renderBranch();
+
+    expect(await screen.findByText(PROJECT_LOOK_ROLLOUT_COPY_V1.authorityPending)).toBeTruthy();
+    expect(screen.queryByTestId('agent-run-project-look-rollout-offer')).toBeNull();
+
+    useLibraryStore.getState().setSyncAuthorityProjection('account-1', []);
+
+    expect(await screen.findByRole('button', { name: 'Do this to the other 2' })).toBeTruthy();
+
+    useLibraryStore.getState().beginSyncAuthorityProjection('account-1');
+
+    expect(await screen.findByText(PROJECT_LOOK_ROLLOUT_COPY_V1.authorityPending)).toBeTruthy();
+    expect(screen.queryByTestId('agent-run-project-look-rollout-offer')).toBeNull();
+
+    useLibraryStore.getState().setSyncAuthorityProjection('account-1', ['project-1']);
+
+    expect(await screen.findByText(projectLookRolloutCloudRefusalSentenceV1('Portfolio'))).toBeTruthy();
+  });
+
+  it('refuses a confirmed Cloud-backup project without exposing an offer', async () => {
+    useLibraryStore.getState().setSyncAuthorityProjection('account-1', ['project-1']);
+    renderBranch();
+
+    expect((await screen.findByTestId('agent-run-project-look-rollout')).textContent).toContain(
+      projectLookRolloutCloudRefusalSentenceV1('Portfolio'),
+    );
+    expect(screen.queryByTestId('agent-run-project-look-rollout-offer')).toBeNull();
+  });
+
+  it('re-resolves when authority changes between resolution and the first target-bound effect', async () => {
+    useLibraryStore.getState().beginSyncAuthorityProjection('account-1');
+    render(
+      <>
+        <ApplyRunToProject
+          busy={false}
+          keptCanaryWitness="agent-run-keep:v1:run-1:result-kept"
+          ledger={keptLedger()}
+          mutationsUsed={1}
+          onOpenAutomateProject={vi.fn()}
+          projects={[{ id: 'project-1', name: 'Portfolio' }]}
+          readAssignmentIdentity={readIdentity}
+          runId="run-1"
+          runSource="local-planner"
+          visible
+        />
+        <ResolveAuthorityDuringFirstTargetRender />
+      </>,
+    );
+
+    expect(await screen.findByRole('button', { name: 'Do this to the other 2' })).toBeTruthy();
+  });
+
+  it('keeps a local-only offer and rehearsal stable when another project publishes authority', async () => {
+    useLibraryStore.getState().setSyncAuthorityProjection('account-1', []);
+    renderBranch();
+    const offer = await screen.findByRole('button', { name: 'Do this to the other 2' });
+    listAssignments.mockClear();
+
+    await act(async () => {
+      useLibraryStore.getState().setProjectSyncAuthority('account-1', 'project-2', true);
+    });
+
+    expect(listAssignments).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Do this to the other 2' })).toBe(offer);
+  });
+});
+
 describe('the press', () => {
   it('writes one authority-none job and one grant of exactly the shown count', async () => {
     const submissions: AutomationJobSubmission[] = [];
@@ -378,6 +467,14 @@ describe('the press', () => {
     expect(
       agentProjectLookGrantRegistry.peek('job-rollout-1')?.grantedCount,
     ).toBe(2);
+
+    await act(async () => {
+      useLibraryStore.getState().setProjectSyncAuthority('account-1', 'project-2', true);
+    });
+
+    expect(screen.getByTestId('agent-run-project-look-rollout-queued')).toBeTruthy();
+    expect(screen.queryByTestId('agent-run-project-look-rollout-offer')).toBeNull();
+    expect(submissions).toHaveLength(1);
   });
 
   it('withdraws rather than reconciles when the set moved under the press', async () => {

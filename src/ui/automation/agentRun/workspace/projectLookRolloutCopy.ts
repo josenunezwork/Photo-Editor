@@ -20,6 +20,7 @@
 export const PROJECT_LOOK_ROLLOUT_COPY_V1 = Object.freeze({
   heading: 'Do This to the Rest',
   capacity: 'Checking Library space and saved versions…',
+  authorityPending: 'Checking whether this project uses Cloud backup. Do This to the Rest is available only for projects confirmed local-only.',
   rehearsalLoading: 'Preparing the actual look on these photos…',
   selectionEmpty: 'Include at least one photo to continue.',
   selectionBinding: 'Checking this reviewed selection…',

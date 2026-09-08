@@ -20,7 +20,11 @@ import { assessProjectSnapshotCapacity } from '@/lib/library/projectDocuments';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
-import { projectSyncAuthorityProjection, useLibraryStore } from '@/state/libraryStore';
+import {
+  projectSyncAuthorityProjection,
+  useLibraryStore,
+  type ProjectSyncAuthorityProjection,
+} from '@/state/libraryStore';
 import { getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import {
   AGENT_RUN_RECIPE_MINT_REFUSAL_COPY,
@@ -92,6 +96,7 @@ interface RolloutRehearsal {
 interface ProjectLookRolloutCopyV1 {
   readonly heading: string;
   readonly capacity: string;
+  readonly authorityPending: string;
   readonly empty: string;
   readonly expired: string;
   readonly queueFailed: string;
@@ -129,6 +134,8 @@ type ProjectLookRolloutStateV1 =
   /** No dynamic import has happened, and none will while this is the state. */
   | Readonly<{ kind: 'idle' }>
   | Readonly<{ kind: 'checking'; copy: ProjectLookRolloutCopyV1 }>
+  /** Cloud-backup authority has not resolved, so no local mutation may be offered. */
+  | Readonly<{ kind: 'unavailable'; authority: ProjectSyncAuthorityProjection; copy: ProjectLookRolloutCopyV1; projectId: string; sentence: string }>
   /** Resolved to "not this run": the bridge renders, unchanged. */
   | Readonly<{ kind: 'ineligible' }>
   /**
@@ -140,18 +147,21 @@ type ProjectLookRolloutStateV1 =
   /** Eligible in kind, but no photo can run. The bridge renders below. */
   | Readonly<{
       kind: 'empty';
+      authority: ProjectSyncAuthorityProjection;
       copy: ProjectLookRolloutCopyV1;
+      projectId: string;
       skipped: readonly ProjectLookRolloutSkipLineV1[];
     }>
   | Readonly<{
       kind: 'offer';
+      authority: ProjectSyncAuthorityProjection;
       copy: ProjectLookRolloutCopyV1;
       offer: ProjectLookRolloutOfferV1;
       /** True between the press and the durable receipt. */
       queueing: boolean;
     }>
   | Readonly<{ kind: 'queued'; sentence: string }>
-  | Readonly<{ kind: 'refused'; copy: ProjectLookRolloutCopyV1; sentence: string }>;
+  | Readonly<{ kind: 'refused'; authority?: ProjectSyncAuthorityProjection; copy: ProjectLookRolloutCopyV1; projectId?: string; sentence: string }>;
 
 /**
  * Resolves the deep half of § 3B's eligibility.
@@ -223,10 +233,51 @@ async function resolveProjectLookRolloutOfferV1(
     if (openLink && openLink.projectId === project.id)
       openDocumentRefIds.add(openLink.refId);
   }
+  const authority = projectSyncAuthorityProjection(useLibraryStore.getState(), project.id);
+  if (authority === 'unknown') {
+    return {
+      kind: 'unavailable',
+      authority,
+      copy,
+      projectId: project.id,
+      sentence: copy.authorityPending,
+    };
+  }
+  if (authority === 'enabled') {
+    return {
+      kind: 'refused',
+      authority,
+      copy,
+      projectId: project.id,
+      sentence: copyModule.projectLookRolloutCloudRefusalSentenceV1(project.name),
+    };
+  }
   const capacity = await assessProjectSnapshotCapacity(document, 'editable');
+  // Capacity is asynchronous. Re-read before classifying so an account switch
+  // or a loading lease cannot turn a stale local-only read into an offer.
+  const currentAuthority = projectSyncAuthorityProjection(useLibraryStore.getState(), project.id);
+  if (currentAuthority === 'unknown') {
+    return {
+      kind: 'unavailable',
+      authority: currentAuthority,
+      copy,
+      projectId: project.id,
+      sentence: copy.authorityPending,
+    };
+  }
+  if (currentAuthority === 'enabled') {
+    return {
+      kind: 'refused',
+      authority: currentAuthority,
+      copy,
+      projectId: project.id,
+      sentence: copyModule.projectLookRolloutCloudRefusalSentenceV1(project.name),
+    };
+  }
   const classification = planModule.classifyProjectLookTargetsV1({
     project,
-    accountBoundBackup: projectSyncAuthorityProjection(useLibraryStore.getState(), project.id) !== 'local-only',
+    // `enabled` returned above as a refusal, so this path is proven local-only.
+    accountBoundBackup: false,
     canaryDocumentRefId: link.refId,
     openDocumentRefIds,
     aggregateSnapshotBytes: capacity.aggregateBytes ?? 0,
@@ -247,10 +298,11 @@ async function resolveProjectLookRolloutOfferV1(
     if (ref.id !== link.refId && !classifiedIds.has(ref.id)) skipped.push({ documentRefId: ref.id, reason: 'rollout-limit', sentence: copyModule.PROJECT_LOOK_ROLLOUT_COPY_V1.overflow(ref.title) });
   }
   if (classification.runnable.length === 0)
-    return { kind: 'empty', copy, skipped };
+    return { kind: 'empty', authority: currentAuthority, copy, projectId: project.id, skipped };
   const count = classification.runnable.length;
   return {
     kind: 'offer',
+    authority: currentAuthority,
     copy,
     queueing: false,
     offer: {
@@ -434,6 +486,44 @@ export function ApplyRunToProject({
     keptCanaryWitness !== null &&
     rolloutAssignmentId !== null &&
     rolloutRecipe !== null;
+  const rolloutProjectId =
+    rollout.kind === 'offer'
+      ? rollout.offer.project.id
+      : rollout.kind === 'empty' || rollout.kind === 'unavailable'
+        ? rollout.projectId
+        : rollout.kind === 'refused'
+          ? rollout.projectId ?? null
+          : null;
+  // Select the resolved project's projection rather than the whole sidecar map:
+  // another project's backup must not restart this project's rehearsal.
+  const rolloutAuthority = useLibraryStore((state) => (
+    rolloutProjectId === null
+      ? null
+      : projectSyncAuthorityProjection(state, rolloutProjectId)
+  ));
+  const resolvedAuthority =
+    rollout.kind === 'offer' || rollout.kind === 'empty' || rollout.kind === 'unavailable'
+      ? rollout.authority
+      : rollout.kind === 'refused'
+        ? rollout.authority ?? null
+        : null;
+  const authorityMismatchRef = useRef<string | null>(null);
+  const [authorityRevision, setAuthorityRevision] = useState(0);
+  useEffect(() => {
+    if (
+      rolloutProjectId === null ||
+      rolloutAuthority === null ||
+      resolvedAuthority === null ||
+      rolloutAuthority === resolvedAuthority
+    ) {
+      authorityMismatchRef.current = null;
+      return;
+    }
+    const mismatch = `${rolloutProjectId}:${resolvedAuthority}:${rolloutAuthority}`;
+    if (authorityMismatchRef.current === mismatch) return;
+    authorityMismatchRef.current = mismatch;
+    setAuthorityRevision((revision) => revision + 1);
+  }, [resolvedAuthority, rolloutAuthority, rolloutProjectId]);
   /**
    * ADR 0075 Decision 3 — "component unmount" revokes.
    *
@@ -490,6 +580,7 @@ export function ApplyRunToProject({
     planUnservedClausesRef,
     keptCanaryWitness,
     runId,
+    authorityRevision,
   ]);
   const rehearsalOffer = rollout.kind === 'offer' ? rollout.offer : null;
   useEffect(() => {
@@ -816,6 +907,7 @@ export function ApplyRunToProject({
    */
   const rolloutSection =
     rollout.kind === 'checking' ||
+    rollout.kind === 'unavailable' ||
     rollout.kind === 'offer' ||
     rollout.kind === 'refused' ? (
       <section
@@ -829,6 +921,11 @@ export function ApplyRunToProject({
         {rollout.kind === 'checking' ? (
           <p className="mt-2 text-[12px] text-secondary" role="status">
             {rollout.copy.capacity}
+          </p>
+        ) : null}
+        {rollout.kind === 'unavailable' ? (
+          <p className="mt-2 text-[12px] text-secondary" role="status">
+            {rollout.sentence}
           </p>
         ) : null}
         {rollout.kind === 'refused' ? (
