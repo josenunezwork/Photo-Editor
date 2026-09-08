@@ -458,21 +458,44 @@ function sourceFiles(root: string): string[] {
   });
 }
 
+function matchingPinnedChunks(id: string): string[] {
+  return [...new Set(MANUAL_CHUNK_SOURCE_PINS
+    .filter((pin) => {
+      const sourceId = `/${pin.path}`;
+      return pin.match === 'exact' ? id.endsWith(sourceId) : id.includes(sourceId);
+    })
+    .map((pin) => pin.chunk))];
+}
+
+function sourcePinCollisions(paths: readonly string[]): Record<string, string[]> {
+  return Object.fromEntries(paths.flatMap((path) => {
+    const matchingChunks = matchingPinnedChunks(`/repo/${path}`);
+    return matchingChunks.length > 1 ? [[path, matchingChunks]] : [];
+  }));
+}
+
 describe('the ordered source-pin collision contract', () => {
   it('keeps every filesystem collision and its winner/shadowed order explicit', () => {
-    const collisions = Object.fromEntries(
-      sourceFiles(resolve(process.cwd(), 'src')).flatMap((path) => {
-        const matchingChunks = [...new Set(MANUAL_CHUNK_SOURCE_PINS
-          .filter((pin) => (pin.match === 'exact' ? path === pin.path : path.startsWith(pin.path)))
-          .map((pin) => pin.chunk))];
-        return matchingChunks.length > 1 ? [[path, matchingChunks]] : [];
-      }),
-    );
+    const collisions = sourcePinCollisions(sourceFiles(resolve(process.cwd(), 'src')));
     expect(collisions).toEqual(EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS);
 
     for (const [path, [winner]] of Object.entries(EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS)) {
       expect(manualChunkForPinnedSource(`/repo/${path}`)).toBe(winner);
     }
+  });
+
+  it('detects a nested source suffix collision as a literal-oracle failure', () => {
+    const nestedPath = 'src/fixtures/src/lib/pixelOps/canny.ts';
+    const nestedId = `/repo/${nestedPath}`;
+
+    expect(matchingPinnedChunks(nestedId)).toEqual(['whole-layer-filters', 'whole-layer-pixel-ops']);
+    expect(manualChunkForPinnedSource(nestedId)).toBe('whole-layer-filters');
+
+    const collisionsWithUnexpectedSource = sourcePinCollisions([
+      ...sourceFiles(resolve(process.cwd(), 'src')),
+      nestedPath,
+    ]);
+    expect(collisionsWithUnexpectedSource).not.toEqual(EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS);
   });
 });
 
