@@ -92,6 +92,14 @@ describe('pushCommand / undo / redo', () => {
       cmd('first', undefined, { memoryBytes: Number.MAX_SAFE_INTEGER }),
       cmd('second', undefined, { memoryBytes: 1 }),
     ], [])).toBe(Number.MAX_SAFE_INTEGER);
+    expect(estimateRetainedMemory(
+      [cmd('undo', undefined, { memoryBytes: Number.MAX_SAFE_INTEGER })],
+      [cmd('redo', undefined, { memoryBytes: 1 })],
+    )).toBe(Number.MAX_SAFE_INTEGER);
+    expect(estimateRetainedMemory(
+      [cmd('undo', undefined, { memoryBytes: Number.MAX_SAFE_INTEGER })],
+      [cmd('redo', undefined, { memoryBytes: Number.MAX_SAFE_INTEGER })],
+    )).toBe(Number.MAX_SAFE_INTEGER);
   });
 
   it('reconciles retained selection buffers through divergent redo, coalescing, and trim', () => {

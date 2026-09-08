@@ -710,7 +710,13 @@ function commandMemoryBytes(command: Command): number {
 }
 
 export function estimateRetainedMemory(undoStack: readonly Command[], redoStack: readonly Command[]): number {
-  let total = estimateStackMemory(undoStack) + estimateStackMemory(redoStack);
+  const undoTotal = estimateStackMemory(undoStack);
+  const redoTotal = estimateStackMemory(redoStack);
+  let total = undoTotal === Number.MAX_SAFE_INTEGER
+    || redoTotal === Number.MAX_SAFE_INTEGER
+    || undoTotal > Number.MAX_SAFE_INTEGER - redoTotal
+    ? Number.MAX_SAFE_INTEGER
+    : undoTotal + redoTotal;
   const retained = new Map<ArrayBufferLike, number>();
   for (const command of [...undoStack, ...redoStack]) {
     for (const descriptor of command.retainedSelectionBuffers ?? []) {
