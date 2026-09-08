@@ -1,0 +1,100 @@
+import { expect, test, type Page } from '@playwright/test';
+
+import { collectBrowserErrors, getStatus, openFreshEditor, settleRender } from './helpers';
+
+async function documentPointOnScreen(page: Page, x: number, y: number): Promise<{ x: number; y: number }> {
+  const workspace = page.locator('#canvas-workspace');
+  const box = await workspace.boundingBox();
+  const status = await getStatus(page);
+
+  if (!box) throw new Error('Canvas workspace bounds are unavailable.');
+
+  return {
+    x: box.x + status.viewport.panX + (x + 0.5) * status.viewport.zoom,
+    y: box.y + status.viewport.panY + (y + 0.5) * status.viewport.zoom,
+  };
+}
+
+async function installSelectedMaskFixture(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    const editor = await import('/src/state/editorStore.ts');
+    const state = editor.useEditorStore.getState();
+    state.newDocument(64, 64, 'transparent');
+    state.setHubOpen(false);
+    const layer = editor.useEditorStore.getState().document?.layers[0];
+    const bridge = editor.useEditorStore.getState().resourceBridge;
+
+    if (!layer || !bridge) throw new Error('Selected-mask fixture has no raster resource bridge.');
+
+    bridge.applyImage(layer.id, 'layer', 64, 64, Uint8Array.from(
+      { length: 64 * 64 * 4 },
+      (_, index) => index % 4 === 3 ? 255 : index % 4 === 0 ? 220 : 40,
+    ), 1);
+    editor.useEditorStore.getState().addLayerMask('white');
+    editor.useEditorStore.getState().setActiveEditTarget({ kind: 'mask', layerId: layer.id });
+  });
+
+  await expect.poll(async () => page.evaluate(async () => {
+    const editor = await import('/src/state/editorStore.ts');
+    const state = editor.useEditorStore.getState();
+    return {
+      target: state.activeEditTarget,
+      hasMask: state.document?.layers[0]?.hasMask ?? false,
+      bridge: Boolean(state.resourceBridge?.readMaskPixels),
+    };
+  })).toEqual({ target: expect.objectContaining({ kind: 'mask' }), hasMask: true, bridge: true });
+  await settleRender(page);
+}
+
+async function readSelectedMask(page: Page): Promise<number[]> {
+  return page.evaluate(async () => {
+    const editor = await import('/src/state/editorStore.ts');
+    const state = editor.useEditorStore.getState();
+    const layer = state.document?.layers[0];
+    const mask = layer ? state.resourceBridge?.readMaskPixels?.(layer) : null;
+    if (!mask) throw new Error('Selected-mask readback is unavailable.');
+    return [...mask.data];
+  });
+}
+
+for (const forceRgba8 of [false, true]) {
+  test(`selected-mask Brush drag and History undo/redo round-trip on ${forceRgba8 ? 'RGBA8' : 'float'} renderer`, async ({ page }) => {
+    // The context capability is changed before CanvasView constructs its
+    // compositor. The rendering, pointer gesture, capture and history replay
+    // remain native browser work.
+    await page.addInitScript(({ fallback }) => {
+      if (!fallback) return;
+      const original = WebGL2RenderingContext.prototype.getExtension;
+      WebGL2RenderingContext.prototype.getExtension = function (name: string) {
+        return name === 'EXT_color_buffer_float' ? null : original.call(this, name);
+      };
+    }, { fallback: forceRgba8 });
+    const browserErrors = collectBrowserErrors(page);
+    await openFreshEditor(page);
+    await installSelectedMaskFixture(page);
+    await page.keyboard.press('b');
+    await expect.poll(async () => (await getStatus(page)).activeTool).toBe('brush');
+
+    const before = await readSelectedMask(page);
+    const historyBefore = (await getStatus(page)).history.undoCount;
+    const start = await documentPointOnScreen(page, 18, 32);
+    const end = await documentPointOnScreen(page, 46, 32);
+    await page.mouse.move(start.x, start.y);
+    await page.mouse.down();
+    await page.mouse.move(end.x, end.y, { steps: 8 });
+    await page.mouse.up();
+
+    await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(historyBefore + 1);
+    const after = await readSelectedMask(page);
+    expect(after).not.toEqual(before);
+
+    await page.keyboard.press('Control+z');
+    await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(historyBefore);
+    expect(await readSelectedMask(page)).toEqual(before);
+
+    await page.keyboard.press('Control+Shift+z');
+    await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(historyBefore + 1);
+    expect(await readSelectedMask(page)).toEqual(after);
+    browserErrors.assertClean();
+  });
+}
