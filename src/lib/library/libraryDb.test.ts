@@ -132,6 +132,22 @@ function putRaw(store: string, value: unknown, version?: number): Promise<void> 
   });
 }
 
+async function currentLibrarySchema(): Promise<{ version: number; stores: string[]; creativeIndexes: string[]; continuityIndexes: string[] }> {
+  const request = indexedDB.open('gimpshop-library');
+  const db = await new Promise<IDBDatabase>((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error ?? new Error('schema open failed'));
+  });
+  const schema = {
+    version: db.version,
+    stores: [...db.objectStoreNames].sort(),
+    creativeIndexes: [...db.transaction('creativeExamples', 'readonly').objectStore('creativeExamples').indexNames].sort(),
+    continuityIndexes: [...db.transaction('creativeContinuity', 'readonly').objectStore('creativeContinuity').indexNames].sort(),
+  };
+  db.close();
+  return schema;
+}
+
 describe('recentAssetId', () => {
   it('is deterministic per name + kind', () => {
     expect(recentAssetId('photo.png', 'image')).toBe(recentAssetId('photo.png', 'image'));
@@ -154,6 +170,19 @@ describe('libraryDb projects', () => {
     await deleteProject('project-1');
     expect(await loadProject('project-1')).toBeNull();
     expect(await loadProjects()).toEqual([]);
+  });
+
+  it('creates the complete v5 schema through the public one-store project entry', async () => {
+    const project = makeProject({ id: 'fresh-schema-project' });
+    await saveProject(project);
+
+    expect(await currentLibrarySchema()).toEqual({
+      version: 5,
+      stores: ['creativeContinuity', 'creativeExamples', 'projects', 'providerKeys', 'recentAssets'],
+      creativeIndexes: ['assignmentId', 'projectId'],
+      continuityIndexes: ['assignmentId', 'projectId'],
+    });
+    expect(await loadProjectStrict(project.id)).toEqual(project);
   });
 
   it('keeps compatibility reads empty but lets strict reads surface unavailable storage', async () => {

@@ -19,6 +19,22 @@ const event = (id: string): CreativeMemoryEventV1 => ({ version: 'creative-memor
   verdict: 'support', sourceDigest: 'b'.repeat(64), createdAt: 1 });
 const seed = (row: ReturnType<typeof context>) => runCreativeExampleTransactionV1('readwrite', (_projects, _examples, _store, _rows, store) => { store.put(row); });
 
+async function currentLibrarySchema(): Promise<{ version: number; stores: string[]; creativeIndexes: string[]; continuityIndexes: string[] }> {
+  const request = indexedDB.open('gimpshop-library');
+  const db = await new Promise<IDBDatabase>((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error ?? new Error('schema open failed'));
+  });
+  const schema = {
+    version: db.version,
+    stores: [...db.objectStoreNames].sort(),
+    creativeIndexes: [...db.transaction('creativeExamples', 'readonly').objectStore('creativeExamples').indexNames].sort(),
+    continuityIndexes: [...db.transaction('creativeContinuity', 'readonly').objectStore('creativeContinuity').indexNames].sort(),
+  };
+  db.close();
+  return schema;
+}
+
 beforeEach(async () => {
   vi.stubGlobal('indexedDB', new IDBFactory());
   vi.stubGlobal('createImageBitmap', vi.fn(async () => ({ width: 2, height: 2, close: vi.fn() })));
@@ -30,6 +46,18 @@ beforeEach(async () => {
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe('CP12 schema-five rollback foundation', () => {
+  it('creates the complete v5 schema through public continuity cross-store access', async () => {
+    await seed(context());
+
+    expect(await currentLibrarySchema()).toEqual({
+      version: 5,
+      stores: ['creativeContinuity', 'creativeExamples', 'projects', 'providerKeys', 'recentAssets'],
+      creativeIndexes: ['assignmentId', 'projectId'],
+      continuityIndexes: ['assignmentId', 'projectId'],
+    });
+    expect(await runCreativeExampleTransactionV1('readonly', (_projects, _examples, _store, rows) => rows)).toEqual([context()]);
+  });
+
   it('upgrades a populated v4 store without rewriting legacy data and rejects the old binary opener', async () => {
     const legacy = { id: projectId, name: 'Legacy project', createdAt: 1, updatedAt: 1, documents: [] };
     await new Promise<void>((resolve, reject) => {

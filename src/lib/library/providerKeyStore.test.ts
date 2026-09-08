@@ -79,6 +79,22 @@ function putRaw(value: unknown, version?: number): Promise<void> {
   });
 }
 
+async function currentLibrarySchema(): Promise<{ version: number; stores: string[]; creativeIndexes: string[]; continuityIndexes: string[] }> {
+  const request = indexedDB.open('gimpshop-library');
+  const db = await new Promise<IDBDatabase>((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error ?? new Error('schema open failed'));
+  });
+  const schema = {
+    version: db.version,
+    stores: [...db.objectStoreNames].sort(),
+    creativeIndexes: [...db.transaction('creativeExamples', 'readonly').objectStore('creativeExamples').indexNames].sort(),
+    continuityIndexes: [...db.transaction('creativeContinuity', 'readonly').objectStore('creativeContinuity').indexNames].sort(),
+  };
+  db.close();
+  return schema;
+}
+
 /** Seeds a v2 database (records and all) so the module's open runs v2 → v3. */
 function seedVersion2Library(): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -119,6 +135,18 @@ describe('provider key store', () => {
 
     expect(await getProviderKey('openai')).toBe(KEY);
     expect(await listStoredProviders()).toEqual(['openai']);
+  });
+
+  it('creates the complete v5 schema through the public provider-key entry', async () => {
+    await setProviderKey('openai', KEY);
+
+    expect(await currentLibrarySchema()).toEqual({
+      version: 5,
+      stores: ['creativeContinuity', 'creativeExamples', 'projects', 'providerKeys', 'recentAssets'],
+      creativeIndexes: ['assignmentId', 'projectId'],
+      continuityIndexes: ['assignmentId', 'projectId'],
+    });
+    expect(await getProviderKey('openai')).toBe(KEY);
   });
 
   it('keeps the two providers independent and lists them in canonical order', async () => {

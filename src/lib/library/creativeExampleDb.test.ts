@@ -29,6 +29,22 @@ async function project(id = 'project') {
 }
 const rawRows = () => runCreativeExampleTransactionV1('readonly', (_projects, values) => values);
 
+async function currentLibrarySchema(): Promise<{ version: number; stores: string[]; creativeIndexes: string[]; continuityIndexes: string[] }> {
+  const request = indexedDB.open('gimpshop-library');
+  const db = await new Promise<IDBDatabase>((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error ?? new Error('schema open failed'));
+  });
+  const schema = {
+    version: db.version,
+    stores: [...db.objectStoreNames].sort(),
+    creativeIndexes: [...db.transaction('creativeExamples', 'readonly').objectStore('creativeExamples').indexNames].sort(),
+    continuityIndexes: [...db.transaction('creativeContinuity', 'readonly').objectStore('creativeContinuity').indexNames].sort(),
+  };
+  db.close();
+  return schema;
+}
+
 beforeEach(async () => {
   vi.stubGlobal('indexedDB', new IDBFactory());
   vi.stubGlobal('createImageBitmap', vi.fn(async (blob: Blob) => {
@@ -43,6 +59,18 @@ beforeEach(async () => {
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe('creative example persistence and settlement', () => {
+  it('creates the complete v5 schema through the public creative-example entry', async () => {
+    await saveCreativeExampleV1(example(), preview, event());
+
+    expect(await currentLibrarySchema()).toEqual({
+      version: 5,
+      stores: ['creativeContinuity', 'creativeExamples', 'projects', 'providerKeys', 'recentAssets'],
+      creativeIndexes: ['assignmentId', 'projectId'],
+      continuityIndexes: ['assignmentId', 'projectId'],
+    });
+    expect(await loadCreativeExamplesV1('project')).toMatchObject({ code: 'ready', examples: [{ example: example() }] });
+  });
+
   it('atomically saves metadata, canonical preview and explicit settlement, then reloads without network', async () => {
     const network = vi.fn(() => { throw new Error('unexpected network'); });
     vi.stubGlobal('fetch', network);
