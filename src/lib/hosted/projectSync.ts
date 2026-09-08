@@ -169,7 +169,7 @@ export type BeginWriteResultV2 =
       readonly outcome: 'conflict';
       readonly operationId: string;
       readonly current: ProjectBackupFenceV2;
-      readonly cleanupPaths?: readonly string[];
+      readonly cleanupPaths: readonly string[];
     }
   | {
       readonly outcome: 'committed' | 'current';
@@ -781,16 +781,13 @@ function validateBeginResult(
     };
   }
   if (value.outcome === 'conflict') {
-    if (!exactKeys(value, ['outcome', 'operationId', 'current'], ['cleanupPaths'])) {
+    if (!exactKeys(value, ['outcome', 'operationId', 'current', 'cleanupPaths'])) {
       throw syncFailure('project_sync_invalid_response', 'The Cloud backup prepare response was malformed.');
     }
-    const result: BeginWriteResultV2 = {
+    return {
       outcome: 'conflict',
       operationId: value.operationId,
       current: validateFence(value.current),
-    };
-    return value.cleanupPaths === undefined ? result : {
-      ...result,
       cleanupPaths: validateCleanupPaths(value.cleanupPaths, userId, MAX_REMOTE_DOCUMENTS),
     };
   }

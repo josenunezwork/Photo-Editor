@@ -591,6 +591,26 @@ describe('createProjectSyncApi', () => {
     await expect(api.mutations?.completeCleanup(OPERATION_ID)).resolves.toBe('operation_mismatch');
   });
 
+  it('rejects a begin conflict that omits its cleanup inventory', async () => {
+    const { client } = fakeClient({
+      rpc: (name) => ({ data: name === 'get_project_backup_protocol_v2' ? protocolV2() : {
+        outcome: 'conflict',
+        operationId: OPERATION_ID,
+        current: { generation: GENERATION, rev: 2, exists: true },
+      }, error: null }),
+    });
+    const api = await createProjectSyncApi(client, USER_ID);
+
+    await expect(api.mutations?.beginWrite({
+      version: 'project-backup-write-v2',
+      operationId: OPERATION_ID,
+      projectId: 'proj-1',
+      expected: null,
+      explicitCreate: true,
+      manifest: [],
+    })).rejects.toMatchObject({ code: 'project_sync_invalid_response' });
+  });
+
   it('hash-checks prepared bytes before upload and uses immutable storage options', async () => {
     const bytes = new Uint8Array([1, 2, 3]);
     const digest = await projectArchiveSha256(bytes);

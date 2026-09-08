@@ -428,7 +428,7 @@ interface LibraryState {
     disabledProjectIds?: readonly string[],
   ) => void;
   beginSyncAuthorityProjection: (accountId: string) => void;
-  setProjectSyncAuthority: (accountId: string, projectId: string, enabled: boolean) => void;
+  setProjectSyncAuthority: (accountId: string, projectId: string, enabled: boolean | undefined) => void;
   clearSyncAuthorityProjection: () => void;
   applySyncProjectPostimage: (project: LibraryProject, reorder?: boolean) => void;
 }
@@ -936,12 +936,14 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
   },
 
   setProjectSyncAuthority: (accountId, projectId, enabled) => {
-    set((state) => ({
-      syncAuthorityAccountId: accountId,
-      syncAuthorityByProjectId: state.syncAuthorityAccountId === accountId
-        ? { ...state.syncAuthorityByProjectId, [projectId]: enabled }
-        : { [projectId]: enabled },
-    }));
+    set((state) => {
+      const byProjectId = state.syncAuthorityAccountId === accountId
+        ? { ...state.syncAuthorityByProjectId }
+        : {};
+      if (enabled === undefined) delete byProjectId[projectId];
+      else byProjectId[projectId] = enabled;
+      return { syncAuthorityAccountId: accountId, syncAuthorityByProjectId: byProjectId };
+    });
   },
 
   clearSyncAuthorityProjection: () => {

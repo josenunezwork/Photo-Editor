@@ -42,6 +42,7 @@ import {
   recentAssetId,
   readProjectIncarnationV1,
   readProjectSyncAuthorityV1,
+  readProjectSyncWriteReplayV2,
   reserveProjectSyncOperationV2,
   clearProjectSyncOperationV2,
   restoreProjectDocumentVersion,
@@ -136,6 +137,21 @@ function putRaw(store: string, value: unknown, version?: number): Promise<void> 
         db.close();
         reject(tx.error ?? new Error('raw put failed'));
       };
+    };
+    request.onerror = () => reject(request.error ?? new Error('raw open failed'));
+  });
+}
+
+function readRawProjects(): Promise<unknown[]> {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open('gimpshop-library');
+    request.onsuccess = () => {
+      const db = request.result;
+      const tx = db.transaction('projects', 'readonly');
+      const getAll = tx.objectStore('projects').getAll();
+      getAll.onsuccess = () => resolve(getAll.result);
+      getAll.onerror = () => reject(getAll.error ?? new Error('raw read failed'));
+      tx.oncomplete = () => db.close();
     };
     request.onerror = () => reject(request.error ?? new Error('raw open failed'));
   });
@@ -488,7 +504,13 @@ describe('libraryDb projects', () => {
       const fingerprint = 'a'.repeat(64);
 
       const first = await reserveProjectSyncOperationV2(
-        accountA, project.id, 'write', fingerprint, authority.fence,
+        accountA, project.id, 'write', fingerprint, authority.fence, {
+          projectUpdatedAt: project.updatedAt,
+          request: {
+            version: 'project-backup-write-v2', projectId: project.id, expected: null,
+            explicitCreate: true, manifest: [],
+          },
+        },
       );
       const second = await reserveProjectSyncOperationV2(
         accountA, project.id, 'write', fingerprint, authority.fence,
@@ -499,10 +521,76 @@ describe('libraryDb projects', () => {
         ? { status: 'ready', operation: first.operation, reused: true }
         : null);
       if (first.status !== 'ready') return;
+      await expect(readProjectSyncWriteReplayV2(accountA, project.id)).resolves.toMatchObject({
+        operationId: first.operation.operationId,
+        projectUpdatedAt: project.updatedAt,
+        request: { explicitCreate: true, expected: null },
+      });
       await expect(clearProjectSyncOperationV2(project.id, accountB, first.operation.operationId))
         .resolves.toBe(false);
       await expect(clearProjectSyncOperationV2(project.id, accountA, first.operation.operationId))
         .resolves.toBe(true);
+      await expect(readProjectSyncWriteReplayV2(accountA, project.id)).resolves.toBeNull();
+    });
+
+    it('fails closed on replay extras and removes the replay sidecar with the project', async () => {
+      const project = makeProject();
+      await saveProject(project);
+      await beginProjectSyncConsentV1(accountA, project.id);
+      const authority = await readProjectSyncAuthorityV1(accountA, project.id);
+      expect(authority.status).toBe('enabled');
+      if (authority.status !== 'enabled') return;
+      const request = {
+        version: 'project-backup-write-v2' as const,
+        projectId: project.id,
+        expected: null,
+        explicitCreate: true,
+        manifest: [],
+      };
+      const reserved = await reserveProjectSyncOperationV2(
+        accountA, project.id, 'write', 'd'.repeat(64), authority.fence,
+        { projectUpdatedAt: project.updatedAt, request },
+      );
+      expect(reserved.status).toBe('ready');
+      if (reserved.status !== 'ready') return;
+      await putRaw('projects', {
+        id: ['project-sync-write-replay-v2', project.id],
+        version: 'project-sync-write-replay-v2',
+        boundUserId: accountA,
+        operationId: reserved.operation.operationId,
+        projectUpdatedAt: project.updatedAt,
+        request: { ...request, unexpected: true },
+      });
+      await expect(readProjectSyncWriteReplayV2(accountA, project.id)).resolves.toBeNull();
+
+      await deleteProject(project.id);
+      expect((await readRawProjects()).filter((value) => {
+        if (typeof value !== 'object' || value === null || !('id' in value)) return false;
+        const id = (value as { id?: unknown }).id;
+        return Array.isArray(id) && id[1] === project.id;
+      })).toEqual([]);
+    });
+
+    it('does not expose a replay across a rotated consent epoch', async () => {
+      const project = makeProject();
+      await saveProject(project);
+      await beginProjectSyncConsentV1(accountA, project.id);
+      const authority = await readProjectSyncAuthorityV1(accountA, project.id);
+      expect(authority.status).toBe('enabled');
+      if (authority.status !== 'enabled') return;
+      await reserveProjectSyncOperationV2(
+        accountA, project.id, 'write', 'e'.repeat(64), authority.fence, {
+          projectUpdatedAt: project.updatedAt,
+          request: {
+            version: 'project-backup-write-v2', projectId: project.id,
+            expected: null, explicitCreate: true, manifest: [],
+          },
+        },
+      );
+
+      await beginProjectSyncConsentV1(accountA, project.id);
+
+      await expect(readProjectSyncWriteReplayV2(accountA, project.id)).resolves.toBeNull();
     });
 
     it('does not reuse a v2 operation across consent epochs or request fingerprints', async () => {

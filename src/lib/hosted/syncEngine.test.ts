@@ -32,6 +32,7 @@ import type {
   ProjectSyncFenceV1,
   ProjectSyncMutationResultV1,
   ProjectSyncOperationV2,
+  ProjectSyncWriteReplayV2,
 } from '@/lib/library/libraryDb';
 import type { Document } from '@/model/Document';
 import type { RemoteProjectSummary } from '@/state/libraryStore';
@@ -161,6 +162,7 @@ function createFakeStore(projects: LibraryProject[] = []) {
     metaUpdates: [] as Array<[string, LibraryProjectSyncMeta | undefined]>,
     authorityLog: [] as Array<[string, boolean]>,
     operations: new Map<string, ProjectSyncOperationV2>(),
+    writeReplays: new Map<string, ProjectSyncWriteReplayV2>(),
   };
   const fenceFor = (project: LibraryProject): ProjectSyncFenceV1 => ({
     projectId: project.id,
@@ -275,10 +277,19 @@ function createFakeStore(projects: LibraryProject[] = []) {
       };
     },
     readOperation: async (projectId) => state.operations.get(projectId) ?? null,
+    readWriteReplay: async (projectId) => state.writeReplays.get(projectId) ?? null,
     commitDisabledSyncMeta: async (fence, sync) => applySync(fence, sync, false),
-    reserveOperation: async (projectId, kind, requestFingerprint, fence) => {
+    reserveOperation: async (projectId, kind, requestFingerprint, fence, writeReplay) => {
       const existing = state.operations.get(projectId);
       if (existing) {
+        if (writeReplay && existing.kind === 'write') state.writeReplays.set(projectId, {
+          id: ['project-sync-write-replay-v2', projectId],
+          version: 'project-sync-write-replay-v2',
+          boundUserId: accountId,
+          operationId: existing.operationId,
+          projectUpdatedAt: writeReplay.projectUpdatedAt,
+          request: writeReplay.request,
+        });
         return existing.kind === kind && existing.requestFingerprint === requestFingerprint
           && existing.projectIncarnation === (fence?.projectIncarnation ?? null)
           && existing.consentEpoch === (fence?.consentEpoch ?? null)
@@ -296,12 +307,21 @@ function createFakeStore(projects: LibraryProject[] = []) {
         requestFingerprint,
       };
       state.operations.set(projectId, operation);
+      if (writeReplay && kind === 'write') state.writeReplays.set(projectId, {
+        id: ['project-sync-write-replay-v2', projectId],
+        version: 'project-sync-write-replay-v2',
+        boundUserId: accountId,
+        operationId: operation.operationId,
+        projectUpdatedAt: writeReplay.projectUpdatedAt,
+        request: writeReplay.request,
+      });
       return { status: 'ready' as const, operation, reused: false };
     },
     clearOperation: async (projectId, operationId) => {
       const existing = state.operations.get(projectId);
       if (!existing || existing.operationId !== operationId) return false;
       state.operations.delete(projectId);
+      state.writeReplays.delete(projectId);
       return true;
     },
     deleteLocalProject: async (projectId) => {
@@ -813,6 +833,164 @@ describe('createSyncEngine — backupNow', () => {
     expect(state.syncBusy.p1).toBeUndefined();
   });
 
+  it('replays the same durable write after the commit succeeds but its response is lost', async () => {
+    const local = makeProject({
+      id: 'p1',
+      updatedAt: 9_000,
+      sync: enabledSync({ remoteRev: 1, replacedRemoteAt: null }),
+      documents: [snapshotRef('d1')],
+    });
+    const remote = makeRow({ id: 'p1', updatedAtMs: 2_000, rev: 4, documents: [] });
+    const harness = createHarness({ projects: [local], rows: [remote] });
+    if (!harness.api.mutations) throw new Error('Expected the v2 mutation fake.');
+    const originalBegin = harness.api.mutations.beginWrite;
+    const originalCommit = harness.api.mutations.commitWrite;
+    let committedFence: { generation: string; rev: number } | null = null;
+    let committedRev = 0;
+    harness.api.mutations.beginWrite = vi.fn(async (request) => {
+      if (committedFence) {
+        harness.calls.begin.push(request);
+        return {
+          outcome: 'current' as const,
+          operationId: request.operationId,
+          generation: committedFence.generation,
+          rev: committedFence.rev,
+          exists: true as const,
+        };
+      }
+      return originalBegin(request);
+    });
+    harness.api.mutations.commitWrite = vi.fn(async (operationId, write) => {
+      const result = await originalCommit(operationId, write);
+      if (result.outcome !== 'committed' && result.outcome !== 'current') {
+        throw new Error('Expected the fake commit to succeed.');
+      }
+      committedFence = { generation: result.generation, rev: result.rev };
+      committedRev = result.rev;
+      throw new Error('commit response lost');
+    });
+
+    await harness.engine.backupNow('p1');
+    expect(harness.state.operations.has('p1')).toBe(true);
+    expect(harness.calls.upsert).toHaveLength(1);
+
+    harness.engine.dispose();
+    const reconstructed = createSyncEngine({
+      accountId: ACCOUNT_ID,
+      api: harness.api,
+      store: harness.store,
+      codec: createFakeCodec(),
+      snapshots: createFakeSnapshots().snapshots,
+      now: () => NOW,
+    });
+    await reconstructed.backupNow('p1');
+
+    expect(harness.calls.begin).toHaveLength(2);
+    expect(harness.calls.begin[1]?.operationId).toBe(harness.calls.begin[0]?.operationId);
+    expect(harness.calls.begin[1]?.expected).toEqual({
+      generation: remote.backupGeneration,
+      rev: 4,
+      exists: true,
+    });
+    expect(harness.calls.upsert).toHaveLength(1);
+    expect(harness.state.operations.has('p1')).toBe(false);
+    expect(last(harness.state.metaUpdates)?.[1]).toMatchObject({
+      remoteRev: committedRev,
+      lastError: null,
+      replacedRemoteAt: null,
+    });
+  });
+
+  it('replays the exact explicit-create request after its commit response is lost', async () => {
+    const local = makeProject({
+      id: 'p1',
+      updatedAt: 9_000,
+      sync: enabledSync({ remoteRev: null, replacedRemoteAt: null }),
+      documents: [snapshotRef('d1')],
+    });
+    const harness = createHarness({ projects: [local], rows: [] });
+    if (!harness.api.mutations) throw new Error('Expected the v2 mutation fake.');
+    const originalBegin = harness.api.mutations.beginWrite;
+    const originalCommit = harness.api.mutations.commitWrite;
+    let committedFence: { generation: string; rev: number } | null = null;
+    harness.api.mutations.beginWrite = vi.fn(async (request) => {
+      if (committedFence) {
+        harness.calls.begin.push(request);
+        return {
+          outcome: 'current' as const,
+          operationId: request.operationId,
+          generation: committedFence.generation,
+          rev: committedFence.rev,
+          exists: true as const,
+        };
+      }
+      return originalBegin(request);
+    });
+    harness.api.mutations.commitWrite = vi.fn(async (operationId, write) => {
+      const result = await originalCommit(operationId, write);
+      if (result.outcome !== 'committed' && result.outcome !== 'current') {
+        throw new Error('Expected the fake commit to succeed.');
+      }
+      committedFence = { generation: result.generation, rev: result.rev };
+      throw new Error('commit response lost');
+    });
+
+    await harness.engine.backupNow('p1');
+    await harness.engine.backupNow('p1');
+
+    expect(harness.calls.begin).toHaveLength(2);
+    expect(harness.calls.begin[1]).toEqual(harness.calls.begin[0]);
+    expect(harness.calls.begin[1]).toMatchObject({ expected: null, explicitCreate: true });
+    expect(harness.calls.upsert).toHaveLength(1);
+    expect(harness.state.operations.has('p1')).toBe(false);
+  });
+
+  it('starts no replay RPC when durable consent changes before the replay call', async () => {
+    const local = makeProject({
+      id: 'p1', updatedAt: 9_000,
+      sync: enabledSync({ remoteRev: null }),
+      documents: [snapshotRef('d1')],
+    });
+    const apiHarness = createFakeApi();
+    const fakeStore = createFakeStore([local]);
+    const operationId = '55555555-5555-4555-8555-000000000077';
+    fakeStore.state.operations.set('p1', {
+      id: ['project-sync-operation-v2', 'p1'], version: 'project-sync-operation-v2',
+      projectIncarnation: '22222222-2222-4222-8222-222222222222',
+      boundUserId: ACCOUNT_ID, consentEpoch: '33333333-3333-4333-8333-333333333333',
+      operationId, kind: 'write', requestFingerprint: 'f'.repeat(64),
+    });
+    const replay: ProjectSyncWriteReplayV2 = {
+      id: ['project-sync-write-replay-v2', 'p1'], version: 'project-sync-write-replay-v2',
+      boundUserId: ACCOUNT_ID, operationId, projectUpdatedAt: local.updatedAt,
+      request: {
+        version: 'project-backup-write-v2', projectId: 'p1', expected: null,
+        explicitCreate: true, manifest: [],
+      },
+    };
+    let releaseReplay: (() => void) | undefined;
+    fakeStore.store.readWriteReplay = vi.fn(async () => {
+      await new Promise<void>((resolve) => { releaseReplay = resolve; });
+      return replay;
+    });
+    const engine = createSyncEngine({
+      accountId: ACCOUNT_ID, api: apiHarness.api, store: fakeStore.store,
+      codec: createFakeCodec(), snapshots: createFakeSnapshots().snapshots, now: () => NOW,
+    });
+
+    const pending = engine.backupNow('p1');
+    await vi.waitFor(() => expect(fakeStore.store.readWriteReplay).toHaveBeenCalledTimes(1));
+    fakeStore.state.projects = fakeStore.state.projects.map((project) => ({
+      ...project,
+      sync: { ...project.sync!, enabled: false },
+    }));
+    releaseReplay!();
+    await pending;
+
+    expect(apiHarness.calls.begin).toEqual([]);
+    expect(apiHarness.calls.fetch).toEqual([]);
+  });
+
   it('retires a local reservation when the server never inserted its operation', async () => {
     const local = makeProject({ id: 'p1', name: 'Changed metadata', sync: enabledSync({ remoteRev: null }) });
     const apiHarness = createFakeApi();
@@ -1127,6 +1305,39 @@ describe('createSyncEngine — deleteRemoteProject', () => {
     expect(calls.remove).toHaveLength(1);
     expect(calls.remove[0]?.[1]).toEqual([row.documents[0].archive?.path]);
     expect(state.remoteProjects).toEqual([]);
+  });
+
+  it('resumes remote-only cleanup after delete succeeds but its response is lost', async () => {
+    const row = makeRow({ id: 'remote-1', documents: [remoteDoc('a', { archived: true })] });
+    const harness = createHarness({ rows: [row] });
+    if (!harness.api.mutations) throw new Error('Expected the v2 mutation fake.');
+    harness.state.remoteProjects = [{
+      id: 'remote-1', name: 'x', notes: '', colorTag: null,
+      updatedAt: 1, documentCount: 1, thumbnail: null,
+    }];
+    const originalDelete = harness.api.mutations.deleteRemote;
+    const cleanupPath = row.documents[0]!.archive!.path;
+    let pendingOperationId: string | null = null;
+    harness.api.mutations.deleteRemote = vi.fn(async (request) => {
+      await originalDelete(request);
+      pendingOperationId = request.operationId;
+      throw new Error('delete response lost');
+    });
+    harness.api.mutations.listCleanup = vi.fn(async () => pendingOperationId
+      ? [{ operationId: pendingOperationId, paths: [cleanupPath] }]
+      : []);
+
+    await expect(harness.engine.deleteRemoteProject('remote-1')).rejects.toThrow('delete response lost');
+    expect(harness.rows.has('remote-1')).toBe(false);
+    expect(harness.state.operations.has('remote-1')).toBe(true);
+
+    await harness.engine.deleteRemoteProject('remote-1');
+
+    expect(harness.api.mutations.deleteRemote).toHaveBeenCalledTimes(1);
+    expect(harness.api.mutations.listCleanup).toHaveBeenCalledTimes(1);
+    expect(harness.calls.remove).toEqual([['cleanup', [cleanupPath]]]);
+    expect(harness.state.operations.has('remote-1')).toBe(false);
+    expect(harness.state.remoteProjects).toEqual([]);
   });
 
   it('clears the sync meta of a matching local project without touching its data', async () => {

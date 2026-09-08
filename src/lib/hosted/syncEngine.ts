@@ -61,6 +61,8 @@ import type {
   ProjectSyncMutationResultV1,
   ProjectSyncOperationV2,
   ProjectSyncOperationReservationV2,
+  ProjectSyncWriteReplayV2,
+  ProjectSyncWriteRequestSnapshotV2,
 } from '@/lib/library/libraryDb';
 import type { ProjectSyncBackend, RemoteProjectSummary } from '@/state/libraryStore';
 
@@ -103,12 +105,15 @@ export interface SyncEngineStore {
   readDisabledDeleteFence(projectId: string): Promise<ProjectSyncDeleteFenceV2 | null>;
   /** Reads the current account's durable operation for delete-cleanup recovery. */
   readOperation(projectId: string): Promise<ProjectSyncOperationV2 | null>;
+  /** Reads an exact begin request retained for an ambiguous write retry. */
+  readWriteReplay(projectId: string): Promise<ProjectSyncWriteReplayV2 | null>;
   /** Persists a caller-owned v2 operation id before its first remote request. */
   reserveOperation(
     projectId: string,
     kind: 'write' | 'delete',
     requestFingerprint: string,
     fence: ProjectSyncFenceV1 | ProjectSyncDeleteFenceV2 | null,
+    writeReplay?: { readonly projectUpdatedAt: number; readonly request: ProjectSyncWriteRequestSnapshotV2 },
   ): Promise<ProjectSyncOperationReservationV2>;
   /** Clears only the exact completed/superseded local operation record. */
   clearOperation(projectId: string, operationId: string): Promise<boolean>;
@@ -436,6 +441,7 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
     fence: ProjectSyncFenceV1 | ProjectSyncDeleteFenceV2 | null,
     owner: ProjectOperationOwner,
     generation: number,
+    writeReplay?: { readonly projectUpdatedAt: number; readonly request: ProjectSyncWriteRequestSnapshotV2 },
   ): Promise<string> {
     const mutations = api.mutations;
     if (!mutations) throw new Error('Cloud backup writes require the v2 server protocol.');
@@ -444,7 +450,7 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
       if (fence && !('mode' in fence) && !await mayWriteRemote(owner, generation, fence)) {
         throw new Error('Cloud backup authority changed.');
       }
-      const result = await store.reserveOperation(projectId, kind, fingerprint, fence);
+      const result = await store.reserveOperation(projectId, kind, fingerprint, fence, writeReplay);
       if (!ownerIsCurrent(owner, generation)) throw new Error('Cloud backup authority changed.');
       if (result.status === 'ready') return result.operation.operationId;
       if (result.status === 'missing' || result.status === 'conflict') {
@@ -638,7 +644,7 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
         && prior.byteLength === archive.bytes.length
         ? [] : [{ documentId, sha256: archive.sha256, byteLength: archive.bytes.length }];
     });
-    const expected = remote
+    const expected: ProjectBackupFenceV2 | null = remote
       ? { generation: remote.backupGeneration, rev: remote.rev, exists: true } as const
       : owner.remoteFence;
     const beginIdentity = {
@@ -655,18 +661,12 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
       fence,
       owner,
       generation,
+      { projectUpdatedAt: local.updatedAt, request: beginIdentity },
     );
-    const prepared = await mutations.beginWrite({
-      version: 'project-backup-write-v2',
-      operationId,
-      projectId: local.id,
-      expected,
-      explicitCreate: remote === null,
-      manifest,
-    });
+    const prepared = await mutations.beginWrite({ ...beginIdentity, operationId });
     if (!ownerIsCurrent(owner, generation)) throw new Error('Cloud backup authority changed.');
     if (prepared.outcome === 'conflict') {
-      if (!await finishCleanup(operationId, prepared.cleanupPaths ?? [], owner, generation)) {
+      if (!await finishCleanup(operationId, prepared.cleanupPaths, owner, generation)) {
         throw new Error('Cloud backup cleanup is still pending.');
       }
       await store.clearOperation(local.id, operationId);
@@ -833,6 +833,46 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
     if (!ownerIsCurrent(owner, generation)) return false;
     store.setSyncBusy(local.id, 'Backing up…');
     try {
+      const replay = await store.readWriteReplay(local.id);
+      if (!ownerIsCurrent(owner, generation)) return false;
+      if (replay && replay.projectUpdatedAt === local.updatedAt && api.mutations) {
+        if (!await mayWriteRemote(owner, generation, fence)) return false;
+        const resumed = await api.mutations.beginWrite({ ...replay.request, operationId: replay.operationId });
+        if (!ownerIsCurrent(owner, generation)) return false;
+        if (resumed.outcome === 'committed' || resumed.outcome === 'current') {
+          await store.clearOperation(local.id, replay.operationId);
+          const result = await store.commitSyncMeta(fence, {
+            enabled: true,
+            syncedAt: now(),
+            remoteRev: resumed.rev,
+            lastError: null,
+            replacedRemoteAt: local.sync?.replacedRemoteAt ?? null,
+          });
+          if (!ownerIsCurrent(owner, generation)) return false;
+          store.publishMutation(result);
+          return result.status === 'conflict'
+            && (result.reason === 'project-changed' || result.reason === 'sync-changed');
+        }
+        if (resumed.outcome === 'conflict') {
+          if (!await finishCleanup(replay.operationId, resumed.cleanupPaths, owner, generation)) {
+            throw new Error('Cloud backup cleanup is still pending.');
+          }
+          await store.clearOperation(local.id, replay.operationId);
+          owner.remoteFence = resumed.current;
+          return true;
+        }
+        if (resumed.outcome === 'abandoned') {
+          if (!await finishCleanup(replay.operationId, resumed.cleanupPaths, owner, generation)) {
+            throw new Error('Cloud backup cleanup is still pending.');
+          }
+          await store.clearOperation(local.id, replay.operationId);
+          return true;
+        }
+        if (resumed.outcome === 'operation_mismatch') {
+          await store.clearOperation(local.id, replay.operationId);
+          throw new Error('The Cloud backup operation id was reused with different input.');
+        }
+      }
       const remote = await api.fetchRemote(local.id);
       if (!ownerIsCurrent(owner, generation)) return false;
       if (remote) owner.remoteFence = {
@@ -862,7 +902,7 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
         syncedAt: now(),
         remoteRev: rev,
         lastError: null,
-        replacedRemoteAt: replaced ? now() : (noOp ? local.sync?.replacedRemoteAt ?? null : null),
+        replacedRemoteAt: noOp ? local.sync?.replacedRemoteAt ?? null : (replaced ? now() : null),
       });
       if (!ownerIsCurrent(owner, generation)) return false;
       store.publishMutation(result);
@@ -1347,6 +1387,8 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
     if (row) {
       const request = await prepareRemoteDelete(row, owner, generation, null);
       await executeRemoteDelete(request, owner, generation);
+    } else {
+      await finishPendingDeleteCleanup(remoteId, owner, generation);
     }
     if (!ownerIsCurrent(owner, generation)) return;
 

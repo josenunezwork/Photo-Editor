@@ -22,6 +22,7 @@ interface MaintenancePort {
   projectIncarnationKey(id: string): IDBValidKey;
   projectSyncConsentKey(id: string): IDBValidKey;
   projectSyncOperationKey(id: string): IDBValidKey;
+  projectSyncWriteReplayKey(id: string): IDBValidKey;
   seriesCleanupKey(operationId: string): IDBValidKey;
   jsonBytes(value: unknown): number;
   journalDroppedTiles(store: IDBObjectStore, rows: MaintenanceRows, dropped: ReadonlySet<string>, referencedAfter: ReadonlySet<string>, reason: TileMaintenanceReason, now: number): void;
@@ -176,6 +177,7 @@ export function createLibraryMaintenance(port: MaintenancePort) {
     store.delete(port.projectIncarnationKey(id));
     store.delete(port.projectSyncConsentKey(id));
     store.delete(port.projectSyncOperationKey(id));
+    store.delete(port.projectSyncWriteReplayKey(id));
     store.put({ id: port.seriesCleanupKey(capture.operationId), capture });
   }
 

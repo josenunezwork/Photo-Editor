@@ -19,6 +19,7 @@ const controllerMocks = vi.hoisted(() => ({
   readProjectIncarnationV1: vi.fn(),
   readProjectSyncDeleteFenceV2: vi.fn(),
   readProjectSyncOperationV2: vi.fn(),
+  readProjectSyncWriteReplayV2: vi.fn(),
   readProjectSyncAuthorityV1: vi.fn(),
   registerProjectSyncBackend: vi.fn(),
   reserveProjectSyncOperationV2: vi.fn(),
@@ -40,6 +41,7 @@ vi.mock('@/lib/library/libraryDb', () => ({
   readProjectIncarnationV1: controllerMocks.readProjectIncarnationV1,
   readProjectSyncDeleteFenceV2: controllerMocks.readProjectSyncDeleteFenceV2,
   readProjectSyncOperationV2: controllerMocks.readProjectSyncOperationV2,
+  readProjectSyncWriteReplayV2: controllerMocks.readProjectSyncWriteReplayV2,
   readProjectSyncAuthorityV1: controllerMocks.readProjectSyncAuthorityV1,
   reserveProjectSyncOperationV2: controllerMocks.reserveProjectSyncOperationV2,
 }));
@@ -352,6 +354,7 @@ function installHarness(projects: LibraryProject[] = [], rows: RemoteProjectRow[
   controllerMocks.readProjectIncarnationV1.mockResolvedValue(INCARNATION);
   controllerMocks.readProjectSyncDeleteFenceV2.mockResolvedValue(null);
   controllerMocks.readProjectSyncOperationV2.mockResolvedValue(null);
+  controllerMocks.readProjectSyncWriteReplayV2.mockResolvedValue(null);
   controllerMocks.reserveProjectSyncOperationV2.mockImplementation(async (
     _accountId: string,
     projectId: string,
@@ -401,6 +404,7 @@ beforeEach(() => {
   controllerMocks.readProjectIncarnationV1.mockReset();
   controllerMocks.readProjectSyncDeleteFenceV2.mockReset();
   controllerMocks.readProjectSyncOperationV2.mockReset();
+  controllerMocks.readProjectSyncWriteReplayV2.mockReset();
   controllerMocks.readProjectSyncAuthorityV1.mockReset();
   controllerMocks.registerProjectSyncBackend.mockReset();
   controllerMocks.reserveProjectSyncOperationV2.mockReset();
@@ -455,6 +459,24 @@ describe('ProjectSyncController lifecycle', () => {
     expect(storeState.setSyncBusy).toHaveBeenCalledWith('project-a', null);
     expect(storeState.setSyncBusy).toHaveBeenCalledWith('project-b', null);
     expect(storeState.syncBusy).toEqual({});
+  });
+
+  it('does not project another account\'s local-only row as a retryable disabled binding', async () => {
+    const local = project({
+      id: 'project-1',
+      sync: syncMeta({ enabled: false, lastError: 'Cloud copy deletion failed: unavailable' }),
+    });
+    installHarness([local]);
+    controllerMocks.readProjectSyncAuthorityV1.mockResolvedValue({
+      status: 'local-only', project: local, reason: 'account-mismatch',
+    });
+    render(<ProjectSyncController {...CONTROLLER_PROPS} getSyncClient={() => ({})} userId={USER_ID} />);
+    const backend = await registeredBackend();
+
+    await backend.refresh();
+
+    expect(storeState.setProjectSyncAuthority).toHaveBeenCalledWith(USER_ID, local.id, undefined);
+    expect(storeState.setProjectSyncAuthority).not.toHaveBeenCalledWith(USER_ID, local.id, false);
   });
 
   it('does not register or refresh when the opaque client fails structural validation', async () => {

@@ -321,6 +321,27 @@ export interface ProjectSyncOperationV2 {
   readonly requestFingerprint: string;
 }
 
+export interface ProjectSyncWriteRequestSnapshotV2 {
+  readonly version: 'project-backup-write-v2';
+  readonly projectId: string;
+  readonly expected: { readonly generation: string; readonly rev: number; readonly exists: boolean } | null;
+  readonly explicitCreate: boolean;
+  readonly manifest: readonly {
+    readonly documentId: string;
+    readonly sha256: string;
+    readonly byteLength: number;
+  }[];
+}
+
+export interface ProjectSyncWriteReplayV2 {
+  readonly id: readonly ['project-sync-write-replay-v2', string];
+  readonly version: 'project-sync-write-replay-v2';
+  readonly boundUserId: string;
+  readonly operationId: string;
+  readonly projectUpdatedAt: number;
+  readonly request: ProjectSyncWriteRequestSnapshotV2;
+}
+
 /** Exact disabled-consent binding created by an explicit disable-and-delete action. */
 export interface ProjectSyncDeleteFenceV2 {
   readonly mode: 'disabled-delete';
@@ -1680,6 +1701,7 @@ export async function deleteProject(id: string): Promise<void> {
 const projectIncarnationKey = (id: string) => ['project-incarnation-v1', id];
 const projectSyncConsentKeyV1 = (id: string) => ['project-sync-consent-v1', id];
 const projectSyncOperationKeyV2 = (id: string) => ['project-sync-operation-v2', id];
+const projectSyncWriteReplayKeyV2 = (id: string) => ['project-sync-write-replay-v2', id];
 const seriesCleanupKey = (operationId: string) => ['series-cleanup-v1', operationId];
 
 const UUID_V1 = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -1690,7 +1712,70 @@ const PROJECT_SYNC_OPERATION_KEYS_V2 = [
   'id', 'version', 'projectIncarnation', 'boundUserId', 'consentEpoch', 'operationId', 'kind',
   'requestFingerprint',
 ] as const;
+const PROJECT_SYNC_WRITE_REPLAY_KEYS_V2 = [
+  'id', 'version', 'boundUserId', 'operationId', 'projectUpdatedAt', 'request',
+] as const;
+const PROJECT_SYNC_WRITE_REQUEST_KEYS_V2 = [
+  'version', 'projectId', 'expected', 'explicitCreate', 'manifest',
+] as const;
+const PROJECT_SYNC_WRITE_EXPECTED_KEYS_V2 = ['generation', 'rev', 'exists'] as const;
+const PROJECT_SYNC_WRITE_MANIFEST_KEYS_V2 = ['documentId', 'sha256', 'byteLength'] as const;
 const SHA256_V1 = /^[0-9a-f]{64}$/;
+
+function hasExactOwnDataKeys(value: Record<string, unknown>, expected: readonly string[]): boolean {
+  const keys = Object.keys(value).sort();
+  return keys.length === expected.length && expected.every((key) => {
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+    return keys.includes(key) && descriptor !== undefined && 'value' in descriptor;
+  });
+}
+
+function parseProjectSyncWriteReplayV2(value: unknown, projectId: string): ProjectSyncWriteReplayV2 | null {
+  if (!isRecord(value) || !hasExactOwnDataKeys(value, PROJECT_SYNC_WRITE_REPLAY_KEYS_V2)
+    || !Array.isArray(value.id) || value.id.length !== 2
+    || value.id[0] !== 'project-sync-write-replay-v2' || value.id[1] !== projectId
+    || value.version !== 'project-sync-write-replay-v2'
+    || typeof value.boundUserId !== 'string' || !UUID_V1.test(value.boundUserId)
+    || typeof value.operationId !== 'string' || !UUID_V1.test(value.operationId)
+    || typeof value.projectUpdatedAt !== 'number' || !Number.isSafeInteger(value.projectUpdatedAt)
+    || !isRecord(value.request) || !hasExactOwnDataKeys(value.request, PROJECT_SYNC_WRITE_REQUEST_KEYS_V2)) return null;
+  const request = value.request;
+  if (request.version !== 'project-backup-write-v2' || request.projectId !== projectId
+    || typeof request.explicitCreate !== 'boolean' || !Array.isArray(request.manifest)
+    || request.manifest.length > 64) return null;
+  if (request.expected !== null && (!isRecord(request.expected)
+    || !hasExactOwnDataKeys(request.expected, PROJECT_SYNC_WRITE_EXPECTED_KEYS_V2)
+    || typeof request.expected.generation !== 'string' || !UUID_V1.test(request.expected.generation)
+    || typeof request.expected.rev !== 'number' || !Number.isSafeInteger(request.expected.rev)
+    || request.expected.rev < 0 || request.expected.exists !== true)) return null;
+  if (!request.manifest.every((item) => isRecord(item)
+    && hasExactOwnDataKeys(item, PROJECT_SYNC_WRITE_MANIFEST_KEYS_V2)
+    && typeof item.documentId === 'string' && item.documentId.length > 0 && item.documentId.length <= 512
+    && typeof item.sha256 === 'string' && SHA256_V1.test(item.sha256)
+    && typeof item.byteLength === 'number' && Number.isSafeInteger(item.byteLength)
+    && item.byteLength > 0)) return null;
+  if (utf8ByteLength(JSON.stringify(value)) > 32 * 1024) return null;
+  return value as unknown as ProjectSyncWriteReplayV2;
+}
+
+function projectSyncWriteReplayV2(
+  accountId: string,
+  projectId: string,
+  operationId: string,
+  writeReplay: { readonly projectUpdatedAt: number; readonly request: ProjectSyncWriteRequestSnapshotV2 },
+): ProjectSyncWriteReplayV2 {
+  const value: ProjectSyncWriteReplayV2 = {
+    id: projectSyncWriteReplayKeyV2(projectId) as ['project-sync-write-replay-v2', string],
+    version: 'project-sync-write-replay-v2',
+    boundUserId: accountId,
+    operationId,
+    projectUpdatedAt: writeReplay.projectUpdatedAt,
+    request: writeReplay.request,
+  };
+  const parsed = parseProjectSyncWriteReplayV2(value, projectId);
+  if (!parsed) throw new Error('The Cloud backup replay snapshot is malformed.');
+  return parsed;
+}
 
 function isProjectSyncConsentKeyV1(value: unknown, projectId?: string): boolean {
   return Array.isArray(value) && value.length === 2 && value[0] === 'project-sync-consent-v1'
@@ -1924,12 +2009,17 @@ export async function reserveProjectSyncOperationV2(
   kind: 'write' | 'delete',
   requestFingerprint: string,
   fence: ProjectSyncFenceV1 | ProjectSyncDeleteFenceV2 | null,
+  writeReplay?: { readonly projectUpdatedAt: number; readonly request: ProjectSyncWriteRequestSnapshotV2 },
 ): Promise<ProjectSyncOperationReservationV2> {
   if (!UUID_V1.test(accountId) || !SHA256_V1.test(requestFingerprint)) {
     throw new Error('The Cloud backup operation identity is malformed.');
   }
   if (kind === 'write' && (fence === null || 'mode' in fence)) {
     throw new Error('A Cloud backup write requires an exact consent fence.');
+  }
+  if (writeReplay !== undefined && (kind !== 'write'
+    || writeReplay.projectUpdatedAt !== fence?.projectUpdatedAt)) {
+    throw new Error('The Cloud backup replay snapshot does not match its write fence.');
   }
   if (fence !== null && (fence.projectId !== projectId || fence.boundUserId !== accountId)) {
     throw new Error('The Cloud backup operation fence does not match its owner.');
@@ -1967,6 +2057,9 @@ export async function reserveProjectSyncOperationV2(
       && existing.consentEpoch === consentEpoch
       && existing.kind === kind
       && existing.requestFingerprint === requestFingerprint) {
+      if (writeReplay) store.put(projectSyncWriteReplayV2(
+        accountId, projectId, existing.operationId, writeReplay,
+      ));
       return { status: 'ready', operation: existing, reused: true };
     }
     if (existing) return { status: 'occupied', operation: existing };
@@ -1981,6 +2074,9 @@ export async function reserveProjectSyncOperationV2(
       requestFingerprint,
     };
     store.put(operation);
+    if (writeReplay) store.put(projectSyncWriteReplayV2(
+      accountId, projectId, operation.operationId, writeReplay,
+    ));
     return { status: 'ready', operation, reused: false };
   });
 }
@@ -1998,7 +2094,30 @@ export async function clearProjectSyncOperationV2(
     const current = authorityFromRowsV1(rows, accountId, projectId);
     if (operation.boundUserId !== accountId && current.status !== 'enabled') return false;
     store.delete(projectSyncOperationKeyV2(projectId));
+    store.delete(projectSyncWriteReplayKeyV2(projectId));
     return true;
+  });
+}
+
+/** Reads the exact durable begin request for an unchanged current-account write. */
+export async function readProjectSyncWriteReplayV2(
+  accountId: string,
+  projectId: string,
+): Promise<ProjectSyncWriteReplayV2 | null> {
+  return transactProjectRows((rows) => {
+    const operation = parseProjectSyncOperationV2(rawProjectSyncOperationV2(rows, projectId), projectId);
+    const replay = parseProjectSyncWriteReplayV2(
+      rows.values.find((value) => isRecord(value) && Array.isArray(value.id)
+        && value.id[0] === 'project-sync-write-replay-v2' && value.id[1] === projectId),
+      projectId,
+    );
+    const authority = authorityFromRowsV1(rows, accountId, projectId);
+    return authority.status === 'enabled' && operation?.kind === 'write'
+      && operation.boundUserId === accountId
+      && operation.projectIncarnation === authority.fence.projectIncarnation
+      && operation.consentEpoch === authority.fence.consentEpoch
+      && replay?.boundUserId === accountId && replay.operationId === operation.operationId
+      && replay.projectUpdatedAt === authority.project.updatedAt ? replay : null;
   });
 }
 
@@ -2134,6 +2253,7 @@ export async function installRemoteProjectLocalOnlyV1(
     store.put({ id: projectIncarnationKey(project.id), incarnation: crypto.randomUUID() });
     store.delete(projectSyncConsentKeyV1(project.id));
     store.delete(projectSyncOperationKeyV2(project.id));
+    store.delete(projectSyncWriteReplayKeyV2(project.id));
     cancelMaintenanceForReferences(store, afterIds);
     return { status: 'changed', project: localOnly, authority: null };
   }));
@@ -2161,6 +2281,12 @@ export async function clearProjectSyncConsentsV1(accountId?: string): Promise<{
       const key = value.id as ['project-sync-operation-v2', string];
       const operation = parseProjectSyncOperationV2(value, key[1]);
       if (!operation || accountId === undefined || operation.boundUserId === accountId) store.delete(key);
+    }
+    for (const value of rows.values) {
+      if (!isRecord(value) || !Array.isArray(value.id) || value.id[0] !== 'project-sync-write-replay-v2') continue;
+      const key = value.id as ['project-sync-write-replay-v2', string];
+      const replay = parseProjectSyncWriteReplayV2(value, key[1]);
+      if (!replay || accountId === undefined || replay.boundUserId === accountId) store.delete(key);
     }
     const changedProjects: LibraryProject[] = [];
     for (const project of rows.projects) {
@@ -2228,6 +2354,7 @@ async function loadLibraryMaintenance(): Promise<LibraryMaintenance> {
     deleteCleanupMarker: async operationId => { await runStore(PROJECTS_STORE, 'readwrite', store => store.delete(seriesCleanupKey(operationId))); },
     projectIncarnation, readProjectIncarnation: readProjectIncarnationV1, projectIncarnationKey,
     projectSyncConsentKey: projectSyncConsentKeyV1, projectSyncOperationKey: projectSyncOperationKeyV2,
+    projectSyncWriteReplayKey: projectSyncWriteReplayKeyV2,
     seriesCleanupKey,
     jsonBytes: creativeContinuityJsonBytes, journalDroppedTiles,
     pendingError: (project, operationId, cause) => new ProjectDeletionCleanupPendingError(project, operationId, cause),

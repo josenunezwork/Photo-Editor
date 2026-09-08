@@ -13,6 +13,7 @@ import {
   readProjectIncarnationV1,
   readProjectSyncDeleteFenceV2,
   readProjectSyncOperationV2,
+  readProjectSyncWriteReplayV2,
   readProjectSyncAuthorityV1,
   reserveProjectSyncOperationV2,
   clearProjectSyncOperationV2,
@@ -89,8 +90,9 @@ export default function ProjectSyncController({
             readProjectIncarnation: readProjectIncarnationV1,
             readDisabledDeleteFence: (projectId) => readProjectSyncDeleteFenceV2(userId, projectId),
             readOperation: (projectId) => readProjectSyncOperationV2(userId, projectId),
-            reserveOperation: (projectId, kind, fingerprint, fence) => (
-              reserveProjectSyncOperationV2(userId, projectId, kind, fingerprint, fence)
+            readWriteReplay: (projectId) => readProjectSyncWriteReplayV2(userId, projectId),
+            reserveOperation: (projectId, kind, fingerprint, fence, writeReplay) => (
+              reserveProjectSyncOperationV2(userId, projectId, kind, fingerprint, fence, writeReplay)
             ),
             clearOperation: (projectId, operationId) => (
               clearProjectSyncOperationV2(projectId, userId, operationId)
@@ -102,14 +104,22 @@ export default function ProjectSyncController({
               if (authority.status === 'missing') return;
               const state = useLibraryStore.getState();
               state.applySyncProjectPostimage(authority.project);
-              state.setProjectSyncAuthority(userId, authority.project.id, authority.status === 'enabled');
+              state.setProjectSyncAuthority(
+                userId,
+                authority.project.id,
+                authority.status === 'enabled' ? true : authority.reason === 'disabled' ? false : undefined,
+              );
             },
             publishMutation: (result) => {
               if (result.status === 'missing') return;
               const state = useLibraryStore.getState();
               state.applySyncProjectPostimage(result.project, result.status === 'changed');
               if (result.status !== 'conflict') {
-                state.setProjectSyncAuthority(userId, result.project.id, result.authority?.enabled === true);
+                state.setProjectSyncAuthority(
+                  userId,
+                  result.project.id,
+                  result.authority ? result.authority.enabled : undefined,
+                );
               }
             },
             materializeRemotePendingDocument: (projectId, documentId, saved, expectedIncarnation) => (
