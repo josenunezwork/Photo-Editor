@@ -20,6 +20,9 @@ describe('Agent document geometry Canvas gateway', () => {
     expect(gateway).toContain('sourceDocumentEditIsActive()');
     expect(gateway).toContain("import('./agent/agentDocumentGeometryExecution')");
     expect(canvasExecution).toContain('currentBridge: () => useEditorStore.getState().resourceBridge');
+    expect(canvasExecution).toContain('const parsed = parseAgentResizeCanvasV1(request)');
+    expect(canvasExecution).toContain('const invocation = Object.freeze({');
+    expect(canvasExecution).toContain('executeAgentDocumentGeometryCommand(invocation.request');
     expect(canvasExecution).toContain('await runtime.prepareAgentDocumentGeometryResources()');
     expect(canvasExecution).toContain('prepared.resourceBridge !== bridge');
     expect(canvasExecution).toContain('runtimeHealthy:');
