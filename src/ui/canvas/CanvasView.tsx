@@ -2519,6 +2519,12 @@ export function CanvasView() {
     leaseToken: string,
   ): Promise<DisplayedTransientFrameV1 | null> => {
     if (!isCompositeChannelView(useEditorStore.getState().channelView)) return Promise.resolve(null);
+    const compositor = compositorRef.current;
+    if (!compositor || renderHaltedRef.current || compositor.isContextLost()) {
+      revokeAllDisplayedTransientFrames();
+      clearActiveTransientDocumentPreview('renderer-unavailable');
+      return Promise.resolve(null);
+    }
     const presented = presentedTransientFrameRef.current;
     if (presented && presented.ownerToken === ownerToken && presented.leaseToken === leaseToken) {
       return Promise.resolve(presented);
@@ -2534,7 +2540,7 @@ export function CanvasView() {
         { ownerToken, leaseToken, settle: resolve },
       ];
     });
-  }, []);
+  }, [clearActiveTransientDocumentPreview, revokeAllDisplayedTransientFrames]);
 
   // The final screen pass applies channel visibility while displayed-frame
   // inspection samples the compositor accumulator. Manual channel editing
@@ -3052,12 +3058,21 @@ export function CanvasView() {
               // …and act on it immediately after `render` returns, before this
               // callback yields: the accumulator that was just presented is
               // necessarily still the matching cache entry.
-              if (
+              const rendererHealthy = compositorRef.current === compositor
+                && !renderHaltedRef.current
+                && !compositor.isContextLost();
+              if (!rendererHealthy) {
+                // `WEBGL_lose_context` can make `isContextLost()` true before
+                // its queued event arrives. That is terminal for every proof
+                // held by this renderer, even if this tick did not mint one.
+                renderHaltedRef.current = true;
+                revokeAllDisplayedTransientFrames();
+                if (transientDocumentPreviewRef.current === presenting) {
+                  clearActiveTransientDocumentPreview('renderer-unavailable');
+                }
+              } else if (
                 presenting
                 && transientDocumentPreviewRef.current === presenting
-                && compositorRef.current === compositor
-                && !renderHaltedRef.current
-                && !compositor.isContextLost()
                 && isCompositeChannelView(latest.channelView)
               ) {
                 notePresentedTransientFrame(presenting, renderDocument, compositor);

@@ -48,15 +48,36 @@ describe('CanvasView displayed-frame terminal protocol', () => {
   it('mints a proof only while the exact preview and renderer remain healthy after render', () => {
     const render = callbackBody('const presentedPreview = transientDocumentPreviewRef.current;', '\n            }\n          } else {');
     const guard = render.indexOf('if (\n                presenting');
+    const health = render.indexOf('const rendererHealthy = compositorRef.current === compositor');
     expect(guard).toBeGreaterThan(render.indexOf('compositor.render('));
     for (const predicate of [
       'transientDocumentPreviewRef.current === presenting',
+      'isCompositeChannelView(latest.channelView)',
+    ]) expect(render.lastIndexOf(predicate)).toBeGreaterThan(guard);
+    for (const predicate of [
       'compositorRef.current === compositor',
       '!renderHaltedRef.current',
       '!compositor.isContextLost()',
-      'isCompositeChannelView(latest.channelView)',
-    ]) expect(render.indexOf(predicate)).toBeGreaterThan(guard);
+    ]) expect(render.indexOf(predicate)).toBeGreaterThanOrEqual(health);
     expect(render.indexOf('notePresentedTransientFrame(presenting, renderDocument, compositor)')).toBeGreaterThan(guard);
+  });
+
+  it('treats a post-render health failure as terminal before queued context loss delivery', () => {
+    const render = callbackBody('const rendererHealthy = compositorRef.current === compositor', '\n            }\n          } else {');
+    expect(render).toContain('renderHaltedRef.current = true;');
+    expect(render).toContain('revokeAllDisplayedTransientFrames();');
+    expect(render).toContain("clearActiveTransientDocumentPreview('renderer-unavailable');");
+    const revoke = render.indexOf('revokeAllDisplayedTransientFrames();');
+    expect(render.indexOf("clearActiveTransientDocumentPreview('renderer-unavailable');")).toBeGreaterThan(revoke);
+  });
+
+  it('does not return an old proof when immediate waiter admission sees an unhealthy renderer', () => {
+    const awaitFrame = callbackBody('const awaitDisplayedTransientFrame = useCallback', '\n\n  // The final screen pass');
+    const health = awaitFrame.indexOf('if (!compositor || renderHaltedRef.current || compositor.isContextLost())');
+    expect(health).toBeGreaterThanOrEqual(0);
+    expect(awaitFrame.indexOf('revokeAllDisplayedTransientFrames();')).toBeGreaterThan(health);
+    expect(awaitFrame.indexOf("clearActiveTransientDocumentPreview('renderer-unavailable');")).toBeGreaterThan(health);
+    expect(awaitFrame.indexOf('const presented = presentedTransientFrameRef.current;')).toBeGreaterThan(health);
   });
 
   it('refuses and revokes displayed-frame proof while a non-composite channel view is on screen', () => {
