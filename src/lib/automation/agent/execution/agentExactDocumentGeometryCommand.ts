@@ -247,11 +247,21 @@ async function executeWhileExclusive<TRuntime extends object, TBridge extends ob
     return result(exact.code === 'cancelled' ? 'aborted' : exact.code === 'document-changed' ? 'document-changed' : 'commit-failed');
   }
 
-  const published = useEditorStore.getState().document;
-  const liveRuntime = options.adapter.currentRuntime();
-  const liveBridge = options.adapter.currentBridge();
+  let published: Document | null;
+  let liveRuntime: TRuntime | null;
+  let liveBridge: TBridge | null;
+  let liveRuntimeHealthy: boolean;
+  try {
+    published = useEditorStore.getState().document;
+    liveRuntime = options.adapter.currentRuntime();
+    liveBridge = options.adapter.currentBridge();
+    liveRuntimeHealthy = !!liveRuntime && options.adapter.runtimeHealthy(liveRuntime);
+  } catch {
+    quarantine();
+    return result('recovery-required');
+  }
   if (!published || published.revision !== beforeDocument.revision + 1) { quarantine(); return result('recovery-required'); }
-  if (!liveRuntime || !liveBridge || !options.adapter.runtimeHealthy(liveRuntime)) {
+  if (!liveRuntime || !liveBridge || !liveRuntimeHealthy) {
     try { release(() => useEditorStore.getState().document === published); } catch { quarantine(); return result('recovery-required'); }
     return result('committed-renderer-unavailable', exact.receipt);
   }

@@ -49,7 +49,7 @@ function harness(overrides: Partial<AgentDocumentGeometryRuntimeAdapter<object, 
     restoreChecked: (_runtime, plan, desired) => { restoreCalls += 1; live = desired; expect(desired.entries).toHaveLength(plan.length); },
     ...overrides,
   };
-  return { adapter, live: () => live, restoreCalls: () => restoreCalls };
+  return { adapter, bridge, live: () => live, restoreCalls: () => restoreCalls, runtime };
 }
 
 beforeEach(() => useEditorStore.getState().setDocument(null));
@@ -127,6 +127,60 @@ describe('exact Agent whole-document geometry command', () => {
     })).resolves.toEqual({ code: 'commit-failed' });
     expect(driftWrites).toBe(0);
     expect(useEditorStore.getState().automationIsolationQuarantine).toBeNull();
+  });
+
+  it('quarantines throws from every post-publication renderer probe', async () => {
+    for (const probe of ['runtime', 'bridge', 'health'] as const) {
+      const document = fixture(); useEditorStore.getState().setDocument(document);
+      const fake = harness(); let published = false;
+      const originalQuarantine = useEditorStore.getState().quarantineDocumentIsolation;
+      let capturedToken: Parameters<typeof originalQuarantine>[0] | null = null;
+      useEditorStore.setState({
+        quarantineDocumentIsolation: (token, reason) => {
+          capturedToken = token;
+          useEditorStore.setState({
+            automationDocumentIsolationActive: true,
+            automationIsolationQuarantine: { documentId: document.id, reason },
+          });
+        },
+      });
+      try {
+        const adapter = {
+          ...fake.adapter,
+          currentRuntime: () => {
+            if (published && probe === 'runtime') throw new Error('post-publication runtime probe failed');
+            return fake.runtime;
+          },
+          currentBridge: () => {
+            if (published && probe === 'bridge') throw new Error('post-publication bridge probe failed');
+            return fake.bridge;
+          },
+          runtimeHealthy: () => {
+            if (published && probe === 'health') throw new Error('post-publication health probe failed');
+            return true;
+          },
+        };
+        await expect(executeAgentDocumentGeometryCommand({ operation: 'flip-horizontal' }, {
+          expectedDocument: document,
+          expectedRevision: 7,
+          adapter,
+          gate: gate(),
+          onCheckedDocumentSuccessor: () => { published = true; },
+        })).resolves.toEqual({ code: 'recovery-required' });
+        expect(useEditorStore.getState().document?.revision).toBe(8);
+        expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+        expect(useEditorStore.getState().automationIsolationQuarantine).toEqual({
+          documentId: document.id,
+          reason: 'restore-integrity-failed',
+        });
+      } finally {
+        if (capturedToken) {
+          useEditorStore.getState().releaseDocumentIsolation(capturedToken, () => true);
+        }
+        useEditorStore.setState({ quarantineDocumentIsolation: originalQuarantine });
+        useEditorStore.getState().setDocument(null);
+      }
+    }
   });
 
   it('rolls back a failed postcondition and quarantines an unverifiable rollback', async () => {
