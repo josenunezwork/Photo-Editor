@@ -595,7 +595,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // Assignment cleanup and synchronous Jobs wire parsing stay in precached
   // seams; they must never acquire a static dependency on these optional roots.
   { chunk: 'agent-run', match: 'exact', path: 'src/automationRuntime/creativeSessionCoordinator.ts' },
-  { chunk: 'agent-run', match: 'exact', path: 'src/automationRuntime/creativePlannerCoordinator.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/creativeSessionCanvasHost.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerCandidateAdapter.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerNativeProof.ts' },

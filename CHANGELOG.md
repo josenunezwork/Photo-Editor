@@ -14,6 +14,12 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+- Levels Input and Output sliders now keep pointer and keyboard gestures in Undo history, preserve the original value on track jumps, and leave unrelated drafts unchanged when a constrained adjustment does nothing.
+- Ask can prepare a fresh Keep review after Stop followed by Continue or after cancelling Mark Area, while an in-flight Keep retains its settlement and recovery state.
+- Mask painting now falls back to complete resource snapshots when GPU tile formats differ, preserving Undo on float-capable renderers.
+- Ask keeps its modal focus boundary while loading and after a load failure; Back to Editor and Escape remain available without reloading unsaved work.
+- Local recovery and one-store Library operations close their IndexedDB connections after synchronous transaction failures instead of leaving the connection or recovery queue stuck.
+
 - Property sliders and the **Adjustment/filter opacity** control now record keyboard changes in native History. Held-key adjustments form one undoable gesture, and pointer edits preserve the value from before the gesture.
 - Ask can open **Review a Series** from Activity or from a kept result (“Do the rest like this”). The Series launcher starts with empty project and saved-example choices and prepares nothing until asked; saved series reviews reappear in Activity after a reload as inert recovery reviews.
 - **Follow This Edit** now lets the next request continue from the adopted manual direction: the words you typed are preserved and rebound to the current photo instead of staying disabled.
