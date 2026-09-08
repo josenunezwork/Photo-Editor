@@ -40,7 +40,10 @@ async function qualifyMaskHistory(page: Page, forceRgba8: boolean) {
       renderer.copyMaskTexture(layer.id, 'mask-backup');
       renderer.resources.uploadMaskData(layer.id, width, height, afterMask);
       const changed = renderer.readMaskPixelsSrgb(layer)!.data;
-      const rects = [{ x: 128, y: 128, width: 256, height: 256 }];
+      // Stay within one physical history cell. A rect beginning at 128 would
+      // cross both grid axes and turn into four tiles, which costs more than
+      // the full-resource pair and never reaches the format decision below.
+      const rects = [{ x: 0, y: 0, width: 256, height: 256 }];
       const plan = history.planRegionTileHistoryFromRects(
         { captureTiles: (sourceId, captureRects) => renderer.captureDrawableTiles(layer.id, 'mask', sourceId, captureRects) },
         'mask-backup',

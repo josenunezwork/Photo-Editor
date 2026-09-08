@@ -152,6 +152,16 @@ describe('region tile history — byte accounting', () => {
     expect(regionTilesAreCheaper(regionTileRects({ x: 0, y: 0, w: 1024, h: 256 }, 1024, 1024), 1024, 1024)).toBe(true);
     expect(regionTilesAreCheaper([], 1024, 1024)).toBe(false);
   });
+
+  it('keeps the selected-mask browser gesture inside one cheap 512px tile', () => {
+    // The mounted A187 regression drags from x=80 through x=160 at y=128
+    // with the default 48px brush. Its radius expands the raster dirty bounds
+    // to this rectangle, which must not cross either 256px history edge.
+    const rects = regionTileRects({ x: 56, y: 104, w: 128, h: 48 }, 512, 512);
+
+    expect(rects).toEqual([{ x: 0, y: 0, width: 256, height: 256 }]);
+    expect(regionTilesAreCheaper(rects, 512, 512)).toBe(true);
+  });
 });
 
 describe('region tile history — pixel exactness', () => {

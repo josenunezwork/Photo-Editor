@@ -62,9 +62,10 @@ for (const { label, size, start, end } of [
   // snapshot estimate, exercising the full-resource fallback independently of
   // format compatibility.
   { label: 'full-resource fallback', size: 64, start: 18, end: 46 },
-  // One 256px tile is cheaper here, so RGBA8 retains tiles while a float
-  // backup plus RGBA8 mask must select the incompatible-format fallback.
-  { label: 'inexpensive tile format branch', size: 512, start: 180, end: 332 },
+  // With the default 48px brush radius, this stays inside the top-left 256px
+  // history cell. The paired native renderer spec observes the planner's
+  // RGBA8-tile versus float/RGBA8-format-fallback decision for this geometry.
+  { label: 'inexpensive tile format branch', size: 512, start: 80, end: 160 },
 ] as const) for (const forceRgba8 of [false, true]) {
   test(`selected-mask Brush ${label} and History undo/redo round-trip on ${forceRgba8 ? 'RGBA8' : 'float'} renderer`, async ({ page }) => {
     // The context capability is changed before CanvasView constructs its
