@@ -361,6 +361,97 @@ describe('Creative Studio Canvas artifact host', () => {
     expect(createObjectUrl).not.toHaveBeenCalled();
   });
 
+  it('quarantines only the uncertain compositor generation and invalidates an already selected intent', async () => {
+    const value = environmentFixture();
+    const dependencies = {
+      readEnvironment: () => value.environment,
+      createObjectUrl: vi.fn((_blob: Blob) => `blob:studio-${crypto.randomUUID()}`),
+      revokeObjectUrl: vi.fn(),
+    };
+    const initial = await createCreativeStudioCanvasArtifactReviewV1(dependencies, { brief, brandPolicy: null, references });
+    expect(initial.code).toBe('review-ready');
+    if (initial.code !== 'review-ready') return;
+    const selected = initial.review.candidates[0]!;
+    expect(markCreativeStudioCanvasPreviewPresentedV1(initial.review.handle, selected.candidateDigest, {
+      currentSrc: selected.preview.objectUrl, naturalWidth: 1, naturalHeight: 1,
+    })).toBe(true);
+    expect(markCreativeStudioCanvasEvidencePresentedV1(initial.review.handle, selected.candidateDigest, selected.evidence.digest)).toBe(true);
+    const approval = await approveCreativeStudioCanvasReviewV1(initial.review.handle, selected.candidateDigest, 'Reviewed exact local preview');
+    expect(approval.code).toBe('selected');
+    if (approval.code !== 'selected') return;
+
+    value.disposeLayerResource.mockImplementationOnce(() => { throw new Error('framebuffer disposal failed'); });
+    await expect(createCreativeStudioCanvasArtifactReviewV1(dependencies, { brief, brandPolicy: null, references })).resolves.toEqual({ code: 'studio-render-recovery-required' });
+    expect(value.compositor.layerResourceAbsent).toHaveBeenCalled();
+    await expect(prepareCreativeStudioCanvasPublicationV1(dependencies, approval.intent)).resolves.toEqual({ code: 'invalid-intent' });
+    expect(claimCreativeStudioCanvasPublicationV1({})).toBeNull();
+
+    const recovered = environmentFixture();
+    await expect(createCreativeStudioCanvasArtifactReviewV1({
+      readEnvironment: () => recovered.environment,
+      createObjectUrl: vi.fn(() => 'blob:recovered'),
+      revokeObjectUrl: vi.fn(),
+    }, { brief, brandPolicy: null, references })).resolves.toMatchObject({ code: 'review-ready' });
+  });
+
+  it('refuses duplicate or occupied transient layer ids before any install, disposal, or quarantine', async () => {
+    const value = environmentFixture();
+    const normalPrepare = fixture.prepare.getMockImplementation();
+    fixture.prepare.mockImplementationOnce(async (input) => {
+      const prepared = await normalPrepare!(input);
+      const first = prepared!.layers[0]!;
+      return Object.freeze({ ...prepared!, layers: Object.freeze([first, first]) });
+    });
+    await expect(createCreativeStudioCanvasArtifactReviewV1({
+      readEnvironment: () => value.environment,
+      createObjectUrl: vi.fn(() => 'blob:must-not-exist'),
+      revokeObjectUrl: vi.fn(),
+    }, { brief, brandPolicy: null, references })).resolves.toEqual({ code: 'render-failed' });
+    expect(value.installLayerPixelsChecked).not.toHaveBeenCalled();
+    expect(value.disposeLayerResource).not.toHaveBeenCalled();
+    expect(value.compositor.layerResourceAbsent).not.toHaveBeenCalled();
+  });
+
+  it('refuses an occupied preflight without poisoning a compositor that can later render', async () => {
+    const value = environmentFixture();
+    value.compositor.layerResourceAbsent.mockReturnValueOnce(false);
+    const dependencies = {
+      readEnvironment: () => value.environment,
+      createObjectUrl: vi.fn(() => 'blob:studio'),
+      revokeObjectUrl: vi.fn(),
+    };
+    await expect(createCreativeStudioCanvasArtifactReviewV1(dependencies, { brief, brandPolicy: null, references }))
+      .resolves.toEqual({ code: 'render-failed' });
+    expect(value.installLayerPixelsChecked).not.toHaveBeenCalled();
+    expect(value.disposeLayerResource).not.toHaveBeenCalled();
+    await expect(createCreativeStudioCanvasArtifactReviewV1(dependencies, { brief, brandPolicy: null, references }))
+      .resolves.toMatchObject({ code: 'review-ready' });
+  });
+
+  it('quarantines when an absence probe throws after ownership has been established', async () => {
+    const value = environmentFixture();
+    value.compositor.layerResourceAbsent.mockImplementationOnce(() => true).mockImplementationOnce(() => { throw new Error('absence probe failed'); });
+    await expect(createCreativeStudioCanvasArtifactReviewV1({
+      readEnvironment: () => value.environment,
+      createObjectUrl: vi.fn(() => 'blob:must-not-exist'),
+      revokeObjectUrl: vi.fn(),
+    }, { brief, brandPolicy: null, references })).resolves.toEqual({ code: 'studio-render-recovery-required' });
+    expect(value.installLayerPixelsChecked).toHaveBeenCalledOnce();
+    expect(value.disposeLayerResource).toHaveBeenCalledOnce();
+  });
+
+  it('quarantines a throwing checked install after claiming that transient id', async () => {
+    const value = environmentFixture();
+    value.installLayerPixelsChecked.mockImplementationOnce(() => { throw new Error('texture upload failed'); });
+    await expect(createCreativeStudioCanvasArtifactReviewV1({
+      readEnvironment: () => value.environment,
+      createObjectUrl: vi.fn(() => 'blob:must-not-exist'),
+      revokeObjectUrl: vi.fn(),
+    }, { brief, brandPolicy: null, references })).resolves.toEqual({ code: 'studio-render-recovery-required' });
+    expect(value.disposeLayerResource).toHaveBeenCalledOnce();
+    expect(value.compositor.layerResourceAbsent).toHaveBeenCalledTimes(2);
+  });
+
   it.each(['sourcePixelsDigest', 'materializationDigest', 'canvas'] as const)(
     'rejects a mismatched prepared %s witness before installing resources',
     async (mismatch) => {

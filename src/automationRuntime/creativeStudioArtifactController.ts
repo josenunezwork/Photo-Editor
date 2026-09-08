@@ -91,6 +91,8 @@ export interface CreativeStudioHostCandidateReviewV1 {
 
 export interface CreativeStudioArtifactHostV1 {
   readonly captureSource: () => Promise<CreativeStudioCapturedSourceV1 | null>;
+  /** A Canvas-owned, compositor-generation cleanup failure. */
+  readonly recoveryRequired?: () => boolean;
   readonly prepareCandidateSet: (input: Readonly<{
     readonly source: CreativeStudioCapturedSourceV1;
     readonly brief: CreativeStudioBriefV1;
@@ -147,7 +149,7 @@ export type CreateCreativeStudioReviewResultV1 =
    * provider fanout has somewhere honest to land.
    */
   | Readonly<{ code: 'directions-collapsed'; reason: string }>
-  | Readonly<{ code: 'invalid-input' | 'source-unavailable' | 'source-stale' | 'planning-failed' | 'compile-failed' | 'render-failed' | 'evidence-invalid' }>;
+  | Readonly<{ code: 'invalid-input' | 'source-unavailable' | 'source-stale' | 'planning-failed' | 'compile-failed' | 'render-failed' | 'evidence-invalid' | 'studio-render-recovery-required' }>;
 
 export type ApproveCreativeStudioReviewResultV1 =
   | Readonly<{ code: 'selected'; session: CreativeStudioSessionV1; decision: StudioDecisionV1; intent: CreativeStudioSelectedIntentV1 }>
@@ -350,6 +352,10 @@ function tuple<T>(values: readonly T[]): readonly [T, T, T] | null {
   return values.length === 3 ? Object.freeze([values[0]!, values[1]!, values[2]!]) : null;
 }
 
+function studioRecoveryRequired(host: CreativeStudioArtifactHostV1): boolean {
+  try { return host.recoveryRequired?.() === true; } catch { return false; }
+}
+
 /** Builds an all-or-nothing three-candidate review. */
 export async function createCreativeStudioArtifactReviewV1(
   input: CreateCreativeStudioArtifactReviewInputV1,
@@ -372,7 +378,7 @@ export async function createCreativeStudioArtifactReviewV1(
           try { host.releaseSource(capability as CreativeStudioHostSourceCapabilityV1); } catch { /* best-effort malformed capture cleanup */ }
         }
       }
-      return frozen({ code: 'source-unavailable' });
+      return frozen({ code: studioRecoveryRequired(host) ? 'studio-render-recovery-required' : 'source-unavailable' });
     }
     if (input.signal?.aborted || !sourceIsCurrent(source)) return frozen({ code: 'source-stale' });
 
@@ -434,7 +440,7 @@ export async function createCreativeStudioArtifactReviewV1(
       ]),
       port,
     });
-    if (rendered.code !== 'rendered' || !sourceIsCurrent(source) || input.signal?.aborted) return frozen({ code: rendered.code === 'source-stale' || rendered.code === 'restore-mismatch' ? 'source-stale' : 'render-failed' });
+    if (rendered.code !== 'rendered' || !sourceIsCurrent(source) || input.signal?.aborted) return frozen({ code: studioRecoveryRequired(host) ? 'studio-render-recovery-required' : rendered.code === 'source-stale' || rendered.code === 'restore-mismatch' ? 'source-stale' : 'render-failed' });
 
     const views: CreativeStudioCandidatePresentationV1[] = [];
     for (let index = 0; index < rendered.candidates.length; index += 1) {
@@ -477,7 +483,7 @@ export async function createCreativeStudioArtifactReviewV1(
     candidateSet = null;
     return frozen({ code: 'review-ready', review: frozen({ handle, session, synthesis, candidates }) });
   } catch {
-    return frozen({ code: 'render-failed' });
+    return frozen({ code: studioRecoveryRequired(host) ? 'studio-render-recovery-required' : 'render-failed' });
   } finally {
     if (candidateSet) { try { host.releaseCandidateSet(candidateSet); } catch { /* best-effort release */ } }
     if (source) { try { host.releaseSource(source.capability); } catch { /* best-effort release */ } }

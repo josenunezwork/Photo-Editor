@@ -108,6 +108,7 @@ function isActuallyVisibleFocusable(element: HTMLElement): boolean {
 }
 
 function reviewFailureCopy(code: string): string {
+  if (code === 'studio-render-recovery-required') return 'Creative Studio could not verify temporary preview cleanup. No document changes were made. Wait for a new canvas generation or reload GIMPshop Web before generating previews again.';
   if (code === 'source-unavailable') return 'Open or create a document before generating local previews.';
   if (code === 'source-stale') return 'The document changed while these previews were being prepared. Generate them again.';
   if (code === 'invalid-input') return 'Review the brief and reference details before generating local previews.';

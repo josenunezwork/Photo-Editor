@@ -157,6 +157,18 @@ describe('CreativeStudioRoot', () => {
     expect(screen.getByDisplayValue('quiet confidence')).toBeTruthy();
   });
 
+  it('tells the operator that only a new canvas generation can recover uncertain preview cleanup', async () => {
+    const user = userEvent.setup({ applyAccept: false });
+    const actions = makeStudioActions();
+    actions.createCreativeStudioReview = vi.fn(async () => ({ code: 'studio-render-recovery-required' })) as never;
+    render(<Harness actions={actions}><CreativeStudioRoot active focusRequest={1} onClose={vi.fn()} /></Harness>);
+    await fillBrief(user);
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    await user.click(screen.getByRole('button', { name: 'Generate Three Local Previews' }));
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Creative Studio could not verify temporary preview cleanup. No document changes were made. Wait for a new canvas generation or reload GIMPshop Web before generating previews again.'));
+  });
+
   it('exposes required Brief fields and moves focus to each newly selected stage', async () => {
     const user = userEvent.setup({ applyAccept: false });
     render(<Harness><CreativeStudioRoot active focusRequest={1} onClose={vi.fn()} /></Harness>);

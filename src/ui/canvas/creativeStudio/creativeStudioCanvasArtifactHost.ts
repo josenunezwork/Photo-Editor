@@ -147,6 +147,8 @@ interface PublicationState extends ClaimedCreativeStudioCanvasPublicationV1 {
 const sources = new WeakMap<object, SourceState>();
 const candidateSets = new WeakMap<object, CandidateSetState>();
 const publications = new WeakMap<object, PublicationState>();
+/** Studio-only quarantine. A new Canvas compositor is a fresh recovery generation. */
+const poisonedStudioCompositors = new WeakSet<object>();
 let nextGeneration = 0;
 
 function opaque<T extends object>(): T { return Object.freeze(Object.create(null)) as T; }
@@ -173,9 +175,26 @@ function sourceCurrent(dependencies: CreativeStudioCanvasArtifactDependenciesV1,
     const environment = dependencies.readEnvironment();
     return state.state !== 'released'
       && sameEnvironment(environment, state)
+      && !poisonedStudioCompositors.has(state.environment.compositor)
       && exactDataWitnessMatches({ document: environment.document, history: environment.history }, state.modelWitness)
       && environment.compositor.documentResourceWitnessMatches(state.resourceWitness);
   } catch { return false; }
+}
+
+function clearStoredReviews(set: CandidateSetState, revokeObjectUrl: (url: string) => void): void {
+  for (const review of set.reviews.values()) {
+    if (review.objectUrl) {
+      try { revokeObjectUrl(review.objectUrl); } catch { /* URL revocation cannot repair uncertain GPU teardown. */ }
+      review.objectUrl = null;
+    }
+  }
+  set.reviews.clear();
+  set.rendered.clear();
+}
+
+function poisonStudioCompositor(set: CandidateSetState, revokeObjectUrl: (url: string) => void): void {
+  poisonedStudioCompositors.add(set.source.environment.compositor);
+  clearStoredReviews(set, revokeObjectUrl);
 }
 
 function copyReadback(data: Uint8Array, expectedBytes: number): Uint8Array | null {
@@ -313,10 +332,16 @@ function createHost(dependencies: CreativeStudioCanvasArtifactDependenciesV1): C
   const revokeObjectUrl = dependencies.revokeObjectUrl ?? ((url: string) => URL.revokeObjectURL(url));
 
   const host: CreativeStudioArtifactHostV1 = {
+    recoveryRequired: () => {
+      try {
+        const environment = dependencies.readEnvironment();
+        return environment !== null && poisonedStudioCompositors.has(environment.compositor);
+      } catch { return false; }
+    },
     async captureSource(): Promise<CreativeStudioCapturedSourceV1 | null> {
       try {
         const environment = dependencies.readEnvironment();
-        if (!environment || environment.compositor.isContextLost()) return null;
+        if (!environment || poisonedStudioCompositors.has(environment.compositor) || environment.compositor.isContextLost()) return null;
         const { document } = environment;
         const modelWitness = captureExactDataWitness({ document, history: environment.history });
         if (!modelWitness) return null;
@@ -379,13 +404,24 @@ function createHost(dependencies: CreativeStudioCanvasArtifactDependenciesV1): C
       if (!prepared || !sourceCurrent(dependencies, set.source)) return null;
       const preparedPixelsDigest = await digestPreparedLayerPixels(prepared.layers);
       if (!sourceCurrent(dependencies, set.source)) return null;
-      const installed: string[] = [];
+      const layerIds = prepared.layers.map((item) => item.layer.id);
+      if (new Set(layerIds).size !== layerIds.length) return null;
+      try {
+        for (const layerId of layerIds) if (!set.source.environment.compositor.layerResourceAbsent(layerId)) return null;
+      } catch { return null; }
+
+      const owned: string[] = [];
+      let staged: StoredReview | null = null;
+      let uncertainCleanup = false;
+      let installFailed = false;
+      let installing = true;
       try {
         for (const item of prepared.layers) {
-          if (!set.source.environment.compositor.installLayerPixelsChecked(item.layer, item.width, item.height, item.pixels)) return null;
-          installed.push(item.layer.id);
+          owned.push(item.layer.id);
+          if (!set.source.environment.compositor.installLayerPixelsChecked(item.layer, item.width, item.height, item.pixels)) { installFailed = true; break; }
         }
-        for (const edge of PREVIEW_EDGES) {
+        installing = false;
+        for (const edge of installFailed ? [] : PREVIEW_EDGES) {
           if (edge > request.maxPreviewEdge || !sourceCurrent(dependencies, set.source)) continue;
           const full = readPixelOnlyDocumentOutput('creative-studio-candidate-preview', prepared.document, (target) => set.source.environment.compositor.captureCompositeSample(target, edge));
           const fullPixels = copyReadback(full.data, full.width * full.height * 4);
@@ -393,13 +429,13 @@ function createHost(dependencies: CreativeStudioCanvasArtifactDependenciesV1): C
           const difference = fullPixels && beforePixels && diffPixels(beforePixels, fullPixels);
           if (!fullPixels || !beforePixels || !difference) continue;
           const [encodedFull, encodedBefore, encodedDiff] = await Promise.all([pngBytes(full.width, full.height, fullPixels), pngBytes(full.width, full.height, beforePixels), pngBytes(full.width, full.height, difference)]);
-          if (!sourceCurrent(dependencies, set.source)) return null;
+          if (!sourceCurrent(dependencies, set.source)) break;
           const totalBytes = encodedFull.bytes.byteLength + encodedBefore.bytes.byteLength + encodedDiff.bytes.byteLength;
           if (encodedFull.bytes.byteLength > request.maxPreviewBytes || encodedFull.bytes.byteLength > MAX_EVIDENCE_BYTES
             || encodedBefore.bytes.byteLength > MAX_EVIDENCE_BYTES || encodedDiff.bytes.byteLength > MAX_EVIDENCE_BYTES
             || totalBytes > MAX_TOTAL_EVIDENCE_BYTES) continue;
           const previewDigest = await sha256Bytes(encodedFull.bytes, { domain: 'creative-studio-preview-v1' });
-          if (!sourceCurrent(dependencies, set.source)) return null;
+          if (!sourceCurrent(dependencies, set.source)) break;
           const artifact = parseDesignCandidateArtifactV1({ version: CREATIVE_STUDIO_V1, kind: 'design-candidate-artifact', candidateDigest: request.compiled.candidateDigest, materializationDigest: request.compiled.materializationDigest, source: request.expectedSource, previewDigest, previewWidth: full.width, previewHeight: full.height, previewByteLength: encodedFull.bytes.byteLength });
           if (!artifact) continue;
           const image = (role: 'full' | 'before' | 'diff', bytes: Uint8Array) => frozen({ role, cropOrdinal: null, capture: createStudioEvidenceCaptureV1(bytes, full.width, full.height, { candidateDigest: artifact.candidateDigest, role, cropOrdinal: null }) });
@@ -415,14 +451,26 @@ function createHost(dependencies: CreativeStudioCanvasArtifactDependenciesV1): C
             qa: studioEvidenceQaForV1(request.compiled, frozen({ width: full.width, height: full.height, rgba: new Uint8ClampedArray(fullPixels.buffer.slice(0)) }), set.brandPolicy),
           });
           const verified = evidence && await verifyStudioEvidencePackV1(evidence);
-          if (!verified || !sourceCurrent(dependencies, set.source)) return null;
-          set.reviews.set(artifact.candidateDigest, { artifact, evidence: verified, preparedPixelsDigest, blob: encodedFull.blob, objectUrl: null });
-          set.rendered.add(artifact.candidateDigest);
-          return artifact;
+          if (!verified || !sourceCurrent(dependencies, set.source)) break;
+          staged = { artifact, evidence: verified, preparedPixelsDigest, blob: encodedFull.blob, objectUrl: null };
+          break;
         }
+      } catch {
+        if (installing) installFailed = true;
+        staged = null;
+      }
+      for (const layerId of owned.slice().reverse()) {
+        try { set.source.environment.compositor.disposeLayerResource(layerId); } catch { uncertainCleanup = true; }
+        try { if (!set.source.environment.compositor.layerResourceAbsent(layerId)) uncertainCleanup = true; } catch { uncertainCleanup = true; }
+      }
+      if (installFailed || uncertainCleanup) {
+        poisonStudioCompositor(set, revokeObjectUrl);
         return null;
-      } catch { return null; }
-      finally { for (const layerId of installed) { try { set.source.environment.compositor.disposeLayerResource(layerId); } catch { /* best-effort transient cleanup */ } } }
+      }
+      if (!staged || !sourceCurrent(dependencies, set.source)) return null;
+      set.reviews.set(staged.artifact.candidateDigest, staged);
+      set.rendered.add(staged.artifact.candidateDigest);
+      return staged.artifact;
     },
 
     takeCandidateReview(capability, candidateDigest): CreativeStudioHostCandidateReviewV1 | null {
@@ -435,8 +483,7 @@ function createHost(dependencies: CreativeStudioCanvasArtifactDependenciesV1): C
     releaseCandidateSet(capability): void {
       const set = candidateSets.get(capability as object); if (!set || set.state === 'released') return;
       set.state = 'released';
-      for (const review of set.reviews.values()) if (review.objectUrl) { try { revokeObjectUrl(review.objectUrl); } catch { /* best-effort URL cleanup */ } review.objectUrl = null; }
-      set.reviews.clear();
+      clearStoredReviews(set, revokeObjectUrl);
     },
 
     releaseSource(capability): void { const source = sources.get(capability as object); if (source) source.state = 'released'; },

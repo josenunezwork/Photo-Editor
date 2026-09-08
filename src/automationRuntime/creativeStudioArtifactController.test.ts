@@ -318,4 +318,16 @@ describe('Creative Studio artifact controller', () => {
     await expect(createCreativeStudioArtifactReviewV1({ brief, brandPolicy: brand, references }, host)).resolves.toEqual({ code: 'evidence-invalid' });
     expect(urlGetter).not.toHaveBeenCalled();
   });
+
+  it('reports compositor cleanup quarantine distinctly before any review can be created', async () => {
+    const fixture = fixtureHost();
+    const host: CreativeStudioArtifactHostV1 = {
+      ...fixture.host,
+      captureSource: vi.fn(async () => null),
+      recoveryRequired: vi.fn(() => true),
+    };
+    await expect(createCreativeStudioArtifactReviewV1({ brief, brandPolicy: brand, references }, host))
+      .resolves.toEqual({ code: 'studio-render-recovery-required' });
+    expect(fixture.host.prepareCandidateSet).not.toHaveBeenCalled();
+  });
 });
