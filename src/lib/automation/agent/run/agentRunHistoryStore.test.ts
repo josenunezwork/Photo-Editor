@@ -36,6 +36,10 @@ import {
 } from './agentRunRewindLedger';
 import { createAgentRunTelemetry } from './agentRunTelemetry';
 import type { AgentRunReceiptV1 } from './agentRunReceipt';
+import {
+  currentSixReceiptCorpus,
+  legacyFourReceipt,
+} from './persistedAgentRunReceipt.testFixtures';
 
 // `budget` and `counts` are part of the fixture because the store's guard now
 // proves them: every reader of a stored row dereferences them unguarded.
@@ -120,6 +124,43 @@ describe('agentRunHistoryStore', () => {
     expect(entry.goalText).toBe('Brighten the “sunset” shot');
     expect(entry.receipt).toEqual(makeReceipt());
     expect(entry.telemetry.version).toBe('agent-run-telemetry-summary-v1');
+  });
+
+  it('preserves every own key and canonical byte of the shared persisted receipt corpus', async () => {
+    const corpus = [
+      { name: 'historical legacy-four', receipt: legacyFourReceipt() },
+      ...currentSixReceiptCorpus(),
+    ];
+    const before = new Map<string, { json: string; keys: readonly string[] }>();
+    for (const [index, fixture] of corpus.entries()) {
+      const id = `run-corpus-${index.toString()}`;
+      before.set(id, {
+        json: canonicalStableJson(fixture.receipt, AGENT_RUN_HISTORY_ENTRY_CANONICAL_BUDGET),
+        keys: Object.keys(fixture.receipt),
+      });
+      expect(
+        (await store.append(makeInput(index + 1, {
+          id,
+          receipt: fixture.receipt as unknown as AgentRunReceiptV1,
+        }))).status,
+        fixture.name,
+      ).toBe('stored');
+    }
+
+    const listed = await store.list();
+    if (listed.status !== 'listed') throw new Error('expected listed');
+    expect(listed.corruptCount).toBe(0);
+    for (const storedEntry of listed.entries) {
+      const expected = before.get(storedEntry.id);
+      if (!expected) throw new Error('unexpected corpus entry');
+      expect(Object.keys(storedEntry.receipt)).toEqual(expected.keys);
+      expect(
+        canonicalStableJson(
+          storedEntry.receipt,
+          AGENT_RUN_HISTORY_ENTRY_CANONICAL_BUDGET,
+        ),
+      ).toBe(expected.json);
+    }
   });
 
   it('evicts the oldest entries beyond the cap, in LRU order', async () => {
