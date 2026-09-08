@@ -135,7 +135,7 @@ test('CP18 public Ask: a partial draft retains Keep Supported Changes after Stop
   await openFreshEditor(page);
   await importCcFixture(page, 'CP18 partial stop review');
   const host = await openPublicAsk(page);
-  await submitPublicAsk(page, 'Make it warmer and give it a vintage film look');
+  await submitPublicAsk(page, 'Make it warmer and give it a vintage film look', 'partial');
   await expect(host.locator('[data-ask-decision="partial"]')).toBeVisible();
   await expect(host.getByRole('button', { name: ASK_COPY.keepPartial, exact: true })).toBeEnabled();
   await host.getByRole('button', { name: ASK_COPY.stop, exact: true }).click();

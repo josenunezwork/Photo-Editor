@@ -91,13 +91,16 @@ export async function openLegacyAgentRunFromAsk(page: Page) {
   expect(await readCcDocument(page)).toEqual(before);
 }
 
-export async function submitPublicAsk(page: Page, text: string) {
+export async function submitPublicAsk(page: Page, text: string, expectedReview: 'complete' | 'partial' = 'complete') {
   const host = page.locator('[data-creative-partner-host="true"]');
   await host.locator('[data-ask-composer="true"]').fill(text);
   const submit = host.locator('form button[type="submit"]');
   await expectCcHitTarget(submit);
   await submit.click();
-  const keep = host.getByRole('button', { name: ASK_COPY.keep, exact: true });
+  const keep = host.getByRole('button', {
+    name: expectedReview === 'partial' ? ASK_COPY.keepPartial : ASK_COPY.keep,
+    exact: true,
+  });
   await expect(keep).toBeEnabled();
   return keep;
 }
