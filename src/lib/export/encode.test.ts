@@ -5,13 +5,16 @@ import { extractImageDensityFromBytes } from '@/lib/image/density';
 import {
   blobMatchesExportFormat,
   canonicalExportFileName,
+  copyImageBlobToClipboard,
   encodePixelsToBlob,
   exportExtension,
   exportMimeType,
   imageDataToMask,
+  isAvifExportSupported,
   maskDataToPixels,
   saveTextFile,
   uint8ArrayToArrayBuffer,
+  type EncodeOptions,
 } from './encode';
 
 const TEST_JPEG = Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x04, 0x01, 0x02, 0xff, 0xd9]);
@@ -162,6 +165,82 @@ describe('blobMatchesExportFormat', () => {
     expect(blob.type).toBe('application/pdf');
     await expect(blobMatchesExportFormat(blob, 'pdf')).resolves.toBe(true);
     expect(await blob.text()).toContain('/SMask 6 0 R');
+  });
+});
+
+describe('async encoding facade', () => {
+  it('captures dimensions and supported option properties before the implementation chunk loads', async () => {
+    const pixels = {
+      data: Uint8Array.from([12, 34, 56, 255]),
+      height: 1,
+      width: 1,
+    };
+    let selectedFormat: EncodeOptions['format'] = 'png';
+    const options = Object.create({
+      get format(): EncodeOptions['format'] {
+        return selectedFormat;
+      },
+    }) as EncodeOptions;
+    Object.defineProperty(options, 'scale', { enumerable: false, value: 1 });
+    const encoded = encodePixelsToBlob(pixels, options);
+
+    pixels.width = 2;
+    pixels.data = new Uint8Array(8);
+    selectedFormat = 'bmp';
+
+    await expect(encoded).resolves.toMatchObject({ type: 'image/png' });
+  });
+});
+
+describe('copyImageBlobToClipboard', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('starts the clipboard write before yielding the transient activation task', async () => {
+    let completeWrite = () => {};
+    const write = vi.fn(() => new Promise<void>((resolve) => {
+      completeWrite = resolve;
+    }));
+    class MockClipboardItem {
+      constructor(readonly items: Record<string, Blob>) {}
+    }
+    vi.stubGlobal('navigator', { clipboard: { write } });
+    vi.stubGlobal('ClipboardItem', MockClipboardItem);
+
+    const copied = copyImageBlobToClipboard(new Blob(['png'], { type: 'image/png' }));
+
+    expect(write).toHaveBeenCalledOnce();
+    completeWrite();
+    await copied;
+  });
+});
+
+describe('isAvifExportSupported', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('retains one cached browser probe behind the implementation boundary', async () => {
+    let canvasCount = 0;
+    class MockOffscreenCanvas {
+      constructor(readonly width: number, readonly height: number) {
+        canvasCount += 1;
+      }
+
+      getContext(): OffscreenCanvasRenderingContext2D {
+        return {} as OffscreenCanvasRenderingContext2D;
+      }
+
+      async convertToBlob(): Promise<Blob> {
+        return new Blob([], { type: 'image/avif' });
+      }
+    }
+    vi.stubGlobal('OffscreenCanvas', MockOffscreenCanvas);
+
+    await expect(isAvifExportSupported()).resolves.toBe(true);
+    await expect(isAvifExportSupported()).resolves.toBe(true);
+    expect(canvasCount).toBe(1);
   });
 });
 

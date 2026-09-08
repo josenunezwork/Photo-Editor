@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { blobMatchesExportFormat, encodeDeepPixelsToBlob, encodePixelsToBlob, type PixelBuffer, type PixelBuffer16 } from './encode';
+import { blobMatchesExportFormat, encodeDeepPixelsToBlob, encodePixelsToBlob, type DeepEncodeOptions, type PixelBuffer, type PixelBuffer16 } from './encode';
 import { exportMetadataXmp, normalizeExportMetadata, type ExportMetadata } from './metadata';
 import { srgbIccProfile } from './srgbProfile';
 import { encodeTiff, type TiffExportMetadata } from './tiff';
@@ -354,6 +354,28 @@ describe('encodeDeepPixelsToBlob (deep dispatch)', () => {
       65_535, 0, 0, 65_535,
       0, 0, 0, 65_535,
     ]);
+  });
+
+  it('captures prototype-backed deep options and the matte before loading the implementation', async () => {
+    const pixels = makePixels16(1, 1, () => 0);
+    pixels.data.set([65_535, 0, 0, 0]);
+    let flattenAlpha = true;
+    const matte16: [number, number, number] = [0, 0, 0];
+    const options = Object.create({
+      get flattenAlpha(): boolean {
+        return flattenAlpha;
+      },
+      get matte16(): DeepEncodeOptions['matte16'] {
+        return matte16;
+      },
+    }) as DeepEncodeOptions;
+    const encoded = encodeDeepPixelsToBlob(pixels, options);
+
+    flattenAlpha = false;
+    matte16[0] = 65_535;
+    const bytes = new Uint8Array(await (await encoded).arrayBuffer());
+
+    expect(stripToU16(decodeStrip(bytes, parseTiff(bytes)))).toEqual([0, 0, 0, 65_535]);
   });
 
   it('leaves alpha untouched when flattening is not requested', async () => {
