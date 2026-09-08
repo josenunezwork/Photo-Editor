@@ -33,14 +33,7 @@ function bundle(width = 3, height = 2): AgentDocumentGeometryResourceBundle {
 }
 
 function cloneBundle(value: AgentDocumentGeometryResourceBundle): AgentDocumentGeometryResourceBundle {
-  return {
-    entries: value.entries.map((entry) => ({
-      layerId: entry.layerId,
-      source: entry.source ? { ...entry.source, data: entry.source.data.slice() } : null,
-      mask: entry.mask ? { ...entry.mask, data: entry.mask.data.slice() } : null,
-    })),
-    byteLength: value.byteLength,
-  };
+  return structuredClone(value);
 }
 
 function gate() { return new AutomationExecutionGate({ fallbackMode: 'test-fifo', lockName: 'geometry-command-test' }); }
@@ -85,6 +78,51 @@ function interceptQuarantine(documentId: string) {
   return () => {
     if (token) useEditorStore.getState().releaseDocumentIsolation(token, () => true);
     useEditorStore.setState({ quarantineDocumentIsolation: original });
+  };
+}
+
+function transitionHarness() {
+  const runtimeA = Object.freeze({ runtime: 'a' });
+  const runtimeB = Object.freeze({ runtime: 'b' });
+  const bridgeA = Object.freeze({ bridge: 'a' });
+  const bridgeB = Object.freeze({ bridge: 'b' });
+  let currentRuntime: object | null = runtimeA;
+  let currentBridge: object | null = bridgeA;
+  let afterRestore: (() => void) | null = null;
+  const resources = new Map<object, AgentDocumentGeometryResourceBundle>([
+    [runtimeA, bundle()],
+    [runtimeB, bundle()],
+  ]);
+  const captures: AgentDocumentGeometryResourceBundle[] = [];
+  const restores: Array<{ runtime: object; bundle: AgentDocumentGeometryResourceBundle }> = [];
+  const adapter: AgentDocumentGeometryRuntimeAdapter<object, object> = {
+    currentRuntime: () => currentRuntime,
+    currentBridge: () => currentBridge,
+    runtimeHealthy: () => true,
+    editSessionIsIdle: () => true,
+    admitWorkingSet: () => true,
+    capture: (runtime) => {
+      const captured = cloneBundle(resources.get(runtime) ?? bundle());
+      captures.push(captured);
+      return captured;
+    },
+    restoreChecked: (runtime, _plan, desired) => {
+      restores.push({ runtime, bundle: desired });
+      resources.set(runtime, cloneBundle(desired));
+      afterRestore?.();
+    },
+  };
+  return {
+    adapter,
+    bridgeB,
+    captures,
+    resource: (runtime: object) => resources.get(runtime)!,
+    restores,
+    runtimeA,
+    runtimeB,
+    setAfterRestore: (callback: (() => void) | null) => { afterRestore = callback; },
+    setBridge: (bridge: object | null) => { currentBridge = bridge; },
+    setRuntime: (runtime: object | null) => { currentRuntime = runtime; },
   };
 }
 
@@ -231,6 +269,98 @@ describe('exact Agent whole-document geometry command', () => {
         useEditorStore.getState().setDocument(null);
       }
     }
+  });
+
+  it('rolls back bytes, model, and History when cancellation arrives after apply', async () => {
+    const document = fixture(); useEditorStore.getState().setDocument(document);
+    const controller = new AbortController();
+    const fake = transitionHarness(); let restores = 0;
+    fake.setAfterRestore(() => { restores += 1; if (restores === 1) controller.abort(); });
+    await expect(executeAgentDocumentGeometryCommand({ operation: 'flip-horizontal' }, {
+      expectedDocument: document,
+      expectedRevision: 7,
+      adapter: fake.adapter,
+      gate: gate(),
+      signal: controller.signal,
+    })).resolves.toEqual({ code: 'aborted' });
+    expect(useEditorStore.getState().document).toBe(document);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    expect(fake.restores).toHaveLength(2);
+    expect(fake.resource(fake.runtimeA)).toEqual(bundle());
+    expect(fake.captures.every((captured) => captured.entries.every((entry) =>
+      (entry.source?.data.every((value) => value === 0) ?? true)
+      && (entry.mask?.data.every((value) => value === 0) ?? true)))).toBe(true);
+    expect(fake.restores.every(({ bundle: retained }) => retained.entries.every((entry) =>
+      (entry.source?.data.every((value) => value === 0) ?? true)
+      && (entry.mask?.data.every((value) => value === 0) ?? true)))).toBe(true);
+  });
+
+  it('quarantines runtime or bridge replacement after apply when rollback ownership drifts', async () => {
+    for (const drift of ['runtime', 'bridge'] as const) {
+      const document = fixture(); useEditorStore.getState().setDocument(document);
+      const fake = transitionHarness(); let restores = 0;
+      fake.setAfterRestore(() => {
+        restores += 1;
+        if (restores !== 1) return;
+        if (drift === 'runtime') fake.setRuntime(fake.runtimeB);
+        else fake.setBridge(fake.bridgeB);
+      });
+      const cleanupQuarantine = interceptQuarantine(document.id);
+      try {
+        await expect(executeAgentDocumentGeometryCommand({ operation: 'flip-horizontal' }, {
+          expectedDocument: document, expectedRevision: 7, adapter: fake.adapter, gate: gate(),
+        })).resolves.toEqual({ code: 'recovery-required' });
+        expect(useEditorStore.getState().document).toBe(document);
+        expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+        expect(useEditorStore.getState().automationIsolationQuarantine).toEqual({
+          documentId: document.id,
+          reason: 'restore-integrity-failed',
+        });
+      } finally {
+        cleanupQuarantine();
+        useEditorStore.getState().setDocument(null);
+      }
+    }
+  });
+
+  it('re-homes published bytes into a replacement runtime before committing', async () => {
+    const document = fixture(); useEditorStore.getState().setDocument(document);
+    const fake = transitionHarness();
+    const outcome = await executeAgentDocumentGeometryCommand({ operation: 'rotate-90-cw' }, {
+      expectedDocument: document,
+      expectedRevision: 7,
+      adapter: fake.adapter,
+      gate: gate(),
+      onCheckedDocumentSuccessor: () => {
+        fake.setRuntime(fake.runtimeB);
+        fake.setBridge(fake.bridgeB);
+      },
+    });
+    expect(outcome).toEqual({ code: 'committed', receipt: { revisionBefore: 7, revisionAfter: 8 } });
+    expect(fake.restores.map(({ runtime }) => runtime)).toEqual([fake.runtimeA, fake.runtimeB]);
+    expect(fake.resource(fake.runtimeB).entries[0]!.source?.width).toBe(2);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+    useEditorStore.getState().clearHistory();
+  });
+
+  it('preserves exact History with a renderer-unavailable committed result', async () => {
+    const document = fixture(); useEditorStore.getState().setDocument(document);
+    const fake = transitionHarness();
+    const outcome = await executeAgentDocumentGeometryCommand({ operation: 'flip-vertical' }, {
+      expectedDocument: document,
+      expectedRevision: 7,
+      adapter: fake.adapter,
+      gate: gate(),
+      onCheckedDocumentSuccessor: () => {
+        fake.setRuntime(null);
+        fake.setBridge(null);
+      },
+    });
+    expect(outcome).toEqual({ code: 'committed-renderer-unavailable', receipt: { revisionBefore: 7, revisionAfter: 8 } });
+    expect(useEditorStore.getState().document?.revision).toBe(8);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+    expect(useEditorStore.getState().automationDocumentIsolationActive).toBe(false);
+    useEditorStore.getState().clearHistory();
   });
 
   it('rolls back a failed postcondition and quarantines an unverifiable rollback', async () => {
