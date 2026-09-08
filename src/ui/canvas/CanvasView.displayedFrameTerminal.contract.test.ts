@@ -95,5 +95,8 @@ describe('CanvasView displayed-frame terminal protocol', () => {
     expect(probe).toContain('if (!import.meta.env.DEV) return undefined;');
     expect(probe).toContain('previewTransientDocument({');
     expect(probe).toContain('awaitDisplayedTransientFrame(detail.ownerToken, detail.leaseToken)');
+    expect(probe).toContain('inspectDisplayedTransientFrame(detail.frame, {');
+    expect(probe).toContain("metrics: ['contrast']");
+    expect(probe).toContain("scope: 'document'");
   });
 });

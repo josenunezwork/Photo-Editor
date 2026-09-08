@@ -1375,23 +1375,21 @@ test('a real WebGL loss can occur inside the compositor render call stack', asyn
   await settleRender(page);
   // The mounted CanvasView keeps this checkpoint path available during restore.
   await page.waitForTimeout(3_100);
-
-  const shown = await page.evaluate(() => new Promise<{ code: string; leaseToken?: string }>((settle) => {
+  const waitForRenderer = () => expect.poll(() => page.evaluate(() => new Promise<boolean>((settle) => {
+    const fallback = window.setTimeout(() => settle(false), 100);
     window.dispatchEvent(new CustomEvent('gimpshop:a180-displayed-frame-test', {
-      detail: { kind: 'show', ownerToken: 'a180-browser', settle },
+      detail: {
+        kind: 'status',
+        ownerToken: 'a180-status',
+        settle: (value: { rendererHealthy: boolean }) => {
+          window.clearTimeout(fallback);
+          settle(value.rendererHealthy);
+        },
+      },
     }));
-  }));
-  expect(shown.code).toBe('shown');
-  expect(shown.leaseToken).toBeTruthy();
-  const leaseToken = shown.leaseToken!;
-  const first = await page.evaluate(({ ownerToken, token }) => new Promise<unknown>((settle) => {
-    window.dispatchEvent(new CustomEvent('gimpshop:a180-displayed-frame-test', {
-      detail: { kind: 'await', ownerToken, leaseToken: token, settle },
-    }));
-  }), { ownerToken: 'a180-browser', token: leaseToken });
-  expect(first).not.toBeNull();
+  })), { timeout: 30_000 }).toBe(true);
 
-  await page.evaluate(async ({ ownerToken }) => {
+  const waiterLeaseToken = await page.evaluate(async () => {
     const { Compositor } = await import('/src/engine/Compositor.ts');
     const original = Compositor.prototype.render;
     const canvas = document.querySelector<HTMLCanvasElement>('#canvas-workspace > canvas');
@@ -1399,18 +1397,25 @@ test('a real WebGL loss can occur inside the compositor render call stack', asyn
     const extension = gl?.getExtension('WEBGL_lose_context');
     if (!canvas || !extension) throw new Error('WEBGL_lose_context is unavailable.');
     const events: string[] = [];
+    let waiterSettlements = 0;
     canvas.addEventListener('webglcontextlost', () => {
-      events.push('context-lost');
+      events.push('waiter:context-lost');
       window.setTimeout(() => extension.restoreContext(), 100);
     }, { once: true });
     Compositor.prototype.render = function loseContextAfterRender(...args) {
+      Compositor.prototype.render = original;
+      window.dispatchEvent(new CustomEvent('gimpshop:a180-displayed-frame-test', {
+        detail: { kind: 'status', ownerToken: 'a180-waiter', settle: (value: { waiters: number }) => {
+          events.push(value.waiters === 1 ? 'waiter:pending-before-render' : 'waiter:missing-before-render');
+        } },
+      }));
       const result = original.apply(this, args);
-      events.push('after-original-render');
+      events.push('waiter:after-original-render');
       extension.loseContext();
-      events.push('after-lose-context-call');
+      events.push('waiter:after-lose-context-call');
       queueMicrotask(() => window.dispatchEvent(new CustomEvent('gimpshop:a180-displayed-frame-test', {
-        detail: { kind: 'status', ownerToken, settle: (value: { proof: boolean; pendingCapture: boolean; waiters: number }) => {
-          events.push(value.proof || value.pendingCapture || value.waiters !== 0 ? 'post-render-protocol-live' : 'post-render-protocol-revoked');
+        detail: { kind: 'status', ownerToken: 'a180-waiter', settle: (value: { proof: boolean; pendingCapture: boolean; waiters: number }) => {
+          events.push(value.proof || value.pendingCapture || value.waiters !== 0 ? 'waiter:post-render-protocol-live' : 'waiter:post-render-protocol-revoked');
         } },
       })));
       return result;
@@ -1419,42 +1424,181 @@ test('a real WebGL loss can occur inside the compositor render call stack', asyn
       configurable: true,
       value: {
         events,
+        get waiterSettlements() { return waiterSettlements; },
         restore() {
           Compositor.prototype.render = original;
           delete (window as Window & { __a180SameStackLoss?: unknown }).__a180SameStackLoss;
         },
       },
     });
-    const editor = await import('/src/state/editorStore.ts');
-    const state = editor.useEditorStore.getState();
-    editor.useEditorStore.setState({ channelView: { ...state.channelView } });
-  }, { ownerToken: 'a180-browser' });
+    const shown = await new Promise<{ code: string; leaseToken?: string }>((settle) => {
+      window.dispatchEvent(new CustomEvent('gimpshop:a180-displayed-frame-test', {
+        detail: { kind: 'show', ownerToken: 'a180-waiter', settle },
+      }));
+    });
+    if (shown.code !== 'shown' || !shown.leaseToken) throw new Error('The waiter preview was not shown.');
+    window.dispatchEvent(new CustomEvent('gimpshop:a180-displayed-frame-test', {
+      detail: { kind: 'await', ownerToken: 'a180-waiter', leaseToken: shown.leaseToken, settle: (value: unknown) => {
+        waiterSettlements += 1;
+        events.push(value === null ? 'waiter:null' : 'waiter:frame');
+      } },
+    }));
+    return shown.leaseToken;
+  });
 
   await expect.poll(() => page.evaluate(() => (
     (window as Window & { __a180SameStackLoss?: { events: string[] } }).__a180SameStackLoss?.events
-  ))).toEqual(expect.arrayContaining(['after-original-render', 'after-lose-context-call', 'post-render-protocol-revoked', 'context-lost']));
-  const stale = await page.evaluate(({ ownerToken, token }) => new Promise<unknown>((settle) => {
+  ))).toEqual(expect.arrayContaining([
+    'waiter:after-original-render',
+    'waiter:after-lose-context-call',
+    'waiter:pending-before-render',
+    'waiter:null',
+    'waiter:post-render-protocol-revoked',
+    'waiter:context-lost',
+  ]));
+  const waiterEvents = await page.evaluate(() => (
+    (window as Window & { __a180SameStackLoss?: { events: string[] } }).__a180SameStackLoss?.events ?? []
+  ));
+  expect(waiterEvents.indexOf('waiter:null')).toBeLessThan(waiterEvents.indexOf('waiter:context-lost'));
+  expect(waiterEvents.indexOf('waiter:post-render-protocol-revoked')).toBeLessThan(
+    waiterEvents.indexOf('waiter:context-lost'),
+  );
+  const waiterOutcome = await page.evaluate(({ token }) => new Promise<unknown>((settle) => {
     window.dispatchEvent(new CustomEvent('gimpshop:a180-displayed-frame-test', {
-      detail: { kind: 'await', ownerToken, leaseToken: token, settle },
+      detail: { kind: 'await', ownerToken: 'a180-waiter', leaseToken: token, settle },
     }));
-  }), { ownerToken: 'a180-browser', token: leaseToken });
-  expect(stale).toBeNull();
-  await expect.poll(async () => (await getStatus(page)).document?.name, { timeout: 30_000 }).toBe('Layered sample project');
+  }), { token: waiterLeaseToken });
+  expect(waiterOutcome).toBeNull();
+  expect(await page.evaluate(() => (
+    (window as Window & { __a180SameStackLoss?: { waiterSettlements: number } }).__a180SameStackLoss?.waiterSettlements
+  ))).toBe(1);
+  await waitForRenderer();
+  const captureLeaseToken = await page.evaluate(async () => {
+    const target = window as Window & { __a180SameStackLoss?: { restore: () => void } };
+    target.__a180SameStackLoss?.restore();
+    const shown = await new Promise<{ code: string; leaseToken?: string }>((settle) => {
+      window.dispatchEvent(new CustomEvent('gimpshop:a180-displayed-frame-test', {
+        detail: { kind: 'show', ownerToken: 'a180-capture', settle },
+      }));
+    });
+    if (shown.code !== 'shown' || !shown.leaseToken) throw new Error('The capture preview was not shown.');
+    const frame = await new Promise<object | null>((settle) => {
+      window.dispatchEvent(new CustomEvent('gimpshop:a180-displayed-frame-test', {
+        detail: { kind: 'await', ownerToken: 'a180-capture', leaseToken: shown.leaseToken, settle },
+      }));
+    });
+    if (!frame) throw new Error('The restored renderer did not mint a displayed-frame proof.');
+
+    const { Compositor } = await import('/src/engine/Compositor.ts');
+    const originalRender = Compositor.prototype.render;
+    const originalCapture = Compositor.prototype.captureCompositeSample;
+    const canvas = document.querySelector<HTMLCanvasElement>('#canvas-workspace > canvas');
+    const gl = canvas?.getContext('webgl2');
+    const extension = gl?.getExtension('WEBGL_lose_context');
+    if (!canvas || !extension) throw new Error('WEBGL_lose_context is unavailable after restoration.');
+    const events: string[] = [];
+    let captureCalls = 0;
+    let captureSettlements = 0;
+    canvas.addEventListener('webglcontextlost', () => {
+      events.push('capture:context-lost');
+      window.setTimeout(() => extension.restoreContext(), 100);
+    }, { once: true });
+    Compositor.prototype.captureCompositeSample = function countCapture(...args) {
+      captureCalls += 1;
+      events.push('capture:readback');
+      return originalCapture.apply(this, args);
+    };
+    Compositor.prototype.render = function loseContextAfterCaptureRepaint(...args) {
+      Compositor.prototype.render = originalRender;
+      window.dispatchEvent(new CustomEvent('gimpshop:a180-displayed-frame-test', {
+        detail: { kind: 'status', ownerToken: 'a180-capture', settle: (value: { proof: boolean; pendingCapture: boolean }) => {
+          events.push(value.proof && value.pendingCapture ? 'capture:pending-proof-before-render' : 'capture:missing-before-render');
+        } },
+      }));
+      const result = originalRender.apply(this, args);
+      events.push('capture:after-original-render');
+      extension.loseContext();
+      events.push('capture:after-lose-context-call');
+      queueMicrotask(() => window.dispatchEvent(new CustomEvent('gimpshop:a180-displayed-frame-test', {
+        detail: { kind: 'status', ownerToken: 'a180-capture', settle: (value: { proof: boolean; pendingCapture: boolean; waiters: number }) => {
+          events.push(value.proof || value.pendingCapture || value.waiters !== 0 ? 'capture:post-render-protocol-live' : 'capture:post-render-protocol-revoked');
+        } },
+      })));
+      return result;
+    };
+    Object.defineProperty(window, '__a180SameStackLoss', {
+      configurable: true,
+      value: {
+        events,
+        get captureCalls() { return captureCalls; },
+        get captureSettlements() { return captureSettlements; },
+        restore() {
+          Compositor.prototype.render = originalRender;
+          Compositor.prototype.captureCompositeSample = originalCapture;
+          delete (window as Window & { __a180SameStackLoss?: unknown }).__a180SameStackLoss;
+        },
+      },
+    });
+    window.dispatchEvent(new CustomEvent('gimpshop:a180-displayed-frame-test', {
+      detail: { kind: 'inspect', ownerToken: 'a180-capture', frame, settle: (value: unknown) => {
+        captureSettlements += 1;
+        events.push(value === null ? 'capture:null' : 'capture:result');
+      } },
+    }));
+    return shown.leaseToken;
+  });
+
+  await expect.poll(() => page.evaluate(() => (
+    (window as Window & { __a180SameStackLoss?: { events: string[] } }).__a180SameStackLoss?.events
+  ))).toEqual(expect.arrayContaining([
+    'capture:after-original-render',
+    'capture:after-lose-context-call',
+    'capture:pending-proof-before-render',
+    'capture:null',
+    'capture:post-render-protocol-revoked',
+    'capture:context-lost',
+  ]));
+  const captureState = await page.evaluate(() => {
+    const harness = (window as Window & { __a180SameStackLoss?: {
+      captureCalls: number;
+      captureSettlements: number;
+      events: string[];
+    } }).__a180SameStackLoss;
+    return harness && {
+      captureCalls: harness.captureCalls,
+      captureSettlements: harness.captureSettlements,
+      events: harness.events,
+    };
+  });
+  expect(captureState?.captureCalls).toBe(0);
+  expect(captureState?.captureSettlements).toBe(1);
+  expect(captureState?.events.indexOf('capture:null')).toBeLessThan(captureState?.events.indexOf('capture:context-lost') ?? -1);
+  const staleCaptureProof = await page.evaluate(({ token }) => new Promise<unknown>((settle) => {
+    window.dispatchEvent(new CustomEvent('gimpshop:a180-displayed-frame-test', {
+      detail: { kind: 'await', ownerToken: 'a180-capture', leaseToken: token, settle },
+    }));
+  }), { token: captureLeaseToken });
+  expect(staleCaptureProof).toBeNull();
+  await waitForRenderer();
+  expect(await page.evaluate(() => (
+    (window as Window & { __a180SameStackLoss?: { captureCalls: number; captureSettlements: number } }).__a180SameStackLoss
+  ))).toMatchObject({ captureCalls: 0, captureSettlements: 1 });
   await page.evaluate(() => {
     const target = window as Window & { __a180SameStackLoss?: { restore: () => void } };
     target.__a180SameStackLoss?.restore();
   });
+
   const restored = await page.evaluate(() => new Promise<{ code: string; leaseToken?: string }>((settle) => {
     window.dispatchEvent(new CustomEvent('gimpshop:a180-displayed-frame-test', {
-      detail: { kind: 'show', ownerToken: 'a180-browser-restored', settle },
+      detail: { kind: 'show', ownerToken: 'a180-restored', settle },
     }));
   }));
   expect(restored.code).toBe('shown');
-  const fresh = await page.evaluate(({ ownerToken, token }) => new Promise<unknown>((settle) => {
+  const fresh = await page.evaluate(({ token }) => new Promise<unknown>((settle) => {
     window.dispatchEvent(new CustomEvent('gimpshop:a180-displayed-frame-test', {
-      detail: { kind: 'await', ownerToken, leaseToken: token, settle },
+      detail: { kind: 'await', ownerToken: 'a180-restored', leaseToken: token, settle },
     }));
-  }), { ownerToken: 'a180-browser-restored', token: restored.leaseToken! });
+  }), { token: restored.leaseToken! });
   expect(fresh).not.toBeNull();
   browserErrors.assertClean();
 });

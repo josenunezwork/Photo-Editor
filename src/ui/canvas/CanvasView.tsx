@@ -5513,10 +5513,11 @@ export function CanvasView() {
     const handler = (event: Event) => {
       if (!(event instanceof CustomEvent)) return;
       const detail = event.detail as {
+        frame?: DisplayedTransientFrameV1;
         kind?: string;
         leaseToken?: string;
         ownerToken?: string;
-        settle?: (value: DisplayedTransientFrameV1 | null | TransientDocumentPreviewActionResult | { proof: boolean; pendingCapture: boolean; waiters: number }) => void;
+        settle?: (value: DisplayedTransientFrameV1 | AgentImageInspectionV1 | null | TransientDocumentPreviewActionResult | { proof: boolean; pendingCapture: boolean; rendererHealthy: boolean; waiters: number }) => void;
       } | null;
       if (!detail || typeof detail.settle !== 'function' || typeof detail.ownerToken !== 'string') return;
       if (detail.kind === 'show') {
@@ -5533,12 +5534,26 @@ export function CanvasView() {
         void awaitDisplayedTransientFrame(detail.ownerToken, detail.leaseToken).then(detail.settle);
         return;
       }
-      if (detail.kind === 'status') detail.settle({ proof: presentedTransientFrameRef.current !== null,
-        pendingCapture: pendingDisplayedFrameCaptureRef.current !== null, waiters: presentedTransientFrameWaitersRef.current.length });
+      if (detail.kind === 'inspect' && detail.frame) {
+        void inspectDisplayedTransientFrame(detail.frame, {
+          metrics: ['contrast'],
+          scope: 'document',
+        }).then(detail.settle);
+        return;
+      }
+      if (detail.kind === 'status') {
+        const compositor = compositorRef.current;
+        detail.settle({
+          proof: presentedTransientFrameRef.current !== null,
+          pendingCapture: pendingDisplayedFrameCaptureRef.current !== null,
+          rendererHealthy: Boolean(compositor && !renderHaltedRef.current && !compositor.isContextLost()),
+          waiters: presentedTransientFrameWaitersRef.current.length,
+        });
+      }
     };
     window.addEventListener(eventName, handler);
     return () => window.removeEventListener(eventName, handler);
-  }, [awaitDisplayedTransientFrame, previewTransientDocument]);
+  }, [awaitDisplayedTransientFrame, inspectDisplayedTransientFrame, previewTransientDocument]);
 
   // ADR 0031: the CIEDE2000 sampler is constructor-injected and dynamically
   // imported so the perceptual math stays out of this precached chunk — and
