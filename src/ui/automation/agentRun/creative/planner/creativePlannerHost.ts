@@ -1,5 +1,5 @@
-import { createCreativePlannerCoordinatorV1 } from '@/automationRuntime/creativePlannerCoordinator';
 import type { CreativeCandidateProposalV1, CreativeCritiqueReplyV1, CreativeCritiqueRequestV1, CreativeCritiqueResultV1, CreativePlanningRequestV1, CreativePlanningResultV1 } from '@/lib/automation/agent/creative/creativeSessionTypes';
+import { requestCreativePlannerCandidatesV1, requestCreativePlannerCritiqueV1 } from '@/lib/automation/agent/creativePlanner/creativePlannerProviderAdapter';
 import { approveCreativeBrowserProviderReviewV1, prepareCreativeBrowserProviderReviewV1, revokeCreativeBrowserProviderAdmissionV1, type CreativeBrowserProviderCaptureV1, type CreativeBrowserProviderReviewV1 } from '@/lib/automation/provider/creativeBrowserProviderAdmission';
 import { createCreativeBrowserProviderPortV1 } from '@/lib/automation/provider/creativeBrowserProviderTurn';
 
@@ -82,11 +82,11 @@ export function createCreativePlannerHostV1(options: CreativePlannerHostOptionsV
     signal.addEventListener('abort', abort, { once: true });
     if (signal.aborted) abort();
     const isCurrent = () => epoch === generation && !local.signal.aborted && safelyCurrent(prepared.isCurrent);
-    const coordinator = createCreativePlannerCoordinatorV1(createCreativeBrowserProviderPortV1({ admission }), isCurrent);
+    const port = createCreativeBrowserProviderPortV1({ admission });
     try {
       const request = presentation.review.request;
       if (request.version === 'creative-planning-request-v1') {
-        const result = await coordinator.plan(request, local.signal);
+        const result = await requestCreativePlannerCandidatesV1(request, port, isCurrent, local.signal);
         if (result.code !== 'proposed') return result;
         const retainedIsCurrent = () => safelyCurrent(() => options.retainedProposalIsCurrent(request));
         if (!isCurrent() || !retainedIsCurrent() || !await options.onProposal(request, result.proposal)
@@ -94,7 +94,7 @@ export function createCreativePlannerHostV1(options: CreativePlannerHostOptionsV
         retained = { request, proposal: result.proposal, isCurrent: retainedIsCurrent };
         return result;
       }
-      const result = await coordinator.review(request, local.signal);
+      const result = await requestCreativePlannerCritiqueV1(request, port, isCurrent, local.signal);
       if (result.code === 'reviewed') {
         if (!isCurrent()) return { code: 'refused', reason: 'stale-request' };
         options.onCritique?.(request, result.reply);
@@ -102,7 +102,7 @@ export function createCreativePlannerHostV1(options: CreativePlannerHostOptionsV
       return result;
     } catch { return { code: 'refused', reason: local.signal.aborted ? 'cancelled' : 'provider-unavailable' }; }
     finally {
-      coordinator.stop(); signal.removeEventListener('abort', abort);
+      signal.removeEventListener('abort', abort);
       revokeCreativeBrowserProviderAdmissionV1(admission);
       if (activeAdmission === admission) activeAdmission = null;
       if (controller === local) controller = null;

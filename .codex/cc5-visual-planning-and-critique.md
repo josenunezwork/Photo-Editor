@@ -11,12 +11,12 @@ Status: Typed visual planning and separately reviewed comparative critique are i
 CC5's owned source packets are implemented against CC1 schema/parser commits `787c869f`, `fee68434`, `fd0dc198`, `f5ef372b`, `486c9191`, `c1e9d7f3` and accepted ADR 0077 plus comparative-review addendum. No existing transport/policy/workspace or executor files were edited. The new modules remain unmounted; this is source/API readiness, not delivered visual-planning or demonstrated model quality.
 
 - Fixed prompt exports: `CREATIVE_PLANNER_INSTRUCTIONS_V1`, `CREATIVE_PLANNER_CRITIQUE_INSTRUCTIONS_V1` from `creativePlanner/creativePlannerPrompt.ts`. The first returns only candidate grammar; inability is absence of a candidate reply tool, not an undeclared refusal field. Review is a separate explicit turn.
-- `createCreativePlannerCoordinatorV1(ports, isCurrent)` returns `plan(request, signal)`, `review(request, signal)`, `stop()`. Ports are CC1's `CreativePlanningPortV1 & CreativeCritiquePortV1`; the CC9 facade unwraps canonical successful replies and throws closed transport failures. `isCurrent` must witness the live source, request, candidate/reference/region, and exact image admission. The coordinator retires superseded work and returns canonical inert results; it has no renderer/executor callbacks.
+- `createCreativePlannerHostV1` owns the request generation, controller, provider admission, and identity-safe cleanup. It directly calls the provider adapter using its host-local signal and currentness witness. Ports are CC1's `CreativePlanningPortV1 & CreativeCritiquePortV1`; the CC9 facade unwraps canonical successful replies and throws closed transport failures. Currentness must witness the live source, request, candidate/reference/region, and exact image admission. The host retires superseded work and returns canonical inert results; it has no renderer/executor callbacks.
 - Adapter snapshots through CC1's strict request parsers, rejects mutation of the input envelope after dispatch, and checks the live predicate before and after its one request. Cancellation settles even if the provider ignores the signal; it adds no retry. Initial requests require capacity/catalog for two structurally different template choices and exactly one current image. Correction requires the selected candidate plus at most its explicitly admitted reference. Comparative review accepts exactly one reference and one candidate image; nothing captures additional images.
 - `admitCreativePlannerCandidatesV1` uses CC1's parser/ranges. Two same-template strengths are insufficient for the initial two-strategy promise. Different template IDs prove only structural alternatives, never rendered distinctness. CC4/CC9 own numerical mapping, actual rendering, preservation and selection.
 - `evaluateCreativePlannerCritiqueV1(request, reply, before, after, diff, isCurrent)` is asynchronous and loads the existing numerical evaluator with a literal dynamic import. The live predicate must cover the supplied measurement captures as well as candidate admission. It projects measurements and advisory judgments separately, marks absent evidence unverifiable, and retires both channels when stale. It returns no action or acceptance handle.
 
-Owned commits: preparation `319eeb82`; prompts `9f88871a`, `10fca0ab`; adapter/admission `4206c195`; coordinator `d8c82d4b`; critique `0181b403`, followed by the lazy-evaluator handoff amendment. Imported dependencies must not be replayed twice during root integration.
+Owned commits: preparation `319eeb82`; prompts `9f88871a`, `10fca0ab`; adapter/admission `4206c195`; host ownership consolidation; critique `0181b403`, followed by the lazy-evaluator handoff amendment. Imported dependencies must not be replayed twice during root integration.
 
 Packet evidence: 28 targeted tests across 5 files; targeted ESLint and typecheck clean before the final async evaluator amendment, repeated for that amendment. The network-free CLI reports `replay-only`, 0 recorded/successful cases out of 12, and `liveQualityVerified: false`. No pixels or credentials were read or sent for benchmark evaluation. No full suite or browser/server run was launched.
 
@@ -45,7 +45,7 @@ Goal: on one photo, offer **two meaningfully different interpretations of the ac
 
 ## Suggested design — deviate with evidence
 
-The new `creativePlanner` coordinator consumes an injected CC9 provider port and CC1 session events. It requests two interpretations with different visual strategies, not different adjectives; parses them against CC4; asks the existing preview owner to render; and returns candidate handles to the shared session. Example: “Make the room feel intimate without losing the food” can prioritize peripheral tonal restraint or warmer light with restrained saturation. Unsupported region-specific work is refused or reduced only after a clear user choice, never approximated with a whole-image effect.
+The `creativePlanner` host consumes an injected CC9 provider port and CC1 session events. It requests two interpretations with different visual strategies, not different adjectives; parses them against CC4; asks the existing preview owner to render; and returns candidate handles to the shared session. Example: “Make the room feel intimate without losing the food” can prioritize peripheral tonal restraint or warmer light with restrained saturation. Unsupported region-specific work is refused or reduced only after a clear user choice, never approximated with a whole-image effect.
 
 The correction “Keep that atmosphere, but the plate is too orange” must preserve the chosen direction and protected properties. Success requires a supported bounded revision that reduces the reported problem without changing pinned properties; otherwise explain the missing instrument. Do not overpromise this example before CC4 capability admission.
 
@@ -63,9 +63,9 @@ Each worker uses its own worktree; it is not alone and must preserve sibling cha
 
 Consumes the injected CC9 port; constructs only the approved request grammar. Proves exact image projection and zero dispatch before admission.
 
-**B — candidate consumption/coordinator, parallel with A:**
-- `src/automationRuntime/creativePlannerCoordinator.ts`
-- `src/automationRuntime/creativePlannerCoordinator.test.ts`
+**B — candidate consumption/host ownership, parallel with A:**
+- `src/ui/automation/agentRun/creative/planner/creativePlannerHost.ts`
+- `src/ui/automation/agentRun/creative/planner/creativePlannerHost.test.ts`
 - `src/lib/automation/agent/creativePlanner/creativePlannerCandidateAdmission.ts`
 - `src/lib/automation/agent/creativePlanner/creativePlannerCandidateAdmission.test.ts`
 
@@ -87,7 +87,7 @@ Use declared existing licensed fixtures or newly approved synthetic fixtures. Or
 Run baseline before edits and keep command/commit/time/log evidence. Investigate baseline failures per `verify-baseline.md`; never weaken a guard. Focused commands after implementation:
 
 ```sh
-npx vitest run src/lib/automation/agent/creativePlanner src/automationRuntime/creativePlannerCoordinator.test.ts --no-file-parallelism
+npx vitest run src/lib/automation/agent/creativePlanner src/ui/automation/agentRun/creative/planner/creativePlannerHost.test.ts --no-file-parallelism
 npx vitest run src/lib/automation/provider/agentBrowserProviderTurn.test.ts src/lib/automation/provider/hostedAgentTransport.test.ts src/lib/automation/agent/agentProviderTurn.test.ts --no-file-parallelism
 npm run test:e2e:agent-run -- tests/e2e/cc5-visual-correction.agent-run.browser.spec.ts --project=chromium-agent-run
 npx vite-node scripts/cc5-creative-planner-eval.ts -- --replay tests/fixtures/creative-planner/cc5-cases.json

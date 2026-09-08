@@ -57,6 +57,24 @@ describe('admitted creative provider adapter', () => {
     resolve(proposal);
     expect(requestCandidates).toHaveBeenCalledTimes(1);
   });
+  it('settles critique cancellation even when an injected provider ignores it', async () => {
+    const controller = new AbortController();
+    let resolve!: (value: unknown) => void;
+    const requestCritique = vi.fn(() => new Promise((done) => { resolve = done; }));
+    const pending = requestCreativePlannerCritiqueV1(critique(), { requestCritique }, () => true, controller.signal);
+    controller.abort();
+    expect(await pending).toEqual({ code: 'refused', reason: 'cancelled' });
+    resolve(judgment);
+    expect(requestCritique).toHaveBeenCalledTimes(1);
+  });
+  it('never dispatches either request kind for an already-aborted caller', async () => {
+    const controller = new AbortController(), requestCandidates = vi.fn(), requestCritique = vi.fn();
+    controller.abort();
+    expect(await requestCreativePlannerCandidatesV1(plan(), { requestCandidates }, () => true, controller.signal)).toEqual({ code: 'refused', reason: 'cancelled' });
+    expect(await requestCreativePlannerCritiqueV1(critique(), { requestCritique }, () => true, controller.signal)).toEqual({ code: 'refused', reason: 'cancelled' });
+    expect(requestCandidates).not.toHaveBeenCalled();
+    expect(requestCritique).not.toHaveBeenCalled();
+  });
   it('never retries a failed provider call', async () => {
     const requestCandidates = vi.fn(async () => { throw new Error('provider unavailable'); });
     expect(await requestCreativePlannerCandidatesV1(plan(), { requestCandidates }, () => true, signal())).toEqual({ code: 'refused', reason: 'provider-unavailable' });

@@ -27,15 +27,18 @@ async function fixture() {
   const providerGrant = mintAgentBrowserProviderGrantV1({ descriptor, trustedHumanReviewToken: token });
   if (!providerGrant) throw new Error('fixture grant failed');
   const reviewRequest: CreativeCritiqueRequestV1 = { version: 'creative-critique-request-v1', requestId: 'review-1', sessionId: request.sessionId, source: SOURCE, referenceCandidateId: 'ref-1', candidateId: 'candidate-1', intentRevision: 1, sequence: 2, admissionDigest: 'review-admission', clauses: [{ clauseId: 'natural', text: 'Keep colors natural' }], images: [{ partId: 'before', role: 'reference', candidateId: 'ref-1', digest, width: 2, height: 1 }, { partId: 'after', role: 'candidate', candidateId: 'candidate-1', digest, width: 2, height: 1 }] };
-  let live = true, captureCurrent = true;
-  const common = { provider: 'openai' as const, runId: 'run-1', providerGrant, isCurrent: () => live && captureCurrent };
+  let live = true, captureCurrent = true, throwCurrent = false;
+  const common = { provider: 'openai' as const, runId: 'run-1', providerGrant, isCurrent: () => {
+    if (throwCurrent) throw new Error('currentness failed');
+    return live && captureCurrent;
+  } };
   const onProposal = vi.fn(async () => true), onSelectCandidate = vi.fn(async () => true), onCritique = vi.fn();
   const host = createCreativePlannerHostV1({
     prepareDirections: async () => ({ ...common, request, captures }),
     prepareCritique: async () => ({ ...common, request: reviewRequest, captures: reviewRequest.images.map((part) => ({ partId: part.partId, candidateId: part.candidateId, source: SOURCE, dataUrl })) }),
     onProposal, onSelectCandidate, onCritique, retainedProposalIsCurrent: () => live,
   });
-  return { host, request, dataUrl, onProposal, onSelectCandidate, onCritique, invalidate: () => { live = false; }, changeAuditionFrame: () => { captureCurrent = false; } };
+  return { host, request, dataUrl, onProposal, onSelectCandidate, onCritique, invalidate: () => { live = false; }, changeAuditionFrame: () => { captureCurrent = false; }, throwCurrent: () => { throwCurrent = true; } };
 }
 beforeEach(() => { seams.available = true; seams.key.mockReset().mockResolvedValue('test-only-creative-fixture-key'); });
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
@@ -106,5 +109,81 @@ describe('planner presentation host through the real admitted browser runner', (
     f.host.cancel();
     expect(await f.host.send(review, signal())).toEqual({ code: 'refused', reason: 'invalid-request' });
     expect(fetcher).not.toHaveBeenCalled(); f.host.dispose();
+  });
+  it('refuses a throwing currentness callback without dispatching', async () => {
+    const fetcher = vi.fn<typeof fetch>(); vi.stubGlobal('fetch', fetcher);
+    const f = await fixture(), review = await f.host.prepareDirections(signal());
+    if (!review) throw new Error('fixture review missing');
+    f.throwCurrent();
+    expect(await f.host.send(review, signal())).toEqual({ code: 'refused', reason: 'stale-request' });
+    expect(fetcher).not.toHaveBeenCalled();
+    f.host.dispose();
+  });
+  it.each([
+    ['cancellation', (host: Awaited<ReturnType<typeof fixture>>['host']) => host.cancel()],
+    ['disposal', (host: Awaited<ReturnType<typeof fixture>>['host']) => host.dispose()],
+  ])('does not retain a proposal when %s happens during its reentrant callback', async (_name, interrupt) => {
+    const fetcher = vi.fn<typeof fetch>(async () => response(proposal)); vi.stubGlobal('fetch', fetcher);
+    const f = await fixture(), review = await f.host.prepareDirections(signal());
+    if (!review) throw new Error('fixture review missing');
+    let resolve!: (value: boolean) => void;
+    f.onProposal.mockImplementation(() => new Promise((done) => { resolve = done; }));
+    const pending = f.host.send(review, signal());
+    await vi.waitFor(() => expect(f.onProposal).toHaveBeenCalledOnce());
+    interrupt(f.host);
+    resolve(true);
+    expect(await pending).toEqual({ code: 'refused', reason: 'stale-request' });
+    expect(await f.host.select('plan-1', 0, signal())).toBe(false);
+    f.host.dispose();
+  });
+  it('keeps a reentrant successor admission active after the first proposal becomes stale', async () => {
+    let secondResolve!: (value: Response) => void;
+    const fetcher = vi.fn<typeof fetch>()
+      .mockImplementationOnce(async () => response(proposal))
+      .mockImplementationOnce(() => new Promise((done) => { secondResolve = done; }));
+    vi.stubGlobal('fetch', fetcher);
+    const f = await fixture(), firstReview = await f.host.prepareDirections(signal());
+    if (!firstReview) throw new Error('fixture review missing');
+    let successor: Promise<unknown> | null = null;
+    f.onProposal.mockImplementationOnce(async () => {
+      const next = await f.host.prepareDirections(signal());
+      if (!next) return false;
+      successor = f.host.send(next, signal());
+      await vi.waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2));
+      return true;
+    });
+    expect(await f.host.send(firstReview, signal())).toEqual({ code: 'refused', reason: 'stale-request' });
+    expect(successor).not.toBeNull();
+    secondResolve(response(proposal));
+    expect(await successor).toEqual({ code: 'proposed', proposal });
+    expect(await f.host.select('plan-1', 0, signal())).toBe(true);
+    f.host.dispose();
+  });
+  it('removes the caller abort listener after cancellation settles an ignored provider', async () => {
+    let resolve!: (value: Response) => void;
+    const fetcher = vi.fn<typeof fetch>(() => new Promise((done) => { resolve = done; })); vi.stubGlobal('fetch', fetcher);
+    const f = await fixture(), review = await f.host.prepareDirections(signal()), caller = new AbortController();
+    if (!review) throw new Error('fixture review missing');
+    const remove = vi.spyOn(caller.signal, 'removeEventListener');
+    const pending = f.host.send(review, caller.signal);
+    await vi.waitFor(() => expect(fetcher).toHaveBeenCalledOnce());
+    caller.abort();
+    expect(await pending).toEqual({ code: 'refused', reason: 'cancelled' });
+    expect(remove).toHaveBeenCalledWith('abort', expect.any(Function));
+    resolve(response(proposal));
+    f.host.dispose();
+  });
+  it('settles an ignored provider during an explicit critique cancellation', async () => {
+    let resolve!: (value: Response) => void;
+    const fetcher = vi.fn<typeof fetch>(() => new Promise((done) => { resolve = done; })); vi.stubGlobal('fetch', fetcher);
+    const f = await fixture(), review = await f.host.prepareCritique(signal()), caller = new AbortController();
+    if (!review) throw new Error('fixture critique missing');
+    const pending = f.host.send(review, caller.signal);
+    await vi.waitFor(() => expect(fetcher).toHaveBeenCalledOnce());
+    caller.abort();
+    expect(await pending).toEqual({ code: 'refused', reason: 'cancelled' });
+    expect(f.onCritique).not.toHaveBeenCalled();
+    resolve(response(reply, 'creative_critique_reply'));
+    f.host.dispose();
   });
 });
