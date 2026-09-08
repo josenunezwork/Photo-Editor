@@ -658,11 +658,12 @@ describe('Creative Studio Canvas publication', () => {
    *
    * Known boundary, stated rather than papered over: calls reached through a
    * value whose type this scan does not resolve (`useDocumentTabsStore.setState`,
-   * `Map`/`Object`/`Array` builtins) are outside its reach. A reached
-   * `globalThis.*` call fails closed, and both direct and qualified Promise
-   * calls are treated as suspension. The two injected boundaries that carry
-   * real work — the compositor and the editor store — are covered by the
-   * declared-member check.
+   * `Map`/`Object`/`Array` builtins) are outside its reach. Any reached call or
+   * construction rooted at `globalThis`, `window`, or `self` fails closed unless
+   * it is a Promise reference, which is always treated as suspension. This also
+   * includes static and dynamic computed members. The two injected boundaries
+   * that carry real work — the compositor and the editor store — are covered by
+   * the declared-member check.
   */
   it('keeps the whole first-mutation callee closure synchronous, and out of automation authority surfaces', async () => {
     const inspectClosure = async (sourceOverrides: ReadonlyMap<string, string> = new Map()) => {
@@ -751,10 +752,25 @@ describe('Creative Studio Canvas publication', () => {
       }
       if (ts.canHaveModifiers(fn) && (ts.getModifiers(fn) ?? []).some((modifier) => modifier.kind === ts.SyntaxKind.AsyncKeyword)) asynchronous.push(`async ${key}`);
       if (/\bawait\b|\.then\s*\(|new\s+Promise\b/u.test(fn.getText())) asynchronous.push(`suspends in ${key}`);
+      const isGlobalAlias = (expression: TS.Expression): boolean => ts.isIdentifier(expression)
+        && (expression.text === 'globalThis' || expression.text === 'window' || expression.text === 'self');
+      const globalMember = (expression: TS.Expression): string | null => {
+        if (ts.isPropertyAccessExpression(expression) && isGlobalAlias(expression.expression)) return expression.name.text;
+        if (ts.isElementAccessExpression(expression) && isGlobalAlias(expression.expression)) {
+          return expression.argumentExpression && ts.isStringLiteral(expression.argumentExpression)
+            ? expression.argumentExpression.text
+            : null;
+        }
+        return null;
+      };
+      const isRootedAtGlobalAlias = (expression: TS.Expression): boolean => isGlobalAlias(expression)
+        || ((ts.isPropertyAccessExpression(expression) || ts.isElementAccessExpression(expression))
+          && isRootedAtGlobalAlias(expression.expression));
       const visit = (node: TS.Node): void => {
-        if (ts.isNewExpression(node) && ts.isPropertyAccessExpression(node.expression)
-          && ts.isIdentifier(node.expression.expression) && node.expression.expression.text === 'globalThis'
-          && node.expression.name.text === 'Promise') asynchronous.push(`constructs globalThis.Promise in ${key}`);
+        if (ts.isNewExpression(node) && isRootedAtGlobalAlias(node.expression)) {
+          if (globalMember(node.expression) === 'Promise') asynchronous.push(`constructs ${node.expression.getText()} in ${key}`);
+          else unresolved.push(`qualified ${node.expression.getText()} in ${key}`);
+        }
         if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)) {
           const callee = node.expression.text;
           if (local.has(callee)) {
@@ -773,11 +789,14 @@ describe('Creative Studio Canvas publication', () => {
         } else if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)) {
           const receiver = node.expression.expression;
           const qualified = node.expression.getText();
-          const isPromise = (ts.isIdentifier(receiver) && receiver.text === 'Promise')
-            || (ts.isPropertyAccessExpression(receiver) && ts.isIdentifier(receiver.expression)
-              && receiver.expression.text === 'globalThis' && receiver.name.text === 'Promise');
+          const isPromise = (ts.isIdentifier(receiver) && receiver.text === 'Promise') || globalMember(receiver) === 'Promise';
           if (isPromise) asynchronous.push(`uses ${qualified} in ${key}`);
-          else if (ts.isIdentifier(receiver) && receiver.text === 'globalThis') unresolved.push(`qualified ${qualified} in ${key}`);
+          else if (isRootedAtGlobalAlias(receiver)) unresolved.push(`qualified ${qualified} in ${key}`);
+        } else if (ts.isCallExpression(node) && ts.isElementAccessExpression(node.expression)
+          && isRootedAtGlobalAlias(node.expression.expression)) {
+          const qualified = node.expression.getText();
+          if (globalMember(node.expression) === 'Promise') asynchronous.push(`uses ${qualified} in ${key}`);
+          else unresolved.push(`qualified ${qualified} in ${key}`);
         }
         ts.forEachChild(node, visit);
       };
@@ -896,6 +915,26 @@ describe('Creative Studio Canvas publication', () => {
     const promiseMutation = new Map([[resolve(import.meta.dirname, 'creativeStudioCanvasPublication.ts'), publicationSource.replace(promiseNeedle, '  globalThis.Promise.resolve();\n  for (const [key, value] of snapshot) target.set(key, value);')]]);
     const promiseResult = await inspectClosure(promiseMutation);
     expect(promiseResult.asynchronous).toContain('uses globalThis.Promise.resolve in src/ui/canvas/creativeStudio/creativeStudioCanvasPublication.ts#restoreMap');
+
+    const windowMicrotaskMutation = new Map([[resolve(import.meta.dirname, 'creativeStudioCanvasPublication.ts'), publicationSource.replace(microtaskNeedle, '  window.queueMicrotask(() => {});\n  target.clear();')]]);
+    const windowMicrotaskResult = await inspectClosure(windowMicrotaskMutation);
+    expect(windowMicrotaskResult.unresolved).toContain('qualified window.queueMicrotask in src/ui/canvas/creativeStudio/creativeStudioCanvasPublication.ts#restoreMap');
+
+    const selfTimerMutation = new Map([[resolve(import.meta.dirname, 'creativeStudioCanvasPublication.ts'), publicationSource.replace(microtaskNeedle, '  self.setTimeout(() => {}, 0);\n  target.clear();')]]);
+    const selfTimerResult = await inspectClosure(selfTimerMutation);
+    expect(selfTimerResult.unresolved).toContain('qualified self.setTimeout in src/ui/canvas/creativeStudio/creativeStudioCanvasPublication.ts#restoreMap');
+
+    const windowPromiseMutation = new Map([[resolve(import.meta.dirname, 'creativeStudioCanvasPublication.ts'), publicationSource.replace(promiseNeedle, '  window.Promise.resolve();\n  for (const [key, value] of snapshot) target.set(key, value);')]]);
+    const windowPromiseResult = await inspectClosure(windowPromiseMutation);
+    expect(windowPromiseResult.asynchronous).toContain('uses window.Promise.resolve in src/ui/canvas/creativeStudio/creativeStudioCanvasPublication.ts#restoreMap');
+
+    const staticComputedMutation = new Map([[resolve(import.meta.dirname, 'creativeStudioCanvasPublication.ts'), publicationSource.replace(microtaskNeedle, "  globalThis['queueMicrotask'](() => {});\n  target.clear();")]]);
+    const staticComputedResult = await inspectClosure(staticComputedMutation);
+    expect(staticComputedResult.unresolved).toContain("qualified globalThis['queueMicrotask'] in src/ui/canvas/creativeStudio/creativeStudioCanvasPublication.ts#restoreMap");
+
+    const dynamicComputedMutation = new Map([[resolve(import.meta.dirname, 'creativeStudioCanvasPublication.ts'), publicationSource.replace(microtaskNeedle, '  globalThis[schedulerName](() => {});\n  target.clear();')]]);
+    const dynamicComputedResult = await inspectClosure(dynamicComputedMutation);
+    expect(dynamicComputedResult.unresolved).toContain('qualified globalThis[schedulerName] in src/ui/canvas/creativeStudio/creativeStudioCanvasPublication.ts#restoreMap');
   });
 
   it('accepts a tab subscriber throw only when the exact final state was already published', async () => {
