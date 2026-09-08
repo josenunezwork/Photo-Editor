@@ -1893,6 +1893,7 @@ for (const geometryOperation of ['flip-horizontal', 'flip-vertical', 'rotate-90-
     )));
     if (geometryOperation.startsWith('rotate')) {
       expect([after.documentWidth, after.documentHeight]).toEqual([before.documentHeight, before.documentWidth]);
+      expect([after.sourceWidth, after.sourceHeight]).toEqual([before.sourceHeight, before.sourceWidth]);
       expect(after.masks.map(({ width, height }) => [width, height])).toEqual(before.masks.map(({ width, height }) => [height, width]));
     }
 
