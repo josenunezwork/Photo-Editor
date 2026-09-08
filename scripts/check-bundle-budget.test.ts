@@ -698,12 +698,20 @@ describe('classifyBundleArtifactMode', () => {
     }
   });
 
-  it('fails closed for missing, contradictory, or ambiguous markers', () => {
+  it('fails closed for missing, duplicate, contradictory, or ambiguous markers', () => {
     expect(() => classifyBundleArtifactMode('<head></head>')).toThrow('exactly one');
     expect(() => classifyBundleArtifactMode(indexHtml('hosted', false))).toThrow('exactly one');
+    expect(() => classifyBundleArtifactMode(indexHtml('standalone', true))).toThrow('exactly one');
     expect(() => classifyBundleArtifactMode(
       `${indexHtml('standalone')}<meta http-equiv="Content-Security-Policy" content="${buildCspMetaValue('agentic')}" />`,
     )).toThrow('exactly one');
+    for (const additionalMode of ['standalone', 'agentic'] as const) {
+      expect(() => classifyBundleArtifactMode(
+        `${indexHtml('hosted')}<meta http-equiv="Content-Security-Policy" content="${buildCspMetaValue(additionalMode)}" />`,
+      )).toThrow('exactly one');
+    }
+    expect(() => classifyBundleArtifactMode(`${indexHtml('standalone')}${indexHtml('standalone')}`)).toThrow('exactly one');
+    expect(() => classifyBundleArtifactMode(`${indexHtml('hosted')}<meta name="gimpshop-hosted-build" content="true">`)).toThrow('exactly one');
   });
 
   it('reports hosted install precache as not applicable', () => {

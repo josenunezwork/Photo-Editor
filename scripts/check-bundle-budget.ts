@@ -1744,11 +1744,13 @@ export function evaluateBundleBudget(
  */
 export function classifyBundleArtifactMode(indexHtml: string): CspBuildMode {
   const hostedMarker = '<meta name="gimpshop-hosted-build" content="true">';
-  const modes = (['standalone', 'hosted', 'agentic'] as const).filter((mode) => {
+  const modes = (['standalone', 'hosted', 'agentic'] as const).flatMap((mode) => {
     const cspMarker = `<meta http-equiv="Content-Security-Policy" content="${buildCspMetaValue(mode)}" />`;
-    return indexHtml.includes(cspMarker) && (mode === 'hosted' ? indexHtml.includes(hostedMarker) : !indexHtml.includes(hostedMarker));
+    const count = indexHtml.split(cspMarker).length - 1;
+    return Array.from({ length: count }, () => mode);
   });
-  if (modes.length !== 1) {
+  const hostedMarkerCount = indexHtml.split(hostedMarker).length - 1;
+  if (modes.length !== 1 || (modes[0] === 'hosted' ? hostedMarkerCount !== 1 : hostedMarkerCount !== 0)) {
     throw new Error(
       'Could not classify dist/index.html as exactly one standalone, hosted, or agentic artifact from its CSP and hosted-build markers.',
     );
