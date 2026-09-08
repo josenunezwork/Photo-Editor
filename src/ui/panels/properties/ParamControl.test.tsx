@@ -133,6 +133,37 @@ describe('property slider native history gestures', () => {
     act(() => useEditorStore.getState().undo()); expect(control.value()).toBe(0.3);
     act(() => useEditorStore.getState().undo()); expect(control.value()).toBe(0.25);
   });
+  it('clears pointer ownership after a no-move thumb press before an endpoint no-op', () => {
+    const control = fixture();
+    const slider = control.slider();
+    slider.focus();
+    fireEvent.keyDown(slider, { key: 'End' }); fireEvent.keyUp(slider, { key: 'End' });
+    expect(control.value()).toBe(8);
+    useEditorStore.getState().clearHistory();
+    control.begin.mockClear(); control.commit.mockClear();
+    let captured = false;
+    Object.defineProperties(slider, {
+      setPointerCapture: { value: () => { captured = true; } },
+      hasPointerCapture: { value: () => captured },
+      releasePointerCapture: { value: () => { captured = false; } },
+    });
+
+    fireEvent.pointerDown(slider, { pointerId: 1, button: 0 });
+    fireEvent.pointerUp(slider, { pointerId: 1 });
+    fireEvent.lostPointerCapture(slider, { pointerId: 1 });
+    expect(historySize()).toBe(0); expect(useEditorStore.getState().effectDraft).toBeNull();
+
+    fireEvent.keyDown(slider, { key: 'ArrowRight' }); fireEvent.keyUp(slider, { key: 'ArrowRight' });
+    expect(historySize()).toBe(0); expect(control.begin).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().effectDraft).toBeNull();
+
+    fireEvent.keyDown(slider, { key: 'ArrowLeft' });
+    expect(control.value()).toBe(7.95); expect(useEditorStore.getState().effectDraft).not.toBeNull();
+    fireEvent.keyUp(slider, { key: 'ArrowLeft' });
+    expect(historySize()).toBe(1); expect(control.commit).toHaveBeenCalledOnce();
+    expect(useEditorStore.getState().effectDraft).toBeNull();
+    act(() => useEditorStore.getState().undo()); expect(control.value()).toBe(8);
+  });
   it('leaves the adjacent numeric field on its discrete command path without a stray draft', async () => {
     const control = fixture(); const user = userEvent.setup();
     const input = screen.getByRole('spinbutton'); await user.click(input);

@@ -10,6 +10,12 @@ interface LevelsProbe {
   lowInput: number;
 }
 
+interface ExposureProbe {
+  draft: boolean;
+  exposure: number;
+  history: number;
+}
+
 async function installLevelsFixture(page: Page): Promise<void> {
   await openFreshEditor(page);
   await page.evaluate(async () => {
@@ -38,6 +44,37 @@ async function installLevelsFixture(page: Page): Promise<void> {
   await settleRender(page);
 }
 
+async function installExposureFixture(page: Page): Promise<void> {
+  await openFreshEditor(page);
+  await page.evaluate(async () => {
+    const editor = await import('/src/state/editorStore.ts');
+    const api = (window as Window & {
+      gimpshopAutomation?: {
+        createBlankDocument: (payload: { height: number; name: string; width: number }) => Promise<unknown>;
+      };
+    }).gimpshopAutomation;
+    if (!api) throw new Error('The automation bridge is not ready for the Exposure slider fixture.');
+
+    await api.createBlankDocument({ height: 80, name: 'Exposure slider browser proof', width: 120 });
+    const state = editor.useEditorStore.getState();
+    state.addEffectToActiveLayer('exposure');
+    const document = editor.useEditorStore.getState().document;
+    const layer = document?.layers.find((entry) => entry.id === document.activeLayerId);
+    const node = layer?.effects[0];
+    if (!layer || !node) throw new Error('The Exposure fixture did not create an adjustment node.');
+    editor.useEditorStore.getState().setEffectParam(layer.id, node.id, 'exposure', 8);
+    editor.useEditorStore.getState().selectEffect(node.id);
+    editor.useEditorStore.getState().setExperienceMode('pro');
+    editor.useEditorStore.getState().setHubOpen(false);
+    editor.useEditorStore.getState().clearHistory();
+  });
+
+  await expect(page.locator('html')).toHaveAttribute('data-experience', 'pro');
+  await expect(page.locator('.app-chrome')).toHaveAttribute('data-hub-open', 'false');
+  await expect(page.getByRole('slider', { exact: true, name: 'Exposure' })).toBeVisible();
+  await settleRender(page);
+}
+
 function levelsProbe(page: Page): Promise<LevelsProbe> {
   return page.evaluate(async () => {
     const editor = await import('/src/state/editorStore.ts');
@@ -52,6 +89,22 @@ function levelsProbe(page: Page): Promise<LevelsProbe> {
       highInput: levels.value.highInput,
       history: state.history.undoStack.length,
       lowInput: levels.value.lowInput,
+    };
+  });
+}
+
+function exposureProbe(page: Page): Promise<ExposureProbe> {
+  return page.evaluate(async () => {
+    const editor = await import('/src/state/editorStore.ts');
+    const state = editor.useEditorStore.getState();
+    const document = state.document;
+    const layer = document?.layers.find((entry) => entry.id === document.activeLayerId);
+    const exposure = layer?.effects[0]?.params.exposure;
+    if (typeof exposure !== 'number') throw new Error('Exposure fixture state is missing.');
+    return {
+      draft: state.effectDraft !== null,
+      exposure,
+      history: state.history.undoStack.length,
     };
   });
 }
@@ -83,7 +136,40 @@ async function sliderTrack(slider: Locator): Promise<Locator> {
   return track;
 }
 
-test.describe('Levels slider browser lifecycle', () => {
+test.describe('Effect slider browser lifecycle', () => {
+  test('a no-move thumb release clears pointer ownership before an endpoint keyboard no-op', async ({ page }) => {
+    const errors = collectBrowserErrors(page);
+    await installExposureFixture(page);
+
+    const exposure = page.getByRole('slider', { exact: true, name: 'Exposure' });
+    await exposure.hover();
+    const box = await exposure.boundingBox();
+    if (!box) throw new Error('The Exposure thumb has no bounding box.');
+
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.up();
+    await expect.poll(() => exposureProbe(page)).toEqual({ draft: false, exposure: 8, history: 0 });
+
+    await exposure.focus();
+    await page.keyboard.press('ArrowRight');
+    await expect.poll(() => exposureProbe(page)).toEqual({ draft: false, exposure: 8, history: 0 });
+
+    await page.keyboard.down('ArrowLeft');
+    await expect.poll(() => exposureProbe(page)).toMatchObject({ draft: true, history: 0 });
+    const changed = await exposureProbe(page);
+    expect(changed.exposure).toBeLessThan(8);
+    await page.keyboard.up('ArrowLeft');
+    await expect.poll(() => exposureProbe(page)).toMatchObject({ draft: false, history: 1 });
+
+    await page.evaluate(async () => {
+      const editor = await import('/src/state/editorStore.ts');
+      editor.useEditorStore.getState().undo();
+    });
+    await expect.poll(() => exposureProbe(page)).toEqual({ draft: false, exposure: 8, history: 0 });
+    errors.assertClean();
+  });
+
   test('a real track drag released outside settles one undoable endpoint command', async ({ page }) => {
     const errors = collectBrowserErrors(page);
     await installLevelsFixture(page);

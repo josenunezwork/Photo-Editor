@@ -51,7 +51,7 @@ export function EffectDraftSlider({ begin, commit, constrain, label, max, min, o
       gesture.current.pointer = true;
     }}
     onPointerCancelCapture={endGesture}
-    onLostPointerCapture={() => { if (gesture.current.keys.size === 0) finish(); }}
+    onLostPointerCapture={endGesture}
   >
     <Slider deferKeyboardCommit label={label} max={max} min={min} step={step} value={value}
       onChange={next => {
