@@ -55,7 +55,7 @@ import {
   type AgentJournalOutcomeV1,
   type AgentSideEffectV1,
 } from '@/lib/automation/agent/agentRunProtocol';
-import { AGENT_RUN_RECEIPT_VERSION } from './agentRunReceipt';
+import { decodePersistedAgentRunReceiptV1 } from './persistedAgentRunReceipt';
 import { parseAgentRunTelemetrySummaryV1 } from './agentRunTelemetry';
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/index';
 import type { AgentRunHistoryEntryV1 } from './agentRunHistoryStore';
@@ -675,26 +675,10 @@ function decodeRun(entry: AgentRunHistoryEntryV1): DecodeOutcome {
     });
     if (!record) return failure('undecodable-entry');
     if (record.schemaVersion !== 1) return failure('entry-schema-version-mismatch');
-    const receipt = readExactDataRecord(record.receipt, {
-      required: [
-        'version',
-        'model',
-        'profile',
-        'budget',
-        'counts',
-        'terminal',
-        'journal',
-        'inspections',
-      ],
-      // ADR 0024 amendment: the partition remainder is operator text this
-      // comparison deliberately never reads (the `goalText` rule), but the
-      // exact-shape read MUST admit it or every partitioned run reports
-      // `not-comparable` — the same landmine as the ADR 0026 counts below.
-      // Pinned by unservedClausesReceiptParity.test.ts.
-      optional: ['unservedClauses'],
-    });
-    if (!receipt) return failure('undecodable-entry');
-    if (receipt.version !== AGENT_RUN_RECEIPT_VERSION) return failure('receipt-version-mismatch');
+    const decodedReceipt = decodePersistedAgentRunReceiptV1(record.receipt);
+    if (decodedReceipt.kind === 'unsupported-version') return failure('receipt-version-mismatch');
+    if (decodedReceipt.kind === 'malformed-v1') return failure('undecodable-entry');
+    const receipt = decodedReceipt.receipt;
     const terminal = readExactDataRecord(receipt.terminal, { required: ['stage', 'status'] });
     const counts = readExactDataRecord(receipt.counts, {
       required: [
@@ -709,7 +693,7 @@ function decodeRun(entry: AgentRunHistoryEntryV1): DecodeOutcome {
     });
     if (!terminal || !counts) return failure('undecodable-entry');
     const turns = integer(counts.turns, 0, MAX_AGENT_TURNS);
-    const provenMutations = integer(counts.provenMutations, 0, MAX_AGENT_MUTATIONS);
+    const provenMutations = integer(counts.provenMutations, 0, MAX_AGENT_JOURNAL_ENTRIES);
     const mutationAuthorityConsumed = integer(
       counts.mutationAuthorityConsumed,
       0,
