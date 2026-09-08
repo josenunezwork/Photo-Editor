@@ -145,11 +145,12 @@ test.describe('Levels slider browser lifecycle', () => {
 
     await slider.focus();
     await page.keyboard.down('ArrowRight');
+    await expect.poll(() => levelsProbe(page)).toMatchObject({ draft: true, history: 0 });
+    const afterKeyboard = await levelsProbe(page);
     await page.mouse.move(box.x + box.width * 0.4, box.y + box.height / 2);
     await page.mouse.down();
     await page.mouse.move(box.x + box.width * 0.6, box.y + box.height / 2);
     await expect.poll(() => levelsProbe(page)).toMatchObject({ draft: true, history: 1 });
-    const afterKeyboard = await levelsProbe(page);
 
     await page.keyboard.up('ArrowRight');
     await page.mouse.move(box.x + box.width * 0.75, box.y + box.height / 2);
