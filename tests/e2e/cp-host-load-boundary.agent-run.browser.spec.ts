@@ -99,11 +99,29 @@ test('CP17 public Ask: a failed optional chunk leaves the editor, its words and 
 
   const back = recovery.getByRole('button', { name: ASK_WORKSPACE_LOAD_COPY.returnToEditor, exact: true });
   await expect(back).toBeFocused();
+
+  // The production boundary accepts a second recovery action when its caller
+  // supplies one. This AppShell route intentionally supplies only Back to
+  // Editor, so add a test-only second action to the real stable frame and
+  // exercise the same two-control browser Tab order without widening product
+  // navigation or introducing a retry that cannot work.
+  await recovery.evaluate((element) => {
+    const actions = element.querySelector('section > div:last-child');
+    if (!actions) throw new Error('Ask recovery action row unavailable.');
+    const alternate = document.createElement('button');
+    alternate.dataset.askRecoveryTestAlternate = 'true';
+    alternate.textContent = 'Alternate recovery action';
+    alternate.type = 'button';
+    actions.append(alternate);
+  });
+  const alternate = recovery.locator('[data-ask-recovery-test-alternate="true"]');
   await back.press('Tab');
+  await expect(alternate).toBeFocused();
+  await alternate.press('Tab');
   await expect(back).toBeFocused();
   await back.press('Shift+Tab');
-  await expect(back).toBeFocused();
-  await back.press('Escape');
+  await expect(alternate).toBeFocused();
+  await alternate.press('Escape');
 
   await expect(recovery).toHaveCount(0);
   await expect(opener).toBeFocused();

@@ -1975,12 +1975,13 @@ test('guards a live paused Agent Run behind a confirmed, cost-stating close', as
   });
   expect(stateBeforeClose.receipts).toBeGreaterThan(0);
 
-  // First close attempt: the paused run raises the cost-stating confirm and
-  // nothing is discarded yet.
+  // First close attempt: Escape from ready shell chrome reaches the lazy
+  // live-run guard, raises the cost-stating confirm, and discards nothing.
   const closeButton = sheet.getByRole('button', {
     name: 'Close the Agent workspace',
   });
-  await closeButton.click();
+  await closeButton.focus();
+  await page.keyboard.press('Escape');
   const confirm = page.getByRole('alertdialog', {
     name: 'Close the Agent Workspace?',
   });
