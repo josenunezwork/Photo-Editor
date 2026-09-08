@@ -250,7 +250,7 @@ select set_config('gimpshop_test.begin_terminal_replay', public.begin_project_ba
   'manifest', jsonb_build_array(jsonb_build_object(
     'documentId', 'doc-one', 'sha256', repeat('a', 64), 'byteLength', 3
   ))
-)::text, true);
+))::text, true);
 reset role;
 select is(current_setting('gimpshop_test.commit_one')::jsonb ->> 'outcome', 'committed', 'prepared create commits');
 select is((current_setting('gimpshop_test.commit_one')::jsonb ->> 'rev')::bigint, 1::bigint, 'first create advances revision once');
