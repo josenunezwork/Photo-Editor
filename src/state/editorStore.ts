@@ -1036,7 +1036,18 @@ interface EditorState extends AlphaSelectionSlice, AnnotationSlice, BrushTipLibr
 // Only completed-document commands have an exact immutable document witness.
 // This lets undo/redo recover the narrow Zustand subscriber-throw case without
 // broadly swallowing command/resource failures.
-const completedDocumentCommandWitnesses = new WeakMap<Command, { before: Document; after: Document }>();
+interface CompletedDocumentCommandWitness {
+  readonly before: Document;
+  readonly after: Document;
+  /**
+   * `pushCompletedCommand` bumps the already-completed model independently of
+   * the command's later Redo target. Capture that exact first postimage before
+   * subscribers run so a synchronous follow-up cannot erase its identity.
+   */
+  initialPublishedAfter: Document | null;
+}
+
+const completedDocumentCommandWitnesses = new WeakMap<Command, CompletedDocumentCommandWitness>();
 
 interface CompletedResourceCommandWitness {
   predecessor: Document | null;
@@ -1086,6 +1097,12 @@ interface CommandDocumentPublicationAttempt {
   phase: 'executing' | 'recovering-from-notification' | 'history-published';
 }
 
+interface ActiveHistoryReplay {
+  readonly command: Command;
+  readonly direction: 'redo' | 'undo';
+  readonly sourceHistory: HistoryState;
+}
+
 // ── 7. Atomic store implementation ───────────────────────────────────────────
 
 export const useEditorStore = create<EditorState>((set, get) => {
@@ -1096,6 +1113,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
   const historyCommandsInFlight = new Set<Command>();
   const tombstonedHistoryCommands = new WeakSet<Command>();
   let activeHistoryTransaction: Command | null = null;
+  let activeHistoryReplay: ActiveHistoryReplay | null = null;
   let activeCommandDocumentPublication: CommandDocumentPublicationAttempt | null = null;
   const historyTransactionSentinel: Command = { label: 'History transition', do: () => undefined, undo: () => undefined };
   let documentReplacementEpoch = 0;
@@ -1730,7 +1748,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
           witnessRef.value = Object.freeze({ documentId: document.id, revision: document.revision });
         }
 
-        return {
+        const nextState = {
           document,
           activeLayerId: layerMutationState?.activeLayerId ?? null,
           selectedLayerIds: layerMutationState?.selectedLayerIds ?? [],
@@ -1755,6 +1773,13 @@ export const useEditorStore = create<EditorState>((set, get) => {
           pendingInitialFit: false,
           dirty: document !== null,
         };
+        // This is the last fallible-publication preparation step. Record the
+        // actual first postimage only after every plan/ownership calculation
+        // above has completed, immediately before Zustand applies `nextState`.
+        if (completedDocumentWitness && completedDocumentWitness.initialPublishedAfter === null) {
+          completedDocumentWitness.initialPublishedAfter = document;
+        }
+        return nextState;
         });
         if (predecessorMismatch) return null;
       } catch (error) {
@@ -2739,7 +2764,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
         ...(options?.recipeMintWitness ? { recipeMintWitness: undefined } : {}),
       };
       if (options?.recipeMintWitness) command.recipeMintWitness = consumeHistoryRecipeMintWitnessV1(options.recipeMintWitness, before, committedAfter, command) ?? undefined;
-      completedDocumentCommandWitnesses.set(command, { before, after: committedAfter });
+      completedDocumentCommandWitnesses.set(command, { before, after: committedAfter, initialPublishedAfter: null });
       return pushCompletedCommand(command, options, after, before, afterSelectedLayerIds);
     },
     commitCompletedDocumentResourceCommand: (label, before, after, redo, undo, backupIds, memoryBytes, options) => {
@@ -2752,16 +2777,80 @@ export const useEditorStore = create<EditorState>((set, get) => {
             ? beforeSelectedLayerIds
             : committedAfter.activeLayerId ? [committedAfter.activeLayerId] : []),
       );
+      const commandWitness: CompletedDocumentCommandWitness = {
+        before,
+        after: committedAfter,
+        initialPublishedAfter: null,
+      };
+      let replayDirection: 'redo' | 'undo' | null = null;
+      const replay = (
+        direction: 'redo' | 'undo',
+        mutateResources: () => void,
+        target: Document,
+        selectedLayerIds: readonly string[],
+      ): void => {
+        const isolationToken = options?.isolationToken;
+        if (isolationToken === undefined) {
+          mutateResources();
+          setDocumentFromCommand(target, undefined, selectedLayerIds);
+          return;
+        }
+
+        const transaction = activeHistoryTransaction;
+        if (transaction === null) {
+          // Preserve the established direct-call behavior while the original
+          // strict capability is live. Once it is released, the stale token
+          // rejects before any retained resource callback can run.
+          assertDocumentMutationAllowed(isolationToken);
+          mutateResources();
+          setDocumentFromCommand(target, isolationToken, selectedLayerIds);
+          return;
+        }
+
+        const assertReplayAdmitted = (): void => {
+          const replay = activeHistoryReplay;
+          const history = get().history;
+          const currentDocument = get().document;
+          const ownsTransaction = completedDocumentCommandWitnesses.get(transaction) === commandWitness;
+          const ownsReplay = replay?.command === transaction
+            && replay.direction === direction
+            && replay.sourceHistory === history;
+          const isExpectedDirection = direction === 'undo'
+            ? history.undoStack[history.undoStack.length - 1] === transaction
+              && (currentDocument === commandWitness.initialPublishedAfter || currentDocument === commandWitness.after)
+            : history.redoStack[history.redoStack.length - 1] === transaction
+              && currentDocument === commandWitness.before;
+          if (!ownsTransaction || !ownsReplay || !isExpectedDirection || activeDocumentIsolation !== null) {
+            throw new Error('An undo or redo transition is already running.');
+          }
+        };
+
+        if (replayDirection !== null) {
+          throw new Error('An undo or redo transition is already running.');
+        }
+        assertReplayAdmitted();
+
+        replayDirection = direction;
+        try {
+          // History is the only tokenless authority for token-bound retained
+          // callbacks. Initial publication used the caller's strict token in
+          // `pushCompletedCommand`; later replay must never reuse that token.
+          assertDocumentMutationAllowed();
+          mutateResources();
+          assertReplayAdmitted();
+          setDocumentFromCommand(target, undefined, selectedLayerIds);
+        } finally {
+          replayDirection = null;
+        }
+      };
       const command: Command =
         {
           label,
           do: () => {
-            redo();
-            setDocumentFromCommand(committedAfter, options?.isolationToken, afterSelectedLayerIds);
+            replay('redo', redo, committedAfter, afterSelectedLayerIds);
           },
           undo: () => {
-            undo();
-            setDocumentFromCommand(before, options?.isolationToken, beforeSelectedLayerIds);
+            replay('undo', undo, before, beforeSelectedLayerIds);
           },
           memoryBytes,
           dispose: disposeCompletedDocumentResourceCommandRetainedData(backupIds, options),
@@ -2769,7 +2858,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
           ...(options?.recipeMintWitness ? { recipeMintWitness: undefined } : {}),
         };
       if (options?.recipeMintWitness) command.recipeMintWitness = consumeHistoryRecipeMintWitnessV1(options.recipeMintWitness, before, committedAfter, command) ?? undefined;
-      completedDocumentCommandWitnesses.set(command, { before, after: committedAfter });
+      completedDocumentCommandWitnesses.set(command, commandWitness);
       // Resource callers may already have performed a GPU mutation before
       // publication. Their established recovery/retirement path owns that
       // case, so the model-only exact-predecessor fence is not applicable.
@@ -3049,6 +3138,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
       const witness = completedDocumentCommandWitnesses.get(result.command);
       const resourceWitness = completedResourceCommandWitnesses.get(result.command);
       activeHistoryTransaction = result.command;
+      activeHistoryReplay = { command: result.command, direction: 'undo', sourceHistory: historyBefore };
       historyCommandsInFlight.add(result.command);
       let reconciled = false;
       try {
@@ -3115,6 +3205,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
           }
         }
       } finally {
+        activeHistoryReplay = null;
         historyCommandsInFlight.delete(result.command);
         const current = get().history;
         if (!current.undoStack.includes(result.command) && !current.redoStack.includes(result.command)) {
@@ -3146,6 +3237,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
       const witness = completedDocumentCommandWitnesses.get(result.command);
       const resourceWitness = completedResourceCommandWitnesses.get(result.command);
       activeHistoryTransaction = result.command;
+      activeHistoryReplay = { command: result.command, direction: 'redo', sourceHistory: historyBefore };
       historyCommandsInFlight.add(result.command);
       let reconciled = false;
       try {
@@ -3205,6 +3297,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
           }
         }
       } finally {
+        activeHistoryReplay = null;
         historyCommandsInFlight.delete(result.command);
         const current = get().history;
         if (!current.undoStack.includes(result.command) && !current.redoStack.includes(result.command)) {

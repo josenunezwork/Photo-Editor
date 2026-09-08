@@ -1,15 +1,416 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
-import { useEditorStore } from './editorStore';
+
+import { pushCommand, type Command } from './history';
+import { useEditorStore, type DocumentIsolationToken } from './editorStore';
 
 beforeEach(() => useEditorStore.getState().setDocument(null));
+
 function source() {
-  return createDocument({ id: 'replay-document', name: 'Before', width: 2, height: 2,
-    layers: [createRasterLayer({ id: 'base', name: 'Base', width: 2, height: 2 })], activeLayerId: 'base' });
+  return createDocument({
+    id: 'replay-document',
+    name: 'Before',
+    width: 2,
+    height: 2,
+    layers: [createRasterLayer({ id: 'base', name: 'Base', width: 2, height: 2 })],
+    activeLayerId: 'base',
+  });
+}
+
+function latestUndoCommand(): Command {
+  const command = useEditorStore.getState().history.undoStack.at(-1);
+  if (!command) throw new Error('Expected a completed resource command.');
+  return command;
 }
 
 describe('completed document resource command replay publication proof', () => {
+  it('uses a live strict token for initial publication and current History authority after release', () => {
+    const before = source();
+    useEditorStore.getState().setDocument(before);
+    const token = useEditorStore.getState().acquireDocumentIsolation(before.id);
+    const redo = vi.fn();
+    const undo = vi.fn();
+
+    useEditorStore.getState().commitCompletedDocumentResourceCommand(
+      'Resource edit',
+      before,
+      { ...before, name: 'After' },
+      redo,
+      undo,
+      undefined,
+      undefined,
+      { isolationToken: token },
+    );
+
+    const initiallyPublished = useEditorStore.getState().document;
+    expect(initiallyPublished?.name).toBe('After');
+    expect(redo).not.toHaveBeenCalled();
+    expect(undo).not.toHaveBeenCalled();
+    useEditorStore.getState().releaseDocumentIsolation(token, () => (
+      useEditorStore.getState().document === initiallyPublished
+    ));
+
+    useEditorStore.getState().undo();
+    expect(undo).toHaveBeenCalledOnce();
+    expect(useEditorStore.getState().document).toBe(before);
+    useEditorStore.getState().redo();
+    expect(redo).toHaveBeenCalledOnce();
+    expect(useEditorStore.getState().document?.name).toBe('After');
+  });
+
+  it('rejects saved command calls before resource callbacks both during publication and after token expiry', () => {
+    const before = source();
+    useEditorStore.getState().setDocument(before);
+    const token = useEditorStore.getState().acquireDocumentIsolation(before.id);
+    const redo = vi.fn();
+    const undo = vi.fn();
+    const publicationErrors: unknown[] = [];
+    let observedCommand: Command | null = null;
+    const unsubscribe = useEditorStore.subscribe((state, previous) => {
+      if (observedCommand || state.history === previous.history) return;
+      observedCommand = state.history.undoStack.at(-1) ?? null;
+      try {
+        observedCommand?.undo();
+      } catch (error) {
+        publicationErrors.push(error);
+      }
+    });
+
+    useEditorStore.getState().commitCompletedDocumentResourceCommand(
+      'Resource edit',
+      before,
+      { ...before, name: 'After' },
+      redo,
+      undo,
+      undefined,
+      undefined,
+      { isolationToken: token },
+    );
+    unsubscribe();
+    const initiallyPublished = useEditorStore.getState().document;
+    useEditorStore.getState().releaseDocumentIsolation(token, () => (
+      useEditorStore.getState().document === initiallyPublished
+    ));
+
+    const command = observedCommand ?? latestUndoCommand();
+    expect(publicationErrors).toHaveLength(1);
+    expect(() => command.undo()).toThrow('capability is not active');
+    expect(() => command.do()).toThrow('capability is not active');
+    expect(redo).not.toHaveBeenCalled();
+    expect(undo).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().document).toBe(initiallyPublished);
+    expect(useEditorStore.getState().history.undoStack).toEqual([command]);
+  });
+
+  it('rejects a same-command recursive call before a second resource callback', () => {
+    const before = source();
+    useEditorStore.getState().setDocument(before);
+    const token = useEditorStore.getState().acquireDocumentIsolation(before.id);
+    let command: Command | null = null;
+    let resourceWrites = 0;
+    useEditorStore.getState().commitCompletedDocumentResourceCommand(
+      'Resource edit',
+      before,
+      { ...before, name: 'After' },
+      () => undefined,
+      () => {
+        command?.undo();
+        resourceWrites += 1;
+      },
+      undefined,
+      undefined,
+      { isolationToken: token },
+    );
+    command = latestUndoCommand();
+    const initiallyPublished = useEditorStore.getState().document;
+    useEditorStore.getState().releaseDocumentIsolation(token, () => (
+      useEditorStore.getState().document === initiallyPublished
+    ));
+    const history = useEditorStore.getState().history;
+    const document = useEditorStore.getState().document;
+
+    expect(() => useEditorStore.getState().undo()).toThrow('already running');
+    expect(resourceWrites).toBe(0);
+    expect(useEditorStore.getState().document).toBe(document);
+    expect(useEditorStore.getState().history).toBe(history);
+  });
+
+  it('rejects a subscriber recursive call after model publication and still reconciles the cursor', () => {
+    const before = source();
+    useEditorStore.getState().setDocument(before);
+    const token = useEditorStore.getState().acquireDocumentIsolation(before.id);
+    const undo = vi.fn();
+    useEditorStore.getState().commitCompletedDocumentResourceCommand(
+      'Resource edit',
+      before,
+      { ...before, name: 'After' },
+      () => undefined,
+      undo,
+      undefined,
+      undefined,
+      { isolationToken: token },
+    );
+    const command = latestUndoCommand();
+    const initiallyPublished = useEditorStore.getState().document;
+    useEditorStore.getState().releaseDocumentIsolation(token, () => (
+      useEditorStore.getState().document === initiallyPublished
+    ));
+    const unsubscribe = useEditorStore.subscribe((state, previous) => {
+      if (state.document === before && state.document !== previous.document) command.undo();
+    });
+
+    try {
+      expect(() => useEditorStore.getState().undo()).not.toThrow();
+    } finally {
+      unsubscribe();
+    }
+    expect(undo).toHaveBeenCalledOnce();
+    expect(useEditorStore.getState().document).toBe(before);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    expect(useEditorStore.getState().history.redoStack).toEqual([command]);
+  });
+
+  it('keeps a synchronous initial follow-up while retaining the exact first postimage for later Undo', () => {
+    const before = source();
+    useEditorStore.getState().setDocument(before);
+    const token = useEditorStore.getState().acquireDocumentIsolation(before.id, { mode: 'permissive' });
+    const undo = vi.fn();
+    let initialPostimage: typeof before | null = null;
+    let followUpDocument: typeof before | null = null;
+    let followUpCommand: Command | null = null;
+    const unsubscribe = useEditorStore.subscribe((state, previous) => {
+      if (followUpCommand || state.history === previous.history || state.history.undoStack.length !== 1 || !state.document) return;
+      initialPostimage = state.document;
+      const followUp = { ...state.document, name: 'Subscriber follow-up', revision: state.document.revision + 1 };
+      followUpDocument = followUp;
+      followUpCommand = {
+        label: 'Subscriber follow-up',
+        do: () => useEditorStore.setState({ document: followUp }),
+        undo: () => useEditorStore.setState({ document: initialPostimage }),
+      };
+      useEditorStore.setState({
+        document: followUp,
+        history: pushCommand(state.history, followUpCommand),
+      });
+    });
+
+    useEditorStore.getState().commitCompletedDocumentResourceCommand(
+      'Resource edit',
+      before,
+      { ...before, name: 'After' },
+      () => undefined,
+      undo,
+      undefined,
+      undefined,
+      { isolationToken: token },
+    );
+    unsubscribe();
+    expect(useEditorStore.getState().document?.name).toBe('Subscriber follow-up');
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(2);
+    useEditorStore.getState().releaseDocumentIsolation(token, () => (
+      useEditorStore.getState().document === followUpDocument
+    ));
+
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document).toBe(initialPostimage);
+    useEditorStore.getState().undo();
+    expect(undo).toHaveBeenCalledOnce();
+    expect(useEditorStore.getState().document).toBe(before);
+  });
+
+  it('refuses a same-id revision clone before the resource callback and retains the History cursor', () => {
+    const before = source();
+    useEditorStore.getState().setDocument(before);
+    const token = useEditorStore.getState().acquireDocumentIsolation(before.id);
+    const undo = vi.fn();
+    useEditorStore.getState().commitCompletedDocumentResourceCommand(
+      'Resource edit',
+      before,
+      { ...before, name: 'After' },
+      () => undefined,
+      undo,
+      undefined,
+      undefined,
+      { isolationToken: token },
+    );
+    const history = useEditorStore.getState().history;
+    const postimage = useEditorStore.getState().document;
+    if (!postimage) throw new Error('Expected an initial postimage.');
+    useEditorStore.getState().releaseDocumentIsolation(token, () => (
+      useEditorStore.getState().document === postimage
+    ));
+    const clone = { ...postimage, layers: [...postimage.layers] };
+    useEditorStore.setState({ document: clone });
+
+    expect(() => useEditorStore.getState().undo()).toThrow('already running');
+    expect(undo).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().document).toBe(clone);
+    expect(useEditorStore.getState().history).toBe(history);
+  });
+
+  it('replays through the fresh-canvas wrapper and restores its launch context', () => {
+    const before = source();
+    useEditorStore.getState().setDocument(before, { startContext: 'blank-canvas' });
+    const token = useEditorStore.getState().acquireDocumentIsolation(before.id);
+    const redo = vi.fn();
+    const undo = vi.fn();
+    useEditorStore.getState().commitCompletedDocumentResourceCommand(
+      'First resource edit',
+      before,
+      { ...before, name: 'After' },
+      redo,
+      undo,
+      undefined,
+      undefined,
+      { consumesFreshCanvas: true, isolationToken: token },
+    );
+    const wrapper = latestUndoCommand();
+    const initiallyPublished = useEditorStore.getState().document;
+
+    expect(useEditorStore.getState().documentStartContext).toBeNull();
+    useEditorStore.getState().releaseDocumentIsolation(token, () => (
+      useEditorStore.getState().document === initiallyPublished
+    ));
+    expect(() => wrapper.undo()).toThrow('capability is not active');
+    useEditorStore.getState().undo();
+    expect(undo).toHaveBeenCalledOnce();
+    expect(useEditorStore.getState().documentStartContext).toBe('blank-canvas');
+    useEditorStore.getState().redo();
+    expect(redo).toHaveBeenCalledOnce();
+    expect(useEditorStore.getState().documentStartContext).toBeNull();
+  });
+
+  it('does not enter a resource callback while another strict isolation owns the document', () => {
+    const before = source();
+    useEditorStore.getState().setDocument(before);
+    const publicationToken = useEditorStore.getState().acquireDocumentIsolation(before.id);
+    const undo = vi.fn();
+    useEditorStore.getState().commitCompletedDocumentResourceCommand(
+      'Resource edit',
+      before,
+      { ...before, name: 'After' },
+      () => undefined,
+      undo,
+      undefined,
+      undefined,
+      { isolationToken: publicationToken },
+    );
+    const postimage = useEditorStore.getState().document;
+    if (!postimage) throw new Error('Expected an initial postimage.');
+    useEditorStore.getState().releaseDocumentIsolation(publicationToken, () => (
+      useEditorStore.getState().document === postimage
+    ));
+    const history = useEditorStore.getState().history;
+    const otherToken = useEditorStore.getState().acquireDocumentIsolation(postimage.id);
+
+    expect(() => useEditorStore.getState().undo()).toThrow('owns the active document');
+    expect(undo).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().history).toBe(history);
+    useEditorStore.getState().releaseDocumentIsolation(otherToken, () => (
+      useEditorStore.getState().document === postimage
+    ));
+  });
+
+  it('allows an admitted History callback to own and release a fresh strict isolation', () => {
+    const before = source();
+    useEditorStore.getState().setDocument(before);
+    const publicationToken = useEditorStore.getState().acquireDocumentIsolation(before.id);
+    let replayTokensReleased = 0;
+    const withFreshReplayIsolation = (): void => {
+      const replayPredecessor = useEditorStore.getState().document;
+      if (!replayPredecessor) throw new Error('Expected a replay predecessor.');
+      const replayToken = useEditorStore.getState().acquireDocumentIsolation(replayPredecessor.id);
+      useEditorStore.getState().releaseDocumentIsolation(replayToken, () => (
+        useEditorStore.getState().document === replayPredecessor
+      ));
+      replayTokensReleased += 1;
+    };
+    useEditorStore.getState().commitCompletedDocumentResourceCommand(
+      'Resource edit',
+      before,
+      { ...before, name: 'After' },
+      withFreshReplayIsolation,
+      withFreshReplayIsolation,
+      undefined,
+      undefined,
+      { isolationToken: publicationToken },
+    );
+    const postimage = useEditorStore.getState().document;
+    useEditorStore.getState().releaseDocumentIsolation(publicationToken, () => (
+      useEditorStore.getState().document === postimage
+    ));
+
+    useEditorStore.getState().undo();
+    expect(replayTokensReleased).toBe(1);
+    expect(useEditorStore.getState().document).toBe(before);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    expect(useEditorStore.getState().history.redoStack).toHaveLength(1);
+    useEditorStore.getState().redo();
+    expect(replayTokensReleased).toBe(2);
+    expect(useEditorStore.getState().document?.name).toBe('After');
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+    expect(useEditorStore.getState().history.redoStack).toHaveLength(0);
+    expect(useEditorStore.getState().automationDocumentIsolationActive).toBe(false);
+  });
+
+  it('retains the model and History cursor when a replay callback leaves strict isolation active', () => {
+    const before = source();
+    useEditorStore.getState().setDocument(before);
+    const publicationToken = useEditorStore.getState().acquireDocumentIsolation(before.id);
+    let replayToken: DocumentIsolationToken | null = null;
+    useEditorStore.getState().commitCompletedDocumentResourceCommand(
+      'Resource edit',
+      before,
+      { ...before, name: 'After' },
+      () => undefined,
+      () => {
+        const replayPredecessor = useEditorStore.getState().document;
+        if (!replayPredecessor) throw new Error('Expected a replay predecessor.');
+        replayToken = useEditorStore.getState().acquireDocumentIsolation(replayPredecessor.id);
+      },
+      undefined,
+      undefined,
+      { isolationToken: publicationToken },
+    );
+    const postimage = useEditorStore.getState().document;
+    useEditorStore.getState().releaseDocumentIsolation(publicationToken, () => (
+      useEditorStore.getState().document === postimage
+    ));
+    const history = useEditorStore.getState().history;
+
+    expect(() => useEditorStore.getState().undo()).toThrow('already running');
+    expect(useEditorStore.getState().document).toBe(postimage);
+    expect(useEditorStore.getState().history).toBe(history);
+    if (!replayToken) throw new Error('Expected replay isolation to remain active.');
+    useEditorStore.getState().releaseDocumentIsolation(replayToken, () => (
+      useEditorStore.getState().document === postimage
+    ));
+  });
+
+  it('preserves direct replay behavior for commands that were never token-bound', () => {
+    const before = source();
+    useEditorStore.getState().setDocument(before);
+    const redo = vi.fn();
+    const undo = vi.fn();
+    useEditorStore.getState().commitCompletedDocumentResourceCommand(
+      'Resource edit',
+      before,
+      { ...before, name: 'After' },
+      redo,
+      undo,
+    );
+    const command = latestUndoCommand();
+
+    expect(() => command.undo()).not.toThrow();
+    expect(undo).toHaveBeenCalledOnce();
+    expect(useEditorStore.getState().document).toBe(before);
+    expect(() => command.do()).not.toThrow();
+    expect(redo).toHaveBeenCalledOnce();
+    expect(useEditorStore.getState().document?.name).toBe('After');
+  });
+
   it('does not move Undo after a compensated resource failure before model publication', () => {
     const before = source(); useEditorStore.getState().setDocument(before);
     let fail = true;
