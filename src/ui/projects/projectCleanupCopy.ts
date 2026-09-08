@@ -8,4 +8,5 @@ export const PROJECT_CLEANUP_COPY = {
   retrying: 'Retrying Cleanup…',
   retryFailed: 'Cleanup is still pending. Try again when device storage is available.',
   deleteFailed: 'Could not delete the project. Try again.',
+  pendingCloudDelete: 'Finish deleting the pending cloud copy before removing this local project.',
 } as const;

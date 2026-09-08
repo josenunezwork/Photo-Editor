@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { forwardRef, useState, type ComponentPropsWithoutRef, type ReactNode } from 'react';
 
 import {
   AlertTriangle,
@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 
 import type { LibraryProject } from '@/lib/library/types';
-import { getProjectSyncBackend, useLibraryStore } from '@/state/libraryStore';
+import { getProjectSyncBackend, projectSyncAuthorityProjection, useLibraryStore } from '@/state/libraryStore';
 import { useHostedAccess } from '@/ui/hosted/HostedAccessGate';
 import { Dialog, Tooltip } from '@/ui/primitives';
 
@@ -24,6 +24,16 @@ import {
   syncStateForProject,
   type SyncState,
 } from './syncModel';
+import {
+  CLOUD_BACKUP_CHECKING,
+  CLOUD_BACKUP_LOCAL_ONLY,
+  CLOUD_BACKUP_UNAVAILABLE,
+  CLOUD_DELETE_PENDING,
+  CLOUD_DOCUMENT_DOWNLOAD_FAILED,
+  CLOUD_PROJECT_DELETE_FAILED,
+  CLOUD_PROJECT_DOWNLOAD_FAILED,
+  CLOUD_PROJECTS_REFRESH_FAILED,
+} from './syncCopy';
 
 /**
  * Cloud-backup UI for the IMP7 Projects browser (see the design brief). Every
@@ -37,7 +47,6 @@ import {
  * controls stay visible but disabled with a "Cloud backup unavailable" tooltip.
  */
 
-const BACKEND_UNAVAILABLE = 'Cloud backup unavailable';
 const DELETE_RETRY_PREFIX = 'Cloud copy deletion failed:';
 
 /**
@@ -45,15 +54,8 @@ const DELETE_RETRY_PREFIX = 'Cloud copy deletion failed:';
  * disabled buttons cannot receive focus, so render a non-operable button
  * surrogate instead; callers pair it with the prerequisite tooltip.
  */
-function DisabledCloudAction({
-  ariaChecked,
-  ariaLabel,
-  children,
-  className,
-  dataAttributes,
-  id,
-  role = 'button',
-}: {
+interface DisabledCloudActionProps extends Omit<ComponentPropsWithoutRef<'span'>,
+  'aria-checked' | 'aria-label' | 'children' | 'className' | 'id' | 'role'> {
   ariaChecked?: boolean;
   ariaLabel: string;
   children: ReactNode;
@@ -61,9 +63,21 @@ function DisabledCloudAction({
   dataAttributes?: Record<`data-${string}`, string | boolean | undefined>;
   id?: string;
   role?: 'button' | 'switch';
-}) {
+}
+
+const DisabledCloudAction = forwardRef<HTMLSpanElement, DisabledCloudActionProps>(function DisabledCloudAction({
+  ariaChecked,
+  ariaLabel,
+  children,
+  className,
+  dataAttributes,
+  id,
+  role = 'button',
+  ...triggerProps
+}, ref) {
   return (
     <span
+      {...triggerProps}
       aria-checked={ariaChecked}
       aria-disabled="true"
       aria-label={ariaLabel}
@@ -71,12 +85,13 @@ function DisabledCloudAction({
       id={id}
       role={role}
       tabIndex={0}
+      ref={ref}
       {...dataAttributes}
     >
       {children}
     </span>
   );
-}
+});
 
 /** Per-state icon + accent for the {@link SyncBadge}. */
 const BADGE_META: Record<SyncState, { Icon: typeof Cloud; className: string; spin: boolean }> = {
@@ -147,7 +162,7 @@ export function BrowserRefreshButton() {
   }
   const backend = getProjectSyncBackend();
   const disabled = !backend || busy;
-  const disabledReason = busy ? 'Refreshing cloud projects…' : BACKEND_UNAVAILABLE;
+  const disabledReason = busy ? 'Refreshing cloud projects…' : CLOUD_BACKUP_UNAVAILABLE;
   const refresh = () => {
     if (!backend) {
       return;
@@ -155,7 +170,7 @@ export function BrowserRefreshButton() {
     setBusy(true);
     setError(null);
     void Promise.resolve(backend.refresh())
-      .catch(() => setError('Cloud projects could not be refreshed.'))
+      .catch(() => setError(CLOUD_PROJECTS_REFRESH_FAILED))
       .finally(() => setBusy(false));
   };
   return (<>
@@ -180,7 +195,7 @@ export function BrowserRefreshButton() {
       </button>
       )}
     </Tooltip>
-    {error ? <span className="sr-only" role="alert">{error}</span> : null}
+    {error ? <span className="ml-2 text-[11px] text-primary" role="alert">{error}</span> : null}
   </>);
 }
 
@@ -209,7 +224,7 @@ export function RemoteProjectActions({
   const busy = Boolean(busyLabel);
   const disabled = !backend || busy;
   const deleteDisabled = disabled || !backend?.canMutateCloud;
-  const disabledReason = busy ? busyLabel ?? 'Cloud action in progress…' : BACKEND_UNAVAILABLE;
+  const disabledReason = busy ? busyLabel ?? 'Cloud action in progress…' : CLOUD_BACKUP_UNAVAILABLE;
 
   const setDialog = (open: boolean) => {
     setConfirmOpen(open);
@@ -222,7 +237,7 @@ export function RemoteProjectActions({
     }
     setActionError(null);
     void Promise.resolve(backend.downloadRemoteProject(remoteId))
-      .catch(() => setActionError('This cloud project could not be downloaded.'));
+      .catch(() => setActionError(CLOUD_PROJECT_DOWNLOAD_FAILED));
   };
   const confirmDelete = () => {
     if (!backend) {
@@ -230,7 +245,7 @@ export function RemoteProjectActions({
     }
     setActionError(null);
     void Promise.resolve(backend.deleteRemoteProject(remoteId))
-      .catch(() => setActionError('This cloud project could not be deleted.'));
+      .catch(() => setActionError(CLOUD_PROJECT_DELETE_FAILED));
     setDialog(false);
   };
 
@@ -333,14 +348,14 @@ export function PlaceholderDownloadButton({
   }
   const backend = getProjectSyncBackend();
   const disabled = !backend || Boolean(busyLabel);
-  const disabledReason = busyLabel ?? BACKEND_UNAVAILABLE;
+  const disabledReason = busyLabel ?? CLOUD_BACKUP_UNAVAILABLE;
   const download = () => {
     if (!backend) {
       return;
     }
     setError(null);
     void Promise.resolve(backend.downloadRemoteDocument(projectId, documentId))
-      .catch(() => setError('This cloud document could not be downloaded.'));
+      .catch(() => setError(CLOUD_DOCUMENT_DOWNLOAD_FAILED));
   };
   return (<>
     <Tooltip content={disabled ? disabledReason : 'Download this document from the cloud'} side="top">
@@ -362,7 +377,7 @@ export function PlaceholderDownloadButton({
         <Download aria-hidden="true" className="h-3 w-3" />
       </button>}
     </Tooltip>
-    {error ? <span className="sr-only" role="alert">{error}</span> : null}
+    {error ? <span className="ml-1 text-[11px] text-primary" role="alert">{error}</span> : null}
   </>);
 }
 
@@ -381,10 +396,11 @@ export function CloudBackupSection({
 }) {
   const hosted = useHostedAccess();
   const busyLabel = useLibraryStore((state) => state.syncBusy[project.id]);
-  const authorityEnabled = useLibraryStore((state) => (
-    state.syncAuthorityAccountId === hosted.userId
-    && state.syncAuthorityByProjectId[project.id] === true
+  const authority = useLibraryStore((state) => (
+    projectSyncAuthorityProjection(state, project.id, hosted.userId)
   ));
+  const authorityEnabled = authority === 'enabled';
+  const authorityUnknown = authority === 'unknown';
   const accountBoundDisabled = useLibraryStore((state) => (
     state.syncAuthorityAccountId === hosted.userId
     && state.syncAuthorityByProjectId[project.id] === false
@@ -402,8 +418,10 @@ export function CloudBackupSection({
   const label = syncBadgeLabel(state, project, busyLabel);
   const handleCount = handleSourceDocCount(project);
   const writeControlsDisabled = !backend || busy || !backend.canMutateCloud;
-  const toggleDisabled = !backend || busy || (!enabled && !backend.canMutateCloud);
-  const controlsDisabledReason = busy ? busyLabel ?? 'Cloud backup is in progress…' : BACKEND_UNAVAILABLE;
+  const toggleDisabled = authorityUnknown || !backend || busy || (!enabled && !backend.canMutateCloud);
+  const controlsDisabledReason = authorityUnknown
+    ? CLOUD_BACKUP_CHECKING
+    : busy ? busyLabel ?? 'Cloud backup is in progress…' : CLOUD_BACKUP_UNAVAILABLE;
   const deleteNeedsRetry = accountBoundDisabled && project.sync?.lastError?.startsWith(DELETE_RETRY_PREFIX) === true;
 
   const setDialog = (open: boolean) => {
@@ -412,7 +430,7 @@ export function CloudBackupSection({
   };
 
   const toggle = () => {
-    if (!backend || busy || (!enabled && !backend.canMutateCloud)) {
+    if (authorityUnknown || !backend || busy || (!enabled && !backend.canMutateCloud)) {
       return;
     }
     if (enabled) {
@@ -461,7 +479,16 @@ export function CloudBackupSection({
           <label className="text-[12px] text-primary" htmlFor="cloud-backup-toggle">
             Back up this project to your account
           </label>
-          {toggleDisabled ? (
+          {authorityUnknown ? (
+            <span
+              aria-label={CLOUD_BACKUP_CHECKING}
+              className="inline-flex h-5 min-w-9 items-center justify-center text-secondary"
+              data-cloud-backup-checking="true"
+              role="status"
+            >
+              <RefreshCw aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
+            </span>
+          ) : toggleDisabled ? (
             <Tooltip content={controlsDisabledReason}>
               <DisabledCloudAction
                 ariaChecked={enabled}
@@ -496,7 +523,9 @@ export function CloudBackupSection({
           </button>}
         </div>
 
-        {enabled ? (
+        {authorityUnknown ? (
+          <p className="mt-2 text-[11px] leading-4 text-muted">{CLOUD_BACKUP_CHECKING}</p>
+        ) : enabled ? (
           <div className="mt-3 flex flex-wrap items-center gap-2" data-cloud-backup-status="true">
             <SyncBadge label={label} state={state} title={syncBadgeTitle(state, project, label)} />
             {writeControlsDisabled ? (
@@ -534,9 +563,7 @@ export function CloudBackupSection({
         ) : (
           <div className="mt-2">
             <p className="text-[11px] leading-4 text-muted">
-              {deleteNeedsRetry
-                ? 'Backup is off. The cloud copy still needs to be deleted.'
-                : 'Off — this project stays on this device only. Turn on backup to keep a copy in your account and restore it on any device.'}
+              {deleteNeedsRetry ? CLOUD_DELETE_PENDING : CLOUD_BACKUP_LOCAL_ONLY}
             </p>
             {deleteNeedsRetry ? (
               <button

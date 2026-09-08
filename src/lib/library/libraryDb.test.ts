@@ -593,6 +593,52 @@ describe('libraryDb projects', () => {
       await expect(readProjectSyncWriteReplayV2(accountA, project.id)).resolves.toBeNull();
     });
 
+    it('removes orphaned or owner-mismatched replay snapshots during account cleanup', async () => {
+      const project = makeProject();
+      await saveProject(project);
+      await beginProjectSyncConsentV1(accountA, project.id);
+      const authority = await readProjectSyncAuthorityV1(accountA, project.id);
+      expect(authority.status).toBe('enabled');
+      if (authority.status !== 'enabled') return;
+      const reserved = await reserveProjectSyncOperationV2(
+        accountA, project.id, 'write', 'f'.repeat(64), authority.fence, {
+          projectUpdatedAt: project.updatedAt,
+          request: {
+            version: 'project-backup-write-v2', projectId: project.id,
+            expected: null, explicitCreate: true, manifest: [],
+          },
+        },
+      );
+      expect(reserved.status).toBe('ready');
+      if (reserved.status !== 'ready') return;
+      await putRaw('projects', {
+        id: ['project-sync-write-replay-v2', project.id], version: 'project-sync-write-replay-v2',
+        boundUserId: accountB, operationId: reserved.operation.operationId,
+        projectUpdatedAt: project.updatedAt,
+        request: {
+          version: 'project-backup-write-v2', projectId: project.id,
+          expected: null, explicitCreate: true, manifest: [],
+        },
+      });
+      await putRaw('projects', {
+        id: ['project-sync-write-replay-v2', 'orphan'], version: 'project-sync-write-replay-v2',
+        boundUserId: accountB, operationId: '55555555-5555-4555-8555-000000000079',
+        projectUpdatedAt: 1,
+        request: {
+          version: 'project-backup-write-v2', projectId: 'orphan',
+          expected: null, explicitCreate: true, manifest: [],
+        },
+      });
+
+      await clearProjectSyncConsentsV1(accountA);
+
+      expect((await readRawProjects()).filter((value) => {
+        if (typeof value !== 'object' || value === null || !('id' in value)) return false;
+        const id = (value as { id: unknown }).id;
+        return Array.isArray(id) && id[0] === 'project-sync-write-replay-v2';
+      })).toEqual([]);
+    });
+
     it('does not reuse a v2 operation across consent epochs or request fingerprints', async () => {
       const project = makeProject();
       await saveProject(project);

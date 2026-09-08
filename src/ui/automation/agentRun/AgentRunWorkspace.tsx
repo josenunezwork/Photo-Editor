@@ -375,6 +375,7 @@ import {
   AGENT_INSTANT_EXIT_IMMEDIATE_COPY,
   AGENT_INSTANT_EXIT_IN_FLIGHT_COPY,
   AGENT_INSTANT_WINDOW_KEPT_COPY,
+  AGENT_LOCAL_REVIEW_BACKUP_CHECKING_COPY,
   CHECKPOINT_STATUS_COPY,
   OPERATOR_FEEDBACK_COPY,
   PROPOSAL_PREVIEW_COPY,
@@ -8795,16 +8796,21 @@ export function AgentRunWorkspace({
   const spatialGoal = agentGoalRequiresLocalRegionReview(goal);
   const selectedHandoffProject =
     libraryProjects.find((project) => project.id === handoffProjectId) ?? null;
-  const selectedProjectUsesCloudBackup = selectedHandoffProject !== null
-    && projectSyncAuthorityProjection(useLibraryStore.getState(), selectedHandoffProject.id) === 'enabled';
+  const selectedProjectCloudBackupAuthority = useLibraryStore((state) => (
+    selectedHandoffProject === null
+      ? 'local-only'
+      : projectSyncAuthorityProjection(state, selectedHandoffProject.id, hostedAccess?.userId ?? null)
+  ));
   const localReviewReason = !currentDocument
     ? 'Open or create a document before starting Local Region Review.'
     : !actions
       ? 'Local canvas actions are not ready yet. Wait for the editor, then try Local Region Review again.'
       : libraryProjects.length === 0 && !libraryHydrated
         ? 'Your local projects are still loading. Wait before creating Local Region Review.'
-        : libraryProjects.length > 0 && !handoffProjectId
+      : libraryProjects.length > 0 && !handoffProjectId
           ? 'Choose a local project before capturing the current snapshot.'
+          : selectedHandoffProject !== null && selectedProjectCloudBackupAuthority === 'unknown'
+            ? AGENT_LOCAL_REVIEW_BACKUP_CHECKING_COPY
           : null;
   // Never render a preview from a replaced document object, even during the
   // render/effect gap where the revocation effect is about to clear its state.
@@ -12451,7 +12457,7 @@ export function AgentRunWorkspace({
               planReleasedStrength={planReleasedStrengthRow}
               planStrengthBinding={planStrengthBinding}
               strengthBinding={proposalStrengthBinding}
-              selectedProjectUsesCloudBackup={selectedProjectUsesCloudBackup}
+              selectedProjectCloudBackupAuthority={selectedProjectCloudBackupAuthority}
               setHandoffProjectId={setHandoffProjectId}
               setPendingPlanReview={setPendingPlanReview}
               setRememberKeptResult={setRememberKeptResult}

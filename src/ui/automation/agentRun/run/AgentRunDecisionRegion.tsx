@@ -22,6 +22,7 @@ import {
 } from '@/lib/automation/agent/run/agentRunRollback';
 import type { AgentTrustModeV1 } from '@/lib/automation/agent/trust/agentTrustPolicy';
 import type { LibraryProject } from '@/lib/library/types';
+import type { ProjectSyncAuthorityProjection } from '@/state/libraryStore';
 
 import type {
   AgentRepairOfferV1,
@@ -469,7 +470,7 @@ export interface AgentRunDecisionRegionProps {
    * keeps today's Preview / Compare Options surface byte-for-byte.
    */
   readonly strengthBinding: AgentProposalStrengthBindingV1 | null;
-  readonly selectedProjectUsesCloudBackup: boolean;
+  readonly selectedProjectCloudBackupAuthority: ProjectSyncAuthorityProjection;
   readonly setHandoffProjectId: (projectId: string) => void;
   /**
    * CR3c — the plan card seat's rail binding, or `null` for every plan the
@@ -562,7 +563,7 @@ export function AgentRunDecisionRegion({
   rollbackPlan,
   selectStrengthVariant,
   strengthBinding,
-  selectedProjectUsesCloudBackup,
+  selectedProjectCloudBackupAuthority,
   setHandoffProjectId,
   setPendingPlanReview,
   setRememberKeptResult,
@@ -922,7 +923,7 @@ export function AgentRunDecisionRegion({
           ) : null}
           <LocalRegionReviewCaptureControls
             busy={handoffBusy}
-            cloudBackupEnabled={selectedProjectUsesCloudBackup}
+            cloudBackupAuthority={selectedProjectCloudBackupAuthority}
             onCaptureSelected={() =>
               void addCurrentToProjectAndOpen(handoffProjectId)
             }

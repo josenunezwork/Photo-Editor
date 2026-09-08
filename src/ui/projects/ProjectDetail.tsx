@@ -42,7 +42,7 @@ import type {
   ProjectColorTag,
 } from '@/lib/library/types';
 import { useEditorStore } from '@/state/editorStore';
-import { getProjectSyncBackend, useLibraryStore } from '@/state/libraryStore';
+import { getProjectSyncBackend, projectSyncAuthorityProjection, useLibraryStore } from '@/state/libraryStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { useHostedAccess } from '@/ui/hosted/HostedAccessGate';
 import { ConfirmDialog, Dialog, Select, Tooltip } from '@/ui/primitives';
@@ -58,6 +58,7 @@ import {
 } from './browserModel';
 import { PROJECT_COLOR_HEX } from './projectColor';
 import { CloudBackupSection, PlaceholderDownloadButton } from './SyncControls';
+import { CLOUD_BACKUP_CHECKING } from './syncCopy';
 import { PROJECT_CLEANUP_COPY } from './projectCleanupCopy';
 import { PROJECT_CONTEXT_RETURN_COPY } from './projectContextReturnCopy';
 import { ProjectArchiveResultDialog } from './ProjectArchiveResultDialog';
@@ -440,10 +441,18 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
   }, [project.id, project.documents]);
 
   const canAddCurrent = Boolean(actions && activeDocument) && !working;
-  const accountBoundBackup = useLibraryStore((state) => (
-    state.syncAuthorityAccountId === hosted.userId
-    && state.syncAuthorityByProjectId[project.id] === true
+  const accountBoundAuthority = useLibraryStore((state) => (
+    projectSyncAuthorityProjection(state, project.id, hosted.userId)
   ));
+  const accountBoundDisabled = useLibraryStore((state) => (
+    state.syncAuthorityReady && state.syncAuthorityAccountId === hosted.userId
+    && state.syncAuthorityByProjectId[project.id] === false
+  ));
+  const pendingCloudDelete = accountBoundDisabled
+    && project.sync?.lastError?.startsWith('Cloud copy deletion failed:') === true;
+  const cloudAuthorityUnknown = Boolean(
+    hosted.enabled && hosted.grant && accountBoundAuthority === 'unknown',
+  );
 
   const commitTitle = () => {
     const next = titleDraft.trim();
@@ -460,10 +469,10 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
   // hosted, signed-in build (item 4). Standalone / local-only projects keep the
   // plain ConfirmDialog with no cloud copy referenced anywhere.
   const showCloudDeleteOption = Boolean(
-    hosted.enabled &&
+      hosted.enabled &&
       hosted.grant &&
-      accountBoundBackup &&
-      getProjectSyncBackend()?.canMutateCloud,
+      ((accountBoundAuthority === 'enabled' && getProjectSyncBackend()?.canMutateCloud)
+        || pendingCloudDelete || cloudAuthorityUnknown),
   );
 
   const openDeleteDialog = () => {
@@ -475,11 +484,12 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
 
   const confirmDelete = async () => {
     if (deleteBusy) return;
+    if (cloudAuthorityUnknown) return;
     setDeleteBusy(true);
     setDeleteError(null);
     try {
       // Remote deletion still precedes local deletion when explicitly selected.
-      if (showCloudDeleteOption && alsoDeleteCloud) {
+      if (pendingCloudDelete || (showCloudDeleteOption && alsoDeleteCloud)) {
         const backend = getProjectSyncBackend();
         if (!backend) throw new Error('Cloud backup is unavailable.');
         await backend.deleteLocalAndCloudProject(project.id);
@@ -1699,14 +1709,18 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
         >
           <label className="mt-3 flex cursor-pointer items-start gap-2 text-[11px] leading-4 text-secondary">
             <input
-              checked={alsoDeleteCloud}
+              checked={pendingCloudDelete || alsoDeleteCloud}
               className="mt-0.5"
               data-project-delete-cloud="true"
-              disabled={deleteBusy}
+              disabled={deleteBusy || pendingCloudDelete || cloudAuthorityUnknown}
               onChange={(event) => setAlsoDeleteCloud(event.currentTarget.checked)}
               type="checkbox"
             />
-            Also delete the cloud backup. Leave unchecked to keep an “In cloud” copy in your account.
+            {cloudAuthorityUnknown
+              ? CLOUD_BACKUP_CHECKING
+              : pendingCloudDelete
+              ? PROJECT_CLEANUP_COPY.pendingCloudDelete
+              : 'Also delete the cloud backup. Leave unchecked to keep an “In cloud” copy in your account.'}
           </label>
           {deleteError ? (
             <p className="mt-3 rounded border border-danger bg-danger-surface px-2 py-1.5 text-[11px] leading-4 text-primary" data-project-delete-error="true" role="alert">
@@ -1716,7 +1730,7 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
           <div className="mt-4 flex justify-end gap-2">
             <button
               className="focus-ring h-8 rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:opacity-40"
-              disabled={deleteBusy}
+              disabled={deleteBusy || cloudAuthorityUnknown}
               onClick={() => setDeleteOpen(false)}
               type="button"
             >

@@ -1352,6 +1352,12 @@ export const AGENT_PROCEDURE_JSON_COPY_FAILED_COPY =
   'Could not copy the procedure JSON. You can download it instead.';
 export const AGENT_LOCAL_REVIEW_CREATE_LABEL_COPY =
   'Create Project, Capture Current Snapshot & Open Local Review';
+export const AGENT_LOCAL_REVIEW_BACKUP_CHECKING_COPY =
+  'Cloud backup status is still loading. Wait before capturing the current snapshot.';
+export const AGENT_LOCAL_REVIEW_BACKUP_ENABLED_COPY =
+  'Region processing stays local. Cloud backup is on for this project; after capture, backup will be attempted asynchronously.';
+export const AGENT_LOCAL_REVIEW_BACKUP_LOCAL_ONLY_COPY =
+  'Region processing stays local. Cloud backup is off for this project; this explicit snapshot stays on this device.';
 export function agentDeferredMilestoneWaitingSentenceV1(
   decisionCount: number,
 ): string {

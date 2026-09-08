@@ -431,7 +431,8 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
     if (!mutations || !ownerIsCurrent(owner, generation)) return false;
     if (paths.length > 0) await mutations.removeCleanupObjects(paths);
     if (!ownerIsCurrent(owner, generation)) return false;
-    return await mutations.completeCleanup(operationId) !== 'pending';
+    const result = await mutations.completeCleanup(operationId);
+    return ownerIsCurrent(owner, generation) && result !== 'pending';
   }
 
   async function reserveOperation(
@@ -841,12 +842,18 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
         if (!ownerIsCurrent(owner, generation)) return false;
         if (resumed.outcome === 'committed' || resumed.outcome === 'current') {
           await store.clearOperation(local.id, replay.operationId);
+          if (!ownerIsCurrent(owner, generation)) return false;
           const result = await store.commitSyncMeta(fence, {
             enabled: true,
             syncedAt: now(),
             remoteRev: resumed.rev,
             lastError: null,
-            replacedRemoteAt: local.sync?.replacedRemoteAt ?? null,
+            replacedRemoteAt: resumed.outcome === 'committed'
+              && !replay.request.explicitCreate
+              && replay.request.expected !== null
+              && replay.request.expected.rev !== local.sync?.remoteRev
+              ? now()
+              : local.sync?.replacedRemoteAt ?? null,
           });
           if (!ownerIsCurrent(owner, generation)) return false;
           store.publishMutation(result);
@@ -858,6 +865,7 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
             throw new Error('Cloud backup cleanup is still pending.');
           }
           await store.clearOperation(local.id, replay.operationId);
+          if (!ownerIsCurrent(owner, generation)) return false;
           owner.remoteFence = resumed.current;
           return true;
         }
@@ -866,10 +874,12 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
             throw new Error('Cloud backup cleanup is still pending.');
           }
           await store.clearOperation(local.id, replay.operationId);
+          if (!ownerIsCurrent(owner, generation)) return false;
           return true;
         }
         if (resumed.outcome === 'operation_mismatch') {
           await store.clearOperation(local.id, replay.operationId);
+          if (!ownerIsCurrent(owner, generation)) return false;
           throw new Error('The Cloud backup operation id was reused with different input.');
         }
       }

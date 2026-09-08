@@ -1,0 +1,118 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type { ReactNode } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import type { LibraryProject } from '@/lib/library/types';
+import type { ProjectSyncBackend } from '@/state/libraryStore';
+import { TooltipProvider } from '@/ui/primitives';
+
+const controls = vi.hoisted(() => ({
+  backend: null as ProjectSyncBackend | null,
+  hosted: { enabled: true, grant: { leaseId: 'lease-1' }, userId: 'account-a' },
+  state: {
+    syncAuthorityAccountId: 'account-a' as string | null,
+    syncAuthorityByProjectId: {} as Record<string, boolean | undefined>,
+    syncAuthorityReady: false,
+    syncBusy: {} as Record<string, string | undefined>,
+    updateProjectSyncMeta: vi.fn(),
+  },
+}));
+
+vi.mock('@/ui/hosted/HostedAccessGate', () => ({ useHostedAccess: () => controls.hosted }));
+vi.mock('@/state/libraryStore', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/state/libraryStore')>()),
+  getProjectSyncBackend: () => controls.backend,
+  useLibraryStore: (selector: (state: typeof controls.state) => unknown) => selector(controls.state),
+}));
+
+import {
+  BrowserRefreshButton,
+  CloudBackupSection,
+  PlaceholderDownloadButton,
+} from './SyncControls';
+import {
+  CLOUD_BACKUP_CHECKING,
+  CLOUD_DOCUMENT_DOWNLOAD_FAILED,
+  CLOUD_PROJECTS_REFRESH_FAILED,
+} from './syncCopy';
+
+const project: LibraryProject = {
+  id: 'project-1',
+  name: 'Project',
+  createdAt: 1,
+  updatedAt: 2,
+  documents: [],
+  sync: { enabled: true, syncedAt: null, remoteRev: 1, lastError: null, replacedRemoteAt: null },
+};
+
+function renderControls(node: ReactNode) {
+  return render(<TooltipProvider>{node}</TooltipProvider>);
+}
+
+function backend(overrides: Partial<ProjectSyncBackend> = {}): ProjectSyncBackend {
+  return {
+    canMutateCloud: true,
+    refresh: vi.fn(async () => undefined),
+    enableBackup: vi.fn(async () => undefined),
+    disableBackup: vi.fn(async () => undefined),
+    backupNow: vi.fn(async () => undefined),
+    downloadRemoteProject: vi.fn(async () => undefined),
+    downloadRemoteDocument: vi.fn(async () => undefined),
+    deleteRemoteProject: vi.fn(async () => undefined),
+    deleteLocalAndCloudProject: vi.fn(async () => undefined),
+    invalidateForAuthChange: vi.fn(),
+    ...overrides,
+  };
+}
+
+beforeEach(() => {
+  controls.backend = backend();
+  controls.state.syncAuthorityAccountId = 'account-a';
+  controls.state.syncAuthorityByProjectId = {};
+  controls.state.syncAuthorityReady = false;
+  controls.state.syncBusy = {};
+});
+
+afterEach(() => cleanup());
+
+describe('Cloud backup authority controls', () => {
+  it('shows a checking state and exposes no cloud mutation while authority is unknown', () => {
+    renderControls(<CloudBackupSection onDialogOpenChange={() => undefined} project={project} />);
+
+    expect(screen.getAllByText(CLOUD_BACKUP_CHECKING).length).toBeGreaterThan(0);
+    expect(screen.getByRole('status', { name: CLOUD_BACKUP_CHECKING })).toBeTruthy();
+    expect(screen.queryByRole('switch')).toBeNull();
+    expect(controls.backend?.enableBackup).not.toHaveBeenCalled();
+  });
+
+  it('keeps local Disable available for known enabled authority without v2 mutation capability', () => {
+    controls.state.syncAuthorityReady = true;
+    controls.state.syncAuthorityByProjectId = { [project.id]: true };
+    controls.backend = backend({ canMutateCloud: false });
+    renderControls(<CloudBackupSection onDialogOpenChange={() => undefined} project={project} />);
+
+    const toggle = screen.getByRole('switch', { name: 'Back up this project to your account' });
+    expect(toggle.tagName).toBe('BUTTON');
+    expect((toggle as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('keeps refresh and placeholder download failures visible for retry', async () => {
+    controls.backend = backend({
+      refresh: vi.fn(async () => { throw new Error('offline'); }),
+      downloadRemoteDocument: vi.fn(async () => { throw new Error('offline'); }),
+    });
+    renderControls(<>
+      <BrowserRefreshButton />
+      <PlaceholderDownloadButton documentId="doc-1" projectId={project.id} title="Photo" />
+    </>);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh cloud projects' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Download Photo from cloud' }));
+
+    await waitFor(() => expect(screen.getByText(CLOUD_PROJECTS_REFRESH_FAILED)).toBeTruthy());
+    expect(screen.getByText(CLOUD_DOCUMENT_DOWNLOAD_FAILED)).toBeTruthy();
+    expect(screen.getByText(CLOUD_PROJECTS_REFRESH_FAILED).className).not.toContain('sr-only');
+    expect(screen.getByText(CLOUD_DOCUMENT_DOWNLOAD_FAILED).className).not.toContain('sr-only');
+  });
+});

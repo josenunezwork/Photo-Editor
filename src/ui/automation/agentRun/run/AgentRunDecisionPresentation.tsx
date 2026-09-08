@@ -6,6 +6,7 @@ import { agentPreauthorizedRepairOfferableV1 } from '@/lib/automation/agent/revi
 import type { AgentRepairFailureContextEntryV1 } from '@/lib/automation/agent/review/agentRepairLoop';
 import type { AgentAcceptedMutationLedgerV1 } from '@/lib/automation/agent/run/agentRunProcedureRecorder';
 import type { LibraryProject } from '@/lib/library/types';
+import type { ProjectSyncAuthorityProjection } from '@/state/libraryStore';
 
 import {
   agentShortfallSummary,
@@ -21,6 +22,9 @@ import {
   AGENT_LOCAL_REGION_REVIEW_AUTHORITY_COPY,
   AGENT_LOCAL_REGION_REVIEW_NOT_SENT_COPY,
   AGENT_LOCAL_REVIEW_CREATE_LABEL_COPY,
+  AGENT_LOCAL_REVIEW_BACKUP_CHECKING_COPY,
+  AGENT_LOCAL_REVIEW_BACKUP_ENABLED_COPY,
+  AGENT_LOCAL_REVIEW_BACKUP_LOCAL_ONLY_COPY,
   AGENT_LOCAL_REVIEW_CREATION_AUTHORITY_COPY,
   AGENT_PLANNING_EXAMPLE_OPT_IN_DETAIL_COPY,
   AGENT_PLANNING_EXAMPLE_OPT_IN_LABEL_COPY,
@@ -305,7 +309,7 @@ export function LocalRegionReviewIntroduction({
 
 export interface LocalRegionReviewCaptureControlsProps {
   readonly busy: boolean;
-  readonly cloudBackupEnabled: boolean;
+  readonly cloudBackupAuthority: ProjectSyncAuthorityProjection;
   readonly onCaptureSelected: () => void;
   readonly onCreateAndCapture: () => void;
   readonly onProjectChange: (projectId: string) => void;
@@ -317,7 +321,7 @@ export interface LocalRegionReviewCaptureControlsProps {
 /** Existing-project and create-project capture choices for Local Region Review. */
 export function LocalRegionReviewCaptureControls({
   busy,
-  cloudBackupEnabled,
+  cloudBackupAuthority,
   onCaptureSelected,
   onCreateAndCapture,
   onProjectChange,
@@ -346,9 +350,11 @@ export function LocalRegionReviewCaptureControls({
         ))}
       </select>
       <p className="mt-2 text-[10px] text-muted">
-        {cloudBackupEnabled
-          ? 'Region processing stays local. Cloud backup is on for this project; after capture, backup will be attempted asynchronously.'
-          : 'Region processing stays local. Cloud backup is off for this project; this explicit snapshot stays on this device.'}
+        {cloudBackupAuthority === 'unknown'
+          ? AGENT_LOCAL_REVIEW_BACKUP_CHECKING_COPY
+          : cloudBackupAuthority === 'enabled'
+            ? AGENT_LOCAL_REVIEW_BACKUP_ENABLED_COPY
+            : AGENT_LOCAL_REVIEW_BACKUP_LOCAL_ONLY_COPY}
       </p>
       <button
         aria-describedby={reason ? 'agent-run-local-review-reason' : undefined}

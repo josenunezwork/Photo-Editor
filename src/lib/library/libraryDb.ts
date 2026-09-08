@@ -1747,7 +1747,7 @@ function parseProjectSyncWriteReplayV2(value: unknown, projectId: string): Proje
     || !hasExactOwnDataKeys(request.expected, PROJECT_SYNC_WRITE_EXPECTED_KEYS_V2)
     || typeof request.expected.generation !== 'string' || !UUID_V1.test(request.expected.generation)
     || typeof request.expected.rev !== 'number' || !Number.isSafeInteger(request.expected.rev)
-    || request.expected.rev < 0 || request.expected.exists !== true)) return null;
+    || request.expected.rev < 0 || typeof request.expected.exists !== 'boolean')) return null;
   if (!request.manifest.every((item) => isRecord(item)
     && hasExactOwnDataKeys(item, PROJECT_SYNC_WRITE_MANIFEST_KEYS_V2)
     && typeof item.documentId === 'string' && item.documentId.length > 0 && item.documentId.length <= 512
@@ -2276,17 +2276,23 @@ export async function clearProjectSyncConsentsV1(accountId?: string): Promise<{
         retained.set(projectId, consent);
       }
     }
+    const operations = new Map<string, ProjectSyncOperationV2>();
     for (const value of rows.values) {
       if (!isRecord(value) || !isProjectSyncOperationKeyV2(value.id)) continue;
       const key = value.id as ['project-sync-operation-v2', string];
       const operation = parseProjectSyncOperationV2(value, key[1]);
+      if (operation) operations.set(key[1], operation);
       if (!operation || accountId === undefined || operation.boundUserId === accountId) store.delete(key);
     }
     for (const value of rows.values) {
       if (!isRecord(value) || !Array.isArray(value.id) || value.id[0] !== 'project-sync-write-replay-v2') continue;
       const key = value.id as ['project-sync-write-replay-v2', string];
       const replay = parseProjectSyncWriteReplayV2(value, key[1]);
-      if (!replay || accountId === undefined || replay.boundUserId === accountId) store.delete(key);
+      const operation = operations.get(key[1]);
+      if (!replay || !operation || operation.kind !== 'write'
+        || operation.operationId !== replay.operationId
+        || operation.boundUserId !== replay.boundUserId
+        || accountId === undefined || replay.boundUserId === accountId) store.delete(key);
     }
     const changedProjects: LibraryProject[] = [];
     for (const project of rows.projects) {
