@@ -1724,6 +1724,191 @@ test('keeps a matching local outcome-memory note inert and reachable at 390px', 
   browserErrors.assertClean();
 });
 
+type GeometryResourceState = Readonly<{
+  documentWidth: number;
+  documentHeight: number;
+  revision: number;
+  undo: number;
+  source: readonly number[];
+  masks: readonly Readonly<{ id: string; type: string; width: number; height: number; data: readonly number[] }>[];
+}>;
+
+async function prepareAsymmetricGeometryResources(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    const editor = await import('/src/state/editorStore.ts');
+    const uploadActiveMask = () => {
+      const live = editor.useEditorStore.getState();
+      const layer = live.document?.layers.find((candidate) => candidate.id === live.document?.activeLayerId);
+      if (!layer || !live.resourceBridge) throw new Error('Geometry mask target unavailable.');
+      live.addLayerMask('white');
+      const current = editor.useEditorStore.getState();
+      const admitted = current.document?.layers.find((candidate) => candidate.id === layer.id);
+      if (!admitted?.hasMask || !current.resourceBridge) throw new Error('Geometry mask allocation failed.');
+      const { w, h } = admitted.sourceSize;
+      current.resourceBridge.uploadMask(admitted.id, w, h, Float32Array.from({ length: w * h }, (_, index) => ((index * 37 + 11) % 101) / 100));
+      current.setActiveEditTarget(null);
+    };
+    uploadActiveMask();
+    editor.useEditorStore.getState().addGroup({ name: 'Geometry Group' });
+    uploadActiveMask();
+    editor.useEditorStore.getState().addAdjustmentLayer('brightness-contrast');
+    uploadActiveMask();
+    editor.useEditorStore.getState().clearHistory();
+  });
+}
+
+async function geometryResourceState(page: Page): Promise<GeometryResourceState> {
+  return page.evaluate(async () => {
+    const editor = await import('/src/state/editorStore.ts');
+    const state = editor.useEditorStore.getState();
+    const document = state.document;
+    const bridge = state.resourceBridge;
+    if (!document || !bridge?.readLayerPixels || !bridge.readMaskPixels) throw new Error('Geometry readback unavailable.');
+    const raster = document.layers.find((layer) => layer.type === 'raster');
+    if (!raster) throw new Error('Geometry raster unavailable.');
+    const source = bridge.readLayerPixels(raster);
+    if (!source) throw new Error('Geometry source readback failed.');
+    return {
+      documentWidth: document.width,
+      documentHeight: document.height,
+      revision: document.revision,
+      undo: state.history.undoStack.length,
+      source: Array.from(source.data),
+      masks: document.layers.filter((layer) => layer.hasMask).map((layer) => {
+        const mask = bridge.readMaskPixels!(layer);
+        if (!mask) throw new Error('Geometry mask readback failed.');
+        return { id: layer.id, type: layer.type, width: mask.width, height: mask.height, data: Array.from(mask.data) };
+      }),
+    };
+  });
+}
+
+async function installGeometryRestoreFault(
+  page: Page,
+  mode: 'first-call' | 'every-call',
+): Promise<void> {
+  await page.evaluate(async (faultMode) => {
+    const { Compositor } = await import('/src/engine/Compositor.ts');
+    const original = Compositor.prototype.restoreAgentDocumentGeometryResourcesChecked;
+    let calls = 0;
+    Compositor.prototype.restoreAgentDocumentGeometryResourcesChecked = function (
+      plan,
+      bundle,
+      maxBytes,
+    ) {
+      calls += 1;
+      if (faultMode === 'every-call' || calls === 1) {
+        throw new Error('Injected Agent geometry restore fault.');
+      }
+      return original.call(this, plan, bundle, maxBytes);
+    };
+  }, mode);
+}
+
+async function geometryIsolationState(page: Page) {
+  return page.evaluate(async () => {
+    const editor = await import('/src/state/editorStore.ts');
+    const state = editor.useEditorStore.getState();
+    return {
+      active: state.automationDocumentIsolationActive,
+      quarantine: state.automationIsolationQuarantine,
+    };
+  });
+}
+
+async function prepareGeometryProposal(
+  page: Page,
+  operation: 'flip-horizontal' | 'flip-vertical' | 'rotate-90-cw' | 'rotate-90-ccw',
+) {
+  await installReadyCompanion(page, () => ({
+    kind: 'tool-call',
+    tool: 'gimpshop.resize_canvas',
+    args: { operation },
+  }));
+  await prepareAgentRunEditor(page, `Agent geometry ${operation}`, 'compact-raster');
+  await prepareAsymmetricGeometryResources(page);
+  await openLegacyAgentRunWorkspace(page);
+  const workspace = page.getByRole('region', { exact: true, name: 'Interactive Agent Run' });
+  await workspace.getByRole('textbox', { name: 'Agent Run goal' }).fill(`Apply ${operation} to the whole document.`);
+  await workspace.getByRole('button', { name: 'Prepare Exact Preview' }).click();
+  await workspace.getByRole('checkbox', { name: AGENT_CONSENT }).check();
+  await primaryAgentAction(workspace).click();
+  return workspace;
+}
+
+for (const geometryOperation of ['flip-horizontal', 'flip-vertical', 'rotate-90-cw', 'rotate-90-ccw'] as const) {
+  test(`Agent whole-document geometry ${geometryOperation} transforms real source and non-raster mask bytes with exact undo and redo`, async ({ page }) => {
+    const browserErrors = collectBrowserErrors(page);
+    const workspace = await prepareGeometryProposal(page, geometryOperation);
+    const before = await geometryResourceState(page);
+    expect(before.masks.map((entry) => entry.type)).toEqual(['raster', 'group', 'adjustment']);
+    await approvePendingAgentProposal(page, workspace);
+    await expect(workspace.getByRole('heading', { name: 'Applied — Review Result' })).toBeVisible();
+
+    const after = await geometryResourceState(page);
+    expect(after.revision).toBe(before.revision + 1);
+    expect(after.undo).toBe(before.undo + 1);
+    expect(after.source).not.toEqual(before.source);
+    expect(after.masks.map((entry) => entry.data)).not.toEqual(before.masks.map((entry) => entry.data));
+    if (geometryOperation.startsWith('rotate')) {
+      expect([after.documentWidth, after.documentHeight]).toEqual([before.documentHeight, before.documentWidth]);
+      expect(after.masks.map(({ width, height }) => [width, height])).toEqual(before.masks.map(({ width, height }) => [height, width]));
+    }
+
+    await page.evaluate(async () => (await import('/src/state/editorStore.ts')).useEditorStore.getState().undo());
+    const undone = await geometryResourceState(page);
+    expect({ ...undone, revision: before.revision, undo: before.undo }).toEqual(before);
+    await page.evaluate(async () => (await import('/src/state/editorStore.ts')).useEditorStore.getState().redo());
+    const redone = await geometryResourceState(page);
+    expect(redone).toEqual(after);
+    browserErrors.assertClean();
+  });
+}
+
+test('Agent whole-document geometry restores exact real GPU bytes after an injected apply failure', async ({ page }) => {
+  const browserErrors = collectBrowserErrors(page);
+  const workspace = await prepareGeometryProposal(page, 'flip-horizontal');
+  const before = await geometryResourceState(page);
+  await installGeometryRestoreFault(page, 'first-call');
+
+  await approvePendingAgentProposal(page, workspace);
+  await expect(workspace.locator('[data-agent-run-activity="failed"]')).toBeVisible();
+
+  expect(await geometryResourceState(page)).toEqual(before);
+  expect(await geometryIsolationState(page)).toEqual({ active: false, quarantine: null });
+  browserErrors.assertClean();
+});
+
+test('Agent whole-document geometry quarantines real GPU recovery when apply and rollback both fault', async ({ page }) => {
+  const browserErrors = collectBrowserErrors(page);
+  const workspace = await prepareGeometryProposal(page, 'rotate-90-cw');
+  const before = await geometryResourceState(page);
+  await installGeometryRestoreFault(page, 'every-call');
+
+  await approvePendingAgentProposal(page, workspace);
+  await expect(workspace.locator('[data-agent-run-activity="failed"]')).toBeVisible();
+
+  expect(await geometryResourceState(page)).toEqual(before);
+  expect(await geometryIsolationState(page)).toEqual({
+    active: true,
+    quarantine: {
+      documentId: expect.any(String),
+      reason: 'restore-integrity-failed',
+    },
+  });
+  expect(await page.evaluate(async () => {
+    const editor = await import('/src/state/editorStore.ts');
+    try {
+      editor.useEditorStore.getState().addLayer();
+      return 'allowed';
+    } catch {
+      return 'blocked';
+    }
+  })).toBe('blocked');
+  expect(await geometryResourceState(page)).toEqual(before);
+  browserErrors.assertClean();
+});
+
 test('keeps the settled Procedure M recapture status visible at 390px', async ({
   page,
 }) => {
