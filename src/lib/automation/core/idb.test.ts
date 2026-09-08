@@ -7,6 +7,7 @@ import {
   idbRequestResult,
   type AutomationIdbEnvelopeConfig,
 } from './idb';
+import * as automationCore from './index';
 
 const MESSAGES = {
   unavailable: 'test unavailable',
@@ -33,6 +34,12 @@ function makeEnvelope(overrides: Partial<AutomationIdbEnvelopeConfig> = {}) {
 }
 
 describe('createAutomationIdbEnvelope', () => {
+  it('retains direct-module and barrel compatibility exports', () => {
+    expect(automationCore.DEFAULT_IDB_OPEN_TIMEOUT_MS).toBe(DEFAULT_IDB_OPEN_TIMEOUT_MS);
+    expect(automationCore.createAutomationIdbEnvelope).toBe(createAutomationIdbEnvelope);
+    expect(automationCore.idbRequestResult).toBe(idbRequestResult);
+  });
+
   it('opens, upgrades, and closes connections on versionchange', async () => {
     const envelope = makeEnvelope();
     const db = await envelope.open();

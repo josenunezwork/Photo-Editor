@@ -23,6 +23,7 @@
  */
 
 import { isRecord } from '@/lib/guards';
+import { createIndexedDbEnvelope, idbRequestResult } from '@/lib/platform/indexedDb';
 import type { RecentFileKind } from '@/lib/recent/recent';
 
 import type {
@@ -85,8 +86,6 @@ const RECENT_ASSETS_STORE = 'recentAssets';
 const PROVIDER_KEYS_STORE = 'providerKeys';
 const KEY_PATH = 'id';
 
-const LIBRARY_DB_OPEN_TIMEOUT_MS = 8000;
-
 /** Preview data URL cap, mirrored in `types.ts` doc comments. */
 export const MAX_LIBRARY_THUMBNAIL_BYTES = 48 * 1024;
 /** Per-project serialized-metadata cap (thumbnails included, handles excluded). */
@@ -146,24 +145,10 @@ export function recentAssetId(name: string, kind: RecentFileKind): string {
   return `${kind}:${name}`;
 }
 
-// --- Connection + transaction plumbing (copied from sessionRecovery.ts) ------
-
-function openDb(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, DB_VERSION);
-    let settled = false;
-    let timeout: ReturnType<typeof setTimeout> | undefined;
-
-    const finish = (): void => {
-      settled = true;
-      if (timeout !== undefined) {
-        clearTimeout(timeout);
-        timeout = undefined;
-      }
-    };
-
-    request.onupgradeneeded = () => {
-      const db = request.result;
+const libraryDb = createIndexedDbEnvelope({
+  databaseName: DB_NAME,
+  version: DB_VERSION,
+  upgrade: (db) => {
 
       // Every upgrade this database has ever needed is additive: v2 only added
       // *optional* fields to existing records; v3 through v5 add empty stores,
@@ -193,77 +178,26 @@ function openDb(): Promise<IDBDatabase> {
         store.createIndex('projectId', 'projectId');
         store.createIndex('assignmentId', 'assignmentId');
       }
-    };
+  },
+  messages: {
+    unavailable: 'IndexedDB is unavailable.',
+    openFailed: 'Failed to open library database.',
+    blocked: 'Library database upgrade blocked by another open connection.',
+    timeout: 'Timed out opening library database.',
+    transactionAborted: 'Library transaction aborted.',
+    transactionFailed: 'Library transaction failed.',
+  },
+});
 
-    request.onsuccess = () => {
-      if (settled) {
-        // Arrived after we already timed out/rejected; close it so the stray
-        // connection cannot block a later version upgrade.
-        request.result.close();
-        return;
-      }
-      finish();
-      resolve(request.result);
-    };
-    request.onerror = () => {
-      if (settled) {
-        return;
-      }
-      finish();
-      reject(request.error ?? new Error('Failed to open library database.'));
-    };
-    request.onblocked = () => {
-      if (settled) {
-        return;
-      }
-      finish();
-      reject(new Error('Library database upgrade blocked by another open connection.'));
-    };
-    timeout = setTimeout(() => {
-      if (settled) {
-        return;
-      }
-      finish();
-      reject(new Error('Timed out opening library database.'));
-    }, LIBRARY_DB_OPEN_TIMEOUT_MS);
-  });
-}
+function openDb(): Promise<IDBDatabase> { return libraryDb.open(); }
 
 async function runStore<T>(
   storeName: string,
   mode: IDBTransactionMode,
   work: (store: IDBObjectStore) => IDBRequest<T>,
 ): Promise<T> {
-  const db = await openDb();
-  try {
-    const tx = db.transaction(storeName, mode);
-    const completion = new Promise<void>((resolve, reject) => {
-      tx.oncomplete = () => resolve();
-      tx.onabort = () => reject(tx.error ?? new Error('Library transaction aborted.'));
-      tx.onerror = () => reject(tx.error ?? new Error('Library transaction failed.'));
-    });
-    try {
-      const request = work(tx.objectStore(storeName));
-      const result = await new Promise<T>((resolve, reject) => {
-        request.onsuccess = () => resolve(request.result);
-        request.onerror = () => reject(request.error ?? new Error('Library store operation failed.'));
-      });
-      await completion;
-      return result;
-    } catch (error) {
-      // Preserve the work/request failure and return promptly even if an
-      // injected transaction fails to announce its abort.
-      void completion.catch(() => undefined);
-      try {
-        tx.abort();
-      } catch {
-        // A transaction can already be terminal when work rejects.
-      }
-      throw error;
-    }
-  } finally {
-    db.close();
-  }
+  return libraryDb.transact(storeName, mode, (tx) =>
+    idbRequestResult(work(tx.objectStore(storeName)), 'Library store operation failed.'));
 }
 
 function enqueueLibraryMutation<T>(work: () => Promise<T>): Promise<T> {

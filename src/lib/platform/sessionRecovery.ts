@@ -14,6 +14,7 @@ import type { Viewport } from '@/model/EditorValueTypes';
 
 import { forgetAutosaveTab, reportAutosaveOutcome } from './autosaveStatus';
 import { isQuotaExceededError } from './errorLog';
+import { createIndexedDbEnvelope, idbRequestResult } from './indexedDb';
 
 import {
   DEFAULT_TILE_SIZE,
@@ -150,95 +151,25 @@ function idbAvailable(): boolean {
   return typeof indexedDB !== 'undefined';
 }
 
-const RECOVERY_DB_OPEN_TIMEOUT_MS = 8000;
-
-function openDb(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, DB_VERSION);
-    let settled = false;
-    let timeout: ReturnType<typeof setTimeout> | undefined;
-
-    const finish = (): void => {
-      settled = true;
-      if (timeout !== undefined) {
-        clearTimeout(timeout);
-        timeout = undefined;
-      }
-    };
-
-    request.onupgradeneeded = () => {
-      const db = request.result;
-
-      if (!db.objectStoreNames.contains(STORE)) {
-        db.createObjectStore(STORE);
-      }
-    };
-
-    request.onsuccess = () => {
-      if (settled) {
-        // Arrived after we already timed out/rejected; close it so the stray
-        // connection cannot block a later version upgrade.
-        request.result.close();
-        return;
-      }
-      finish();
-      resolve(request.result);
-    };
-    request.onerror = () => {
-      if (settled) {
-        return;
-      }
-      finish();
-      reject(request.error ?? new Error('Failed to open recovery database.'));
-    };
-    request.onblocked = () => {
-      if (settled) {
-        return;
-      }
-      finish();
-      reject(new Error('Recovery database upgrade blocked by another open connection.'));
-    };
-    timeout = setTimeout(() => {
-      if (settled) {
-        return;
-      }
-      finish();
-      reject(new Error('Timed out opening recovery database.'));
-    }, RECOVERY_DB_OPEN_TIMEOUT_MS);
-  });
-}
+const recoveryDb = createIndexedDbEnvelope({
+  databaseName: DB_NAME,
+  version: DB_VERSION,
+  upgrade: (db) => {
+    if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE);
+  },
+  messages: {
+    unavailable: 'IndexedDB is unavailable.',
+    openFailed: 'Failed to open recovery database.',
+    blocked: 'Recovery database upgrade blocked by another open connection.',
+    timeout: 'Timed out opening recovery database.',
+    transactionAborted: 'Recovery transaction aborted.',
+    transactionFailed: 'Recovery transaction failed.',
+  },
+});
 
 async function runStore<T>(mode: IDBTransactionMode, work: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
-  const db = await openDb();
-  try {
-    const tx = db.transaction(STORE, mode);
-    const completion = new Promise<void>((resolve, reject) => {
-      tx.oncomplete = () => resolve();
-      tx.onabort = () => reject(tx.error ?? new Error('Recovery transaction aborted.'));
-      tx.onerror = () => reject(tx.error ?? new Error('Recovery transaction failed.'));
-    });
-    try {
-      const request = work(tx.objectStore(STORE));
-      const result = await new Promise<T>((resolve, reject) => {
-        request.onsuccess = () => resolve(request.result);
-        request.onerror = () => reject(request.error ?? new Error('Recovery store operation failed.'));
-      });
-      await completion;
-      return result;
-    } catch (error) {
-      // Do not wait for abort completion: recovery's mutation queue must keep
-      // progressing even when a faulty transaction never dispatches it.
-      void completion.catch(() => undefined);
-      try {
-        tx.abort();
-      } catch {
-        // A transaction can already be terminal when work rejects.
-      }
-      throw error;
-    }
-  } finally {
-    db.close();
-  }
+  return recoveryDb.transact(STORE, mode, (tx) =>
+    idbRequestResult(work(tx.objectStore(STORE)), 'Recovery store operation failed.'));
 }
 
 function enqueueRecoveryMutation<T>(work: () => Promise<T>): Promise<T> {
