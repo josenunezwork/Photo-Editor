@@ -211,6 +211,20 @@ describe('CreativeStudioRoot', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Generate Three Local Previews' }).hasAttribute('disabled')).toBe(false));
   });
 
+  it('does not block a restored generation when an older generation reports recovery-required after its await', async () => {
+    const user = userEvent.setup({ applyAccept: false }); const actions = makeStudioActions();
+    let finish: ((result: { code: 'studio-render-recovery-required' }) => void) | null = null;
+    actions.createCreativeStudioReview = vi.fn(() => new Promise((resolve) => { finish = resolve; })) as never;
+    render(<CanvasActionsProvider><TooltipProvider><GatewayStudioHarness actions={actions} /></TooltipProvider></CanvasActionsProvider>);
+    await fillBrief(user); await user.click(screen.getByRole('button', { name: 'Continue' })); await user.click(screen.getByRole('button', { name: 'Continue' }));
+    await user.click(screen.getByRole('button', { name: 'Generate Three Local Previews' }));
+    await waitFor(() => expect(actions.createCreativeStudioReview).toHaveBeenCalledOnce());
+    await user.click(screen.getByRole('button', { name: 'Restore Canvas Generation' }));
+    if (!finish) throw new Error('Expected the old-generation request to be pending');
+    await act(async () => { finish?.({ code: 'studio-render-recovery-required' }); await Promise.resolve(); });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Generate Three Local Previews' }).hasAttribute('disabled')).toBe(false));
+  });
+
   it('exposes required Brief fields and moves focus to each newly selected stage', async () => {
     const user = userEvent.setup({ applyAccept: false });
     render(<Harness><CreativeStudioRoot active focusRequest={1} onClose={vi.fn()} /></Harness>);

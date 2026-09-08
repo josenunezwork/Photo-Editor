@@ -297,6 +297,7 @@ export function CreativeStudioRoot({ active, agentRunsEnabled = __AGENT_RUNS__, 
     if (!actions || !briefReady || recoveryBlockedGeneration === actions.creativeStudioRendererGeneration) { setGenerationState('error'); setStatus(reviewFailureCopy('source-unavailable')); return; }
     generationRunRef.current += 1;
     const run = generationRunRef.current;
+    const rendererGeneration = actions.creativeStudioRendererGeneration;
     abortRef.current?.abort();
     retireReview();
     const controller = new AbortController();
@@ -322,7 +323,7 @@ export function CreativeStudioRoot({ active, agentRunsEnabled = __AGENT_RUNS__, 
     }
     abortRef.current = null;
     if (result.code !== 'review-ready') {
-      if (result.code === 'studio-render-recovery-required') setRecoveryBlockedGeneration(actions.creativeStudioRendererGeneration);
+      if (result.code === 'studio-render-recovery-required') setRecoveryBlockedGeneration(rendererGeneration);
       setGenerationState('error'); setStatus(reviewFailureCopy(result.code)); return;
     }
     artifactReviewRef.current = result.review;
