@@ -1019,8 +1019,9 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
     pendingDemonstration = null;
     interruption.abort(); resumeStage?.(false); resumeStage = null; resumeChoice?.(null); resumeChoice = null; resumeTaste?.(null); resumeTaste = null;
     options.coverage.revoke();
+    const partial = state.view.decision?.kind === 'partial' ? state.view.decision : null;
     update({ execution: interruption.hasPending() || state.publicationAttempt ? 'stopping' : 'stopped',
-      successor: null, decision: null, ...withdrawAssignmentPublicationReviewV1(state.view.publication), allowance: options.coverage.getSnapshot(),
+      successor: null, decision: partial, ...withdrawAssignmentPublicationReviewV1(state.view.publication), allowance: options.coverage.getSnapshot(),
       refusal: 'cancelled', announcement: announce('stopped') }, { workEpoch: state.workEpoch + 1, pendingInput: null });
   }
   function dispatch(raw: CreativeAssignmentInputV1): CreativeAssignmentDispatchResultV1 {
@@ -1103,7 +1104,9 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
             inputContext: Object.freeze({ ...context(), decisionId: null }), announcement: announce('working') }); resume(true);
         } else {
           const unfinished = state.lastInput && state.view.currentDraft?.intentRevision !== state.intentRevision;
-          update({ execution: 'idle', refusal: null, announcement: announce(state.view.currentDraft ? 'draft-ready' : 'idle') });
+          const partial = state.view.decision?.kind === 'partial';
+          update({ execution: partial ? 'awaiting-choice' : 'idle', refusal: null,
+            announcement: announce(partial ? 'partial' : state.view.currentDraft ? 'draft-ready' : 'idle') });
           // Explicit Continue may retry interrupted work against fresh bindings. A settled draft is not rerun.
           if (unfinished && state.lastInput) start({ ...state.lastInput, context: context() }, lastDirectGraph, lastDirectParent);
         }

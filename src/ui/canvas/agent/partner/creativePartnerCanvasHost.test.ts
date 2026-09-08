@@ -164,12 +164,21 @@ describe('private Creative Partner host boundaries (mock native adapter)', () =>
     expect(view.actions.keep.enabled).toBe(true);
     expect(view.decision?.kind).toBe('partial');
     expect(view.brief?.clauses.map(clause => clause.assessment)).toEqual(['mechanically-verified', 'unserved']);
+    const clauseIds = view.decision?.clauseIds;
+    expect(f.session.client.dispatch({ type: 'stop' })).toEqual({ code: 'accepted' });
+    expect(f.session.client.getView()).toMatchObject({ execution: 'stopped', publication: 'none', publicationReview: null });
+    expect(f.session.client.getView().decision?.kind).toBe('partial');
+    expect(f.session.client.dispatch({ type: 'continue' })).toEqual({ code: 'accepted' });
+    await vi.waitFor(() => expect(f.session.client.getView().publicationReview).not.toBeNull());
+    const refreshed = f.session.client.getView();
+    expect(refreshed.decision).toMatchObject({ kind: 'partial', clauseIds });
+    expect(refreshed.brief?.clauses.map(clause => clause.assessment)).toEqual(['mechanically-verified', 'unserved']);
     expect(f.adapter.keep).not.toHaveBeenCalled();
     // Keeping the supported subset is one native command; the unmet clause stays unserved.
     vi.mocked(f.adapter.keep).mockImplementation(async review => ({ code: 'committed', reviewId: review.reviewId,
       branchId: review.branchId, anchor: { publicationId: review.reviewId, commandId: 'command-1', ownedGraphDigest: review.graphDigest,
         currentSource: { ...review.source, revision: review.source.revision + 1, historyEpoch: review.source.historyEpoch + 1, sourceDigest: 'b'.repeat(64) } } }));
-    expect((await f.session.keep(view.publicationReview!)).code).toBe('committed');
+    expect((await f.session.keep(refreshed.publicationReview!)).code).toBe('committed');
     expect(f.adapter.keep).toHaveBeenCalledOnce();
     const kept = f.session.client.getView();
     expect(kept.publication).toBe('committed');

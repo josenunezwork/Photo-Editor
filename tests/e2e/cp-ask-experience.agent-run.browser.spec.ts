@@ -130,6 +130,22 @@ test('CP18 public Ask: cancelling Mark Area returns one fresh checked-draft revi
   errors.assertClean();
 });
 
+test('CP18 public Ask: a partial draft retains Keep Supported Changes after Stop and Continue', async ({ page }) => {
+  const errors = collectBrowserErrors(page);
+  await openFreshEditor(page);
+  await importCcFixture(page, 'CP18 partial stop review');
+  const host = await openPublicAsk(page);
+  await submitPublicAsk(page, 'Make it warmer and give it a vintage film look');
+  await expect(host.locator('[data-ask-decision="partial"]')).toBeVisible();
+  await expect(host.getByRole('button', { name: ASK_COPY.keepPartial, exact: true })).toBeEnabled();
+  await host.getByRole('button', { name: ASK_COPY.stop, exact: true }).click();
+  await host.getByRole('button', { name: ASK_COPY.resume, exact: true }).click();
+  await expect(host.locator('[data-ask-decision="partial"]')).toBeVisible();
+  await expect(host.getByRole('button', { name: ASK_COPY.keepPartial, exact: true })).toBeEnabled();
+  await expect(host.getByRole('button', { name: ASK_COPY.keep, exact: true })).toHaveCount(0);
+  errors.assertClean();
+});
+
 test('CP18 public Ask: imported-photo words and caret survive Context and editor panels', async ({ page }, testInfo) => {
   await openFreshEditor(page);
   const source = await importCcFixture(page, 'CP18 manual panels continuity');
