@@ -21,8 +21,8 @@
 // charged to exactly one budget family, and banned from the boot preload list.
 // A root registered in `chunk-policy.ts` but missing any one link fails here.
 
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { readFileSync, readdirSync } from 'node:fs';
+import { relative, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { MANUAL_CHUNK_SOURCE_PINS, emittedChunkFileName, manualChunkForPinnedSource } from '../vite.config';
@@ -119,7 +119,6 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
     const manifest = JSON.parse(buildPrecacheManifest(['assets/library-maintenance-abc123.js'])) as string[];
     expect(manifest).toContain('./assets/library-maintenance-abc123.js');
     expect(BOOT_FORBIDDEN_SOURCE_PREFIXES).toContain('src/lib/library/libraryMaintenance.');
-    expect(viteConfigSource).toContain("if (manualChunkForPinnedSource(id) === 'library-maintenance') return 'library-maintenance';");
   });
 
   it('names the approved-mask authority graph so its chunk file cannot claim to be local segmentation', () => {
@@ -139,7 +138,6 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
     expect(emittedChunkFileName('approved-mask-authority')).toBe('assets/[name]-[hash].js');
     const manifest = JSON.parse(buildPrecacheManifest(['assets/approved-mask-authority-abc123.js'])) as string[];
     expect(manifest).toContain('./assets/approved-mask-authority-abc123.js');
-    expect(viteConfigSource).toContain("if (manualChunkForPinnedSource(id) === 'approved-mask-authority') return 'approved-mask-authority';");
   });
 
   it('keeps CP native tile proof and provider definitions behind the Agent first-use boundary', () => {
@@ -377,28 +375,106 @@ describe('the pinned filter set is derived from the registry, not remembered', (
   });
 });
 
-describe('every reserved chunk name has a manualChunks dispatch arm', () => {
-  // Found by cr6 (2026-09-04, north-star §11.27): `agent-look` was reserved in all
-  // four registration files and the emitted-root map, and its first pinned
-  // module still landed in install-precached `assets/`, because nothing in
-  // `manualChunks` returned the name. The mapping test above starts at the chunk
-  // NAME; this is the step before it. `manualChunks` is an inline closure, so
-  // the arm is read as text — the same way the source-pin scans read theirs.
-  // Only a name that carries an EXACT pin needs an arm: the eight reserved names
-  // without pins (`agentRunReplay`, the design-* roots, …) are chunks Rollup names
-  // from their dynamic-import file and routes by the emitted-root map alone.
-  const VITE_CONFIG_TEXT = readFileSync(resolve(process.cwd(), 'vite.config.ts'), 'utf8');
-  const pinnedNames = [...new Set(MANUAL_CHUNK_SOURCE_PINS.map((pin) => pin.chunk))].filter(
-    (name) => RESERVED_CHUNK_NAMES.includes(name) || name === HISTORY_RECORDER_CHUNK_NAME,
-  );
-  it('covers at least the roots this program reserved', () => {
-    expect(pinnedNames).toEqual(expect.arrayContaining(['agent-look', 'agent-review', 'whole-layer-filters']));
+describe('manualChunks dispatches every source pin through the shared resolver', () => {
+  // A resolver-only test cannot prove the inline Vite closure uses it. Keep
+  // this source-level assertion independent of the pin registry so a future
+  // per-root arm or a second resolver call cannot silently change precedence.
+  it('calls the resolver once and returns its first matching pin before vendor routing', () => {
+    const manualChunksStart = viteConfigSource.indexOf('manualChunks(id, { getModuleInfo }) {');
+    const manualChunksEnd = viteConfigSource.indexOf('\n        },', manualChunksStart);
+    expect(manualChunksStart).toBeGreaterThan(-1);
+    expect(manualChunksEnd).toBeGreaterThan(manualChunksStart);
+
+    const manualChunksSource = viteConfigSource.slice(manualChunksStart, manualChunksEnd);
+    expect(manualChunksSource).toContain(
+      'const pinnedChunk = manualChunkForPinnedSource(id);\n          if (pinnedChunk !== undefined) return pinnedChunk;',
+    );
+    expect(manualChunksSource.match(/manualChunkForPinnedSource\(id\)/g)).toHaveLength(1);
+    expect(manualChunksSource.indexOf('if (pinnedChunk !== undefined) return pinnedChunk;'))
+      .toBeLessThan(manualChunksSource.indexOf("id.includes('node_modules/@litertjs/')"));
   });
-  for (const name of pinnedNames) {
-    it(`dispatches pinned sources to '${name}'`, () => {
-      expect(VITE_CONFIG_TEXT.includes(`manualChunkForPinnedSource(id) === '${name}') return '${name}'`)).toBe(true);
-    });
-  }
+});
+
+const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
+  'src/lib/automation/agent/creativePartner/series/seriesArtifactRegistry.ts': ['agent-project', 'agent-run'],
+  'src/lib/automation/agent/creativePartner/series/seriesBudget.ts': ['agent-project', 'agent-run'],
+  'src/lib/automation/agent/creativePartner/series/seriesIntent.ts': ['agent-project', 'agent-run'],
+  'src/lib/automation/agent/creativePartner/series/seriesKeepReview.ts': ['agent-project', 'agent-run'],
+  'src/lib/automation/agent/creativePartner/series/seriesPersistence.ts': ['agent-project', 'agent-run'],
+  'src/lib/automation/agent/creativePartner/series/seriesPreparation.ts': ['agent-project', 'agent-run'],
+  'src/lib/automation/agent/creativePartner/series/seriesProjection.ts': ['agent-project', 'agent-run'],
+  'src/lib/automation/agent/creativePartner/series/seriesPutBack.ts': ['agent-project', 'agent-run'],
+  'src/lib/pixelOps/anisotropic.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
+  'src/lib/pixelOps/bilateral.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
+  'src/lib/pixelOps/canny.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
+  'src/lib/pixelOps/clahe.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
+  'src/lib/pixelOps/crosshatch.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
+  'src/lib/pixelOps/dehaze.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
+  'src/lib/pixelOps/equalize.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
+  'src/lib/pixelOps/floydSteinberg.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
+  'src/lib/pixelOps/halftoneCmyk.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
+  'src/lib/pixelOps/kuwahara.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
+  'src/lib/pixelOps/lowPoly.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
+  'src/lib/pixelOps/lutCube.ts': ['lut-picker', 'whole-layer-pixel-ops'],
+  'src/lib/pixelOps/median.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
+  'src/lib/pixelOps/nlm.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
+  'src/lib/pixelOps/normalMap.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
+  'src/lib/pixelOps/pixelArt.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
+  'src/lib/pixelOps/pixelProvenance.ts': ['pixel-provenance', 'whole-layer-pixel-ops'],
+  'src/lib/pixelOps/pixelSort.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
+  'src/lib/pixelOps/retinex.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
+  'src/lib/pixelOps/slic.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
+  'src/lib/pixelOps/stipple.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
+  'src/lib/pixelOps/totalVariation.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
+  'src/lib/pixelOps/xdog.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
+  'src/ui/automation/agentRun/ghost/AgentGhostStoryboard.tsx': ['agent-learn', 'agent-run'],
+  'src/ui/automation/agentRun/look/AgentLookController.tsx': ['agent-look', 'agent-run'],
+  'src/ui/automation/agentRun/look/AgentLookFindings.tsx': ['agent-look', 'agent-run'],
+  'src/ui/automation/agentRun/look/agentLookCopy.ts': ['agent-look', 'agent-run'],
+  'src/ui/automation/agentRun/project/ProjectSeriesContinuationPanel.tsx': ['agent-project', 'agent-run'],
+  'src/ui/automation/agentRun/project/ProjectSeriesManifest.tsx': ['agent-project', 'agent-run'],
+  'src/ui/automation/agentRun/project/ProjectSeriesReview.tsx': ['agent-project', 'agent-run'],
+  'src/ui/automation/agentRun/project/RehearsalSheet.tsx': ['agent-project', 'agent-run'],
+  'src/ui/automation/agentRun/project/agentProjectRehearsalHost.ts': ['agent-project', 'agent-run'],
+  'src/ui/automation/agentRun/project/creativeSeriesCanaryCapture.ts': ['agent-project', 'agent-run'],
+  'src/ui/automation/agentRun/project/creativeSeriesRenderHost.ts': ['agent-project', 'agent-run'],
+  'src/ui/automation/agentRun/project/projectSeriesContinuation.ts': ['agent-project', 'agent-run'],
+  'src/ui/automation/agentRun/project/projectSeriesContinuationCopy.ts': ['agent-project', 'agent-run'],
+  'src/ui/automation/agentRun/project/projectSeriesCopy.ts': ['agent-project', 'agent-run'],
+  'src/ui/automation/agentRun/project/projectSeriesManifestCopy.ts': ['agent-project', 'agent-run'],
+  'src/ui/automation/agentRun/project/projectSeriesRehearsalAdapter.ts': ['agent-project', 'agent-run'],
+  'src/ui/automation/agentRun/project/projectSeriesReviewModel.ts': ['agent-project', 'agent-run'],
+  'src/ui/automation/agentRun/proposal/AgentProposalStrengthRail.tsx': ['agent-review', 'agent-run'],
+  'src/ui/automation/agentRun/proposal/agentProposalStrengthRailModel.ts': ['agent-review', 'agent-run'],
+  'src/ui/automation/agentRun/proposal/agentProposalStrengthSession.ts': ['agent-review', 'agent-run'],
+  'src/ui/automation/agentRun/workspace/projectLookRolloutCopy.ts': ['agent-project', 'agent-run'],
+} as const;
+
+function sourceFiles(root: string): string[] {
+  return readdirSync(root, { withFileTypes: true }).flatMap((entry) => {
+    const path = resolve(root, entry.name);
+    if (entry.isDirectory()) return sourceFiles(path);
+    if (!entry.isFile() || !/\.[cm]?[jt]sx?$/.test(entry.name) || entry.name.includes('.test.')) return [];
+    return [relative(process.cwd(), path)];
+  });
+}
+
+describe('the ordered source-pin collision contract', () => {
+  it('keeps every filesystem collision and its winner/shadowed order explicit', () => {
+    const collisions = Object.fromEntries(
+      sourceFiles(resolve(process.cwd(), 'src')).flatMap((path) => {
+        const matchingChunks = [...new Set(MANUAL_CHUNK_SOURCE_PINS
+          .filter((pin) => (pin.match === 'exact' ? path === pin.path : path.startsWith(pin.path)))
+          .map((pin) => pin.chunk))];
+        return matchingChunks.length > 1 ? [[path, matchingChunks]] : [];
+      }),
+    );
+    expect(collisions).toEqual(EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS);
+
+    for (const [path, [winner]] of Object.entries(EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS)) {
+      expect(manualChunkForPinnedSource(`/repo/${path}`)).toBe(winner);
+    }
+  });
 });
 
 /**
