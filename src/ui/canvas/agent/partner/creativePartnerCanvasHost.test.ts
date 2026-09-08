@@ -291,6 +291,33 @@ describe('private Creative Partner host boundaries (mock native adapter)', () =>
     expect(await keeping).toMatchObject({ code: 'refused', reason: 'cancelled' });
     expect(f.session.client).not.toHaveProperty('keep');
   });
+
+  it('withdraws a prepared review on Stop and prepares a fresh review after Continue', async () => {
+    const f = fixture();
+    const previous = await f.ready();
+    expect(f.session.client.dispatch({ type: 'stop' })).toEqual({ code: 'accepted' });
+    expect(f.session.client.getView()).toMatchObject({ execution: 'stopped', publication: 'none', publicationReview: null });
+    expect(f.session.client.dispatch({ type: 'continue' })).toEqual({ code: 'accepted' });
+    await vi.waitFor(() => expect(f.adapter.preparePublicationReview).toHaveBeenCalledTimes(2));
+    const refreshed = f.session.client.getView().publicationReview;
+    expect(refreshed).not.toBeNull();
+    expect(refreshed).not.toBe(previous);
+    expect((await f.session.keep(previous)).code).toBe('refused');
+  });
+
+  it('invalidates the old Keep for an area review and prepares exactly one fresh review after cancellation', async () => {
+    const f = fixture();
+    const previous = await f.ready();
+    const region = f.session.createRegionReview();
+    expect(region).not.toBeNull();
+    expect(f.session.client.getView()).toMatchObject({ publication: 'none', publicationReview: null });
+    expect((await f.session.keep(previous)).code).toBe('refused');
+    f.session.cancelRegionReview(region!);
+    await vi.waitFor(() => expect(f.adapter.preparePublicationReview).toHaveBeenCalledTimes(2));
+    const refreshed = f.session.client.getView().publicationReview;
+    expect(refreshed).not.toBeNull();
+    expect(refreshed).not.toBe(previous);
+  });
 });
 
 describe('CP02 displayed progressive preview (R6)', () => {

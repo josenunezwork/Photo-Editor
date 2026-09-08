@@ -253,6 +253,47 @@ describe('Creative Partner W1 local lifecycle', () => {
     expect(f.stages.render).toHaveBeenCalledTimes(1);
   });
 
+  it('withdraws a prepared review atomically before Continue', async () => {
+    const f = fixture(); f.send(); await finished(f.controller);
+    const review = prepareReview(f.controller);
+    let notifications = 0;
+    const unsubscribe = f.controller.client.subscribe(() => { notifications += 1; });
+    expect(f.controller.client.dispatch({ type: 'stop' })).toEqual({ code: 'accepted' });
+    unsubscribe();
+    expect(notifications).toBe(1);
+    expect(f.controller.client.getView()).toMatchObject({ execution: 'stopped', publication: 'none', publicationReview: null });
+    expect(f.controller.client.dispatch({ type: 'continue' })).toEqual({ code: 'accepted' });
+    expect(f.controller.client.getView()).toMatchObject({ execution: 'idle', publication: 'none', publicationReview: null });
+    // The host must prepare a new review; a stale private review event is rejected after a newer frame.
+    f.controller.host.notify({ type: 'publication-review-prepared', review: { ...review, finalFrameId: 'stale-frame' } });
+    expect(f.controller.client.getView().publicationReview).toBeNull();
+  });
+
+  it.each(['refused', 'uncertain'] as const)('keeps Stop latched through a late %s Keep settlement', async (outcomeCode) => {
+    const f = fixture(); f.send(); await finished(f.controller);
+    const review = beginKeep(f.controller);
+    expect(f.controller.client.dispatch({ type: 'stop' })).toEqual({ code: 'accepted' });
+    expect(f.controller.client.dispatch({ type: 'continue' })).toEqual({ code: 'refused', reason: 'busy' });
+    if (outcomeCode === 'uncertain') {
+      f.controller.host.notify({ type: 'publication-settled', outcome: { code: 'uncertain', reviewId: review.reviewId } });
+      expect(f.controller.client.getView()).toMatchObject({ execution: 'stopped', publication: 'uncertain', publicationReview: null });
+      expect(f.controller.client.dispatch({ type: 'continue' })).toEqual({ code: 'refused', reason: 'recovery-required' });
+      return;
+    }
+    f.controller.host.notify({ type: 'publication-settled', outcome: { code: 'refused', reviewId: review.reviewId, reason: 'cancelled' } });
+    expect(f.controller.client.getView()).toMatchObject({ execution: 'stopped', publication: 'refused', publicationReview: null });
+  });
+
+  it('ignores a mismatched late Keep settlement until the matching review settles', async () => {
+    const f = fixture(); f.send(); await finished(f.controller);
+    const review = beginKeep(f.controller);
+    f.controller.client.dispatch({ type: 'stop' });
+    f.controller.host.notify({ type: 'publication-settled', outcome: { code: 'refused', reviewId: 'other-review', reason: 'cancelled' } });
+    expect(f.controller.client.getView()).toMatchObject({ execution: 'stopping', publication: 'committing' });
+    f.controller.host.notify({ type: 'publication-settled', outcome: { code: 'refused', reviewId: review.reviewId, reason: 'cancelled' } });
+    expect(f.controller.client.getView()).toMatchObject({ execution: 'stopped', publication: 'refused', publicationReview: null });
+  });
+
   it('uncertain Keep preserves successor words but blocks all execution', async () => {
     const f = fixture(); f.send(); await finished(f.controller);
     const review = beginKeep(f.controller); f.send('Retain these words');

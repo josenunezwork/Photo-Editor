@@ -560,7 +560,10 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     progressive: progressiveChannel,
     client: Object.freeze({ ...controller.client, dispatch(input: CreativeAssignmentInputV1) {
       const result = controller.client.dispatch(input);
-      if (result.code !== 'refused' && input.type === 'stop') { publicationAbort?.abort(); provider.invalidate(); clearTaste(); clearProgressive(); }
+      if (result.code !== 'refused' && input.type === 'stop') {
+        publicationAbort?.abort(); nativeReview = null; reviewFrameId = null;
+        provider.invalidate(); clearTaste(); clearProgressive();
+      }
       if (result.code === 'accepted' && input.type === 'start-taste') { clearTaste(); tasteAnswers = 0; }
       if (result.code === 'accepted' && input.type === 'answer-taste') tasteAnswers++;
       return result;
@@ -664,6 +667,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       });
       const review = Object.freeze({ decisionId, controller: region });
       currentRegion = review;
+      nativeReview = null;
       controller.host.notify({ type: 'region-review-started', decisionId, frame: raw.frame });
       if (controller.client.getView().decision?.decisionId !== decisionId) { clearRegion(); return null; }
       ports.reviewRegion?.(region);
@@ -689,6 +693,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     cancelRegionReview(review) {
       if (currentRegion !== review) return;
       review.controller.cancel(); clearRegion();
+      reviewFrameId = null;
       controller.host.notify({ type: 'region-review-cancelled', decisionId: review.decisionId });
     },
     dispose() {

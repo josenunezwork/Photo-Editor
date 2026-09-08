@@ -111,6 +111,23 @@ test('CP18 public Ask: Stop revokes Keep while retaining the unkept draft and wo
   await expect(host.locator('[data-ask-composer="true"]')).toHaveValue('Make it brighter');
   expect(await readCcDocument(page)).toEqual(source);
   expect((await canvasArtifact(page, testInfo, 'cp-stopped-draft')).hash).toBe(draft.hash);
+  await host.getByRole('button', { name: ASK_COPY.resume, exact: true }).click();
+  await expect(host.getByRole('button', { name: ASK_COPY.keep, exact: true })).toBeEnabled();
+  expect(await readCcDocument(page)).toEqual(source);
+});
+
+test('CP18 public Ask: cancelling Mark Area returns one fresh checked-draft review', async ({ page }) => {
+  const errors = collectBrowserErrors(page);
+  await openFreshEditor(page);
+  const source = await importCcFixture(page, 'CP18 cancelled area review');
+  const host = await openPublicAsk(page);
+  await submitPublicAsk(page, 'Make it warmer');
+  await host.getByRole('button', { name: ASK_COPY.markArea, exact: true }).click();
+  await expect(host.getByRole('heading', { name: REGION_REVIEW_COPY.title, exact: true })).toBeVisible();
+  await host.getByRole('button', { name: REGION_REVIEW_COPY.cancel, exact: true }).click();
+  await expect(host.getByRole('button', { name: ASK_COPY.keep, exact: true })).toBeEnabled();
+  expect(await readCcDocument(page)).toEqual(source);
+  errors.assertClean();
 });
 
 test('CP18 public Ask: imported-photo words and caret survive Context and editor panels', async ({ page }, testInfo) => {

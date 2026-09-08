@@ -1,5 +1,5 @@
 import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
-import type { CreativeAssignmentActionAvailabilityV1, CreativeAssignmentActionV1, CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
+import type { CreativeAssignmentActionAvailabilityV1, CreativeAssignmentActionV1, CreativeAssignmentPublicationPhaseV1, CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import type {
   CreativeAssignmentAllowanceV1, CreativeAssignmentGraphV1, CreativeAssignmentInputContextV1,
   CreativeAssignmentInvolvementV1, CreativeAssignmentRefusalV1, CreativeAssignmentSourceV1,
@@ -31,6 +31,17 @@ export function assignmentInputContextsMatchV1(left: CreativeAssignmentInputCont
   return left !== null && right !== null && left.sourceDigest === right.sourceDigest
     && left.intentRevision === right.intentRevision && left.workEpoch === right.workEpoch
     && left.parentBranchId === right.parentBranchId && left.decisionId === right.decisionId;
+}
+
+/**
+ * A prepared review is only meaningful while its host-held review is present. Consumers that
+ * withdraw it must return to the no-review phase, while an in-flight Keep remains settleable.
+ */
+export function withdrawAssignmentPublicationReviewV1(publication: CreativeAssignmentPublicationPhaseV1): Readonly<{
+  publication: CreativeAssignmentPublicationPhaseV1;
+  publicationReview: null;
+}> {
+  return Object.freeze({ publication: publication === 'preparing-review' ? 'none' : publication, publicationReview: null });
 }
 
 export function assignmentActionAvailabilityV1(state: AssignmentLifecycleV1): CreativeAssignmentViewV1['actions'] {
