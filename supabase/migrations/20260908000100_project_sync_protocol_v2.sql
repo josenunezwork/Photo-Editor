@@ -168,6 +168,7 @@ from public.projects as project;
 create or replace function public.project_backup_mirror_fence_v2()
 returns trigger
 language plpgsql
+security definer
 set search_path = pg_catalog, public
 as $$
 begin
@@ -232,13 +233,15 @@ language sql
 immutable
 set search_path = pg_catalog
 as $$
-  select jsonb_typeof(value) = 'object'
-    and (select count(*) from jsonb_object_keys(value)) = cardinality(allowed_keys)
-    and not exists (
-      select 1
-      from jsonb_object_keys(value) as supplied(key)
-      where not supplied.key = any (allowed_keys)
-    );
+  select case
+    when jsonb_typeof(value) <> 'object' then false
+    else (select count(*) from jsonb_object_keys(value)) = cardinality(allowed_keys)
+      and not exists (
+        select 1
+        from jsonb_object_keys(value) as supplied(key)
+        where not supplied.key = any (allowed_keys)
+      )
+  end;
 $$;
 
 create or replace function public.project_backup_project_json_v2(
