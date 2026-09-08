@@ -59,6 +59,18 @@ describe('createIndexedDbEnvelope', () => {
     expect(close).toHaveBeenCalledTimes(1);
   });
 
+  it('returns the original work error when abort emits no terminal event', async () => {
+    const raw = { source: 'work' };
+    const close = vi.fn();
+    const abort = vi.fn();
+    const tx = makeTransaction({ abort, objectStore: vi.fn(() => ({}) as IDBObjectStore) });
+    const db = { close, transaction: vi.fn(() => tx) } as unknown as IDBDatabase;
+
+    await expect(makeEnvelope(db).transact('items', 'readwrite', async () => { throw raw; })).rejects.toBe(raw);
+    expect(abort).toHaveBeenCalledTimes(1);
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
   it('preserves raw transaction errors and maps null transaction errors', async () => {
     const raw = new DOMException('transaction failed', 'AbortError');
     const close = vi.fn();
@@ -86,5 +98,16 @@ describe('createIndexedDbEnvelope', () => {
     const opened = await makeEnvelope(db).open();
     opened.onversionchange?.(new Event('versionchange') as IDBVersionChangeEvent);
     expect(close).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('idb request errors', () => {
+  it('preserves the raw request error identity', async () => {
+    const raw = new DOMException('request failed', 'ConstraintError');
+    const request = { error: raw, onerror: null, onsuccess: null } as unknown as IDBRequest<never>;
+    const { idbRequestResult } = await import('./indexedDb');
+    const pending = idbRequestResult(request, 'fallback');
+    request.onerror?.(new Event('error'));
+    await expect(pending).rejects.toBe(raw);
   });
 });

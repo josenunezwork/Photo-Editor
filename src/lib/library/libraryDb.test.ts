@@ -192,6 +192,40 @@ describe('libraryDb projects', () => {
     await expect(loadProjectStrict('missing')).rejects.toThrow('IndexedDB is unavailable');
   });
 
+  it.each(['transaction', 'object store', 'store work'] as const)(
+    'closes the public one-store loader after synchronous %s failure',
+    async (stage) => {
+    const raw = new DOMException('expected', 'UnknownError');
+    const close = vi.fn();
+    const abort = vi.fn();
+    const tx = {
+      abort,
+      error: null,
+      objectStore: vi.fn(() => {
+        if (stage === 'object store') throw raw;
+        return { get: vi.fn(() => { if (stage === 'store work') throw raw; }) } as unknown as IDBObjectStore;
+      }),
+      onabort: null,
+      oncomplete: null,
+      onerror: null,
+    } as unknown as IDBTransaction;
+    const db = {
+      close,
+      transaction: vi.fn(() => { if (stage === 'transaction') throw raw; return tx; }),
+    } as unknown as IDBDatabase;
+    const request = { onsuccess: null, result: db } as unknown as IDBOpenDBRequest;
+    vi.stubGlobal('indexedDB', {
+      open: () => {
+        queueMicrotask(() => request.onsuccess?.(new Event('success')));
+        return request;
+      },
+    });
+
+    await expect(loadProjectStrict('missing')).rejects.toBe(raw);
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(abort).toHaveBeenCalledTimes(stage === 'transaction' ? 0 : 1);
+  });
+
   it('sorts loaded projects by updatedAt descending', async () => {
     await saveProject(makeProject({ id: 'old', updatedAt: 1 }));
     await saveProject(makeProject({ id: 'new', updatedAt: 9 }));

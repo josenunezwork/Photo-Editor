@@ -1,4 +1,4 @@
-import { IDBFactory } from 'fake-indexeddb';
+import { IDBFactory, IDBObjectStore, IDBTransaction } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createDocument, type Document } from '@/model/Document';
@@ -152,6 +152,20 @@ describe('IndexedDB recovery persistence', () => {
 
     await Promise.all([save, clear]);
 
+    await expect(loadRecoverySession()).resolves.toBeNull();
+  });
+
+  it('continues the recovery mutation queue when a synchronous write failure has no abort event', async () => {
+    const put = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementationOnce(() => {
+      throw new Error('injected recovery write failure');
+    });
+    const abort = vi.spyOn(IDBTransaction.prototype, 'abort').mockImplementationOnce(() => undefined);
+    await saveRecoverySession(new Uint8Array([1]), { name: 'failed', width: 1, height: 1, layerCount: 1, savedAt: 1 });
+    put.mockRestore();
+    abort.mockRestore();
+
+    await saveRecoverySession(new Uint8Array([2]), { name: 'second', width: 2, height: 2, layerCount: 1, savedAt: 2 });
+    await clearRecoverySession();
     await expect(loadRecoverySession()).resolves.toBeNull();
   });
 
