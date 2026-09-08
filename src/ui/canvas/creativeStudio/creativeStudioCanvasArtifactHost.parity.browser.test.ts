@@ -9,6 +9,105 @@ import { startModuleBrowserServer } from '@/test/moduleBrowserServer';
  * actual compositor reports the installed transient absent after disposal.
  */
 describe('Creative Studio transient compositor cleanup', () => {
+  it('stages no controller review or URL until an actual Studio host has proved real-Compositor teardown', async () => {
+    const { server, url } = await startModuleBrowserServer();
+    const browser = await chromium.launch({ headless: true, args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
+    try {
+      const page = await browser.newPage();
+      await page.goto(url);
+      const result = await page.evaluate(async () => {
+        const host = await (0, eval)('import("/src/ui/canvas/creativeStudio/creativeStudioCanvasArtifactHost.ts")') as typeof import('./creativeStudioCanvasArtifactHost');
+        const docs = await (0, eval)('import("/src/model/Document.ts")') as typeof import('@/model/Document');
+        const layers = await (0, eval)('import("/src/model/Layer.ts")') as typeof import('@/model/Layer');
+        const history = await (0, eval)('import("/src/state/history.ts")') as typeof import('@/state/history');
+        const engine = await (0, eval)('import("/src/engine/Compositor.ts")') as typeof import('@/engine/Compositor');
+        const width = 640; const height = 400;
+        const layer = layers.createRasterLayer({ id: 'studio-source', name: 'Studio source', width, height });
+        const source = docs.createDocument({ id: 'studio-source-document', name: 'Studio source', width, height, layers: [layer], activeLayerId: layer.id });
+        const canvas = document.createElement('canvas'); canvas.width = width; canvas.height = height; document.body.appendChild(canvas);
+        const compositor = new engine.Compositor(canvas);
+        compositor.uploadPixelsToLayer(layer.id, width, height, Uint8Array.from({ length: width * height * 4 }, (_value, index) => index % 4 === 3 ? 255 : (index * 37) % 255));
+        const disposeIds: string[] = []; const installIds: string[] = []; const urlCleanupCounts: number[] = [];
+        let failDisposal = false;
+        const tracked = {
+          captureCompositeSample: compositor.captureCompositeSample.bind(compositor),
+          captureDocumentResourceWitness: compositor.captureDocumentResourceWitness.bind(compositor),
+          captureLayerResourceWitness: compositor.captureLayerResourceWitness.bind(compositor),
+          documentResourceWitnessMatches: compositor.documentResourceWitnessMatches.bind(compositor),
+          installLayerPixelsChecked: (candidate: import('@/model/Layer').Layer, candidateWidth: number, candidateHeight: number, pixels: Uint8Array) => {
+            installIds.push(candidate.id); return compositor.installLayerPixelsChecked(candidate, candidateWidth, candidateHeight, pixels);
+          },
+          isContextLost: compositor.isContextLost.bind(compositor),
+          layerResourceAbsent: compositor.layerResourceAbsent.bind(compositor),
+          layerResourceMatches: compositor.layerResourceMatches.bind(compositor),
+          layerResourceWitnessMatches: compositor.layerResourceWitnessMatches.bind(compositor),
+          readCompositePixelsSrgb: compositor.readCompositePixelsSrgb.bind(compositor),
+          disposeLayerResource: (id: string) => {
+            disposeIds.push(id);
+            if (failDisposal) throw new Error('deliberate Studio teardown fault');
+            compositor.disposeLayerResource(id);
+          },
+        };
+        const environment = { document: source, history: history.createHistoryState(), resourceBridge: {}, compositor: tracked,
+          activeTabId: 'studio-source-tab', documentReplacementEpoch: 1, canvasGeneration: 1 };
+        const dependencies = {
+          readEnvironment: () => environment,
+          createObjectUrl: (_blob: Blob) => { urlCleanupCounts.push(disposeIds.length); return `blob:studio-${urlCleanupCounts.length}`; },
+          revokeObjectUrl: () => undefined,
+        };
+        const request = { brief: {
+          version: 'creative-studio-v1' as const, kind: 'creative-studio-brief' as const,
+          objective: 'Clear launch image', audience: 'Independent designers', deliverable: 'Campaign poster',
+          hierarchy: ['Ship with confidence'], requiredCopy: ['Ship with confidence'], constraints: [], acceptanceCriteria: [],
+        }, brandPolicy: null, references: { version: 'creative-studio-v1' as const, kind: 'reference-board' as const, references: [] } };
+        const first = await host.createCreativeStudioCanvasArtifactReviewV1(dependencies, request);
+        if (first.code !== 'review-ready') throw new Error(`Initial Studio review failed: ${first.code}`);
+        const cleanInstallIds = installIds.slice(); const cleanDisposeIds = disposeIds.slice();
+        const selected = first.review.candidates[0]!;
+        const previewAccepted = host.markCreativeStudioCanvasPreviewPresentedV1(first.review.handle, selected.candidateDigest, {
+          currentSrc: selected.preview.objectUrl, naturalWidth: selected.preview.width, naturalHeight: selected.preview.height,
+        });
+        const evidenceAccepted = host.markCreativeStudioCanvasEvidencePresentedV1(first.review.handle, selected.candidateDigest, selected.evidence.digest);
+        failDisposal = true;
+        const poisoned = await host.createCreativeStudioCanvasArtifactReviewV1(dependencies, request);
+        const approvalAfterPoison = await host.approveCreativeStudioCanvasReviewV1(first.review.handle, selected.candidateDigest, 'Reviewed before later cleanup fault');
+        const recoveredCanvas = document.createElement('canvas'); recoveredCanvas.width = width; recoveredCanvas.height = height; document.body.appendChild(recoveredCanvas);
+        const recoveredCompositor = new engine.Compositor(recoveredCanvas);
+        recoveredCompositor.uploadPixelsToLayer(layer.id, width, height, Uint8Array.from({ length: width * height * 4 }, (_value, index) => index % 4 === 3 ? 255 : (index * 37) % 255));
+        environment.compositor = {
+          captureCompositeSample: recoveredCompositor.captureCompositeSample.bind(recoveredCompositor),
+          captureDocumentResourceWitness: recoveredCompositor.captureDocumentResourceWitness.bind(recoveredCompositor),
+          captureLayerResourceWitness: recoveredCompositor.captureLayerResourceWitness.bind(recoveredCompositor),
+          disposeLayerResource: recoveredCompositor.disposeLayerResource.bind(recoveredCompositor),
+          documentResourceWitnessMatches: recoveredCompositor.documentResourceWitnessMatches.bind(recoveredCompositor),
+          installLayerPixelsChecked: recoveredCompositor.installLayerPixelsChecked.bind(recoveredCompositor),
+          isContextLost: recoveredCompositor.isContextLost.bind(recoveredCompositor),
+          layerResourceAbsent: recoveredCompositor.layerResourceAbsent.bind(recoveredCompositor),
+          layerResourceMatches: recoveredCompositor.layerResourceMatches.bind(recoveredCompositor),
+          layerResourceWitnessMatches: recoveredCompositor.layerResourceWitnessMatches.bind(recoveredCompositor),
+          readCompositePixelsSrgb: recoveredCompositor.readCompositePixelsSrgb.bind(recoveredCompositor),
+        };
+        const recovered = await host.createCreativeStudioCanvasArtifactReviewV1(dependencies, request);
+        recoveredCanvas.remove();
+        canvas.remove();
+        return { first: first.code, poisoned: poisoned.code, previewAccepted, evidenceAccepted, approvalAfterPoison: approvalAfterPoison.code,
+          recovered: recovered.code, cleanInstallIds, cleanDisposeIds, installIds, disposeIds, urlCleanupCounts };
+      });
+      expect(result.first).toBe('review-ready');
+      expect(result.cleanDisposeIds).toEqual(result.cleanInstallIds);
+      expect(result.urlCleanupCounts).toEqual([result.cleanDisposeIds.length, result.cleanDisposeIds.length, result.cleanDisposeIds.length]);
+      expect(result.disposeIds.length).toBeGreaterThan(result.cleanDisposeIds.length);
+      expect(result.previewAccepted).toBe(true);
+      expect(result.evidenceAccepted).toBe(true);
+      expect(result.poisoned).toBe('studio-render-recovery-required');
+      expect(result.approvalAfterPoison).toBe('source-stale');
+      expect(result.recovered).toBe('review-ready');
+    } finally {
+      await browser.close();
+      await server.close();
+    }
+  }, 60_000);
+
   it('removes a checked transient layer from a real compositor', async () => {
     const { server, url } = await startModuleBrowserServer();
     const browser = await chromium.launch({ headless: true, args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
