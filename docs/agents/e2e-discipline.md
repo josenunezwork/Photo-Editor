@@ -122,8 +122,8 @@ specs each match exactly one row:
 
 **Regenerate the counts from the collection, never by eye.** `npx playwright test --config=<config>
 --list` starts no server and takes no port lock. On 2026-09-07 the six configs collected 124 tests
-in 27 files for `playwright.config.ts` (23 desktop + 1 narrow + 3 hosted), 225 in 36 for the agent
-config, 19 in 3 for shipped, 23 in 2 for agentic, 1 in 1 for docs, and 0 in 0 for agent-live — 69 of
+in 27 files for `playwright.config.ts` (23 desktop + 1 narrow + 3 hosted), 226 in 36 for the agent
+config, 20 in 3 for shipped, 23 in 2 for agentic, 1 in 1 for docs, and 0 in 0 for agent-live — 69 of
 the 70 spec files. The live config is the deliberate exception: its `testMatch` resolves to a
 never-matching pattern unless an admitted exact title is present, so a bare `--list` prints
 "No tests found" and exits 1. That is the admission gate holding, not a routing bug — do not
@@ -217,6 +217,8 @@ Playwright/CDP input caught:
 
 Corollary: **the e2e lane is the safety net for these.** Run it even when "not in scope"; read
 failure notes as potential product bugs, not spec debt.
+
+- **A pointer press on a freshly opened modal while the batch runner saturates the main thread.** The confirmation's open animation stalls, Playwright reports the surface stable mid-animation, and the dispatched press hit-tests beside the button (jobs-cancel lane, shipped artifact, two measured losses). Answer such confirmations from the keyboard: a key needs no hit test and lands on the focused control once the main thread gets to it (R116 made that path work through the fences).
 
 ## 4. Worktree verification
 

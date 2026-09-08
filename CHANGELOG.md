@@ -43,6 +43,9 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - On short desktop windows (640 px tall or less) Ask presents as a sheet over the canvas, so its header controls stay pressable instead of scrolling away.
 - Releasing a protected area — with **Release Protection**, or through a native Undo that removes the appearance it names — is announced in the protection block, as is adopting a newer protected appearance. **View Photo** is offered only where Ask covers the canvas.
 - The Jobs inbox now closes from its header control while a batch is running. Icon-only controls inside automation surfaces no longer lose a click during the batch runner’s tab transitions.
+- On desktop windows between 641 and 800 px tall, Ask’s header, decision area and composer now compact so every header control stays pressable, while Ask keeps its column beside the photo.
+- A request whose wording asks for more than eight changes is refused with its own sentence naming what to do, instead of the resource-limit message.
+- A **Cancel** taken on a running batch is acknowledged at once and survives the job settling underneath it; a cancel the runner outran is recorded on the finished job with *This batch finished before the cancel applied. Nothing was cancelled.* Keyboard users can now answer that confirmation while a batch runs.
 
 - **Ask** opens a persistent editing conversation from the Hub or editor. Choose **Guide Me**, **Work With Me**, or **Finish for Me**, review reversible local drafts, and continue after Keep without restarting. Reviewed regions, comparisons, and return to manual panels preserve the request; specialized Agent Run workflows remain available through a guarded advanced handoff.
 - Project deletion now preserves a visible, retryable cleanup notice when the project was removed but its prepared series drafts could not be cleaned up. Retry targets the captured draft identities and cannot delete a newly recreated project's work.
