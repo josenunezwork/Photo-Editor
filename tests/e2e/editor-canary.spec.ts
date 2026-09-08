@@ -1391,7 +1391,7 @@ test('a real WebGL loss can occur inside the compositor render call stack', asyn
   }), { ownerToken: 'a180-browser', token: leaseToken });
   expect(first).not.toBeNull();
 
-  await page.evaluate(async ({ ownerToken, token }) => {
+  await page.evaluate(async ({ ownerToken }) => {
     const { Compositor } = await import('/src/engine/Compositor.ts');
     const original = Compositor.prototype.render;
     const canvas = document.querySelector<HTMLCanvasElement>('#canvas-workspace > canvas');
@@ -1408,9 +1408,11 @@ test('a real WebGL loss can occur inside the compositor render call stack', asyn
       events.push('after-original-render');
       extension.loseContext();
       events.push('after-lose-context-call');
-      window.dispatchEvent(new CustomEvent('gimpshop:a180-displayed-frame-test', {
-        detail: { kind: 'await', ownerToken, leaseToken: token, settle: (value: unknown) => events.push(value === null ? 'stale-proof-refused' : 'stale-proof-returned') },
-      }));
+      queueMicrotask(() => window.dispatchEvent(new CustomEvent('gimpshop:a180-displayed-frame-test', {
+        detail: { kind: 'status', ownerToken, settle: (value: { proof: boolean; pendingCapture: boolean; waiters: number }) => {
+          events.push(value.proof || value.pendingCapture || value.waiters !== 0 ? 'post-render-protocol-live' : 'post-render-protocol-revoked');
+        } },
+      })));
       return result;
     };
     Object.defineProperty(window, '__a180SameStackLoss', {
@@ -1426,11 +1428,17 @@ test('a real WebGL loss can occur inside the compositor render call stack', asyn
     const editor = await import('/src/state/editorStore.ts');
     const state = editor.useEditorStore.getState();
     editor.useEditorStore.setState({ channelView: { ...state.channelView } });
-  }, { ownerToken: 'a180-browser', token: leaseToken });
+  }, { ownerToken: 'a180-browser' });
 
   await expect.poll(() => page.evaluate(() => (
     (window as Window & { __a180SameStackLoss?: { events: string[] } }).__a180SameStackLoss?.events
-  ))).toEqual(expect.arrayContaining(['after-original-render', 'after-lose-context-call', 'stale-proof-refused', 'context-lost']));
+  ))).toEqual(expect.arrayContaining(['after-original-render', 'after-lose-context-call', 'post-render-protocol-revoked', 'context-lost']));
+  const stale = await page.evaluate(({ ownerToken, token }) => new Promise<unknown>((settle) => {
+    window.dispatchEvent(new CustomEvent('gimpshop:a180-displayed-frame-test', {
+      detail: { kind: 'await', ownerToken, leaseToken: token, settle },
+    }));
+  }), { ownerToken: 'a180-browser', token: leaseToken });
+  expect(stale).toBeNull();
   await expect.poll(async () => (await getStatus(page)).document?.name, { timeout: 30_000 }).toBe('Layered sample project');
   await page.evaluate(() => {
     const target = window as Window & { __a180SameStackLoss?: { restore: () => void } };

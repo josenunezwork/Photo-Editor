@@ -5516,7 +5516,7 @@ export function CanvasView() {
         kind?: string;
         leaseToken?: string;
         ownerToken?: string;
-        settle?: (value: DisplayedTransientFrameV1 | null | TransientDocumentPreviewActionResult) => void;
+        settle?: (value: DisplayedTransientFrameV1 | null | TransientDocumentPreviewActionResult | { proof: boolean; pendingCapture: boolean; waiters: number }) => void;
       } | null;
       if (!detail || typeof detail.settle !== 'function' || typeof detail.ownerToken !== 'string') return;
       if (detail.kind === 'show') {
@@ -5531,7 +5531,10 @@ export function CanvasView() {
       }
       if (detail.kind === 'await' && typeof detail.leaseToken === 'string') {
         void awaitDisplayedTransientFrame(detail.ownerToken, detail.leaseToken).then(detail.settle);
+        return;
       }
+      if (detail.kind === 'status') detail.settle({ proof: presentedTransientFrameRef.current !== null,
+        pendingCapture: pendingDisplayedFrameCaptureRef.current !== null, waiters: presentedTransientFrameWaitersRef.current.length });
     };
     window.addEventListener(eventName, handler);
     return () => window.removeEventListener(eventName, handler);
