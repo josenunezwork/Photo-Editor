@@ -658,7 +658,9 @@ describe('Creative Studio Canvas publication', () => {
    *
    * Known boundary, stated rather than papered over: calls reached through a
    * value whose type this scan does not resolve (`useDocumentTabsStore.setState`,
-   * `Map`/`Object`/`Array` builtins) are outside its reach. The two that carry
+   * `Map`/`Object`/`Array` builtins) are outside its reach. A reached
+   * `globalThis.*` call fails closed, and both direct and qualified Promise
+   * calls are treated as suspension. The two injected boundaries that carry
    * real work — the compositor and the editor store — are covered by the
    * declared-member check.
   */
@@ -750,6 +752,9 @@ describe('Creative Studio Canvas publication', () => {
       if (ts.canHaveModifiers(fn) && (ts.getModifiers(fn) ?? []).some((modifier) => modifier.kind === ts.SyntaxKind.AsyncKeyword)) asynchronous.push(`async ${key}`);
       if (/\bawait\b|\.then\s*\(|new\s+Promise\b/u.test(fn.getText())) asynchronous.push(`suspends in ${key}`);
       const visit = (node: TS.Node): void => {
+        if (ts.isNewExpression(node) && ts.isPropertyAccessExpression(node.expression)
+          && ts.isIdentifier(node.expression.expression) && node.expression.expression.text === 'globalThis'
+          && node.expression.name.text === 'Promise') asynchronous.push(`constructs globalThis.Promise in ${key}`);
         if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)) {
           const callee = node.expression.text;
           if (local.has(callee)) {
@@ -765,6 +770,14 @@ describe('Creative Studio Canvas publication', () => {
             else if (binding) unresolved.push(`${callee} <- ${binding.spec}`);
             else unresolved.push(`identifier ${callee} in ${file.replace(src, 'src')}`);
           }
+        } else if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)) {
+          const receiver = node.expression.expression;
+          const qualified = node.expression.getText();
+          const isPromise = (ts.isIdentifier(receiver) && receiver.text === 'Promise')
+            || (ts.isPropertyAccessExpression(receiver) && ts.isIdentifier(receiver.expression)
+              && receiver.expression.text === 'globalThis' && receiver.name.text === 'Promise');
+          if (isPromise) asynchronous.push(`uses ${qualified} in ${key}`);
+          else if (ts.isIdentifier(receiver) && receiver.text === 'globalThis') unresolved.push(`qualified ${qualified} in ${key}`);
         }
         ts.forEachChild(node, visit);
       };
@@ -871,6 +884,18 @@ describe('Creative Studio Canvas publication', () => {
     const restoreMapMutation = new Map([[resolve(import.meta.dirname, 'creativeStudioCanvasPublication.ts'), publicationSource.replace(restoreMapNeedle, 'async function restoreMap<K, V>')]]);
     const restoreMapResult = await inspectClosure(restoreMapMutation);
     expect(restoreMapResult.asynchronous).toContain('async src/ui/canvas/creativeStudio/creativeStudioCanvasPublication.ts#restoreMap');
+
+    const microtaskNeedle = '  target.clear();';
+    expect(publicationSource.split(microtaskNeedle)).toHaveLength(2);
+    const microtaskMutation = new Map([[resolve(import.meta.dirname, 'creativeStudioCanvasPublication.ts'), publicationSource.replace(microtaskNeedle, '  globalThis.queueMicrotask(() => {});\n  target.clear();')]]);
+    const microtaskResult = await inspectClosure(microtaskMutation);
+    expect(microtaskResult.unresolved).toContain('qualified globalThis.queueMicrotask in src/ui/canvas/creativeStudio/creativeStudioCanvasPublication.ts#restoreMap');
+
+    const promiseNeedle = '  for (const [key, value] of snapshot) target.set(key, value);';
+    expect(publicationSource.split(promiseNeedle)).toHaveLength(2);
+    const promiseMutation = new Map([[resolve(import.meta.dirname, 'creativeStudioCanvasPublication.ts'), publicationSource.replace(promiseNeedle, '  globalThis.Promise.resolve();\n  for (const [key, value] of snapshot) target.set(key, value);')]]);
+    const promiseResult = await inspectClosure(promiseMutation);
+    expect(promiseResult.asynchronous).toContain('uses globalThis.Promise.resolve in src/ui/canvas/creativeStudio/creativeStudioCanvasPublication.ts#restoreMap');
   });
 
   it('accepts a tab subscriber throw only when the exact final state was already published', async () => {
