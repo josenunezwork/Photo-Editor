@@ -1,5 +1,6 @@
 import type { Document } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
+import { estimateRetainedMemory } from '@/state/history';
 
 import { isExactAgentCommitWitnessV1 } from './agentCommitWitness';
 import { AutomationExecutionUnavailableError, automationExecutionGate, type AutomationExecutionGate } from '@/lib/automation/recipe/executionGate';
@@ -342,7 +343,7 @@ function executeExactAgentResourceCommandWhileExclusive<TPlan, TSnapshot>(
     }
     const newest = state.history.undoStack[state.history.undoStack.length - 1];
     const accounted = newest?.memoryBytes === retainedBytes
-      && state.history.estimatedMemoryBytes === [...state.history.undoStack, ...state.history.redoStack].reduce((sum, command) => sum + (command.memoryBytes ?? 0), 0);
+      && state.history.estimatedMemoryBytes === estimateRetainedMemory(state.history.undoStack, state.history.redoStack);
     if (!accounted) return result('commit-state-uncertain');
   } catch {
     if (publicationMayHaveOccurred(beforeDocument, historyBefore)) return result('commit-state-uncertain');

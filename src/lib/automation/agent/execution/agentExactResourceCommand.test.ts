@@ -68,6 +68,19 @@ describe('exact agent resource command', () => {
     expect(() => retainedCommand.do()).toThrow('retired');
   });
 
+  it('accepts an exact resource command after manual Clear retains its Undo selection buffer', async () => {
+    const document = fixture();
+    document.selection = createFullSelection(8, 8);
+    useEditorStore.getState().setDocument(document);
+    useEditorStore.getState().selectNone();
+    const cleared = useEditorStore.getState().document!;
+    const fake = harness(cleared);
+
+    await expect(executeExactAgentResourceCommand({ expectedDocument: cleared, plan: fake.plan, adapter: fake.adapter, gate: gate() }))
+      .resolves.toMatchObject({ code: 'committed' });
+    expect(useEditorStore.getState().history.estimatedMemoryBytes).toBe(8 * 8 * Float32Array.BYTES_PER_ELEMENT + 64);
+  });
+
   it('fences stale state while queued and cancellation before resource capture', async () => {
     const document = fixture(); useEditorStore.getState().setDocument(document); const fake = harness(document);
     let release!: () => void; const held = new Promise<void>((resolve) => { release = resolve; }); const queued = gate(); const holder = queued.runExclusive(() => held);
