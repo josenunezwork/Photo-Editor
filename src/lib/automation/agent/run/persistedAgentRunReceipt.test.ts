@@ -134,4 +134,16 @@ describe('decodePersistedAgentRunReceiptV1', () => {
     );
     expect(decodePersistedAgentRunReceiptV1(receipt)).toMatchObject({ kind: 'decoded' });
   });
+
+  it.each([
+    ['legacy-four', legacyFourReceipt],
+    ['current-six', currentSixGoldenReceipt],
+  ])('refuses a zero-sample inspection in the literal %s golden', (_era, fixture) => {
+    const receipt = fixture();
+    ((receipt.inspections as Record<string, unknown>[])[0]!).sampleCount = 0;
+    expect(decodePersistedAgentRunReceiptV1(receipt)).toEqual({
+      kind: 'malformed-v1',
+      reason: 'inspections-invalid',
+    });
+  });
 });

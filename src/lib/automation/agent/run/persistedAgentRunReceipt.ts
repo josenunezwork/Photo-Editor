@@ -10,7 +10,10 @@ import {
   type AgentJournalEntryV1,
   type AgentRunBudgetV1,
 } from '@/lib/automation/agent/agentRunProtocol';
-import type { AgentImageInspectionScope } from '@/lib/automation/agent/agentImageInspection';
+import {
+  AGENT_IMAGE_INSPECTION_MAX_SAMPLES,
+  type AgentImageInspectionScope,
+} from '@/lib/automation/agent/agentImageInspection';
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/index';
 import {
   MAX_AGENT_JOURNAL_ENTRIES,
@@ -171,7 +174,7 @@ export function decodePersistedAgentRunReceiptV1(value: unknown): PersistedRecei
     if (Array.isArray(top.inspections) && top.inspections.length > 4) return fail('inspections-over-cap');
     const inspectionsInput = dense(top.inspections, 4); if (!inspectionsInput) return fail('inspections-invalid');
     const inspections: PersistedReceiptViewV1['inspections'][number][] = [];
-    for (const raw of inspectionsInput) { const item = exact(raw, ['documentRevision', 'scope', 'sampleCount', 'metrics']); const revision = item ? int(item.documentRevision, 0, 2 ** 31 - 1) : null; const sampleCount = item ? int(item.sampleCount, 0, 65_536) : null; const metrics = item ? metric(item.metrics, era === 'legacy-four' ? 7 : 16) : null; if (!item || revision === null || sampleCount === null || typeof item.scope !== 'string' || !INSPECTION_SCOPES.has(item.scope as AgentImageInspectionScope) || metrics === null || typeof metrics !== 'object' || Array.isArray(metrics)) return fail('inspections-invalid'); inspections.push(frozen({ documentRevision: revision, scope: item.scope as AgentImageInspectionScope, sampleCount, metrics: metrics as Readonly<Record<string, unknown>> })); }
+    for (const raw of inspectionsInput) { const item = exact(raw, ['documentRevision', 'scope', 'sampleCount', 'metrics']); const revision = item ? int(item.documentRevision, 0, 2 ** 31 - 1) : null; const sampleCount = item ? int(item.sampleCount, 1, AGENT_IMAGE_INSPECTION_MAX_SAMPLES) : null; const metrics = item ? metric(item.metrics, era === 'legacy-four' ? 7 : 16) : null; if (!item || revision === null || sampleCount === null || typeof item.scope !== 'string' || !INSPECTION_SCOPES.has(item.scope as AgentImageInspectionScope) || metrics === null || typeof metrics !== 'object' || Array.isArray(metrics)) return fail('inspections-invalid'); inspections.push(frozen({ documentRevision: revision, scope: item.scope as AgentImageInspectionScope, sampleCount, metrics: metrics as Readonly<Record<string, unknown>> })); }
     if (Math.max(0, ...journal.map((entry) => entry.turn)) > turns || journal.filter((entry) => entry.outcome === 'ok' && entry.sideEffect === 'visual-observation').length > visual) return fail('counts-invalid');
     const successfulMutations = journal.filter((entry) => entry.outcome === 'ok' && entry.sideEffect === 'mutation').length;
     let unservedClauses: PersistedReceiptViewV1['unservedClauses'];
