@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/ui/automation/agentRun/AgentRunWorkspace', () => ({
@@ -104,7 +104,8 @@ const settleLookMarksOwner: { current: (() => void) | null } = { current: null }
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { TooltipProvider } from '@/ui/primitives';
-import { AgentWorkspaceShell } from './AgentWorkspaceShell';
+import { AgentWorkspaceModalFrame } from '@/ui/layout/AgentWorkspaceModalFrame';
+import { AgentWorkspaceShell, type AgentWorkspaceShellProps } from './AgentWorkspaceShell';
 import { useAgentWorkspacePeek } from './AgentWorkspacePeekContext';
 import { AGENT_CANVAS_REPLY_PEEK_REGION_LABEL_COPY } from './copy';
 import { CREATIVE_PARTNER_HOST_COPY } from '@/ui/automation/agentRun/creative/partner/host/creativePartnerHostCopy';
@@ -150,6 +151,25 @@ function renderShell(onClose = vi.fn()) {
   return onClose;
 }
 
+function FramedShell(props: AgentWorkspaceShellProps) {
+  const frameRef = useRef<HTMLDivElement>(null);
+  const ownedReturnFocusRef = useRef<HTMLElement | null>(null);
+  const modalActive =
+    (props.active ?? true) &&
+    !(props.editorPanelsVisible ?? false) &&
+    props.presentation === 'sheet' &&
+    (props.sheetMode ?? 'review') === 'review';
+  return (
+    <AgentWorkspaceModalFrame
+      frameRef={frameRef}
+      modalActive={modalActive}
+      returnFocusRef={props.returnFocusRef ?? ownedReturnFocusRef}
+    >
+      <AgentWorkspaceShell {...props} modalFrameRef={frameRef} />
+    </AgentWorkspaceModalFrame>
+  );
+}
+
 function ModalHarness() {
   const [open, setOpen] = useState(false);
   return (
@@ -172,7 +192,7 @@ function ModalHarness() {
         {ASK_ENTRY_COPY.label}
       </button>
       {open ? (
-        <AgentWorkspaceShell
+        <FramedShell
           onClose={() => setOpen(false)}
           presentation="sheet"
         />
@@ -186,7 +206,7 @@ describe('AgentWorkspaceShell close guard', () => {
     const user = userEvent.setup();
     const view = render(
       <TooltipProvider>
-        <AgentWorkspaceShell onClose={() => undefined} presentation="column" />
+        <FramedShell onClose={() => undefined} presentation="column" />
       </TooltipProvider>,
     );
     const goal = screen.getByRole('textbox', { name: 'Mock Agent Run goal' });
@@ -194,7 +214,7 @@ describe('AgentWorkspaceShell close guard', () => {
 
     view.rerender(
       <TooltipProvider>
-        <AgentWorkspaceShell onClose={() => undefined} presentation="sheet" />
+        <FramedShell onClose={() => undefined} presentation="sheet" />
       </TooltipProvider>,
     );
 
@@ -212,7 +232,7 @@ describe('AgentWorkspaceShell close guard', () => {
 
     view.rerender(
       <TooltipProvider>
-        <AgentWorkspaceShell onClose={() => undefined} presentation="column" />
+        <FramedShell onClose={() => undefined} presentation="column" />
       </TooltipProvider>,
     );
     expect(screen.queryByRole('dialog', { name: 'Agent Run' })).toBeNull();
@@ -433,7 +453,7 @@ describe('AgentWorkspaceShell close guard', () => {
 
     const view = render(
       <TooltipProvider>
-        <AgentWorkspaceShell onClose={() => undefined} presentation="sheet" />
+        <FramedShell onClose={() => undefined} presentation="sheet" />
       </TooltipProvider>,
     );
     await screen.findByRole('dialog', { name: 'Agent Run' });
@@ -451,7 +471,7 @@ describe('AgentWorkspaceShell close guard', () => {
     const user = userEvent.setup();
     render(
       <TooltipProvider>
-        <AgentWorkspaceShell onClose={() => undefined} presentation="sheet" />
+        <FramedShell onClose={() => undefined} presentation="sheet" />
       </TooltipProvider>,
     );
 
@@ -473,7 +493,7 @@ describe('AgentWorkspaceShell close guard', () => {
     const user = userEvent.setup();
     render(
       <TooltipProvider>
-        <AgentWorkspaceShell onClose={() => undefined} presentation="sheet" />
+        <FramedShell onClose={() => undefined} presentation="sheet" />
       </TooltipProvider>,
     );
     const ledgerHost = document.querySelector<HTMLElement>(
@@ -497,7 +517,7 @@ describe('AgentWorkspaceShell close guard', () => {
     document.body.append(outside);
     render(
       <TooltipProvider>
-        <AgentWorkspaceShell
+        <FramedShell
           active={false}
           onClose={() => undefined}
           presentation="sheet"
@@ -516,7 +536,7 @@ describe('AgentWorkspaceShell phone peek', () => {
   function renderSheet(sheetMode: 'review' | 'peek', onRequestSheetMode = vi.fn()) {
     render(
       <TooltipProvider>
-        <AgentWorkspaceShell
+        <FramedShell
           onClose={vi.fn()}
           onRequestSheetMode={onRequestSheetMode}
           presentation="sheet"
@@ -607,8 +627,9 @@ describe('AgentWorkspaceShell phone peek', () => {
     await waitFor(() => {
       expect(onRequestSheetMode).toHaveBeenCalledWith({ mode: 'review', insetPx: 0 });
     });
-    // With no owner the sheet is the ordinary modal again.
-    expect(document.querySelector('[data-agent-workspace-sheet]')!.getAttribute('role')).toBe('dialog');
+    // AppShell still owns the committed peek snapshot until it applies the
+    // request above; the lazy shell must not reintroduce modal semantics early.
+    expect(screen.queryByRole('dialog', { name: 'Agent Run' })).toBeNull();
   });
 });
 
@@ -625,7 +646,7 @@ describe('AgentWorkspaceShell phone peek — the run-history owner', () => {
   function renderSheet(sheetMode: 'review' | 'peek', onRequestSheetMode = vi.fn()) {
     render(
       <TooltipProvider>
-        <AgentWorkspaceShell
+        <FramedShell
           onClose={vi.fn()}
           onRequestSheetMode={onRequestSheetMode}
           presentation="sheet"
@@ -794,7 +815,7 @@ describe('AgentWorkspaceShell phone peek — the run-history owner', () => {
       expect(onRequestSheetMode).toHaveBeenCalledWith({ mode: 'review', insetPx: 0 });
     });
     expect(document.querySelector('[data-agent-canvas-reply-peek-host]')).toBeNull();
-    expect(document.querySelector('[data-agent-workspace-sheet]')!.getAttribute('role')).toBe('dialog');
+    expect(screen.queryByRole('dialog', { name: 'Agent Run' })).toBeNull();
   });
 });
 
@@ -802,7 +823,7 @@ describe('AgentWorkspaceShell — the post-edit marks seat (CR6c, north-star §1
   function renderSheet(sheetMode: 'review' | 'peek', onRequestSheetMode = vi.fn()) {
     render(
       <TooltipProvider>
-        <AgentWorkspaceShell
+        <FramedShell
           onClose={vi.fn()}
           onRequestSheetMode={onRequestSheetMode}
           presentation="sheet"

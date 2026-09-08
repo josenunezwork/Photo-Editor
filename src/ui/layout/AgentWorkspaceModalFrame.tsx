@@ -12,10 +12,29 @@ const FOCUSABLE = [
   '[contenteditable="true"]', '[tabindex]:not([tabindex="-1"])',
 ].join(', ');
 
+const PREFERRED_FOCUS =
+  '[data-agent-run-sheet-focus-target="true"], ' +
+  '[data-creative-session-composer="true"], ' +
+  '#agent-run-goal:not([readonly]), ' +
+  '[data-agent-run-primary-action]:not(:disabled), #agent-run-goal';
+
 function focusables(root: HTMLElement): HTMLElement[] {
+  const rootHasLayout = root.getClientRects().length > 0;
   return Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((element) =>
-    !element.closest('[hidden], [inert], [aria-hidden="true"]'),
+    !element.closest('[hidden], [inert], [aria-hidden="true"]') &&
+    (!rootHasLayout || element.getClientRects().length > 0) &&
+    (typeof element.checkVisibility !== 'function' || element.checkVisibility()),
   );
+}
+
+function preferredFocus(root: HTMLElement): HTMLElement | null {
+  for (const selector of PREFERRED_FOCUS.split(', ')) {
+    const target = Array.from(root.querySelectorAll<HTMLElement>(selector)).find((element) =>
+      !element.closest('[hidden], [inert], [aria-hidden="true"]'),
+    );
+    if (target) return target;
+  }
+  return null;
 }
 
 /** Stable sheet-only dialog frame. Its children may be replaced by lazy failure recovery. */
@@ -32,8 +51,8 @@ export function AgentWorkspaceModalFrame({
 }) {
   const openerRef = useRef<HTMLElement | null>(null);
   const lastFocusRef = useRef<HTMLElement | null>(null);
-  const wasModalRef = useRef(false);
-  wasModalRef.current ||= modalActive;
+  const modalActiveRef = useRef(modalActive);
+  modalActiveRef.current = modalActive;
 
   useLayoutEffect(() => {
     if (!modalActive) return;
@@ -45,12 +64,30 @@ export function AgentWorkspaceModalFrame({
     else if (active instanceof HTMLElement && active !== document.body && !root.contains(active) && !isInsideOpenGimpshopFocusLayer(active)) openerRef.current = active;
 
     const focusDefault = () => {
-      const target = focusables(root)[0] ?? root;
+      if (root.closest('[inert]')) return;
+      const target = preferredFocus(root) ?? focusables(root)[0] ?? root;
       target.focus({ preventScroll: true });
+      target.scrollIntoView?.({ block: 'nearest' });
+    };
+    const ownsFocus = (target: Element | null) =>
+      target !== null &&
+      (root.contains(target) ||
+        isInsideOpenGimpshopFocusLayer(target) ||
+        isActiveRadixFocusGuard(target));
+    const reclaimFocus = () => {
+      const current = document.activeElement;
+      if (current instanceof Element && ownsFocus(current)) return;
+      const previous = lastFocusRef.current;
+      if (previous?.isConnected && root.contains(previous)) {
+        previous.focus({ preventScroll: true });
+        previous.scrollIntoView?.({ block: 'nearest' });
+        return;
+      }
+      focusDefault();
     };
     const frame = window.requestAnimationFrame(() => {
       const current = document.activeElement;
-      if (!(current instanceof Node) || !root.contains(current)) focusDefault();
+      if (!(current instanceof Element) || !ownsFocus(current)) focusDefault();
     });
     const onFocus = (event: FocusEvent) => {
       const target = event.target;
@@ -60,10 +97,15 @@ export function AgentWorkspaceModalFrame({
         return;
       }
       if (isInsideOpenGimpshopFocusLayer(target) || isActiveRadixFocusGuard(target)) return;
-      const previous = lastFocusRef.current;
-      (previous?.isConnected && root.contains(previous) ? previous : focusables(root)[0] ?? root)
-        .focus({ preventScroll: true });
+      reclaimFocus();
     };
+    let recoveryFrame = 0;
+    const onFocusOut = () => {
+      window.cancelAnimationFrame(recoveryFrame);
+      recoveryFrame = window.requestAnimationFrame(reclaimFocus);
+    };
+    const observer = new MutationObserver(onFocusOut);
+    observer.observe(root, { childList: true, subtree: true });
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.key !== 'Tab' || !(event.target instanceof Node) || !root.contains(event.target)) return;
       const controls = focusables(root);
@@ -75,14 +117,15 @@ export function AgentWorkspaceModalFrame({
       }
     };
     document.addEventListener('focusin', onFocus);
+    document.addEventListener('focusout', onFocusOut);
     root.addEventListener('keydown', onKeyDown, true);
-    return () => { window.cancelAnimationFrame(frame); document.removeEventListener('focusin', onFocus); root.removeEventListener('keydown', onKeyDown, true); };
+    return () => { window.cancelAnimationFrame(frame); window.cancelAnimationFrame(recoveryFrame); observer.disconnect(); document.removeEventListener('focusin', onFocus); document.removeEventListener('focusout', onFocusOut); root.removeEventListener('keydown', onKeyDown, true); };
   }, [frameRef, modalActive, returnFocusRef]);
 
   useEffect(() => () => {
     const opener = openerRef.current;
     returnFocusRef.current = null;
-    if (!wasModalRef.current) return;
+    if (!modalActiveRef.current) return;
     window.requestAnimationFrame(() => {
       (opener?.isConnected && !opener.closest('[inert]') ? opener
         : document.querySelector<HTMLElement>('[data-agent-run-topbar-shortcut]')
@@ -96,6 +139,7 @@ export function AgentWorkspaceModalFrame({
     aria-modal={modalActive ? true : undefined}
     className={modalActive ? 'focus-ring fixed inset-y-0 right-0 z-50 flex w-[min(520px,calc(100vw-var(--toolbar-w)))] flex-col border-l border-strong bg-panel shadow-2xl shadow-black/45 outline-none' : 'contents'}
     data-agent-workspace-modal-frame={modalActive ? 'open' : undefined}
+    data-agent-workspace-sheet={modalActive ? 'open' : undefined}
     data-automation-workspace-host="true"
     ref={frameRef}
     role={modalActive ? 'dialog' : undefined}

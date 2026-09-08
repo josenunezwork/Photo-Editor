@@ -28,6 +28,8 @@ test('CP17 public Ask: a failed optional chunk leaves the editor, its words and 
   });
   const blocked: string[] = [];
   const consoleErrors: string[] = [];
+  let failRequest: () => void = () => undefined;
+  const heldRequest = new Promise<void>((resolve) => { failRequest = resolve; });
   page.on('console', message => { if (message.type() === 'error') consoleErrors.push(message.text()); });
 
   await openFreshEditor(page);
@@ -50,8 +52,9 @@ test('CP17 public Ask: a failed optional chunk leaves the editor, its words and 
   // A marker no reload can survive, planted before the failure.
   await page.evaluate(() => { (window as unknown as { __cpLoadBoundaryMarker?: string }).__cpLoadBoundaryMarker = 'same-document'; });
 
-  await page.route(ASK_WORKSPACE_MODULE, route => {
+  await page.route(ASK_WORKSPACE_MODULE, async route => {
     blocked.push(new URL(route.request().url()).pathname);
+    await heldRequest;
     return route.abort('failed');
   });
 
@@ -59,10 +62,27 @@ test('CP17 public Ask: a failed optional chunk leaves the editor, its words and 
   await expect(opener).toHaveAccessibleName(ASK_ENTRY_COPY.open);
   await opener.click();
 
+  const loading = page.locator('[data-agent-workspace-loading="true"]');
+  const stableFrame = page.locator('[data-agent-workspace-modal-frame="open"]');
+  await expect(loading).toBeVisible();
+  await expect(loading.getByRole('button', { name: 'Cancel opening Agent Run' })).toBeFocused();
+  await stableFrame.evaluate((element) => {
+    (window as Window & { __cpLoadingFrame?: Element }).__cpLoadingFrame = element;
+  });
+  await opener.evaluate((element) => (element as HTMLElement).focus());
+  await expect.poll(() =>
+    stableFrame.evaluate((element) => element.contains(document.activeElement)),
+  ).toBe(true);
+  failRequest();
+
   const recovery = page.getByRole('dialog', { name: ASK_WORKSPACE_LOAD_COPY.title });
   await expect(recovery).toBeVisible();
   await expect(recovery).toHaveAttribute('aria-modal', 'true');
   await expect(recovery).toHaveAttribute('data-agent-workspace-modal-frame', 'open');
+  await expect(recovery).toHaveAttribute('data-agent-workspace-sheet', 'open');
+  expect(await recovery.evaluate((element) =>
+    (window as Window & { __cpLoadingFrame?: Element }).__cpLoadingFrame === element,
+  )).toBe(true);
   await expect(recovery).toContainText(ASK_WORKSPACE_LOAD_COPY.message);
   expect(blocked.length).toBeGreaterThan(0);
   // A module-scope React.lazy caches its rejection: a Retry that cannot retry, or a

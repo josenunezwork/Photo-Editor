@@ -631,10 +631,11 @@ test('keeps a cold first Agent Run open honest and focusable while its lazy chun
   try {
     await expect.poll(() => intercepted).toBe(true);
     const loading = page.locator('[data-agent-workspace-loading="true"]');
+    const frame = page.locator('[data-agent-workspace-modal-frame="open"]');
     await expect(loading).toBeVisible();
+    await expect(frame).toHaveAttribute('data-agent-workspace-sheet', 'open');
     await expect(loading).toHaveAttribute('aria-busy', 'true');
     await expect(loading).toContainText('Loading Agent Run…');
-    await expect(loading).toBeFocused();
     expect(
       await page.locator('#canvas-workspace').evaluate((element) =>
         Boolean(element.closest('[inert]')),
@@ -642,6 +643,10 @@ test('keeps a cold first Agent Run open honest and focusable while its lazy chun
     ).toBe(true);
     const cancel = loading.getByRole('button', {
       name: 'Cancel opening Agent Run',
+    });
+    await expect(cancel).toBeFocused();
+    await frame.evaluate((element) => {
+      (window as Window & { __agentLoadingFrame?: Element }).__agentLoadingFrame = element;
     });
     expect(
       await cancel.evaluate((element) => {
@@ -657,10 +662,17 @@ test('keeps a cold first Agent Run open honest and focusable while its lazy chun
     // explicit `End Ask & Open Agent Run` exit further on. The subject here —
     // the cold lazy-load boundary is honest, inert-scoped and focusable —
     // belongs to the shell either way.
-    await expectAskReady(page);
+    const ask = await expectAskReady(page);
+    expect(await frame.evaluate((element) =>
+      (window as Window & { __agentLoadingFrame?: Element }).__agentLoadingFrame === element,
+    )).toBe(true);
+    await expect(ask.locator('[data-ask-composer="true"]')).toBeFocused();
     const workspace = await endAskAndOpenLegacyAgentRun(page);
     const goal = workspace.getByRole('textbox', { name: 'Agent Run goal' });
     await expect(goal).toBeFocused();
+    expect(await frame.evaluate((element) =>
+      (window as Window & { __agentLoadingFrame?: Element }).__agentLoadingFrame === element,
+    )).toBe(true);
 
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog', { name: 'Agent Run' })).toHaveCount(0);
@@ -770,6 +782,32 @@ test('keeps Agent Run contained in a real modal focus scope at a 720 CSS-pixel v
       await sheet.evaluate((element) => element.contains(document.activeElement)),
     ).toBe(true);
   }
+
+  // Closed details content can report client rects in Chrome even though the
+  // browser will not Tab into it. Put one after the real final control and
+  // prove the frame's forward and reverse boundaries use browser visibility.
+  await sheet.evaluate((element) => {
+    const visible = Array.from(element.querySelectorAll<HTMLElement>(
+      'a[href], button:not(:disabled), input:not(:disabled):not([type="hidden"]), select:not(:disabled), summary, textarea:not(:disabled), [contenteditable="true"], [tabindex]:not([tabindex="-1"])',
+    )).filter((candidate) =>
+      !candidate.closest('[hidden], [inert], [aria-hidden="true"]') &&
+      candidate.getClientRects().length > 0 &&
+      (typeof candidate.checkVisibility !== 'function' || candidate.checkVisibility()),
+    );
+    const first = visible[0];
+    if (!first) throw new Error('Agent Run first focus target unavailable.');
+    first.dataset.agentModalTestFirst = 'true';
+    const details = document.createElement('details');
+    details.innerHTML = '<summary data-agent-modal-test-summary="true">Test disclosure</summary><button type="button">Hidden test action</button>';
+    element.append(details);
+  });
+  const firstVisible = sheet.locator('[data-agent-modal-test-first="true"]');
+  const closedSummary = sheet.locator('[data-agent-modal-test-summary="true"]');
+  await closedSummary.focus();
+  await page.keyboard.press('Tab');
+  await expect(firstVisible).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(closedSummary).toBeFocused();
 
   const close = sheet.getByRole('button', {
     name: 'Close the Agent workspace',
@@ -986,11 +1024,53 @@ test('preserves the exact Agent Run draft and focus across the 900 to 899 sheet 
   await page.setViewportSize({ height: 820, width: 900 });
   await expect(sheet).toHaveCount(0);
   const canvas = page.locator('#canvas-workspace');
+
+  // A marked Radix portal keeps ownership while the live column crosses into
+  // the sheet. The eager frame must not claim focus behind it on that frame.
+  const commandResult = await page.evaluate(async () => {
+    const api = (window as Window & {
+      gimpshopAutomation?: {
+        runEditorCommand: (request: { allowUi: boolean; id: string }) => Promise<{ outcome: string }>;
+      };
+    }).gimpshopAutomation;
+    if (!api) throw new Error('The GIMPshop automation bridge is not ready.');
+    return api.runEditorCommand({ allowUi: true, id: 'editor.edit.command-palette' });
+  });
+  expect(commandResult.outcome).toBe('opened-ui');
+  const commandDialog = page.getByRole('dialog', {
+    exact: true,
+    name: ASK_ENTRY_COPY.searchTitle,
+  });
+  await expect(commandDialog).toBeVisible();
+  await expect.poll(() =>
+    commandDialog.evaluate((element) => element.contains(document.activeElement)),
+  ).toBe(true);
+  await page.setViewportSize({ height: 820, width: 899 });
+  await expect(sheet).toBeVisible();
+  await expect(commandDialog).toBeVisible();
+  await expect.poll(() =>
+    commandDialog.evaluate((element) => element.contains(document.activeElement)),
+  ).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(commandDialog).toHaveCount(0);
+  await expect.poll(() =>
+    sheet.evaluate((element) => element.contains(document.activeElement)),
+  ).toBe(true);
+
+  // Leaving modal presentation clears its return claim. Closing the preserved
+  // frame from the column must leave the current canvas focus in place.
+  await page.setViewportSize({ height: 820, width: 900 });
+  await expect(sheet).toHaveCount(0);
   await canvas.focus();
   await expect(canvas).toBeFocused();
   expect(
     await canvas.evaluate((element) => Boolean(element.closest('[inert]'))),
   ).toBe(false);
+  await page.evaluate(async () => {
+    const layout = await import('/src/lib/shell/agentWorkspaceLayout.ts');
+    layout.useAgentWorkspaceStore.getState().closeWorkspace();
+  });
+  await expect(canvas).toBeFocused();
   browserErrors.assertClean();
 });
 

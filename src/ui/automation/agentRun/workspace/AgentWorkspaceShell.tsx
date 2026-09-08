@@ -75,6 +75,9 @@ const AGENT_RUN_FOCUS_SELECTOR =
   '[data-agent-run-primary-action]:not(:disabled), ' +
   '#agent-run-goal';
 
+const AGENT_RUN_SHEET_FOCUS_SELECTOR =
+  '[data-agent-run-sheet-focus-target="true"], ' + AGENT_RUN_FOCUS_SELECTOR;
+
 /**
  * Focus retries across a few frames: `AgentRunWorkspace` mounts several of its
  * surfaces behind their own `Suspense`, so the goal field can appear one or
@@ -88,6 +91,7 @@ function useAgentWorkspaceOpeningFocus(
   rootRef: RefObject<HTMLDivElement>,
   enabled: boolean,
   focusRequest: number,
+  focusSelector = AGENT_RUN_FOCUS_SELECTOR,
 ): void {
   useEffect(() => {
     if (!enabled) return;
@@ -100,7 +104,7 @@ function useAgentWorkspaceOpeningFocus(
     const claimFocus = () => {
       const body = bodyRef.current;
       const root = rootRef.current;
-      const target = body ? agentWorkspacePreferredTarget(body, AGENT_RUN_FOCUS_SELECTOR) : null;
+      const target = body ? agentWorkspacePreferredTarget(body, focusSelector) : null;
       const active = typeof document === 'undefined' ? null : document.activeElement;
 
       // Crossing sheet -> column, leaving Zen/Hub, or resolving a nested
@@ -147,12 +151,16 @@ function useAgentWorkspaceOpeningFocus(
 
     frame = window.requestAnimationFrame(claimFocus);
     return () => window.cancelAnimationFrame(frame);
-  }, [bodyRef, enabled, focusRequest, rootRef]);
+  }, [bodyRef, enabled, focusRequest, focusSelector, rootRef]);
 }
 
 function agentWorkspacePreferredTarget(root: HTMLElement, selector: string): HTMLElement | null {
-  return Array.from(root.querySelectorAll<HTMLElement>(selector))
-    .find(element => !element.closest('[hidden], [inert], [aria-hidden="true"]')) ?? null;
+  for (const part of selector.split(', ')) {
+    const target = Array.from(root.querySelectorAll<HTMLElement>(part))
+      .find(element => !element.closest('[hidden], [inert], [aria-hidden="true"]'));
+    if (target) return target;
+  }
+  return null;
 }
 
 function containAgentWorkspaceModalKeyDown(
@@ -445,8 +453,9 @@ export function AgentWorkspaceShell({
   useAgentWorkspaceOpeningFocus(
     bodyRef,
     rootRef,
-    active && !editorPanelsVisible && presentation === 'column',
+    active && !editorPanelsVisible && !peekActive,
     focusRequest,
+    modalActive ? AGENT_RUN_SHEET_FOCUS_SELECTOR : AGENT_RUN_FOCUS_SELECTOR,
   );
 
   // Closing unmounts `AgentRunWorkspace`, which discards a nonterminal

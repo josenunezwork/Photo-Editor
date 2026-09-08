@@ -24,6 +24,10 @@ const LAYOUTS = [
   // where Show Editor Panels was `covered by other chrome` before R94.
   { height: 660, label: '1440 x 660 mid-band', width: 1440 },
   { height: 700, label: '1440 x 700 mid-band', width: 1440 },
+  { height: 640, label: '1440 x 640 exact sheet edge', width: 1440 },
+  { height: 641, label: '1440 x 641 exact column edge', width: 1440 },
+  { height: 800, label: '1440 x 800 exact compact edge', width: 1440 },
+  { height: 801, label: '1440 x 801 exact full-chrome edge', width: 1440 },
   // The upper edge of the mid-band: 20 px above `ASK_SHORT_CHROME_MAX_HEIGHT`, where
   // nothing compacts and the full 248 px header has to fit on its own. Moving that
   // threshold has to come here and say what it did.
@@ -99,6 +103,10 @@ const EXPECTED_REACH: Readonly<Record<string, Readonly<Record<string, Reach>>>> 
   '1440 at 200% browser zoom': { composer: 'reachable', jobs: 'covered by other chrome', keep: 'reachable', panels: 'reachable', send: 'reachable', switcher: 'reachable' },
   '1440 x 660 mid-band': { composer: 'reachable', jobs: 'reachable', keep: 'reachable', panels: 'reachable', send: 'reachable', switcher: 'reachable' },
   '1440 x 700 mid-band': { composer: 'reachable', jobs: 'reachable', keep: 'reachable', panels: 'reachable', send: 'reachable', switcher: 'reachable' },
+  '1440 x 640 exact sheet edge': { composer: 'reachable', jobs: 'covered by other chrome', keep: 'reachable', panels: 'reachable', send: 'reachable', switcher: 'reachable' },
+  '1440 x 641 exact column edge': { composer: 'reachable', jobs: 'reachable', keep: 'reachable', panels: 'reachable', send: 'reachable', switcher: 'reachable' },
+  '1440 x 800 exact compact edge': { composer: 'reachable', jobs: 'reachable', keep: 'reachable', panels: 'reachable', send: 'reachable', switcher: 'reachable' },
+  '1440 x 801 exact full-chrome edge': { composer: 'reachable', jobs: 'reachable', keep: 'reachable', panels: 'reachable', send: 'reachable', switcher: 'reachable' },
   '1440 x 820 above the compaction threshold': { composer: 'reachable', jobs: 'reachable', keep: 'reachable', panels: 'reachable', send: 'reachable', switcher: 'reachable' },
   '1440 x 500 short desktop': { composer: 'reachable', jobs: 'covered by other chrome', keep: 'reachable', panels: 'reachable', send: 'reachable', switcher: 'reachable' },
   '375 phone': { composer: 'reachable', jobs: 'covered by other chrome', keep: 'reachable', panels: 'reachable', send: 'reachable', switcher: 'reachable' },
@@ -151,6 +159,10 @@ const EXPECTED_HEADER: Readonly<Record<string, HeaderBand>> = {
   '1440 at 200% browser zoom': 'fits',
   '1440 x 660 mid-band': 'fits',
   '1440 x 700 mid-band': 'fits',
+  '1440 x 640 exact sheet edge': 'fits',
+  '1440 x 641 exact column edge': 'fits',
+  '1440 x 800 exact compact edge': 'fits',
+  '1440 x 801 exact full-chrome edge': 'fits',
   '1440 x 820 above the compaction threshold': 'fits',
   '1440 x 500 short desktop': 'fits',
   '375 phone': 'fits',
@@ -196,6 +208,10 @@ const EXPECTED_LAUNCHER_BAND: Readonly<Record<string, LauncherBand>> = {
   '1440 at 200% browser zoom': 'behind the modal sheet',
   '1440 x 660 mid-band': 'clear of the Ask column',
   '1440 x 700 mid-band': 'clear of the Ask column',
+  '1440 x 640 exact sheet edge': 'behind the modal sheet',
+  '1440 x 641 exact column edge': 'clear of the Ask column',
+  '1440 x 800 exact compact edge': 'clear of the Ask column',
+  '1440 x 801 exact full-chrome edge': 'clear of the Ask column',
   '1440 x 820 above the compaction threshold': 'clear of the Ask column',
   // R72 — the launcher did not move here; Ask did. A short desktop is a sheet now, and
   // the launcher is behind it exactly as it is at every other sheet size.
@@ -223,6 +239,10 @@ const EXPECTED_VIEW_PHOTO: Readonly<Record<string, ViewPhoto>> = {
   '1440 at 200% browser zoom': 'offered',
   '1440 x 660 mid-band': 'not offered',
   '1440 x 700 mid-band': 'not offered',
+  '1440 x 640 exact sheet edge': 'offered',
+  '1440 x 641 exact column edge': 'not offered',
+  '1440 x 800 exact compact edge': 'not offered',
+  '1440 x 801 exact full-chrome edge': 'not offered',
   '1440 x 820 above the compaction threshold': 'not offered',
   '1440 x 500 short desktop': 'offered',
   '375 phone': 'offered',
