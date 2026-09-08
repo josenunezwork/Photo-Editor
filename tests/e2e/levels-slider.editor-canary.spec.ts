@@ -1,0 +1,159 @@
+import { expect, test, type Locator, type Page } from '@playwright/test';
+
+import { collectBrowserErrors, openFreshEditor, settleRender } from './helpers';
+
+interface LevelsProbe {
+  draft: boolean;
+  gamma: number;
+  highInput: number;
+  history: number;
+  lowInput: number;
+}
+
+async function installLevelsFixture(page: Page): Promise<void> {
+  await openFreshEditor(page);
+  await page.evaluate(async () => {
+    const editor = await import('/src/state/editorStore.ts');
+    const api = (window as Window & {
+      gimpshopAutomation?: {
+        createBlankDocument: (payload: { height: number; name: string; width: number }) => Promise<unknown>;
+      };
+    }).gimpshopAutomation;
+    if (!api) throw new Error('The automation bridge is not ready for the Levels slider fixture.');
+
+    await api.createBlankDocument({ height: 80, name: 'Levels slider browser proof', width: 120 });
+    const state = editor.useEditorStore.getState();
+    state.addEffectToActiveLayer('levels');
+    const node = editor.useEditorStore.getState().document?.layers[0]?.effects[0];
+    if (!node) throw new Error('The Levels fixture did not create an adjustment node.');
+    editor.useEditorStore.getState().setSelectedEffectId(node.id);
+    editor.useEditorStore.getState().setExperienceMode('pro');
+    editor.useEditorStore.getState().setHubOpen(false);
+    editor.useEditorStore.getState().clearHistory();
+  });
+
+  await expect(page.locator('html')).toHaveAttribute('data-experience', 'pro');
+  await expect(page.locator('.app-chrome')).toHaveAttribute('data-hub-open', 'false');
+  await expect(page.getByRole('slider', { name: 'Input black' })).toBeVisible();
+  await settleRender(page);
+}
+
+function levelsProbe(page: Page): Promise<LevelsProbe> {
+  return page.evaluate(async () => {
+    const editor = await import('/src/state/editorStore.ts');
+    const state = editor.useEditorStore.getState();
+    const levels = state.document?.layers[0]?.effects[0]?.params.levels as {
+      value: { gamma: number; highInput: number; lowInput: number };
+    } | undefined;
+    if (!levels) throw new Error('Levels fixture state is missing.');
+    return {
+      draft: state.effectDraft !== null,
+      gamma: levels.value.gamma,
+      highInput: levels.value.highInput,
+      history: state.history.undoStack.length,
+      lowInput: levels.value.lowInput,
+    };
+  });
+}
+
+async function undoLevels(page: Page): Promise<LevelsProbe> {
+  return page.evaluate(async () => {
+    const editor = await import('/src/state/editorStore.ts');
+    editor.useEditorStore.getState().undo();
+    const state = editor.useEditorStore.getState();
+    const levels = state.document?.layers[0]?.effects[0]?.params.levels as {
+      value: { gamma: number; highInput: number; lowInput: number };
+    } | undefined;
+    if (!levels) throw new Error('Levels fixture state is missing after Undo.');
+    return {
+      draft: state.effectDraft !== null,
+      gamma: levels.value.gamma,
+      highInput: levels.value.highInput,
+      history: state.history.undoStack.length,
+      lowInput: levels.value.lowInput,
+    };
+  });
+}
+
+async function sliderTrack(slider: Locator): Promise<Locator> {
+  const root = slider.locator('xpath=..');
+  const track = root.locator(':scope > span').first();
+  await expect(track).toBeVisible();
+  return track;
+}
+
+test.describe('Levels slider browser lifecycle', () => {
+  test('a real track drag released outside settles one undoable endpoint command', async ({ page }) => {
+    const errors = collectBrowserErrors(page);
+    await installLevelsFixture(page);
+
+    const track = await sliderTrack(page.getByRole('slider', { name: 'Input black' }));
+    await track.hover();
+    const box = await track.boundingBox();
+    if (!box) throw new Error('The Input black track has no bounding box.');
+
+    await page.mouse.move(box.x + box.width * 0.3, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width + 160, box.y + box.height / 2);
+    await page.mouse.up();
+
+    await expect.poll(() => levelsProbe(page)).toMatchObject({ draft: false, history: 1 });
+    const changed = await levelsProbe(page);
+    expect(changed.lowInput).toBeGreaterThan(0);
+
+    const undone = await undoLevels(page);
+    expect(undone.lowInput).toBe(0);
+    expect(undone.history).toBe(0);
+    errors.assertClean();
+  });
+
+  test('a browser track gesture cancelled after a real move ignores late release and lost capture', async ({ page }) => {
+    const errors = collectBrowserErrors(page);
+    await installLevelsFixture(page);
+
+    const slider = page.getByRole('slider', { name: 'Input black' });
+    const track = await sliderTrack(slider);
+    await track.hover();
+    const box = await track.boundingBox();
+    if (!box) throw new Error('The Input black track has no bounding box.');
+
+    await page.mouse.move(box.x + box.width * 0.4, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.65, box.y + box.height / 2);
+    // Playwright exposes no native pointer-cancel primitive. The press and move above are real
+    // Chromium input; this dispatch models the browser cancellation before the real late release.
+    await slider.locator('xpath=..').dispatchEvent('pointercancel', { pointerId: 1 });
+    await page.mouse.up();
+    await slider.locator('xpath=..').dispatchEvent('lostpointercapture', { pointerId: 1 });
+
+    await expect.poll(() => levelsProbe(page)).toMatchObject({ draft: false, history: 1 });
+    const changed = await levelsProbe(page);
+    expect(changed.lowInput).toBeGreaterThan(0);
+    expect((await undoLevels(page)).lowInput).toBe(0);
+    errors.assertClean();
+  });
+
+  test('Gamma blur commits its slider before the direct numeric command, leaving two independent Undos', async ({ page }) => {
+    const errors = collectBrowserErrors(page);
+    await installLevelsFixture(page);
+
+    const gamma = page.getByRole('slider', { name: 'Gamma' });
+    await gamma.focus();
+    await page.keyboard.down('ArrowRight');
+    const numeric = page.getByRole('spinbutton');
+    await numeric.click();
+    await expect.poll(() => levelsProbe(page)).toMatchObject({ draft: false, gamma: 1.01, history: 1 });
+
+    await numeric.fill('2');
+    await expect.poll(() => levelsProbe(page)).toMatchObject({ draft: false, gamma: 2, history: 2 });
+
+    const afterNumericUndo = await undoLevels(page);
+    expect(afterNumericUndo.gamma).toBeCloseTo(1.01, 5);
+    expect(afterNumericUndo.history).toBe(1);
+    const afterSliderUndo = await undoLevels(page);
+    expect(afterSliderUndo.gamma).toBe(1);
+    expect(afterSliderUndo.history).toBe(0);
+    await page.keyboard.up('ArrowRight');
+    errors.assertClean();
+  });
+});
