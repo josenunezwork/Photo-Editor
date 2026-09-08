@@ -92,9 +92,14 @@ for (const { label, size, start, end } of [
     await page.mouse.move(endPoint.x, endPoint.y, { steps: 8 });
     await page.mouse.up();
 
-    await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(historyBefore + 1);
+    // Read the native mask before waiting on History so a failing precision
+    // cell distinguishes a brush write that never settled from a completed
+    // write whose command was not published. The History and replay
+    // assertions below remain the actual behavior contract.
     const after = await readSelectedMask(page);
     expect(after).not.toEqual(before);
+
+    await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(historyBefore + 1);
 
     await page.keyboard.press('Control+z');
     await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(historyBefore);
