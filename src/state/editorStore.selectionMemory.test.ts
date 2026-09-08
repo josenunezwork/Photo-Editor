@@ -27,7 +27,7 @@ beforeEach(() => {
 });
 
 describe('selection masks are visible to the history memory budget', () => {
-  it('bills each selection command for the mask it introduces', () => {
+  it('bills the retained selection-buffer union across commands', () => {
     const store = useEditorStore.getState();
 
     store.selectAll();
@@ -64,8 +64,9 @@ describe('selection masks are visible to the history memory budget', () => {
   });
 
   it('actually trims when the masks exceed the budget', () => {
-    // Two masks fit; the third must evict the oldest. Before this accounting the
-    // budget saw zero bytes here and would have retained every state.
+    // Two retained buffers fit. Invert retains both its before/after buffers,
+    // and Feather retains its before/after buffers, so their two-command union
+    // still has three backing allocations and must trim down to Feather alone.
     openDocument(MASK_BYTES * 2 + 1);
 
     useEditorStore.getState().selectAll();
@@ -76,9 +77,12 @@ describe('selection masks are visible to the history memory budget', () => {
 
     const history = useEditorStore.getState().history;
 
-    expect(history.undoStack.length).toBe(2);
-    expect(history.estimatedMemoryBytes).toBeLessThanOrEqual(MASK_BYTES * 2 + 1);
-    // The oldest state is the one evicted, and the newest is always kept.
-    expect(history.undoStack.map((command) => command.label)).toEqual(['Invert selection', 'Feather selection']);
+    expect(history.undoStack).toHaveLength(1);
+    expect(history.estimatedMemoryBytes).toBe(2 * MASK_BYTES);
+    // The newest edit stays undoable with both of its retained endpoint masks.
+    expect(history.undoStack.map((command) => command.label)).toEqual(['Feather selection']);
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().history.estimatedMemoryBytes).toBe(2 * MASK_BYTES);
+    expect(useEditorStore.getState().history.redoStack).toHaveLength(1);
   });
 });
