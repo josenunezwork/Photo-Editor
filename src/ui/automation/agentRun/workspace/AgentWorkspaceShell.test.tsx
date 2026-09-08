@@ -275,6 +275,31 @@ describe('AgentWorkspaceShell close guard', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  it('lets a focused close tooltip dismiss before a second Escape asks to close', async () => {
+    useAgentWorkspaceStore.setState({ liveRunGuard: true });
+    const user = userEvent.setup();
+    render(
+      <TooltipProvider>
+        <FramedShell onClose={vi.fn()} presentation="sheet" />
+      </TooltipProvider>,
+    );
+
+    const close = screen.getByRole('button', { name: 'Close the Agent workspace' });
+    close.focus();
+    await screen.findByRole('tooltip');
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
+    expect(
+      screen.queryByRole('alertdialog', { name: 'Close the Agent Workspace?' }),
+    ).toBeNull();
+
+    await user.keyboard('{Escape}');
+
+    expect(
+      await screen.findByRole('alertdialog', { name: 'Close the Agent Workspace?' }),
+    ).toBeTruthy();
+  });
+
   it('offers Park Run & Close only while a park can actually be written', async () => {
     // AX9 criterion 3. The third door appears iff the workspace published a
     // park callback AND the checkpoint writer's own predicate says a save

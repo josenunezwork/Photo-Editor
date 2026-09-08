@@ -1975,16 +1975,36 @@ test('guards a live paused Agent Run behind a confirmed, cost-stating close', as
   });
   expect(stateBeforeClose.receipts).toBeGreaterThan(0);
 
-  // First close attempt: Escape from ready shell chrome reaches the lazy
-  // live-run guard, raises the cost-stating confirm, and discards nothing.
+  // The focused Close control opens a Radix tooltip. Its highest-layer Escape
+  // ownership dismisses that help first and preserves the live run. Once the
+  // tooltip is observably absent, a second Escape reaches the lazy live-run
+  // guard, raises the cost-stating confirm, and discards nothing.
   const closeButton = sheet.getByRole('button', {
     name: 'Close the Agent workspace',
   });
   await closeButton.focus();
+  const closeTooltip = page.getByRole('tooltip', {
+    name: 'Close the Agent workspace',
+  });
+  await expect(closeTooltip).toBeVisible();
   await page.keyboard.press('Escape');
   const confirm = page.getByRole('alertdialog', {
     name: 'Close the Agent Workspace?',
   });
+  await expect(closeTooltip).toHaveCount(0);
+  await expect(confirm).toHaveCount(0);
+  await expect(sheet).toBeVisible();
+  await expect(
+    workspace.locator('[data-agent-run-stage="paused"]'),
+  ).toBeVisible();
+  expect(
+    await sheet.evaluate(
+      (element) =>
+        element.querySelectorAll('[aria-label="Agent Run receipts"] li').length,
+    ),
+  ).toBe(stateBeforeClose.receipts);
+
+  await page.keyboard.press('Escape');
   await expect(confirm).toBeVisible();
   await expect(confirm).toContainText(
     'discards this run, its receipts, and its journal',
