@@ -24,7 +24,12 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { relative, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-import { MANUAL_CHUNK_SOURCE_PINS, emittedChunkFileName, manualChunkForPinnedSource } from '../vite.config';
+import {
+  MANUAL_CHUNK_SOURCE_PINS,
+  emittedChunkFileName,
+  hostedVendorChunkForModule,
+  manualChunkForPinnedSource,
+} from '../vite.config';
 import {
   AGENT_EXPERIENCE_ON_DEMAND_CHUNK_NAMES,
   AGENT_LOOK_ON_DEMAND_CHUNK_NAMES,
@@ -142,6 +147,29 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
   it('keeps CP native tile proof and provider definitions behind the Agent first-use boundary', () => {
     expect(manualChunkForPinnedSource('/project/src/engine/gl/creativePartnerTileReadback.ts')).toBe('agent-run');
     expect(manualChunkForPinnedSource('/project/src/lib/automation/agent/agentProviderTurn.ts')).toBe('agent-run');
+  });
+
+  it('keeps the first-use geometry adapter with its Agent-family dependencies', () => {
+    expect(manualChunkForPinnedSource('/project/src/ui/canvas/agent/agentDocumentGeometryExecution.ts'))
+      .toBe('agent-run');
+    expect(manualChunkForPinnedSource('/project/src/ui/canvas/agent/agentDocumentGeometryExecutionExtra.ts'))
+      .toBeUndefined();
+  });
+
+  it('routes only the exact Supabase Iceberg dependency directory to hosted-vendor', () => {
+    expect(hostedVendorChunkForModule('/project/node_modules/iceberg-js/dist/index.mjs', true))
+      .toBe('hosted-vendor');
+    expect(hostedVendorChunkForModule('/project/node_modules/@supabase/storage-js/dist/index.mjs', true))
+      .toBe('hosted-vendor');
+    for (const id of [
+      '/project/node_modules/iceberg-js-extra/dist/index.mjs',
+      '/project/node_modules/not-iceberg-js/dist/index.mjs',
+      '/project/src/iceberg-js/adapter.ts',
+    ]) {
+      expect(hostedVendorChunkForModule(id, true)).toBeUndefined();
+    }
+    expect(hostedVendorChunkForModule('/project/node_modules/iceberg-js/dist/index.mjs', false))
+      .toBeUndefined();
   });
   it('routes every reserved chunk name to its own first-use root', () => {
     for (const chunkName of RESERVED_CHUNK_NAMES) {
@@ -391,6 +419,11 @@ describe('manualChunks dispatches every source pin through the shared resolver',
     expect(manualChunksSource.match(/manualChunkForPinnedSource\(id\)/g)).toHaveLength(1);
     expect(manualChunksSource.indexOf('if (pinnedChunk !== undefined) return pinnedChunk;'))
       .toBeLessThan(manualChunksSource.indexOf("id.includes('node_modules/@litertjs/')"));
+    expect(manualChunksSource).toContain(
+      'const hostedVendorChunk = hostedVendorChunkForModule(id, hostedBuild);\n          if (hostedVendorChunk !== undefined) return hostedVendorChunk;',
+    );
+    expect(manualChunksSource.indexOf('if (hostedVendorChunk !== undefined) return hostedVendorChunk;'))
+      .toBeLessThan(manualChunksSource.lastIndexOf("return 'vendor';"));
   });
 });
 

@@ -598,6 +598,11 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/creativeSessionCanvasHost.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerCandidateAdapter.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerNativeProof.ts' },
+  // Geometry execution enters CanvasView only through its reviewed dynamic
+  // import. Its static Agent-family dependencies otherwise form an assets/
+  // chunk that cannot resolve after an offline install, so bind this exact
+  // adapter to the already-loaded Agent Run family rather than minting a root.
+  { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/agentDocumentGeometryExecution.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/engine/gl/creativePartnerTileReadback.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/agentProviderTurn.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/lib/library/creativeExampleDb.ts' },
@@ -702,6 +707,15 @@ export function manualChunkForPinnedSource(id: string): string | undefined {
   for (const pin of MANUAL_CHUNK_SOURCE_PINS) {
     const sourceId = `/${pin.path}`;
     if (pin.match === 'exact' ? id.endsWith(sourceId) : id.includes(sourceId)) return pin.chunk;
+  }
+  return undefined;
+}
+
+/** Hosted-only dependencies that must not join the eager generic vendor chunk. */
+export function hostedVendorChunkForModule(id: string, hostedBuild: boolean): 'hosted-vendor' | undefined {
+  if (!hostedBuild) return undefined;
+  if (id.includes('node_modules/@supabase/') || id.includes('node_modules/iceberg-js/')) {
+    return 'hosted-vendor';
   }
   return undefined;
 }
@@ -859,9 +873,13 @@ export default defineConfig(({ command }) => {
             || id.includes('node_modules/pako')
             || id.includes('node_modules/base64-js')
           ) return 'photoshop-vendor';
-          // Isolate the Supabase SDK so the lazily-imported hosted access gate
-          // keeps it out of the offline/PWA startup vendor chunk.
-          if (hostedBuild && id.includes('@supabase')) return 'hosted-vendor';
+          // Isolate the Supabase SDK and its proven exclusive Iceberg
+          // dependency so the lazily-imported hosted access gate keeps both out
+          // of the startup vendor chunk. This exact directory arm is before
+          // the generic vendor fallback; similarly named dependencies stay
+          // visible to the normal byte guards.
+          const hostedVendorChunk = hostedVendorChunkForModule(id, hostedBuild);
+          if (hostedVendorChunk !== undefined) return hostedVendorChunk;
           // IMP19 Lane F — reachability-aware membership: only members a
           // static-import chain links to the entry stay in the preloaded
           // 'radix'/'icons' chunks; members reached solely through dynamic
