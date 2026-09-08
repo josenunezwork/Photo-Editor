@@ -22,9 +22,9 @@ import {
 import {
   agentLayerResourceSnapshotsEqual,
   normalizeAgentLayerResourceSnapshot,
+  rawTextureSnapshotsEqual,
 } from './agentResourceSnapshot';
 import {
-  agentDocumentGeometryResourceBundlesEqual,
   normalizeAgentDocumentGeometryResourceBundle,
   normalizeAgentDocumentGeometryResourcePlan,
   type AgentDocumentGeometryResourceBundle,
@@ -423,12 +423,9 @@ export class ResourceManager {
             source = this.createRestoredTexture(snapshot.source, this.formats.internalFormat, this.formats.type);
             restoreRawTextureSnapshot(this.gl, source, snapshot.source, 'resource-color', checkedLimit);
             const captured = captureRawTextureSnapshot(this.gl, source, 'resource-color', checkedLimit);
-            if (!agentDocumentGeometryResourceBundlesEqual(
-              [{ ...entry, mask: false }],
-              { entries: [{ layerId: entry.layerId, source: snapshot.source, mask: null }], byteLength: snapshot.source.data.byteLength },
-              { entries: [{ layerId: entry.layerId, source: captured, mask: null }], byteLength: captured.data.byteLength },
-              checkedLimit,
-            )) throw new Error('Staged document geometry source readback did not match.');
+            if (!rawTextureSnapshotsEqual(snapshot.source, captured)) {
+              throw new Error('Staged document geometry source readback did not match.');
+            }
           }
           if (snapshot.mask) {
             this.assertSnapshotFitsContext(snapshot.mask);
@@ -436,12 +433,9 @@ export class ResourceManager {
             mask = this.createRestoredTexture(snapshot.mask, this.gl.RGBA8, this.gl.UNSIGNED_BYTE);
             restoreRawTextureSnapshot(this.gl, mask, snapshot.mask, 'resource-mask', checkedLimit);
             const captured = captureRawTextureSnapshot(this.gl, mask, 'resource-mask', checkedLimit);
-            if (!agentDocumentGeometryResourceBundlesEqual(
-              [{ ...entry, source: false }],
-              { entries: [{ layerId: entry.layerId, source: null, mask: snapshot.mask }], byteLength: snapshot.mask.data.byteLength },
-              { entries: [{ layerId: entry.layerId, source: null, mask: captured }], byteLength: captured.data.byteLength },
-              checkedLimit,
-            )) throw new Error('Staged document geometry mask readback did not match.');
+            if (!rawTextureSnapshotsEqual(snapshot.mask, captured)) {
+              throw new Error('Staged document geometry mask readback did not match.');
+            }
           }
           staged.push({ layerId: entry.layerId, source, mask });
         } catch (error) {
