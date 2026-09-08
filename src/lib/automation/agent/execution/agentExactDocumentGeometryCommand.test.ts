@@ -148,7 +148,7 @@ describe('exact Agent whole-document geometry command', () => {
   });
 
   it('quarantines throws from every post-publication renderer probe', async () => {
-    for (const probe of ['runtime', 'bridge', 'health'] as const) {
+    for (const probe of ['runtime', 'bridge', 'health', 'document'] as const) {
       const document = fixture(); useEditorStore.getState().setDocument(document);
       const fake = harness(); let published = false;
       const cleanupQuarantine = interceptQuarantine(document.id);
@@ -173,7 +173,10 @@ describe('exact Agent whole-document geometry command', () => {
           expectedRevision: 7,
           adapter,
           gate: gate(),
-          onCheckedDocumentSuccessor: () => { published = true; },
+          onCheckedDocumentSuccessor: (successor) => {
+            published = true;
+            if (probe === 'document') useEditorStore.setState({ document: { ...successor } });
+          },
         })).resolves.toEqual({ code: 'recovery-required' });
         expect(useEditorStore.getState().document?.revision).toBe(8);
         expect(useEditorStore.getState().history.undoStack).toHaveLength(1);

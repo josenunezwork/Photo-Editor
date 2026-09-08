@@ -270,15 +270,19 @@ async function executeWhileExclusive<TRuntime extends object, TBridge extends ob
     quarantine();
     return result('recovery-required');
   }
-  if (!published || published.revision !== beforeDocument.revision + 1) { quarantine(); return result('recovery-required'); }
+  if (!published || !publishedAfter || published !== publishedAfter || published.revision !== beforeDocument.revision + 1) {
+    quarantine();
+    return result('recovery-required');
+  }
+  const exactPublished = published;
   if (!liveRuntime || !liveBridge || !liveRuntimeHealthy) {
-    try { release(() => useEditorStore.getState().document === published && publishedHistoryIntact()); } catch { quarantine(); return result('recovery-required'); }
+    try { release(() => useEditorStore.getState().document === exactPublished && publishedHistoryIntact()); } catch { quarantine(); return result('recovery-required'); }
     return result('committed-renderer-unavailable', exact.receipt);
   }
   try {
     if (liveRuntime !== runtime) options.adapter.restoreChecked(liveRuntime, afterPlan, expectedAfter, AGENT_DOCUMENT_GEOMETRY_MAX_BUNDLE_BYTES_V1);
     if (!captureEquals(liveRuntime, afterPlan, expectedAfter)) throw new Error('Published geometry resources are unavailable.');
-    release(() => useEditorStore.getState().document === published && publishedHistoryIntact() && options.adapter.currentRuntime() === liveRuntime
+    release(() => useEditorStore.getState().document === exactPublished && publishedHistoryIntact() && options.adapter.currentRuntime() === liveRuntime
       && options.adapter.currentBridge() === liveBridge
       && options.adapter.runtimeHealthy(liveRuntime) && captureEquals(liveRuntime, afterPlan, expectedAfter));
   } catch { quarantine(); return result('recovery-required'); }
