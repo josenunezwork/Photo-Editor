@@ -58,6 +58,8 @@ remainder is tracked elsewhere or was superseded — the entry's *Status note* s
 The entries below are the only ones not marked done. Everything else in this file and the archive
 is closed.
 
+- 🔵 **RF1 — reviewed refactor implementation (2026-09-08)** — Implementing the post-landing audit in isolated worktrees, with serial integration and independent reviews. Bounded adapter, slider, persistence, publication, resource and tooling changes are integrated; geometry, Cloud-backup fences and final qualification remain in progress. [Program](.codex/rf1-audit-implementation.md).
+
 - ✅ **Creative Partner — CP00–CP19 (2026-09-07)** — Delivered on `main` at `479390be` after five Claude-orchestrated waves (48 Opus lanes, one landing gate per wave): Ask is the persistent editing conversation with the three involvement modes, reversible local drafts, partial drafts, up to three reviewed areas and a protected area, taste comparisons, Follow This Edit, the model sharing review with its allowance, Review a Series, Context and Forget, Stop/Continue, carried clauses with Withdraw, the 12/24 MP streamed tier, and the Advanced Details handoff; native History, publication boundaries, offline behaviour and recovery semantics preserved; every public journey proven through displayed UI on the dev server and the built artifacts. Final gate: verify green; bundle green (Agent 638.21/642); full corpus 16,365 / 0 / 33 skipped; cp-* 41/41; legacy 184/185 (R121, attributed below); default 113 + 4 + 7; shipped 20/20; agentic 23/23. *Status note 2026-09-07:* deferred by necessity — live-model and human quality rows (need owner credentials and raters) and legacy creative-surface retirement (a separate program once a replacement row is ready); backlog R114–R118 recorded in the ledger. [Ledger](.codex/cp-execution-ledger.md), [handoff](.codex/cp-claude-handoff.md).
 - ✅ **Creative Continuity — CC0–CC9 (2026-09-06)** — All six waves are implemented and verified locally: continuous correction/Keep/Undo, Light Balance, retained directions, reviewed visual planning, explicit local examples/preferences and adaptive series. Full gate and artifact checks pass; measured latency and supported-source limits remain explicit. [Program and execution order](.codex/north-star-creative-continuity.md).
 - ✅ **TSP4 — Minutes off complete verification (2026-09-06)** — The owner requires whole-command gains measured in minutes. GPU rendering now saves 248.51 s (27.02%) across the complete default and Agent browser commands with all 266 expected outcomes. GPU/workflow and serial-worker improvements are published. The qualified two-worker ordinary mode is accepted; browser scheduling experiments are preserved separately at the owner-requested stopping point. [Spec](.codex/tsp4-minute-scale-test-runtime.md).
@@ -2448,3 +2450,16 @@ links/anchors resolve; CP00–CP19 coverage and a 33-node staged dependency DAG 
 independent architecture, UX and adversarial review findings are reconciled; `git diff --check`
 is clean. The existing product, build and dependency files are unchanged. No product tests,
 provider calls, human study, implementation completion or deployment are claimed by this plan.
+
+
+## RF1 — reviewed refactor implementation (2026-09-08) 🔵
+
+The owner authorized implementing the completed audit against landed `a9aa3359`. The
+[implementation program](.codex/rf1-audit-implementation.md) records the exact packet boundaries,
+owned worktrees, integration order and qualification requirements. The prior planning checkout
+remains unchanged. Independent reviews have driven follow-up corrections to mixed slider input,
+partial-draft review state, renderer recovery, focus ownership and retained-memory accounting.
+
+Focused lane tests and the first integration static pass provide intermediate evidence only.
+The full integrated corpus, production artifact gates and remaining real browser/resource
+qualification have not yet completed. This round remains in progress; no deployment is claimed.
