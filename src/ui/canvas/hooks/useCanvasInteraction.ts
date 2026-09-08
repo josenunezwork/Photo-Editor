@@ -1831,9 +1831,6 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
    * an undo target.
    */
   const vectorNudgeRunRef = useRef<{ key: string; undoDocument: EditorDocument } | null>(null);
-  // Escape and pointer-up can arrive before React republishes `interaction = null`.
-  // This synchronous latch keeps that render-stale pointer-up outside the commit door.
-  const vectorEditCancelledPointerRef = useRef<number | null>(null);
   const wandPreviewPointerInsideRef = useRef(false);
   const wandToleranceScrubActiveRef = useRef(false);
   const wandPreviewCacheRef = useRef<CachedWandPreview | null>(null);
@@ -4447,7 +4444,6 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         return;
       }
 
-      vectorEditCancelledPointerRef.current = null;
       setInteraction({
         type: 'vectorEdit',
         pointerId: event.pointerId,
@@ -5165,12 +5161,6 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
 
     const cancelled = event.type === 'pointercancel';
-    const vectorEditWasCancelled = vectorEditCancelledPointerRef.current === event.pointerId;
-
-    if (vectorEditWasCancelled) {
-      vectorEditCancelledPointerRef.current = null;
-    }
-
     if (cancelled) {
       const bridge = useEditorStore.getState().resourceBridge;
       const stroke = strokeRef.current;
@@ -5324,11 +5314,17 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       setInteraction(cancelled ? null : { ...interaction, drag: undefined });
     } else if (interaction?.type === 'vectorEdit') {
       if (interaction.pointerId === event.pointerId) {
-        if (!vectorEditWasCancelled && interaction.previewContent !== interaction.startContent) {
+        const store = useEditorStore.getState();
+        const liveLayer = activeLayerOf(store.document);
+        const stillOwnsSource = store.activeTool === 'directSelect'
+          && liveLayer?.id === interaction.layerId
+          && liveLayer.vector === interaction.startContent;
+
+        if (stillOwnsSource && interaction.previewContent !== interaction.startContent) {
           // The single commit door: it validates all-or-nothing, refuses locked
           // layers, and re-rasterizes on both the do and the undo hook, so one
           // drag is exactly one named History entry.
-          useEditorStore.getState().updateVectorContent(
+          store.updateVectorContent(
             interaction.layerId,
             interaction.previewContent,
             interaction.kind === 'anchor' ? 'Move anchor' : 'Move handle',
@@ -5475,7 +5471,6 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       // nothing has been committed — so Escape abandons it with NO History
       // entry, matching crop, transform, and the pen draft.
       if (event.key === 'Escape' && interaction?.type === 'vectorEdit') {
-        vectorEditCancelledPointerRef.current = interaction.pointerId;
         setInteraction(null);
         event.preventDefault();
         return;

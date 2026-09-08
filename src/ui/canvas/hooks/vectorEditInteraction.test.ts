@@ -69,7 +69,10 @@ describe('Direct Selection drag wiring', () => {
   });
 
   it('commits through the single door with the documented labels', () => {
-    expect(source).toMatch(/updateVectorContent\(\s*interaction\.layerId,\s*interaction\.previewContent,\s*interaction\.kind === 'anchor' \? 'Move anchor' : 'Move handle',\s*\)/);
+    expect(source).toMatch(/store\.updateVectorContent\(\s*interaction\.layerId,\s*interaction\.previewContent,\s*interaction\.kind === 'anchor' \? 'Move anchor' : 'Move handle',\s*\)/);
+    expect(source).toMatch(/store\.activeTool === 'directSelect'/);
+    expect(source).toMatch(/liveLayer\?\.id === interaction\.layerId/);
+    expect(source).toMatch(/liveLayer\.vector === interaction\.startContent/);
   });
 
   it('coalesces the keyboard nudge run with a retained pre-run undo document', () => {
@@ -78,7 +81,6 @@ describe('Direct Selection drag wiring', () => {
 
   it('abandons a vectorEdit drag on Escape', () => {
     expect(source).toMatch(/event\.key === 'Escape' && interaction\?\.type === 'vectorEdit'/);
-    expect(source).toMatch(/vectorEditCancelledPointerRef\.current = interaction\.pointerId/);
-    expect(source).toMatch(/if \(!vectorEditWasCancelled && interaction\.previewContent !== interaction\.startContent\)/);
+    expect(source).toMatch(/setInteraction\(null\)/);
   });
 });

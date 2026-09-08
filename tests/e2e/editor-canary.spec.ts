@@ -2191,27 +2191,50 @@ test('Direct Selection keeps a real vector drag reversible across two zoom level
   await page.keyboard.press('a');
   await expect.poll(async () => (await getStatus(page)).activeTool).toBe('directSelect');
   const zoomInput = page.getByRole('textbox', { name: 'Canvas zoom percentage' });
+  const workspace = page.locator('#canvas-workspace');
 
   // An off-centre real press followed by a one-screen-pixel preview and Escape
   // must leave both committed geometry and History unchanged.
   await zoomInput.fill('50%');
   await zoomInput.press('Enter');
   await expect.poll(async () => (await getStatus(page)).viewport.zoom).toBe(0.5);
+  await workspace.focus();
+  await expect(workspace).toBeFocused();
+  await expect(page.locator('[data-radix-popper-content-wrapper] [role="tooltip"]')).toHaveCount(0);
   const beforeEscapeAnchor = await activeVectorAnchorPoint(page);
   const atHalf = await documentCornerOnScreen(page, beforeEscapeAnchor.x, beforeEscapeAnchor.y);
   const beforeEscape = await getStatus(page);
   await page.mouse.move(atHalf.x + 6, atHalf.y);
   await page.mouse.down();
   await page.mouse.move(atHalf.x + 7, atHalf.y, { steps: 2 });
-  await page.locator('#canvas-workspace').press('Escape');
+  await page.keyboard.press('Escape');
   await page.mouse.up();
   expect((await getStatus(page)).history.undoCount).toBe(beforeEscape.history.undoCount);
   expect(await activeVectorAnchorPoint(page)).toEqual(beforeEscapeAnchor);
+
+  // Switching tools while the pointer remains captured abandons the preview;
+  // its late pointerup must not commit against the previous tool/source.
+  const beforeToolSwitch = await getStatus(page);
+  const beforeToolSwitchAnchor = await activeVectorAnchorPoint(page);
+  const beforeToolSwitchScreen = await documentCornerOnScreen(page, beforeToolSwitchAnchor.x, beforeToolSwitchAnchor.y);
+  await page.mouse.move(beforeToolSwitchScreen.x + 6, beforeToolSwitchScreen.y);
+  await page.mouse.down();
+  await page.mouse.move(beforeToolSwitchScreen.x + 7, beforeToolSwitchScreen.y, { steps: 2 });
+  await page.keyboard.press('v');
+  await expect.poll(async () => (await getStatus(page)).activeTool).toBe('move');
+  await page.mouse.up();
+  expect((await getStatus(page)).history.undoCount).toBe(beforeToolSwitch.history.undoCount);
+  expect(await activeVectorAnchorPoint(page)).toEqual(beforeToolSwitchAnchor);
+  await page.keyboard.press('a');
+  await expect.poll(async () => (await getStatus(page)).activeTool).toBe('directSelect');
 
   for (const zoom of [0.5, 2]) {
     await zoomInput.fill(`${(zoom * 100).toString()}%`);
     await zoomInput.press('Enter');
     await expect.poll(async () => (await getStatus(page)).viewport.zoom).toBe(zoom);
+    await workspace.focus();
+    await expect(workspace).toBeFocused();
+    await expect(page.locator('[data-radix-popper-content-wrapper] [role="tooltip"]')).toHaveCount(0);
 
     const original = await activeVectorAnchorPoint(page);
     const anchorScreen = await documentCornerOnScreen(page, original.x, original.y);
