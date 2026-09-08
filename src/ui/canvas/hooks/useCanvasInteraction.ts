@@ -37,18 +37,19 @@ import {
   nearestLayerGroup,
   sourceSelectionToDocument,
   sourceToDocumentPoint,
+  tryDocumentToSourcePoint,
 } from '@/lib/layer/layerTransform';
 import { textToSelection } from '@/lib/text/textSelection';
 import { hexToRgba, lumaSrgb, rgbaToHex, rgbaToLinearTuple, type RgbaColor } from '@/lib/color/color';
 import { penAnchorWithSymmetricHandles, penAnchorsClose, penDraftToVectorPath } from '@/lib/shell/penDraft';
 import {
   anchorAt,
-  hitTestVectorAnchors,
   isReasonablePoint,
   moveVectorAnchor,
   moveVectorHandle,
   reconcileAnchorRef,
 } from '@/lib/vector/vectorPathEdit';
+import { hitTestProjectedVectorAnchors, projectVectorAnchors } from '@/lib/vector/vectorPathProjection';
 import { viewportForPinch } from '@/lib/shell/touchGesture';
 import { clampSizedRectWithinBounds, fixedSizeRect, moveRectWithinBounds, resizeRectFromHandle } from '@/lib/rect';
 import type { PixelBuffer as ExportPixelBuffer } from '@/lib/export/encode';
@@ -4411,22 +4412,13 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         return;
       }
 
-      const sourcePoint = documentToSourcePoint(layer, docPoint);
-
-      if (!isReasonablePoint(sourcePoint)) {
-        return;
-      }
-
-      // Hit-test in the content's own space (layer-local source px). The grab
-      // radius is fixed in SCREEN px, converted through the zoom and the local
-      // scale of the layer transform so a warped or scaled layer keeps a
-      // screen-consistent target size.
-      const probe = documentToSourcePoint(layer, { x: docPoint.x + 1, y: docPoint.y });
-      const sourcePerDocumentPx = isReasonablePoint(probe)
-        ? Math.hypot(probe.x - sourcePoint.x, probe.y - sourcePoint.y) || 1
-        : 1;
-      const tolerance = (VECTOR_GRAB_RADIUS_SCREEN_PX / viewport.zoom) * sourcePerDocumentPx;
-      const hit = hitTestVectorAnchors(content, sourcePoint, tolerance);
+      // Compare the same projected points that the overlay draws. A document-space
+      // radius stays circular through anisotropic scale, rotation, and perspective.
+      const hit = hitTestProjectedVectorAnchors(
+        projectVectorAnchors(layer, content),
+        docPoint,
+        VECTOR_GRAB_RADIUS_SCREEN_PX / viewport.zoom,
+      );
       const store = useEditorStore.getState();
 
       if (!hit) {
@@ -4461,7 +4453,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         ref: hit.ref,
         kind: hit.kind,
         startContent: content,
-        grabOffset: { x: grabbed.x - sourcePoint.x, y: grabbed.y - sourcePoint.y },
+        grabOffset: { x: grabbed.x - hit.sourcePoint.x, y: grabbed.y - hit.sourcePoint.y },
         breakTangent: false,
         currentDocument: docPoint,
         previewContent: content,
@@ -5030,18 +5022,17 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         return;
       }
 
-      const sourcePoint = documentToSourcePoint(layer, docPoint);
+      const sourcePoint = tryDocumentToSourcePoint(layer, docPoint);
       // The CURRENT pointer with the fixed grab offset — never an accumulated
       // delta, so one bad frame cannot leave residue in later ones.
-      const target = { x: sourcePoint.x + interaction.grabOffset.x, y: sourcePoint.y + interaction.grabOffset.y };
+      const target = sourcePoint && { x: sourcePoint.x + interaction.grabOffset.x, y: sourcePoint.y + interaction.grabOffset.y };
       // Alt latches for the rest of the gesture (the Illustrator convention):
       // once the tangent is broken the handle stays independent.
       const breakTangent = interaction.breakTangent || (interaction.kind !== 'anchor' && event.altKey);
 
-      // An un-invertible quad frame maps to the ±1e9 sentinel, which
-      // `validateVectorContent` would accept as real geometry. Abandon the
-      // FRAME (keep the last good preview); never let it become geometry.
-      if (!isReasonablePoint(target)) {
+      // An un-invertible quad frame is absent. Abandon the FRAME (keep the last
+      // good preview); never let a failed projection become geometry.
+      if (!target || !isReasonablePoint(target)) {
         setInteraction({ ...interaction, breakTangent, currentDocument: docPoint });
         event.preventDefault();
         return;

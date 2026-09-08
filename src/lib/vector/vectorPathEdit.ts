@@ -11,8 +11,7 @@ import type { VectorAnchor, VectorContent, VectorSubpath } from '@/model/VectorC
  * the surface that drives it (pointer capture, canvas overlay) cannot be exercised headlessly.
  *
  * Coordinates are **layer-local source pixels**, the space `VectorAnchor` already uses. Mapping
- * to and from document space is the caller's job, and is where the quad sentinel lives — see
- * `documentToLayerPoint`'s `OFF_QUAD_COORDINATE`, which is why the caller must map the CURRENT
+ * to and from document space is the caller's job. The caller maps the CURRENT
  * pointer with a fixed grab offset rather than accumulating a delta.
  *
  * Two invariants every function here holds:
@@ -33,20 +32,14 @@ export interface VectorAnchorRef {
 /** Which part of an anchor a gesture grabbed. */
 export type VectorHandleKind = 'anchor' | 'hIn' | 'hOut';
 
-export interface VectorHitResult {
-  readonly ref: VectorAnchorRef;
-  readonly kind: VectorHandleKind;
-}
-
 /** An open subpath needs 2 anchors to be a line; a closed one needs 3 to enclose anything. */
 const MIN_OPEN_ANCHORS = 2;
 const MIN_CLOSED_ANCHORS = 3;
 
 /**
  * Beyond this many source pixels from the origin, a coordinate is treated as garbage rather than
- * geometry. `documentToLayerPoint` returns ±1e9 when the perspective inverse fails, and
- * `validateVectorContent` accepts it as a finite number — so without this guard one un-invertible
- * frame silently relocates a shape to the far edge of the coordinate space with no error anywhere.
+ * geometry. This protects the edit boundary from malformed or accidental input even though
+ * projective interaction now uses explicit null mapping failures.
  */
 const MAX_REASONABLE_COORDINATE = 1e6;
 
@@ -99,58 +92,6 @@ function replaceSubpath(
     index === ref.shapeIndex ? { ...candidate, path: { ...candidate.path, subpaths } } : candidate
   ));
   return { shapes };
-}
-
-function distance(a: Point, b: Point): number {
-  return Math.hypot(a.x - b.x, a.y - b.y);
-}
-
-/**
- * Nearest anchor or handle within `tolerance`.
- *
- * **Nearest wins**, which is what every bezier editor does: clicking an anchor selects the anchor
- * even when its handles are nearby, and clicking a handle dot grabs that handle.
- *
- * The one refinement is the tie-break. When a handle sits at effectively the same distance as its
- * anchor — a very short handle, or one dragged onto its own anchor — the handle wins, because it is
- * drawn on top and is therefore the thing the user can see and meant to grab.
- */
-export function hitTestVectorAnchors(
-  content: VectorContent,
-  point: Point,
-  tolerance: number,
-): VectorHitResult | null {
-  let best: { result: VectorHitResult; distance: number; isHandle: boolean } | null = null;
-
-  content.shapes.forEach((shape, shapeIndex) => {
-    shape.path.subpaths.forEach((subpath, subpathIndex) => {
-      subpath.anchors.forEach((anchor, anchorIndex) => {
-        const ref = { shapeIndex, subpathIndex, anchorIndex };
-        const candidates: { kind: VectorHandleKind; at: Point | null | undefined }[] = [
-          { kind: 'hIn', at: anchor.hIn },
-          { kind: 'hOut', at: anchor.hOut },
-          { kind: 'anchor', at: { x: anchor.x, y: anchor.y } },
-        ];
-
-        for (const candidate of candidates) {
-          if (!candidate.at) continue;
-          const gap = distance(candidate.at, point);
-          if (gap > tolerance) continue;
-
-          const isHandle = candidate.kind !== 'anchor';
-          if (
-            !best
-            || gap < best.distance - 0.001
-            || (isHandle && !best.isHandle && gap <= best.distance + 0.001)
-          ) {
-            best = { result: { ref, kind: candidate.kind }, distance: gap, isHandle };
-          }
-        }
-      });
-    });
-  });
-
-  return best ? (best as { result: VectorHitResult }).result : null;
 }
 
 /**

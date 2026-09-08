@@ -13,10 +13,10 @@
  * guide ids against it while painting the draft guide.
  */
 
-import { flattenVectorPath } from '@/lib/vector/vector';
 import { penAnchorsClose } from '@/lib/shell/penDraft';
 import { sourceToDocumentPoint } from '@/lib/layer/layerTransform';
 import { sameAnchorRef, type VectorAnchorRef } from '@/lib/vector/vectorPathEdit';
+import { projectVectorAnchors, projectVectorPolylines } from '@/lib/vector/vectorPathProjection';
 import type { RulerTick } from '@/lib/shell/rulers';
 import type { PickedColorReadout } from '@/model/EditorValueTypes';
 import type { Guide } from '@/model/Guide';
@@ -131,23 +131,16 @@ export interface VectorEditAnchor {
  * what made "highlight *this* anchor" unreachable downstream.
  */
 export function vectorAnchorsInDocumentSpace(layer: Layer, content: VectorContent): VectorEditAnchor[] {
-  const mapHandle = (handle: LocalPoint | null | undefined): LocalPoint | null => (
-    handle ? sourceToDocumentPoint(layer, handle) : null
-  );
-
-  return content.shapes.flatMap((shape, shapeIndex) => shape.path.subpaths.flatMap((subpath, subpathIndex) => subpath.anchors.map((anchor, anchorIndex) => ({
-    ref: { shapeIndex, subpathIndex, anchorIndex },
-    point: sourceToDocumentPoint(layer, anchor),
-    hIn: mapHandle(anchor.hIn),
-    hOut: mapHandle(anchor.hOut),
-  }))));
+  return projectVectorAnchors(layer, content).map((anchor) => ({
+    ref: anchor.ref,
+    point: anchor.documentPoint,
+    hIn: anchor.hIn?.documentPoint ?? null,
+    hOut: anchor.hOut?.documentPoint ?? null,
+  }));
 }
 
 export function vectorPolylinesInDocumentSpace(layer: Layer, content: VectorContent): OverlayPolyline[] {
-  return content.shapes.flatMap((shape) => flattenVectorPath(shape.path).map((subpath) => ({
-    closed: subpath.closed,
-    points: subpath.points.map((point) => sourceToDocumentPoint(layer, point)),
-  })));
+  return projectVectorPolylines(layer, content);
 }
 
 /**

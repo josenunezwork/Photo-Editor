@@ -47,6 +47,17 @@ describe('Direct Selection drag wiring', () => {
     expect(guardIndex).toBeLessThan(previewIndex);
   });
 
+  it('hits projected candidates and treats a null drag projection as a no-preview frame', () => {
+    const pointerDown = source.slice(source.indexOf("if (activeTool === 'directSelect')"), source.indexOf("if (activeTool === 'zoom')"));
+    const moveBranch = source.slice(source.indexOf("interaction?.type === 'vectorEdit' && interaction.pointerId"));
+
+    expect(pointerDown).toMatch(/hitTestProjectedVectorAnchors\(/);
+    expect(pointerDown).toMatch(/projectVectorAnchors\(/);
+    expect(pointerDown).not.toMatch(/docPoint\.x \+ 1/);
+    expect(moveBranch).toMatch(/tryDocumentToSourcePoint\(/);
+    expect(moveBranch).toMatch(/if \(!target \|\| !isReasonablePoint\(target\)\)/);
+  });
+
   it('commits through the single door with the documented labels', () => {
     expect(source).toMatch(/updateVectorContent\(\s*interaction\.layerId,\s*interaction\.previewContent,\s*interaction\.kind === 'anchor' \? 'Move anchor' : 'Move handle',\s*\)/);
   });

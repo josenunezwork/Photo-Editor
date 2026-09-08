@@ -255,7 +255,7 @@ export interface PenInteraction {
  * `grabOffset` (layer-local source px) is the fixed offset from the mapped
  * pointer to the grabbed point, captured at pointer-down: mapping the CURRENT
  * pointer with a fixed offset is what keeps one un-invertible quad frame
- * (`documentToLayerPoint`'s ±1e9 sentinel) from ever entering the geometry.
+ * (an explicit null projection) from ever entering the geometry.
  * `currentDocument` is the live pointer in document space, carried so
  * CanvasView can draw the drag without touching the committed document; the
  * commit happens only on pointer-up, through `updateVectorContent`.

@@ -67,12 +67,12 @@ export function rotatePointAround(point: Point, center: Point, angle: number): P
   };
 }
 
-/** Maps a point in displayed layer coordinates into document coordinates. */
-export function layerToDocumentPoint(layer: LayerGeometry, point: Point): Point {
+/** Maps a point in displayed layer coordinates into document coordinates, if projectable. */
+export function tryLayerToDocumentPoint(layer: LayerGeometry, point: Point): Point | null {
   const transform = quadTransform(layer);
 
   if (transform) {
-    return applyHomography(transform.forward, point) ?? { x: OFF_QUAD_COORDINATE, y: OFF_QUAD_COORDINATE };
+    return applyHomography(transform.forward, point);
   }
 
   const unrotated = {
@@ -83,12 +83,12 @@ export function layerToDocumentPoint(layer: LayerGeometry, point: Point): Point 
   return rotatePointAround(unrotated, layerRotationCenter(layer), finiteOr(layer.rotation, 0));
 }
 
-/** Maps a document point back into displayed layer coordinates. */
-export function documentToLayerPoint(layer: LayerGeometry, point: Point): Point {
+/** Maps a document point back into displayed layer coordinates, if projectable. */
+export function tryDocumentToLayerPoint(layer: LayerGeometry, point: Point): Point | null {
   const transform = quadTransform(layer);
 
   if (transform) {
-    return applyHomography(transform.inverse, point) ?? { x: OFF_QUAD_COORDINATE, y: OFF_QUAD_COORDINATE };
+    return applyHomography(transform.inverse, point);
   }
 
   const unrotated = rotatePointAround(point, layerRotationCenter(layer), -finiteOr(layer.rotation, 0));
@@ -97,6 +97,16 @@ export function documentToLayerPoint(layer: LayerGeometry, point: Point): Point 
     x: unrotated.x - finiteOr(layer.offset.x, 0),
     y: unrotated.y - finiteOr(layer.offset.y, 0),
   };
+}
+
+/** Maps a point in displayed layer coordinates into document coordinates. */
+export function layerToDocumentPoint(layer: LayerGeometry, point: Point): Point {
+  return tryLayerToDocumentPoint(layer, point) ?? { x: OFF_QUAD_COORDINATE, y: OFF_QUAD_COORDINATE };
+}
+
+/** Maps a document point back into displayed layer coordinates. */
+export function documentToLayerPoint(layer: LayerGeometry, point: Point): Point {
+  return tryDocumentToLayerPoint(layer, point) ?? { x: OFF_QUAD_COORDINATE, y: OFF_QUAD_COORDINATE };
 }
 
 function sourceSizeForGeometry(layer: LayerGeometry & { sourceSize?: Size }): Size {
@@ -133,14 +143,25 @@ export function layerToSourcePoint(layer: RasterLayerGeometry, point: Point): Po
   };
 }
 
+/** Maps canonical source-pixel coordinates into document coordinates, if projectable. */
+export function trySourceToDocumentPoint(layer: RasterLayerGeometry, point: Point): Point | null {
+  return tryLayerToDocumentPoint(layer, sourceToLayerPoint(layer, point));
+}
+
+/** Maps a document point into source pixels, if projectable. */
+export function tryDocumentToSourcePoint(layer: RasterLayerGeometry, point: Point): Point | null {
+  const layerPoint = tryDocumentToLayerPoint(layer, point);
+  return layerPoint ? layerToSourcePoint(layer, layerPoint) : null;
+}
+
 /** Maps canonical source-pixel coordinates through display scale and rotation. */
 export function sourceToDocumentPoint(layer: RasterLayerGeometry, point: Point): Point {
-  return layerToDocumentPoint(layer, sourceToLayerPoint(layer, point));
+  return trySourceToDocumentPoint(layer, point) ?? { x: OFF_QUAD_COORDINATE, y: OFF_QUAD_COORDINATE };
 }
 
 /** Maps a document point through inverse rotation and display scale to source pixels. */
 export function documentToSourcePoint(layer: RasterLayerGeometry, point: Point): Point {
-  return layerToSourcePoint(layer, documentToLayerPoint(layer, point));
+  return tryDocumentToSourcePoint(layer, point) ?? { x: OFF_QUAD_COORDINATE, y: OFF_QUAD_COORDINATE };
 }
 
 /** Converts a displayed layer-local rectangle to canonical source-pixel geometry. */

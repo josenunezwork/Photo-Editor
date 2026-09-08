@@ -1911,6 +1911,58 @@ test('the shape tool turns one real drag into a live vector layer that re-render
   browserErrors.assertClean();
 });
 
+test('Direct Selection keeps a real vector drag reversible across two zoom levels', async ({ page }, testInfo) => {
+  const browserErrors = collectBrowserErrors(page);
+  await openFreshEditor(page);
+  await page.getByRole('button', { name: /Switch to Pro workspace/ }).click();
+  await openPsdDocument(page, testInfo, 'direct-select-canvas', solidPsdPixels(64, 48, [40, 40, 48, 255]), 'Backdrop');
+
+  await page.keyboard.press('Shift+P');
+  const start = await documentPointOnScreen(page, 12, 10);
+  const end = await documentPointOnScreen(page, 51, 37);
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  await page.mouse.move(end.x, end.y, { steps: 8 });
+  await page.mouse.up();
+  await expect.poll(async () => (await getStatus(page)).activeLayer?.type).toBe('vector');
+
+  await page.keyboard.press('a');
+  await expect.poll(async () => (await getStatus(page)).activeTool).toBe('directSelect');
+  const zoomInput = page.getByRole('textbox', { name: 'Canvas zoom percentage' });
+
+  // A real press/drag at 50% followed by Escape must leave no history entry.
+  await zoomInput.fill('50%');
+  await zoomInput.press('Enter');
+  await expect.poll(async () => (await getStatus(page)).viewport.zoom).toBe(0.5);
+  const atHalf = await documentPointOnScreen(page, 12, 10);
+  const beforeEscape = await getStatus(page);
+  await page.mouse.move(atHalf.x, atHalf.y);
+  await page.mouse.down();
+  await page.mouse.move(atHalf.x + 4, atHalf.y + 4, { steps: 3 });
+  await page.locator('#canvas-workspace').press('Escape');
+  await page.mouse.up();
+  expect((await getStatus(page)).history.undoCount).toBe(beforeEscape.history.undoCount);
+
+  // Repeat the physical pointer gesture at 200%, then prove its single commit
+  // is one undo/redo entry instead of a frame-by-frame history run.
+  await zoomInput.fill('200%');
+  await zoomInput.press('Enter');
+  await expect.poll(async () => (await getStatus(page)).viewport.zoom).toBe(2);
+  const atDouble = await documentPointOnScreen(page, 12, 10);
+  const beforeCommit = await getStatus(page);
+  await page.mouse.move(atDouble.x, atDouble.y);
+  await page.mouse.down();
+  await page.mouse.move(atDouble.x + 14, atDouble.y + 10, { steps: 5 });
+  await page.mouse.up();
+  await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(beforeCommit.history.undoCount + 1);
+  await page.keyboard.press('Control+z');
+  await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(beforeCommit.history.undoCount);
+  await page.keyboard.press('Control+Shift+z');
+  await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(beforeCommit.history.undoCount + 1);
+
+  browserErrors.assertClean();
+});
+
 test('the pen tool commits real anchor clicks, converts to a selection, and rasterizes reversibly', async ({ page }, testInfo) => {
   const browserErrors = collectBrowserErrors(page);
   await openFreshEditor(page);

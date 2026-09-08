@@ -13,7 +13,6 @@ import {
   anchorAt,
   convertVectorAnchor,
   deleteVectorAnchor,
-  hitTestVectorAnchors,
   isReasonablePoint,
   moveVectorAnchor,
   moveVectorHandle,
@@ -40,41 +39,6 @@ const SQUARE = content(true, [
 ]);
 
 const REF = { shapeIndex: 0, subpathIndex: 0, anchorIndex: 1 };
-
-describe('hitTestVectorAnchors', () => {
-  it('finds an anchor inside the tolerance and nothing outside it', () => {
-    expect(hitTestVectorAnchors(SQUARE, { x: 102, y: 2 }, 6)?.ref.anchorIndex).toBe(1);
-    expect(hitTestVectorAnchors(SQUARE, { x: 140, y: 40 }, 6)).toBeNull();
-  });
-
-  it('selects the anchor when the click is on the anchor, and the handle when it is on the handle', () => {
-    // Nearest wins, which is what every bezier editor does: clicking the anchor selects the anchor
-    // even when its handles are close by, and clicking a handle dot grabs that handle.
-    const smooth = content(false, [
-      { x: 0, y: 0 },
-      { x: 50, y: 50, hIn: { x: 30, y: 50 }, hOut: { x: 70, y: 50 } },
-      { x: 100, y: 100 },
-    ]);
-    expect(hitTestVectorAnchors(smooth, { x: 50, y: 50 }, 8)?.kind).toBe('anchor');
-    expect(hitTestVectorAnchors(smooth, { x: 69, y: 50 }, 8)?.kind).toBe('hOut');
-    expect(hitTestVectorAnchors(smooth, { x: 31, y: 50 }, 8)?.kind).toBe('hIn');
-  });
-
-  it('breaks an exact tie toward the handle, which is drawn on top', () => {
-    // Only matters when a handle sits at effectively the same distance as its anchor; then the
-    // thing the user can see on top is the thing they meant to grab.
-    const coincident = content(false, [
-      { x: 0, y: 0 },
-      { x: 50, y: 50, hOut: { x: 50, y: 50 } },
-      { x: 100, y: 100 },
-    ]);
-    expect(hitTestVectorAnchors(coincident, { x: 50, y: 50 }, 8)?.kind).toBe('hOut');
-  });
-
-  it('returns the nearest of several candidates', () => {
-    expect(hitTestVectorAnchors(SQUARE, { x: 96, y: 96 }, 20)?.ref.anchorIndex).toBe(2);
-  });
-});
 
 describe('moveVectorAnchor', () => {
   it('carries the handles with the anchor', () => {

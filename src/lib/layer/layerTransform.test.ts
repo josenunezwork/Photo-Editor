@@ -19,6 +19,9 @@ import {
   sourceSelectionToDocument,
   sourceToDocumentPoint,
   sourceToLayerPoint,
+  tryDocumentToLayerPoint,
+  tryLayerToDocumentPoint,
+  trySourceToDocumentPoint,
 } from './layerTransform';
 
 describe('layer coordinate transforms', () => {
@@ -217,6 +220,19 @@ describe('layer coordinate transforms with a perspective quad', () => {
     expect(Number.isFinite(beyond.x)).toBe(true);
     expect(Number.isFinite(beyond.y)).toBe(true);
     expect(layerContainsDocumentPoint(quadLayer, { x: 500, y: -4000 })).toBe(false);
+  });
+
+  it('exposes fallible projection while retaining affine and legacy-wrapper parity', () => {
+    const quadLayer = {
+      ...base,
+      quad: { corners: [{ x: 400, y: 0 }, { x: 600, y: 0 }, { x: 1000, y: 500 }, { x: 0, y: 500 }] as const },
+    };
+    const keystone = { x: 50, y: 20 };
+
+    expect(tryLayerToDocumentPoint(quadLayer, keystone)).toEqual(layerToDocumentPoint(quadLayer, keystone));
+    expect(tryDocumentToLayerPoint(quadLayer, { x: 500, y: -4000 })).toBeNull();
+    expect(trySourceToDocumentPoint({ ...quadLayer, sourceSize: base.size }, { x: 50, y: 125 })).toBeNull();
+    expect(tryLayerToDocumentPoint(base, keystone)).toEqual(layerToDocumentPoint(base, keystone));
   });
 
   it('resamples selections through the quad in both directions', () => {
