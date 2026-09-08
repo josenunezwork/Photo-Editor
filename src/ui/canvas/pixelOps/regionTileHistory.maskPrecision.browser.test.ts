@@ -14,8 +14,11 @@ async function qualifyMaskHistory(page: Page, forceRgba8: boolean) {
     const engine = await (0, eval)('import("/src/engine/Compositor.ts")') as typeof import('@/engine/Compositor');
     const layers = await (0, eval)('import("/src/model/Layer.ts")') as typeof import('@/model/Layer');
     const history = await (0, eval)('import("/src/ui/canvas/pixelOps/regionTileHistory.ts")') as typeof import('./regionTileHistory');
-    const width = 4;
-    const height = 4;
+    // One 256px retained tile costs less than the full-resource pair here.
+    // Keep renderer and planner dimensions identical: a 4px texture with a
+    // synthetic 1024px planner would only prove a fabricated admission path.
+    const width = 512;
+    const height = 512;
     const layer = layers.createRasterLayer({ id: 'mask-layer', name: 'Mask layer', width, height });
     layer.hasMask = true;
     const canvas = document.createElement('canvas');
@@ -33,18 +36,18 @@ async function qualifyMaskHistory(page: Page, forceRgba8: boolean) {
       const beforeMask = Float32Array.from({ length: width * height }, (_, index) => [0, 0.25, 0.5, 1][index % 4]!);
       const afterMask = Float32Array.from({ length: width * height }, (_, index) => [1, 0.5, 0.25, 0][index % 4]!);
       renderer.resources.uploadMaskData(layer.id, width, height, beforeMask);
-      const initial = [...renderer.readMaskPixelsSrgb(layer)!.data];
+      const initial = renderer.readMaskPixelsSrgb(layer)!.data;
       renderer.copyMaskTexture(layer.id, 'mask-backup');
       renderer.resources.uploadMaskData(layer.id, width, height, afterMask);
-      const changed = [...renderer.readMaskPixelsSrgb(layer)!.data];
-      const rects = [{ x: 0, y: 0, width, height }];
+      const changed = renderer.readMaskPixelsSrgb(layer)!.data;
+      const rects = [{ x: 128, y: 128, width: 256, height: 256 }];
       const plan = history.planRegionTileHistoryFromRects(
         { captureTiles: (sourceId, captureRects) => renderer.captureDrawableTiles(layer.id, 'mask', sourceId, captureRects) },
         'mask-backup',
         layer.id,
         rects,
-        1024,
-        1024,
+        width,
+        height,
       );
       const beforeTiles = renderer.captureDrawableTiles(layer.id, 'mask', 'mask-backup', rects);
       const afterTiles = renderer.captureDrawableTiles(layer.id, 'mask', layer.id, rects);
@@ -53,19 +56,19 @@ async function qualifyMaskHistory(page: Page, forceRgba8: boolean) {
       // plan. Its captures must remain available and replay both directions.
       renderer.copyMaskTexture(layer.id, 'mask-final');
       renderer.restoreMaskTexture('mask-backup', layer.id);
-      const undone = [...renderer.readMaskPixelsSrgb(layer)!.data];
+      const undone = renderer.readMaskPixelsSrgb(layer)!.data;
       renderer.restoreMaskTexture('mask-final', layer.id);
-      const redone = [...renderer.readMaskPixelsSrgb(layer)!.data];
+      const redone = renderer.readMaskPixelsSrgb(layer)!.data;
+      const same = (left: Uint8Array, right: Uint8Array) => left.length === right.length
+        && left.every((value, index) => value === right[index]);
 
       return {
         float: renderer.deepColorReadbackSupported(),
         beforeStorage: beforeTiles[0]?.storage,
         afterStorage: afterTiles[0]?.storage,
         plan: plan.status,
-        initial,
-        changed,
-        undone,
-        redone,
+        undoMatchesInitial: same(undone, initial),
+        redoMatchesChanged: same(redone, changed),
         glError: gl.getError(),
       };
     } finally {
@@ -90,8 +93,8 @@ describe('mask-paint tile history native storage qualification', () => {
         expect(result.beforeStorage).toBe(forceRgba8 ? 'rgba8' : 'rgba16f-float32');
         expect(result.afterStorage).toBe('rgba8');
         expect(result.plan).toBe(forceRgba8 ? 'tiles' : 'unavailable');
-        expect(result.undone).toEqual(result.initial);
-        expect(result.redone).toEqual(result.changed);
+        expect(result.undoMatchesInitial).toBe(true);
+        expect(result.redoMatchesChanged).toBe(true);
         expect(result.glError).toBe(0);
       } finally {
         await page.close();

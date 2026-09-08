@@ -19,15 +19,18 @@ async function installSelectedMaskFixture(page: Page): Promise<void> {
   await page.evaluate(async () => {
     const editor = await import('/src/state/editorStore.ts');
     const state = editor.useEditorStore.getState();
-    state.newDocument(64, 64, 'transparent');
+    // A 256px history tile is cheaper than this document's full-resource pair,
+    // so the normal RGBA8 path reaches retained tiles and the float route must
+    // make the A187 compatibility decision.
+    state.newDocument(512, 512, 'transparent');
     state.setHubOpen(false);
     const layer = editor.useEditorStore.getState().document?.layers[0];
     const bridge = editor.useEditorStore.getState().resourceBridge;
 
     if (!layer || !bridge) throw new Error('Selected-mask fixture has no raster resource bridge.');
 
-    bridge.applyImage(layer.id, 'layer', 64, 64, Uint8Array.from(
-      { length: 64 * 64 * 4 },
+    bridge.applyImage(layer.id, 'layer', 512, 512, Uint8Array.from(
+      { length: 512 * 512 * 4 },
       (_, index) => index % 4 === 3 ? 255 : index % 4 === 0 ? 220 : 40,
     ), 1);
     editor.useEditorStore.getState().addLayerMask('white');
@@ -77,8 +80,8 @@ for (const forceRgba8 of [false, true]) {
 
     const before = await readSelectedMask(page);
     const historyBefore = (await getStatus(page)).history.undoCount;
-    const start = await documentPointOnScreen(page, 18, 32);
-    const end = await documentPointOnScreen(page, 46, 32);
+    const start = await documentPointOnScreen(page, 180, 256);
+    const end = await documentPointOnScreen(page, 332, 256);
     await page.mouse.move(start.x, start.y);
     await page.mouse.down();
     await page.mouse.move(end.x, end.y, { steps: 8 });
