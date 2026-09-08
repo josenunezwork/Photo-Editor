@@ -158,10 +158,20 @@ prefix before deleting its Auth user.
 At the server-protocol layer, malformed legacy archived entries are repairable
 and deletable. The server creates cleanup authority only for fully validated
 canonical account/project paths; it deliberately leaves an unprovable legacy
-path out of the cleanup inventory. The client legacy list/fetch parser has not
-yet qualified malformed historical `documents` rows as listable or deletable in
-the UI; do not rely on client repair until that compatibility work lands.
-Recursive account deletion remains the backstop for unprovable orphan bytes.
+path out of the cleanup inventory. The accepted client implementation at
+`deb25fc7` treats a row with valid identity and deletion-fence fields but
+unreadable historical `documents` as a delete-only descriptor. It retains only
+bounded display metadata and the exact server fence: it exposes no document
+metadata or Storage paths, does not reconcile, upload, download, or install the
+project, and cannot silently act on it. Other valid rows remain listable. An
+explicit Delete uses the exact durable v2 operation and cleanup retry path; it
+does not infer cleanup paths from malformed document data. After verified v2
+deletion and cleanup, both a remote-card Delete with matching enabled local
+authority and a coordinated local-plus-cloud deletion evict the unreadable
+summary. Malformed top-level identity or fence fields still reject the response.
+Local client tests do not establish that historical hosted data has been
+exercised or that the path has been deployed. Recursive account deletion remains
+the backstop for unprovable orphan bytes.
 
 ### Deployment and rollback boundary
 

@@ -319,9 +319,15 @@ these as admission limits, not as a guarantee that a table always has fewer rows
 At the server-protocol layer, malformed legacy archive metadata may be repaired
 or deleted, but project cleanup may remove only fully validated canonical paths;
 account deletion is the final recursive cleanup backstop for unprovable legacy
-objects. The current client legacy list/fetch parser has not qualified malformed
-historical `documents` rows as listable or deletable in the UI, so keep that
-compatibility work as a release gate.
+objects. The accepted `deb25fc7` client implementation quarantines a row with a
+valid display header and deletion fence but malformed historical `documents` as
+delete-only: content actions are unavailable, while explicit Delete retains the
+exact v2 fence, durable operation, cleanup retry, and visible retry failure. It
+does not derive Storage paths from malformed data. A verified deletion and
+cleanup evicts the unreadable summary for both matching enabled-local remote-card
+deletion and coordinated local-plus-cloud deletion. Before release, run an actual
+hosted canary with historical malformed rows; local tests do not qualify Supabase
+HTTP/object behavior, live data, browser behavior, or a deployment.
 
 Do not publish the v2 client before S1b is present. Its mutation adapter remains
 disabled unless the server returns the exact version-2 capability and barrier;

@@ -922,9 +922,16 @@ At the server-protocol layer, a malformed legacy archived entry may be repaired
 or deleted, but cleanup authority is emitted only for a fully validated canonical
 account/project path. An unprovable legacy object is deliberately not guessed or
 deleted by project cleanup; recursive account deletion remains its conservative
-backstop. The current client legacy list/fetch parser still needs compatibility
-work before every malformed historical `documents` row is listable or deletable
-in the UI.
+backstop. The accepted `deb25fc7` client implementation quarantines a row whose
+header and server deletion fence validate but whose historical `documents` value
+does not. That descriptor retains display metadata and its exact deletion fence
+only: it cannot enter reconciliation, outbound mutation, download, or local
+installation. The UI can offer explicit, retryable Delete through the existing
+durable v2 operation and cleanup path, while omitting content actions. Once that
+delete and cleanup complete, both matching enabled-local remote-card deletion
+and coordinated local-plus-cloud deletion evict the unreadable summary.
+Malformed top-level identity or fence fields still fail closed; this local-client
+work has not qualified live hosted historical data or a deployment.
 
 The browser keeps a separate account/incarnation/consent sidecar and an
 operation identity; neither is server consent. A delete request durably disables
