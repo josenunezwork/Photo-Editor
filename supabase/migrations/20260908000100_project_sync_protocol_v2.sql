@@ -59,6 +59,13 @@ create table public.project_backup_operations (
     (result_generation is null and result_rev is null and result_exists is null)
     or (result_generation is not null and result_rev is not null and result_exists is not null)
   ),
+  constraint project_backup_operations_result_payload_bounded check (
+    result_payload is null
+    or (
+      pg_column_size(result_payload) <= 65536
+      and not result_payload ? 'project'
+    )
+  ),
   constraint project_backup_operations_expiry_order check (expires_at > created_at)
 );
 
@@ -173,6 +180,11 @@ set search_path = pg_catalog, public
 as $$
 begin
   if tg_op = 'DELETE' then
+    -- An auth.users cascade deletes projects and protocol rows together. Do not
+    -- recreate a fence whose owning account is already being removed.
+    if not exists (select 1 from auth.users as account where account.id = old.user_id) then
+      return old;
+    end if;
     insert into public.project_backup_fences (
       user_id,
       project_id,
@@ -242,27 +254,6 @@ as $$
         where not supplied.key = any (allowed_keys)
       )
   end;
-$$;
-
-create or replace function public.project_backup_project_json_v2(
-  project public.projects
-)
-returns jsonb
-language sql
-stable
-set search_path = pg_catalog, public
-as $$
-  select jsonb_build_object(
-    'id', project.id,
-    'name', project.name,
-    'notes', project.notes,
-    'colorTag', project.color_tag,
-    'documents', project.documents,
-    'createdAtMs', project.created_at_ms,
-    'updatedAtMs', project.updated_at_ms,
-    'backupGeneration', project.backup_generation::text,
-    'rev', project.rev
-  );
 $$;
 
 create or replace function public.project_backup_write_json_v2(
@@ -607,7 +598,6 @@ begin
         'current', public.project_backup_fence_json_v2(
           v_fence.generation, v_fence.rev, v_fence.project_exists
         ),
-        'project', case when v_project.id is null then null else public.project_backup_project_json_v2(v_project) end,
         'cleanupPaths', public.project_backup_cleanup_paths_v2(v_user_id, v_operation_id)
       );
       update public.project_backup_operations
@@ -704,11 +694,6 @@ begin
         'operationId', v_operation_id::text,
         'current', public.project_backup_fence_json_v2(
           v_fence.generation, v_fence.rev, v_fence.project_exists
-        ),
-        'project', (
-          select public.project_backup_project_json_v2(project)
-          from public.projects as project
-          where project.user_id = v_user_id and project.id = v_project_id
         )
       );
     end if;
@@ -721,11 +706,6 @@ begin
       'operationId', v_operation_id::text,
       'current', public.project_backup_fence_json_v2(
         v_fence.generation, v_fence.rev, v_fence.project_exists
-      ),
-      'project', (
-        select public.project_backup_project_json_v2(project)
-        from public.projects as project
-        where project.user_id = v_user_id and project.id = v_project_id
       )
     );
   end if;
@@ -959,7 +939,6 @@ begin
       'outcome', 'conflict',
       'operationId', operation_id::text,
       'current', public.project_backup_fence_json_v2(v_fence.generation, v_fence.rev, v_fence.project_exists),
-      'project', case when v_project.id is null then null else public.project_backup_project_json_v2(v_project) end,
       'cleanupPaths', public.project_backup_cleanup_paths_v2(v_user_id, operation_id)
     );
     update public.project_backup_operations as operation
@@ -985,7 +964,6 @@ begin
       'outcome', 'conflict',
       'operationId', operation_id::text,
       'current', public.project_backup_fence_json_v2(v_fence.generation, v_fence.rev, v_fence.project_exists),
-      'project', case when v_project.id is null then null else public.project_backup_project_json_v2(v_project) end,
       'cleanupPaths', public.project_backup_cleanup_paths_v2(v_user_id, operation_id)
     );
     update public.project_backup_operations as operation
@@ -1096,8 +1074,7 @@ begin
         'operationId', operation_id::text,
         'generation', v_project.backup_generation::text,
         'rev', v_project.rev,
-        'exists', true,
-        'project', public.project_backup_project_json_v2(v_project)
+        'exists', true
       );
       update public.project_backup_operations as operation
       set state = 'committed', commit_fingerprint = v_fingerprint,
@@ -1113,7 +1090,6 @@ begin
       'outcome', 'conflict',
       'operationId', operation_id::text,
       'current', public.project_backup_fence_json_v2(v_fence.generation, v_fence.rev, true),
-      'project', public.project_backup_project_json_v2(v_project),
       'cleanupPaths', public.project_backup_cleanup_paths_v2(v_user_id, operation_id)
     );
     update public.project_backup_operations as operation
@@ -1185,8 +1161,7 @@ begin
     'operationId', operation_id::text,
     'generation', v_saved.backup_generation::text,
     'rev', v_saved.rev,
-    'exists', true,
-    'project', public.project_backup_project_json_v2(v_saved)
+    'exists', true
   );
   update public.project_backup_operations as operation
   set state = 'committed', commit_fingerprint = v_fingerprint,
@@ -1372,7 +1347,6 @@ begin
       'outcome', 'conflict',
       'operationId', v_operation_id::text,
       'current', public.project_backup_fence_json_v2(v_fence.generation, v_fence.rev, v_fence.project_exists),
-      'project', case when v_project.id is null then null else public.project_backup_project_json_v2(v_project) end,
       'cleanupPaths', '[]'::jsonb
     );
     update public.project_backup_operations
@@ -1453,7 +1427,6 @@ begin
           'outcome', 'conflict',
           'operationId', v_write.operation_id::text,
           'current', public.project_backup_fence_json_v2(v_fence.generation, v_fence.rev, false),
-          'project', null,
           'cleanupPaths', public.project_backup_cleanup_paths_v2(v_user_id, v_write.operation_id)
         ),
         completed_at = clock_timestamp()
@@ -1481,12 +1454,14 @@ $$;
 create or replace function public.list_project_backup_cleanup_v2("limit" integer default 100)
 returns jsonb
 language plpgsql
-stable
+volatile
 security definer
 set search_path = pg_catalog, public
 as $$
 declare
   v_user_id uuid := auth.uid();
+  v_operation public.project_backup_operations%rowtype;
+  v_fence public.project_backup_fences%rowtype;
 begin
   if v_user_id is null then
     raise exception using errcode = '42501', message = 'project_backup_auth_required';
@@ -1494,6 +1469,51 @@ begin
   if "limit" is null or "limit" not between 1 and 100 then
     raise exception using errcode = '22023', message = 'project_backup_invalid_cleanup_limit';
   end if;
+  perform pg_advisory_xact_lock(hashtextextended(v_user_id::text, 624227311));
+
+  -- Expiry removes upload authority immediately through the policy clock check.
+  -- Cleanup discovery also terminalizes every expired prepared operation so its
+  -- exact immutable paths stay discoverable even when that project is untouched.
+  for v_operation in
+    select operation.*
+    from public.project_backup_operations as operation
+    where operation.user_id = v_user_id
+      and operation.kind = 'write'
+      and operation.state = 'prepared'
+      and operation.expires_at <= clock_timestamp()
+    order by operation.project_id, operation.operation_id
+  loop
+    select fence.* into v_fence
+    from public.project_backup_fences as fence
+    where fence.user_id = v_user_id and fence.project_id = v_operation.project_id
+    for update;
+    select operation.* into v_operation
+    from public.project_backup_operations as operation
+    where operation.user_id = v_user_id
+      and operation.operation_id = v_operation.operation_id
+    for update;
+    if v_operation.state = 'prepared' and v_operation.expires_at <= clock_timestamp() then
+      perform 1
+      from public.project_backup_upload_items as item
+      where item.user_id = v_user_id and item.operation_id = v_operation.operation_id
+      order by item.object_path
+      for update;
+      perform public.project_backup_schedule_upload_cleanup_v2(v_user_id, v_operation.operation_id);
+      update public.project_backup_operations as operation
+      set state = 'abandoned', result_outcome = 'abandoned',
+          result_generation = v_fence.generation, result_rev = v_fence.rev,
+          result_exists = v_fence.project_exists,
+          result_payload = jsonb_build_object(
+            'outcome', 'abandoned',
+            'operationId', v_operation.operation_id::text,
+            'cleanupPaths', public.project_backup_cleanup_paths_v2(v_user_id, v_operation.operation_id)
+          ),
+          completed_at = clock_timestamp()
+      where operation.user_id = v_user_id
+        and operation.operation_id = v_operation.operation_id;
+    end if;
+  end loop;
+
   return coalesce((
     with selected as (
       select item.operation_id, item.object_path
@@ -1659,7 +1679,6 @@ comment on function public.project_backup_can_delete_v2(text) is
 
 revoke all on function public.project_backup_mirror_fence_v2() from public, anon, authenticated;
 revoke all on function public.project_backup_json_has_exact_keys_v2(jsonb, text[]) from public, anon, authenticated;
-revoke all on function public.project_backup_project_json_v2(public.projects) from public, anon, authenticated;
 revoke all on function public.project_backup_write_json_v2(public.projects) from public, anon, authenticated;
 revoke all on function public.project_backup_fence_json_v2(uuid, bigint, boolean) from public, anon, authenticated;
 revoke all on function public.project_backup_cleanup_paths_v2(uuid, uuid) from public, anon, authenticated;

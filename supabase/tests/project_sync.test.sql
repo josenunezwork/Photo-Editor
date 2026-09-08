@@ -378,6 +378,105 @@ select is(public.project_backup_validate_document_v2(jsonb_build_object(
   'addedAt', 0, 'kind', 'snapshot', 'archived', false, 'thumbnail', null, 'unknown', true
 )), false, 'unknown document keys are rejected');
 
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"30000000-0000-4000-8000-000000000002","role":"authenticated"}', true);
+do $$
+declare v_duplicate boolean := false; v_oversize boolean := false;
+begin
+  begin
+    perform public.begin_project_backup_write_v2(jsonb_build_object(
+      'version', 'project-backup-write-v2', 'operationId', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2',
+      'projectId', 'duplicate', 'expected', null, 'explicitCreate', true,
+      'manifest', jsonb_build_array(
+        jsonb_build_object('documentId', 'doc', 'sha256', repeat('c', 64), 'byteLength', 1),
+        jsonb_build_object('documentId', 'doc', 'sha256', repeat('d', 64), 'byteLength', 1)
+      )
+    ));
+  exception when invalid_parameter_value then v_duplicate := true; end;
+  begin
+    perform public.begin_project_backup_write_v2(jsonb_build_object(
+      'version', 'project-backup-write-v2', 'operationId', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb3',
+      'projectId', 'oversize', 'expected', null, 'explicitCreate', true,
+      'manifest', jsonb_build_array(jsonb_build_object(
+        'documentId', 'doc', 'sha256', repeat('c', 64), 'byteLength', 52428801
+      ))
+    ));
+  exception when invalid_parameter_value then v_oversize := true; end;
+  perform set_config('gimpshop_test.bad_manifests', concat_ws(',', v_duplicate, v_oversize), true);
+end;
+$$;
+reset role;
+select is(current_setting('gimpshop_test.bad_manifests'), 'true,true', 'duplicate and oversized manifests reject before admission');
+
+-- Commit refuses a missing Storage object without consuming retry authority.
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"30000000-0000-4000-8000-000000000002","role":"authenticated"}', true);
+select set_config('gimpshop_test.missing_begin', public.begin_project_backup_write_v2(jsonb_build_object(
+  'version', 'project-backup-write-v2', 'operationId', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb4',
+  'projectId', 'missing-object', 'expected', null, 'explicitCreate', true,
+  'manifest', jsonb_build_array(jsonb_build_object('documentId', 'doc', 'sha256', repeat('e', 64), 'byteLength', 2))
+))::text, true);
+do $$
+begin
+  begin
+    perform public.commit_project_backup_write_v2(
+      'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb4',
+      jsonb_build_object(
+        'id', 'missing-object', 'name', 'Missing', 'notes', '', 'colorTag', null,
+        'documents', jsonb_build_array(jsonb_build_object(
+          'id', 'doc', 'title', 'Doc', 'width', 1, 'height', 1, 'layerCount', 1,
+          'addedAt', 1, 'kind', 'snapshot', 'archived', true, 'thumbnail', null,
+          'archive', jsonb_build_object(
+            'version', 'v2',
+            'path', current_setting('gimpshop_test.missing_begin')::jsonb #>> '{uploads,0,path}',
+            'sha256', repeat('e', 64), 'byteLength', 2
+          )
+        )), 'createdAtMs', 1, 'updatedAtMs', 1
+      )
+    );
+    perform set_config('gimpshop_test.missing_rejected', 'false', true);
+  exception when check_violation then
+    perform set_config('gimpshop_test.missing_rejected', 'true', true);
+  end;
+end;
+$$;
+select public.abandon_project_backup_write_v2('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb4');
+reset role;
+select is(current_setting('gimpshop_test.missing_rejected'), 'true', 'commit rejects a missing manifest object');
+
+-- Expired prepares are denied and become discoverable cleanup during listing.
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"30000000-0000-4000-8000-000000000002","role":"authenticated"}', true);
+select set_config('gimpshop_test.expired_begin', public.begin_project_backup_write_v2(jsonb_build_object(
+  'version', 'project-backup-write-v2', 'operationId', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb5',
+  'projectId', 'expired', 'expected', null, 'explicitCreate', true,
+  'manifest', jsonb_build_array(jsonb_build_object('documentId', 'doc', 'sha256', repeat('f', 64), 'byteLength', 2))
+))::text, true);
+reset role;
+update public.project_backup_operations
+set created_at = clock_timestamp() - interval '20 minutes',
+    expires_at = clock_timestamp() - interval '1 second'
+where user_id = '30000000-0000-4000-8000-000000000002'
+  and operation_id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb5';
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"30000000-0000-4000-8000-000000000002","role":"authenticated"}', true);
+select set_config('gimpshop_test.expired_cleanup', public.list_project_backup_cleanup_v2(100)::text, true);
+reset role;
+select is(
+  (select state from public.project_backup_operations
+   where user_id = '30000000-0000-4000-8000-000000000002'
+     and operation_id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb5'),
+  'abandoned',
+  'cleanup discovery terminalizes an expired prepared operation'
+);
+select ok(
+  current_setting('gimpshop_test.expired_cleanup')::jsonb @> jsonb_build_array(jsonb_build_object(
+    'operationId', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb5',
+    'paths', jsonb_build_array(current_setting('gimpshop_test.expired_begin')::jsonb #>> '{uploads,0,path}')
+  )),
+  'expired manifest path remains discoverable for retryable cleanup'
+);
+
 -- Serial test of the account cap; the separate multi-session script races it.
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"30000000-0000-4000-8000-000000000003","role":"authenticated"}', true);
@@ -401,6 +500,25 @@ end;
 $$;
 reset role;
 select is(current_setting('gimpshop_test.prepared_cap'), '16,1', 'only 16 prepared operations are admitted per account');
+
+-- Leave one active project so auth.users cascade exercises the project AFTER
+-- DELETE mirror as well as direct protocol-table cascades.
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"30000000-0000-4000-8000-000000000003","role":"authenticated"}', true);
+select public.commit_project_backup_write_v2(
+  'cccccccc-cccc-4ccc-8ccc-000000000001',
+  jsonb_build_object(
+    'id', 'cap-1', 'name', 'Cascade project', 'notes', '', 'colorTag', null,
+    'documents', '[]'::jsonb, 'createdAtMs', 1, 'updatedAtMs', 1
+  )
+);
+reset role;
+select is(
+  (select count(*) from public.projects
+   where user_id = '30000000-0000-4000-8000-000000000003'),
+  1::bigint,
+  'account cascade fixture includes an active project'
+);
 
 delete from auth.users where id = '30000000-0000-4000-8000-000000000003';
 select is(
