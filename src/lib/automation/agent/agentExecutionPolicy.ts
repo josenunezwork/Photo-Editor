@@ -44,6 +44,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { LAYER_STYLE_PRESETS } from '@/engine/layerStylePresets';
 import { parseAgentManageEffectV1, type AgentEffectParamV1, type AgentManageEffectV1 } from './agentEffect';
 import { parseAgentManageSelectionV1, type AgentManageSelectionV1 } from './selection/agentSelection';
+import { EXACT_AGENT_DOCUMENT_FINGERPRINT_MAX_BYTES } from './execution/agentExactDocumentFingerprintBudget';
 import { parseAgentManageLayerStackV1, type AgentManageLayerStackV1 } from './layer/agentLayerStack';
 import { agentLayerAuthoringByteAdmittedV1 } from './layer/agentLayerAuthoringExecution';
 import { parseAgentManageLayerMaskV1, type AgentManageLayerMaskV1 } from './layer/agentLayerMask';
@@ -1630,6 +1631,16 @@ function classifyManageSelectionCall(tool: AgentToolNameV1, call: AutomationTool
   if (!selection) return result('rejected', 'malformed_call', call);
   const fence = checkDocumentFence(options, call);
   if (fence) return fence;
+  if (selection.operation === 'clear') {
+    try {
+      const liveSelection = useEditorStore.getState().document?.selection;
+      if (liveSelection && liveSelection.data.byteLength > EXACT_AGENT_DOCUMENT_FINGERPRINT_MAX_BYTES) {
+        return result('capability-gap', 'selection_target_unavailable', call);
+      }
+    } catch {
+      return result('capability-gap', 'selection_target_unavailable', call);
+    }
+  }
   // Loading a parked selection needs no live selection to refine; every other
   // refinement operates on one.
   if (selection.operation === 'color-range' && selection.reference === 'last-picked' && !useEditorStore.getState().lastPickedColor) return result('capability-gap', 'selection_target_unavailable', call);

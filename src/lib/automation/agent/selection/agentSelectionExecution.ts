@@ -9,6 +9,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { parseAgentManageSelectionV1, type AgentManageSelectionV1, type AgentSelectionDocumentBindingV1 } from './agentSelection';
 import { type AutomationExecutionGate } from '@/lib/automation/recipe/executionGate';
 import { executeExactAgentDocumentCommand, type ExactAgentPublication } from '@/lib/automation/agent/execution/agentExactStoreCommand';
+import { EXACT_AGENT_DOCUMENT_FINGERPRINT_MAX_BYTES } from '@/lib/automation/agent/execution/agentExactDocumentFingerprintBudget';
 import type { AgentColorRangeSelectionV1 } from './agentColorRangeSelection';
 
 const MAX_SELECTION_PIXELS = 32 * 1024 * 1024;
@@ -88,6 +89,16 @@ function allocationMultiplier(operation: AgentManageSelectionV1['operation']): n
 function withinOperationBudget(document: Document, operation: AgentManageSelectionV1['operation']): boolean {
   if (!withinDocumentBudget(document)) return false;
   return document.width * document.height * Float32Array.BYTES_PER_ELEMENT * allocationMultiplier(operation) <= MAX_SELECTION_BYTES;
+}
+
+/** A Clear retains the current selection in Undo, so exact publication must be possible for it. */
+function clearSelectionWithinExactFingerprintBudget(document: Document): boolean {
+  try {
+    return document.selection === null
+      || document.selection.data.byteLength <= EXACT_AGENT_DOCUMENT_FINGERPRINT_MAX_BYTES;
+  } catch {
+    return false;
+  }
 }
 
 function featherKernelWidth(radius: number): number {
@@ -198,6 +209,7 @@ export async function executeAgentManageSelectionV1(binding: AgentSelectionDocum
   if (!observed) return result('document-missing');
   if (options.expectedDocument && observed !== options.expectedDocument) return result('document-changed');
   const initialBindingFailure = bindingFailure(observed, binding); if (initialBindingFailure) return result(initialBindingFailure);
+  if (action.operation === 'clear' && !clearSelectionWithinExactFingerprintBudget(observed)) return result('over-budget');
   if (!withinOperationBudget(observed, action.operation)) return result('over-budget');
   if (!withinComplexityBudget(observed, action)) return result('over-budget');
   // Resolved before the lock because the builder must stay a pure model
@@ -229,6 +241,7 @@ export async function executeAgentManageSelectionV1(binding: AgentSelectionDocum
     build: (before) => {
       const lockedBindingFailure = bindingFailure(before, binding);
       if (lockedBindingFailure) return { ok: false, code: lockedBindingFailure };
+      if (action.operation === 'clear' && !clearSelectionWithinExactFingerprintBudget(before)) return { ok: false, code: 'over-budget' };
       if (!withinOperationBudget(before, action.operation)) return { ok: false, code: 'over-budget' };
       if (!withinComplexityBudget(before, action)) return { ok: false, code: 'over-budget' };
       const selection = nextSelection(before, action, record, colorRange); if (typeof selection === 'string') return { ok: false, code: selection };

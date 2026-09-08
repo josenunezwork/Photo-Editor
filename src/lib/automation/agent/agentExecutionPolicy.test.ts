@@ -29,6 +29,8 @@ import { AGENT_RUN_PLAN_VERSION, type AgentRunPlanStateV1 } from './run/agentRun
 import type { AgentPlanStepV1 } from './agentRunProtocol';
 import { createDocument, type Document } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
+import { createFullSelection } from '@/model/Selection';
+import { useEditorStore } from '@/state/editorStore';
 
 const recipe = {
   steps: [{ action: 'denoise', type: 'apply-photo-action' }],
@@ -117,6 +119,20 @@ describe('agent execution policy', () => {
     expect(classifyAgentExecutionCall(feather, options({ goal: 'Feather the selection by 7 pixels.', status: selected, basedOnStatus: selected }))).toMatchObject({ code: 'selection_goal_unproven' });
     expect(classifyAgentExecutionCall(feather, options({ goal: 'Feather the selection by 8 pixels.' }))).toMatchObject({ code: 'selection_target_unavailable' });
     expect(classifyAgentExecutionCall({ name: 'gimpshop.manage_selection', arguments: { operation: 'clear', radius: 3 } }, options({ goal: 'Clear the selection.' }))).toMatchObject({ code: 'malformed_call' });
+  });
+
+  it('refuses a Clear whose observed selection exceeds exact fingerprint capacity', () => {
+    const clear = { name: 'gimpshop.manage_selection', arguments: { operation: 'clear' } };
+    const admitted = createDocument({ height: 4096, name: 'Admitted', width: 4096 });
+    admitted.selection = { ...createFullSelection(1, 1), width: 4096, height: 4096, data: new Float32Array(4096 * 4096), bounds: null };
+    useEditorStore.getState().setDocument(admitted);
+    expect(classifyAgentExecutionCall(clear, options({ goal: 'Clear the selection.' }))).toMatchObject({ code: 'allowed_selection' });
+
+    const refused = createDocument({ height: 4097, name: 'Refused', width: 4097 });
+    refused.selection = { ...createFullSelection(1, 1), width: 4097, height: 4097, data: new Float32Array(4097 * 4097), bounds: null };
+    useEditorStore.getState().setDocument(refused);
+    expect(classifyAgentExecutionCall(clear, options({ goal: 'Clear the selection.' }))).toMatchObject({ code: 'selection_target_unavailable' });
+    useEditorStore.getState().setDocument(null);
   });
 
   it('uses only a matched live-plan step to waive parameter mentions for the ADR 0021 additions', () => {

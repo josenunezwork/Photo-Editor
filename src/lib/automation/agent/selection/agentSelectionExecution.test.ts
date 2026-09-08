@@ -27,6 +27,19 @@ describe('agent selection execution', () => {
   });
   it('returns a private receipt without sensitive fields', async () => { const document = fixture(); useEditorStore.getState().setDocument(document); const outcome = await executeAgentManageSelectionV1(binding(document), { operation: 'select-all' }, { expectedDocument: document, gate: gate() }); expect(outcome).toEqual({ code: 'committed', receipt: { operation: 'select-all', revisionBefore: 8, revisionAfter: 9, hasSelection: true, hasBounds: true } }); expect(JSON.stringify(outcome)).not.toMatch(/private|documentId|"data"|"mask"|"name"|"x"|"y"/i); });
   it('reports no selection and no bounds after clear', async () => { const document = fixture(); document.selection = createFullSelection(4, 3); useEditorStore.getState().setDocument(document); await expect(executeAgentManageSelectionV1(binding(document), { operation: 'clear' }, { expectedDocument: document, gate: gate() })).resolves.toEqual({ code: 'committed', receipt: { operation: 'clear', revisionBefore: 8, revisionAfter: 9, hasSelection: false, hasBounds: false } }); });
+  it('admits a 4096-square Clear but refuses a direct 4097-square Clear before publication', async () => {
+    const admitted = fixture(); admitted.width = 4096; admitted.height = 4096;
+    admitted.selection = { ...createFullSelection(1, 1), width: 4096, height: 4096, data: new Float32Array(4096 * 4096), bounds: null };
+    useEditorStore.getState().setDocument(admitted);
+    await expect(executeAgentManageSelectionV1(binding(admitted), { operation: 'clear' }, { expectedDocument: admitted, gate: gate() })).resolves.toMatchObject({ code: 'committed' });
+
+    const refused = fixture(); refused.width = 4097; refused.height = 4097;
+    refused.selection = { ...createFullSelection(1, 1), width: 4097, height: 4097, data: new Float32Array(4097 * 4097), bounds: null };
+    useEditorStore.getState().setDocument(refused);
+    await expect(executeAgentManageSelectionV1(binding(refused), { operation: 'clear' }, { expectedDocument: refused, gate: gate() })).resolves.toEqual({ code: 'over-budget' });
+    expect(useEditorStore.getState().document).toBe(refused);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  });
   it('rejects no-op, missing selection, stale binding, ABA, cancel, and budget', async () => {
     const document = fixture(); document.selection = createFullSelection(4, 3); useEditorStore.getState().setDocument(document);
     expect((await executeAgentManageSelectionV1(binding(document), { operation: 'select-all' }, { gate: gate() })).code).toBe('no-op');

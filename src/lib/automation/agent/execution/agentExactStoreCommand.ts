@@ -2,6 +2,7 @@ import type { Document } from '@/model/Document';
 import { useEditorStore, type DocumentIsolationToken } from '@/state/editorStore';
 import { bindHistoryRecipeMintWitnessPlanV1, type HistoryRecipeMintWitnessV1 } from '@/lib/automation/recipe/historyRecipeMintWitness';
 import { binaryViewKind, isCanonicalAgentDocumentAfter } from './agentCanonicalDocumentAfter';
+import { EXACT_AGENT_DOCUMENT_FINGERPRINT_MAX_BYTES } from './agentExactDocumentFingerprintBudget';
 
 import { isExactAgentCommitWitnessV1 } from './agentCommitWitness';
 import { AutomationExecutionUnavailableError, automationExecutionGate, type AutomationExecutionAlreadyExclusive, type AutomationExecutionGate } from '@/lib/automation/recipe/executionGate';
@@ -90,7 +91,6 @@ function abortError(error: unknown): boolean {
 const MAX_FINGERPRINT_NODES = 10_000;
 // 4K selection masks are ~64 MiB of Float32 data. The streaming hash keeps
 // memory constant while preserving a practical model-only command envelope.
-const MAX_FINGERPRINT_BYTES = 64 * 1024 * 1024;
 const MAX_FINGERPRINT_DEPTH = 128;
 interface FingerprintBudget { nodes: number; bytes: number; }
 function binaryViewFingerprint(value: object, budget: FingerprintBudget): string | null | undefined {
@@ -101,7 +101,7 @@ function binaryViewFingerprint(value: object, budget: FingerprintBudget): string
     const buffer = view.buffer;
     const bytes = new Uint8Array(buffer, view.byteOffset, view.byteLength);
     budget.bytes += bytes.length;
-    if (budget.bytes > MAX_FINGERPRINT_BYTES) return null;
+    if (budget.bytes > EXACT_AGENT_DOCUMENT_FINGERPRINT_MAX_BYTES) return null;
     // Two independent 32-bit rolling hashes keep the fingerprint fixed-size;
     // the budget bounds CPU work without allocating a byte-derived string.
     let first = 0x811c9dc5; let second = 0x9e3779b9;
