@@ -137,7 +137,7 @@ test.describe('Levels slider browser lifecycle', () => {
     const errors = collectBrowserErrors(page);
     await installLevelsFixture(page);
 
-    const gamma = page.getByRole('slider', { name: 'Gamma' });
+    const gamma = page.getByRole('slider', { exact: true, name: 'Gamma' });
     await gamma.focus();
     await page.keyboard.down('ArrowRight');
     const numeric = page.getByRole('spinbutton');
