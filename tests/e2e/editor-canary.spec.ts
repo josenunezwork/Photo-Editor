@@ -172,6 +172,15 @@ async function activeVectorAnchorPoint(page: Page): Promise<{ x: number; y: numb
   });
 }
 
+async function hasActiveVectorAnchor(page: Page): Promise<boolean> {
+  return page.evaluate(async () => {
+    const editor = await import('/src/state/editorStore.ts');
+    const state = editor.useEditorStore.getState();
+    const active = state.document?.layers.find((layer) => layer.id === state.document?.activeLayerId);
+    return Boolean(active?.vector?.shapes[0]?.path.subpaths[0]?.anchors[0]);
+  });
+}
+
 async function workspaceScreenshotClip(page: Page): Promise<WorkspaceClip> {
   const workspaceBox = await page.locator('#canvas-workspace').boundingBox();
   const viewport = page.viewportSize();
@@ -2177,7 +2186,7 @@ test('Direct Selection keeps a real vector drag reversible across two zoom level
   await page.mouse.down();
   await page.mouse.move(end.x, end.y, { steps: 8 });
   await page.mouse.up();
-  await expect.poll(async () => (await getStatus(page)).activeLayer?.type).toBe('vector');
+  await expect.poll(() => hasActiveVectorAnchor(page)).toBe(true);
 
   await page.keyboard.press('a');
   await expect.poll(async () => (await getStatus(page)).activeTool).toBe('directSelect');
