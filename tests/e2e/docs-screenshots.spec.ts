@@ -54,11 +54,21 @@ async function openLegacyAgentRunThroughAsk(page: Page): Promise<void> {
   await expect
     .poll(async () => (await advanced.count()) + (await legacy.count()))
     .toBeGreaterThan(0);
-  if ((await advanced.count()) > 0) {
-    await advanced.click();
-  }
-  await expect(legacy).toBeEnabled();
-  await legacy.click();
+  // `<details open>` is DOM state, not React state: a live session's own
+  // re-render remounts the disclosure and closes it again, which detached the
+  // exit between `toBeEnabled` and `click` and hung the whole atlas refresh.
+  // Reopen and retry rather than assume one click sticks; the outcome asserted
+  // is unchanged — Ask is no longer displayed and the legacy workspace is.
+  await expect
+    .poll(async () => {
+      if (await legacy.isVisible().catch(() => false)) {
+        await legacy.click({ timeout: 2_000 }).catch(() => undefined);
+      } else if (await advanced.isVisible().catch(() => false)) {
+        await advanced.click({ timeout: 2_000 }).catch(() => undefined);
+      }
+      return host.isHidden();
+    }, { timeout: 20_000 })
+    .toBe(true);
   await expect(host).toBeHidden();
 }
 async function capture(page: Page, directory: string, name: CanonicalScreenshotName): Promise<void> {
@@ -600,14 +610,87 @@ test('refresh the canonical documentation screenshots', async ({ page }, testInf
   await expect(thirdTile).toHaveAttribute('data-project-doc-flag', 'reject');
   const notes = projectDetail.getByRole('textbox', { name: 'Project notes', exact: true });
   await expect(notes).toHaveValue('Review contrast, color balance, and overlay options before delivery.');
-  await expect(notes).toBeInViewport();
+  // `4595648b` added the Continue This Project band between the header and the
+  // documents grid, and the panel is now taller than this capture viewport: the
+  // Notes textarea sits below the fold, and the unchanged `toBeInViewport()` on it
+  // stopped the whole atlas from refreshing. Two scroll positions were measured in
+  // this lane's evidence and neither holds both ends, so the chapter's own claim
+  // decides the frame — this view reads top to bottom with the documents leading.
+  // Anchor it there explicitly (rating and flag clicks scroll the panel on their
+  // own), and keep the notes proven by their open disclosure and saved value
+  // rather than by pixels.
   const blueTag = projectDetail.getByRole('button', { name: 'Set project color blue', exact: true });
+  await blueTag.scrollIntoViewIfNeeded();
+  await expect(projectDetail.locator('[data-project-notes-toggle="true"]'))
+    .toHaveAttribute('aria-expanded', 'true');
   await expect(blueTag).toHaveAttribute('aria-pressed', 'true');
   await expect(blueTag).toBeInViewport();
+  for (const tile of [firstTile, secondTile, thirdTile]) {
+    await expect(tile).toBeInViewport();
+  }
   await expect(page.getByText(/^Added 3/)).toBeHidden({ timeout: 8_000 });
   await page.mouse.move(600, 640);
   await assertNoViewportOverflow(page);
   await capture(page, stagedScreenshotDirectory, 'project-detail.jpg');
+
+  // The Ask chapter's own state, taken through Ask's public entry and its real
+  // composer. Ask binds to a bundled sample photo opened through the ordinary
+  // Open input rather than to the layered sample project: the assignment
+  // compiler admits a one- or two-layer identity raster stack
+  // (`classifyCreativePartnerExistingGraphV1`), so the sample project's seven
+  // layers and editable text layer are refused by contract, not by accident.
+  const askExternalRequests: string[] = [];
+  const observeAskRequest = (request: Request): void => {
+    const requestUrl = new URL(request.url());
+    if ((requestUrl.protocol === 'http:' || requestUrl.protocol === 'https:') && requestUrl.origin !== appOrigin) {
+      askExternalRequests.push(request.url());
+    }
+  };
+  page.on('request', observeAskRequest);
+  await page.locator('input[type="file"][accept^=".gimpshoproj"][accept*="image/png"]')
+    .setInputFiles(resolve('samples/scene.png'));
+  await expect.poll(async () => {
+    const status = await getStatus(page);
+    return status.document && { height: status.document.height, layers: status.structure.layerCount, width: status.document.width };
+  }).toEqual({ height: 1067, layers: 1, width: 1600 });
+  await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(0);
+  // Every document-opening path leaves the hub, and the Ask entry only renders
+  // once it has: assert the transition instead of letting it fail as a missing control.
+  await expect(page.locator('#project-hub')).toBeHidden();
+  const askBaselineRevision = (await getStatus(page)).document?.revision;
+
+  if (askBaselineRevision === undefined) {
+    throw new Error('The bundled sample photo did not open as a document for the Ask capture.');
+  }
+
+  await settleRender(page);
+  const askEntry = page.locator('[data-agent-run-topbar-shortcut]');
+  await expect(askEntry).toHaveAccessibleName(ASK_ENTRY_COPY.open);
+  await askEntry.click();
+  const askHost = page.locator('[data-creative-partner-host="true"]');
+  const askComposer = askHost.locator('[data-ask-composer="true"]');
+  await expect(askComposer).toBeVisible();
+  await askComposer.fill('Make it warmer');
+  const askSubmit = askHost.locator('form button[type="submit"]');
+  await expect(askSubmit).toBeEnabled();
+  await askSubmit.click();
+  // Interpreting, drafting and checking are one uninterrupted stretch of GPU and
+  // main-thread work; the suite's shared expect timeout is scoped to a settled UI.
+  const askKeep = askHost.getByRole('button', { name: ASK_COPY.keep, exact: true });
+  await expect(askKeep).toBeEnabled({ timeout: 45_000 });
+  await expect(askHost.getByText(ASK_COPY.checkedDraft, { exact: true })).toBeVisible();
+  await expect(askHost.getByText(ASK_COPY.interpretation, { exact: true })).toBeVisible();
+  await expect(askHost.getByText(ASK_COPY.keepDetail, { exact: true })).toBeVisible();
+  // The draft is displayed, not applied: nothing is kept in this state.
+  await expect.poll(async () => (await getStatus(page)).document?.revision).toBe(askBaselineRevision);
+  await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(0);
+  await expect.poll(async () => (await getStatus(page)).structure.effectCount).toBe(0);
+  await page.mouse.move(600, 640);
+  await expect(page.locator('[role="tooltip"]:visible')).toHaveCount(0, { timeout: 3_000 });
+  await assertNoViewportOverflow(page);
+  await capture(page, stagedScreenshotDirectory, 'ask-checked-draft.jpg');
+  expect(askExternalRequests, 'the on-device Ask draft must not contact a non-app origin').toEqual([]);
+  page.off('request', observeAskRequest);
 
   browserErrors.assertClean();
   await promoteCaptures(stagedScreenshotDirectory, testInfo.outputPath('canonical-screenshot-backup'));

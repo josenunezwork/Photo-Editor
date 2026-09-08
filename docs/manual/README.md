@@ -154,8 +154,9 @@ describes the dedicated full-height workspace correctly.
   its entry points, involvement modes, the request → checked draft → **Keep** loop, partial drafts,
   reviewed areas and **Protect This Area**, taste comparisons, **Follow This Edit**, the model
   sharing review, **Review a Series**, **Context** and **Forget**, and the **Advanced Details**
-  handoff. It ships without a screenshot: the canonical atlas is pinned at exactly twelve states in
-  `scripts/docs-screenshot-manifest.ts`, so an Ask capture needs a manifest change of its own.
+  handoff. The canonical atlas, pinned in `scripts/docs-screenshot-manifest.ts`, is now pinned at
+  thirteen states: `ask-checked-draft.jpg` is captured through Ask's own public entry and composer
+  and embedded in [ask.md](ask.md).
 - ~~**The AI & Automation workspace**, other than its reusable-recipe lane~~ — **FIXED.**
   **AI Treatment**, planning-only **Full Project Request** / **Project Intent**, **Mark Regions
   Locally** (Local Region Treatment, including the local segmentation candidates and the

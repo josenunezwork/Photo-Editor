@@ -140,6 +140,10 @@ menu.
 
 ## The loop: request, checked draft, Keep
 
+[![Ask beside the canvas on a settled checked draft: the Ask Draft Preview label over the photo, the Checked Draft stage line, and an enabled Keep](../screenshots/ask-checked-draft.jpg)](../screenshots/ask-checked-draft.jpg)
+
+<sub>Keyless on-device route on a bundled sample photo · the canvas carries the **Ask Draft Preview** label, so the draft is shown and not applied · stage line settled on **Checked Draft** · **Keep** enabled with its one-editable-change reason · nothing kept yet, so the status bar still reads *No unsaved changes* and History is unchanged · the conversation, including **Working Understanding**, is scrolled out of frame at this window height · click for full resolution</sub>
+
 1. **Write the request.** The field is labelled **What would you like to change?** the first time
    and **What would you change next?** afterwards, with matching placeholders *Describe the change
    you want* and *Continue shaping this photo*. It holds up to 2,000 characters, shown as a running

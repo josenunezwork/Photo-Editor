@@ -13,13 +13,17 @@ Refresh them with `npm run docs:screenshots`; validate references, dimensions, a
   **Editable headline text**; the non-destructive-adjustment state deliberately selects **Base
   gradient plate**, the layer that receives the asserted effect.
 - The Project Hub capture uses the clean-profile **Start** section before any document is opened.
+- The Ask capture is the one editor state that does **not** use the layered sample project. Ask's
+  assignment compiler admits a one- or two-layer identity raster stack, so the sample project's
+  seven layers and editable text layer are refused by contract; that state opens the bundled
+  `samples/scene.png` through the ordinary Open input instead, at the fit zoom the app chooses.
 - Project Detail uses three bundled sample images. Agent Run uses its shipped, keyless local planner: its first frame
   stops before acknowledgement, and its second checks the local-only acknowledgement but stops at exact proposal
   review before approving the proposed edit. The scenario observes every HTTP request from opening the workspace through both captures
   and requires zero requests to non-app origins. Neither fixture uses credentials, user files, or hosted state.
 - No transient toast, tooltip, busy state, browser error, or horizontal viewport overflow.
 - Lowercase kebab-case filenames and a 500 KB maximum per image.
-- Every state is captured to Playwright's output directory first. The canonical files are promoted only after all twelve
+- Every state is captured to Playwright's output directory first. The canonical files are promoted only after all thirteen
   states and browser-error assertions pass. Promotion snapshots the previous files and restores them after a reported
   copy failure, so a late scenario never touches the canonical set and a handled promotion failure does not leave a subset.
 - A frame is written only after two consecutive whole-window captures are byte-identical. This complements DOM/font
@@ -49,7 +53,8 @@ Do not replace these with crops: each image should show the editor state and the
 | `agent-run-local-preview.jpg` | 640 px-wide Agent workspace; keyless local planner with a goal and exact preview prepared; the no-network acknowledgement remains unchecked, no edit has run, and the scenario observed no request to a non-app origin. |
 | `agent-run-local-proposal-review.jpg` | The same 640 px-wide keyless run after a reviewed local read-only check, stopped on its Brightness-Contrast proposal decision with the goal, predicted effect, Approve, and Start Over visible; the exact review region is asserted at 0.1/0.1, revision and History remain unchanged, and no request reached a non-app origin. |
 | `history-scrubber.jpg` | Two real edits in History while the earlier opacity state is visually scrubbed; the current revision and undo stack remain unchanged. The visible enlargement blur records the current 112 px preview-cache behavior. |
-| `project-detail.jpg` | Local **Scene Study** project containing three bundled images, notes, a color tag, a rating, a pick, and a reject. |
+| `project-detail.jpg` | Local **Scene Study** project read top to bottom from its header: three bundled images, a color tag, a rating, a pick, a reject and the **Notes** disclosure header all in frame. Since `4595648b` added the **Continue This Project** band the panel is taller than this viewport, so the notes text itself sits below the fold; the disclosure is asserted open and its saved value asserted, not shown. |
+| `ask-checked-draft.jpg` | Ask beside the canvas on the bundled `samples/scene.png` photo after one whole-photo request settled on the keyless on-device route: the **Ask Draft Preview** label over the canvas, the **Checked Draft** stage line, the **Work With Me** involvement mode, the draft's own review actions, and an enabled **Keep** with its "one editable change … undo it in History" reason. The conversation transcript — including the asserted **Working Understanding** interpretation — is compressed out of frame at this viewport. Nothing is kept: the status bar still reads **No unsaved changes**, revision, History and the effect count are unchanged, and the scenario observed no request to a non-app origin. |
 
 ## What the Atlas Proves
 
@@ -77,8 +82,8 @@ Do not replace a deterministic atlas image with a live-provider observation. A m
 dated evaluation result; it cannot become a reproducible product-state contract.
 
 Refresh the set whenever the Project Hub, command center, Preferences, workspace toggle, Focus Dock, Pro dock,
-sample document, adjustment Inspector, canvas action strip, Export for Web, provenance, Agent Run review, History, or Project Detail layout
-changes materially. After capture, inspect all twelve images at full resolution and run:
+sample document, adjustment Inspector, canvas action strip, Export for Web, provenance, Ask, Agent Run review, History, or Project Detail layout
+changes materially. After capture, inspect all thirteen images at full resolution and run:
 
 ```bash
 npm run docs:check
