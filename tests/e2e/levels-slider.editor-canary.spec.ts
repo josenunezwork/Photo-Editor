@@ -147,8 +147,9 @@ test.describe('Levels slider browser lifecycle', () => {
     // A locator click waits for actionability while the held Arrow key repeats and re-renders this
     // controlled control. The raw physical press below moves focus immediately, which is the event
     // ordering under qualification; release follows before the direct numeric command.
-    await page.mouse.click(numericBox.x + numericBox.width / 2, numericBox.y + numericBox.height / 2);
+    const focusTransfer = page.mouse.click(numericBox.x + numericBox.width / 2, numericBox.y + numericBox.height / 2);
     await page.keyboard.up('ArrowRight');
+    await focusTransfer;
     await expect.poll(() => levelsProbe(page)).toMatchObject({ draft: false, history: 1 });
     const afterSliderCommit = await levelsProbe(page);
     expect(afterSliderCommit.gamma).toBeGreaterThan(1);
