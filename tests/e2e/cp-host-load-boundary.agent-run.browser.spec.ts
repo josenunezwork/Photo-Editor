@@ -59,8 +59,10 @@ test('CP17 public Ask: a failed optional chunk leaves the editor, its words and 
   await expect(opener).toHaveAccessibleName(ASK_ENTRY_COPY.open);
   await opener.click();
 
-  const recovery = page.getByRole('region', { name: ASK_WORKSPACE_LOAD_COPY.title });
+  const recovery = page.getByRole('dialog', { name: ASK_WORKSPACE_LOAD_COPY.title });
   await expect(recovery).toBeVisible();
+  await expect(recovery).toHaveAttribute('aria-modal', 'true');
+  await expect(recovery).toHaveAttribute('data-agent-workspace-modal-frame', 'open');
   await expect(recovery).toContainText(ASK_WORKSPACE_LOAD_COPY.message);
   expect(blocked.length).toBeGreaterThan(0);
   // A module-scope React.lazy caches its rejection: a Retry that cannot retry, or a
@@ -77,7 +79,11 @@ test('CP17 public Ask: a failed optional chunk leaves the editor, its words and 
 
   const back = recovery.getByRole('button', { name: ASK_WORKSPACE_LOAD_COPY.returnToEditor, exact: true });
   await expect(back).toBeFocused();
-  await back.click();
+  await back.press('Tab');
+  await expect(back).toBeFocused();
+  await back.press('Shift+Tab');
+  await expect(back).toBeFocused();
+  await back.press('Escape');
 
   await expect(recovery).toHaveCount(0);
   await expect(opener).toBeFocused();

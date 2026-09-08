@@ -24,6 +24,7 @@ import type {
 } from '@/ui/automation/agentRun/workspace/AgentWorkspacePeekContext';
 import { MenuBar } from '@/ui/layout/MenuBar';
 import { AskWorkspaceLoadBoundary } from '@/ui/layout/AskWorkspaceLoadBoundary';
+import { AgentWorkspaceModalFrame } from '@/ui/layout/AgentWorkspaceModalFrame';
 import {
   ConfirmDialog,
   Dialog,
@@ -60,7 +61,6 @@ import {
   reloadForServiceWorkerUpdate,
   useServiceWorkerUpdateStore,
 } from '@/lib/platform/swUpdate';
-import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { isAutomationWorkspaceTarget, isLocalShortcutBoundary } from '@/lib/shell/keymap';
 import { useAutomationJobCoordinatorPublished } from '@/automationRuntime/automationJobCoordinatorStore';
 import { isCreativeStudioPublicationRecoveryRequired, useCreativeStudioLayoutStore } from '@/lib/automation/studio/creativeStudioLayout';
@@ -286,87 +286,17 @@ export function AgentWorkspaceLoadingSurface({
   active,
   onClose,
   presentation,
-  returnFocusRef,
+  returnFocusRef: _returnFocusRef,
 }: AgentWorkspaceLoadingSurfaceProps) {
-  const rootRef = useRef<HTMLDivElement>(null);
-  const closeRef = useRef<HTMLButtonElement>(null);
   const modalActive = active && presentation === 'sheet';
-  const modalActiveRef = useRef(modalActive);
-  modalActiveRef.current = modalActive;
-
-  useEffect(() => {
-    if (!modalActive) return;
-    const root = rootRef.current;
-    if (!root) return;
-    const activeElement = document.activeElement;
-    if (
-      activeElement instanceof HTMLElement &&
-      activeElement !== document.body &&
-      !root.contains(activeElement)
-    ) {
-      returnFocusRef.current = activeElement;
-    }
-
-    const frame = window.requestAnimationFrame(() => {
-      if (!root.closest('[inert]')) root.focus({ preventScroll: true });
-    });
-    const containFocus = (event: globalThis.FocusEvent) => {
-      const target = event.target;
-      if (
-        target instanceof Node &&
-        !root.contains(target) &&
-        !root.closest('[inert]')
-      ) {
-        root.focus({ preventScroll: true });
-      }
-    };
-    document.addEventListener('focusin', containFocus);
-    return () => {
-      window.cancelAnimationFrame(frame);
-      document.removeEventListener('focusin', containFocus);
-    };
-  }, [modalActive, returnFocusRef]);
-
-  useEffect(
-    () => () => {
-      // Resolving Suspense replaces this placeholder while the workspace stays
-      // open; the real shell takes focus and retains the carried launcher.
-      if (
-        !modalActiveRef.current ||
-        useAgentWorkspaceStore.getState().open
-      ) {
-        return;
-      }
-      const opener = returnFocusRef.current;
-      returnFocusRef.current = null;
-      window.requestAnimationFrame(() => {
-        if (opener?.isConnected && !opener.closest('[inert]')) {
-          opener.focus({ preventScroll: true });
-          return;
-        }
-        // The top bar's entry is Open Ask; the old `Open Agent Run` label it
-        // used to carry no longer exists anywhere, so this fallback silently
-        // dropped focus on the body. Prefer the entry's own stable marker and
-        // keep the accessible name as the second reading of the same control.
-        const launcher =
-          document.querySelector<HTMLElement>('[data-agent-run-topbar-shortcut]')
-          ?? document.querySelector<HTMLElement>(
-            `button[aria-label="${ASK_ENTRY_COPY.open}"]`,
-          );
-        launcher?.focus({ preventScroll: true });
-      });
-    },
-    [returnFocusRef],
-  );
 
   return (
     <div
       aria-busy="true"
-      aria-label={modalActive ? 'Agent Run' : 'Agent workspace loading'}
-      aria-modal={modalActive ? true : undefined}
+      aria-label={modalActive ? undefined : 'Agent workspace loading'}
       className={
         presentation === 'sheet'
-          ? 'focus-ring fixed inset-y-0 right-0 z-50 flex w-[min(520px,calc(100vw-var(--toolbar-w)))] flex-col border-l border-strong bg-panel shadow-2xl shadow-black/45 outline-none'
+          ? 'flex min-h-0 flex-1 flex-col overflow-hidden'
           : 'flex min-h-0 min-w-0 flex-col overflow-hidden border-l border-strong bg-panel'
       }
       data-agent-workspace-loading="true"
@@ -378,22 +308,15 @@ export function AgentWorkspaceLoadingSurface({
           onClose();
           return;
         }
-        if (event.key === 'Tab') {
-          event.preventDefault();
-          closeRef.current?.focus({ preventScroll: true });
-        }
       }}
-      ref={rootRef}
-      role={modalActive ? 'dialog' : 'region'}
-      tabIndex={modalActive ? -1 : undefined}
+      role="region"
     >
       <header className="flex min-h-11 shrink-0 items-center justify-between border-b border-strong bg-app pl-4">
-        <span className="text-[12px] font-medium text-primary">Agent Run</span>
+        <span className="text-[12px] font-medium text-primary" id="agent-workspace-modal-title">Agent Run</span>
         <Tooltip content="Cancel opening Agent Run" side="bottom">
           <IconButton
             label="Cancel opening Agent Run"
             onClick={onClose}
-            ref={closeRef}
             size="lg"
           >
             <X aria-hidden="true" className="h-4 w-4" />
@@ -523,6 +446,7 @@ export function AppShell() {
   const externalAutomationHostRef = useRef<HTMLDivElement | null>(null);
   const canvasStageRef = useRef<HTMLDivElement | null>(null);
   const agentWorkspaceHostRef = useRef<HTMLDivElement | null>(null);
+  const agentWorkspaceModalFrameRef = useRef<HTMLDivElement | null>(null);
   const agentWorkspaceReturnFocusRef = useRef<HTMLElement | null>(null);
   const narrowPanelTriggerRef = useRef<HTMLButtonElement | null>(null);
   const deliveringNarrowAutomationCommandRef = useRef(false);
@@ -833,7 +757,11 @@ export function AppShell() {
                         editor and its unsaved work usable, so the boundary sits inside this
                         preserved host and outside nothing else. Module-scope `React.lazy` caches
                         its rejection: there is no honest Retry and no forced reload here. */}
-                    <AskWorkspaceLoadBoundary
+                    <AgentWorkspaceModalFrame
+                      frameRef={agentWorkspaceModalFrameRef}
+                      modalActive={agentWorkspaceModalActive}
+                      returnFocusRef={agentWorkspaceReturnFocusRef}
+                    ><AskWorkspaceLoadBoundary
                       onReturnToEditor={closeAgentWorkspace}
                       presentation={agentWorkspacePresentation}
                       returnFocusRef={agentWorkspaceReturnFocusRef}
@@ -855,10 +783,11 @@ export function AppShell() {
                           onRequestSheetMode={requestAgentSheetMode}
                           presentation={agentWorkspacePresentation}
                           returnFocusRef={agentWorkspaceReturnFocusRef}
+                          modalFrameRef={agentWorkspaceModalFrameRef}
                           sheetMode={effectiveAgentSheetMode}
                         />
                       </Suspense>
-                    </AskWorkspaceLoadBoundary>
+                    </AskWorkspaceLoadBoundary></AgentWorkspaceModalFrame>
                   </div>
                 ) : null}
                 {hubOpen ? null : zenMode ? (

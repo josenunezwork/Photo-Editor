@@ -128,6 +128,7 @@ vi.mock('@/ui/automation/agentRun/workspace/AgentWorkspaceShell', () => ({
 }));
 
 import { ASK_WORKSPACE_LOAD_COPY } from './askWorkspaceLoadCopy';
+import { AgentWorkspaceModalFrame } from './AgentWorkspaceModalFrame';
 import {
   AgentWorkspaceLoadingSurface,
   AppShell,
@@ -289,22 +290,20 @@ describe('AppShell Agent workspace lifetime', () => {
 
     const view = render(
       <TooltipProvider>
-        <AgentWorkspaceLoadingSurface
-          active
-          onClose={onClose}
-          presentation="sheet"
-          returnFocusRef={returnFocusRef}
-        />
+        <AgentWorkspaceModalFrame frameRef={{ current: null }} modalActive returnFocusRef={returnFocusRef}>
+          <AgentWorkspaceLoadingSurface active onClose={onClose} presentation="sheet" returnFocusRef={returnFocusRef} />
+        </AgentWorkspaceModalFrame>
       </TooltipProvider>,
     );
 
     const dialog = screen.getByRole('dialog', { name: 'Agent Run' });
-    expect(dialog.getAttribute('aria-busy')).toBe('true');
+    expect(dialog.querySelector('[data-agent-workspace-loading="true"]')?.getAttribute('aria-busy')).toBe('true');
     expect(screen.getByRole('status').textContent).toContain(
       'Loading Agent Run…',
     );
-    await waitFor(() => expect(document.activeElement).toBe(dialog));
-    expect(returnFocusRef.current).toBe(opener);
+    await waitFor(() => expect(document.activeElement).toBe(
+      screen.getByRole('button', { name: 'Cancel opening Agent Run' }),
+    ));
 
     await user.tab();
     expect(document.activeElement).toBe(
@@ -329,17 +328,14 @@ describe('AppShell Agent workspace lifetime', () => {
     entry.setAttribute('data-agent-run-topbar-shortcut', '');
     entry.setAttribute('aria-label', ASK_ENTRY_COPY.open);
     document.body.append(entry);
-    const returnFocusRef = { current: null as HTMLElement | null };
+    const returnFocusRef = { current: opener as HTMLElement | null };
     useAgentWorkspaceStore.setState({ open: true });
 
     const view = render(
       <TooltipProvider>
-        <AgentWorkspaceLoadingSurface
-          active
-          onClose={() => useAgentWorkspaceStore.setState({ open: false })}
-          presentation="sheet"
-          returnFocusRef={returnFocusRef}
-        />
+        <AgentWorkspaceModalFrame frameRef={{ current: null }} modalActive returnFocusRef={returnFocusRef}>
+          <AgentWorkspaceLoadingSurface active onClose={() => useAgentWorkspaceStore.setState({ open: false })} presentation="sheet" returnFocusRef={returnFocusRef} />
+        </AgentWorkspaceModalFrame>
       </TooltipProvider>,
     );
     await waitFor(() => expect(returnFocusRef.current).toBe(opener));
@@ -872,7 +868,7 @@ describe('AppShell optional Ask workspace load failure', () => {
 
     render(<AppShell />);
 
-    const recovery = await screen.findByRole('region', { name: ASK_WORKSPACE_LOAD_COPY.title });
+    const recovery = await screen.findByRole('dialog', { name: ASK_WORKSPACE_LOAD_COPY.title });
     expect(within(recovery).getByRole('alert').textContent).toContain(ASK_WORKSPACE_LOAD_COPY.message);
     // A module-scope React.lazy caches its rejection, so there is no honest retry
     // and no forced reload of the unsaved editor behind this surface.

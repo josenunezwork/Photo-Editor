@@ -39,10 +39,15 @@ function AskWorkspaceLoadFailure({ onReturnToEditor, onOpenHub, presentation, re
   // stack above it exactly like the workspace it replaces. A surface nobody can click is not a
   // recovery: it is a second failure on top of the first.
   return <section className={presentation === 'sheet'
-    ? 'focus-ring fixed inset-y-0 right-0 z-50 grid min-h-0 w-[min(520px,calc(100vw-var(--toolbar-w)))] content-start gap-3 overflow-y-auto border-l border-strong bg-panel p-4 text-[12px] text-primary shadow-2xl shadow-black/45'
+    ? 'grid min-h-0 flex-1 content-start gap-3 overflow-y-auto p-4 text-[12px] text-primary'
     : 'grid min-h-0 gap-3 overflow-y-auto border border-border bg-panel p-4 text-[12px] text-primary'}
-    aria-label={COPY.title}>
-    <div role="alert"><h2 className="text-[13px] font-medium">{COPY.title}</h2>
+    aria-label={presentation === 'sheet' ? undefined : COPY.title}
+    onKeyDown={(event) => {
+      if (presentation !== 'sheet' || event.key !== 'Escape') return;
+      event.preventDefault();
+      returnToEditor();
+    }}>
+    <div role="alert"><h2 className="text-[13px] font-medium" id="agent-workspace-modal-title">{COPY.title}</h2>
       <p className="mt-2 leading-5 text-secondary">{COPY.message}</p></div>
     <div className="flex flex-wrap gap-2">
       <button type="button" ref={returnButton} className="focus-ring min-h-11 rounded border border-border px-3 py-2 hover:bg-hover" onClick={returnToEditor}>{COPY.returnToEditor}</button>

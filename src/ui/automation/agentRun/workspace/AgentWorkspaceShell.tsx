@@ -38,7 +38,6 @@ import {
 
 import { automationExecutionGate } from '@/lib/automation/recipe/executionGate';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
-import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import {
   isActiveRadixFocusGuard,
   isInsideOpenGimpshopFocusLayer,
@@ -75,21 +74,6 @@ const AGENT_RUN_FOCUS_SELECTOR =
   '#agent-run-goal:not([readonly]), ' +
   '[data-agent-run-primary-action]:not(:disabled), ' +
   '#agent-run-goal';
-
-/** Review headings win when a live column becomes a sheet mid-decision. */
-const AGENT_RUN_SHEET_FOCUS_SELECTOR =
-  '[data-agent-run-sheet-focus-target="true"], ' + AGENT_RUN_FOCUS_SELECTOR;
-
-const AGENT_WORKSPACE_FOCUSABLE_SELECTOR = [
-  'a[href]',
-  'button:not(:disabled)',
-  'input:not(:disabled):not([type="hidden"])',
-  'select:not(:disabled)',
-  'summary',
-  'textarea:not(:disabled)',
-  '[contenteditable="true"]',
-  '[tabindex]:not([tabindex="-1"])',
-].join(', ');
 
 /**
  * Focus retries across a few frames: `AgentRunWorkspace` mounts several of its
@@ -166,208 +150,9 @@ function useAgentWorkspaceOpeningFocus(
   }, [bodyRef, enabled, focusRequest, rootRef]);
 }
 
-function visibleAgentWorkspaceFocusables(root: HTMLElement): HTMLElement[] {
-  const rootHasLayout = root.getClientRects().length > 0;
-  return Array.from(
-    root.querySelectorAll<HTMLElement>(AGENT_WORKSPACE_FOCUSABLE_SELECTOR),
-  ).filter(
-    (element) =>
-      !element.closest('[hidden], [inert], [aria-hidden="true"]') &&
-      (!rootHasLayout || element.getClientRects().length > 0) &&
-      // AX9. Chrome renders a closed <details>' content as
-      // `content-visibility: hidden`, whose skipped children still report
-      // client rects — so a rects-only walk counts controls the browser will
-      // never Tab to, the walk's `last` disagrees with native order, and the
-      // modal wrap lets focus escape past the real last control.
-      // `checkVisibility` sees skipped content; absent (jsdom), rects decide.
-      (typeof element.checkVisibility !== 'function' ||
-        element.checkVisibility()),
-  );
-}
-
-function agentWorkspaceModalFocusTarget(root: HTMLElement): HTMLElement {
-  return (
-    agentWorkspacePreferredTarget(root, AGENT_RUN_SHEET_FOCUS_SELECTOR) ??
-    visibleAgentWorkspaceFocusables(root)[0] ??
-    root
-  );
-}
-
 function agentWorkspacePreferredTarget(root: HTMLElement, selector: string): HTMLElement | null {
   return Array.from(root.querySelectorAll<HTMLElement>(selector))
     .find(element => !element.closest('[hidden], [inert], [aria-hidden="true"]')) ?? null;
-}
-
-function focusAgentWorkspaceModalTarget(root: HTMLElement): void {
-  if (root.closest('[inert]')) return;
-  const target = agentWorkspaceModalFocusTarget(root);
-  target.focus({ preventScroll: true });
-  target.scrollIntoView?.({ block: 'nearest' });
-}
-
-function useAgentWorkspaceModalFocus({
-  focusRequest,
-  modalActive,
-  returnFocusRef,
-  rootRef,
-}: {
-  focusRequest: number;
-  modalActive: boolean;
-  returnFocusRef?: MutableRefObject<HTMLElement | null>;
-  rootRef: RefObject<HTMLDivElement>;
-}): void {
-  const modalActiveRef = useRef(modalActive);
-  const openerRef = useRef<HTMLElement | null>(null);
-  const lastInternalFocusRef = useRef<HTMLElement | null>(null);
-  modalActiveRef.current = modalActive;
-
-  useEffect(() => {
-    if (!modalActive) return;
-    const root = rootRef.current;
-    if (!root) return;
-    const active = document.activeElement;
-    const carriedOpener = returnFocusRef?.current;
-    if (
-      carriedOpener?.isConnected &&
-      carriedOpener !== document.body &&
-      !root.contains(carriedOpener)
-    ) {
-      openerRef.current = carriedOpener;
-      return;
-    }
-    if (
-      active instanceof HTMLElement &&
-      active !== document.body &&
-      !root.contains(active) &&
-      !isInsideOpenGimpshopFocusLayer(active)
-    ) {
-      openerRef.current = active;
-    }
-  }, [modalActive, returnFocusRef, rootRef]);
-
-  useEffect(() => {
-    if (!modalActive) return;
-    let frame = 0;
-    let attempt = 0;
-
-    const claimFocus = () => {
-      const root = rootRef.current;
-      if (!root || root.closest('[inert]')) return;
-      const active = document.activeElement;
-
-      // Preserve the exact focused control when a live column merely crosses
-      // the breakpoint. A portalled child layer also keeps ownership.
-      if (
-        (active instanceof Node && root.contains(active) && active !== root) ||
-        (active instanceof Element &&
-          (isInsideOpenGimpshopFocusLayer(active) ||
-            isActiveRadixFocusGuard(active)))
-      ) {
-        return;
-      }
-
-      const target = agentWorkspaceModalFocusTarget(root);
-      focusAgentWorkspaceModalTarget(root);
-      attempt += 1;
-      if (target === root && attempt < FOCUS_MAX_FRAMES) {
-        frame = window.requestAnimationFrame(claimFocus);
-      }
-    };
-
-    frame = window.requestAnimationFrame(claimFocus);
-    return () => window.cancelAnimationFrame(frame);
-  }, [focusRequest, modalActive, rootRef]);
-
-  useEffect(() => {
-    if (!modalActive) return;
-    let recoveryFrame = 0;
-    const reclaimFocus = () => {
-      const root = rootRef.current;
-      const active = document.activeElement;
-      if (
-        !root ||
-        root.closest('[inert]') ||
-        (active instanceof Node && root.contains(active)) ||
-        (active instanceof Element &&
-          (isInsideOpenGimpshopFocusLayer(active) ||
-            isActiveRadixFocusGuard(active)))
-      ) {
-        return;
-      }
-      const previous = lastInternalFocusRef.current;
-      if (previous?.isConnected && root.contains(previous)) {
-        previous.focus({ preventScroll: true });
-        previous.scrollIntoView?.({ block: 'nearest' });
-        return;
-      }
-      focusAgentWorkspaceModalTarget(root);
-    };
-    const containFocus = (event: globalThis.FocusEvent) => {
-      const root = rootRef.current;
-      const target = event.target;
-      if (!root || root.closest('[inert]') || !(target instanceof Element))
-        return;
-      if (root.contains(target)) {
-        if (target instanceof HTMLElement) lastInternalFocusRef.current = target;
-        return;
-      }
-      if (
-        isInsideOpenGimpshopFocusLayer(target) ||
-        isActiveRadixFocusGuard(target)
-      ) {
-        return;
-      }
-      reclaimFocus();
-    };
-    const recoverAfterFocusOut = () => {
-      window.cancelAnimationFrame(recoveryFrame);
-      // A bespoke dialog may try to restore focus to an inert global launcher.
-      // That focus call produces no outside `focusin`; after its layer closes,
-      // the sheet must still reclaim ownership from document.body.
-      recoveryFrame = window.requestAnimationFrame(reclaimFocus);
-    };
-
-    document.addEventListener('focusin', containFocus);
-    document.addEventListener('focusout', recoverAfterFocusOut);
-    return () => {
-      window.cancelAnimationFrame(recoveryFrame);
-      document.removeEventListener('focusin', containFocus);
-      document.removeEventListener('focusout', recoverAfterFocusOut);
-    };
-  }, [modalActive, rootRef]);
-
-  // Closing unmounts the shell. Restore the exact connected opener on the
-  // next frame, after AppShell removes the backdrop and background isolation.
-  // Sheet -> column and Hub/Zen deactivation set the ref false and do nothing.
-  useEffect(
-    () => () => {
-      const opener = openerRef.current;
-      if (returnFocusRef) returnFocusRef.current = null;
-      if (!modalActiveRef.current) return;
-      window.requestAnimationFrame(() => {
-        if (
-          opener?.isConnected &&
-          !opener.closest('[inert]')
-        ) {
-          opener.focus({ preventScroll: true });
-          return;
-        }
-        // The top bar's entry is Open Ask. The old `Open Agent Run` label is
-        // gone, so this fallback used to resolve to nothing and hand focus to
-        // the canvas — or the body — after every close whose opener had left
-        // the DOM. Read the entry's own stable marker first, then its
-        // accessible name, and keep the canvas as the last resort it was.
-        const fallback =
-          document.querySelector<HTMLElement>('[data-agent-run-topbar-shortcut]')
-          ?? document.querySelector<HTMLElement>(
-            `button[aria-label="${ASK_ENTRY_COPY.open}"]`,
-          )
-          ?? document.querySelector<HTMLElement>('#canvas-workspace');
-        fallback?.focus({ preventScroll: true });
-      });
-    },
-    [returnFocusRef],
-  );
 }
 
 function containAgentWorkspaceModalKeyDown(
@@ -379,30 +164,6 @@ function containAgentWorkspaceModalKeyDown(
   if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
   const target = event.target;
   if (!(target instanceof Node) || !root.contains(target)) return;
-
-  if (event.key === 'Tab') {
-    const focusable = visibleAgentWorkspaceFocusables(root);
-    if (focusable.length === 0) {
-      event.preventDefault();
-      root.focus({ preventScroll: true });
-      return;
-    }
-
-    const first = focusable[0];
-    const last = focusable[focusable.length - 1];
-    const focused = document.activeElement;
-    if (focused === root) {
-      event.preventDefault();
-      (event.shiftKey ? last : first).focus({ preventScroll: true });
-    } else if (event.shiftKey && focused === first) {
-      event.preventDefault();
-      last.focus({ preventScroll: true });
-    } else if (!event.shiftKey && focused === last) {
-      event.preventDefault();
-      first.focus({ preventScroll: true });
-    }
-    return;
-  }
 
   // Escape in the run or ledger belongs to its own stop/dismiss path. Only
   // shell chrome asks to close the whole workspace. Portalled child layers
@@ -549,6 +310,8 @@ export interface AgentWorkspaceShellProps {
   readonly onClose: () => void;
   /** Exact launcher carried across a cold lazy-loading fallback. */
   readonly returnFocusRef?: MutableRefObject<HTMLElement | null>;
+  /** Stable eager sheet frame; ready Escape stays lazy but targets this root. */
+  readonly modalFrameRef?: RefObject<HTMLDivElement | null>;
   /**
    * CR1 — the one effective sheet snapshot, owned by AppShell. `peek` reaches
    * here only when AppShell has already dropped the backdrop and the canvas
@@ -565,7 +328,8 @@ export function AgentWorkspaceShell({
   onClose,
   onRequestSheetMode,
   presentation,
-  returnFocusRef,
+  returnFocusRef: _returnFocusRef,
+  modalFrameRef,
   sheetMode = 'review',
 }: AgentWorkspaceShellProps) {
   const ledgerOpen = useAgentWorkspaceStore((state) => state.ledgerOpen);
@@ -684,12 +448,6 @@ export function AgentWorkspaceShell({
     active && !editorPanelsVisible && presentation === 'column',
     focusRequest,
   );
-  useAgentWorkspaceModalFocus({
-    focusRequest,
-    modalActive,
-    returnFocusRef,
-    rootRef,
-  });
 
   // Closing unmounts `AgentRunWorkspace`, which discards a nonterminal
   // run, its receipts, and its journal. "Clear Run & Receipts" states that
@@ -722,7 +480,7 @@ export function AgentWorkspaceShell({
 
   useEffect(() => {
     if (!modalActive) return;
-    const root = rootRef.current;
+    const root = modalFrameRef?.current;
     if (!root) return;
     const contain = (event: globalThis.KeyboardEvent) =>
       containAgentWorkspaceModalKeyDown(
@@ -735,13 +493,13 @@ export function AgentWorkspaceShell({
     // portal, and runs before a descendant can strand Tab at the boundary.
     root.addEventListener('keydown', contain, true);
     return () => root.removeEventListener('keydown', contain, true);
-  }, [modalActive, requestClose]);
+  }, [modalActive, modalFrameRef, requestClose]);
 
   useEffect(() => {
     if (!modalActive) return;
     const closeOnUnhandledEscape = (event: globalThis.KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || event.key !== 'Escape') return;
-      const root = rootRef.current;
+      const root = modalFrameRef?.current;
       const target = event.target;
       if (!root || !(target instanceof Node) || !root.contains(target)) return;
       event.preventDefault();
@@ -752,7 +510,7 @@ export function AgentWorkspaceShell({
     // fallback closes only an otherwise-unhandled idle modal Escape.
     document.addEventListener('keydown', closeOnUnhandledEscape);
     return () => document.removeEventListener('keydown', closeOnUnhandledEscape);
-  }, [modalActive, requestClose]);
+  }, [modalActive, modalFrameRef, requestClose]);
 
   const ledgerToggle = (
     <Tooltip
@@ -896,8 +654,7 @@ export function AgentWorkspaceShell({
 
   return (
     <div
-      aria-label={modalActive ? surface === 'ask' ? CREATIVE_PARTNER_HOST_COPY.title : 'Agent Run' : undefined}
-      aria-modal={modalActive ? true : undefined}
+      aria-label={undefined}
       className={
         manualPresentation
           ? 'fixed bottom-[var(--statusbar-h)] left-[var(--toolbar-w)] right-auto top-auto z-30 flex h-auto max-h-[35vh] w-[min(420px,calc(100vw-var(--toolbar-w)))] flex-col border border-strong bg-panel shadow-xl shadow-black/30 outline-none'
@@ -908,16 +665,17 @@ export function AgentWorkspaceShell({
           // viewport is the photo the proposal is about.
           ? 'fixed bottom-[var(--statusbar-h)] right-0 top-auto z-50 flex h-auto max-h-[45vh] w-[min(520px,calc(100vw-var(--toolbar-w)))] flex-col border-l border-t border-strong bg-panel shadow-2xl shadow-black/45 outline-none'
           : presentation === 'sheet'
-            ? 'fixed inset-y-0 right-0 z-50 flex w-[min(520px,calc(100vw-var(--toolbar-w)))] flex-col border-l border-strong bg-panel shadow-2xl shadow-black/45 outline-none'
+            ? 'flex min-h-0 flex-1 flex-col overflow-hidden'
             : 'contents'
       }
       data-agent-workspace-sheet={
-        modalActive ? 'open' : peekActive ? 'peek' : undefined
+        peekActive ? 'peek' : undefined
       }
       ref={rootRef}
-      role={modalActive ? 'dialog' : undefined}
-      tabIndex={modalActive ? -1 : undefined}
     >
+      {modalActive ? <span className="sr-only" id="agent-workspace-modal-title">
+        {surface === 'ask' ? CREATIVE_PARTNER_HOST_COPY.title : 'Agent Run'}
+      </span> : null}
       <AgentWorkspacePeekProvider value={peekContext}>
       {/*
         Keep this wrapper and both children mounted across the column ↔ sheet
