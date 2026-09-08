@@ -1,7 +1,7 @@
 # `.codex/` — milestone specs
 
 Every milestone is specified here before it is implemented (see `CLAUDE.md`). This index lists
-all 237 specs by series; `npm run docs:check` fails if a spec is missing from it, so add a row
+all 238 specs by series; `npm run docs:check` fails if a spec is missing from it, so add a row
 when you add a spec. Deviations from a spec are recorded inside the spec file itself
 (`docs/agents/spec-authoring.md`). Status lives in `PLAN.md` and its archive under `docs/plan/`,
 not here.
@@ -341,3 +341,9 @@ Single investigations and repairs that did not belong to a numbered series.
 | [`tsp2-test-system-big-reductions.md`](tsp2-test-system-big-reductions.md) | TSP2 — Largest justified browser-compute and isolated-runner reductions |
 | [`tsp3-seven-performance-rounds.md`](tsp3-seven-performance-rounds.md) | TSP3 — Seven further measured performance rounds |
 | [`tsp4-minute-scale-test-runtime.md`](tsp4-minute-scale-test-runtime.md) | TSP4 — Minutes off complete verification commands |
+
+## RF — reviewed refactor implementation (1)
+
+| Spec | Title |
+|---|---|
+| [`rf1-audit-implementation.md`](rf1-audit-implementation.md) | RF1 — Implement the reviewed refactor audit in isolated waves |
