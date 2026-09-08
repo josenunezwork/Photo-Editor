@@ -582,6 +582,13 @@ describe('agent execution policy', () => {
     expect(classified('rotate-180', 'Rotate the whole document 180 degrees.')).toMatchObject({ code: 'malformed_call' });
     expect(classified('flip-horizontal', 'Do not flip the whole document horizontally.')).toMatchObject({ code: 'recipe_action_goal_unproven' });
     expect(classified('flip-horizontal', 'Document how to flip the whole canvas horizontally.')).toMatchObject({ code: 'recipe_action_goal_unproven' });
+    expect(classified('flip-horizontal', 'Flip the whole document horizontally. Flip the whole document vertically.')).toMatchObject({ code: 'recipe_action_goal_unproven' });
+    expect(classified('flip-horizontal', 'Flip the whole document horizontally. Rotate the whole document 90 degrees clockwise.')).toMatchObject({ code: 'recipe_action_goal_unproven' });
+    expect(classified('rotate-90-cw', 'Rotate the whole document 90 degrees clockwise. Rotate the whole document 180 degrees clockwise.')).toMatchObject({ code: 'recipe_action_goal_unproven' });
+    expect(classified('rotate-90-cw', 'Rotate the whole document 90 degrees clockwise. Rotate the whole document 90 degrees counterclockwise.')).toMatchObject({ code: 'recipe_action_goal_unproven' });
+    expect(classified('flip-horizontal', 'The API will then flip the whole document horizontally.')).toMatchObject({ code: 'recipe_action_goal_unproven' });
+    expect(classified('flip-horizontal', 'Call the resize canvas API, then flip the whole document horizontally.')).toMatchObject({ code: 'recipe_action_goal_unproven' });
+    expect(classified('flip-horizontal', 'The automation workflow will then flip the whole document horizontally.')).toMatchObject({ code: 'recipe_action_goal_unproven' });
     expect(classifyAgentExecutionCall(
       { name: 'gimpshop.resize_canvas', arguments: { operation: 'flip-horizontal', target: 'layer' } },
       options({ goal: 'Flip the whole document horizontally.' }),
