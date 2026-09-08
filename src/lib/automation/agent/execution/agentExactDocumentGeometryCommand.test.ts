@@ -72,22 +72,61 @@ describe('exact Agent whole-document geometry command', () => {
     expect(useEditorStore.getState().document?.layers[0]?.offset.x).toBe(0);
   });
 
-  it('refuses active selection, editable sidecars, active edits, and capacity before a resource write', async () => {
-    const cases: Array<(document: ReturnType<typeof fixture>) => Partial<AgentDocumentGeometryRuntimeAdapter<object, object>>> = [
-      (document) => { document.selection = createFullSelection(3, 2); return {}; },
-      (document) => { document.layers[0]!.text = { content: 'x' } as never; return {}; },
-      () => ({ editSessionIsIdle: () => false }),
-      () => ({ admitWorkingSet: () => false }),
+  it('refuses selections, non-raster-editable geometry, active edits, and capacity before a resource write', async () => {
+    const cases: Array<{
+      code: 'selection-active' | 'target-incompatible' | 'capability-unavailable';
+      setup: (document: ReturnType<typeof fixture>) => Partial<AgentDocumentGeometryRuntimeAdapter<object, object>>;
+    }> = [
+      { code: 'selection-active', setup: (document) => { document.selection = createFullSelection(3, 2); return {}; } },
+      { code: 'target-incompatible', setup: (document) => {
+        document.layers[0]!.quad = { corners: [{ x: 0, y: 0 }, { x: 3, y: 0 }, { x: 3, y: 2 }, { x: 0, y: 2 }] };
+        return {};
+      } },
+      { code: 'target-incompatible', setup: (document) => { document.layers[0]!.text = { content: 'x' } as never; return {}; } },
+      { code: 'target-incompatible', setup: (document) => { document.layers[0]!.vector = { shapes: [] }; return {}; } },
+      { code: 'target-incompatible', setup: () => ({ editSessionIsIdle: () => false }) },
+      { code: 'capability-unavailable', setup: () => ({ admitWorkingSet: () => false }) },
+      { code: 'capability-unavailable', setup: () => ({ runtimeHealthy: () => false }) },
+      { code: 'capability-unavailable', setup: () => ({ currentRuntime: () => null }) },
+      { code: 'capability-unavailable', setup: () => ({ currentBridge: () => null }) },
     ];
-    for (const setup of cases) {
-      const document = fixture(); const override = setup(document); useEditorStore.getState().setDocument(document);
+    for (const testCase of cases) {
+      const document = fixture(); const override = testCase.setup(document); useEditorStore.getState().setDocument(document);
       let writes = 0; const fake = harness({ restoreChecked: () => { writes += 1; }, ...override });
       const outcome = await executeAgentDocumentGeometryCommand({ operation: 'flip-vertical' }, {
         expectedDocument: document, expectedRevision: document.revision, adapter: fake.adapter, gate: gate(),
       });
-      expect(['selection-active', 'target-incompatible', 'capability-unavailable']).toContain(outcome.code);
+      expect(outcome.code).toBe(testCase.code);
       expect(writes).toBe(0);
     }
+  });
+
+  it('refuses oversized retained geometry and runtime identity drift before a resource write', async () => {
+    const oversized = fixture();
+    oversized.width = 5_000; oversized.height = 5_000;
+    oversized.layers[0]!.sourceSize = { w: 5_000, h: 5_000 };
+    useEditorStore.getState().setDocument(oversized);
+    let oversizedWrites = 0;
+    const capacity = harness({ restoreChecked: () => { oversizedWrites += 1; } });
+    await expect(executeAgentDocumentGeometryCommand({ operation: 'flip-horizontal' }, {
+      expectedDocument: oversized, expectedRevision: 7, adapter: capacity.adapter, gate: gate(),
+    })).resolves.toEqual({ code: 'capability-unavailable' });
+    expect(oversizedWrites).toBe(0);
+
+    useEditorStore.getState().setDocument(null);
+    const document = fixture(); useEditorStore.getState().setDocument(document);
+    const firstRuntime = Object.freeze({ runtime: 1 });
+    const secondRuntime = Object.freeze({ runtime: 2 });
+    let runtimeReads = 0; let driftWrites = 0;
+    const drift = harness({
+      currentRuntime: () => (++runtimeReads === 1 ? firstRuntime : secondRuntime),
+      restoreChecked: () => { driftWrites += 1; },
+    });
+    await expect(executeAgentDocumentGeometryCommand({ operation: 'flip-horizontal' }, {
+      expectedDocument: document, expectedRevision: 7, adapter: drift.adapter, gate: gate(),
+    })).resolves.toEqual({ code: 'commit-failed' });
+    expect(driftWrites).toBe(0);
+    expect(useEditorStore.getState().automationIsolationQuarantine).toBeNull();
   });
 
   it('rolls back a failed postcondition and quarantines an unverifiable rollback', async () => {
