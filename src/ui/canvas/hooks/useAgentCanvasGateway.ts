@@ -11,6 +11,7 @@ import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 
 type GatewayDerivedKey =
   | 'renderPrecision'
+  | 'creativeStudioRendererGeneration'
   | 'documentTabs'
   | 'activeDocumentTabId'
   | 'documentTabsBusy'
@@ -24,6 +25,7 @@ export interface AgentCanvasGatewayPorts {
   readonly documentTabs: readonly DocumentTabSession[];
   readonly documentTabsBusy: boolean;
   readonly renderPrecision: CanvasActions['renderPrecision'];
+  readonly creativeStudioRendererGeneration: number;
   readonly commands: AgentCanvasGatewayCommands;
   readonly register: (actions: CanvasActions | null) => void;
 }
@@ -35,6 +37,7 @@ export interface AgentCanvasGatewayPorts {
  */
 const DERIVED_KEYS: readonly GatewayDerivedKey[] = [
   'renderPrecision',
+  'creativeStudioRendererGeneration',
   'documentTabs',
   'activeDocumentTabId',
   'documentTabsBusy',
@@ -48,6 +51,7 @@ function createGatewayAuthority(latestPortsRef: { current: AgentCanvasGatewayPor
     const activeTab = current.documentTabs.find((tab) => tab.id === current.activeDocumentTabId) ?? null;
     switch (property) {
       case 'renderPrecision': return current.renderPrecision;
+      case 'creativeStudioRendererGeneration': return current.creativeStudioRendererGeneration;
       case 'documentTabs': return current.documentTabs.map(toDocumentTabSummary);
       case 'activeDocumentTabId': return current.activeDocumentTabId;
       case 'documentTabsBusy': return current.documentTabsBusy;
@@ -91,7 +95,7 @@ export function useAgentCanvasGateway(ports: AgentCanvasGatewayPorts): void {
   const actions = useMemo(
     () => createGatewayAuthority(latestPortsRef),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- Derived tab/render values intentionally publish a new authority identity so rendering consumers refresh without command-churn re-registration.
-    [ports.activeDocumentTabId, ports.documentTabs, ports.documentTabsBusy, ports.renderPrecision],
+    [ports.activeDocumentTabId, ports.documentTabs, ports.documentTabsBusy, ports.renderPrecision, ports.creativeStudioRendererGeneration],
   );
 
   useEffect(() => {

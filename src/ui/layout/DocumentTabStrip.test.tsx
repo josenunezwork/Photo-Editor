@@ -71,6 +71,7 @@ function renderStrip(actions: CanvasActions) {
 
 interface GatewayState {
   activeDocumentTabId: string;
+  creativeStudioRendererGeneration: number;
   documentTabs: readonly DocumentTabSession[];
   documentTabsBusy: boolean;
   renderPrecision: CanvasActions['renderPrecision'];
@@ -123,6 +124,7 @@ describe('DocumentTabStrip', () => {
       ],
       documentTabsBusy: true,
       renderPrecision: 'uint8',
+      creativeStudioRendererGeneration: 1,
     };
     const publisherRef = createRef<GatewayPublisherHandle>();
     render(
@@ -146,6 +148,7 @@ describe('DocumentTabStrip', () => {
       ],
       documentTabsBusy: false,
       renderPrecision: 'float16',
+      creativeStudioRendererGeneration: 1,
     };
     act(() => publisherRef.current?.publish(nextState));
 

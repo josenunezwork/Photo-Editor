@@ -13,6 +13,7 @@ describe('useAgentCanvasGateway', () => {
       commands,
       documentTabs: [],
       documentTabsBusy: false,
+      creativeStudioRendererGeneration: 4,
       register,
       renderPrecision: 'uint8',
     }));
@@ -22,6 +23,7 @@ describe('useAgentCanvasGateway', () => {
       canAddDocumentTab: true,
       documentTabs: [],
       documentTabsBusy: false,
+      creativeStudioRendererGeneration: 4,
       renderPrecision: 'uint8',
     }));
     unmount();
@@ -41,6 +43,7 @@ describe('useAgentCanvasGateway', () => {
         commands: { fitToWindow: fit } as unknown as AgentCanvasGatewayCommands,
         documentTabs,
         documentTabsBusy: false,
+        creativeStudioRendererGeneration: 4,
         register,
         renderPrecision: 'uint8',
       }),
@@ -69,6 +72,7 @@ describe('useAgentCanvasGateway', () => {
         commands,
         documentTabs,
         documentTabsBusy: busy,
+        creativeStudioRendererGeneration: 4,
         register,
         renderPrecision: 'uint8',
       }),
@@ -85,5 +89,23 @@ describe('useAgentCanvasGateway', () => {
     // transition has to arrive as a new object or the tab strip stays disabled.
     expect(idleAuthority).not.toBe(busyAuthority);
     expect(idleAuthority?.documentTabsBusy).toBe(false);
+  });
+
+  it('publishes the exact compositor generation independently of tab and busy state', () => {
+    const register = vi.fn(); const commands = {} as AgentCanvasGatewayCommands; const documentTabs: [] = [];
+    const { rerender } = renderHook(
+      ({ generation, busy }) => useAgentCanvasGateway({
+        activeDocumentTabId: 'tab-1', commands, documentTabs, documentTabsBusy: busy,
+        creativeStudioRendererGeneration: generation, register, renderPrecision: 'uint8',
+      }),
+      { initialProps: { generation: 4, busy: false } },
+    );
+    const original = register.mock.calls[0]?.[0];
+    rerender({ generation: 4, busy: true });
+    expect(register.mock.lastCall?.[0]).toBeTruthy();
+    expect(register.mock.lastCall?.[0]?.creativeStudioRendererGeneration).toBe(4);
+    rerender({ generation: 5, busy: true });
+    expect(register.mock.lastCall?.[0]).not.toBe(original);
+    expect(register.mock.lastCall?.[0]?.creativeStudioRendererGeneration).toBe(5);
   });
 });

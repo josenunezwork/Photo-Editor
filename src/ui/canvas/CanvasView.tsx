@@ -8268,6 +8268,7 @@ export function CanvasView() {
     activeDocumentTabId,
     documentTabs,
     documentTabsBusy,
+    creativeStudioRendererGeneration: canvasGeneration,
     renderPrecision,
     register: setCanvasActions,
     commands: {

@@ -190,6 +190,8 @@ export interface ToastAction {
 export interface CanvasActions extends AutomationCanvasActions {
   /** Actual render-target precision negotiated with this browser's WebGL2 context. */
   renderPrecision: 'float16' | 'uint8' | null;
+  /** Canvas-owned compositor generation; read-only evidence for Studio recovery. */
+  creativeStudioRendererGeneration: number;
   documentTabs: DocumentTabSummary[];
   activeDocumentTabId: string;
   documentTabsBusy: boolean;

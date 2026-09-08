@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { CreativeStudioRoot, buildStudioBrandPolicy } from './CreativeStudioRoot';
 import type { CreativeStudioReviewPresentationV1 } from '@/automationRuntime/creativeStudioArtifactController';
 import { CanvasActionsProvider, useCanvasActionsRegistry, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { useAgentCanvasGateway, type AgentCanvasGatewayCommands } from '@/ui/canvas/hooks/useAgentCanvasGateway';
 import type { CreativeStudioCanvasPublicationResultV1 } from '@/ui/canvas/creativeStudio/creativeStudioCanvasPublication';
 import { TooltipProvider } from '@/ui/primitives';
 
@@ -39,6 +40,17 @@ function Harness({ actions = null, children }: { actions?: StudioActions | null;
   );
 }
 
+function GatewayStudioHarness({ actions }: { actions: StudioActions }) {
+  const { setActions } = useCanvasActionsRegistry();
+  const [generation, setGeneration] = useState(1); const [busy, setBusy] = useState(false);
+  useAgentCanvasGateway({
+    activeDocumentTabId: 'tab-source', commands: actions as unknown as AgentCanvasGatewayCommands,
+    creativeStudioRendererGeneration: generation, documentTabs: emptyDocumentTabs, documentTabsBusy: busy,
+    register: setActions, renderPrecision: 'uint8',
+  });
+  return <><button onClick={() => setBusy(value => !value)} type="button">Toggle Gateway Busy</button><button onClick={() => setGeneration(value => value + 1)} type="button">Restore Canvas Generation</button><CreativeStudioRoot active focusRequest={generation} onClose={vi.fn()} /></>;
+}
+
 /**
  * `studio/evidence.ts` hands the UI prototype-less dense arrays (a
  * prototype-pollution defence). A plain-array fixture hid a crash that took the
@@ -51,6 +63,7 @@ function dense<T>(values: readonly T[]): readonly T[] {
 }
 
 const candidateDigests = ['digest-editorial', 'digest-cinematic', 'digest-graphic'] as const;
+const emptyDocumentTabs = Object.freeze([]);
 
 function makeReview(): CreativeStudioReviewPresentationV1 {
   return {
@@ -77,9 +90,10 @@ function makeReview(): CreativeStudioReviewPresentationV1 {
   } as unknown as CreativeStudioReviewPresentationV1;
 }
 
-function makeStudioActions(review = makeReview()) {
+function makeStudioActions(review = makeReview(), creativeStudioRendererGeneration = 1) {
   const selectedIntent = Object.freeze(Object.create(null));
   return {
+    creativeStudioRendererGeneration,
     createCreativeStudioReview: vi.fn(async () => ({ code: 'review-ready', review })),
     markCreativeStudioPreviewPresented: vi.fn(async () => true),
     markCreativeStudioEvidencePresented: vi.fn(async () => true),
@@ -172,10 +186,29 @@ describe('CreativeStudioRoot', () => {
     await user.click(blocked);
     expect(actions.createCreativeStudioReview).toHaveBeenCalledOnce();
 
-    const freshActions = makeStudioActions();
-    view.rerender(<Harness actions={freshActions}><CreativeStudioRoot active focusRequest={2} onClose={vi.fn()} /></Harness>);
+    const unrelatedActions = makeStudioActions(makeReview(), 1);
+    view.rerender(<Harness actions={unrelatedActions}><CreativeStudioRoot active focusRequest={2} onClose={vi.fn()} /></Harness>);
+    expect(screen.getByRole('button', { name: 'Generate Three Local Previews' }).hasAttribute('disabled')).toBe(true);
+    await user.click(screen.getByRole('button', { name: 'Generate Three Local Previews' }));
+    expect(unrelatedActions.createCreativeStudioReview).not.toHaveBeenCalled();
+
+    const freshActions = makeStudioActions(makeReview(), 2);
+    view.rerender(<Harness actions={freshActions}><CreativeStudioRoot active focusRequest={3} onClose={vi.fn()} /></Harness>);
     await waitFor(() => expect(screen.getByRole('button', { name: 'Generate Three Local Previews' }).hasAttribute('disabled')).toBe(false));
     expect(screen.getByRole('button', { name: 'Generate Three Local Previews' }).hasAttribute('disabled')).toBe(false);
+  });
+
+  it('keeps recovery blocked across real gateway busy republishing and unlocks only its renderer generation', async () => {
+    const user = userEvent.setup({ applyAccept: false }); const actions = makeStudioActions();
+    actions.createCreativeStudioReview = vi.fn(async () => ({ code: 'studio-render-recovery-required' })) as never;
+    render(<CanvasActionsProvider><TooltipProvider><GatewayStudioHarness actions={actions} /></TooltipProvider></CanvasActionsProvider>);
+    await fillBrief(user); await user.click(screen.getByRole('button', { name: 'Continue' })); await user.click(screen.getByRole('button', { name: 'Continue' }));
+    await user.click(screen.getByRole('button', { name: 'Generate Three Local Previews' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Generate Three Local Previews' }).hasAttribute('disabled')).toBe(true));
+    await user.click(screen.getByRole('button', { name: 'Toggle Gateway Busy' }));
+    expect(screen.getByRole('button', { name: 'Generate Three Local Previews' }).hasAttribute('disabled')).toBe(true);
+    await user.click(screen.getByRole('button', { name: 'Restore Canvas Generation' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Generate Three Local Previews' }).hasAttribute('disabled')).toBe(false));
   });
 
   it('exposes required Brief fields and moves focus to each newly selected stage', async () => {
