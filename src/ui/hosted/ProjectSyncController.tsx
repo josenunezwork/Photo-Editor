@@ -3,6 +3,16 @@ import { useEffect } from 'react';
 import { asSyncClient, createProjectSyncApi } from '@/lib/hosted/projectSync';
 import { createSyncEngine, type ProjectSyncEngine } from '@/lib/hosted/syncEngine';
 import {
+  adoptRemoteProjectIfCurrentV1,
+  beginProjectSyncConsentV1,
+  commitProjectSyncMetaIfCurrentV1,
+  disableProjectSyncConsentV1,
+  installRemoteProjectLocalOnlyV1,
+  loadProjectSyncAuthoritiesForAccountV1,
+  readProjectIncarnationV1,
+  readProjectSyncAuthorityV1,
+} from '@/lib/library/libraryDb';
+import {
   deleteProjectDocumentSnapshot,
   loadProjectDocumentSnapshot,
   saveProjectDocumentSnapshotDetailed,
@@ -36,19 +46,48 @@ export default function ProjectSyncController({
 }): null {
   useEffect(() => {
     let engine: ProjectSyncEngine;
+    let cancelled = false;
     try {
       const client = asSyncClient(getSyncClient());
       const api = createProjectSyncApi(client, userId);
       engine = createSyncEngine({
+        accountId: userId,
         api,
         store: {
           getProjects: () => useLibraryStore.getState().projects,
           getRemoteProjects: () => useLibraryStore.getState().remoteProjects,
-          applyRemoteProjectMetadata: (project) => useLibraryStore.getState().applyRemoteProjectMetadata(project),
-          materializeRemotePendingDocument: (projectId, documentId, saved) => (
-            useLibraryStore.getState().materializeRemotePendingDocument(projectId, documentId, saved)
+          readAuthority: (projectId) => readProjectSyncAuthorityV1(userId, projectId),
+          beginConsent: (projectId) => beginProjectSyncConsentV1(userId, projectId),
+          disableConsent: disableProjectSyncConsentV1,
+          commitSyncMeta: commitProjectSyncMetaIfCurrentV1,
+          adoptRemote: adoptRemoteProjectIfCurrentV1,
+          installRemoteLocalOnly: installRemoteProjectLocalOnlyV1,
+          readProjectIncarnation: readProjectIncarnationV1,
+          deleteLocalProject: (projectId, expectedIncarnation) => (
+            useLibraryStore.getState().deleteProject(projectId, expectedIncarnation)
           ),
-          updateProjectSyncMeta: (projectId, sync) => useLibraryStore.getState().updateProjectSyncMeta(projectId, sync),
+          publishAuthority: (authority) => {
+            if (authority.status === 'missing') return;
+            const state = useLibraryStore.getState();
+            state.applySyncProjectPostimage(authority.project);
+            state.setProjectSyncAuthority(userId, authority.project.id, authority.status === 'enabled');
+          },
+          publishMutation: (result) => {
+            if (result.status === 'missing') return;
+            const state = useLibraryStore.getState();
+            state.applySyncProjectPostimage(result.project, result.status === 'changed');
+            if (result.status !== 'conflict') {
+              state.setProjectSyncAuthority(userId, result.project.id, result.authority?.enabled === true);
+            }
+          },
+          materializeRemotePendingDocument: (projectId, documentId, saved, expectedIncarnation) => (
+            useLibraryStore.getState().materializeRemotePendingDocument(
+              projectId,
+              documentId,
+              saved,
+              expectedIncarnation,
+            )
+          ),
           setRemoteProjects: (list) => useLibraryStore.getState().setRemoteProjects(list),
           setSyncBusy: (projectId, label) => useLibraryStore.getState().setSyncBusy(projectId, label),
         },
@@ -66,16 +105,28 @@ export default function ProjectSyncController({
     }
 
     registerProjectSyncBackend(engine);
+    void loadProjectSyncAuthoritiesForAccountV1(userId).then((authorities) => {
+      if (cancelled) return;
+      useLibraryStore.getState().setSyncAuthorityProjection(
+        userId,
+        authorities.flatMap((authority) => authority.status === 'enabled' ? [authority.project.id] : []),
+      );
+    }).catch(() => {
+      if (cancelled) return;
+      useLibraryStore.getState().clearSyncAuthorityProjection();
+    });
     engine.watchStore((listener) => useLibraryStore.subscribe(
       (state, previous) => listener(state.projects, previous.projects),
     ));
     void engine.refresh().catch(() => undefined);
 
     return () => {
+      cancelled = true;
       engine.dispose();
       registerProjectSyncBackend(null);
       const state = useLibraryStore.getState();
       state.setRemoteProjects([]);
+      state.clearSyncAuthorityProjection();
       for (const projectId of Object.keys(state.syncBusy)) {
         state.setSyncBusy(projectId, null);
       }

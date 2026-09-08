@@ -117,6 +117,10 @@ export interface ProjectSyncBackend {
   downloadRemoteDocument(projectId: string, documentId: string): Promise<void>;
   /** Deletes a project's cloud row + objects (local copy, if any, is untouched). */
   deleteRemoteProject(remoteId: string): Promise<void>;
+  /** Orders remote cleanup and exact-incarnation local deletion behind one owner. */
+  deleteLocalAndCloudProject(projectId: string): Promise<void>;
+  /** Synchronously prevents this engine from starting another request. */
+  invalidateForAuthChange(): void;
 }
 
 /**
@@ -192,6 +196,10 @@ interface LibraryState {
    * Drives the `data-sync-state` "Backing up…" spinner; absent/undefined = idle.
    */
   syncBusy: Record<string, string | undefined>;
+  /** Account whose joined Cloud-backup authority is projected below. */
+  syncAuthorityAccountId: string | null;
+  /** Exact sidecar join projected for rendering only; IndexedDB remains authority. */
+  syncAuthorityByProjectId: Record<string, boolean | undefined>;
 
   /** Populates the cache from IndexedDB. Idempotent; safe to call on every boot. */
   hydrateLibrary: () => Promise<void>;
@@ -209,7 +217,7 @@ interface LibraryState {
    */
   duplicateProject: (projectId: string) => Promise<LibraryProject | null>;
   /** Deletes a project, cascading snapshot-backed document deletions. */
-  deleteProject: (id: string) => Promise<void>;
+  deleteProject: (id: string, expectedIncarnation?: string) => Promise<void>;
   /** Appends a document ref to a project (bumps `updatedAt`) and persists it. */
   addDocumentToProject: (projectId: string, ref: LibraryDocumentRef) => Promise<void>;
   /** Removes a document ref, cascading its snapshot deletion when snapshot-backed. */
@@ -372,6 +380,7 @@ interface LibraryState {
     projectId: string,
     documentId: string,
     saved: { tileDocumentId: string; estimatedBytes: number; fidelity?: SnapshotFidelity },
+    expectedIncarnation?: string,
   ) => Promise<ProjectMutationResult>;
 
   /** Switches the active hub nav-rail section. */
@@ -409,6 +418,10 @@ interface LibraryState {
   setRemoteProjects: (list: RemoteProjectSummary[]) => void;
   /** Sets (or, with `null`, clears) a project's ephemeral sync busy label. */
   setSyncBusy: (projectId: string, label: string | null) => void;
+  setSyncAuthorityProjection: (accountId: string, enabledProjectIds: readonly string[]) => void;
+  setProjectSyncAuthority: (accountId: string, projectId: string, enabled: boolean) => void;
+  clearSyncAuthorityProjection: () => void;
+  applySyncProjectPostimage: (project: LibraryProject, reorder?: boolean) => void;
 }
 
 /** Newest-updated-first ordering, matching the `loadProjects` sort. */
@@ -462,6 +475,8 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
   hubSearchHitRefId: null,
   remoteProjects: [],
   syncBusy: {},
+  syncAuthorityAccountId: null,
+  syncAuthorityByProjectId: {},
 
   hydrateLibrary: async () => {
     const cleanupAtStart = get().pendingProjectCleanup;
@@ -547,16 +562,19 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     return duplicate;
   },
 
-  deleteProject: async (id) => {
+  deleteProject: async (id, expectedIncarnation) => {
     let pending: { operationId: string; projectId: string } | null = null;
+    let deleted: LibraryProject | null = null;
     try {
-      await deleteProjectWithTileIntegrity(id);
+      deleted = await deleteProjectWithTileIntegrity(id, Date.now(), expectedIncarnation);
     } catch (error) {
       // Only this typed post-commit outcome proves the project is already gone.
       // Ordinary persistence failures retain the project and reject to its dialog.
       if (!(error instanceof ProjectDeletionCleanupPendingError)) throw error;
       pending = { operationId: error.operationId, projectId: error.project.id };
+      deleted = error.project;
     }
+    if (expectedIncarnation !== undefined && deleted === null) return;
     const cleanup = pending;
     projectDeletionRevision += 1;
     set((state) => ({
@@ -828,8 +846,8 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     set((state) => ({ projects: upsertProject(state.projects, project) }));
   },
 
-  materializeRemotePendingDocument: async (projectId, documentId, saved) => {
-    const result = await materializeRemotePendingProjectDocument(projectId, documentId, saved);
+  materializeRemotePendingDocument: async (projectId, documentId, saved, expectedIncarnation) => {
+    const result = await materializeRemotePendingProjectDocument(projectId, documentId, saved, expectedIncarnation);
     set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, false) }));
     return result;
   },
@@ -880,5 +898,34 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       }
       return { syncBusy: nextBusy };
     });
+  },
+
+  setSyncAuthorityProjection: (accountId, enabledProjectIds) => {
+    const byProjectId: Record<string, boolean> = {};
+    for (const projectId of enabledProjectIds) byProjectId[projectId] = true;
+    set({ syncAuthorityAccountId: accountId, syncAuthorityByProjectId: byProjectId });
+  },
+
+  setProjectSyncAuthority: (accountId, projectId, enabled) => {
+    set((state) => ({
+      syncAuthorityAccountId: accountId,
+      syncAuthorityByProjectId: state.syncAuthorityAccountId === accountId
+        ? { ...state.syncAuthorityByProjectId, [projectId]: enabled }
+        : { [projectId]: enabled },
+    }));
+  },
+
+  clearSyncAuthorityProjection: () => {
+    set({ syncAuthorityAccountId: null, syncAuthorityByProjectId: {} });
+  },
+
+  applySyncProjectPostimage: (project, reorder = false) => {
+    set((state) => ({
+      projects: reorder ? upsertProject(state.projects, project) : (
+        state.projects.some((candidate) => candidate.id === project.id)
+          ? state.projects.map((candidate) => candidate.id === project.id ? project : candidate)
+          : [...state.projects, project]
+      ),
+    }));
   },
 }));

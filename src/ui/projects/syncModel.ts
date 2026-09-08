@@ -22,9 +22,11 @@ export type SyncState = 'local' | 'syncing' | 'synced' | 'error' | 'conflict';
  * Drives whether the card / detail view surface any cloud UI at all — plain
  * "Local only" projects that were never backed up stay visually clean.
  */
-export function isBackupEnabled(project: Pick<LibraryProject, 'sync'>): boolean {
-  const sync = project.sync;
-  return Boolean(sync && (sync.enabled || typeof sync.syncedAt === 'number'));
+export function isBackupEnabled(
+  _project: Pick<LibraryProject, 'sync'>,
+  accountBoundConsent: boolean,
+): boolean {
+  return accountBoundConsent;
 }
 
 /**
@@ -36,7 +38,11 @@ export function isBackupEnabled(project: Pick<LibraryProject, 'sync'>): boolean 
 export function syncStateForProject(
   project: Pick<LibraryProject, 'sync'>,
   busyLabel: string | null | undefined,
+  accountBoundConsent: boolean,
 ): SyncState {
+  if (!accountBoundConsent) {
+    return 'local';
+  }
   if (busyLabel) {
     return 'syncing';
   }

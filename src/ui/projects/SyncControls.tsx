@@ -117,10 +117,14 @@ export function SyncBadge({ state, label, title }: { state: SyncState; label: st
 export function ProjectCardSyncBadge({ project }: { project: LibraryProject }) {
   const hosted = useHostedAccess();
   const busyLabel = useLibraryStore((state) => state.syncBusy[project.id]);
-  if (!hosted.enabled || !hosted.grant || !isBackupEnabled(project)) {
+  const authorityEnabled = useLibraryStore((state) => (
+    state.syncAuthorityAccountId === hosted.userId
+    && state.syncAuthorityByProjectId[project.id] === true
+  ));
+  if (!hosted.enabled || !hosted.grant || !isBackupEnabled(project, authorityEnabled)) {
     return null;
   }
-  const state = syncStateForProject(project, busyLabel);
+  const state = syncStateForProject(project, busyLabel, authorityEnabled);
   const label = syncBadgeLabel(state, project, busyLabel);
   return (
     <span className="ml-auto shrink-0">
@@ -370,6 +374,10 @@ export function CloudBackupSection({
 }) {
   const hosted = useHostedAccess();
   const busyLabel = useLibraryStore((state) => state.syncBusy[project.id]);
+  const authorityEnabled = useLibraryStore((state) => (
+    state.syncAuthorityAccountId === hosted.userId
+    && state.syncAuthorityByProjectId[project.id] === true
+  ));
   const updateProjectSyncMeta = useLibraryStore((state) => state.updateProjectSyncMeta);
   const [disableOpen, setDisableOpen] = useState(false);
   if (!hosted.enabled || !hosted.grant) {
@@ -378,8 +386,8 @@ export function CloudBackupSection({
 
   const backend = getProjectSyncBackend();
   const busy = Boolean(busyLabel);
-  const enabled = Boolean(project.sync?.enabled);
-  const state = syncStateForProject(project, busyLabel);
+  const enabled = authorityEnabled;
+  const state = syncStateForProject(project, busyLabel, authorityEnabled);
   const label = syncBadgeLabel(state, project, busyLabel);
   const handleCount = handleSourceDocCount(project);
   const controlsDisabled = !backend || busy;

@@ -17,6 +17,7 @@ const hostedMocks = vi.hoisted(() => ({
   createBillingPortalSession: vi.fn(),
   createCheckoutSession: vi.fn(),
   createClient: vi.fn(),
+  clearProjectSyncConsentsV1: vi.fn(),
   deleteHostedAccount: vi.fn(),
   eraseLocalWorkspaceData: vi.fn(),
   hostedAccessConfig: vi.fn(),
@@ -40,6 +41,10 @@ vi.mock('@/lib/hosted/config', () => ({
 
 vi.mock('@/lib/hosted/localPrivacy', () => ({
   eraseLocalWorkspaceData: hostedMocks.eraseLocalWorkspaceData,
+}));
+
+vi.mock('@/lib/library/libraryDb', () => ({
+  clearProjectSyncConsentsV1: hostedMocks.clearProjectSyncConsentsV1,
 }));
 
 vi.mock('./ProjectSyncController', () => ({
@@ -194,6 +199,8 @@ beforeEach(() => {
   hostedMocks.createBillingPortalSession.mockReset();
   hostedMocks.createCheckoutSession.mockReset();
   hostedMocks.createClient.mockReset();
+  hostedMocks.clearProjectSyncConsentsV1.mockReset();
+  hostedMocks.clearProjectSyncConsentsV1.mockResolvedValue({ complete: true, changedProjects: [] });
   hostedMocks.deleteHostedAccount.mockReset();
   hostedMocks.eraseLocalWorkspaceData.mockReset();
   hostedMocks.hostedAccessConfig.mockReset();
@@ -568,6 +575,7 @@ describe('HostedAccessGateImpl account action wiring', () => {
     );
     expect(await screen.findByRole('heading', { name: 'Open your editing workspace' })).toBeTruthy();
     expect(installed.signOut).toHaveBeenCalledWith({ scope: 'local' });
+    expect(hostedMocks.clearProjectSyncConsentsV1).toHaveBeenCalledWith('user-test-1');
     expect(screen.queryByText('Project sync active')).toBeNull();
   });
 

@@ -48,47 +48,47 @@ function makeRef(overrides: Partial<LibraryDocumentRef> = {}): LibraryDocumentRe
 
 describe('isBackupEnabled', () => {
   it('is false for a never-backed-up project', () => {
-    expect(isBackupEnabled(makeProject())).toBe(false);
-    expect(isBackupEnabled(makeProject({ sync: makeSync({ enabled: false, syncedAt: null }) }))).toBe(false);
+    expect(isBackupEnabled(makeProject(), false)).toBe(false);
+    expect(isBackupEnabled(makeProject({ sync: makeSync({ enabled: false, syncedAt: null }) }), false)).toBe(false);
   });
 
-  it('is true once enabled or ever synced', () => {
-    expect(isBackupEnabled(makeProject({ sync: makeSync({ enabled: true }) }))).toBe(true);
-    expect(isBackupEnabled(makeProject({ sync: makeSync({ enabled: false, syncedAt: 1_000 }) }))).toBe(true);
+  it('is true only for a joined account-bound consent', () => {
+    expect(isBackupEnabled(makeProject({ sync: makeSync({ enabled: true }) }), true)).toBe(true);
+    expect(isBackupEnabled(makeProject({ sync: makeSync({ enabled: false, syncedAt: 1_000 }) }), false)).toBe(false);
   });
 });
 
 describe('syncStateForProject', () => {
   it('returns local when there is no sync meta', () => {
-    expect(syncStateForProject(makeProject(), undefined)).toBe('local');
-    expect(syncStateForProject(makeProject(), null)).toBe('local');
+    expect(syncStateForProject(makeProject(), undefined, false)).toBe('local');
+    expect(syncStateForProject(makeProject(), null, false)).toBe('local');
   });
 
   it('prioritises a busy label above everything else', () => {
     const project = makeProject({
       sync: makeSync({ syncedAt: 5, lastError: 'boom', replacedRemoteAt: 9 }),
     });
-    expect(syncStateForProject(project, 'Backing up 2 of 5…')).toBe('syncing');
+    expect(syncStateForProject(project, 'Backing up 2 of 5…', true)).toBe('syncing');
   });
 
   it('reports error above conflict and synced', () => {
     const project = makeProject({
       sync: makeSync({ syncedAt: 5, lastError: 'boom', replacedRemoteAt: 9 }),
     });
-    expect(syncStateForProject(project, undefined)).toBe('error');
+    expect(syncStateForProject(project, undefined, true)).toBe('error');
   });
 
   it('reports conflict above synced', () => {
     const project = makeProject({ sync: makeSync({ syncedAt: 5, replacedRemoteAt: 9 }) });
-    expect(syncStateForProject(project, undefined)).toBe('conflict');
+    expect(syncStateForProject(project, undefined, true)).toBe('conflict');
   });
 
   it('reports synced when enabled and pushed at least once', () => {
-    expect(syncStateForProject(makeProject({ sync: makeSync({ syncedAt: 5 }) }), undefined)).toBe('synced');
+    expect(syncStateForProject(makeProject({ sync: makeSync({ syncedAt: 5 }) }), undefined, true)).toBe('synced');
   });
 
   it('falls back to local when enabled but never pushed', () => {
-    expect(syncStateForProject(makeProject({ sync: makeSync({ syncedAt: null }) }), undefined)).toBe('local');
+    expect(syncStateForProject(makeProject({ sync: makeSync({ syncedAt: null }) }), undefined, true)).toBe('local');
   });
 });
 

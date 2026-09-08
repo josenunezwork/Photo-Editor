@@ -1073,7 +1073,9 @@ export async function materializeRemotePendingProjectDocument(
   projectId: string,
   documentId: string,
   saved: { tileDocumentId: string; estimatedBytes: number; fidelity?: SnapshotFidelity },
+  expectedIncarnation?: string,
 ): Promise<ProjectMutationResult> {
+  let incarnationMoved = false;
   return mutateProjectTileReferences(projectId, (project) => {
     const ref = project.documents.find((document) => document.id === documentId);
     if (!ref || ref.source.kind !== 'placeholder' || ref.source.reason !== 'remote-pending') return null;
@@ -1091,7 +1093,13 @@ export async function materializeRemotePendingProjectDocument(
           }
         : document),
     };
-  }, 'project-replace');
+  }, 'project-replace', Date.now(), undefined, expectedIncarnation === undefined ? undefined : {
+    expectedIncarnation,
+    refused: () => { incarnationMoved = true; },
+  }).then((result) => {
+    if (incarnationMoved && result.status === 'no-op') return result;
+    return result;
+  });
 }
 
 /** Archives the fresh durable head, installs a provisioned head, and journals eviction. */

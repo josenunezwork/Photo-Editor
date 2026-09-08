@@ -23,6 +23,11 @@ import type {
   LibraryProject,
   LibraryProjectSyncMeta,
 } from '@/lib/library/types';
+import type {
+  ProjectSyncAuthorityStateV1,
+  ProjectSyncFenceV1,
+  ProjectSyncMutationResultV1,
+} from '@/lib/library/libraryDb';
 import type { Document } from '@/model/Document';
 import type { RemoteProjectSummary } from '@/state/libraryStore';
 
@@ -116,6 +121,9 @@ function makeRow(overrides: Partial<RemoteProjectRow> = {}): RemoteProjectRow {
 // ---------------------------------------------------------------------------
 
 function createFakeStore(projects: LibraryProject[] = []) {
+  const accountId = '11111111-1111-4111-8111-111111111111';
+  const incarnation = '22222222-2222-4222-8222-222222222222';
+  const epoch = '33333333-3333-4333-8333-333333333333';
   const state = {
     projects: [...projects],
     remoteProjects: [] as RemoteProjectSummary[],
@@ -123,13 +131,122 @@ function createFakeStore(projects: LibraryProject[] = []) {
     busyLog: [] as Array<[string, string | null]>,
     applied: [] as LibraryProject[],
     metaUpdates: [] as Array<[string, LibraryProjectSyncMeta | undefined]>,
+    authorityLog: [] as Array<[string, boolean]>,
+  };
+  const fenceFor = (project: LibraryProject): ProjectSyncFenceV1 => ({
+    projectId: project.id,
+    projectIncarnation: incarnation,
+    boundUserId: accountId,
+    consentEpoch: epoch,
+    projectUpdatedAt: project.updatedAt,
+    expectedSync: project.sync,
+  });
+  const authorityFor = (projectId: string): ProjectSyncAuthorityStateV1 => {
+    const project = state.projects.find((candidate) => candidate.id === projectId);
+    if (!project) return { status: 'missing' };
+    return project.sync?.enabled
+      ? { status: 'enabled', project, fence: fenceFor(project) }
+      : { status: 'local-only', project, reason: 'missing-consent' };
+  };
+  const applySync = (
+    fence: ProjectSyncFenceV1,
+    sync: LibraryProjectSyncMeta,
+    enabled: boolean,
+  ): ProjectSyncMutationResultV1 => {
+    const project = state.projects.find((candidate) => candidate.id === fence.projectId);
+    if (!project) return { status: 'missing' };
+    if (project.updatedAt !== fence.projectUpdatedAt
+      || JSON.stringify(project.sync) !== JSON.stringify(fence.expectedSync)) {
+      return { status: 'conflict', project, reason: 'project-changed' };
+    }
+    const next = { ...project, sync };
+    state.metaUpdates.push([project.id, sync]);
+    state.projects = state.projects.map((candidate) => candidate.id === project.id ? next : candidate);
+    return {
+      status: 'changed',
+      project: next,
+      authority: {
+        id: ['project-sync-consent-v1', project.id],
+        version: 'project-sync-consent-v1',
+        projectIncarnation: incarnation,
+        boundUserId: accountId,
+        consentEpoch: epoch,
+        enabled,
+      },
+    };
   };
   const store: SyncEngineStore = {
     getProjects: () => state.projects,
     getRemoteProjects: () => state.remoteProjects,
-    applyRemoteProjectMetadata: async (project) => {
+    readAuthority: async (projectId) => authorityFor(projectId),
+    beginConsent: async (projectId) => {
+      const project = state.projects.find((candidate) => candidate.id === projectId);
+      if (!project) return { status: 'missing' };
+      const sync = enabledSync({ syncedAt: null, remoteRev: null });
+      const next = { ...project, sync };
+      state.projects = state.projects.map((candidate) => candidate.id === projectId ? next : candidate);
+      return {
+        status: 'changed',
+        project: next,
+        authority: {
+          id: ['project-sync-consent-v1', projectId],
+          version: 'project-sync-consent-v1',
+          projectIncarnation: incarnation,
+          boundUserId: accountId,
+          consentEpoch: epoch,
+          enabled: true,
+        },
+      };
+    },
+    disableConsent: async (fence, sync) => applySync(fence, sync, false),
+    commitSyncMeta: async (fence, sync) => applySync(fence, sync, true),
+    adoptRemote: async (fence, buildNext) => {
+      const project = state.projects.find((candidate) => candidate.id === fence.projectId);
+      if (!project) return { status: 'missing' };
+      if (project.updatedAt !== fence.projectUpdatedAt) {
+        return { status: 'conflict', project, reason: 'project-changed' };
+      }
+      const next = buildNext(project);
+      state.applied.push(next);
+      state.projects = [...state.projects.filter((candidate) => candidate.id !== next.id), next];
+      return {
+        status: 'changed',
+        project: next,
+        authority: {
+          id: ['project-sync-consent-v1', project.id],
+          version: 'project-sync-consent-v1',
+          projectIncarnation: incarnation,
+          boundUserId: accountId,
+          consentEpoch: epoch,
+          enabled: true,
+        },
+      };
+    },
+    installRemoteLocalOnly: async (project) => {
+      const existing = state.projects.find((candidate) => candidate.id === project.id);
+      if (existing) return { status: 'conflict', project: existing, reason: 'project-changed' };
       state.applied.push(project);
-      state.projects = [...state.projects.filter((p) => p.id !== project.id), project];
+      state.projects.push(project);
+      return { status: 'changed', project, authority: null };
+    },
+    readProjectIncarnation: async (projectId) => (
+      state.projects.some((candidate) => candidate.id === projectId) ? incarnation : null
+    ),
+    deleteLocalProject: async (projectId) => {
+      state.projects = state.projects.filter((candidate) => candidate.id !== projectId);
+    },
+    publishAuthority: (authority) => {
+      if (authority.status !== 'missing') {
+        state.authorityLog.push([authority.project.id, authority.status === 'enabled']);
+      }
+    },
+    publishMutation: (result) => {
+      if (result.status !== 'missing') {
+        state.projects = [...state.projects.filter((candidate) => candidate.id !== result.project.id), result.project];
+        if (result.status !== 'conflict') {
+          state.authorityLog.push([result.project.id, result.authority?.enabled === true]);
+        }
+      }
     },
     materializeRemotePendingDocument: async (projectId, documentId, saved) => {
       const project = state.projects.find((candidate) => candidate.id === projectId);
@@ -153,12 +270,6 @@ function createFakeStore(projects: LibraryProject[] = []) {
       state.applied.push(next);
       state.projects = [...state.projects.filter((candidate) => candidate.id !== projectId), next];
       return { status: 'changed', project: next };
-    },
-    updateProjectSyncMeta: async (id, sync) => {
-      state.metaUpdates.push([id, sync]);
-      state.projects = state.projects.map((p) => (
-        p.id === id ? { ...p, sync } : p
-      ));
     },
     setRemoteProjects: (list) => {
       state.remoteProjects = list;
@@ -290,6 +401,7 @@ function createHarness(overrides: HarnessOverrides = {}) {
   });
   const codec = createFakeCodec({ oversizedTileIds: overrides.oversizedTileIds });
   const engine = createSyncEngine({
+    accountId: '11111111-1111-4111-8111-111111111111',
     api,
     store,
     codec,
@@ -456,6 +568,77 @@ describe('createSyncEngine — backupNow', () => {
     expect(calls.upsert).toHaveLength(1);
   });
 
+  it('replays an edit that lands while the remote fetch is pending', async () => {
+    const local = makeProject({
+      id: 'p1',
+      name: 'Before',
+      sync: enabledSync({ remoteRev: null }),
+    });
+    const controlled = createFakeApi();
+    let releaseFetch: ((row: RemoteProjectRow | null) => void) | undefined;
+    const firstFetch = new Promise<RemoteProjectRow | null>((resolve) => { releaseFetch = resolve; });
+    controlled.api.fetchRemote = vi.fn()
+      .mockImplementationOnce(async () => firstFetch)
+      .mockImplementation(async () => null);
+    const fakeStore = createFakeStore([local]);
+    const engine = createSyncEngine({
+      accountId: '11111111-1111-4111-8111-111111111111',
+      api: controlled.api,
+      store: fakeStore.store,
+      codec: createFakeCodec(),
+      snapshots: createFakeSnapshots().snapshots,
+      now: () => NOW,
+    });
+
+    const pending = engine.backupNow('p1');
+    await Promise.resolve();
+    fakeStore.state.projects = [{
+      ...local,
+      name: 'After',
+      updatedAt: local.updatedAt + 1,
+    }];
+    releaseFetch!(null);
+    await pending;
+
+    expect(controlled.api.fetchRemote).toHaveBeenCalledTimes(2);
+    expect(controlled.calls.upsert).toHaveLength(1);
+    expect(controlled.calls.upsert[0]?.name).toBe('After');
+  });
+
+  it('starts no later request after synchronous auth invalidation', async () => {
+    const local = makeProject({
+      id: 'p1',
+      sync: enabledSync({ remoteRev: null }),
+      documents: [snapshotRef('d1')],
+    });
+    const controlled = createFakeApi();
+    let releaseFetch: ((row: RemoteProjectRow | null) => void) | undefined;
+    controlled.api.fetchRemote = vi.fn(async () => new Promise<RemoteProjectRow | null>((resolve) => {
+      releaseFetch = resolve;
+    }));
+    const fakeStore = createFakeStore([local]);
+    const engine = createSyncEngine({
+      accountId: '11111111-1111-4111-8111-111111111111',
+      api: controlled.api,
+      store: fakeStore.store,
+      codec: createFakeCodec(),
+      snapshots: createFakeSnapshots().snapshots,
+      now: () => NOW,
+    });
+
+    const pending = engine.backupNow('p1');
+    await vi.waitFor(() => expect(controlled.api.fetchRemote).toHaveBeenCalledTimes(1));
+    engine.invalidateForAuthChange();
+    releaseFetch!(null);
+    await pending;
+    await engine.backupNow('p1');
+
+    expect(controlled.api.fetchRemote).toHaveBeenCalledTimes(1);
+    expect(controlled.calls.upload).toEqual([]);
+    expect(controlled.calls.upsert).toEqual([]);
+    expect(fakeStore.state.syncBusy).toEqual({});
+  });
+
   it('records lastError without throwing when a push fails', async () => {
     const local = makeProject({ id: 'p1', sync: enabledSync({ remoteRev: null }), documents: [snapshotRef('d1')] });
     const { engine, state, api } = createHarness({ projects: [local], rows: [] });
@@ -529,13 +712,20 @@ describe('createSyncEngine — document reconcile', () => {
 // ---------------------------------------------------------------------------
 
 describe('createSyncEngine — enable/disable', () => {
-  it('enableBackup flips the meta on then pushes', async () => {
+  it('enableBackup creates authority before pushing and publishes the durable success', async () => {
     const local = makeProject({ id: 'p1', documents: [snapshotRef('d1')] });
     const { engine, state, calls } = createHarness({ projects: [local], rows: [] });
 
     await engine.enableBackup('p1');
 
-    expect(state.metaUpdates[0]).toEqual(['p1', { enabled: true, syncedAt: null, remoteRev: null, lastError: null, replacedRemoteAt: null }]);
+    expect(state.authorityLog).toContainEqual(['p1', true]);
+    expect(last(state.metaUpdates)).toEqual(['p1', {
+      enabled: true,
+      syncedAt: NOW,
+      remoteRev: 1,
+      lastError: null,
+      replacedRemoteAt: null,
+    }]);
     expect(calls.upsert).toHaveLength(1);
   });
 
@@ -588,7 +778,8 @@ describe('createSyncEngine — download', () => {
     expect(project.documents[0].source).toEqual({ kind: 'snapshot', tileDocumentId: 'saved-tile-1' });
     expect(project.documents[0].storageBytes).toBe(4_096);
     expect(project.documents[1].source).toEqual({ kind: 'placeholder', reason: 'remote-handle' });
-    expect(project.sync).toEqual({ enabled: true, syncedAt: NOW, remoteRev: 3, lastError: null, replacedRemoteAt: null });
+    expect(project.sync).toBeUndefined();
+    expect(state.authorityLog).toContainEqual(['remote-1', false]);
     // Dropped from the "In cloud" cache once it has a local mirror.
     expect(state.remoteProjects).toEqual([]);
   });
@@ -659,6 +850,7 @@ describe('createSyncEngine — download', () => {
     const fakeStore = createFakeStore([local]);
     const fakeSnapshots = createFakeSnapshots();
     const controlledEngine = createSyncEngine({
+      accountId: '11111111-1111-4111-8111-111111111111',
       api: controlled.api,
       store: fakeStore.store,
       codec: createFakeCodec(),

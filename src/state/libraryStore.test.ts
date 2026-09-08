@@ -1222,6 +1222,20 @@ describe('useLibraryStore', () => {
     expect('p-1' in useLibraryStore.getState().syncBusy).toBe(false);
   });
 
+  it('keeps the Cloud backup authority projection bound to one account', () => {
+    useLibraryStore.getState().setSyncAuthorityProjection('account-a', ['p-1']);
+    expect(useLibraryStore.getState().syncAuthorityAccountId).toBe('account-a');
+    expect(useLibraryStore.getState().syncAuthorityByProjectId).toEqual({ 'p-1': true });
+
+    useLibraryStore.getState().setProjectSyncAuthority('account-b', 'p-2', true);
+    expect(useLibraryStore.getState().syncAuthorityAccountId).toBe('account-b');
+    expect(useLibraryStore.getState().syncAuthorityByProjectId).toEqual({ 'p-2': true });
+
+    useLibraryStore.getState().clearSyncAuthorityProjection();
+    expect(useLibraryStore.getState().syncAuthorityAccountId).toBeNull();
+    expect(useLibraryStore.getState().syncAuthorityByProjectId).toEqual({});
+  });
+
   it('registers and reads the project sync backend, defaulting to null', () => {
     expect(getProjectSyncBackend()).toBeNull();
 
@@ -1233,6 +1247,8 @@ describe('useLibraryStore', () => {
       downloadRemoteProject: vi.fn(async () => {}),
       downloadRemoteDocument: vi.fn(async () => {}),
       deleteRemoteProject: vi.fn(async () => {}),
+      deleteLocalAndCloudProject: vi.fn(async () => {}),
+      invalidateForAuthChange: vi.fn(),
     };
 
     registerProjectSyncBackend(backend);

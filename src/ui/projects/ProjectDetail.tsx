@@ -440,6 +440,10 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
   }, [project.id, project.documents]);
 
   const canAddCurrent = Boolean(actions && activeDocument) && !working;
+  const accountBoundBackup = useLibraryStore((state) => (
+    state.syncAuthorityAccountId === hosted.userId
+    && state.syncAuthorityByProjectId[project.id] === true
+  ));
 
   const commitTitle = () => {
     const next = titleDraft.trim();
@@ -458,7 +462,7 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
   const showCloudDeleteOption = Boolean(
     hosted.enabled &&
       hosted.grant &&
-      (project.sync?.enabled || typeof project.sync?.syncedAt === 'number'),
+      accountBoundBackup,
   );
 
   const openDeleteDialog = () => {
@@ -475,10 +479,13 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
     try {
       // Remote deletion still precedes local deletion when explicitly selected.
       if (showCloudDeleteOption && alsoDeleteCloud) {
-        await getProjectSyncBackend()?.deleteRemoteProject(project.id);
+        const backend = getProjectSyncBackend();
+        if (!backend) throw new Error('Cloud backup is unavailable.');
+        await backend.deleteLocalAndCloudProject(project.id);
+      } else {
+        // A committed local deletion resolves even when its cleanup remains pending.
+        await deleteProject(project.id);
       }
-      // A committed local deletion resolves even when its cleanup remains pending.
-      await deleteProject(project.id);
       setDeleteOpen(false);
       onBack();
     } catch (error) {

@@ -32,6 +32,8 @@ import {
 } from '@/lib/hosted/api';
 import { hostedAccessConfig } from '@/lib/hosted/config';
 import { eraseLocalWorkspaceData } from '@/lib/hosted/localPrivacy';
+import { clearProjectSyncConsentsV1 } from '@/lib/library/libraryDb';
+import { getProjectSyncBackend } from '@/state/libraryStore';
 import {
   billingReturnNotice,
   denialMessage,
@@ -493,6 +495,7 @@ export default function HostedAccessGateImpl({ children }: { children: ReactNode
     leaseRef.current = null;
     // Invalidate the session generation before waiting for the best-effort
     // release so delayed claims, heartbeats, and redirects cannot win the race.
+    getProjectSyncBackend()?.invalidateForAuthChange();
     commitSession(null);
     if (eraseLocalData) {
       setWorkspaceActivated(false);
@@ -580,11 +583,16 @@ export default function HostedAccessGateImpl({ children }: { children: ReactNode
         { signal: operation.controller.signal, timeoutMs: 30_000 },
       );
       if (!result.deleted || !sessionIdentityMatches(currentIdentity(), expected)) return false;
+      getProjectSyncBackend()?.invalidateForAuthChange();
+      const syncCleanupComplete = await clearProjectSyncConsentsV1(expected.userId)
+        .then((cleanup) => cleanup.complete, () => false);
       commitSession(null);
       try {
         await clearLocalAuthSession(client);
       } finally {
-        setBillingNoticeText('Hosted account deleted. Saved Library projects stay in this browser; erasing the local workspace clears session data but keeps them, so delete them from the Library if you want them gone.');
+        setBillingNoticeText(syncCleanupComplete
+          ? 'Hosted account deleted. Saved Library projects stay in this browser; erasing the local workspace clears session data but keeps them, so delete them from the Library if you want them gone.'
+          : 'Hosted account deleted, but this browser could not clear every Cloud backup setting. Close other GIMPshop tabs and retry local workspace erase before sharing the device.');
       }
       return true;
     } catch (error) {
