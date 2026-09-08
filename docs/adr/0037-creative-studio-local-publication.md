@@ -100,7 +100,7 @@ It:
 
 The zero-await property is enforced across the whole **transitive callee
 closure**, not just the tail function's own text. `captureBaseline`,
-`rollbackPublication`, the two `exactDataWitnessMatches`, `tabStateMatches`, the
+`rollbackPublication`, the canonical `exactDataWitnessMatches`, `tabStateMatches`, the
 seal/complete pair, `requireCreativeStudioPublicationRecovery` and the tab/byte
 estimators are all reached by a static call-graph walk in
 `creativeStudioCanvasPublication.test.ts`, which fails closed on any callee it

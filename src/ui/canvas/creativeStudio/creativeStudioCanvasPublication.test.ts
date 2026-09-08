@@ -661,15 +661,16 @@ describe('Creative Studio Canvas publication', () => {
    * `Map`/`Object`/`Array` builtins) are outside its reach. The two that carry
    * real work — the compositor and the editor store — are covered by the
    * declared-member check.
-   */
+  */
   it('keeps the whole first-mutation callee closure synchronous, and out of automation authority surfaces', async () => {
+    const inspectClosure = async (sourceOverrides: ReadonlyMap<string, string> = new Map()) => {
     const ts = (await import('typescript')).default;
     const src = resolve(import.meta.dirname, '../../..');
     const parsed = new Map<string, TS.SourceFile>();
     const parse = (file: string) => {
       const cached = parsed.get(file);
       if (cached) return cached;
-      const created = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.ESNext, true);
+      const created = ts.createSourceFile(file, sourceOverrides.get(file) ?? readFileSync(file, 'utf8'), ts.ScriptTarget.ESNext, true);
       parsed.set(file, created);
       return created;
     };
@@ -726,6 +727,7 @@ describe('Creative Studio Canvas publication', () => {
     };
 
     const visited = new Set<string>();
+    const edges = new Set<string>();
     const unresolved: string[] = [];
     const asynchronous: string[] = [];
     const scan = (file: string, name: string): void => {
@@ -738,7 +740,10 @@ describe('Creative Studio Canvas publication', () => {
       if (!fn) {
         const binding = bindings.get(name);
         visited.delete(key);
-        if (binding?.target) scan(binding.target, binding.exported);
+        if (binding?.target) {
+          edges.add(`${key}->${binding.target.replace(src, 'src')}#${binding.exported}`);
+          scan(binding.target, binding.exported);
+        }
         else unresolved.push(key);
         return;
       }
@@ -747,10 +752,16 @@ describe('Creative Studio Canvas publication', () => {
       const visit = (node: TS.Node): void => {
         if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)) {
           const callee = node.expression.text;
-          if (local.has(callee)) scan(file, callee);
+          if (local.has(callee)) {
+            edges.add(`${key}->${file.replace(src, 'src')}#${callee}`);
+            scan(file, callee);
+          }
           else {
             const binding = bindings.get(callee);
-            if (binding?.target) scan(binding.target, binding.exported);
+            if (binding?.target) {
+              edges.add(`${key}->${binding.target.replace(src, 'src')}#${binding.exported}`);
+              scan(binding.target, binding.exported);
+            }
             else if (binding) unresolved.push(`${callee} <- ${binding.spec}`);
             else unresolved.push(`identifier ${callee} in ${file.replace(src, 'src')}`);
           }
@@ -761,23 +772,27 @@ describe('Creative Studio Canvas publication', () => {
     };
     scan(resolve(import.meta.dirname, 'creativeStudioCanvasPublication.ts'), 'commitCreativeStudioPublicationSync');
 
-    // Fail closed: an unresolvable callee is an unproven callee.
-    expect(unresolved).toEqual([]);
-    expect(asynchronous).toEqual([]);
-    // The closure must actually be a closure, not a one-function scan that
-    // silently stopped resolving.
-    expect(visited.size).toBeGreaterThan(35);
-    for (const required of [
+    const publication = resolve(import.meta.dirname, 'creativeStudioCanvasPublication.ts');
+    const canonical = resolve(import.meta.dirname, 'creativeStudioCanvasExactWitness.ts');
+    const publicationText = parse(publication).getFullText();
+    const required = [
       'src/ui/canvas/creativeStudio/creativeStudioCanvasPublication.ts#captureBaseline',
       'src/ui/canvas/creativeStudio/creativeStudioCanvasPublication.ts#rollbackPublication',
-      'src/ui/canvas/creativeStudio/creativeStudioCanvasPublication.ts#exactDataWitnessMatches',
       'src/ui/canvas/creativeStudio/creativeStudioCanvasPublication.ts#tabStateMatches',
       'src/ui/canvas/creativeStudio/creativeStudioCanvasExactWitness.ts#exactDataWitnessMatches',
       'src/ui/canvas/creativeStudio/creativeStudioCanvasArtifactHost.ts#sealCreativeStudioCanvasPublicationV1',
       'src/ui/canvas/creativeStudio/creativeStudioCanvasArtifactHost.ts#completeCreativeStudioCanvasPublicationV1',
       'src/lib/automation/studio/creativeStudioLayout.ts#requireCreativeStudioPublicationRecovery',
       'src/state/editorStore.ts#editorDocumentSessionsEqual',
-    ]) expect(visited).toContain(required);
+    ];
+    const requiredEdges = [
+      'src/ui/canvas/creativeStudio/creativeStudioCanvasPublication.ts#captureBaseline->src/ui/canvas/creativeStudio/creativeStudioCanvasExactWitness.ts#captureExactDataWitness',
+      'src/ui/canvas/creativeStudio/creativeStudioCanvasPublication.ts#captureBaseline->src/ui/canvas/creativeStudio/creativeStudioCanvasExactWitness.ts#createExactDataWitnessBudget',
+      'src/ui/canvas/creativeStudio/creativeStudioCanvasPublication.ts#captureBaseline->src/ui/canvas/creativeStudio/creativeStudioCanvasExactWitness.ts#exactDataWitnessMatches',
+      'src/ui/canvas/creativeStudio/creativeStudioCanvasPublication.ts#rollbackPublication->src/ui/canvas/creativeStudio/creativeStudioCanvasExactWitness.ts#exactDataWitnessMatches',
+      'src/ui/canvas/creativeStudio/creativeStudioCanvasPublication.ts#commitCreativeStudioPublicationSync->src/ui/canvas/creativeStudio/creativeStudioCanvasExactWitness.ts#captureExactDataWitness',
+      'src/ui/canvas/creativeStudio/creativeStudioCanvasPublication.ts#commitCreativeStudioPublicationSync->src/ui/canvas/creativeStudio/creativeStudioCanvasExactWitness.ts#exactDataWitnessMatches',
+    ];
 
     // The injected boundaries the closure cannot follow: their declared member
     // types must stay synchronous, or `installLayerPixelsChecked` could return a
@@ -804,21 +819,58 @@ describe('Creative Studio Canvas publication', () => {
     const environment = readFileSync(resolve(src, 'ui/canvas/creativeStudio/creativeStudioCanvasArtifactHost.ts'), 'utf8');
     const picked = /readonly compositor:\s*Pick<Compositor,\s*([^>]+)>/u.exec(environment)?.[1];
     const compositorMembers = [...(picked ?? '').matchAll(/'([A-Za-z]+)'/gu)].map((match) => match[1]!);
-    expect(compositorMembers.length).toBeGreaterThan(8);
-    expect(compositorMembers).toContain('installLayerPixelsChecked');
-    for (const member of compositorMembers) expect([member, memberSuspends('engine/Compositor.ts', 'Compositor', member)]).toEqual([member, false]);
-    for (const member of [
+    const memberFailures = compositorMembers.filter((member) => memberSuspends('engine/Compositor.ts', 'Compositor', member));
+    const editorMembers = [
       'acquireDocumentTransition', 'releaseDocumentTransition', 'quarantineStudioPublicationTransition',
       'captureDocumentSession', 'restoreDocumentSession', 'setDocument',
-    ]) expect([member, memberSuspends('state/editorStore.ts', 'EditorState', member)]).toEqual([member, false]);
-    expect(memberSuspends('ui/canvas/creativeStudio/creativeStudioCanvasArtifactHost.ts', 'CreativeStudioCanvasArtifactDependenciesV1', 'readEnvironment')).toBe(false);
+    ];
+    const editorFailures = editorMembers.filter((member) => memberSuspends('state/editorStore.ts', 'EditorState', member));
+    const authorityLeaks: string[] = [];
 
     for (const relative of [
       '../../../lib/automation/agent/canvasPort.ts',
       '../../../lib/automation/recipe/commandManifest.ts',
-    ]) {
-      expect(readFileSync(resolve(import.meta.dirname, relative), 'utf8')).not.toContain('publishCreativeStudioSelection');
-    }
+    ]) if (readFileSync(resolve(import.meta.dirname, relative), 'utf8').includes('publishCreativeStudioSelection')) authorityLeaks.push(relative);
+    return {
+      asynchronous, authorityLeaks, canonical, compositorMembers, editorFailures, edges,
+      memberFailures, publicationText, required, requiredEdges, unresolved,
+      readEnvironmentSuspends: memberSuspends('ui/canvas/creativeStudio/creativeStudioCanvasArtifactHost.ts', 'CreativeStudioCanvasArtifactDependenciesV1', 'readEnvironment'),
+      visited,
+    };
+    };
+
+    const baseline = await inspectClosure();
+    expect(baseline.unresolved).toEqual([]);
+    expect(baseline.asynchronous).toEqual([]);
+    expect([...baseline.visited]).toEqual(expect.arrayContaining(baseline.required));
+    expect([...baseline.edges]).toEqual(expect.arrayContaining(baseline.requiredEdges));
+    expect(baseline.compositorMembers.length).toBeGreaterThan(8);
+    expect(baseline.compositorMembers).toContain('installLayerPixelsChecked');
+    expect(baseline.memberFailures).toEqual([]);
+    expect(baseline.editorFailures).toEqual([]);
+    expect(baseline.readEnvironmentSuspends).toBe(false);
+    expect(baseline.authorityLeaks).toEqual([]);
+    expect(baseline.publicationText).toMatch(/import\s*\{[\s\S]*captureExactDataWitness[\s\S]*createExactDataWitnessBudget[\s\S]*exactDataWitnessMatches[\s\S]*\}\s*from '\.\/creativeStudioCanvasExactWitness';/u);
+    expect(baseline.publicationText).not.toMatch(/(?:^|\n)(?:function|interface|type)\s+(?:captureExactDataWitness|exactDataWitnessMatches|WitnessValue|WitnessProperty|WitnessNode|isPlainPublicationData|ExactDataWitness(?:Budget)?)/u);
+    expect(baseline.publicationText).not.toMatch(/MAX_PUBLICATION_WITNESS_(?:NODES|BYTES)/u);
+    expect(baseline.publicationText).toMatch(/captureExactDataWitness\(editorSession, new Set\(\[editorSession\.selectedLayerIds\]\), aggregateWitnessBudget\)/u);
+    expect(baseline.publicationText).toMatch(/captureExactDataWitness\(tab\.session, new Set\(\), aggregateWitnessBudget\)/u);
+    expect(baseline.publicationText).toMatch(/captureExactDataWitness\(claimed\.document\)/u);
+    expect(baseline.publicationText).toMatch(/captureExactDataWitness\(publishedSession\)/u);
+
+    const canonicalSource = readFileSync(baseline.canonical, 'utf8');
+    const canonicalNeedle = 'export function exactDataWitnessMatches';
+    expect(canonicalSource.split(canonicalNeedle)).toHaveLength(2);
+    const canonicalMutation = new Map([[baseline.canonical, canonicalSource.replace(canonicalNeedle, 'export async function exactDataWitnessMatches')]]);
+    const canonicalResult = await inspectClosure(canonicalMutation);
+    expect(canonicalResult.asynchronous).toContain('async src/ui/canvas/creativeStudio/creativeStudioCanvasExactWitness.ts#exactDataWitnessMatches');
+
+    const publicationSource = readFileSync(resolve(import.meta.dirname, 'creativeStudioCanvasPublication.ts'), 'utf8');
+    const restoreMapNeedle = 'function restoreMap<K, V>';
+    expect(publicationSource.split(restoreMapNeedle)).toHaveLength(2);
+    const restoreMapMutation = new Map([[resolve(import.meta.dirname, 'creativeStudioCanvasPublication.ts'), publicationSource.replace(restoreMapNeedle, 'async function restoreMap<K, V>')]]);
+    const restoreMapResult = await inspectClosure(restoreMapMutation);
+    expect(restoreMapResult.asynchronous).toContain('async src/ui/canvas/creativeStudio/creativeStudioCanvasPublication.ts#restoreMap');
   });
 
   it('accepts a tab subscriber throw only when the exact final state was already published', async () => {
