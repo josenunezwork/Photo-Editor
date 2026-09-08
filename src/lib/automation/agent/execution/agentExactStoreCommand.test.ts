@@ -172,6 +172,54 @@ describe('exact agent document command', () => {
     } finally { useEditorStore.setState({ commitDocumentChange: original }); }
   });
 
+  it('requires and forwards token-bound resource replay recovery to its one resource publication', async () => {
+    const document = fixture();
+    useEditorStore.getState().setDocument(document);
+    const compensateRedo = () => undefined;
+    const compensateUndo = () => undefined;
+    const resourceReplayRecovery = { compensateRedo, compensateUndo } as const;
+    const resourceRedo = () => undefined;
+    const resourceUndo = () => undefined;
+    await expect(executeExactAgentDocumentCommand({
+      expectedDocument: document,
+      label: 'Agent Resource Rename',
+      gate: gate(),
+      resourceRedo,
+      resourceUndo,
+      resourceReplayRecovery,
+      build: (current) => ({ ok: true, after: rename(current), receipt: {} }),
+    })).resolves.toEqual({ code: 'plan-rejected' });
+
+    const token = useEditorStore.getState().acquireDocumentIsolation(document.id);
+    const original = useEditorStore.getState().commitCompletedDocumentResourceCommand;
+    let received: unknown = null;
+    useEditorStore.setState({
+      commitCompletedDocumentResourceCommand: (label, before, after, redo, undo, backupIds, memoryBytes, options) => {
+        received = options?.resourceReplayRecovery;
+        return original(label, before, after, redo, undo, backupIds, memoryBytes, options);
+      },
+    });
+    try {
+      await expect(executeExactAgentDocumentCommand({
+        expectedDocument: document,
+        label: 'Agent Resource Rename',
+        gate: gate(),
+        isolationToken: token,
+        resourceRedo,
+        resourceUndo,
+        resourceReplayRecovery,
+        build: (current) => ({ ok: true, after: rename(current), receipt: {} }),
+      })).resolves.toEqual({ code: 'committed', receipt: {} });
+      expect(received).toBe(resourceReplayRecovery);
+      const published = useEditorStore.getState().document;
+      useEditorStore.getState().releaseDocumentIsolation(token, () => (
+        useEditorStore.getState().document === published
+      ));
+    } finally {
+      useEditorStore.setState({ commitCompletedDocumentResourceCommand: original });
+    }
+  });
+
   it('uses explicit already-exclusive authority without a nested gate acquisition', async () => {
     const document = fixture(); useEditorStore.getState().setDocument(document);
     let entries = 0;

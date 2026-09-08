@@ -1,5 +1,9 @@
 import type { Document } from '@/model/Document';
-import { useEditorStore, type DocumentIsolationToken } from '@/state/editorStore';
+import {
+  useEditorStore,
+  type CompletedDocumentResourceReplayRecovery,
+  type DocumentIsolationToken,
+} from '@/state/editorStore';
 import { bindHistoryRecipeMintWitnessPlanV1, type HistoryRecipeMintWitnessV1 } from '@/lib/automation/recipe/historyRecipeMintWitness';
 import { binaryViewKind, isCanonicalAgentDocumentAfter } from './agentCanonicalDocumentAfter';
 import { EXACT_AGENT_DOCUMENT_FINGERPRINT_MAX_BYTES } from './agentExactDocumentFingerprintBudget';
@@ -50,6 +54,8 @@ export interface ExecuteExactAgentDocumentCommandOptions<TReceipt extends object
   /** Canonical renderer work paired with the same native document command. */
   readonly resourceRedo?: () => void;
   readonly resourceUndo?: () => void;
+  /** Checked direction-specific rollback for token-bound resource replay. */
+  readonly resourceReplayRecovery?: CompletedDocumentResourceReplayRecovery;
   /** CPU data retained only for this resource command's Undo/Redo lifetime. */
   readonly resourceMemoryBytes?: number;
   /** Releases retained data only; never dispose live document resources here. */
@@ -214,6 +220,7 @@ export async function executeExactAgentDocumentCommand<TReceipt extends object, 
   if (!active(options)) return result('cancelled');
   if (options.resourceMemoryBytes !== undefined && (!Number.isSafeInteger(options.resourceMemoryBytes) || options.resourceMemoryBytes < 0)) return result('plan-rejected');
   if ((options.resourceMemoryBytes !== undefined || options.resourceDisposeRetainedData !== undefined) && (!options.resourceRedo || !options.resourceUndo)) return result('plan-rejected');
+  if (options.resourceReplayRecovery && (!options.resourceRedo || !options.resourceUndo || !options.isolationToken)) return result('plan-rejected');
   let observed: Document | null;
   try { observed = useEditorStore.getState().document; } catch { return result('commit-failed'); }
   if (!observed) return result('document-missing');
@@ -270,10 +277,11 @@ async function executeExactAgentDocumentCommandWhileExclusive<TReceipt extends o
     if (finalState.document !== before || finalState.history !== historyBefore) return result('document-changed');
     if (fingerprint(before) !== beforeFingerprint || fingerprint(plan.after) !== afterFingerprint) return result('plan-rejected');
     try {
-      const mutationOptions = options.isolationToken || options.historyRecipeMintWitness || options.resourceDisposeRetainedData
+      const mutationOptions = options.isolationToken || options.historyRecipeMintWitness || options.resourceDisposeRetainedData || options.resourceReplayRecovery
         ? {
           ...(options.isolationToken ? { isolationToken: options.isolationToken } : {}),
           ...(options.resourceDisposeRetainedData ? { disposeRetainedSnapshots: options.resourceDisposeRetainedData } : {}),
+          ...(options.resourceReplayRecovery ? { resourceReplayRecovery: options.resourceReplayRecovery } : {}),
           ...(options.historyRecipeMintWitness ? {
             recipeMintWitness: options.historyRecipeMintWitness,
           } : {}),

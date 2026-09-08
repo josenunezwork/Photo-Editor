@@ -142,6 +142,7 @@ describe('completed document resource command replay publication proof', () => {
     useEditorStore.getState().setDocument(before);
     const token = useEditorStore.getState().acquireDocumentIsolation(before.id);
     const undo = vi.fn();
+    const compensateUndo = vi.fn();
     useEditorStore.getState().commitCompletedDocumentResourceCommand(
       'Resource edit',
       before,
@@ -150,7 +151,10 @@ describe('completed document resource command replay publication proof', () => {
       undo,
       undefined,
       undefined,
-      { isolationToken: token },
+      {
+        isolationToken: token,
+        resourceReplayRecovery: { compensateRedo: vi.fn(), compensateUndo },
+      },
     );
     const command = latestUndoCommand();
     const initiallyPublished = useEditorStore.getState().document;
@@ -167,6 +171,7 @@ describe('completed document resource command replay publication proof', () => {
       unsubscribe();
     }
     expect(undo).toHaveBeenCalledOnce();
+    expect(compensateUndo).not.toHaveBeenCalled();
     expect(useEditorStore.getState().document).toBe(before);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
     expect(useEditorStore.getState().history.redoStack).toEqual([command]);
@@ -353,6 +358,100 @@ describe('completed document resource command replay publication proof', () => {
     expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
     expect(useEditorStore.getState().history.redoStack).toHaveLength(0);
     expect(useEditorStore.getState().automationDocumentIsolationActive).toBe(false);
+  });
+
+  it('preserves established replay behavior for token-bound commands without recovery hooks', () => {
+    const before = source();
+    useEditorStore.getState().setDocument(before);
+    const publicationToken = useEditorStore.getState().acquireDocumentIsolation(before.id);
+    const undo = vi.fn(async () => undefined);
+    useEditorStore.getState().commitCompletedDocumentResourceCommand(
+      'Resource edit without recovery',
+      before,
+      { ...before, name: 'After' },
+      () => undefined,
+      undo,
+      undefined,
+      undefined,
+      { isolationToken: publicationToken },
+    );
+    const postimage = useEditorStore.getState().document;
+    useEditorStore.getState().releaseDocumentIsolation(publicationToken, () => (
+      useEditorStore.getState().document === postimage
+    ));
+
+    useEditorStore.getState().undo();
+    expect(undo).toHaveBeenCalledOnce();
+    expect(useEditorStore.getState().document).toBe(before);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    expect(useEditorStore.getState().history.redoStack).toHaveLength(1);
+    expect(useEditorStore.getState().automationIsolationQuarantine).toBeNull();
+  });
+
+  it('compensates failed Undo and Redo resource attempts while retaining the cursor for retry', () => {
+    const before = source();
+    useEditorStore.getState().setDocument(before);
+    const publicationToken = useEditorStore.getState().acquireDocumentIsolation(before.id);
+    let failUndo = true;
+    let failRedo = true;
+    const compensateRedo = vi.fn();
+    const compensateUndo = vi.fn();
+    let undoAttempts = 0;
+    let redoAttempts = 0;
+    useEditorStore.getState().commitCompletedDocumentResourceCommand(
+      'Recoverable resource edit',
+      before,
+      { ...before, name: 'After' },
+      () => {
+        redoAttempts += 1;
+        if (failRedo) throw new Error('redo resources failed');
+      },
+      () => {
+        undoAttempts += 1;
+        if (failUndo) throw new Error('undo resources failed');
+      },
+      undefined,
+      undefined,
+      {
+        isolationToken: publicationToken,
+        resourceReplayRecovery: { compensateRedo, compensateUndo },
+      },
+    );
+    const command = latestUndoCommand();
+    const postimage = useEditorStore.getState().document;
+    const historyAfterCommit = useEditorStore.getState().history;
+
+    expect(() => command.undo()).toThrow('only be replayed by History');
+    expect(undoAttempts).toBe(0);
+    useEditorStore.getState().releaseDocumentIsolation(publicationToken, () => (
+      useEditorStore.getState().document === postimage
+    ));
+
+    expect(() => useEditorStore.getState().undo()).toThrow('undo resources failed');
+    expect(undoAttempts).toBe(1);
+    expect(compensateUndo).toHaveBeenCalledOnce();
+    expect(compensateRedo).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().document).toBe(postimage);
+    expect(useEditorStore.getState().history).toBe(historyAfterCommit);
+
+    failUndo = false;
+    useEditorStore.getState().undo();
+    const historyAfterUndo = useEditorStore.getState().history;
+    expect(useEditorStore.getState().document).toBe(before);
+    expect(historyAfterUndo.redoStack).toEqual([command]);
+
+    expect(() => useEditorStore.getState().redo()).toThrow('redo resources failed');
+    expect(redoAttempts).toBe(1);
+    expect(compensateRedo).toHaveBeenCalledOnce();
+    expect(useEditorStore.getState().document).toBe(before);
+    expect(useEditorStore.getState().history).toBe(historyAfterUndo);
+
+    failRedo = false;
+    useEditorStore.getState().redo();
+    expect(redoAttempts).toBe(2);
+    expect(useEditorStore.getState().document?.name).toBe('After');
+    expect(useEditorStore.getState().history.undoStack).toEqual([command]);
+    expect(useEditorStore.getState().history.redoStack).toHaveLength(0);
   });
 
   it('retains the model and History cursor when a replay callback leaves strict isolation active', () => {

@@ -564,6 +564,19 @@ export interface CompletedDocumentResourceCommandOptions extends DocumentMutatio
   readonly onRetire?: () => void;
   /** Exact layer selection published with the completed document and restored by Redo. */
   readonly selectedLayerIdsAfter?: readonly string[];
+  /**
+   * Checked resource restoration used only when token-bound History replay
+   * fails before its target model is published. Each callback must restore and
+   * verify the resource predecessor for the named direction before returning.
+   */
+  readonly resourceReplayRecovery?: CompletedDocumentResourceReplayRecovery;
+}
+
+export interface CompletedDocumentResourceReplayRecovery {
+  /** Restore the exact pre-Redo resources after a failed Redo attempt. */
+  readonly compensateRedo: () => void;
+  /** Restore the exact pre-Undo resources after a failed Undo attempt. */
+  readonly compensateUndo: () => void;
 }
 
 /** Retained CPU data for resource-only commands (for example raster tile pairs). */
@@ -668,6 +681,46 @@ class CleanupAggregateError extends Error {
     this.name = 'AggregateError';
     this.errors = errors;
   }
+}
+
+class UncertainDocumentResourceReplayCallbackError extends Error {
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options);
+    this.name = 'UncertainDocumentResourceReplayCallbackError';
+  }
+}
+
+function assertSynchronousDocumentResourceReplayCallbackResult(result: unknown): void {
+  if (result === null || (typeof result !== 'object' && typeof result !== 'function')) {
+    return;
+  }
+
+  let then: unknown;
+  try {
+    then = Reflect.get(result, 'then');
+  } catch (error) {
+    throw new UncertainDocumentResourceReplayCallbackError(
+      'Document resource replay could not prove that its callback completed synchronously.',
+      { cause: error },
+    );
+  }
+  if (typeof then !== 'function') {
+    return;
+  }
+
+  // The callback has already returned, so the work may already be running.
+  // Observe a later rejection while the store immediately fails closed.
+  try {
+    void Promise.resolve(result).catch(() => undefined);
+  } catch (error) {
+    throw new UncertainDocumentResourceReplayCallbackError(
+      'Document resource replay could not observe an asynchronous callback safely.',
+      { cause: error },
+    );
+  }
+  throw new UncertainDocumentResourceReplayCallbackError(
+    'Document resource replay callbacks must complete synchronously.',
+  );
 }
 
 // ── 5. Editor state contract ─────────────────────────────────────────────────
@@ -1101,6 +1154,7 @@ interface ActiveHistoryReplay {
   readonly command: Command;
   readonly direction: 'redo' | 'undo';
   readonly sourceHistory: HistoryState;
+  terminalFailure: boolean;
 }
 
 // ── 7. Atomic store implementation ───────────────────────────────────────────
@@ -1111,6 +1165,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
   // temporarily clears its redo branch before the outer history transition
   // has been reconciled.
   const historyCommandsInFlight = new Set<Command>();
+  const resourceReplayQuarantinedCommands = new Set<Command>();
   const tombstonedHistoryCommands = new WeakSet<Command>();
   let activeHistoryTransaction: Command | null = null;
   let activeHistoryReplay: ActiveHistoryReplay | null = null;
@@ -1256,6 +1311,65 @@ export const useEditorStore = create<EditorState>((set, get) => {
     if (activeDocumentIsolation && (activeDocumentIsolation.phase !== 'running' || !get().automationDocumentIsolationActive)) {
       throw new Error('Automation recovery is required before editing can continue.');
     }
+  };
+
+  const quarantineCompletedDocumentResourceReplay = (documentId: string): readonly unknown[] => {
+    const publicationErrors: unknown[] = [];
+    const replay = activeHistoryReplay;
+    const sourceHistory = replay?.sourceHistory;
+    if (replay) {
+      // Install the terminal marker and retain the whole source timeline before
+      // subscribers can substitute a target model or detach retained snapshots.
+      replay.terminalFailure = true;
+      for (const command of [...replay.sourceHistory.undoStack, ...replay.sourceHistory.redoStack]) {
+        resourceReplayQuarantinedCommands.add(command);
+      }
+    }
+    const currentDocument = get().document;
+    const isolation = activeDocumentIsolation;
+    if (isolation) {
+      // A callback may have opened a strict isolation and failed before it
+      // could release it. Preserve that exact private capability and owner.
+      isolation.phase = 'quarantined';
+    } else {
+      activeDocumentIsolation = {
+        token: Object.freeze({}) as DocumentIsolationToken,
+        documentId,
+        mode: 'strict',
+        phase: 'quarantined',
+        ownedDocuments: new Set(currentDocument?.id === documentId ? [currentDocument] : []),
+      };
+    }
+
+    const held = activeDocumentIsolation;
+    if (held === null) {
+      publicationErrors.push(new Error('Document resource replay quarantine was not retained by the host.'));
+      return publicationErrors;
+    }
+    const quarantine = Object.freeze<AutomationIsolationQuarantine>({
+      documentId: held.documentId,
+      reason: 'restore-integrity-failed',
+    });
+    const publish = (): boolean => {
+      try {
+        set({
+          automationDocumentIsolationActive: true,
+          automationIsolationQuarantine: quarantine,
+          ...(sourceHistory ? { history: sourceHistory } : {}),
+        });
+      } catch (error) {
+        publicationErrors.push(error);
+      }
+      const published = get();
+      return published.automationDocumentIsolationActive === true
+        && published.automationIsolationQuarantine === quarantine
+        && (!sourceHistory || published.history === sourceHistory);
+    };
+
+    if (!publish() && !publish()) {
+      publicationErrors.push(new Error('Document resource replay quarantine was not published by the host.'));
+    }
+    return publicationErrors;
   };
 
   const assertDocumentReplacementAllowed = (
@@ -1499,6 +1613,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
       // code and can reattach a later command through a synchronous store call.
       const current = get().history;
       if (historyCommandsInFlight.has(command)
+        || resourceReplayQuarantinedCommands.has(command)
         || current.undoStack.includes(command)
         || current.redoStack.includes(command)) {
         continue;
@@ -2768,6 +2883,15 @@ export const useEditorStore = create<EditorState>((set, get) => {
       return pushCompletedCommand(command, options, after, before, afterSelectedLayerIds);
     },
     commitCompletedDocumentResourceCommand: (label, before, after, redo, undo, backupIds, memoryBytes, options) => {
+      const replayRecovery = options?.resourceReplayRecovery
+        ? Object.freeze({
+          compensateRedo: options.resourceReplayRecovery.compensateRedo,
+          compensateUndo: options.resourceReplayRecovery.compensateUndo,
+        })
+        : undefined;
+      if (replayRecovery && !options?.isolationToken) {
+        throw new Error('Document resource replay recovery requires an isolation capability.');
+      }
       const committedAfter = bumpRevision(after);
       const beforeSelectedLayerIds = normalizeSelectedLayerIds(before, get().selectedLayerIds);
       const afterSelectedLayerIds = normalizeSelectedLayerIds(
@@ -2798,6 +2922,9 @@ export const useEditorStore = create<EditorState>((set, get) => {
 
         const transaction = activeHistoryTransaction;
         if (transaction === null) {
+          if (replayRecovery) {
+            throw new Error('Recovery-enabled document resource commands can only be replayed by History.');
+          }
           // Preserve the established direct-call behavior while the original
           // strict capability is live. Once it is released, the stale token
           // rejects before any retained resource callback can run.
@@ -2831,14 +2958,58 @@ export const useEditorStore = create<EditorState>((set, get) => {
         assertReplayAdmitted();
 
         replayDirection = direction;
+        const predecessor = get().document;
         try {
-          // History is the only tokenless authority for token-bound retained
-          // callbacks. Initial publication used the caller's strict token in
-          // `pushCompletedCommand`; later replay must never reuse that token.
-          assertDocumentMutationAllowed();
-          mutateResources();
-          assertReplayAdmitted();
-          setDocumentFromCommand(target, undefined, selectedLayerIds);
+          try {
+            // History is the only tokenless authority for token-bound retained
+            // callbacks. Initial publication used the caller's strict token in
+            // `pushCompletedCommand`; later replay must never reuse that token.
+            assertDocumentMutationAllowed();
+            const callbackResult: unknown = mutateResources();
+            if (replayRecovery) {
+              assertSynchronousDocumentResourceReplayCallbackResult(callbackResult);
+            }
+            assertReplayAdmitted();
+            setDocumentFromCommand(target, undefined, selectedLayerIds);
+          } catch (error) {
+            const callbackCompletionUncertain = error instanceof UncertainDocumentResourceReplayCallbackError;
+            if (!replayRecovery || (!callbackCompletionUncertain && get().document === target)) {
+              // Zustand applies a target model before notifying subscribers.
+              // Its exact identity therefore proves the direction committed;
+              // the outer History transition owns cursor reconciliation.
+              throw error;
+            }
+
+            const recoveryErrors: unknown[] = [error];
+            let restored = false;
+            if (!callbackCompletionUncertain && get().document === predecessor) {
+              try {
+                const compensate = direction === 'redo'
+                  ? replayRecovery.compensateRedo
+                  : replayRecovery.compensateUndo;
+                const compensationResult: unknown = compensate();
+                assertSynchronousDocumentResourceReplayCallbackResult(compensationResult);
+                assertReplayAdmitted();
+                if (get().document !== predecessor) {
+                  throw new Error('Document resource replay compensation changed the model predecessor.');
+                }
+                restored = true;
+              } catch (compensationError) {
+                recoveryErrors.push(compensationError);
+              }
+            } else if (!callbackCompletionUncertain) {
+              recoveryErrors.push(new Error('Document resource replay lost its exact model predecessor.'));
+            }
+
+            if (restored) {
+              throw error;
+            }
+            recoveryErrors.push(...quarantineCompletedDocumentResourceReplay(commandWitness.before.id));
+            throw new CleanupAggregateError(
+              recoveryErrors,
+              'Document resource replay failed and recovery is required.',
+            );
+          }
         } finally {
           replayDirection = null;
         }
@@ -3138,13 +3309,19 @@ export const useEditorStore = create<EditorState>((set, get) => {
       const witness = completedDocumentCommandWitnesses.get(result.command);
       const resourceWitness = completedResourceCommandWitnesses.get(result.command);
       activeHistoryTransaction = result.command;
-      activeHistoryReplay = { command: result.command, direction: 'undo', sourceHistory: historyBefore };
+      activeHistoryReplay = {
+        command: result.command,
+        direction: 'undo',
+        sourceHistory: historyBefore,
+        terminalFailure: false,
+      };
       historyCommandsInFlight.add(result.command);
       let reconciled = false;
       try {
         try {
           result.command.undo();
         } catch (error) {
+          if (activeHistoryReplay?.terminalFailure) throw error;
           // A subscriber can throw after publication and may synchronously add
           // a follow-up command. The inverse is already applied: move this
           // command out of every live undo stack without replaying it.
@@ -3237,13 +3414,19 @@ export const useEditorStore = create<EditorState>((set, get) => {
       const witness = completedDocumentCommandWitnesses.get(result.command);
       const resourceWitness = completedResourceCommandWitnesses.get(result.command);
       activeHistoryTransaction = result.command;
-      activeHistoryReplay = { command: result.command, direction: 'redo', sourceHistory: historyBefore };
+      activeHistoryReplay = {
+        command: result.command,
+        direction: 'redo',
+        sourceHistory: historyBefore,
+        terminalFailure: false,
+      };
       historyCommandsInFlight.add(result.command);
       let reconciled = false;
       try {
         try {
           result.command.do();
         } catch (error) {
+          if (activeHistoryReplay?.terminalFailure) throw error;
           const expectedDocument = witness?.after ?? resourceWitness?.redoDocument;
           const current = get().history;
           // Completed document commands use their separate model witness.
