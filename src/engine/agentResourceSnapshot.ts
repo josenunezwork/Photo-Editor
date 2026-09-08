@@ -33,7 +33,7 @@ const RAW_SNAPSHOT_KEYS = ['version', 'role', 'width', 'height', 'origin', 'stor
 
 type SnapshotRecord = Record<string, unknown>;
 
-function exactOwnDataRecord(value: unknown, keys: readonly string[], label: string): SnapshotRecord {
+export function exactOwnDataRecord(value: unknown, keys: readonly string[], label: string): SnapshotRecord {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) {
     throw new Error(label + ' must be an object.');
   }

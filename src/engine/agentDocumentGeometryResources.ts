@@ -1,6 +1,7 @@
 import type { Document } from '@/model/Document';
 
 import {
+  exactOwnDataRecord,
   normalizeAgentRawTextureSnapshot,
   rawTextureSnapshotsEqual,
   transformRawTextureSnapshot,
@@ -35,26 +36,13 @@ function validDimension(value: number): boolean {
   return Number.isSafeInteger(value) && value > 0;
 }
 
-function exactRecord(value: unknown, keys: readonly string[], label: string): Record<string, unknown> {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(label + ' must be an object.');
-  const ownKeys = Reflect.ownKeys(value);
-  if (ownKeys.length !== keys.length || ownKeys.some((key) => typeof key !== 'string') || keys.some((key) => !ownKeys.includes(key))) {
-    throw new Error(label + ' must contain exactly the supported fields.');
-  }
-  for (const key of keys) {
-    const descriptor = Object.getOwnPropertyDescriptor(value, key);
-    if (!descriptor || !descriptor.enumerable || !('value' in descriptor)) throw new Error(label + ' fields must be enumerable data properties.');
-  }
-  return value as Record<string, unknown>;
-}
-
 export function normalizeAgentDocumentGeometryResourcePlan(
   input: readonly AgentDocumentGeometryResourcePlanEntry[],
 ): readonly AgentDocumentGeometryResourcePlanEntry[] {
   if (!Array.isArray(input)) throw new Error('Agent document geometry resource plan must be an array.');
   const ids = new Set<string>();
   return input.map((inputEntry) => {
-    const record = exactRecord(inputEntry, ['layerId', 'source', 'mask', 'width', 'height'], 'Agent document geometry resource plan entry');
+    const record = exactOwnDataRecord(inputEntry, ['layerId', 'source', 'mask', 'width', 'height'], 'Agent document geometry resource plan entry');
     const entry = {
       layerId: record.layerId,
       source: record.source,
@@ -103,7 +91,7 @@ export function normalizeAgentDocumentGeometryResourceBundle(
 ): AgentDocumentGeometryResourceBundle {
   const plan = normalizeAgentDocumentGeometryResourcePlan(planInput);
   const limit = validateRawSnapshotByteLimit(maxBytes);
-  const bundleRecord = exactRecord(bundle, ['entries', 'byteLength'], 'Agent document geometry resource bundle');
+  const bundleRecord = exactOwnDataRecord(bundle, ['entries', 'byteLength'], 'Agent document geometry resource bundle');
   const inputEntries = bundleRecord.entries;
   const statedByteLength = bundleRecord.byteLength;
   if (!Array.isArray(inputEntries) || !Number.isSafeInteger(statedByteLength) || (statedByteLength as number) < 0 || inputEntries.length !== plan.length) {
@@ -111,7 +99,7 @@ export function normalizeAgentDocumentGeometryResourceBundle(
   }
   let byteLength = 0;
   const entries = plan.map((planned, index) => {
-    const entryRecord = exactRecord(inputEntries[index], ['layerId', 'source', 'mask'], 'Agent document geometry resource bundle entry');
+    const entryRecord = exactOwnDataRecord(inputEntries[index], ['layerId', 'source', 'mask'], 'Agent document geometry resource bundle entry');
     const entry = { layerId: entryRecord.layerId, source: entryRecord.source, mask: entryRecord.mask };
     if (entry.layerId !== planned.layerId) {
       throw new Error('Agent document geometry resource bundle membership does not match its plan.');
