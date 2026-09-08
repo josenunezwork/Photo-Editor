@@ -110,7 +110,18 @@ describe('Creative Studio transient compositor cleanup', () => {
           cleanInstallIds, cleanDisposeIds, installIds, disposeIds, urlCleanupCounts };
       });
       expect(result.first).toBe('review-ready');
-      expect(result.cleanDisposeIds).toEqual(result.cleanInstallIds);
+      const cleanupBatches = (ids: readonly string[]) => {
+        const batches: string[][] = [];
+        for (const id of ids) {
+          const documentId = id.slice(0, id.lastIndexOf('-layer-'));
+          const current = batches[batches.length - 1];
+          if (!current || current[0]!.slice(0, current[0]!.lastIndexOf('-layer-')) !== documentId) batches.push([id]);
+          else current.push(id);
+        }
+        return batches;
+      };
+      const expectedCleanupOrder = cleanupBatches(result.cleanInstallIds).flatMap(batch => batch.slice().reverse());
+      expect(result.cleanDisposeIds).toEqual(expectedCleanupOrder);
       expect(result.urlCleanupCounts.slice(0, 3)).toEqual([result.cleanDisposeIds.length, result.cleanDisposeIds.length, result.cleanDisposeIds.length]);
       expect(result.readableUrls).toEqual([true, true, true]);
       expect(result.disposeIds.length).toBeGreaterThan(result.cleanDisposeIds.length);
