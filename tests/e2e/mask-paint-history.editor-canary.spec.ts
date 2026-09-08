@@ -15,22 +15,19 @@ async function documentPointOnScreen(page: Page, x: number, y: number): Promise<
   };
 }
 
-async function installSelectedMaskFixture(page: Page): Promise<void> {
+async function installSelectedMaskFixture(page: Page, size: number): Promise<void> {
   await page.evaluate(async () => {
     const editor = await import('/src/state/editorStore.ts');
     const state = editor.useEditorStore.getState();
-    // A 256px history tile is cheaper than this document's full-resource pair,
-    // so the normal RGBA8 path reaches retained tiles and the float route must
-    // make the A187 compatibility decision.
-    state.newDocument(512, 512, 'transparent');
+    state.newDocument(size, size, 'transparent');
     state.setHubOpen(false);
     const layer = editor.useEditorStore.getState().document?.layers[0];
     const bridge = editor.useEditorStore.getState().resourceBridge;
 
     if (!layer || !bridge) throw new Error('Selected-mask fixture has no raster resource bridge.');
 
-    bridge.applyImage(layer.id, 'layer', 512, 512, Uint8Array.from(
-      { length: 512 * 512 * 4 },
+    bridge.applyImage(layer.id, 'layer', size, size, Uint8Array.from(
+      { length: size * size * 4 },
       (_, index) => index % 4 === 3 ? 255 : index % 4 === 0 ? 220 : 40,
     ), 1);
     editor.useEditorStore.getState().addLayerMask('white');
@@ -60,8 +57,16 @@ async function readSelectedMask(page: Page): Promise<number[]> {
   });
 }
 
-for (const forceRgba8 of [false, true]) {
-  test(`selected-mask Brush drag and History undo/redo round-trip on ${forceRgba8 ? 'RGBA8' : 'float'} renderer`, async ({ page }) => {
+for (const { label, size, start, end } of [
+  // This is deliberately retained: one 64px tile costs more than the full
+  // snapshot estimate, exercising the full-resource fallback independently of
+  // format compatibility.
+  { label: 'full-resource fallback', size: 64, start: 18, end: 46 },
+  // One 256px tile is cheaper here, so RGBA8 retains tiles while a float
+  // backup plus RGBA8 mask must select the incompatible-format fallback.
+  { label: 'inexpensive tile format branch', size: 512, start: 180, end: 332 },
+] as const) for (const forceRgba8 of [false, true]) {
+  test(`selected-mask Brush ${label} and History undo/redo round-trip on ${forceRgba8 ? 'RGBA8' : 'float'} renderer`, async ({ page }) => {
     // The context capability is changed before CanvasView constructs its
     // compositor. The rendering, pointer gesture, capture and history replay
     // remain native browser work.
@@ -74,17 +79,17 @@ for (const forceRgba8 of [false, true]) {
     }, { fallback: forceRgba8 });
     const browserErrors = collectBrowserErrors(page);
     await openFreshEditor(page);
-    await installSelectedMaskFixture(page);
+    await installSelectedMaskFixture(page, size);
     await page.keyboard.press('b');
     await expect.poll(async () => (await getStatus(page)).activeTool).toBe('brush');
 
     const before = await readSelectedMask(page);
     const historyBefore = (await getStatus(page)).history.undoCount;
-    const start = await documentPointOnScreen(page, 180, 256);
-    const end = await documentPointOnScreen(page, 332, 256);
-    await page.mouse.move(start.x, start.y);
+    const startPoint = await documentPointOnScreen(page, start, size / 2);
+    const endPoint = await documentPointOnScreen(page, end, size / 2);
+    await page.mouse.move(startPoint.x, startPoint.y);
     await page.mouse.down();
-    await page.mouse.move(end.x, end.y, { steps: 8 });
+    await page.mouse.move(endPoint.x, endPoint.y, { steps: 8 });
     await page.mouse.up();
 
     await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(historyBefore + 1);
