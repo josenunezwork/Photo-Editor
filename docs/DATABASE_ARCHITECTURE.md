@@ -918,10 +918,31 @@ per-user Storage traversal before Auth deletion. The pgTAP suite
 `scripts/test-project-sync-concurrency.sh` exercise the PostgreSQL row/policy
 contract; neither alone qualifies Supabase Storage HTTP or an object store.
 
-A malformed legacy archived entry may be repaired or deleted, but cleanup
-authority is emitted only for a fully validated canonical account/project path.
-An unprovable legacy object is deliberately not guessed or deleted by project
-cleanup; recursive account deletion remains its conservative backstop.
+At the server-protocol layer, a malformed legacy archived entry may be repaired
+or deleted, but cleanup authority is emitted only for a fully validated canonical
+account/project path. An unprovable legacy object is deliberately not guessed or
+deleted by project cleanup; recursive account deletion remains its conservative
+backstop. The current client legacy list/fetch parser still needs compatibility
+work before every malformed historical `documents` row is listable or deletable
+in the UI.
+
+The browser keeps a separate account/incarnation/consent sidecar and an
+operation identity; neither is server consent. A delete request durably disables
+that local authority before the remote request and retains its exact
+disabled-consent fence for same-account retry. If remote deletion or cleanup
+fails, the local project remains and the retry resumes the same durable delete
+operation, including cleanup for an already-absent remote row. Auth-user changes,
+sign-out, and lease expiry synchronously invalidate the engine before the
+account-bound UI projection changes. The projection has an explicit unknown
+state while sidecars load, so presentation metadata such as `sync.enabled` is
+never upload or delete authority.
+
+For an ambiguous write outcome, the operation sidecar includes the complete
+begin identity (operation ID, expected fence, explicit-create choice, and
+manifest). A current, exact sidecar can replay that begin request before a
+refetch; a changed account, incarnation, consent epoch, or fence rejects the
+replay before it makes an RPC. This turns a lost commit response into an
+idempotent server lookup, rather than a newly derived mutation.
 
 ## Capacity and scale path
 

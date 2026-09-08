@@ -316,9 +316,12 @@ admission behavior: 4,096 retained writes per account, 1,024 persistent project
 ids, and the 1,024 ordinary delete-history threshold. An exact delete of a
 current project remains available when delete history is at its threshold. Treat
 these as admission limits, not as a guarantee that a table always has fewer rows.
-Malformed legacy archive metadata may be repaired or deleted, but project cleanup
-may remove only fully validated canonical paths; account deletion is the final
-recursive cleanup backstop for unprovable legacy objects.
+At the server-protocol layer, malformed legacy archive metadata may be repaired
+or deleted, but project cleanup may remove only fully validated canonical paths;
+account deletion is the final recursive cleanup backstop for unprovable legacy
+objects. The current client legacy list/fetch parser has not qualified malformed
+historical `documents` rows as listable or deletable in the UI, so keep that
+compatibility work as a release gate.
 
 Do not publish the v2 client before S1b is present. Its mutation adapter remains
 disabled unless the server returns the exact version-2 capability and barrier;

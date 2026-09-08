@@ -34,10 +34,30 @@ sidecar, an account or incarnation mismatch, or the old `sync.enabled` flag is
 
 Enabling always creates a fresh account binding and consent epoch. Disabling
 rotates that durable consent before an older runner is awaited. Signing out
-invalidates active work; account deletion and erase clear the relevant sidecars.
+invalidates active work; a changed Auth user or expired lease does the same
+before the session/projection changes. Account deletion and erase clear the
+relevant sidecars. Controller setup is also tied to the exact session and lease
+generation, so a delayed setup cannot register an old account's engine.
 A downloaded project is installed Local only: a remote row, a download, a
 sign-in, or server protocol capability never creates upload consent. A remote
 tombstone requires an explicit recreate attempt against its returned fence.
+
+Before its first v2 write begin request, the browser durably records the exact
+request identity: operation ID, expected fence, explicit-create choice, and
+manifest. If a commit response is lost, the same current account, incarnation,
+and consent epoch replay that exact begin request before it refetches or derives
+new input. The fence is checked immediately before the replay RPC, so a stale
+sidecar cannot turn a delayed retry into a write.
+
+An explicit cloud delete first writes a same-account disabled-consent postimage
+and durable delete-operation identity. If its remote deletion or cleanup fails,
+the local project remains, the failure remains visible, and the same account can
+retry the exact disabled operation and its pending cleanup even when the remote
+row is already absent. Local-plus-cloud deletion does not remove the local
+project until remote cleanup reaches a terminal result. A presentation projection
+has three states: loading/unknown, enabled, and Local only. It is account-bound
+and cannot be replaced by a raw `project.sync.enabled` read; unknown blocks Cloud
+mutation admission until the sidecars are loaded.
 
 ### Bounded data model
 
@@ -135,11 +155,13 @@ unreachable until cleanup or account-deletion traversal removes it. Account
 deletion remains responsible for recursively clearing the account's Storage
 prefix before deleting its Auth user.
 
-Malformed legacy archived entries remain repairable and deletable. The server
-creates cleanup authority only for fully validated canonical account/project
-paths; it deliberately leaves an unprovable legacy path out of the cleanup
-inventory. Recursive account deletion remains the backstop for those orphan
-bytes.
+At the server-protocol layer, malformed legacy archived entries are repairable
+and deletable. The server creates cleanup authority only for fully validated
+canonical account/project paths; it deliberately leaves an unprovable legacy
+path out of the cleanup inventory. The client legacy list/fetch parser has not
+yet qualified malformed historical `documents` rows as listable or deletable in
+the UI; do not rely on client repair until that compatibility work lands.
+Recursive account deletion remains the backstop for unprovable orphan bytes.
 
 ### Deployment and rollback boundary
 
