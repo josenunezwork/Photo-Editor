@@ -1,136 +1,167 @@
 # 2. Opt-in Cloud backup of Library projects to Supabase
 
 - **Status:** Accepted
-- **Date:** 2026-07-17
+- **Date:** 2026-07-17 (amended 2026-09-08)
 - **Deciders:** GIMPshop Web maintainers (owner-authorized policy change)
-- **Scope:** The optional hosted control plane only, and only for **signed-in hosted
-  users who explicitly opt a project in**. Standalone/static builds
-  (`VITE_HOSTED_ACCESS_ENABLED` unset) render zero cloud UI, load zero Supabase code,
-  and have no upload path whatsoever. See `AGENTS.md` (the amended "opt-in Cloud
-  backup" clause and Guardrails bullet on uploads) and ADR 0001.
+- **Scope:** The optional hosted control plane and a signed-in hosted user's
+  explicitly enabled Library project. Standalone/static builds
+  (`VITE_HOSTED_ACCESS_ENABLED` unset) have no Cloud backup upload path.
 
 ## Context
 
-The IMP7 "Projects, Round 2" owner goal adds a full-content Projects browser and,
-on top of it, an **opt-in Cloud backup** so a signed-in hosted user can back a
-project up to the deployed Supabase environment and restore it from another device.
+Cloud backup is the narrowly scoped exception to the product's local-first
+storage boundary. It stores an explicitly enabled project's bounded metadata and
+snapshot archives so that the owner can retrieve them on another device. It is a
+backup service, not collaboration or a live merge service.
 
-Until now the contract was an **absolute prohibition** on uploading any Library
-content. That prohibition is stated in three places, each of which deliberately
-deferred document storage to "a separate design":
-
-- `AGENTS.md` Guardrails — "Do NOT upload image pixels, documents, exports, undo
-  history, or recovery data … the `gimpshop-library` and `gimpshop-library-tiles`
-  IndexedDB databases … stay on the user's device and are never sent to the hosted
-  control plane."
-- `docs/ARCHITECTURE.md:53` — "The hosted database contains only account,
-  subscription, short-lived lease, rate-limit, configuration, and audit metadata;
-  document pixels and project files never cross that boundary."
-- `docs/DATABASE_ARCHITECTURE.md:15-18` — the control plane "does **not** store or
-  process canvas pixels, layer textures, native `.gimpshop` projects, imported
-  files, exports … Supabase Storage is not part of this architecture", and
-  `:838-840` — "If uploaded/cloud documents become a product requirement, design a
-  separate … object-storage and data-governance architecture. It is explicitly
-  outside this control plane."
-
-The owner has explicitly authorized amending the guardrail for this **opt-in**
-path. This ADR is the "separate design" those clauses called for: it narrows the
-exception to per-project user consent, keeps everything else on-device, and adds
-the object-storage and data-governance model that was previously out of scope.
+The original direct owner-scoped writes to `public.projects` and stable
+owner-prefix Storage paths could not safely coexist with a client that needs
+delete/recreate protection, idempotent ambiguous retries, and exact cleanup.
+The protocol therefore advances in two migrations: S1a creates and backfills the
+version-2 substrate while preserving the legacy read/write path; S1b replaces all
+browser mutation authority atomically. This decision governs the data and
+authority boundary. It does not authorize a deployment.
 
 ## Decision
 
-Add an **opt-in, per-project Cloud backup** feature named **"Cloud backup"** in all
-UI copy (last-write-wins semantics make "backup", not "sync", the honest word).
+### Explicit local authority
 
-**Storage model.** Per opted-in project:
+Cloud backup starts only when the user explicitly enables it for one local
+project. The durable local sidecar binds the project id to its local
+incarnation, the signed-in account, and a consent epoch. A missing or malformed
+sidecar, an account or incarnation mismatch, or the old `sync.enabled` flag is
+**Local only** and cannot upload.
 
-- **One Postgres row** in a new owner-scoped `public.projects` table holding the
-  project's metadata: `name`, `notes`, `color_tag`, timestamps, and a `documents`
-  jsonb of per-document metadata **including the ≤48 KB thumbnails**. The jsonb
-  payload is bounded by a **4 MiB** `CHECK` constraint so the metadata row can never
-  grow into a bulk-data channel.
-- **One Storage object per snapshot-source document** in a new **private** Supabase
-  Storage bucket `project-files`, at `project-files/<userId>/<projectId>/<docId>`.
-  The artifact is a `.gimpshop` ZIP archive **extended with an optional
-  `composite.png` entry**, built CPU-side from the tile snapshot (lossless layers +
-  masks + ICC + selection). Each object is capped at **50 MiB** by the bucket's
-  `file_size_limit`; oversized documents are skipped with a visible notice.
+Enabling always creates a fresh account binding and consent epoch. Disabling
+rotates that durable consent before an older runner is awaited. Signing out
+invalidates active work; account deletion and erase clear the relevant sidecars.
+A downloaded project is installed Local only: a remote row, a download, a
+sign-in, or server protocol capability never creates upload consent. A remote
+tombstone requires an explicit recreate attempt against its returned fence.
 
-**What never uploads.** Handle-source documents (the user's own on-disk files) are
-**never** uploaded — their metadata/thumbnail appears remotely flagged "file on
-original device", and the detail view hints to snapshot them to include them.
-Analytics counters, sync bookkeeping, the recents side-table, undo/recovery data,
-and `FileSystemFileHandle`s never leave the device.
+### Bounded data model
 
-**Transport: direct supabase-js under RLS, NO new Edge Functions.** The existing
-supabase client (from `HostedAccessGateImpl`) is reused; reads and writes go
-straight to the `public.projects` table and the `project-files` bucket, both
-guarded by **per-user-folder / owner-scoped RLS**. Rationale: there is **zero
-server business logic** needed beyond RLS policies, `CHECK`/size constraints, and a
-row-count trigger — no seat math, no Stripe reconciliation, no signed-URL brokering.
-A signed-URL Edge Function would add a moving part (deploy target, its own
-authz surface, more CI) for no correctness gain over RLS on a private bucket. The
-existing pgTAP harness (`supabase test db` in CI) covers the new policies and
-constraints, matching how the control plane is already proven.
+Each enabled project has one owner-scoped `public.projects` row. Its bounded
+metadata includes name, notes, colour tag, timestamps, and a `documents` JSON
+array (at most 64 items and 4 MiB). Snapshot-source documents may have an
+archive in the private `project-files` bucket; handle-source documents do not
+upload their source files. The bucket limits an individual object to 50 MiB.
+Recents, analytics, undo/recovery data, local file handles, and other Library
+side tables stay on the device.
 
-**Quotas / abuse bounds.** Per-object **50 MiB** bucket cap (above), plus a
-**100-projects-per-user** trigger on `public.projects` to bound row growth.
+Version 2 adds a persistent generation/revision fence per `(user_id,
+project_id)`, an operation ledger, an exact upload manifest, and a retryable
+cleanup inventory. The fence survives deletion, so delete/recreate cannot
+silently reuse an old generation. The operation ledger is bounded (at most 16
+prepared operations per account, one per project) and uses an operation UUID
+that the client persists before its first request. It retains no project
+payload: terminal results are capped at 64 KiB and reject a `project` key, so
+delete and retry records do not retain names, notes, or thumbnails.
 
-**Reconciliation: last-write-wins by client `updated_at_ms`** at project
-granularity. A server `rev` counter lets a pull detect that the remote advanced
-since our last push: if local is newer we overwrite and surface the informational
-**"Cloud copy replaced"** notice; if remote is newer we adopt remote metadata,
-reconciling documents by id (matching local refs keep their sources; remote-only
-docs become downloadable `placeholder` refs; locally-known docs absent remotely are
-removed with their snapshot cascade).
+The server derives every new archive path from the authenticated account, target
+generation, operation id, document id, and claimed SHA-256:
 
-**Delete semantics.** Deleting a backed-up project locally offers a checkbox "Also
-delete cloud backup" (default ON); leaving it unchecked keeps an "In cloud" card. A
-**remote** deletion never destroys local data — the local project flips to "Cloud
-backup removed" and keeps everything. Cloud deletion is **real deletion** (row +
-Storage objects). Account deletion cascades the `public.projects` rows via foreign
-key, and the existing delete-account function removes the user's `project-files`
-storage folder.
+```text
+<user-id>/v2/<project-id>/<generation>/<operation-id>/<document-id>/<sha256>.gimpshop
+```
+
+The client cannot select this path and uploads with `upsert: false`. An archive
+must be between 1 byte and 50 MiB; a manifest has at most 64 unique documents.
+Prepared uploads expire after 900 seconds. Retry operation IDs have a 30-day
+retention contract; a future pruning migration may remove only terminal rows
+without pending cleanup after that window.
+
+### S1a compatibility and S1b mutation barrier
+
+S1a is additive. It backfills fences and mirrors legacy project mutations so
+that fences remain correct while existing direct writes still exist. The v2
+mutation RPCs remain unavailable to browser clients during this phase. Reads of
+legacy rows and legacy objects remain owner-scoped and available.
+
+S1b is one database transaction. It revokes direct authenticated
+`INSERT`/`UPDATE`/`DELETE` access to `public.projects`, removes the broad Storage
+write policies, installs only exact operation-qualified Storage `INSERT` and
+`DELETE` policies (with no update policy), grants the fixed v2 RPC set, asserts
+the resulting grants and policies, and sets `legacyMutationsDenied` last. If an
+earlier step fails, the transaction rolls back and the capability remains false.
+
+The client enables its mutation adapter only when the capability response is
+exactly protocol version 2, `legacyMutationsDenied: true`, 64 manifest items,
+52,428,800 maximum object bytes, a 900-second prepare TTL, and a 2,592,000-second
+idempotency retention value. Otherwise it exposes read compatibility only; it
+does not fall back to legacy mutations. Old clients can still read legacy data
+but their direct writes and stable-path overwrites fail after S1b. An old client
+is not promised to download newly written v2 paths.
+
+### Publication, integrity, conflicts, and cleanup
+
+All v2 mutations use authenticated, fixed-search-path RPCs that derive the
+account from `auth.uid()`. A write begins with the expected fence, creates an
+exact prepared manifest, uploads the server-returned paths, then commits against
+the same generation/revision. Commit requires each new archive reference to
+match that operation's manifest and a Storage metadata row with the reported
+size. It may retain an existing reference only when the locked predecessor row
+already referenced that same document.
+
+PostgreSQL verifies path membership and reported size; it does **not** hash the
+object bytes. The client hashes and length-checks each archive before upload and
+checks both again before decoding a v2 download. Legacy archives have no
+historical digest and retain only their existing decode validation. This is a
+client integrity check, not a server-side proof of stored-byte content.
+
+Project metadata remains last-write-wins by `updated_at_ms`, with generation and
+revision compare-and-swap protecting publication. Equal timestamps with identical
+canonical data return `current`; equal timestamps with different data conflict.
+A conflict does not grant authority or silently retry: the client rereads its
+local fence and the returned remote fence, then explicitly adopts, stops, or
+starts a new operation.
+
+Abandon, expiry, conflict, replacement, and delete retain exact object paths in
+the cleanup inventory. Cleanup only removes those admitted paths and completion
+remains pending while a Storage metadata row exists. This is deliberately
+conservative because Storage bytes and PostgreSQL metadata are not a physical
+transaction: a losing object can exist briefly, cannot be published, and remains
+unreachable until cleanup or account-deletion traversal removes it. Account
+deletion remains responsible for recursively clearing the account's Storage
+prefix before deleting its Auth user.
+
+### Deployment and rollback boundary
+
+Before a v2 static client is published, apply and canary S1a and S1b server-first.
+The intended mixed-version interval is fail-closed for mutations: legacy clients
+retain reads and receive write failures. A deployment review must separately test
+old-client denials, v2 upload/commit/delete/ambiguous retry, resumed cleanup,
+download digest failure, account switching, and account cleanup.
+
+Rollback never restores broad table DML or owner-prefix Storage writes. Keep the
+two migrations and redeploy a compatible v2 client, or withdraw Cloud backup
+mutations while preserving reads. Reverting to a pre-v2 client yields safe write
+failures; it is not a working mutation rollback. Keep protocol rows and sidecar
+decoders until the retention window has passed and pending cleanup is complete.
 
 ## Consequences
 
-**Positive**
-
-- The absolute "no uploads" guarantee still holds for every build that does not
-  opt in: standalone builds ship no cloud code, and hosted builds upload only the
-  specific projects a signed-in user explicitly enables. On-device-only data
-  (analytics, recents, undo, recovery, file handles) stays absolute.
-- No new server surface: RLS + constraints + one trigger express the whole policy,
-  regression-gated by the same pgTAP net that already guards the control plane. No
-  new Edge Function, no new npm dependency.
-- Restore-from-another-device works from lossless `.gimpshop` archives, so backed-up
-  documents round-trip with layers, masks, ICC, and selection intact.
-
-**Negative / risks / deferred**
-
-- **No per-user aggregate storage quota yet.** Only the per-object 50 MiB cap and the
-  100-projects-per-user trigger bound usage; enforcement over aggregate
-  `storage.objects` size is **deferred** — revisit if abuse appears.
-- **No resumable/chunked uploads.** Single-shot uploads are viable under the 50 MiB
-  per-object cap; chunking is deferred.
-- **No client-side end-to-end encryption this round.** Encryption is Supabase's
-  at-rest default; the private bucket + owner-scoped RLS is the confidentiality
-  boundary. E2E encryption is deferred.
-- **Last-write-wins loses concurrent multi-device edits silently by design.** This is
-  an accepted trade for "backup", not "sync"; the loss is surfaced after the fact via
-  the "Cloud copy replaced" notice rather than prevented.
+- The opt-in exception remains per project and positive local consent remains
+  the sole local upload authority.
+- Storage remains private and owner-scoped. Direct browser table/object writes
+  are replaced by the bounded RPC/manifest path after S1b.
+- Concurrent edits remain last-write-wins backup behavior, not a collaboration
+  guarantee. Aggregate storage quotas, resumable uploads, and client-side
+  end-to-end encryption remain deferred.
+- The implementation has local PostgreSQL qualification with Auth and Storage
+  compatibility doubles. It does not establish Supabase Auth, PostgREST, Storage
+  HTTP/object-store, Edge Function, live deployment, or production guarantees.
 
 ## References
 
-- `AGENTS.md` — amended top clause ("opt-in Cloud backup") and the Guardrails
-  uploads bullet (two-part unconditional / opt-in rule) that this ADR governs.
-- `docs/adr/0001-hosted-control-plane-database.md` — why the control plane is on
-  Supabase Postgres (the substrate this feature reuses).
-- `docs/ARCHITECTURE.md:53`, `docs/DATABASE_ARCHITECTURE.md:15-18, :838-840` — the
-  prior clauses that gated hosted document storage behind a separate design; this
-  ADR is that design.
-- `supabase/migrations/*_hosted_project_backup.sql` (IMP7-04) — the `public.projects`
-  table, `project-files` bucket, RLS policies, size/jsonb constraints, and the
-  100-projects-per-user trigger; with pgTAP coverage in `supabase/tests/`.
-- IMP7 "Projects, Round 2" round brief — the binding product + architecture design.
+- `supabase/migrations/20260718000100_project_sync.sql` — original opt-in table,
+  bucket, bounds, and read policies.
+- `supabase/migrations/20260908000100_project_sync_protocol_v2.sql` — S1a fence,
+  operation, manifest, cleanup, and RPC substrate.
+- `supabase/migrations/20260908000200_project_sync_legacy_write_barrier.sql` —
+  S1b atomic legacy mutation denial and exact grants/policies.
+- `src/lib/hosted/projectSync.ts` and `src/lib/hosted/syncEngine.ts` — capability
+  gating, immutable archive transport, digest checks, local authority, and
+  cleanup orchestration.
+- [Database architecture](../DATABASE_ARCHITECTURE.md) and
+  [Hosted deployment](../HOSTED_DEPLOYMENT.md) — schema and operator boundaries.

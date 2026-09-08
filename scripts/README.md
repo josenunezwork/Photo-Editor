@@ -67,6 +67,7 @@ wrappers. They have no same-named file under `scripts/`, but remain supported en
 | `configure-hosted-runtime.ts` | `hosted:configure:runtime` | Writes the hosted runtime configuration. |
 | `smoke-hosted-functions.ts` | `hosted:functions:smoke` | Smoke-tests the Edge Functions. |
 | `smoke-hosted-deployment.ts` | *(direct: `npx vite-node scripts/smoke-hosted-deployment.ts`)* | Post-publish smoke of the live deployment. |
+| `test-project-sync-concurrency.sh` | *(direct: `PROJECT_SYNC_TEST_DATABASE_URL="$DB_URL" bash scripts/test-project-sync-concurrency.sh`)* | Runs destructive Cloud backup v2 race fixtures only against an isolated loopback PostgreSQL database after migrations; checks database/Auth–Storage-double serialization, not Supabase Auth, Storage HTTP, or a deployment. |
 
 ## Automation: manifest, kit, and handoff artifacts
 

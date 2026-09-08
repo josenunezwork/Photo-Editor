@@ -29,9 +29,10 @@ schema, RLS, and cascades are documented under **Opt-in project backup** below.
 The implementation is versioned in
 `supabase/migrations/20260713000100_hosted_control_plane.sql`,
 `supabase/migrations/20260714000100_billing_account_hardening.sql`, the
-subsequent hardening migrations, `supabase/migrations/20260718000100_project_sync.sql`
-(the opt-in backup table + bucket), and `supabase/functions/`. This document
-describes that implementation, not a hypothetical future schema.
+subsequent hardening migrations, `supabase/migrations/20260718000100_project_sync.sql`,
+and the S1a/S1b Cloud backup protocol migrations dated `20260908`, plus
+`supabase/functions/`. This document describes the repository implementation;
+it is not evidence that any migration has been applied to a hosted project.
 
 ## System context
 
@@ -827,13 +828,14 @@ IDs, and restrict production SQL access.
 
 ## Opt-in project backup
 
-`supabase/migrations/20260718000100_project_sync.sql` adds the only part of the
-control plane that stores user content, and only for projects a signed-in hosted
-user explicitly opts in. It is strictly additive — it alters no existing object —
-and follows the same least-privilege style as the control-plane migration (enable
-RLS → owner-scoped policies to `authenticated` → revoke everything from the
-browser roles → re-grant only the exact writable columns → grant all to
-`service_role`).
+The original opt-in schema is in
+`supabase/migrations/20260718000100_project_sync.sql`. Protocol v2 is split
+between `20260908000100_project_sync_protocol_v2.sql` (S1a) and
+`20260908000200_project_sync_legacy_write_barrier.sql` (S1b). S1a adds and
+backfills the versioned protocol while legacy direct mutations remain available;
+S1b is the atomic mutation barrier. See
+[ADR 0002](./adr/0002-hosted-project-backup.md) for the compatibility and
+deployment boundary.
 
 ### `public.projects` (metadata row per backed-up project)
 
@@ -845,54 +847,69 @@ references `auth.users(id) on delete cascade`:
   thumbnails. **No pixels live here**; document bytes are Storage objects.
 - `created_at_ms bigint`, `updated_at_ms bigint` — client clocks; `updated_at_ms`
   is the **last-write-wins** key.
-- `rev bigint default 1`, `server_updated_at timestamptz default now()` —
-  server-owned drift detection. Clients hold **no update grant** on either
-  column, so `rev` cannot be forged from the browser.
+- `rev bigint default 1`, `backup_generation uuid`, and
+  `server_updated_at timestamptz default now()` — server-owned compare-and-swap
+  state. `backup_generation` identifies the live incarnation; its persistent
+  fence survives deletion.
 
 `CHECK` constraints bound the row so it cannot become a bulk-data channel: the id
 format (`^[A-Za-z0-9_.:-]{1,64}$`), name length (1–200), notes length (≤10,000),
 `color_tag` restricted to the eight fixed swatches, and `documents` required to
 be a JSON array of ≤64 elements whose `pg_column_size` is ≤4 MiB.
 
-**Triggers.** `projects_touch` (BEFORE UPDATE) increments `rev` and refreshes
-`server_updated_at` on every owner update — this is how a pull detects that the
-remote advanced. `projects_enforce_cap` (BEFORE INSERT) bounds the per-account
-footprint at **100 projects** (raising `23514` with a clear message when
-exceeded). Both are plain `SECURITY INVOKER` functions — clients use direct
-table/Storage access under RLS this round, so there are no RPCs.
+**Fences and operation state.** The v2 protocol stores a persistent fence for
+each `(user_id, project_id)` with generation, revision, and existence state; an
+operation ledger with separate begin/commit fingerprints; exact upload-manifest
+items; and exact cleanup items. The fence makes a deletion a durable tombstone
+rather than a missing-row ambiguity. A delete rotates the generation, advances
+the revision, invalidates prepared writes, and inventories both current and
+pending object paths. Terminal results are data-minimal: they are bounded to
+64 KiB and reject a `project` key, so the replay ledger retains no name, notes,
+or thumbnail payload.
 
-**RLS and grants.** Row-level security is enabled with four owner-scoped policies
-(`select`/`insert`/`update`/`delete` all keyed on `auth.uid() = user_id`). All
-privileges are revoked from `anon`/`authenticated`, then re-granted narrowly:
-`select`/`delete` on the table, `insert` on
-`(user_id, id, name, notes, color_tag, documents, created_at_ms, updated_at_ms)`,
-and `update` on only `(name, notes, color_tag, updated_at_ms)` — so `rev` and
-`server_updated_at` stay server-owned. `service_role` retains full access.
+S1a uses a `SECURITY DEFINER` legacy-DML mirror to preserve project/fence
+equality while old direct writes remain possible. It does not grant v2 browser
+mutations. S1b then removes authenticated direct table mutation grants and
+policies, preserving owner-scoped `SELECT` only. It grants the exact v2 RPCs
+only after the broader Storage policies have been replaced and catalog assertions
+pass; the capability barrier flips last.
 
 ### `project-files` Storage bucket (one archive per snapshot document)
 
 A **private** (`public = false`) bucket capped at **50 MiB per object**
 (`file_size_limit = 52428800`), created idempotently (`on conflict do nothing`).
-Objects live at `project-files/<userId>/<projectId>/<docId>` and each is the
-lossless `.gimpshop` archive (extended with an optional `composite.png`) for one
-**snapshot-source** document. Four owner-scoped `storage.objects` policies gate
-`select`/`insert`/`update`/`delete` on `bucket_id = 'project-files'` **and**
-`(storage.foldername(name))[1] = auth.uid()::text`, so the first path segment
-must be the caller's own user id. Handle-source (on-disk) documents are never
-uploaded.
+Legacy objects use the former stable owner path for read compatibility. Every
+new v2 archive instead has the server-derived immutable path
+`<user>/v2/<project>/<generation>/<operation>/<document>/<sha256>.gimpshop`.
+The browser cannot choose it and uploads with `upsert: false`. After S1b,
+owner-scoped `SELECT` remains, while `INSERT` succeeds only for an unexpired
+prepared manifest item and `DELETE` only for a pending cleanup item; there is no
+Storage `UPDATE` policy. Handle-source (on-disk) documents are never uploaded.
+
+The protocol permits at most 64 manifest items, 16 prepared operations per
+account (one per project), 900 seconds for a prepared upload, and a 30-day
+operation-ID retention contract. The existing 100-projects-per-user limit and
+50 MiB per-object bucket limit continue to bound the remote footprint.
 
 ### Reconciliation, deletion, and cascade
 
-Reconciliation is **last-write-wins by `updated_at_ms`** at project granularity;
-the server `rev` counter is the drift signal, not an authority on content. Cloud
-deletion is **real deletion**: removing a backup deletes the `public.projects`
-row and its Storage objects. Two cascades keep the two stores consistent with
-account lifecycle: the `on delete cascade` foreign key drops a user's project
-rows when the `auth.users` row is deleted, and the `delete-account` Edge Function
-walks `project-files/<userId>/` depth-first and removes every object before
-deleting the Auth user, so no orphaned Storage bytes survive an account deletion.
-The pgTAP suite `supabase/tests/project_sync.test.sql` regression-gates the table
-constraints, triggers, RLS policies, and grants in CI (`supabase test db`).
+Reconciliation remains **last-write-wins by `updated_at_ms`**, but publication is
+also fenced by the server generation/revision. Equal timestamps with different
+canonical data conflict; an exact identical replay returns `current` without a
+revision bump. PostgreSQL validates an admitted object's path and reported size,
+not its bytes' SHA-256. The client must hash and length-check v2 bytes before
+upload and download; legacy archive reads have no historical digest.
+
+Cloud deletion is real deletion of the active row, but object deletion is
+conservative and retryable. Abandon, expiry, conflict, replacement, and delete
+create exact cleanup inventory. Completion remains pending while a
+`storage.objects` row remains. This cannot be presented as a physical
+PostgreSQL/Storage transaction: a losing object may exist briefly, cannot be
+published, and is retained for cleanup. Account deletion retains its recursive
+per-user Storage traversal before Auth deletion. The pgTAP suite
+`supabase/tests/project_sync.test.sql` and
+`scripts/test-project-sync-concurrency.sh` exercise the PostgreSQL row/policy
+contract; neither alone qualifies Supabase Storage HTTP or an object store.
 
 ## Capacity and scale path
 

@@ -5,10 +5,13 @@ an optional Supabase and Stripe control plane. The hosted build admits up to 10
 simultaneous free sessions. When those seats are occupied, another free user is
 shown the paid upgrade flow; a current paid subscriber bypasses the free pool.
 
-The editor still processes and stores images locally. Supabase never receives
-document pixels, project archives, export files, undo history, or IndexedDB
-recovery data. Local builds remain offline-first because hosted access is off
-unless `VITE_HOSTED_ACCESS_ENABLED=true` is present at build time.
+The editor processes and stores images locally by default. The only content
+exception is a signed-in user's explicit per-project **Cloud backup** choice:
+that project may store bounded metadata and snapshot archives in the private
+`project-files` bucket. Exports, undo history, IndexedDB recovery data, recents,
+analytics, and local file handles do not upload. Local builds remain offline-first
+because hosted access is off unless `VITE_HOSTED_ACCESS_ENABLED=true` is present
+at build time.
 
 Read these companion documents first:
 
@@ -51,10 +54,10 @@ webhooks—not the browser—decide whether a user is paid.
   removal, and Auth-user deletion.
 - `stripe-webhook` with raw-body signature verification, event idempotency, and
   stale-event protection.
-- Opt-in project backup: the `public.projects` metadata table and the private
-  `project-files` Storage bucket (migration
-  `20260718000100_project_sync.sql`), used only by hosted users who explicitly
-  back up individual projects.
+- Opt-in project backup: the `public.projects` metadata table, private
+  `project-files` Storage bucket, and version-2 S1a/S1b protocol migrations.
+  They support only explicitly enabled projects and are not evidence of a live
+  migration or deployed Cloud backup service.
 - A hosted client configuration and admission UI that stay disabled in ordinary
   offline builds.
 
@@ -186,14 +189,14 @@ eval "$(npx supabase@2.109.1 status -o env)"
 npm run hosted:test:capacity
 ```
 
-The pgTAP suite must report all **98 assertions** passing. It covers schema,
-grants, capacity, rate-limit isolation, exact-Price paid bypass, webhook
+The pgTAP suite must report its declared plan passing. It covers schema, grants,
+capacity, rate-limit isolation, exact-Price paid bypass, webhook
 ordering/idempotency, Checkout reservation, account deletion,
-heartbeat/release, profile creation, and cleanup. The second harness creates 20
-local Auth users and races their claims; exactly 10 must receive live,
-seat-consuming leases and all generated users must be removed. It refuses every
-non-loopback target and never prints its generated credentials. Stop here on any
-failure.
+heartbeat/release, profile creation, cleanup, and the Cloud backup protocol.
+The capacity harness creates 20 local Auth users and races their claims; exactly
+10 must receive live, seat-consuming leases and all generated users must be
+removed. It refuses every non-loopback target and never prints its generated
+credentials. Stop here on any failure.
 
 For a first-time operator review, authenticate and link the repository to the
 production project, then inspect migration state without changing it:
@@ -288,6 +291,55 @@ Expected results:
 The database `stripe_paid_price_id` and Edge Function `STRIPE_PRICE_ID` must be
 identical. This is intentionally fail-closed: a mismatch prevents paid bypass
 rather than granting the wrong product.
+
+### Stage Cloud backup protocol v2 before its client
+
+The Cloud backup protocol is a server-first compatibility change. Review the
+three ordered migrations together:
+
+1. `20260718000100_project_sync.sql` creates the original opt-in table, private
+   bucket, bounds, and owner-scoped reads.
+2. `20260908000100_project_sync_protocol_v2.sql` (S1a) adds/backfills persistent
+   generation/revision fences, idempotent operation state, exact manifests, and
+   cleanup inventory. It deliberately leaves legacy browser mutation authority
+   in place and keeps v2 browser mutation RPCs revoked.
+3. `20260908000200_project_sync_legacy_write_barrier.sql` (S1b) must apply as one
+   transaction before publishing a v2 client. It removes direct authenticated
+   project and broad Storage mutations, installs only exact prepared-upload and
+   cleanup-delete Storage policies, grants the fixed v2 RPC surface, checks the
+   resulting catalog, then sets `legacyMutationsDenied` last.
+
+Do not publish the v2 client before S1b is present. Its mutation adapter remains
+disabled unless the server returns the exact version-2 capability and barrier;
+reads remain compatible when it does not. During the required mixed-version
+interval, old clients can still read legacy rows and objects but their writes
+fail closed. This is intentional. A pre-v2 client rollback is therefore a
+read-compatible, write-disabled state, not a usable Cloud backup mutation
+rollback.
+
+Use the Docker-backed Supabase stack for release qualification:
+
+```bash
+npx supabase@2.109.1 start
+npx supabase@2.109.1 db reset
+npx supabase@2.109.1 test db
+eval "$(npx supabase@2.109.1 status -o env)"
+PROJECT_SYNC_TEST_DATABASE_URL="$DB_URL" bash scripts/test-project-sync-concurrency.sh
+```
+
+The final command is destructive only to its isolated loopback fixture database;
+it refuses a non-loopback server. It exercises database-level account-cap,
+same-project admission, commit/delete, and upload/delete serialization. It does
+not prove Supabase Auth/JWT issuance, PostgREST, Storage HTTP/object bytes, Edge
+Functions, or a deployed service. Run the actual local client canary as well:
+verify old-client table/Storage mutation denial, v2 upload/commit/ambiguous retry,
+delete/recreate, resumed cleanup, download hash failure, account switching, and
+account deletion traversal.
+
+Rollback must retain S1a/S1b's denial barrier and the v2/legacy sidecar decoders.
+Redeploy a compatible v2 client or withdraw Cloud backup mutations while keeping
+reads. Never re-grant direct table DML or owner-prefix Storage writes merely to
+make an older client work.
 
 ### Schedule mandatory retention cleanup
 
