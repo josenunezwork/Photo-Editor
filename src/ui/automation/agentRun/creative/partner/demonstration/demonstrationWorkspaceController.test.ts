@@ -28,7 +28,7 @@ describe('explicit History workspace selection', () => {
     expect(port.selectHistory).toHaveBeenCalledWith('history-list', 2, expect.any(AbortSignal));
     expect(controller.getView()).toMatchObject({ selectedCount: 2, checking: true });
     finish(); await work;
-    expect(controller.getView()).toMatchObject({ checking: false, refusal: 'stale-source' });
+    expect(controller.getView()).toMatchObject({ checking: false, refusal: { origin: 'demonstration', reason: 'stale-source' } });
     expect(port.prepare).not.toHaveBeenCalled();
   });
   it.each(['close', 'stop', 'dispose'] as const)('%s aborts selected-history preparation and suppresses its late result', async action => {
@@ -41,7 +41,7 @@ describe('explicit History workspace selection', () => {
   it('native history invalidation clears selected scope without learning from the new edit', async () => {
     const { port, controller, invalidate, finish } = setup(); controller.open();
     const work = controller.select(1); invalidate();
-    expect(controller.getView()).toMatchObject({ selectedCount: null, checking: false, refusal: 'stale-source' });
+    expect(controller.getView()).toMatchObject({ selectedCount: null, checking: false, refusal: { origin: 'demonstration', reason: 'stale-source' } });
     finish(); await work;
     expect(port.snapshot).not.toHaveBeenCalled(); expect(port.prepare).not.toHaveBeenCalled();
     expect(port.selectHistory).toHaveBeenCalledOnce();
@@ -54,5 +54,10 @@ describe('explicit History workspace selection', () => {
     expect(firstSignal.aborted).toBe(true);
     finishFirst(); await first;
     expect(controller.getView()).toMatchObject({ selectedCount: null, checking: false });
+  });
+  it('keeps a caught private-port failure total and origin-tagged', async () => {
+    const { port, controller } = setup(); vi.mocked(port.selectHistory).mockRejectedValue(new Error('native fault'));
+    controller.open(); await controller.select(1);
+    expect(controller.getView()).toMatchObject({ checking: false, refusal: { origin: 'assignment', reason: 'proof-unavailable' } });
   });
 });

@@ -10,7 +10,7 @@ function setup() {
   const rows = [{ commandId: 'recent', label: 'Change effect parameter', count: 1 }, { commandId: 'older', label: 'Exposure <script>do not run</script>', count: 2 }];
   const port: DemonstrationWorkspacePortV1 = {
     listHistory: vi.fn(() => ({ listId: 'native-list', rows })),
-    selectHistory: vi.fn<DemonstrationWorkspacePortV1['selectHistory']>(async () => ({ code: 'refused', reason: 'unsupported-span' })),
+    selectHistory: vi.fn<DemonstrationWorkspacePortV1['selectHistory']>(async () => ({ code: 'refused', failure: { origin: 'demonstration', reason: 'unsupported-span' } })),
     snapshot: vi.fn(() => null), prepare: vi.fn<DemonstrationWorkspacePortV1['prepare']>(async () => ({ code: 'already-satisfied' })),
     subscribeInvalidation: () => () => {},
   };
@@ -48,5 +48,15 @@ describe('mounted History selection presentation', () => {
     fireEvent.click(screen.getByRole('button', { name: COPY.cancel }));
     expect(screen.getByRole('button', { name: COPY.open })).toBeTruthy();
     expect(port.selectHistory).not.toHaveBeenCalled(); expect(port.prepare).not.toHaveBeenCalled();
+  });
+  it('keeps Cancel available and disables reselection when the assignment needs recovery', async () => {
+    const { port, controller } = setup();
+    vi.mocked(port.selectHistory).mockResolvedValue({ code: 'refused', failure: { origin: 'assignment', reason: 'recovery-required' } });
+    render(<DemonstrationHistoryPanel controller={controller} />);
+    fireEvent.click(screen.getByRole('button', { name: COPY.open }));
+    await act(async () => { fireEvent.click(screen.getAllByRole('radio')[0]); });
+    expect((screen.getAllByRole('radio')[0] as HTMLInputElement).disabled).toBe(true);
+    expect(screen.getByRole('button', { name: COPY.cancel })).toBeTruthy();
+    expect(screen.getByRole('status').textContent).toContain('needs recovery');
   });
 });

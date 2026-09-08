@@ -1,7 +1,7 @@
 import { useId, useSyncExternalStore } from 'react';
 import type { DemonstrationWorkspaceControllerV1 } from './demonstrationWorkspaceController';
 import { FollowThisEditReview } from './FollowThisEditReview';
-import { FOLLOW_THIS_EDIT_COPY as COPY, FOLLOW_THIS_EDIT_REFUSAL_COPY } from './followThisEditCopy';
+import { FOLLOW_THIS_EDIT_COPY as COPY, FOLLOW_THIS_EDIT_FAILURE_COPY } from './followThisEditCopy';
 
 const control = 'focus-ring min-h-11 rounded border border-border-control px-3 py-2 text-[12px] text-primary hover:bg-hover disabled:opacity-45';
 
@@ -16,12 +16,12 @@ export function DemonstrationHistoryPanel({ controller, onDirectionReady }: Read
     {view.history?.rows.length ? <div role="radiogroup" aria-labelledby={`${id}-title`} aria-describedby={`${id}-description`} className="grid gap-2">
       {view.history.rows.map(row => <label key={row.commandId} className="flex min-h-11 cursor-pointer items-center gap-2 rounded border border-border-control px-3 py-2 text-[12px] text-primary hover:bg-hover">
         <input type="radio" className="focus-ring" name={`${id}-start`} checked={view.selectedCount === row.count}
-          onChange={() => { void controller.select(row.count); }} disabled={view.review.phase === 'preparing'} />
+          onChange={() => { void controller.select(row.count); }} disabled={view.review.phase === 'preparing' || view.refusal?.reason === 'recovery-required'} />
         <span className="min-w-0 break-words">{COPY.historyStart(row.count, row.label)}</span>
       </label>)}
     </div> : <p className="text-[12px] leading-5 text-secondary">{COPY.noHistory}</p>}
     {view.checking ? <p role="status" className="text-[12px] text-secondary">{COPY.checkingHistory}</p>
-      : view.refusal && view.review.phase !== 'refused' ? <p role="status" className="text-[12px] text-secondary">{FOLLOW_THIS_EDIT_REFUSAL_COPY[view.refusal]}</p> : null}
+      : view.refusal && view.review.phase !== 'refused' ? <p role="status" className="text-[12px] text-secondary">{FOLLOW_THIS_EDIT_FAILURE_COPY(view.refusal)}</p> : null}
     <FollowThisEditReview view={view.review} onExplain={controller.explain} onPropose={reviewId => {
       const before = controller.getView().review;
       if (before.phase !== 'review' || before.reviewId !== reviewId) return;

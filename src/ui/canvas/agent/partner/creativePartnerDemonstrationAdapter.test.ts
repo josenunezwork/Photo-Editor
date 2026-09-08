@@ -30,10 +30,12 @@ async function setup() {
   if (!draft) throw new Error('Invalid fixture');
   const prepared = { code: 'prepared' as const, snapshot, previousSource, baseBranchId: draft.branchId, isCurrent: vi.fn(() => true) };
   type Native = NonNullable<ReturnType<CreativePartnerDemonstrationDependenciesV1['native']>>;
-  const native: Native = { prepareManualDemonstration: vi.fn<Native['prepareManualDemonstration']>(async () => prepared),
+  let recoveryRequired = false;
+  const native: Native = { recoveryRequired: vi.fn(() => recoveryRequired), prepareManualDemonstration: vi.fn<Native['prepareManualDemonstration']>(async () => prepared),
     acceptManualDemonstration: vi.fn<Native['acceptManualDemonstration']>(async () => ({ code: 'reconciled', source: snapshot.source, graph })) };
   let view = creativeAssignmentViewFixtureV1({ source: previousSource, sourceStatus: 'changed', currentDraft: draft });
   let demonstration: CreativeAssignmentDemonstrationV1 | null = null;
+  let finishImmediately = true;
   const subscribers = new Set<() => void>();
   const assignment: CreativeAssignmentControllerV1 = {
     client: { getView: () => view, subscribe(listener) { subscribers.add(listener); return () => { subscribers.delete(listener); }; },
@@ -41,7 +43,7 @@ async function setup() {
         if (input.type !== 'accept-demonstration' || !demonstration) return { code: 'refused', reason: 'invalid-input' };
         view = { ...view, source: demonstration.currentSource, sourceStatus: 'current', execution: 'awaiting-choice',
           inputContext: { ...input.context, decisionId: 'no-change', intentRevision: input.context.intentRevision + 1 },
-          currentDraft: { ...draft, branchId: `${demonstration.reviewId}-branch`, graph: demonstration.graph }, decision: { decisionId: 'no-change', kind: 'no-change', attempt: creativeAssignmentAttemptFixtureV1(), branchIds: [], clauseIds: [], delegatedResolutionAllowed: false } };
+          currentDraft: { ...draft, branchId: `${demonstration.reviewId}-branch`, graph: demonstration.graph }, decision: finishImmediately ? { decisionId: 'no-change', kind: 'no-change', attempt: creativeAssignmentAttemptFixtureV1(), branchIds: [], clauseIds: [], delegatedResolutionAllowed: false } : null };
         for (const listener of subscribers) listener();
         return { code: 'accepted' };
       }) },
@@ -60,6 +62,9 @@ async function setup() {
       documentEpoch: live.documentReplacementEpoch, contextGeneration: 1 } : null; },
     subscribeInvalidation(listener) { invalidate = listener; return () => {}; }, reconciled: vi.fn(() => true) };
   return { controller: createCreativePartnerDemonstrationAdapterV1(ports), ports, native, prepared, snapshot, assignment, invalidate: () => invalidate(),
+    requireRecovery() { recoveryRequired = true; },
+    holdAssignment() { finishImmediately = false; },
+    setExecution(execution: typeof view.execution) { view = { ...view, execution }; for (const listener of subscribers) listener(); },
     globalStop() { view = { ...view, viewRevision: view.viewRevision + 1, execution: 'stopped', refusal: 'cancelled' }; for (const listener of subscribers) listener(); } };
 }
 
@@ -107,14 +112,14 @@ describe('private demonstration native and Ask join', () => {
     useEditorStore.getState().undo(); useEditorStore.getState().redo();
     await controller.select(1);
     expect(native.prepareManualDemonstration).not.toHaveBeenCalled(); expect(native.acceptManualDemonstration).not.toHaveBeenCalled();
-    expect(controller.getView().refusal).toBe('stale-source');
+    expect(controller.getView().refusal).toEqual({ origin: 'demonstration', reason: 'stale-source' });
   });
   it('refuses copied command metadata before native adoption', async () => {
     const { controller, native } = await setup();
     const history = useEditorStore.getState().history;
     history.undoStack[0] = { ...history.undoStack[0] };
     controller.open(); await controller.select(1);
-    expect(controller.getView().review.refusal).toBe('missing-provenance');
+    expect(controller.getView().review.refusal).toEqual({ origin: 'demonstration', reason: 'missing-provenance' });
     expect(native.acceptManualDemonstration).not.toHaveBeenCalled();
   });
   it('does not register any Ask input when the native owner refuses or has drifted', async () => {
@@ -151,12 +156,40 @@ describe('private demonstration native and Ask join', () => {
     const { controller, native, snapshot, assignment } = await setup(); controller.open(); await controller.select(1);
     vi.mocked(native.acceptManualDemonstration).mockResolvedValue({ code: 'reconciled', source: snapshot.source, graph: snapshot.graph });
     await controller.propose(controller.getView().review.reviewId!);
-    expect(controller.getView().review.refusal).toBe('stale-source'); expect(assignment.host.notify).not.toHaveBeenCalled();
+    expect(controller.getView().review.refusal).toEqual({ origin: 'demonstration', reason: 'stale-source' }); expect(assignment.host.notify).not.toHaveBeenCalled();
   });
   it('source invalidation clears review without auto-selecting a new edit', async () => {
     const { controller, native, invalidate } = await setup(); controller.open(); await controller.select(1);
     useEditorStore.getState().setEffectParam('photo', 'exposure', 'exposure', 0.75); invalidate();
-    expect(controller.getView()).toMatchObject({ selectedCount: null, refusal: 'stale-source' });
+    expect(controller.getView()).toMatchObject({ selectedCount: null, refusal: { origin: 'demonstration', reason: 'stale-source' } });
     expect(native.prepareManualDemonstration).toHaveBeenCalledOnce(); expect(native.acceptManualDemonstration).not.toHaveBeenCalled();
+  });
+  it('latches native recovery through close, invalidation, and stale History without a second native preparation', async () => {
+    const { controller, native, requireRecovery } = await setup(); controller.open();
+    requireRecovery(); useEditorStore.getState().undo(); useEditorStore.getState().redo();
+    await controller.select(1);
+    expect(controller.getView().refusal).toEqual({ origin: 'demonstration', reason: 'stale-source' });
+    expect(native.prepareManualDemonstration).not.toHaveBeenCalled();
+    controller.close(); controller.open();
+    expect(controller.getView()).toMatchObject({ history: null, refusal: { origin: 'assignment', reason: 'recovery-required' } });
+    await controller.select(1);
+    expect(native.prepareManualDemonstration).not.toHaveBeenCalled();
+  });
+  it('keeps one guarded demonstration pending through Pause and Continue', async () => {
+    const { controller, native, setExecution } = await setup(); controller.open(); await controller.select(1);
+    const paused = controller.propose(controller.getView().review.reviewId!);
+    expect(native.acceptManualDemonstration).toHaveBeenCalledOnce();
+    setExecution('paused');
+    expect(controller.getView().review.phase).toBe('preparing');
+    setExecution('idle'); await paused;
+    expect(controller.getView().review.phase).toBe('proposed');
+  });
+  it('resolves a stopped assignment terminally without a rebindable proposal', async () => {
+    const { controller, native, setExecution, holdAssignment } = await setup(); holdAssignment(); controller.open(); await controller.select(1);
+    const stopped = controller.propose(controller.getView().review.reviewId!);
+    expect(native.acceptManualDemonstration).toHaveBeenCalledOnce();
+    await Promise.resolve(); await Promise.resolve();
+    setExecution('stopped'); await stopped;
+    expect(controller.getView().review.phase).toBe('stopped');
   });
 });

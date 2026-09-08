@@ -33,7 +33,7 @@ describe('Follow This Edit controlled review', () => {
     expect(actions.onCancel).not.toHaveBeenCalled();
   });
   it('cannot propose an unsupported or no-change example', () => {
-    const actions = callbacks(), rendered = render(<FollowThisEditReview view={{ ...view, phase: 'refused', refusal: 'foreign-edit' }} {...actions} />);
+    const actions = callbacks(), rendered = render(<FollowThisEditReview view={{ ...view, phase: 'refused', refusal: { origin: 'demonstration', reason: 'foreign-edit' } }} {...actions} />);
     expect(screen.getByText(FOLLOW_THIS_EDIT_REFUSAL_COPY['foreign-edit'])).toBeTruthy();
     expect(screen.queryByRole('button', { name: COPY.propose })).toBeNull();
     rendered.rerender(<FollowThisEditReview view={{ ...view, example: { ...view.example!, changed: false } }} {...actions} />);

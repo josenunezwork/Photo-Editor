@@ -65,7 +65,7 @@ describe('explicit demonstration lifecycle', () => {
     const review = coordinator.getView().reviewId!;
     useEditorStore.getState().undo(); useEditorStore.getState().redo();
     await coordinator.propose(review);
-    expect(prepare).not.toHaveBeenCalled(); expect(coordinator.getView()).toMatchObject({ phase: 'refused', refusal: 'stale-source' });
+    expect(prepare).not.toHaveBeenCalled(); expect(coordinator.getView()).toMatchObject({ phase: 'refused', refusal: { origin: 'demonstration', reason: 'stale-source' } });
     expect(useEditorStore.getState().document?.layers[0].effects[0].params.exposure).toBe(0.5);
   });
 
@@ -74,7 +74,7 @@ describe('explicit demonstration lifecycle', () => {
     const work = coordinator.propose(coordinator.getView().reviewId!);
     useEditorStore.getState().setEffectParam('photo', 'exposure', 'exposure', 0.75);
     settle(); await work;
-    expect(coordinator.getView()).toMatchObject({ phase: 'refused', refusal: 'stale-source' });
+    expect(coordinator.getView()).toMatchObject({ phase: 'refused', refusal: { origin: 'demonstration', reason: 'stale-source' } });
     expect(useEditorStore.getState().document?.layers[0].effects[0].params.exposure).toBe(0.75);
   });
 
@@ -88,12 +88,18 @@ describe('explicit demonstration lifecycle', () => {
   });
 
   it('keeps explanatory words on refusal and handles unavailable native source without replay', async () => {
-    const prepare = vi.fn<DemonstrationHostPortV1['prepare']>(async () => ({ code: 'refused', reason: 'unsupported-value' }));
+    const prepare = vi.fn<DemonstrationHostPortV1['prepare']>(async () => ({ code: 'refused', failure: { origin: 'demonstration', reason: 'unsupported-value' } }));
     const coordinator = createDemonstrationCoordinatorV1({ snapshot, prepare }); coordinator.select(1);
     const id = coordinator.getView().reviewId!; coordinator.explain(id, 'Keep this balance');
     await coordinator.propose(id);
-    expect(coordinator.getView()).toMatchObject({ phase: 'refused', explanation: 'Keep this balance', refusal: 'unsupported-value' });
+    expect(coordinator.getView()).toMatchObject({ phase: 'refused', explanation: 'Keep this balance', refusal: { origin: 'demonstration', reason: 'unsupported-value' } });
     const unavailable = createDemonstrationCoordinatorV1({ snapshot: () => null, prepare }); unavailable.select(1);
-    expect(unavailable.getView().refusal).toBe('stale-source');
+    expect(unavailable.getView().refusal).toEqual({ origin: 'demonstration', reason: 'stale-source' });
+  });
+  it('keeps a caught preparation-port failure total and assignment-scoped', async () => {
+    const prepare = vi.fn<DemonstrationHostPortV1['prepare']>(async () => { throw new Error('port fault'); });
+    const coordinator = createDemonstrationCoordinatorV1({ snapshot, prepare }); coordinator.select(1);
+    await coordinator.propose(coordinator.getView().reviewId!);
+    expect(coordinator.getView()).toMatchObject({ phase: 'refused', refusal: { origin: 'assignment', reason: 'proof-unavailable' } });
   });
 });

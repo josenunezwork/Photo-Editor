@@ -1,5 +1,5 @@
 import { createDemonstrationCoordinatorV1, type DemonstrationHostPortV1, type DemonstrationReviewViewV1 } from '@/automationRuntime/creativePartner/demonstrationCoordinator';
-import type { DemonstrationRefusalV1, DemonstrationRefusedV1 } from '@/lib/automation/agent/creativePartner/demonstration/demonstrationSpanClassifier';
+import { assignmentFailureV1, demonstrationFailureV1, type DemonstrationFailureV1 } from '@/automationRuntime/creativePartner/demonstrationOutcome';
 
 export interface DemonstrationHistoryRowV1 {
   readonly commandId: string;
@@ -13,8 +13,8 @@ export interface DemonstrationHistoryListV1 {
 }
 /** Private Canvas composition. The React panel receives only the returned controller. */
 export interface DemonstrationWorkspacePortV1 extends DemonstrationHostPortV1 {
-  listHistory(): DemonstrationHistoryListV1 | null;
-  selectHistory(listId: string, count: number, signal: AbortSignal): Promise<Readonly<{ code: 'selected' }> | DemonstrationRefusedV1>;
+  listHistory(): DemonstrationHistoryListV1 | DemonstrationFailureV1 | null;
+  selectHistory(listId: string, count: number, signal: AbortSignal): Promise<Readonly<{ code: 'selected' }> | Readonly<{ code: 'refused'; failure: DemonstrationFailureV1 }>>;
   subscribeInvalidation(listener: () => void): () => void;
 }
 export interface DemonstrationWorkspaceViewV1 {
@@ -22,7 +22,7 @@ export interface DemonstrationWorkspaceViewV1 {
   readonly history: DemonstrationHistoryListV1 | null;
   readonly selectedCount: number | null;
   readonly checking: boolean;
-  readonly refusal: DemonstrationRefusalV1 | null;
+  readonly refusal: DemonstrationFailureV1 | null;
   readonly review: DemonstrationReviewViewV1;
 }
 
@@ -38,17 +38,23 @@ export function createDemonstrationWorkspaceControllerV1(port: DemonstrationWork
     state = Object.freeze({ ...state, ...next }); for (const listener of listeners) listener();
   };
   const abort = () => { epoch += 1; selecting?.abort(); selecting = null; };
-  const history = () => { try { return port.listHistory(); } catch { return null; } };
+  const history = () => { try { return port.listHistory(); } catch { return assignmentFailureV1('proof-unavailable'); } };
+  const applyHistory = (result: DemonstrationHistoryListV1 | DemonstrationFailureV1 | null) => {
+    if (result && 'origin' in result) return { history: null, refusal: result };
+    return { history: result, refusal: null };
+  };
   const unsubscribeCore = core.subscribe(() => update({ review: core.getView() }));
   const unsubscribeNative = port.subscribeInvalidation(() => {
     if (disposed || !state.open) return;
     abort(); core.invalidate();
-    update({ history: history(), selectedCount: null, checking: false, refusal: 'stale-source' });
+    const next = history();
+    update({ ...applyHistory(next), selectedCount: null, checking: false,
+      refusal: next && 'origin' in next ? next : demonstrationFailureV1('stale-source') });
   });
   return Object.freeze({
     getView: () => state,
     subscribe(listener: () => void) { if (disposed) return () => {}; listeners.add(listener); return () => { listeners.delete(listener); }; },
-    open() { if (disposed || state.open) return; update({ open: true, history: history(), refusal: null }); },
+    open() { if (disposed || state.open) return; update({ open: true, ...applyHistory(history()) }); },
     close() { if (disposed) return; abort(); core.dismiss(); update({ open: false, history: null, selectedCount: null, checking: false, refusal: null }); },
     async select(count: number): Promise<void> {
       if (disposed || !state.open || !state.history || !state.history.rows.some(row => row.count === count)) return;
@@ -59,11 +65,11 @@ export function createDemonstrationWorkspaceControllerV1(port: DemonstrationWork
       try {
         const result = await port.selectHistory(listId, count, controller.signal);
         if (disposed || epoch !== selectionEpoch || controller.signal.aborted) return;
-        if (result.code === 'refused') { update({ checking: false, refusal: result.reason }); return; }
+        if (result.code === 'refused') { update({ checking: false, refusal: result.failure }); return; }
         core.select(count);
         update({ checking: false, refusal: core.getView().refusal });
       } catch {
-        if (!disposed && epoch === selectionEpoch && !controller.signal.aborted) update({ checking: false, refusal: 'unsupported-span' });
+        if (!disposed && epoch === selectionEpoch && !controller.signal.aborted) update({ checking: false, refusal: assignmentFailureV1('proof-unavailable') });
       } finally { if (selecting === controller) selecting = null; }
     },
     explain: core.explain,

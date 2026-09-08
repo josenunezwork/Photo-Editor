@@ -1,6 +1,6 @@
 import { useId, useRef } from 'react';
 import type { DemonstrationReviewViewV1 } from '@/automationRuntime/creativePartner/demonstrationCoordinator';
-import { FOLLOW_THIS_EDIT_COPY as COPY, FOLLOW_THIS_EDIT_REFUSAL_COPY } from './followThisEditCopy';
+import { FOLLOW_THIS_EDIT_COPY as COPY, FOLLOW_THIS_EDIT_FAILURE_COPY } from './followThisEditCopy';
 
 export interface FollowThisEditReviewProps {
   readonly view: DemonstrationReviewViewV1;
@@ -18,7 +18,7 @@ export function FollowThisEditReview({ view, onExplain, onPropose, onCancel, onS
   const editable = view.phase === 'review' && view.reviewId !== null;
   const canPropose = editable && view.example?.changed === true;
   if (view.phase === 'idle') return null;
-  const status = view.refusal ? FOLLOW_THIS_EDIT_REFUSAL_COPY[view.refusal]
+  const status = view.refusal ? FOLLOW_THIS_EDIT_FAILURE_COPY(view.refusal)
     : view.phase === 'preparing' ? COPY.preparing : view.phase === 'proposed' ? COPY.proposed
       : view.phase === 'stopped' ? COPY.stopped : view.example?.changed === false ? COPY.unchanged : COPY.description;
   return <section aria-labelledby={`${id}-title`} className="grid min-w-0 gap-3 rounded border border-border p-3">
