@@ -69,10 +69,10 @@ class RasterTileRollbackError extends Error {
 export class ResourceManager {
   private readonly gl: WebGL2RenderingContext;
   private readonly formats: GLTextureFormats;
-  private readonly resources = new Map<string, LayerResources>();
+  private resources = new Map<string, LayerResources>();
   private selection: Texture | null = null;
   private nextMaskGeneration = 0;
-  private readonly maskGenerations = new Map<string, number>();
+  private maskGenerations = new Map<string, number>();
 
   constructor(gl: WebGL2RenderingContext, formats: GLTextureFormats) {
     this.gl = gl;
@@ -402,6 +402,10 @@ export class ResourceManager {
     const plan = normalizeAgentDocumentGeometryResourcePlan(planInput);
     const checkedLimit = validateRawSnapshotByteLimit(maxBytes);
     const bundle = normalizeAgentDocumentGeometryResourceBundle(plan, bundleInput, checkedLimit);
+    const maskCount = plan.reduce((count, entry) => count + Number(entry.mask), 0);
+    if (this.nextMaskGeneration > Number.MAX_SAFE_INTEGER - maskCount) {
+      throw new Error('Mask resource generation exhausted.');
+    }
     const staged: Array<{ layerId: string; source: Texture | null; mask: Texture | null }> = [];
 
     try {
@@ -450,18 +454,27 @@ export class ResourceManager {
     }
 
     const superseded: Texture[] = [];
+    const nextResources = new Map(this.resources);
+    const nextMaskGenerations = new Map(this.maskGenerations);
+    let nextMaskGeneration = this.nextMaskGeneration;
     for (let index = 0; index < plan.length; index += 1) {
       const entry = plan[index]!;
       const next = staged[index]!;
       const live = this.resources.get(entry.layerId)!;
       if (next.source) superseded.push(live.texture);
       if (next.mask && live.mask) superseded.push(live.mask);
-      this.resources.set(entry.layerId, {
+      nextResources.set(entry.layerId, {
         texture: next.source ?? live.texture,
         ...(entry.mask ? { mask: next.mask! } : live.mask ? { mask: live.mask } : {}),
       });
-      if (entry.mask) this.bumpMaskGeneration(entry.layerId);
+      if (entry.mask) {
+        nextMaskGeneration += 1;
+        nextMaskGenerations.set(entry.layerId, nextMaskGeneration);
+      }
     }
+    this.resources = nextResources;
+    this.maskGenerations = nextMaskGenerations;
+    this.nextMaskGeneration = nextMaskGeneration;
     for (const texture of superseded) {
       try { texture.destroy(); } catch { /* live pointers were already swapped atomically */ }
     }

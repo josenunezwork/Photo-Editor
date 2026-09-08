@@ -331,6 +331,29 @@ describe('ResourceManager raw recovery snapshots', () => {
     expect(manager.captureAgentDocumentGeometryResources(plan, 4096)).toEqual(before);
   });
 
+  it('rejects exhausted mask generations before staging or swapping geometry resources', () => {
+    const harness = fakeGlHarness();
+    const manager = new ResourceManager(harness.gl, floatFormats(harness.gl));
+    manager.createLayerTexture('layer', 2, 1).uploadPixels(
+      new Float32Array([1, 2, 3, 4, 5, 6, 7, 8]),
+      harness.gl.RGBA,
+      harness.gl.FLOAT,
+    );
+    manager.uploadMaskData('layer', 2, 1, new Float32Array([0, 1]));
+    const plan = [{ layerId: 'layer', source: true, mask: true, width: 2, height: 1 }] as const;
+    const before = manager.captureAgentDocumentGeometryResources(plan, 1024);
+    const sourceIdentity = manager.getTexture('layer');
+    const maskIdentity = manager.getMask('layer');
+    const allocationsBefore = harness.createTexture.mock.calls.length;
+    (manager as unknown as { nextMaskGeneration: number }).nextMaskGeneration = Number.MAX_SAFE_INTEGER;
+
+    expect(() => manager.restoreAgentDocumentGeometryResourcesChecked(plan, before, 1024)).toThrow(/generation exhausted/);
+    expect(harness.createTexture).toHaveBeenCalledTimes(allocationsBefore);
+    expect(manager.getTexture('layer')).toBe(sourceIdentity);
+    expect(manager.getMask('layer')).toBe(maskIdentity);
+    expect(manager.captureAgentDocumentGeometryResources(plan, 1024)).toEqual(before);
+  });
+
   it('round-trips the complete resource map, masks, backups, and selection exactly', () => {
     const sourceHarness = fakeGlHarness();
     const manager = new ResourceManager(sourceHarness.gl, floatFormats(sourceHarness.gl));
