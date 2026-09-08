@@ -26,7 +26,7 @@ async function installLevelsFixture(page: Page): Promise<void> {
     state.addEffectToActiveLayer('levels');
     const node = editor.useEditorStore.getState().document?.layers[0]?.effects[0];
     if (!node) throw new Error('The Levels fixture did not create an adjustment node.');
-    editor.useEditorStore.getState().setSelectedEffectId(node.id);
+    editor.useEditorStore.getState().selectEffect(node.id);
     editor.useEditorStore.getState().setExperienceMode('pro');
     editor.useEditorStore.getState().setHubOpen(false);
     editor.useEditorStore.getState().clearHistory();
