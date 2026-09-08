@@ -114,6 +114,25 @@ describe('property slider native history gestures', () => {
     expect(useEditorStore.getState().effectDraft).toBeNull();
     act(() => useEditorStore.getState().undo()); expect(control.value()).toBe(0.25);
   });
+  it('keeps a pointer takeover intact when the replaced key releases late', () => {
+    const control = fixture(); const root = control.slider().closest('span.relative.flex') as HTMLElement;
+    vi.spyOn(root, 'getBoundingClientRect').mockReturnValue({ left: 0, top: 0, width: 100, height: 20, right: 100, bottom: 20, x: 0, y: 0, toJSON() {} });
+    let captured = false;
+    Object.defineProperties(root, { setPointerCapture: { value: () => { captured = true; } },
+      hasPointerCapture: { value: () => captured }, releasePointerCapture: { value: () => { captured = false; } } });
+    control.slider().focus();
+    fireEvent.keyDown(control.slider(), { key: 'ArrowRight' });
+    fireEvent.pointerDown(root, { pointerId: 1, clientX: 50, button: 0 });
+    fireEvent.pointerMove(root, { pointerId: 1, clientX: 60 });
+    expect(historySize()).toBe(1);
+    fireEvent.keyUp(control.slider(), { key: 'ArrowRight' });
+    fireEvent.pointerMove(root, { pointerId: 1, clientX: 70 });
+    expect(historySize()).toBe(1);
+    fireEvent.pointerUp(root, { pointerId: 1, clientX: 70 });
+    expect(historySize()).toBe(2); expect(useEditorStore.getState().effectDraft).toBeNull();
+    act(() => useEditorStore.getState().undo()); expect(control.value()).toBe(0.3);
+    act(() => useEditorStore.getState().undo()); expect(control.value()).toBe(0.25);
+  });
   it('leaves the adjacent numeric field on its discrete command path without a stray draft', async () => {
     const control = fixture(); const user = userEvent.setup();
     const input = screen.getByRole('spinbutton'); await user.click(input);

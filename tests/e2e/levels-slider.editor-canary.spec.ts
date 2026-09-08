@@ -133,6 +133,37 @@ test.describe('Levels slider browser lifecycle', () => {
     errors.assertClean();
   });
 
+  test('a real pointer takeover ignores the late keyboard release until the drag settles', async ({ page }) => {
+    const errors = collectBrowserErrors(page);
+    await installLevelsFixture(page);
+
+    const slider = page.getByRole('slider', { name: 'Input black' });
+    const track = await sliderTrack(slider);
+    await track.hover();
+    const box = await track.boundingBox();
+    if (!box) throw new Error('The Input black track has no bounding box.');
+
+    await slider.focus();
+    await page.keyboard.down('ArrowRight');
+    await page.mouse.move(box.x + box.width * 0.4, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.6, box.y + box.height / 2);
+    await expect.poll(() => levelsProbe(page)).toMatchObject({ draft: true, history: 1 });
+    const afterKeyboard = await levelsProbe(page);
+
+    await page.keyboard.up('ArrowRight');
+    await page.mouse.move(box.x + box.width * 0.75, box.y + box.height / 2);
+    await expect.poll(() => levelsProbe(page)).toMatchObject({ draft: true, history: 1 });
+    await page.mouse.up();
+    await expect.poll(() => levelsProbe(page)).toMatchObject({ draft: false, history: 2 });
+
+    const afterPointer = await levelsProbe(page);
+    expect(afterPointer.lowInput).not.toBe(afterKeyboard.lowInput);
+    expect((await undoLevels(page)).lowInput).toBe(afterKeyboard.lowInput);
+    expect((await undoLevels(page)).lowInput).toBe(0);
+    errors.assertClean();
+  });
+
   test('Gamma blur commits its slider before the direct numeric command, leaving two independent Undos', async ({ page }) => {
     const errors = collectBrowserErrors(page);
     await installLevelsFixture(page);
@@ -143,13 +174,11 @@ test.describe('Levels slider browser lifecycle', () => {
     const numericBox = await numeric.boundingBox();
     if (!numericBox) throw new Error('The Gamma number field has no bounding box.');
 
-    await page.keyboard.down('ArrowRight');
-    // A locator click waits for actionability while the held Arrow key repeats and re-renders this
-    // controlled control. The raw physical press below moves focus immediately, which is the event
-    // ordering under qualification; release follows before the direct numeric command.
-    const focusTransfer = page.mouse.click(numericBox.x + numericBox.width / 2, numericBox.y + numericBox.height / 2);
-    await page.keyboard.up('ArrowRight');
-    await focusTransfer;
+    // Chromium's native held-key autorepeat saturates the controlled slider before any pointer
+    // action can be delivered. Dispatch the one keydown whose subsequent focus ordering is under
+    // test; the track/cancel/takeover cases above retain physical pointer qualification.
+    await gamma.dispatchEvent('keydown', { key: 'ArrowRight' });
+    await page.mouse.click(numericBox.x + numericBox.width / 2, numericBox.y + numericBox.height / 2);
     await expect.poll(() => levelsProbe(page)).toMatchObject({ draft: false, history: 1 });
     const afterSliderCommit = await levelsProbe(page);
     expect(afterSliderCommit.gamma).toBeGreaterThan(1);

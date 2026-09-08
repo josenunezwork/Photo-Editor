@@ -13,6 +13,7 @@ interface SliderProps {
   label: string;
   ariaLabel?: string;
   disabled?: boolean;
+  deferKeyboardCommit?: boolean;
   disabledTooltip?: ReactNode;
   onChange?: (value: number) => void;
   onCommit?: (value: number) => void;
@@ -29,6 +30,7 @@ export function Slider({
   label,
   ariaLabel,
   disabled = false,
+  deferKeyboardCommit = false,
   disabledTooltip,
   onChange,
   onCommit,
@@ -90,6 +92,7 @@ export function Slider({
       onKeyUp={(event) => {
         if (
           !disabled
+          && !deferKeyboardCommit
           && ['ArrowDown', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'End', 'Home'].includes(event.key)
         ) {
           // Radix can replace the controlled thumb after onValueChange. Commit
