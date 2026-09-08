@@ -1730,7 +1730,7 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
           <div className="mt-4 flex justify-end gap-2">
             <button
               className="focus-ring h-8 rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:opacity-40"
-              disabled={deleteBusy || cloudAuthorityUnknown}
+              disabled={deleteBusy}
               onClick={() => setDeleteOpen(false)}
               type="button"
             >
@@ -1738,7 +1738,7 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
             </button>
             <button
               className="focus-ring-danger h-8 rounded border border-danger bg-danger-action ring-1 ring-inset ring-danger px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-danger-action-hover disabled:cursor-not-allowed disabled:opacity-50"
-              disabled={deleteBusy}
+              disabled={deleteBusy || cloudAuthorityUnknown}
               onClick={() => void confirmDelete()}
               type="button"
             >
