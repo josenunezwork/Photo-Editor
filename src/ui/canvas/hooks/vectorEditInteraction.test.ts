@@ -50,10 +50,20 @@ describe('Direct Selection drag wiring', () => {
   it('hits projected candidates and treats a null drag projection as a no-preview frame', () => {
     const pointerDown = source.slice(source.indexOf("if (activeTool === 'directSelect')"), source.indexOf("if (activeTool === 'zoom')"));
     const moveBranch = source.slice(source.indexOf("interaction?.type === 'vectorEdit' && interaction.pointerId"));
+    const selectionIndex = pointerDown.indexOf('store.setVectorSelection(hit.ref)');
+    const pointerSourceIndex = pointerDown.indexOf('const pointerSourcePoint = tryDocumentToSourcePoint(layer, docPoint)');
+    const pointerGuardIndex = pointerDown.indexOf('!pointerSourcePoint');
+    const interactionIndex = pointerDown.indexOf("type: 'vectorEdit'");
 
     expect(pointerDown).toMatch(/hitTestProjectedVectorAnchors\(/);
     expect(pointerDown).toMatch(/projectVectorAnchors\(/);
     expect(pointerDown).not.toMatch(/docPoint\.x \+ 1/);
+    expect(pointerDown).toMatch(/grabbed\.x - pointerSourcePoint\.x/);
+    expect(pointerDown).toMatch(/grabbed\.y - pointerSourcePoint\.y/);
+    expect(selectionIndex).toBeGreaterThan(-1);
+    expect(pointerSourceIndex).toBeGreaterThan(selectionIndex);
+    expect(pointerGuardIndex).toBeGreaterThan(pointerSourceIndex);
+    expect(interactionIndex).toBeGreaterThan(pointerGuardIndex);
     expect(moveBranch).toMatch(/tryDocumentToSourcePoint\(/);
     expect(moveBranch).toMatch(/if \(!target \|\| !isReasonablePoint\(target\)\)/);
   });

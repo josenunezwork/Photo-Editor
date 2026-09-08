@@ -4442,7 +4442,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           ? { x: anchor.x, y: anchor.y }
           : hit.kind === 'hIn' ? anchor.hIn : anchor.hOut;
 
-      if (!grabbed) {
+      // The hit candidate is the anchor/handle itself, not the pointer. Map the
+      // actual press independently so an off-centre grab retains its source-space
+      // offset instead of snapping the candidate under the cursor on first move.
+      const pointerSourcePoint = tryDocumentToSourcePoint(layer, docPoint);
+
+      if (!grabbed || !pointerSourcePoint || !isReasonablePoint(pointerSourcePoint)) {
         return;
       }
 
@@ -4453,7 +4458,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         ref: hit.ref,
         kind: hit.kind,
         startContent: content,
-        grabOffset: { x: grabbed.x - hit.sourcePoint.x, y: grabbed.y - hit.sourcePoint.y },
+        grabOffset: {
+          x: grabbed.x - pointerSourcePoint.x,
+          y: grabbed.y - pointerSourcePoint.y,
+        },
         breakTangent: false,
         currentDocument: docPoint,
         previewContent: content,

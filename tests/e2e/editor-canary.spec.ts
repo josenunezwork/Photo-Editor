@@ -154,6 +154,24 @@ async function documentCornerOnScreen(page: Page, x: number, y: number): Promise
   };
 }
 
+async function activeVectorAnchorPoint(page: Page): Promise<{ x: number; y: number }> {
+  return page.evaluate(async () => {
+    const editor = await import('/src/state/editorStore.ts');
+    const state = editor.useEditorStore.getState();
+    const active = state.document?.layers.find((layer) => layer.id === state.document?.activeLayerId);
+    const anchor = active?.vector?.shapes[0]?.path.subpaths[0]?.anchors[0];
+
+    if (!anchor) {
+      throw new Error('The active vector anchor is unavailable.');
+    }
+
+    return {
+      x: Number(anchor.x.toFixed(6)),
+      y: Number(anchor.y.toFixed(6)),
+    };
+  });
+}
+
 async function workspaceScreenshotClip(page: Page): Promise<WorkspaceClip> {
   const workspaceBox = await page.locator('#canvas-workspace').boundingBox();
   const viewport = page.viewportSize();
@@ -2001,8 +2019,8 @@ test('Direct Selection keeps a real vector drag reversible across two zoom level
   await openPsdDocument(page, testInfo, 'direct-select-canvas', solidPsdPixels(64, 48, [40, 40, 48, 255]), 'Backdrop');
 
   await page.keyboard.press('Shift+P');
-  const start = await documentPointOnScreen(page, 12, 10);
-  const end = await documentPointOnScreen(page, 51, 37);
+  const start = await documentCornerOnScreen(page, 12, 10);
+  const end = await documentCornerOnScreen(page, 51, 37);
   await page.mouse.move(start.x, start.y);
   await page.mouse.down();
   await page.mouse.move(end.x, end.y, { steps: 8 });
@@ -2013,35 +2031,50 @@ test('Direct Selection keeps a real vector drag reversible across two zoom level
   await expect.poll(async () => (await getStatus(page)).activeTool).toBe('directSelect');
   const zoomInput = page.getByRole('textbox', { name: 'Canvas zoom percentage' });
 
-  // A real press/drag at 50% followed by Escape must leave no history entry.
+  // An off-centre real press followed by a one-screen-pixel preview and Escape
+  // must leave both committed geometry and History unchanged.
   await zoomInput.fill('50%');
   await zoomInput.press('Enter');
   await expect.poll(async () => (await getStatus(page)).viewport.zoom).toBe(0.5);
-  const atHalf = await documentPointOnScreen(page, 12, 10);
+  const beforeEscapeAnchor = await activeVectorAnchorPoint(page);
+  const atHalf = await documentCornerOnScreen(page, beforeEscapeAnchor.x, beforeEscapeAnchor.y);
   const beforeEscape = await getStatus(page);
-  await page.mouse.move(atHalf.x, atHalf.y);
+  await page.mouse.move(atHalf.x + 6, atHalf.y);
   await page.mouse.down();
-  await page.mouse.move(atHalf.x + 4, atHalf.y + 4, { steps: 3 });
+  await page.mouse.move(atHalf.x + 7, atHalf.y, { steps: 2 });
   await page.locator('#canvas-workspace').press('Escape');
   await page.mouse.up();
   expect((await getStatus(page)).history.undoCount).toBe(beforeEscape.history.undoCount);
+  expect(await activeVectorAnchorPoint(page)).toEqual(beforeEscapeAnchor);
 
-  // Repeat the physical pointer gesture at 200%, then prove its single commit
-  // is one undo/redo entry instead of a frame-by-frame history run.
-  await zoomInput.fill('200%');
-  await zoomInput.press('Enter');
-  await expect.poll(async () => (await getStatus(page)).viewport.zoom).toBe(2);
-  const atDouble = await documentPointOnScreen(page, 12, 10);
-  const beforeCommit = await getStatus(page);
-  await page.mouse.move(atDouble.x, atDouble.y);
-  await page.mouse.down();
-  await page.mouse.move(atDouble.x + 14, atDouble.y + 10, { steps: 5 });
-  await page.mouse.up();
-  await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(beforeCommit.history.undoCount + 1);
-  await page.keyboard.press('Control+z');
-  await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(beforeCommit.history.undoCount);
-  await page.keyboard.press('Control+Shift+z');
-  await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(beforeCommit.history.undoCount + 1);
+  for (const zoom of [0.5, 2]) {
+    await zoomInput.fill(`${(zoom * 100).toString()}%`);
+    await zoomInput.press('Enter');
+    await expect.poll(async () => (await getStatus(page)).viewport.zoom).toBe(zoom);
+
+    const original = await activeVectorAnchorPoint(page);
+    const anchorScreen = await documentCornerOnScreen(page, original.x, original.y);
+    const beforeCommit = await getStatus(page);
+    await page.mouse.move(anchorScreen.x + 6, anchorScreen.y);
+    await page.mouse.down();
+    await page.mouse.move(anchorScreen.x + 7, anchorScreen.y, { steps: 2 });
+    await page.mouse.up();
+
+    const committed = {
+      x: Number((original.x + 1 / zoom).toFixed(6)),
+      y: original.y,
+    };
+    await expect.poll(() => activeVectorAnchorPoint(page)).toEqual(committed);
+    await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(beforeCommit.history.undoCount + 1);
+
+    await page.locator('#canvas-workspace').press('Control+z');
+    await expect.poll(() => activeVectorAnchorPoint(page)).toEqual(original);
+    await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(beforeCommit.history.undoCount);
+
+    await page.locator('#canvas-workspace').press('Control+Shift+z');
+    await expect.poll(() => activeVectorAnchorPoint(page)).toEqual(committed);
+    await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(beforeCommit.history.undoCount + 1);
+  }
 
   browserErrors.assertClean();
 });

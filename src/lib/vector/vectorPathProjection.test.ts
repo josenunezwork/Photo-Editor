@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import { trySourceToDocumentPoint } from '@/lib/layer/layerTransform';
+import { tryDocumentToSourcePoint, trySourceToDocumentPoint } from '@/lib/layer/layerTransform';
 import { createRasterLayer } from '@/model/Layer';
 import { createVectorFill, createVectorStroke, type VectorContent } from '@/model/VectorContent';
 
+import { anchorAt, moveVectorAnchor } from './vectorPathEdit';
 import { hitTestProjectedVectorAnchors, projectVectorAnchors, projectVectorPolylines } from './vectorPathProjection';
 
 function content(anchors: VectorContent['shapes'][number]['path']['subpaths'][number]['anchors'], closed = false): VectorContent {
@@ -46,6 +47,62 @@ describe('projected vector editing geometry', () => {
 
     const coincident = projectVectorAnchors(scaled, content([{ x: 5, y: 5, hOut: { x: 5, y: 5 } }]));
     expect(hitTestProjectedVectorAnchors(coincident, { x: 50, y: 10 }, 7)?.kind).toBe('hOut');
+  });
+
+  it('preserves an off-centre grab through a one-pixel move under anisotropic scale', () => {
+    const vector = content([{ x: 5, y: 5 }]);
+    const projected = projectVectorAnchors(scaled, vector);
+    const pointerDown = { x: 56, y: 10 };
+    const hit = hitTestProjectedVectorAnchors(projected, pointerDown, 7);
+    const pointerSource = tryDocumentToSourcePoint(scaled, pointerDown);
+    const currentSource = tryDocumentToSourcePoint(scaled, { x: 57, y: 10 });
+
+    expect(hit?.sourcePoint).toEqual({ x: 5, y: 5 });
+    expect(pointerSource).toEqual({ x: 5.6, y: 5 });
+    expect(currentSource).toEqual({ x: 5.7, y: 5 });
+    if (!hit || !pointerSource || !currentSource) throw new Error('Expected an invertible affine drag.');
+
+    const moved = moveVectorAnchor(vector, hit.ref, {
+      x: currentSource.x + hit.sourcePoint.x - pointerSource.x,
+      y: currentSource.y + hit.sourcePoint.y - pointerSource.y,
+    });
+    const movedAnchor = anchorAt(moved, hit.ref);
+    if (!movedAnchor) throw new Error('Expected the affine anchor after its drag.');
+    const movedDocument = trySourceToDocumentPoint(scaled, movedAnchor);
+
+    expect(movedAnchor.x).toBeCloseTo(5.1, 12);
+    expect(movedAnchor.y).toBe(5);
+    expect(movedDocument?.x).toBeCloseTo(51, 12);
+    expect(movedDocument?.y).toBe(10);
+  });
+
+  it('preserves an off-centre grab through a one-pixel move under perspective', () => {
+    const perspective = {
+      ...createRasterLayer({ name: 'Perspective', width: 100, height: 40, sourceSize: { w: 100, h: 40 } }),
+      quad: { corners: [{ x: 25, y: 0 }, { x: 75, y: 0 }, { x: 100, y: 40 }, { x: 0, y: 40 }] as const },
+    };
+    const vector = content([{ x: 50, y: 20 }]);
+    const projected = projectVectorAnchors(perspective, vector);
+    const anchorDocument = projected[0]?.documentPoint;
+    if (!anchorDocument) throw new Error('Expected a projectable perspective anchor.');
+
+    const pointerDown = { x: anchorDocument.x + 6, y: anchorDocument.y };
+    const hit = hitTestProjectedVectorAnchors(projected, pointerDown, 7);
+    const pointerSource = tryDocumentToSourcePoint(perspective, pointerDown);
+    const currentSource = tryDocumentToSourcePoint(perspective, { x: pointerDown.x + 1, y: pointerDown.y });
+    if (!hit || !pointerSource || !currentSource) throw new Error('Expected an invertible perspective drag.');
+
+    const moved = moveVectorAnchor(vector, hit.ref, {
+      x: currentSource.x + hit.sourcePoint.x - pointerSource.x,
+      y: currentSource.y + hit.sourcePoint.y - pointerSource.y,
+    });
+    const movedAnchor = anchorAt(moved, hit.ref);
+    const movedDocument = movedAnchor ? trySourceToDocumentPoint(perspective, movedAnchor) : null;
+
+    expect(movedAnchor?.x).toBeCloseTo(51.5, 12);
+    expect(movedAnchor?.y).toBeCloseTo(20, 12);
+    expect(movedDocument?.x).toBeCloseTo(anchorDocument.x + 1, 12);
+    expect(movedDocument?.y).toBeCloseTo(anchorDocument.y, 12);
   });
 
   it('omits an unprojectable anchor while retaining a valid anchor with an unprojectable handle', () => {
