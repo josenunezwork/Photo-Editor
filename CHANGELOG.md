@@ -19,6 +19,11 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - Mask painting now falls back to complete resource snapshots when GPU tile formats differ, preserving Undo on float-capable renderers.
 - Ask keeps its modal focus boundary while loading and after a load failure; Back to Editor and Escape remain available without reloading unsaved work.
 - Local recovery and one-store Library operations close their IndexedDB connections after synchronous transaction failures instead of leaving the connection or recovery queue stuck.
+- Creative Studio pauses preview generation after an uncertain GPU cleanup and re-enables it only when a new renderer generation is available.
+- Direct Selection keeps the original grab offset when dragging vector anchors or handles away from their centers, including zoomed and transformed layers.
+- Displayed-preview inspection clears stale frame proofs, pending captures, and waiting requests when the renderer loses its context.
+- Follow This Edit preserves Stop and recovery states through late completions and keeps History selection locked when the session needs recovery.
+- Agent Clear Selection refuses masks that exceed the exact-byte verification budget before starting an edit. Undo memory accounting charges retained selection buffers once and conservatively includes resizable backing capacity.
 
 - Property sliders and the **Adjustment/filter opacity** control now record keyboard changes in native History. Held-key adjustments form one undoable gesture, and pointer edits preserve the value from before the gesture.
 - Ask can open **Review a Series** from Activity or from a kept result (“Do the rest like this”). The Series launcher starts with empty project and saved-example choices and prepares nothing until asked; saved series reviews reappear in Activity after a reload as inert recovery reviews.
