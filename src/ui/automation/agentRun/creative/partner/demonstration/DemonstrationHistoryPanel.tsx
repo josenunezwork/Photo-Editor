@@ -9,6 +9,7 @@ const control = 'focus-ring min-h-11 rounded border border-border-control px-3 p
 export function DemonstrationHistoryPanel({ controller, onDirectionReady }: Readonly<{ controller: DemonstrationWorkspaceControllerV1; onDirectionReady?: () => void }>) {
   const id = useId();
   const view = useSyncExternalStore(controller.subscribe, controller.getView, controller.getView);
+  const recoveryLocked = view.refusal?.reason === 'recovery-required' || view.review.refusal?.reason === 'recovery-required';
   if (!view.open) return <button type="button" className={control} onClick={controller.open}>{COPY.open}</button>;
   return <section aria-labelledby={`${id}-title`} className="grid min-w-0 gap-3 rounded border border-border p-3" data-demonstration-history="true">
     <h3 id={`${id}-title`} className="text-[13px] font-medium text-primary">{COPY.historyTitle}</h3>
@@ -16,7 +17,7 @@ export function DemonstrationHistoryPanel({ controller, onDirectionReady }: Read
     {view.history?.rows.length ? <div role="radiogroup" aria-labelledby={`${id}-title`} aria-describedby={`${id}-description`} className="grid gap-2">
       {view.history.rows.map(row => <label key={row.commandId} className="flex min-h-11 cursor-pointer items-center gap-2 rounded border border-border-control px-3 py-2 text-[12px] text-primary hover:bg-hover">
         <input type="radio" className="focus-ring" name={`${id}-start`} checked={view.selectedCount === row.count}
-          onChange={() => { void controller.select(row.count); }} disabled={view.review.phase === 'preparing' || view.refusal?.reason === 'recovery-required'} />
+          onChange={() => { void controller.select(row.count); }} disabled={view.review.phase === 'preparing' || recoveryLocked} />
         <span className="min-w-0 break-words">{COPY.historyStart(row.count, row.label)}</span>
       </label>)}
     </div> : <p className="text-[12px] leading-5 text-secondary">{COPY.noHistory}</p>}

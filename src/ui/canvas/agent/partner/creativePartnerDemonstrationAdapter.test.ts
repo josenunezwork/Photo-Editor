@@ -64,7 +64,7 @@ async function setup() {
   return { controller: createCreativePartnerDemonstrationAdapterV1(ports), ports, native, prepared, snapshot, assignment, invalidate: () => invalidate(),
     requireRecovery() { recoveryRequired = true; },
     holdAssignment() { finishImmediately = false; },
-    setExecution(execution: typeof view.execution) { view = { ...view, execution }; for (const listener of subscribers) listener(); },
+    setExecution(execution: typeof view.execution, refusal: typeof view.refusal = null) { view = { ...view, execution, refusal }; for (const listener of subscribers) listener(); },
     globalStop() { view = { ...view, viewRevision: view.viewRevision + 1, execution: 'stopped', refusal: 'cancelled' }; for (const listener of subscribers) listener(); } };
 }
 
@@ -175,6 +175,19 @@ describe('private demonstration native and Ask join', () => {
     await controller.select(1);
     expect(native.prepareManualDemonstration).not.toHaveBeenCalled();
   });
+  it('orders stale History before a throwing prepared ticket and maps a current ticket fault to proof-unavailable', async () => {
+    const { controller, native, prepared } = await setup();
+    const throwing = { ...prepared, isCurrent: vi.fn(() => { throw new Error('context lost'); }) };
+    vi.mocked(native.prepareManualDemonstration).mockResolvedValue(throwing);
+    controller.open(); await controller.select(1);
+    expect(controller.getView().refusal).toEqual({ origin: 'assignment', reason: 'proof-unavailable' });
+
+    const second = await setup(); let finish!: (value: typeof throwing) => void;
+    vi.mocked(second.native.prepareManualDemonstration).mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+    second.controller.open(); const selecting = second.controller.select(1);
+    useEditorStore.getState().undo(); useEditorStore.getState().redo(); finish(throwing); await selecting;
+    expect(second.controller.getView().refusal).toEqual({ origin: 'demonstration', reason: 'stale-source' });
+  });
   it('keeps one guarded demonstration pending through Pause and Continue', async () => {
     const { controller, native, setExecution } = await setup(); controller.open(); await controller.select(1);
     const paused = controller.propose(controller.getView().review.reviewId!);
@@ -185,11 +198,13 @@ describe('private demonstration native and Ask join', () => {
     expect(controller.getView().review.phase).toBe('proposed');
   });
   it('resolves a stopped assignment terminally without a rebindable proposal', async () => {
-    const { controller, native, setExecution, holdAssignment } = await setup(); holdAssignment(); controller.open(); await controller.select(1);
+    const { controller, native, globalStop, setExecution, holdAssignment } = await setup(); holdAssignment(); controller.open(); await controller.select(1);
     const stopped = controller.propose(controller.getView().review.reviewId!);
     expect(native.acceptManualDemonstration).toHaveBeenCalledOnce();
     await Promise.resolve(); await Promise.resolve();
-    setExecution('stopped'); await stopped;
+    globalStop(); await stopped;
+    expect(controller.getView().review.phase).toBe('stopped');
+    setExecution('idle');
     expect(controller.getView().review.phase).toBe('stopped');
   });
 });

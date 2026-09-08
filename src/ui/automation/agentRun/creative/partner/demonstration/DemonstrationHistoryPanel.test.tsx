@@ -59,4 +59,17 @@ describe('mounted History selection presentation', () => {
     expect(screen.getByRole('button', { name: COPY.cancel })).toBeTruthy();
     expect(screen.getByRole('status').textContent).toContain('needs recovery');
   });
+  it('locks History when preparation returns recovery and still leaves Cancel available', () => {
+    const { controller: base, rows } = setup();
+    const select = vi.fn(); const close = vi.fn();
+    const view: DemonstrationWorkspaceViewV1 = { ...base.getView(), open: true,
+      history: { listId: 'native-list', rows }, review: { phase: 'refused', reviewId: 'review', example: null, explanation: '',
+        refusal: { origin: 'assignment', reason: 'recovery-required' } } };
+    const controller = { ...base, select, close, getView: (): DemonstrationWorkspaceViewV1 => view };
+    render(<DemonstrationHistoryPanel controller={controller} />);
+    expect(screen.getAllByRole('radio').every(input => (input as HTMLInputElement).disabled)).toBe(true);
+    expect(select).not.toHaveBeenCalled();
+    expect(screen.getByRole('status').textContent).toContain('needs recovery');
+    fireEvent.click(screen.getByRole('button', { name: COPY.cancel })); expect(close).toHaveBeenCalledOnce();
+  });
 });

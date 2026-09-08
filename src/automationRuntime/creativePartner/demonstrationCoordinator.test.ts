@@ -102,4 +102,10 @@ describe('explicit demonstration lifecycle', () => {
     await coordinator.propose(coordinator.getView().reviewId!);
     expect(coordinator.getView()).toMatchObject({ phase: 'refused', refusal: { origin: 'assignment', reason: 'proof-unavailable' } });
   });
+  it('retains assignment-scoped recovery returned by preparation', async () => {
+    const prepare = vi.fn<DemonstrationHostPortV1['prepare']>(async () => ({ code: 'refused', failure: { origin: 'assignment', reason: 'recovery-required' } }));
+    const coordinator = createDemonstrationCoordinatorV1({ snapshot, prepare }); coordinator.select(1);
+    await coordinator.propose(coordinator.getView().reviewId!);
+    expect(coordinator.getView()).toMatchObject({ phase: 'refused', refusal: { origin: 'assignment', reason: 'recovery-required' } });
+  });
 });

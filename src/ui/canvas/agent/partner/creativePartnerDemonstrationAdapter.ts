@@ -25,8 +25,9 @@ export interface CreativePartnerDemonstrationDependenciesV1 {
 const demonstrationRefusal = (reason: DemonstrationRefusedV1['reason']) => Object.freeze({ code: 'refused' as const, failure: demonstrationFailureV1(reason) });
 const assignmentRefusal = (reason: Parameters<typeof assignmentFailureV1>[0]) => Object.freeze({ code: 'refused' as const, failure: assignmentFailureV1(reason) });
 const budget = { maxDepth: 20, maxNodes: 100_000, maxStringCodeUnits: 1_048_576, maxUtf8Bytes: 2_097_152 };
-const same = (a: unknown, b: unknown) => canonicalStableJson(a, budget) === canonicalStableJson(b, budget);
-const sameSource = (a: CreativeAssignmentSourceV1 | null, b: CreativeAssignmentSourceV1) => !!a && same(a, b);
+  const same = (a: unknown, b: unknown) => canonicalStableJson(a, budget) === canonicalStableJson(b, budget);
+  const sameSource = (a: CreativeAssignmentSourceV1 | null, b: CreativeAssignmentSourceV1) => !!a && same(a, b);
+  const ticketCurrent = (prepared: Prepared): boolean | null => { try { return prepared.isCurrent(); } catch { return null; } };
 
 /** Private History/native adapter. UI receives only pixel-free rows and a controlled review. */
 export function createCreativePartnerDemonstrationAdapterV1(ports: CreativePartnerDemonstrationDependenciesV1) {
@@ -79,15 +80,26 @@ export function createCreativePartnerDemonstrationAdapterV1(ports: CreativePartn
       if (signal.aborted || ports.native() !== native || listed !== held || !listCurrent()) return demonstrationRefusal('stale-source');
       if (recovery(native)) return assignmentRefusal('recovery-required');
       if (prepared.code !== 'prepared') return assignmentRefusal(prepared.reason);
-      if (!prepared.isCurrent() || prepared.snapshot.document !== held.environment.document || prepared.snapshot.history !== held.environment.history) return demonstrationRefusal('stale-source');
+      const currentPrepared = ticketCurrent(prepared);
+      if (currentPrepared === null) {
+        if (signal.aborted || ports.native() !== native || listed !== held || !listCurrent()) return demonstrationRefusal('stale-source');
+        return recovery(native) ? assignmentRefusal('recovery-required') : assignmentRefusal('proof-unavailable');
+      }
+      if (!currentPrepared || prepared.snapshot.document !== held.environment.document || prepared.snapshot.history !== held.environment.history) return demonstrationRefusal('stale-source');
       selected = { native, prepared, count, selectionId: createId('demonstration-selection'), commandIds: held.commands.slice(-count).map(idFor), consumed: false };
       return { code: 'selected' };
     },
-    snapshot() { return selected && ports.native() === selected.native && listCurrent() && selected.prepared.isCurrent() ? selected.prepared.snapshot : null; },
+    snapshot() { return selected && ports.native() === selected.native && listCurrent() && ticketCurrent(selected.prepared) === true ? selected.prepared.snapshot : null; },
     async prepare(interpretation, signal) {
       const held = selected;
-      if (!held || held.consumed || signal.aborted || ports.native() !== held.native || !listCurrent() || !held.prepared.isCurrent()) return demonstrationRefusal('stale-source');
+      if (!held || held.consumed || signal.aborted || ports.native() !== held.native || !listCurrent()) return demonstrationRefusal('stale-source');
       if (recovery(held.native)) return assignmentRefusal('recovery-required');
+      const currentPrepared = ticketCurrent(held.prepared);
+      if (currentPrepared === null) {
+        if (signal.aborted || ports.native() !== held.native || !listCurrent()) return demonstrationRefusal('stale-source');
+        return recovery(held.native) ? assignmentRefusal('recovery-required') : assignmentRefusal('proof-unavailable');
+      }
+      if (!currentPrepared) return demonstrationRefusal('stale-source');
       const selection = selectDemonstrationSuffixV1(held.prepared.snapshot, held.count);
       const classified = 'code' in selection ? selection : classifyDemonstrationSpanV1(selection, held.prepared.snapshot);
       const expectedGraph = reconcileDemonstrationGraphV1(held.prepared.snapshot.graph, interpretation);
@@ -148,8 +160,8 @@ export function createCreativePartnerDemonstrationAdapterV1(ports: CreativePartn
           const view = ports.assignment.client.getView();
           if (!current() || view.sourceStatus !== 'current' || !listCurrent() || selected !== held) { finish(demonstrationRefusal('stale-source')); return; }
           if (recovery(held.native)) { finish(assignmentRefusal('recovery-required')); return; }
-          if (view.refusal) { finish(assignmentRefusal(view.refusal)); return; }
           if (view.execution === 'stopped') { finish({ code: 'stopped' }); return; }
+          if (view.refusal) { finish(assignmentRefusal(view.refusal)); return; }
           if (view.execution === 'paused') return;
           if (view.decision?.kind === 'no-change' && same(view.currentDraft?.graph, result.graph)) finish({ code: 'already-satisfied' });
           else if (view.execution === 'idle' && same(view.currentDraft?.graph, result.graph)) finish({ code: 'proposed' });
