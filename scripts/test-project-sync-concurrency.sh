@@ -27,6 +27,13 @@ SYNC_USER_CAP=40000000-0000-4000-8000-000000000001
 SYNC_USER_RACE=40000000-0000-4000-8000-000000000002
 SYNC_USER_STORAGE=40000000-0000-4000-8000-000000000003
 
+SYNC_LOOPBACK="$("${SYNC_PSQL}" "${SYNC_DB_URL}" -X -Atq -v ON_ERROR_STOP=1 -c \
+  "select coalesce(inet_server_addr() << inet '127.0.0.0/8' or inet_server_addr() = inet '::1', true)")"
+if [[ "${SYNC_LOOPBACK}" != t ]]; then
+  echo "Refusing to run destructive concurrency fixtures against a non-loopback database." >&2
+  exit 2
+fi
+
 cleanup() {
   "${SYNC_PSQL}" "${SYNC_DB_URL}" -X -q -v ON_ERROR_STOP=1 -c \
     "delete from storage.objects where name like '40000000-0000-4000-8000-%'; delete from auth.users where id in ('${SYNC_USER_CAP}','${SYNC_USER_RACE}','${SYNC_USER_STORAGE}');" \
