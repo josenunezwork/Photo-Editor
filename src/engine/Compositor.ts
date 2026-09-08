@@ -1434,6 +1434,17 @@ export class Compositor {
     return this.resources.captureAgentDocumentGeometryResources(plan, maxBytes);
   }
 
+  /** Prepares the fixed private geometry codec before the Canvas transaction isolates the document. */
+  async prepareAgentDocumentGeometryResources(): Promise<void> {
+    if (this.disposed || this.isContextLost()) {
+      throw new Error('The raster renderer is unavailable.');
+    }
+    await this.resources.prepareAgentDocumentGeometryResources();
+    if (this.disposed || this.isContextLost()) {
+      throw new Error('The raster renderer changed while preparing document geometry resources.');
+    }
+  }
+
   restoreAgentDocumentGeometryResourcesChecked(
     plan: readonly AgentDocumentGeometryResourcePlanEntry[],
     bundle: AgentDocumentGeometryResourceBundle,

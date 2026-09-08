@@ -284,9 +284,34 @@ describe('ResourceManager raw recovery snapshots', () => {
     expect(target.captureLayerResourceSnapshot('layer', 1024)).toEqual(priorSnapshot);
   });
 
-  it('stages a geometry subset atomically, includes mask-only entries, and preserves unplanned identities', () => {
+  it('binds geometry preparation per manager and prepares later replacements synchronously', async () => {
+    const firstHarness = fakeGlHarness();
+    const secondHarness = fakeGlHarness();
+    const first = new ResourceManager(firstHarness.gl, floatFormats(firstHarness.gl));
+    const existingSecond = new ResourceManager(secondHarness.gl, floatFormats(secondHarness.gl));
+    const firstAllocations = firstHarness.createTexture.mock.calls.length;
+    const firstReadbacks = firstHarness.readPixels.mock.calls.length;
+
+    expect(() => first.captureAgentDocumentGeometryResources([], 1)).toThrow(/not been prepared/);
+    expect(() => first.restoreAgentDocumentGeometryResourcesChecked([], { entries: [], byteLength: 0 }, 1)).toThrow(/not been prepared/);
+    expect(firstHarness.createTexture).toHaveBeenCalledTimes(firstAllocations);
+    expect(firstHarness.readPixels).toHaveBeenCalledTimes(firstReadbacks);
+
+    await first.prepareAgentDocumentGeometryResources();
+    expect(first.captureAgentDocumentGeometryResources([], 1)).toEqual({ entries: [], byteLength: 0 });
+    expect(() => existingSecond.captureAgentDocumentGeometryResources([], 1)).toThrow(/not been prepared/);
+
+    const replacementHarness = fakeGlHarness();
+    const replacement = new ResourceManager(replacementHarness.gl, floatFormats(replacementHarness.gl));
+    expect(replacement.captureAgentDocumentGeometryResources([], 1)).toEqual({ entries: [], byteLength: 0 });
+    await existingSecond.prepareAgentDocumentGeometryResources();
+    expect(existingSecond.captureAgentDocumentGeometryResources([], 1)).toEqual({ entries: [], byteLength: 0 });
+  });
+
+  it('stages a geometry subset atomically, includes mask-only entries, and preserves unplanned identities', async () => {
     const harness = fakeGlHarness();
     const manager = new ResourceManager(harness.gl, floatFormats(harness.gl));
+    await manager.prepareAgentDocumentGeometryResources();
     const raster = manager.createLayerTexture('raster', 3, 2);
     raster.uploadPixels(Float32Array.from({ length: 24 }, (_, index) => index + 1), harness.gl.RGBA, harness.gl.FLOAT);
     manager.uploadMaskData('raster', 3, 2, new Float32Array([0, .2, .4, .6, .8, 1]));
@@ -310,9 +335,10 @@ describe('ResourceManager raw recovery snapshots', () => {
     expect(manager.getTexture('unplanned')).toBe(unplanned);
   });
 
-  it('leaves every live geometry component untouched when entry-N staged readback fails', () => {
+  it('leaves every live geometry component untouched when entry-N staged readback fails', async () => {
     const harness = fakeGlHarness();
     const manager = new ResourceManager(harness.gl, floatFormats(harness.gl));
+    await manager.prepareAgentDocumentGeometryResources();
     for (const id of ['first', 'second']) {
       const texture = manager.createLayerTexture(id, 2, 1);
       texture.uploadPixels(new Float32Array(id === 'first' ? [1, 2, 3, 4, 5, 6, 7, 8] : [9, 10, 11, 12, 13, 14, 15, 16]), harness.gl.RGBA, harness.gl.FLOAT);
@@ -345,9 +371,10 @@ describe('ResourceManager raw recovery snapshots', () => {
     expect(manager.captureAgentDocumentGeometryResources(plan, 4096)).toEqual(before);
   });
 
-  it('zeroizes completed geometry captures when a later entry readback throws', () => {
+  it('zeroizes completed geometry captures when a later entry readback throws', async () => {
     const harness = fakeGlHarness();
     const manager = new ResourceManager(harness.gl, floatFormats(harness.gl));
+    await manager.prepareAgentDocumentGeometryResources();
     for (const id of ['first', 'second']) {
       manager.createLayerTexture(id, 1, 1).uploadPixels(
         new Float32Array(id === 'first' ? [1, 2, 3, 4] : [5, 6, 7, 8]),
@@ -369,9 +396,10 @@ describe('ResourceManager raw recovery snapshots', () => {
     expect(harness.readbackBuffers[0]!.every((value) => value === 0)).toBe(true);
   });
 
-  it('rejects exhausted mask generations before staging or swapping geometry resources', () => {
+  it('rejects exhausted mask generations before staging or swapping geometry resources', async () => {
     const harness = fakeGlHarness();
     const manager = new ResourceManager(harness.gl, floatFormats(harness.gl));
+    await manager.prepareAgentDocumentGeometryResources();
     manager.createLayerTexture('layer', 2, 1).uploadPixels(
       new Float32Array([1, 2, 3, 4, 5, 6, 7, 8]),
       harness.gl.RGBA,

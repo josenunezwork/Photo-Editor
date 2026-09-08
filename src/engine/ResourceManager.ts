@@ -24,12 +24,38 @@ import {
   normalizeAgentLayerResourceSnapshot,
   rawTextureSnapshotsEqual,
 } from './agentResourceSnapshot';
-import {
-  normalizeAgentDocumentGeometryResourceBundle,
-  normalizeAgentDocumentGeometryResourcePlan,
-  type AgentDocumentGeometryResourceBundle,
-  type AgentDocumentGeometryResourcePlanEntry,
+import type {
+  AgentDocumentGeometryResourceBundle,
+  AgentDocumentGeometryResourcePlanEntry,
 } from './agentDocumentGeometryResources';
+import type { AgentDocumentGeometryResourceCodec } from './agentDocumentGeometryResourceCodec';
+
+type AgentDocumentGeometryResourceCodecFactory =
+  typeof import('./agentDocumentGeometryResourceCodec')['createAgentDocumentGeometryResourceCodec'];
+
+let loadedAgentDocumentGeometryResourceCodecFactory: AgentDocumentGeometryResourceCodecFactory | null = null;
+let pendingAgentDocumentGeometryResourceCodecFactory: Promise<AgentDocumentGeometryResourceCodecFactory> | null = null;
+
+function loadAgentDocumentGeometryResourceCodecFactory(): Promise<AgentDocumentGeometryResourceCodecFactory> {
+  if (loadedAgentDocumentGeometryResourceCodecFactory) {
+    return Promise.resolve(loadedAgentDocumentGeometryResourceCodecFactory);
+  }
+  if (pendingAgentDocumentGeometryResourceCodecFactory) {
+    return pendingAgentDocumentGeometryResourceCodecFactory;
+  }
+  pendingAgentDocumentGeometryResourceCodecFactory = import('./agentDocumentGeometryResourceCodec').then(
+    (module) => {
+      loadedAgentDocumentGeometryResourceCodecFactory = module.createAgentDocumentGeometryResourceCodec;
+      pendingAgentDocumentGeometryResourceCodecFactory = null;
+      return loadedAgentDocumentGeometryResourceCodecFactory;
+    },
+    (error: unknown) => {
+      pendingAgentDocumentGeometryResourceCodecFactory = null;
+      throw error;
+    },
+  );
+  return pendingAgentDocumentGeometryResourceCodecFactory;
+}
 
 export interface LayerResources {
   texture: Texture;
@@ -73,10 +99,19 @@ export class ResourceManager {
   private selection: Texture | null = null;
   private nextMaskGeneration = 0;
   private maskGenerations = new Map<string, number>();
+  private agentDocumentGeometryResourceCodec: AgentDocumentGeometryResourceCodec | null;
 
   constructor(gl: WebGL2RenderingContext, formats: GLTextureFormats) {
     this.gl = gl;
     this.formats = formats;
+    this.agentDocumentGeometryResourceCodec = loadedAgentDocumentGeometryResourceCodecFactory?.() ?? null;
+  }
+
+  /** Loads the fixed Agent geometry codec without exposing a caller-selected validation path. */
+  async prepareAgentDocumentGeometryResources(): Promise<void> {
+    if (this.agentDocumentGeometryResourceCodec) return;
+    const factory = await loadAgentDocumentGeometryResourceCodecFactory();
+    this.agentDocumentGeometryResourceCodec ??= factory();
   }
 
   createLayerTexture(layerId: string, width: number, height: number): Texture {
@@ -360,7 +395,8 @@ export class ResourceManager {
     planInput: readonly AgentDocumentGeometryResourcePlanEntry[],
     maxBytes: number,
   ): AgentDocumentGeometryResourceBundle {
-    const plan = normalizeAgentDocumentGeometryResourcePlan(planInput);
+    const codec = this.requireAgentDocumentGeometryResourceCodec();
+    const plan = codec.normalizePlan(planInput);
     const checkedLimit = validateRawSnapshotByteLimit(maxBytes);
     let byteLength = 0;
 
@@ -396,7 +432,7 @@ export class ResourceManager {
         }
         entries.push({ layerId: entry.layerId, source, mask });
       }
-      return normalizeAgentDocumentGeometryResourceBundle(plan, { entries, byteLength }, checkedLimit);
+      return codec.normalizeBundle(plan, { entries, byteLength }, checkedLimit);
     } catch (error) {
       for (const entry of entries) {
         entry.source?.data.fill(0);
@@ -415,9 +451,10 @@ export class ResourceManager {
     bundleInput: AgentDocumentGeometryResourceBundle,
     maxBytes: number,
   ): readonly string[] {
-    const plan = normalizeAgentDocumentGeometryResourcePlan(planInput);
+    const codec = this.requireAgentDocumentGeometryResourceCodec();
+    const plan = codec.normalizePlan(planInput);
     const checkedLimit = validateRawSnapshotByteLimit(maxBytes);
-    const bundle = normalizeAgentDocumentGeometryResourceBundle(plan, bundleInput, checkedLimit);
+    const bundle = codec.normalizeBundle(plan, bundleInput, checkedLimit);
     const maskCount = plan.reduce((count, entry) => count + Number(entry.mask), 0);
     if (this.nextMaskGeneration > Number.MAX_SAFE_INTEGER - maskCount) {
       throw new Error('Mask resource generation exhausted.');
@@ -668,6 +705,13 @@ export class ResourceManager {
     if (this.nextMaskGeneration >= Number.MAX_SAFE_INTEGER) throw new Error('Mask resource generation exhausted.');
     this.nextMaskGeneration += 1;
     this.maskGenerations.set(layerId, this.nextMaskGeneration);
+  }
+
+  private requireAgentDocumentGeometryResourceCodec(): AgentDocumentGeometryResourceCodec {
+    if (!this.agentDocumentGeometryResourceCodec) {
+      throw new Error('Agent document geometry resources have not been prepared.');
+    }
+    return this.agentDocumentGeometryResourceCodec;
   }
 
   private assertSnapshotFitsContext(snapshot: RawTextureSnapshot): void {

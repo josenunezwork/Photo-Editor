@@ -23,11 +23,44 @@ interface CanvasAgentDocumentGeometryOptions {
 }
 
 /** First-use canvas adapter for the closed whole-document geometry transaction. */
-export function executeCanvasAgentDocumentGeometry(
+export async function executeCanvasAgentDocumentGeometry(
   request: AgentDocumentGeometryV1,
   options: CanvasAgentDocumentGeometryOptions,
   host: CanvasAgentDocumentGeometryHost,
 ): Promise<AgentDocumentGeometryExecutionResult> {
+  const active = (): boolean => {
+    try { return !options.signal?.aborted && (options.assertActive?.() ?? true); }
+    catch { return false; }
+  };
+  if (!active()) return { code: 'aborted' };
+
+  const initial = useEditorStore.getState();
+  if (initial.document !== options.expectedDocument || initial.document?.revision !== options.expectedRevision) {
+    return { code: 'document-changed' };
+  }
+  const runtime = host.currentRuntime();
+  const bridge = initial.resourceBridge;
+  if (!runtime || !bridge) return { code: 'capability-unavailable' };
+  try {
+    if (host.currentRuntime() !== runtime || runtime.isContextLost()) return { code: 'capability-unavailable' };
+    await runtime.prepareAgentDocumentGeometryResources();
+  } catch {
+    return { code: active() ? 'capability-unavailable' : 'aborted' };
+  }
+
+  if (!active()) return { code: 'aborted' };
+  const prepared = useEditorStore.getState();
+  if (prepared.document !== options.expectedDocument || prepared.document?.revision !== options.expectedRevision) {
+    return { code: 'document-changed' };
+  }
+  try {
+    if (host.currentRuntime() !== runtime || prepared.resourceBridge !== bridge || runtime.isContextLost()) {
+      return { code: 'capability-unavailable' };
+    }
+  } catch {
+    return { code: 'capability-unavailable' };
+  }
+
   return executeAgentDocumentGeometryCommand(request, {
     expectedDocument: options.expectedDocument,
     expectedRevision: options.expectedRevision,
