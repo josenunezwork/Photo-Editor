@@ -1204,6 +1204,7 @@ describe('useLibraryStore', () => {
 
   it('sets remote projects and per-project sync busy labels', () => {
     const remote: RemoteProjectSummary = {
+      status: 'readable',
       id: 'r-1',
       name: 'Cloud only',
       notes: '',

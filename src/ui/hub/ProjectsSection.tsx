@@ -11,6 +11,7 @@ import { Dialog, DialogButtons, Select } from '@/ui/primitives';
 import { ProjectCard, PROJECT_COLOR_HEX, type CardIngestProgress } from '@/ui/projects/ProjectCard';
 import { usedProjectColorTags } from '@/ui/projects/projectColor';
 import { BrowserRefreshButton, RemoteProjectActions } from '@/ui/projects/SyncControls';
+import { CLOUD_PROJECT_CONTENT_UNAVAILABLE_LABEL } from '@/ui/projects/syncCopy';
 import { filterProjectsByColor, sortProjects, type ProjectSortOrder } from '@/ui/projects/browserModel';
 
 /**
@@ -530,7 +531,7 @@ export function ProjectsSection() {
                         key={remote.id}
                       >
                         <div className="relative aspect-[4/3] w-full overflow-hidden bg-input">
-                          {remote.thumbnail ? (
+                          {remote.status === 'readable' && remote.thumbnail ? (
                             <img alt="" className="h-full w-full object-cover" src={remote.thumbnail} />
                           ) : (
                             <div className="grid h-full w-full place-items-center text-muted">
@@ -550,17 +551,16 @@ export function ProjectsSection() {
                             <span className="truncate text-[13px] font-medium text-primary">{remote.name}</span>
                           </div>
                           <div className="numeric flex items-center justify-between gap-2 text-[11px] text-muted">
-                            <span>
-                              {remote.documentCount === 1
-                                ? '1 document'
-                                : remote.documentCount.toString() + ' documents'}
-                            </span>
+                            <span>{remote.status === 'readable'
+                              ? (remote.documentCount === 1
+                                  ? '1 document'
+                                  : remote.documentCount.toString() + ' documents')
+                              : CLOUD_PROJECT_CONTENT_UNAVAILABLE_LABEL}</span>
                             <span data-remote-project-badge="true">In cloud</span>
                           </div>
                           <RemoteProjectActions
                             onDialogOpenChange={setCloudDialogOpen}
-                            remoteId={remote.id}
-                            remoteName={remote.name}
+                            remote={remote}
                           />
                         </div>
                       </div>

@@ -86,15 +86,24 @@ export type CullRequest =
  * metadata-only summary (no document sources, no tile ids): the transport engine
  * owns the heavy artifacts, the store only caches what the grid renders.
  */
-export interface RemoteProjectSummary {
+interface RemoteProjectSummaryBase {
   id: string;
   name: string;
   notes: string;
   colorTag: ProjectColorTag | null;
   updatedAt: number;
-  documentCount: number;
-  thumbnail: string | null;
 }
+
+export type RemoteProjectSummary =
+  | (RemoteProjectSummaryBase & {
+      readonly status: 'readable';
+      documentCount: number;
+      thumbnail: string | null;
+    })
+  | (RemoteProjectSummaryBase & {
+      readonly status: 'unreadable';
+      readonly reason: 'unreadable-documents';
+    });
 
 /**
  * The wave-2 decoupling seam. The Projects-browser UI calls these methods; the

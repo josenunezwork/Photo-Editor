@@ -10,8 +10,9 @@
  * unit tests can pass a plain object with no SDK dependency.
  *
  * Every value that crosses back from the server is validated strictly before it
- * reaches app state: a malformed or malicious row throws rather than poisoning
- * the Library. `remoteRowFromProject` is the single serialization boundary going
+ * reaches app state. A row with valid identity/fence metadata but historical,
+ * unreadable `documents` is isolated in a delete-only descriptor; other malformed
+ * rows throw. `remoteRowFromProject` is the single serialization boundary going
  * out — it structurally cannot leak handles, pixels, or local-only analytics.
  */
 
@@ -84,6 +85,32 @@ export interface RemoteProjectRow {
   backupGeneration: string;
   documents: RemoteDocumentMeta[];
 }
+
+/**
+ * Validated row fields that are sufficient for an exact v2 delete fence but
+ * carry no document metadata or Storage paths.
+ */
+export interface UnreadableRemoteProjectRow {
+  id: string;
+  name: string;
+  notes: string;
+  colorTag: ProjectColorTag | null;
+  createdAtMs: number;
+  updatedAtMs: number;
+  rev: number;
+  backupGeneration: string;
+  reason: 'unreadable-documents';
+}
+
+/**
+ * Closed result of reading a historical remote row. Only the readable arm can
+ * reach adoption, archive download, reconciliation, or an outbound write. The
+ * unreadable arm deliberately exposes only display metadata and the server CAS
+ * fence needed by an explicit delete.
+ */
+export type RemoteProjectDescriptor =
+  | { readonly status: 'readable'; readonly project: RemoteProjectRow }
+  | { readonly status: 'unreadable'; readonly project: UnreadableRemoteProjectRow };
 
 /**
  * Structural view of a local `LibraryProject` for the outbound payload builder.
@@ -487,11 +514,9 @@ function validateRemoteDocument(value: unknown): RemoteDocumentMeta {
   return meta;
 }
 
-/**
- * Validates one raw `public.projects` row (snake_case columns) into a
- * `RemoteProjectRow`. Throws on any shape/range/size violation.
- */
-export function remoteProjectRowFromColumns(value: unknown, userId: string): RemoteProjectRow {
+type RemoteProjectHeader = Omit<UnreadableRemoteProjectRow, 'reason'>;
+
+function remoteProjectHeaderFromColumns(value: unknown): RemoteProjectHeader {
   if (!isRecord(value)) {
     throw syncFailure('project_sync_invalid_response', 'A cloud project row was malformed.');
   }
@@ -518,19 +543,6 @@ export function remoteProjectRowFromColumns(value: unknown, userId: string): Rem
   if (!isUuid(value.backup_generation)) {
     throw syncFailure('project_sync_invalid_response', 'A cloud project row has an invalid backup generation.');
   }
-  if (!Array.isArray(value.documents) || value.documents.length > MAX_REMOTE_DOCUMENTS) {
-    throw syncFailure('project_sync_invalid_response', 'A cloud project row has an invalid document list.');
-  }
-  const projectId = value.id;
-  const documents = value.documents.map(validateRemoteDocument).map((document, index) => {
-    const raw = (value.documents as unknown[])[index];
-    if (!document.archived || document.kind !== 'snapshot') return document;
-    const archiveValue = isRecord(raw) ? raw.archive : undefined;
-    document.archive = archiveValue === undefined
-      ? { version: 'legacy', path: objectPath(userId, projectId, document.id) }
-      : validateArchiveRefV2(archiveValue, userId, projectId, document.id);
-    return document;
-  });
   return {
     id: value.id,
     name: value.name,
@@ -540,8 +552,70 @@ export function remoteProjectRowFromColumns(value: unknown, userId: string): Rem
     updatedAtMs: value.updated_at_ms,
     rev: value.rev,
     backupGeneration: value.backup_generation,
-    documents,
   };
+}
+
+function remoteProjectDocumentsFromColumns(
+  value: unknown,
+  userId: string,
+  projectId: string,
+): RemoteDocumentMeta[] {
+  if (!isRecord(value)) {
+    throw syncFailure('project_sync_invalid_response', 'A cloud project row was malformed.');
+  }
+  if (!Array.isArray(value.documents) || value.documents.length > MAX_REMOTE_DOCUMENTS) {
+    throw syncFailure('project_sync_invalid_response', 'A cloud project row has an invalid document list.');
+  }
+  const documents = value.documents.map(validateRemoteDocument).map((document, index) => {
+    const raw = (value.documents as unknown[])[index];
+    if (!document.archived || document.kind !== 'snapshot') return document;
+    const archiveValue = isRecord(raw) ? raw.archive : undefined;
+    document.archive = archiveValue === undefined
+      ? { version: 'legacy', path: objectPath(userId, projectId, document.id) }
+      : validateArchiveRefV2(archiveValue, userId, projectId, document.id);
+    return document;
+  });
+  return documents;
+}
+
+/**
+ * Validates one raw `public.projects` row (snake_case columns) into a
+ * `RemoteProjectRow`. Throws on any shape/range/size violation.
+ */
+export function remoteProjectRowFromColumns(value: unknown, userId: string): RemoteProjectRow {
+  const header = remoteProjectHeaderFromColumns(value);
+  return {
+    ...header,
+    documents: remoteProjectDocumentsFromColumns(value, userId, header.id),
+  };
+}
+
+/**
+ * Reads one remote row without letting malformed historical `documents` JSON
+ * hide other valid rows. Invalid top-level identity/fence fields still reject
+ * the response. Invalid document content becomes a delete-only descriptor and
+ * never enters normal project state.
+ */
+export function remoteProjectDescriptorFromColumns(
+  value: unknown,
+  userId: string,
+): RemoteProjectDescriptor {
+  const header = remoteProjectHeaderFromColumns(value);
+  try {
+    return {
+      status: 'readable',
+      project: {
+        ...header,
+        documents: remoteProjectDocumentsFromColumns(value, userId, header.id),
+      },
+    };
+  } catch (error) {
+    if (!(error instanceof HostedApiError) || error.code !== 'project_sync_invalid_response') throw error;
+    return {
+      status: 'unreadable',
+      project: { ...header, reason: 'unreadable-documents' },
+    };
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -652,8 +726,8 @@ async function toUint8Array(data: unknown): Promise<Uint8Array> {
 
 export interface ProjectSyncApi {
   getProtocol(): Promise<ProjectBackupProtocolV2 | null>;
-  listRemote(): Promise<RemoteProjectRow[]>;
-  fetchRemote(id: string): Promise<RemoteProjectRow | null>;
+  listRemote(): Promise<RemoteProjectDescriptor[]>;
+  fetchRemote(id: string): Promise<RemoteProjectDescriptor | null>;
   downloadDocumentArchive(ref: RemoteArchiveRefV2): Promise<Uint8Array>;
   readonly mutations: ProjectSyncMutationApiV2 | null;
 }
@@ -952,7 +1026,7 @@ export async function createProjectSyncApi(client: SyncClient, userId: string): 
       if (!Array.isArray(data)) {
         throw syncFailure('project_sync_invalid_response', 'The cloud project list was malformed.');
       }
-      return data.map((row) => remoteProjectRowFromColumns(row, userId));
+      return data.map((row) => remoteProjectDescriptorFromColumns(row, userId));
     },
 
     async fetchRemote(id) {
@@ -964,7 +1038,7 @@ export async function createProjectSyncApi(client: SyncClient, userId: string): 
         throw syncFailure('project_sync_invalid_response', 'The cloud project response was malformed.');
       }
       if (data.length === 0) return null;
-      return remoteProjectRowFromColumns(data[0], userId);
+      return remoteProjectDescriptorFromColumns(data[0], userId);
     },
     async downloadDocumentArchive(ref: RemoteArchiveRefV2) {
       if (!isOwnerObjectPath(userId, ref.path)) {

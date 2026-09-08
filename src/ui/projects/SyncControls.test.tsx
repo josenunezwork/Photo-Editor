@@ -30,12 +30,21 @@ import {
   BrowserRefreshButton,
   CloudBackupSection,
   PlaceholderDownloadButton,
+  RemoteProjectActions,
 } from './SyncControls';
 import {
   CLOUD_BACKUP_CHECKING,
   CLOUD_DOCUMENT_DOWNLOAD_FAILED,
+  CLOUD_PROJECT_CONTENT_UNAVAILABLE,
+  CLOUD_PROJECT_DELETE_FAILED,
   CLOUD_PROJECTS_REFRESH_FAILED,
 } from './syncCopy';
+
+vi.stubGlobal('ResizeObserver', class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+});
 
 const project: LibraryProject = {
   id: 'project-1',
@@ -114,5 +123,34 @@ describe('Cloud backup authority controls', () => {
     expect(screen.getByText(CLOUD_DOCUMENT_DOWNLOAD_FAILED)).toBeTruthy();
     expect(screen.getByText(CLOUD_PROJECTS_REFRESH_FAILED).className).not.toContain('sr-only');
     expect(screen.getByText(CLOUD_DOCUMENT_DOWNLOAD_FAILED).className).not.toContain('sr-only');
+  });
+
+  it('offers only explicit Delete for unreadable cloud content and keeps failures retryable', async () => {
+    const deleteRemoteProject = vi.fn(async () => { throw new Error('offline'); });
+    controls.backend = backend({ deleteRemoteProject });
+    renderControls(<RemoteProjectActions
+      onDialogOpenChange={() => undefined}
+      remote={{
+        status: 'unreadable',
+        id: 'legacy-bad',
+        name: 'Historical project',
+        notes: '',
+        colorTag: null,
+        updatedAt: 42,
+        reason: 'unreadable-documents',
+      }}
+    />);
+
+    expect(screen.queryByRole('button', { name: 'Download Historical project from cloud' })).toBeNull();
+    expect(screen.getByText(CLOUD_PROJECT_CONTENT_UNAVAILABLE)).toBeTruthy();
+    const remove = async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Delete Historical project from cloud' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Delete from cloud' }));
+      await waitFor(() => expect(screen.getByText(CLOUD_PROJECT_DELETE_FAILED)).toBeTruthy());
+    };
+
+    await remove();
+    await remove();
+    expect(deleteRemoteProject).toHaveBeenCalledTimes(2);
   });
 });

@@ -71,7 +71,7 @@ vi.mock('@/state/libraryStore', () => ({
   },
 }));
 
-import type { ProjectSyncApi, RemoteProjectRow } from '@/lib/hosted/projectSync';
+import type { ProjectSyncApi, RemoteProjectDescriptor, RemoteProjectRow } from '@/lib/hosted/projectSync';
 import type { ProjectSyncFenceV1 } from '@/lib/library/libraryDb';
 import type { LibraryDocumentRef, LibraryProject, LibraryProjectSyncMeta } from '@/lib/library/types';
 import type { ProjectSyncBackend, RemoteProjectSummary } from '@/state/libraryStore';
@@ -93,8 +93,8 @@ interface ApiHarness {
   api: ProjectSyncApi;
   deleteRemote: ReturnType<typeof vi.fn<(id: string) => Promise<void>>>;
   downloadDocumentArchive: ReturnType<typeof vi.fn<ProjectSyncApi['downloadDocumentArchive']>>;
-  fetchRemote: ReturnType<typeof vi.fn<(id: string) => Promise<RemoteProjectRow | null>>>;
-  listRemote: ReturnType<typeof vi.fn<() => Promise<RemoteProjectRow[]>>>;
+  fetchRemote: ReturnType<typeof vi.fn<(id: string) => Promise<RemoteProjectDescriptor | null>>>;
+  listRemote: ReturnType<typeof vi.fn<() => Promise<RemoteProjectDescriptor[]>>>;
   removeProjectObjects: ReturnType<typeof vi.fn<(projectId: string, docIds: string[]) => Promise<void>>>;
   uploadDocumentArchive: ReturnType<typeof vi.fn<(projectId: string, docId: string, bytes: Uint8Array) => Promise<void>>>;
   upsertRemote: ReturnType<typeof vi.fn<(row: RemoteProjectRow) => Promise<{ rev: number }>>>;
@@ -164,10 +164,13 @@ function remoteRow(overrides: Partial<RemoteProjectRow> = {}): RemoteProjectRow 
 }
 
 function createApi(rows: RemoteProjectRow[] = []): ApiHarness {
-  const listRemote = vi.fn<() => Promise<RemoteProjectRow[]>>(async () => rows);
-  const fetchRemote = vi.fn<(id: string) => Promise<RemoteProjectRow | null>>(async (id) => (
-    rows.find((row) => row.id === id) ?? null
+  const listRemote = vi.fn<() => Promise<RemoteProjectDescriptor[]>>(async () => (
+    rows.map((project) => ({ status: 'readable', project }))
   ));
+  const fetchRemote = vi.fn<(id: string) => Promise<RemoteProjectDescriptor | null>>(async (id) => {
+    const project = rows.find((row) => row.id === id);
+    return project ? { status: 'readable', project } : null;
+  });
   const upsertRemote = vi.fn<(row: RemoteProjectRow) => Promise<{ rev: number }>>(async () => ({ rev: 9 }));
   const deleteRemote = vi.fn<(id: string) => Promise<void>>(async () => undefined);
   const uploadDocumentArchive = vi.fn<(
@@ -442,6 +445,7 @@ describe('ProjectSyncController lifecycle', () => {
     expect(controllerMocks.registerProjectSyncBackend).toHaveBeenCalledWith(backend);
 
     storeState.remoteProjects = [{
+      status: 'readable',
       colorTag: null,
       documentCount: 0,
       id: 'remote-1',

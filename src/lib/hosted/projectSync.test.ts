@@ -7,6 +7,7 @@ import {
   asSyncClient,
   createProjectSyncApi,
   projectArchiveSha256,
+  remoteProjectDescriptorFromColumns,
   remoteProjectRowFromColumns,
   remoteRowFromProject,
   type SyncClient,
@@ -233,6 +234,44 @@ describe('remoteProjectRowFromColumns', () => {
     expect(row.documents[0].id).toBe('doc-1');
     if ('rating' in patch) expect(row.documents[0]).not.toHaveProperty('rating');
     if ('flag' in patch) expect(row.documents[0]).not.toHaveProperty('flag');
+  });
+});
+
+describe('remoteProjectDescriptorFromColumns', () => {
+  it('keeps readable rows in the strict adoption arm', () => {
+    expect(remoteProjectDescriptorFromColumns(rawRow(), USER_ID)).toMatchObject({
+      status: 'readable',
+      project: { id: 'proj-1', documents: [{ id: 'doc-1' }] },
+    });
+  });
+
+  it('quarantines malformed documents without exposing document data or paths', () => {
+    const result = remoteProjectDescriptorFromColumns(rawRow({
+      documents: [{ ...rawDoc(), archive: { path: 'other-user/project/doc' }, archived: true }],
+    }), USER_ID);
+
+    expect(result).toEqual({
+      status: 'unreadable',
+      project: {
+        id: 'proj-1',
+        name: 'Trip photos',
+        notes: 'Best of summer',
+        colorTag: 'blue',
+        createdAtMs: 1_700_000_000_000,
+        updatedAtMs: 1_700_000_100_000,
+        rev: 3,
+        backupGeneration: GENERATION,
+        reason: 'unreadable-documents',
+      },
+    });
+    expect(JSON.stringify(result)).not.toContain('other-user');
+  });
+
+  it('still rejects malformed identity and delete-fence fields', () => {
+    expect(() => remoteProjectDescriptorFromColumns(rawRow({ id: 'bad id', documents: {} }), USER_ID))
+      .toThrow(HostedApiError);
+    expect(() => remoteProjectDescriptorFromColumns(rawRow({ backup_generation: 'bad', documents: {} }), USER_ID))
+      .toThrow(HostedApiError);
   });
 });
 
@@ -511,7 +550,9 @@ describe('createProjectSyncApi', () => {
 
     expect(api.mutations).toBeNull();
     const rows = await api.listRemote();
-    expect(rows[0].documents[0].archive).toEqual({
+    expect(rows[0]).toMatchObject({ status: 'readable' });
+    if (rows[0]?.status !== 'readable') throw new Error('Expected a readable row.');
+    expect(rows[0].project.documents[0].archive).toEqual({
       version: 'legacy', path: `${USER_ID}/proj-1/doc-1`,
     });
   });
@@ -531,10 +572,39 @@ describe('createProjectSyncApi', () => {
     });
     const api = await createProjectSyncApi(client, USER_ID);
 
-    await expect(api.listRemote()).resolves.toMatchObject([{ id: 'proj-1', backupGeneration: GENERATION }]);
-    await expect(api.fetchRemote('proj-1')).resolves.toMatchObject({ id: 'proj-1' });
+    await expect(api.listRemote()).resolves.toMatchObject([{
+      status: 'readable', project: { id: 'proj-1', backupGeneration: GENERATION },
+    }]);
+    await expect(api.fetchRemote('proj-1')).resolves.toMatchObject({
+      status: 'readable', project: { id: 'proj-1' },
+    });
     expect(calls.select[0]).toContain('backup_generation');
     expect(calls.selectEq[0]).toEqual(['id', 'proj-1']);
+  });
+
+  it('lists valid rows alongside a delete-only descriptor for malformed historical documents', async () => {
+    const { client } = fakeClient({
+      select: () => ({
+        data: [rawRow(), rawRow({ id: 'legacy-bad', documents: { old: 'shape' } })],
+        error: null,
+      }),
+      selectEq: () => ({ data: [rawRow({ id: 'legacy-bad', documents: { old: 'shape' } })], error: null }),
+    });
+    const api = await createProjectSyncApi(client, USER_ID);
+
+    await expect(api.listRemote()).resolves.toMatchObject([
+      { status: 'readable', project: { id: 'proj-1' } },
+      {
+        status: 'unreadable',
+        project: {
+          id: 'legacy-bad', rev: 3, backupGeneration: GENERATION,
+          reason: 'unreadable-documents',
+        },
+      },
+    ]);
+    await expect(api.fetchRemote('legacy-bad')).resolves.toMatchObject({
+      status: 'unreadable', project: { id: 'legacy-bad', reason: 'unreadable-documents' },
+    });
   });
 
   it('sends the exact begin RPC envelope and accepts server-constructed paths', async () => {

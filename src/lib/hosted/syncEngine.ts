@@ -36,6 +36,7 @@ import type {
   ProjectBackupFenceV2,
   PreparedUploadV2,
   RemoteDocumentMeta,
+  RemoteProjectDescriptor,
   RemoteProjectRow,
   RemoteProjectWriteV2,
   SyncableProject,
@@ -303,6 +304,7 @@ function firstThumbnail(documents: readonly RemoteDocumentMeta[]): string | null
 /** Projects a validated remote row down to the store's flat summary shape. */
 function summaryFromRow(row: RemoteProjectRow): RemoteProjectSummary {
   return {
+    status: 'readable',
     id: row.id,
     name: row.name,
     notes: row.notes,
@@ -311,6 +313,29 @@ function summaryFromRow(row: RemoteProjectRow): RemoteProjectSummary {
     documentCount: row.documents.length,
     thumbnail: firstThumbnail(row.documents),
   };
+}
+
+function summaryFromUnreadable(
+  descriptor: Extract<RemoteProjectDescriptor, { status: 'unreadable' }>,
+): RemoteProjectSummary {
+  return {
+    status: 'unreadable',
+    id: descriptor.project.id,
+    name: descriptor.project.name,
+    notes: descriptor.project.notes,
+    colorTag: descriptor.project.colorTag,
+    updatedAt: descriptor.project.updatedAtMs,
+    reason: descriptor.project.reason,
+  };
+}
+
+function requireReadableRemote(
+  descriptor: RemoteProjectDescriptor | null,
+): RemoteProjectRow | null {
+  if (descriptor?.status === 'unreadable') {
+    throw new Error('The cloud project content is unreadable and can only be deleted.');
+  }
+  return descriptor?.project ?? null;
 }
 
 /** Applies a remote row's optional `colorTag` onto a project, deleting when null. */
@@ -883,7 +908,7 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
           throw new Error('The Cloud backup operation id was reused with different input.');
         }
       }
-      const remote = await api.fetchRemote(local.id);
+      const remote = requireReadableRemote(await api.fetchRemote(local.id));
       if (!ownerIsCurrent(owner, generation)) return false;
       if (remote) owner.remoteFence = {
         generation: remote.backupGeneration,
@@ -1029,14 +1054,19 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
       // The server retains pending cleanup inventory for the next refresh.
     }
     if (!active) return;
-    const rows = await api.listRemote();
+    const descriptors = await api.listRemote();
     if (!active) return;
-    const rowById = new Map(rows.map((row) => [row.id, row] as const));
+    const remoteIds = new Set(descriptors.map((descriptor) => descriptor.project.id));
     const localById = new Map(store.getProjects().map((project) => [project.id, project] as const));
 
     const summaries: RemoteProjectSummary[] = [];
     const reconciles: Promise<void>[] = [];
-    for (const row of rows) {
+    for (const descriptor of descriptors) {
+      if (descriptor.status === 'unreadable') {
+        summaries.push(summaryFromUnreadable(descriptor));
+        continue;
+      }
+      const row = descriptor.project;
       const local = localById.get(row.id);
       if (!local) {
         summaries.push(summaryFromRow(row));
@@ -1046,7 +1076,7 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
     }
 
     for (const project of store.getProjects()) {
-      if (!rowById.has(project.id)) reconciles.push(requestReconcile(project.id, null));
+      if (!remoteIds.has(project.id)) reconciles.push(requestReconcile(project.id, null));
     }
     await Promise.all(reconciles);
     if (!active) return;
@@ -1089,7 +1119,7 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
   }
 
   async function prepareRemoteDelete(
-    row: RemoteProjectRow,
+    row: Pick<RemoteProjectRow, 'id' | 'backupGeneration' | 'rev'>,
     owner: ProjectOperationOwner,
     generation: number,
     fence: ProjectSyncFenceV1 | ProjectSyncDeleteFenceV2 | null,
@@ -1201,10 +1231,10 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
     if (!ownerIsCurrent(owner, generation)) return;
     if (opts.deleteRemote && deleteFence) {
       try {
-        const row = await api.fetchRemote(projectId);
+        const descriptor = await api.fetchRemote(projectId);
         if (!ownerIsCurrent(owner, generation)) return;
-        if (row) {
-          const request = await prepareRemoteDelete(row, owner, generation, deleteFence);
+        if (descriptor) {
+          const request = await prepareRemoteDelete(descriptor.project, owner, generation, deleteFence);
           await executeRemoteDelete(request, owner, generation);
         } else {
           await finishPendingDeleteCleanup(projectId, owner, generation);
@@ -1245,7 +1275,7 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
     const savedTileIds: string[] = [];
     let committed = false;
     try {
-      const row = await api.fetchRemote(remoteId);
+      const row = requireReadableRemote(await api.fetchRemote(remoteId));
       if (!ownerIsCurrent(owner, generation)) return;
       if (!row) {
         store.setRemoteProjects(store.getRemoteProjects().filter((summary) => summary.id !== remoteId));
@@ -1317,7 +1347,7 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
     store.setSyncBusy(projectId, 'Downloading 1 of 1…');
     let saved: SavedProjectDocumentSnapshot | null = null;
     try {
-      const row = await api.fetchRemote(projectId);
+      const row = requireReadableRemote(await api.fetchRemote(projectId));
       if (!ownerIsCurrent(owner, generation)) return;
       const remoteDocument = row?.documents.find((document) => document.id === documentId);
       if (!remoteDocument?.archive) throw new Error('The cloud document is no longer downloadable.');
@@ -1392,10 +1422,10 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
     if (authority.status === 'local-only') {
       throw new Error('Delete the local project or enable Cloud backup before deleting its cloud copy.');
     }
-    const row = await api.fetchRemote(remoteId);
+    const descriptor = await api.fetchRemote(remoteId);
     if (!ownerIsCurrent(owner, generation)) return;
-    if (row) {
-      const request = await prepareRemoteDelete(row, owner, generation, null);
+    if (descriptor) {
+      const request = await prepareRemoteDelete(descriptor.project, owner, generation, null);
       await executeRemoteDelete(request, owner, generation);
     } else {
       await finishPendingDeleteCleanup(remoteId, owner, generation);
@@ -1449,10 +1479,10 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
     if (!ownerIsCurrent(owner, generation)) return;
     if (deleteFence) {
       try {
-        const row = await api.fetchRemote(projectId);
+        const descriptor = await api.fetchRemote(projectId);
         if (!ownerIsCurrent(owner, generation)) return;
-        if (row) {
-          const request = await prepareRemoteDelete(row, owner, generation, deleteFence);
+        if (descriptor) {
+          const request = await prepareRemoteDelete(descriptor.project, owner, generation, deleteFence);
           await executeRemoteDelete(request, owner, generation);
         } else {
           await finishPendingDeleteCleanup(projectId, owner, generation);

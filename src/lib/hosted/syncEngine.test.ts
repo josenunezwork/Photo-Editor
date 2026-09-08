@@ -12,6 +12,7 @@ import type {
   DeleteProjectBackupV2,
   PreparedUploadV2,
   ProjectSyncApi,
+  RemoteProjectDescriptor,
   RemoteProjectWriteV2,
   RemoteDocumentMeta,
   RemoteProjectRow,
@@ -142,6 +143,16 @@ function makeRow(overrides: Partial<RemoteProjectRow> = {}): RemoteProjectRow {
           },
         }
       : document),
+  };
+}
+
+function unreadableDescriptor(
+  overrides: Partial<Omit<RemoteProjectRow, 'documents'>> = {},
+): Extract<RemoteProjectDescriptor, { status: 'unreadable' }> {
+  const { documents: _documents, ...header } = makeRow();
+  return {
+    status: 'unreadable',
+    project: { ...header, ...overrides, reason: 'unreadable-documents' },
   };
 }
 
@@ -403,11 +414,12 @@ function createFakeApi(initialRows: RemoteProjectRow[] = []) {
     }),
     listRemote: async () => {
       calls.list += 1;
-      return [...rows.values()];
+      return [...rows.values()].map((project): RemoteProjectDescriptor => ({ status: 'readable', project }));
     },
     fetchRemote: async (id) => {
       calls.fetch.push(id);
-      return rows.get(id) ?? null;
+      const project = rows.get(id);
+      return project ? { status: 'readable', project } : null;
     },
     downloadDocumentArchive: async (ref) => {
       const segments = ref.path.split('/');
@@ -583,6 +595,7 @@ describe('createSyncEngine — refresh', () => {
     await engine.refresh();
 
     expect(state.remoteProjects).toEqual([{
+      status: 'readable',
       id: 'remote-1',
       name: 'Cloud only',
       notes: '',
@@ -591,6 +604,30 @@ describe('createSyncEngine — refresh', () => {
       documentCount: 1,
       thumbnail: 'data:thumb',
     }]);
+  });
+
+  it('surfaces malformed historical documents as delete-only without reconciling or uploading', async () => {
+    const local = makeProject({ id: 'p1', sync: enabledSync({ remoteRev: 1 }) });
+    const harness = createHarness({ projects: [local] });
+    harness.api.listRemote = vi.fn(async () => [unreadableDescriptor({
+      id: 'p1', name: 'Historical project', rev: 7,
+    })]);
+
+    await harness.engine.refresh();
+
+    expect(harness.state.remoteProjects).toEqual([{
+      status: 'unreadable',
+      id: 'p1',
+      name: 'Historical project',
+      notes: '',
+      colorTag: null,
+      updatedAt: 2_000,
+      reason: 'unreadable-documents',
+    }]);
+    expect(harness.state.applied).toEqual([]);
+    expect(harness.calls.begin).toEqual([]);
+    expect(harness.calls.upsert).toEqual([]);
+    expect(harness.calls.deletes).toEqual([]);
   });
 
   it('does not surface a local project whose backup is off', async () => {
@@ -655,6 +692,18 @@ describe('createSyncEngine — refresh', () => {
 // ---------------------------------------------------------------------------
 
 describe('createSyncEngine — backupNow', () => {
+  it('does not adopt or overwrite an unreadable historical row', async () => {
+    const local = makeProject({ id: 'p1', sync: enabledSync({ remoteRev: 1 }) });
+    const harness = createHarness({ projects: [local] });
+    harness.api.fetchRemote = vi.fn(async () => unreadableDescriptor({ id: 'p1', rev: 7 }));
+
+    await harness.engine.backupNow('p1');
+
+    expect(harness.calls.begin).toEqual([]);
+    expect(harness.calls.upsert).toEqual([]);
+    expect(last(harness.state.metaUpdates)?.[1]?.lastError).toContain('can only be deleted');
+  });
+
   it('performs the first backup: uploads snapshot archives and upserts the row', async () => {
     const local = makeProject({ id: 'p1', sync: enabledSync({ remoteRev: null, syncedAt: null }), documents: [snapshotRef('d1'), handleRef('d2')] });
     const { engine, state, calls } = createHarness({ projects: [local], rows: [] });
@@ -755,8 +804,8 @@ describe('createSyncEngine — backupNow', () => {
       sync: enabledSync({ remoteRev: null }),
     });
     const controlled = createFakeApi();
-    let releaseFetch: ((row: RemoteProjectRow | null) => void) | undefined;
-    const firstFetch = new Promise<RemoteProjectRow | null>((resolve) => { releaseFetch = resolve; });
+    let releaseFetch: ((row: RemoteProjectDescriptor | null) => void) | undefined;
+    const firstFetch = new Promise<RemoteProjectDescriptor | null>((resolve) => { releaseFetch = resolve; });
     controlled.api.fetchRemote = vi.fn()
       .mockImplementationOnce(async () => firstFetch)
       .mockImplementation(async () => null);
@@ -792,8 +841,8 @@ describe('createSyncEngine — backupNow', () => {
       documents: [snapshotRef('d1')],
     });
     const controlled = createFakeApi();
-    let releaseFetch: ((row: RemoteProjectRow | null) => void) | undefined;
-    controlled.api.fetchRemote = vi.fn(async () => new Promise<RemoteProjectRow | null>((resolve) => {
+    let releaseFetch: ((row: RemoteProjectDescriptor | null) => void) | undefined;
+    controlled.api.fetchRemote = vi.fn(async () => new Promise<RemoteProjectDescriptor | null>((resolve) => {
       releaseFetch = resolve;
     }));
     const fakeStore = createFakeStore([local]);
@@ -1292,6 +1341,17 @@ describe('createSyncEngine — enable/disable', () => {
 // ---------------------------------------------------------------------------
 
 describe('createSyncEngine — download', () => {
+  it('refuses to materialize a delete-only historical descriptor', async () => {
+    const harness = createHarness();
+    harness.api.fetchRemote = vi.fn(async () => unreadableDescriptor({ id: 'legacy-bad' }));
+
+    await expect(harness.engine.downloadRemoteProject('legacy-bad')).rejects.toThrow('can only be deleted');
+
+    expect(harness.snapshots.saved).toEqual([]);
+    expect(harness.state.applied).toEqual([]);
+    expect(harness.calls.download).toEqual([]);
+  });
+
   it('materializes a remote project, reconstructing archived docs and stubbing device-file docs', async () => {
     const row = makeRow({
       id: 'remote-1',
@@ -1303,7 +1363,7 @@ describe('createSyncEngine — download', () => {
     });
     const { engine, state, calls, objects } = createHarness({ rows: [row] });
     objects.set('remote-1/a', new TextEncoder().encode('archive:a'));
-    state.remoteProjects = [{ id: 'remote-1', name: 'From cloud', notes: '', colorTag: 'green', updatedAt: 7_000, documentCount: 2, thumbnail: null }];
+    state.remoteProjects = [{ status: 'readable', id: 'remote-1', name: 'From cloud', notes: '', colorTag: 'green', updatedAt: 7_000, documentCount: 2, thumbnail: null }];
 
     await engine.downloadRemoteProject('remote-1');
 
@@ -1431,10 +1491,37 @@ describe('createSyncEngine — download', () => {
 // ---------------------------------------------------------------------------
 
 describe('createSyncEngine — deleteRemoteProject', () => {
+  it('deletes an unreadable historical row with its exact v2 fence and retries the same operation', async () => {
+    const harness = createHarness();
+    const descriptor = unreadableDescriptor({ id: 'legacy-bad', rev: 9 });
+    harness.api.fetchRemote = vi.fn(async () => descriptor);
+    if (!harness.api.mutations) throw new Error('Expected the v2 mutation fake.');
+    const originalDelete = harness.api.mutations.deleteRemote;
+    const requests: DeleteProjectBackupV2[] = [];
+    harness.api.mutations.deleteRemote = vi.fn(async (request) => {
+      requests.push(request);
+      if (requests.length === 1) throw new Error('delete unavailable');
+      return originalDelete(request);
+    });
+
+    await expect(harness.engine.deleteRemoteProject('legacy-bad')).rejects.toThrow('delete unavailable');
+    expect(harness.state.operations.has('legacy-bad')).toBe(true);
+
+    await harness.engine.deleteRemoteProject('legacy-bad');
+
+    expect(requests).toHaveLength(2);
+    expect(requests[1]).toEqual(requests[0]);
+    expect(requests[0]).toMatchObject({
+      projectId: 'legacy-bad',
+      expected: { generation: BACKUP_GENERATION, rev: 9, exists: true },
+    });
+    expect(harness.state.operations.has('legacy-bad')).toBe(false);
+  });
+
   it('deletes the row and archived objects and drops the summary', async () => {
     const row = makeRow({ id: 'remote-1', documents: [remoteDoc('a', { archived: true }), remoteDoc('b', { kind: 'device-file', archived: false })] });
     const { engine, state, calls } = createHarness({ rows: [row] });
-    state.remoteProjects = [{ id: 'remote-1', name: 'x', notes: '', colorTag: null, updatedAt: 1, documentCount: 2, thumbnail: null }];
+    state.remoteProjects = [{ status: 'readable', id: 'remote-1', name: 'x', notes: '', colorTag: null, updatedAt: 1, documentCount: 2, thumbnail: null }];
 
     await engine.deleteRemoteProject('remote-1');
 
@@ -1449,7 +1536,7 @@ describe('createSyncEngine — deleteRemoteProject', () => {
     const harness = createHarness({ rows: [row] });
     if (!harness.api.mutations) throw new Error('Expected the v2 mutation fake.');
     harness.state.remoteProjects = [{
-      id: 'remote-1', name: 'x', notes: '', colorTag: null,
+      status: 'readable', id: 'remote-1', name: 'x', notes: '', colorTag: null,
       updatedAt: 1, documentCount: 1, thumbnail: null,
     }];
     const originalDelete = harness.api.mutations.deleteRemote;

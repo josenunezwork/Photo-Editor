@@ -12,7 +12,12 @@ import {
 } from 'lucide-react';
 
 import type { LibraryProject } from '@/lib/library/types';
-import { getProjectSyncBackend, projectSyncAuthorityProjection, useLibraryStore } from '@/state/libraryStore';
+import {
+  getProjectSyncBackend,
+  projectSyncAuthorityProjection,
+  useLibraryStore,
+  type RemoteProjectSummary,
+} from '@/state/libraryStore';
 import { useHostedAccess } from '@/ui/hosted/HostedAccessGate';
 import { Dialog, Tooltip } from '@/ui/primitives';
 
@@ -30,6 +35,7 @@ import {
   CLOUD_BACKUP_UNAVAILABLE,
   CLOUD_DELETE_PENDING,
   CLOUD_DOCUMENT_DOWNLOAD_FAILED,
+  CLOUD_PROJECT_CONTENT_UNAVAILABLE,
   CLOUD_PROJECT_DELETE_FAILED,
   CLOUD_PROJECT_DOWNLOAD_FAILED,
   CLOUD_PROJECTS_REFRESH_FAILED,
@@ -205,14 +211,14 @@ export function BrowserRefreshButton() {
  * so the browser overlay's Esc-to-close handler stands down while it is showing.
  */
 export function RemoteProjectActions({
-  remoteId,
-  remoteName,
+  remote,
   onDialogOpenChange,
 }: {
-  remoteId: string;
-  remoteName: string;
+  remote: RemoteProjectSummary;
   onDialogOpenChange: (open: boolean) => void;
 }) {
+  const remoteId = remote.id;
+  const remoteName = remote.name;
   const hosted = useHostedAccess();
   const busyLabel = useLibraryStore((state) => state.syncBusy[remoteId]);
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -251,8 +257,11 @@ export function RemoteProjectActions({
 
   return (
     <>
+      {remote.status === 'unreadable'
+        ? <p className="mt-1 text-[11px] text-secondary">{CLOUD_PROJECT_CONTENT_UNAVAILABLE}</p>
+        : null}
       <div className="mt-1.5 flex items-center gap-1.5">
-        {disabled ? (
+        {remote.status === 'readable' && (disabled ? (
           <Tooltip content={disabledReason}>
             <DisabledCloudAction
               ariaLabel={'Download ' + remoteName + ' from cloud'}
@@ -272,7 +281,7 @@ export function RemoteProjectActions({
         >
           <Download aria-hidden="true" className="h-3 w-3" />
           {busy ? busyLabel : 'Download'}
-        </button>}
+        </button>)}
         {deleteDisabled ? (
           <Tooltip content={disabledReason}>
             <DisabledCloudAction
