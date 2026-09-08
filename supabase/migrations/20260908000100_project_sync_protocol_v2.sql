@@ -132,6 +132,10 @@ create index project_backup_operations_owner_state_idx
 create index project_backup_operations_project_state_idx
   on public.project_backup_operations (user_id, project_id, state, operation_id);
 
+create index project_backup_operations_terminal_retention_idx
+  on public.project_backup_operations (user_id, kind, completed_at, operation_id)
+  where state <> 'prepared';
+
 create index project_backup_cleanup_pending_idx
   on public.project_backup_cleanup_items (user_id, state, created_at, operation_id);
 
@@ -306,6 +310,116 @@ as $$
   where item.user_id = owner_id
     and item.operation_id = requested_operation_id
     and item.state = 'pending';
+$$;
+
+create or replace function public.project_backup_prune_terminal_operations_v2(
+  owner_id uuid
+)
+returns bigint
+language sql
+volatile
+set search_path = pg_catalog, public
+as $$
+  with removed as (
+    delete from public.project_backup_operations as operation
+    where operation.user_id = owner_id
+      and operation.state <> 'prepared'
+      and operation.completed_at < clock_timestamp() - interval '30 days'
+      and not exists (
+        select 1
+        from public.project_backup_cleanup_items as item
+        where item.user_id = operation.user_id
+          and item.operation_id = operation.operation_id
+          and item.state = 'pending'
+      )
+      and not exists (
+        select 1
+        from public.project_backup_upload_items as item
+        where item.user_id = operation.user_id
+          and item.operation_id = operation.operation_id
+          and item.state = 'pending'
+      )
+    returning 1
+  )
+  select count(*) from removed;
+$$;
+
+create or replace function public.project_backup_safe_cleanup_path_v2(
+  owner_id uuid,
+  requested_project_id text,
+  document jsonb
+)
+returns text
+language plpgsql
+immutable
+set search_path = pg_catalog, public
+as $$
+declare
+  v_document_id text;
+  v_archive jsonb;
+  v_path text;
+  v_parts text[];
+begin
+  if jsonb_typeof(document) <> 'object'
+    or document ->> 'archived' <> 'true'
+    or jsonb_typeof(document -> 'id') <> 'string'
+    or (document ->> 'id') !~ '^[A-Za-z0-9_.:-]{1,64}$'
+    or requested_project_id !~ '^[A-Za-z0-9_.:-]{1,64}$'
+  then
+    return null;
+  end if;
+  v_document_id := document ->> 'id';
+
+  if not document ? 'archive' then
+    return owner_id::text || '/' || requested_project_id || '/' || v_document_id;
+  end if;
+  v_archive := document -> 'archive';
+  if jsonb_typeof(v_archive) <> 'object' then
+    return null;
+  end if;
+
+  if v_archive ->> 'version' = 'legacy' then
+    if not public.project_backup_json_has_exact_keys_v2(v_archive, array['version', 'path'])
+      or v_archive ->> 'path' <> owner_id::text || '/' || requested_project_id || '/' || v_document_id
+    then
+      return null;
+    end if;
+    return v_archive ->> 'path';
+  end if;
+
+  if v_archive ->> 'version' <> 'v2'
+    or not public.project_backup_json_has_exact_keys_v2(
+      v_archive, array['version', 'path', 'sha256', 'byteLength']
+    )
+    or jsonb_typeof(v_archive -> 'path') <> 'string'
+    or char_length(v_archive ->> 'path') not between 1 and 512
+    or jsonb_typeof(v_archive -> 'sha256') <> 'string'
+    or (v_archive ->> 'sha256') !~ '^[0-9a-f]{64}$'
+    or jsonb_typeof(v_archive -> 'byteLength') <> 'number'
+    or (v_archive ->> 'byteLength') !~ '^[0-9]+$'
+    or (v_archive ->> 'byteLength')::numeric not between 1 and 52428800
+  then
+    return null;
+  end if;
+
+  v_path := v_archive ->> 'path';
+  v_parts := string_to_array(v_path, '/');
+  if coalesce(array_length(v_parts, 1), 0) <> 7
+    or v_parts[1] <> owner_id::text
+    or v_parts[2] <> 'v2'
+    or v_parts[3] <> requested_project_id
+    or v_parts[4] !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
+    or v_parts[5] !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
+    or v_parts[6] <> v_document_id
+    or v_parts[7] <> (v_archive ->> 'sha256') || '.gimpshop'
+  then
+    return null;
+  end if;
+  return v_path;
+exception
+  when numeric_value_out_of_range or invalid_text_representation then
+    return null;
+end;
 $$;
 
 create or replace function public.project_backup_schedule_upload_cleanup_v2(
@@ -565,6 +679,7 @@ begin
 
   v_fingerprint := extensions.digest(convert_to(request::text, 'UTF8'), 'sha256');
   perform pg_advisory_xact_lock(hashtextextended(v_user_id::text, 624227311));
+  perform public.project_backup_prune_terminal_operations_v2(v_user_id);
 
   select * into v_fence
   from public.project_backup_fences
@@ -673,11 +788,26 @@ begin
     if not v_explicit_create or v_expected_generation is not null then
       raise exception using errcode = '22023', message = 'project_backup_first_create_requires_explicit_null_expected';
     end if;
+    if (
+      select count(*) from public.project_backup_fences where user_id = v_user_id
+    ) >= 1024 then
+      raise exception using errcode = '54000', message = 'project_backup_project_id_history_cap_exceeded';
+    end if;
     insert into public.project_backup_fences (
       user_id, project_id, generation, rev, project_exists
     ) values (
       v_user_id, v_project_id, extensions.gen_random_uuid(), 0, false
     ) returning * into v_fence;
+  end if;
+
+  -- Retained write history is bounded independently from the smaller prepared
+  -- capability cap. Exact replays were handled above and do not consume a slot.
+  if (
+    select count(*)
+    from public.project_backup_operations
+    where user_id = v_user_id and kind = 'write'
+  ) >= 4096 then
+    raise exception using errcode = '54000', message = 'project_backup_write_operation_history_cap_exceeded';
   end if;
 
   if v_explicit_create then
@@ -725,6 +855,9 @@ begin
     return v_result;
   end if;
 
+  -- Ordinary no-op/conflicting deletes use a separate retained-history reserve.
+  -- An exact active delete bypasses this admission threshold so history churn
+  -- cannot prevent an owner from removing live cloud metadata.
   if (
     select count(*)
     from public.project_backup_operations
@@ -885,6 +1018,7 @@ begin
   end if;
   v_fingerprint := extensions.digest(convert_to(metadata::text, 'UTF8'), 'sha256');
   perform pg_advisory_xact_lock(hashtextextended(v_user_id::text, 624227311));
+  perform public.project_backup_prune_terminal_operations_v2(v_user_id);
 
   select operation.* into v_operation
   from public.project_backup_operations as operation
@@ -1110,11 +1244,10 @@ begin
       from jsonb_array_elements(v_project.documents) as documents(document)
       where document ->> 'archived' = 'true'
     loop
-      v_path := case
-        when v_predecessor ? 'archive' then v_predecessor #>> '{archive,path}'
-        else v_user_id::text || '/' || v_operation.project_id || '/' || (v_predecessor ->> 'id')
-      end;
-      if not exists (
+      v_path := public.project_backup_safe_cleanup_path_v2(
+        v_user_id, v_operation.project_id, v_predecessor
+      );
+      if v_path is not null and not exists (
         select 1
         from jsonb_array_elements(metadata -> 'documents') as documents(document)
         where document ->> 'id' = v_predecessor ->> 'id'
@@ -1190,6 +1323,7 @@ begin
     raise exception using errcode = '42501', message = 'project_backup_auth_required';
   end if;
   perform pg_advisory_xact_lock(hashtextextended(v_user_id::text, 624227311));
+  perform public.project_backup_prune_terminal_operations_v2(v_user_id);
   select operation.* into v_operation
   from public.project_backup_operations as operation
   where operation.user_id = v_user_id and operation.operation_id = abandon_project_backup_write_v2.operation_id;
@@ -1299,6 +1433,7 @@ begin
   v_expected_exists := (request #>> '{expected,exists}')::boolean;
   v_fingerprint := extensions.digest(convert_to(request::text, 'UTF8'), 'sha256');
   perform pg_advisory_xact_lock(hashtextextended(v_user_id::text, 624227311));
+  perform public.project_backup_prune_terminal_operations_v2(v_user_id);
 
   select * into v_fence
   from public.project_backup_fences
@@ -1317,6 +1452,18 @@ begin
       return jsonb_build_object('outcome', 'operation_mismatch', 'operationId', v_operation_id::text);
     end if;
     return v_operation.result_payload;
+  end if;
+
+  if (
+    select count(*)
+    from public.project_backup_operations
+    where user_id = v_user_id and kind = 'delete'
+  ) >= 1024 and not (
+    v_fence.project_exists
+    and (v_expected_generation, v_expected_rev, v_expected_exists)
+      is not distinct from (v_fence.generation, v_fence.rev, v_fence.project_exists)
+  ) then
+    raise exception using errcode = '54000', message = 'project_backup_delete_operation_history_cap_exceeded';
   end if;
 
   insert into public.project_backup_operations (
@@ -1388,15 +1535,14 @@ begin
     from jsonb_array_elements(v_project.documents) as documents(document)
     where document ->> 'archived' = 'true'
   loop
-    v_path := case
-      when v_document ? 'archive' then v_document #>> '{archive,path}'
-      else v_user_id::text || '/' || v_project_id || '/' || (v_document ->> 'id')
-    end;
-    insert into public.project_backup_cleanup_items (
-      user_id, operation_id, object_path
-    ) values (
-      v_user_id, v_operation_id, v_path
-    ) on conflict (user_id, operation_id, object_path) do nothing;
+    v_path := public.project_backup_safe_cleanup_path_v2(v_user_id, v_project_id, v_document);
+    if v_path is not null then
+      insert into public.project_backup_cleanup_items (
+        user_id, operation_id, object_path
+      ) values (
+        v_user_id, v_operation_id, v_path
+      ) on conflict (user_id, operation_id, object_path) do nothing;
+    end if;
   end loop;
 
   for v_write in
@@ -1477,6 +1623,7 @@ begin
     raise exception using errcode = '22023', message = 'project_backup_invalid_cleanup_limit';
   end if;
   perform pg_advisory_xact_lock(hashtextextended(v_user_id::text, 624227311));
+  perform public.project_backup_prune_terminal_operations_v2(v_user_id);
 
   -- Expiry removes upload authority immediately through the policy clock check.
   -- Cleanup discovery also terminalizes every expired prepared operation so its
@@ -1558,6 +1705,7 @@ begin
     raise exception using errcode = '42501', message = 'project_backup_auth_required';
   end if;
   perform pg_advisory_xact_lock(hashtextextended(v_user_id::text, 624227311));
+  perform public.project_backup_prune_terminal_operations_v2(v_user_id);
   select operation.* into v_operation
   from public.project_backup_operations as operation
   where operation.user_id = v_user_id and operation.operation_id = complete_project_backup_cleanup_v2.operation_id;
@@ -1690,6 +1838,8 @@ revoke all on function public.project_backup_write_json_v2(public.projects) from
 revoke all on function public.project_backup_fence_json_v2(uuid, bigint, boolean) from public, anon, authenticated;
 revoke all on function public.project_backup_cleanup_paths_v2(uuid, uuid) from public, anon, authenticated;
 revoke all on function public.project_backup_schedule_upload_cleanup_v2(uuid, uuid) from public, anon, authenticated;
+revoke all on function public.project_backup_prune_terminal_operations_v2(uuid) from public, anon, authenticated;
+revoke all on function public.project_backup_safe_cleanup_path_v2(uuid, text, jsonb) from public, anon, authenticated;
 revoke all on function public.project_backup_validate_document_v2(jsonb) from public, anon, authenticated;
 revoke all on function public.project_backup_validate_metadata_v2(jsonb) from public, anon, authenticated;
 revoke all on function public.get_project_backup_protocol_v2() from public, anon;

@@ -83,6 +83,41 @@ if [[ "${SYNC_READY_COUNT}" != 16 || "${SYNC_CAP_ERROR_COUNT}" != 1 ]]; then
   exit 1
 fi
 
+# Retained-operation admission uses the same per-account advisory lock. Fill to
+# one slot below the 4,096 write-history bound (including the 16 prepares above),
+# then race two terminal conflicts; exactly one may consume the final slot.
+"${SYNC_PSQL}" "${SYNC_DB_URL}" -X -q -v ON_ERROR_STOP=1 -c "
+  insert into public.project_backup_operations (
+    user_id, operation_id, project_id, kind, state, request_fingerprint,
+    explicit_create, target_generation, target_rev, result_outcome,
+    result_generation, result_rev, result_exists, result_payload,
+    created_at, expires_at, completed_at
+  )
+  select
+    '${SYNC_USER_CAP}', extensions.gen_random_uuid(), 'cap-1', 'write', 'conflict',
+    extensions.digest(convert_to('history-' || n, 'UTF8'), 'sha256'), false,
+    fence.generation, fence.rev, 'conflict', fence.generation, fence.rev,
+    fence.project_exists, jsonb_build_object(
+      'outcome', 'conflict', 'operationId', extensions.gen_random_uuid()::text,
+      'current', jsonb_build_object('generation', fence.generation, 'rev', fence.rev, 'exists', fence.project_exists)
+    ), clock_timestamp(), clock_timestamp() + interval '15 minutes', clock_timestamp()
+  from generate_series(1, 4079) as history(n)
+  cross join public.project_backup_fences as fence
+  where fence.user_id = '${SYNC_USER_CAP}' and fence.project_id = 'cap-1';
+"
+for sync_number in 1 2; do
+  sync_operation="45000000-0000-4000-8000-$(printf '%012d' "${sync_number}")"
+  run_auth_sql "${SYNC_USER_CAP}" "select public.begin_project_backup_write_v2(jsonb_build_object('version','project-backup-write-v2','operationId','${sync_operation}','projectId','cap-1','expected',null,'explicitCreate',true,'manifest','[]'::jsonb))" \
+    >"${SYNC_TMP}/history-${sync_number}.out" 2>"${SYNC_TMP}/history-${sync_number}.err" &
+done
+wait || true
+SYNC_HISTORY_CONFLICTS="$(rg -l 'outcome.*conflict' "${SYNC_TMP}"/history-*.out | wc -l | tr -d ' ')"
+SYNC_HISTORY_ERRORS="$(rg -l 'project_backup_write_operation_history_cap_exceeded' "${SYNC_TMP}"/history-*.err | wc -l | tr -d ' ')"
+if [[ "${SYNC_HISTORY_CONFLICTS}" != 1 || "${SYNC_HISTORY_ERRORS}" != 1 ]]; then
+  echo "write-history race failed: conflicts=${SYNC_HISTORY_CONFLICTS} cap_errors=${SYNC_HISTORY_ERRORS}" >&2
+  exit 1
+fi
+
 # Two begins for one project admit exactly one prepared operation.
 for sync_number in 1 2; do
   sync_operation="42000000-0000-4000-8000-$(printf '%012d' "${sync_number}")"
@@ -157,4 +192,4 @@ if [[ "${SYNC_STORAGE_INVENTORY}" != 1 ]]; then
   exit 1
 fi
 
-echo "project-sync concurrency checks passed: account cap, per-project admission, commit/delete CAS, upload/delete inventory"
+echo "project-sync concurrency checks passed: prepared and retained-history caps, per-project admission, commit/delete CAS, upload/delete inventory"
