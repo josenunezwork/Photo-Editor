@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 const canvas = readFileSync(new URL('./CanvasView.tsx', import.meta.url), 'utf8');
+const canvasExecution = readFileSync(new URL('./agent/agentDocumentGeometryExecution.ts', import.meta.url), 'utf8');
 const port = readFileSync(new URL('../../lib/automation/agent/canvasPort.ts', import.meta.url), 'utf8');
 const dispatcher = readFileSync(new URL('../../lib/automation/agent/local/agentLocalToolExecution.ts', import.meta.url), 'utf8');
 
@@ -16,9 +17,11 @@ describe('Agent document geometry Canvas gateway', () => {
   it('binds current compositor and bridge identities and requires the action in the local route', () => {
     const gateway = canvas.slice(canvas.indexOf('const executeAgentDocumentGeometry ='), canvas.indexOf('// This intentionally stays synchronous', canvas.indexOf('const executeAgentDocumentGeometry =')));
     expect(gateway).toContain('currentRuntime: () => compositorRef.current');
-    expect(gateway).toContain('currentBridge: () => useEditorStore.getState().resourceBridge');
-    expect(gateway).toContain('runtimeHealthy:');
     expect(gateway).toContain('sourceDocumentEditIsActive()');
+    expect(gateway).toContain("import('./agent/agentDocumentGeometryExecution')");
+    expect(canvasExecution).toContain('currentBridge: () => useEditorStore.getState().resourceBridge');
+    expect(canvasExecution).toContain('runtimeHealthy:');
+    expect(canvasExecution).toContain('renderPrecisionAvailable');
     expect(dispatcher).toContain('if (geometry && !geometryAction)');
     expect(dispatcher).not.toContain('executeAgentDocumentGeometryV1(');
   });

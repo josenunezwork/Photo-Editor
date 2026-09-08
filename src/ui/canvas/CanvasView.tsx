@@ -5902,26 +5902,10 @@ export function CanvasView() {
         assertActive?: () => boolean;
         onCheckedDocumentSuccessor?: (successor: EditorDocument) => void;
       }>,
-    ) => (await import('@/lib/automation/agent/execution/agentExactDocumentGeometryCommand')).executeAgentDocumentGeometryCommand(request, {
-      expectedDocument: options.expectedDocument,
-      expectedRevision: options.expectedRevision,
-      signal: options.signal,
-      assertActive: options.assertActive,
-      onCheckedDocumentSuccessor: options.onCheckedDocumentSuccessor,
-      adapter: {
-        currentRuntime: () => compositorRef.current,
-        currentBridge: () => useEditorStore.getState().resourceBridge,
-        runtimeHealthy: (runtime) => compositorRef.current === runtime && !runtime.isContextLost(),
-        editSessionIsIdle: () => !sourceDocumentEditIsActive(),
-        admitWorkingSet: (bytes) => {
-          const runtime = compositorRef.current;
-          return !!runtime && !!renderPrecision && Number.isSafeInteger(bytes) && bytes >= 0
-            && bytes <= 64 * 1024 * 1024
-            && options.expectedDocument.layers.every((layer) => layer.sourceSize.w <= runtime.caps.maxTextureSize && layer.sourceSize.h <= runtime.caps.maxTextureSize);
-        },
-        capture: (runtime, plan, maxBytes) => runtime.captureAgentDocumentGeometryResources(plan, maxBytes),
-        restoreChecked: (runtime, plan, bundle, maxBytes) => runtime.restoreAgentDocumentGeometryResourcesChecked(plan, bundle, maxBytes),
-      },
+    ) => (await import('./agent/agentDocumentGeometryExecution')).executeCanvasAgentDocumentGeometry(request, options, {
+      currentRuntime: () => compositorRef.current,
+      editSessionIsIdle: () => !sourceDocumentEditIsActive(),
+      renderPrecisionAvailable: !!renderPrecision,
     }),
     [renderPrecision, sourceDocumentEditIsActive],
   );
