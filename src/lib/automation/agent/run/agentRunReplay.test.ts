@@ -45,39 +45,53 @@ function inspection(overrides: Record<string, unknown> = {}): Record<string, unk
 }
 
 function receipt(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  const journal = overrides.journal ?? [
+    entry({
+      turn: 1,
+      kind: 'observation',
+      tool: 'none',
+      sideEffect: 'none',
+      revisionBefore: 3,
+      revisionAfter: 3,
+      summaryCode: 'observed',
+    }),
+    entry({
+      turn: 1,
+      tool: 'gimpshop.inspect_image',
+      sideEffect: 'none',
+      revisionBefore: 3,
+      revisionAfter: 3,
+    }),
+    entry({ turn: 2 }),
+  ];
+  const journalRows = Array.isArray(journal) ? (journal as readonly JournalEntry[]) : [];
+  const highestTurn = journalRows.reduce(
+    (highest, row) => Math.max(highest, typeof row.turn === 'number' ? row.turn : 0),
+    0,
+  );
+  const maxTurns = highestTurn >= 1 && highestTurn <= MAX_AGENT_TURNS
+    ? Math.max(8, highestTurn)
+    : 8;
+  const counts = overrides.counts ?? {
+    turns: highestTurn >= 0 && highestTurn <= maxTurns ? highestTurn : 2,
+    provenMutations: journalRows.filter(
+      (row) => row.outcome === 'ok' && row.sideEffect === 'mutation',
+    ).length,
+    mutationAuthorityConsumed: journalRows.filter((row) => row.sideEffect === 'mutation').length,
+    visualObservations: journalRows.filter(
+      (row) => row.outcome === 'ok' && row.sideEffect === 'visual-observation',
+    ).length,
+  };
   return {
     version: 'agent-run-receipt-v1',
     model: 'gemini-3.6-flash',
     profile: 'agentic-reasoning-v1',
-    budget: { maxTurns: 8, maxMutations: 4, maxVisualObservations: 5 },
-    counts: {
-      turns: 2,
-      provenMutations: 1,
-      mutationAuthorityConsumed: 1,
-      visualObservations: 0,
-    },
     terminal: { stage: 'finished', status: 'agent-completed' },
-    journal: [
-      entry({
-        turn: 1,
-        kind: 'observation',
-        tool: 'none',
-        sideEffect: 'none',
-        revisionBefore: 3,
-        revisionAfter: 3,
-        summaryCode: 'observed',
-      }),
-      entry({
-        turn: 1,
-        tool: 'gimpshop.inspect_image',
-        sideEffect: 'none',
-        revisionBefore: 3,
-        revisionAfter: 3,
-      }),
-      entry({ turn: 2 }),
-    ],
     inspections: [inspection()],
     ...overrides,
+    budget: overrides.budget ?? { maxTurns, maxMutations: 4, maxVisualObservations: 5 },
+    counts,
+    journal,
   };
 }
 

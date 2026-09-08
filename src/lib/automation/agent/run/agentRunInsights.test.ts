@@ -73,19 +73,51 @@ function providerFreeTelemetry(): Record<string, unknown> {
 function receipt(
   overrides: Readonly<Record<string, unknown>> = {},
 ): Record<string, unknown> {
+  const suppliedCounts = overrides.counts as Readonly<Record<string, unknown>> | undefined;
+  const generatedJournal = suppliedCounts
+    ? Array.from(
+        { length: typeof suppliedCounts.provenMutations === 'number' ? suppliedCounts.provenMutations : 0 },
+        (_unused, index) => journalRow({
+          turn: index + 1,
+          revisionBefore: index + 1,
+          revisionAfter: index + 2,
+        }),
+      )
+    : [journalRow()];
+  const journal = overrides.journal ?? generatedJournal;
+  const journalRows = Array.isArray(journal)
+    ? (journal as readonly Record<string, unknown>[])
+    : [];
+  const counts = suppliedCounts ?? (overrides.journal === undefined
+    ? {
+        turns: 2,
+        provenMutations: 1,
+        mutationAuthorityConsumed: 1,
+        visualObservations: 0,
+      }
+    : {
+        turns: journalRows.reduce(
+          (highest, row) => Math.max(highest, typeof row.turn === 'number' ? row.turn : 0),
+          0,
+        ),
+        provenMutations: journalRows.filter(
+          (row) => row.outcome === 'ok' && row.sideEffect === 'mutation',
+        ).length,
+        mutationAuthorityConsumed: journalRows.filter(
+          (row) => row.sideEffect === 'mutation',
+        ).length,
+        visualObservations: journalRows.filter(
+          (row) => row.outcome === 'ok' && row.sideEffect === 'visual-observation',
+        ).length,
+      });
   return {
     version: 'agent-run-receipt-v1',
     model: 'gemini-3.6-flash',
     profile: AGENT_RUN_PROFILE,
     budget: { maxTurns: 8, maxMutations: 4, maxVisualObservations: 5 },
-    counts: {
-      turns: 2,
-      provenMutations: 1,
-      mutationAuthorityConsumed: 1,
-      visualObservations: 0,
-    },
+    counts,
     terminal: { stage: 'finished', status: 'agent-completed' },
-    journal: [journalRow()],
+    journal,
     inspections: [],
     ...overrides,
   };

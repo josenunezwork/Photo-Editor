@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { AGENT_OPERATION_CLASS_IDS_V1 } from '@/lib/automation/agent/operation/agentOperationAllowlist';
 import type { AgentRunHistoryEntryV1 } from '@/lib/automation/agent/run/agentRunHistoryStore';
 import { AGENT_RUN_RECEIPT_VERSION } from '@/lib/automation/agent/run/agentRunReceipt';
+import { deriveAgentRunMutationAccountingV1 } from '@/lib/automation/agent/run/agentRunLimits';
 import {
   AGENT_DELEGATION_TRACK_RECORD_VERSION,
   buildAgentDelegationTrackRecordV1,
@@ -44,6 +45,56 @@ function entry(input: {
   rewind?: unknown;
   outcome?: unknown;
 }): AgentRunHistoryEntryV1 {
+  const journal = input.journal ?? [];
+  const accounting = deriveAgentRunMutationAccountingV1(
+    journal.map((journalRow) => ({
+      mutation: journalRow.sideEffect === 'mutation',
+      skipped: journalRow.outcome === 'skipped',
+      provenSuccessfulMutation:
+        journalRow.outcome === 'ok' &&
+        journalRow.sideEffect === 'mutation' &&
+        journalRow.errorCode === null &&
+        typeof journalRow.revisionBefore === 'number' &&
+        typeof journalRow.revisionAfter === 'number' &&
+        (journalRow.tool === 'gimpshop.revert_last_agent_change'
+          ? journalRow.revisionAfter === journalRow.revisionBefore - 1 ||
+            journalRow.revisionAfter === journalRow.revisionBefore + 1
+          : journalRow.revisionAfter === journalRow.revisionBefore + 1) &&
+        (journalRow.summaryCode === 'executed' ||
+          (journalRow.summaryCode === 'repair-attempt-reverted' &&
+            journalRow.tool === 'gimpshop.revert_last_agent_change')),
+      revert: journalRow.tool === 'gimpshop.revert_last_agent_change',
+      repairMarker: journalRow.summaryCode === 'repair-attempt-reverted',
+      uncertain: false,
+      turn: typeof journalRow.turn === 'number' ? journalRow.turn : 0,
+      revisionBefore:
+        typeof journalRow.revisionBefore === 'number' ? journalRow.revisionBefore : 0,
+      revisionAfter:
+        typeof journalRow.revisionAfter === 'number' ? journalRow.revisionAfter : 0,
+    })),
+  );
+  const currentSix = journal.some(
+    (journalRow) => journalRow.summaryCode === 'repair-attempt-reverted',
+  );
+  const counts = {
+    turns: journal.reduce(
+      (highest, journalRow) =>
+        Math.max(highest, typeof journalRow.turn === 'number' ? journalRow.turn : 0),
+      0,
+    ),
+    provenMutations: accounting?.provenMutationReceipts ?? 0,
+    mutationAuthorityConsumed: accounting?.mutationAuthorityPeak ?? 0,
+    visualObservations: journal.filter(
+      (journalRow) =>
+        journalRow.outcome === 'ok' && journalRow.sideEffect === 'visual-observation',
+    ).length,
+    ...(currentSix
+      ? {
+          attemptsReverted: accounting?.provenRepairReverts ?? 0,
+          mutationAuthorityRefunded: accounting?.repairRefunds ?? 0,
+        }
+      : {}),
+  };
   return {
     schemaVersion: 1,
     id: input.id,
@@ -54,14 +105,9 @@ function entry(input: {
       model: 'local-exact-planner',
       profile: 'interactive-s',
       budget: { maxTurns: 32, maxMutations: 8, maxVisualObservations: 24 },
-      counts: {
-        turns: 1,
-        provenMutations: 0,
-        mutationAuthorityConsumed: 0,
-        visualObservations: 0,
-      },
+      counts,
       terminal: { stage: 'finished', status: input.terminalStatus ?? 'agent-completed' },
-      journal: input.journal ?? [],
+      journal,
       inspections: [],
     },
     goalText: '',
@@ -290,11 +336,11 @@ describe('repair evidence (exact attempt/revert pairs)', () => {
         endedAt: 1_000,
         journal: [
           row({ turn: 2, tool: 'gimpshop.apply_recipe', revisionBefore: 1, revisionAfter: 2 }),
-          // Another proven mutation replaces the candidate…
-          row({ turn: 3, revisionBefore: 2, revisionAfter: 3 }),
+          // Another non-skipped mutation clears the candidate…
+          row({ turn: 3, outcome: 'failed', revisionBefore: 2, revisionAfter: 2 }),
           // …so a marker revert matching the FIRST attempt pairs with nothing.
           row({
-            turn: 2,
+            turn: 3,
             tool: 'gimpshop.revert_last_agent_change',
             revisionBefore: 2,
             revisionAfter: 1,
