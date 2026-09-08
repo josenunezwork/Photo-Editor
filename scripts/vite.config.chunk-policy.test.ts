@@ -10,10 +10,9 @@
 // Nothing covered the step BETWEEN them: `vite.config.ts`'s chunk-name →
 // emitted-directory map, which is what actually turns a reserved name into a
 // `*-lazy/` directory. That gap is not hypothetical. AX3 reserved four roots
-// in every list and gave only two of them a dispatch arm; a module pinned to
-// `agent-project` or `agent-review` would have been emitted into `assets/`,
-// joining the install precache with every list saying it was on-demand and
-// every byte fence green. The arms were added later, by a lane that noticed.
+// in every list before later lanes supplied source pins. The resolver test
+// below now proves a source pin reaches its name, while this mapping test
+// proves that name reaches the intended on-demand directory.
 //
 // So this file walks EVERY reserved chunk name through the real mapping
 // function and requires the whole chain to agree: routed to its own root by
@@ -148,7 +147,7 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
     for (const chunkName of RESERVED_CHUNK_NAMES) {
       const root = emittedRootFor(chunkName);
       // The failure mode this whole file exists for: a name that is reserved
-      // everywhere else but has no dispatch arm here lands in `assets/`, which
+      // everywhere else but has no matching source pin lands in `assets/`, which
       // IS the install precache.
       expect(`${chunkName} → ${root}`).not.toBe(`${chunkName} → assets`);
       expect(root.endsWith('-lazy')).toBe(true);

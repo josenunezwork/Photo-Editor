@@ -367,8 +367,13 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-project', match: 'exact', path: 'src/lib/automation/agent/project/agentProjectRehearsal.ts' },
   { chunk: 'agent-project', match: 'exact', path: 'src/ui/automation/agentRun/project/agentProjectRehearsalHost.ts' },
   { chunk: 'agent-project', match: 'exact', path: 'src/ui/automation/agentRun/project/RehearsalSheet.tsx' },
+  // The History recorder is optional editor tooling; retaining its stable root
+  // keeps it out of install precache without coupling it to Agent Run.
   { chunk: 'history-recipe-recorder', match: 'exact', path: 'src/ui/panels/HistoryRecipeRecorderDialog.tsx' },
   { chunk: 'history-recipe-recorder', match: 'exact', path: 'src/lib/automation/recipe/historyRecipeRecorder.ts' },
+  // IMP55 split `recipes.ts` by responsibility, but the catalog remains one
+  // first-use network unit: an action that touches one part pulls most of it.
+  // The source split is for people; this chunk boundary is for requests.
   { chunk: 'recipe-catalog', match: 'prefix', path: 'src/lib/automation/recipe/recipeTypes.' },
   { chunk: 'recipe-catalog', match: 'prefix', path: 'src/lib/automation/recipe/recipeValidation.' },
   { chunk: 'recipe-catalog', match: 'prefix', path: 'src/lib/automation/recipe/recipeStats.' },
@@ -383,10 +388,14 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'recipe-catalog', match: 'prefix', path: 'src/lib/automation/recipe/designerLoopTaskPacks.' },
   { chunk: 'recipe-catalog', match: 'prefix', path: 'src/lib/automation/recipe/llmToolManifest.' },
   { chunk: 'recipe-catalog', match: 'prefix', path: 'src/lib/automation/recipe/recipes.ts' },
+  // Restoring and rendering an existing LUT stays offline. Parsing a newly
+  // selected `.cube` file is the optional first-use work in this root.
   { chunk: 'lut-picker', match: 'exact', path: 'src/ui/panels/properties/lutImport.ts' },
   { chunk: 'lut-picker', match: 'exact', path: 'src/lib/pixelOps/lutCube.ts' },
   { chunk: 'pixel-provenance', match: 'exact', path: 'src/lib/pixelOps/pixelProvenance.ts' },
   { chunk: 'performance-hud', match: 'exact', path: 'src/ui/canvas/overlay/PerfHud.tsx' },
+  // ICC-tagged flat-export writers are one first-use unit: `tiff16.ts`
+  // imports `tiff.ts`, and the encoder awaits writer and profile together.
   { chunk: 'flat-export-writers', match: 'exact', path: 'src/lib/export/srgbProfile.ts' },
   { chunk: 'flat-export-writers', match: 'exact', path: 'src/lib/export/tiff.ts' },
   { chunk: 'flat-export-writers', match: 'exact', path: 'src/lib/export/tiff16.ts' },
@@ -426,8 +435,13 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'whole-layer-filters', match: 'exact', path: 'src/lib/pixelOps/stipple.ts' },
   { chunk: 'whole-layer-filters', match: 'exact', path: 'src/lib/pixelOps/totalVariation.ts' },
   { chunk: 'whole-layer-filters', match: 'exact', path: 'src/lib/pixelOps/xdog.ts' },
+  // `whole-layer-pixel-ops` keeps Layer > Merge's float-pyramid modes in
+  // `assets/`, install-precached, so Merge works after a cold offline open.
+  // It has no on-demand route; its prefix follows the exact filter pins above.
   { chunk: 'whole-layer-pixel-ops', match: 'prefix', path: 'src/lib/pixelOps/' },
   { chunk: 'cull-mode', match: 'exact', path: 'src/ui/projects/CullMode.tsx' },
+  // Designer delivery is explicit first-use work. Exact paths ensure a future
+  // import lands in its reviewed root instead of minting an `assets/` chunk.
   { chunk: 'design-delivery', match: 'exact', path: 'src/lib/automation/studio/delivery/index.ts' },
   { chunk: 'design-delivery', match: 'exact', path: 'src/lib/automation/studio/delivery/deliverableCatalogue.ts' },
   { chunk: 'design-delivery', match: 'exact', path: 'src/lib/automation/studio/delivery/reflowSpecV2.ts' },
@@ -438,6 +452,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'design-delivery', match: 'exact', path: 'src/lib/automation/studio/delivery/deliveryExport.ts' },
   { chunk: 'design-delivery', match: 'exact', path: 'src/lib/automation/studio/delivery/svgHandoff.ts' },
   { chunk: 'design-delivery', match: 'exact', path: 'src/lib/automation/studio/delivery/tokensHandoff.ts' },
+  // Creative Studio remains exact-path first-use work; similarly named future
+  // modules stay install-cached until their source and authority are reviewed.
   { chunk: 'creative-studio-root', match: 'exact', path: 'src/ui/creativeStudio/CreativeStudioRoot.tsx' },
   { chunk: 'creative-studio-artifacts', match: 'exact', path: 'src/ui/canvas/creativeStudio/creativeStudioCanvasArtifacts.ts' },
   { chunk: 'creative-studio-artifacts', match: 'exact', path: 'src/ui/canvas/creativeStudio/creativeStudioCanvasArtifactHost.ts' },
@@ -483,6 +499,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'editor-coach', match: 'exact', path: 'src/ui/canvas/editor-coach-lazy/editorGuardCommit.ts' },
   { chunk: 'editor-coach', match: 'exact', path: 'src/ui/canvas/editor-coach-lazy/editorGuardSuppressionStore.ts' },
   { chunk: 'editor-coach', match: 'exact', path: 'src/ui/canvas/editor-coach-lazy/editorGuardTypes.ts' },
+  // Local segmentation uses exact reviewed entry modules. A filename or path
+  // substring would let unrelated canvas code escape install caching unchecked.
   { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/LocalSegmentationSelectionHost.tsx' },
   { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/LocalSegmentationSelectionDialog.tsx' },
   { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/localSegmentationRuntime.ts' },
@@ -609,6 +627,10 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // the broader assignment prefix (manual chunk pins are first-match wins).
   { chunk: 'agent-project', match: 'prefix', path: 'src/lib/automation/agent/creativePartner/series/' },
   { chunk: 'agent-run', match: 'prefix', path: 'src/lib/automation/agent/creativePartner/' },
+  // Keep Agent Run's UI entrypoints in an on-demand segment while Rollup owns
+  // shared editor/runtime modules. `LocalAgentRunShortcut` remains eager: it is
+  // rendered for every open document and has no Agent imports, so pinning it
+  // would download the entire Agent Run segment on ordinary document opens.
   { chunk: 'agent-run', match: 'prefix', path: 'src/automationRuntime/creativePartner/' },
   { chunk: 'agent-run', match: 'prefix', path: 'src/ui/canvas/agent/partner/' },
   { chunk: 'agent-run', match: 'prefix', path: 'src/lib/automation/agent/creative/' },
@@ -672,6 +694,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-learn', match: 'exact', path: 'src/lib/automation/procedure/agentProcedureProvenanceV1.ts' },
   { chunk: 'agent-learn', match: 'exact', path: 'src/lib/automation/procedure/agentProcedureEnvelopeV1.ts' },
   { chunk: 'agent-learn', match: 'exact', path: 'src/ui/automation/reviewedProcedure/ProcedureProvenanceCard.tsx' },
+  // The shared keymap is stable editor-state and shortcut infrastructure. Its
+  // own eager cache chunk keeps ordinary AppShell changes off the main entry.
   { chunk: 'editor-core', match: 'exact', path: 'src/lib/shell/keymap.ts' },
 ] as const satisfies readonly ManualChunkSourcePin[];
 
@@ -696,7 +720,7 @@ export function manualChunkForPinnedSource(id: string): string | undefined {
  * registration tests cover the exact-name registries, the precache filter and
  * the budget root lists, but nothing could see THIS map, which is the step that
  * turns a reserved name into a `*-lazy/` directory. A root registered in
- * `scripts/chunk-policy.ts` with no arm here silently emits into `assets/`,
+ * `scripts/chunk-policy.ts` with no matching source pin silently emits into `assets/`,
  * where it joins the install precache — the exact silent landing the
  * reservations exist to stop. `scripts/vite.config.chunk-policy.test.ts` walks
  * every reserved name through this function.
@@ -724,12 +748,10 @@ export function emittedChunkFileName(chunkName: string): string {
   // existing guards below.
   const agentExperienceRoot = agentExperienceOnDemandChunkRoot(chunkName);
   if (agentExperienceRoot) return `${agentExperienceRoot}/[name]-[hash].js`;
-  // Canvas Reply (north star §11 item 8). Reserved with their dispatch arms in
-  // the SAME commit as the registry entries, deliberately: AX3 reserved
-  // `agent-project`/`agent-review` with a registry entry and a gate entry but
-  // no arm here, so a pinned module would have fallen through to an
-  // install-precached `assets/` chunk — the silent landing the reservation
-  // exists to stop. Inert until a lane's exact source pin names the chunk.
+  // Canvas Reply (north star §11 item 8). The map stays aligned with source
+  // pins in the same commit: a pinned module resolves through the shared
+  // resolver to this first-use root, while unpinned sources fall through to
+  // `assets/`. The roots remain inert until a lane names their source pins.
   const agentLookRoot = agentLookOnDemandChunkRoot(chunkName);
   if (agentLookRoot) return `${agentLookRoot}/[name]-[hash].js`;
   const editorCoachRoot = editorCoachOnDemandChunkRoot(chunkName);
