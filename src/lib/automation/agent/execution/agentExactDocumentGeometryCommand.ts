@@ -38,6 +38,7 @@ export interface AgentDocumentGeometryRuntimeAdapter<TRuntime extends object, TB
   readonly runtimeHealthy: (runtime: TRuntime) => boolean;
   readonly editSessionIsIdle: () => boolean;
   readonly admitWorkingSet: (bytes: number) => boolean;
+  /** Returns a fresh caller-owned CPU bundle; the transaction zeroizes it after use or History retirement. */
   readonly capture: (runtime: TRuntime, plan: readonly AgentDocumentGeometryResourcePlanEntry[], maxBytes: number) => AgentDocumentGeometryResourceBundle;
   readonly restoreChecked: (runtime: TRuntime, plan: readonly AgentDocumentGeometryResourcePlanEntry[], bundle: AgentDocumentGeometryResourceBundle, maxBytes: number) => void;
 }
@@ -155,8 +156,8 @@ async function executeWhileExclusive<TRuntime extends object, TBridge extends ob
     released = true;
   };
 
-  let before: AgentDocumentGeometryResourceBundle;
-  let expectedAfter: AgentDocumentGeometryResourceBundle;
+  let before: AgentDocumentGeometryResourceBundle | null = null;
+  let expectedAfter: AgentDocumentGeometryResourceBundle | null = null;
   try {
     if (!coherent()) throw new Error('Geometry transaction changed before capture.');
     before = options.adapter.capture(runtime, beforePlan, AGENT_DOCUMENT_GEOMETRY_MAX_BUNDLE_BYTES_V1);
@@ -165,13 +166,24 @@ async function executeWhileExclusive<TRuntime extends object, TBridge extends ob
     const afterBytes = agentDocumentGeometryResourceBundleByteLength(afterPlan, expectedAfter, AGENT_DOCUMENT_GEOMETRY_MAX_BUNDLE_BYTES_V1);
     if (beforeBytes + afterBytes > AGENT_DOCUMENT_GEOMETRY_MAX_RETAINED_BYTES_V1 || !coherent()) throw new Error('Geometry transaction exceeded its retained budget.');
   } catch {
+    if (before) disposeAgentDocumentGeometryResourceBundle(before);
+    if (expectedAfter) disposeAgentDocumentGeometryResourceBundle(expectedAfter);
     try { release(() => sameState(beforeDocument, historyBefore)); } catch { quarantine(); }
     return result(released ? (active(options) ? 'commit-failed' : 'aborted') : 'recovery-required');
   }
+  if (!before || !expectedAfter) {
+    quarantine();
+    return result('recovery-required');
+  }
 
   const captureEquals = (targetRuntime: TRuntime, plan: readonly AgentDocumentGeometryResourcePlanEntry[], expected: AgentDocumentGeometryResourceBundle): boolean => {
-    const live = options.adapter.capture(targetRuntime, plan, AGENT_DOCUMENT_GEOMETRY_MAX_BUNDLE_BYTES_V1);
-    return agentDocumentGeometryResourceBundlesEqual(plan, expected, live, AGENT_DOCUMENT_GEOMETRY_MAX_BUNDLE_BYTES_V1);
+    let live: AgentDocumentGeometryResourceBundle | null = null;
+    try {
+      live = options.adapter.capture(targetRuntime, plan, AGENT_DOCUMENT_GEOMETRY_MAX_BUNDLE_BYTES_V1);
+      return agentDocumentGeometryResourceBundlesEqual(plan, expected, live, AGENT_DOCUMENT_GEOMETRY_MAX_BUNDLE_BYTES_V1);
+    } finally {
+      if (live && live !== expected) disposeAgentDocumentGeometryResourceBundle(live);
+    }
   };
   const rollback = (): boolean => {
     try {
@@ -187,6 +199,8 @@ async function executeWhileExclusive<TRuntime extends object, TBridge extends ob
     if (!captureEquals(runtime, afterPlan, expectedAfter) || !coherent()) throw new Error('Geometry transaction postcondition failed.');
   } catch {
     const clean = rollback();
+    disposeAgentDocumentGeometryResourceBundle(before);
+    disposeAgentDocumentGeometryResourceBundle(expectedAfter);
     if (!clean) { quarantine(); return result('recovery-required'); }
     try { release(() => sameState(beforeDocument, historyBefore)); } catch { quarantine(); return result('recovery-required'); }
     return result(active(options) ? 'commit-failed' : 'aborted');
@@ -250,9 +264,12 @@ async function executeWhileExclusive<TRuntime extends object, TBridge extends ob
   });
 
   if (exact.code !== 'committed') {
-    const published = useEditorStore.getState().document !== beforeDocument;
-    if (published) { quarantine(); return result('recovery-required'); }
-    if (!rollback()) { quarantine(); return result('recovery-required'); }
+    const state = useEditorStore.getState();
+    const publicationUncertain = publishedAfter !== null || state.document !== beforeDocument || state.history !== historyBefore;
+    if (publicationUncertain) { quarantine(); return result('recovery-required'); }
+    const restored = rollback();
+    retire();
+    if (!restored) { quarantine(); return result('recovery-required'); }
     try { release(() => sameState(beforeDocument, historyBefore)); } catch { quarantine(); return result('recovery-required'); }
     return result(exact.code === 'cancelled' ? 'aborted' : exact.code === 'document-changed' ? 'document-changed' : 'commit-failed');
   }

@@ -32,6 +32,17 @@ function bundle(width = 3, height = 2): AgentDocumentGeometryResourceBundle {
   return { entries: [{ layerId: 'private-layer', source, mask }], byteLength: source.data.byteLength + mask.data.byteLength };
 }
 
+function cloneBundle(value: AgentDocumentGeometryResourceBundle): AgentDocumentGeometryResourceBundle {
+  return {
+    entries: value.entries.map((entry) => ({
+      layerId: entry.layerId,
+      source: entry.source ? { ...entry.source, data: entry.source.data.slice() } : null,
+      mask: entry.mask ? { ...entry.mask, data: entry.mask.data.slice() } : null,
+    })),
+    byteLength: value.byteLength,
+  };
+}
+
 function gate() { return new AutomationExecutionGate({ fallbackMode: 'test-fifo', lockName: 'geometry-command-test' }); }
 
 function harness(overrides: Partial<AgentDocumentGeometryRuntimeAdapter<object, object>> = {}) {
@@ -39,17 +50,24 @@ function harness(overrides: Partial<AgentDocumentGeometryRuntimeAdapter<object, 
   const bridge = Object.freeze({ bridge: true });
   let live = bundle();
   let restoreCalls = 0;
+  const captures: AgentDocumentGeometryResourceBundle[] = [];
+  const restoreInputs: AgentDocumentGeometryResourceBundle[] = [];
   const adapter: AgentDocumentGeometryRuntimeAdapter<object, object> = {
     currentRuntime: () => runtime,
     currentBridge: () => bridge,
     runtimeHealthy: () => true,
     editSessionIsIdle: () => true,
     admitWorkingSet: () => true,
-    capture: (_runtime, _plan) => live,
-    restoreChecked: (_runtime, plan, desired) => { restoreCalls += 1; live = desired; expect(desired.entries).toHaveLength(plan.length); },
+    capture: () => { const captured = cloneBundle(live); captures.push(captured); return captured; },
+    restoreChecked: (_runtime, plan, desired) => {
+      restoreCalls += 1;
+      restoreInputs.push(desired);
+      live = cloneBundle(desired);
+      expect(desired.entries).toHaveLength(plan.length);
+    },
     ...overrides,
   };
-  return { adapter, bridge, live: () => live, restoreCalls: () => restoreCalls, runtime };
+  return { adapter, bridge, captures, live: () => live, restoreCalls: () => restoreCalls, restoreInputs, runtime };
 }
 
 function interceptQuarantine(documentId: string) {
@@ -88,6 +106,14 @@ describe('exact Agent whole-document geometry command', () => {
     expect(fake.restoreCalls()).toBe(1);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
     expect(useEditorStore.getState().document?.layers[0]?.offset.x).toBe(0);
+    expect(fake.captures[0]!.entries[0]!.source!.data.some((value) => value !== 0)).toBe(true);
+    expect(fake.captures.slice(1).every((captured) => captured.entries.every((entry) =>
+      (entry.source?.data.every((value) => value === 0) ?? true)
+      && (entry.mask?.data.every((value) => value === 0) ?? true)))).toBe(true);
+    expect(fake.restoreInputs[0]!.entries[0]!.source!.data.some((value) => value !== 0)).toBe(true);
+    useEditorStore.getState().clearHistory();
+    expect(fake.captures[0]!.entries[0]!.source!.data.every((value) => value === 0)).toBe(true);
+    expect(fake.restoreInputs[0]!.entries[0]!.source!.data.every((value) => value === 0)).toBe(true);
   });
 
   it('refuses selections, non-raster-editable geometry, active edits, and capacity before a resource write', async () => {
@@ -147,6 +173,22 @@ describe('exact Agent whole-document geometry command', () => {
     expect(useEditorStore.getState().automationIsolationQuarantine).toBeNull();
   });
 
+  it('zeroizes a captured bundle when preparation rejects it before any publication', async () => {
+    const document = fixture(); useEditorStore.getState().setDocument(document);
+    const captured = { ...bundle(), byteLength: 0 };
+    const fake = harness({ capture: () => captured });
+    await expect(executeAgentDocumentGeometryCommand({ operation: 'flip-horizontal' }, {
+      expectedDocument: document,
+      expectedRevision: 7,
+      adapter: fake.adapter,
+      gate: gate(),
+    })).resolves.toEqual({ code: 'commit-failed' });
+    expect(captured.entries[0]!.source!.data.every((value) => value === 0)).toBe(true);
+    expect(captured.entries[0]!.mask!.data.every((value) => value === 0)).toBe(true);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    expect(useEditorStore.getState().automationIsolationQuarantine).toBeNull();
+  });
+
   it('quarantines throws from every post-publication renderer probe', async () => {
     for (const probe of ['runtime', 'bridge', 'health', 'document'] as const) {
       const document = fixture(); useEditorStore.getState().setDocument(document);
@@ -195,8 +237,8 @@ describe('exact Agent whole-document geometry command', () => {
     const document = fixture(); useEditorStore.getState().setDocument(document);
     const before = bundle(); let live = before; let captures = 0;
     const clean = harness({
-      capture: () => { captures += 1; return captures === 2 ? before : live; },
-      restoreChecked: (_runtime, _plan, desired) => { live = desired; },
+      capture: () => { captures += 1; return cloneBundle(captures === 2 ? before : live); },
+      restoreChecked: (_runtime, _plan, desired) => { live = cloneBundle(desired); },
     });
     await expect(executeAgentDocumentGeometryCommand({ operation: 'flip-horizontal' }, {
       expectedDocument: document, expectedRevision: 7, adapter: clean.adapter, gate: gate(),
@@ -206,7 +248,7 @@ describe('exact Agent whole-document geometry command', () => {
 
     useEditorStore.getState().setDocument(null); const next = fixture(); useEditorStore.getState().setDocument(next);
     const broken = harness({
-      capture: (_runtime, plan: readonly AgentDocumentGeometryResourcePlanEntry[]) => plan[0]?.width === 3 ? bundle() : bundle(2, 3),
+      capture: (_runtime, plan: readonly AgentDocumentGeometryResourcePlanEntry[]) => cloneBundle(plan[0]?.width === 3 ? bundle() : bundle(2, 3)),
       restoreChecked: () => { throw new Error('staging failed'); },
     });
     const cleanupQuarantine = interceptQuarantine(next.id);
