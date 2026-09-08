@@ -888,8 +888,15 @@ Storage `UPDATE` policy. Handle-source (on-disk) documents are never uploaded.
 
 The protocol permits at most 64 manifest items, 16 prepared operations per
 account (one per project), 900 seconds for a prepared upload, and a 30-day
-operation-ID retention contract. The existing 100-projects-per-user limit and
-50 MiB per-object bucket limit continue to bound the remote footprint.
+operation-ID retention contract. Terminal rows may be pruned only after 30 days,
+only when their cleanup and upload items are no longer pending. Fences and
+tombstones never prune. Fresh write admission stops at 4,096 retained writes per
+account; new project ids stop at 1,024 persistent fences per account. Existing
+fenced ids remain operable. The ordinary delete-history admission threshold is
+1,024, but an exact active-project delete remains admitted when it is full.
+These are admission thresholds, not a claim that the table can never temporarily
+contain more rows. The existing 100-projects-per-user limit and 50 MiB per-object
+bucket limit continue to bound the remote footprint.
 
 ### Reconciliation, deletion, and cascade
 
@@ -910,6 +917,11 @@ per-user Storage traversal before Auth deletion. The pgTAP suite
 `supabase/tests/project_sync.test.sql` and
 `scripts/test-project-sync-concurrency.sh` exercise the PostgreSQL row/policy
 contract; neither alone qualifies Supabase Storage HTTP or an object store.
+
+A malformed legacy archived entry may be repaired or deleted, but cleanup
+authority is emitted only for a fully validated canonical account/project path.
+An unprovable legacy object is deliberately not guessed or deleted by project
+cleanup; recursive account deletion remains its conservative backstop.
 
 ## Capacity and scale path
 
@@ -932,8 +944,8 @@ Scale in this order:
    user invariant with explicit accounts, memberships, products, and
    entitlements in a new migration—do not overload `profiles`.
 6. Opt-in project backup (the `public.projects` table + `project-files` bucket,
-   see **Opt-in project backup** above) is bounded only by the per-object 50 MiB
-   cap and the 100-projects-per-user trigger. Add a per-user **aggregate**
+   see **Opt-in project backup** above) has per-object, active-project,
+   persistent-fence, and operation-admission bounds. Add a per-user **aggregate**
    storage quota over `storage.objects`, resumable/chunked uploads, and — if the
    confidentiality bar rises above private-bucket + owner-scoped RLS —
    client-side end-to-end encryption, in that order, if usage justifies it. All

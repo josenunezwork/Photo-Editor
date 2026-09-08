@@ -68,8 +68,18 @@ generation, operation id, document id, and claimed SHA-256:
 The client cannot select this path and uploads with `upsert: false`. An archive
 must be between 1 byte and 50 MiB; a manifest has at most 64 unique documents.
 Prepared uploads expire after 900 seconds. Retry operation IDs have a 30-day
-retention contract; a future pruning migration may remove only terminal rows
-without pending cleanup after that window.
+retention contract. Terminal rows may be pruned only after their `completed_at`
+is older than 30 days and they have neither pending cleanup nor a pending upload
+item. Persistent fences and tombstones are never pruned.
+
+History admission is bounded without turning the bounds into a deletion escape
+hatch. Fresh write admission stops at 4,096 retained write operations per
+account. New project ids stop at 1,024 persistent fences per account, while an
+existing fenced id can still write, recreate, delete, and clean up. Ordinary
+no-op/conflict delete admission stops at 1,024 retained delete operations; an
+exact active-project delete bypasses that threshold. These are admission
+thresholds, not absolute retained-row counts. The server reports each threshold
+as SQLSTATE `54000` with a specific history-cap reason.
 
 ### S1a compatibility and S1b mutation barrier
 
@@ -124,6 +134,12 @@ transaction: a losing object can exist briefly, cannot be published, and remains
 unreachable until cleanup or account-deletion traversal removes it. Account
 deletion remains responsible for recursively clearing the account's Storage
 prefix before deleting its Auth user.
+
+Malformed legacy archived entries remain repairable and deletable. The server
+creates cleanup authority only for fully validated canonical account/project
+paths; it deliberately leaves an unprovable legacy path out of the cleanup
+inventory. Recursive account deletion remains the backstop for those orphan
+bytes.
 
 ### Deployment and rollback boundary
 
