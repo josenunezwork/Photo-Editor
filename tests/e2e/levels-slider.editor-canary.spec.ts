@@ -76,8 +76,9 @@ async function undoLevels(page: Page): Promise<LevelsProbe> {
 }
 
 async function sliderTrack(slider: Locator): Promise<Locator> {
-  const root = slider.locator('xpath=..');
-  const track = root.locator(':scope > span').first();
+  const root = slider.locator('xpath=ancestor::span[@data-orientation="horizontal"][1]');
+  const track = root.locator(':scope > span[data-orientation="horizontal"]');
+  await expect(track).toHaveCount(1);
   await expect(track).toBeVisible();
   return track;
 }
@@ -171,15 +172,16 @@ test.describe('Levels slider browser lifecycle', () => {
 
     const gamma = page.getByRole('slider', { exact: true, name: 'Gamma' });
     await gamma.focus();
-    const numeric = gamma.locator('xpath=../../..').getByRole('spinbutton');
+    const numeric = page.getByRole('spinbutton', { name: 'Gamma value' });
     const numericBox = await numeric.boundingBox();
     if (!numericBox) throw new Error('The Gamma number field has no bounding box.');
 
-    // Chromium's native held-key autorepeat saturates the controlled slider before any pointer
-    // action can be delivered. Dispatch the one keydown whose subsequent focus ordering is under
-    // test; the track/cancel/takeover cases above retain physical pointer qualification.
-    await gamma.dispatchEvent('keydown', { key: 'ArrowRight' });
-    await page.mouse.click(numericBox.x + numericBox.width / 2, numericBox.y + numericBox.height / 2);
+    await page.keyboard.down('ArrowRight');
+    // Focus the text side of the native number field. Its right edge contains browser spinner
+    // buttons, which would be a separate numeric edit rather than a pure focus transfer.
+    await page.mouse.click(numericBox.x + numericBox.width * 0.25, numericBox.y + numericBox.height / 2);
+    await page.keyboard.up('ArrowRight');
+    await expect(numeric).toBeFocused();
     await expect.poll(() => levelsProbe(page)).toMatchObject({ draft: false, history: 1 });
     const afterSliderCommit = await levelsProbe(page);
     expect(afterSliderCommit.gamma).toBeGreaterThan(1);

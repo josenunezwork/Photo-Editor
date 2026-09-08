@@ -119,7 +119,7 @@ describe('LevelsWidget effect draft gestures', () => {
     const gamma = editor.slider('Gamma');
     gamma.focus();
     fireEvent.keyDown(gamma, { key: 'ArrowRight' });
-    const input = screen.getByRole('spinbutton');
+    const input = screen.getByRole('spinbutton', { name: 'Gamma value' });
     input.focus();
     fireEvent.change(input, { target: { value: '2' } });
 

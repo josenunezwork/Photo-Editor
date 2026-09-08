@@ -103,6 +103,7 @@ export function ScalarSliderControl({ begin, commit, spec, value, onPreview, onS
       <div className="grid grid-cols-[1fr_68px] items-center gap-2">
         <EffectDraftSlider begin={begin} commit={commit} label={spec.label} max={spec.max} min={spec.min} onPreview={onPreview} step={spec.step} value={value} />
         <NumberInput
+          aria-label={spec.label + ' value'}
           label=""
           max={spec.max}
           min={spec.min}
