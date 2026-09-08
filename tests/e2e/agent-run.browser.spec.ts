@@ -1729,6 +1729,8 @@ type GeometryResourceState = Readonly<{
   documentHeight: number;
   revision: number;
   undo: number;
+  sourceWidth: number;
+  sourceHeight: number;
   source: readonly number[];
   masks: readonly Readonly<{ id: string; type: string; width: number; height: number; data: readonly number[] }>[];
 }>;
@@ -1773,6 +1775,8 @@ async function geometryResourceState(page: Page): Promise<GeometryResourceState>
       documentHeight: document.height,
       revision: document.revision,
       undo: state.history.undoStack.length,
+      sourceWidth: source.width,
+      sourceHeight: source.height,
       source: Array.from(source.data),
       masks: document.layers.filter((layer) => layer.hasMask).map((layer) => {
         const mask = bridge.readMaskPixels!(layer);
@@ -1781,6 +1785,33 @@ async function geometryResourceState(page: Page): Promise<GeometryResourceState>
       }),
     };
   });
+}
+
+function transformCanonicalRgba(
+  input: readonly number[],
+  width: number,
+  height: number,
+  operation: 'flip-horizontal' | 'flip-vertical' | 'rotate-90-cw' | 'rotate-90-ccw',
+): readonly number[] {
+  const rotated = operation.startsWith('rotate');
+  const outputWidth = rotated ? height : width;
+  const output = new Array<number>(input.length);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const targetX = operation === 'flip-horizontal' ? width - 1 - x
+        : operation === 'rotate-90-cw' ? height - 1 - y
+          : operation === 'rotate-90-ccw' ? y : x;
+      const targetY = operation === 'flip-vertical' ? height - 1 - y
+        : operation === 'rotate-90-cw' ? x
+          : operation === 'rotate-90-ccw' ? width - 1 - x : y;
+      const sourceOffset = (y * width + x) * 4;
+      const targetOffset = (targetY * outputWidth + targetX) * 4;
+      for (let channel = 0; channel < 4; channel += 1) {
+        output[targetOffset + channel] = input[sourceOffset + channel]!;
+      }
+    }
+  }
+  return output;
 }
 
 async function installGeometryRestoreFault(
@@ -1848,8 +1879,18 @@ for (const geometryOperation of ['flip-horizontal', 'flip-vertical', 'rotate-90-
     const after = await geometryResourceState(page);
     expect(after.revision).toBe(before.revision + 1);
     expect(after.undo).toBe(before.undo + 1);
-    expect(after.source).not.toEqual(before.source);
-    expect(after.masks.map((entry) => entry.data)).not.toEqual(before.masks.map((entry) => entry.data));
+    expect(after.source).toEqual(transformCanonicalRgba(
+      before.source,
+      before.sourceWidth,
+      before.sourceHeight,
+      geometryOperation,
+    ));
+    expect(after.masks.map((entry) => entry.data)).toEqual(before.masks.map((entry) => transformCanonicalRgba(
+      entry.data,
+      entry.width,
+      entry.height,
+      geometryOperation,
+    )));
     if (geometryOperation.startsWith('rotate')) {
       expect([after.documentWidth, after.documentHeight]).toEqual([before.documentHeight, before.documentWidth]);
       expect(after.masks.map(({ width, height }) => [width, height])).toEqual(before.masks.map(({ width, height }) => [height, width]));

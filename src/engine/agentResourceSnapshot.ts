@@ -252,12 +252,14 @@ function transformedData(
       if (transform === 'flip-horizontal') targetX = width - 1 - x;
       if (transform === 'flip-vertical') targetY = height - 1 - y;
       if (transform === 'rotate-90-clockwise') {
-        targetX = height - 1 - y;
-        targetY = x;
-      }
-      if (transform === 'rotate-90-counterclockwise') {
+        // Raw texture rows use WebGL's lower-left origin. A visual clockwise
+        // turn therefore uses the inverse Y mapping from a top-left image.
         targetX = y;
         targetY = width - 1 - x;
+      }
+      if (transform === 'rotate-90-counterclockwise') {
+        targetX = height - 1 - y;
+        targetY = x;
       }
 
       const channels = snapshot.storage === 'r16f-half' || snapshot.storage === 'r8' ? 1 : RGBA_CHANNELS;

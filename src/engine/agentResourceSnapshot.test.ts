@@ -80,7 +80,7 @@ describe('agent resource snapshots', () => {
     expect(flipped.storage).toBe('r16f-half');
     expect(Array.from(flipped.data)).toEqual([0x3000, 0x0000, 0x3c00, 0x3800]);
     const rotated = transformRawTextureSnapshot(selection, 'rotate-90-clockwise', 1024);
-    expect(Array.from(rotated.data)).toEqual([0x3800, 0x0000, 0x3c00, 0x3000]);
+    expect(Array.from(rotated.data)).toEqual([0x3000, 0x3c00, 0x0000, 0x3800]);
   });
 
   it('accounts for a distinct 2x3 source and mask before transformations', () => {
@@ -112,10 +112,10 @@ describe('agent resource snapshots', () => {
     const counterclockwise = transformAgentLayerResourceSnapshot(snapshot, 'rotate-90-counterclockwise', 120);
 
     expect([clockwise.source.width, clockwise.source.height]).toEqual([3, 2]);
-    expect(firstChannels(clockwise.source)).toEqual([14, 12, 10, 15, 13, 11]);
-    expect(firstChannels(clockwise.mask!)).toEqual([41, 21, 1, 51, 31, 11]);
-    expect(firstChannels(counterclockwise.source)).toEqual([11, 13, 15, 10, 12, 14]);
-    expect(firstChannels(counterclockwise.mask!)).toEqual([11, 31, 51, 1, 21, 41]);
+    expect(firstChannels(clockwise.source)).toEqual([11, 13, 15, 10, 12, 14]);
+    expect(firstChannels(clockwise.mask!)).toEqual([11, 31, 51, 1, 21, 41]);
+    expect(firstChannels(counterclockwise.source)).toEqual([14, 12, 10, 15, 13, 11]);
+    expect(firstChannels(counterclockwise.mask!)).toEqual([41, 21, 1, 51, 31, 11]);
     expect(rotateRawTextureSnapshot90Clockwise(snapshot.source, 120)).toEqual(clockwise.source);
     expect(rotateRawTextureSnapshot90Counterclockwise(snapshot.source, 120)).toEqual(counterclockwise.source);
   });
