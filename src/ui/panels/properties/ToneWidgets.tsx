@@ -12,7 +12,7 @@ import type {
 import { clampFinite } from '@/lib/mathUtils';
 import type { HistogramData } from '@/model/Histogram';
 import { Select, Slider, ToggleGroup } from '@/ui/primitives';
-import { ScalarSliderControl } from './ParamControl';
+import { ScalarSliderControl, formatNumber } from './ParameterSliderControls';
 
 const TONE_CHANNELS: LevelsChannel[] = ['value', 'red', 'green', 'blue'];
 
@@ -631,12 +631,4 @@ function identityPoints(): CurveControlPoint[] {
 
 function slope(a: CurveControlPoint, b: CurveControlPoint): number {
   return (b.y - a.y) / Math.max(b.x - a.x, 1e-6);
-}
-
-export function formatNumber(value: number): string {
-  if (Math.abs(value) >= 10) {
-    return value.toFixed(1);
-  }
-
-  return value.toFixed(3).replace(/0+$/, '').replace(/\.$/, '');
 }

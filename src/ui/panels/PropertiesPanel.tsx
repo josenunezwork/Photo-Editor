@@ -137,7 +137,8 @@ import { DIALOG_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
 import { FontBrowser } from './FontBrowser';
 import { BlendIfWidget } from './properties/BlendIfWidget';
 import { ParamControl } from './properties/ParamControl';
-import { HistogramStrip, formatNumber } from './properties/ToneWidgets';
+import { HistogramStrip } from './properties/ToneWidgets';
+import { EffectDraftSlider, formatNumber } from './properties/ParameterSliderControls';
 import { VectorSection } from './properties/VectorSection';
 import {
   InspectorInlineDisclosure,
@@ -3649,64 +3650,6 @@ function EffectRow({ active, canMoveDown, canMoveUp, dragging, dropIndicator, no
   );
 }
 
-const EFFECT_OPACITY_STEP_KEYS = new Set(['ArrowDown', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'End', 'Home', 'PageDown', 'PageUp']);
-
-/**
- * Start the History transaction before the first changed value; finish it once per drag or held
- * keyboard gesture. Beginning on `pointerdown` alone left every keyboard nudge previewing straight
- * into the live document with no open draft, so `commitEffectParamChange` found nothing to record
- * and the change became silently un-undoable. Same gesture contract as `ParameterSlider` in
- * `properties/ParamControl.tsx`; kept local because that one is shaped around a `ParamSpec`.
- */
-function EffectOpacitySlider({ begin, commit, onPreview, value }: {
-  begin: () => void;
-  commit: () => void;
-  onPreview: (value: number) => void;
-  value: number;
-}) {
-  const gesture = useRef({ active: false, keys: new Set<string>() });
-  const finish = () => {
-    if (!gesture.current.active) return;
-    gesture.current.active = false;
-    commit();
-  };
-  const endGesture = () => { gesture.current.keys.clear(); finish(); };
-
-  return (
-    <div
-      onBlurCapture={endGesture}
-      onKeyDownCapture={(event) => {
-        if (!event.defaultPrevented && !event.nativeEvent.isComposing && EFFECT_OPACITY_STEP_KEYS.has(event.key)) gesture.current.keys.add(event.key);
-      }}
-      onKeyUpCapture={(event) => {
-        if (!EFFECT_OPACITY_STEP_KEYS.has(event.key)) return;
-        gesture.current.keys.delete(event.key);
-        if (gesture.current.keys.size === 0) finish();
-      }}
-      onLostPointerCapture={() => { if (gesture.current.keys.size === 0) finish(); }}
-      onPointerCancelCapture={endGesture}
-      onPointerDownCapture={() => { if (gesture.current.keys.size > 0) endGesture(); }}
-    >
-      <Slider
-        label="Adjustment or filter opacity"
-        max={1}
-        min={0}
-        onChange={(next) => {
-          if (!gesture.current.active) { begin(); gesture.current.active = true; }
-          onPreview(next);
-        }}
-        onCommit={() => {
-          // Radix commits each keydown before its controlled change callback;
-          // hold that transaction until keyup/blur, including auto-repeat.
-          if (gesture.current.keys.size === 0) finish();
-        }}
-        step={0.01}
-        value={value}
-      />
-    </div>
-  );
-}
-
 interface NodeEditorProps {
   beginEffectParamChange: (layerId: string, nodeId: string, kind?: 'param' | 'opacity') => void;
   cancelEffectParamChange: (layerId: string, nodeId: string) => void;
@@ -3766,10 +3709,14 @@ function NodeEditor({
           <span className="numeric text-secondary">{opacityPercent}%</span>
         </div>
         <div className="mt-1 grid grid-cols-[1fr_56px] items-center gap-2">
-          <EffectOpacitySlider
+          <EffectDraftSlider
             begin={beginOpacity}
             commit={commit}
+            label="Adjustment or filter opacity"
+            max={1}
+            min={0}
             onPreview={(value) => previewEffectOpacity(layerId, node.id, value)}
+            step={0.01}
             value={node.opacity ?? 1}
           />
           <DraftNumberInput
