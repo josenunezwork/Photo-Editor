@@ -161,12 +161,21 @@ describe('CreativeStudioRoot', () => {
     const user = userEvent.setup({ applyAccept: false });
     const actions = makeStudioActions();
     actions.createCreativeStudioReview = vi.fn(async () => ({ code: 'studio-render-recovery-required' })) as never;
-    render(<Harness actions={actions}><CreativeStudioRoot active focusRequest={1} onClose={vi.fn()} /></Harness>);
+    const view = render(<Harness actions={actions}><CreativeStudioRoot active focusRequest={1} onClose={vi.fn()} /></Harness>);
     await fillBrief(user);
     await user.click(screen.getByRole('button', { name: 'Continue' }));
     await user.click(screen.getByRole('button', { name: 'Continue' }));
     await user.click(screen.getByRole('button', { name: 'Generate Three Local Previews' }));
     await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Creative Studio could not verify temporary preview cleanup. No document changes were made. Wait for a new canvas generation or reload GIMPshop Web before generating previews again.'));
+    const blocked = screen.getByRole('button', { name: 'Generate Three Local Previews' });
+    expect(blocked.hasAttribute('disabled')).toBe(true);
+    await user.click(blocked);
+    expect(actions.createCreativeStudioReview).toHaveBeenCalledOnce();
+
+    const freshActions = makeStudioActions();
+    view.rerender(<Harness actions={freshActions}><CreativeStudioRoot active focusRequest={2} onClose={vi.fn()} /></Harness>);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Generate Three Local Previews' }).hasAttribute('disabled')).toBe(false));
+    expect(screen.getByRole('button', { name: 'Generate Three Local Previews' }).hasAttribute('disabled')).toBe(false);
   });
 
   it('exposes required Brief fields and moves focus to each newly selected stage', async () => {

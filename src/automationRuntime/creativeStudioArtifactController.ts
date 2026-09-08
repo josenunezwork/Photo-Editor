@@ -92,7 +92,7 @@ export interface CreativeStudioHostCandidateReviewV1 {
 export interface CreativeStudioArtifactHostV1 {
   readonly captureSource: () => Promise<CreativeStudioCapturedSourceV1 | null>;
   /** A Canvas-owned, compositor-generation cleanup failure. */
-  readonly recoveryRequired?: () => boolean;
+  readonly recoveryRequired?: (source?: StudioRuntimeSourceBindingV1) => boolean;
   readonly prepareCandidateSet: (input: Readonly<{
     readonly source: CreativeStudioCapturedSourceV1;
     readonly brief: CreativeStudioBriefV1;
@@ -352,8 +352,12 @@ function tuple<T>(values: readonly T[]): readonly [T, T, T] | null {
   return values.length === 3 ? Object.freeze([values[0]!, values[1]!, values[2]!]) : null;
 }
 
-function studioRecoveryRequired(host: CreativeStudioArtifactHostV1): boolean {
-  try { return host.recoveryRequired?.() === true; } catch { return false; }
+function studioRecoveryRequired(host: CreativeStudioArtifactHostV1, source?: CapturedSourceSnapshotV1): boolean {
+  try { return host.recoveryRequired?.(source?.runtime) === true; } catch { return false; }
+}
+
+function staleAfterCapture(host: CreativeStudioArtifactHostV1, source: CapturedSourceSnapshotV1): CreateCreativeStudioReviewResultV1 {
+  return frozen({ code: studioRecoveryRequired(host, source) ? 'studio-render-recovery-required' : 'source-stale' });
 }
 
 /** Builds an all-or-nothing three-candidate review. */
@@ -380,7 +384,8 @@ export async function createCreativeStudioArtifactReviewV1(
       }
       return frozen({ code: studioRecoveryRequired(host) ? 'studio-render-recovery-required' : 'source-unavailable' });
     }
-    if (input.signal?.aborted || !sourceIsCurrent(source)) return frozen({ code: 'source-stale' });
+    if (input.signal?.aborted) return frozen({ code: 'source-stale' });
+    if (!sourceIsCurrent(source)) return staleAfterCapture(host, source);
 
     const [briefDigest, brandPolicyDigest, referenceBoardDigest] = await Promise.all([
       digestCreativeStudioArtifactV1(brief),
@@ -388,13 +393,16 @@ export async function createCreativeStudioArtifactReviewV1(
       digestCreativeStudioArtifactV1(references),
     ]);
     let session = initialSession(briefDigest, source);
-    if (!session || !sourceIsCurrent(source)) return frozen({ code: 'source-stale' });
+    if (!session) return frozen({ code: 'planning-failed' });
+    if (!sourceIsCurrent(source)) return staleAfterCapture(host, source);
     session = await transitionCreativeStudioSessionV1(session, 'directions', {});
     if (!session) return frozen({ code: 'planning-failed' });
 
     const planned = await planCreativeCouncilDirectionsV1({ brief, brandPolicy, references, signal: input.signal });
     const councilDirections = planned && tuple(planned);
-    if (!councilDirections || !sourceIsCurrent(source) || input.signal?.aborted) return frozen({ code: 'planning-failed' });
+    if (input.signal?.aborted) return frozen({ code: 'source-stale' });
+    if (!sourceIsCurrent(source)) return staleAfterCapture(host, source);
+    if (!councilDirections) return frozen({ code: 'planning-failed' });
     const directions = tuple(councilDirections.map((item) => item.direction));
     if (!directions) return frozen({ code: 'planning-failed' });
     const reviewCanvas = creativeStudioReviewCanvasSizeV1(source.width, source.height);
@@ -414,10 +422,14 @@ export async function createCreativeStudioArtifactReviewV1(
     const compilation = await compileCreativeStudioDirectionsV1({ briefDigest, directions, candidates: specs });
     // A stale source outranks everything, so it is still checked first.
     if (compilation.code === 'collapsed-direction-set' && sourceIsCurrent(source) && !input.signal?.aborted) return frozen({ code: 'directions-collapsed', reason: compilation.reason });
-    if (compilation.code !== 'compiled' || !sourceIsCurrent(source) || input.signal?.aborted) return frozen({ code: 'compile-failed' });
+    if (input.signal?.aborted) return frozen({ code: 'source-stale' });
+    if (!sourceIsCurrent(source)) return staleAfterCapture(host, source);
+    if (compilation.code !== 'compiled') return frozen({ code: 'compile-failed' });
     const compiled = compilation.candidates;
     candidateSet = await host.prepareCandidateSet({ source, brief, brandPolicy, references, directions: councilDirections, specs, compiled });
-    if (!candidateSet || !sourceIsCurrent(source) || input.signal?.aborted) return frozen({ code: 'render-failed' });
+    if (input.signal?.aborted) return frozen({ code: 'source-stale' });
+    if (!sourceIsCurrent(source)) return staleAfterCapture(host, source);
+    if (!candidateSet) return frozen({ code: 'render-failed' });
 
     const candidateDigests = Object.freeze(compiled.map((candidate) => candidate.candidateDigest));
     session = await transitionCreativeStudioSessionV1(session, 'rendering', { candidateDigests });
@@ -440,15 +452,19 @@ export async function createCreativeStudioArtifactReviewV1(
       ]),
       port,
     });
-    if (rendered.code !== 'rendered' || !sourceIsCurrent(source) || input.signal?.aborted) return frozen({ code: studioRecoveryRequired(host) ? 'studio-render-recovery-required' : rendered.code === 'source-stale' || rendered.code === 'restore-mismatch' ? 'source-stale' : 'render-failed' });
+    if (input.signal?.aborted) return frozen({ code: 'source-stale' });
+    if (!sourceIsCurrent(source)) return staleAfterCapture(host, source);
+    if (rendered.code !== 'rendered') return frozen({ code: rendered.code === 'source-stale' || rendered.code === 'restore-mismatch' ? 'source-stale' : 'render-failed' });
 
     const views: CreativeStudioCandidatePresentationV1[] = [];
     for (let index = 0; index < rendered.candidates.length; index += 1) {
-      if (input.signal?.aborted || !sourceIsCurrent(source)) return frozen({ code: 'source-stale' });
+      if (input.signal?.aborted) return frozen({ code: 'source-stale' });
+      if (!sourceIsCurrent(source)) return staleAfterCapture(host, source);
       const candidate = rendered.candidates[index]!;
       const review = candidateReviewSnapshot(host.takeCandidateReview(candidateSet, candidate.artifact.candidateDigest));
       const evidence = review && await verifyStudioEvidencePackV1(review.evidence);
-      if (input.signal?.aborted || !sourceIsCurrent(source)) return frozen({ code: 'source-stale' });
+      if (input.signal?.aborted) return frozen({ code: 'source-stale' });
+      if (!sourceIsCurrent(source)) return staleAfterCapture(host, source);
       const direction = councilDirections[index]!;
       if (!review || !evidence
         || review.artifact.candidateDigest !== candidate.artifact.candidateDigest
@@ -467,11 +483,14 @@ export async function createCreativeStudioArtifactReviewV1(
         || review.preview.byteLength !== candidate.artifact.previewByteLength) return frozen({ code: 'evidence-invalid' });
       views.push(frozen({ candidateDigest: candidate.artifact.candidateDigest, label: direction.direction.direction, direction: direction.direction.direction, rationale: direction.direction.rationale, artifact: candidate.artifact, evidence, preview: frozen({ ...review.preview }) }));
     }
-    if (input.signal?.aborted || !sourceIsCurrent(source)) return frozen({ code: 'source-stale' });
+    if (input.signal?.aborted) return frozen({ code: 'source-stale' });
+    if (!sourceIsCurrent(source)) return staleAfterCapture(host, source);
     const candidates = tuple(views);
     const synthesis = synthesizeCreativeCouncilV1({ candidateDigests, critiques: [] });
     session = await transitionCreativeStudioSessionV1(session, 'review', { candidateDigests });
-    if (!candidates || !synthesis || synthesis.selection !== null || !synthesis.requiresHumanSelection || !session || input.signal?.aborted || !sourceIsCurrent(source)) return frozen({ code: input.signal?.aborted || !sourceIsCurrent(source) ? 'source-stale' : 'evidence-invalid' });
+    if (input.signal?.aborted) return frozen({ code: 'source-stale' });
+    if (!sourceIsCurrent(source)) return staleAfterCapture(host, source);
+    if (!candidates || !synthesis || synthesis.selection !== null || !synthesis.requiresHumanSelection || !session) return frozen({ code: 'evidence-invalid' });
 
     const handle = opaque<CreativeStudioReviewHandleV1>();
     const state: ReviewState = {
@@ -483,7 +502,7 @@ export async function createCreativeStudioArtifactReviewV1(
     candidateSet = null;
     return frozen({ code: 'review-ready', review: frozen({ handle, session, synthesis, candidates }) });
   } catch {
-    return frozen({ code: studioRecoveryRequired(host) ? 'studio-render-recovery-required' : 'render-failed' });
+    return frozen({ code: studioRecoveryRequired(host, source ?? undefined) ? 'studio-render-recovery-required' : 'render-failed' });
   } finally {
     if (candidateSet) { try { host.releaseCandidateSet(candidateSet); } catch { /* best-effort release */ } }
     if (source) { try { host.releaseSource(source.capability); } catch { /* best-effort release */ } }

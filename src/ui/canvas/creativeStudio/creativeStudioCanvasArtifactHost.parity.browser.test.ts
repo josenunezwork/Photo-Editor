@@ -27,8 +27,8 @@ describe('Creative Studio transient compositor cleanup', () => {
         const canvas = document.createElement('canvas'); canvas.width = width; canvas.height = height; document.body.appendChild(canvas);
         const compositor = new engine.Compositor(canvas);
         compositor.uploadPixelsToLayer(layer.id, width, height, Uint8Array.from({ length: width * height * 4 }, (_value, index) => index % 4 === 3 ? 255 : (index * 37) % 255));
-        const disposeIds: string[] = []; const installIds: string[] = []; const urlCleanupCounts: number[] = [];
-        let failDisposal = false;
+        const disposeIds: string[] = []; const installIds: string[] = []; const urlCleanupCounts: number[] = []; const createdUrls: string[] = []; const revokedUrls: string[] = [];
+        let failDisposal = false; let throwUrlAt: number | null = null;
         const tracked = {
           captureCompositeSample: compositor.captureCompositeSample.bind(compositor),
           captureDocumentResourceWitness: compositor.captureDocumentResourceWitness.bind(compositor),
@@ -52,8 +52,12 @@ describe('Creative Studio transient compositor cleanup', () => {
           activeTabId: 'studio-source-tab', documentReplacementEpoch: 1, canvasGeneration: 1 };
         const dependencies = {
           readEnvironment: () => environment,
-          createObjectUrl: (_blob: Blob) => { urlCleanupCounts.push(disposeIds.length); return `blob:studio-${urlCleanupCounts.length}`; },
-          revokeObjectUrl: () => undefined,
+          createObjectUrl: (blob: Blob) => {
+            urlCleanupCounts.push(disposeIds.length);
+            if (throwUrlAt === urlCleanupCounts.length) throw new Error('deliberate second review URL failure');
+            const value = URL.createObjectURL(blob); createdUrls.push(value); return value;
+          },
+          revokeObjectUrl: (value: string) => { revokedUrls.push(value); URL.revokeObjectURL(value); },
         };
         const request = { brief: {
           version: 'creative-studio-v1' as const, kind: 'creative-studio-brief' as const,
@@ -63,6 +67,7 @@ describe('Creative Studio transient compositor cleanup', () => {
         const first = await host.createCreativeStudioCanvasArtifactReviewV1(dependencies, request);
         if (first.code !== 'review-ready') throw new Error(`Initial Studio review failed: ${first.code}`);
         const cleanInstallIds = installIds.slice(); const cleanDisposeIds = disposeIds.slice();
+        const readableUrls = await Promise.all(first.review.candidates.map(async candidate => (await fetch(candidate.preview.objectUrl)).ok));
         const selected = first.review.candidates[0]!;
         const previewAccepted = host.markCreativeStudioCanvasPreviewPresentedV1(first.review.handle, selected.candidateDigest, {
           currentSrc: selected.preview.objectUrl, naturalWidth: selected.preview.width, naturalHeight: selected.preview.height,
@@ -88,20 +93,38 @@ describe('Creative Studio transient compositor cleanup', () => {
           readCompositePixelsSrgb: recoveredCompositor.readCompositePixelsSrgb.bind(recoveredCompositor),
         };
         const recovered = await host.createCreativeStudioCanvasArtifactReviewV1(dependencies, request);
+        if (recovered.code !== 'review-ready') throw new Error(`Recovered Studio review failed: ${recovered.code}`);
+        const recoveredUrls = recovered.review.candidates.map(candidate => candidate.preview.objectUrl);
+        const released = host.releaseCreativeStudioCanvasReviewV1(recovered.review.handle);
+        const revokedUnreadable = await Promise.all(recoveredUrls.map(async candidateUrl => {
+          try { await fetch(candidateUrl); return false; } catch { return true; }
+        }));
+        const partialUrlStart = createdUrls.length;
+        throwUrlAt = urlCleanupCounts.length + 2;
+        const partialAssembly = await host.createCreativeStudioCanvasArtifactReviewV1(dependencies, request);
+        const partialCreatedUrls = createdUrls.slice(partialUrlStart);
         recoveredCanvas.remove();
         canvas.remove();
         return { first: first.code, poisoned: poisoned.code, previewAccepted, evidenceAccepted, approvalAfterPoison: approvalAfterPoison.code,
-          recovered: recovered.code, cleanInstallIds, cleanDisposeIds, installIds, disposeIds, urlCleanupCounts };
+          recovered: recovered.code, readableUrls, released, revokedUnreadable, partialAssembly: partialAssembly.code, partialCreatedUrls, createdUrls, revokedUrls,
+          cleanInstallIds, cleanDisposeIds, installIds, disposeIds, urlCleanupCounts };
       });
       expect(result.first).toBe('review-ready');
       expect(result.cleanDisposeIds).toEqual(result.cleanInstallIds);
-      expect(result.urlCleanupCounts).toEqual([result.cleanDisposeIds.length, result.cleanDisposeIds.length, result.cleanDisposeIds.length]);
+      expect(result.urlCleanupCounts.slice(0, 3)).toEqual([result.cleanDisposeIds.length, result.cleanDisposeIds.length, result.cleanDisposeIds.length]);
+      expect(result.readableUrls).toEqual([true, true, true]);
       expect(result.disposeIds.length).toBeGreaterThan(result.cleanDisposeIds.length);
       expect(result.previewAccepted).toBe(true);
       expect(result.evidenceAccepted).toBe(true);
       expect(result.poisoned).toBe('studio-render-recovery-required');
       expect(result.approvalAfterPoison).toBe('source-stale');
       expect(result.recovered).toBe('review-ready');
+      expect(result.released).toBe(true);
+      expect(result.revokedUnreadable).toEqual([true, true, true]);
+      expect(result.revokedUrls).toEqual(expect.arrayContaining(result.createdUrls.slice(-3)));
+      expect(result.partialAssembly).toBe('render-failed');
+      expect(result.partialCreatedUrls).toHaveLength(1);
+      expect(result.revokedUrls).toEqual(expect.arrayContaining(result.partialCreatedUrls));
     } finally {
       await browser.close();
       await server.close();

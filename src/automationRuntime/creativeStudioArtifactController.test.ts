@@ -76,6 +76,8 @@ function fixtureHost(options: Readonly<{
   abortAfterRender?: number;
   abortOnFirstReview?: boolean;
   mutateCapturedAfterRender?: number;
+  recoveryAfterRender?: number;
+  recoveryRequired?: (runtime?: StudioRuntimeSourceV1) => boolean;
 }> = {}) {
   const sourceObject = Object.freeze({ source: true });
   const sourceHistoryObject = Object.freeze({ history: true });
@@ -91,6 +93,7 @@ function fixtureHost(options: Readonly<{
   const releaseCandidateSet = vi.fn(); const releaseSource = vi.fn();
   const host: CreativeStudioArtifactHostV1 = {
     captureSource: vi.fn(async (): Promise<CreativeStudioCapturedSourceV1> => captured),
+    recoveryRequired: options.recoveryRequired,
     prepareCandidateSet: vi.fn(async (input) => { prepared = input; return candidateSet; }),
     renderMaterialization: vi.fn(async (_set, input) => {
       if (!prepared) return null;
@@ -129,6 +132,7 @@ function fixtureHost(options: Readonly<{
       const evidence = await evidenceFor(evidenceInput);
       reviews.set(artifact.candidateDigest, Object.freeze({ artifact, evidence, preview: Object.freeze({ objectUrl: options.previewUrl ?? `blob:${artifact.candidateDigest}`, width: 1, height: 1, byteLength: 70 }) }));
       if (options.driftAfterRender === renderCount) current = Object.freeze({ ...current!, source: Object.freeze({ ...current!.source, sourceRevision: current!.source.sourceRevision + 1 }) });
+      if (options.recoveryAfterRender === renderCount) current = null;
       if (options.mutateCapturedAfterRender === renderCount) {
         (captured as { capability: CreativeStudioCapturedSourceV1['capability'] }).capability = Object.freeze(Object.create(null));
         (captured as { runtime: CreativeStudioCapturedSourceV1['runtime'] }).runtime = Object.freeze({ ...runtime, generation: runtime.generation + 100 });
@@ -329,5 +333,16 @@ describe('Creative Studio artifact controller', () => {
     await expect(createCreativeStudioArtifactReviewV1({ brief, brandPolicy: brand, references }, host))
       .resolves.toEqual({ code: 'studio-render-recovery-required' });
     expect(fixture.host.prepareCandidateSet).not.toHaveBeenCalled();
+  });
+
+  it('reports concurrent same-generation quarantine after capture but preserves a real source-stale result', async () => {
+    const poisoned = fixtureHost({ recoveryAfterRender: 1, recoveryRequired: vi.fn(() => true) });
+    await expect(createCreativeStudioArtifactReviewV1({ brief, brandPolicy: brand, references }, poisoned.host))
+      .resolves.toEqual({ code: 'studio-render-recovery-required' });
+    expect(poisoned.host.takeCandidateReview).not.toHaveBeenCalled();
+
+    const stale = fixtureHost({ driftAfterRender: 1, recoveryRequired: vi.fn(() => false) });
+    await expect(createCreativeStudioArtifactReviewV1({ brief, brandPolicy: brand, references }, stale.host))
+      .resolves.toEqual({ code: 'source-stale' });
   });
 });

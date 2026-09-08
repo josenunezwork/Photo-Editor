@@ -171,6 +171,7 @@ export function CreativeStudioRoot({ active, agentRunsEnabled = __AGENT_RUNS__, 
   const [publicationCancelRequested, setPublicationCancelRequested] = useState(false);
   const [agentRunDraftPending, setAgentRunDraftPending] = useState(false);
   const [generationState, setGenerationState] = useState<GenerationState>('idle');
+  const [recoveryBlockedActions, setRecoveryBlockedActions] = useState<typeof actions>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [review, setReview] = useState<Reference | null>(null);
   const [referenceAdmissionPending, setReferenceAdmissionPending] = useState(false);
@@ -234,6 +235,9 @@ export function CreativeStudioRoot({ active, agentRunsEnabled = __AGENT_RUNS__, 
   }, [retireReview]);
 
   useEffect(() => { if (active) titleRef.current?.focus({ preventScroll: true }); }, [active, focusRequest, stage]);
+  useEffect(() => {
+    if (recoveryBlockedActions !== null && recoveryBlockedActions !== actions) setRecoveryBlockedActions(null);
+  }, [actions, recoveryBlockedActions]);
   // Defence in depth, deliberately kept after the root fix.
   //
   // The root cause lives in the opener: a surface that unmounts *after* this
@@ -290,7 +294,7 @@ export function CreativeStudioRoot({ active, agentRunsEnabled = __AGENT_RUNS__, 
   }, []);
 
   const generatePreviews = async (): Promise<void> => {
-    if (!actions || !briefReady) { setGenerationState('error'); setStatus(reviewFailureCopy('source-unavailable')); return; }
+    if (!actions || !briefReady || recoveryBlockedActions === actions) { setGenerationState('error'); setStatus(reviewFailureCopy('source-unavailable')); return; }
     generationRunRef.current += 1;
     const run = generationRunRef.current;
     abortRef.current?.abort();
@@ -317,7 +321,10 @@ export function CreativeStudioRoot({ active, agentRunsEnabled = __AGENT_RUNS__, 
       return;
     }
     abortRef.current = null;
-    if (result.code !== 'review-ready') { setGenerationState('error'); setStatus(reviewFailureCopy(result.code)); return; }
+    if (result.code !== 'review-ready') {
+      if (result.code === 'studio-render-recovery-required') setRecoveryBlockedActions(actions);
+      setGenerationState('error'); setStatus(reviewFailureCopy(result.code)); return;
+    }
     artifactReviewRef.current = result.review;
     generatedFingerprintRef.current = inputFingerprint;
     setArtifactReview(result.review);
@@ -475,7 +482,7 @@ export function CreativeStudioRoot({ active, agentRunsEnabled = __AGENT_RUNS__, 
   </div>;
   else if (stage === 'references') body = <References onAdmissionChange={setReferenceAdmissionPending} references={references} setReferences={setReferences} onReview={(reference, trigger) => { reviewTriggerRef.current = trigger; setReview(reference); }} />;
   else if (stage === 'directions') body = <section aria-busy={generationState === 'generating'}>
-    {!artifactReview ? <><p className="text-[13px] text-secondary">Generate three deterministic previews from the current document. Rendering and verification stay on this device.</p><button className="focus-ring mt-4 min-h-11 rounded border border-action-border bg-action px-4 text-[13px] font-medium text-white disabled:opacity-50" disabled={!briefReady || generationState === 'generating'} onClick={() => void generatePreviews()} type="button">{generationState === 'generating' ? 'Generating Three Local Previews…' : 'Generate Three Local Previews'}</button></> : <fieldset><legend className="mb-3 text-[13px] text-secondary">Choose one exact local preview to review and approve</legend><div className="grid gap-3 lg:grid-cols-3">{artifactReview.candidates.map((candidate) => <label className="focus-within:ring-2 focus-within:ring-accent overflow-hidden rounded border border-border bg-panel-raised" key={candidate.candidateDigest}><img alt={`Local candidate preview: ${candidate.label}`} className="aspect-square w-full bg-canvas object-contain" onError={() => cancelCurrentReview('A local preview could not be displayed. Generate the previews again.')} onLoad={(event) => void observePreview(candidate.candidateDigest, event.currentTarget)} src={candidate.preview.objectUrl} /><span className="block p-4"><input aria-describedby={`creative-direction-rationale-${candidate.candidateDigest}`} aria-label={candidate.label} checked={selectedCandidateDigest === candidate.candidateDigest} className="mr-2" disabled={approvedCandidateDigest !== null} name="creative-direction" onChange={() => { setSelectedCandidateDigest(candidate.candidateDigest); setEvidenceOpen(false); }} type="radio" value={candidate.candidateDigest} /><span className="font-medium text-primary">{candidate.label}</span><span className="mt-2 block text-[12px] text-secondary" id={`creative-direction-rationale-${candidate.candidateDigest}`}>{candidate.rationale}</span></span></label>)}</div></fieldset>}
+    {!artifactReview ? <><p className="text-[13px] text-secondary">Generate three deterministic previews from the current document. Rendering and verification stay on this device.</p><button className="focus-ring mt-4 min-h-11 rounded border border-action-border bg-action px-4 text-[13px] font-medium text-white disabled:opacity-50" disabled={!briefReady || generationState === 'generating' || recoveryBlockedActions === actions} onClick={() => void generatePreviews()} type="button">{generationState === 'generating' ? 'Generating Three Local Previews…' : 'Generate Three Local Previews'}</button></> : <fieldset><legend className="mb-3 text-[13px] text-secondary">Choose one exact local preview to review and approve</legend><div className="grid gap-3 lg:grid-cols-3">{artifactReview.candidates.map((candidate) => <label className="focus-within:ring-2 focus-within:ring-accent overflow-hidden rounded border border-border bg-panel-raised" key={candidate.candidateDigest}><img alt={`Local candidate preview: ${candidate.label}`} className="aspect-square w-full bg-canvas object-contain" onError={() => cancelCurrentReview('A local preview could not be displayed. Generate the previews again.')} onLoad={(event) => void observePreview(candidate.candidateDigest, event.currentTarget)} src={candidate.preview.objectUrl} /><span className="block p-4"><input aria-describedby={`creative-direction-rationale-${candidate.candidateDigest}`} aria-label={candidate.label} checked={selectedCandidateDigest === candidate.candidateDigest} className="mr-2" disabled={approvedCandidateDigest !== null} name="creative-direction" onChange={() => { setSelectedCandidateDigest(candidate.candidateDigest); setEvidenceOpen(false); }} type="radio" value={candidate.candidateDigest} /><span className="font-medium text-primary">{candidate.label}</span><span className="mt-2 block text-[12px] text-secondary" id={`creative-direction-rationale-${candidate.candidateDigest}`}>{candidate.rationale}</span></span></label>)}</div></fieldset>}
     {status ? <p className="mt-3 text-[12px] text-secondary" role="status">{status}</p> : null}
   </section>;
   else if (stage === 'refine') body = <section>

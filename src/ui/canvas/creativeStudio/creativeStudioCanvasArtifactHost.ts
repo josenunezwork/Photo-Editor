@@ -332,10 +332,14 @@ function createHost(dependencies: CreativeStudioCanvasArtifactDependenciesV1): C
   const revokeObjectUrl = dependencies.revokeObjectUrl ?? ((url: string) => URL.revokeObjectURL(url));
 
   const host: CreativeStudioArtifactHostV1 = {
-    recoveryRequired: () => {
+    recoveryRequired: (runtime) => {
       try {
         const environment = dependencies.readEnvironment();
-        return environment !== null && poisonedStudioCompositors.has(environment.compositor);
+        return environment !== null && poisonedStudioCompositors.has(environment.compositor)
+          && (runtime === undefined || (environment.document === runtime.sourceObject
+            && environment.history === runtime.sourceHistoryObject
+            && environment.document.revision === runtime.source.sourceRevision
+            && environment.documentReplacementEpoch === runtime.documentReplacementEpoch));
       } catch { return false; }
     },
     async captureSource(): Promise<CreativeStudioCapturedSourceV1 | null> {
