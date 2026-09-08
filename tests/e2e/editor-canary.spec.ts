@@ -1350,6 +1350,58 @@ test('an exact raw checkpoint restores WebGL pixels and GPU-backed history after
   browserErrors.assertClean();
 });
 
+test('a real WebGL loss can occur inside the compositor render call stack', async ({ page }) => {
+  const browserErrors = collectBrowserErrors(page);
+  await openFreshEditor(page);
+  await openLayeredSample(page);
+  await settleRender(page);
+  // The mounted CanvasView keeps this checkpoint path available during restore.
+  await page.waitForTimeout(3_100);
+
+  await page.evaluate(async () => {
+    const { Compositor } = await import('/src/engine/Compositor.ts');
+    const original = Compositor.prototype.render;
+    const canvas = document.querySelector<HTMLCanvasElement>('#canvas-workspace > canvas');
+    const gl = canvas?.getContext('webgl2');
+    const extension = gl?.getExtension('WEBGL_lose_context');
+    if (!canvas || !extension) throw new Error('WEBGL_lose_context is unavailable.');
+    const events: string[] = [];
+    canvas.addEventListener('webglcontextlost', () => {
+      events.push('context-lost');
+      window.setTimeout(() => extension.restoreContext(), 100);
+    }, { once: true });
+    Compositor.prototype.render = function loseContextAfterRender(...args) {
+      const result = original.apply(this, args);
+      events.push('after-original-render');
+      extension.loseContext();
+      events.push('after-lose-context-call');
+      return result;
+    };
+    Object.defineProperty(window, '__a180SameStackLoss', {
+      configurable: true,
+      value: {
+        events,
+        restore() {
+          Compositor.prototype.render = original;
+          delete (window as Window & { __a180SameStackLoss?: unknown }).__a180SameStackLoss;
+        },
+      },
+    });
+    const editor = await import('/src/state/editorStore.ts');
+    editor.useEditorStore.getState().setChannelVisible('red', false);
+  });
+
+  await expect.poll(() => page.evaluate(() => (
+    (window as Window & { __a180SameStackLoss?: { events: string[] } }).__a180SameStackLoss?.events
+  ))).toEqual(expect.arrayContaining(['after-original-render', 'after-lose-context-call', 'context-lost']));
+  await expect.poll(async () => (await getStatus(page)).document?.name, { timeout: 30_000 }).toBe('Layered sample project');
+  await page.evaluate(() => {
+    const target = window as Window & { __a180SameStackLoss?: { restore: () => void } };
+    target.__a180SameStackLoss?.restore();
+  });
+  browserErrors.assertClean();
+});
+
 test('PSD opens as a layered document tab and exports the truthful common subset on demand', async ({ page }, testInfo) => {
   const browserErrors = collectBrowserErrors(page);
   await openFreshEditor(page);

@@ -119,6 +119,7 @@ import { currentHistoryIndex, historyTimelineEntries } from '@/state/history';
 import { historyThumbnailKey } from '@/lib/history/historyVisuals';
 import { activeTabSavepointMatches, useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useLibraryStore } from '@/state/libraryStore';
+import { isCompositeChannelView } from '@/model/EditorValueTypes';
 import { openProjectHub } from '@/lib/shell/projectHub';
 import { useEditorCommandRegistry } from '@/ui/automation/shared/EditorCommandRegistry';
 import { ConfirmDialog, Dialog, IconButton, Tooltip, TooltipIconButton } from '@/ui/primitives';
@@ -2517,6 +2518,7 @@ export function CanvasView() {
     ownerToken: string,
     leaseToken: string,
   ): Promise<DisplayedTransientFrameV1 | null> => {
+    if (!isCompositeChannelView(useEditorStore.getState().channelView)) return Promise.resolve(null);
     const presented = presentedTransientFrameRef.current;
     if (presented && presented.ownerToken === ownerToken && presented.leaseToken === leaseToken) {
       return Promise.resolve(presented);
@@ -2533,6 +2535,14 @@ export function CanvasView() {
       ];
     });
   }, []);
+
+  // The final screen pass applies channel visibility while displayed-frame
+  // inspection samples the compositor accumulator. Manual channel editing
+  // remains available, but this narrower proof is revoked while those pixel
+  // meanings differ. Returning to Composite allows a fresh render to mint one.
+  useEffect(() => {
+    if (!isCompositeChannelView(channelView)) revokeAllDisplayedTransientFrames();
+  }, [channelView, revokeAllDisplayedTransientFrames]);
 
 
   useEffect(() => {
@@ -3000,6 +3010,7 @@ export function CanvasView() {
             );
             compositor.setChannelView(latest.channelView);
             compositor.setChannelTarget(latest.channelTarget);
+            if (!isCompositeChannelView(latest.channelView)) revokeAllDisplayedTransientFrames();
 
             const checkpoint = transientComparisonCheckpointShowingRef.current
               ? transientComparisonCheckpointRef.current
@@ -3047,6 +3058,7 @@ export function CanvasView() {
                 && compositorRef.current === compositor
                 && !renderHaltedRef.current
                 && !compositor.isContextLost()
+                && isCompositeChannelView(latest.channelView)
               ) {
                 notePresentedTransientFrame(presenting, renderDocument, compositor);
               }
@@ -5432,6 +5444,7 @@ export function CanvasView() {
     frame: DisplayedTransientFrameV1,
     request: DisplayedTransientFrameInspectionRequestV1,
   ): Promise<AgentImageInspectionV1 | null> => {
+    if (!isCompositeChannelView(useEditorStore.getState().channelView)) return null;
     const orchestration = await import('./agent/agentDisplayedTransientFrameInspection').catch(() => null);
     if (!orchestration) return null;
     return orchestration.inspectDisplayedTransientFrameV1(frame, request, {

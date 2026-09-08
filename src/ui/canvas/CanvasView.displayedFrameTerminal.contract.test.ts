@@ -54,7 +54,18 @@ describe('CanvasView displayed-frame terminal protocol', () => {
       'compositorRef.current === compositor',
       '!renderHaltedRef.current',
       '!compositor.isContextLost()',
+      'isCompositeChannelView(latest.channelView)',
     ]) expect(render.indexOf(predicate)).toBeGreaterThan(guard);
     expect(render.indexOf('notePresentedTransientFrame(presenting, renderDocument, compositor)')).toBeGreaterThan(guard);
+  });
+
+  it('refuses and revokes displayed-frame proof while a non-composite channel view is on screen', () => {
+    const awaitFrame = callbackBody('const awaitDisplayedTransientFrame = useCallback', '\n\n  // The final screen pass');
+    const inspection = callbackBody('const inspectDisplayedTransientFrame = useCallback', '\n\n  // ADR 0031');
+    const render = callbackBody('compositor.setChannelView(latest.channelView);', '\n\n            const checkpoint');
+    expect(awaitFrame.indexOf('isCompositeChannelView(useEditorStore.getState().channelView)')).toBeGreaterThanOrEqual(0);
+    expect(inspection.indexOf('isCompositeChannelView(useEditorStore.getState().channelView)')).toBeGreaterThanOrEqual(0);
+    expect(render.indexOf('if (!isCompositeChannelView(latest.channelView)) revokeAllDisplayedTransientFrames()')).toBeGreaterThanOrEqual(0);
+    expect(source).toContain('if (!isCompositeChannelView(channelView)) revokeAllDisplayedTransientFrames();');
   });
 });
