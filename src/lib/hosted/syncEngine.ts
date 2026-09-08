@@ -67,9 +67,14 @@ import type {
 } from '@/lib/library/libraryDb';
 import type { ProjectSyncBackend, RemoteProjectSummary } from '@/state/libraryStore';
 
-// ---------------------------------------------------------------------------
-// Injected collaborators
-// ---------------------------------------------------------------------------
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Injected Contracts and Collaborators — Store, codec, snapshot, subscription, and engine ports define the closed boundary.
+//   2. Projection and Serialization Helpers — Local/remote metadata conversion and readable/quarantine projection stay pure.
+//   3. Account-bound Sync Engine           — Owner loops, durable writes, cleanup, deletion, downloads, and lifecycle fencing stay coherent.
+// Search for "── N." to jump. Readers that parse this file as text: none.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ── 1. Injected Contracts and Collaborators ───────────────────────────────────
 
 /**
  * The narrow slice of {@link import('@/state/libraryStore').useLibraryStore} the
@@ -188,9 +193,7 @@ export interface ProjectSyncEngine extends ProjectSyncBackend {
 
 const DEFAULT_DEBOUNCE_MS = 3_000;
 
-// ---------------------------------------------------------------------------
-// Small pure helpers
-// ---------------------------------------------------------------------------
+// ── 2. Projection and Serialization Helpers ───────────────────────────────────
 
 function messageOf(error: unknown): string {
   if (error instanceof Error && error.message.length > 0) return error.message;
@@ -355,9 +358,7 @@ function sameRemoteDocumentMetadata(left: RemoteDocumentMeta, right: RemoteDocum
     && left.rating === right.rating && left.flag === right.flag;
 }
 
-// ---------------------------------------------------------------------------
-// Engine
-// ---------------------------------------------------------------------------
+// ── 3. Account-bound Sync Engine ──────────────────────────────────────────────
 
 export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
   const { accountId, api, store, codec, snapshots } = deps;
