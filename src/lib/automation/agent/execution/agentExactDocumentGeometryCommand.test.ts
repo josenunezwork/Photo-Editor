@@ -9,7 +9,7 @@ import {
 import { createDocument } from '@/model/Document';
 import { createFullSelection } from '@/model/Selection';
 import { createRasterLayer } from '@/model/Layer';
-import { useEditorStore } from '@/state/editorStore';
+import { useEditorStore, type DocumentIsolationToken } from '@/state/editorStore';
 import { AutomationExecutionGate } from '@/lib/automation/recipe/executionGate';
 
 import {
@@ -50,6 +50,24 @@ function harness(overrides: Partial<AgentDocumentGeometryRuntimeAdapter<object, 
     ...overrides,
   };
   return { adapter, bridge, live: () => live, restoreCalls: () => restoreCalls, runtime };
+}
+
+function interceptQuarantine(documentId: string) {
+  const original = useEditorStore.getState().quarantineDocumentIsolation;
+  let token: DocumentIsolationToken | null = null;
+  useEditorStore.setState({
+    quarantineDocumentIsolation: (captured, reason) => {
+      token = captured;
+      useEditorStore.setState({
+        automationDocumentIsolationActive: true,
+        automationIsolationQuarantine: { documentId, reason },
+      });
+    },
+  });
+  return () => {
+    if (token) useEditorStore.getState().releaseDocumentIsolation(token, () => true);
+    useEditorStore.setState({ quarantineDocumentIsolation: original });
+  };
 }
 
 beforeEach(() => useEditorStore.getState().setDocument(null));
@@ -133,17 +151,7 @@ describe('exact Agent whole-document geometry command', () => {
     for (const probe of ['runtime', 'bridge', 'health'] as const) {
       const document = fixture(); useEditorStore.getState().setDocument(document);
       const fake = harness(); let published = false;
-      const originalQuarantine = useEditorStore.getState().quarantineDocumentIsolation;
-      let capturedToken: Parameters<typeof originalQuarantine>[0] | null = null;
-      useEditorStore.setState({
-        quarantineDocumentIsolation: (token, reason) => {
-          capturedToken = token;
-          useEditorStore.setState({
-            automationDocumentIsolationActive: true,
-            automationIsolationQuarantine: { documentId: document.id, reason },
-          });
-        },
-      });
+      const cleanupQuarantine = interceptQuarantine(document.id);
       try {
         const adapter = {
           ...fake.adapter,
@@ -174,10 +182,7 @@ describe('exact Agent whole-document geometry command', () => {
           reason: 'restore-integrity-failed',
         });
       } finally {
-        if (capturedToken) {
-          useEditorStore.getState().releaseDocumentIsolation(capturedToken, () => true);
-        }
-        useEditorStore.setState({ quarantineDocumentIsolation: originalQuarantine });
+        cleanupQuarantine();
         useEditorStore.getState().setDocument(null);
       }
     }
@@ -201,9 +206,38 @@ describe('exact Agent whole-document geometry command', () => {
       capture: (_runtime, plan: readonly AgentDocumentGeometryResourcePlanEntry[]) => plan[0]?.width === 3 ? bundle() : bundle(2, 3),
       restoreChecked: () => { throw new Error('staging failed'); },
     });
-    await expect(executeAgentDocumentGeometryCommand({ operation: 'rotate-90-cw' }, {
-      expectedDocument: next, expectedRevision: 7, adapter: broken.adapter, gate: gate(),
-    })).resolves.toEqual({ code: 'recovery-required' });
-    expect(useEditorStore.getState().automationIsolationQuarantine).toEqual({ documentId: next.id, reason: 'restore-integrity-failed' });
+    const cleanupQuarantine = interceptQuarantine(next.id);
+    try {
+      await expect(executeAgentDocumentGeometryCommand({ operation: 'rotate-90-cw' }, {
+        expectedDocument: next, expectedRevision: 7, adapter: broken.adapter, gate: gate(),
+      })).resolves.toEqual({ code: 'recovery-required' });
+      expect(useEditorStore.getState().automationIsolationQuarantine).toEqual({ documentId: next.id, reason: 'restore-integrity-failed' });
+    } finally {
+      cleanupQuarantine();
+    }
+  });
+
+  it('quarantines a reentrant exact History identity and top-command replacement after publication', async () => {
+    const document = fixture(); useEditorStore.getState().setDocument(document);
+    const fake = harness();
+    const outcome = await executeAgentDocumentGeometryCommand({ operation: 'flip-horizontal' }, {
+      expectedDocument: document,
+      expectedRevision: 7,
+      adapter: fake.adapter,
+      gate: gate(),
+      onCheckedDocumentSuccessor: () => {
+        const history = useEditorStore.getState().history;
+        const top = history.undoStack[history.undoStack.length - 1]!;
+        useEditorStore.setState({
+          history: { ...history, undoStack: [...history.undoStack.slice(0, -1), { ...top, label: 'Reentrant history replacement' }] },
+        });
+      },
+    });
+    expect(outcome).toEqual({ code: 'recovery-required' });
+    expect(useEditorStore.getState().document?.revision).toBe(8);
+    expect(useEditorStore.getState().automationIsolationQuarantine).toEqual({
+      documentId: document.id,
+      reason: 'restore-integrity-failed',
+    });
   });
 });

@@ -214,6 +214,14 @@ async function executeWhileExclusive<TRuntime extends object, TBridge extends ob
   };
 
   let publishedAfter: Document | null = null;
+  let publishedHistory: ReturnType<typeof useEditorStore.getState>['history'] | null = null;
+  let publishedCommand: ReturnType<typeof useEditorStore.getState>['history']['undoStack'][number] | null = null;
+  const publishedHistoryIntact = (): boolean => {
+    const state = useEditorStore.getState();
+    return publishedHistory !== null && publishedCommand !== null
+      && state.history === publishedHistory
+      && state.history.undoStack[state.history.undoStack.length - 1] === publishedCommand;
+  };
 
   const exact = await executeExactAgentDocumentCommand<{ revisionBefore: number; revisionAfter: number }>({
     expectedDocument: beforeDocument,
@@ -230,8 +238,10 @@ async function executeWhileExclusive<TRuntime extends object, TBridge extends ob
       if (!publishedAfter) throw new Error('Geometry history successor is unavailable.');
       replay(publishedAfter, afterPlan, snapshot('after'), beforePlan, snapshot('before'));
     },
-    onExactPublication: ({ published }) => {
+    onExactPublication: ({ published, historyAfter }) => {
       publishedAfter = published;
+      publishedHistory = historyAfter;
+      publishedCommand = historyAfter.undoStack[historyAfter.undoStack.length - 1] ?? null;
       options.onCheckedDocumentSuccessor?.(published);
     },
     build: (current) => current === beforeDocument
@@ -262,13 +272,13 @@ async function executeWhileExclusive<TRuntime extends object, TBridge extends ob
   }
   if (!published || published.revision !== beforeDocument.revision + 1) { quarantine(); return result('recovery-required'); }
   if (!liveRuntime || !liveBridge || !liveRuntimeHealthy) {
-    try { release(() => useEditorStore.getState().document === published); } catch { quarantine(); return result('recovery-required'); }
+    try { release(() => useEditorStore.getState().document === published && publishedHistoryIntact()); } catch { quarantine(); return result('recovery-required'); }
     return result('committed-renderer-unavailable', exact.receipt);
   }
   try {
     if (liveRuntime !== runtime) options.adapter.restoreChecked(liveRuntime, afterPlan, expectedAfter, AGENT_DOCUMENT_GEOMETRY_MAX_BUNDLE_BYTES_V1);
     if (!captureEquals(liveRuntime, afterPlan, expectedAfter)) throw new Error('Published geometry resources are unavailable.');
-    release(() => useEditorStore.getState().document === published && options.adapter.currentRuntime() === liveRuntime
+    release(() => useEditorStore.getState().document === published && publishedHistoryIntact() && options.adapter.currentRuntime() === liveRuntime
       && options.adapter.currentBridge() === liveBridge
       && options.adapter.runtimeHealthy(liveRuntime) && captureEquals(liveRuntime, afterPlan, expectedAfter));
   } catch { quarantine(); return result('recovery-required'); }
