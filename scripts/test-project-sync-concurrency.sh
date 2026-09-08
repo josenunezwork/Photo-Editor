@@ -49,6 +49,15 @@ run_auth_sql() {
     "begin; set local role authenticated; set local \"request.jwt.claims\" = '{\"sub\":\"${sync_user_id}\",\"role\":\"authenticated\"}'; ${sync_statement}; commit;"
 }
 
+read_json_path() {
+  local sync_payload="$1"
+  local sync_path="$2"
+  "${SYNC_PSQL}" "${SYNC_DB_URL}" -X -Atq -v ON_ERROR_STOP=1 \
+    -v payload="${sync_payload}" -v json_path="${sync_path}" <<'SQL'
+select :'payload'::jsonb #>> string_to_array(:'json_path', ',');
+SQL
+}
+
 "${SYNC_PSQL}" "${SYNC_DB_URL}" -X -q -v ON_ERROR_STOP=1 -c "
   insert into auth.users (
     id, aud, role, email, encrypted_password, email_confirmed_at,
@@ -90,7 +99,7 @@ fi
 # Prepare an active row and then race an update commit against exact delete.
 SYNC_INITIAL_BEGIN="$(run_auth_sql "${SYNC_USER_RACE}" "select public.begin_project_backup_write_v2(jsonb_build_object('version','project-backup-write-v2','operationId','43000000-0000-4000-8000-000000000001','projectId','commit-delete','expected',null,'explicitCreate',true,'manifest','[]'::jsonb))")"
 # Extract JSON with PostgreSQL itself to avoid a jq dependency.
-SYNC_INITIAL_GENERATION="$("${SYNC_PSQL}" "${SYNC_DB_URL}" -X -Atq -v payload="${SYNC_INITIAL_BEGIN}" -c "select :'payload'::jsonb #>> '{target,generation}'")"
+SYNC_INITIAL_GENERATION="$(read_json_path "${SYNC_INITIAL_BEGIN}" 'target,generation')"
 run_auth_sql "${SYNC_USER_RACE}" "select public.commit_project_backup_write_v2('43000000-0000-4000-8000-000000000001',jsonb_build_object('id','commit-delete','name','Race','notes','','colorTag',null,'documents','[]'::jsonb,'createdAtMs',1,'updatedAtMs',1))" >/dev/null
 run_auth_sql "${SYNC_USER_RACE}" "select public.begin_project_backup_write_v2(jsonb_build_object('version','project-backup-write-v2','operationId','43000000-0000-4000-8000-000000000002','projectId','commit-delete','expected',jsonb_build_object('generation','${SYNC_INITIAL_GENERATION}','rev',1,'exists',true),'explicitCreate',false,'manifest','[]'::jsonb))" >/dev/null
 
@@ -101,8 +110,8 @@ SYNC_DELETE_PID=$!
 wait "${SYNC_COMMIT_PID}" || true
 wait "${SYNC_DELETE_PID}" || true
 
-SYNC_COMMIT_OUTCOME="$("${SYNC_PSQL}" "${SYNC_DB_URL}" -X -Atq -v payload="$(<"${SYNC_TMP}/commit.out")" -c "select :'payload'::jsonb ->> 'outcome'")"
-SYNC_DELETE_OUTCOME="$("${SYNC_PSQL}" "${SYNC_DB_URL}" -X -Atq -v payload="$(<"${SYNC_TMP}/delete.out")" -c "select :'payload'::jsonb ->> 'outcome'")"
+SYNC_COMMIT_OUTCOME="$(read_json_path "$(<"${SYNC_TMP}/commit.out")" 'outcome')"
+SYNC_DELETE_OUTCOME="$(read_json_path "$(<"${SYNC_TMP}/delete.out")" 'outcome')"
 if [[ "${SYNC_COMMIT_OUTCOME},${SYNC_DELETE_OUTCOME}" != "committed,conflict" && "${SYNC_COMMIT_OUTCOME},${SYNC_DELETE_OUTCOME}" != "conflict,deleted" ]]; then
   echo "commit/delete race produced invalid outcomes: ${SYNC_COMMIT_OUTCOME},${SYNC_DELETE_OUTCOME}" >&2
   exit 1
@@ -126,10 +135,10 @@ fi
 # Hold an admitted Storage metadata INSERT open. Delete must wait, then inventory
 # that path and prevent the prepared write from publishing.
 SYNC_STORAGE_CREATE="$(run_auth_sql "${SYNC_USER_STORAGE}" "select public.begin_project_backup_write_v2(jsonb_build_object('version','project-backup-write-v2','operationId','44000000-0000-4000-8000-000000000001','projectId','storage-delete','expected',null,'explicitCreate',true,'manifest','[]'::jsonb))")"
-SYNC_STORAGE_GENERATION="$("${SYNC_PSQL}" "${SYNC_DB_URL}" -X -Atq -v payload="${SYNC_STORAGE_CREATE}" -c "select :'payload'::jsonb #>> '{target,generation}'")"
+SYNC_STORAGE_GENERATION="$(read_json_path "${SYNC_STORAGE_CREATE}" 'target,generation')"
 run_auth_sql "${SYNC_USER_STORAGE}" "select public.commit_project_backup_write_v2('44000000-0000-4000-8000-000000000001',jsonb_build_object('id','storage-delete','name','Storage race','notes','','colorTag',null,'documents','[]'::jsonb,'createdAtMs',1,'updatedAtMs',1))" >/dev/null
 SYNC_STORAGE_BEGIN="$(run_auth_sql "${SYNC_USER_STORAGE}" "select public.begin_project_backup_write_v2(jsonb_build_object('version','project-backup-write-v2','operationId','44000000-0000-4000-8000-000000000002','projectId','storage-delete','expected',jsonb_build_object('generation','${SYNC_STORAGE_GENERATION}','rev',1,'exists',true),'explicitCreate',false,'manifest',jsonb_build_array(jsonb_build_object('documentId','doc','sha256',repeat('d',64),'byteLength',5))))")"
-SYNC_STORAGE_PATH="$("${SYNC_PSQL}" "${SYNC_DB_URL}" -X -Atq -v payload="${SYNC_STORAGE_BEGIN}" -c "select :'payload'::jsonb #>> '{uploads,0,path}'")"
+SYNC_STORAGE_PATH="$(read_json_path "${SYNC_STORAGE_BEGIN}" 'uploads,0,path')"
 run_auth_sql "${SYNC_USER_STORAGE}" "insert into storage.objects(bucket_id,name,metadata) values('project-files','${SYNC_STORAGE_PATH}','{\"size\":5}'::jsonb); select pg_sleep(1)" >"${SYNC_TMP}/storage.out" 2>"${SYNC_TMP}/storage.err" &
 SYNC_STORAGE_PID=$!
 sleep 0.1

@@ -135,11 +135,19 @@ begin
     insert into storage.objects (bucket_id, name, metadata)
     values ('project-files', '30000000-0000-4000-8000-000000000001/old-client/doc', '{"size":3}'::jsonb);
   exception when insufficient_privilege then v_storage := true; end;
-  perform set_config('gimpshop_test.old_dml', concat_ws(',', v_insert, v_update, v_delete, v_storage), true);
+  perform set_config(
+    'gimpshop_test.old_dml',
+    jsonb_build_array(v_insert, v_update, v_delete, v_storage)::text,
+    true
+  );
 end;
 $$;
 reset role;
-select is(current_setting('gimpshop_test.old_dml'), 'true,true,true,true', 'old project and stable-path mutations are denied');
+select is(
+  current_setting('gimpshop_test.old_dml')::jsonb,
+  '[true,true,true,true]'::jsonb,
+  'old project and stable-path mutations are denied'
+);
 
 -- First create, exact replay, and divergent operation-id replay.
 set local role authenticated;
@@ -186,7 +194,10 @@ select set_config('request.jwt.claims', '{"sub":"30000000-0000-4000-8000-0000000
 insert into storage.objects (bucket_id, name, metadata)
 values ('project-files', current_setting('gimpshop_test.path_one'), '{"size":3}'::jsonb);
 do $$
-declare v_wrong boolean := false; v_update boolean := false;
+declare
+  v_wrong boolean := false;
+  v_update boolean := false;
+  v_update_rows bigint := 0;
 begin
   begin
     insert into storage.objects (bucket_id, name, metadata)
@@ -195,12 +206,18 @@ begin
   begin
     update storage.objects set name = name || '-changed'
     where bucket_id = 'project-files' and name = current_setting('gimpshop_test.path_one');
+    get diagnostics v_update_rows = row_count;
+    v_update := v_update_rows = 0;
   exception when insufficient_privilege then v_update := true; end;
-  perform set_config('gimpshop_test.storage_exact', concat_ws(',', v_wrong, v_update), true);
+  perform set_config('gimpshop_test.storage_exact', jsonb_build_array(v_wrong, v_update)::text, true);
 end;
 $$;
 reset role;
-select is(current_setting('gimpshop_test.storage_exact'), 'true,true', 'Storage rejects unmanifested INSERT and every UPDATE');
+select is(
+  current_setting('gimpshop_test.storage_exact')::jsonb,
+  '[true,true]'::jsonb,
+  'Storage rejects unmanifested INSERT and every UPDATE'
+);
 
 -- Commit verifies the exact object row and persists the archive reference.
 set local role authenticated;
@@ -226,10 +243,27 @@ select set_config('gimpshop_test.commit_mismatch', public.commit_project_backup_
   'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1',
   jsonb_set(current_setting('gimpshop_test.metadata_one')::jsonb, '{name}', '"Changed"'::jsonb)
 )::text, true);
+select set_config('gimpshop_test.begin_terminal_replay', public.begin_project_backup_write_v2(jsonb_build_object(
+  'version', 'project-backup-write-v2',
+  'operationId', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1',
+  'projectId', 'alpha', 'expected', null, 'explicitCreate', true,
+  'manifest', jsonb_build_array(jsonb_build_object(
+    'documentId', 'doc-one', 'sha256', repeat('a', 64), 'byteLength', 3
+  ))
+)::text, true);
 reset role;
 select is(current_setting('gimpshop_test.commit_one')::jsonb ->> 'outcome', 'committed', 'prepared create commits');
 select is((current_setting('gimpshop_test.commit_one')::jsonb ->> 'rev')::bigint, 1::bigint, 'first create advances revision once');
 select is(current_setting('gimpshop_test.commit_replay')::jsonb, current_setting('gimpshop_test.commit_one')::jsonb, 'exact commit replay returns stored result');
+select is(
+  current_setting('gimpshop_test.begin_terminal_replay')::jsonb,
+  current_setting('gimpshop_test.commit_one')::jsonb,
+  'exact begin replay returns the stored terminal write result'
+);
+select ok(
+  not (current_setting('gimpshop_test.commit_one')::jsonb ? 'project'),
+  'terminal replay stores no historical project metadata'
+);
 select is(current_setting('gimpshop_test.commit_mismatch')::jsonb ->> 'outcome', 'operation_mismatch', 'divergent commit replay is rejected');
 select is(
   (select jsonb_build_object('generation', f.generation, 'rev', f.rev, 'exists', f.project_exists) from public.project_backup_fences f
@@ -316,6 +350,11 @@ select set_config('gimpshop_test.stale_commit', public.commit_project_backup_wri
   'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa5',
   jsonb_set(current_setting('gimpshop_test.metadata_one')::jsonb, '{updatedAtMs}', '2000'::jsonb)
 )::text, true);
+select set_config(
+  'gimpshop_test.stale_abandon',
+  public.abandon_project_backup_write_v2('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa5')::text,
+  true
+);
 select set_config('gimpshop_test.delete_replay', public.delete_project_backup_v2(jsonb_build_object(
   'version', 'project-backup-delete-v2', 'operationId', 'dddddddd-dddd-4ddd-8ddd-ddddddddddd1',
   'projectId', 'alpha', 'expected', jsonb_build_object('generation', current_setting('gimpshop_test.alpha_generation'), 'rev', 1, 'exists', true)
@@ -323,6 +362,7 @@ select set_config('gimpshop_test.delete_replay', public.delete_project_backup_v2
 reset role;
 select is(current_setting('gimpshop_test.delete_one')::jsonb ->> 'outcome', 'deleted', 'exact delete succeeds');
 select is(current_setting('gimpshop_test.stale_commit')::jsonb ->> 'outcome', 'conflict', 'delete terminally invalidates a prepared writer');
+select is(current_setting('gimpshop_test.stale_abandon')::jsonb ->> 'outcome', 'current', 'abandon reports current after another operation terminally invalidates a writer');
 select is((select count(*) from public.projects where user_id = '30000000-0000-4000-8000-000000000001' and id = 'alpha'), 0::bigint, 'stale commit cannot resurrect the row');
 select is(current_setting('gimpshop_test.delete_replay')::jsonb, current_setting('gimpshop_test.delete_one')::jsonb, 'exact delete replay returns stored result');
 select ok(
@@ -402,11 +442,15 @@ begin
       ))
     ));
   exception when invalid_parameter_value then v_oversize := true; end;
-  perform set_config('gimpshop_test.bad_manifests', concat_ws(',', v_duplicate, v_oversize), true);
+  perform set_config('gimpshop_test.bad_manifests', jsonb_build_array(v_duplicate, v_oversize)::text, true);
 end;
 $$;
 reset role;
-select is(current_setting('gimpshop_test.bad_manifests'), 'true,true', 'duplicate and oversized manifests reject before admission');
+select is(
+  current_setting('gimpshop_test.bad_manifests')::jsonb,
+  '[true,true]'::jsonb,
+  'duplicate and oversized manifests reject before admission'
+);
 
 -- Commit refuses a missing Storage object without consuming retry authority.
 set local role authenticated;

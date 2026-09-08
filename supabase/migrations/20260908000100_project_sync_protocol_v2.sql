@@ -1229,7 +1229,14 @@ begin
     return v_result;
   end if;
   if v_operation.state = 'abandoned' then
-    return v_operation.result_payload;
+    if v_operation.result_outcome = 'abandoned' then
+      return v_operation.result_payload;
+    end if;
+    return jsonb_build_object(
+      'outcome', 'current',
+      'operationId', operation_id::text,
+      'cleanupPaths', public.project_backup_cleanup_paths_v2(v_user_id, operation_id)
+    );
   end if;
   return jsonb_build_object(
     'outcome', 'current',
