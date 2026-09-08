@@ -79,16 +79,10 @@ import { agentPlanStepOperationClassV1 } from '@/lib/automation/agent/run/agentR
 import {
   AGENT_RUN_ID_PATTERN,
   AGENT_RUN_STATUS_CODE_PATTERN,
-  MAX_AGENT_JOURNAL_ENTRIES,
   MAX_AGENT_MUTATIONS,
-  MAX_AGENT_TURNS,
-  MAX_AGENT_VISUAL_OBSERVATIONS,
-  type AgentJournalKindV1,
   type AgentJournalOutcomeV1,
-  type AgentJournalSummaryCodeV1,
 } from '@/lib/automation/agent/agentRunProtocol';
-import { AGENT_RUN_RECEIPT_VERSION } from '@/lib/automation/agent/run/agentRunReceipt';
-import { AGENT_TOOL_NAMES, AGENT_TOOL_SURFACE_V1 } from '@/lib/automation/agent/agentToolSurface';
+import { decodePersistedAgentRunReceiptV1 } from '@/lib/automation/agent/run/persistedAgentRunReceipt';
 
 export const AGENT_DELEGATION_TRACK_RECORD_VERSION =
   'agent-delegation-track-record-v1' as const;
@@ -149,63 +143,11 @@ export interface AgentDelegationTrackRecordV1 {
   readonly classes: readonly AgentDelegationTrackRecordClassRowV1[];
 }
 
-/* -------------------------------------------------------------------------
- * Closed journal grammars (the receipt's own)
- * ---------------------------------------------------------------------- */
-
-const JOURNAL_KINDS = new Set<string>([
-  'observation',
-  'tool-call',
-  'proposal',
-  'execution',
-  'validation',
-] satisfies readonly AgentJournalKindV1[]);
-
-const JOURNAL_OUTCOMES = new Set<string>([
-  'ok',
-  'rejected',
-  'failed',
-  'skipped',
-] satisfies readonly AgentJournalOutcomeV1[]);
-
-const JOURNAL_SIDE_EFFECTS = new Set<string>([
-  'none',
-  'visual-observation',
-  'mutation',
-  'local-region-review',
-]);
-
-const JOURNAL_SUMMARY_CODES = new Set<string>([
-  'observed',
-  'proposed',
-  'executed',
-  'validated',
-  'review-required',
-  'no-safe-action',
-  'repair-attempt-reverted',
-] satisfies readonly AgentJournalSummaryCodeV1[]);
-
-const JOURNAL_ERROR_CODES = new Set<string>([
-  'invalid-observation',
-  'budget-exhausted',
-  'validation-failed',
-  'execution-failed',
-  'capability-gap',
-]);
-
-const TOOL_NAME_SET = new Set<string>(AGENT_TOOL_NAMES);
-
-/** Tools whose declared surface side effect is `mutation`. */
-const MUTATION_TOOLS = new Set<string>(
-  AGENT_TOOL_NAMES.filter((tool) => AGENT_TOOL_SURFACE_V1[tool].sideEffect === 'mutation'),
-);
-
 /** The only tool that may carry the ADR 0026 repair marker (`agentRunReceipt.ts`). */
 const REVERT_TOOL = 'gimpshop.revert_last_agent_change';
-const REPAIR_MARKER: AgentJournalSummaryCodeV1 = 'repair-attempt-reverted';
+const REPAIR_MARKER = 'repair-attempt-reverted';
 
 const MAX_ENDED_AT_MS = 8.64e15;
-const MAX_REVISION = 2 ** 31 - 1;
 
 /** The terminal status the human-Undo path records (`result-undone`). */
 const HUMAN_UNDONE_TERMINAL_STATUS = 'result-undone';
@@ -279,90 +221,6 @@ function integer(value: unknown, minimum: number, maximum: number): number | nul
     : null;
 }
 
-function readJournal(value: unknown): readonly DecodedJournalRowV1[] | null {
-  const rows = readDenseDataArray(value, MAX_AGENT_JOURNAL_ENTRIES);
-  if (!rows) return null;
-  const decoded: DecodedJournalRowV1[] = [];
-  for (const row of rows) {
-    const record = readExactDataRecord(row, {
-      required: [
-        'turn',
-        'kind',
-        'tool',
-        'outcome',
-        'sideEffect',
-        'revisionBefore',
-        'revisionAfter',
-        'summaryCode',
-        'errorCode',
-      ],
-    });
-    if (!record) return null;
-    const turn = integer(record.turn, 0, MAX_AGENT_TURNS);
-    const revisionBefore = integer(record.revisionBefore, 0, MAX_REVISION);
-    const revisionAfter = integer(record.revisionAfter, 0, MAX_REVISION);
-    if (
-      turn === null ||
-      revisionBefore === null ||
-      revisionAfter === null ||
-      typeof record.kind !== 'string' ||
-      !JOURNAL_KINDS.has(record.kind) ||
-      typeof record.tool !== 'string' ||
-      (record.tool !== 'none' && !TOOL_NAME_SET.has(record.tool)) ||
-      typeof record.outcome !== 'string' ||
-      !JOURNAL_OUTCOMES.has(record.outcome) ||
-      typeof record.sideEffect !== 'string' ||
-      !JOURNAL_SIDE_EFFECTS.has(record.sideEffect) ||
-      typeof record.summaryCode !== 'string' ||
-      !JOURNAL_SUMMARY_CODES.has(record.summaryCode) ||
-      (record.errorCode !== null &&
-        (typeof record.errorCode !== 'string' || !JOURNAL_ERROR_CODES.has(record.errorCode)))
-    )
-      return null;
-    // ADR 0026 (`agentRunReceipt.ts`): the repair marker belongs only to a
-    // proven revert — a successful mutation performed by the revert tool. Any
-    // other row carrying it would be minting repair evidence for free.
-    if (
-      record.summaryCode === REPAIR_MARKER &&
-      !(
-        record.kind === 'execution' &&
-        record.outcome === 'ok' &&
-        record.sideEffect === 'mutation' &&
-        record.tool === REVERT_TOOL
-      )
-    )
-      return null;
-    // A successful mutation row must carry coherent mutation semantics: the
-    // receipt's `hasValidSuccessfulSemantics`, mirrored for the rows this
-    // module counts as applied evidence.
-    if (
-      record.outcome === 'ok' &&
-      record.sideEffect === 'mutation' &&
-      !(
-        record.kind === 'execution' &&
-        MUTATION_TOOLS.has(record.tool) &&
-        record.errorCode === null &&
-        (record.summaryCode === 'executed' ||
-          (record.summaryCode === REPAIR_MARKER && record.tool === REVERT_TOOL))
-      )
-    )
-      return null;
-    decoded.push(
-      Object.freeze({
-        tool: record.tool,
-        kind: record.kind,
-        outcome: record.outcome as AgentJournalOutcomeV1,
-        sideEffect: record.sideEffect,
-        summaryCode: record.summaryCode,
-        turn,
-        revisionBefore,
-        revisionAfter,
-      }),
-    );
-  }
-  return Object.freeze(decoded);
-}
-
 /**
  * Re-validates one stored entry against the closed grammars this module
  * relies on. The history store proves only that a row is bounded plain data,
@@ -396,42 +254,9 @@ function readEntry(value: unknown): DecodedRunV1 | null {
     )
       return null;
 
-    const receipt = readExactDataRecord(entry.receipt, {
-      required: [
-        'version',
-        'model',
-        'profile',
-        'budget',
-        'counts',
-        'terminal',
-        'journal',
-        'inspections',
-      ],
-      optional: ['unservedClauses'],
-    });
-    if (!receipt || receipt.version !== AGENT_RUN_RECEIPT_VERSION) return null;
-    const budget = readExactDataRecord(receipt.budget, {
-      required: ['maxTurns', 'maxMutations', 'maxVisualObservations'],
-    });
-    const counts = readExactDataRecord(receipt.counts, {
-      required: [
-        'turns',
-        'provenMutations',
-        'mutationAuthorityConsumed',
-        'visualObservations',
-      ],
-      optional: ['attemptsReverted', 'mutationAuthorityRefunded'],
-    });
-    if (!budget || !counts) return null;
-    if (
-      integer(budget.maxTurns, 1, MAX_AGENT_TURNS) === null ||
-      integer(budget.maxMutations, 0, MAX_AGENT_MUTATIONS) === null ||
-      integer(budget.maxVisualObservations, 0, MAX_AGENT_VISUAL_OBSERVATIONS) === null
-    )
-      return null;
-
-    const journal = readJournal(receipt.journal);
-    if (!journal) return null;
+    const decodedReceipt = decodePersistedAgentRunReceiptV1(entry.receipt);
+    if (decodedReceipt.kind !== 'decoded') return null;
+    const journal: readonly DecodedJournalRowV1[] = decodedReceipt.receipt.journal;
 
     // Both optional proofs obey the history store's own rule: a row carrying
     // a field it cannot prove was edited out-of-band and reads as corrupt,

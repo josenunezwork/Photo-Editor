@@ -16,6 +16,10 @@ import {
   MAX_AGENT_TURNS,
 } from '@/lib/automation/agent/agentRunProtocol';
 import { AGENT_IMAGE_INSPECTION_MAX_SAMPLES } from '@/lib/automation/agent/agentImageInspection';
+import {
+  currentSixReceiptCorpus,
+  legacyFourReceipt,
+} from './persistedAgentRunReceipt.testFixtures';
 
 type JournalEntry = Record<string, unknown>;
 
@@ -137,6 +141,22 @@ function refusal(value: unknown, telemetryValue?: unknown): AgentRunReplayRefusa
 }
 
 describe('buildAgentRunReplayFilmV1 — well-formed receipts', () => {
+  it.each([
+    { name: 'historical legacy-four', receipt: legacyFourReceipt() },
+    ...currentSixReceiptCorpus(),
+  ])('replays the shared $name corpus without changing eligibility', ({ receipt: value }) => {
+    const result = buildAgentRunReplayFilmV1(value);
+    expect(result.status).toBe('film');
+    if (result.status === 'film' && result.frames[0]?.turn === 0) {
+      expect(result.frames[0]).toMatchObject({
+        consumesMutationAuthority: false,
+        isProvenMutation: false,
+        kind: 'proposal',
+        tool: 'none',
+      });
+    }
+  });
+
   it('produces one captioned frame per journal entry, in order', () => {
     const built = film(receipt());
 
@@ -164,7 +184,12 @@ describe('buildAgentRunReplayFilmV1 — well-formed receipts', () => {
             revisionBefore: 4,
             revisionAfter: 3,
           }),
-          entry({ sideEffect: 'none', revisionBefore: 3, revisionAfter: 3 }),
+          entry({
+            tool: 'gimpshop.get_status',
+            sideEffect: 'none',
+            revisionBefore: 3,
+            revisionAfter: 3,
+          }),
         ],
         inspections: [],
       }),
@@ -229,12 +254,12 @@ describe('buildAgentRunReplayFilmV1 — well-formed receipts', () => {
 
   it('carries the terminal stage label and the raw status code', () => {
     const built = film(
-      receipt({ terminal: { stage: 'stopped', status: 'capability-gap-raster' } }),
+      receipt({ terminal: { stage: 'stopped', status: 'run-stopped' } }),
     );
 
     expect(built.summary.terminalStage).toBe('stopped');
     expect(built.summary.terminalStageLabel).toBe('Stopped');
-    expect(built.summary.terminalStatus).toBe('capability-gap-raster');
+    expect(built.summary.terminalStatus).toBe('run-stopped');
   });
 
   it('accepts a receipt with an empty journal as a zero-frame film', () => {
@@ -490,7 +515,12 @@ describe('buildAgentRunReplayFilmV1 — every coded refusal', () => {
 
   it('refuses a journal longer than the protocol cap, and accepts one at the cap', () => {
     const atCap = Array.from({ length: MAX_AGENT_JOURNAL_ENTRIES }, () =>
-      entry({ sideEffect: 'none', revisionBefore: 3, revisionAfter: 3 }),
+      entry({
+        tool: 'gimpshop.get_status',
+        sideEffect: 'none',
+        revisionBefore: 3,
+        revisionAfter: 3,
+      }),
     );
 
     expect(film(receipt({ journal: atCap, inspections: [] })).frames).toHaveLength(
@@ -535,6 +565,25 @@ describe('buildAgentRunReplayFilmV1 — every coded refusal', () => {
   it('refuses a journal whose turns run backwards', () => {
     expect(
       refusal(receipt({ journal: [entry({ turn: 2 }), entry({ turn: 1 })] })),
+    ).toBe('journal-invalid');
+  });
+
+  it('retains Replay’s tool-label eligibility after shared receipt decoding', () => {
+    expect(
+      refusal(
+        receipt({
+          journal: [
+            entry({
+              tool: 'gimpshop.request_export',
+              outcome: 'rejected',
+              sideEffect: 'none',
+              revisionBefore: 3,
+              revisionAfter: 3,
+            }),
+          ],
+          inspections: [],
+        }),
+      ),
     ).toBe('journal-invalid');
   });
 
@@ -595,18 +644,32 @@ describe('buildAgentRunReplayFilmV1 — every coded refusal', () => {
   });
 
   it('accepts a metric record at the per-level key cap and refuses one past it', () => {
-    const keys = ['a', 'b', 'c', 'd', 'e', 'f', 'g'];
+    const keys = Array.from(
+      { length: MAX_AGENT_RUN_REPLAY_METRIC_KEYS + 1 },
+      (_unused, index) => `metric${index.toString()}`,
+    );
     const atCap: Record<string, number> = {};
     for (const key of keys.slice(0, MAX_AGENT_RUN_REPLAY_METRIC_KEYS)) atCap[key] = 1;
-    const overCap = { ...atCap, h: 1 };
+    const overCap = { ...atCap, [keys[MAX_AGENT_RUN_REPLAY_METRIC_KEYS]!]: 1 };
+    const currentCounts = {
+      turns: 2,
+      provenMutations: 1,
+      mutationAuthorityConsumed: 1,
+      visualObservations: 0,
+      attemptsReverted: 0,
+      mutationAuthorityRefunded: 0,
+    };
 
     expect(
-      film(receipt({ inspections: [inspection({ metrics: atCap })] })).frames[1]?.inspection
-        ?.metrics,
+      film(
+        receipt({ counts: currentCounts, inspections: [inspection({ metrics: atCap })] }),
+      ).frames[1]?.inspection?.metrics,
     ).toHaveLength(MAX_AGENT_RUN_REPLAY_METRIC_KEYS);
-    expect(refusal(receipt({ inspections: [inspection({ metrics: overCap })] }))).toBe(
-      'inspections-invalid',
-    );
+    expect(
+      refusal(
+        receipt({ counts: currentCounts, inspections: [inspection({ metrics: overCap })] }),
+      ),
+    ).toBe('inspections-invalid');
   });
 });
 
@@ -637,10 +700,10 @@ describe('agentRunReplayTurnBoundaryIndex', () => {
   const built = film(
     receipt({
       journal: [
-        entry({ turn: 1, sideEffect: 'none', revisionBefore: 3, revisionAfter: 3 }),
-        entry({ turn: 1, sideEffect: 'none', revisionBefore: 3, revisionAfter: 3 }),
-        entry({ turn: 2, sideEffect: 'none', revisionBefore: 3, revisionAfter: 3 }),
-        entry({ turn: 3, sideEffect: 'none', revisionBefore: 3, revisionAfter: 3 }),
+        entry({ turn: 1, tool: 'gimpshop.get_status', sideEffect: 'none', revisionBefore: 3, revisionAfter: 3 }),
+        entry({ turn: 1, tool: 'gimpshop.get_status', sideEffect: 'none', revisionBefore: 3, revisionAfter: 3 }),
+        entry({ turn: 2, tool: 'gimpshop.get_status', sideEffect: 'none', revisionBefore: 3, revisionAfter: 3 }),
+        entry({ turn: 3, tool: 'gimpshop.get_status', sideEffect: 'none', revisionBefore: 3, revisionAfter: 3 }),
       ],
       inspections: [],
     }),

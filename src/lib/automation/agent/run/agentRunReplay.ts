@@ -39,19 +39,14 @@
  * produce an identical film.
  */
 import {
-  MAX_AGENT_JOURNAL_ENTRIES,
-  MAX_AGENT_TURNS,
-  MAX_AGENT_MUTATIONS,
-  MAX_AGENT_VISUAL_OBSERVATIONS,
-  AGENT_RUN_PROFILE,
-} from '@/lib/automation/agent/agentRunProtocol';
-import { AGENT_IMAGE_INSPECTION_MAX_SAMPLES } from '@/lib/automation/agent/agentImageInspection';
-import { AGENT_RUN_RECEIPT_VERSION } from './agentRunReceipt';
+  decodePersistedAgentRunReceiptV1,
+  type PersistedReceiptMalformedReasonV1,
+} from './persistedAgentRunReceipt';
 import {
   AGENT_RUN_TELEMETRY_SUMMARY_VERSION,
   MAX_AGENT_RUN_TELEMETRY_MS,
 } from './agentRunTelemetry';
-import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/index';
+import { readExactDataRecord } from '@/lib/automation/core/index';
 
 export const AGENT_RUN_REPLAY_VERSION = 'agent-run-replay-v1' as const;
 
@@ -61,19 +56,15 @@ export const MAX_AGENT_RUN_REPLAY_INSPECTIONS = 4;
 /**
  * Metric keys permitted at each level, mirroring the receipt's own metric
  * grammar. With a maximum nesting depth of one this bounds a frame at
- * 7 × 7 = 49 flattened leaves.
+ * 16 × 16 = 256 flattened leaves.
  */
-export const MAX_AGENT_RUN_REPLAY_METRIC_KEYS = 7;
+export const MAX_AGENT_RUN_REPLAY_METRIC_KEYS = 16;
 
 /** Deepest metric nesting the receipt grammar allows (a leaf under one group). */
 export const MAX_AGENT_RUN_REPLAY_METRIC_DEPTH = 1;
 
 /** Largest metric value the receipt grammar admits. */
 export const MAX_AGENT_RUN_REPLAY_METRIC_VALUE = 10_000;
-
-const MAX_REVISION = 2 ** 31 - 1;
-const STATUS_CODE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
-const METRIC_KEY = /^[A-Za-z][A-Za-z0-9]*$/;
 
 export type AgentRunReplayKindV1 =
   | 'observation'
@@ -360,15 +351,6 @@ const TOOL_SCOPES: Readonly<
   'gimpshop.inspect_rect': Object.freeze(['rect'] as const),
 });
 
-const OWN = Object.prototype.hasOwnProperty;
-
-function known<T extends string>(
-  table: Readonly<Record<T, string>>,
-  value: unknown,
-): value is T {
-  return typeof value === 'string' && OWN.call(table, value);
-}
-
 function integer(value: unknown, minimum: number, maximum: number): number | null {
   return typeof value === 'number' &&
     Number.isSafeInteger(value) &&
@@ -384,44 +366,47 @@ function unreadable(
   return Object.freeze({ status: 'unreadable', reason });
 }
 
+function replayRefusalForDecodeReason(
+  reason: PersistedReceiptMalformedReasonV1,
+): AgentRunReplayRefusalReasonV1 {
+  switch (reason) {
+    case 'not-plain-data':
+    case 'shape-invalid':
+      return 'receipt-not-plain-data';
+    case 'profile-unsupported':
+      return 'receipt-profile-unsupported';
+    case 'budget-invalid':
+    case 'counts-invalid':
+    case 'terminal-invalid':
+    case 'journal-over-cap':
+    case 'journal-invalid':
+    case 'inspections-over-cap':
+    case 'inspections-invalid':
+      return reason;
+  }
+}
+
 /**
  * Flattens the receipt's bounded nested numeric metric record into ordered,
  * label/value leaves. Key order is sorted so identical metrics always render
- * identically; the grammar mirrors the receipt's own metric validation, so an
- * unexpected shape refuses instead of rendering something approximate.
+ * identically. The persisted-receipt decoder has already validated the closed
+ * metric grammar, so this function only performs the replay presentation step.
  */
 function flattenMetrics(
-  value: unknown,
+  value: Readonly<Record<string, unknown>>,
   prefix: string,
-  depth: number,
   output: AgentRunReplayMetricV1[],
-): boolean {
-  const record = readExactDataRecordAny(value);
-  if (!record) return false;
-  const keys = Object.keys(record).sort();
-  if (keys.length === 0 || keys.length > MAX_AGENT_RUN_REPLAY_METRIC_KEYS) return false;
+): void {
+  const keys = Object.keys(value).sort();
   for (const key of keys) {
-    if (!METRIC_KEY.test(key)) return false;
     const label = prefix.length === 0 ? key : `${prefix} · ${key}`;
-    const child = record[key];
+    const child = value[key];
     if (typeof child === 'number') {
-      if (integer(child, 0, MAX_AGENT_RUN_REPLAY_METRIC_VALUE) === null) return false;
       output.push(Object.freeze({ label, value: child }));
       continue;
     }
-    if (depth >= MAX_AGENT_RUN_REPLAY_METRIC_DEPTH) return false;
-    if (!flattenMetrics(child, label, depth + 1, output)) return false;
+    flattenMetrics(child as Readonly<Record<string, unknown>>, label, output);
   }
-  return true;
-}
-
-/** Own-data record of arbitrary (but plain) keys — metric names are open. */
-function readExactDataRecordAny(
-  value: unknown,
-): Readonly<Record<string, unknown>> | null {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) return null;
-  const names = Object.getOwnPropertyNames(value);
-  return readExactDataRecord(value, { required: names });
 }
 
 type ParsedInspection = Readonly<{
@@ -442,104 +427,6 @@ type ParsedJournalEntry = Readonly<{
   summaryCode: AgentRunReplaySummaryCodeV1;
   errorCode: AgentRunReplayErrorCodeV1 | null;
 }>;
-
-function parseJournal(value: unknown): readonly ParsedJournalEntry[] | null {
-  const items = readDenseDataArray(value, MAX_AGENT_JOURNAL_ENTRIES);
-  if (!items) return null;
-  const parsed: ParsedJournalEntry[] = [];
-  for (const item of items) {
-    const entry = readExactDataRecord(item, {
-      required: [
-        'turn',
-        'kind',
-        'tool',
-        'outcome',
-        'sideEffect',
-        'revisionBefore',
-        'revisionAfter',
-        'summaryCode',
-        'errorCode',
-      ],
-    });
-    if (!entry) return null;
-    const turn = integer(entry.turn, 1, MAX_AGENT_TURNS);
-    const revisionBefore = integer(entry.revisionBefore, 0, MAX_REVISION);
-    const revisionAfter = integer(entry.revisionAfter, 0, MAX_REVISION);
-    // `undefined` marks "present but not a known error code"; `null` is the
-    // legitimate no-error value, so the two must not collapse.
-    const errorCode: AgentRunReplayErrorCodeV1 | null | undefined =
-      entry.errorCode === null
-        ? null
-        : known(ERROR_CODE_DETAIL, entry.errorCode)
-          ? entry.errorCode
-          : undefined;
-    if (
-      turn === null ||
-      revisionBefore === null ||
-      revisionAfter === null ||
-      errorCode === undefined ||
-      !known(KIND_LABEL, entry.kind) ||
-      !known(TOOL_LABEL, entry.tool) ||
-      !known(OUTCOME_LABEL, entry.outcome) ||
-      !known(SIDE_EFFECT_DETAIL, entry.sideEffect) ||
-      !known(SUMMARY_HEADLINE, entry.summaryCode)
-    )
-      return null;
-    // The protocol emits journals in non-decreasing turn order; a receipt that
-    // does not is not a run this film can honestly walk.
-    const prior = parsed[parsed.length - 1];
-    if (prior && prior.turn > turn) return null;
-    parsed.push(
-      Object.freeze({
-        turn,
-        kind: entry.kind,
-        tool: entry.tool,
-        outcome: entry.outcome,
-        sideEffect: entry.sideEffect,
-        revisionBefore,
-        revisionAfter,
-        summaryCode: entry.summaryCode,
-        errorCode,
-      }),
-    );
-  }
-  return Object.freeze(parsed);
-}
-
-function parseInspections(value: unknown): readonly ParsedInspection[] | null {
-  const items = readDenseDataArray(value, MAX_AGENT_RUN_REPLAY_INSPECTIONS);
-  if (!items) return null;
-  const parsed: ParsedInspection[] = [];
-  for (const item of items) {
-    const record = readExactDataRecord(item, {
-      required: ['documentRevision', 'scope', 'sampleCount', 'metrics'],
-    });
-    if (!record) return null;
-    const documentRevision = integer(record.documentRevision, 0, MAX_REVISION);
-    const sampleCount = integer(
-      record.sampleCount,
-      0,
-      AGENT_IMAGE_INSPECTION_MAX_SAMPLES,
-    );
-    if (
-      documentRevision === null ||
-      sampleCount === null ||
-      !known(SCOPE_LABEL, record.scope)
-    )
-      return null;
-    const metrics: AgentRunReplayMetricV1[] = [];
-    if (!flattenMetrics(record.metrics, '', 0, metrics)) return null;
-    parsed.push(
-      Object.freeze({
-        documentRevision,
-        scope: record.scope,
-        sampleCount,
-        metrics: Object.freeze(metrics),
-      }),
-    );
-  }
-  return Object.freeze(parsed);
-}
 
 function parseTelemetry(value: unknown): AgentRunReplayTelemetryV1 | null {
   const record = readExactDataRecord(value, {
@@ -642,92 +529,45 @@ export function buildAgentRunReplayFilmV1(
   telemetry?: unknown,
 ): AgentRunReplayResultV1 {
   try {
-    const record = readExactDataRecord(receipt, {
-      required: [
-        'version',
-        'model',
-        'profile',
-        'budget',
-        'counts',
-        'terminal',
-        'journal',
-        'inspections',
-      ],
-      // ADR 0024 amendment: the partition remainder is display-only operator
-      // text this reader deliberately does not replay, but the exact-shape
-      // read MUST admit it — an unadmitted optional receipt field makes every
-      // partitioned run `receipt-not-plain-data` here, the same landmine the
-      // ADR 0026 counts (below) and the store's `rewind`/`outcome` fields
-      // already shipped once each. Pinned by unservedClausesReceiptParity.
-      optional: ['unservedClauses'],
-    });
-    if (!record) return unreadable('receipt-not-plain-data');
-    if (record.version !== AGENT_RUN_RECEIPT_VERSION)
+    const decoded = decodePersistedAgentRunReceiptV1(receipt);
+    if (decoded.kind === 'unsupported-version')
       return unreadable('receipt-version-unsupported');
-    if (record.profile !== AGENT_RUN_PROFILE)
-      return unreadable('receipt-profile-unsupported');
-
-    const budget = readExactDataRecord(record.budget, {
-      required: ['maxTurns', 'maxMutations', 'maxVisualObservations'],
-    });
+    if (decoded.kind === 'malformed-v1')
+      return unreadable(replayRefusalForDecodeReason(decoded.reason));
+    const receiptView = decoded.receipt;
     if (
-      !budget ||
-      integer(budget.maxTurns, 1, MAX_AGENT_TURNS) === null ||
-      integer(budget.maxMutations, 0, MAX_AGENT_MUTATIONS) === null ||
-      integer(budget.maxVisualObservations, 0, MAX_AGENT_VISUAL_OBSERVATIONS) === null
+      receiptView.journal.some(
+        (entry) => !Object.prototype.hasOwnProperty.call(TOOL_LABEL, entry.tool),
+      )
     )
-      return unreadable('budget-invalid');
-
-    const counts = readExactDataRecord(record.counts, {
-      required: [
-        'turns',
-        'provenMutations',
-        'mutationAuthorityConsumed',
-        'visualObservations',
-      ],
-      // ADR 0026 added these two derived counts. They are OPTIONAL here, not
-      // required: receipts written before that ADR carry four keys and must
-      // keep replaying. Omitting them entirely made this exact-shaped read
-      // reject every repaired run as `counts-invalid`.
-      optional: ['attemptsReverted', 'mutationAuthorityRefunded'],
-    });
-    if (
-      !counts ||
-      integer(counts.turns, 0, MAX_AGENT_TURNS) === null ||
-      integer(counts.provenMutations, 0, MAX_AGENT_MUTATIONS) === null ||
-      integer(counts.mutationAuthorityConsumed, 0, MAX_AGENT_MUTATIONS) === null ||
-      integer(counts.visualObservations, 0, MAX_AGENT_VISUAL_OBSERVATIONS) === null
-    )
-      return unreadable('counts-invalid');
-
-    const terminal = readExactDataRecord(record.terminal, {
-      required: ['stage', 'status'],
-    });
-    if (
-      !terminal ||
-      !known(STAGE_LABEL, terminal.stage) ||
-      typeof terminal.status !== 'string' ||
-      !STATUS_CODE.test(terminal.status)
-    )
-      return unreadable('terminal-invalid');
-    const terminalStage = terminal.stage;
-    const terminalStatus = terminal.status;
-
-    if (
-      Array.isArray(record.journal) &&
-      record.journal.length > MAX_AGENT_JOURNAL_ENTRIES
-    )
-      return unreadable('journal-over-cap');
-    const journal = parseJournal(record.journal);
-    if (!journal) return unreadable('journal-invalid');
-
-    if (
-      Array.isArray(record.inspections) &&
-      record.inspections.length > MAX_AGENT_RUN_REPLAY_INSPECTIONS
-    )
-      return unreadable('inspections-over-cap');
-    const inspections = parseInspections(record.inspections);
-    if (!inspections) return unreadable('inspections-invalid');
+      return unreadable('journal-invalid');
+    const terminalStage = receiptView.terminal.stage;
+    const terminalStatus = receiptView.terminal.status;
+    const journal: readonly ParsedJournalEntry[] = Object.freeze(
+      receiptView.journal.map((entry) => Object.freeze({
+        turn: entry.turn,
+        kind: entry.kind as AgentRunReplayKindV1,
+        tool: entry.tool as AgentRunReplayToolV1,
+        outcome: entry.outcome,
+        sideEffect: entry.sideEffect,
+        revisionBefore: entry.revisionBefore,
+        revisionAfter: entry.revisionAfter,
+        summaryCode: entry.summaryCode as AgentRunReplaySummaryCodeV1,
+        errorCode: entry.errorCode as AgentRunReplayErrorCodeV1 | null,
+      })),
+    );
+    const inspections: readonly ParsedInspection[] = Object.freeze(
+      receiptView.inspections.map((inspection) => {
+        const metrics: AgentRunReplayMetricV1[] = [];
+        flattenMetrics(inspection.metrics, '', metrics);
+        return Object.freeze({
+          documentRevision: inspection.documentRevision,
+          scope: inspection.scope,
+          sampleCount: inspection.sampleCount,
+          metrics: Object.freeze(metrics),
+        });
+      }),
+    );
 
     let parsedTelemetry: AgentRunReplayTelemetryV1 | null = null;
     if (telemetry !== undefined) {

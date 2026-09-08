@@ -14,6 +14,10 @@ import {
 } from './agentRunInsights';
 import type { AgentRunHistoryEntryV1 } from './agentRunHistoryStore';
 import { AGENT_RUN_PROFILE, MAX_AGENT_JOURNAL_ENTRIES } from '@/lib/automation/agent/agentRunProtocol';
+import {
+  currentSixReceiptCorpus,
+  legacyFourReceipt,
+} from './persistedAgentRunReceipt.testFixtures';
 
 /** Deliberately hostile stored rows are only reachable through one cast. */
 function stored(value: unknown): AgentRunHistoryEntryV1 {
@@ -152,6 +156,25 @@ describe('agentRunTerminalTone', () => {
 });
 
 describe('buildAgentRunInsightsV1 — empty and single-entry inputs', () => {
+  it('analyzes the shared builder-current and historical receipt corpus', () => {
+    const corpus = [
+      { name: 'historical legacy-four', receipt: legacyFourReceipt() },
+      ...currentSixReceiptCorpus(),
+    ];
+    for (const [index, fixture] of corpus.entries()) {
+      const insights = buildAgentRunInsightsV1([
+        entry({
+          id: `run-corpus-${index.toString()}`,
+          receipt: fixture.receipt,
+        }),
+      ]);
+      expect(insights.excludedEntries, fixture.name).toBe(0);
+      expect(insights.runsAnalyzed, fixture.name).toBe(1);
+      if (fixture.name === 'nine repair pairs with eight refunds')
+        expect(insights.effort.totalProvenMutations).toBe(18);
+    }
+  });
+
   it('treats empty input as a first-class case with a frozen, zeroed model', () => {
     const insights = buildAgentRunInsightsV1([]);
 
@@ -256,6 +279,8 @@ describe('buildAgentRunInsightsV1 — per-tool table', () => {
               tool: 'gimpshop.inspect_image',
               sideEffect: 'none',
               outcome: 'ok',
+              revisionBefore: 2,
+              revisionAfter: 2,
             }),
           ],
         }),
@@ -268,7 +293,7 @@ describe('buildAgentRunInsightsV1 — per-tool table', () => {
             journalRow({ outcome: 'failed', sideEffect: 'none' }),
             journalRow({ outcome: 'skipped', sideEffect: 'none' }),
             // A toolless observation row is never a tool table row.
-            journalRow({ tool: 'none', kind: 'observation', sideEffect: 'none', summaryCode: 'observed' }),
+            journalRow({ tool: 'none', kind: 'observation', sideEffect: 'none', summaryCode: 'observed', revisionAfter: 1 }),
           ],
         }),
       }),
@@ -296,7 +321,7 @@ describe('buildAgentRunInsightsV1 — per-tool table', () => {
         receipt: receipt({
           journal: [
             journalRow({ tool: 'gimpshop.resize_canvas' }),
-            journalRow({ tool: 'gimpshop.add_text_layer' }),
+            journalRow({ tool: 'gimpshop.add_text_layer', revisionBefore: 2, revisionAfter: 3 }),
           ],
         }),
       }),
@@ -646,11 +671,11 @@ describe('buildAgentRunInsightsV1 — observations', () => {
           id: 'run-a',
           endedAt: 1,
           receipt: receipt({
-            journal: Array.from({ length: total }, (_, index) =>
+            journal: Array.from({ length: total }, (_unused, index) =>
               journalRow(
                 index < rejected
-                  ? { outcome: 'rejected', sideEffect: 'none' }
-                  : { outcome: 'ok', sideEffect: 'none', summaryCode: 'executed' },
+                  ? { tool: 'gimpshop.get_status', outcome: 'rejected', sideEffect: 'none', revisionAfter: 1 }
+                  : { tool: 'gimpshop.get_status', outcome: 'ok', sideEffect: 'none', summaryCode: 'executed', revisionAfter: 1 },
               ),
             ),
           }),

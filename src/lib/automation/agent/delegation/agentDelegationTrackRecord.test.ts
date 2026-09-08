@@ -5,6 +5,10 @@ import type { AgentRunHistoryEntryV1 } from '@/lib/automation/agent/run/agentRun
 import { AGENT_RUN_RECEIPT_VERSION } from '@/lib/automation/agent/run/agentRunReceipt';
 import { deriveAgentRunMutationAccountingV1 } from '@/lib/automation/agent/run/agentRunLimits';
 import {
+  currentSixReceiptCorpus,
+  legacyFourReceipt,
+} from '@/lib/automation/agent/run/persistedAgentRunReceipt.testFixtures';
+import {
   AGENT_DELEGATION_TRACK_RECORD_VERSION,
   buildAgentDelegationTrackRecordV1,
   type AgentDelegationTrackRecordV1,
@@ -37,11 +41,33 @@ function row(overrides: JournalRowInput = {}): Record<string, unknown> {
   };
 }
 
+function receiptStageForStatus(
+  status: string,
+): 'active' | 'paused' | 'stopped' | 'finished' {
+  if (status === 'provider-turn-requested') return 'active';
+  if (
+    status === 'pause-requested' ||
+    status === 'paused-after-bounded-action' ||
+    status === 'visual-check-required' ||
+    status === 'local-region-review-required'
+  )
+    return 'paused';
+  if (
+    status === 'run-cleared' ||
+    status === 'run-stopped' ||
+    status === 'stop-requested' ||
+    status === 'result-undone'
+  )
+    return 'stopped';
+  return 'finished';
+}
+
 function entry(input: {
   id: string;
   endedAt: number;
   terminalStatus?: string;
   journal?: readonly Record<string, unknown>[];
+  receipt?: unknown;
   rewind?: unknown;
   outcome?: unknown;
 }): AgentRunHistoryEntryV1 {
@@ -83,7 +109,9 @@ function entry(input: {
       0,
     ),
     provenMutations: accounting?.provenMutationReceipts ?? 0,
-    mutationAuthorityConsumed: accounting?.mutationAuthorityPeak ?? 0,
+    mutationAuthorityConsumed: currentSix
+      ? (accounting?.mutationAuthorityPeak ?? 0)
+      : journal.filter((journalRow) => journalRow.sideEffect === 'mutation').length,
     visualObservations: journal.filter(
       (journalRow) =>
         journalRow.outcome === 'ok' && journalRow.sideEffect === 'visual-observation',
@@ -100,13 +128,16 @@ function entry(input: {
     id: input.id,
     endedAt: input.endedAt,
     terminalStatus: input.terminalStatus ?? 'agent-completed',
-    receipt: {
+    receipt: input.receipt ?? {
       version: AGENT_RUN_RECEIPT_VERSION,
       model: 'local-exact-planner',
-      profile: 'interactive-s',
+      profile: 'agentic-reasoning-v1',
       budget: { maxTurns: 32, maxMutations: 8, maxVisualObservations: 24 },
       counts,
-      terminal: { stage: 'finished', status: input.terminalStatus ?? 'agent-completed' },
+      terminal: {
+        stage: receiptStageForStatus(input.terminalStatus ?? 'agent-completed'),
+        status: input.terminalStatus ?? 'agent-completed',
+      },
       journal,
       inspections: [],
     },
@@ -145,6 +176,28 @@ const REWOUND_LEDGER = {
 };
 
 describe('per-class rollup', () => {
+  it('analyzes the shared builder-current and historical receipt corpus', () => {
+    const corpus = [
+      { name: 'historical legacy-four', receipt: legacyFourReceipt() },
+      ...currentSixReceiptCorpus(),
+    ];
+    for (const [index, fixture] of corpus.entries()) {
+      const record = buildAgentDelegationTrackRecordV1([
+        entry({
+          id: `run-corpus-${index.toString()}`,
+          endedAt: index + 1,
+          receipt: fixture.receipt,
+        }),
+      ]);
+      expect(record.excludedEntries, fixture.name).toBe(0);
+      expect(record.runsAnalyzed, fixture.name).toBe(1);
+      if (fixture.name === 'nine repair pairs with eight refunds') {
+        expect(classRow(record, 'non-destructive-effects').repairReverted).toBe(9);
+        expect(record.unclassifiedMutationRows).toBe(9);
+      }
+    }
+  });
+
   it('tallies attempts, outcomes, and runs per operation class from journal evidence', () => {
     const record = buildAgentDelegationTrackRecordV1([
       entry({

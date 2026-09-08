@@ -44,20 +44,17 @@
  * of two runs*, not two versions of the same picture.
  */
 import {
-  AGENT_TOOL_NAMES,
   AGENT_RUN_ID_PATTERN,
-  AGENT_RUN_STATUS_CODE_PATTERN,
-  MAX_AGENT_JOURNAL_ENTRIES,
-  MAX_AGENT_MUTATIONS,
-  MAX_AGENT_TURNS,
-  MAX_AGENT_VISUAL_OBSERVATIONS,
   type AgentJournalKindV1,
   type AgentJournalOutcomeV1,
   type AgentSideEffectV1,
 } from '@/lib/automation/agent/agentRunProtocol';
-import { decodePersistedAgentRunReceiptV1 } from './persistedAgentRunReceipt';
+import {
+  decodePersistedAgentRunReceiptV1,
+  type PersistedReceiptViewV1,
+} from './persistedAgentRunReceipt';
 import { parseAgentRunTelemetrySummaryV1 } from './agentRunTelemetry';
-import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/index';
+import { readExactDataRecord } from '@/lib/automation/core/index';
 import type { AgentRunHistoryEntryV1 } from './agentRunHistoryStore';
 import { AGENT_RUN_HISTORY_ENTRY_OPTIONAL_NAMES } from './agentRunHistoryEntryNames';
 
@@ -65,74 +62,20 @@ export const AGENT_RUN_COMPARISON_VERSION = 'agent-run-comparison-v1' as const;
 
 /**
  * Cell bound for the journal alignment table (`(left + 1) × (right + 1)`).
- * The receipt grammar caps a journal at {@link MAX_AGENT_JOURNAL_ENTRIES} (24)
- * entries, so a protocol-valid pair needs at most 625 cells and always aligns;
- * the bound is defence in depth, and callers may lower it explicitly. Exceeding
- * it degrades the alignment to `not-comparable` — it never truncates.
+ * The receipt grammar caps a journal at 48 entries.
+ * A full pair can exceed this comparison's deliberate work bound, so
+ * alignment degrades to `not-comparable` without excluding either decoded run.
  */
 export const MAX_AGENT_RUN_COMPARISON_ALIGNMENT_CELLS = 1_024;
 
 /** Flattened basis-point metric keys admitted from one inspection. */
 export const MAX_AGENT_RUN_COMPARISON_METRIC_KEYS = 32;
 
-/** Inspections retained per receipt (mirrors the receipt grammar's own bound). */
-const MAX_RECEIPT_INSPECTIONS = 4;
-
-/** Keys admitted from one metric record (the receipt grammar allows at most 7). */
-const MAX_METRIC_RECORD_KEYS = 8;
-
-/** Inspection metric values are basis-point integers, exactly as emitted. */
-const MAX_METRIC_BASIS_POINTS = 10_000;
-
 /** The one inspection scope that describes the whole image. */
 const WHOLE_IMAGE_INSPECTION_SCOPE = 'document';
 
 /** The single terminal status that means the run reached its goal. */
 const COMPLETED_TERMINAL_STATUS = 'agent-completed';
-
-const METRIC_KEY = /^[A-Za-z][A-Za-z0-9]*$/;
-
-// The closed journal grammars below mirror `agentRunReceipt.ts`, which remains
-// their authority; they are repeated here because that module keeps them
-// private and this module must refuse an unknown enum value rather than guess.
-const JOURNAL_KINDS: ReadonlySet<string> = new Set<AgentJournalKindV1>([
-  'observation',
-  'tool-call',
-  'proposal',
-  'execution',
-  'validation',
-]);
-const JOURNAL_TOOLS: ReadonlySet<string> = new Set<string>(['none', ...AGENT_TOOL_NAMES]);
-const JOURNAL_OUTCOMES: ReadonlySet<string> = new Set<AgentJournalOutcomeV1>([
-  'ok',
-  'rejected',
-  'failed',
-  'skipped',
-]);
-const JOURNAL_SIDE_EFFECTS: ReadonlySet<string> = new Set<AgentSideEffectV1>([
-  'none',
-  'visual-observation',
-  'mutation',
-  'local-region-review',
-]);
-const JOURNAL_SUMMARY_CODES: ReadonlySet<string> = new Set([
-  'observed',
-  'proposed',
-  'executed',
-  'validated',
-  'review-required',
-  'no-safe-action',
-  // ADR 0026. Omitting this made every repaired run compare as
-  // `not-comparable`, silently excluding the runs with the most to compare.
-  'repair-attempt-reverted',
-]);
-const JOURNAL_ERROR_CODES: ReadonlySet<string> = new Set([
-  'invalid-observation',
-  'budget-exhausted',
-  'validation-failed',
-  'execution-failed',
-  'capability-gap',
-]);
 
 /* ------------------------------------------------------------------ axes -- */
 
@@ -492,72 +435,25 @@ function failure(code: DecodeFailureCode): DecodeOutcome {
   return { ok: false, code };
 }
 
-function integer(value: unknown, minimum: number, maximum: number): number | null {
-  return typeof value === 'number' &&
-    Number.isSafeInteger(value) &&
-    value >= minimum &&
-    value <= maximum
-    ? value
-    : null;
-}
-
-/**
- * Descriptor-validated open record for a metric bag, whose key set is not
- * known ahead of time. It mirrors `readExactDataRecord`'s discipline — no
- * accessors, no symbols, no foreign prototypes — and bounds the key count.
- */
-function readMetricRecord(value: unknown): readonly (readonly [string, unknown])[] | null {
-  try {
-    if (value === null || typeof value !== 'object' || Array.isArray(value)) return null;
-    const prototype = Object.getPrototypeOf(value);
-    if (
-      (prototype !== Object.prototype && prototype !== null) ||
-      Object.getOwnPropertySymbols(value).length !== 0
-    )
-      return null;
-    const names = Object.getOwnPropertyNames(value);
-    if (names.length === 0 || names.length > MAX_METRIC_RECORD_KEYS) return null;
-    const entries: (readonly [string, unknown])[] = [];
-    for (const name of names.slice().sort()) {
-      if (!METRIC_KEY.test(name)) return null;
-      const descriptor = Object.getOwnPropertyDescriptor(value, name);
-      if (
-        !descriptor ||
-        !descriptor.enumerable ||
-        !Object.prototype.hasOwnProperty.call(descriptor, 'value')
-      )
-        return null;
-      entries.push(Object.freeze([name, descriptor.value] as const));
-    }
-    return Object.freeze(entries);
-  } catch {
-    return null;
-  }
-}
-
 /**
  * Flattens one inspection's metric bag into key-sorted basis-point pairs,
  * joining a nested group with a dot (`luminance.p50`). Returns `'overflow'`
- * when the flattened key count exceeds
- * {@link MAX_AGENT_RUN_COMPARISON_METRIC_KEYS}, and `null` when any value is
- * not a basis-point integer at depth 0 or 1.
+ * when the flattened key count exceeds the comparison-specific presentation
+ * bound. The shared decoder has already validated the metric grammar.
  */
-function flattenMetrics(value: unknown): readonly DecodedMetric[] | 'overflow' | null {
-  const top = readMetricRecord(value);
-  if (!top) return null;
+function flattenMetrics(
+  value: Readonly<Record<string, unknown>>,
+): readonly DecodedMetric[] | 'overflow' {
   const flattened: DecodedMetric[] = [];
-  for (const [key, child] of top) {
-    const scalar = integer(child, 0, MAX_METRIC_BASIS_POINTS);
-    if (scalar !== null) {
-      flattened.push(Object.freeze({ key, bps: scalar }));
+  for (const key of Object.keys(value)) {
+    const child = value[key];
+    if (typeof child === 'number') {
+      flattened.push(Object.freeze({ key, bps: child }));
       continue;
     }
-    const nested = readMetricRecord(child);
-    if (!nested) return null;
-    for (const [childKey, leaf] of nested) {
-      const leafValue = integer(leaf, 0, MAX_METRIC_BASIS_POINTS);
-      if (leafValue === null) return null;
-      flattened.push(Object.freeze({ key: `${key}.${childKey}`, bps: leafValue }));
+    for (const childKey of Object.keys(child as Readonly<Record<string, unknown>>)) {
+      const leaf = (child as Readonly<Record<string, unknown>>)[childKey];
+      flattened.push(Object.freeze({ key: `${key}.${childKey}`, bps: leaf as number }));
     }
   }
   if (flattened.length > MAX_AGENT_RUN_COMPARISON_METRIC_KEYS) return 'overflow';
@@ -565,57 +461,18 @@ function flattenMetrics(value: unknown): readonly DecodedMetric[] | 'overflow' |
   return Object.freeze(flattened);
 }
 
-function decodeJournal(value: unknown): readonly DecodedJournalEntry[] | null {
-  const rows = readDenseDataArray(value, MAX_AGENT_JOURNAL_ENTRIES);
-  if (!rows) return null;
-  const decoded: DecodedJournalEntry[] = [];
-  for (const row of rows) {
-    const entry = readExactDataRecord(row, {
-      required: [
-        'turn',
-        'kind',
-        'tool',
-        'outcome',
-        'sideEffect',
-        'revisionBefore',
-        'revisionAfter',
-        'summaryCode',
-        'errorCode',
-      ],
-    });
-    if (!entry) return null;
-    const turn = integer(entry.turn, 1, MAX_AGENT_TURNS);
-    if (
-      turn === null ||
-      integer(entry.revisionBefore, 0, 2 ** 31 - 1) === null ||
-      integer(entry.revisionAfter, 0, 2 ** 31 - 1) === null ||
-      typeof entry.kind !== 'string' ||
-      !JOURNAL_KINDS.has(entry.kind) ||
-      typeof entry.tool !== 'string' ||
-      !JOURNAL_TOOLS.has(entry.tool) ||
-      typeof entry.outcome !== 'string' ||
-      !JOURNAL_OUTCOMES.has(entry.outcome) ||
-      typeof entry.sideEffect !== 'string' ||
-      !JOURNAL_SIDE_EFFECTS.has(entry.sideEffect) ||
-      typeof entry.summaryCode !== 'string' ||
-      !JOURNAL_SUMMARY_CODES.has(entry.summaryCode) ||
-      (entry.errorCode !== null &&
-        (typeof entry.errorCode !== 'string' || !JOURNAL_ERROR_CODES.has(entry.errorCode)))
-    )
-      return null;
-    decoded.push(
-      Object.freeze({
-        turn,
-        kind: entry.kind as AgentJournalKindV1,
-        tool: entry.tool,
-        outcome: entry.outcome as AgentJournalOutcomeV1,
-        sideEffect: entry.sideEffect as AgentSideEffectV1,
-        summaryCode: entry.summaryCode,
-        errorCode: entry.errorCode as string | null,
-      }),
-    );
-  }
-  return Object.freeze(decoded);
+function decodeJournal(
+  rows: PersistedReceiptViewV1['journal'],
+): readonly DecodedJournalEntry[] {
+  return Object.freeze(rows.map((entry) => Object.freeze({
+    turn: entry.turn,
+    kind: entry.kind,
+    tool: entry.tool,
+    outcome: entry.outcome,
+    sideEffect: entry.sideEffect,
+    summaryCode: entry.summaryCode,
+    errorCode: entry.errorCode,
+  })));
 }
 
 /**
@@ -624,27 +481,15 @@ function decodeJournal(value: unknown): readonly DecodedJournalEntry[] | null {
  * the run left behind. Layer, selection, and rect scopes are excluded because
  * they are not whole-image and carry no comparable framing.
  */
-function decodeWholeImageInspection(value: unknown): DecodedInspection | null | 'invalid' {
-  const rows = readDenseDataArray(value, MAX_RECEIPT_INSPECTIONS);
-  if (!rows) return 'invalid';
+function decodeWholeImageInspection(
+  rows: PersistedReceiptViewV1['inspections'],
+): DecodedInspection | null {
   let last: DecodedInspection | null = null;
-  for (const row of rows) {
-    const record = readExactDataRecord(row, {
-      required: ['documentRevision', 'scope', 'sampleCount', 'metrics'],
-    });
-    if (
-      !record ||
-      integer(record.documentRevision, 0, 2 ** 31 - 1) === null ||
-      typeof record.scope !== 'string'
-    )
-      return 'invalid';
-    const sampleCount = integer(record.sampleCount, 0, 2 ** 31 - 1);
-    if (sampleCount === null) return 'invalid';
+  for (const record of rows) {
     const metrics = flattenMetrics(record.metrics);
-    if (metrics === null) return 'invalid';
     if (record.scope !== WHOLE_IMAGE_INSPECTION_SCOPE) continue;
     last = Object.freeze({
-      sampleCount,
+      sampleCount: record.sampleCount,
       metrics: metrics === 'overflow' ? null : metrics,
     });
   }
@@ -679,59 +524,26 @@ function decodeRun(entry: AgentRunHistoryEntryV1): DecodeOutcome {
     if (decodedReceipt.kind === 'unsupported-version') return failure('receipt-version-mismatch');
     if (decodedReceipt.kind === 'malformed-v1') return failure('undecodable-entry');
     const receipt = decodedReceipt.receipt;
-    const terminal = readExactDataRecord(receipt.terminal, { required: ['stage', 'status'] });
-    const counts = readExactDataRecord(receipt.counts, {
-      required: [
-        'turns',
-        'provenMutations',
-        'mutationAuthorityConsumed',
-        'visualObservations',
-      ],
-      // ADR 0026 derived counts. Optional so pre-ADR receipts still decode;
-      // omitting them made every repaired run report `not-comparable`.
-      optional: ['attemptsReverted', 'mutationAuthorityRefunded'],
-    });
-    if (!terminal || !counts) return failure('undecodable-entry');
-    const turns = integer(counts.turns, 0, MAX_AGENT_TURNS);
-    const provenMutations = integer(counts.provenMutations, 0, MAX_AGENT_JOURNAL_ENTRIES);
-    const mutationAuthorityConsumed = integer(
-      counts.mutationAuthorityConsumed,
-      0,
-      MAX_AGENT_MUTATIONS,
-    );
-    const visualObservations = integer(
-      counts.visualObservations,
-      0,
-      MAX_AGENT_VISUAL_OBSERVATIONS,
-    );
     const telemetry = parseAgentRunTelemetrySummaryV1(record.telemetry);
     const journal = decodeJournal(receipt.journal);
     const inspection = decodeWholeImageInspection(receipt.inspections);
     if (
-      turns === null ||
-      provenMutations === null ||
-      mutationAuthorityConsumed === null ||
-      visualObservations === null ||
       !telemetry ||
-      !journal ||
-      inspection === 'invalid' ||
       typeof record.id !== 'string' ||
       !AGENT_RUN_ID_PATTERN.test(record.id) ||
-      typeof terminal.status !== 'string' ||
-      !AGENT_RUN_STATUS_CODE_PATTERN.test(terminal.status) ||
       // The row's mirrored status must agree with the receipt it mirrors.
-      record.terminalStatus !== terminal.status
+      record.terminalStatus !== receipt.terminal.status
     )
       return failure('undecodable-entry');
     return {
       ok: true,
       run: Object.freeze({
         id: record.id,
-        terminalStatus: terminal.status,
-        turns,
-        provenMutations,
-        mutationAuthorityConsumed,
-        visualObservations,
+        terminalStatus: receipt.terminal.status,
+        turns: receipt.counts.turns,
+        provenMutations: receipt.counts.provenMutations,
+        mutationAuthorityConsumed: receipt.counts.mutationAuthorityConsumed,
+        visualObservations: receipt.counts.visualObservations,
         elapsedMs: telemetry.elapsedMs,
         providerRequestCount: telemetry.provider.requestCount,
         providerTotalLatencyMs: telemetry.provider.totalLatencyMs,

@@ -36,22 +36,16 @@
  * never predict, and never suggest changing a safety setting — this module has
  * no authority of any kind.
  */
-import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/index';
+import { readExactDataRecord } from '@/lib/automation/core/index';
 import { AGENT_OUTCOME_VERDICTS } from '@/lib/automation/agent/review/agentOutcomeRecord';
 import type { AgentOutcomeVerdictV1 } from '@/lib/automation/agent/agentOutcomeAssertion';
 import {
   AGENT_RUN_ID_PATTERN,
   AGENT_RUN_STATUS_CODE_PATTERN,
-  AGENT_TOOL_NAMES,
-  MAX_AGENT_JOURNAL_ENTRIES,
-  MAX_AGENT_MUTATIONS,
   MAX_AGENT_TURNS,
-  MAX_AGENT_VISUAL_OBSERVATIONS,
-  type AgentJournalKindV1,
   type AgentJournalOutcomeV1,
-  type AgentSideEffectV1,
 } from '@/lib/automation/agent/agentRunProtocol';
-import { AGENT_RUN_RECEIPT_VERSION } from './agentRunReceipt';
+import { decodePersistedAgentRunReceiptV1 } from './persistedAgentRunReceipt';
 import {
   MAX_AGENT_RUN_HISTORY_ENTRIES,
   type AgentRunHistoryEntryV1,
@@ -180,47 +174,6 @@ export function agentRunTerminalTone(status: string): AgentRunTerminalToneV1 {
   return 'update';
 }
 
-/* -------------------------------------------------------------------------
- * Closed journal grammars
- * ---------------------------------------------------------------------- */
-
-const JOURNAL_KINDS = new Set<string>([
-  'observation',
-  'tool-call',
-  'proposal',
-  'execution',
-  'validation',
-] satisfies readonly AgentJournalKindV1[]);
-
-const JOURNAL_OUTCOMES = [
-  'ok',
-  'rejected',
-  'failed',
-  'skipped',
-] as const satisfies readonly AgentJournalOutcomeV1[];
-
-const JOURNAL_OUTCOME_SET = new Set<string>(JOURNAL_OUTCOMES);
-
-const JOURNAL_SIDE_EFFECTS = new Set<string>([
-  'none',
-  'visual-observation',
-  'mutation',
-  'local-region-review',
-] satisfies readonly AgentSideEffectV1[]);
-
-const JOURNAL_SUMMARY_CODES = new Set<string>([
-  'observed',
-  'proposed',
-  'executed',
-  'validated',
-  'review-required',
-  'no-safe-action',
-  // ADR 0026. Omitting this pushed every repaired run into `excludedEntries`,
-  // which the panel reports as "could not be read" — a false statement about a
-  // run that reads fine and is merely newer than this parser was.
-  'repair-attempt-reverted',
-]);
-
 /**
  * The journal's closed stop-reason grammar, with the local copy each code
  * renders as. Exhaustive by construction: a new protocol error code fails to
@@ -243,17 +196,7 @@ export const AGENT_RUN_STOP_REASON_LABELS: Readonly<
   'capability-gap': 'No supported capability for the step',
 });
 
-const STOP_REASON_CODES = Object.keys(
-  AGENT_RUN_STOP_REASON_LABELS,
-) as readonly AgentRunStopReasonCodeV1[];
-
-const STOP_REASON_SET = new Set<string>(STOP_REASON_CODES);
-
-/** Real capabilities only; `none` marks a toolless journal row, not a tool. */
-const TOOL_NAME_SET = new Set<string>(AGENT_TOOL_NAMES);
-
 const MAX_ENDED_AT_MS = 8.64e15;
-const MAX_REVISION = 2 ** 31 - 1;
 
 /* -------------------------------------------------------------------------
  * View model
@@ -470,56 +413,6 @@ function integer(value: unknown, minimum: number, maximum: number): number | nul
     : null;
 }
 
-function readJournal(value: unknown): readonly DecodedJournalRowV1[] | null {
-  const rows = readDenseDataArray(value, MAX_AGENT_JOURNAL_ENTRIES);
-  if (!rows) return null;
-  const decoded: DecodedJournalRowV1[] = [];
-  for (const row of rows) {
-    const record = readExactDataRecord(row, {
-      required: [
-        'turn',
-        'kind',
-        'tool',
-        'outcome',
-        'sideEffect',
-        'revisionBefore',
-        'revisionAfter',
-        'summaryCode',
-        'errorCode',
-      ],
-    });
-    if (!record) return null;
-    if (
-      integer(record.turn, 1, MAX_AGENT_TURNS) === null ||
-      integer(record.revisionBefore, 0, MAX_REVISION) === null ||
-      integer(record.revisionAfter, 0, MAX_REVISION) === null ||
-      typeof record.kind !== 'string' ||
-      !JOURNAL_KINDS.has(record.kind) ||
-      typeof record.tool !== 'string' ||
-      (record.tool !== 'none' && !TOOL_NAME_SET.has(record.tool)) ||
-      typeof record.outcome !== 'string' ||
-      !JOURNAL_OUTCOME_SET.has(record.outcome) ||
-      typeof record.sideEffect !== 'string' ||
-      !JOURNAL_SIDE_EFFECTS.has(record.sideEffect) ||
-      typeof record.summaryCode !== 'string' ||
-      !JOURNAL_SUMMARY_CODES.has(record.summaryCode) ||
-      (record.errorCode !== null &&
-        (typeof record.errorCode !== 'string' ||
-          !STOP_REASON_SET.has(record.errorCode)))
-    )
-      return null;
-    decoded.push(
-      Object.freeze({
-        tool: record.tool,
-        outcome: record.outcome as AgentJournalOutcomeV1,
-        sideEffect: record.sideEffect,
-        errorCode: record.errorCode as AgentRunStopReasonCodeV1 | null,
-      }),
-    );
-  }
-  return Object.freeze(decoded);
-}
-
 /**
  * Re-validates one stored entry against the receipt's own closed grammars.
  * The history store proves only that a row is bounded plain data carrying a
@@ -556,69 +449,21 @@ function readEntry(value: unknown): DecodedRunV1 | null {
     )
       return null;
 
-    const receipt = readExactDataRecord(entry.receipt, {
-      required: [
-        'version',
-        'model',
-        'profile',
-        'budget',
-        'counts',
-        'terminal',
-        'journal',
-        'inspections',
-      ],
-      // ADR 0024 amendment: the partition remainder is operator text Insights
-      // deliberately never reads (the `goalText` rule), but the exact-shape
-      // read MUST admit it or every partitioned run lands in the
-      // excluded-entries bucket and renders as "could not be read" — the same
-      // landmine family as the ADR 0026 counts below and this entry's own
-      // `rewind`/`outcome` fields. Pinned by unservedClausesReceiptParity.
-      optional: ['unservedClauses'],
-    });
-    if (!receipt || receipt.version !== AGENT_RUN_RECEIPT_VERSION) return null;
-
-    const budget = readExactDataRecord(receipt.budget, {
-      required: ['maxTurns', 'maxMutations', 'maxVisualObservations'],
-    });
-    const counts = readExactDataRecord(receipt.counts, {
-      required: [
-        'turns',
-        'provenMutations',
-        'mutationAuthorityConsumed',
-        'visualObservations',
-      ],
-      // ADR 0026 derived counts. Optional so pre-ADR receipts still decode;
-      // omitting them pushed every repaired run into `excludedEntries`, which
-      // the panel reports to the operator as "could not be read".
-      optional: ['attemptsReverted', 'mutationAuthorityRefunded'],
-    });
-    if (!budget || !counts) return null;
-    const maxTurns = integer(budget.maxTurns, 1, MAX_AGENT_TURNS);
-    const maxMutations = integer(budget.maxMutations, 0, MAX_AGENT_MUTATIONS);
-    const maxVisualObservations = integer(
-      budget.maxVisualObservations,
-      0,
-      MAX_AGENT_VISUAL_OBSERVATIONS,
+    const decodedReceipt = decodePersistedAgentRunReceiptV1(entry.receipt);
+    if (decodedReceipt.kind !== 'decoded') return null;
+    const receipt = decodedReceipt.receipt;
+    const maxTurns = receipt.budget.maxTurns;
+    const turns = receipt.counts.turns;
+    const provenMutations = receipt.counts.provenMutations;
+    const visualObservations = receipt.counts.visualObservations;
+    const journal: readonly DecodedJournalRowV1[] = Object.freeze(
+      receipt.journal.map((row) => Object.freeze({
+        tool: row.tool,
+        outcome: row.outcome,
+        sideEffect: row.sideEffect,
+        errorCode: row.errorCode as AgentRunStopReasonCodeV1 | null,
+      })),
     );
-    if (maxTurns === null || maxMutations === null || maxVisualObservations === null)
-      return null;
-    const turns = integer(counts.turns, 0, maxTurns);
-    const provenMutations = integer(counts.provenMutations, 0, maxMutations);
-    const visualObservations = integer(
-      counts.visualObservations,
-      0,
-      maxVisualObservations,
-    );
-    if (
-      turns === null ||
-      provenMutations === null ||
-      visualObservations === null ||
-      integer(counts.mutationAuthorityConsumed, 0, maxMutations) === null
-    )
-      return null;
-
-    const journal = readJournal(receipt.journal);
-    if (!journal) return null;
 
     const telemetry = parseAgentRunTelemetrySummaryV1(entry.telemetry);
     if (!telemetry) return null;

@@ -15,6 +15,10 @@ import {
   type AgentRunComparisonV1,
 } from './agentRunComparison';
 import type { AgentRunHistoryEntryV1 } from './agentRunHistoryStore';
+import {
+  currentSixReceiptCorpus,
+  legacyFourReceipt,
+} from './persistedAgentRunReceipt.testFixtures';
 
 type JournalRow = AgentRunHistoryEntryV1['receipt']['journal'][number];
 type InspectionRow = AgentRunHistoryEntryV1['receipt']['inspections'][number];
@@ -76,6 +80,27 @@ function journalForCounts(
   return rows;
 }
 
+function receiptStageForStatus(
+  status: string,
+): 'active' | 'paused' | 'stopped' | 'finished' {
+  if (status === 'provider-turn-requested') return 'active';
+  if (
+    status === 'pause-requested' ||
+    status === 'paused-after-bounded-action' ||
+    status === 'visual-check-required' ||
+    status === 'local-region-review-required'
+  )
+    return 'paused';
+  if (
+    status === 'run-cleared' ||
+    status === 'run-stopped' ||
+    status === 'stop-requested' ||
+    status === 'result-undone'
+  )
+    return 'stopped';
+  return 'finished';
+}
+
 /** A protocol-shaped stored entry. Every field is bounded, plain, local data. */
 function entry(overrides: EntryOverrides = {}): AgentRunHistoryEntryV1 {
   const terminalStatus = overrides.terminalStatus ?? 'agent-completed';
@@ -111,7 +136,7 @@ function entry(overrides: EntryOverrides = {}): AgentRunHistoryEntryV1 {
         mutationAuthorityConsumed,
         visualObservations: overrides.visualObservations ?? 1,
       },
-      terminal: { stage: 'finished', status: terminalStatus },
+      terminal: { stage: receiptStageForStatus(terminalStatus), status: terminalStatus },
       journal: suppliedJournal ?? journalForCounts(provenMutations, mutationAuthorityConsumed),
       inspections: overrides.inspections ?? [inspectionRow()],
     },
@@ -135,6 +160,22 @@ function entry(overrides: EntryOverrides = {}): AgentRunHistoryEntryV1 {
       visualObservations: { used: overrides.visualObservations ?? 1, cap: 5 },
     },
   } as unknown as AgentRunHistoryEntryV1;
+}
+
+function corpusEntry(
+  id: string,
+  receipt: unknown,
+): AgentRunHistoryEntryV1 {
+  const record = receipt as Readonly<Record<string, unknown>>;
+  const terminal = record.terminal as Readonly<Record<string, unknown>>;
+  return {
+    ...entry({
+      id,
+      terminalStatus:
+        typeof terminal.status === 'string' ? terminal.status : 'agent-completed',
+    }),
+    receipt: receipt as AgentRunHistoryEntryV1['receipt'],
+  };
 }
 
 function compared(
@@ -171,6 +212,20 @@ const EXPECTED_AXIS_ORDER: readonly AgentRunComparisonAxisId[] = [
 ];
 
 describe('agentRunComparison — shape and determinism', () => {
+  it('compares the shared builder-current and historical receipt corpus', () => {
+    const corpus = [
+      { name: 'historical legacy-four', receipt: legacyFourReceipt() },
+      ...currentSixReceiptCorpus(),
+    ];
+    for (const [index, fixture] of corpus.entries()) {
+      const result = compareAgentRuns(
+        corpusEntry(`run-left-${index.toString()}`, fixture.receipt),
+        corpusEntry(`run-right-${index.toString()}`, fixture.receipt),
+      );
+      expect(result.status, fixture.name).toBe('compared');
+    }
+  });
+
   it('emits every axis, in contract order, with local enum-driven copy', () => {
     const comparison = compared(entry({ id: 'run-left' }), entry({ id: 'run-right' }));
     expect(comparison.version).toBe(AGENT_RUN_COMPARISON_VERSION);
@@ -683,8 +738,14 @@ describe('agentRunComparison — whole-image inspection metrics', () => {
   it('compares exactly at the flattened metric-key cap and degrades one key past it', () => {
     const group = (count: number): Record<string, number> =>
       Object.fromEntries(Array.from({ length: count }, (_unused, index) => [`p${index}`, 100]));
-    const metricsAtCap = { a: group(8), b: group(8), c: group(8), d: group(8) };
-    const metricsOverCap = { ...metricsAtCap, e: group(1) };
+    const metricsAtCap = {
+      a: group(7),
+      b: group(7),
+      c: group(7),
+      d: group(7),
+      e: group(4),
+    };
+    const metricsOverCap = { ...metricsAtCap, e: group(5) };
 
     const atCap = compared(
       entry({ id: 'run-left', inspections: [inspectionRow({ metrics: metricsAtCap })] }),
