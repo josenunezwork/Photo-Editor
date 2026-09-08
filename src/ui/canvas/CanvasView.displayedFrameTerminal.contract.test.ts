@@ -89,4 +89,11 @@ describe('CanvasView displayed-frame terminal protocol', () => {
     expect(render.indexOf('if (!isCompositeChannelView(latest.channelView)) revokeAllDisplayedTransientFrames()')).toBeGreaterThanOrEqual(0);
     expect(source).toContain('if (!isCompositeChannelView(channelView)) revokeAllDisplayedTransientFrames();');
   });
+
+  it('keeps the browser-only frame probe behind Vite development mode', () => {
+    const probe = callbackBody('if (!import.meta.env.DEV) return undefined;', '\n\n  // ADR 0031');
+    expect(probe).toContain('if (!import.meta.env.DEV) return undefined;');
+    expect(probe).toContain('previewTransientDocument({');
+    expect(probe).toContain('awaitDisplayedTransientFrame(detail.ownerToken, detail.leaseToken)');
+  });
 });

@@ -5507,6 +5507,36 @@ export function CanvasView() {
     });
   }, [resolveAgentInspectionSampleModule]);
 
+  useEffect(() => {
+    if (!import.meta.env.DEV) return undefined;
+    const eventName = 'gimpshop:a180-displayed-frame-test';
+    const handler = (event: Event) => {
+      if (!(event instanceof CustomEvent)) return;
+      const detail = event.detail as {
+        kind?: string;
+        leaseToken?: string;
+        ownerToken?: string;
+        settle?: (value: DisplayedTransientFrameV1 | null | TransientDocumentPreviewActionResult) => void;
+      } | null;
+      if (!detail || typeof detail.settle !== 'function' || typeof detail.ownerToken !== 'string') return;
+      if (detail.kind === 'show') {
+        const source = useEditorStore.getState().document;
+        if (!source) { detail.settle({ code: 'stale' }); return; }
+        detail.settle(previewTransientDocument({
+          kind: 'show', ownerToken: detail.ownerToken, sourceDocument: source,
+          previewDocument: { ...source, layers: [...source.layers] }, affectedEffectNodeIds: [],
+          presentation: { announceCleared: '', announceShown: '', visualLabel: 'Test preview' },
+        }));
+        return;
+      }
+      if (detail.kind === 'await' && typeof detail.leaseToken === 'string') {
+        void awaitDisplayedTransientFrame(detail.ownerToken, detail.leaseToken).then(detail.settle);
+      }
+    };
+    window.addEventListener(eventName, handler);
+    return () => window.removeEventListener(eventName, handler);
+  }, [awaitDisplayedTransientFrame, previewTransientDocument]);
+
   // ADR 0031: the CIEDE2000 sampler is constructor-injected and dynamically
   // imported so the perceptual math stays out of this precached chunk — and
   // (IMP43-47 integration) the checkpoint-diff store and heatmap encoder ride
