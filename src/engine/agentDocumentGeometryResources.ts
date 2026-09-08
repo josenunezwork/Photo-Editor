@@ -1,4 +1,5 @@
 import type { Document } from '@/model/Document';
+import { isRecord } from '@/lib/guards';
 
 import {
   exactOwnDataRecord,
@@ -176,9 +177,32 @@ export function agentDocumentGeometryResourceBundlesEqual(
   } catch { return false; }
 }
 
-export function disposeAgentDocumentGeometryResourceBundle(bundle: AgentDocumentGeometryResourceBundle): void {
-  for (const entry of bundle.entries) {
-    entry.source?.data.fill(0);
-    entry.mask?.data.fill(0);
+function ownDataValue(input: unknown, key: string): unknown {
+  try {
+    if (!isRecord(input)) return undefined;
+    const descriptor = Object.getOwnPropertyDescriptor(input, key);
+    return descriptor && 'value' in descriptor ? descriptor.value : undefined;
+  } catch { return undefined; }
+}
+
+function zeroOwnedSnapshotData(snapshot: unknown): void {
+  const data = ownDataValue(snapshot, 'data');
+  try {
+    if (data instanceof Uint8Array || data instanceof Uint16Array || data instanceof Float32Array) data.fill(0);
+  } catch { /* A detached or hostile runtime buffer has no safely writable bytes. */ }
+}
+
+export function disposeAgentDocumentGeometryResourceBundle(bundle: unknown): void {
+  const entries = ownDataValue(bundle, 'entries');
+  let entryCount: number;
+  try {
+    if (!Array.isArray(entries)) return;
+    entryCount = entries.length;
+  } catch { return; }
+  for (let index = 0; index < entryCount; index += 1) {
+    let entry: unknown;
+    try { entry = entries[index]; } catch { continue; }
+    zeroOwnedSnapshotData(ownDataValue(entry, 'source'));
+    zeroOwnedSnapshotData(ownDataValue(entry, 'mask'));
   }
 }

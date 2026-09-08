@@ -235,6 +235,37 @@ describe('exact Agent whole-document geometry command', () => {
     expect(useEditorStore.getState().automationIsolationQuarantine).toBeNull();
   });
 
+  it('releases isolation and zeroizes reachable bytes when capture returns a malformed bundle', async () => {
+    const malformedSourceData = Uint8Array.of(7, 8, 9, 10);
+    const malformedBundles = [
+      { entries: undefined, byteLength: 0 },
+      { entries: [{ source: { data: malformedSourceData }, mask: null }], byteLength: malformedSourceData.byteLength },
+    ];
+    for (const malformed of malformedBundles) {
+      const document = fixture();
+      useEditorStore.getState().setDocument(document);
+      const history = useEditorStore.getState().history;
+      let writes = 0;
+      const fake = harness({
+        capture: () => malformed as unknown as AgentDocumentGeometryResourceBundle,
+        restoreChecked: () => { writes += 1; },
+      });
+      await expect(executeAgentDocumentGeometryCommand({ operation: 'flip-horizontal' }, {
+        expectedDocument: document,
+        expectedRevision: 7,
+        adapter: fake.adapter,
+        gate: gate(),
+      })).resolves.toEqual({ code: 'commit-failed' });
+      expect(writes).toBe(0);
+      expect(useEditorStore.getState().document).toBe(document);
+      expect(useEditorStore.getState().history).toBe(history);
+      expect(useEditorStore.getState().automationDocumentIsolationActive).toBe(false);
+      expect(useEditorStore.getState().automationIsolationQuarantine).toBeNull();
+      useEditorStore.getState().setDocument(null);
+    }
+    expect(malformedSourceData.every((value) => value === 0)).toBe(true);
+  });
+
   it('quarantines throws from every post-publication renderer probe', async () => {
     for (const probe of ['runtime', 'bridge', 'health', 'document'] as const) {
       const document = fixture(); useEditorStore.getState().setDocument(document);
