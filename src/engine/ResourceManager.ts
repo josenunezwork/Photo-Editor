@@ -376,18 +376,34 @@ export class ResourceManager {
       if (entry.mask && resource.mask) byteLength = addSnapshotByteLength(byteLength, textureSnapshotByteLength(this.gl, resource.mask, checkedLimit, 'Document geometry mask'), checkedLimit);
     }
 
-    const bundle = {
-      entries: plan.map((entry) => {
+    const entries: Array<{
+      layerId: string;
+      source: RawTextureSnapshot | null;
+      mask: RawTextureSnapshot | null;
+    }> = [];
+    try {
+      for (const entry of plan) {
         const resource = this.resources.get(entry.layerId)!;
-        return {
-          layerId: entry.layerId,
-          source: entry.source ? captureRawTextureSnapshot(this.gl, resource.texture, 'resource-color', checkedLimit) : null,
-          mask: entry.mask && resource.mask ? captureRawTextureSnapshot(this.gl, resource.mask, 'resource-mask', checkedLimit) : null,
-        };
-      }),
-      byteLength,
-    };
-    return normalizeAgentDocumentGeometryResourceBundle(plan, bundle, checkedLimit);
+        let source: RawTextureSnapshot | null = null;
+        let mask: RawTextureSnapshot | null = null;
+        try {
+          source = entry.source ? captureRawTextureSnapshot(this.gl, resource.texture, 'resource-color', checkedLimit) : null;
+          mask = entry.mask && resource.mask ? captureRawTextureSnapshot(this.gl, resource.mask, 'resource-mask', checkedLimit) : null;
+        } catch (error) {
+          source?.data.fill(0);
+          mask?.data.fill(0);
+          throw error;
+        }
+        entries.push({ layerId: entry.layerId, source, mask });
+      }
+      return normalizeAgentDocumentGeometryResourceBundle(plan, { entries, byteLength }, checkedLimit);
+    } catch (error) {
+      for (const entry of entries) {
+        entry.source?.data.fill(0);
+        entry.mask?.data.fill(0);
+      }
+      throw error;
+    }
   }
 
   /**
@@ -427,8 +443,12 @@ export class ResourceManager {
             source = this.createRestoredTexture(snapshot.source, this.formats.internalFormat, this.formats.type);
             restoreRawTextureSnapshot(this.gl, source, snapshot.source, 'resource-color', checkedLimit);
             const captured = captureRawTextureSnapshot(this.gl, source, 'resource-color', checkedLimit);
-            if (!rawTextureSnapshotsEqual(snapshot.source, captured)) {
-              throw new Error('Staged document geometry source readback did not match.');
+            try {
+              if (!rawTextureSnapshotsEqual(snapshot.source, captured)) {
+                throw new Error('Staged document geometry source readback did not match.');
+              }
+            } finally {
+              captured.data.fill(0);
             }
           }
           if (snapshot.mask) {
@@ -437,8 +457,12 @@ export class ResourceManager {
             mask = this.createRestoredTexture(snapshot.mask, this.gl.RGBA8, this.gl.UNSIGNED_BYTE);
             restoreRawTextureSnapshot(this.gl, mask, snapshot.mask, 'resource-mask', checkedLimit);
             const captured = captureRawTextureSnapshot(this.gl, mask, 'resource-mask', checkedLimit);
-            if (!rawTextureSnapshotsEqual(snapshot.mask, captured)) {
-              throw new Error('Staged document geometry mask readback did not match.');
+            try {
+              if (!rawTextureSnapshotsEqual(snapshot.mask, captured)) {
+                throw new Error('Staged document geometry mask readback did not match.');
+              }
+            } finally {
+              captured.data.fill(0);
             }
           }
           staged.push({ layerId: entry.layerId, source, mask });

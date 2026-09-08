@@ -16,6 +16,7 @@ interface FakeGlHarness {
   gl: WebGL2RenderingContext;
   createTexture: ReturnType<typeof vi.fn>;
   readPixels: ReturnType<typeof vi.fn>;
+  readbackBuffers: Array<Float32Array | Uint16Array | Uint8Array>;
 }
 
 function fakeGlHarness(): FakeGlHarness {
@@ -57,6 +58,7 @@ function fakeGlHarness(): FakeGlHarness {
   const texturePixels = new Map<WebGLTexture, Float32Array | Uint16Array | Uint8Array>();
   const framebufferTextures = new Map<WebGLFramebuffer, WebGLTexture>();
   const createTexture = vi.fn(() => ({ id: nextTextureId++ }) as unknown as WebGLTexture);
+  const readbackBuffers: Array<Float32Array | Uint16Array | Uint8Array> = [];
   const readPixels = vi.fn((
     _x: number,
     _y: number,
@@ -66,6 +68,7 @@ function fakeGlHarness(): FakeGlHarness {
     _type: number,
     destination: Float32Array | Uint16Array | Uint8Array,
   ) => {
+    readbackBuffers.push(destination);
     if (!boundFramebuffer) throw new Error('No framebuffer bound.');
     const attached = framebufferTextures.get(boundFramebuffer);
     if (!attached) throw new Error('No texture attached.');
@@ -145,7 +148,7 @@ function fakeGlHarness(): FakeGlHarness {
     }),
   } as unknown as WebGL2RenderingContext;
 
-  return { gl, createTexture, readPixels };
+  return { gl, createTexture, readPixels, readbackBuffers };
 }
 
 function floatFormats(gl: WebGL2RenderingContext): GLTextureFormats {
@@ -297,7 +300,11 @@ describe('ResourceManager raw recovery snapshots', () => {
     const before = manager.captureAgentDocumentGeometryResources(plan, 4096);
     const after = transformAgentDocumentGeometryResourceBundle(plan, before, 'rotate-90-clockwise', 4096);
     const afterPlan = plan.map((entry) => ({ ...entry, width: 2, height: 3 }));
+    const readbacksBeforeRestore = harness.readbackBuffers.length;
     manager.restoreAgentDocumentGeometryResourcesChecked(afterPlan, after, 4096);
+    const verificationBuffers = harness.readbackBuffers.slice(readbacksBeforeRestore);
+    expect(verificationBuffers).toHaveLength(3);
+    expect(verificationBuffers.every((data) => data.every((value) => value === 0))).toBe(true);
     expect(manager.captureAgentDocumentGeometryResources(afterPlan, 4096)).toEqual(after);
     expect(manager.getTexture('group')).not.toBeNull();
     expect(manager.getTexture('unplanned')).toBe(unplanned);
@@ -324,11 +331,42 @@ describe('ResourceManager raw recovery snapshots', () => {
       .mockImplementationOnce(normalRead)
       .mockImplementationOnce(normalRead)
       .mockImplementationOnce(normalRead)
-      .mockImplementationOnce((_x, _y, _w, _h, _format, _type, destination: Float32Array | Uint16Array | Uint8Array) => destination.fill(0));
+      .mockImplementationOnce((_x, _y, _w, _h, _format, _type, destination: Float32Array | Uint16Array | Uint8Array) => {
+        harness.readbackBuffers.push(destination);
+        destination.fill(99);
+      });
+    const readbacksBeforeRestore = harness.readbackBuffers.length;
     expect(() => manager.restoreAgentDocumentGeometryResourcesChecked(plan, desired, 4096)).toThrow(/readback did not match/);
+    const verificationBuffers = harness.readbackBuffers.slice(readbacksBeforeRestore);
+    expect(verificationBuffers).toHaveLength(4);
+    expect(verificationBuffers.every((data) => data.every((value) => value === 0))).toBe(true);
     expect(plan.map((entry) => manager.getTexture(entry.layerId))).toEqual(sourceIdentities);
     expect(plan.map((entry) => manager.getMask(entry.layerId))).toEqual(maskIdentities);
     expect(manager.captureAgentDocumentGeometryResources(plan, 4096)).toEqual(before);
+  });
+
+  it('zeroizes completed geometry captures when a later entry readback throws', () => {
+    const harness = fakeGlHarness();
+    const manager = new ResourceManager(harness.gl, floatFormats(harness.gl));
+    for (const id of ['first', 'second']) {
+      manager.createLayerTexture(id, 1, 1).uploadPixels(
+        new Float32Array(id === 'first' ? [1, 2, 3, 4] : [5, 6, 7, 8]),
+        harness.gl.RGBA,
+        harness.gl.FLOAT,
+      );
+    }
+    const plan = [
+      { layerId: 'first', source: true, mask: false, width: 1, height: 1 },
+      { layerId: 'second', source: true, mask: false, width: 1, height: 1 },
+    ] as const;
+    const normalRead = harness.readPixels.getMockImplementation()!;
+    harness.readPixels
+      .mockImplementationOnce(normalRead)
+      .mockImplementationOnce(() => { throw new Error('Injected later capture fault.'); });
+
+    expect(() => manager.captureAgentDocumentGeometryResources(plan, 1024)).toThrow(/later capture fault/);
+    expect(harness.readbackBuffers).toHaveLength(1);
+    expect(harness.readbackBuffers[0]!.every((value) => value === 0)).toBe(true);
   });
 
   it('rejects exhausted mask generations before staging or swapping geometry resources', () => {
