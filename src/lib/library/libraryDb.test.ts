@@ -12,7 +12,11 @@ import {
   MAX_PROJECT_DECISION_NOTE_CHARS,
   MAX_RECENT_ASSETS,
   appendProjectDocument,
+  adoptRemoteProjectIfCurrentV1,
+  beginProjectSyncConsentV1,
   claimTileDeletion,
+  clearProjectSyncConsentsV1,
+  commitProjectSyncMetaIfCurrentV1,
   clearRecentAssets,
   completeTileDeletion,
   deleteProjectWithTileIntegrity,
@@ -23,6 +27,7 @@ import {
   loadProject,
   loadProjectStrict,
   loadProjects,
+  loadProjectSyncAuthoritiesForAccountV1,
   loadRecentAsset,
   loadRecentAssets,
   loadTileMaintenanceRecords,
@@ -36,9 +41,11 @@ import {
   reserveTileProvisioning,
   recentAssetId,
   readProjectIncarnationV1,
+  readProjectSyncAuthorityV1,
   restoreProjectDocumentVersion,
   saveProject,
   saveRecentAsset,
+  installRemoteProjectLocalOnlyV1,
 } from './libraryDb';
 import { TILE_EXPLICIT_DELETE_GRACE_MS, TILE_PROVISIONING_GRACE_MS, TILE_REPAIR_ORPHAN_GRACE_MS } from './tileIntegrity';
 import type {
@@ -313,6 +320,161 @@ describe('libraryDb projects', () => {
     expect(noOp).toEqual({ status: 'no-op', project: { ...project, notes: 'Retouched' } });
     expect(await mutateProject('missing', (fresh) => fresh)).toEqual({ status: 'missing' });
     expect(await loadProject(project.id)).toEqual({ ...project, notes: 'Retouched' });
+  });
+
+  describe('Cloud backup consent sidecars', () => {
+    const accountA = '11111111-1111-4111-8111-111111111111';
+    const accountB = '22222222-2222-4222-8222-222222222222';
+
+    it('treats legacy enabled metadata without an exact sidecar as Local only', async () => {
+      const project = makeProject({ sync: {
+        enabled: true,
+        syncedAt: 1_000,
+        remoteRev: 4,
+        lastError: null,
+        replacedRemoteAt: null,
+      } });
+      await saveProject(project);
+
+      await expect(readProjectSyncAuthorityV1(accountA, project.id)).resolves.toEqual({
+        status: 'local-only',
+        project,
+        reason: 'missing-consent',
+      });
+    });
+
+    it('binds explicit consent to the matching account and incarnation with a fresh epoch', async () => {
+      const project = makeProject();
+      await saveProject(project);
+
+      const first = await beginProjectSyncConsentV1(accountA, project.id);
+      expect(first.status).toBe('changed');
+      const firstAuthority = first.status === 'changed' ? first.authority : null;
+      expect(firstAuthority?.enabled).toBe(true);
+      expect((await readProjectSyncAuthorityV1(accountA, project.id)).status).toBe('enabled');
+      expect(await readProjectSyncAuthorityV1(accountB, project.id)).toMatchObject({
+        status: 'local-only',
+        reason: 'account-mismatch',
+      });
+
+      const second = await beginProjectSyncConsentV1(accountA, project.id);
+      expect(second.status).toBe('changed');
+      expect(second.status === 'changed' ? second.authority?.consentEpoch : null)
+        .not.toBe(firstAuthority?.consentEpoch);
+    });
+
+    it('fails malformed and extra-key sidecars closed instead of normalizing them', async () => {
+      const project = makeProject();
+      await saveProject(project);
+      const incarnation = await readProjectIncarnationV1(project.id);
+      await putRaw('projects', {
+        id: ['project-sync-consent-v1', project.id],
+        version: 'project-sync-consent-v1',
+        projectIncarnation: incarnation,
+        boundUserId: accountA,
+        consentEpoch: '33333333-3333-4333-8333-333333333333',
+        enabled: true,
+        inferredFromLegacy: true,
+      });
+
+      await expect(readProjectSyncAuthorityV1(accountA, project.id)).resolves.toMatchObject({
+        status: 'local-only',
+        reason: 'malformed-consent',
+      });
+    });
+
+    it('refuses stale project and sync postimages and returns the fresh durable row', async () => {
+      const project = makeProject();
+      await saveProject(project);
+      await beginProjectSyncConsentV1(accountA, project.id);
+      const joined = await readProjectSyncAuthorityV1(accountA, project.id);
+      expect(joined.status).toBe('enabled');
+      if (joined.status !== 'enabled') return;
+
+      await mutateProject(project.id, (fresh) => ({ ...fresh, notes: 'Concurrent edit', updatedAt: fresh.updatedAt + 1 }));
+      const result = await commitProjectSyncMetaIfCurrentV1(joined.fence, {
+        enabled: true,
+        syncedAt: 9_000,
+        remoteRev: 9,
+        lastError: null,
+        replacedRemoteAt: null,
+      });
+
+      expect(result).toMatchObject({
+        status: 'conflict',
+        reason: 'project-changed',
+        project: { notes: 'Concurrent edit' },
+      });
+      expect(await loadProject(project.id)).toMatchObject({ notes: 'Concurrent edit' });
+    });
+
+    it('adopts only through the current fence and returns the committed postimage', async () => {
+      const project = makeProject();
+      await saveProject(project);
+      await beginProjectSyncConsentV1(accountA, project.id);
+      const joined = await readProjectSyncAuthorityV1(accountA, project.id);
+      expect(joined.status).toBe('enabled');
+      if (joined.status !== 'enabled') return;
+
+      const result = await adoptRemoteProjectIfCurrentV1(joined.fence, (fresh) => ({
+        ...fresh,
+        name: 'Remote name',
+        updatedAt: 3_000,
+      }));
+
+      expect(result).toMatchObject({ status: 'changed', project: { name: 'Remote name', updatedAt: 3_000 } });
+      expect(await loadProject(project.id)).toEqual(result.status === 'changed' ? result.project : null);
+    });
+
+    it('installs downloads Local only and never inherits deleted-project consent', async () => {
+      const original = makeProject();
+      await saveProject(original);
+      await beginProjectSyncConsentV1(accountA, original.id);
+      const oldIncarnation = await readProjectIncarnationV1(original.id);
+      await deleteProjectWithTileIntegrity(original.id);
+
+      const downloaded = makeProject({ name: 'Downloaded', sync: {
+        enabled: true,
+        syncedAt: 5_000,
+        remoteRev: 2,
+        lastError: null,
+        replacedRemoteAt: null,
+      } });
+      const install = await installRemoteProjectLocalOnlyV1(downloaded);
+      expect(install).toMatchObject({ status: 'changed', project: { name: 'Downloaded' }, authority: null });
+      expect(install.status === 'changed' ? install.project.sync : 'unexpected').toBeUndefined();
+      expect(await readProjectSyncAuthorityV1(accountA, original.id)).toMatchObject({
+        status: 'local-only',
+        reason: 'missing-consent',
+      });
+      expect(await readProjectIncarnationV1(original.id)).not.toBe(oldIncarnation);
+    });
+
+    it('clears account-bound and malformed sidecars without deleting project content', async () => {
+      const projectA = makeProject({ id: 'project-a', notes: 'Keep A' });
+      const projectB = makeProject({ id: 'project-b', notes: 'Keep B' });
+      await saveProject(projectA);
+      await saveProject(projectB);
+      await beginProjectSyncConsentV1(accountA, projectA.id);
+      await beginProjectSyncConsentV1(accountB, projectB.id);
+      await putRaw('projects', {
+        id: ['project-sync-consent-v1', 'orphan'],
+        version: 'project-sync-consent-v1',
+        enabled: true,
+      });
+
+      const result = await clearProjectSyncConsentsV1(accountA);
+
+      expect(result.complete).toBe(true);
+      expect(await readProjectSyncAuthorityV1(accountA, projectA.id)).toMatchObject({
+        status: 'local-only',
+        reason: 'missing-consent',
+      });
+      expect((await readProjectSyncAuthorityV1(accountB, projectB.id)).status).toBe('enabled');
+      expect((await loadProject(projectA.id))?.notes).toBe('Keep A');
+      expect((await loadProjectSyncAuthoritiesForAccountV1(accountB)).map((entry) => entry.status))
+        .toEqual(['local-only', 'enabled']);
+    });
   });
 
   it('rejects an invalid mutation postimage and leaves the durable row unchanged', async () => {

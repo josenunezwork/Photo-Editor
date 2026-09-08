@@ -1,4 +1,8 @@
-import { clearCreativeExampleDataV1, clearRecentAssets } from '@/lib/library/libraryDb';
+import {
+  clearCreativeExampleDataV1,
+  clearProjectSyncConsentsV1,
+  clearRecentAssets,
+} from '@/lib/library/libraryDb';
 import { clearProviderKeys } from '@/lib/library/providerKeyStore';
 
 // Exact GIMPshop-owned names only. Do not enumerate origin databases here:
@@ -82,17 +86,25 @@ export async function eraseLocalWorkspaceData(): Promise<LocalWorkspaceEraseResu
   } catch {
     storageCleared = false;
   }
-  const [deletedDatabases, recentAssetsCleared, providerKeysCleared, creativeExamplesCleared] = await Promise.all([
+  const [
+    deletedDatabases,
+    recentAssetsCleared,
+    providerKeysCleared,
+    creativeExamplesCleared,
+    projectSyncConsentsCleared,
+  ] = await Promise.all([
     Promise.all(PRIVATE_DATABASES.map(deleteDatabase)),
     clearRecentAssets(),
     clearProviderKeys(),
     clearCreativeExampleDataV1(),
+    clearProjectSyncConsentsV1().then((result) => result.complete, () => false),
   ]);
   return {
     complete: storageCleared
       && recentAssetsCleared
       && providerKeysCleared
       && creativeExamplesCleared
+      && projectSyncConsentsCleared
       && deletedDatabases.every(Boolean),
   };
 }

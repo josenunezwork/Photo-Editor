@@ -1,7 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { eraseLocalWorkspaceData } from '@/lib/hosted/localPrivacy';
-import { clearCreativeExampleDataV1, clearRecentAssets } from '@/lib/library/libraryDb';
+import {
+  clearCreativeExampleDataV1,
+  clearProjectSyncConsentsV1,
+  clearRecentAssets,
+} from '@/lib/library/libraryDb';
 import { clearProviderKeys } from '@/lib/library/providerKeyStore';
 
 // The recents side table lives inside `gimpshop-library`, which the erase must
@@ -10,6 +14,7 @@ import { clearProviderKeys } from '@/lib/library/providerKeyStore';
 vi.mock('@/lib/library/libraryDb', () => ({
   clearRecentAssets: vi.fn(async () => true),
   clearCreativeExampleDataV1: vi.fn(async () => true),
+  clearProjectSyncConsentsV1: vi.fn(async () => ({ complete: true, changedProjects: [] })),
 }));
 
 // The ADR 0046 BYO-key side table lives in that same kept database, and is
@@ -28,6 +33,8 @@ beforeEach(() => {
   clearProviderKeysMock.mockResolvedValue(true);
   vi.mocked(clearCreativeExampleDataV1).mockReset();
   vi.mocked(clearCreativeExampleDataV1).mockResolvedValue(true);
+  vi.mocked(clearProjectSyncConsentsV1).mockReset();
+  vi.mocked(clearProjectSyncConsentsV1).mockResolvedValue({ complete: true, changedProjects: [] });
 });
 
 function memoryStorage(entries: Record<string, string>): Storage {
@@ -47,6 +54,18 @@ afterEach(() => {
 });
 
 describe('hosted local privacy cleanup', () => {
+  it('removes Cloud backup consent while preserving Library project bytes', async () => {
+    vi.stubGlobal('window', { localStorage: memoryStorage({}), sessionStorage: memoryStorage({}) });
+    await eraseLocalWorkspaceData();
+    expect(vi.mocked(clearProjectSyncConsentsV1)).toHaveBeenCalledWith();
+  });
+
+  it('reports incomplete cleanup when Cloud backup consent cannot be cleared', async () => {
+    vi.mocked(clearProjectSyncConsentsV1).mockRejectedValue(new Error('blocked'));
+    vi.stubGlobal('window', { localStorage: memoryStorage({}), sessionStorage: memoryStorage({}) });
+    await expect(eraseLocalWorkspaceData()).resolves.toEqual({ complete: false });
+  });
+
   it('reports incomplete cleanup when creative companion bytes cannot be erased', async () => {
     vi.stubGlobal('window', { localStorage: memoryStorage({}), sessionStorage: memoryStorage({}) });
     vi.mocked(clearCreativeExampleDataV1).mockResolvedValue(false);

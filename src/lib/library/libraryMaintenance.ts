@@ -20,6 +20,7 @@ interface MaintenancePort {
   projectIncarnation(rows: MaintenanceRows, id: string): string | null;
   readProjectIncarnation(id: string): Promise<string | null>;
   projectIncarnationKey(id: string): IDBValidKey;
+  projectSyncConsentKey(id: string): IDBValidKey;
   seriesCleanupKey(operationId: string): IDBValidKey;
   jsonBytes(value: unknown): number;
   journalDroppedTiles(store: IDBObjectStore, rows: MaintenanceRows, dropped: ReadonlySet<string>, referencedAfter: ReadonlySet<string>, reason: TileMaintenanceReason, now: number): void;
@@ -172,6 +173,7 @@ export function createLibraryMaintenance(port: MaintenancePort) {
       throw new Error('Retry pending local series cleanup before deleting another project.');
     }
     store.delete(port.projectIncarnationKey(id));
+    store.delete(port.projectSyncConsentKey(id));
     store.put({ id: port.seriesCleanupKey(capture.operationId), capture });
   }
 
@@ -232,9 +234,14 @@ export function createLibraryMaintenance(port: MaintenancePort) {
   }
 
   /** Deletes metadata, journals dropped heads/versions, then eagerly drains their physical tiles. */
-  async function deleteProjectWithTileIntegrity(id: string, now = Date.now()): Promise<LibraryProject | null> {
+  async function deleteProjectWithTileIntegrity(
+    id: string,
+    now = Date.now(),
+    expectedIncarnation?: string,
+  ): Promise<LibraryProject | null> {
     const incarnation = await port.readProjectIncarnation(id);
     if (incarnation === null) return null;
+    if (expectedIncarnation !== undefined && incarnation !== expectedIncarnation) return null;
     const { automationJobsDatabase } = await import('@/lib/automation/project/jobs/database');
     const capture = await automationJobsDatabase.captureSeriesDraftCleanupV1(id, incarnation);
     // A deferred capture wrote no fence and stamped no row, so there is nothing
