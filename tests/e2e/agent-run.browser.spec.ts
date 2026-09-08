@@ -1836,6 +1836,29 @@ async function installGeometryRestoreFault(
   }, mode);
 }
 
+async function installGeometryStorageObserver(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    const { Compositor } = await import('/src/engine/Compositor.ts');
+    const original = Compositor.prototype.captureAgentDocumentGeometryResources;
+    const observed: Array<{ source: string | null; mask: string | null }> = [];
+    (window as unknown as { __agentGeometryStorage?: typeof observed }).__agentGeometryStorage = observed;
+    Compositor.prototype.captureAgentDocumentGeometryResources = function (plan, maxBytes) {
+      const captured = original.call(this, plan, maxBytes);
+      observed.push(...captured.entries.map((entry) => ({
+        source: entry.source?.storage ?? null,
+        mask: entry.mask?.storage ?? null,
+      })));
+      return captured;
+    };
+  });
+}
+
+async function geometryStorageObservation(page: Page) {
+  return page.evaluate(() => (
+    (window as unknown as { __agentGeometryStorage?: Array<{ source: string | null; mask: string | null }> }).__agentGeometryStorage ?? []
+  ));
+}
+
 async function geometryIsolationState(page: Page) {
   return page.evaluate(async () => {
     const editor = await import('/src/state/editorStore.ts');
@@ -1873,6 +1896,7 @@ for (const geometryOperation of ['flip-horizontal', 'flip-vertical', 'rotate-90-
     const workspace = await prepareGeometryProposal(page, geometryOperation);
     const before = await geometryResourceState(page);
     expect(before.masks.map((entry) => entry.type)).toEqual(['raster', 'group', 'adjustment']);
+    await installGeometryStorageObserver(page);
     await approvePendingAgentProposal(page, workspace);
     await expect(workspace.getByRole('heading', { name: 'Applied — Review Result' })).toBeVisible();
 
@@ -1891,6 +1915,13 @@ for (const geometryOperation of ['flip-horizontal', 'flip-vertical', 'rotate-90-
       entry.height,
       geometryOperation,
     )));
+    const storage = await geometryStorageObservation(page);
+    const sourceStorage = storage.filter((entry) => entry.source !== null);
+    const maskStorage = storage.filter((entry) => entry.mask !== null);
+    expect(sourceStorage.length).toBeGreaterThan(0);
+    expect(maskStorage.length).toBeGreaterThan(0);
+    expect(sourceStorage.every((entry) => entry.source === 'rgba16f-float32')).toBe(true);
+    expect(maskStorage.every((entry) => entry.mask === 'rgba8')).toBe(true);
     if (geometryOperation.startsWith('rotate')) {
       expect([after.documentWidth, after.documentHeight]).toEqual([before.documentHeight, before.documentWidth]);
       expect([after.sourceWidth, after.sourceHeight]).toEqual([before.sourceHeight, before.sourceWidth]);
