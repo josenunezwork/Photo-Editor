@@ -150,10 +150,16 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
   });
 
   it('keeps the first-use geometry adapter with its Agent-family dependencies', () => {
-    expect(manualChunkForPinnedSource('/project/src/ui/canvas/agent/agentDocumentGeometryExecution.ts'))
-      .toBe('agent-run');
+    for (const path of [
+      'src/ui/canvas/agent/agentDocumentGeometryExecution.ts',
+      'src/engine/agentDocumentGeometryResourceCodec.ts',
+      'src/engine/agentDocumentGeometryResources.ts',
+    ]) {
+      expect(manualChunkForPinnedSource(`/project/${path}`)).toBe('agent-run');
+    }
     expect(manualChunkForPinnedSource('/project/src/ui/canvas/agent/agentDocumentGeometryExecutionExtra.ts'))
       .toBeUndefined();
+    expect(manualChunkForPinnedSource('/project/src/engine/agentResourceSnapshot.ts')).toBeUndefined();
   });
 
   it('routes only the exact Supabase Iceberg dependency directory to hosted-vendor', () => {
