@@ -60,13 +60,40 @@ function inspectionRow(overrides: Partial<InspectionRow> = {}): InspectionRow {
   } as InspectionRow;
 }
 
+function journalForCounts(
+  provenMutations: number,
+  mutationAuthorityConsumed: number,
+): readonly JournalRow[] {
+  const rows: JournalRow[] = [];
+  for (let index = 0; index < provenMutations; index += 1) {
+    const revisionBefore = 3 + index;
+    rows.push(journalRow({ turn: index + 1, revisionBefore, revisionAfter: revisionBefore + 1 }));
+  }
+  for (let index = provenMutations; index < mutationAuthorityConsumed; index += 1) {
+    const revision = 3 + provenMutations;
+    rows.push(journalRow({ turn: index + 1, outcome: 'failed', revisionBefore: revision, revisionAfter: revision }));
+  }
+  return rows;
+}
+
 /** A protocol-shaped stored entry. Every field is bounded, plain, local data. */
 function entry(overrides: EntryOverrides = {}): AgentRunHistoryEntryV1 {
   const terminalStatus = overrides.terminalStatus ?? 'agent-completed';
   const requestCount = overrides.requestCount ?? 3;
   const maxLatencyMs = requestCount === 0 ? 0 : (overrides.maxLatencyMs ?? 1_200);
-  const provenMutations = overrides.provenMutations ?? 2;
-  const mutationAuthorityConsumed = overrides.mutationAuthorityConsumed ?? 2;
+  const suppliedJournal = overrides.journal;
+  const successfulMutations = suppliedJournal?.filter(
+    (row) => row.outcome === 'ok' && row.sideEffect === 'mutation',
+  ).length;
+  const mutationRows = suppliedJournal?.filter(
+    (row) => row.sideEffect === 'mutation',
+  ).length;
+  const highestTurn = suppliedJournal?.reduce(
+    (highest, row) => Math.max(highest, row.turn),
+    0,
+  );
+  const provenMutations = overrides.provenMutations ?? successfulMutations ?? 2;
+  const mutationAuthorityConsumed = overrides.mutationAuthorityConsumed ?? mutationRows ?? 2;
   return {
     schemaVersion: 1,
     id: overrides.id ?? 'run-left',
@@ -79,13 +106,13 @@ function entry(overrides: EntryOverrides = {}): AgentRunHistoryEntryV1 {
       profile: 'agentic-reasoning-v1',
       budget: { maxTurns: 8, maxMutations: 4, maxVisualObservations: 5 },
       counts: {
-        turns: overrides.turns ?? 4,
+        turns: overrides.turns ?? highestTurn ?? 4,
         provenMutations,
         mutationAuthorityConsumed,
         visualObservations: overrides.visualObservations ?? 1,
       },
       terminal: { stage: 'finished', status: terminalStatus },
-      journal: overrides.journal ?? [journalRow()],
+      journal: suppliedJournal ?? journalForCounts(provenMutations, mutationAuthorityConsumed),
       inspections: overrides.inspections ?? [inspectionRow()],
     },
     telemetry: {
@@ -98,7 +125,7 @@ function entry(overrides: EntryOverrides = {}): AgentRunHistoryEntryV1 {
         lastLatencyMs: requestCount === 0 ? null : maxLatencyMs,
         recentLatenciesMs: requestCount === 0 ? [] : [maxLatencyMs],
       },
-      turns: { used: overrides.turns ?? 4, cap: 8 },
+      turns: { used: overrides.turns ?? highestTurn ?? 4, cap: 8 },
       // Telemetry's own invariant: proven mutations never exceed the authority used.
       mutationAuthority: {
         used: Math.max(provenMutations, mutationAuthorityConsumed),
@@ -406,14 +433,14 @@ describe('agentRunComparison — journal alignment', () => {
       entry({
         id: 'run-left',
         journal: [
-          journalRow({ turn: 1, tool: 'gimpshop.get_status', sideEffect: 'none', kind: 'execution' }),
+          journalRow({ turn: 1, tool: 'gimpshop.get_status', sideEffect: 'none', kind: 'execution', revisionAfter: 3 }),
           journalRow({ turn: 2, outcome: 'ok', errorCode: null }),
         ],
       }),
       entry({
         id: 'run-right',
         journal: [
-          journalRow({ turn: 1, tool: 'gimpshop.get_status', sideEffect: 'none', kind: 'execution' }),
+          journalRow({ turn: 1, tool: 'gimpshop.get_status', sideEffect: 'none', kind: 'execution', revisionAfter: 3 }),
           journalRow({ turn: 2, outcome: 'failed', errorCode: 'execution-failed' }),
         ],
       }),
@@ -439,14 +466,14 @@ describe('agentRunComparison — journal alignment', () => {
         id: 'run-left',
         journal: [
           journalRow({ turn: 1, tool: 'gimpshop.add_adjustment' }),
-          journalRow({ turn: 2, tool: 'gimpshop.set_layer_properties' }),
+          journalRow({ turn: 2, tool: 'gimpshop.set_layer_properties', revisionBefore: 4, revisionAfter: 5 }),
         ],
       }),
       entry({
         id: 'run-right',
         journal: [
           journalRow({ turn: 2, tool: 'gimpshop.set_layer_properties' }),
-          journalRow({ turn: 3, tool: 'gimpshop.transform_layer' }),
+          journalRow({ turn: 3, tool: 'gimpshop.transform_layer', revisionBefore: 4, revisionAfter: 5 }),
         ],
       }),
     );
@@ -473,7 +500,7 @@ describe('agentRunComparison — journal alignment', () => {
       entry({ id: 'run-left', journal: [journalRow({ sideEffect: 'mutation' })] }),
       entry({
         id: 'run-right',
-        journal: [journalRow({ sideEffect: 'none', kind: 'observation', tool: 'gimpshop.set_layer_properties' })],
+        journal: [journalRow({ sideEffect: 'none', kind: 'observation', tool: 'none', summaryCode: 'observed', revisionAfter: 3 })],
       }),
     );
     if (comparison.journal.status !== 'aligned') throw new Error('expected an aligned journal');
@@ -494,7 +521,7 @@ describe('agentRunComparison — journal alignment', () => {
   });
 
   it('degrades to not-comparable exactly one cell past the alignment cap', () => {
-    const journal = [journalRow({ turn: 1 }), journalRow({ turn: 2 })];
+    const journal = [journalRow({ turn: 1 }), journalRow({ turn: 2, revisionBefore: 4, revisionAfter: 5 })];
     const left = entry({ id: 'run-left', journal });
     const right = entry({ id: 'run-right', journal });
     // Two 2-entry journals need (2 + 1) × (2 + 1) = 9 cells.
@@ -523,7 +550,7 @@ describe('agentRunComparison — journal alignment', () => {
   });
 
   it('ignores an out-of-range alignment cap and falls back to the default bound', () => {
-    const journal = [journalRow({ turn: 1 }), journalRow({ turn: 2 })];
+    const journal = [journalRow({ turn: 1 }), journalRow({ turn: 2, revisionBefore: 4, revisionAfter: 5 })];
     const left = entry({ id: 'run-left', journal });
     const right = entry({ id: 'run-right', journal });
     for (const maxAlignmentCells of [-1, 1.5, Number.NaN]) {
@@ -534,7 +561,14 @@ describe('agentRunComparison — journal alignment', () => {
 
   it('aligns the protocol-worst-case journal pair inside the default bound', () => {
     const journal = Array.from({ length: 24 }, (_unused, index) =>
-      journalRow({ turn: (index % 8) + 1 }),
+      journalRow({
+        turn: Math.floor(index / 3) + 1,
+        kind: 'execution',
+        tool: 'gimpshop.get_status',
+        sideEffect: 'none',
+        revisionBefore: 3,
+        revisionAfter: 3,
+      }),
     );
     expect((journal.length + 1) ** 2).toBeLessThanOrEqual(
       MAX_AGENT_RUN_COMPARISON_ALIGNMENT_CELLS,
