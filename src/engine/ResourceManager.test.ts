@@ -10,6 +10,7 @@ import { Compositor } from './Compositor';
 import type { GLTextureFormats } from './gl/context';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
+import { transformAgentDocumentGeometryResourceBundle, type AgentDocumentGeometryResourcePlanEntry } from './agentDocumentGeometryResources';
 
 interface FakeGlHarness {
   gl: WebGL2RenderingContext;
@@ -278,6 +279,56 @@ describe('ResourceManager raw recovery snapshots', () => {
     // Prove the rollback has a meaningful baseline rather than a deleted entry.
     target.restoreLayerResourceSnapshotChecked(priorSnapshot, 1024);
     expect(target.captureLayerResourceSnapshot('layer', 1024)).toEqual(priorSnapshot);
+  });
+
+  it('stages a geometry subset atomically, includes mask-only entries, and preserves unplanned identities', () => {
+    const harness = fakeGlHarness();
+    const manager = new ResourceManager(harness.gl, floatFormats(harness.gl));
+    const raster = manager.createLayerTexture('raster', 3, 2);
+    raster.uploadPixels(Float32Array.from({ length: 24 }, (_, index) => index + 1), harness.gl.RGBA, harness.gl.FLOAT);
+    manager.uploadMaskData('raster', 3, 2, new Float32Array([0, .2, .4, .6, .8, 1]));
+    manager.createLayerTexture('group', 3, 2);
+    manager.uploadMaskData('group', 3, 2, new Float32Array([1, .8, .6, .4, .2, 0]));
+    const unplanned = manager.createLayerTexture('unplanned', 1, 1);
+    const plan: readonly AgentDocumentGeometryResourcePlanEntry[] = [
+      { layerId: 'raster', source: true, mask: true, width: 3, height: 2 },
+      { layerId: 'group', source: false, mask: true, width: 3, height: 2 },
+    ];
+    const before = manager.captureAgentDocumentGeometryResources(plan, 4096);
+    const after = transformAgentDocumentGeometryResourceBundle(plan, before, 'rotate-90-clockwise', 4096);
+    const afterPlan = plan.map((entry) => ({ ...entry, width: 2, height: 3 }));
+    manager.restoreAgentDocumentGeometryResourcesChecked(afterPlan, after, 4096);
+    expect(manager.captureAgentDocumentGeometryResources(afterPlan, 4096)).toEqual(after);
+    expect(manager.getTexture('group')).not.toBeNull();
+    expect(manager.getTexture('unplanned')).toBe(unplanned);
+  });
+
+  it('leaves every live geometry component untouched when entry-N staged readback fails', () => {
+    const harness = fakeGlHarness();
+    const manager = new ResourceManager(harness.gl, floatFormats(harness.gl));
+    for (const id of ['first', 'second']) {
+      const texture = manager.createLayerTexture(id, 2, 1);
+      texture.uploadPixels(new Float32Array(id === 'first' ? [1, 2, 3, 4, 5, 6, 7, 8] : [9, 10, 11, 12, 13, 14, 15, 16]), harness.gl.RGBA, harness.gl.FLOAT);
+      manager.uploadMaskData(id, 2, 1, new Float32Array([0, 1]));
+    }
+    const plan: readonly AgentDocumentGeometryResourcePlanEntry[] = [
+      { layerId: 'first', source: true, mask: true, width: 2, height: 1 },
+      { layerId: 'second', source: true, mask: true, width: 2, height: 1 },
+    ];
+    const before = manager.captureAgentDocumentGeometryResources(plan, 4096);
+    const sourceIdentities = plan.map((entry) => manager.getTexture(entry.layerId));
+    const maskIdentities = plan.map((entry) => manager.getMask(entry.layerId));
+    const desired = transformAgentDocumentGeometryResourceBundle(plan, before, 'flip-horizontal', 4096);
+    const normalRead = harness.readPixels.getMockImplementation()!;
+    harness.readPixels
+      .mockImplementationOnce(normalRead)
+      .mockImplementationOnce(normalRead)
+      .mockImplementationOnce(normalRead)
+      .mockImplementationOnce((_x, _y, _w, _h, _format, _type, destination: Float32Array | Uint16Array | Uint8Array) => destination.fill(0));
+    expect(() => manager.restoreAgentDocumentGeometryResourcesChecked(plan, desired, 4096)).toThrow(/readback did not match/);
+    expect(plan.map((entry) => manager.getTexture(entry.layerId))).toEqual(sourceIdentities);
+    expect(plan.map((entry) => manager.getMask(entry.layerId))).toEqual(maskIdentities);
+    expect(manager.captureAgentDocumentGeometryResources(plan, 4096)).toEqual(before);
   });
 
   it('round-trips the complete resource map, masks, backups, and selection exactly', () => {

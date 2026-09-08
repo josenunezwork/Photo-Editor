@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
@@ -585,6 +585,26 @@ describe('agent local tool execution', () => {
       }),
     );
     expect(noHistoryResult).toEqual({ kind: 'attention-required', code: 'partial-revision-change', revisionBefore: 4, revisionAfter: 5 });
+  });
+
+  it('routes every document geometry operation only through the closed Canvas action', async () => {
+    for (const operation of ['flip-horizontal', 'flip-vertical', 'rotate-90-cw', 'rotate-90-ccw'] as const) {
+      const document = fixture(); useEditorStore.getState().setDocument(document);
+      const executeAgentDocumentGeometry = vi.fn(async (_request: unknown) => ({ code: 'capability-unavailable' as const }));
+      const routed = await executeAgentLocalToolV1(input(document, {
+        tool: 'gimpshop.resize_canvas', args: { operation },
+        actions: { executeAgentDocumentGeometry } as unknown as ExecuteAgentLocalToolInputV1['actions'],
+      }));
+      expect(executeAgentDocumentGeometry).toHaveBeenCalledOnce();
+      expect(executeAgentDocumentGeometry.mock.calls[0]?.[0]).toEqual({ operation });
+      expect(routed).toMatchObject({ kind: 'failed', code: 'local-executor-failed' });
+      expect(useEditorStore.getState().document).toBe(document);
+      expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    }
+    const document = fixture(); useEditorStore.getState().setDocument(document);
+    await expect(executeAgentLocalToolV1(input(document, {
+      tool: 'gimpshop.resize_canvas', args: { operation: 'flip-horizontal' }, actions: null,
+    }))).resolves.toEqual({ kind: 'rejected', code: 'resize-capability-unavailable', revision: 4 });
   });
 
   it('settles a queued dispatcher mutation as cancelled before the shared lock releases', async () => {

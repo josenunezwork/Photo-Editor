@@ -16,7 +16,6 @@ import { parseAgentRasterTransformV1 } from '@/lib/automation/agent/agentRasterT
 import {
   executeAgentAddTextLayerV1,
   executeAgentApplyPortableLookV1,
-  executeAgentDocumentGeometryV1,
   executeAgentResizeCanvasV1,
 } from '@/lib/automation/agent/recipe/agentRecipeActionExecution';
 import { executeAgentManageSelectionV1 } from '@/lib/automation/agent/selection/agentSelectionExecution';
@@ -565,10 +564,12 @@ export async function executeAgentLocalToolV1(
     } else if (input.tool === 'gimpshop.resize_canvas') {
       const geometry = typeof input.args === 'object' && input.args !== null && 'operation' in input.args;
       const capability = input.actions?.assessAgentCanvasCapability;
+      const geometryAction = input.actions?.executeAgentDocumentGeometry;
+      if (geometry && !geometryAction) return rejected(input, 'resize-capability-unavailable');
       if (!geometry && !capability) return rejected(input, 'resize-capability-unavailable');
-      const outcome = await (geometry ? executeAgentDocumentGeometryV1(
-        { documentId: input.observedDocument.id, revision: revisionBefore }, input.args,
-        { assertActive: assertObservedActive, expectedDocument: input.observedDocument, signal: input.signal, onExactPublication },
+      const outcome = await (geometry ? geometryAction!(input.args as import('@/lib/automation/agent/recipe/agentRecipeActions').AgentDocumentGeometryV1,
+        { assertActive: assertObservedActive, expectedDocument: input.observedDocument, expectedRevision: revisionBefore, signal: input.signal,
+          onCheckedDocumentSuccessor: input.onCheckedDocumentSuccessor },
       ) : executeAgentResizeCanvasV1(
         { documentId: input.observedDocument.id, revision: revisionBefore },
         input.args,
@@ -585,7 +586,7 @@ export async function executeAgentLocalToolV1(
           outcome.code !== 'committed-renderer-unavailable') ||
         !receiptProvesCommit(outcome.receipt, input)
       )
-        return classifyFailure(input, outcome.code);
+        return classifyFailure(input, outcome.code === 'recovery-required' ? 'rollback-integrity-failed' : outcome.code);
       rendererAvailable = outcome.code === 'committed';
       committed = true;
     } else if (

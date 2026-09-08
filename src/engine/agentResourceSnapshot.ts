@@ -194,6 +194,15 @@ function validatedRawSnapshot(snapshot: unknown, label: string, maxBytes: number
   };
 }
 
+/** Strict descriptor-safe normalization shared by compound Agent resource bundles. */
+export function normalizeAgentRawTextureSnapshot(
+  snapshot: RawTextureSnapshot,
+  label: string,
+  maxBytes: number,
+): RawTextureSnapshot {
+  return validatedRawSnapshot(snapshot, label, maxBytes);
+}
+
 function cloneRawMetadata(
   snapshot: RawTextureSnapshot,
   width: number,

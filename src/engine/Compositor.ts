@@ -69,6 +69,7 @@ export interface DocumentResourceResidencyWitnessV1 {
   readonly __documentResourceResidencyWitnessV1?: never;
 }
 import { captureRawTextureSnapshot, MAX_RAW_TEXTURE_SNAPSHOT_BYTES } from './gl/rawTextureSnapshot';
+import type { AgentDocumentGeometryResourceBundle, AgentDocumentGeometryResourcePlanEntry } from './agentDocumentGeometryResources';
 import { type RawTextureTileSnapshot } from './gl/rawTextureTileSnapshot';
 import { getTexImageSourceSize, Texture } from './gl/texture';
 import { OpExecutor, type SelectionClip } from './ops/executor';
@@ -1424,6 +1425,26 @@ export class Compositor {
   restoreLayerResourceSnapshotChecked(snapshot: LayerResourceSnapshot, maxBytes: number): void {
     const layerId = this.resources.restoreLayerResourceSnapshotChecked(snapshot, maxBytes);
     this.bumpLayerSourceRevision(layerId);
+  }
+
+  captureAgentDocumentGeometryResources(
+    plan: readonly AgentDocumentGeometryResourcePlanEntry[],
+    maxBytes: number,
+  ): AgentDocumentGeometryResourceBundle {
+    return this.resources.captureAgentDocumentGeometryResources(plan, maxBytes);
+  }
+
+  restoreAgentDocumentGeometryResourcesChecked(
+    plan: readonly AgentDocumentGeometryResourcePlanEntry[],
+    bundle: AgentDocumentGeometryResourceBundle,
+    maxBytes: number,
+  ): void {
+    const layerIds = this.resources.restoreAgentDocumentGeometryResourcesChecked(plan, bundle, maxBytes);
+    for (const layerId of layerIds) {
+      this.sourceRevisions.set(layerId, (this.sourceRevisions.get(layerId) ?? 0) + 1);
+      this.ops.invalidateLayer(layerId);
+    }
+    this.invalidate();
   }
 
   /**

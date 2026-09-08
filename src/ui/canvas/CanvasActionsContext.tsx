@@ -54,6 +54,8 @@ import type {
 import type { StudioDigest } from '@/lib/automation/studio/contracts';
 import type { CreativeStudioCanvasPublicationResultV1 } from './creativeStudio/creativeStudioCanvasPublication';
 import type { AgentRasterTransformV1 } from '@/lib/automation/agent/agentRasterTransform';
+import type { AgentDocumentGeometryV1 } from '@/lib/automation/agent/recipe/agentRecipeActions';
+import type { AgentDocumentGeometryExecutionResult } from '@/lib/automation/agent/execution/agentExactDocumentGeometryCommand';
 import type { AgentLayerBindingV1 } from '@/lib/automation/agent/agentDocumentGraph';
 import type { ExactAgentResourceCommandResult } from '@/lib/automation/agent/execution/agentExactResourceCommand';
 import type { AgentImageInspectionV1 } from '@/lib/automation/agent/agentImageInspection';
@@ -356,6 +358,16 @@ export interface CanvasActions extends AutomationCanvasActions {
       onCheckedDocumentSuccessor?: (successor: Document) => void;
     }>,
   ) => Promise<ExactAgentResourceCommandResult>;
+  executeAgentDocumentGeometry: (
+    request: AgentDocumentGeometryV1,
+    options: Readonly<{
+      expectedDocument: Document;
+      expectedRevision: number;
+      signal?: AbortSignal;
+      assertActive?: () => boolean;
+      onCheckedDocumentSuccessor?: (successor: Document) => void;
+    }>,
+  ) => Promise<AgentDocumentGeometryExecutionResult>;
   /**
    * Synchronously admits an Agent resize/text action against this exact live
    * document and its current WebGL working-set limits. The result is only an

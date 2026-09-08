@@ -15,6 +15,7 @@ import {
   agentLayerResourceSnapshotsEqual,
   transformAgentLayerResourceSnapshot,
 } from '@/engine/agentResourceSnapshot';
+import type { AgentDocumentGeometryV1 } from '@/lib/automation/agent/recipe/agentRecipeActions';
 import { addLayer, getLayerAndDescendantIds, replaceLayers, type Document as EditorDocument } from '@/model/Document';
 import { activeLayerOf, createId, createRasterLayer, findLayerById, layerSourceSize, type Layer } from '@/model/Layer';
 import {
@@ -5891,6 +5892,40 @@ export function CanvasView() {
     [sourceDocumentEditIsActive],
   );
 
+  const executeAgentDocumentGeometry = useCallback(
+    async (
+      request: AgentDocumentGeometryV1,
+      options: Readonly<{
+        expectedDocument: EditorDocument;
+        expectedRevision: number;
+        signal?: AbortSignal;
+        assertActive?: () => boolean;
+        onCheckedDocumentSuccessor?: (successor: EditorDocument) => void;
+      }>,
+    ) => (await import('@/lib/automation/agent/execution/agentExactDocumentGeometryCommand')).executeAgentDocumentGeometryCommand(request, {
+      expectedDocument: options.expectedDocument,
+      expectedRevision: options.expectedRevision,
+      signal: options.signal,
+      assertActive: options.assertActive,
+      onCheckedDocumentSuccessor: options.onCheckedDocumentSuccessor,
+      adapter: {
+        currentRuntime: () => compositorRef.current,
+        currentBridge: () => useEditorStore.getState().resourceBridge,
+        runtimeHealthy: (runtime) => compositorRef.current === runtime && !runtime.isContextLost(),
+        editSessionIsIdle: () => !sourceDocumentEditIsActive(),
+        admitWorkingSet: (bytes) => {
+          const runtime = compositorRef.current;
+          return !!runtime && !!renderPrecision && Number.isSafeInteger(bytes) && bytes >= 0
+            && bytes <= 64 * 1024 * 1024
+            && options.expectedDocument.layers.every((layer) => layer.sourceSize.w <= runtime.caps.maxTextureSize && layer.sourceSize.h <= runtime.caps.maxTextureSize);
+        },
+        capture: (runtime, plan, maxBytes) => runtime.captureAgentDocumentGeometryResources(plan, maxBytes),
+        restoreChecked: (runtime, plan, bundle, maxBytes) => runtime.restoreAgentDocumentGeometryResourcesChecked(plan, bundle, maxBytes),
+      },
+    }),
+    [renderPrecision, sourceDocumentEditIsActive],
+  );
+
   // This intentionally stays synchronous: Agent recipe executors call it only
   // after acquiring their mutation lock and immediately before allocating a
   // text resource or publishing a resized document.  Bind it to the exact
@@ -8339,6 +8374,7 @@ export function CanvasView() {
       diffPrivateCheckpoint,
       releasePrivateCheckpointBaseline,
       executeAgentRasterTransform,
+      executeAgentDocumentGeometry,
       assessAgentCanvasCapability,
       quickExportPng,
       copyCompositeToClipboard,

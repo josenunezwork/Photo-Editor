@@ -22,6 +22,8 @@ import type { AgentCheckpointDiffImageResultV1 } from './agentCheckpointDiffImag
 import type { AgentCheckpointDiffResultV1 } from './agentObservationContractV2';
 import type { AgentLayerBindingV1 } from './agentDocumentGraph';
 import type { AgentRasterTransformV1 } from './agentRasterTransform';
+import type { AgentDocumentGeometryV1 } from './recipe/agentRecipeActions';
+import type { AgentDocumentGeometryExecutionResult } from './execution/agentExactDocumentGeometryCommand';
 import type { AgentColorRangeSelectionV1 } from './selection/agentColorRangeSelection';
 import type { Selection } from '@/model/Selection';
 import type { AutomationPhotoActionMethod } from '@/lib/automation/recipe/recipeTypes';
@@ -271,6 +273,16 @@ export interface AutomationCanvasActions extends Partial<AutomationPhotoActionPo
     request: AgentRasterTransformV1,
     options: Readonly<{ expectedDocument: Document; binding: AgentLayerBindingV1; signal?: AbortSignal; assertActive?: () => boolean; onCheckedDocumentSuccessor?: (successor: Document) => void }>,
   ) => Promise<ExactAgentResourceCommandResult>;
+  executeAgentDocumentGeometry: (
+    request: AgentDocumentGeometryV1,
+    options: Readonly<{
+      expectedDocument: Document;
+      expectedRevision: number;
+      signal?: AbortSignal;
+      assertActive?: () => boolean;
+      onCheckedDocumentSuccessor?: (successor: Document) => void;
+    }>,
+  ) => Promise<AgentDocumentGeometryExecutionResult>;
   assessAgentCanvasCapability: (
     request: Readonly<
       | { readonly kind: 'resize'; readonly width: number; readonly height: number }

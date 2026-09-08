@@ -8,7 +8,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { resolveAgentLayerHandleV1, type AgentLayerBindingV1 } from '@/lib/automation/agent/agentDocumentGraph';
 import { automationExecutionGate, AutomationExecutionGate, AutomationExecutionUnavailableError } from '@/lib/automation/recipe/executionGate';
 import { digestLookPresetSnapshotV1, materializeLookPresetSnapshotV1, type LookPresetSnapshotV1 } from '@/lib/automation/project/lookPresetSnapshots';
-import { buildAddTextLayerDocumentV1, buildAgentTextLayerV1, buildDocumentGeometryDocumentV1, buildPortableLookDocumentV1, buildResizedCanvasDocumentV1, isRepresentableAgentRecipeDocumentV1 } from './agentRecipeDocumentBuilders';
+import { buildAddTextLayerDocumentV1, buildAgentTextLayerV1, buildPortableLookDocumentV1, buildResizedCanvasDocumentV1, isRepresentableAgentRecipeDocumentV1 } from './agentRecipeDocumentBuilders';
 import { parseAgentAddTextLayerV1, parseAgentApplyPortableLookV1, parseAgentResizeCanvasV1, type AgentApplyPortableLookV1 } from './agentRecipeActions';
 import { isExactAgentCommitWitnessV1 } from '@/lib/automation/agent/execution/agentCommitWitness';
 import { executeExactAgentDocumentCommand, type ExactAgentPublication } from '@/lib/automation/agent/execution/agentExactStoreCommand';
@@ -208,43 +208,10 @@ export async function executeAgentResizeCanvasV1(binding: AgentRecipeDocumentBin
 
 /** Executes the editor's existing whole-document flip/quarter-turn commands as one checked history step. */
 export async function executeAgentDocumentGeometryV1(binding: AgentRecipeDocumentBindingV1 | unknown, input: unknown, options: ExecuteAgentRecipeActionOptionsV1 = {}): Promise<AgentRecipeActionExecutionResultV1> {
-  const action = parseAgentResizeCanvasV1(input); if (!action || !('operation' in action)) return result('invalid-action');
-  const observed = useEditorStore.getState().document;
-  if (!observed) return result('document-missing');
-  if (options.expectedDocument && observed !== options.expectedDocument) return result('document-changed');
-  if (bindingFailure(observed, binding)) return result(bindingFailure(observed, binding)!);
-  const label = action.operation === 'flip-horizontal' ? 'Flip Horizontal' : action.operation === 'flip-vertical' ? 'Flip Vertical' : action.operation === 'rotate-90-cw' ? 'Rotate 90° CW' : 'Rotate 90° CCW';
-  const exact = await executeExactAgentDocumentCommand<AgentRecipeActionReceiptV1, AgentRecipeActionExecutionCodeV1>({
-    expectedDocument: observed, label, gate: options.gate, signal: options.signal, assertActive: options.assertActive, onExactPublication: options.onExactPublication,
-    validateAfter: (_before, after) => isRepresentableAgentRecipeDocumentV1(after),
-    rejectionCodes: ['document-changed', 'revision-changed', 'no-op'] as const,
-    resourceRedo: () => {
-      const bridge = useEditorStore.getState().resourceBridge;
-      if (!bridge) return;
-      for (const layer of useEditorStore.getState().document?.layers ?? []) if (layer.type !== 'group') {
-        if (action.operation === 'flip-horizontal') bridge.flipLayer(layer.id, true, false);
-        else if (action.operation === 'flip-vertical') bridge.flipLayer(layer.id, false, true);
-        else bridge.rotateLayer(layer.id, action.operation === 'rotate-90-cw');
-      }
-    },
-    resourceUndo: () => {
-      const bridge = useEditorStore.getState().resourceBridge;
-      if (!bridge) return;
-      for (const layer of observed.layers) if (layer.type !== 'group') {
-        if (action.operation === 'flip-horizontal') bridge.flipLayer(layer.id, true, false);
-        else if (action.operation === 'flip-vertical') bridge.flipLayer(layer.id, false, true);
-        else bridge.rotateLayer(layer.id, action.operation !== 'rotate-90-cw');
-      }
-    },
-    build: (before) => {
-      const current = bindingFailure(before, binding); if (current) return { ok: false, code: current };
-      const after = buildDocumentGeometryDocumentV1(before, action.operation);
-      return isRepresentableAgentRecipeDocumentV1(after)
-        ? { ok: true, after, receipt: { revisionBefore: before.revision, revisionAfter: before.revision + 1 } }
-        : { ok: false, code: 'no-op' as const };
-    },
-  });
-  return result(exact.code === 'cancelled' ? 'aborted' : exact.code === 'plan-rejected' ? 'commit-failed' : exact.code, exact.receipt);
+  void binding; void input; void options;
+  // Kept as a source-compatible fail-closed shim for older local callers. The
+  // dispatcher requires the Canvas-owned exact geometry action.
+  return result('capability-unavailable');
 }
 
 /** Applies a reviewed, fully materialized snapshot to exactly the current opaque active raster layer. */

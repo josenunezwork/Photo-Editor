@@ -23,6 +23,13 @@ import {
   agentLayerResourceSnapshotsEqual,
   normalizeAgentLayerResourceSnapshot,
 } from './agentResourceSnapshot';
+import {
+  agentDocumentGeometryResourceBundlesEqual,
+  normalizeAgentDocumentGeometryResourceBundle,
+  normalizeAgentDocumentGeometryResourcePlan,
+  type AgentDocumentGeometryResourceBundle,
+  type AgentDocumentGeometryResourcePlanEntry,
+} from './agentDocumentGeometryResources';
 
 export interface LayerResources {
   texture: Texture;
@@ -347,6 +354,124 @@ export class ResourceManager {
     previous?.texture.destroy();
     previous?.mask?.destroy();
     return checkedSnapshot.id;
+  }
+
+  captureAgentDocumentGeometryResources(
+    planInput: readonly AgentDocumentGeometryResourcePlanEntry[],
+    maxBytes: number,
+  ): AgentDocumentGeometryResourceBundle {
+    const plan = normalizeAgentDocumentGeometryResourcePlan(planInput);
+    const checkedLimit = validateRawSnapshotByteLimit(maxBytes);
+    let byteLength = 0;
+
+    // Account for every texture before the first readback allocation.
+    for (const entry of plan) {
+      const resource = this.resources.get(entry.layerId);
+      if (!resource || (entry.source && (resource.texture.width !== entry.width || resource.texture.height !== entry.height))
+        || !!resource.mask !== entry.mask
+        || (entry.mask && resource.mask && (resource.mask.width !== entry.width || resource.mask.height !== entry.height))) {
+        throw new Error('Live document geometry resources do not match their admitted plan.');
+      }
+      if (entry.source) byteLength = addSnapshotByteLength(byteLength, textureSnapshotByteLength(this.gl, resource.texture, checkedLimit, 'Document geometry source'), checkedLimit);
+      if (entry.mask && resource.mask) byteLength = addSnapshotByteLength(byteLength, textureSnapshotByteLength(this.gl, resource.mask, checkedLimit, 'Document geometry mask'), checkedLimit);
+    }
+
+    const bundle = {
+      entries: plan.map((entry) => {
+        const resource = this.resources.get(entry.layerId)!;
+        return {
+          layerId: entry.layerId,
+          source: entry.source ? captureRawTextureSnapshot(this.gl, resource.texture, 'resource-color', checkedLimit) : null,
+          mask: entry.mask && resource.mask ? captureRawTextureSnapshot(this.gl, resource.mask, 'resource-mask', checkedLimit) : null,
+        };
+      }),
+      byteLength,
+    };
+    return normalizeAgentDocumentGeometryResourceBundle(plan, bundle, checkedLimit);
+  }
+
+  /**
+   * Stages and reads back the complete admitted subset before swapping any live
+   * pointer. Mask-only entries preserve their existing internal source carrier.
+   */
+  restoreAgentDocumentGeometryResourcesChecked(
+    planInput: readonly AgentDocumentGeometryResourcePlanEntry[],
+    bundleInput: AgentDocumentGeometryResourceBundle,
+    maxBytes: number,
+  ): readonly string[] {
+    const plan = normalizeAgentDocumentGeometryResourcePlan(planInput);
+    const checkedLimit = validateRawSnapshotByteLimit(maxBytes);
+    const bundle = normalizeAgentDocumentGeometryResourceBundle(plan, bundleInput, checkedLimit);
+    const staged: Array<{ layerId: string; source: Texture | null; mask: Texture | null }> = [];
+
+    try {
+      for (let index = 0; index < plan.length; index += 1) {
+        const entry = plan[index]!;
+        const snapshot = bundle.entries[index]!;
+        const live = this.resources.get(entry.layerId);
+        // Quarter turns intentionally replace WxH live textures with HxW
+        // staged textures. Membership and mask presence must still be exact.
+        if (!live || !!live.mask !== entry.mask) {
+          throw new Error('Live document geometry resources changed before staged restore.');
+        }
+        let source: Texture | null = null;
+        let mask: Texture | null = null;
+        try {
+          if (snapshot.source) {
+            this.assertSnapshotFitsContext(snapshot.source);
+            this.assertSnapshotStorageCompatible(snapshot.source, this.formats.internalFormat);
+            source = this.createRestoredTexture(snapshot.source, this.formats.internalFormat, this.formats.type);
+            restoreRawTextureSnapshot(this.gl, source, snapshot.source, 'resource-color', checkedLimit);
+            const captured = captureRawTextureSnapshot(this.gl, source, 'resource-color', checkedLimit);
+            if (!agentDocumentGeometryResourceBundlesEqual(
+              [{ ...entry, mask: false }],
+              { entries: [{ layerId: entry.layerId, source: snapshot.source, mask: null }], byteLength: snapshot.source.data.byteLength },
+              { entries: [{ layerId: entry.layerId, source: captured, mask: null }], byteLength: captured.data.byteLength },
+              checkedLimit,
+            )) throw new Error('Staged document geometry source readback did not match.');
+          }
+          if (snapshot.mask) {
+            this.assertSnapshotFitsContext(snapshot.mask);
+            this.assertSnapshotStorageCompatible(snapshot.mask, this.gl.RGBA8);
+            mask = this.createRestoredTexture(snapshot.mask, this.gl.RGBA8, this.gl.UNSIGNED_BYTE);
+            restoreRawTextureSnapshot(this.gl, mask, snapshot.mask, 'resource-mask', checkedLimit);
+            const captured = captureRawTextureSnapshot(this.gl, mask, 'resource-mask', checkedLimit);
+            if (!agentDocumentGeometryResourceBundlesEqual(
+              [{ ...entry, source: false }],
+              { entries: [{ layerId: entry.layerId, source: null, mask: snapshot.mask }], byteLength: snapshot.mask.data.byteLength },
+              { entries: [{ layerId: entry.layerId, source: null, mask: captured }], byteLength: captured.data.byteLength },
+              checkedLimit,
+            )) throw new Error('Staged document geometry mask readback did not match.');
+          }
+          staged.push({ layerId: entry.layerId, source, mask });
+        } catch (error) {
+          source?.destroy();
+          mask?.destroy();
+          throw error;
+        }
+      }
+    } catch (error) {
+      for (const entry of staged) { entry.source?.destroy(); entry.mask?.destroy(); }
+      throw error;
+    }
+
+    const superseded: Texture[] = [];
+    for (let index = 0; index < plan.length; index += 1) {
+      const entry = plan[index]!;
+      const next = staged[index]!;
+      const live = this.resources.get(entry.layerId)!;
+      if (next.source) superseded.push(live.texture);
+      if (next.mask && live.mask) superseded.push(live.mask);
+      this.resources.set(entry.layerId, {
+        texture: next.source ?? live.texture,
+        ...(entry.mask ? { mask: next.mask! } : live.mask ? { mask: live.mask } : {}),
+      });
+      if (entry.mask) this.bumpMaskGeneration(entry.layerId);
+    }
+    for (const texture of superseded) {
+      try { texture.destroy(); } catch { /* live pointers were already swapped atomically */ }
+    }
+    return plan.map((entry) => entry.layerId);
   }
 
   /**

@@ -1,0 +1,116 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+
+import { RAW_TEXTURE_SNAPSHOT_ORIGIN, RAW_TEXTURE_SNAPSHOT_VERSION } from '@/engine/gl/rawTextureSnapshot';
+import {
+  transformAgentDocumentGeometryResourceBundle,
+  type AgentDocumentGeometryResourceBundle,
+  type AgentDocumentGeometryResourcePlanEntry,
+} from '@/engine/agentDocumentGeometryResources';
+import { createDocument } from '@/model/Document';
+import { createFullSelection } from '@/model/Selection';
+import { createRasterLayer } from '@/model/Layer';
+import { useEditorStore } from '@/state/editorStore';
+import { AutomationExecutionGate } from '@/lib/automation/recipe/executionGate';
+
+import {
+  executeAgentDocumentGeometryCommand,
+  type AgentDocumentGeometryRuntimeAdapter,
+} from './agentExactDocumentGeometryCommand';
+
+function fixture() {
+  const layer = createRasterLayer({ id: 'private-layer', name: 'Private', width: 3, height: 2, hasMask: true });
+  const document = createDocument({ id: 'private-document', name: 'Private', width: 3, height: 2, layers: [layer], activeLayerId: layer.id });
+  document.revision = 7;
+  return document;
+}
+
+function bundle(width = 3, height = 2): AgentDocumentGeometryResourceBundle {
+  const source = { version: RAW_TEXTURE_SNAPSHOT_VERSION, role: 'resource-color' as const, width, height,
+    origin: RAW_TEXTURE_SNAPSHOT_ORIGIN, storage: 'rgba8' as const, data: Uint8Array.from({ length: width * height * 4 }, (_, index) => index + 1) };
+  const mask = { version: RAW_TEXTURE_SNAPSHOT_VERSION, role: 'resource-mask' as const, width, height,
+    origin: RAW_TEXTURE_SNAPSHOT_ORIGIN, storage: 'rgba8' as const, data: Uint8Array.from({ length: width * height * 4 }, (_, index) => 100 + index) };
+  return { entries: [{ layerId: 'private-layer', source, mask }], byteLength: source.data.byteLength + mask.data.byteLength };
+}
+
+function gate() { return new AutomationExecutionGate({ fallbackMode: 'test-fifo', lockName: 'geometry-command-test' }); }
+
+function harness(overrides: Partial<AgentDocumentGeometryRuntimeAdapter<object, object>> = {}) {
+  const runtime = Object.freeze({ runtime: true });
+  const bridge = Object.freeze({ bridge: true });
+  let live = bundle();
+  let restoreCalls = 0;
+  const adapter: AgentDocumentGeometryRuntimeAdapter<object, object> = {
+    currentRuntime: () => runtime,
+    currentBridge: () => bridge,
+    runtimeHealthy: () => true,
+    editSessionIsIdle: () => true,
+    admitWorkingSet: () => true,
+    capture: (_runtime, _plan) => live,
+    restoreChecked: (_runtime, plan, desired) => { restoreCalls += 1; live = desired; expect(desired.entries).toHaveLength(plan.length); },
+    ...overrides,
+  };
+  return { adapter, live: () => live, restoreCalls: () => restoreCalls };
+}
+
+beforeEach(() => useEditorStore.getState().setDocument(null));
+
+describe('exact Agent whole-document geometry command', () => {
+  it('applies and verifies resources before publishing exactly one model/history revision', async () => {
+    const document = fixture(); useEditorStore.getState().setDocument(document);
+    const fake = harness();
+    const expected = transformAgentDocumentGeometryResourceBundle(
+      [{ layerId: 'private-layer', source: true, mask: true, width: 3, height: 2 }],
+      bundle(), 'flip-horizontal', 1024,
+    );
+    const outcome = await executeAgentDocumentGeometryCommand({ operation: 'flip-horizontal' }, {
+      expectedDocument: document, expectedRevision: document.revision, adapter: fake.adapter, gate: gate(),
+      onCheckedDocumentSuccessor: (successor) => { expect(fake.live()).toEqual(expected); expect(successor.revision).toBe(8); },
+    });
+    expect(outcome).toEqual({ code: 'committed', receipt: { revisionBefore: 7, revisionAfter: 8 } });
+    expect(fake.restoreCalls()).toBe(1);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+    expect(useEditorStore.getState().document?.layers[0]?.offset.x).toBe(0);
+  });
+
+  it('refuses active selection, editable sidecars, active edits, and capacity before a resource write', async () => {
+    const cases: Array<(document: ReturnType<typeof fixture>) => Partial<AgentDocumentGeometryRuntimeAdapter<object, object>>> = [
+      (document) => { document.selection = createFullSelection(3, 2); return {}; },
+      (document) => { document.layers[0]!.text = { content: 'x' } as never; return {}; },
+      () => ({ editSessionIsIdle: () => false }),
+      () => ({ admitWorkingSet: () => false }),
+    ];
+    for (const setup of cases) {
+      const document = fixture(); const override = setup(document); useEditorStore.getState().setDocument(document);
+      let writes = 0; const fake = harness({ restoreChecked: () => { writes += 1; }, ...override });
+      const outcome = await executeAgentDocumentGeometryCommand({ operation: 'flip-vertical' }, {
+        expectedDocument: document, expectedRevision: document.revision, adapter: fake.adapter, gate: gate(),
+      });
+      expect(['selection-active', 'target-incompatible', 'capability-unavailable']).toContain(outcome.code);
+      expect(writes).toBe(0);
+    }
+  });
+
+  it('rolls back a failed postcondition and quarantines an unverifiable rollback', async () => {
+    const document = fixture(); useEditorStore.getState().setDocument(document);
+    const before = bundle(); let live = before; let captures = 0;
+    const clean = harness({
+      capture: () => { captures += 1; return captures === 2 ? before : live; },
+      restoreChecked: (_runtime, _plan, desired) => { live = desired; },
+    });
+    await expect(executeAgentDocumentGeometryCommand({ operation: 'flip-horizontal' }, {
+      expectedDocument: document, expectedRevision: 7, adapter: clean.adapter, gate: gate(),
+    })).resolves.toEqual({ code: 'commit-failed' });
+    expect(useEditorStore.getState().document).toBe(document);
+    expect(useEditorStore.getState().automationIsolationQuarantine).toBeNull();
+
+    useEditorStore.getState().setDocument(null); const next = fixture(); useEditorStore.getState().setDocument(next);
+    const broken = harness({
+      capture: (_runtime, plan: readonly AgentDocumentGeometryResourcePlanEntry[]) => plan[0]?.width === 3 ? bundle() : bundle(2, 3),
+      restoreChecked: () => { throw new Error('staging failed'); },
+    });
+    await expect(executeAgentDocumentGeometryCommand({ operation: 'rotate-90-cw' }, {
+      expectedDocument: next, expectedRevision: 7, adapter: broken.adapter, gate: gate(),
+    })).resolves.toEqual({ code: 'recovery-required' });
+    expect(useEditorStore.getState().automationIsolationQuarantine).toEqual({ documentId: next.id, reason: 'restore-integrity-failed' });
+  });
+});

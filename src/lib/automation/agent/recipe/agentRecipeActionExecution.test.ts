@@ -118,19 +118,16 @@ describe('closed Agent recipe action execution', () => {
     ]);
   });
 
-  it('runs each pinned whole-document geometry command as one revision and native undo step', async () => {
+  it('retires the unsafe recipe geometry executor so every operation fails closed without Canvas', async () => {
     for (const operation of ['flip-horizontal', 'flip-vertical', 'rotate-90-cw', 'rotate-90-ccw'] as const) {
       const document = fixture();
       document.layers[0]!.offset = { x: 7, y: 9 };
       document.layoutFrames = [{ id: 'frame', name: 'Frame', x: 8, y: 4, width: 30, height: 20, columns: 2, gutter: 4, margin: { top: 1, right: 2, bottom: 3, left: 4 }, safeArea: { top: 0, right: 1, bottom: 2, left: 3 }, visible: true }];
       useEditorStore.getState().setDocument(document);
-      const expected = buildDocumentGeometryDocumentV1(document, operation);
       const outcome = await executeAgentDocumentGeometryV1(binding(document), { operation }, { expectedDocument: document, gate: gate() });
-      expect(outcome).toEqual({ code: 'committed', receipt: { revisionBefore: 8, revisionAfter: 9 } });
-      expect(useEditorStore.getState().document).toMatchObject({ ...expected, revision: 9 });
-      expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
-      useEditorStore.getState().undo(); expect(useEditorStore.getState().document).toBe(document);
-      useEditorStore.getState().redo(); expect(useEditorStore.getState().document).toMatchObject({ ...expected, revision: 9 });
+      expect(outcome).toEqual({ code: 'capability-unavailable' });
+      expect(useEditorStore.getState().document).toBe(document);
+      expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
     }
   });
 
