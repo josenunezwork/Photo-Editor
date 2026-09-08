@@ -18,6 +18,7 @@ import {
   planPushCommand,
   pushCommand,
   redoCommand,
+  estimateRetainedMemory,
   undoCommand,
 } from './history';
 
@@ -66,6 +67,42 @@ describe('pushCommand / undo / redo', () => {
     expect(h.undoStack).toHaveLength(1);
     expect(h.redoStack).toHaveLength(0);
     expect(h.estimatedMemoryBytes).toBe(2048);
+  });
+
+  it('accounts retained selection backing allocations once across Undo and Redo', () => {
+    const buffer = new ArrayBuffer(128);
+    const first = cmd('Select', undefined, { retainedSelectionBuffers: [{ buffer, byteLength: 128 }] });
+    const second = cmd('Clear', undefined, { retainedSelectionBuffers: [{ buffer, byteLength: 64 }] });
+    const other = cmd('Other', undefined, { retainedSelectionBuffers: [{ buffer: new ArrayBuffer(32), byteLength: 32 }] });
+    let history = pushCommand(createHistoryState(), first);
+    history = pushCommand(history, second);
+    history = pushCommand(history, other);
+
+    expect(history.estimatedMemoryBytes).toBe(160);
+    history = undoCommand(history).history;
+    expect(history.estimatedMemoryBytes).toBe(160);
+    expect(estimateRetainedMemory(history.undoStack, history.redoStack)).toBe(160);
+  });
+
+  it('reconciles retained selection buffers through divergent redo, coalescing, and trim', () => {
+    const firstBuffer = new ArrayBuffer(64);
+    const clear = cmd('Clear', undefined, { retainedSelectionBuffers: [{ buffer: firstBuffer, byteLength: 64 }] });
+    let history = pushCommand(createHistoryState(12, 160), clear);
+    history = undoCommand(history).history;
+
+    const replacementBuffer = new ArrayBuffer(64);
+    history = pushCommand(history, cmd('Replace', undefined, { retainedSelectionBuffers: [{ buffer: replacementBuffer, byteLength: 64 }] }));
+    expect(history.redoStack).toHaveLength(0);
+    expect(history.estimatedMemoryBytes).toBe(64);
+
+    const coalescedBuffer = new ArrayBuffer(64);
+    history = pushCommand(history, cmd('Replace', undefined, { coalesceKey: 'replace', retainedSelectionBuffers: [{ buffer: coalescedBuffer, byteLength: 64 }] }));
+    history = pushCommand(history, cmd('Replace', undefined, { coalesceKey: 'replace', retainedSelectionBuffers: [{ buffer: replacementBuffer, byteLength: 64 }] }));
+    expect(history.estimatedMemoryBytes).toBe(64);
+
+    history = pushCommand({ ...history, maxMemoryBytes: 96 }, cmd('Trim', undefined, { retainedSelectionBuffers: [{ buffer: new ArrayBuffer(64), byteLength: 64 }] }));
+    expect(history.undoStack).toHaveLength(1);
+    expect(history.estimatedMemoryBytes).toBe(64);
   });
 });
 

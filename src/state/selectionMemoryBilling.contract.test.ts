@@ -49,7 +49,7 @@ describe('every history push bills the selection mask it retains', () => {
   it('bills through the shared rule rather than an inline byte count', () => {
     // An inline `width * height * 4` would drift from `Selection.data` the
     // moment the mask's storage changes.
-    expect(billing).toContain('documentPairSelectionBytes(before, after)');
+    expect(billing).toContain('documentPairSelectionBuffers(before, after)');
     expect(store + '\n' + billing).not.toMatch(/selection\.(data\.)?(width|length)\s*\*\s*\d/);
   });
 });

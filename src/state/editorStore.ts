@@ -184,6 +184,7 @@ import {
   createHistoryState,
   detachHistory,
   disposeHistoryCommands,
+  estimateRetainedMemory,
   planPushCommand,
   redoCommand,
   undoCommand,
@@ -1507,7 +1508,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
             ...afterDispose,
             undoStack,
             redoStack,
-            estimatedMemoryBytes: [...undoStack, ...redoStack].reduce((total, entry) => total + (entry.memoryBytes ?? 0), 0),
+            estimatedMemoryBytes: estimateRetainedMemory(undoStack, redoStack),
           };
           try {
             set({ history: detachedHistory });
@@ -1533,7 +1534,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
           ...current,
           undoStack,
           redoStack,
-          estimatedMemoryBytes: [...undoStack, ...redoStack].reduce((total, entry) => total + (entry.memoryBytes ?? 0), 0),
+          estimatedMemoryBytes: estimateRetainedMemory(undoStack, redoStack),
         };
         try {
           set({ history: detachedHistory });
@@ -1585,7 +1586,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
         ...history,
         undoStack,
         redoStack,
-        estimatedMemoryBytes: [...undoStack, ...redoStack].reduce((total, command) => total + (command.memoryBytes ?? 0), 0),
+        estimatedMemoryBytes: estimateRetainedMemory(undoStack, redoStack),
       },
     });
   };
@@ -3069,7 +3070,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
               ...current,
               undoStack,
               redoStack,
-              estimatedMemoryBytes: [...undoStack, ...redoStack].reduce((total, command) => total + (command.memoryBytes ?? 0), 0),
+              estimatedMemoryBytes: estimateRetainedMemory(undoStack, redoStack),
             };
             try {
               set({ history: reconciledHistory, dirty: get().document !== null });
@@ -3099,7 +3100,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
               ...current,
               undoStack,
               redoStack,
-              estimatedMemoryBytes: [...undoStack, ...redoStack].reduce((total, command) => total + (command.memoryBytes ?? 0), 0),
+              estimatedMemoryBytes: estimateRetainedMemory(undoStack, redoStack),
             };
             set({ history: reconciledHistory, dirty: get().document !== null });
           }
@@ -3166,7 +3167,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
               ...current,
               undoStack,
               redoStack,
-              estimatedMemoryBytes: [...undoStack, ...redoStack].reduce((total, command) => total + (command.memoryBytes ?? 0), 0),
+              estimatedMemoryBytes: estimateRetainedMemory(undoStack, redoStack),
             };
             try {
               set({ history: reconciledHistory, dirty: get().document !== null });
@@ -3189,7 +3190,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
               ...current,
               undoStack,
               redoStack,
-              estimatedMemoryBytes: [...undoStack, ...redoStack].reduce((total, command) => total + (command.memoryBytes ?? 0), 0),
+              estimatedMemoryBytes: estimateRetainedMemory(undoStack, redoStack),
             };
             set({ history: reconciledHistory, dirty: get().document !== null });
           }

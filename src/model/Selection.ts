@@ -21,6 +21,12 @@ export interface Selection {
   feather: number;
 }
 
+/** An owned backing allocation retained by a history command. */
+export interface SelectionRetainedBuffer {
+  readonly buffer: ArrayBufferLike;
+  readonly byteLength: number;
+}
+
 export interface RasterShapeOptions {
   width: number;
   height: number;
@@ -593,44 +599,25 @@ function convolveVertical(
  * budget that believes it has 512 MB to spend.
  */
 
-/** Bytes the mask itself occupies, or 0 when there is no selection. */
+/** Bytes of the backing allocation retained by a selection, or 0 when absent. */
 export function selectionRetainedBytes(selection: Selection | null | undefined): number {
-  return selection ? selection.data.byteLength : 0;
+  return selection ? selection.data.buffer.byteLength : 0;
+}
+
+export function selectionRetainedBuffer(selection: Selection | null | undefined): SelectionRetainedBuffer | null {
+  if (!selection) return null;
+  return { buffer: selection.data.buffer, byteLength: selection.data.buffer.byteLength };
 }
 
 /**
- * Bytes a `before`/`after` document-pair command adds to the retained history
- * footprint.
- *
- * History commands chain: the document a command publishes is the document the
- * next command is planned from, so `after_i` and `before_{i+1}` are the same
- * object. Two obvious rules are therefore both wrong:
- *
- * - Billing `before` double-counts, because a command that does not touch the
- *   selection has `before.selection === after.selection` and bills the same
- *   mask its neighbour already billed.
- * - Billing both `before` and `after` double-counts everything, for the same
- *   reason.
- *
- * The rule that is right in both directions is to bill the mask a command
- * *introduces*. A selection op pays for its new mask exactly once; a paint op
- * pays nothing; and after an undo the command sits in the redo stack still
- * owning `after`, where history is that mask's only owner — so the same number
- * stays correct with the stacks reversed.
- *
- * One mask is deliberately unbilled: whatever selection existed before the
- * oldest command in the stack, which no command introduced. That is a fixed
- * one-mask error rather than a per-state one, and while it is unbilled here it
- * is the live document's own selection, which `estimateDocumentMemoryBytes`
- * counts separately.
+ * Both endpoint documents remain reachable through a history command's
+ * closures. Preserve their actual backing allocations; the history estimator
+ * deduplicates one union across Undo and Redo.
  */
-export function documentPairSelectionBytes(
+export function documentPairSelectionBuffers(
   before: Document | null | undefined,
   after: Document | null | undefined,
-): number {
-  if (!after || before?.selection === after.selection) {
-    return 0;
-  }
-
-  return selectionRetainedBytes(after.selection);
+): readonly SelectionRetainedBuffer[] {
+  return [selectionRetainedBuffer(before?.selection), selectionRetainedBuffer(after?.selection)]
+    .filter((buffer): buffer is SelectionRetainedBuffer => buffer !== null);
 }

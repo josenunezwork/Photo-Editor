@@ -4,6 +4,8 @@ export interface Command {
   undo: () => void;
   icon?: HistoryIcon;
   memoryBytes?: number;
+  /** CPU backing allocations retained by document Undo/Redo closures. */
+  retainedSelectionBuffers?: readonly RetainedSelectionBuffer[];
   coalesceKey?: string;
   /**
    * Releases any GPU snapshot textures this command owns. Invoked exactly once, when the command leaves
@@ -18,6 +20,11 @@ export interface Command {
    * bundle; the recorder validates it through the closed recipe grammar.
    */
   recipeMintWitness?: import('@/lib/automation/recipe/historyRecipeMintWitness').HistoryRecipeMintWitnessV1;
+}
+
+export interface RetainedSelectionBuffer {
+  readonly buffer: ArrayBufferLike;
+  readonly byteLength: number;
 }
 
 export type HistoryIcon = 'brush' | 'fill' | 'layer' | 'mask' | 'adjustment' | 'selection' | 'transform' | 'file' | 'generic';
@@ -648,7 +655,7 @@ function trimUndoStack(commands: Command[], maxDepth: number, maxMemoryBytes: nu
     trimmed = trimmed.slice(dropCount);
   }
 
-  let memory = estimateStackMemory(trimmed);
+  let memory = estimateRetainedMemory(trimmed, []);
 
   // Evict oldest entries for memory pressure, but never the most-recent command: the edit has already
   // been applied (do() runs before pushCommand), so dropping the newest entry would leave the user's
@@ -657,7 +664,7 @@ function trimUndoStack(commands: Command[], maxDepth: number, maxMemoryBytes: nu
   while (trimmed.length > 1 && memory > maxMemoryBytes) {
     const dropped = trimmed[0];
     trimmed = trimmed.slice(1);
-    memory -= dropped?.memoryBytes ?? 0;
+    memory = estimateRetainedMemory(trimmed, []);
     if (dropped) {
       retiredCommands.push(dropped);
     }
@@ -680,12 +687,27 @@ function uniqueDetachedCommands(candidates: readonly (Command | undefined)[], re
   return detached;
 }
 
-function estimateStackMemory(commands: Command[]): number {
+function estimateStackMemory(commands: readonly Command[]): number {
   return commands.reduce((total, command) => total + (command.memoryBytes ?? 0), 0);
 }
 
-function estimateRetainedMemory(undoStack: Command[], redoStack: Command[]): number {
-  return estimateStackMemory(undoStack) + estimateStackMemory(redoStack);
+export function estimateRetainedMemory(undoStack: readonly Command[], redoStack: readonly Command[]): number {
+  let total = estimateStackMemory(undoStack) + estimateStackMemory(redoStack);
+  const retained = new Map<ArrayBufferLike, number>();
+  for (const command of [...undoStack, ...redoStack]) {
+    for (const descriptor of command.retainedSelectionBuffers ?? []) {
+      const current = retained.get(descriptor.buffer) ?? 0;
+      const claimed = Number.isSafeInteger(descriptor.byteLength) && descriptor.byteLength >= 0
+        ? descriptor.byteLength
+        : Number.MAX_SAFE_INTEGER;
+      retained.set(descriptor.buffer, Math.max(current, claimed));
+    }
+  }
+  for (const bytes of retained.values()) {
+    if (!Number.isSafeInteger(total + bytes)) return Number.MAX_SAFE_INTEGER;
+    total += bytes;
+  }
+  return total;
 }
 
 function historyStateCountLabel(count: number): string {
