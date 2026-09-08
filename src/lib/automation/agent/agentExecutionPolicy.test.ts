@@ -572,6 +572,13 @@ describe('agent execution policy', () => {
     expect(classified('rotate-90-ccw', 'Rotate the whole document 90 degrees counterclockwise.')).toMatchObject({ code: 'allowed_recipe_action' });
     expect(classified('rotate-90-ccw', 'Rotate the whole document 90 degrees clockwise.')).toMatchObject({ code: 'recipe_action_goal_unproven' });
     expect(classified('rotate-90-cw', 'Rotate the whole document 90 degrees counterclockwise.')).toMatchObject({ code: 'recipe_action_goal_unproven' });
+    expect(classified('flip-vertical', 'Flip the whole document horizontally instead of vertically.')).toMatchObject({ code: 'recipe_action_goal_unproven' });
+    expect(classified('rotate-90-ccw', 'Rotate the whole document 90 degrees clockwise instead of counterclockwise.')).toMatchObject({ code: 'recipe_action_goal_unproven' });
+    expect(classified('rotate-90-cw', 'Rotate the whole document 180 degrees instead of 90 degrees clockwise.')).toMatchObject({ code: 'recipe_action_goal_unproven' });
+    expect(classified('flip-horizontal', 'Flip the active layer horizontally.')).toMatchObject({ code: 'recipe_action_goal_unproven' });
+    expect(classified('rotate-90-ccw', 'Rotate the selection 90 degrees counterclockwise.')).toMatchObject({ code: 'recipe_action_goal_unproven' });
+    expect(classified('flip-horizontal', 'Flip horizontally.')).toMatchObject({ code: 'recipe_action_goal_unproven' });
+    expect(classified('flip-horizontal', 'Mirror the whole document horizontally.')).toMatchObject({ code: 'allowed_recipe_action' });
     expect(classified('rotate-180', 'Rotate the whole document 180 degrees.')).toMatchObject({ code: 'malformed_call' });
     expect(classified('flip-horizontal', 'Do not flip the whole document horizontally.')).toMatchObject({ code: 'recipe_action_goal_unproven' });
     expect(classified('flip-horizontal', 'Document how to flip the whole canvas horizontally.')).toMatchObject({ code: 'recipe_action_goal_unproven' });

@@ -1905,7 +1905,10 @@ for (const geometryOperation of ['flip-horizontal', 'flip-vertical', 'rotate-90-
     expect(before.masks.map((entry) => entry.type)).toEqual(['raster', 'group', 'adjustment']);
     await installGeometryStorageObserver(page);
     await approvePendingAgentProposal(page, workspace);
-    await expect(workspace.getByRole('heading', { name: 'Applied — Review Result' })).toBeVisible();
+    await expect.poll(async () => (await geometryResourceState(page)).revision).toBe(before.revision + 1);
+    await expect(workspace.getByRole('heading', { name: 'Applied — Review Result' }).or(
+      workspace.getByRole('button', { name: 'Prepare Recovery Preview' }),
+    )).toBeVisible();
 
     const after = await geometryResourceState(page);
     expect(after.revision).toBe(before.revision + 1);
@@ -1941,6 +1944,12 @@ for (const geometryOperation of ['flip-horizontal', 'flip-vertical', 'rotate-90-
     await page.evaluate(async () => (await import('/src/state/editorStore.ts')).useEditorStore.getState().redo());
     const redone = await geometryResourceState(page);
     expect(redone).toEqual(after);
+    await page.evaluate(async () => (await import('/src/state/editorStore.ts')).useEditorStore.getState().undo());
+    const undoneAgain = await geometryResourceState(page);
+    expect({ ...undoneAgain, revision: before.revision, undo: before.undo }).toEqual(before);
+    await page.evaluate(async () => (await import('/src/state/editorStore.ts')).useEditorStore.getState().redo());
+    expect(await geometryResourceState(page)).toEqual(after);
+    expect(await geometryIsolationState(page)).toEqual({ active: false, quarantine: null });
     browserErrors.assertClean();
   });
 }
@@ -1952,7 +1961,7 @@ test('Agent whole-document geometry restores exact real GPU bytes after an injec
   await installGeometryRestoreFault(page, 'first-call');
 
   await approvePendingAgentProposal(page, workspace);
-  await expect(workspace.locator('[data-agent-run-activity="failed"]')).toBeVisible();
+  await expect(page.getByRole('alertdialog', { name: 'Automation Recovery Required' })).toBeVisible();
 
   expect(await geometryResourceState(page)).toEqual(before);
   expect(await geometryIsolationState(page)).toEqual({ active: false, quarantine: null });

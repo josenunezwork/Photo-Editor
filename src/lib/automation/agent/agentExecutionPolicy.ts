@@ -1056,13 +1056,23 @@ function goalExplicitlyAllowsDocumentGeometry(goal: unknown, operation: string):
     ? goal.replace(/\b((?:flip|mirror|rotate)\s+(?:the\s+)?(?:(?:whole|entire)\s+)?)document\b/giu, '$1canvas')
     : goal;
   const normalized = normalizedPositiveGoal(geometryGoal);
-  if (!normalized || !hasDirectCommandClause(normalized, ['flip', 'rotate'])) return false;
+  if (!normalized || !hasDirectCommandClause(normalized, ['flip', 'mirror', 'rotate'])) return false;
+  const clauses = normalized.split(/(?:[.!?;\n]+|\bthen\b)/gu).map((clause) => clause.trim()).filter(Boolean);
+  const target = '(?:the\\s+)?(?:(?:whole|entire)\\s+)?(?:document|canvas)';
   if (operation.startsWith('flip-')) {
-    const direction = operation.endsWith('horizontal') ? 'horizontal(?:ly)?' : 'vertical(?:ly)?';
-    return new RegExp(`\\b(?:flip|mirror)\\b[^.!?]{0,48}\\b${direction}\\b`, 'u').test(normalized);
+    const direction = operation.endsWith('horizontal')
+      ? '(?:horizontally|horizontal(?:\\s+direction)?)'
+      : '(?:vertically|vertical(?:\\s+direction)?)';
+    return clauses.some((clause) => new RegExp(
+      `^(?:please\\s+)?(?:flip|mirror)\\s+${target}\\s+(?:in\\s+(?:the\\s+)?)?${direction}$`,
+      'u',
+    ).test(clause));
   }
   const direction = operation === 'rotate-90-cw' ? 'clockwise' : 'counterclockwise';
-  return new RegExp(`\\brotate\\b[^.!?]{0,48}\\b90\\b[^.!?]{0,48}\\b${direction}\\b`, 'u').test(normalized);
+  return clauses.some((clause) => new RegExp(
+    `^(?:please\\s+)?rotate\\s+${target}\\s+(?:by\\s+)?90(?:\\s*(?:degrees?|°))?\\s+${direction}$`,
+    'u',
+  ).test(clause));
 }
 
 function goalExplicitlyAllowsPortableLook(goal: unknown, action: AgentApplyPortableLookV1, activeLayerHandle: string | null | undefined, status: AutomationEditorStatus): boolean {
