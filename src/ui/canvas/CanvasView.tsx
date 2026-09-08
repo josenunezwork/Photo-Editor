@@ -1786,6 +1786,22 @@ export function CanvasView() {
   }, []);
 
   /**
+   * A180 — a renderer that has stopped being usable cannot retain any
+   * displayed-frame capability. Detach every externally-settling slot before
+   * invoking callbacks: a callback may synchronously inspect the canvas, but
+   * it must only ever see the revoked protocol.
+   */
+  const revokeAllDisplayedTransientFrames = useCallback(() => {
+    presentedTransientFrameRef.current = null;
+    const pending = pendingDisplayedFrameCaptureRef.current;
+    pendingDisplayedFrameCaptureRef.current = null;
+    const waiters = presentedTransientFrameWaitersRef.current;
+    presentedTransientFrameWaitersRef.current = [];
+    if (pending) pending.settle(null);
+    for (const waiter of waiters) waiter.settle(null);
+  }, []);
+
+  /**
    * CR3 — called from inside the render callback, immediately after
    * `compositor.render` returns for a speculative frame.
    *
@@ -2621,8 +2637,10 @@ export function CanvasView() {
   // speculative frame. This clears the lease and tells its owner, so the
   // Agent Run side leaves phone peek and offers "Show on Canvas" again.
   useEffect(() => () => {
+    renderHaltedRef.current = true;
+    revokeAllDisplayedTransientFrames();
     clearActiveTransientDocumentPreview('renderer-unavailable');
-  }, [canvasGeneration, clearActiveTransientDocumentPreview]);
+  }, [canvasGeneration, clearActiveTransientDocumentPreview, revokeAllDisplayedTransientFrames]);
 
   // Dispose the GPU backup texture of an in-flight clone/liquify stroke that is
   // being abandoned (document or layer changed mid-stroke, or the clone sample
@@ -2737,6 +2755,8 @@ export function CanvasView() {
       event.preventDefault();
       renderHaltedRef.current = true;
       contextRestorePendingRef.current = true;
+      revokeAllDisplayedTransientFrames();
+      clearActiveTransientDocumentPreview('renderer-unavailable');
       dirtyRef.current = false;
       strokeRef.current = null;
       cloneRef.current = null;
@@ -2857,11 +2877,16 @@ export function CanvasView() {
       });
     } catch (error) {
       renderHaltedRef.current = true;
+      revokeAllDisplayedTransientFrames();
+      clearActiveTransientDocumentPreview('renderer-unavailable');
       setRenderPrecision(null);
       setEngineError(errorMessage(error, 'Unable to initialize WebGL2.'));
     }
 
     return () => {
+      renderHaltedRef.current = true;
+      revokeAllDisplayedTransientFrames();
+      clearActiveTransientDocumentPreview('renderer-unavailable');
       canvas.removeEventListener('webglcontextlost', handleContextLost);
       canvas.removeEventListener('webglcontextrestored', handleContextRestored);
       setResourceBridge(null);
@@ -2870,7 +2895,7 @@ export function CanvasView() {
       setRenderPrecision(null);
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps -- The per-render tab facade reads live Zustand state but would dispose and recreate the WebGL compositor after every CanvasView render if added.
-  }, [canvasGeneration, cloneRef, liquifyRef, moveRef, pinchRef, setInteraction, setResourceBridge, strokeRef, touchGesturePointerIdsRef, touchPointersRef]);
+  }, [canvasGeneration, clearActiveTransientDocumentPreview, cloneRef, liquifyRef, moveRef, pinchRef, revokeAllDisplayedTransientFrames, setInteraction, setResourceBridge, strokeRef, touchGesturePointerIdsRef, touchPointersRef]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -3016,7 +3041,15 @@ export function CanvasView() {
               // …and act on it immediately after `render` returns, before this
               // callback yields: the accumulator that was just presented is
               // necessarily still the matching cache entry.
-              if (presenting) notePresentedTransientFrame(presenting, renderDocument, compositor);
+              if (
+                presenting
+                && transientDocumentPreviewRef.current === presenting
+                && compositorRef.current === compositor
+                && !renderHaltedRef.current
+                && !compositor.isContextLost()
+              ) {
+                notePresentedTransientFrame(presenting, renderDocument, compositor);
+              }
             }
           } else {
             compositor.clear(latest.canvasSize);
@@ -3025,6 +3058,8 @@ export function CanvasView() {
           dirtyRef.current = false;
         } catch (error) {
           renderHaltedRef.current = true;
+          revokeAllDisplayedTransientFrames();
+          clearActiveTransientDocumentPreview('renderer-unavailable');
           setEngineError(errorMessage(error, 'Rendering failed.'));
         }
       }
@@ -3035,7 +3070,7 @@ export function CanvasView() {
     frame = window.requestAnimationFrame(render);
 
     return () => window.cancelAnimationFrame(frame);
-  }, [notePresentedTransientFrame]);
+  }, [clearActiveTransientDocumentPreview, notePresentedTransientFrame, revokeAllDisplayedTransientFrames]);
 
   // Marching-ants motion is a preference, not information: the dashed outline
   // delimits the selection identically whether or not the dashes crawl. Held in
