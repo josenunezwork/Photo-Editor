@@ -149,9 +149,17 @@ describe('exact Agent whole-document geometry command', () => {
     expect(useEditorStore.getState().document).toBe(document);
     expect(fake.live()).toEqual(bundle());
     useEditorStore.getState().redo();
-    expect(useEditorStore.getState().document).toEqual(published);
+    const replayed = useEditorStore.getState().document;
+    expect(replayed).toEqual(published);
     expect(fake.live()).toEqual(expected);
-    expect(fake.restoreCalls()).toBe(3);
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document).toBe(document);
+    expect(fake.live()).toEqual(bundle());
+    useEditorStore.getState().redo();
+    expect(useEditorStore.getState().document).toBe(replayed);
+    expect(fake.live()).toEqual(expected);
+    expect(fake.restoreCalls()).toBe(5);
+    expect(useEditorStore.getState().automationIsolationQuarantine).toBeNull();
     expect(fake.captures[0]!.entries[0]!.source!.data.some((value) => value !== 0)).toBe(true);
     expect(fake.captures.slice(1).every((captured) => captured.entries.every((entry) =>
       (entry.source?.data.every((value) => value === 0) ?? true)

@@ -265,8 +265,9 @@ async function executeWhileExclusive<TRuntime extends object, TBridge extends ob
     resourceDisposeRetainedData: retire,
     resourceRedo: () => replay(beforeDocument, beforePlan, snapshot('before'), afterPlan, snapshot('after')),
     resourceUndo: () => {
-      if (!publishedAfter) throw new Error('Geometry history successor is unavailable.');
-      replay(publishedAfter, afterPlan, snapshot('after'), beforePlan, snapshot('before'));
+      const predecessor = useEditorStore.getState().document;
+      if (!predecessor) throw new Error('Geometry history successor is unavailable.');
+      replay(predecessor, afterPlan, snapshot('after'), beforePlan, snapshot('before'));
     },
     resourceReplayRecovery: {
       compensateRedo: () => compensate(beforePlan, snapshot('before')),
