@@ -84,6 +84,16 @@ describe('pushCommand / undo / redo', () => {
     expect(estimateRetainedMemory(history.undoStack, history.redoStack)).toBe(160);
   });
 
+  it('saturates invalid or overflowing scalar costs so they cannot lower retained memory', () => {
+    for (const memoryBytes of [-1, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(estimateRetainedMemory([cmd('invalid', undefined, { memoryBytes })], [])).toBe(Number.MAX_SAFE_INTEGER);
+    }
+    expect(estimateRetainedMemory([
+      cmd('first', undefined, { memoryBytes: Number.MAX_SAFE_INTEGER }),
+      cmd('second', undefined, { memoryBytes: 1 }),
+    ], [])).toBe(Number.MAX_SAFE_INTEGER);
+  });
+
   it('reconciles retained selection buffers through divergent redo, coalescing, and trim', () => {
     const firstBuffer = new ArrayBuffer(64);
     const clear = cmd('Clear', undefined, { retainedSelectionBuffers: [{ buffer: firstBuffer, byteLength: 64 }] });

@@ -601,12 +601,36 @@ function convolveVertical(
 
 /** Bytes of the backing allocation retained by a selection, or 0 when absent. */
 export function selectionRetainedBytes(selection: Selection | null | undefined): number {
-  return selection ? selection.data.buffer.byteLength : 0;
+  return selection ? retainedSelectionBufferBytes(selection.data) : 0;
 }
 
 export function selectionRetainedBuffer(selection: Selection | null | undefined): SelectionRetainedBuffer | null {
   if (!selection) return null;
-  return { buffer: selection.data.buffer, byteLength: selection.data.buffer.byteLength };
+  return { buffer: selection.data.buffer, byteLength: retainedSelectionBufferBytes(selection.data) };
+}
+
+/**
+ * A resizable or growable backing store can expand after a history descriptor
+ * is recorded. Its maximum capacity is therefore the only stable retained
+ * allocation charge; fixed buffers report that same value as their byte size.
+ */
+function retainedSelectionBufferBytes(data: Float32Array): number {
+  const buffer = data.buffer;
+  const maxByteLength = intrinsicBufferMaxByteLength(ArrayBuffer.prototype, buffer)
+    ?? (typeof SharedArrayBuffer === 'undefined'
+      ? null
+      : intrinsicBufferMaxByteLength(SharedArrayBuffer.prototype, buffer));
+  return maxByteLength ?? buffer.byteLength;
+}
+
+function intrinsicBufferMaxByteLength(prototype: object, buffer: ArrayBufferLike): number | null {
+  try {
+    const getter = Object.getOwnPropertyDescriptor(prototype, 'maxByteLength')?.get;
+    const value = getter?.call(buffer);
+    return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null;
+  } catch {
+    return null;
+  }
 }
 
 /**

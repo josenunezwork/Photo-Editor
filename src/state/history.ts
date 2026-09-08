@@ -688,7 +688,25 @@ function uniqueDetachedCommands(candidates: readonly (Command | undefined)[], re
 }
 
 function estimateStackMemory(commands: readonly Command[]): number {
-  return commands.reduce((total, command) => total + (command.memoryBytes ?? 0), 0);
+  let total = 0;
+  for (const command of commands) {
+    const memoryBytes = commandMemoryBytes(command);
+    if (memoryBytes === Number.MAX_SAFE_INTEGER || total > Number.MAX_SAFE_INTEGER - memoryBytes) {
+      return Number.MAX_SAFE_INTEGER;
+    }
+    total += memoryBytes;
+  }
+  return total;
+}
+
+/** Invalid producer costs must never lower a retained-memory budget. */
+function commandMemoryBytes(command: Command): number {
+  try {
+    const bytes = command.memoryBytes ?? 0;
+    return Number.isSafeInteger(bytes) && bytes >= 0 ? bytes : Number.MAX_SAFE_INTEGER;
+  } catch {
+    return Number.MAX_SAFE_INTEGER;
+  }
 }
 
 export function estimateRetainedMemory(undoStack: readonly Command[], redoStack: readonly Command[]): number {
