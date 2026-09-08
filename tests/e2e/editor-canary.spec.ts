@@ -1358,7 +1358,22 @@ test('a real WebGL loss can occur inside the compositor render call stack', asyn
   // The mounted CanvasView keeps this checkpoint path available during restore.
   await page.waitForTimeout(3_100);
 
-  await page.evaluate(async () => {
+  const shown = await page.evaluate(() => new Promise<{ code: string; leaseToken?: string }>((settle) => {
+    window.dispatchEvent(new CustomEvent('gimpshop:a180-displayed-frame-test', {
+      detail: { kind: 'show', ownerToken: 'a180-browser', settle },
+    }));
+  }));
+  expect(shown.code).toBe('shown');
+  expect(shown.leaseToken).toBeTruthy();
+  const leaseToken = shown.leaseToken!;
+  const first = await page.evaluate(({ ownerToken, token }) => new Promise<unknown>((settle) => {
+    window.dispatchEvent(new CustomEvent('gimpshop:a180-displayed-frame-test', {
+      detail: { kind: 'await', ownerToken, leaseToken: token, settle },
+    }));
+  }), { ownerToken: 'a180-browser', token: leaseToken });
+  expect(first).not.toBeNull();
+
+  await page.evaluate(async ({ ownerToken, token }) => {
     const { Compositor } = await import('/src/engine/Compositor.ts');
     const original = Compositor.prototype.render;
     const canvas = document.querySelector<HTMLCanvasElement>('#canvas-workspace > canvas');
@@ -1375,6 +1390,9 @@ test('a real WebGL loss can occur inside the compositor render call stack', asyn
       events.push('after-original-render');
       extension.loseContext();
       events.push('after-lose-context-call');
+      window.dispatchEvent(new CustomEvent('gimpshop:a180-displayed-frame-test', {
+        detail: { kind: 'await', ownerToken, leaseToken: token, settle: (value: unknown) => events.push(value === null ? 'stale-proof-refused' : 'stale-proof-returned') },
+      }));
       return result;
     };
     Object.defineProperty(window, '__a180SameStackLoss', {
@@ -1388,17 +1406,30 @@ test('a real WebGL loss can occur inside the compositor render call stack', asyn
       },
     });
     const editor = await import('/src/state/editorStore.ts');
-    editor.useEditorStore.getState().setChannelVisible('red', false);
-  });
+    const state = editor.useEditorStore.getState();
+    editor.useEditorStore.setState({ channelView: { ...state.channelView } });
+  }, { ownerToken: 'a180-browser', token: leaseToken });
 
   await expect.poll(() => page.evaluate(() => (
     (window as Window & { __a180SameStackLoss?: { events: string[] } }).__a180SameStackLoss?.events
-  ))).toEqual(expect.arrayContaining(['after-original-render', 'after-lose-context-call', 'context-lost']));
+  ))).toEqual(expect.arrayContaining(['after-original-render', 'after-lose-context-call', 'stale-proof-refused', 'context-lost']));
   await expect.poll(async () => (await getStatus(page)).document?.name, { timeout: 30_000 }).toBe('Layered sample project');
   await page.evaluate(() => {
     const target = window as Window & { __a180SameStackLoss?: { restore: () => void } };
     target.__a180SameStackLoss?.restore();
   });
+  const restored = await page.evaluate(() => new Promise<{ code: string; leaseToken?: string }>((settle) => {
+    window.dispatchEvent(new CustomEvent('gimpshop:a180-displayed-frame-test', {
+      detail: { kind: 'show', ownerToken: 'a180-browser-restored', settle },
+    }));
+  }));
+  expect(restored.code).toBe('shown');
+  const fresh = await page.evaluate(({ ownerToken, token }) => new Promise<unknown>((settle) => {
+    window.dispatchEvent(new CustomEvent('gimpshop:a180-displayed-frame-test', {
+      detail: { kind: 'await', ownerToken, leaseToken: token, settle },
+    }));
+  }), { ownerToken: 'a180-browser-restored', token: restored.leaseToken! });
+  expect(fresh).not.toBeNull();
   browserErrors.assertClean();
 });
 
