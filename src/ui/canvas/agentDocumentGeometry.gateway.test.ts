@@ -25,6 +25,8 @@ describe('Agent document geometry Canvas gateway', () => {
     expect(canvasExecution).toContain('executeAgentDocumentGeometryCommand(invocation.request');
     expect(canvasExecution).toContain('await runtime.prepareAgentDocumentGeometryResources()');
     expect(canvasExecution).toContain('prepared.resourceBridge !== bridge');
+    const afterInvocationCapture = canvasExecution.slice(canvasExecution.indexOf('const active ='));
+    expect(afterInvocationCapture).not.toMatch(/\b(?:request|options|host)\./);
     expect(canvasExecution).toContain('runtimeHealthy:');
     expect(canvasExecution).toContain('estimateAgentDocumentGeometryCapability');
     expect(canvasExecution).toContain('stagedBytes: bytes');
