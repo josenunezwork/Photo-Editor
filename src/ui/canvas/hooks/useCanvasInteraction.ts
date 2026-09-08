@@ -149,6 +149,7 @@ import {
 import { pickerSampleWindow } from '@/ui/canvas/pixelOps/pickerSample';
 import {
   coverageBytesDirtyRect,
+  createCompatibleRegionTileDiffCommandParts,
   fullLayerHistoryBytes,
   imagePixelsRegion,
   planRegionTileHistoryFromRects,
@@ -2160,28 +2161,20 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
    */
   const commitRegionTileCommand = useCallback(
     (label: string, target: DrawableTarget, diff: RegionTileDiff, options?: CompletedResourceCommandOptions) => {
-      let retainedBefore = diff.before;
-      let retainedAfter = diff.after;
-      const restoreChecked = (desired: typeof retainedBefore, expectedCurrent: typeof retainedBefore) => {
-        const liveBridge = useEditorStore.getState().resourceBridge;
-        if (!liveBridge?.restoreDrawableTilesChecked) throw new Error('Checked raster tile restore is unavailable.');
-        liveBridge.restoreDrawableTilesChecked(target.layer.id, target.kind, desired, expectedCurrent);
-      };
-
+      const parts = createCompatibleRegionTileDiffCommandParts(
+        { layerId: target.layer.id, kind: target.kind },
+        diff,
+        () => useEditorStore.getState().resourceBridge,
+      );
       commitCompletedResourceCommand(
         label,
-        () => restoreChecked(retainedAfter, retainedBefore),
-        () => restoreChecked(retainedBefore, retainedAfter),
+        parts.redo,
+        parts.undo,
         undefined,
-        diff.bytes,
+        parts.memoryBytes,
         {
           ...options,
-          disposeRetainedSnapshots: () => {
-            // Idempotent by contract; dropping the references lets the typed
-            // array backing stores be reclaimed.
-            retainedBefore = [];
-            retainedAfter = [];
-          },
+          disposeRetainedSnapshots: parts.dispose,
         },
       );
     },

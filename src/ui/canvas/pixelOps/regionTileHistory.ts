@@ -157,6 +157,84 @@ export interface RegionTileDiff {
   bytes: number;
 }
 
+export interface CompatibleRegionTileTarget {
+  readonly layerId: string;
+  readonly kind: 'layer' | 'mask';
+}
+
+export interface CompatibleRegionTileRestorePorts {
+  restoreDrawableTilesChecked?: (
+    layerId: string,
+    kind: CompatibleRegionTileTarget['kind'],
+    desired: readonly RawTextureTileSnapshot[],
+    expectedCurrent: readonly RawTextureTileSnapshot[],
+  ) => void;
+}
+
+export interface CompatibleRegionTileDiffCommandParts {
+  dispose: () => void;
+  memoryBytes: number;
+  redo: () => void;
+  undo: () => void;
+}
+
+/**
+ * Owns replay and retirement for a tile pair already admitted by the planner.
+ *
+ * The caller keeps every policy decision: capture, compatibility, fallback,
+ * store publication and selection accounting. Array containers and snapshot
+ * descriptors are copied at admission while their typed-array buffers transfer
+ * by retention contract. A live restore port is resolved for every replay, so
+ * renderer replacement is honored and a failed replay remains retryable.
+ */
+export function createCompatibleRegionTileDiffCommandParts(
+  target: CompatibleRegionTileTarget,
+  diff: RegionTileDiff,
+  resolveRestorePorts: () => CompatibleRegionTileRestorePorts | null | undefined,
+): CompatibleRegionTileDiffCommandParts {
+  const retainedTarget = { layerId: target.layerId, kind: target.kind } as const;
+  let owner: {
+    before: RawTextureTileSnapshot[];
+    after: RawTextureTileSnapshot[];
+  } | null = {
+    before: diff.before.map((tile) => ({ ...tile })),
+    after: diff.after.map((tile) => ({ ...tile })),
+  };
+  const memoryBytes = rawTextureTilesByteLength(owner.before) + rawTextureTilesByteLength(owner.after);
+
+  const restoreChecked = (direction: 'redo' | 'undo') => {
+    const retained = owner;
+
+    // Retirement must fail before touching the live renderer. A missing or
+    // failed renderer leaves ownership intact so the same History action can
+    // be retried after the bridge recovers.
+    if (!retained) {
+      throw new Error('Retained raster tile history has been disposed.');
+    }
+
+    const ports = resolveRestorePorts();
+
+    if (!ports?.restoreDrawableTilesChecked) {
+      throw new Error('Checked raster tile restore is unavailable.');
+    }
+
+    if (direction === 'redo') {
+      ports.restoreDrawableTilesChecked(retainedTarget.layerId, retainedTarget.kind, retained.after, retained.before);
+    } else {
+      ports.restoreDrawableTilesChecked(retainedTarget.layerId, retainedTarget.kind, retained.before, retained.after);
+    }
+  };
+
+  return {
+    redo: () => restoreChecked('redo'),
+    undo: () => restoreChecked('undo'),
+    memoryBytes,
+    dispose: () => {
+      owner = null;
+    },
+  };
+}
+
 export type RegionTileHistoryPlan =
   /** Retain this pruned pair instead of two full-layer snapshots. */
   | { status: 'tiles'; diff: RegionTileDiff }

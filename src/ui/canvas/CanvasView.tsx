@@ -327,6 +327,7 @@ import {
 } from './pixelOps/coverage';
 import {
   coverageBytesDirtyRect,
+  createCompatibleRegionTileDiffCommandParts,
   fullLayerHistoryBytes,
   imagePixelsRegion,
   planRegionTileHistory,
@@ -1442,26 +1443,20 @@ export function CanvasView() {
    */
   const commitLayerTileCommand = useCallback(
     (label: string, layerId: string, diff: RegionTileDiff, options?: CompletedResourceCommandOptions) => {
-      let retainedBefore = diff.before;
-      let retainedAfter = diff.after;
-      const restoreChecked = (desired: typeof retainedBefore, expectedCurrent: typeof retainedBefore) => {
-        const liveBridge = useEditorStore.getState().resourceBridge;
-        if (!liveBridge?.restoreDrawableTilesChecked) throw new Error('Checked raster tile restore is unavailable.');
-        liveBridge.restoreDrawableTilesChecked(layerId, 'layer', desired, expectedCurrent);
-      };
-
+      const parts = createCompatibleRegionTileDiffCommandParts(
+        { layerId, kind: 'layer' },
+        diff,
+        () => useEditorStore.getState().resourceBridge,
+      );
       return commitCompletedResourceCommand(
         label,
-        () => restoreChecked(retainedAfter, retainedBefore),
-        () => restoreChecked(retainedBefore, retainedAfter),
+        parts.redo,
+        parts.undo,
         undefined,
-        diff.bytes,
+        parts.memoryBytes,
         {
           ...options,
-          disposeRetainedSnapshots: () => {
-            retainedBefore = [];
-            retainedAfter = [];
-          },
+          disposeRetainedSnapshots: parts.dispose,
         },
       );
     },
