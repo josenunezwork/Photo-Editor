@@ -78,5 +78,7 @@ describe('Direct Selection drag wiring', () => {
 
   it('abandons a vectorEdit drag on Escape', () => {
     expect(source).toMatch(/event\.key === 'Escape' && interaction\?\.type === 'vectorEdit'/);
+    expect(source).toMatch(/vectorEditCancelledPointerRef\.current = interaction\.pointerId/);
+    expect(source).toMatch(/if \(!vectorEditWasCancelled && interaction\.previewContent !== interaction\.startContent\)/);
   });
 });
