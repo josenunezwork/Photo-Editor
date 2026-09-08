@@ -4,6 +4,7 @@ import { basename, relative, resolve } from 'node:path';
 import { gzipSync } from 'node:zlib';
 
 import { MANUAL_CHUNK_SOURCE_PINS } from '../vite.config';
+import { buildCspMetaValue, type CspBuildMode } from '@/lib/security/cspPolicy';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Boundary Evaluator Imports       — Import markers and deferred evaluators compose the standalone artifact checks once.
@@ -1184,6 +1185,14 @@ export const AGENT_COMPANION_FORBIDDEN_ARTIFACT_LITERALS = [
   'api.anthropic.com',
 ] as const;
 
+// ADR 0046 admits only the two browser provider origins named by the agentic
+// CSP. The OpenAI origin is not currently one of this evaluator's literals;
+// retain the separate list so adding it cannot accidentally broaden this
+// exception to a companion route, model, or another provider.
+const AGENTIC_ALLOWED_PROVIDER_ENDPOINT_LITERALS = [
+  'generativelanguage.googleapis.com',
+] as const;
+
 // The four reserved AX family roots (AGENT_ON_DEMAND_JS_ROOTS minus
 // agent-lazy itself), as path prefixes, for the model-literal fence below. A
 // chunk emitted at agent-brief-lazy/agent-brief-*.js matches no /AgentRun/i
@@ -1198,6 +1207,7 @@ const AGENT_EXPERIENCE_RESERVED_ROOT_PREFIXES = AGENT_ON_DEMAND_JS_ROOTS
 
 export function evaluateAgentCompanionArtifactAbsence(
   artifacts: Readonly<Record<string, string>>,
+  mode: CspBuildMode = 'standalone',
 ): string[] {
   const errors: string[] = [];
   for (const [path, source] of Object.entries(artifacts)) {
@@ -1205,6 +1215,7 @@ export function evaluateAgentCompanionArtifactAbsence(
     const inReservedAgentFamilyRoot = AGENT_EXPERIENCE_RESERVED_ROOT_PREFIXES
       .some((prefix) => normalizedPath.startsWith(prefix));
     for (const literal of AGENT_COMPANION_FORBIDDEN_ARTIFACT_LITERALS) {
+      if (mode === 'agentic' && (AGENTIC_ALLOWED_PROVIDER_ENDPOINT_LITERALS as readonly string[]).includes(literal)) continue;
       // The model identifier is also data for the separate, existing project
       // planning contract. It is not a companion route. Fence it where this
       // lane adds reachability: Agent Run's own lazy artifact — and, since
@@ -1554,7 +1565,11 @@ export function evaluatePrecacheStaticImportBoundary(
  */
 // ── 7. JavaScript Bundle Evaluation ───────────────────────────────────────────
 
-export function evaluateBundleBudget(report: BundleReport, budget: BundleBudget): string[] {
+export function evaluateBundleBudget(
+  report: BundleReport,
+  budget: BundleBudget,
+  mode: CspBuildMode = 'standalone',
+): string[] {
   const errors: string[] = [];
   const chunks = Object.entries(report.chunkGzipBytes);
 
@@ -1589,7 +1604,7 @@ export function evaluateBundleBudget(report: BundleReport, budget: BundleBudget)
   }
 
   const precachedBytes = chunks.reduce((sum, [, bytes]) => sum + bytes, 0);
-  if (precachedBytes > budget.precachedGzipBytes) {
+  if (mode !== 'hosted' && precachedBytes > budget.precachedGzipBytes) {
     errors.push(
       `Install-precached JavaScript is ${kb(precachedBytes)} gzip across ${chunks.length.toString()} chunks, over the ${kb(
         budget.precachedGzipBytes,
@@ -1720,6 +1735,30 @@ export function evaluateBundleBudget(report: BundleReport, budget: BundleBudget)
   }
 
   return errors;
+}
+
+/**
+ * Classifies a built artifact from the exact mode markers Vite emits. The
+ * checker must inspect the artifact rather than trust the current shell
+ * environment: a caller can point it at a previously built dist directory.
+ */
+export function classifyBundleArtifactMode(indexHtml: string): CspBuildMode {
+  const hostedMarker = '<meta name="gimpshop-hosted-build" content="true">';
+  const modes = (['standalone', 'hosted', 'agentic'] as const).filter((mode) => {
+    const cspMarker = `<meta http-equiv="Content-Security-Policy" content="${buildCspMetaValue(mode)}" />`;
+    return indexHtml.includes(cspMarker) && (mode === 'hosted' ? indexHtml.includes(hostedMarker) : !indexHtml.includes(hostedMarker));
+  });
+  if (modes.length !== 1) {
+    throw new Error(
+      'Could not classify dist/index.html as exactly one standalone, hosted, or agentic artifact from its CSP and hosted-build markers.',
+    );
+  }
+  return modes[0];
+}
+
+/** Formats the install-time measurement only where the artifact has a precache. */
+export function formatInstallPrecacheMeasurement(mode: CspBuildMode, bytes: number): string {
+  return mode === 'hosted' ? 'N/A' : kb(bytes);
 }
 
 /**
@@ -1865,6 +1904,10 @@ function readBundleReport(dist: string): BundleReport {
   return { entryChunk, chunkGzipBytes, onDemandChunkGzipBytes, nonAgentOnDemandChunkGzipBytes, unknownOnDemandRoots, bootChunks, entrySources, bootChunkSources, allChunkSources };
 }
 
+function readBundleArtifactMode(dist: string): CspBuildMode {
+  return classifyBundleArtifactMode(readFileSync(resolve(dist, 'index.html'), 'utf8'));
+}
+
 function readPrecacheReport(dist: string): PrecacheReport {
   // The hosted build deletes the web manifest and overwrites sw.js with the
   // kill switch, so its presence is the artifact-kind discriminator.
@@ -1953,6 +1996,7 @@ function run(): void {
     console.error('dist/ not found — run `npm run build` before checking the bundle budget.');
     process.exitCode = 1;
   } else {
+    const artifactMode = readBundleArtifactMode(dist);
     const report = readBundleReport(dist);
     const budget: BundleBudget = {
       entryGzipBytes: ENTRY_GZIP_BUDGET_BYTES,
@@ -1980,17 +2024,20 @@ function run(): void {
       onDemandExtensions: PRECACHE_ON_DEMAND_EXTENSIONS,
     };
     const errors = [
-      ...evaluateBundleBudget(report, budget),
+      ...evaluateBundleBudget(report, budget, artifactMode),
       ...evaluateWasmBudget(wasmReport, wasmBudget),
       ...evaluateLiteRtRuntimeArtifacts(readLiteRtRuntimeArtifacts(dist)),
       ...evaluatePrecacheManifest(precacheReport, precachePolicy),
       ...evaluatePrecacheStaticImportBoundary(javaScriptArtifacts, precacheReport, precachePolicy),
-      ...evaluateAgentCompanionArtifactAbsence(javaScriptArtifacts),
+      ...evaluateAgentCompanionArtifactAbsence(javaScriptArtifacts, artifactMode),
       ...evaluateCommandPaletteArtifact(dist),
       ...evaluateSegmentationLazyArtifact(dist),
       ...evaluateProjectMissionLazyArtifact(dist),
     ];
-    const precached = Object.values(report.chunkGzipBytes).reduce((sum, bytes) => sum + bytes, 0);
+    const precached = formatInstallPrecacheMeasurement(
+      artifactMode,
+      Object.values(report.chunkGzipBytes).reduce((sum, bytes) => sum + bytes, 0),
+    );
     const onDemandRootTotals = Object.entries(report.onDemandChunkGzipBytes)
       .map(([root, chunks]) => [root, Object.values(chunks).reduce((sum, bytes) => sum + bytes, 0)] as const);
     const onDemand = onDemandRootTotals.reduce((sum, [, bytes]) => sum + bytes, 0);
@@ -2052,7 +2099,7 @@ function run(): void {
       console.log(
         `Bundle-size budget OK: entry ${report.entryChunk} ${kb(
           report.chunkGzipBytes[report.entryChunk] ?? 0,
-        )}, boot ${kb(boot)}, install-precached ${kb(precached)}, on-demand Agent Run ${kb(onDemand)}${onDemandDetail}, non-Agent on-demand ${kb(nonAgentOnDemand)} gzip (budgets ${kb(ENTRY_GZIP_BUDGET_BYTES)} / ${kb(
+        )}, boot ${kb(boot)}, install-precached ${precached}, on-demand Agent Run ${kb(onDemand)}${onDemandDetail}, non-Agent on-demand ${kb(nonAgentOnDemand)} gzip (budgets ${kb(ENTRY_GZIP_BUDGET_BYTES)} / ${kb(
           BOOT_GZIP_BUDGET_BYTES,
         )} / ${kb(PRECACHED_JS_GZIP_BUDGET_BYTES)} / ${kb(ON_DEMAND_JS_GZIP_BUDGET_BYTES)} / ${kb(NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES)}); shape guard clean.`,
       );

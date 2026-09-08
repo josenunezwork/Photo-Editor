@@ -25,6 +25,8 @@ import {
   RAW_WASM_RAW_BUDGET_BYTES,
   SHIPPED_FORBIDDEN_SOURCE_PREFIXES,
   SOURCE_PATH_PINS,
+  classifyBundleArtifactMode,
+  formatInstallPrecacheMeasurement,
   TOTAL_WASM_GZIP_BUDGET_BYTES,
   TOTAL_WASM_RAW_BUDGET_BYTES,
   evaluateBundleBudget,
@@ -42,6 +44,7 @@ import {
   type WasmBudget,
   type WasmReport,
 } from './check-bundle-budget';
+import { buildCspMetaValue } from '@/lib/security/cspPolicy';
 
 describe('evaluateSourcePathPinExistence', () => {
   it('fails loudly when an exact source pin names a file that does not exist', () => {
@@ -134,6 +137,29 @@ describe('evaluateAgentCompanionArtifactAbsence', () => {
     expect(evaluateAgentCompanionArtifactAbsence({
       'assets/projectPlanning-abc.js': `const model = "${modelLiteral}";`,
     })).toEqual([]);
+  });
+
+  it('permits only the ADR 0046 Google endpoint in the agentic artifact', () => {
+    const artifacts = { 'assets/agent-provider.js': 'https://generativelanguage.googleapis.com/v1beta' };
+    expect(evaluateAgentCompanionArtifactAbsence(artifacts, 'agentic')).toEqual([]);
+    for (const mode of ['standalone', 'hosted'] as const) {
+      expect(evaluateAgentCompanionArtifactAbsence(artifacts, mode)).toEqual([
+        expect.stringContaining('generativelanguage.googleapis.com'),
+      ]);
+    }
+  });
+
+  it('keeps companion routes, Anthropic endpoints, and companion models forbidden in agentic artifacts', () => {
+    const modelLiteral = AGENT_COMPANION_FORBIDDEN_ARTIFACT_LITERALS
+      .find((literal) => literal.startsWith('gemini'));
+    if (modelLiteral === undefined) throw new Error('model literal missing from the registry');
+    const errors = evaluateAgentCompanionArtifactAbsence({
+      'assets/AgentRun-provider.js': `/__gimpshop/local-ai/agent\napi.anthropic.com\n${modelLiteral}`,
+    }, 'agentic');
+    expect(errors).toHaveLength(3);
+    expect(errors.join('\n')).toContain('/__gimpshop/local-ai/agent');
+    expect(errors.join('\n')).toContain('api.anthropic.com');
+    expect(errors.join('\n')).toContain(modelLiteral);
   });
 });
 
@@ -277,6 +303,37 @@ describe('evaluateBundleBudget', () => {
     const errors = evaluateBundleBudget(report, budget);
     expect(errors).toHaveLength(1);
     expect(errors[0]).toContain('Install-precached JavaScript');
+  });
+
+  it('does not apply the install budget to hosted, while entry and boot still fail', () => {
+    const report = cleanReport({
+      chunkGzipBytes: {
+        'index-abc.js': 421 * KB,
+        'vendor-def.js': 200 * KB,
+        'extra-ghi.js': 200 * KB,
+      },
+    });
+    const errors = evaluateBundleBudget(report, budget, 'hosted');
+    expect(errors).toEqual([
+      expect.stringContaining('Entry chunk'),
+      expect.stringContaining('Boot-critical'),
+    ]);
+    expect(errors.join('\n')).not.toContain('Install-precached JavaScript');
+  });
+
+  it('continues enforcing install precache in standalone and agentic artifacts', () => {
+    const report = cleanReport({
+      chunkGzipBytes: {
+        'index-abc.js': 400 * KB,
+        'vendor-def.js': 200 * KB,
+        'extra-ghi.js': 200 * KB,
+      },
+    });
+    for (const mode of ['standalone', 'agentic'] as const) {
+      expect(evaluateBundleBudget(report, budget, mode)).toEqual([
+        expect.stringContaining('Install-precached JavaScript'),
+      ]);
+    }
   });
 
   it('fails when the Agent Run on-demand segment exceeds its own budget', () => {
@@ -628,6 +685,31 @@ describe('evaluateBundleBudget', () => {
       'project-automation-lazy',
       'agent-provider-lazy',
     ]);
+  });
+});
+
+describe('classifyBundleArtifactMode', () => {
+  const indexHtml = (mode: 'standalone' | 'hosted' | 'agentic', hostedMarker = mode === 'hosted') =>
+    `<head>${hostedMarker ? '<meta name="gimpshop-hosted-build" content="true">' : ''}<meta http-equiv="Content-Security-Policy" content="${buildCspMetaValue(mode)}" /></head>`;
+
+  it('recognizes each exact artifact mode from its emitted index markers', () => {
+    for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
+      expect(classifyBundleArtifactMode(indexHtml(mode))).toBe(mode);
+    }
+  });
+
+  it('fails closed for missing, contradictory, or ambiguous markers', () => {
+    expect(() => classifyBundleArtifactMode('<head></head>')).toThrow('exactly one');
+    expect(() => classifyBundleArtifactMode(indexHtml('hosted', false))).toThrow('exactly one');
+    expect(() => classifyBundleArtifactMode(
+      `${indexHtml('standalone')}<meta http-equiv="Content-Security-Policy" content="${buildCspMetaValue('agentic')}" />`,
+    )).toThrow('exactly one');
+  });
+
+  it('reports hosted install precache as not applicable', () => {
+    expect(formatInstallPrecacheMeasurement('hosted', 1_126 * KB)).toBe('N/A');
+    expect(formatInstallPrecacheMeasurement('standalone', 1_126 * KB)).toBe('1126.00 kB');
+    expect(formatInstallPrecacheMeasurement('agentic', 1_126 * KB)).toBe('1126.00 kB');
   });
 });
 
