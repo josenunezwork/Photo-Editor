@@ -140,7 +140,7 @@ test.describe('Levels slider browser lifecycle', () => {
     const gamma = page.getByRole('slider', { exact: true, name: 'Gamma' });
     await gamma.focus();
     await page.keyboard.down('ArrowRight');
-    const numeric = page.getByRole('spinbutton');
+    const numeric = gamma.locator('xpath=../../..').getByRole('spinbutton');
     await numeric.click();
     await expect.poll(() => levelsProbe(page)).toMatchObject({ draft: false, gamma: 1.01, history: 1 });
 
