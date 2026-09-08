@@ -11,8 +11,8 @@ import type {
 } from '@/model/AdjustmentNode';
 import { clampFinite } from '@/lib/mathUtils';
 import type { HistogramData } from '@/model/Histogram';
-import { Select, Slider, ToggleGroup } from '@/ui/primitives';
-import { ScalarSliderControl, formatNumber } from './ParameterSliderControls';
+import { Select, ToggleGroup } from '@/ui/primitives';
+import { EffectDraftSlider, ScalarSliderControl, formatNumber } from './ParameterSliderControls';
 
 const TONE_CHANNELS: LevelsChannel[] = ['value', 'red', 'green', 'blue'];
 
@@ -57,10 +57,10 @@ export function LevelsWidget({ begin, commit, histogram, levels, onPreview, onSe
         />
       </div>
       <HistogramGraph channel={channel} histogram={histogram} />
-      <div className="space-y-2" onPointerDown={begin}>
-        <DualSlider label="Input" max={1} min={0} step={0.001} values={[current.lowInput, current.highInput]} onChange={(low, high) => onPreview({ ...levels, [channel]: { ...current, lowInput: low, highInput: high } })} onCommit={commit} />
+      <div className="space-y-2">
+        <DualSlider begin={begin} label="Input" max={1} min={0} step={0.001} values={[current.lowInput, current.highInput]} onChange={(low, high) => onPreview({ ...levels, [channel]: { ...current, lowInput: low, highInput: high } })} onCommit={commit} />
         <ScalarSliderControl begin={begin} commit={commit} spec={{ name: 'gamma', label: 'Gamma', kind: 'slider', min: 0.1, max: 10, step: 0.01, defaultValue: 1 }} value={current.gamma} onPreview={(next) => update('gamma', next, true)} onSet={(next) => update('gamma', next, false)} />
-        <DualSlider label="Output" max={1} min={0} step={0.001} values={[current.lowOutput, current.highOutput]} onChange={(low, high) => onPreview({ ...levels, [channel]: { ...current, lowOutput: low, highOutput: high } })} onCommit={commit} />
+        <DualSlider begin={begin} label="Output" max={1} min={0} step={0.001} values={[current.lowOutput, current.highOutput]} onChange={(low, high) => onPreview({ ...levels, [channel]: { ...current, lowOutput: low, highOutput: high } })} onCommit={commit} />
       </div>
       <div className="grid grid-cols-2 gap-2">
         <label className="flex items-center gap-2 text-[11px] text-secondary">
@@ -401,6 +401,7 @@ export function CurvesWidget({ begin, commit, curves, histogram, onPreview, onSe
 }
 
 interface DualSliderProps {
+  begin: () => void;
   label: string;
   max: number;
   min: number;
@@ -410,7 +411,7 @@ interface DualSliderProps {
   onCommit: () => void;
 }
 
-function DualSlider({ label, max, min, onChange, onCommit, step, values }: DualSliderProps) {
+function DualSlider({ begin, label, max, min, onChange, onCommit, step, values }: DualSliderProps) {
   return (
     <div className="space-y-1">
       <div className="flex justify-between text-[11px] text-muted">
@@ -418,8 +419,8 @@ function DualSlider({ label, max, min, onChange, onCommit, step, values }: DualS
         <span className="numeric text-secondary">{formatNumber(values[0])} / {formatNumber(values[1])}</span>
       </div>
       <div className="space-y-1">
-        <Slider label={label + ' black'} max={max} min={min} onChange={(next) => onChange(Math.min(next, values[1]), values[1])} onCommit={onCommit} step={step} value={values[0]} />
-        <Slider label={label + ' white'} max={max} min={min} onChange={(next) => onChange(values[0], Math.max(next, values[0]))} onCommit={onCommit} step={step} value={values[1]} />
+        <EffectDraftSlider begin={begin} commit={onCommit} constrain={(next) => Math.min(next, values[1])} label={label + ' black'} max={max} min={min} onPreview={(next) => onChange(Math.min(next, values[1]), values[1])} step={step} value={values[0]} />
+        <EffectDraftSlider begin={begin} commit={onCommit} constrain={(next) => Math.max(next, values[0])} label={label + ' white'} max={max} min={min} onPreview={(next) => onChange(values[0], Math.max(next, values[0]))} step={step} value={values[1]} />
       </div>
     </div>
   );

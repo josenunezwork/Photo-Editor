@@ -9,6 +9,7 @@ const SLIDER_STEP_KEYS = new Set(['ArrowDown', 'ArrowLeft', 'ArrowRight', 'Arrow
 interface EffectDraftSliderProps {
   begin: () => void;
   commit: () => void;
+  constrain?: (value: number) => number;
   label: string;
   max: number;
   min: number;
@@ -18,7 +19,7 @@ interface EffectDraftSliderProps {
 }
 
 /** Start before the first changed value; finish once per drag or held keyboard gesture. */
-export function EffectDraftSlider({ begin, commit, label, max, min, onPreview, step, value }: EffectDraftSliderProps) {
+export function EffectDraftSlider({ begin, commit, constrain, label, max, min, onPreview, step, value }: EffectDraftSliderProps) {
   const gesture = useRef({ active: false, keys: new Set<string>() });
   const finish = () => {
     if (!gesture.current.active) return;
@@ -43,8 +44,10 @@ export function EffectDraftSlider({ begin, commit, label, max, min, onPreview, s
   >
     <Slider label={label} max={max} min={min} step={step} value={value}
       onChange={next => {
+        const constrained = constrain?.(next) ?? next;
+        if (constrained === value) return;
         if (!gesture.current.active) { begin(); gesture.current.active = true; }
-        onPreview(next);
+        onPreview(constrained);
       }}
       onCommit={() => {
         // Radix commits each keydown before its controlled change callback;

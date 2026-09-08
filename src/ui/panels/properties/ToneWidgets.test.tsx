@@ -1,14 +1,136 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { defaultCurveMap } from '@/engine/ops/registry';
+import { defaultCurveMap, defaultLevelsMap } from '@/engine/ops/registry';
 import type { HistogramData } from '@/model/Histogram';
+import { useEditorStore } from '@/state/editorStore';
 import { TooltipProvider } from '@/ui/primitives';
-import { CurvesWidget, HistogramStrip } from './ToneWidgets';
+import { CurvesWidget, HistogramStrip, LevelsWidget } from './ToneWidgets';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  useEditorStore.getState().setDocument(null);
+});
+
+const historySize = () => useEditorStore.getState().history.undoStack.length;
+
+function levelsFixture() {
+  useEditorStore.getState().newDocument(40, 30, 'transparent');
+  useEditorStore.getState().addEffectToActiveLayer('levels');
+  const document = useEditorStore.getState().document!;
+  const layerId = document.activeLayerId!;
+  const nodeId = document.layers.find((layer) => layer.id === layerId)!.effects[0]!.id;
+  useEditorStore.getState().clearHistory();
+  const begin = vi.fn(() => useEditorStore.getState().beginEffectParamChange(layerId, nodeId));
+  const commit = vi.fn(() => useEditorStore.getState().commitEffectParamChange(layerId, nodeId));
+  const levels = () => useEditorStore.getState().document!.layers
+    .find((layer) => layer.id === layerId)!.effects.find((effect) => effect.id === nodeId)!.params.levels as ReturnType<typeof defaultLevelsMap>;
+  function Control() {
+    const current = useEditorStore((state) => state.document);
+    return <LevelsWidget
+      begin={begin}
+      commit={commit}
+      histogram={null}
+      levels={current!.layers.find((layer) => layer.id === layerId)!.effects.find((effect) => effect.id === nodeId)!.params.levels as ReturnType<typeof defaultLevelsMap>}
+      onPreview={(next) => useEditorStore.getState().previewEffectParam(layerId, nodeId, 'levels', next)}
+      onSet={(next) => useEditorStore.getState().setEffectParam(layerId, nodeId, 'levels', next)}
+    />;
+  }
+  render(<TooltipProvider><Control /></TooltipProvider>);
+  const slider = (name: string) => screen.getByRole('slider', { name });
+  return { begin, commit, layerId, levels, nodeId, slider };
+}
+
+describe('LevelsWidget effect draft gestures', () => {
+  beforeEach(() => {
+    vi.stubGlobal('ResizeObserver', class { disconnect() {} observe() {} unobserve() {} });
+    vi.stubGlobal('PointerEvent', class extends MouseEvent {
+      readonly pointerId: number;
+      constructor(type: string, init: PointerEventInit = {}) { super(type, init); this.pointerId = init.pointerId ?? 1; }
+    });
+    useEditorStore.getState().setDocument(null);
+  });
+
+  afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+  it.each([
+    ['Input black', 'lowInput'],
+    ['Input white', 'highInput'],
+    ['Output black', 'lowOutput'],
+    ['Output white', 'highOutput'],
+  ] as const)('records %s keyboard edits as one undoable command', async (name, field) => {
+    const editor = levelsFixture();
+    const slider = editor.slider(name);
+    slider.focus();
+    await userEvent.setup().keyboard(field.startsWith('high') ? '{ArrowLeft}' : '{ArrowRight}');
+
+    expect(historySize()).toBe(1);
+    expect(editor.begin).toHaveBeenCalledOnce();
+    expect(editor.commit).toHaveBeenCalledOnce();
+    expect(useEditorStore.getState().effectDraft).toBeNull();
+    const changed = editor.levels().value[field];
+    act(() => { useEditorStore.getState().undo(); });
+    expect(editor.levels().value[field]).toBe(field.startsWith('high') ? 1 : 0);
+    act(() => { useEditorStore.getState().redo(); });
+    expect(editor.levels().value[field]).toBe(changed);
+  });
+
+  it('keeps a constrained endpoint no-op from opening or clearing a foreign draft', () => {
+    const editor = levelsFixture();
+    const foreignBefore = useEditorStore.getState().document!;
+    useEditorStore.setState({ effectDraft: { before: foreignBefore, kind: 'param', layerId: 'foreign-layer', nodeId: 'foreign-node' } });
+
+    const slider = editor.slider('Input black');
+    slider.focus();
+    fireEvent.keyDown(slider, { key: 'ArrowLeft' });
+    fireEvent.keyUp(slider, { key: 'ArrowLeft' });
+
+    expect(editor.begin).not.toHaveBeenCalled();
+    expect(editor.commit).not.toHaveBeenCalled();
+    expect(historySize()).toBe(0);
+    expect(useEditorStore.getState().effectDraft).toMatchObject({ layerId: 'foreign-layer', nodeId: 'foreign-node' });
+  });
+
+  it('settles a Levels pointer cancel once and ignores the late release', () => {
+    const editor = levelsFixture();
+    const root = editor.slider('Input black').closest('span.relative.flex') as HTMLElement;
+    vi.spyOn(root, 'getBoundingClientRect').mockReturnValue({ left: 0, top: 0, width: 100, height: 20, right: 100, bottom: 20, x: 0, y: 0, toJSON() {} });
+    let captured = false;
+    Object.defineProperties(root, {
+      setPointerCapture: { configurable: true, value: () => { captured = true; } },
+      hasPointerCapture: { configurable: true, value: () => captured },
+      releasePointerCapture: { configurable: true, value: () => { captured = false; } },
+    });
+
+    fireEvent.pointerDown(root, { pointerId: 1, clientX: 50, button: 0 });
+    fireEvent.pointerCancel(root, { pointerId: 1 });
+    fireEvent.pointerUp(root, { pointerId: 1 });
+    fireEvent.lostPointerCapture(root, { pointerId: 1 });
+
+    expect(historySize()).toBe(1);
+    expect(editor.commit).toHaveBeenCalledOnce();
+    expect(useEditorStore.getState().effectDraft).toBeNull();
+  });
+
+  it('settles an active Gamma slider before its direct numeric command', () => {
+    const editor = levelsFixture();
+    const gamma = editor.slider('Gamma');
+    gamma.focus();
+    fireEvent.keyDown(gamma, { key: 'ArrowRight' });
+    const input = screen.getByRole('spinbutton');
+    input.focus();
+    fireEvent.change(input, { target: { value: '2' } });
+
+    expect(historySize()).toBe(2);
+    expect(useEditorStore.getState().effectDraft).toBeNull();
+    act(() => { useEditorStore.getState().undo(); });
+    expect(editor.levels().value.gamma).toBeCloseTo(1.01, 5);
+    act(() => { useEditorStore.getState().undo(); });
+    expect(editor.levels().value.gamma).toBe(1);
+  });
+});
 
 describe('HistogramStrip theme-aware channel marks', () => {
   it('draws every RGB overlay with an opaque semantic stroke', () => {
