@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createBlankDocument, type Document } from '@/model/Document';
-import { createGroupLayer, createRasterLayer, type Layer } from '@/model/Layer';
-import { estimateAgentCanvasCapability } from './agentCanvasCapability';
+import { createAdjustmentLayer, createGroupLayer, createRasterLayer, type Layer } from '@/model/Layer';
+import { estimateAgentCanvasCapability, estimateAgentDocumentGeometryCapability } from './agentCanvasCapability';
 
 function document(width = 128, height = 96, layers: Layer[] = []): Document {
   const base = createBlankDocument(width, height, 'Private canvas');
@@ -13,6 +13,28 @@ function estimate(current: Document | unknown, action: unknown, precision: 'floa
 }
 
 describe('estimateAgentCanvasCapability', () => {
+  it('refuses source-light geometry when structure and effect caches exhaust the renderer working set', () => {
+    const width = 2_000;
+    const height = 2_000;
+    const layers = Array.from({ length: 25 }, (_, index) => createAdjustmentLayer({
+      id: `adjustment-${index}`,
+      name: `Adjustment ${index}`,
+      width,
+      height,
+      effects: [{ id: `effect-${index}`, type: 'brightness-contrast', enabled: true, params: {} }],
+    }));
+    const result = estimateAgentDocumentGeometryCapability({
+      contextLost: false,
+      document: document(width, height, layers),
+      maxTextureSize: 4_096,
+      precision: 'float16',
+      stagedBytes: 0,
+    });
+
+    expect(result).toMatchObject({ allowed: false, reason: 'resource-limit' });
+    expect(result.estimatedBytes).toBeGreaterThan(1024 * 1024 * 1024);
+  });
+
   it('accounts for nested groups, a clipping run, and visible effect-group caches', () => {
     const group = createGroupLayer({ id: 'group-private', name: 'Private group', width: 128, height: 96 });
     group.effects = [{ id: 'fx-private', type: 'vibrance', enabled: true, params: {} }];

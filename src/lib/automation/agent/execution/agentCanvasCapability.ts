@@ -40,6 +40,15 @@ export interface AgentCanvasCapabilityEstimate {
   readonly estimatedBytes: number | null;
 }
 
+export interface AgentDocumentGeometryCapabilityInput {
+  readonly document: Document | unknown;
+  readonly maxTextureSize: number;
+  readonly precision: AgentCanvasRenderPrecision;
+  readonly contextLost: boolean;
+  /** Complete staged duplicate retained alongside the live renderer working set. */
+  readonly stagedBytes: number;
+}
+
 interface SafeLayer {
   readonly id: string;
   readonly parentId: string | null;
@@ -245,6 +254,41 @@ export function estimateAgentCanvasCapability(input: AgentCanvasCapabilityInput)
   if (estimatedBytes === null) return { allowed: false, reason: 'resource-limit', estimatedBytes: null };
   const budget = action.kind === 'resize-canvas' ? GIB : MIB_512;
   return estimatedBytes <= budget
+    ? { allowed: true, reason: 'allowed', estimatedBytes }
+    : { allowed: false, reason: 'resource-limit', estimatedBytes };
+}
+
+/** Conservatively admits a same-pixel geometry transaction plus its staged GPU duplicate. */
+export function estimateAgentDocumentGeometryCapability(
+  input: AgentDocumentGeometryCapabilityInput,
+): AgentCanvasCapabilityEstimate {
+  if (!isSafeNonNegativeInteger(input.stagedBytes)) {
+    return { allowed: false, reason: 'invalid-input', estimatedBytes: null };
+  }
+  let width: unknown;
+  let height: unknown;
+  try {
+    if (input.document === null || typeof input.document !== 'object' || Array.isArray(input.document)) {
+      return { allowed: false, reason: 'invalid-document', estimatedBytes: null };
+    }
+    width = ownData(input.document, 'width');
+    height = ownData(input.document, 'height');
+  } catch {
+    return { allowed: false, reason: 'invalid-document', estimatedBytes: null };
+  }
+  if (!isSafePositiveInteger(width) || !isSafePositiveInteger(height)) {
+    return { allowed: false, reason: 'invalid-document', estimatedBytes: null };
+  }
+  const baseline = estimateAgentCanvasCapability({
+    action: { kind: 'resize-canvas', width, height },
+    contextLost: input.contextLost,
+    document: input.document,
+    maxTextureSize: input.maxTextureSize,
+    precision: input.precision,
+  });
+  if (!baseline.allowed || baseline.estimatedBytes === null) return baseline;
+  const estimatedBytes = safeAdd(baseline.estimatedBytes, input.stagedBytes);
+  return estimatedBytes !== null && estimatedBytes <= GIB
     ? { allowed: true, reason: 'allowed', estimatedBytes }
     : { allowed: false, reason: 'resource-limit', estimatedBytes };
 }

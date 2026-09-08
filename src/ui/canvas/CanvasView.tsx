@@ -5905,7 +5905,7 @@ export function CanvasView() {
     ) => (await import('./agent/agentDocumentGeometryExecution')).executeCanvasAgentDocumentGeometry(request, options, {
       currentRuntime: () => compositorRef.current,
       editSessionIsIdle: () => !sourceDocumentEditIsActive(),
-      renderPrecisionAvailable: !!renderPrecision,
+      renderPrecision,
     }),
     [renderPrecision, sourceDocumentEditIsActive],
   );

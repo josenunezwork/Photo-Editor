@@ -21,7 +21,8 @@ describe('Agent document geometry Canvas gateway', () => {
     expect(gateway).toContain("import('./agent/agentDocumentGeometryExecution')");
     expect(canvasExecution).toContain('currentBridge: () => useEditorStore.getState().resourceBridge');
     expect(canvasExecution).toContain('runtimeHealthy:');
-    expect(canvasExecution).toContain('renderPrecisionAvailable');
+    expect(canvasExecution).toContain('estimateAgentDocumentGeometryCapability');
+    expect(canvasExecution).toContain('stagedBytes: bytes');
     expect(dispatcher).toContain('if (geometry && !geometryAction)');
     expect(dispatcher).not.toContain('executeAgentDocumentGeometryV1(');
   });

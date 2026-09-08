@@ -5,12 +5,13 @@ import {
   executeAgentDocumentGeometryCommand,
   type AgentDocumentGeometryExecutionResult,
 } from '@/lib/automation/agent/execution/agentExactDocumentGeometryCommand';
+import { estimateAgentDocumentGeometryCapability, type AgentCanvasRenderPrecision } from '@/lib/automation/agent/execution/agentCanvasCapability';
 import type { AgentDocumentGeometryV1 } from '@/lib/automation/agent/recipe/agentRecipeActions';
 
 interface CanvasAgentDocumentGeometryHost {
   readonly currentRuntime: () => Compositor | null;
   readonly editSessionIsIdle: () => boolean;
-  readonly renderPrecisionAvailable: boolean;
+  readonly renderPrecision: AgentCanvasRenderPrecision | null;
 }
 
 interface CanvasAgentDocumentGeometryOptions {
@@ -40,9 +41,18 @@ export function executeCanvasAgentDocumentGeometry(
       editSessionIsIdle: host.editSessionIsIdle,
       admitWorkingSet: (bytes) => {
         const runtime = host.currentRuntime();
-        return !!runtime && host.renderPrecisionAvailable && Number.isSafeInteger(bytes) && bytes >= 0
-          && bytes <= 64 * 1024 * 1024
-          && options.expectedDocument.layers.every((layer) => layer.sourceSize.w <= runtime.caps.maxTextureSize && layer.sourceSize.h <= runtime.caps.maxTextureSize);
+        const precision = host.renderPrecision;
+        if (!runtime || !precision || !Number.isSafeInteger(bytes) || bytes < 0 || bytes > 64 * 1024 * 1024
+          || !options.expectedDocument.layers.every((layer) => layer.sourceSize.w <= runtime.caps.maxTextureSize && layer.sourceSize.h <= runtime.caps.maxTextureSize)) {
+          return false;
+        }
+        return estimateAgentDocumentGeometryCapability({
+          contextLost: runtime.isContextLost(),
+          document: options.expectedDocument,
+          maxTextureSize: runtime.caps.maxTextureSize,
+          precision,
+          stagedBytes: bytes,
+        }).allowed;
       },
       capture: (runtime, plan, maxBytes) => runtime.captureAgentDocumentGeometryResources(plan, maxBytes),
       restoreChecked: (runtime, plan, bundle, maxBytes) => runtime.restoreAgentDocumentGeometryResourcesChecked(plan, bundle, maxBytes),
