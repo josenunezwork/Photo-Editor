@@ -561,6 +561,30 @@ describe('agent execution policy', () => {
     expect(classifyAgentExecutionCall(redText, options({ activeLayerHandle: 'layer-1', goal: 'Add text layer “Hello” or “Draft” with color #ff0000 at default placement.' }))).toMatchObject({ code: 'recipe_action_goal_unproven' });
   });
 
+  it('binds natural whole-document geometry wording to the exact direction', () => {
+    const classified = (operation: string, goal: string) => classifyAgentExecutionCall(
+      { name: 'gimpshop.resize_canvas', arguments: { operation } },
+      options({ goal }),
+    );
+    expect(classified('flip-horizontal', 'Flip the whole document horizontally.')).toMatchObject({ code: 'allowed_recipe_action' });
+    expect(classified('flip-vertical', 'Flip the whole document vertically.')).toMatchObject({ code: 'allowed_recipe_action' });
+    expect(classified('rotate-90-cw', 'Rotate the whole document 90 degrees clockwise.')).toMatchObject({ code: 'allowed_recipe_action' });
+    expect(classified('rotate-90-ccw', 'Rotate the whole document 90 degrees counterclockwise.')).toMatchObject({ code: 'allowed_recipe_action' });
+    expect(classified('rotate-90-ccw', 'Rotate the whole document 90 degrees clockwise.')).toMatchObject({ code: 'recipe_action_goal_unproven' });
+    expect(classified('rotate-90-cw', 'Rotate the whole document 90 degrees counterclockwise.')).toMatchObject({ code: 'recipe_action_goal_unproven' });
+    expect(classified('rotate-180', 'Rotate the whole document 180 degrees.')).toMatchObject({ code: 'malformed_call' });
+    expect(classified('flip-horizontal', 'Do not flip the whole document horizontally.')).toMatchObject({ code: 'recipe_action_goal_unproven' });
+    expect(classified('flip-horizontal', 'Document how to flip the whole canvas horizontally.')).toMatchObject({ code: 'recipe_action_goal_unproven' });
+    expect(classifyAgentExecutionCall(
+      { name: 'gimpshop.resize_canvas', arguments: { operation: 'flip-horizontal', target: 'layer' } },
+      options({ goal: 'Flip the whole document horizontally.' }),
+    )).toMatchObject({ code: 'malformed_call' });
+    expect(classifyAgentExecutionCall(
+      { name: 'gimpshop.resize_canvas', arguments: { authority: 'script', operation: 'flip-horizontal' } },
+      options({ goal: 'Flip the whole document horizontally.' }),
+    )).toMatchObject({ code: 'provider_authority_forbidden' });
+  });
+
   it('rejects punctuation-free modal and interrogative mutation wording across every family', () => {
     const active = { activeLayerHandle: 'layer-1' };
     const rejected = (call: unknown, goal: string) => expect(classifyAgentExecutionCall(call, options({ ...active, goal })).disposition).toBe('rejected');

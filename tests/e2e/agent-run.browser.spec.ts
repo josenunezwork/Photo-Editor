@@ -1883,7 +1883,14 @@ async function prepareGeometryProposal(
   await prepareAsymmetricGeometryResources(page);
   await openLegacyAgentRunWorkspace(page);
   const workspace = page.getByRole('region', { exact: true, name: 'Interactive Agent Run' });
-  await workspace.getByRole('textbox', { name: 'Agent Run goal' }).fill(`Apply ${operation} to the whole document.`);
+  const goal = operation === 'flip-horizontal'
+    ? 'Flip the whole document horizontally.'
+    : operation === 'flip-vertical'
+      ? 'Flip the whole document vertically.'
+      : operation === 'rotate-90-cw'
+        ? 'Rotate the whole document 90 degrees clockwise.'
+        : 'Rotate the whole document 90 degrees counterclockwise.';
+  await workspace.getByRole('textbox', { name: 'Agent Run goal' }).fill(goal);
   await workspace.getByRole('button', { name: 'Prepare Exact Preview' }).click();
   await workspace.getByRole('checkbox', { name: AGENT_CONSENT }).check();
   await primaryAgentAction(workspace).click();

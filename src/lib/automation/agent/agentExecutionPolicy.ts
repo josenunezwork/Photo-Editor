@@ -1049,11 +1049,20 @@ function goalExplicitlyAllowsResize(goal: unknown, action: AgentResizeCanvasV1, 
 }
 
 function goalExplicitlyAllowsDocumentGeometry(goal: unknown, operation: string): boolean {
-  const normalized = normalizedPositiveGoal(goal);
-  const phrase = operation.replace(/-/gu, ' ').replace('cw', 'clockwise').replace('ccw', 'counterclockwise');
+  // `document` is normally a meta-instruction verb at this trust boundary.
+  // Here it is safe only as the immediate noun target of the closed geometry
+  // imperative, so rewrite that narrow phrase before applying the shared guard.
+  const geometryGoal = typeof goal === 'string'
+    ? goal.replace(/\b((?:flip|mirror|rotate)\s+(?:the\s+)?(?:(?:whole|entire)\s+)?)document\b/giu, '$1canvas')
+    : goal;
+  const normalized = normalizedPositiveGoal(geometryGoal);
   if (!normalized || !hasDirectCommandClause(normalized, ['flip', 'rotate'])) return false;
-  if (operation.startsWith('flip-')) return new RegExp(`\\b(?:flip|mirror)\\b[^.!?]{0,48}\\b${operation.endsWith('horizontal') ? 'horizontal' : 'vertical'}\\b`, 'u').test(normalized);
-  return new RegExp(`\\brotate\\b[^.!?]{0,48}\\b90\\b[^.!?]{0,48}\\b${phrase.endsWith('clockwise') ? 'clockwise' : 'counterclockwise'}\\b`, 'u').test(normalized);
+  if (operation.startsWith('flip-')) {
+    const direction = operation.endsWith('horizontal') ? 'horizontal(?:ly)?' : 'vertical(?:ly)?';
+    return new RegExp(`\\b(?:flip|mirror)\\b[^.!?]{0,48}\\b${direction}\\b`, 'u').test(normalized);
+  }
+  const direction = operation === 'rotate-90-cw' ? 'clockwise' : 'counterclockwise';
+  return new RegExp(`\\brotate\\b[^.!?]{0,48}\\b90\\b[^.!?]{0,48}\\b${direction}\\b`, 'u').test(normalized);
 }
 
 function goalExplicitlyAllowsPortableLook(goal: unknown, action: AgentApplyPortableLookV1, activeLayerHandle: string | null | undefined, status: AutomationEditorStatus): boolean {
