@@ -128,4 +128,19 @@ describe('useTextInputSplices', () => {
     expect(input.selectionStart).toBe(1);
     expect(input.selectionEnd).toBe(1);
   });
+
+  it('defaults a host refusal without a selection to the captured pre-input selection', () => {
+    const { getByRole } = render(<Harness mutationOutcome={{ ok: false, reason: 'unrepresentable-input', restoreValue: 'ab' }} />);
+    const input = getByRole('textbox') as HTMLTextAreaElement;
+    input.setSelectionRange(1, 1);
+    const before = new Event('beforeinput', { bubbles: true }) as InputEvent;
+    Object.defineProperties(before, { inputType: { value: 'insertText' }, isComposing: { value: false } });
+    input.dispatchEvent(before);
+    input.value = 'aXb';
+    input.setSelectionRange(2, 2);
+    fireEvent.input(input);
+    expect(input.value).toBe('ab');
+    expect(input.selectionStart).toBe(1);
+    expect(input.selectionEnd).toBe(1);
+  });
 });

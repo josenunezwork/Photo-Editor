@@ -13,7 +13,12 @@ function selection(start: number, end = start): TextInputSelection {
 describe('deriveTextInputSplice', () => {
   it('uses the captured selection to replace repeated characters exactly', () => {
     const result = deriveTextInputSplice(before('aaaa', 'insertText', 1, 3), 'aZa', selection(2));
-    expect(result).toEqual({ ok: true, mutation: { afterValue: 'aZa', inputType: 'insertText', isComposing: false, selectionAfter: selection(2), splice: { start: 1, end: 3, insert: 'Z' } } });
+    expect(result).toEqual({ ok: true, mutation: { afterValue: 'aZa', inputType: 'insertText', isComposing: false, selectionBefore: selection(1, 3), selectionAfter: selection(2), splice: { start: 1, end: 3, insert: 'Z' } } });
+  });
+
+  it('retains the exact pre-edit selection in an accepted mutation', () => {
+    const result = deriveTextInputSplice(before('abcd', 'insertText', 1, 3), 'aZd', selection(2));
+    expect(result).toMatchObject({ ok: true, mutation: { selectionBefore: selection(1, 3), selectionAfter: selection(2) } });
   });
 
   it('derives collapsed backward and forward deletes without guessing repeated text', () => {
@@ -60,6 +65,19 @@ describe('deriveTextInputSplice', () => {
 
   it('refuses a mutation whose retained suffix disproves the captured range', () => {
     expect(deriveTextInputSplice(before('abc', 'insertText', 1), 'aXcZ', selection(2))).toEqual({ ok: false, reason: 'unrepresentable-input', restoreSelection: selection(1), restoreValue: 'abc' });
+  });
+
+  it('fails closed for malformed target ranges and unknown input types even when they provide a range', () => {
+    const malformed = { ...before('abc', 'insertText', 1), targetRange: { start: 99, end: 100 } };
+    expect(deriveTextInputSplice(malformed, 'aXbc', selection(2))).toEqual({ ok: false, reason: 'invalid-selection', restoreSelection: selection(1), restoreValue: 'abc' });
+    const spellcheck = { ...before('teh', 'insertReplacementText', 3), data: 'the', targetRange: { start: 99, end: 100 } };
+    expect(deriveTextInputSplice(spellcheck, 'the', selection(3))).toEqual({ ok: false, reason: 'invalid-selection', restoreSelection: selection(3), restoreValue: 'teh' });
+    const transpose = { ...before('ab', 'insertTranspose', 2), targetRange: { start: 0, end: 2 } };
+    expect(deriveTextInputSplice(transpose, 'ba', selection(2))).toEqual({ ok: false, reason: 'unsupported-input-type', restoreSelection: selection(2), restoreValue: 'ab' });
+  });
+
+  it('refuses a delete family mutation that also inserts text', () => {
+    expect(deriveTextInputSplice(before('abcd', 'deleteContentBackward', 1, 3), 'aXd', selection(2))).toEqual({ ok: false, reason: 'unrepresentable-input', restoreSelection: selection(1, 3), restoreValue: 'abcd' });
   });
 
   it('refuses transpose because one replacement cannot preserve both source run styles', () => {

@@ -132,7 +132,7 @@ export function useTextInputSplices({ onCompositionChange, onHistoryIntent, onMu
     }
     const outcome = latestRef.current.onMutation(derived.mutation);
     if (!outcome.ok) {
-      reject(node, outcome);
+      reject(node, { ...outcome, restoreSelection: outcome.restoreSelection ?? before.selection });
     } else {
       acceptedValueRef.current = derived.mutation.afterValue;
       acceptedSelectionRef.current = derived.mutation.selectionAfter;

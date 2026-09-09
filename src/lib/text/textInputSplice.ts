@@ -29,6 +29,7 @@ export interface TextInputMutation {
   readonly afterValue: string;
   readonly inputType: string;
   readonly isComposing: boolean;
+  readonly selectionBefore: TextInputSelection;
   readonly selectionAfter: TextInputSelection;
   readonly splice: TextSplice;
 }
@@ -120,14 +121,18 @@ function replacementTextSplice(before: TextInputBeforeInput, afterValue: string,
 
 /**
  * Derive a single exact DOM edit from the captured pre-input value and the
- * textarea value after the browser mutation. `data` is intentionally absent:
- * IME, paste and drag input do not make it authoritative.
+ * textarea value after the browser mutation. Native `data` is non-authoritative
+ * for IME, paste, and drag; only the separately verified
+ * `insertReplacementText` fallback uses it as corroborating evidence.
  */
 export function deriveTextInputSplice(before: TextInputBeforeInput, afterValue: string, selectionAfter: TextInputSelection): TextInputDerivation {
   if (!isRangeInValue(before.selection, before.value) || !isRangeInValue(selectionAfter, afterValue)) {
     return { ok: false, reason: 'invalid-selection', restoreSelection: before.selection, restoreValue: before.value };
   }
-  const explicitRange = before.targetRange && isRangeInValue(before.targetRange, before.value) ? before.targetRange : undefined;
+  if (before.targetRange && !isRangeInValue(before.targetRange, before.value)) {
+    return { ok: false, reason: 'invalid-selection', restoreSelection: before.selection, restoreValue: before.value };
+  }
+  const explicitRange = before.targetRange;
   let splice: TextSplice | null = null;
 
   if (INSERT_TYPES.has(before.inputType)) {
@@ -137,17 +142,16 @@ export function deriveTextInputSplice(before: TextInputBeforeInput, afterValue: 
   } else if (DELETE_TYPES.has(before.inputType)) {
     if (explicitRange || before.selection.start !== before.selection.end) {
       splice = selectionReplacement(before, afterValue, explicitRange ?? before.selection);
+      if (splice?.insert !== '') splice = null;
     } else if (before.inputType.endsWith('Backward')) {
       splice = collapsedBackwardDeletion(before, afterValue);
     } else if (before.inputType.endsWith('Forward')) {
       splice = collapsedForwardDeletion(before, afterValue);
     }
-  } else if (explicitRange) {
-    splice = selectionReplacement(before, afterValue, explicitRange);
   } else {
     return { ok: false, reason: 'unsupported-input-type', restoreSelection: before.selection, restoreValue: before.value };
   }
 
   if (!splice) return { ok: false, reason: 'unrepresentable-input', restoreSelection: before.selection, restoreValue: before.value };
-  return { ok: true, mutation: { afterValue, inputType: before.inputType, isComposing: before.isComposing, selectionAfter, splice } };
+  return { ok: true, mutation: { afterValue, inputType: before.inputType, isComposing: before.isComposing, selectionBefore: before.selection, selectionAfter, splice } };
 }
