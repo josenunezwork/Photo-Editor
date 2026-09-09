@@ -21,6 +21,7 @@ import { activeLayerOf, createId, createRasterLayer, findLayerById, layerSourceS
 import { applyTextSplice } from '@/lib/text/textSplice';
 import type { TextInputCompositionChange, TextInputRejected } from '@/ui/hooks/useTextInputSplices';
 import type { TextInputMutation } from '@/lib/text/textInputSplice';
+import { textCommitRefusalMessage, textEditUpdatedMessage, textInputRefusalMessage } from './textEditCopy';
 import {
   createSelectionFromMask,
   type PointShape,
@@ -4401,6 +4402,7 @@ export function CanvasView() {
       baseRevision: currentDocument.revision,
       currentText: layer.text,
       documentId: currentDocument.id,
+      expectedDocument: currentDocument,
       draft: layer.text.content,
       layerId: layer.id,
       original: layer.text.content,
@@ -4433,7 +4435,7 @@ export function CanvasView() {
     const storeDocument = useEditorStore.getState().document;
     const layer = findLayerById(storeDocument?.layers, edit.layerId) ?? null;
     if (!layer?.text || layer.locked) {
-      showToast('This text layer is no longer available for editing.', 'error');
+      showToast(textCommitRefusalMessage('target-unavailable'), 'error');
       return;
     }
 
@@ -4441,15 +4443,16 @@ export function CanvasView() {
       baseContent: edit.baseContent,
       baseRevision: edit.baseRevision,
       documentId: edit.documentId,
+      expectedDocument: edit.expectedDocument,
       finalContent: edit.draft,
       splices: edit.splices,
     });
     if (status !== 'committed' && status !== 'unchanged') {
-      showToast('Text edit could not be applied because the text changed. Review the draft and try again.', 'error');
+      showToast(textCommitRefusalMessage(status), 'error');
       return;
     }
     setInlineTextEdit(null);
-    showToast('Updated ' + layer.name, 'success');
+    showToast(textEditUpdatedMessage(layer.name), 'success');
   }, [inlineTextEdit, setInlineTextEdit, showToast]);
 
   const applyInlineTextMutation = useCallback((mutation: TextInputMutation) => {
@@ -4474,8 +4477,8 @@ export function CanvasView() {
     }
   }, [commitInlineTextEdit]);
 
-  const rejectInlineTextInput = useCallback((_rejection: TextInputRejected) => {
-    showToast('That text input could not be represented exactly. The draft was restored.', 'error');
+  const rejectInlineTextInput = useCallback((rejection: TextInputRejected) => {
+    showToast(textInputRefusalMessage(rejection.reason), 'error');
   }, [showToast]);
 
   const confirmDiscardIfNeeded = useCallback(async (): Promise<boolean> => {

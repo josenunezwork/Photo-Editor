@@ -23,6 +23,7 @@ describe('editorStore.commitTextSplices', () => {
 
     expect(useEditorStore.getState().commitTextSplices(layer.id, {
       documentId: document.id,
+      expectedDocument: document,
       baseRevision: document.revision,
       baseContent: 'Old',
       splices: [{ start: 0, end: 3, insert: 'N' }, { start: 1, end: 1, insert: 'ew' }],
@@ -43,6 +44,7 @@ describe('editorStore.commitTextSplices', () => {
 
     expect(state.commitTextSplices(layer.id, {
       documentId: document.id,
+      expectedDocument: document,
       baseRevision: document.revision,
       baseContent: 'Other',
       splices: [{ start: 0, end: 3, insert: 'New' }],
@@ -50,6 +52,7 @@ describe('editorStore.commitTextSplices', () => {
     })).toBe('content-stale');
     expect(state.commitTextSplices(layer.id, {
       documentId: document.id,
+      expectedDocument: document,
       baseRevision: document.revision,
       baseContent: 'Old',
       splices: [{ start: 0, end: 3, insert: 'New' }],

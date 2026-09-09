@@ -240,6 +240,8 @@ export interface ActiveEditTarget {
 }
 
 export interface TextSpliceCommitRequest {
+  /** Exact source object captured when the local text transaction began. */
+  readonly expectedDocument: Document;
   readonly documentId: string;
   readonly baseRevision: number;
   readonly baseContent: string;
@@ -5380,7 +5382,9 @@ export const useEditorStore = create<EditorState>((set, get) => {
           (document) => {
             // The caller's visible buffer is tied to this exact document. A
             // same-id replacement must not receive an old edit intent.
-            if (document.id !== request.documentId || document.revision !== request.baseRevision) {
+            if (document !== request.expectedDocument
+              || document.id !== request.documentId
+              || document.revision !== request.baseRevision) {
               status = 'document-stale';
               return document;
             }
@@ -5430,8 +5434,9 @@ export const useEditorStore = create<EditorState>((set, get) => {
           },
         );
       } catch {
-        // No model/history publication follows a failed resource application;
-        // callers receive a refusal and must never announce success.
+        // Resource errors occur before normal command publication. The current
+        // text raster path has no checked restore witness, so this only reports
+        // a refusal; it does not claim that resource recovery succeeded.
         return 'target-unavailable';
       }
 

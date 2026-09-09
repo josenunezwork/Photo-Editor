@@ -128,6 +128,7 @@ export interface InlineTextEditState {
   baseRevision: number;
   currentText: TextContent;
   documentId: string;
+  expectedDocument: EditorDocument;
   draft: string;
   layerId: string;
   original: string;
