@@ -157,9 +157,17 @@ describe('document geometry resources on real WebGL2', () => {
         const expectedTranslate = (source: RawSnapshot, operation: Operation, width: number, height: number): RawSnapshot => {
           const data = source.storage === 'rgba16f-float32' ? new Float32Array(width * height * 4) : new Uint8Array(width * height * 4);
           const target = { ...source, width, height, data } as RawSnapshot;
-          const resize = operation.kind === 'resize-canvas';
-          const dx = resize ? Math.round((operation.width - source.width) * (operation.anchor === 'bottom-right' ? 1 : 0)) : -operation.x;
-          const dy = resize ? Math.round((operation.height - source.height) * (operation.anchor === 'bottom-right' ? 1 : 0)) : -operation.y;
+          let dx = 0;
+          let dy = 0;
+          if (operation.kind === 'resize-canvas') {
+            dx = Math.round((operation.width - source.width) * (operation.anchor === 'bottom-right' ? 1 : 0));
+            dy = Math.round((operation.height - source.height) * (operation.anchor === 'bottom-right' ? 1 : 0));
+          } else if (operation.kind === 'crop') {
+            dx = -operation.x;
+            dy = -operation.y;
+          } else {
+            throw new Error('Translation oracle received a non-translation operation.');
+          }
           for (let yTop = 0; yTop < height; yTop += 1) for (let x = 0; x < width; x += 1) {
             const sourceX = x - dx, sourceYTop = yTop - dy;
             if (sourceX < 0 || sourceX >= source.width || sourceYTop < 0 || sourceYTop >= source.height) continue;
