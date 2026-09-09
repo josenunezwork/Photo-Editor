@@ -22,6 +22,12 @@ const ASYMMETRIC_RGBA = Uint8Array.from([
   255, 255, 0, 255, 255, 17, 34, 51, 255, 68, 85, 102, 255, 119, 136, 153, 255,
   204, 221, 238, 255, 31, 63, 95, 255, 191, 127, 63, 255,
 ]);
+const FLIPPED_ASYMMETRIC_RGBA = Uint8Array.from([
+  255, 255, 0, 255, 0, 0, 255, 255, 0, 255, 0, 255, 255, 0, 0, 255,
+  68, 85, 102, 255, 17, 34, 51, 255, 255, 0, 255, 255, 0, 255, 255,
+  255, 255, 191, 127, 63, 255, 31, 63, 95, 255, 204, 221, 238, 255,
+  119, 136, 153, 255,
+]);
 
 interface ShippedDocumentSummary {
   id: string;
@@ -44,6 +50,11 @@ interface ShippedStatus {
   history: { redoCount: number; undoCount: number };
 }
 
+interface ShippedEditorCommandResult {
+  command: { id: string };
+  outcome: 'completed' | 'invoked' | 'opened-ui';
+}
+
 interface ShippedApi {
   createProject: (name: string) => Promise<ShippedProjectSummary>;
   getStatus: () => ShippedStatus;
@@ -53,7 +64,9 @@ interface ShippedApi {
     mode?: 'open' | 'place';
     name?: string;
   }) => Promise<ShippedStatus>;
-  runEditorCommand: (request: { id: string }) => Promise<unknown>;
+  runEditorCommand: (
+    request: { id: string },
+  ) => Promise<ShippedEditorCommandResult>;
 }
 
 interface ShippedWindow {
@@ -264,6 +277,19 @@ async function assertDecodedAsymmetricPng(
   );
 }
 
+async function assertDecodedFlippedAsymmetricPng(
+  path: string,
+  label: string,
+): Promise<void> {
+  const bytes = await readFile(path);
+  const decoded = PNG.sync.read(bytes);
+  expect(decoded.width, `${label}: width`).toBe(4);
+  expect(decoded.height, `${label}: height`).toBe(3);
+  expect(Buffer.from(decoded.data), `${label}: exact horizontally flipped RGBA pixels`).toEqual(
+    Buffer.from(FLIPPED_ASYMMETRIC_RGBA),
+  );
+}
+
 test('opens Library snapshots, imports an archive, saves/restores a version, and deletes locally while offline', async ({
   page,
 }, testInfo) => {
@@ -279,6 +305,14 @@ test('opens Library snapshots, imports an archive, saves/restores a version, and
   const restoredExportPath = join(
     tmpdir(),
     `library-offline-${instance}-restored.png`,
+  );
+  const changedExportPath = join(
+    tmpdir(),
+    `library-offline-${instance}-changed.png`,
+  );
+  const importedExportPath = join(
+    tmpdir(),
+    `library-offline-${instance}-imported.png`,
   );
 
   await bootShippedHub(page);
@@ -311,9 +345,19 @@ test('opens Library snapshots, imports an archive, saves/restores a version, and
     layerCount: 1,
     width: 4,
   });
-  const documentId = seeded.documents[0]?.id;
+  const seededDocument = seeded.documents[0];
+  if (!seededDocument)
+    throw new Error('The seeded snapshot did not expose a document summary.');
+  const documentId = seededDocument.id;
   if (!documentId)
     throw new Error('The seeded snapshot did not expose a document id.');
+  const seededIdentity = {
+    height: seededDocument.height,
+    layerCount: seededDocument.layerCount,
+    sourceKind: seededDocument.sourceKind,
+    title: seededDocument.title,
+    width: seededDocument.width,
+  };
 
   // Save an archive while online so the exact portable bytes can be imported
   // during the offline half. The document export also establishes the byte
@@ -388,14 +432,30 @@ test('opens Library snapshots, imports an archive, saves/restores a version, and
       'The offline archive import did not create a deduped project.',
     );
   expect(imported.documents).toHaveLength(1);
+  expect(imported.id).not.toBe(project.id);
+  const importedDocument = imported.documents[0];
+  if (!importedDocument)
+    throw new Error('The imported project did not expose a document summary.');
+  expect(importedDocument.id).not.toBe(documentId);
+  expect(importedDocument).toMatchObject(seededIdentity);
   await gotoProjects(page);
   const importedDetail = await openProjectDetail(page, imported.id);
   await expect(importedDetail.locator('[data-project-doc-tile]')).toHaveCount(
     1,
   );
+  await importedDetail.locator(`[data-project-doc-open="${importedDocument.id}"]`).click();
+  await expect(page.locator('#project-hub')).toBeHidden();
+  await library.runEditorCommand({ id: 'editor.window.project-hub' });
+  await expect(page.locator('#project-hub')).toBeVisible();
+  await gotoProjects(page);
+  const importedReopenedDetail = await openProjectDetail(page, imported.id);
+  await exportDocumentPng(page, importedReopenedDetail, importedDocument.id, importedExportPath);
+  await assertDecodedAsymmetricPng(importedExportPath, 'offline imported snapshot export');
 
-  // Save one version through the Pro Project panel, entirely offline. The
-  // active snapshot link is established by the preceding public open gesture.
+  // Reopen the original A snapshot, apply the supported whole-document
+  // horizontal flip through the shipped command bridge, and save B through the
+  // Pro Project panel. Library archives A as the version and installs B as the
+  // new head, giving restore a real pixel difference to reverse.
   await gotoProjects(page);
   detail = await openProjectDetail(page, project.id);
   await detail.locator(`[data-project-doc-open="${documentId}"]`).click();
@@ -410,6 +470,17 @@ test('opens Library snapshots, imports an archive, saves/restores a version, and
     `[data-project-save-version="${project.id}"]`,
   );
   await expect(saveVersion).toBeVisible();
+  const beforeFlip = await library.getStatus();
+  const flipResult = await library.runEditorCommand({
+    id: 'editor.image.flip-horizontal',
+  });
+  expect(flipResult).toMatchObject({
+    command: { id: 'editor.image.flip-horizontal' },
+    outcome: 'completed',
+  });
+  await expect
+    .poll(() => library.getStatus().history.undoCount)
+    .toBeGreaterThan(beforeFlip.history.undoCount);
   await saveVersion.click();
   await expect(saveVersion).toBeEnabled();
 
@@ -417,6 +488,16 @@ test('opens Library snapshots, imports an archive, saves/restores a version, and
   await expect(page.locator('#project-hub')).toBeVisible();
   await gotoProjects(page);
   detail = await openProjectDetail(page, project.id);
+  await exportDocumentPng(page, detail, documentId, changedExportPath);
+  await assertDecodedFlippedAsymmetricPng(
+    changedExportPath,
+    'offline changed head export',
+  );
+  expect(Buffer.from(FLIPPED_ASYMMETRIC_RGBA)).not.toEqual(
+    Buffer.from(ASYMMETRIC_RGBA),
+  );
+  const changedHead = projectById(await library.listProjects(), project.id);
+  expect(changedHead.documents[0]).toMatchObject(seededIdentity);
   const versions = detail.locator(`[data-doc-versions="${documentId}"]`);
   await expect(versions).toHaveAttribute('aria-label', /\(1\)/u);
   await versions.click();
@@ -428,6 +509,30 @@ test('opens Library snapshots, imports an archive, saves/restores a version, and
   await expect(restoreDialog).toBeVisible();
   await restoreDialog.getByRole('button', { name: 'Restore Version' }).click();
   await expect(restoreDialog).toBeHidden();
+  const changedProjectUpdatedAt = changedHead.updatedAt;
+  await expect
+    .poll(async () => projectById(await library.listProjects(), project.id).updatedAt)
+    .toBeGreaterThan(changedProjectUpdatedAt);
+
+  // Reopen the restored A head and decode its export. The metadata identity
+  // must remain the original document while the pixels return byte-for-byte.
+  detail = await openProjectDetail(page, project.id);
+  await detail.locator(`[data-project-doc-open="${documentId}"]`).click();
+  await expect(page.locator('#project-hub')).toBeHidden();
+  expect((await library.getStatus()).document).toMatchObject({
+    name: 'asymmetric-source.png',
+  });
+  await library.runEditorCommand({ id: 'editor.window.project-hub' });
+  await expect(page.locator('#project-hub')).toBeVisible();
+  await gotoProjects(page);
+  detail = await openProjectDetail(page, project.id);
+  await exportDocumentPng(page, detail, documentId, restoredExportPath);
+  await assertDecodedAsymmetricPng(
+    restoredExportPath,
+    'offline restored version export',
+  );
+  const restored = projectById(await library.listProjects(), project.id);
+  expect(restored.documents[0]).toMatchObject(seededIdentity);
 
   // Delete is local-only on a standalone build. Confirm by keyboard after the
   // dialog opens, then assert the durable bridge list has removed only the
