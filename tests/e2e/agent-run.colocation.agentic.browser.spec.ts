@@ -325,10 +325,12 @@ test('built artifact opens a canonical stored run in Replay and scrubs its posit
   await expect(dialog).toBeVisible();
   const slider = dialog.getByRole('slider', { name: 'Replay position' });
   await expect(slider).toBeVisible();
+  await expect(slider).toHaveAttribute('aria-valuemin', '0');
+  await expect(slider).toHaveAttribute('aria-valuemax', '1');
   await expect(slider).toHaveAttribute('aria-valuenow', '0');
   await expect(dialog).toContainText('Numeric inspection');
   await slider.press('End');
-  await expect(slider).toHaveAttribute('aria-valuenow', '100');
+  await expect(slider).toHaveAttribute('aria-valuenow', '1');
   await slider.press('Home');
   await expect(slider).toHaveAttribute('aria-valuenow', '0');
   await guard.assert();
