@@ -54,6 +54,11 @@ interaction coordinator have one host integration owner. Commits merge serially.
   and quarter-turns, translation/clipping for canvas resize and crop, and an
   explicit sampling rule for scaling. History retains and bills exact before
   and after data. No pointer witness replaces byte evidence.
+- History accepts the exact successor published by each Redo. Resource-free
+  geometry uses the same completed-command replay gate with synchronous no-op
+  resource callbacks, so later Undo does not reuse a released isolation token
+  and no empty resource bundle is allocated. Native Crop retires its active
+  interaction synchronously before entering geometry preflight.
 - Perspective corners preserve source-corner correspondence. Editable text and
   vectors must keep their transformed appearance after a subsequent edit,
   rerasterization and project round-trip; a temporary texture transform alone
@@ -108,6 +113,11 @@ Implementation is integrated locally and the geometry/text source reviews are
 accepted. Library transaction qualification passed 199 focused tests and both
 native Chromium lifecycle cases. The real WebGL geometry resource matrix passed
 all eight cases, including float16/RGBA8, injected allocation failure and context
-restoration. Combined app journeys, final artifacts and the complete serial
-corpus remain in progress. This record makes no RF2 publication or final
-completion claim.
+restoration. Five styled-text Chromium app cases passed, including save/reopen,
+projected caret/selection, and CDP composition. Native OS IME remains a separate
+manual qualification. The first complete serial corpus found three obsolete
+geometry-admission assertions; their replacements retain admission/refusal and
+dispatch coverage. Browser qualification also found and drove fixes for exact
+Redo successor identity, resource-free Undo, and native Crop retirement.
+Combined app journeys, final artifacts and a fresh complete serial corpus remain
+in progress. This record makes no RF2 publication or final completion claim.
