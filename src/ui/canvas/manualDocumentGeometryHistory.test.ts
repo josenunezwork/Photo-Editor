@@ -38,6 +38,12 @@ describe('manual document geometry history', () => {
       INTERACTION_HOOK.indexOf('const commitCrop = useCallback'),
       INTERACTION_HOOK.indexOf('commitCropRef.current = commitCrop'),
     );
+    const interactionStateStart = INTERACTION_HOOK.indexOf('const {\n    brushCursorRef,');
+    const interactionState = INTERACTION_HOOK.slice(
+      interactionStateStart,
+      INTERACTION_HOOK.indexOf('  } = state;', interactionStateStart),
+    );
+    expect(interactionState).toContain('interactionRef,');
     const retireRef = cropCommit.indexOf('interactionRef.current = null');
     const retireState = cropCommit.indexOf('setInteraction(null)');
     const execute = cropCommit.indexOf('executeManualDocumentGeometry(operation)');

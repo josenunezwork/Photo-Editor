@@ -1796,6 +1796,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     guideDraft,
     guideDragRef,
     interaction,
+    interactionRef,
     isPanning,
     lastCursorRef,
     layerPicker,
@@ -3749,7 +3750,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       setInteraction(null);
       executeManualDocumentGeometry(operation);
     },
-    [executeManualDocumentGeometry, setInteraction],
+    [executeManualDocumentGeometry, interactionRef, setInteraction],
   );
   commitCropRef.current = commitCrop;
 
