@@ -247,6 +247,9 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'library-optional-actions', match: 'exact', path: 'src/lib/library/projectDocuments.ts' },
   // Pure document-version planners share the same first-use Library asset.
   { chunk: 'library-optional-actions', match: 'exact', path: 'src/lib/library/libraryVersionActions.ts' },
+  // Companion accounting and privacy cleanup share the same offline asset;
+  // the eager database facade keeps schema and transaction ownership.
+  { chunk: 'library-optional-actions', match: 'exact', path: 'src/lib/library/creativeCompanionActions.ts' },
   // Cloud-sync sidecars load through Library's fixed first-use import. Keep
   // their named chunk install-precached for offline availability while the
   // boot guard below prevents parsing it on an ordinary empty Hub open.

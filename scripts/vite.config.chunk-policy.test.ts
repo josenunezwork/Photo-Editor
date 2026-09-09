@@ -212,13 +212,17 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
       .toBe('library-optional-actions');
     expect(manualChunkForPinnedSource('/project/src/lib/library/libraryVersionActions.ts'))
       .toBe('library-optional-actions');
+    expect(manualChunkForPinnedSource('/project/src/lib/library/creativeCompanionActions.ts'))
+      .toBe('library-optional-actions');
     expect(emittedChunkFileName('library-optional-actions')).toBe('assets/[name]-[hash].js');
     const manifest = JSON.parse(buildPrecacheManifest(['assets/library-optional-actions-abc123.js'])) as string[];
     expect(manifest).toContain('./assets/library-optional-actions-abc123.js');
     expect(BOOT_FORBIDDEN_SOURCE_PREFIXES).toContain('src/lib/library/projectDocuments.');
     expect(BOOT_FORBIDDEN_SOURCE_PREFIXES).toContain('src/lib/library/libraryVersionActions.');
+    expect(BOOT_FORBIDDEN_SOURCE_PREFIXES).toContain('src/lib/library/creativeCompanionActions.');
     expect(manualChunkForPinnedSource('/project/src/lib/library/projectDocumentsExtra.ts')).toBeUndefined();
     expect(manualChunkForPinnedSource('/project/src/lib/library/libraryVersionActionsExtra.ts')).toBeUndefined();
+    expect(manualChunkForPinnedSource('/project/src/lib/library/creativeCompanionActionsExtra.ts')).toBeUndefined();
   });
 
   it('defers project-sync sidecars while retaining ordinary offline Library availability', () => {

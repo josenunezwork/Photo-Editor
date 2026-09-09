@@ -642,6 +642,7 @@ describe('evaluateBundleBudget', () => {
       'src/lib/library/libraryMaintenance.',
       'src/lib/library/projectDocuments.',
       'src/lib/library/libraryVersionActions.',
+      'src/lib/library/creativeCompanionActions.',
       // The Cloud-sync sidecars are install-precached but only parsed through
       // Library's fixed first-use import, so they receive the same boot guard.
       'src/lib/library/projectSyncSidecars.',

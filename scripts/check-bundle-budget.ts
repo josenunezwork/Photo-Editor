@@ -818,6 +818,9 @@ export const BOOT_FORBIDDEN_SOURCE_PREFIXES = [
   'src/lib/library/projectDocuments.',
   // Pure version planners load before their Library transaction begins.
   'src/lib/library/libraryVersionActions.',
+  // Compatibility accounting and destructive cleanup load through the fixed
+  // Library database facade before their fresh companion-store transaction.
+  'src/lib/library/creativeCompanionActions.',
   // Install-precached Cloud-sidecar policy is first-use Library work, not boot work.
   'src/lib/library/projectSyncSidecars.',
   // Hold the same first-use notification contract against modulepreloads.

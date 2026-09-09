@@ -6,10 +6,16 @@ import { sha256Blob } from '@/lib/automation/core/digest';
 import { isExactDataRecord } from '@/lib/automation/guards';
 import { validateEncodedImage } from '@/lib/referenceImages/encodedImage';
 
-import { CREATIVE_CONTINUITY_OWNED_PREVIEW_PREFIX_V1, creativeContinuityKeyV1, creativeContinuityProjectEpochV1, creativeContinuityProjectIdV1,
-  creativeContinuityMetadataUsageV1, creativeMemoryReservationBytesV1, runCreativeExampleTransactionV1 } from './libraryDb';
+import { CREATIVE_CONTINUITY_OWNED_PREVIEW_PREFIX_V1, createCreativeCompanionAccountingV1, creativeContinuityKeyV1,
+  creativeContinuityProjectEpochV1, creativeMemoryReservationBytesV1 } from './creativeCompanionActions';
+import { creativeContinuityJsonBytes, creativeContinuityProjectIdV1, runCreativeExampleTransactionV1 } from './libraryDb';
 
 export { runCreativeExampleTransactionV1, deleteCreativeAssignmentDataV1, clearCreativeAssignmentDataV1 } from './libraryDb';
+
+const { creativeContinuityMetadataUsageV1 } = createCreativeCompanionAccountingV1({
+  continuityProjectId: creativeContinuityProjectIdV1,
+  jsonBytes: creativeContinuityJsonBytes,
+});
 
 export const CREATIVE_EXAMPLE_LIMITS_V1 = Object.freeze({
   longestEdge: 512, imageBytes: 1024 * 1024, projectExamples: 3,

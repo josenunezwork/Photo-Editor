@@ -8,11 +8,17 @@ import { digestProjectContextManifestV1, digestProjectContextPayloadV1 } from '@
 import type { ContextDependencyV1, ProjectContextManifestV1, ProjectContextMaterialV1, ProjectContextPayloadV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { parseProjectContextMaterialV1, parseProjectContextPayloadV1 } from '@/lib/automation/agent/creativePartner/assignmentValidation';
 import type { LibraryProject, LibraryProjectBriefV1 } from './types';
-import { CREATIVE_CONTINUITY_OWNED_PREVIEW_PREFIX_V1, CREATIVE_CONTINUITY_PROJECT_LIFECYCLE_ID_V1, creativeCompanionProjectIdV1, creativeContinuityKeyV1,
-  creativeContinuityMetadataUsageV1, creativeContinuityProjectEpochV1, creativeContinuityProjectIdV1, creativeContinuityReservedRecordIdV1,
+import { CREATIVE_CONTINUITY_OWNED_PREVIEW_PREFIX_V1, CREATIVE_CONTINUITY_PROJECT_LIFECYCLE_ID_V1, createCreativeCompanionAccountingV1,
+  creativeContinuityKeyV1, creativeContinuityProjectEpochV1, creativeContinuityReservedRecordIdV1 } from './creativeCompanionActions';
+import { creativeCompanionProjectIdV1, creativeContinuityJsonBytes, creativeContinuityProjectIdV1,
   pushProjectDocumentVersionIfCapacityV1, runCreativeExampleTransactionV1 } from './libraryDb';
 import { commitPreparedCreativeExampleSaveV1, prepareCreativeExampleSaveV1, inspectCreativeExampleStorageV1, loadCreativeExamplesV1, type CreativeExampleTotalsV1,
   type CreativeExampleSnapshotResultV1 } from './creativeExampleDb';
+
+const { creativeContinuityMetadataUsageV1 } = createCreativeCompanionAccountingV1({
+  continuityProjectId: creativeContinuityProjectIdV1,
+  jsonBytes: creativeContinuityJsonBytes,
+});
 
 export interface ProjectContextRecordV1 {
   readonly id: string; readonly projectId: string; readonly assignmentId: string | null;
