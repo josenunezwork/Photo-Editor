@@ -529,8 +529,9 @@ configuration declares **six source workers and three independent browser forks*
 No CLI count or Vitest worker-capacity environment override is admitted. Every Node and jsdom
 cohort must observe every declared peer and every full-membership acknowledgement; all seven
 original scenarios and all five native negative checks remain, with 32 maintained scenarios
-in concurrent mode. Count 2 and candidates 4/6/8 passed on both installed Node 24.20.0 and
-Node 26.3.0. This extends concurrency qualification, not the runtime/platform/lock allowlist.
+in concurrent mode. The retained count-two qualification logs prove Node 26.3.0 only;
+candidates 4/6/8 passed on both installed Node 24.20.0 and Node 26.3.0. This extends
+concurrency qualification, not the runtime/platform/lock allowlist.
 
 | Complete parallel stage | Wall s | User CPU s | System CPU s | Max RSS B | Outcomes |
 |---|---:|---:|---:|---:|---|
@@ -706,3 +707,166 @@ SHA. No push or merge is performed. `package-lock.json`, `PLAN.md`, `.codex/READ
 `CHANGELOG.md`, npm scripts, the coverage configuration and all product/oracle code are unchanged
 by Steps 2–3. No Playwright e2e suite was run. Raw measurements, discarded receipts, JSON
 outcomes, traces and quiet-ground snapshots remain under `node_modules/.cache/tsp5/`.
+
+
+## Fixed-channel and named-resource audit correction (2026-09-09)
+
+> **DEVIATION (spec resource census, 2026-09-09):** Constraint 3 instructed the lane to
+> search `new BroadcastChannel(` only in test files and `src/test/**`. That census misses
+> constructors in production modules exercised transitively by tests: this is a spec bug,
+> not a lane error. `src/lib/library/creativeContinuityDb.ts:107,126` opens the literal
+> `gimpshop-creative-context-v1` through `subscribeProjectContextChangedV1`; both context
+> observer tests below were still source-routed at `f29820b6`. A peer's save can refresh the
+> other worker's controller during its 50 ms no-publication assertion. The exposure also
+> existed at two workers; six workers increases it. The corrected census starts at production
+> resource owners, traces imports through actual mounted/observing callers, and distinguishes
+> shared resources from imports, mocks and per-worker storage. Both context tests now join
+> the parallel-only exclusive list, and the independent qualifier pins their membership.
+
+> **DEVIATION (additional named-resource exposure, 2026-09-09):** The requested broader census
+> also finds native Node `navigator.locks`, which fake IndexedDB does not replace.
+> `src/lib/library/tileIntegrity.ts:9,187-193` requests the fixed name
+> `gimpshop-library-tile-integrity-v1` without a browser-realm guard. Node 26.3.0 exposes that
+> manager, and a scratch runtime census records actual native requests from 16 unit-test
+> files. One is the context-controller test above, one is already covered by the provider
+> fork prefix, and 14 further source files require parallel-only exclusive membership.
+> The same independent oracle now pins them. This is additional exposure missed by the
+> initial audit, within its requested process-wide named-resource census; no product code,
+> tests, worker counts, tolerances or canonical serial routing change.
+
+The production BroadcastChannel census finds two exercised owners and four test paths:
+
+| Test file | Import and runtime path to the constructor |
+|---|---|
+| `src/ui/automation/agentRun/creative/partner/context/ProjectContextWorkspaceAdapter.test.tsx` | Imports `useProjectContextController` and `ProjectContextWorkspaceMount` (`ProjectContextWorkspaceAdapter.tsx`); mount → `useProjectContextController.ts:34` → `projectContextController.ts:172` `observeContextChanges()` → `creativeContinuityDb.ts:122-126` `subscribeProjectContextChangedV1()` → `new BroadcastChannel('gimpshop-creative-context-v1')`. The mounted delete case at test lines 94-129 exercises observation and publication. |
+| `src/ui/automation/agentRun/creative/partner/context/projectContextController.test.ts` | Imports `createProjectContextController`; calls `observeContextChanges()` at test lines 153, 169, 182, 197, 221 and 244 → the same `creativeContinuityDb` subscription and constructor. |
+| `src/ui/panels/AutomationPanel.agentCommands.test.tsx` | Imports `AutomationJobCoordinatorProvider` at line 11 and mounts it at lines 63-65 → `src/automationRuntime/AutomationJobCoordinatorProvider.tsx:580-628` effect → constructor at line 607 using `JOBS_CHANNEL_NAME`, the literal `gimpshop-automation-jobs-v1` at line 329. |
+| `src/ui/panels/AutomationPanel.mcpInbox.test.tsx` | Imports the provider at line 14 and mounts it at lines 78-80 → the same effect and `gimpshop-automation-jobs-v1` constructor. |
+
+The creative channel is listener-owned: a save/delete without a subscriber leaves
+`contextHintChannel` null and cannot broadcast (`creativeContinuityDb.ts:95-105,144-148`).
+Thus `creativeContinuityDb.test.ts` does not broadcast (it does use the native tile lock below),
+and `ProjectContextReturnAdapter.test.tsx` never subscribes. Context-host mocks, series tests,
+source readers and imports without observation add no further channel caller. For jobs,
+`AutomationJobCoordinatorProvider.test.ts` and `agentProjectLookRolloutController.test.ts`
+call helpers without mounting; the other AppShell/bridge/dialog mounts mock the provider.
+The dependency-owned Supabase Auth constructor (`@supabase/auth-js/src/GoTrueClient.ts:509-519`)
+is reachable through `HostedAccessGateImpl`, but its tests mock `createClient` or the entire
+lazy implementation, so no auth channel opens in the unit corpus.
+
+The native tile-lock census has **16 files**, including the context controller already above.
+The common save chain is test import of `src/lib/library/libraryDb.ts:731-732` `saveProject`
+→ `replaceProjectWithTileIntegrity:716` → `tileIntegrity.ts:187-193` `withTileIntegrityLock`
+→ native `navigator.locks.request('gimpshop-library-tile-integrity-v1', work)`.
+Each row gives a concrete executed entry point from the retained native-request stack:
+
+| Test file and observed caller line | Import and runtime path |
+|---|---|
+| `src/lib/automation/provider/creativePartnerBrowserTurn.test.ts:41` | imports `libraryDb.saveProject` → common save chain |
+| `src/lib/library/creativeContinuityCompatibility.test.ts:91` | imports `libraryDb.saveProject` → common save chain |
+| `src/lib/library/creativeContinuityDb.test.ts:22` | imports `libraryDb.saveProject` → common save chain |
+| `src/lib/library/creativeContinuityLifecycle.test.ts:45` | imports `libraryDb.saveProject` → common save chain |
+| `src/lib/library/creativeExampleDb.test.ts:35` | imports `libraryDb.saveProject` → common save chain |
+| `src/lib/library/libraryDb.restore.test.ts:59` | imports `libraryDb.saveProject` → common save chain |
+| `src/lib/library/libraryDb.test.ts:190` | imports `libraryDb.saveProject` → common save chain |
+| `src/lib/library/libraryDb.transactionLifecycle.test.ts:145` | imports `libraryDb.saveProject` → common save chain |
+| `src/lib/library/libraryMaintenance.test.ts:38` | imports `libraryDb.reconcileTileIntegrity:1641` → native lock |
+| `src/lib/library/libraryVersionActions.lazy.test.ts:61` | imports `libraryDb.saveProject` → common save chain |
+| `src/lib/library/projectDocuments.test.ts:183` | imports `projectDocuments.saveProjectDocumentSnapshotDetailed` → `saveProjectDocumentSnapshotWithIdentity` → `libraryDb.reserveTileProvisioning:784` → native lock |
+| `src/lib/library/projectSyncSidecars.lazy.test.ts:51` | imports `libraryDb.saveProject` → common save chain |
+| `src/state/libraryStore.test.ts:92` | imports `useLibraryStore` → `libraryStore.ts:562` `createProject` → common save chain |
+| `src/ui/automation/agentRun/creative/partner/context/projectContextController.test.ts:19` | imports `libraryDb.saveProject` → common save chain |
+| `src/ui/automation/agentRun/creative/references/creativeReferenceHost.test.ts:40` | imports `libraryDb.saveProject` → common save chain |
+| `src/ui/automation/agentRun/project/creativeSeriesCanaryCapture.test.ts:29` | imports `libraryDb.saveProject` → common save chain |
+
+The version/materialization operations also reach the lock through
+`mutateProjectTileReferences:917`; delete/retry/maintenance use the locked transaction
+in `libraryDb.ts:1587`, with claim/reconcile fast paths at lines 1621/1641. Individual
+navigator stubs in `libraryDb.restore`, `projectDocuments` and `projectSyncSidecars.lazy`
+do not cover their other cases. `creativePartnerBrowserTurn.test.ts` already has an
+exclusive project through the existing provider prefix and is independently guarded by
+`mustFork()`; it needs no duplicate explicit entry.
+
+Other fixed-name resources were checked and do not share a native cross-worker service in
+these tests. The eleven IndexedDB names are `gimpshop-library` (`libraryDb.ts`),
+`gimpshop-library-tiles` (`projectDocuments.ts`), `gimpshop-tile-checkpoints` (`tileStore.ts`),
+`gimpshop-recovery` (`sessionRecovery.ts`), `gimpshop-generated-references`
+(`referenceImages/database.ts`), `gimpshop-spatial-masks` (`spatialMaskStore.ts`),
+`gimpshop-creative-studio` (`creativeStudioDatabase.ts`), `gimpshop-automation-jobs`
+(`jobs/database.ts`), `gimpshop-automation-memory` (`memory/database.ts`),
+`gimpshop-agent-run-history` (`agentRunHistoryStore.ts`) and `gimpshop-agent-project-fanout`
+(`agentProjectFanOutStore.ts`). Tests inject/install independent `fake-indexeddb` factories
+(the database map is an instance field), use unique names, or take the ephemeral fallback.
+That database isolation does not imply native-lock isolation.
+
+The other production Web Lock name is `gimpshop-automation-execution` in `executionGate.ts:98`.
+Its ambient manager is browser-realm guarded at lines 72-79; Node uses the explicit FIFO or
+injected test managers, and jsdom replaces Node's navigator and has no native locks. Unit
+lock stubs are realm-local. `src/test/setup.ts` installs Map-backed localStorage per test;
+jsdom sessionStorage and DOM events are realm-local. Service-worker/Cache Storage cleanup
+is not unit-invoked; no exercised production SharedWorker/fixed server port/temp file adds
+another source exception. Script/process-sensitive tests retain their existing boundaries,
+and module-browser servers retain per-server caches and port 0.
+
+The complete census is **19 unique resource-using tests**: 4 channel + 16 native-lock users
+minus their one overlap. Only 16 need newly added routing; 2 panel mounts and the provider
+file were already exclusive. The runner adds those paths only to `...(parallel ? [...] : [])`;
+its explicit 18-file list and the qualifier's independent list have identical membership.
+The provider-prefix oracle covers the nineteenth. Fresh discovery shows **1,337 unique files:
+1,211 source, 19 browser, 107 exclusive**. For every exact test path above, `projectName` is
+`process-boundaries:<that exact path>`, a distinct ordered singleton project. Default, serial
+and parallel identity sets agree; serial keeps the pre-existing provider fork and all other
+18 resource users in `isolated-source`. The earlier Steps 2–3 group counts are historical.
+
+The census combined production resource searches, upward import/call tracing, environment/mock
+review and a scratch native-request recorder that delegates unchanged to the original manager.
+A first instrumented concurrent 51-file census stopped progressing after seven file completions
+and was terminated with exit 143; its partial native-request stacks are diagnostic only, with
+no asserted cause or accepted timing. A fresh **exclusive scratch census passes 59 files /
+991 tests**, recording exactly the 16 native callers above. It also covers the additional
+`projectDocuments` wrapper candidates; their remaining paths are type-only, mocked, static,
+unavailable-storage negatives or read-only. Probe setup/routing exists only in scratch and is
+restored afterward. No production or existing test file is instrumented in the worktree.
+
+All commands ran sequentially on Node 26.3.0 / Darwin after
+`ps aux | grep -E 'vitest|playwright|chrom|vite'` checks. Raw snapshots retain prompt and desktop
+crash-reporter matches; no active test/browser/Vite peer overlapped a run. The declaration stays
+six source workers and three browser forks. Receipts live in `node_modules/.cache/tsp5/blocker-fix/`:
+
+| Check | Result | Receipt |
+|---|---|---|
+| `npx vitest list --config vitest.parallel.config.ts --file-parallelism --filesOnly --json=node_modules/.cache/tsp5/blocker-fix/final-discovery.json` | 1,337 unique files; all 19 exact exclusive memberships | `final-discovery.json`, `final-routing-proof.json` |
+| `npm run test:parallel -- --reporter=default <all 19 exact resource test paths above>` | 19 files, 438 tests pass; no skips/failures; 12.961 s | `final-focused.log`, `final-focused.receipt.json` (expanded argv) |
+| `node tests/runner/qualify.mjs --two-source-workers` | All 32 scenarios pass, including native/full-peer negatives, serial/parallel routes and 18 refusal probes; 25.206 s | `final-qualify.log`, `final-qualify.receipt.json` |
+| Scratch resource census | 59 files, 991 tests pass; 16 recorded native-lock users | `native-lock-census-exclusive-proof.json`, `native-lock-census-exclusive.log` |
+| `npm run typecheck` | Pass | `final-typecheck.log` |
+| `npm run lint` | Pass, no warnings/errors | `final-lint.log` |
+
+The originally requested four-file cohort also passed separately (48 tests, `focused.log`).
+The final uninstrumented run prints six React `act(...)` environment warnings from the context
+delete case and the imported base-config fallback warning; every reported project is exclusive,
+with no failed test or unhandled error. Independent final runner/oracle review has no finding.
+This correction does not rerun the full corpus, coverage, browser or production build gates or
+make a new performance claim; the orchestrator reruns the landing gate.
+
+**Oracle mutation receipt.** Scratch `/private/tmp/tsp5-channel-routing-q7z1p_c6` removed only
+`projectContextController.test.ts` from the final parallel-only runner list, leaving the oracle
+unchanged. Discovery confirms `projectName: isolated-source`; the full
+`node tests/runner/qualify.mjs --two-source-workers` command then exits **1** with
+`Incorrect process boundary route: src/ui/automation/agentRun/creative/partner/context/projectContextController.test.ts`.
+Restoration runs in `finally`; the scratch runner SHA256 before and after is identically
+`837257a3a75b0724b2778b791688ab48d9b86745b90c5e0242303e1461ee82ea`. The mutated SHA is
+`b3de9f35a4704e5bf9cef3e43e3bc9d026652ca1aa4f1f622c8eabe1d449aedd`. The oracle SHA stays
+`48555f1bc566fe7b6c45b8a2e74a23b1461eeea8725c1b4bf0760c63abda11f9`. All four worktree file hashes match
+before/after this scratch experiment; this specification receipt was rewritten afterward.
+`final-mutation-proof.json` retains all hashes and the source-routed discovery row;
+`final-mutation-qualify.log` retains the expected failure. Earlier preliminary channel-only
+receipts remain as diagnostics and are superseded by these final routing/qualification receipts.
+
+The README documents exactly `npm run test:parallel -- --reporter=default src/lib` as an
+inherited CAC parser caveat. The Steps 2–3 count-two sentence is narrowed to retained Node
+26.3.0 proof: `step3-hardened-qualify2.log` and `step3-initial-serial-qualify.log` report count
+two on Node 26.3.0; `step3-qualify{24,26}-{4,6,8}.log` prove both runtimes for those candidates.
+Only the four authorized paths changed: runner, qualifier, runner README and this spec.
+The fix starts from clean `f29820b6` on `codex/tsp5`; the final report supplies its
+conventional-commit SHA. No push or merge is performed.

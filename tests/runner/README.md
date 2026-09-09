@@ -32,7 +32,15 @@ TSP5 qualifies six source workers and three browser forks on this machine. Match
 
 The alternate configuration requires its explicit `--file-parallelism` option and refuses unsupported runtimes, dependency locks, launch options and worker overrides. It also refuses the three source-pin regeneration modes. Use the canonical serial command on an unqualified platform. Filters, output reporters and coverage options remain available; arbitrary concurrency overrides do not.
 
-Two panel mounts use a real fixed-name Node BroadcastChannel and therefore join the exclusive process group in this mode. The remaining source files retain fresh worker isolation and the native-addon guard. Project groups do not overlap assigned test workers; idle replacement threads may still be alive during the process group. This is a scheduling contract, not a claim that worker threads are OS processes.
+For positional filters, put an explicit reporter option before the path:
+
+```sh
+npm run test:parallel -- --reporter=default src/lib
+```
+
+This is a caveat of the inherited CAC parser: a bare positional filter immediately after the alias's kebab-case `--file-parallelism` is consumed as that option's value, and strict admission then refuses it. The explicit reporter option delimits the boolean without changing the parser or admission rules.
+
+Two panel mounts and the two project-context observer tests reach real fixed-name Node BroadcastChannels through production providers/controllers and therefore join the exclusive process group in this mode. Node's native `navigator.locks` also shares the fixed tile-integrity lock: its 16 exercised test callers stay exclusive, including one context observer and one file already covered by the provider prefix. Review production resource owners and their exercised callers when adding tests: a constructor search limited to test files misses these paths, and fake IndexedDB does not replace native locks. The qualifier independently pins these resource users to exclusive singleton projects; their canonical serial routing stays unchanged. The remaining source files retain fresh worker isolation and the native-addon guard. Project groups do not overlap assigned test workers; idle replacement threads may still be alive during the process group. This is a scheduling contract, not a claim that worker threads are OS processes.
 
 Qualify concurrent isolation on every admitted Node runtime with:
 

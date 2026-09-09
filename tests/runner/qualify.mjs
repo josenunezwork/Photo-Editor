@@ -135,7 +135,28 @@ function qualifyProduction() {
   if (ordinary.length <= 1000 || originalFiles !== JSON.stringify(files(serial)) || originalFiles !== JSON.stringify(files(parallel))
     || new Set(files(parallel)).size !== parallel.length) throw new Error('Production discovery differs or duplicates files');
   const serialRoutes = new Map(serial.map((row) => [row.file, row.projectName]));
-  const exclusiveMounts = ['src/ui/panels/AutomationPanel.agentCommands.test.tsx', 'src/ui/panels/AutomationPanel.mcpInbox.test.tsx'];
+  // Independently pin actual production fixed-name channel/native-lock users.
+  // Import-only, mocked and worker-local storage paths do not need this exception.
+  const exclusiveResourceTests = [
+    'src/ui/panels/AutomationPanel.agentCommands.test.tsx',
+    'src/ui/panels/AutomationPanel.mcpInbox.test.tsx',
+    'src/ui/automation/agentRun/creative/partner/context/ProjectContextWorkspaceAdapter.test.tsx',
+    'src/ui/automation/agentRun/creative/partner/context/projectContextController.test.ts',
+    'src/lib/library/creativeContinuityCompatibility.test.ts',
+    'src/lib/library/creativeContinuityDb.test.ts',
+    'src/lib/library/creativeContinuityLifecycle.test.ts',
+    'src/lib/library/creativeExampleDb.test.ts',
+    'src/lib/library/libraryDb.restore.test.ts',
+    'src/lib/library/libraryDb.test.ts',
+    'src/lib/library/libraryDb.transactionLifecycle.test.ts',
+    'src/lib/library/libraryMaintenance.test.ts',
+    'src/lib/library/libraryVersionActions.lazy.test.ts',
+    'src/lib/library/projectDocuments.test.ts',
+    'src/lib/library/projectSyncSidecars.lazy.test.ts',
+    'src/state/libraryStore.test.ts',
+    'src/ui/automation/agentRun/creative/references/creativeReferenceHost.test.ts',
+    'src/ui/automation/agentRun/project/creativeSeriesCanaryCapture.test.ts',
+  ];
   // Independent of the runner's shared serial/parallel processFiles declaration:
   // removing an exception from both schedules must still fail qualification.
   const mustFork = (file) => !file.startsWith('src/') || /\.(browser|process|lint)\.test\.tsx?$/.test(file)
@@ -149,7 +170,7 @@ function qualifyProduction() {
       throw new Error('Incorrect serial process boundary route: ' + relative);
     }
     const expected = /\.browser\.test\.tsx?$/.test(relative) ? 'independent-browsers'
-      : mustFork(relative) || exclusiveMounts.includes(relative)
+      : mustFork(relative) || exclusiveResourceTests.includes(relative)
         ? 'process-boundaries:' + relative : 'isolated-source';
     if (row.projectName !== expected) throw new Error('Incorrect process boundary route: ' + relative);
   }
