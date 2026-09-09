@@ -232,3 +232,64 @@ contracts. No existing test assertion or test file changed.
 | `resourceScope.ts`, deliberate mutation | `e697816e60bffca15c5bcc448af1ca42a1b9d121e4104b0928011cf0b4846e31` |
 | Final `resourceScope.test.tsx`, audited unchanged | `8906d12d4c91703edc24717db81ebf7b43e8d95327e98df86134d72e8143d05e` |
 | Unchanged `package-lock.json` | `930e7af12c7a21a50690a9559da9ee6574ef44b9640e546c99c37f101d5f6404` |
+
+> **DEVIATION (implementation, 2026-09-09): Discovery grows by the required new test.**
+> The Acceptance block's 1,337-file expectation omits the new seam test it requires.
+> Fresh `vitest list --no-file-parallelism --filesOnly` emits **1,338 file rows**; the
+> qualifier's default, serial and parallel JSON identities agree exactly. Parallel routing is
+> **1,228 source / 19 browser / 91 exclusive**. No baseline file is removed or duplicated.
+
+Final acceptance on Darwin, Node `v26.3.0`:
+
+| Requested gate | Result |
+|---|---|
+| Platform + Library + libraryStore serial target | 42 files / 743 tests passed |
+| Context + automationRuntime serial target | 37 files / 468 tests passed |
+| Specified concurrent filter, repeat 1 | 34 files / 570 tests passed |
+| Specified concurrent filter, repeat 2 | 34 files / 570 tests passed |
+| Specified concurrent filter, repeat 3 | 34 files / 570 tests passed |
+| `node tests/runner/qualify.mjs` | Exit 0; all seven scenarios meet their expected outcomes, including negative fixtures |
+| `node tests/runner/qualify.mjs --two-source-workers` | Exit 0; all 32 scenarios meet expected outcomes, including six-peer Node/DOM handshakes, discovery/routing and refusal probes |
+| File-only discovery | 1,338 exact paths |
+| `npm run verify` | Exit 0; typechecks, lint/import lint, docs/UI/parity/automation/artifact/hosted checks and production build all passed |
+
+Every selected released path runs in `isolated-source` in all three concurrent repeats.
+The repeated command is exactly the specified filter; it covers fourteen of the sixteen
+released users. No execution proof is claimed here for the two omitted callers or three
+retained process users. The context workspace mount logs six React `act(...)` environment
+warnings in both the serial context command and each concurrent repeat; all cases pass.
+Node also emits its experimental localStorage/deprecation notices during the existing
+verification scripts, and Vite retains its large-chunk advisory; none fails `verify`.
+Full-corpus, coverage, Node 24 and Playwright/landing runs were not performed in this lane.
+No performance improvement is inferred from these correctness runs.
+
+Exact entries removed from both parallel-only routing and its independent oracle:
+
+- `src/lib/library/creativeContinuityCompatibility.test.ts`
+- `src/lib/library/creativeContinuityDb.test.ts`
+- `src/lib/library/creativeContinuityLifecycle.test.ts`
+- `src/lib/library/creativeExampleDb.test.ts`
+- `src/lib/library/libraryDb.restore.test.ts`
+- `src/lib/library/libraryDb.test.ts`
+- `src/lib/library/libraryDb.transactionLifecycle.test.ts`
+- `src/lib/library/libraryMaintenance.test.ts`
+- `src/lib/library/libraryVersionActions.lazy.test.ts`
+- `src/lib/library/projectDocuments.test.ts`
+- `src/lib/library/projectSyncSidecars.lazy.test.ts`
+- `src/state/libraryStore.test.ts`
+- `src/ui/automation/agentRun/creative/partner/context/ProjectContextWorkspaceAdapter.test.tsx`
+- `src/ui/automation/agentRun/creative/partner/context/projectContextController.test.ts`
+- `src/ui/automation/agentRun/creative/references/creativeReferenceHost.test.ts`
+- `src/ui/automation/agentRun/project/creativeSeriesCanaryCapture.test.ts`
+
+The two `AutomationPanel` mounts, `creativePartnerBrowserTurn`'s provider prefix, and every
+unrelated exception are unchanged. Independent read-only implementation and routing reviews
+report no remaining findings. **All nineteen existing census tests are byte-identical to
+`ab460edf`; no existing assertions, tolerances, fixtures or skips changed.**
+
+Implementation commits: `ef10258f` (`feat(platform): namespace ambient coordination resources`)
+and `8e69a9c7` (`perf(test): release namespaced resource callers to source workers`); the final
+evidence-only commit follows. Changed files are the seam and its new test, the five production
+owners, setup, the three runner documents/modules, ADR 0086 and its index row, one architecture
+sentence, and this spec. `PLAN.md`, `.codex/README.md`, `CHANGELOG.md`, `package.json` and
+`package-lock.json` are unchanged. Publication and the full landing gate remain with the orchestrator.
