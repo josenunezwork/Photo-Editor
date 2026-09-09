@@ -32,6 +32,7 @@ import {
 } from '../vite.config';
 import {
   AGENT_EXPERIENCE_ON_DEMAND_CHUNK_NAMES,
+  AGENT_RUN_REPLAY_COLOCATION_SOURCE_PATHS,
   AGENT_LOOK_ON_DEMAND_CHUNK_NAMES,
   AGENT_PROVIDER_ON_DEMAND_CHUNK_NAMES,
   AGENT_RUN_ON_DEMAND_CHUNK_NAMES,
@@ -117,6 +118,29 @@ const ROOTS_NOT_ENUMERATED_FOR_THE_PRECACHE_BUILDER = [
 ];
 
 describe('vite.config.ts chunk-name → emitted-root mapping', () => {
+  it('co-locates exactly the frozen Replay source-map set with agent-run', () => {
+    // The set was extracted from the Node 24.20 RF1 baseline's
+    // agentRunReplay source map. It is an explicit baseline, not a directory
+    // convention: a count change requires a new artifact review.
+    expect(AGENT_RUN_REPLAY_COLOCATION_SOURCE_PATHS).toHaveLength(132);
+    expect(new Set(AGENT_RUN_REPLAY_COLOCATION_SOURCE_PATHS).size).toBe(132);
+    for (const path of AGENT_RUN_REPLAY_COLOCATION_SOURCE_PATHS) {
+      expect(manualChunkForPinnedSource(`/project/${path}`)).toBe('agent-run');
+    }
+  });
+
+  it('does not widen Replay co-location to adjacent Agent or Library paths', () => {
+    for (const path of [
+      'src/lib/automation/agent/run/agentRunLimits.ts',
+      'src/lib/automation/agent/brief/agentBriefRecord.ts',
+      'src/lib/library/projectDocuments.ts',
+      'src/lib/library/creativeContinuityDbExtra.ts',
+    ]) {
+      expect(AGENT_RUN_REPLAY_COLOCATION_SOURCE_PATHS).not.toContain(path);
+    }
+    expect(manualChunkForPinnedSource('/project/src/lib/library/creativeContinuityDbExtra.ts')).toBeUndefined();
+  });
+
   it('defers Library maintenance parsing while preserving first-use offline availability', () => {
     expect(manualChunkForPinnedSource('/project/src/lib/library/libraryMaintenance.ts')).toBe('library-maintenance');
     expect(emittedChunkFileName('library-maintenance')).toBe('assets/[name]-[hash].js');

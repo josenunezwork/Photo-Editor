@@ -6,6 +6,7 @@ import { defineConfig } from 'vite';
 import { deriveCacheVersion, rewriteServiceWorkerVersion, standalonePrecachePaths } from './scripts/sw-build';
 import {
   isAgentRunOnDemandChunkName,
+  AGENT_RUN_REPLAY_COLOCATION_SOURCE_PATHS,
   isEagerReachable,
   isLutPickerOnDemandChunkName,
   isPixelProvenanceOnDemandChunkName,
@@ -241,6 +242,16 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // their named chunk install-precached for offline availability while the
   // boot guard below prevents parsing it on an ordinary empty Hub open.
   { chunk: 'library-project-sync-sidecars', match: 'exact', path: 'src/lib/library/projectSyncSidecars.ts' },
+  // RF1: Rollup split the source-map-derived Replay set from `agent-run` and
+  // introduced an emitted two-chunk static cycle. Both chunks were already
+  // fetched together, so bind exactly those 132 measured sources to the
+  // existing Agent root. This is intentionally not an Agent/Library prefix:
+  // adjacent modules retain their separately reviewed residency.
+  ...AGENT_RUN_REPLAY_COLOCATION_SOURCE_PATHS.map((path) => ({
+    chunk: 'agent-run' as const,
+    match: 'exact' as const,
+    path,
+  })),
   // The approved-mask authority graph, evicted from boot when `CanvasView`
   // stopped importing it eagerly. It stays install-precached in `assets/` —
   // this is a boot-parse eviction, not an on-demand network family, and the
