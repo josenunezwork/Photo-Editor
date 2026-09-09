@@ -5,6 +5,8 @@ import { join, resolve } from 'node:path';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { PNG } from 'pngjs';
 
+test.use({ actionTimeout: 15_000 });
+
 /**
  * Built-standalone Library qualification for the optional document boundary.
  *
@@ -448,6 +450,12 @@ test('opens Library snapshots, imports an archive, saves/restores a version, and
     throw new Error('The imported project did not expose a document summary.');
   expect(importedDocument.id).not.toBe(documentId);
   expect(importedDocument).toMatchObject(seededIdentity);
+  const importResultDialog = page.getByRole('alertdialog', {
+    name: 'Import Complete',
+  });
+  await expect(importResultDialog).toBeVisible();
+  await importResultDialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(importResultDialog).toBeHidden();
   await gotoProjects(page);
   const importedDetail = await openProjectDetail(page, imported.id);
   await expect(importedDetail.locator('[data-project-doc-tile]')).toHaveCount(
