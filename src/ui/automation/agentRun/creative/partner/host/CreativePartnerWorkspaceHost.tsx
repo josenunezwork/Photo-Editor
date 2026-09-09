@@ -129,7 +129,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
   const actions = useCanvasActions();
   const actionsRef = useRef(actions);
   actionsRef.current = actions;
-  const currentDocument = useEditorStore(state => state.document);
+  const currentDocumentName = useEditorStore(state => state.document?.name ?? null);
   const showEditorPanels = useAgentWorkspaceStore(state => state.showEditorPanels);
   const returnToWorkspace = useAgentWorkspaceStore(state => state.returnToWorkspace);
   const peek = useAgentWorkspacePeek();
@@ -380,7 +380,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
       {failure || checking ? <p role="status" className="px-3 py-2 text-[12px] leading-5 text-secondary">{checking ? COPY.sourceChecking : failure}</p> : null}
       <AskExperience view={view} draft={draft} onDraftChange={changeDraft} onInput={onInput}
         progressive={progressive}
-        canAdmitCurrentPhoto={currentDocument !== null && !checking}
+        canAdmitCurrentPhoto={currentDocumentName !== null && !checking}
         onKeep={async review => {
           const live = sessionRef.current;
           if (!live) return;
@@ -396,7 +396,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
         onRequestPeek={presentation === 'column' ? undefined : () => setPeekRequested(true)}
         onClose={showEditorPanels} onOpenPhoto={() => { void actionsRef.current?.openFilePicker(); }}
         onCreateDocument={actions?.openNewDocumentSetup ? () => { showEditorPanels(); actionsRef.current?.openNewDocumentSetup?.(); } : undefined}
-        onReconcileSource={() => { void admitSource(); }} sourceLabel={view.source ? sourceLabel.current : currentDocument?.name}
+        onReconcileSource={() => { void admitSource(); }} sourceLabel={view.source ? sourceLabel.current : currentDocumentName ?? undefined}
         messages={messages} composerRef={composerRef} onMarkArea={startRegion}
         slots={{ context: session ? <>{pendingContext && <section className="space-y-2 rounded border border-border p-3">
           <p className="text-[12px] text-secondary">{assignmentOccupied ? COPY.contextQueued : COPY.contextReady}</p>
