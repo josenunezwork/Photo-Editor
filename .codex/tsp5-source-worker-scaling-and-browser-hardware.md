@@ -199,6 +199,16 @@ edits without a DEVIATION), `AGENTS.md` § Test file naming (one sentence if the
 gains a name), and this spec. Everything else is out of bounds. `PLAN.md`, `.codex/README.md`
 and `CHANGELOG.md` belong to the orchestrator.
 
+> **Ownership extension (orchestrator, 2026-09-09, after the Step 1 checkpoint):** the lane
+> also owns `src/test/moduleBrowserServer.ts`, solely to give every server a unique,
+> worktree-local, git-ignored `cacheDir` (suggested `node_modules/.cache/module-browser/<pid>-<n>`)
+> and remove it on `close()`. The document, alias, middleware and `port: 0` contract are unchanged.
+> On the Vitest 3.2.7 fork-capacity finding: before falling back to ordered singleton projects,
+> check whether a project-level `test.fileParallelism: false` (or `sequence.concurrent`/`groupOrder`
+> with a single-file exclusive project set) keeps the exclusive group serial while the browser group
+> runs at its qualified concurrency; record whichever mechanism is proven, with the Vitest source
+> path that decides it.
+
 ## Acceptance (exact commands, quiet ground, in this order)
 
 ```
