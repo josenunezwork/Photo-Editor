@@ -5,7 +5,7 @@ For any agent running, writing, or repairing e2e specs. Read alongside
 
 ## 1. The suites as they actually exist
 
-**Six** config files sit at the repo root. **The project names below are the only ones that
+**Seven** config files sit at the repo root. **The project names below are the only ones that
 exist** (`--project=default` / `--project=agent` are common hallucinations and fail):
 
 | Command | Config | Project name(s) | Server | Port(s) |
@@ -14,10 +14,11 @@ exist** (`--project=default` / `--project=agent` are common hallucinations and f
 | `npm run test:e2e:agent-run` | [`playwright.agent.config.ts`](../../playwright.agent.config.ts) | `chromium-agent-run` | `npm run dev` with `GIMPSHOP_LOCAL_AI` / `GIMPSHOP_AGENT_RUNS` / `GIMPSHOP_MCP` | 4193 |
 | `npm run test:e2e:agent-run:shipped` | [`playwright.shipped-agent-run.config.ts`](../../playwright.shipped-agent-run.config.ts) | `chromium-shipped-agent-run` | `npm run build && npm run preview` | 4294 |
 | `npm run test:e2e:agent-run:agentic` | [`playwright.agentic.config.ts`](../../playwright.agentic.config.ts) | `chromium-agentic` | agentic `npm run build && npm run preview` (`dist-agentic`) | 4295 |
+| `node scripts/run-agent-colocation-canary.mjs` | [`playwright.agent-colocation.config.ts`](../../playwright.agent-colocation.config.ts) | `chromium-agent-colocation` | Runner builds and previews an isolated Agentic output before Playwright starts | 4296 |
 | `npm run docs:screenshots` | [`playwright.docs.config.ts`](../../playwright.docs.config.ts) | *(none — see below)* | `npm run dev` | 4180 |
 | `npm run automation:agent-gemini-browser-eval -- …` | [`playwright.agent-live.config.ts`](../../playwright.agent-live.config.ts) | *(none — see below)* | `npm run automation:agent-companion` | 4197 |
 
-- **Two of the six declare no `projects` array at all** (`playwright.docs.config.ts`,
+- **Two of the seven declare no `projects` array at all** (`playwright.docs.config.ts`,
   `playwright.agent-live.config.ts`). They select specs with a *top-level* `testMatch` and run
   under Playwright's implicit unnamed project, so `--project=<anything>` fails against them.
   Do not invent a name for these.
@@ -43,7 +44,7 @@ exist** (`--project=default` / `--project=agent` are common hallucinations and f
   the dated evidence boundary.
 - Every dev-server `webServer` runs `npm run dev` → **never edit the tree while a suite runs**;
   HMR reloads the app mid-suite and manufactures phantom failures.
-- `workers: 1`, `fullyParallel: false` in all six — the suites are serial by design; per-spec
+- `workers: 1`, `fullyParallel: false` in all seven — the suites are serial by design; per-spec
   duration is a budget, not an accident. Record suite wall-clock before and after your change.
 
 ### 1a. The spec-name trap (read before naming any new spec)
@@ -73,10 +74,11 @@ The regex is end-anchored (`…\.browser\.spec\.ts$`), so whatever an alternativ
 This is why `agent-run-evidence-ladder` needed its **own** alternative rather than riding
 `agent-run`. **Put the discriminator on the left**: `<feature>.agent-run.browser.spec.ts`.
 
-The other five configs match literal basename fragments or explicit alternations
+The other configs match literal basename fragments or explicit alternations
 (`agent-run\.shipped\.browser\.spec\.ts$`, `agent-run\.live-gemini\.spec\.ts`,
-`agent-run\.agentic\.browser\.spec\.ts$`, `docs-screenshots\.spec\.ts`, and the per-project
-alternations in `playwright.config.ts`) — same rule, same silence. The two build-backed fragments
+`agent-run\.agentic\.browser\.spec\.ts$`,
+`agent-run\.colocation\.agentic\.browser\.spec\.ts$`, `docs-screenshots\.spec\.ts`, and the per-project
+alternations in `playwright.config.ts`) — same rule, same silence. The three build-backed fragments
 carry a trailing `$`; the rest do not. After adding any spec, confirm
 it is collected with `npx playwright test --config=<config> --list`.
 

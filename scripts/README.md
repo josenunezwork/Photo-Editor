@@ -113,6 +113,8 @@ wrappers. They have no same-named file under `scripts/`, but remain supported en
 | `run-agent-ladder-mounted-evidence.ts` | `automation:agent-eval-ladder:mounted` | Provider-free mounted-editor evidence; emits `{status, digest}` only. |
 | `run-agent-ladder-cassette-evidence.ts` | `automation:agent-eval-ladder:cassettes` | Replays the recorded cassette corpus through the ladder. |
 | `run-cassette-replay-canaries.ts` | `automation:cassette-replay` | CI entry point for cassette replay. |
+| `run-agent-colocation-canary.mjs` | *(direct Node)* | Builds an isolated Agentic artifact, starts its preview, runs the five workflow canaries, and stops the server. |
+| `agent-colocation-output.mjs` | *(imported by the canary runner)* | Validates the output directory before any build process starts; rejects source paths, redirected paths, and stale external outputs. |
 | `agent-run-mounted-evidence.ts` | *(imported)* | Mounted-evidence helpers. |
 | `agent-run-gemini-canary.ts` | `automation:agent-gemini-canary` | One-turn, key-backed compatibility canary. |
 | `agent-run-gemini-replay-canary.ts` | `automation:agent-gemini-replay-canary` | Text-only continuation canary. |
@@ -128,6 +130,6 @@ wrappers. They have no same-named file under `scripts/`, but remain supported en
 
 ## Playwright configurations (at the repo root)
 
-The six `playwright*.config.ts` files stay at the root because Playwright discovers the default
+The seven `playwright*.config.ts` files stay at the root because Playwright discovers the default
 one there and the npm aliases forward `--port`/`--strictPort` to the others. Which config runs
 which project, on which port, is tabulated in `docs/agents/e2e-discipline.md`.
