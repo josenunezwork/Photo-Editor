@@ -26,7 +26,10 @@ import {
   agentSpeculativeRenderSourceTooLargeV1,
 } from './agentSpeculativeRenderLimits';
 
-export const AGENT_GHOST_MAX_STEPS_V1 = AGENT_PLAN_MAX_STEPS_V1;
+// Preserve the Ghost-facing name without evaluating the coordinator's binding
+// while this chunk initializes. The protocol remains its only owner; Ghost
+// reads the imported binding from its runtime guards below.
+export { AGENT_PLAN_MAX_STEPS_V1 as AGENT_GHOST_MAX_STEPS_V1 };
 /**
  * The two device limits now live in `agentSpeculativeRenderLimits.ts` so the
  * Canvas Reply strength handle can share the exact numbers without inheriting
@@ -236,10 +239,10 @@ export function inspectAgentGhostStageOfferV1(
   steps: readonly AgentGhostStageProposalV1[],
 ): AgentGhostStageOfferV1 {
   if (steps.length === 0) return frozen({ code: 'plan-empty' as const });
-  if (steps.length > AGENT_GHOST_MAX_STEPS_V1)
+  if (steps.length > AGENT_PLAN_MAX_STEPS_V1)
     return frozen({
       code: 'plan-too-long' as const,
-      maxSteps: AGENT_GHOST_MAX_STEPS_V1,
+      maxSteps: AGENT_PLAN_MAX_STEPS_V1,
     });
   const offer = agentGhostRenderOfferV1(document);
   if (offer === 'source-too-large')
@@ -346,7 +349,7 @@ export async function stageAgentGhostPlanV1(
   options: AgentGhostStageOptionsV1,
 ): Promise<AgentGhostStageOutcomeV1> {
   if (steps.length === 0) return frozen({ code: 'plan-empty' as const });
-  if (steps.length > AGENT_GHOST_MAX_STEPS_V1)
+  if (steps.length > AGENT_PLAN_MAX_STEPS_V1)
     return frozen({ code: 'plan-too-long' as const });
   if (!validLimits(options.captureLimits))
     return frozen({ code: 'capture-unavailable' as const });

@@ -39,15 +39,6 @@ import {
 export const AGENT_PROPOSAL_STRENGTH_NORMALIZED_MIN_V1 = 0;
 export const AGENT_PROPOSAL_STRENGTH_NORMALIZED_MAX_V1 = 2;
 
-/** One arrow press. 0.01 normalized is 10 per mille — one percentage point. */
-export const AGENT_PROPOSAL_STRENGTH_ARROW_PERMILLE_V1 = Math.round(
-  EFFECT_COMPARISON_ARROW_STEP * PROPOSAL_STRENGTH_PROPOSED_PERMILLE_V2,
-);
-/** Shift+arrow. 0.1 normalized is 100 per mille — ten percentage points. */
-export const AGENT_PROPOSAL_STRENGTH_LARGE_ARROW_PERMILLE_V1 = Math.round(
-  EFFECT_COMPARISON_LARGE_ARROW_STEP * PROPOSAL_STRENGTH_PROPOSED_PERMILLE_V2,
-);
-
 export function clampAgentProposalStrengthPermilleV1(value: number): number {
   if (!Number.isFinite(value)) return PROPOSAL_STRENGTH_PROPOSED_PERMILLE_V2;
   const rounded = Math.round(value);
@@ -112,9 +103,12 @@ export function agentProposalStrengthKeyV1(
   if (typeof event?.key !== 'string') return null;
   // A modified arrow is a browser or OS gesture, not a strength move.
   if (event.altKey === true || event.ctrlKey === true || event.metaKey === true) return null;
-  const step = event.shiftKey === true
-    ? AGENT_PROPOSAL_STRENGTH_LARGE_ARROW_PERMILLE_V1
-    : AGENT_PROPOSAL_STRENGTH_ARROW_PERMILLE_V1;
+  // Derive this only in the key path. This module shares the Agent Run
+  // initialization cycle, so it must not read imported values at module load.
+  const step = Math.round(
+    (event.shiftKey === true ? EFFECT_COMPARISON_LARGE_ARROW_STEP : EFFECT_COMPARISON_ARROW_STEP)
+      * PROPOSAL_STRENGTH_PROPOSED_PERMILLE_V2,
+  );
   const move = (next: number): AgentProposalStrengthKeyOutcomeV1 =>
     Object.freeze({ kind: 'move' as const, strengthPermille: clampAgentProposalStrengthPermilleV1(next) });
   switch (event.key) {

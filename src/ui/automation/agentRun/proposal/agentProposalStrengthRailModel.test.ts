@@ -1,14 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
-import {
-  EFFECT_COMPARISON_ARROW_STEP,
-  EFFECT_COMPARISON_LARGE_ARROW_STEP,
-} from '@/lib/effect/effectComparison';
 import type { ProposalStrengthVariantExactValueV1 } from '@/automationRuntime/proposalPreviewCoordinator';
 
 import {
-  AGENT_PROPOSAL_STRENGTH_ARROW_PERMILLE_V1,
-  AGENT_PROPOSAL_STRENGTH_LARGE_ARROW_PERMILLE_V1,
   agentProposalStrengthExactValueRowV1,
   agentProposalStrengthExactValuesTextV1,
   agentProposalStrengthFromPointerV1,
@@ -72,11 +66,11 @@ describe('pointer mapping', () => {
 });
 
 describe('keyboard vocabulary', () => {
-  it('reuses the shipped comparison steps: one percentage point, ten with Shift', () => {
-    expect(AGENT_PROPOSAL_STRENGTH_ARROW_PERMILLE_V1).toBe(10);
-    expect(AGENT_PROPOSAL_STRENGTH_LARGE_ARROW_PERMILLE_V1).toBe(100);
-    expect(EFFECT_COMPARISON_ARROW_STEP).toBe(0.01);
-    expect(EFFECT_COMPARISON_LARGE_ARROW_STEP).toBe(0.1);
+  it('moves an ordinary arrow by 10 per mille and Shift+arrow by 100', () => {
+    expect(agentProposalStrengthKeyV1({ key: 'ArrowRight' }, 1_000))
+      .toEqual({ kind: 'move', strengthPermille: 1_010 });
+    expect(agentProposalStrengthKeyV1({ key: 'ArrowRight', shiftKey: true }, 1_000))
+      .toEqual({ kind: 'move', strengthPermille: 1_100 });
   });
 
   it('moves on arrows and jumps to the endpoints on Home and End', () => {
