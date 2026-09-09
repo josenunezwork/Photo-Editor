@@ -199,4 +199,21 @@ describe('Inspector text quick actions', () => {
     // A disabled destructive control must not still light up danger-red on hover.
     expect(quickAction(DESTRUCTIVE_ACTION).className).not.toContain('hover:bg-danger-surface');
   });
+
+  it('commits a native input delta through one styled-text history command on blur', () => {
+    renderInspectorWithTextLayer();
+    const input = screen.getByRole('textbox', { name: 'Text layer content' }) as HTMLTextAreaElement;
+    const before = useEditorStore.getState().document!;
+    const historyLength = useEditorStore.getState().history.undoStack.length;
+    fireEvent.focus(input);
+    input.setSelectionRange(input.value.length, input.value.length);
+    fireEvent(input, new InputEvent('beforeinput', { bubbles: true, cancelable: true, data: '!', inputType: 'insertText' }));
+    input.value = 'Headline!';
+    fireEvent.input(input, { bubbles: true, inputType: 'insertText' });
+    fireEvent.blur(input);
+
+    expect(useEditorStore.getState().document?.layers.find((layer) => layer.id === useEditorStore.getState().activeLayerId)?.text?.content).toBe('Headline!');
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(historyLength + 1);
+    expect(useEditorStore.getState().document).not.toBe(before);
+  });
 });
