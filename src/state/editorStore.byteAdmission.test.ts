@@ -194,7 +194,7 @@ describe('editorStore byte admission on geometry/creation actions', () => {
     expect(admitPredictedDocumentByteGrowth({
       beforeDocument: before,
       predictedAfterRetainedBytes: plan.predictedRetainedBytes,
-      historyBytes: historyDepth,
+      historyBytes: useEditorStore.getState().history.estimatedMemoryBytes,
       additionalCommandHistoryBytes: 0,
     }).admitted).toBe(false);
   });

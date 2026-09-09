@@ -7449,7 +7449,13 @@ export function CanvasView() {
             resourceReplayRecovery: {
               compensateRedo: () => compensate(work.beforePlan, retainedBefore),
               compensateUndo: () => compensate(work.afterPlan, retainedAfter),
-              verifyPublishedRedo: verifyReplay,
+              verifyPublishedRedo: () => {
+                verifyReplay();
+                // History fences this callback with its exact published model.
+                // Redo uses a distinct immutable successor from initial commit;
+                // retain that identity for the next Undo predecessor check.
+                committedAfter = useEditorStore.getState().document;
+              },
               verifyPublishedUndo: verifyReplay,
             },
           },
