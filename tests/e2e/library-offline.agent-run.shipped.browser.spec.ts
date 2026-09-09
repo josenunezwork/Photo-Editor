@@ -41,6 +41,7 @@ interface ShippedDocumentSummary {
 interface ShippedProjectSummary {
   id: string;
   name: string;
+  updatedAt: number;
   documents: ShippedDocumentSummary[];
 }
 
@@ -374,6 +375,7 @@ test('opens Library snapshots, imports an archive, saves/restores a version, and
   await page.context().setOffline(true);
   await page.reload();
   await awaitBridge(page);
+  await expectServiceWorkerControlled(page);
   await expect(page.locator('#project-hub')).toBeVisible();
   await gotoProjects(page);
 
@@ -431,6 +433,7 @@ test('opens Library snapshots, imports an archive, saves/restores a version, and
     throw new Error(
       'The offline archive import did not create a deduped project.',
     );
+  expect(imported.name).toBe('Offline Library Roundtrip (2)');
   expect(imported.documents).toHaveLength(1);
   expect(imported.id).not.toBe(project.id);
   const importedDocument = imported.documents[0];
@@ -482,7 +485,7 @@ test('opens Library snapshots, imports an archive, saves/restores a version, and
     .poll(() => library.getStatus().history.undoCount)
     .toBeGreaterThan(beforeFlip.history.undoCount);
   await saveVersion.click();
-  await expect(saveVersion).toBeEnabled();
+  await expect(page.getByText('Version saved · 1 kept', { exact: true })).toBeVisible();
 
   await library.runEditorCommand({ id: 'editor.window.project-hub' });
   await expect(page.locator('#project-hub')).toBeVisible();
