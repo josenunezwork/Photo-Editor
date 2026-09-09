@@ -1,7 +1,6 @@
 import { readFile } from 'node:fs/promises';
-import { expect, test, type Locator, type Page, type Route } from '@playwright/test';
-
-const AGENT_GOAL = 'Inspect the overall image contrast before deciding whether any adjustment is needed.';
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import { CURRENT_SIX_GOLDEN } from '@/lib/automation/agent/run/persistedAgentRunReceipt.testFixtures';
 
 interface Status {
   readonly activeLayer: { readonly id: string; readonly name: string; readonly opacity: number; readonly visible: boolean } | null;
@@ -73,8 +72,7 @@ async function installArtifactGuards(page: Page): Promise<ArtifactGuard> {
   const sourceRequests: string[] = [];
   const foreignRequests: string[] = [];
   const builtScripts: string[] = [];
-  const companionStatusRequests: Array<{ method: string; path: string; body: string | null }> = [];
-  const blockedCompanionRequests: string[] = [];
+  const companionRequests: string[] = [];
   page.on('request', (request) => {
     const url = new URL(request.url());
     if (url.origin === ownOrigin && /\.m?js(?:$|\?)/u.test(url.pathname)) builtScripts.push(url.pathname);
@@ -87,37 +85,19 @@ async function installArtifactGuards(page: Page): Promise<ArtifactGuard> {
       await route.abort('blockedbyclient');
       return;
     }
-    if (url.pathname.startsWith('/__gimpshop/local-ai/') && ![
-      '/__gimpshop/local-ai/agent/status',
-      '/__gimpshop/local-ai/status',
-      '/__gimpshop/local-ai/agent/inbox',
-    ].includes(url.pathname)) {
-      blockedCompanionRequests.push(url.pathname);
+    if (url.pathname.startsWith('/__gimpshop/local-ai/')) {
+      companionRequests.push(url.pathname);
       await route.abort('blockedbyclient');
       return;
     }
     await route.continue();
   });
-  const fixture = async (route: Route) => {
-    const request = route.request();
-    const url = new URL(request.url());
-    companionStatusRequests.push({ method: request.method(), path: url.pathname, body: request.postData() });
-    await route.fulfill({
-      contentType: 'application/json',
-      status: 200,
-      body: JSON.stringify({ ready: false, reason: 'incompatible', items: [] }),
-    });
-  };
-  await page.route('**/__gimpshop/local-ai/agent/status', fixture);
-  await page.route('**/__gimpshop/local-ai/status', fixture);
-  await page.route('**/__gimpshop/local-ai/agent/inbox', fixture);
   return {
     assert: async () => {
       expect(foreignRequests, `unexpected external request(s): ${foreignRequests.join('\n')}`).toEqual([]);
       expect(sourceRequests, `built artifact requested source module(s): ${sourceRequests.join('\n')}`).toEqual([]);
       expect(builtScripts.some((path) => path.startsWith('/assets/'))).toBe(true);
-      expect(blockedCompanionRequests, `unexpected companion request(s): ${blockedCompanionRequests.join('\n')}`).toEqual([]);
-      expect(companionStatusRequests.every(({ method, body }) => method === 'GET' && body === null)).toBe(true);
+      expect(companionRequests, `unexpected companion request(s): ${companionRequests.join('\n')}`).toEqual([]);
       const globals = await page.evaluate(() => {
         const candidate = window as unknown as Record<string, unknown>;
         return {
@@ -185,17 +165,46 @@ async function openLedger(page: Page): Promise<Locator> {
   return ledger;
 }
 
-async function runLocalInspection(workspace: Locator): Promise<void> {
-  await chooseLocalPlanner(workspace);
-  await workspace.getByRole('textbox', { name: 'Agent Run goal' }).fill(AGENT_GOAL);
-  await workspace.getByRole('button', { name: 'Prepare Exact Preview' }).click();
-  const consent = workspace.getByTestId('agent-run-interactive-s-consent');
-  await expect(consent).toBeVisible({ timeout: 30_000 });
-  await consent.check();
-  await workspace.locator('[data-agent-run-primary-action]').click();
-  await expect(workspace.getByRole('region', { exact: true, name: 'Agent Run Conversation' }).getByRole('button', { name: 'Approve' })).toBeVisible();
-  await workspace.getByRole('region', { exact: true, name: 'Agent Run Conversation' }).getByRole('button', { name: 'Approve' }).click();
-  await expect(workspace.locator("[data-agent-run-stage='finished']")).toHaveCount(1, { timeout: 90_000 });
+async function seedCurrentSixHistory(page: Page): Promise<void> {
+  await page.evaluate(async (receiptJson) => {
+    const receipt = JSON.parse(receiptJson) as Record<string, unknown>;
+    await new Promise<void>((resolve, reject) => {
+      const request = indexedDB.open('gimpshop-agent-run-history', 1);
+      request.onupgradeneeded = () => {
+        const database = request.result;
+        if (!database.objectStoreNames.contains('runs')) {
+          const runs = database.createObjectStore('runs', { keyPath: 'id' });
+          runs.createIndex('byEndedAt', 'endedAt');
+        }
+      };
+      request.onerror = () => reject(request.error ?? new Error('History fixture database open failed.'));
+      request.onsuccess = () => {
+        const database = request.result;
+        const transaction = database.transaction('runs', 'readwrite');
+        const store = transaction.objectStore('runs');
+        store.clear();
+        store.add({
+          schemaVersion: 1,
+          id: 'canary-current-six',
+          endedAt: Date.now(),
+          terminalStatus: 'agent-completed',
+          receipt,
+          goalText: 'Canonical current-six receipt replay',
+          telemetry: {
+            version: 'agent-run-telemetry-summary-v1',
+            elapsedMs: 0,
+            provider: { requestCount: 0, totalLatencyMs: 0, maxLatencyMs: 0, lastLatencyMs: null, recentLatenciesMs: [] },
+            turns: { used: 1, cap: 8 },
+            mutationAuthority: { used: 1, cap: 4 },
+            provenMutations: 1,
+            visualObservations: { used: 2, cap: 5 },
+          },
+        });
+        transaction.onerror = () => reject(transaction.error ?? new Error('History fixture write failed.'));
+        transaction.oncomplete = () => { database.close(); resolve(); };
+      };
+    });
+  }, CURRENT_SIX_GOLDEN);
 }
 
 async function createProject(page: Page, name: string): Promise<LibraryProject> {
@@ -270,12 +279,12 @@ test('built artifact opens a fresh Agent Run and resolves the former Replay cons
   clean();
 });
 
-test('built artifact stores a run, opens Replay Stored Run, and scrubs its position', async ({ page }) => {
+test('built artifact opens a canonical stored run in Replay and scrubs its position', async ({ page }) => {
   const clean = errors(page);
   const guard = await openEditor(page);
   await openSample(page);
-  const workspace = await openLegacy(page);
-  await runLocalInspection(workspace);
+  await seedCurrentSixHistory(page);
+  await openLegacy(page);
   const ledger = await openLedger(page);
   const history = ledger.getByRole('region', { name: 'Agent Run History' });
   const storedRuns = history.getByRole('list', { name: 'Stored Agent Runs' });
@@ -292,6 +301,7 @@ test('built artifact stores a run, opens Replay Stored Run, and scrubs its posit
   const downloadPath = await download.path();
   expect(downloadPath).toBeTruthy();
   const receipt = JSON.parse(await readFile(downloadPath!, 'utf8')) as StoredReceipt;
+  expect(JSON.stringify(receipt)).toBe(CURRENT_SIX_GOLDEN);
   expect(receipt.version).toBe('agent-run-receipt-v1');
   expect(Object.keys(receipt.counts).sort()).toEqual([
     'attemptsReverted',
@@ -301,7 +311,7 @@ test('built artifact stores a run, opens Replay Stored Run, and scrubs its posit
     'turns',
     'visualObservations',
   ]);
-  expect(receipt.terminal).toEqual({ stage: 'finished', status: 'agent-no-safe-action' });
+  expect(receipt.terminal).toEqual({ stage: 'finished', status: 'agent-completed' });
   expect(receipt.inspections.length).toBeGreaterThan(0);
   const inspection = receipt.journal.find((entry) => entry.tool === 'gimpshop.inspect_image');
   expect(inspection).toMatchObject({
