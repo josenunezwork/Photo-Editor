@@ -237,6 +237,10 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // save/delete/reconciliation. Its async boundary defers parsing on empty Hub
   // boot; this is not an on-demand network family or a precache byte eviction.
   { chunk: 'library-maintenance', match: 'exact', path: 'src/lib/library/libraryMaintenance.ts' },
+  // Cloud-sync sidecars load through Library's fixed first-use import. Keep
+  // their named chunk install-precached for offline availability while the
+  // boot guard below prevents parsing it on an ordinary empty Hub open.
+  { chunk: 'library-project-sync-sidecars', match: 'exact', path: 'src/lib/library/projectSyncSidecars.ts' },
   // The approved-mask authority graph, evicted from boot when `CanvasView`
   // stopped importing it eagerly. It stays install-precached in `assets/` —
   // this is a boot-parse eviction, not an on-demand network family, and the

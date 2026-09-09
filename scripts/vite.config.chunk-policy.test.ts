@@ -125,6 +125,16 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
     expect(BOOT_FORBIDDEN_SOURCE_PREFIXES).toContain('src/lib/library/libraryMaintenance.');
   });
 
+  it('defers project-sync sidecars while retaining ordinary offline Library availability', () => {
+    expect(manualChunkForPinnedSource('/project/src/lib/library/projectSyncSidecars.ts'))
+      .toBe('library-project-sync-sidecars');
+    expect(emittedChunkFileName('library-project-sync-sidecars')).toBe('assets/[name]-[hash].js');
+    const manifest = JSON.parse(buildPrecacheManifest(['assets/library-project-sync-sidecars-abc123.js'])) as string[];
+    expect(manifest).toContain('./assets/library-project-sync-sidecars-abc123.js');
+    expect(BOOT_FORBIDDEN_SOURCE_PREFIXES).toContain('src/lib/library/projectSyncSidecars.');
+    expect(manualChunkForPinnedSource('/project/src/lib/library/projectSyncSidecarsExtra.ts')).toBeUndefined();
+  });
+
   it('names the approved-mask authority graph so its chunk file cannot claim to be local segmentation', () => {
     // The pin exists for the emitted NAME. Unpinned, Rollup named the shared
     // store chunk after `localSegmentationAcceptedStore.ts` and

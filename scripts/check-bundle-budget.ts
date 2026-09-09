@@ -814,6 +814,8 @@ export const ENTRY_FORBIDDEN_SOURCE_PREFIXES = [
 export const BOOT_FORBIDDEN_SOURCE_PREFIXES = [
   // Install-precached, but parsed only when actual Library maintenance is due.
   'src/lib/library/libraryMaintenance.',
+  // Install-precached Cloud-sidecar policy is first-use Library work, not boot work.
+  'src/lib/library/projectSyncSidecars.',
   // Hold the same first-use notification contract against modulepreloads.
   'src/ui/canvas/overlay/NotificationCenter.',
   // IMP17 A-8a, landable now that IMP19 Lane F made the dialog lazy: Color
