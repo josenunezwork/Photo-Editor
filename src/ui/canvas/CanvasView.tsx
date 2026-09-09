@@ -8715,6 +8715,7 @@ export function CanvasView() {
       : { x: inlineTextEdit.bounds.x, y: inlineTextEdit.bounds.y })
     : null;
   const inlineTextSourceSize = inlineTextLayer ? layerSourceSize(inlineTextLayer) : null;
+  const inlineTextProjection = inlineTextLayer ? textSourceViewportProjection(inlineTextLayer, viewport) : null;
   const inlineTextScaleX = inlineTextLayer && inlineTextSourceSize ? inlineTextLayer.size.w / inlineTextSourceSize.w : 1;
   const inlineTextScaleY = inlineTextLayer && inlineTextSourceSize ? inlineTextLayer.size.h / inlineTextSourceSize.h : 1;
   const inlineTextScreenOrigin = inlineTextOrigin
@@ -8930,21 +8931,20 @@ export function CanvasView() {
           viewport={viewport}
         /></Suspense>
       ) : null}
-      {inlineTextLayer?.text && inlineTextEdit && inlineTextScreenOrigin ? (
+      {inlineTextLayer?.text && inlineTextEdit && inlineTextScreenOrigin && inlineTextProjection ? (
         <div
           className="absolute z-[26]"
           data-inline-text-editor="true"
           onPointerDown={(event) => event.stopPropagation()}
           style={{
-            left: inlineTextScreenOrigin.x,
-            top: inlineTextScreenOrigin.y,
-            transform: 'rotate(' + inlineTextLayer.rotation.toString() + 'rad) scale(' + inlineTextScaleX.toString() + ', ' + inlineTextScaleY.toString() + ')',
-            transformOrigin: '0 0',
-            width: ((inlineTextLayer.text.boxWidth ?? inlineTextEdit.bounds.w) * viewport.zoom),
+            left: 0,
+            top: 0,
           }}
         >
-          <Suspense fallback={null}>
-            <InlineTextEditorLazy
+          <div style={{ left: 0, position: 'absolute', top: 0, transform: inlineTextProjection.transform, transformOrigin: inlineTextProjection.transformOrigin }}>
+            <div style={{ left: inlineTextLayer.text.x, position: 'absolute', top: inlineTextLayer.text.y }}>
+              <Suspense fallback={null}>
+                <InlineTextEditorLazy
               ariaLabel={'Edit text on canvas for ' + inlineTextLayer.name}
               fallbackHeight={inlineTextEdit.bounds.h}
               inputRef={inlineTextAreaRef}
@@ -8954,12 +8954,20 @@ export function CanvasView() {
               onCompositionLifecycle={handleInlineTextComposition}
               onInputMutation={applyInlineTextMutation}
               onInputRejected={rejectInlineTextInput}
-              text={inlineTextEdit.currentText}
+                  pointerToSource={({ x, y }) => {
+                    const rect = containerRef.current?.getBoundingClientRect();
+                    if (!rect) return null;
+                    const source = tryTextViewportToSourcePoint(inlineTextLayer, viewport, { x: x - rect.left, y: y - rect.top });
+                    return source ? { x: source.x - inlineTextEdit.currentText.x, y: source.y - inlineTextEdit.currentText.y } : null;
+                  }}
+                  text={inlineTextEdit.currentText}
               value={inlineTextEdit.draft}
-              zoom={viewport.zoom}
-            />
-          </Suspense>
-          <div className="flex items-center justify-between gap-2 rounded-b border-x border-b border-accent-muted bg-panel px-2 py-1 shadow-xl shadow-black/40">
+                  zoom={1}
+                />
+              </Suspense>
+            </div>
+          </div>
+          <div className="flex items-center justify-between gap-2 rounded-b border-x border-b border-accent-muted bg-panel px-2 py-1 shadow-xl shadow-black/40" style={{ left: inlineTextScreenOrigin.x, position: 'absolute', top: inlineTextScreenOrigin.y + ((inlineTextLayer.text.boxHeight ?? inlineTextEdit.bounds.h) * viewport.zoom) }}>
             <span className="text-[10px] text-muted">Esc cancels · ⌘Enter commits</span>
             <span className="flex gap-1">
               <button
