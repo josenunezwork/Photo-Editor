@@ -240,6 +240,35 @@ describe('creative example deletion and migration', () => {
     expect(await loadCreativeExamplesV1('project')).toMatchObject({ examples: [{ example: example() }], events: [event()] });
   });
 
+  it('rolls back streamed companion deletes when the later project-row work throws', async () => {
+    await saveCreativeExampleV1(example(), preview, event());
+    await runCreativeExampleTransactionV1('readwrite', (_projects, _examples, _store, _continuity, continuityStore) => {
+      continuityStore.put({
+        id: JSON.stringify(['context', 'project', 'owned']),
+        projectId: 'project',
+      });
+    });
+    const raw = new DOMException('project delete failed', 'UnknownError');
+    const original = IDBObjectStore.prototype.delete;
+    const deletion = vi.spyOn(IDBObjectStore.prototype, 'delete').mockImplementation(function (this: IDBObjectStore, key) {
+      if (this.name === 'projects' && key === 'project') throw raw;
+      return original.call(this, key);
+    });
+    try {
+      await expect(deleteProjectWithTileIntegrity('project')).rejects.toBe(raw);
+    } finally {
+      deletion.mockRestore();
+    }
+
+    expect(await loadProjectStrict('project')).not.toBeNull();
+    const remaining = await runCreativeExampleTransactionV1(
+      'readonly',
+      (_projects, examples, _store, continuity) => ({ examples, continuity }),
+    );
+    expect(remaining.examples.some((row) => creativeCompanionProjectIdV1((row as { id: IDBValidKey }).id) === 'project')).toBe(true);
+    expect(remaining.continuity.some((row) => creativeContinuityProjectIdV1((row as { id: IDBValidKey }).id) === 'project')).toBe(true);
+  });
+
   it('a preview read completing after Delete cannot hand back the deleted Blob', async () => {
     await saveCreativeExampleV1(example(), preview);
     let finishDecode: ((value: ImageBitmap) => void) | undefined;
