@@ -608,6 +608,12 @@ describe('reorderLayer', () => {
 });
 
 describe('setDocumentActiveLayer', () => {
+  it('preserves the document identity when selecting the already active layer', () => {
+    const layer = raster('active');
+    const doc = createDocument({ name: 'x', width: 1, height: 1, layers: [layer], activeLayerId: layer.id });
+    expect(setDocumentActiveLayer(doc, layer.id)).toBe(doc);
+  });
+
   it('sets the active layer when the id exists', () => {
     const a = raster('a');
     const b = raster('b');

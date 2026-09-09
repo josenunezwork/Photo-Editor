@@ -538,7 +538,7 @@ export function reorderLayer(document: Document, layerId: string, toIndex: numbe
 }
 
 export function setDocumentActiveLayer(document: Document, layerId: string): Document {
-  if (!document.layers.some((layer) => layer.id === layerId)) {
+  if (document.activeLayerId === layerId || !document.layers.some((layer) => layer.id === layerId)) {
     return document;
   }
 
