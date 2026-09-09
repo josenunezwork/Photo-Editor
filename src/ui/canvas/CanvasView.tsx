@@ -7981,7 +7981,7 @@ export function CanvasView() {
     }
 
     commitCropRef.current?.({ x: bounds.x, y: bounds.y, w: bounds.w, h: bounds.h });
-  }, [commitCropRef]);
+  }, [commitCropRef, showToast]);
 
   const flattenImage = useCallback(() => {
     const compositor = compositorRef.current;
