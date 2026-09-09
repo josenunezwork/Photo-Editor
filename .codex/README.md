@@ -261,7 +261,7 @@ not here.
 | [`cc9-integration-and-wave-execution.md`](cc9-integration-and-wave-execution.md) | CC9 — Integration and wave execution |
 | [`cc-resource-evidence.md`](cc-resource-evidence.md) | CC8 — Native resource, fallback and mutation evidence |
 
-## CP — Creative Partner (7)
+## CP — Creative Partner (8)
 
 `cp<N>-<slug>.md` — five specifications supporting the [CP program](north-star-creative-partner.md). CP0–CP4 are documents; CP00–CP19 are the twenty owned execution packets in CP4.
 
@@ -273,6 +273,7 @@ not here.
 | [`cp3-context-series-and-migration.md`](cp3-context-series-and-migration.md) | CP3 — Project context, draft-first series, Activity and migration |
 | [`cp4-execution-and-verification.md`](cp4-execution-and-verification.md) | CP4 — Twenty parallel work packets, wave gates and release evidence |
 | [`cp-execution-ledger.md`](cp-execution-ledger.md) | CP implementation — active ownership, decisions and exact evidence |
+| [`cp-metal-float-gaussian-refusal.md`](cp-metal-float-gaussian-refusal.md) | CP-METAL — Creative Partner refuses gaussian-blur proofs on RGBA16F under ANGLE Metal |
 | [`cp-claude-handoff.md`](cp-claude-handoff.md) | CP stopping checkpoint — Claude continuation, isolated WIP, exact evidence and next work |
 
 ## DT — Designer Team (10)
@@ -342,10 +343,12 @@ Single investigations and repairs that did not belong to a numbered series.
 | [`tsp3-seven-performance-rounds.md`](tsp3-seven-performance-rounds.md) | TSP3 — Seven further measured performance rounds |
 | [`tsp4-minute-scale-test-runtime.md`](tsp4-minute-scale-test-runtime.md) | TSP4 — Minutes off complete verification commands |
 | [`tsp5-source-worker-scaling-and-browser-hardware.md`](tsp5-source-worker-scaling-and-browser-hardware.md) | TSP5 — Minutes off the unit corpus: qualified worker scaling and hardware-rendered module browsers |
+| [`tsp5c-ci-order-and-helper-guard.md`](tsp5c-ci-order-and-helper-guard.md) | TSP5c — CI browser provisioning order, the module-browser helper guard, and failure-path cache cleanup |
 
-## RF — reviewed refactor implementation (2)
+## RF — reviewed refactor implementation (3)
 
 | Spec | Title |
 |---|---|
 | [`rf1-audit-implementation.md`](rf1-audit-implementation.md) | RF1 — Published reviewed-refactor implementation; two qualifications remain |
 | [`rf2-followup-geometry-text-library.md`](rf2-followup-geometry-text-library.md) | RF2 — Whole-document geometry, styled text and custom Library transactions |
+| [`rf3-hub-agent-run-colocation.md`](rf3-hub-agent-run-colocation.md) | RF3 — The empty hub pulls the agent-run chunk: undo the two boot-reachable colocation pins |

@@ -156,3 +156,102 @@ publication of the completed round to `origin/main`; the external
 only documentation after qualification. No deployment qualification is claimed.
 Native OS IME remains manually unqualified, and RF1's two separate
 manual/attribution qualifications remain open.
+
+## TSP5 — Minutes off the unit corpus: native module browsers, concurrent browser forks, six qualified source workers (2026-09-09)  ✅
+
+**Owner ask:** *"improve test wall time, use codex gpt6 astra for implementing."* Claude measured
+and specced ([spec](.codex/tsp5-source-worker-scaling-and-browser-hardware.md)); Codex
+(`gpt-6-astra`, config effort) implemented in one serial lane on `codex/tsp5`, three steps, each
+with its own matched full-command pair on quiet ground; Claude ran the landing gate and a
+read-only Codex lane audited the runner changes.
+
+**Result, `npm run test:parallel`, complete corpus (1,337 files; 16,824 pass / 33 skip, identical
+identities at every step):**
+
+| Stage | Wall | User + sys CPU | Max RSS |
+|---|---:|---:|---:|
+| Baseline, 2 source workers, headless-shell browsers | 340.36 s | 978.3 s | 1.47 GB |
+| Step 1 — native Chromium (ANGLE Metal) for module-browser tests | 314.90 s | 746.0 s | 1.52 GB |
+| Step 2 — three concurrent browser forks, private Vite caches | 267.34 s | 854.5 s | 1.81 GB |
+| Step 3 — six qualified source threads | **190.70 s** | 916.3 s | 2.16 GB |
+
+**149.66 s (44 %) off the parallel command; the 120 s target met, the 150 s stretch missed by the
+browser/exclusive tail (≈137 s at six workers).** Eight workers measured 176.06 s and was declined
+under the spec's "next step buys under 15 s" rule (6→8 saved 14.64 s). Peak sampled process-tree RSS
+8.84 GB, under the 16 GB refusal line. The serial canonical command is unchanged in shape and
+≈16 s faster (433 s vs 449.5 s). Worker counts are declared only in
+`tests/runner/dependency-qualification.json`; `qualify.mjs` proves an N-peer handshake on Node 24
+and 26; the four `VITEST_*` capacity env overrides now refuse like the CLI ones.
+
+**Two files stay on the headless shell** (`cp11ExistingGraph.parity.browser.test.ts`,
+`creativePartnerCandidateAdapter.parity.browser.test.ts`): on Metal, seven unchanged cases refuse
+with the product's `proof-unavailable` — RGBA16F storage plus a gaussian-blur first draft. That is
+a product refusal on the renderer Mac users have, not a test tolerance; it is handed to its own
+lane (see follow-ups). No assertion, tolerance, fixture or skip changed anywhere in TSP5.
+
+**Landing gate (Claude, serial, lane worktree at `f29820b6`):** re-gated after the blocker fix at `2ac596ec`: `verify` green (41 s) · serial
+Vitest 1,336 files / 16,824 / 33 skipped, 0 failed in 425.36 s · `test:parallel` same outcomes, 191.55 s / 2.30 GB max RSS on the fixed tree — the sixteen
+newly-exclusive files cost nothing measurable · default
+Playwright **148/148** · Agent Run Playwright **233 passed / 1 failed**: `CP18 public Ask: no-photo
+words…` — **pre-existing on `main` at `3bf451e8`** (fails 2/2 alone there; the lane has zero product
+diff against `main`), bisected below. Codex read-only audit of steps 2–3: one blocker (confirmed and fixed in the lane before landing), two majors and four minors, all recorded below.
+
+**Independent audit (Codex, read-only, five lenses) and the fix it forced.** One **blocker**,
+confirmed by the orchestrator and fixed in the lane before landing as `2ac596ec`: production opens a fixed-name
+`BroadcastChannel('gimpshop-creative-context-v1')` at `creativeContinuityDb.ts:126`, and two tests
+that exercise it through production APIs both routed to the now-six-way concurrent source group;
+`projectContextController.test.ts` asserts `published === 0` inside a 50 ms window a peer worker's
+save can break. The exposure predates TSP5 (two workers could already collide); six workers make it
+material, and spec constraint 3 forbade it. It was missed because the constraint said to grep test
+files for `new BroadcastChannel(` — the constructor lives in the **production** module those tests
+import, so a literal test-file grep could not find it. That is a spec defect, recorded as a dated
+DEVIATION.
+
+**The fix census found more than the audit did.** Told to enumerate cross-worker named resources
+properly rather than take the two reported files, the lane found **19** resource-using tests. Four
+use fixed-name `BroadcastChannel`s (the two context tests plus the two `AutomationPanel` mounts
+already handled). The other sixteen share Node's **native `navigator.locks`** name
+`gimpshop-library-tile-integrity-v1`, reached through `libraryDb.saveProject()` →
+`replaceProjectWithTileIntegrity()` → `withTileIntegrityLock()`; `tileIntegrity.ts` requests it with
+no browser guard, and fake-IndexedDB does not isolate a native lock. All are now exclusive, so the
+one-file exclusive group grew 91 → 107 and the qualifier's routing oracle asserts every one of them.
+Eleven other fixed IndexedDB names were checked and cleared (independent factories or ephemeral
+stores), as were the guarded automation lock and Supabase's dependency-owned channel. Two **majors**
+carried as follow-ups: ten of the 19 browser files await `chromium.launch`
+before entering `try`, so a rejected launch skips `server.close()` and now strands a private cache
+directory (a pre-existing lifecycle hole the private caches made visible); and the timing receipts
+record only post-command `HEAD`, so they cannot bind a sample to the dirty tree that produced it —
+future measurement receipts must carry tree provenance. Four minors: the positional-filter recipe
+(`--reporter=default` before the filter) is now documented; the count-two Node 24 qualification
+sentence is narrowed to what the receipts prove; the Canvas2D observation below; and the qualifier's
+routing oracle now asserts the exclusive membership it previously omitted.
+
+**Verified sound by the same audit** (worth not re-litigating): the browser include is exactly the
+19 `*.browser.test.{ts,tsx}` files at three forks; `groupOrder` is a real barrier in Vitest 3.2.7
+(source, then browsers, then 91 one-file exclusive projects); every qualified thread keeps
+`--no-addons` and the native-addon guard; no refusal was removed and three were added; the N-peer
+handshake is strictly stronger than the old two-peer one, with all seven original negative scenarios
+still failing the whole command; `packageLockSha256` unchanged; `npm test`, the serial canonical
+command, `vitest.config.ts` and `package.json` unchanged.
+
+**Twelve dated DEVIATIONs recorded in the spec.** The ones that change future work: Vitest 3.2.7
+takes fork capacity from the root config, so the exclusive group is ordered singleton projects;
+CLI `--file-parallelism` overrides a project's `fileParallelism: false`; port-0 module-browser
+servers shared one Vite optimizer cache until each got a private `cacheDir`; the exact
+`vitest list | wc -l` counts cases (use `--filesOnly`); and one unreproduced 107-byte Canvas2D
+text-oracle failure ("hashtag headline, auto-fit") during an acceptance attempt — recorded as an
+open intermittent, not attributed.
+
+**Not done, handed on:**
+- **TSP5c** — CI runs `test:coverage` (which now launches native Chromium for 19 files) *before*
+  the Playwright install step; the helper opt-in is an unenforced convention; the `.browser` bullet
+  in AGENTS.md does not route authors to it. [Spec](.codex/tsp5c-ci-order-and-helper-guard.md).
+- **CP-METAL** — the `proof-unavailable` refusal above, instrumentation-first, TSP4-LUT precedent.
+  [Spec](.codex/cp-metal-float-gaussian-refusal.md).
+- **CP18 regression on `main`** — the empty hub requests `recipe/toolCalls.ts` and
+  `recipe/toolCatalog.ts` (agent-family on-demand chunk) before Ask opens; first red at
+  `f11f1c5c` (RF1, 2026-09-08). Noted here; the owner decides the lane.
+
+**Lesson (owner, 2026-09-09):** implementation *and* token-heavy verification (audits, review
+fleets) run on Codex; Claude plans, gates and lands. The step-1 audit ran as a 63-agent Claude
+workflow before that correction; the steps 2–3 audit ran as a Codex lane.
