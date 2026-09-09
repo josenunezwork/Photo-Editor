@@ -11,16 +11,7 @@ import {
   settleRender,
 } from './helpers';
 
-interface TextRun {
-  readonly end: number;
-  readonly start: number;
-  readonly style: Record<string, unknown>;
-}
-
-interface TextParagraph {
-  readonly index: number;
-  readonly style: Record<string, unknown>;
-}
+import type { TextParagraph, TextRun } from '@/model/Layer';
 
 interface TextContentSnapshot {
   readonly content: string;
@@ -88,8 +79,9 @@ async function seedStyledText(page: Page, content: string, paragraphs?: readonly
         store.setActiveLayer(layer.id);
       }
     }
-  }, { content, paragraphs: paragraphs ?? null, withoutBackground });
+  }, { content, paragraphs, withoutBackground });
   await settleRender(page);
+  await expect.poll(async () => (await page.locator('#canvas-workspace').boundingBox())?.height ?? 0).toBeGreaterThan(100);
 }
 
 async function textState(page: Page): Promise<TextStateSnapshot> {
@@ -132,21 +124,21 @@ async function nativeInputTrace(page: Page): Promise<readonly NativeInputEventRe
   return page.evaluate(() => (window as Rf2Window).__rf2TextInputEvents ?? []);
 }
 
-async function documentPointOnScreen(page: Page, x: number, y: number): Promise<{ readonly x: number; readonly y: number }> {
+async function documentCornerOnScreen(page: Page, x: number, y: number): Promise<{ readonly x: number; readonly y: number }> {
   const workspace = page.locator('#canvas-workspace');
   const box = await workspace.boundingBox();
   const status = await getStatus(page);
   if (!box) throw new Error('Canvas workspace bounds are unavailable.');
   return {
-    x: box.x + status.viewport.panX + (x + 0.5) * status.viewport.zoom,
-    y: box.y + status.viewport.panY + (y + 0.5) * status.viewport.zoom,
+    x: box.x + status.viewport.panX + x * status.viewport.zoom,
+    y: box.y + status.viewport.panY + y * status.viewport.zoom,
   };
 }
 
 async function enterInlineText(page: Page): Promise<ReturnType<Page['locator']>> {
-  // The rendered glyphs begin below the text box's document y coordinate;
-  // click inside the visible glyph at the initial fit-to-window zoom.
-  const origin = await documentPointOnScreen(page, 30, 46);
+  // Use the text box corner, which remains inside the bounded hit target even
+  // when the current rasterized glyph starts below the declared text origin.
+  const origin = await documentCornerOnScreen(page, 24, 28);
   await page.mouse.dblclick(origin.x + 2, origin.y + 2);
   const editor = page.locator('[data-inline-text-editor="true"] textarea');
   await expect(editor).toBeVisible();
@@ -225,7 +217,10 @@ test('RF2 inspector buffered text uses native keyboard input and preserves parag
   expect(await inspector.inputValue()).toBe('Alpha\n\nBeta');
   await inspector.press('Backspace');
   expect(await inspector.inputValue()).toBe('Alpha\nBeta');
-  await inspector.press('ControlOrMeta+End');
+  // Joining leaves the caret at the end of the first paragraph. Move through
+  // the native textarea caret into the second paragraph before End.
+  await inspector.press('ArrowDown');
+  await inspector.press('End');
   await page.keyboard.type('!');
   expect(await inspector.inputValue()).toBe('Alpha\nBeta!');
   const events = await nativeInputTrace(page);
