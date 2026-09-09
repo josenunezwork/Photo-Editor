@@ -1,6 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { ProjectDocumentsModule } from '@/lib/library/projectDocumentAccess';
+
 const recordDiagnostic = vi.hoisted(() => vi.fn());
+
+function deferred<T>() {
+  let reject!: (error: unknown) => void;
+  const promise = new Promise<T>((_resolve, fail) => { reject = fail; });
+  return { promise, reject };
+}
 
 describe('Library hydration project-document boundary', () => {
   beforeEach(() => {
@@ -26,20 +34,23 @@ describe('Library hydration project-document boundary', () => {
   });
 
   it('publishes ready metadata and records a deferred diagnostic when the implementation load rejects', async () => {
+    const loading = deferred<ProjectDocumentsModule>();
     vi.doMock('@/lib/library/projectDocumentAccess', () => ({
-      loadProjectDocuments: vi.fn().mockRejectedValue(new Error('snapshot chunk unavailable')),
+      loadProjectDocuments: vi.fn().mockReturnValue(loading.promise),
     }));
     const { useLibraryStore } = await import('./libraryStore');
 
     await useLibraryStore.getState().hydrateLibrary();
-    await vi.waitFor(() => expect(recordDiagnostic).toHaveBeenCalledTimes(1));
-
     expect(useLibraryStore.getState()).toMatchObject({
       hydrated: true,
       hydrationStatus: 'ready',
       projects: [],
       recentAssets: {},
     });
+    expect(recordDiagnostic).not.toHaveBeenCalled();
+
+    loading.reject(new Error('snapshot chunk unavailable'));
+    await vi.waitFor(() => expect(recordDiagnostic).toHaveBeenCalledTimes(1));
     expect(recordDiagnostic).toHaveBeenCalledWith({
       kind: 'notification',
       message: 'Project snapshot integrity maintenance was deferred: Error: snapshot chunk unavailable',
