@@ -108,6 +108,7 @@ interface SeedResult {
 interface OfflineSyncBoundary {
   protocolReads: number;
   projectReads: number;
+  cleanupReads: number;
   readonly unexpectedRequests: string[];
 }
 
@@ -120,20 +121,31 @@ async function installOfflineSyncBoundary(page: Page): Promise<OfflineSyncBounda
   const boundary: OfflineSyncBoundary = {
     protocolReads: 0,
     projectReads: 0,
+    cleanupReads: 0,
     unexpectedRequests: [],
   };
+  await page.route(`${SUPABASE_ORIGIN}/**`, async (route) => {
+    const request = route.request();
+    boundary.unexpectedRequests.push(`${request.method()} ${new URL(request.url()).pathname}`);
+    await fulfillJson(route, { message: 'Unexpected hosted request was blocked.' }, 503);
+  });
   await page.route(`${SUPABASE_ORIGIN}/rest/v1/rpc/**`, async (route) => {
     const name = new URL(route.request().url()).pathname.split('/').pop() ?? '';
     if (name === 'get_project_backup_protocol_v2') {
       boundary.protocolReads += 1;
       await fulfillJson(route, {
         protocolVersion: 2,
-        legacyMutationsDenied: false,
+        legacyMutationsDenied: true,
         maxManifestItems: 64,
         maxObjectBytes: 50 * 1024 * 1024,
         prepareTtlSeconds: 900,
         idempotencyRetentionSeconds: 2_592_000,
       });
+      return;
+    }
+    if (name === 'list_project_backup_cleanup_v2') {
+      boundary.cleanupReads += 1;
+      await fulfillJson(route, []);
       return;
     }
     boundary.unexpectedRequests.push(`${route.request().method()} ${name}`);
@@ -332,6 +344,7 @@ test('Erase Local Data removes every saved context row and leaves the compatibil
   });
   expect(syncBoundary.protocolReads).toBeGreaterThan(0);
   expect(syncBoundary.projectReads).toBeGreaterThan(0);
+  expect(syncBoundary.cleanupReads).toBeGreaterThan(0);
   expect(syncBoundary.unexpectedRequests).toEqual([]);
 
   expect(await openCompatibilityDatabase(page)).toMatchObject({ version: 5 });

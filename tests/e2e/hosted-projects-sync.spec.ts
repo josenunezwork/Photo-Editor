@@ -1,6 +1,6 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
 
-import { expectProjectHub, libraryApi } from './helpers';
+import { dropImagePngsOnto, expectProjectHub, libraryApi } from './helpers';
 
 // IMP7-15 — the hosted Cloud-backup e2e coverage.
 //
@@ -134,6 +134,27 @@ interface RpcCall {
   readonly body: Record<string, unknown>;
 }
 
+interface ProjectFence {
+  readonly generation: string;
+  readonly rev: number;
+  readonly exists: boolean;
+}
+
+function hasExactKeys(value: Record<string, unknown>, expected: readonly string[]): boolean {
+  const actual = Object.keys(value).sort();
+  return actual.length === expected.length
+    && actual.every((key, index) => key === [...expected].sort()[index]);
+}
+
+function sameFence(value: unknown, expected: ProjectFence): boolean {
+  if (typeof value !== 'object' || value === null) return false;
+  const fence = value as Record<string, unknown>;
+  return hasExactKeys(fence, ['exists', 'generation', 'rev'])
+    && fence.generation === expected.generation
+    && fence.rev === expected.rev
+    && fence.exists === expected.exists;
+}
+
 interface SyncMocks {
   /** Captured begin requests, newest last. */
   readonly beginRequests: Record<string, unknown>[];
@@ -145,12 +166,16 @@ interface SyncMocks {
   readonly directProjectMutations: string[];
   /** Operation ids whose cleanup inventory was retired. */
   readonly cleanupCompletions: string[];
+  /** Ordered observable mutation stages. */
+  readonly mutationEvents: string[];
   /** Captured Storage uploads (path + byte length). */
   readonly storageUploads: { path: string; bytes: number }[];
   /** Captured Storage cleanup removals. */
   readonly storageRemovals: string[];
   /** Replaces the scripted GET list rows. */
   setListRows(rows: RemoteProjectColumns[]): void;
+  /** Advances the server fence without changing the client's next read row. */
+  setServerFence(projectId: string, fence: ProjectFence): void;
   /** Commits the next write but drops its response as an ambiguous 500. */
   loseNextCommitResponse(): void;
 }
@@ -167,12 +192,16 @@ async function installSyncMocks(page: Page): Promise<SyncMocks> {
   const deleteRequests: Record<string, unknown>[] = [];
   const directProjectMutations: string[] = [];
   const cleanupCompletions: string[] = [];
+  const mutationEvents: string[] = [];
   const storageUploads: { path: string; bytes: number }[] = [];
   const storageRemovals: string[] = [];
   let listRows: RemoteProjectColumns[] = [];
   let loseCommitResponse = false;
   const preparedTargets = new Map<string, { generation: string; rev: number }>();
   const committedWrites = new Map<string, Record<string, unknown>>();
+  const beginByOperation = new Map<string, Record<string, unknown>>();
+  const serverFences = new Map<string, ProjectFence>();
+  const pendingCleanup = new Map<string, readonly string[]>();
 
   await page.route(`${SUPABASE_ORIGIN}/rest/v1/rpc/**`, async (route) => {
     const request = route.request();
@@ -184,25 +213,53 @@ async function installSyncMocks(page: Page): Promise<SyncMocks> {
       return;
     }
     if (name === 'list_project_backup_cleanup_v2') {
+      if (!hasExactKeys(body, ['limit'])) {
+        await fulfillJson(route, { message: 'invalid cleanup list envelope' }, 422);
+        return;
+      }
       await fulfillJson(route, []);
       return;
     }
     if (name === 'begin_project_backup_write_v2') {
+      if (!hasExactKeys(body, ['request']) || typeof body.request !== 'object' || body.request === null) {
+        await fulfillJson(route, { message: 'invalid begin envelope' }, 422);
+        return;
+      }
       const begin = body.request as Record<string, unknown>;
+      if (!hasExactKeys(begin, [
+        'expected', 'explicitCreate', 'manifest', 'operationId', 'projectId', 'version',
+      ])) {
+        await fulfillJson(route, { message: 'invalid begin request' }, 422);
+        return;
+      }
       beginRequests.push(begin);
       const operationId = String(begin.operationId);
+      const priorBegin = beginByOperation.get(operationId);
+      if (priorBegin && JSON.stringify(priorBegin) !== JSON.stringify(begin)) {
+        await fulfillJson(route, { outcome: 'operation_mismatch', operationId });
+        return;
+      }
+      beginByOperation.set(operationId, structuredClone(begin));
       const committed = committedWrites.get(operationId);
       if (committed) {
         await fulfillJson(route, committed);
         return;
       }
       const projectId = String(begin.projectId);
-      const existing = listRows.find((row) => row.id === projectId);
-      const target = {
-        generation: existing?.backup_generation ?? ACTIVE_GENERATION,
-        rev: existing?.rev ?? 1,
-        exists: true,
+      const target = serverFences.get(projectId) ?? {
+        generation: ACTIVE_GENERATION,
+        rev: 0,
+        exists: false,
       };
+      const admissible = begin.explicitCreate === true
+        ? begin.expected === null && target.exists === false
+        : begin.explicitCreate === false && target.exists === true && sameFence(begin.expected, target);
+      if (!admissible) {
+        await fulfillJson(route, {
+          outcome: 'conflict', operationId, current: target, cleanupPaths: [],
+        });
+        return;
+      }
       preparedTargets.set(operationId, { generation: target.generation, rev: target.rev });
       const manifest = Array.isArray(begin.manifest)
         ? begin.manifest as Record<string, unknown>[]
@@ -222,11 +279,18 @@ async function installSyncMocks(page: Page): Promise<SyncMocks> {
       return;
     }
     if (name === 'commit_project_backup_write_v2') {
+      if (!hasExactKeys(body, ['metadata', 'operation_id'])
+        || typeof body.metadata !== 'object' || body.metadata === null) {
+        await fulfillJson(route, { message: 'invalid commit envelope' }, 422);
+        return;
+      }
       commitCalls.push({ name, body });
       const operationId = String(body.operation_id);
       const target = preparedTargets.get(operationId);
       const metadata = body.metadata as Record<string, unknown>;
-      if (!target || !metadata) {
+      if (!target || !hasExactKeys(metadata, [
+        'colorTag', 'createdAtMs', 'documents', 'id', 'name', 'notes', 'updatedAtMs',
+      ])) {
         await fulfillJson(route, { message: 'unknown prepared write' }, 409);
         return;
       }
@@ -238,15 +302,16 @@ async function installSyncMocks(page: Page): Promise<SyncMocks> {
         documents: metadata.documents,
         created_at_ms: Number(metadata.createdAtMs),
         updated_at_ms: Number(metadata.updatedAtMs),
-        rev: target.rev,
+        rev: target.rev + 1,
         backup_generation: target.generation,
       };
       listRows = [...listRows.filter((candidate) => candidate.id !== row.id), row];
+      serverFences.set(row.id, { generation: row.backup_generation, rev: row.rev, exists: true });
       const committed = {
         outcome: 'committed',
         operationId,
         generation: target.generation,
-        rev: target.rev,
+        rev: row.rev,
         exists: true,
       };
       committedWrites.set(operationId, committed);
@@ -267,10 +332,30 @@ async function installSyncMocks(page: Page): Promise<SyncMocks> {
       return;
     }
     if (name === 'delete_project_backup_v2') {
+      if (!hasExactKeys(body, ['request']) || typeof body.request !== 'object' || body.request === null) {
+        await fulfillJson(route, { message: 'invalid delete envelope' }, 422);
+        return;
+      }
       const deletion = body.request as Record<string, unknown>;
+      if (!hasExactKeys(deletion, ['expected', 'operationId', 'projectId', 'version'])
+        || typeof deletion.expected !== 'object' || deletion.expected === null
+        || !hasExactKeys(deletion.expected as Record<string, unknown>, ['exists', 'generation', 'rev'])) {
+        await fulfillJson(route, { message: 'invalid delete request' }, 422);
+        return;
+      }
       deleteRequests.push(deletion);
       const operationId = String(deletion.operationId);
       const projectId = String(deletion.projectId);
+      const current = serverFences.get(projectId) ?? {
+        generation: ACTIVE_GENERATION, rev: 0, exists: false,
+      };
+      if (!sameFence(deletion.expected, current)) {
+        pendingCleanup.set(operationId, []);
+        await fulfillJson(route, {
+          outcome: 'conflict', operationId, current, cleanupPaths: [],
+        });
+        return;
+      }
       const deleted = listRows.find((row) => row.id === projectId);
       const cleanupPaths = Array.isArray(deleted?.documents)
         ? deleted.documents.flatMap((document) => {
@@ -282,21 +367,32 @@ async function installSyncMocks(page: Page): Promise<SyncMocks> {
           })
         : [];
       listRows = listRows.filter((row) => row.id !== projectId);
-      const expected = deletion.expected as Record<string, unknown>;
+      const deletedFence = {
+        generation: DELETED_GENERATION,
+        rev: current.rev + 1,
+        exists: false,
+      } as const;
+      serverFences.set(projectId, deletedFence);
+      pendingCleanup.set(operationId, cleanupPaths);
       await fulfillJson(route, {
         outcome: 'deleted',
         operationId,
-        generation: DELETED_GENERATION,
-        rev: Number(expected.rev) + 1,
-        exists: false,
+        ...deletedFence,
         cleanupPaths,
       });
       return;
     }
     if (name === 'complete_project_backup_cleanup_v2') {
+      if (!hasExactKeys(body, ['operation_id'])) {
+        await fulfillJson(route, { message: 'invalid cleanup completion envelope' }, 422);
+        return;
+      }
       const operationId = String(body.operation_id);
       cleanupCompletions.push(operationId);
-      await fulfillJson(route, { outcome: 'cleaned', operationId });
+      mutationEvents.push(`complete:${operationId}`);
+      const paths = pendingCleanup.get(operationId) ?? [];
+      const cleaned = paths.every((path) => storageRemovals.includes(path));
+      await fulfillJson(route, { outcome: cleaned ? 'cleaned' : 'pending', operationId });
       return;
     }
 
@@ -334,7 +430,9 @@ async function installSyncMocks(page: Page): Promise<SyncMocks> {
     if (request.method() === 'DELETE') {
       const body = request.postDataJSON() as { prefixes?: unknown };
       if (Array.isArray(body.prefixes)) {
-        storageRemovals.push(...body.prefixes.filter((value): value is string => typeof value === 'string'));
+        const paths = body.prefixes.filter((value): value is string => typeof value === 'string');
+        storageRemovals.push(...paths);
+        mutationEvents.push(...paths.map((value) => `remove:${value}`));
       }
       await fulfillJson(route, { message: 'Successfully deleted' });
       return;
@@ -348,8 +446,17 @@ async function installSyncMocks(page: Page): Promise<SyncMocks> {
     commitCalls,
     deleteRequests,
     directProjectMutations,
+    mutationEvents,
     setListRows: (rows) => {
       listRows = rows;
+      for (const row of rows) {
+        serverFences.set(row.id, {
+          generation: row.backup_generation, rev: row.rev, exists: true,
+        });
+      }
+    },
+    setServerFence: (projectId, fence) => {
+      serverFences.set(projectId, fence);
     },
     loseNextCommitResponse: () => {
       loseCommitResponse = true;
@@ -423,6 +530,14 @@ test('enabling Cloud backup uses the v2 begin/commit wire without pixels, handle
   await api.updateProjectMetadata(created.id, { colorTag: 'blue', notes: notesText });
 
   const { detail } = await openBrowserDetail(page, created.id);
+  await dropImagePngsOnto(page, detail, ['private-local-snapshot.png']);
+  await expect(detail.locator('[data-project-doc-tile]')).toHaveCount(1);
+  expect(await page.evaluate(async (projectId) => {
+    const library = await import('/src/lib/library/libraryDb.ts');
+    const project = await library.loadProjectStrict(projectId);
+    const source = project?.documents[0]?.source;
+    return source ? { kind: source.kind, hasTileDocumentId: 'tileDocumentId' in source } : null;
+  }, created.id)).toEqual({ kind: 'snapshot', hasTileDocumentId: true });
 
   // The detail view renders the Cloud-backup section (hosted-only) with the opt-in
   // toggle Off.
@@ -442,17 +557,28 @@ test('enabling Cloud backup uses the v2 begin/commit wire without pixels, handle
   expect(mocks.beginRequests).toHaveLength(1);
   expect(mocks.commitCalls).toHaveLength(1);
   expect(mocks.directProjectMutations).toEqual([]);
+  expect(Object.keys(mocks.beginRequests[0]).sort()).toEqual([
+    'expected', 'explicitCreate', 'manifest', 'operationId', 'projectId', 'version',
+  ]);
   expect(mocks.beginRequests[0]).toMatchObject({
     version: 'project-backup-write-v2',
     projectId: created.id,
     expected: null,
     explicitCreate: true,
-    manifest: [],
   });
+  const manifest = mocks.beginRequests[0].manifest as Record<string, unknown>[];
+  expect(manifest).toHaveLength(1);
+  expect(Object.keys(manifest[0]).sort()).toEqual(['byteLength', 'documentId', 'sha256']);
+  expect(manifest[0].byteLength).toBeGreaterThan(0);
+  expect(String(manifest[0].sha256)).toMatch(/^[0-9a-f]{64}$/);
   const call = mocks.commitCalls[0];
   expect(call.name).toBe('commit_project_backup_write_v2');
+  expect(Object.keys(call.body).sort()).toEqual(['metadata', 'operation_id']);
   expect(call.body.operation_id).toBe(mocks.beginRequests[0].operationId);
   const body = call.body.metadata as Record<string, unknown>;
+  expect(Object.keys(body).sort()).toEqual([
+    'colorTag', 'createdAtMs', 'documents', 'id', 'name', 'notes', 'updatedAtMs',
+  ]);
 
   // Present: the metadata the backup legitimately carries.
   expect(body).toMatchObject({
@@ -477,13 +603,25 @@ test('enabling Cloud backup uses the v2 begin/commit wire without pixels, handle
   // Absent from every document entry: handles, tile ids, and raw pixel/dataURL
   // payloads. Only ≤48 KB thumbnails are permitted image data.
   for (const doc of body.documents as Record<string, unknown>[]) {
+    expect(Object.keys(doc).sort()).toEqual([
+      'addedAt', 'archive', 'archived', 'height', 'id', 'kind', 'layerCount', 'thumbnail', 'title', 'width',
+    ]);
     for (const forbidden of ['source', 'handle', 'tileDocumentId', 'pixels', 'dataURL', 'storageBytes', 'lastOpenedAt']) {
       expect(doc).not.toHaveProperty(forbidden);
     }
+    expect(doc.thumbnail === null || Buffer.byteLength(String(doc.thumbnail), 'utf8') <= 48 * 1024).toBe(true);
+    const archive = doc.archive as Record<string, unknown>;
+    expect(Object.keys(archive).sort()).toEqual(['byteLength', 'path', 'sha256', 'version']);
+    expect(archive).toMatchObject({
+      version: 'v2',
+      byteLength: manifest[0].byteLength,
+      sha256: manifest[0].sha256,
+    });
   }
 
-  // No snapshot-source documents on a fresh project → no Storage object uploaded.
-  expect(mocks.storageUploads).toHaveLength(0);
+  expect(mocks.storageUploads).toHaveLength(1);
+  expect(mocks.storageUploads[0].bytes).toBe(manifest[0].byteLength);
+  expect(mocks.storageUploads[0].path).toContain(String(manifest[0].sha256));
 });
 
 test('an ambiguous commit surfaces Retry and replays the same durable v2 operation', async ({ page }) => {
@@ -513,6 +651,7 @@ test('an ambiguous commit surfaces Retry and replays the same durable v2 operati
   await expect(status.locator('[data-sync-state="synced"]')).toBeVisible();
   expect(mocks.beginRequests).toHaveLength(2);
   expect(mocks.commitCalls).toHaveLength(1);
+  expect(mocks.beginRequests[1]).toEqual(mocks.beginRequests[0]);
   expect(new Set(mocks.beginRequests.map((request) => request.operationId))).toEqual(new Set([firstOperationId]));
   expect(mocks.commitCalls[0]?.body.operation_id).toBe(firstOperationId);
   expect(mocks.directProjectMutations).toEqual([]);
@@ -523,28 +662,29 @@ test('a remote-only project exposes Download and completes exact v2 delete clean
   // the controller's mount-time refresh so the pull surfaces it as a summary.
   const remoteId = 'remote-only-cloud-project';
   const remoteName = 'Cloud Only Project';
-  const mocks = await bootHostedEditor(page, {
-    listRows: [{
-      color_tag: 'purple',
-      created_at_ms: Date.now() - 100_000,
-      documents: [{
-        id: 'remote-document',
-        title: 'Remote document',
-        width: 10,
-        height: 10,
-        layerCount: 1,
-        addedAt: Date.now() - 80_000,
-        kind: 'snapshot',
-        archived: true,
-        thumbnail: null,
-      }],
-      id: remoteId,
-      name: remoteName,
-      notes: '',
-      rev: 3,
-      backup_generation: ACTIVE_GENERATION,
-      updated_at_ms: Date.now() - 50_000,
+  const remoteRow: RemoteProjectColumns = {
+    color_tag: 'purple',
+    created_at_ms: Date.now() - 100_000,
+    documents: [{
+      id: 'remote-document',
+      title: 'Remote document',
+      width: 10,
+      height: 10,
+      layerCount: 1,
+      addedAt: Date.now() - 80_000,
+      kind: 'snapshot',
+      archived: true,
+      thumbnail: null,
     }],
+    id: remoteId,
+    name: remoteName,
+    notes: '',
+    rev: 3,
+    backup_generation: ACTIVE_GENERATION,
+    updated_at_ms: Date.now() - 50_000,
+  };
+  const mocks = await bootHostedEditor(page, {
+    listRows: [remoteRow],
   });
 
   const api = libraryApi(page);
@@ -567,34 +707,61 @@ test('a remote-only project exposes Download and completes exact v2 delete clean
     'aria-label',
     `Delete ${remoteName} from cloud`,
   );
+  // Advance only the server fence after the card's row was read. The first
+  // exact delete must conflict, retain the card, and gain no cleanup authority.
+  mocks.setServerFence(remoteId, { generation: ACTIVE_GENERATION, rev: 4, exists: true });
   await deleteButton.click();
   await page.locator(`[data-remote-delete-confirm="${remoteId}"]`).click();
-  await expect(card).toBeHidden();
-
+  await expect(card).toBeVisible();
+  await expect(card.getByRole('alert')).toContainText('This cloud project could not be deleted.');
   expect(mocks.deleteRequests).toHaveLength(1);
+  expect(Object.keys(mocks.deleteRequests[0]).sort()).toEqual([
+    'expected', 'operationId', 'projectId', 'version',
+  ]);
   expect(mocks.deleteRequests[0]).toMatchObject({
     version: 'project-backup-delete-v2',
     projectId: remoteId,
     expected: { generation: ACTIVE_GENERATION, rev: 3, exists: true },
   });
-  const operationId = mocks.deleteRequests[0].operationId;
+  expect(mocks.storageRemovals).toEqual([]);
+
+  // A fresh read at the advanced fence allows a second explicit delete. Its
+  // cleanup cannot complete until the exact Storage removal has occurred.
+  mocks.setListRows([{ ...remoteRow, rev: 4 }]);
+  await deleteButton.click();
+  await page.locator(`[data-remote-delete-confirm="${remoteId}"]`).click();
+  await expect(card).toBeHidden();
+
+  expect(mocks.deleteRequests).toHaveLength(2);
+  expect(mocks.deleteRequests[1]).toMatchObject({
+    version: 'project-backup-delete-v2',
+    projectId: remoteId,
+    expected: { generation: ACTIVE_GENERATION, rev: 4, exists: true },
+  });
+  const operationId = mocks.deleteRequests[1].operationId;
   expect(typeof operationId).toBe('string');
   expect(mocks.storageRemovals).toEqual([`${USER_ID}/${remoteId}/remote-document`]);
-  expect(mocks.cleanupCompletions).toEqual([operationId]);
+  expect(mocks.cleanupCompletions).toEqual([mocks.deleteRequests[0].operationId, operationId]);
+  expect(mocks.mutationEvents.slice(-2)).toEqual([
+    `remove:${USER_ID}/${remoteId}/remote-document`,
+    `complete:${String(operationId)}`,
+  ]);
   expect(mocks.directProjectMutations).toEqual([]);
 });
 
 test('a malformed historical project is visible as delete-only and never exposes its content', async ({ page }) => {
   const remoteId = 'historical-unreadable-project';
   const remoteName = 'Historical Project';
+  const quarantinedSentinel = 'NEVER_RENDER_OR_TRANSPORT_THIS_HISTORICAL_PAYLOAD';
   const mocks = await bootHostedEditor(page, {
     listRows: [{
       color_tag: null,
       created_at_ms: Date.now() - 100_000,
-      // This shape was admitted by the historical JSON column but fails the
-      // current document grammar. Only its validated top-level CAS fence may
+      // Historical schemas required an array but admitted much broader entry
+      // shapes. This row passes that database-era check and fails the current
+      // closed document grammar. Only its validated top-level CAS fence may
       // cross into the delete-only descriptor.
-      documents: { archivedPath: `${USER_ID}/${remoteId}/private-document` },
+      documents: [{ archived: true, privatePayload: quarantinedSentinel }],
       id: remoteId,
       name: remoteName,
       notes: 'The document payload must stay quarantined.',
@@ -613,6 +780,7 @@ test('a malformed historical project is visible as delete-only and never exposes
   await expect(card).toBeVisible();
   await expect(card).toContainText('Content unavailable');
   await expect(card).toContainText('Saved content is unavailable. This cloud project can only be deleted.');
+  await expect(page.locator('body')).not.toContainText(quarantinedSentinel);
   await expect(card.locator(`[data-remote-download="${remoteId}"]`)).toHaveCount(0);
 
   await card.locator(`[data-remote-delete="${remoteId}"]`).click();
@@ -624,6 +792,9 @@ test('a malformed historical project is visible as delete-only and never exposes
   expect(mocks.storageUploads).toEqual([]);
   expect(mocks.storageRemovals).toEqual([]);
   expect(mocks.deleteRequests).toHaveLength(1);
+  expect(Object.keys(mocks.deleteRequests[0]).sort()).toEqual([
+    'expected', 'operationId', 'projectId', 'version',
+  ]);
   expect(mocks.deleteRequests[0]).toMatchObject({
     version: 'project-backup-delete-v2',
     projectId: remoteId,
