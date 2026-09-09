@@ -816,6 +816,8 @@ export const BOOT_FORBIDDEN_SOURCE_PREFIXES = [
   'src/lib/library/libraryMaintenance.',
   // Install-precached project tiles parse only through the fixed first-use facade.
   'src/lib/library/projectDocuments.',
+  // Pure version planners load before their Library transaction begins.
+  'src/lib/library/libraryVersionActions.',
   // Install-precached Cloud-sidecar policy is first-use Library work, not boot work.
   'src/lib/library/projectSyncSidecars.',
   // Hold the same first-use notification contract against modulepreloads.

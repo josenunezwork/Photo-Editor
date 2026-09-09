@@ -241,7 +241,9 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // Project-document tiles stay install-precached for offline Library work,
   // while the fixed projectDocumentAccess import defers their parsing until a
   // save, open, archive import, or post-hydration reconciliation needs them.
-  { chunk: 'library-project-documents', match: 'exact', path: 'src/lib/library/projectDocuments.ts' },
+  { chunk: 'library-optional-actions', match: 'exact', path: 'src/lib/library/projectDocuments.ts' },
+  // Pure document-version planners share the same first-use Library asset.
+  { chunk: 'library-optional-actions', match: 'exact', path: 'src/lib/library/libraryVersionActions.ts' },
   // Cloud-sync sidecars load through Library's fixed first-use import. Keep
   // their named chunk install-precached for offline availability while the
   // boot guard below prevents parsing it on an ordinary empty Hub open.

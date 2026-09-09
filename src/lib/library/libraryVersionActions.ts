@@ -1,0 +1,351 @@
+/**
+ * Synchronous row planners for optional Library document-version work.
+ *
+ * These functions receive a fresh transaction preimage from `libraryDb` and
+ * return only the proposed row plus a refusal reason. Database ownership,
+ * locking, validation, tile-reference admission, cleanup journals, and writes
+ * remain in `libraryDb`.
+ */
+
+import type {
+  LibraryDocumentRef,
+  LibraryDocumentVersion,
+  LibraryProject,
+  SnapshotFidelity,
+} from './types';
+
+export type CapacitySafeVersionRefusalV1 =
+  | 'version-slots-full'
+  | 'source-moved'
+  | 'context-moved'
+  | 'ref-not-snapshot'
+  | 'head-moved'
+  | 'version-count-moved'
+  | 'project-chain-moved'
+  | 'version-already-reserved'
+  | 'reserved-version-missing';
+
+export type CapacitySafeVersionResultV1 =
+  | { readonly status: 'changed'; readonly project: LibraryProject }
+  | { readonly status: 'refused'; readonly reason: CapacitySafeVersionRefusalV1 }
+  | { readonly status: 'unchanged' };
+
+export interface CapacitySafeVersionOptionsV1 {
+  /** Live source/Keep fence, evaluated synchronously against the transaction preimage. */
+  readonly assertMaySave?: () => boolean;
+  readonly mode: 'archive-head' | 'preserve-head' | 'install-head';
+  readonly expectedHeadTileDocumentId?: string;
+  readonly expectedHeadRevisionAtAdd?: number | null;
+  readonly expectedExampleHead?: Readonly<{
+    documentRefId: string;
+    headTileDocumentId: string;
+    revisionAtAdd: number | null;
+    versionCount: number;
+  }>;
+  readonly projectContext?: Readonly<{
+    ticket: import('./creativeContinuityDb').ProjectContextTicketV1;
+    incarnation: string;
+    manifestDigest: string;
+  }>;
+  readonly expectedVersionCount?: number;
+  readonly expectedProjectUpdatedAt?: number;
+  readonly reservedVersionId?: string;
+}
+
+export interface ProjectDocumentVersionNextV1 {
+  tileDocumentId: string;
+  estimatedBytes: number;
+  fidelity?: SnapshotFidelity;
+  title?: string;
+  width?: number;
+  height?: number;
+  layerCount?: number;
+  revision?: number;
+}
+
+interface CapacitySafeVersionPlanV1 {
+  readonly project: LibraryProject | null;
+  readonly refusal: CapacitySafeVersionRefusalV1 | null;
+}
+
+export function planProjectDocumentVersionV1(
+  project: LibraryProject,
+  refId: string,
+  next: ProjectDocumentVersionNextV1,
+  versionId: string,
+  savedAt: number,
+  maxVersions: number,
+): LibraryProject | null {
+  const ref = project.documents.find((document) => document.id === refId);
+  if (!ref || ref.source.kind !== 'snapshot') return null;
+  const archivedHead: LibraryDocumentVersion = {
+    id: versionId,
+    tileDocumentId: ref.source.tileDocumentId,
+    savedAt,
+    estimatedBytes: ref.storageBytes ?? 0,
+    revisionAtSave: ref.revisionAtAdd ?? 0,
+    fidelity: ref.source.fidelity,
+    title: ref.title,
+    width: ref.width,
+    height: ref.height,
+    layerCount: ref.layerCount,
+  };
+  const combined = [...(ref.versions ?? []), archivedHead].sort(
+    (left, right) => (left.savedAt - right.savedAt) || left.id.localeCompare(right.id),
+  );
+  const retainedVersions = combined.slice(Math.max(0, combined.length - maxVersions));
+  const updatedRef: LibraryDocumentRef = {
+    ...ref,
+    source: {
+      kind: 'snapshot',
+      tileDocumentId: next.tileDocumentId,
+      fidelity: next.fidelity ?? ref.source.fidelity,
+    },
+    storageBytes: next.estimatedBytes,
+    title: next.title ?? ref.title,
+    width: next.width ?? ref.width,
+    height: next.height ?? ref.height,
+    layerCount: next.layerCount ?? ref.layerCount,
+    revisionAtAdd: next.revision ?? ref.revisionAtAdd,
+    versions: retainedVersions,
+  };
+  return {
+    ...project,
+    updatedAt: Math.max(savedAt, project.updatedAt + 1),
+    documents: project.documents.map((document) => document.id === refId ? updatedRef : document),
+  };
+}
+
+export function planCapacitySafeProjectDocumentVersionV1(
+  project: LibraryProject,
+  refId: string,
+  next: ProjectDocumentVersionNextV1,
+  versionId: string,
+  savedAt: number,
+  maxVersions: number,
+  options?: CapacitySafeVersionOptionsV1,
+): CapacitySafeVersionPlanV1 {
+  const ref = project.documents.find((document) => document.id === refId);
+  if (!ref) return { project: null, refusal: null };
+  if (ref.source.kind !== 'snapshot') return { project: null, refusal: 'ref-not-snapshot' };
+
+  const retained = ref.versions ?? [];
+  if (options?.assertMaySave && !options.assertMaySave()) {
+    return { project: null, refusal: 'source-moved' };
+  }
+  if (options?.expectedExampleHead) {
+    const expected = options.expectedExampleHead;
+    const example = project.documents.find((document) => document.id === expected.documentRefId);
+    if (!example || example.source.kind !== 'snapshot'
+      || example.source.tileDocumentId !== expected.headTileDocumentId
+      || (example.revisionAtAdd ?? null) !== expected.revisionAtAdd
+      || (example.versions?.length ?? 0) !== expected.versionCount) {
+      return { project: null, refusal: 'source-moved' };
+    }
+  }
+  if (options?.expectedHeadTileDocumentId !== undefined
+    && options.expectedHeadTileDocumentId !== ref.source.tileDocumentId) {
+    return { project: null, refusal: 'head-moved' };
+  }
+  if (options?.expectedHeadRevisionAtAdd !== undefined
+    && options.expectedHeadRevisionAtAdd !== (ref.revisionAtAdd ?? null)) {
+    return { project: null, refusal: 'head-moved' };
+  }
+  if (options?.expectedVersionCount !== undefined && options.expectedVersionCount !== retained.length) {
+    return { project: null, refusal: 'version-count-moved' };
+  }
+  if (options?.expectedProjectUpdatedAt !== undefined
+    && options.expectedProjectUpdatedAt !== project.updatedAt) {
+    return { project: null, refusal: 'project-chain-moved' };
+  }
+
+  const mode = options?.mode ?? 'archive-head';
+  if (mode === 'install-head') {
+    const reserved = options?.reservedVersionId === undefined
+      ? undefined
+      : retained.find((version) => version.id === options.reservedVersionId);
+    if (!reserved || reserved.tileDocumentId !== ref.source.tileDocumentId) {
+      return { project: null, refusal: 'reserved-version-missing' };
+    }
+    const installedRef: LibraryDocumentRef = {
+      ...ref,
+      source: {
+        kind: 'snapshot',
+        tileDocumentId: next.tileDocumentId,
+        fidelity: next.fidelity ?? ref.source.fidelity,
+      },
+      storageBytes: next.estimatedBytes,
+      title: next.title ?? ref.title,
+      width: next.width ?? ref.width,
+      height: next.height ?? ref.height,
+      layerCount: next.layerCount ?? ref.layerCount,
+      revisionAtAdd: next.revision ?? ref.revisionAtAdd,
+      versions: retained,
+    };
+    return {
+      refusal: null,
+      project: {
+        ...project,
+        updatedAt: Math.max(savedAt, project.updatedAt + 1),
+        documents: project.documents.map((document) => document.id === refId ? installedRef : document),
+      },
+    };
+  }
+
+  const archivedHead: LibraryDocumentVersion = {
+    id: versionId,
+    tileDocumentId: ref.source.tileDocumentId,
+    savedAt,
+    estimatedBytes: ref.storageBytes ?? 0,
+    revisionAtSave: ref.revisionAtAdd ?? 0,
+    fidelity: ref.source.fidelity,
+    title: ref.title,
+    width: ref.width,
+    height: ref.height,
+    layerCount: ref.layerCount,
+  };
+  if (mode === 'preserve-head' && retained.some((version) => version.id === versionId)) {
+    return { project: null, refusal: 'version-already-reserved' };
+  }
+  const combined = [...retained, archivedHead].sort(
+    (left, right) => (left.savedAt - right.savedAt) || left.id.localeCompare(right.id),
+  );
+  if (combined.length > maxVersions) return { project: null, refusal: 'version-slots-full' };
+
+  if (mode === 'preserve-head') {
+    if (next.tileDocumentId !== ref.source.tileDocumentId) {
+      return { project: null, refusal: 'head-moved' };
+    }
+    const reservedRef: LibraryDocumentRef = { ...ref, versions: combined };
+    return {
+      refusal: null,
+      project: {
+        ...project,
+        updatedAt: Math.max(savedAt, project.updatedAt + 1),
+        documents: project.documents.map((document) => document.id === refId ? reservedRef : document),
+      },
+    };
+  }
+
+  const updatedRef: LibraryDocumentRef = {
+    ...ref,
+    source: {
+      kind: 'snapshot',
+      tileDocumentId: next.tileDocumentId,
+      fidelity: next.fidelity ?? ref.source.fidelity,
+    },
+    storageBytes: next.estimatedBytes,
+    title: next.title ?? ref.title,
+    width: next.width ?? ref.width,
+    height: next.height ?? ref.height,
+    layerCount: next.layerCount ?? ref.layerCount,
+    revisionAtAdd: next.revision ?? ref.revisionAtAdd,
+    versions: combined,
+  };
+  return {
+    refusal: null,
+    project: {
+      ...project,
+      updatedAt: Math.max(savedAt, project.updatedAt + 1),
+      documents: project.documents.map((document) => document.id === refId ? updatedRef : document),
+    },
+  };
+}
+
+export interface RestoreProjectDocumentVersionExpectationV1 {
+  readonly expectedProjectIncarnation?: string;
+  readonly expectedProjectUpdatedAt: number;
+  readonly expectedHeadTileDocumentId: string;
+  readonly expectedHeadRevisionAtAdd: number | undefined;
+  readonly expectedVersionTileDocumentId: string;
+  readonly expectedVersionRevisionAtSave: number;
+  readonly expectedVersionSavedAt: number;
+}
+
+export type RestoreProjectDocumentVersionConflictV1 =
+  | 'project-incarnation-moved'
+  | 'open-in-editor'
+  | 'project-chain-moved'
+  | 'ref-missing'
+  | 'ref-not-snapshot'
+  | 'head-moved'
+  | 'version-missing'
+  | 'version-moved'
+  | 'archive-id-conflict';
+
+interface RestoreProjectDocumentVersionPlanV1 {
+  readonly project: LibraryProject | null;
+  readonly conflict: RestoreProjectDocumentVersionConflictV1 | null;
+}
+
+export function planRestoreProjectDocumentVersionV1(
+  project: LibraryProject,
+  refId: string,
+  versionId: string,
+  archivedHeadId: string,
+  savedAt: number,
+  expected?: RestoreProjectDocumentVersionExpectationV1,
+  assertMayRestore?: () => boolean,
+): RestoreProjectDocumentVersionPlanV1 {
+  const ref = project.documents.find((document) => document.id === refId);
+  if (expected) {
+    if (assertMayRestore && !assertMayRestore()) return { project: null, conflict: 'open-in-editor' };
+    if (project.updatedAt !== expected.expectedProjectUpdatedAt) {
+      return { project: null, conflict: 'project-chain-moved' };
+    }
+    if (!ref) return { project: null, conflict: 'ref-missing' };
+    if (ref.source.kind !== 'snapshot') return { project: null, conflict: 'ref-not-snapshot' };
+    if (ref.source.tileDocumentId !== expected.expectedHeadTileDocumentId
+      || ref.revisionAtAdd !== expected.expectedHeadRevisionAtAdd) {
+      return { project: null, conflict: 'head-moved' };
+    }
+  }
+  if (!ref || ref.source.kind !== 'snapshot') return { project: null, conflict: null };
+
+  const target = (ref.versions ?? []).find((version) => version.id === versionId);
+  if (expected) {
+    if (!target) return { project: null, conflict: 'version-missing' };
+    if (target.tileDocumentId !== expected.expectedVersionTileDocumentId
+      || target.revisionAtSave !== expected.expectedVersionRevisionAtSave
+      || target.savedAt !== expected.expectedVersionSavedAt) {
+      return { project: null, conflict: 'version-moved' };
+    }
+    if (!archivedHeadId || (ref.versions ?? []).some((version) => version.id === archivedHeadId)) {
+      return { project: null, conflict: 'archive-id-conflict' };
+    }
+  }
+  if (!target) return { project: null, conflict: null };
+
+  const archivedHead: LibraryDocumentVersion = {
+    id: archivedHeadId,
+    tileDocumentId: ref.source.tileDocumentId,
+    savedAt,
+    estimatedBytes: ref.storageBytes ?? 0,
+    revisionAtSave: ref.revisionAtAdd ?? 0,
+    fidelity: ref.source.fidelity,
+    title: ref.title,
+    width: ref.width,
+    height: ref.height,
+    layerCount: ref.layerCount,
+  };
+  const versions = (ref.versions ?? []).map((version) => version.id === versionId ? archivedHead : version);
+  const updatedRef: LibraryDocumentRef = {
+    ...ref,
+    title: target.title ?? ref.title,
+    width: target.width ?? ref.width,
+    height: target.height ?? ref.height,
+    layerCount: target.layerCount ?? ref.layerCount,
+    source: { kind: 'snapshot', tileDocumentId: target.tileDocumentId, fidelity: target.fidelity },
+    storageBytes: target.estimatedBytes,
+    revisionAtAdd: target.revisionAtSave,
+    versions,
+  };
+  return {
+    conflict: null,
+    project: {
+      ...project,
+      updatedAt: Math.max(savedAt, project.updatedAt + 1),
+      documents: project.documents.map((document) => document.id === refId ? updatedRef : document),
+    },
+  };
+}

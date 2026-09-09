@@ -54,6 +54,22 @@ import {
   type TileMaintenanceReason,
   type TileMaintenanceRecord,
 } from './tileIntegrity';
+import type {
+  CapacitySafeVersionOptionsV1,
+  CapacitySafeVersionRefusalV1,
+  CapacitySafeVersionResultV1,
+  ProjectDocumentVersionNextV1,
+  RestoreProjectDocumentVersionConflictV1,
+  RestoreProjectDocumentVersionExpectationV1,
+} from './libraryVersionActions';
+
+export type {
+  CapacitySafeVersionOptionsV1,
+  CapacitySafeVersionRefusalV1,
+  CapacitySafeVersionResultV1,
+  RestoreProjectDocumentVersionConflictV1,
+  RestoreProjectDocumentVersionExpectationV1,
+} from './libraryVersionActions';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Schema and Storage Limits            — Stores, versions, byte caps, and project vocabularies define the local Library boundary.
@@ -1161,55 +1177,20 @@ export async function materializeRemotePendingProjectDocument(
 export async function pushProjectDocumentVersion(
   projectId: string,
   refId: string,
-  next: {
-    tileDocumentId: string;
-    estimatedBytes: number;
-    fidelity?: SnapshotFidelity;
-    title?: string;
-    width?: number;
-    height?: number;
-    layerCount?: number;
-    revision?: number;
-  },
+  next: ProjectDocumentVersionNextV1,
   versionId: string,
   savedAt: number,
 ): Promise<ProjectMutationResult> {
-  return mutateProjectTileReferences(projectId, (project) => {
-    const ref = project.documents.find((document) => document.id === refId);
-    if (!ref || ref.source.kind !== 'snapshot') return null;
-    const archivedHead: LibraryDocumentVersion = {
-      id: versionId,
-      tileDocumentId: ref.source.tileDocumentId,
-      savedAt,
-      estimatedBytes: ref.storageBytes ?? 0,
-      revisionAtSave: ref.revisionAtAdd ?? 0,
-      fidelity: ref.source.fidelity,
-      title: ref.title,
-      width: ref.width,
-      height: ref.height,
-      layerCount: ref.layerCount,
-    };
-    const combined = [...(ref.versions ?? []), archivedHead].sort(
-      (a, b) => (a.savedAt - b.savedAt) || a.id.localeCompare(b.id),
-    );
-    const retainedVersions = combined.slice(Math.max(0, combined.length - MAX_DOCUMENT_VERSIONS));
-    const updatedRef: LibraryDocumentRef = {
-      ...ref,
-      source: { kind: 'snapshot', tileDocumentId: next.tileDocumentId, fidelity: next.fidelity ?? ref.source.fidelity },
-      storageBytes: next.estimatedBytes,
-      title: next.title ?? ref.title,
-      width: next.width ?? ref.width,
-      height: next.height ?? ref.height,
-      layerCount: next.layerCount ?? ref.layerCount,
-      revisionAtAdd: next.revision ?? ref.revisionAtAdd,
-      versions: retainedVersions,
-    };
-    return {
-      ...project,
-      updatedAt: Math.max(savedAt, project.updatedAt + 1),
-      documents: project.documents.map((document) => (document.id === refId ? updatedRef : document)),
-    };
-  }, 'version-eviction', savedAt);
+  const nextSnapshot = { ...next };
+  const { planProjectDocumentVersionV1 } = await loadLibraryVersionActions();
+  return mutateProjectTileReferences(
+    projectId,
+    (project) => planProjectDocumentVersionV1(
+      project, refId, nextSnapshot, versionId, savedAt, MAX_DOCUMENT_VERSIONS,
+    ),
+    'version-eviction',
+    savedAt,
+  );
 }
 
 /**
@@ -1235,24 +1216,6 @@ export async function pushProjectDocumentVersion(
  * more; it is deliberately distinct from `refused`, which is a full ref that
  * still exists. A caller may retry after freeing a slot only in the second case.
  */
-export type CapacitySafeVersionRefusalV1 =
-  | 'version-slots-full'
-  | 'source-moved'
-  | 'context-moved'
-  | 'ref-not-snapshot'
-  // CR9 § 3A — the compare-and-swap refusals. Each one names exactly which
-  // expectation moved under the caller between reservation and commit.
-  | 'head-moved'
-  | 'version-count-moved'
-  | 'project-chain-moved'
-  | 'version-already-reserved'
-  | 'reserved-version-missing';
-
-export type CapacitySafeVersionResultV1 =
-  | { readonly status: 'changed'; readonly project: LibraryProject }
-  | { readonly status: 'refused'; readonly reason: CapacitySafeVersionRefusalV1 }
-  | { readonly status: 'unchanged' };
-
 /**
  * CR9 § 3A — the two extra modes this one operation learned, and why there is
  * no second primitive beside it.
@@ -1277,184 +1240,55 @@ export type CapacitySafeVersionResultV1 =
  * older version between the reservation and the commit, and a commit that
  * ignored that would silently discard someone else's work.
  */
-export interface CapacitySafeVersionOptionsV1 {
-  /** Live source/Keep fence, evaluated synchronously in the write transaction. */
-  readonly assertMaySave?: () => boolean;
-  readonly mode: 'archive-head' | 'preserve-head' | 'install-head';
-  /** The head tile this caller believes is installed right now. */
-  readonly expectedHeadTileDocumentId?: string;
-  readonly expectedHeadRevisionAtAdd?: number | null;
-  /** Optional saved example source, compared in this same publication transaction. */
-  readonly expectedExampleHead?: Readonly<{ documentRefId: string; headTileDocumentId: string; revisionAtAdd: number | null; versionCount: number }>;
-  readonly projectContext?: Readonly<{ ticket: import('./creativeContinuityDb').ProjectContextTicketV1; incarnation: string; manifestDigest: string }>;
-  /** The number of retained versions this caller believes exists right now. */
-  readonly expectedVersionCount?: number;
-  /** The project `updatedAt` this caller believes is current right now. */
-  readonly expectedProjectUpdatedAt?: number;
-  /** `install-head` only: the reservation that must still point at the pre-run head. */
-  readonly reservedVersionId?: string;
+type LibraryVersionActionsModule = typeof import('./libraryVersionActions');
+let libraryVersionActionsPromise: Promise<LibraryVersionActionsModule> | undefined;
+
+/** Resolves the pure planners before any Library transaction begins. */
+function loadLibraryVersionActions(): Promise<LibraryVersionActionsModule> {
+  if (libraryVersionActionsPromise) return libraryVersionActionsPromise;
+  const loading = import('./libraryVersionActions');
+  libraryVersionActionsPromise = loading.catch((error) => {
+    libraryVersionActionsPromise = undefined;
+    throw error;
+  });
+  return libraryVersionActionsPromise;
 }
 
 export async function pushProjectDocumentVersionIfCapacityV1(
   projectId: string,
   refId: string,
-  next: {
-    tileDocumentId: string;
-    estimatedBytes: number;
-    fidelity?: SnapshotFidelity;
-    title?: string;
-    width?: number;
-    height?: number;
-    layerCount?: number;
-    revision?: number;
-  },
+  next: ProjectDocumentVersionNextV1,
   versionId: string,
   savedAt: number,
   options?: CapacitySafeVersionOptionsV1,
 ): Promise<CapacitySafeVersionResultV1> {
   // Freeze the supplied expectations before waiting for the lock/transaction.
-  options = options ? { ...options, ...(options.expectedExampleHead ? { expectedExampleHead: { ...options.expectedExampleHead } } : {}), ...(options.projectContext ? { projectContext: { ...options.projectContext } } : {}) } : undefined;
-  next = { ...next };
-  const mode = options?.mode ?? 'archive-head';
-  // The transform runs exactly once, inside the transaction, so this closure is
-  // the only way to tell "there was no room" apart from "there was no ref".
+  const optionsSnapshot = options ? {
+    ...options,
+    ...(options.expectedExampleHead
+      ? { expectedExampleHead: { ...options.expectedExampleHead } }
+      : {}),
+    ...(options.projectContext ? { projectContext: { ...options.projectContext } } : {}),
+  } : undefined;
+  const nextSnapshot = { ...next };
+  const { planCapacitySafeProjectDocumentVersionV1 } = await loadLibraryVersionActions();
   let refusal: CapacitySafeVersionRefusalV1 | null = null;
 
   const result = await mutateProjectTileReferences(projectId, (project) => {
-    refusal = null;
-    const ref = project.documents.find((document) => document.id === refId);
-    if (!ref) return null;
-    if (ref.source.kind !== 'snapshot') {
-      refusal = 'ref-not-snapshot';
-      return null;
-    }
-    const retained = ref.versions ?? [];
-    if (options?.assertMaySave && !options.assertMaySave()) {
-      refusal = 'source-moved';
-      return null;
-    }
-    if (options) {
-      if (options.expectedExampleHead) {
-        const expected = options.expectedExampleHead;
-        const example = project.documents.find(document => document.id === expected.documentRefId);
-        if (!example || example.source.kind !== 'snapshot' || example.source.tileDocumentId !== expected.headTileDocumentId
-          || (example.revisionAtAdd ?? null) !== expected.revisionAtAdd || (example.versions?.length ?? 0) !== expected.versionCount) {
-          refusal = 'source-moved'; return null;
-        }
-      }
-      // The compare-and-swap, stated once for every mode that supplies one.
-      if (options.expectedHeadTileDocumentId !== undefined
-        && options.expectedHeadTileDocumentId !== ref.source.tileDocumentId) {
-        refusal = 'head-moved';
-        return null;
-      }
-      if (options.expectedHeadRevisionAtAdd !== undefined && options.expectedHeadRevisionAtAdd !== (ref.revisionAtAdd ?? null)) {
-        refusal = 'head-moved'; return null;
-      }
-      if (options.expectedVersionCount !== undefined && options.expectedVersionCount !== retained.length) {
-        refusal = 'version-count-moved';
-        return null;
-      }
-      if (options.expectedProjectUpdatedAt !== undefined && options.expectedProjectUpdatedAt !== project.updatedAt) {
-        refusal = 'project-chain-moved';
-        return null;
-      }
-    }
-    if (mode === 'install-head') {
-      // The reservation is the whole authority for skipping the archive. If it
-      // is gone, or no longer points at the head it was minted against, this
-      // commit would install a head with no proven way back.
-      const reserved = options?.reservedVersionId === undefined
-        ? undefined
-        : retained.find((version) => version.id === options.reservedVersionId);
-      if (!reserved || reserved.tileDocumentId !== ref.source.tileDocumentId) {
-        refusal = 'reserved-version-missing';
-        return null;
-      }
-      const installedRef: LibraryDocumentRef = {
-        ...ref,
-        source: { kind: 'snapshot', tileDocumentId: next.tileDocumentId, fidelity: next.fidelity ?? ref.source.fidelity },
-        storageBytes: next.estimatedBytes,
-        title: next.title ?? ref.title,
-        width: next.width ?? ref.width,
-        height: next.height ?? ref.height,
-        layerCount: next.layerCount ?? ref.layerCount,
-        revisionAtAdd: next.revision ?? ref.revisionAtAdd,
-        // Deliberately the same array: the outgoing head was archived by the
-        // reservation, and archiving it again would spend a second slot for one
-        // edit and leave two identical restore points.
-        versions: retained,
-      };
-      return {
-        ...project,
-        updatedAt: Math.max(savedAt, project.updatedAt + 1),
-        documents: project.documents.map((document) => (document.id === refId ? installedRef : document)),
-      };
-    }
-    const archivedHead: LibraryDocumentVersion = {
-      id: versionId,
-      tileDocumentId: ref.source.tileDocumentId,
+    const plan = planCapacitySafeProjectDocumentVersionV1(
+      project,
+      refId,
+      nextSnapshot,
+      versionId,
       savedAt,
-      estimatedBytes: ref.storageBytes ?? 0,
-      revisionAtSave: ref.revisionAtAdd ?? 0,
-      fidelity: ref.source.fidelity,
-      title: ref.title,
-      width: ref.width,
-      height: ref.height,
-      layerCount: ref.layerCount,
-    };
-    if (mode === 'preserve-head' && retained.some((version) => version.id === versionId)) {
-      // A retry after an ambiguous failure must reuse the slot it already paid
-      // for, so an existing reservation is reported rather than duplicated.
-      refusal = 'version-already-reserved';
-      return null;
-    }
-    const combined = [...retained, archivedHead].sort(
-      (a, b) => (a.savedAt - b.savedAt) || a.id.localeCompare(b.id),
+      MAX_DOCUMENT_VERSIONS,
+      optionsSnapshot,
     );
-    // The refusal, stated once: no slice, no eviction, no "keep the newest".
-    if (combined.length > MAX_DOCUMENT_VERSIONS) {
-      refusal = 'version-slots-full';
-      return null;
-    }
-    if (mode === 'preserve-head') {
-      // `next` describes the head AFTER the call, and this mode does not move
-      // it, so it must name the tile that is already installed. Stating it
-      // twice is the point: a caller that has lost track of the head cannot
-      // reserve a version against a photo it is not looking at.
-      if (next.tileDocumentId !== ref.source.tileDocumentId) {
-        refusal = 'head-moved';
-        return null;
-      }
-      // The head is not touched at all — not its tile, not its bytes, not its
-      // title, not its revision. Only the version list grows, by one record
-      // pointing at the tile that is still installed. Every other field of
-      // `next` is deliberately ignored here; the archive mode below is the one
-      // that adopts them.
-      const reservedRef: LibraryDocumentRef = { ...ref, versions: combined };
-      return {
-        ...project,
-        updatedAt: Math.max(savedAt, project.updatedAt + 1),
-        documents: project.documents.map((document) => (document.id === refId ? reservedRef : document)),
-      };
-    }
-    const updatedRef: LibraryDocumentRef = {
-      ...ref,
-      source: { kind: 'snapshot', tileDocumentId: next.tileDocumentId, fidelity: next.fidelity ?? ref.source.fidelity },
-      storageBytes: next.estimatedBytes,
-      title: next.title ?? ref.title,
-      width: next.width ?? ref.width,
-      height: next.height ?? ref.height,
-      layerCount: next.layerCount ?? ref.layerCount,
-      revisionAtAdd: next.revision ?? ref.revisionAtAdd,
-      versions: combined,
-    };
-    return {
-      ...project,
-      updatedAt: Math.max(savedAt, project.updatedAt + 1),
-      documents: project.documents.map((document) => (document.id === refId ? updatedRef : document)),
-    };
-  }, 'version-eviction', savedAt, options?.projectContext ? { ...options.projectContext, refused: () => { refusal = 'context-moved'; } } : undefined);
+    refusal = plan.refusal;
+    return plan.project;
+  }, 'version-eviction', savedAt, optionsSnapshot?.projectContext
+    ? { ...optionsSnapshot.projectContext, refused: () => { refusal = 'context-moved'; } }
+    : undefined);
 
   if (result.status === 'changed') return { status: 'changed', project: result.project };
   // A refusal survives a `no-op`; a missing project or ref does not set one.
@@ -1468,30 +1302,6 @@ export async function pushProjectDocumentVersionIfCapacityV1(
  * execution grant. Callers still own explicit user choice and open-editor
  * exclusion. Every field is compared against the same transaction preimage.
  */
-export interface RestoreProjectDocumentVersionExpectationV1 {
-  /** Required by Creative Partner; omitted only by compatible legacy callers. */
-  readonly expectedProjectIncarnation?: string;
-  readonly expectedProjectUpdatedAt: number;
-  readonly expectedHeadTileDocumentId: string;
-  /** Undefined means the reviewed head had no legacy revision field. */
-  readonly expectedHeadRevisionAtAdd: number | undefined;
-  /** The version entry id remains the restore function's `versionId` argument. */
-  readonly expectedVersionTileDocumentId: string;
-  readonly expectedVersionRevisionAtSave: number;
-  readonly expectedVersionSavedAt: number;
-}
-
-export type RestoreProjectDocumentVersionConflictV1 =
-  | 'project-incarnation-moved'
-  | 'open-in-editor'
-  | 'project-chain-moved'
-  | 'ref-missing'
-  | 'ref-not-snapshot'
-  | 'head-moved'
-  | 'version-missing'
-  | 'version-moved'
-  | 'archive-id-conflict';
-
 export type RestoreProjectDocumentVersionResultV1 = ProjectMutationResult
   | { status: 'conflict'; reason: RestoreProjectDocumentVersionConflictV1 };
 
@@ -1529,82 +1339,21 @@ export async function restoreProjectDocumentVersion(
   // Snapshot primitive expectations before yielding. A caller changing its
   // review object while the lock is pending must not change what was approved.
   const expectation = expected === undefined ? undefined : { ...expected };
+  const mayRestore = assertMayRestore;
+  const { planRestoreProjectDocumentVersionV1 } = await loadLibraryVersionActions();
   let conflict: RestoreProjectDocumentVersionConflictV1 | null = null;
   const result = await mutateProjectTileReferences(projectId, (project) => {
-    const ref = project.documents.find((document) => document.id === refId);
-    if (expectation) {
-      if (assertMayRestore && !assertMayRestore()) {
-        conflict = 'open-in-editor';
-        return null;
-      }
-      if (project.updatedAt !== expectation.expectedProjectUpdatedAt) {
-        conflict = 'project-chain-moved';
-        return null;
-      }
-      if (!ref) {
-        conflict = 'ref-missing';
-        return null;
-      }
-      if (ref.source.kind !== 'snapshot') {
-        conflict = 'ref-not-snapshot';
-        return null;
-      }
-      if (ref.source.tileDocumentId !== expectation.expectedHeadTileDocumentId
-        || ref.revisionAtAdd !== expectation.expectedHeadRevisionAtAdd) {
-        conflict = 'head-moved';
-        return null;
-      }
-    }
-    if (!ref || ref.source.kind !== 'snapshot') return null;
-    const target = (ref.versions ?? []).find((version) => version.id === versionId);
-    if (expectation) {
-      if (!target) {
-        conflict = 'version-missing';
-        return null;
-      }
-      if (target.tileDocumentId !== expectation.expectedVersionTileDocumentId
-        || target.revisionAtSave !== expectation.expectedVersionRevisionAtSave
-        || target.savedAt !== expectation.expectedVersionSavedAt) {
-        conflict = 'version-moved';
-        return null;
-      }
-      // A new archive identity must distinguish the outgoing head from the
-      // reviewed target and every retained version for later reconciliation.
-      if (!archivedHeadId || (ref.versions ?? []).some((version) => version.id === archivedHeadId)) {
-        conflict = 'archive-id-conflict';
-        return null;
-      }
-    }
-    if (!target) return null;
-    const archivedHead: LibraryDocumentVersion = {
-      id: archivedHeadId,
-      tileDocumentId: ref.source.tileDocumentId,
+    const plan = planRestoreProjectDocumentVersionV1(
+      project,
+      refId,
+      versionId,
+      archivedHeadId,
       savedAt,
-      estimatedBytes: ref.storageBytes ?? 0,
-      revisionAtSave: ref.revisionAtAdd ?? 0,
-      fidelity: ref.source.fidelity,
-      title: ref.title,
-      width: ref.width,
-      height: ref.height,
-      layerCount: ref.layerCount,
-    };
-    const versions = (ref.versions ?? []).map((version) => version.id === versionId ? archivedHead : version);
-    const updatedRef: LibraryDocumentRef = {
-      ...ref,
-      title: target.title ?? ref.title,
-      width: target.width ?? ref.width,
-      height: target.height ?? ref.height,
-      layerCount: target.layerCount ?? ref.layerCount,
-      source: { kind: 'snapshot', tileDocumentId: target.tileDocumentId, fidelity: target.fidelity },
-      storageBytes: target.estimatedBytes,
-      revisionAtAdd: target.revisionAtSave,
-      versions,
-    };
-    return {
-      ...project,
-      updatedAt: Math.max(savedAt, project.updatedAt + 1),
-      documents: project.documents.map((document) => document.id === refId ? updatedRef : document),
-    };
+      expectation,
+      mayRestore,
+    );
+    conflict = plan.conflict;
+    return plan.project;
   }, 'version-eviction', savedAt, undefined, expectation?.expectedProjectIncarnation === undefined ? undefined : {
     expectedIncarnation: expectation.expectedProjectIncarnation, refused: () => { conflict = 'project-incarnation-moved'; },
   });

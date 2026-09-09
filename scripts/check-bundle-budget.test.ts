@@ -641,6 +641,7 @@ describe('evaluateBundleBudget', () => {
       // second arm beside that commit's `MANUAL_CHUNK_SOURCE_PINS` entry.
       'src/lib/library/libraryMaintenance.',
       'src/lib/library/projectDocuments.',
+      'src/lib/library/libraryVersionActions.',
       // The Cloud-sync sidecars are install-precached but only parsed through
       // Library's fixed first-use import, so they receive the same boot guard.
       'src/lib/library/projectSyncSidecars.',

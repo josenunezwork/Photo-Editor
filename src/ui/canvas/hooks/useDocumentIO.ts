@@ -2729,9 +2729,16 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     // Capture one immutable document revision before any GPU readback. Editor
     // commands replace the Document value rather than mutating it in place.
     const currentDocument = useEditorStore.getState().document;
-    const request: LibrarySnapshotCaptureRequest = typeof requestOrDocumentId === 'string'
+    const suppliedRequest: LibrarySnapshotCaptureRequest = typeof requestOrDocumentId === 'string'
       ? { documentId: requestOrDocumentId }
       : requestOrDocumentId ?? {};
+    // Read every invocation fence before the loader yields. A caller retaining
+    // and mutating its request object cannot rewrite the capture that started.
+    const request: LibrarySnapshotCaptureRequest = {
+      documentId: suppliedRequest.documentId,
+      expectedDocument: suppliedRequest.expectedDocument,
+      expectedRevision: suppliedRequest.expectedRevision,
+    };
     const capturedDocument = request.expectedDocument ?? currentDocument;
 
     if (!compositor || !capturedDocument) {

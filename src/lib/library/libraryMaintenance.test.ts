@@ -25,7 +25,7 @@ function withSeriesDrafts<T>(mode: IDBTransactionMode, work: (store: IDBObjectSt
 }
 
 beforeEach(() => { vi.resetModules(); vi.stubGlobal('indexedDB', new IDBFactory()); });
-afterEach(() => { vi.doUnmock('./libraryMaintenance'); vi.doUnmock(SERIES_PERSISTENCE); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+afterEach(() => { vi.doUnmock('./libraryMaintenance'); vi.doUnmock('./projectDocuments'); vi.doUnmock(SERIES_PERSISTENCE); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe('deferred Library maintenance residency', () => {
   it('does not import maintenance on an empty Hub or a project with no tile inventory', async () => {
@@ -62,6 +62,26 @@ describe('deferred Library maintenance residency', () => {
     await expect(library.deleteProjectWithTileIntegrity(project.id)).rejects.toThrow();
     expect(await library.loadProjectStrict(project.id)).toEqual(project);
     expect(await library.loadPendingProjectSeriesCleanupV1()).toEqual([]);
+  });
+
+  it('commits metadata and journals tile cleanup when the direct snapshot implementation import fails', async () => {
+    vi.doMock('./projectDocuments', () => { throw new Error('Snapshot implementation unavailable'); });
+    const library = await import('./libraryDb');
+    const project = {
+      id: 'project', name: 'Project', createdAt: 1, updatedAt: 1,
+      documents: [{
+        id: 'photo', title: 'Photo', width: 2, height: 2, layerCount: 1,
+        thumbnail: null, source: { kind: 'snapshot' as const, tileDocumentId: 'library/photo' }, addedAt: 1,
+      }],
+    };
+    await library.saveProject(project);
+
+    await expect(library.deleteProjectWithTileIntegrity(project.id, 10)).resolves.toEqual(project);
+
+    await expect(library.loadProjectStrict(project.id)).resolves.toBeNull();
+    await expect(library.loadTileMaintenanceRecords()).resolves.toEqual([
+      expect.objectContaining({ tileDocumentId: 'library/photo', reason: 'project-delete' }),
+    ]);
   });
 });
 
