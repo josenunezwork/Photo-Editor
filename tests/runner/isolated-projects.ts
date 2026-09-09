@@ -19,9 +19,10 @@ export function withTwoSourceWorkerProjects(base: ViteUserConfig): ViteUserConfi
 }
 
 function withIsolatedProjects(base: ViteUserConfig, parallel: boolean): ViteUserConfig {
+  const browserFiles = 'src/**/*.browser.test.{ts,tsx}';
   const processFiles = [
     ...(base.test?.include ?? []).filter((pattern) => !pattern.startsWith('src/')),
-    'src/**/*.browser.test.{ts,tsx}',
+    browserFiles,
     'src/**/*.process.test.{ts,tsx}',
     'src/**/*.lint.test.{ts,tsx}',
     'src/lib/automation/provider/**/*.test.{ts,tsx}',
@@ -43,6 +44,8 @@ function withIsolatedProjects(base: ViteUserConfig, parallel: boolean): ViteUser
     try {
       if (!process.argv[1] || realpathSync(process.argv[1]) !== realpathSync(resolve(root, 'node_modules/vitest/vitest.mjs'))) return false;
     } catch { return false; }
+    if (parallel && (!Number.isSafeInteger(qualification.qualifiedBrowserForks)
+      || qualification.qualifiedBrowserForks < 1 || qualification.qualifiedBrowserForks > 4)) return false;
     if (parallel && ['UPDATE_MENU_TREE_PIN', 'UPDATE_RECIPE_SURFACE_PIN', 'UPDATE_EDITOR_COMMAND_PIN']
       .some((key) => process.env[key] === '1')) return false;
     if (process.execArgv.length || process.env.NODE_OPTIONS || process.env.NODE_PATH) return false;
@@ -81,6 +84,15 @@ function withIsolatedProjects(base: ViteUserConfig, parallel: boolean): ViteUser
   const allowed = candidateAllowed();
   if (parallel && !allowed) throw new Error('The two-source-worker configuration requires a qualified runtime, its explicit config, --file-parallelism, and no worker overrides or pin-regeneration modes. Use the canonical serial command: npm test -- --no-file-parallelism.');
   if (!allowed) console.warn('[vitest] Using original forks: isolated threads require a qualified serial CLI run.');
+  // Vitest 3 reads fork capacity from the root, and the required CLI fileParallelism
+  // overrides project-level false. Unique ordered singleton projects keep every
+  // non-browser process boundary exclusive without singleFork worker reuse.
+  // Load glob only after admission: older, unqualified Node runtimes retain base.
+  const exclusiveFiles = parallel && allowed
+    ? [...new Set((require('node:fs') as typeof import('node:fs')).globSync(processFiles, {
+      cwd: root, exclude: [...base.test?.exclude ?? [], browserFiles],
+    }))].sort()
+    : [];
   return allowed ? {
     ...base,
     define: { ...base.define },
@@ -88,7 +100,7 @@ function withIsolatedProjects(base: ViteUserConfig, parallel: boolean): ViteUser
       ...base.test,
       ...(parallel ? { fileParallelism: true } : {}),
       poolOptions: {
-        ...(parallel ? { forks: { minForks: 1, maxForks: 1, isolate: true } } : {}),
+        ...(parallel ? { forks: { minForks: 1, maxForks: qualification.qualifiedBrowserForks, isolate: true } } : {}),
         threads: {
           ...(parallel ? { minThreads: 2, maxThreads: 2, isolate: true } : {}),
           execArgv: ['--no-addons', '--require', resolve(root, 'tests/runner/native-addons-guard.cjs')],
@@ -109,12 +121,38 @@ function withIsolatedProjects(base: ViteUserConfig, parallel: boolean): ViteUser
             setupFiles: [...setup, './tests/runner/native-addons-guard.setup.ts'],
           },
         },
-        {
+        ...(parallel ? [{
+          ...shared(),
+          test: {
+            ...settings,
+            name: 'independent-browsers',
+            pool: 'forks' as const,
+            isolate: true,
+            poolOptions: { forks: { isolate: true, singleFork: false } },
+            sequence: { groupOrder: 1 },
+            include: [browserFiles],
+            exclude: base.test?.exclude,
+            setupFiles: setup,
+          },
+        }, ...exclusiveFiles.map((file, index) => ({
+          ...shared(),
+          test: {
+            ...settings,
+            name: `process-boundaries:${file}`,
+            pool: 'forks' as const,
+            isolate: true,
+            poolOptions: { forks: { isolate: true, singleFork: false } },
+            sequence: { groupOrder: index + 2 },
+            include: [file],
+            exclude: base.test?.exclude,
+            setupFiles: setup,
+          },
+        }))] : [{
           ...shared(),
           test: {
             ...settings,
             name: 'process-boundaries',
-            pool: 'forks',
+            pool: 'forks' as const,
             isolate: true,
             poolOptions: { forks: { isolate: true, singleFork: false } },
             sequence: { groupOrder: 1 },
@@ -122,7 +160,7 @@ function withIsolatedProjects(base: ViteUserConfig, parallel: boolean): ViteUser
             exclude: base.test?.exclude,
             setupFiles: setup,
           },
-        },
+        }]),
       ],
     },
   } : base;

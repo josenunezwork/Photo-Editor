@@ -1,6 +1,6 @@
 # TSP5 — Minutes off the unit corpus: qualified worker scaling and hardware-rendered module browsers
 
-Status: ⚠️ Partial checkpoint on 2026-09-09: Step 1 committed and all seven Acceptance commands green; Steps 2–3 await the bounded cache-helper ownership addition described below. Baseline `2399165b` on `main`.
+Status: 🔵 Continuing Steps 2–3 on 2026-09-09 after the explicit cache-helper ownership extension; Step 1 and its Acceptance receipt remain the accepted checkpoint. Baseline `2399165b` on `main`.
 Implementer: Codex, one serial lane in its own worktree. Claude plans and verifies.
 
 Naming note: `tests/runner/qualify.mjs` already uses the string `tsp5-proof-*` and TSP4's final
@@ -381,3 +381,77 @@ configuration, exact complete JSON outcomes, all 24 preserved launch call sites,
 reproducibility of the six-file JSON timing formula. No unresolved Step 1 code finding remains.
 The final documentation-only receipt does not change the tested helper, callers or runner inputs.
 Post-receipt `docs:check` and `git diff --check` are required before its commit.
+
+> **DEVIATION (implementation follow-through, 2026-09-09):** The ownership extension's
+> project-level `fileParallelism: false` alternative is also falsified on the installed Vitest.
+> `node_modules/vitest/dist/chunks/cli-api.DVe0nWUx.js:7418-7464` copies CLI
+> `--file-parallelism` over every project; `coverage.DfSpMS-b.js:2608-2631` reads root fork
+> capacity, and `:2674-2680` enqueues all isolated multiple-fork files. A four-file runtime
+> probe observed three simultaneous distinct-PID forks despite project-level false. The
+> singleton control observed two concurrent browser fixtures, then two non-overlapping
+> exclusive fixtures with distinct fresh PIDs. Distinct `groupOrder` values are awaited at
+> `coverage.DfSpMS-b.js:3381-3438`. This validates the already-recorded singleton fallback;
+> no worker reuse is admitted. Scratch logs and PID intervals: `node_modules/.cache/tsp5/fork-probe/`.
+
+The cache ownership boundary is now explicitly resolved by `7b089640`; the historical
+unanswered statements above describe the Step 1 stop only. Step 2 assigns a new `mkdtemp`
+cache per server and removes it after close (also on startup failure), retaining the exact
+unstyled document, alias, middleware, port 0 and launch/oracle contracts. Its fresh quiet
+Step 1 control is **319.60 s / 651.22 user / 101.29 sys / 1,515,372,544 B** versus the accepted
+**314.90 s** reference. Exact file identities and the full outcome multiset match the Step 1
+SHA. The renewed monitor also samples total descendant RSS every two seconds: this control
+peaks at **3,751,837,696 B**. Sampling is a lower-bound observation, distinct from time's
+process maximum; configurations observed above the stricter decimal **16,000,000,000 B**
+line are rejected. Monitor filtering excludes its own ancestor commands (whose prompt text
+mentions Vitest) as well as the already-recorded crashpad daemons; actual peer runtimes remain
+refused. Source stays frozen during every run. No dependency or non-runner input changed.
+
+> **DEVIATION (measurement invocation, 2026-09-09):** A positional browser filter appended
+> immediately after the npm alias's bare `--file-parallelism` is parsed by installed `parseCLI`
+> as that option's string value, so the unchanged strict admission correctly refuses startup.
+> The rejected `step2-browser-1` sample executes no tests. Focused npm invocations put the
+> explicit `--reporter=default` before the positional filter to delimit the boolean. No script,
+> parser or refusal is changed; successful repeat receipts start at `step2-browser-r1`.
+
+## Step 2 measured checkpoint (2026-09-09)
+
+Three qualified browser forks are declared in `dependency-qualification.json`. All 19 browser
+files use port-0 private servers; the browser files and `src/test/**` contain no fixed-name
+BroadcastChannel, `process.chdir`, or environment mutation. The read-only `CP_PROOF_CENSUS`
+lookup and scenario-specific receipt paths remain unchanged. The two fixed-channel panel mounts
+remain among 91 exclusive singleton projects, following 1,227 isolated source files and the
+19-file browser project. Runtime discovery contains each of the 1,337 exact baseline files once.
+
+| Quiet matched full command | Wall s | User CPU s | System CPU s | Max RSS B | Sampled tree RSS B | Outcomes |
+|---|---:|---:|---:|---:|---:|---|
+| Step 2 before (fresh Step 1 control) | 319.60 | 651.22 | 101.29 | 1,515,372,544 | 3,751,837,696 | 16824 pass / 33 skip; 1337 files |
+| Step 2 after | 267.34 | 722.36 | 132.12 | 1,814,937,600 | 7,961,296,896 | exact same identities and statuses |
+
+The matched saving is **52.26 s (16.35%)**, with CPU **752.51 → 854.48 s (+13.55%)** and
+reported process RSS **+19.77%**. Against the accepted **314.90 s** Step 1 reference, the
+Step 2 wall is **47.56 s** lower; that historical subtraction is separate from the fresh pair.
+Both commands have zero swaps and no detected interruption. Exact full outcome SHA remains
+`19ec5d4f8772c951070493d2a96ed8406bd057881404552f36097cc635f8e0a2`.
+
+| Browser repeat at concurrency 3 | Wall s | User CPU s | System CPU s | Max RSS B | Sampled tree RSS B |
+|---|---:|---:|---:|---:|---:|
+| r1 | 68.38 | 355.34 | 80.58 | 1,242,169,344 | 6,934,806,528 |
+| r2 | 70.74 | 364.98 | 82.41 | 1,335,132,160 | 6,989,430,784 |
+| r3 | 72.25 | 364.57 | 90.31 | 1,335,525,376 | 6,993,854,464 |
+
+Each repeat has the identical **19 files / 113 pass / 32 skip**, outcome SHA
+`8f87010d51432669f91f8f27c40c0a293570bad7a68d4bb927aa45e0f5ac6a9c`.
+The temporary reporter observes exactly three active browser modules in all three runs, with
+38 start/end records and no residual module or server cache. No `EADDRINUSE`, target-closed,
+context-loss, optimizer-cache or unhandled-error noise occurs. The full candidate's JSON case
+envelopes retain exclusive ordering after the browser group. The repeated cohort timing is
+qualification evidence, not a summed prediction of the whole command.
+
+Typecheck, scripts typecheck, focused lint, `docs:check`, full identity comparison and whitespace
+checks pass. Source, assertions, launch backends, tolerance/skip values, dependency lock and all
+coverage settings remain frozen. Artifacts are `node_modules/.cache/tsp5/step2-{before,after}.*`,
+`step2-browser-r{1,2,3}.*`, `step2-discovery.json`, and the retained failed startup/probe receipts.
+The two shell files remain exactly those recorded by Step 1. **Neither target is met yet:**
+267.34 s saves 73.02 s from the original 340.36 s row, and remains above 220 s and 150 s.
+The ordered singleton Vite-project setup adds transform/collection work; Step 3 now measures
+source-worker scaling against this accepted scheduling boundary.

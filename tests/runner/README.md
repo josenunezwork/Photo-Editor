@@ -24,7 +24,9 @@ The accepted experiment threshold is at least 60 seconds of full serial command 
 
 ## Explicit two-source-worker mode
 
-`npm run test:parallel` runs two fresh source workers at a time, followed by one fresh process-boundary worker at a time. `npm run test:parallel -- --coverage` can collect the same reports, source coverage and floors as the canonical coverage command. The new command is additive; existing commands keep their behavior. This mode trades additional memory and some CPU for elapsed time.
+`npm run test:parallel` runs two fresh source workers at a time, followed by the `independent-browsers` project at the `qualifiedBrowserForks` count declared in `dependency-qualification.json`, then one fresh process-boundary worker at a time. Each module-browser server owns a unique worktree-local optimizer cache under `node_modules/.cache/module-browser`, removed after Vite closes. `npm run test:parallel -- --coverage` can collect the same reports, source coverage and floors as the canonical coverage command. The new command is additive; existing commands keep their behavior. This mode trades additional memory and some CPU for elapsed time.
+
+Vitest 3 uses root fork capacity and propagates the required CLI `--file-parallelism` into every project. A project-level `fileParallelism: false` therefore cannot protect an exclusive group. Each non-browser process-boundary file gets its own exact-path project and distinct later `groupOrder`, discovered from the same process patterns and exclusions on the admitted Node runtime. Only the browser group has several eligible forks; scripts, process/native boundaries and fixed-name BroadcastChannel mounts stay exclusive. No `singleFork` or `singleThread` reuse is enabled.
 
 The alternate configuration requires its explicit `--file-parallelism` option and refuses unsupported runtimes, dependency locks, launch options and worker overrides. It also refuses the three source-pin regeneration modes. Use the canonical serial command on an unqualified platform. Filters, output reporters and coverage options remain available; arbitrary concurrency overrides do not.
 

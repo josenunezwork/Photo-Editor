@@ -1,3 +1,4 @@
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
 
 import { createServer, type ViteDevServer } from 'vite';
@@ -18,9 +19,13 @@ const documentHtml = `<!doctype html>
  * here would change the inherited text and layout styles these cases actually prove.
  */
 export async function startModuleBrowserServer(): Promise<{ server: ViteDevServer; url: string }> {
+  const cacheRoot = resolve(process.cwd(), 'node_modules/.cache/module-browser');
+  await mkdir(cacheRoot, { recursive: true });
+  const cacheDir = await mkdtemp(resolve(cacheRoot, `${process.pid}-`));
   const server = await createServer({
     configFile: false,
     root: process.cwd(),
+    cacheDir,
     logLevel: 'silent',
     // Config-free servers must mirror the alias used by browser-native imports.
     resolve: { alias: { '@': resolve(process.cwd(), 'src') } },
@@ -35,7 +40,19 @@ export async function startModuleBrowserServer(): Promise<{ server: ViteDevServe
         });
       },
     }],
+  }).catch(async (error: unknown) => {
+    await rm(cacheDir, { recursive: true, force: true });
+    throw error;
   });
+  const close = server.close.bind(server);
+  server.close = async () => {
+    try {
+      await close();
+    } finally {
+      // Wait for Vite and its optimizer to stop before removing their private cache.
+      await rm(cacheDir, { recursive: true, force: true });
+    }
+  };
   try {
     await server.listen();
     const origin = server.resolvedUrls?.local[0];
