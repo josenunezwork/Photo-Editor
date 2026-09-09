@@ -326,11 +326,15 @@ test('opens Library snapshots, imports an archive, saves/restores a version, and
   // Establish one real snapshot through the shipped bridge and the product's
   // public “Add current document” Hub control. The source is a deterministic,
   // asymmetric PNG so the later decoded export is a pixel identity oracle.
-  await library.openImageDataUrl({
+  const admitted = await library.openImageDataUrl({
     dataUrl: `data:image/png;base64,${ASYMMETRIC_PNG_BASE64}`,
     mode: 'open',
     name: 'asymmetric-source.png',
   });
+  const admittedDocumentName = admitted.document?.name;
+  expect(admittedDocumentName).toBe('asymmetric-source');
+  if (!admittedDocumentName)
+    throw new Error('The admitted source image did not expose a document name.');
   if (!(await page.locator('#project-hub').isVisible())) {
     await library.runEditorCommand({ id: 'editor.window.project-hub' });
   }
@@ -399,7 +403,7 @@ test('opens Library snapshots, imports an archive, saves/restores a version, and
     )
     .toBe('snapshot');
   expect((await library.getStatus()).document).toMatchObject({
-    name: 'asymmetric-source.png',
+    name: admittedDocumentName,
   });
 
   // Return to the Hub and prove the exact source pixels can still be exported
@@ -526,7 +530,7 @@ test('opens Library snapshots, imports an archive, saves/restores a version, and
   await detail.locator(`[data-project-doc-open="${documentId}"]`).click();
   await expect(page.locator('#project-hub')).toBeHidden();
   expect((await library.getStatus()).document).toMatchObject({
-    name: 'asymmetric-source.png',
+    name: admittedDocumentName,
   });
   await library.runEditorCommand({ id: 'editor.window.project-hub' });
   await expect(page.locator('#project-hub')).toBeVisible();
