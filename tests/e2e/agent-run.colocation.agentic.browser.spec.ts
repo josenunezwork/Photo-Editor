@@ -279,10 +279,8 @@ test('built artifact opens a canonical stored run in Replay and scrubs its posit
   const storedRuns = history.getByRole('list', { name: 'Stored Agent Runs' });
   await expect(history.getByRole('button', { name: 'Refresh' })).toBeEnabled({ timeout: 15_000 });
   await seedCurrentSixHistory(page);
-  await expect.poll(async () => {
-    await history.getByRole('button', { name: 'Refresh' }).click();
-    return storedRuns.getByRole('button').count();
-  }, { timeout: 15_000, intervals: [250, 500, 1_000] }).toBeGreaterThan(0);
+  await history.getByRole('button', { name: 'Refresh' }).click();
+  await expect(storedRuns.getByRole('listitem')).toHaveCount(1, { timeout: 15_000 });
   await storedRuns.getByRole('button').first().click();
   await expect(history.getByRole('button', { name: 'Download Run Receipt' })).toBeVisible();
   const downloadPromise = page.waitForEvent('download');
