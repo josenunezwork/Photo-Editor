@@ -590,10 +590,33 @@ test('RF2 rotated editable text and vector layers retain a perspective quad and 
   await page.locator(`[data-layer-name="${vectorName!}"]`).click();
   const fillEnabled = page.getByRole('button', { name: 'Fill enabled', exact: true });
   await expect(fillEnabled).toBeVisible();
+  const vectorBeforeState = await page.evaluate(async () => {
+    const { useEditorStore } = await import('/src/state/editorStore.ts');
+    const state = useEditorStore.getState();
+    const layer = state.document?.layers.find((candidate) => candidate.vector);
+    if (!layer?.vector) throw new Error('RF2 reopened vector layer unavailable.');
+    const source = state.resourceBridge?.readLayerPixels?.(layer);
+    if (!source) throw new Error('RF2 reopened vector source unavailable.');
+    return { vector: layer.vector, quad: layer.quad ?? null, size: layer.size, sourceSize: layer.sourceSize, source: { width: source.width, height: source.height, data: Array.from(source.data) } };
+  });
   const vectorBeforeEdit = await fullCanvasArtifact(page, testInfo, 'rf2-vector-before-reedit');
   await fillEnabled.click();
   await settleRender(page);
   expect((await fullCanvasArtifact(page, testInfo, 'rf2-vector-after-reedit')).hash).not.toBe(vectorBeforeEdit.hash);
+  const vectorAfterState = await page.evaluate(async () => {
+    const { useEditorStore } = await import('/src/state/editorStore.ts');
+    const state = useEditorStore.getState();
+    const layer = state.document?.layers.find((candidate) => candidate.vector);
+    if (!layer?.vector) throw new Error('RF2 edited vector layer unavailable.');
+    const source = state.resourceBridge?.readLayerPixels?.(layer);
+    if (!source) throw new Error('RF2 edited vector source unavailable.');
+    return { vector: layer.vector, quad: layer.quad ?? null, size: layer.size, sourceSize: layer.sourceSize, source: { width: source.width, height: source.height, data: Array.from(source.data) } };
+  });
+  expect(vectorAfterState.vector).toEqual(vectorBeforeState.vector);
+  expect(vectorAfterState.quad).toEqual(vectorBeforeState.quad);
+  expect(vectorAfterState.size).toEqual(vectorBeforeState.size);
+  expect(vectorAfterState.sourceSize).toEqual(vectorBeforeState.sourceSize);
+  expect(vectorAfterState.source).not.toEqual(vectorBeforeState.source);
 
   const textName = await page.evaluate(async () => {
     const { useEditorStore } = await import('/src/state/editorStore.ts');
@@ -612,13 +635,20 @@ test('RF2 rotated editable text and vector layers retain a perspective quad and 
     if (!source) throw new Error('RF2 reopened text source unavailable.');
     return {
       content: layer.text.content,
+      quad: layer.quad ?? null,
+      size: layer.size,
       sourceSize: layer.sourceSize,
       source: { width: source.width, height: source.height, data: Array.from(source.data) },
     };
   });
   const textBeforeArtifact = await fullCanvasArtifact(page, testInfo, 'rf2-text-before-reedit');
   await textInput.focus();
-  await textInput.press('ControlOrMeta+End');
+  await textInput.press('ControlOrMeta+A');
+  await textInput.press('ArrowRight');
+  await expect.poll(async () => textInput.evaluate((input) => {
+    const textarea = input as HTMLTextAreaElement;
+    return { start: textarea.selectionStart, end: textarea.selectionEnd };
+  })).toEqual({ start: textBeforeEdit.content.length, end: textBeforeEdit.content.length });
   await page.keyboard.type('!');
   await expect(textInput).toHaveValue(textBeforeEdit.content + '!');
   await textInput.blur();
@@ -637,11 +667,15 @@ test('RF2 rotated editable text and vector layers retain a perspective quad and 
     if (!source) throw new Error('RF2 edited text source unavailable.');
     return {
       content: layer.text.content,
+      quad: layer.quad ?? null,
+      size: layer.size,
       sourceSize: layer.sourceSize,
       source: { width: source.width, height: source.height, data: Array.from(source.data) },
     };
   });
   expect(textAfterEdit.content).toBe(textBeforeEdit.content + '!');
+  expect(textAfterEdit.quad).toEqual(textBeforeEdit.quad);
+  expect(textAfterEdit.size).toEqual(textBeforeEdit.size);
   expect(textAfterEdit.sourceSize).toEqual(textBeforeEdit.sourceSize);
   expect(textAfterEdit.source).not.toEqual(textBeforeEdit.source);
   errors.assertClean();
