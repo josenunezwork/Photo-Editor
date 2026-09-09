@@ -240,6 +240,26 @@ describe('applyTextSplice', () => {
     const defaultJoined = applied(defaultOwner, 1, 2, '\u0301');
     expect(defaultJoined).toMatchObject({ content: 'a\u0301' });
     expect(defaultJoined).not.toHaveProperty('runs');
+
+    const rightOnly = textFixture({ content: 'a', runs: [{ start: 0, end: 1, style: { italic: true } }] });
+    expect(applyTextSplice(rightOnly, { start: 0, end: 0, insert: '\u0600' }))
+      .toMatchObject({ ok: true, text: { content: '\u0600a', runs: [{ start: 0, end: 2, style: { italic: true } }] } });
+  });
+
+  it('preserves source ownership through regional-indicator re-pairing beyond the splice seam', () => {
+    const text = textFixture({
+      content: '🇦🇧🇨🇩',
+      runs: [{ start: 4, end: 8, style: { italic: true } }],
+    });
+
+    expect(applyTextSplice(text, { start: 0, end: 0, insert: '🇽' }))
+      .toMatchObject({
+        ok: true,
+        text: {
+          content: '🇽🇦🇧🇨🇩',
+          runs: [{ start: 8, end: 10, style: { italic: true } }],
+        },
+      });
   });
 
   it('rebases paragraph entries through inserts, splits, joins, and later shifts', () => {

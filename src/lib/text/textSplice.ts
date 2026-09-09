@@ -197,45 +197,14 @@ function canonicalizeRuns(candidates: readonly TextRun[]): TextRun[] {
   return canonical;
 }
 
-function rebasedRuns(content: string, runs: readonly TextRun[], splice: TextSplice): TextRun[] {
-  const removedLength = splice.end - splice.start;
-  const offsetDelta = splice.insert.length - removedLength;
-  const candidates: TextRun[] = [];
-
-  for (const run of runs) {
-    const leftEnd = Math.min(run.end, splice.start);
-    if (run.start < leftEnd) {
-      candidates.push({ start: run.start, end: leftEnd, style: copyRunStyle(run.style) });
-    }
-
-    const rightStart = Math.max(run.start, splice.end);
-    if (rightStart < run.end) {
-      candidates.push({ start: rightStart + offsetDelta, end: run.end + offsetDelta, style: copyRunStyle(run.style) });
-    }
-  }
-
-  const style = insertionStyle(content, runs, splice);
-  if (style && splice.insert.length > 0) {
-    candidates.push({
-      start: splice.start,
-      end: splice.start + splice.insert.length,
-      style: copyRunStyle(style),
-    });
-  }
-
-  return canonicalizeRuns(candidates);
-}
-
-function outputGraphemesCrossingSeams(content: string, seams: readonly number[]): Array<{ readonly start: number; readonly end: number }> {
+function outputGraphemes(content: string): Array<{ readonly start: number; readonly end: number }> {
   const starts = graphemeStarts(content);
   const ranges: Array<{ readonly start: number; readonly end: number }> = [];
 
   for (let index = 0; index < starts.length; index += 1) {
     const start = starts[index]!;
     const end = starts[index + 1] ?? content.length;
-    if (seams.some((seam) => start < seam && seam < end)) {
-      ranges.push({ start, end });
-    }
+    ranges.push({ start, end });
   }
 
   return ranges;
@@ -281,28 +250,24 @@ function styleOwningOutputGrapheme(
   return fallback;
 }
 
-function assignOutputGraphemeStyle(
-  runs: readonly TextRun[],
-  range: { readonly start: number; readonly end: number },
-  style: TextRunStyle | undefined,
+function resolvedOutputRuns(
+  oldContent: string,
+  oldRuns: readonly TextRun[],
+  content: string,
+  splice: TextSplice,
 ): TextRun[] {
+  const fallbackStyle = insertionStyle(oldContent, oldRuns, splice);
   const candidates: TextRun[] = [];
 
-  for (const run of runs) {
-    if (run.end <= range.start || run.start >= range.end) {
-      candidates.push(run);
-      continue;
+  // Unicode resegmentation may propagate beyond either immediate splice seam
+  // (notably regional-indicator pairing). Resolve every output grapheme from
+  // source provenance, then merge adjacent equal owners, rather than trusting
+  // old run offsets to remain valid after the new segmentation.
+  for (const range of outputGraphemes(content)) {
+    const style = styleOwningOutputGrapheme(oldContent, oldRuns, range, splice, fallbackStyle);
+    if (style) {
+      candidates.push({ start: range.start, end: range.end, style: copyRunStyle(style) });
     }
-    if (run.start < range.start) {
-      candidates.push({ start: run.start, end: range.start, style: run.style });
-    }
-    if (range.end < run.end) {
-      candidates.push({ start: range.end, end: run.end, style: run.style });
-    }
-  }
-
-  if (style) {
-    candidates.push({ start: range.start, end: range.end, style: copyRunStyle(style) });
   }
 
   return canonicalizeRuns(candidates);
@@ -366,15 +331,7 @@ export function applyTextSplice(current: TextContent, splice: TextSplice): TextS
 
   const normalized = normalizeCurrent(current);
   const content = normalized.content.slice(0, splice.start) + splice.insert + normalized.content.slice(splice.end);
-  let runs = rebasedRuns(normalized.content, normalized.runs ?? [], splice);
-  const fallbackStyle = insertionStyle(normalized.content, normalized.runs ?? [], splice);
-  for (const outputRange of outputGraphemesCrossingSeams(content, [splice.start, splice.start + splice.insert.length])) {
-    runs = assignOutputGraphemeStyle(
-      runs,
-      outputRange,
-      styleOwningOutputGrapheme(normalized.content, normalized.runs ?? [], outputRange, splice, fallbackStyle),
-    );
-  }
+  const runs = resolvedOutputRuns(normalized.content, normalized.runs ?? [], content, splice);
   if (runs.length > MAX_TEXT_RUNS_PER_LAYER) {
     return { ok: false, reason: 'run-cap-exceeded' };
   }
