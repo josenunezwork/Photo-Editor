@@ -247,7 +247,7 @@ test('built artifact opens a fresh Agent Run and resolves the former Replay cons
   const consent = workspace.getByTestId('agent-run-interactive-s-consent');
   await expect(consent).toBeVisible({ timeout: 30_000 });
   await consent.check();
-  await workspace.locator('[data-agent-run-primary-action]').click();
+  await workspace.getByRole('button', { name: 'Ask Local Planner For A Proposal', exact: true }).click();
   const strength = page.locator('[data-agent-proposal-strength-rail="true"]');
   await expect(strength).toHaveCount(1);
   const slider = strength.getByRole('slider', { name: 'Proposal strength' });
