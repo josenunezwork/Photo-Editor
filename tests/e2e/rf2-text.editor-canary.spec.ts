@@ -57,8 +57,8 @@ type Rf2Window = Window & {
   __rf2TextInputEventsInstalled?: boolean;
 };
 
-async function seedStyledText(page: Page, content: string, paragraphs?: readonly TextParagraph[]): Promise<void> {
-  await page.evaluate(async ({ content, paragraphs }) => {
+async function seedStyledText(page: Page, content: string, paragraphs?: readonly TextParagraph[], withoutBackground = false): Promise<void> {
+  await page.evaluate(async ({ content, paragraphs, withoutBackground: removeBackground }) => {
     const module = await (0, eval)('import("/src/state/editorStore.ts")') as typeof import('@/state/editorStore');
     const store = module.useEditorStore.getState();
     store.newDocument(640, 320, 'transparent');
@@ -80,7 +80,15 @@ async function seedStyledText(page: Page, content: string, paragraphs?: readonly
         { end: 4, start: 2, style: { italic: true, color: '#55d6be' } },
       ],
     });
-  }, { content, paragraphs: paragraphs ?? null });
+    if (removeBackground) {
+      const background = module.useEditorStore.getState().document?.layers.find((candidate) => !candidate.text);
+      if (background) {
+        store.setActiveLayer(background.id);
+        store.deleteActiveLayer();
+        store.setActiveLayer(layer.id);
+      }
+    }
+  }, { content, paragraphs: paragraphs ?? null, withoutBackground });
   await settleRender(page);
 }
 
@@ -136,7 +144,9 @@ async function documentPointOnScreen(page: Page, x: number, y: number): Promise<
 }
 
 async function enterInlineText(page: Page): Promise<ReturnType<Page['locator']>> {
-  const origin = await documentPointOnScreen(page, 24, 28);
+  // The rendered glyphs begin below the text box's document y coordinate;
+  // click inside the visible glyph at the initial fit-to-window zoom.
+  const origin = await documentPointOnScreen(page, 30, 46);
   await page.mouse.dblclick(origin.x + 2, origin.y + 2);
   const editor = page.locator('[data-inline-text-editor="true"] textarea');
   await expect(editor).toBeVisible();
@@ -199,6 +209,7 @@ test('RF2 inspector buffered text uses native keyboard input and preserves parag
   await seedStyledText(page, 'Alpha\nBeta', [
     { index: 1, style: { align: 'right', spaceAfter: 9 } },
   ]);
+  await page.getByRole('tab', { name: /^Inspector panel/ }).click();
   const inspector = page.locator('[data-inspector-primary="text"] textarea[aria-label="Text layer content"]');
   await expect(inspector).toBeVisible();
   await installNativeInputTrace(page);
@@ -214,7 +225,7 @@ test('RF2 inspector buffered text uses native keyboard input and preserves parag
   expect(await inspector.inputValue()).toBe('Alpha\n\nBeta');
   await inspector.press('Backspace');
   expect(await inspector.inputValue()).toBe('Alpha\nBeta');
-  await inspector.press('End');
+  await inspector.press('ControlOrMeta+End');
   await page.keyboard.type('!');
   expect(await inspector.inputValue()).toBe('Alpha\nBeta!');
   const events = await nativeInputTrace(page);
@@ -248,10 +259,10 @@ test('RF2 saved styled text keeps runs and paragraphs, then visible editing rera
   await openFreshEditor(page);
   await seedStyledText(page, 'aaaa\nBeta', [
     { index: 1, style: { align: 'right', spaceAfter: 9 } },
-  ]);
+  ], true);
   const before = await textState(page);
   const downloadPromise = page.waitForEvent('download');
-  await page.keyboard.press('Control+s');
+  await page.getByRole('button', { name: 'Save Project', exact: true }).click();
   const download = await downloadPromise;
   const archivePath = testInfo.outputPath('rf2-styled-text.gimpshop');
   await download.saveAs(archivePath);
@@ -271,6 +282,7 @@ test('RF2 saved styled text keeps runs and paragraphs, then visible editing rera
   const reopenedPixels = await canvasArtifact(page, testInfo, 'rf2-styled-text-reopened');
 
   const inspector = page.locator('[data-inspector-primary="text"] textarea[aria-label="Text layer content"]');
+  await page.getByRole('tab', { name: /^Inspector panel/ }).click();
   await expect(inspector).toBeVisible();
   await inspector.focus();
   await inspector.press('ControlOrMeta+End');
