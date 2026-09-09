@@ -21,7 +21,6 @@ export interface TextSplice {
 export type TextSpliceFailureReason =
   | 'invalid-range'
   | 'non-grapheme-boundary'
-  | 'output-grapheme-join'
   | 'run-cap-exceeded'
   | 'paragraph-cap-exceeded';
 
@@ -182,6 +181,22 @@ function normalizeCurrent(text: TextContent): TextContent {
   };
 }
 
+function canonicalizeRuns(candidates: readonly TextRun[]): TextRun[] {
+  const sorted = [...candidates].sort((a, b) => a.start - b.start || a.end - b.end);
+  const canonical: TextRun[] = [];
+
+  for (const candidate of sorted) {
+    const previous = canonical[canonical.length - 1];
+    if (previous && previous.end === candidate.start && runStylesEqual(previous.style, candidate.style)) {
+      canonical[canonical.length - 1] = { start: previous.start, end: candidate.end, style: previous.style };
+    } else {
+      canonical.push(candidate);
+    }
+  }
+
+  return canonical;
+}
+
 function rebasedRuns(content: string, runs: readonly TextRun[], splice: TextSplice): TextRun[] {
   const removedLength = splice.end - splice.start;
   const offsetDelta = splice.insert.length - removedLength;
@@ -208,19 +223,89 @@ function rebasedRuns(content: string, runs: readonly TextRun[], splice: TextSpli
     });
   }
 
-  candidates.sort((a, b) => a.start - b.start || a.end - b.end);
+  return canonicalizeRuns(candidates);
+}
 
-  const canonical: TextRun[] = [];
-  for (const candidate of candidates) {
-    const previous = canonical[canonical.length - 1];
-    if (previous && previous.end === candidate.start && runStylesEqual(previous.style, candidate.style)) {
-      canonical[canonical.length - 1] = { start: previous.start, end: candidate.end, style: previous.style };
-    } else {
-      canonical.push(candidate);
+function outputGraphemesCrossingSeams(content: string, seams: readonly number[]): Array<{ readonly start: number; readonly end: number }> {
+  const starts = graphemeStarts(content);
+  const ranges: Array<{ readonly start: number; readonly end: number }> = [];
+
+  for (let index = 0; index < starts.length; index += 1) {
+    const start = starts[index]!;
+    const end = starts[index + 1] ?? content.length;
+    if (seams.some((seam) => start < seam && seam < end)) {
+      ranges.push({ start, end });
     }
   }
 
-  return canonical;
+  return ranges;
+}
+
+function oldOffsetForOutputOffset(offset: number, splice: TextSplice): number | undefined {
+  if (offset < splice.start) {
+    return offset;
+  }
+  if (offset >= splice.start + splice.insert.length) {
+    return offset - splice.insert.length + (splice.end - splice.start);
+  }
+  return undefined;
+}
+
+function graphemeStartAt(content: string, offset: number): number {
+  let start = 0;
+
+  for (const candidate of graphemeStarts(content)) {
+    if (candidate > offset) {
+      break;
+    }
+    start = candidate;
+  }
+
+  return start;
+}
+
+function styleOwningOutputGrapheme(
+  oldContent: string,
+  oldRuns: readonly TextRun[],
+  outputRange: { readonly start: number; readonly end: number },
+  splice: TextSplice,
+  fallback: TextRunStyle | undefined,
+): TextRunStyle | undefined {
+  for (let offset = outputRange.start; offset < outputRange.end; offset += 1) {
+    const oldOffset = oldOffsetForOutputOffset(offset, splice);
+    if (oldOffset !== undefined) {
+      return runAt(oldRuns, graphemeStartAt(oldContent, oldOffset));
+    }
+  }
+
+  return fallback;
+}
+
+function assignOutputGraphemeStyle(
+  runs: readonly TextRun[],
+  range: { readonly start: number; readonly end: number },
+  style: TextRunStyle | undefined,
+): TextRun[] {
+  const candidates: TextRun[] = [];
+
+  for (const run of runs) {
+    if (run.end <= range.start || run.start >= range.end) {
+      candidates.push(run);
+      continue;
+    }
+    if (run.start < range.start) {
+      candidates.push({ start: run.start, end: range.start, style: run.style });
+    }
+    if (range.end < run.end) {
+      candidates.push({ start: range.end, end: run.end, style: run.style });
+    }
+  }
+
+  if (style) {
+    candidates.push({ start: range.start, end: range.end, style: copyRunStyle(style) });
+  }
+
+  return canonicalizeRuns(candidates);
 }
 
 function rebasedParagraphs(content: string, paragraphs: readonly TextParagraph[], splice: TextSplice): TextParagraph[] {
@@ -281,15 +366,15 @@ export function applyTextSplice(current: TextContent, splice: TextSplice): TextS
 
   const normalized = normalizeCurrent(current);
   const content = normalized.content.slice(0, splice.start) + splice.insert + normalized.content.slice(splice.end);
-  // A splice may have valid old endpoints yet cause an inserted combining mark
-  // or ZWJ sequence to join a surviving neighbour. The sidecar model cannot
-  // represent competing styles inside that new cluster, so refuse instead of
-  // letting run normalization assign it to whichever candidate appears first.
-  if (!isGraphemeBoundary(content, splice.start) || !isGraphemeBoundary(content, splice.start + splice.insert.length)) {
-    return { ok: false, reason: 'output-grapheme-join' };
+  let runs = rebasedRuns(normalized.content, normalized.runs ?? [], splice);
+  const fallbackStyle = insertionStyle(normalized.content, normalized.runs ?? [], splice);
+  for (const outputRange of outputGraphemesCrossingSeams(content, [splice.start, splice.start + splice.insert.length])) {
+    runs = assignOutputGraphemeStyle(
+      runs,
+      outputRange,
+      styleOwningOutputGrapheme(normalized.content, normalized.runs ?? [], outputRange, splice, fallbackStyle),
+    );
   }
-
-  const runs = rebasedRuns(normalized.content, normalized.runs ?? [], splice);
   if (runs.length > MAX_TEXT_RUNS_PER_LAYER) {
     return { ok: false, reason: 'run-cap-exceeded' };
   }

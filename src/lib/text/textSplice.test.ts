@@ -202,7 +202,7 @@ describe('applyTextSplice', () => {
     expect(applyTextSplice(text, { start: 7, end: 7, insert: 'X' })).toEqual({ ok: false, reason: 'non-grapheme-boundary' });
   });
 
-  it('rejects output clusters that would join inserted text with differently styled survivors', () => {
+  it('assigns seam-crossing output graphemes to their leftmost surviving source style', () => {
     const combining = textFixture({
       content: 'ab',
       runs: [
@@ -211,7 +211,7 @@ describe('applyTextSplice', () => {
       ],
     });
     expect(applyTextSplice(combining, { start: 1, end: 2, insert: '\u0301' }))
-      .toEqual({ ok: false, reason: 'output-grapheme-join' });
+      .toMatchObject({ ok: true, text: { content: 'a\u0301', runs: [{ start: 0, end: 2, style: { bold: true } }] } });
 
     const zwj = textFixture({
       content: '👨👩',
@@ -220,8 +220,26 @@ describe('applyTextSplice', () => {
         { start: 2, end: 4, style: { italic: true } },
       ],
     });
-    expect(applyTextSplice(zwj, { start: 2, end: 4, insert: '\u200d👧' }))
-      .toEqual({ ok: false, reason: 'output-grapheme-join' });
+    expect(applyTextSplice(zwj, { start: 2, end: 2, insert: '\u200d' }))
+      .toMatchObject({ ok: true, text: { content: '👨‍👩', runs: [{ start: 0, end: 5, style: { bold: true } }] } });
+
+    const deletionJoin = textFixture({
+      content: '🇦x🇧',
+      runs: [
+        { start: 0, end: 2, style: { bold: true } },
+        { start: 3, end: 5, style: { italic: true } },
+      ],
+    });
+    expect(applyTextSplice(deletionJoin, { start: 2, end: 3, insert: '' }))
+      .toMatchObject({ ok: true, text: { content: '🇦🇧', runs: [{ start: 0, end: 4, style: { bold: true } }] } });
+
+    const defaultOwner = textFixture({
+      content: 'ab',
+      runs: [{ start: 1, end: 2, style: { italic: true } }],
+    });
+    const defaultJoined = applied(defaultOwner, 1, 2, '\u0301');
+    expect(defaultJoined).toMatchObject({ content: 'a\u0301' });
+    expect(defaultJoined).not.toHaveProperty('runs');
   });
 
   it('rebases paragraph entries through inserts, splits, joins, and later shifts', () => {
