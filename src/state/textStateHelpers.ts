@@ -108,11 +108,12 @@ export function tryNormalizeTextUpdate(
 ): TextUpdateResult {
   const maxX = Math.max(0, width - 1);
   const maxY = Math.max(0, height - 1);
+  const requestedContent = typeof partial.content === 'string' ? partial.content : null;
   const contentRequested = Object.prototype.hasOwnProperty.call(partial, 'content')
-    && typeof partial.content === 'string'
-    && partial.content !== current.content;
+    && requestedContent !== null
+    && requestedContent !== current.content;
   const rebased = contentRequested
-    ? applyTextSplice(current, deriveCanonicalTextSplice(current.content, partial.content))
+    ? applyTextSplice(current, deriveCanonicalTextSplice(current.content, requestedContent))
     : { ok: true as const, text: current };
 
   if (!rebased.ok) {
@@ -146,10 +147,8 @@ export function tryNormalizeTextUpdate(
   const base = omitTextTypographyKeys(currentText);
   const patch = omitTextTypographyKeys(partial);
   delete base.runs;
-  delete base.paragraphs;
   delete patch.content;
   delete patch.runs;
-  delete patch.paragraphs;
 
   return {
     ok: true,
