@@ -8,7 +8,7 @@ import type { Point, Size } from '@/model/types';
 import { layerQuadFromCorners } from '@/lib/layer/layerQuad';
 import { layerDocumentCorners, layerRotationCenter } from '@/lib/layer/layerTransform';
 import { cropGuides, flipGuides, rotateGuides90, scaleGuides, shiftGuidesForCanvas } from '@/lib/shell/guides';
-import { planSelectionGeometry, type SelectionGeometryOperation, type SelectionGeometryPlan } from '@/lib/selection/selectionGeometry';
+import { materializeSelectionGeometry, planSelectionGeometry, type SelectionGeometryOperation, type SelectionGeometryPlan } from '@/lib/selection/selectionGeometry';
 
 export type DocumentGeometryOperation =
   | { readonly kind: 'resize-canvas'; readonly width: number; readonly height: number; readonly anchor: CanvasAnchor }
@@ -292,8 +292,7 @@ export function planDocumentGeometry(before: Document, operation: DocumentGeomet
 export function materializeDocumentGeometryPlan(
   plan: DocumentGeometryPlan,
   current: Document,
-  selection: Document['selection'],
 ): Document | null {
   if (current !== plan.expectedDocument || current.id !== plan.expectedDocumentId || current.revision !== plan.expectedRevision) return null;
-  return { ...plan.after, selection };
+  return { ...plan.after, selection: plan.selectionPlan ? materializeSelectionGeometry(plan.selectionPlan) : current.selection };
 }

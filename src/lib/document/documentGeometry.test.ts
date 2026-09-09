@@ -152,12 +152,11 @@ describe('document geometry planning', () => {
     if (result.kind !== 'planned') throw new Error('Expected a geometry plan.');
     expect(result.selectionPlan?.outputBytes).toBe(80 * 40 * Float32Array.BYTES_PER_ELEMENT);
     if (!result.selectionPlan) throw new Error('Expected selection plan.');
-    const transformedSelection = materializeSelectionGeometry(result.selectionPlan);
-    expect(transformedSelection.data[0]).toBe(1);
-    const materialized = materializeDocumentGeometryPlan(result, before, transformedSelection);
+    const materialized = materializeDocumentGeometryPlan(result, before);
     expect(materialized).toMatchObject({ width: 80, height: 40, revision: before.revision });
-    expect(materializeDocumentGeometryPlan(result, { ...before }, transformedSelection)).toBeNull();
-    expect(materializeDocumentGeometryPlan(result, { ...before, revision: before.revision + 1 }, transformedSelection)).toBeNull();
+    expect(materialized?.selection?.data[0]).toBe(1);
+    expect(materializeDocumentGeometryPlan(result, { ...before })).toBeNull();
+    expect(materializeDocumentGeometryPlan(result, { ...before, revision: before.revision + 1 })).toBeNull();
   });
 
   it('crops selection data by the source crop origin and drops only cropped annotations', () => {
