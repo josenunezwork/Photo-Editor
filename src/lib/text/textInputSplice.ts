@@ -128,18 +128,3 @@ export function deriveTextInputSplice(before: TextInputBeforeInput, afterValue: 
   if (!splice) return { ok: false, reason: 'unrepresentable-input', restoreValue: before.value };
   return { ok: true, mutation: { afterValue, inputType: before.inputType, isComposing: before.isComposing, selectionAfter, splice } };
 }
-
-/** One anchored splice that converts a composition checkpoint into its final DOM text. */
-export function compactTextInputSplice(checkpoint: string, afterValue: string): TextSplice | null {
-  if (checkpoint === afterValue) return null;
-  let start = 0;
-  const sharedEnd = Math.min(checkpoint.length, afterValue.length);
-  while (start < sharedEnd && checkpoint.charCodeAt(start) === afterValue.charCodeAt(start)) start += 1;
-  let checkpointEnd = checkpoint.length;
-  let afterEnd = afterValue.length;
-  while (checkpointEnd > start && afterEnd > start && checkpoint.charCodeAt(checkpointEnd - 1) === afterValue.charCodeAt(afterEnd - 1)) {
-    checkpointEnd -= 1;
-    afterEnd -= 1;
-  }
-  return { start, end: checkpointEnd, insert: afterValue.slice(start, afterEnd) };
-}

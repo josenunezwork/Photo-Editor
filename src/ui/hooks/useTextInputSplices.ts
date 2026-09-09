@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, type ChangeEvent, type CompositionEvent, type FormEvent } from 'react';
+import { useCallback, useRef } from 'react';
 
 import {
   deriveTextInputSplice,
@@ -22,6 +22,7 @@ export interface TextInputRejected {
 interface Options {
   readonly onCompositionChange?: (change: TextInputCompositionChange) => void;
   readonly onMutation: (mutation: TextInputMutation) => void;
+  readonly onHistoryIntent?: (intent: 'undo' | 'redo') => void;
   readonly onRejected?: (rejection: TextInputRejected) => void;
   readonly value: string;
 }
@@ -52,51 +53,61 @@ function targetRangeFor(event: InputEvent): Pick<TextInputSelection, 'start' | '
  * after the native textarea changes. Rejection immediately restores the DOM;
  * the controlled value remains the source of truth.
  */
-export function useTextInputSplices({ onCompositionChange, onMutation, onRejected, value }: Options) {
+export function useTextInputSplices({ onCompositionChange, onHistoryIntent, onMutation, onRejected, value }: Options) {
   const beforeRef = useRef<TextInputBeforeInput | null>(null);
-  const valueRef = useRef(value);
+  const nodeRef = useRef<HTMLTextAreaElement | null>(null);
   const endSequenceRef = useRef(0);
   const isComposingRef = useRef(false);
   const compositionValueRef = useRef<string | null>(null);
-
-  useEffect(() => {
-    valueRef.current = value;
-  }, [value]);
+  const latestRef = useRef({ onCompositionChange, onHistoryIntent, onMutation, onRejected, value });
+  latestRef.current = { onCompositionChange, onHistoryIntent, onMutation, onRejected, value };
 
   const reject = useCallback((node: HTMLTextAreaElement, rejection: TextInputRejected) => {
     node.value = rejection.restoreValue;
     node.setSelectionRange(Math.min(node.selectionStart ?? 0, rejection.restoreValue.length), Math.min(node.selectionEnd ?? 0, rejection.restoreValue.length), node.selectionDirection ?? 'none');
-    onRejected?.(rejection);
-  }, [onRejected]);
+    latestRef.current.onRejected?.(rejection);
+  }, []);
 
   const publishCompositionEnd = useCallback((node: HTMLTextAreaElement) => {
     if (compositionValueRef.current === null) return;
     compositionValueRef.current = null;
-    onCompositionChange?.({ phase: 'end', selection: selectionFor(node), value: node.value });
-  }, [onCompositionChange]);
-
-  const onBeforeInput = useCallback((event: FormEvent<HTMLTextAreaElement>) => {
-    const native = event.nativeEvent as InputEvent;
-    const node = event.currentTarget;
-    beforeRef.current = {
-      inputType: native.inputType,
-      isComposing: native.isComposing || isComposingRef.current,
-      selection: selectionFor(node),
-      ...(targetRangeFor(native) ? { targetRange: targetRangeFor(native) } : {}),
-      value: node.value,
-    };
+    latestRef.current.onCompositionChange?.({ phase: 'end', selection: selectionFor(node), value: node.value });
   }, []);
 
-  const onChange = useCallback((event: ChangeEvent<HTMLTextAreaElement>) => {
+  const captureBeforeInput = useCallback((event: InputEvent) => {
     const node = event.currentTarget;
+    if (!(node instanceof HTMLTextAreaElement)) return;
+    if (event.inputType === 'historyUndo' || event.inputType === 'historyRedo') {
+      if (event.cancelable) event.preventDefault();
+      latestRef.current.onHistoryIntent?.(event.inputType === 'historyUndo' ? 'undo' : 'redo');
+      return;
+    }
+    if (event.inputType.startsWith('format')) {
+      if (event.cancelable) event.preventDefault();
+      reject(node, { reason: 'unsupported-input-type', restoreValue: latestRef.current.value });
+      return;
+    }
+    const targetRange = targetRangeFor(event);
+    beforeRef.current = {
+      inputType: event.inputType,
+      isComposing: event.isComposing || isComposingRef.current,
+      selection: selectionFor(node),
+      ...(targetRange ? { targetRange } : {}),
+      value: node.value,
+    };
+  }, [reject]);
+
+  const handleNativeInput = useCallback((event: Event) => {
+    const node = event.currentTarget;
+    if (!(node instanceof HTMLTextAreaElement)) return;
     const before = beforeRef.current;
     beforeRef.current = null;
     if (!before) {
-      reject(node, { reason: 'unrepresentable-input', restoreValue: valueRef.current });
+      reject(node, { reason: 'unrepresentable-input', restoreValue: latestRef.current.value });
       return;
     }
-    if (before.value !== valueRef.current) {
-      reject(node, { reason: 'unrepresentable-input', restoreValue: valueRef.current });
+    if (before.value !== latestRef.current.value) {
+      reject(node, { reason: 'unrepresentable-input', restoreValue: latestRef.current.value });
       return;
     }
     const derived = deriveTextInputSplice(before, node.value, selectionFor(node));
@@ -104,24 +115,25 @@ export function useTextInputSplices({ onCompositionChange, onMutation, onRejecte
       reject(node, derived);
       return;
     }
-    valueRef.current = derived.mutation.afterValue;
-    onMutation(derived.mutation);
+    latestRef.current.onMutation(derived.mutation);
     if (!derived.mutation.isComposing && compositionValueRef.current !== null) {
       endSequenceRef.current += 1;
       publishCompositionEnd(node);
     }
-  }, [onMutation, publishCompositionEnd, reject]);
+  }, [publishCompositionEnd, reject]);
 
-  const onCompositionStart = useCallback((event: CompositionEvent<HTMLTextAreaElement>) => {
+  const handleCompositionStart = useCallback((event: CompositionEvent) => {
     const node = event.currentTarget;
+    if (!(node instanceof HTMLTextAreaElement)) return;
     endSequenceRef.current += 1;
     isComposingRef.current = true;
     compositionValueRef.current = node.value;
-    onCompositionChange?.({ phase: 'start', selection: selectionFor(node), value: node.value });
-  }, [onCompositionChange]);
+    latestRef.current.onCompositionChange?.({ phase: 'start', selection: selectionFor(node), value: node.value });
+  }, []);
 
-  const onCompositionEnd = useCallback((event: CompositionEvent<HTMLTextAreaElement>) => {
+  const handleCompositionEnd = useCallback((event: CompositionEvent) => {
     const node = event.currentTarget;
+    if (!(node instanceof HTMLTextAreaElement)) return;
     isComposingRef.current = false;
     const sequence = endSequenceRef.current + 1;
     endSequenceRef.current = sequence;
@@ -132,8 +144,9 @@ export function useTextInputSplices({ onCompositionChange, onMutation, onRejecte
     });
   }, [publishCompositionEnd]);
 
-  const onBlur = useCallback((event: FormEvent<HTMLTextAreaElement>) => {
+  const handleBlur = useCallback((event: FocusEvent) => {
     const node = event.currentTarget;
+    if (!(node instanceof HTMLTextAreaElement)) return;
     if (compositionValueRef.current === null) return;
     isComposingRef.current = false;
     const sequence = endSequenceRef.current + 1;
@@ -143,5 +156,25 @@ export function useTextInputSplices({ onCompositionChange, onMutation, onRejecte
     });
   }, [publishCompositionEnd]);
 
-  return { onBeforeInput, onBlur, onChange, onCompositionEnd, onCompositionStart };
+  const ref = useCallback((node: HTMLTextAreaElement | null) => {
+    const current = nodeRef.current;
+    if (current === node) return;
+    if (current) {
+      current.removeEventListener('beforeinput', captureBeforeInput);
+      current.removeEventListener('input', handleNativeInput);
+      current.removeEventListener('compositionstart', handleCompositionStart);
+      current.removeEventListener('compositionend', handleCompositionEnd);
+      current.removeEventListener('blur', handleBlur);
+    }
+    nodeRef.current = node;
+    if (node) {
+      node.addEventListener('beforeinput', captureBeforeInput);
+      node.addEventListener('input', handleNativeInput);
+      node.addEventListener('compositionstart', handleCompositionStart);
+      node.addEventListener('compositionend', handleCompositionEnd);
+      node.addEventListener('blur', handleBlur);
+    }
+  }, [captureBeforeInput, handleBlur, handleCompositionEnd, handleCompositionStart, handleNativeInput]);
+
+  return { ref };
 }

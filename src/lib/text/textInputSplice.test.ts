@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { compactTextInputSplice, deriveTextInputSplice, type TextInputBeforeInput, type TextInputSelection } from './textInputSplice';
-
-const forward: TextInputSelection = { start: 0, end: 0, direction: 'forward' };
+import { deriveTextInputSplice, type TextInputBeforeInput, type TextInputSelection } from './textInputSplice';
 
 function before(value: string, inputType: string, start: number, end = start): TextInputBeforeInput {
   return { inputType, isComposing: false, selection: { start, end, direction: start === end ? 'none' : 'forward' }, value };
@@ -27,6 +25,17 @@ describe('deriveTextInputSplice', () => {
     expect(deriveTextInputSplice(before('one two', 'deleteWordBackward', 7), 'one ', selection(4))).toMatchObject({ ok: true, mutation: { splice: { start: 4, end: 7, insert: '' } } });
   });
 
+  it('keeps an IME replacement of an earlier repeated character at its captured selection', () => {
+    const snapshot = { ...before('aaaa', 'insertCompositionText', 1, 2), isComposing: true };
+    expect(deriveTextInputSplice(snapshot, 'a日本aa', selection(3))).toMatchObject({ ok: true, mutation: { isComposing: true, splice: { start: 1, end: 2, insert: '日本' } } });
+  });
+
+  it('derives whole grapheme deletes without snapping a combining sequence or ZWJ family', () => {
+    expect(deriveTextInputSplice(before('e\u0301', 'deleteContentBackward', 2), '', selection(0))).toMatchObject({ ok: true, mutation: { splice: { start: 0, end: 2, insert: '' } } });
+    const family = '👨‍👩‍👧‍👦';
+    expect(deriveTextInputSplice(before(family, 'deleteContentBackward', family.length), '', selection(0))).toMatchObject({ ok: true, mutation: { splice: { start: 0, end: family.length, insert: '' } } });
+  });
+
   it('supports exact paste and paragraph input without trusting event data', () => {
     expect(deriveTextInputSplice(before('ab', 'insertFromPaste', 1), 'aX\nYb', selection(4))).toMatchObject({ ok: true, mutation: { splice: { start: 1, end: 1, insert: 'X\nY' } } });
     expect(deriveTextInputSplice(before('ab', 'insertParagraph', 1), 'a\nb', selection(2))).toMatchObject({ ok: true, mutation: { splice: { start: 1, end: 1, insert: '\n' } } });
@@ -39,16 +48,5 @@ describe('deriveTextInputSplice', () => {
 
   it('refuses a mutation whose retained suffix disproves the captured range', () => {
     expect(deriveTextInputSplice(before('abc', 'insertText', 1), 'aXcZ', selection(2))).toEqual({ ok: false, reason: 'unrepresentable-input', restoreValue: 'abc' });
-  });
-});
-
-describe('compactTextInputSplice', () => {
-  it('compacts a composition draft into one checkpoint-anchored splice', () => {
-    expect(compactTextInputSplice('before after', 'before 日本語 after')).toEqual({ start: 7, end: 7, insert: '日本語 ' });
-  });
-
-  it('does not invent a no-op splice', () => {
-    expect(compactTextInputSplice('same', 'same')).toBeNull();
-    expect(forward).toEqual({ start: 0, end: 0, direction: 'forward' });
   });
 });

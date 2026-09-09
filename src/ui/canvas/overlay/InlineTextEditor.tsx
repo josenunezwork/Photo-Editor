@@ -20,6 +20,9 @@ interface Props {
   readonly onCompositionLifecycle?: (change: TextInputCompositionChange) => void;
   readonly onInputMutation?: (mutation: TextInputMutation) => void;
   readonly onInputRejected?: (rejection: TextInputRejected) => void;
+  readonly onHistoryIntent?: (intent: 'undo' | 'redo') => void;
+  /** Maps an outer projected-editor pointer to this editor's source-space box. */
+  readonly pointerToSource?: (localViewportPoint: { readonly x: number; readonly y: number }) => { readonly x: number; readonly y: number } | null;
 }
 
 function canvasLayout(text: TextContent): TextEditingLayout {
@@ -56,6 +59,7 @@ function lineOffsetX(layout: TextEditingLayout, line: TextEditingLayout['editing
 }
 
 type Affinity = 'upstream' | 'downstream';
+const keepReactControlled = () => undefined;
 function positionForOffset(layout: TextEditingLayout, text: TextContent, offset: number, affinity: Affinity): { line: number; x: number; top: number; height: number } {
   const lineIndex = layout.editingLines.findIndex((line, index) => (affinity === 'downstream' && line.start === offset) || (affinity === 'upstream' && line.end === offset) || (line.start < offset && offset < line.end) || index === layout.editingLines.length - 1);
   const line = layout.editingLines[Math.max(0, lineIndex)]!;
@@ -67,7 +71,7 @@ function positionForOffset(layout: TextEditingLayout, text: TextContent, offset:
   return { line: Math.max(0, lineIndex), x: lineOffsetX(layout, line, text) + chosen.x, top: line.top, height: line.height };
 }
 
-export function InlineTextEditor({ ariaLabel, text, value, zoom, fallbackHeight, inputRef, onChange, onCancel, onCommit, onCompositionChange, onCompositionLifecycle, onInputMutation, onInputRejected }: Props) {
+export function InlineTextEditor({ ariaLabel, text, value, zoom, fallbackHeight, inputRef, onChange, onCancel, onCommit, onCompositionChange, onCompositionLifecycle, onHistoryIntent, onInputMutation, onInputRejected, pointerToSource }: Props) {
   const liveText = useMemo(() => ({ ...text, content: value }), [text, value]);
   const layout = useMemo(() => canvasLayout(liveText), [liveText]);
   const [selection, setSelection] = useState({ anchor: value.length, focus: value.length, anchorAffinity: 'downstream' as Affinity, focusAffinity: 'downstream' as Affinity, preferredX: 0 });
@@ -82,6 +86,7 @@ export function InlineTextEditor({ ariaLabel, text, value, zoom, fallbackHeight,
       if (onInputMutation) onInputMutation(mutation);
       else onChange(mutation.afterValue);
     },
+    ...(onHistoryIntent ? { onHistoryIntent } : {}),
     ...(onInputRejected ? { onRejected: onInputRejected } : {}),
     value,
   });
@@ -112,8 +117,10 @@ export function InlineTextEditor({ ariaLabel, text, value, zoom, fallbackHeight,
   const setCursorAt = (event: PointerEvent<HTMLDivElement>) => {
     event.preventDefault();
     const rect = event.currentTarget.getBoundingClientRect();
-    const y = (event.clientY - rect.top) / zoom;
-    const x = (event.clientX - rect.left) / zoom;
+    const localViewportPoint = { x: event.clientX - rect.left, y: event.clientY - rect.top };
+    const sourcePoint = pointerToSource ? pointerToSource(localViewportPoint) : { x: localViewportPoint.x / zoom, y: localViewportPoint.y / zoom };
+    if (!sourcePoint) return;
+    const { x, y } = sourcePoint;
     // Hit-test against the measured line boxes rather than dividing by a
     // constant: with paragraph spacing the stack no longer advances by one.
     const hit = visibleLines.findIndex((candidate) => y < candidate.top + candidate.height);
@@ -184,7 +191,7 @@ export function InlineTextEditor({ ariaLabel, text, value, zoom, fallbackHeight,
       {selectionRects.map((rect, index) => <span className="absolute bg-accent-veil" key={'selection-' + index.toString()} style={{ left: rect.left, top: rect.top, width: rect.width, height: rect.height }} />)}
       {selection.anchor === selection.focus ? <span className="absolute w-px bg-primary" data-inline-text-caret="true" style={{ left: caret.x, top: caret.top, height: caret.height }} /> : null}
     </div>
-    <textarea aria-label={ariaLabel} className="focus-ring absolute inset-0 block h-full w-full resize-none opacity-0" data-inline-text-input="true" onBeforeInput={inputSplices.onBeforeInput} onBlur={inputSplices.onBlur} onChange={inputSplices.onChange} onCompositionEnd={(event) => { inputSplices.onCompositionEnd(event); readSelection(); }} onCompositionStart={inputSplices.onCompositionStart} onKeyDown={onKeyDown} onSelect={readSelection} ref={(node) => { (inputRef as { current: HTMLTextAreaElement | null }).current = node; }} spellCheck value={value} style={{ caretColor: 'transparent', color: 'transparent', pointerEvents: 'none' }} />
+    <textarea aria-label={ariaLabel} className="focus-ring absolute inset-0 block h-full w-full resize-none opacity-0" data-inline-text-input="true" onChange={keepReactControlled} onKeyDown={onKeyDown} onSelect={readSelection} ref={(node) => { inputSplices.ref(node); (inputRef as { current: HTMLTextAreaElement | null }).current = node; }} spellCheck value={value} style={{ caretColor: 'transparent', color: 'transparent', pointerEvents: 'none' }} />
     </div>
   </div>;
 }
