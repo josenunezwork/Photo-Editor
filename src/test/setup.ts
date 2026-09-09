@@ -1,4 +1,11 @@
 import { beforeEach } from 'vitest';
+import { setResourceScope } from '@/lib/platform/resourceScope';
+
+// Vitest's common fork/thread bootstrap populates this before setup. The PID
+// separates processes, and the worker id separates fresh threads within one.
+if (process.env.VITEST_WORKER_ID !== undefined) {
+  setResourceScope(`vitest:${process.pid}:${process.env.VITEST_WORKER_ID}`);
+}
 
 // Testing-library's default 1 s `waitFor`/`findBy*` deadline is generous on an
 // idle machine but not under the full suite, where ~10 fork workers contend for

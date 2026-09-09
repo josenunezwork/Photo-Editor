@@ -57,6 +57,7 @@ import {
 } from './agentTasteLedger';
 import type { AgentOperationClassV1 } from './agentOperationAllowlist';
 import type { AutomationLockManager } from '@/lib/automation/recipe/executionGate';
+import { PROCESS_RESOURCE_NAMES, scopedResourceName } from '@/lib/platform/resourceScope';
 
 /** `gimpshop:camelCase`, matching `agentOperationPolicyStore.ts` / `agentAssignmentStore.ts`. */
 export const AGENT_TASTE_LEDGER_STORAGE_KEY = 'gimpshop:agentTasteLedger';
@@ -572,7 +573,7 @@ export function inspectAgentTasteLedgerV2(
 // ---------------------------------------------------------------------------
 
 /** One name for the one key, so every writer on this device queues together. */
-export const AGENT_TASTE_LEDGER_LOCK_NAME_V1 = 'gimpshop-agent-taste-ledger';
+export const AGENT_TASTE_LEDGER_LOCK_NAME_V1 = PROCESS_RESOURCE_NAMES.agentTasteLedger;
 
 /** How long a writer waits for its turn before refusing rather than hanging. */
 export const AGENT_TASTE_LEDGER_LOCK_TIMEOUT_MS_V1 = 2_000;
@@ -642,7 +643,8 @@ export async function recordAgentTasteVerdictSerializedV2(
 
   try {
     return await lockManager.request(
-      AGENT_TASTE_LEDGER_LOCK_NAME_V1,
+      // An injected manager owns its resource boundary and retains the base contract.
+      options.lockManager === undefined ? scopedResourceName(AGENT_TASTE_LEDGER_LOCK_NAME_V1) : AGENT_TASTE_LEDGER_LOCK_NAME_V1,
       signal === undefined ? { mode: 'exclusive' } : { mode: 'exclusive', signal },
       // The read happens HERE, inside the lock. Reading outside it and merging
       // inside would reintroduce exactly the lost update this exists to stop.

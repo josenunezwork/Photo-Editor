@@ -4,6 +4,76 @@ Status: ⬜ handed to Codex (`gpt-6-astra`) on 2026-09-09. Baseline: `main` at `
 (TSP5 landed). Implementer: Codex, one lane in worktree `~/.gimpshop-worktrees/ns1`.
 Claude plans and verifies.
 
+> **DEVIATION (implementation, 2026-09-09): Baseline.** The assigned worktree is clean
+> `codex/ns1` at `ab460edf6a85317a1125596872773c433d928a6a`, not the header's `2148011e`.
+> `ab460edf` adds the NS1/PAR1 specs on top of that TSP5 closeout; this is the implementation base.
+
+> **DEVIATION (implementation, 2026-09-09): Routing cardinality.** The actual arrays in
+> `tests/runner/isolated-projects.ts:38-59` and `qualify.mjs:140-160` contain 18 paths, not 19.
+> TSP5's census (`.codex/tsp5-source-worker-scaling-and-browser-hardware.md:712-825`) is
+> 19 unique users = four channel users + sixteen lock users - one overlap. Sixteen explicit
+> entries were added by `2ac596ec`; the two panel mounts predate that change, and the nineteenth
+> user (`provider/creativePartnerBrowserTurn.test.ts`) already has a provider-prefix process
+> boundary. Constraint 7 takes precedence over the goal/acceptance shorthand: remove exactly
+> sixteen entries, keep the two mounts and provider prefix. Sixteen users return to source
+> concurrency; three retain their existing process routing. The specified repeated filter covers
+> fourteen of those sixteen moved users, omitting `creativeReferenceHost.test.ts` and
+> `creativeSeriesCanaryCapture.test.ts`; full-corpus execution remains the orchestrator's gate.
+
+> **DEVIATION (implementation, 2026-09-09): Module resets and instance scope.** A module-local
+> variable would lose the setup namespace when `libraryMaintenance.test.ts:27`,
+> `libraryDb.test.ts:699`, and other Library tests call `vi.resetModules()`. The seam instead
+> stores explicit configuration on a symbol-keyed, realm-local `globalThis` property, surviving
+> module resets without sharing the value between worker globals. Names still resolve at lock
+> request/channel open. Configuration is a bootstrap contract, not live channel rebinding or
+> independent simultaneous stores in the same module realm: existing listeners/FIFO state and
+> opened channels retain their lifecycle. Supporting multiple concurrent same-realm stores would
+> require instance-owned storage and channel lifecycles beyond this lane.
+
+> **DEVIATION (implementation, 2026-09-09): Storage identity remains explicit.**
+> `libraryDb.ts:165` exposes `databaseName` in an envelope; it does not select an instance's
+> database. Automatically using it would change existing wire names and would not describe the
+> jobs database or the localStorage taste ledger. Production therefore keeps the empty scope;
+> a future isolated storage owner must explicitly configure a shared scope before acquisition.
+
+> **DEVIATION (implementation, 2026-09-09): Five ambient names, three optimization names.**
+> The guards/injection in `executionGate.ts:98,151` and
+> `agentTasteLedgerStore.ts:575,639-645` explain why their unit tests do not need TSP5 routing;
+> they do not make their ambient default names caller-owned. Constraint 6 explicitly requires
+> these product-owned names to join the seam, so ownership expands minimally to those two
+> production modules. Only ambient defaults are scoped at acquisition; explicit lock names and
+> injected managers keep their existing naming contracts (including the taste test's exact
+> base-name assertion). Their fail-closed behavior is unchanged: unlike the original three,
+> these are correctness gates, not optional optimizations. No existing test file changes.
+
+## Verified resource inventory (implementation, 2026-09-09)
+
+| Resource | Owner | In/out and reason |
+|---|---|---|
+| `gimpshop-library-tile-integrity-v1` Web Lock | `src/lib/library/tileIntegrity.ts`, `withTileIntegrityLock` | In; ambient name at request time. FIFO and transaction/fence authority retained. |
+| `gimpshop-creative-context-v1` BroadcastChannel | `src/lib/library/creativeContinuityDb.ts`, `subscribeProjectContextChangedV1` | In; first-subscriber open. Local listeners, validation, messages, and final-unsubscribe close retained. |
+| `gimpshop-automation-jobs-v1` BroadcastChannel | `src/automationRuntime/AutomationJobCoordinatorProvider.tsx`, mount effect | In; open-time name. IDs-only message and unconditional 8,000 ms poll retained. |
+| `gimpshop-automation-execution` Web Lock | `src/lib/automation/recipe/executionGate.ts`, `runWithWebLock` | In for ambient default; explicit names/managers remain injected contracts. Browser/security checks, cancellation and fail-closed behavior retained. |
+| `gimpshop-agent-taste-ledger` Web Lock | `src/lib/automation/agent/operation/agentTasteLedgerStore.ts`, `recordAgentTasteVerdictSerializedV2` | In for ambient default; injected managers retain exact base. Timeout, serialized read/write and coded refusal retained. |
+| Supabase Auth channel/lock | dependency-owned `@supabase/auth-js`, `GoTrueClient` | Out; dependency owns its auth storage/coordination identity; hosted unit callers mock the client. No dependency change. |
+| `gimpshop-library` IndexedDB | `src/lib/library/libraryDb.ts`, library envelope | Out; persistence identity. Tests install independent IDBFactory instances. |
+| `gimpshop-library-tiles` IndexedDB | `src/lib/library/projectDocuments.ts`, snapshot tile store | Out; persistence identity. Tile store accepts an injected factory. |
+| `gimpshop-tile-checkpoints` IndexedDB | `src/lib/platform/tileStore.ts`, `TileStore` | Out; injected factory/database-name support, independent factory maps. |
+| `gimpshop-recovery` IndexedDB | `src/lib/platform/sessionRecovery.ts`, recovery envelope | Out; persistence identity, independent test factory. |
+| `gimpshop-generated-references` IndexedDB | `src/lib/referenceImages/database.ts` | Out; factory/database-name options and ephemeral fallback. |
+| `gimpshop-spatial-masks` IndexedDB | `src/lib/automation/spatial/spatialMaskStore.ts` | Out; factory/database-name options and ephemeral fallback. |
+| `gimpshop-automation-jobs` IndexedDB | `src/lib/automation/project/jobs/database.ts` | Out; factory/database-name options and ephemeral fallback. |
+| `gimpshop-automation-memory` IndexedDB | `src/lib/automation/project/memory/database.ts` | Out; factory/database-name options and ephemeral fallback. |
+| `gimpshop-agent-project-fanout` IndexedDB | `src/lib/automation/agent/project/agentProjectFanOutStore.ts` | Out; factory/database-name options and ephemeral fallback. |
+| `gimpshop-agent-run-history` IndexedDB | `src/lib/automation/agent/run/agentRunHistoryStore.ts` | Out; factory/database-name options and ephemeral fallback. |
+| `gimpshop-creative-studio` IndexedDB | `src/lib/automation/studio/storage/creativeStudioDatabase.ts` | Out; factory/database-name options and ephemeral fallback. |
+
+The seam's symbol-keyed global value, JavaScript listener sets/FIFO queues, fake localStorage,
+jsdom sessionStorage and DOM events are realm-local; they are not native name-indexed cross-worker
+services. Service-worker/Cache Storage operations keep their persistence identities and are not
+unit-invoked resource users. Module-browser servers retain private caches and port 0; no additional
+product SharedWorker, fixed server port or shared temporary file was found in this coordination census.
+
 ## Read first
 
 `AGENTS.md` (§ Guardrails, § Session hygiene, § Test file naming), `PLAN.md`,
@@ -139,3 +209,26 @@ The complete resource inventory with in/out reasons; the seam's API and why; the
 assertion and its mutation sha256s; the routing entries removed; the three concurrent repeats;
 whether you keyed the scope to `databaseName` and why; the ADR number; files changed; commit SHAs.
 State plainly whether any test's assertions changed (they must not).
+
+## Implementation evidence (2026-09-09)
+
+Initial seam verification on Node `v26.3.0`: `resourceScope.test.tsx` passed 5/5; the
+specified platform/Library/store command passed **42 files / 743 tests**, and the specified
+context/automation-runtime command passed **37 files / 468 tests**. Before each command,
+the receipt runner checked the requested process census and waited while PAR1 was active.
+Logs and start-tree/file-hash receipts are in `../ns1-receipts/runtime/` outside this worktree.
+
+The production-name test observes actual acquisition arguments for the three original owners
+after removing the test namespace property, modeling an unconfigured product realm. Changing
+only the registered tile literal to `gimpshop-library-tile-integrity-v1-MUTATED` fails that
+assertion (exit 1, expected original versus received mutated name); restoring the bytes is
+green in the 42-file command. The final test's additional four cases prove scoped ownership,
+channel lifetime, module-reset persistence, collision separation, and ambient/injected lock
+contracts. No existing test assertion or test file changed.
+
+| Mutation artifact | SHA-256 |
+|---|---|
+| `resourceScope.ts`, before and restored | `e7634ac787be923237e8f710c47492d039924de1b1acfb310bc171dd0444cd51` |
+| `resourceScope.ts`, deliberate mutation | `e697816e60bffca15c5bcc448af1ca42a1b9d121e4104b0928011cf0b4846e31` |
+| Final `resourceScope.test.tsx`, audited unchanged | `8906d12d4c91703edc24717db81ebf7b43e8d95327e98df86134d72e8143d05e` |
+| Unchanged `package-lock.json` | `930e7af12c7a21a50690a9559da9ee6574ef44b9640e546c99c37f101d5f6404` |

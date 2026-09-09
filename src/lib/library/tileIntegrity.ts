@@ -1,4 +1,5 @@
 import type { LibraryDocumentRef, LibraryProject } from './types';
+import { PROCESS_RESOURCE_NAMES, scopedResourceName } from '@/lib/platform/resourceScope';
 
 /**
  * Maintenance records deliberately share the v2 `projects` object store. Their
@@ -6,7 +7,7 @@ import type { LibraryDocumentRef, LibraryProject } from './types';
  * the tagged shape, without requiring an IndexedDB version upgrade.
  */
 export const TILE_MAINTENANCE_ID_PREFIX = '__gimpshop_tile_maintenance_v1__:';
-export const TILE_INTEGRITY_LOCK_NAME = 'gimpshop-library-tile-integrity-v1';
+export const TILE_INTEGRITY_LOCK_NAME = PROCESS_RESOURCE_NAMES.tileIntegrity;
 
 export const TILE_PROVISIONING_GRACE_MS = 24 * 60 * 60 * 1000;
 export const TILE_REPAIR_ORPHAN_GRACE_MS = 24 * 60 * 60 * 1000;
@@ -188,7 +189,7 @@ export async function withTileIntegrityLock<T>(work: () => Promise<T>): Promise<
   const locks = typeof navigator === 'undefined'
     ? undefined
     : (navigator as NavigatorWithLocks).locks;
-  if (locks?.request) return locks.request(TILE_INTEGRITY_LOCK_NAME, work);
+  if (locks?.request) return locks.request(scopedResourceName(TILE_INTEGRITY_LOCK_NAME), work);
 
   const pending = fallbackQueue.then(work, work);
   fallbackQueue = pending.then(() => undefined, () => undefined);

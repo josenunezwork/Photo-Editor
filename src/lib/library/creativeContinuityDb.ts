@@ -4,6 +4,7 @@ import { parseCreativeProjectExampleV1 } from '@/lib/automation/agent/creative/m
 import { isExactDataRecord } from '@/lib/automation/guards';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { sha256Text } from '@/lib/automation/core/digest';
+import { PROCESS_RESOURCE_NAMES, scopedResourceName } from '@/lib/platform/resourceScope';
 import { digestProjectContextManifestV1, digestProjectContextPayloadV1 } from '@/lib/automation/agent/creativePartner/assignmentCanonical';
 import type { ContextDependencyV1, ProjectContextManifestV1, ProjectContextMaterialV1, ProjectContextPayloadV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { parseProjectContextMaterialV1, parseProjectContextPayloadV1 } from '@/lib/automation/agent/creativePartner/assignmentValidation';
@@ -104,7 +105,7 @@ const same = (a: unknown, b: unknown) => canonicalStableJson(a, canonicalBudget)
  * itself observing, which is exactly the mounted Context case; a headless writer
  * still notifies every in-process listener.
  */
-const CREATIVE_CONTEXT_HINT_CHANNEL_V1 = 'gimpshop-creative-context-v1';
+const CREATIVE_CONTEXT_HINT_CHANNEL_V1 = PROCESS_RESOURCE_NAMES.creativeContext;
 const CREATIVE_CONTEXT_HINT_MESSAGE_V1 = 'project-context-changed-v1';
 export type ProjectContextChangedListenerV1 = (projectId: string) => void;
 const contextHintListeners = new Set<ProjectContextChangedListenerV1>();
@@ -123,7 +124,7 @@ export function subscribeProjectContextChangedV1(listener: ProjectContextChanged
   contextHintListeners.add(listener);
   if (!contextHintChannel && typeof BroadcastChannel === 'function') {
     try {
-      const channel = new BroadcastChannel(CREATIVE_CONTEXT_HINT_CHANNEL_V1);
+      const channel = new BroadcastChannel(scopedResourceName(CREATIVE_CONTEXT_HINT_CHANNEL_V1));
       channel.onmessage = (event: MessageEvent<unknown>) => {
         const data: unknown = event.data;
         if (isExactDataRecord(data) && data.version === CREATIVE_CONTEXT_HINT_MESSAGE_V1 && typeof data.projectId === 'string') {

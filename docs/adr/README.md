@@ -92,3 +92,4 @@ not a lost file — do not reuse the number.
 | 0083 | [Explicit Local Creative Context and Revocation](0083-creative-partner-local-context.md) |
 | 0084 | [Detached Series Drafts and Exact Set Keep](0084-creative-partner-draft-series.md) |
 | 0085 | [Explicit Bounded Manual Demonstration](0085-creative-partner-manual-demonstration.md) |
+| 0086 | [Namespaced Process Coordination](0086-namespaced-process-coordination.md) |

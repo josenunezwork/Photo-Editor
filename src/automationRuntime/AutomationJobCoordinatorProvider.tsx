@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { ensureReadPermission } from '@/lib/platform/fsAccess';
+import { PROCESS_RESOURCE_NAMES, scopedResourceName } from '@/lib/platform/resourceScope';
 import { getPreset } from '@/engine/ops/presets';
 import { loadProjectStrict } from '@/lib/library/libraryDb';
 import type { LibraryProject } from '@/lib/library/types';
@@ -326,7 +327,7 @@ export async function persistJobControlWithResumeLock<T>(
   return executionGate.runExclusive(persist);
 }
 
-const JOBS_CHANNEL_NAME = 'gimpshop-automation-jobs-v1';
+const JOBS_CHANNEL_NAME = PROCESS_RESOURCE_NAMES.automationJobs;
 const FALLBACK_POLL_MS = 8_000;
 const JOB_CHANGE_REFRESH_MS = 100;
 
@@ -604,7 +605,7 @@ export function AutomationJobCoordinatorProvider({ children }: { children: React
       schedulePump();
     }, FALLBACK_POLL_MS);
     if (typeof BroadcastChannel === 'function') {
-      const channel = new BroadcastChannel(JOBS_CHANNEL_NAME);
+      const channel = new BroadcastChannel(scopedResourceName(JOBS_CHANNEL_NAME));
       channel.onmessage = (event: MessageEvent<unknown>) => {
         if (!isJobsChangedMessage(event.data)) return;
         void refreshRef.current();

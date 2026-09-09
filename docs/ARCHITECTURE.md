@@ -244,6 +244,8 @@ untouched). `useLibraryStore` is a hydrated cache with no `persist` middleware: 
 `src/lib/library/libraryDb.ts` helpers first and the in-memory state mirrors what was durably persisted, matching the
 repo's hand-rolled-module convention.
 
+Product-owned ambient Web Locks and BroadcastChannels resolve their registered names through `src/lib/platform/resourceScope.ts`, with a caller-selected bootstrap namespace and byte-identical empty-scope production names ([ADR 0086](adr/0086-namespaced-process-coordination.md)).
+
 Persistence uses a third hand-rolled IndexedDB database, `gimpshop-library` (now `DB_VERSION = 2`), with two
 in-line-keyed object stores: `projects` holds durable, unbounded `LibraryProject` records (metadata, document
 references, and small data-URL thumbnails) and `recentAssets` holds the heavy, non-JSON side-table for the recents

@@ -1,3 +1,5 @@
+import { PROCESS_RESOURCE_NAMES, scopedResourceName } from '@/lib/platform/resourceScope';
+
 /**
  * Cross-tab coordination required before an automation command may mutate an
  * editor document. The browser implementation intentionally relies on Web
@@ -87,6 +89,7 @@ export class AutomationExecutionGate {
   private fallbackTail: Promise<void> = Promise.resolve();
   private readonly lockManager: AutomationLockManager | null;
   private readonly lockName: string;
+  private readonly scopeAmbientName: boolean;
   private readonly useTestFifo: boolean;
   private readonly unavailableReason: AutomationExecutionUnavailableReason | null;
   private requestRejected = false;
@@ -95,7 +98,9 @@ export class AutomationExecutionGate {
     const insecureBrowser = isBrowserRealm() && globalThis.isSecureContext === false;
     const requestedLockManager = options.lockManager === undefined ? browserLockManager() : options.lockManager;
     this.lockManager = insecureBrowser ? null : requestedLockManager;
-    this.lockName = options.lockName ?? 'gimpshop-automation-execution';
+    this.lockName = options.lockName ?? PROCESS_RESOURCE_NAMES.automationExecution;
+    // Explicit managers/names already delegate resource identity to the caller.
+    this.scopeAmbientName = options.lockManager === undefined && options.lockName === undefined;
 
     // A test queue is never a browser fallback, even when a test happens to
     // install a partial DOM. Browser automation must fail closed instead.
@@ -148,7 +153,8 @@ export class AutomationExecutionGate {
     let callbackFailed = false;
     let callbackError: unknown;
     try {
-      const result = await lockManager.request(this.lockName, { mode: 'exclusive', signal }, async () => {
+      const name = this.scopeAmbientName ? scopedResourceName(PROCESS_RESOURCE_NAMES.automationExecution) : this.lockName;
+      const result = await lockManager.request(name, { mode: 'exclusive', signal }, async () => {
         callbackInvoked = true;
         try {
           return await work();
