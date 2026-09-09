@@ -112,8 +112,17 @@ export function tryNormalizeTextUpdate(
   const contentRequested = Object.prototype.hasOwnProperty.call(partial, 'content')
     && requestedContent !== null
     && requestedContent !== current.content;
+  const runsRequested = Object.prototype.hasOwnProperty.call(partial, 'runs');
+  const paragraphsRequested = Object.prototype.hasOwnProperty.call(partial, 'paragraphs');
+  // A supplied sidecar describes the requested content directly.  Rebasing it
+  // first can manufacture transient entries (and a false cap refusal) before
+  // its explicit replacement is admitted below.  Only sidecars absent from the
+  // patch follow the legacy content splice.
+  const rebaseSeed = { ...current };
+  if (runsRequested) delete rebaseSeed.runs;
+  if (paragraphsRequested) delete rebaseSeed.paragraphs;
   const rebased = contentRequested
-    ? applyTextSplice(current, deriveCanonicalTextSplice(current.content, requestedContent))
+    ? applyTextSplice(rebaseSeed, deriveCanonicalTextSplice(current.content, requestedContent))
     : { ok: true as const, text: current };
 
   if (!rebased.ok) {
@@ -138,10 +147,10 @@ export function tryNormalizeTextUpdate(
   // Paragraph ordinals are content-relative, so a content edit that removes a
   // line must drop the entries that no longer address a paragraph. Leaving them
   // would silently move an author's spacing onto a paragraph they never touched.
-  const paragraphs = Object.prototype.hasOwnProperty.call(partial, 'paragraphs')
+  const paragraphs = paragraphsRequested
     ? normalizeTextParagraphs(content, partial.paragraphs)
     : currentText.paragraphs;
-  const runs = Object.prototype.hasOwnProperty.call(partial, 'runs')
+  const runs = runsRequested
     ? normalizeTextRuns(content, partial.runs)
     : currentText.runs;
   const base = omitTextTypographyKeys(currentText);

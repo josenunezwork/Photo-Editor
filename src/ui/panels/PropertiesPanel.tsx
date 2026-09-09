@@ -120,7 +120,7 @@ import {
   textStylePresetSearchEmptyState,
 } from '@/lib/text/textStylePresets';
 import { textAlignToggleItems, textStyleToggleMeta } from '@/lib/shell/toolStatus';
-import { applyTextSplice } from '@/lib/text/textSplice';
+import { applyTextDraftMutation, beginTextDraftComposition, createTextDraftSession, finishTextDraftComposition, redoTextDraft, setTextDraftSelection, undoTextDraft, type TextDraftSession } from '@/lib/text/textDraft';
 import type { TextInputMutation } from '@/lib/text/textInputSplice';
 import { useTextInputSplices, type TextInputCompositionChange, type TextInputRejected } from '@/ui/hooks/useTextInputSplices';
 import { textCommitRefusalMessage, textInputRefusalMessage } from '@/ui/canvas/textEditCopy';
@@ -136,7 +136,6 @@ import {
 } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { ConfirmDialog, Dialog, DraftNumberInput, IconButton, NumberInput, ScrubValue, SearchInput, Select, Slider, ToggleGroup, Tooltip, TooltipIconButton } from '@/ui/primitives';
-import { resolveTextDraft } from '@/ui/primitives/draftInput';
 import { DIALOG_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
 import { FontBrowser } from './FontBrowser';
 import { BlendIfWidget } from './properties/BlendIfWidget';
@@ -2107,16 +2106,15 @@ function TextEditorSection({
   const [contentDraft, setContentDraft] = useState<{
     baseContent: string;
     baseRevision: number;
-    currentText: NonNullable<Layer['text']>;
     document: Document;
-    draft: string;
-    splices: readonly import('@/lib/text/textSplice').TextSplice[];
+    layerId: string;
+    session: TextDraftSession;
   } | null>(null);
   const contentCancelledRef = useRef(false);
   const contentComposingRef = useRef(false);
   const contentBlurPendingRef = useRef(false);
   const contentDraftRef = useRef<typeof contentDraft>(null);
-  const contentCompositionCheckpointRef = useRef<typeof contentDraft>(null);
+  const contentTextAreaRef = useRef<HTMLTextAreaElement | null>(null);
   const [deleteTextStylePresetId, setDeleteTextStylePresetId] = useState<string | null>(null);
   const [handoffFormat, setHandoffFormat] = useState<TextLayerClipboardFormat>('html-css');
   const [saveTextStyleDialogOpen, setSaveTextStyleDialogOpen] = useState(false);
@@ -2135,20 +2133,17 @@ function TextEditorSection({
   useEffect(() => {
     setContentDraft(null);
     contentDraftRef.current = null;
-    contentCompositionCheckpointRef.current = null;
     contentCancelledRef.current = false;
   }, [layer.id]);
   useEffect(() => { contentDraftRef.current = contentDraft; }, [contentDraft]);
   const text = layer.text;
 
-  if (!text) {
-    return null;
-  }
-
   const update = (partial: Partial<NonNullable<Layer['text']>>) => setTextContent(layer.id, partial);
   const commitContentDraft = () => {
     if (contentCancelledRef.current) {
       contentCancelledRef.current = false;
+      contentBlurPendingRef.current = false;
+      contentDraftRef.current = null;
       setContentDraft(null);
       return;
     }
@@ -2160,8 +2155,8 @@ function TextEditorSection({
       baseRevision: draft.baseRevision,
       documentId: draft.document.id,
       expectedDocument: draft.document,
-      finalContent: draft.draft,
-      splices: draft.splices,
+      finalContent: draft.session.current.currentText.content,
+      splices: draft.session.splices.slice(0, draft.session.current.spliceCount),
     });
     if (status === 'committed' || status === 'unchanged') {
       contentDraftRef.current = null;
@@ -2172,12 +2167,23 @@ function TextEditorSection({
   const inputSplices = useTextInputSplices({
     onCompositionChange: (change: TextInputCompositionChange) => {
       contentComposingRef.current = change.phase === 'start';
-      if (change.phase === 'start') contentCompositionCheckpointRef.current = contentDraftRef.current;
-      if (change.phase === 'end') {
-        const checkpoint = contentCompositionCheckpointRef.current;
+      if (change.phase === 'start') {
         const current = contentDraftRef.current;
-        contentCompositionCheckpointRef.current = null;
-        if (checkpoint && current && checkpoint.draft === change.value) setContentDraft(checkpoint);
+        if (current) {
+          const session = beginTextDraftComposition(setTextDraftSelection(current.session, change.selection));
+          const next = { ...current, session };
+          contentDraftRef.current = next;
+          setContentDraft(next);
+        }
+      }
+      if (change.phase === 'end') {
+        const current = contentDraftRef.current;
+        if (current) {
+          const session = finishTextDraftComposition(setTextDraftSelection(current.session, change.selection));
+          const next = { ...current, session };
+          contentDraftRef.current = next;
+          setContentDraft(next);
+        }
       }
       if (change.phase === 'end' && contentBlurPendingRef.current) {
         contentBlurPendingRef.current = false;
@@ -2186,21 +2192,44 @@ function TextEditorSection({
     },
     onMutation: (mutation: TextInputMutation) => {
       const current = contentDraftRef.current;
-      if (!current || current.currentText.content !== current.draft) {
-        return { ok: false as const, reason: 'unrepresentable-input' as const, restoreValue: current?.draft ?? '' };
+      if (!current) {
+        return { ok: false as const, reason: 'unrepresentable-input' as const, restoreValue: '' };
       }
-      const applied = applyTextSplice(current.currentText, mutation.splice);
-      if (!applied.ok || applied.text.content !== mutation.afterValue) {
-        return { ok: false as const, reason: 'unrepresentable-input' as const, restoreValue: current.draft };
+      const applied = applyTextDraftMutation(current.session, mutation);
+      if (!applied.ok) {
+        return { ok: false as const, reason: 'unrepresentable-input' as const, restoreSelection: current.session.current.selection, restoreValue: current.session.current.currentText.content };
       }
-      const next = { ...current, currentText: applied.text, draft: mutation.afterValue, splices: [...current.splices, mutation.splice] };
+      const next = { ...current, session: applied.session };
       contentDraftRef.current = next;
       setContentDraft(next);
       return { ok: true as const };
     },
+    onHistoryIntent: (intent) => {
+      const current = contentDraftRef.current;
+      if (!current) return;
+      const node = contentTextAreaRef.current;
+      const selection = node
+        ? { direction: node.selectionDirection ?? 'none', end: node.selectionEnd ?? 0, start: node.selectionStart ?? 0 } as const
+        : current.session.current.selection;
+      const draftAtSelection = setTextDraftSelection(current.session, selection);
+      const session = intent === 'undo' ? undoTextDraft(draftAtSelection) : redoTextDraft(draftAtSelection);
+      if (session === current.session) return;
+      const next = { ...current, session };
+      contentDraftRef.current = next;
+      setContentDraft(next);
+      queueMicrotask(() => {
+        const selection = session.current.selection;
+        contentTextAreaRef.current?.setSelectionRange(selection.start, selection.end, selection.direction);
+      });
+    },
     onRejected: (rejection: TextInputRejected) => actions?.showToast(textInputRefusalMessage(rejection.reason), 'error'),
-    value: contentDraft?.draft ?? text?.content ?? '',
+    value: contentDraft?.session.current.currentText.content ?? text?.content ?? '',
   });
+
+  if (!text) {
+    return null;
+  }
+
   const textSourceSize = layerSourceSize(layer);
   const maxTextX = Math.max(0, textSourceSize.w - 1);
   const maxTextY = Math.max(0, textSourceSize.h - 1);
@@ -2260,15 +2289,20 @@ function TextEditorSection({
       <textarea
         aria-label="Text layer content"
         className="focus-ring h-16 w-full resize-none rounded border border-border bg-input px-2 py-1.5 text-[12px] text-primary"
+        disabled={locked}
         readOnly={locked}
         onBlur={() => {
           if (contentComposingRef.current) contentBlurPendingRef.current = true;
           else commitContentDraft();
         }}
         onChange={() => undefined}
-        onFocus={() => {
+        onFocus={(event) => {
           if (!currentDocument || !text || layer.locked) return;
-          const next = { baseContent: text.content, baseRevision: currentDocument.revision, currentText: text, document: currentDocument, draft: text.content, splices: [] };
+          const retained = contentDraftRef.current;
+          if (retained && retained.document === currentDocument && retained.layerId === layer.id) return;
+          const node = event.currentTarget;
+          const selection = { direction: node.selectionDirection ?? 'none', end: node.selectionEnd ?? 0, start: node.selectionStart ?? 0 } as const;
+          const next = { baseContent: text.content, baseRevision: currentDocument.revision, document: currentDocument, layerId: layer.id, session: createTextDraftSession(text, selection) };
           contentDraftRef.current = next;
           setContentDraft(next);
         }}
@@ -2279,9 +2313,9 @@ function TextEditorSection({
             event.currentTarget.blur();
           }
         }}
-        ref={inputSplices.ref}
+        ref={(node) => { inputSplices.ref(node); contentTextAreaRef.current = node; }}
         spellCheck={false}
-        value={contentDraft?.draft ?? text.content}
+        value={contentDraft?.session.current.currentText.content ?? text.content}
       />
       <div className="space-y-1.5" data-inspector-text-quick-actions="true">
         <div className="grid gap-1">

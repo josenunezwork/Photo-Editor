@@ -20,7 +20,7 @@ import type { AgentDocumentGeometryResourceBundle } from '@/engine/agentDocument
 import type { AgentDocumentGeometryV1 } from '@/lib/automation/agent/recipe/agentRecipeActions';
 import { addLayer, getLayerAndDescendantIds, replaceLayers, type Document as EditorDocument } from '@/model/Document';
 import { activeLayerOf, createId, createRasterLayer, findLayerById, layerSourceSize, type Layer } from '@/model/Layer';
-import { applyTextSplice } from '@/lib/text/textSplice';
+import { applyTextDraftMutation, beginTextDraftComposition, createTextDraftSession, finishTextDraftComposition, redoTextDraft, setTextDraftSelection, undoTextDraft, type TextDraftSession } from '@/lib/text/textDraft';
 import { textSourceViewportProjection, tryTextViewportToSourcePoint } from '@/lib/text/textGeometry';
 import type { TextInputCompositionChange, TextInputRejected } from '@/ui/hooks/useTextInputSplices';
 import type { TextInputMutation } from '@/lib/text/textInputSplice';
@@ -1083,7 +1083,7 @@ export function CanvasView() {
   const inlineTextAreaRef = useRef<HTMLTextAreaElement | null>(null);
   const inlineTextComposingRef = useRef(false);
   const inlineTextCommitQueuedRef = useRef(false);
-  const inlineTextCompositionCheckpointRef = useRef<InlineTextEditState | null>(null);
+  const inlineTextDraftSessionRef = useRef<TextDraftSession | null>(null);
   const restoreComparisonDividerFocusRef = useRef(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const filePickerModeRef = useRef<FilePickerMode>('open');
@@ -1606,6 +1606,7 @@ export function CanvasView() {
     // A document transition may already be queued behind the automation Web
     // Lock, so its eventual post-lock check cannot rely on an older closure.
     inlineTextEditRef.current = resolved;
+    if (resolved === null) inlineTextDraftSessionRef.current = null;
     setInlineTextEditState(resolved);
   }, []);
   const sourceDocumentDraftIsActive = useCallback((): boolean => {
@@ -4424,6 +4425,11 @@ export function CanvasView() {
       original: editLayer.text.content,
       splices: [],
     });
+    inlineTextDraftSessionRef.current = createTextDraftSession(editLayer.text, {
+      direction: 'forward',
+      end: editLayer.text.content.length,
+      start: 0,
+    });
     window.requestAnimationFrame(() => {
       inlineTextAreaRef.current?.focus({ preventScroll: true });
       inlineTextAreaRef.current?.select();
@@ -4434,7 +4440,6 @@ export function CanvasView() {
   const cancelInlineTextEdit = useCallback(() => {
     if (inlineTextComposingRef.current) return;
     inlineTextCommitQueuedRef.current = false;
-    inlineTextCompositionCheckpointRef.current = null;
     setInlineTextEdit(null);
   }, [setInlineTextEdit]);
 
@@ -4461,8 +4466,8 @@ export function CanvasView() {
       baseRevision: edit.baseRevision,
       documentId: edit.documentId,
       expectedDocument: edit.expectedDocument,
-      finalContent: edit.draft,
-      splices: edit.splices,
+      finalContent: inlineTextDraftSessionRef.current?.current.currentText.content ?? edit.draft,
+      splices: (inlineTextDraftSessionRef.current?.splices ?? edit.splices).slice(0, inlineTextDraftSessionRef.current?.current.spliceCount ?? edit.splices.length),
     });
     if (status !== 'committed' && status !== 'unchanged') {
       showToast(textCommitRefusalMessage(status), 'error');
@@ -4470,34 +4475,66 @@ export function CanvasView() {
     }
     setInlineTextEdit(null);
     showToast(textEditUpdatedMessage(layer.name), 'success');
-  }, [inlineTextEdit, setInlineTextEdit, showToast]);
+  }, [setInlineTextEdit, showToast]);
 
   const applyInlineTextMutation = useCallback((mutation: TextInputMutation) => {
     const current = inlineTextEditRef.current;
-    if (!current || current.currentText.content !== current.draft) {
-      return { ok: false as const, reason: 'unrepresentable-input' as const, restoreValue: current?.draft ?? '' };
+    const session = inlineTextDraftSessionRef.current;
+    if (!current || !session) {
+      return { ok: false as const, reason: 'unrepresentable-input' as const, restoreValue: '' };
     }
-    const applied = applyTextSplice(current.currentText, mutation.splice);
-    if (!applied.ok || applied.text.content !== mutation.afterValue) {
-      return { ok: false as const, reason: 'unrepresentable-input' as const, restoreValue: current.draft };
+    const applied = applyTextDraftMutation(session, mutation);
+    if (!applied.ok) {
+      return { ok: false as const, reason: 'unrepresentable-input' as const, restoreSelection: session.current.selection, restoreValue: session.current.currentText.content };
     }
-    setInlineTextEdit({ ...current, currentText: applied.text, draft: mutation.afterValue, splices: [...current.splices, mutation.splice] });
+    inlineTextDraftSessionRef.current = applied.session;
+    setInlineTextEdit({ ...current, currentText: applied.session.current.currentText, draft: applied.session.current.currentText.content, splices: applied.session.splices.slice(0, applied.session.current.spliceCount) });
     return { ok: true as const };
   }, [setInlineTextEdit]);
 
   const handleInlineTextComposition = useCallback((change: TextInputCompositionChange) => {
     inlineTextComposingRef.current = change.phase === 'start';
-    if (change.phase === 'start') inlineTextCompositionCheckpointRef.current = inlineTextEditRef.current;
+    if (change.phase === 'start' && inlineTextDraftSessionRef.current) {
+      inlineTextDraftSessionRef.current = beginTextDraftComposition(setTextDraftSelection(inlineTextDraftSessionRef.current, change.selection));
+    }
     if (change.phase === 'end') {
-      const checkpoint = inlineTextCompositionCheckpointRef.current;
-      inlineTextCompositionCheckpointRef.current = null;
-      if (checkpoint && checkpoint.draft === change.value) setInlineTextEdit(checkpoint);
+      const current = inlineTextEditRef.current;
+      const session = inlineTextDraftSessionRef.current;
+      const liveDocument = useEditorStore.getState().document;
+      if (!current || !session || liveDocument !== current.expectedDocument) {
+        inlineTextCommitQueuedRef.current = false;
+        showToast(textCommitRefusalMessage('document-stale'), 'error');
+        setInlineTextEdit(null);
+        return;
+      }
+      const finished = finishTextDraftComposition(setTextDraftSelection(session, change.selection));
+      inlineTextDraftSessionRef.current = finished;
+      setInlineTextEdit({ ...current, currentText: finished.current.currentText, draft: finished.current.currentText.content, splices: finished.splices.slice(0, finished.current.spliceCount) });
     }
     if (change.phase === 'end' && inlineTextCommitQueuedRef.current) {
       inlineTextCommitQueuedRef.current = false;
       queueMicrotask(commitInlineTextEdit);
     }
-  }, [commitInlineTextEdit, setInlineTextEdit]);
+  }, [commitInlineTextEdit, setInlineTextEdit, showToast]);
+
+  const handleInlineTextHistoryIntent = useCallback((intent: 'undo' | 'redo') => {
+    const current = inlineTextEditRef.current;
+    const session = inlineTextDraftSessionRef.current;
+    if (!current || !session) return;
+    const node = inlineTextAreaRef.current;
+    const selection = node
+      ? { direction: node.selectionDirection ?? 'none', end: node.selectionEnd ?? 0, start: node.selectionStart ?? 0 } as const
+      : session.current.selection;
+    const draftAtSelection = setTextDraftSelection(session, selection);
+    const nextSession = intent === 'undo' ? undoTextDraft(draftAtSelection) : redoTextDraft(draftAtSelection);
+    if (nextSession === session) return;
+    inlineTextDraftSessionRef.current = nextSession;
+    setInlineTextEdit({ ...current, currentText: nextSession.current.currentText, draft: nextSession.current.currentText.content, splices: nextSession.splices.slice(0, nextSession.current.spliceCount) });
+    queueMicrotask(() => {
+      const selection = nextSession.current.selection;
+      inlineTextAreaRef.current?.setSelectionRange(selection.start, selection.end, selection.direction);
+    });
+  }, [setInlineTextEdit]);
 
   const rejectInlineTextInput = useCallback((rejection: TextInputRejected) => {
     showToast(textInputRefusalMessage(rejection.reason), 'error');
@@ -8758,10 +8795,7 @@ export function CanvasView() {
       ? { x: inlineTextLayer.text.x, y: inlineTextLayer.text.y }
       : { x: inlineTextEdit.bounds.x, y: inlineTextEdit.bounds.y })
     : null;
-  const inlineTextSourceSize = inlineTextLayer ? layerSourceSize(inlineTextLayer) : null;
   const inlineTextProjection = inlineTextLayer ? textSourceViewportProjection(inlineTextLayer, viewport) : null;
-  const inlineTextScaleX = inlineTextLayer && inlineTextSourceSize ? inlineTextLayer.size.w / inlineTextSourceSize.w : 1;
-  const inlineTextScaleY = inlineTextLayer && inlineTextSourceSize ? inlineTextLayer.size.h / inlineTextSourceSize.h : 1;
   const inlineTextScreenOrigin = inlineTextOrigin
     ? {
         x: viewport.panX + inlineTextOrigin.x * viewport.zoom,
@@ -8993,11 +9027,12 @@ export function CanvasView() {
               fallbackHeight={inlineTextEdit.bounds.h}
               inputRef={inlineTextAreaRef}
               onCancel={cancelInlineTextEdit}
-              onChange={(draft) => setInlineTextEdit((current) => current ? { ...current, draft } : current)}
+              onChange={() => undefined}
               onCommit={commitInlineTextEdit}
               onCompositionLifecycle={handleInlineTextComposition}
               onInputMutation={applyInlineTextMutation}
               onInputRejected={rejectInlineTextInput}
+              onHistoryIntent={handleInlineTextHistoryIntent}
                   pointerToSource={({ x, y }) => {
                     const rect = containerRef.current?.getBoundingClientRect();
                     if (!rect) return null;

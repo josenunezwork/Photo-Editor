@@ -200,6 +200,26 @@ describe('Inspector text quick actions', () => {
     expect(quickAction(DESTRUCTIVE_ACTION).className).not.toContain('hover:bg-danger-surface');
   });
 
+  it('navigates native draft history without publishing a document command', async () => {
+    renderInspectorWithTextLayer();
+    const input = screen.getByRole('textbox', { name: 'Text layer content' }) as HTMLTextAreaElement;
+    const before = useEditorStore.getState().document;
+    const historyLength = useEditorStore.getState().history.undoStack.length;
+    fireEvent.focus(input);
+    input.setSelectionRange(input.value.length, input.value.length);
+    fireEvent(input, new InputEvent('beforeinput', { bubbles: true, cancelable: true, data: '!', inputType: 'insertText' }));
+    input.value = 'Headline!';
+    fireEvent.input(input, { bubbles: true, inputType: 'insertText' });
+    fireEvent(input, new InputEvent('beforeinput', { bubbles: true, cancelable: true, inputType: 'historyUndo' }));
+    await Promise.resolve();
+    expect(input.value).toBe('Headline');
+    expect(useEditorStore.getState().document).toBe(before);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(historyLength);
+    fireEvent(input, new InputEvent('beforeinput', { bubbles: true, cancelable: true, inputType: 'historyRedo' }));
+    await Promise.resolve();
+    expect(input.value).toBe('Headline!');
+  });
+
   it('commits a native input delta through one styled-text history command on blur', () => {
     renderInspectorWithTextLayer();
     const input = screen.getByRole('textbox', { name: 'Text layer content' }) as HTMLTextAreaElement;
