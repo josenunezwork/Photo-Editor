@@ -454,7 +454,9 @@ test('opens Library snapshots, imports an archive, saves/restores a version, and
     name: 'Import Complete',
   });
   await expect(importResultDialog).toBeVisible();
-  await importResultDialog.getByRole('button', { name: 'Cancel' }).click();
+  await importResultDialog
+    .getByRole('button', { name: 'Open Local Project' })
+    .click();
   await expect(importResultDialog).toBeHidden();
   await gotoProjects(page);
   const importedDetail = await openProjectDetail(page, imported.id);
