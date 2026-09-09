@@ -1,0 +1,260 @@
+import { estimateDocumentRetainedBytes } from './documentTabs';
+import { cropLayoutFrames, flipLayoutFrames, normalizeLayoutFrames, rotateLayoutFrames90, shiftLayoutFramesForCanvas } from '@/model/LayoutFrame';
+import type { Document } from '@/model/Document';
+import type { CanvasAnchor } from '@/model/EditorValueTypes';
+import type { Layer, LayerQuad } from '@/model/Layer';
+import type { Point, Size } from '@/model/types';
+import { layerQuadFromCorners } from '@/lib/layer/layerQuad';
+import { layerDocumentCorners, layerRotationCenter, rotatePointAround } from '@/lib/layer/layerTransform';
+import { cropGuides, flipGuides, rotateGuides90, scaleGuides, shiftGuidesForCanvas } from '@/lib/shell/guides';
+import { planSelectionGeometry, type SelectionGeometryOperation, type SelectionGeometryPlan } from '@/lib/selection/selectionGeometry';
+
+export type DocumentGeometryOperation =
+  | { readonly kind: 'resize-canvas'; readonly width: number; readonly height: number; readonly anchor: CanvasAnchor }
+  | { readonly kind: 'crop'; readonly x: number; readonly y: number; readonly width: number; readonly height: number }
+  | { readonly kind: 'scale-image'; readonly width: number; readonly height: number; readonly sampling?: 'bilinear' | 'nearest' }
+  | { readonly kind: 'flip-horizontal' }
+  | { readonly kind: 'flip-vertical' }
+  | { readonly kind: 'rotate-90-cw' }
+  | { readonly kind: 'rotate-90-ccw' };
+
+export interface DocumentGeometryResourceEntry {
+  readonly layerId: string;
+  readonly source: { readonly from: Size; readonly to: Size } | null;
+  /** Masks owned by groups/adjustments, and canvas-bound mask changes, use document coordinates. */
+  readonly mask: { readonly from: Size; readonly to: Size; readonly documentGrid: boolean } | null;
+  readonly operation: 'none' | 'resize-canvas' | 'crop' | 'scale-image' | 'flip-horizontal' | 'flip-vertical' | 'rotate-90-cw' | 'rotate-90-ccw';
+}
+
+export interface DocumentGeometryPlan {
+  readonly kind: 'planned';
+  readonly expectedDocument: Document;
+  readonly expectedDocumentId: string;
+  readonly expectedRevision: number;
+  readonly operation: DocumentGeometryOperation;
+  readonly outputSize: Size;
+  /** Revision-neutral successor. The host owns the single history/revision publication. */
+  readonly after: Document;
+  readonly selectionOperation: SelectionGeometryOperation;
+  readonly selectionPlan: SelectionGeometryPlan | null;
+  readonly resourceEntries: readonly DocumentGeometryResourceEntry[];
+  readonly predictedRetainedBytes: number;
+}
+
+export type DocumentGeometryPlanResult =
+  | { readonly kind: 'no-op' }
+  | { readonly kind: 'refused'; readonly reason: 'invalid-operation' | 'invalid-document' | 'invalid-quad' | 'unrepresentable-quad' }
+  | DocumentGeometryPlan;
+
+const ANCHOR_FACTORS: Record<CanvasAnchor, readonly [number, number]> = {
+  'top-left': [0, 0], top: [0.5, 0], 'top-right': [1, 0], left: [0, 0.5], center: [0.5, 0.5], right: [1, 0.5],
+  'bottom-left': [0, 1], bottom: [0.5, 1], 'bottom-right': [1, 1],
+};
+
+type DocumentPointMap = (point: Point) => Point;
+
+function validDimension(value: number): boolean {
+  return Number.isSafeInteger(value) && value > 0;
+}
+
+function validDocument(document: Document): boolean {
+  return validDimension(document.width) && validDimension(document.height)
+    && typeof document.id === 'string' && document.id.length > 0
+    && Number.isSafeInteger(document.revision) && document.revision >= 0
+    && document.layers.every((layer) => Number.isFinite(layer.offset.x) && Number.isFinite(layer.offset.y)
+      && Number.isFinite(layer.rotation) && layer.size.w >= 0 && layer.size.h >= 0
+      && Number.isFinite(layer.size.w) && Number.isFinite(layer.size.h)
+      && validDimension(layer.sourceSize.w) && validDimension(layer.sourceSize.h));
+}
+
+function sameSize(left: Size, right: Size): boolean {
+  return left.w === right.w && left.h === right.h;
+}
+
+function mapCorners(layer: Layer, map: DocumentPointMap): readonly Point[] {
+  return layerDocumentCorners(layer).map(map);
+}
+
+function quadForMappedCorners(layer: Layer, map: DocumentPointMap): LayerQuad | null {
+  return layerQuadFromCorners(mapCorners(layer, map));
+}
+
+function permuteQuad(corners: readonly Point[], operation: DocumentGeometryOperation['kind']): readonly Point[] {
+  const order = operation === 'flip-horizontal' ? [1, 0, 3, 2]
+    : operation === 'flip-vertical' ? [3, 2, 1, 0]
+      : operation === 'rotate-90-cw' ? [3, 0, 1, 2]
+        : operation === 'rotate-90-ccw' ? [1, 2, 3, 0] : [0, 1, 2, 3];
+  return order.map((index) => corners[index] as Point);
+}
+
+function mapRasterQuad(layer: Layer, map: DocumentPointMap, operation: DocumentGeometryOperation['kind']): LayerQuad | null {
+  return layerQuadFromCorners(permuteQuad(mapCorners(layer, map), operation));
+}
+
+function affineFromMappedCenter(layer: Layer, map: DocumentPointMap, rotation: number): Pick<Layer, 'offset' | 'rotation'> {
+  const mappedCenter = map(layerRotationCenter(layer));
+  const width = layer.size.w;
+  const height = layer.size.h;
+  const centerOffset = rotatePointAround({ x: width / 2, y: height / 2 }, { x: 0, y: 0 }, rotation);
+  return { offset: { x: mappedCenter.x - centerOffset.x, y: mappedCenter.y - centerOffset.y }, rotation };
+}
+
+function editableLayer(layer: Layer): boolean {
+  return layer.type === 'raster' && (layer.text !== undefined || layer.vector !== undefined);
+}
+
+function resourceEntry(
+  layer: Layer,
+  operation: DocumentGeometryOperation,
+  source: { readonly from: Size; readonly to: Size } | null,
+  mask: { readonly from: Size; readonly to: Size; readonly documentGrid: boolean } | null,
+): DocumentGeometryResourceEntry {
+  return { layerId: layer.id, source, mask, operation: source || mask ? operation.kind : 'none' };
+}
+
+/**
+ * Builds only metadata and symbolic resource work. It never allocates a selection
+ * buffer. Callers must admit `predictedRetainedBytes`, then materialize at their
+ * currentness fence with {@link materializeDocumentGeometryPlan}.
+ */
+export function planDocumentGeometry(before: Document, operation: DocumentGeometryOperation): DocumentGeometryPlanResult {
+  if (!validDocument(before)) return { kind: 'refused', reason: 'invalid-document' };
+  if (!operation || typeof operation !== 'object') return { kind: 'refused', reason: 'invalid-operation' };
+  for (const layer of before.layers) {
+    if (layer.quad && layerQuadFromCorners(layer.quad.corners) === null) return { kind: 'refused', reason: 'invalid-quad' };
+  }
+
+  let output: Size;
+  let map: DocumentPointMap;
+  let selectionOperation: SelectionGeometryOperation;
+  let guides = before.guides;
+  let layoutFrames = before.layoutFrames;
+  let isIdentity = false;
+  if (operation.kind === 'resize-canvas') {
+    if (!validDimension(operation.width) || !validDimension(operation.height) || !(operation.anchor in ANCHOR_FACTORS)) return { kind: 'refused', reason: 'invalid-operation' };
+    output = { w: operation.width, h: operation.height };
+    isIdentity = sameSize(output, { w: before.width, h: before.height });
+    const factor = ANCHOR_FACTORS[operation.anchor];
+    const delta = { x: Math.round((output.w - before.width) * factor[0]), y: Math.round((output.h - before.height) * factor[1]) };
+    map = (point) => ({ x: point.x + delta.x, y: point.y + delta.y });
+    guides = shiftGuidesForCanvas(before.guides, delta, { width: output.w, height: output.h });
+    layoutFrames = shiftLayoutFramesForCanvas(before.layoutFrames, delta, output);
+    selectionOperation = { kind: 'resize', width: output.w, height: output.h, offset: delta };
+  } else if (operation.kind === 'crop') {
+    if (!validDimension(operation.width) || !validDimension(operation.height) || !Number.isSafeInteger(operation.x) || !Number.isSafeInteger(operation.y)
+      || operation.x < 0 || operation.y < 0 || operation.x + operation.width > before.width || operation.y + operation.height > before.height) return { kind: 'refused', reason: 'invalid-operation' };
+    output = { w: operation.width, h: operation.height };
+    isIdentity = operation.x === 0 && operation.y === 0 && sameSize(output, { w: before.width, h: before.height });
+    map = (point) => ({ x: point.x - operation.x, y: point.y - operation.y });
+    guides = cropGuides(before.guides, { x: operation.x, y: operation.y, w: output.w, h: output.h });
+    layoutFrames = cropLayoutFrames(before.layoutFrames, { x: operation.x, y: operation.y, w: output.w, h: output.h });
+    selectionOperation = { kind: 'crop', width: output.w, height: output.h, offset: { x: operation.x, y: operation.y } };
+  } else if (operation.kind === 'scale-image') {
+    if (!validDimension(operation.width) || !validDimension(operation.height) || (operation.sampling !== undefined && operation.sampling !== 'bilinear' && operation.sampling !== 'nearest')) return { kind: 'refused', reason: 'invalid-operation' };
+    output = { w: operation.width, h: operation.height };
+    isIdentity = sameSize(output, { w: before.width, h: before.height });
+    const sx = output.w / before.width;
+    const sy = output.h / before.height;
+    map = (point) => ({ x: point.x * sx, y: point.y * sy });
+    guides = scaleGuides(before.guides, { width: before.width, height: before.height }, { width: output.w, height: output.h });
+    layoutFrames = normalizeLayoutFrames(before.layoutFrames.map((frame) => ({ ...frame, x: frame.x * sx, y: frame.y * sy, width: frame.width * sx, height: frame.height * sy })), output);
+    selectionOperation = { kind: 'scale', width: output.w, height: output.h, sampling: operation.sampling };
+  } else {
+    output = operation.kind.startsWith('rotate') ? { w: before.height, h: before.width } : { w: before.width, h: before.height };
+    const horizontal = operation.kind === 'flip-horizontal';
+    const clockwise = operation.kind === 'rotate-90-cw';
+    map = operation.kind === 'flip-horizontal' ? (point) => ({ x: before.width - point.x, y: point.y })
+      : operation.kind === 'flip-vertical' ? (point) => ({ x: point.x, y: before.height - point.y })
+        : clockwise ? (point) => ({ x: before.height - point.y, y: point.x })
+          : (point) => ({ x: point.y, y: before.width - point.x });
+    guides = operation.kind === 'flip-horizontal' || operation.kind === 'flip-vertical'
+      ? flipGuides(before.guides, horizontal ? 'horizontal' : 'vertical', { width: before.width, height: before.height })
+      : rotateGuides90(before.guides, clockwise, { width: before.width, height: before.height });
+    layoutFrames = operation.kind === 'flip-horizontal' || operation.kind === 'flip-vertical'
+      ? flipLayoutFrames(before.layoutFrames, horizontal ? 'horizontal' : 'vertical', { w: before.width, h: before.height })
+      : rotateLayoutFrames90(before.layoutFrames, clockwise, { w: before.width, h: before.height });
+    selectionOperation = { kind: operation.kind };
+  }
+  if (isIdentity) return { kind: 'no-op' };
+
+  const scaleX = output.w / before.width;
+  const scaleY = output.h / before.height;
+  const resourceEntries: DocumentGeometryResourceEntry[] = [];
+  const layers: Layer[] = [];
+  for (const layer of before.layers) {
+    if (layer.type !== 'raster') {
+      const size = { w: output.w, h: output.h };
+      layers.push(layer.type === 'group' ? { ...layer, sourceSize: size, size } : { ...layer, sourceSize: size, size, offset: { x: 0, y: 0 } });
+      resourceEntries.push(resourceEntry(layer, operation, null, layer.hasMask
+        ? { from: { w: before.width, h: before.height }, to: output, documentGrid: true }
+        : null));
+      continue;
+    }
+    const editable = editableLayer(layer);
+    const physical = !editable && (operation.kind === 'scale-image' || operation.kind === 'flip-horizontal' || operation.kind === 'flip-vertical' || operation.kind === 'rotate-90-cw' || operation.kind === 'rotate-90-ccw');
+    const nextSource = physical && operation.kind === 'scale-image'
+      ? { w: Math.max(1, Math.round(layer.sourceSize.w * scaleX)), h: Math.max(1, Math.round(layer.sourceSize.h * scaleY)) }
+      : physical && operation.kind.startsWith('rotate') ? { w: layer.sourceSize.h, h: layer.sourceSize.w } : layer.sourceSize;
+    const nextSize = physical && operation.kind === 'scale-image'
+      ? { w: layer.size.w * scaleX, h: layer.size.h * scaleY }
+      : physical && operation.kind.startsWith('rotate') ? { w: layer.size.h, h: layer.size.w } : layer.size;
+    let next: Layer;
+    if (editable) {
+      const needsQuad = Boolean(layer.quad) || operation.kind === 'flip-horizontal' || operation.kind === 'flip-vertical'
+        || (operation.kind === 'scale-image' && scaleX !== scaleY && Math.abs(layer.rotation) > 1e-12);
+      if (needsQuad) {
+        const quad = quadForMappedCorners(layer, map);
+        if (!quad) return { kind: 'refused', reason: 'unrepresentable-quad' };
+        next = { ...layer, quad };
+      } else if (operation.kind === 'rotate-90-cw' || operation.kind === 'rotate-90-ccw') {
+        next = { ...layer, ...affineFromMappedCenter(layer, map, layer.rotation + (operation.kind === 'rotate-90-cw' ? Math.PI / 2 : -Math.PI / 2)) };
+      } else if (operation.kind === 'scale-image') {
+        const size = { w: layer.size.w * scaleX, h: layer.size.h * scaleY };
+        next = { ...layer, ...affineFromMappedCenter({ ...layer, size }, map, layer.rotation), size };
+      } else {
+        next = { ...layer, ...affineFromMappedCenter(layer, map, layer.rotation) };
+      }
+    } else if (physical && (operation.kind === 'flip-horizontal' || operation.kind === 'flip-vertical' || operation.kind === 'rotate-90-cw' || operation.kind === 'rotate-90-ccw')) {
+      // The source bytes have moved. Keep the four source-corner correspondences
+      // explicit instead of pretending a positive-size affine can encode a reflection.
+      const quad = mapRasterQuad(layer, map, operation.kind);
+      if (!quad) return { kind: 'refused', reason: 'unrepresentable-quad' };
+      next = { ...layer, sourceSize: nextSource, size: nextSize, quad };
+    } else if (layer.quad) {
+      const quad = physical ? mapRasterQuad(layer, map, operation.kind) : quadForMappedCorners(layer, map);
+      if (!quad) return { kind: 'refused', reason: 'unrepresentable-quad' };
+      next = { ...layer, sourceSize: nextSource, size: nextSize, quad };
+    } else if (operation.kind === 'rotate-90-cw' || operation.kind === 'rotate-90-ccw') {
+      next = { ...layer, sourceSize: nextSource, size: nextSize, ...affineFromMappedCenter({ ...layer, size: nextSize }, map, layer.rotation + (operation.kind === 'rotate-90-cw' ? Math.PI / 2 : -Math.PI / 2)) };
+    } else if (operation.kind === 'scale-image') {
+      next = { ...layer, sourceSize: nextSource, size: nextSize, offset: { x: layer.offset.x * scaleX, y: layer.offset.y * scaleY } };
+    } else {
+      next = { ...layer, ...affineFromMappedCenter(layer, map, layer.rotation) };
+    }
+    layers.push(next);
+    const canvasBoundMask = layer.hasMask && (operation.kind === 'resize-canvas' || operation.kind === 'crop');
+    resourceEntries.push(resourceEntry(layer, operation,
+      physical ? { from: layer.sourceSize, to: nextSource } : null,
+      layer.hasMask && (physical || canvasBoundMask)
+        ? { from: canvasBoundMask ? { w: before.width, h: before.height } : layer.sourceSize, to: canvasBoundMask ? output : nextSource, documentGrid: canvasBoundMask }
+        : null));
+  }
+
+  const after: Document = { ...before, width: output.w, height: output.h, guides, layoutFrames, layers };
+  const selectionPlan = planSelectionGeometry(before.selection, selectionOperation);
+  const currentSelectionBytes = before.selection?.data.byteLength ?? 0;
+  const nextSelectionBytes = selectionPlan?.outputBytes ?? currentSelectionBytes;
+  const retained = estimateDocumentRetainedBytes(after) - currentSelectionBytes + nextSelectionBytes;
+  if (!Number.isSafeInteger(retained) || retained < 0) return { kind: 'refused', reason: 'invalid-document' };
+  return { kind: 'planned', expectedDocument: before, expectedDocumentId: before.id, expectedRevision: before.revision, operation, outputSize: output, after, selectionOperation, selectionPlan, resourceEntries, predictedRetainedBytes: retained };
+}
+
+/** Applies an already-admitted selection result only while the exact plan source is current. */
+export function materializeDocumentGeometryPlan(
+  plan: DocumentGeometryPlan,
+  current: Document,
+  selection: Document['selection'],
+): Document | null {
+  if (current !== plan.expectedDocument || current.id !== plan.expectedDocumentId || current.revision !== plan.expectedRevision) return null;
+  return { ...plan.after, selection };
+}
