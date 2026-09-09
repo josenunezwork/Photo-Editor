@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { PNG } from 'pngjs';
@@ -196,7 +196,10 @@ async function expectServiceWorkerControlled(page: Page): Promise<void> {
 async function expectLibraryOptionalChunkCached(page: Page): Promise<void> {
   const manifest = JSON.parse(
     await readFile(
-      join(process.cwd(), 'dist', 'precache-manifest.json'),
+      resolve(
+        process.env.GIMPSHOP_BUILD_OUT_DIR ?? 'dist',
+        'precache-manifest.json',
+      ),
       'utf8',
     ),
   ) as string[];
