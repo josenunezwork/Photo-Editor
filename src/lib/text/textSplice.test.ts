@@ -187,6 +187,28 @@ describe('applyTextSplice', () => {
     expect(applyTextSplice(text, { start: 7, end: 7, insert: 'X' })).toEqual({ ok: false, reason: 'non-grapheme-boundary' });
   });
 
+  it('rejects output clusters that would join inserted text with differently styled survivors', () => {
+    const combining = textFixture({
+      content: 'ab',
+      runs: [
+        { start: 0, end: 1, style: { bold: true } },
+        { start: 1, end: 2, style: { italic: true } },
+      ],
+    });
+    expect(applyTextSplice(combining, { start: 1, end: 2, insert: '\u0301' }))
+      .toEqual({ ok: false, reason: 'output-grapheme-join' });
+
+    const zwj = textFixture({
+      content: '👨👩',
+      runs: [
+        { start: 0, end: 2, style: { bold: true } },
+        { start: 2, end: 4, style: { italic: true } },
+      ],
+    });
+    expect(applyTextSplice(zwj, { start: 2, end: 4, insert: '\u200d👧' }))
+      .toEqual({ ok: false, reason: 'output-grapheme-join' });
+  });
+
   it('rebases paragraph entries through inserts, splits, joins, and later shifts', () => {
     const text = textFixture({
       content: 'one\ntwo\nthree',

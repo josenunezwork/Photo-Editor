@@ -21,6 +21,7 @@ export interface TextSplice {
 export type TextSpliceFailureReason =
   | 'invalid-range'
   | 'non-grapheme-boundary'
+  | 'output-grapheme-join'
   | 'run-cap-exceeded'
   | 'paragraph-cap-exceeded';
 
@@ -279,6 +280,15 @@ export function applyTextSplice(current: TextContent, splice: TextSplice): TextS
   }
 
   const normalized = normalizeCurrent(current);
+  const content = normalized.content.slice(0, splice.start) + splice.insert + normalized.content.slice(splice.end);
+  // A splice may have valid old endpoints yet cause an inserted combining mark
+  // or ZWJ sequence to join a surviving neighbour. The sidecar model cannot
+  // represent competing styles inside that new cluster, so refuse instead of
+  // letting run normalization assign it to whichever candidate appears first.
+  if (!isGraphemeBoundary(content, splice.start) || !isGraphemeBoundary(content, splice.start + splice.insert.length)) {
+    return { ok: false, reason: 'output-grapheme-join' };
+  }
+
   const runs = rebasedRuns(normalized.content, normalized.runs ?? [], splice);
   if (runs.length > MAX_TEXT_RUNS_PER_LAYER) {
     return { ok: false, reason: 'run-cap-exceeded' };
@@ -289,7 +299,6 @@ export function applyTextSplice(current: TextContent, splice: TextSplice): TextS
     return { ok: false, reason: 'paragraph-cap-exceeded' };
   }
 
-  const content = normalized.content.slice(0, splice.start) + splice.insert + normalized.content.slice(splice.end);
   const normalizedRuns = normalizeTextRuns(content, runs);
   const normalizedParagraphs = normalizeTextParagraphs(content, paragraphs);
   const { runs: _runs, paragraphs: _paragraphs, ...base } = normalized;
