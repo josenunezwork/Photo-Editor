@@ -41,9 +41,11 @@ function entry(
       profile: 'agentic-reasoning-v1',
       budget: { maxTurns: 8, maxMutations: 4, maxVisualObservations: 5 },
       counts: {
+        attemptsReverted: 0,
         turns,
-        provenMutations: 2,
-        mutationAuthorityConsumed: 2,
+        provenMutations: 1,
+        mutationAuthorityConsumed: 1,
+        mutationAuthorityRefunded: 0,
         visualObservations: 1,
       },
       terminal: { stage: 'finished', status: 'agent-completed' },

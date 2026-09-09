@@ -56,6 +56,14 @@ interface EntryOverrides {
   readonly journal?: readonly JournalRow[];
   readonly inspections?: readonly InspectionRow[];
   readonly goalText?: string;
+  readonly receiptCounts?: {
+    readonly attemptsReverted: number;
+    readonly mutationAuthorityConsumed: number;
+    readonly mutationAuthorityRefunded: number;
+    readonly provenMutations: number;
+    readonly turns: number;
+    readonly visualObservations: number;
+  };
 }
 
 function entry(overrides: EntryOverrides): AgentRunHistoryEntryV1 {
@@ -72,10 +80,13 @@ function entry(overrides: EntryOverrides): AgentRunHistoryEntryV1 {
       profile: 'agentic-reasoning-v1',
       budget: { maxTurns: 8, maxMutations: 4, maxVisualObservations: 5 },
       counts: {
+        attemptsReverted: 0,
         turns: overrides.turns ?? 4,
-        provenMutations: 2,
-        mutationAuthorityConsumed: 2,
+        provenMutations: 1,
+        mutationAuthorityConsumed: 1,
+        mutationAuthorityRefunded: 0,
         visualObservations: 1,
+        ...overrides.receiptCounts,
       },
       terminal: { stage: 'finished', status: terminalStatus },
       journal: overrides.journal ?? [journalRow()],
@@ -246,13 +257,29 @@ describe('AgentRunCompareDialog', () => {
       comparisonOf(
         entry({
           id: 'run-left',
+          receiptCounts: {
+            attemptsReverted: 0,
+            mutationAuthorityConsumed: 2,
+            mutationAuthorityRefunded: 0,
+            provenMutations: 2,
+            turns: 4,
+            visualObservations: 1,
+          },
           journal: [
             journalRow({ turn: 1, tool: 'gimpshop.add_adjustment' }),
-            journalRow({ turn: 2 }),
+            journalRow({ turn: 2, revisionBefore: 4, revisionAfter: 5 }),
           ],
         }),
         entry({
           id: 'run-right',
+          receiptCounts: {
+            attemptsReverted: 0,
+            mutationAuthorityConsumed: 2,
+            mutationAuthorityRefunded: 0,
+            provenMutations: 1,
+            turns: 4,
+            visualObservations: 1,
+          },
           journal: [
             journalRow({ turn: 2, outcome: 'failed', errorCode: 'execution-failed' }),
             journalRow({ turn: 3, tool: 'gimpshop.transform_layer' }),

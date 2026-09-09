@@ -29,7 +29,9 @@ const ALLOWED_FILES: ReadonlySet<string> = new Set([
  * literal is exactly what they are for. This guard is about *shipping* code.
  */
 function isTestFile(path: string): boolean {
-  return /\.test\.tsx?$/u.test(path);
+  // Shared test data can be imported by several test suites without becoming
+  // an application module. Keep its conventional suffix test-only here too.
+  return /\.(?:test|testFixtures)\.tsx?$/u.test(path);
 }
 
 async function sourceFiles(directory: string): Promise<readonly string[]> {

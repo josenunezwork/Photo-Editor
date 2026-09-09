@@ -62,9 +62,11 @@ function receipt(overrides: Record<string, unknown> = {}): Record<string, unknow
     profile: 'agentic-reasoning-v1',
     budget: { maxTurns: 8, maxMutations: 4, maxVisualObservations: 5 },
     counts: {
+      attemptsReverted: 0,
       turns: 3,
       provenMutations: 1,
       mutationAuthorityConsumed: 1,
+      mutationAuthorityRefunded: 0,
       visualObservations: 0,
     },
     terminal: { stage: 'finished', status: 'agent-completed' },
@@ -79,7 +81,7 @@ function receipt(overrides: Record<string, unknown> = {}): Record<string, unknow
       entry({ turn: 2 }),
       readStep({
         turn: 3,
-        kind: 'validation',
+        kind: 'execution',
         tool: 'gimpshop.validate_recipe',
         revisionBefore: 4,
         revisionAfter: 4,
@@ -499,7 +501,20 @@ describe('AgentRunReplayDialog — refusals and empty runs', () => {
   });
 
   it('explains a run that recorded no journal entries', () => {
-    renderDialog({ receipt: receipt({ journal: [], inspections: [] }) });
+    renderDialog({
+      receipt: receipt({
+        counts: {
+          attemptsReverted: 0,
+          mutationAuthorityConsumed: 0,
+          mutationAuthorityRefunded: 0,
+          provenMutations: 0,
+          turns: 3,
+          visualObservations: 0,
+        },
+        journal: [],
+        inspections: [],
+      }),
+    });
 
     expect(screen.getByText(/recorded no journal entries/)).toBeTruthy();
     expect(screen.queryByRole('slider', { name: 'Replay position' })).toBeNull();
@@ -558,6 +573,7 @@ describe('AgentRunReplayDialog — pure helpers', () => {
             tool: 'gimpshop.revert_last_agent_change',
             revisionBefore: 4,
             revisionAfter: 3,
+            summaryCode: 'repair-attempt-reverted',
           }),
         ],
         inspections: [],
@@ -572,7 +588,7 @@ describe('AgentRunReplayDialog — pure helpers', () => {
       'Revision 4 → 3 (-1)',
     );
     expect(agentRunReplayFrameAnnouncement(result.frames[1] as never, 2)).toBe(
-      'Step 2 of 2. Turn 1. Executed a reviewed step. Changed the image.',
+      'Step 2 of 2. Turn 1. Undid an attempt that missed its expectation. Changed the image.',
     );
   });
 });
