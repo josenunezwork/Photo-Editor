@@ -77,7 +77,14 @@ export function useTextInputSplices({ onCompositionChange, onHistoryIntent, onMu
   const reject = useCallback((node: HTMLTextAreaElement, rejection: TextInputRejected) => {
     node.value = rejection.restoreValue;
     const selection = rejection.restoreSelection ?? selectionFor(node);
-    node.setSelectionRange(Math.min(selection.start, rejection.restoreValue.length), Math.min(selection.end, rejection.restoreValue.length), selection.direction);
+    const restoreSelection: TextInputSelection = {
+      start: Math.min(selection.start, rejection.restoreValue.length),
+      end: Math.min(selection.end, rejection.restoreValue.length),
+      direction: selection.direction,
+    };
+    node.setSelectionRange(restoreSelection.start, restoreSelection.end, restoreSelection.direction);
+    acceptedValueRef.current = rejection.restoreValue;
+    acceptedSelectionRef.current = restoreSelection;
     latestRef.current.onRejected?.(rejection);
   }, []);
 

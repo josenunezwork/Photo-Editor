@@ -5,8 +5,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { useTextInputSplices, type TextInputMutationOutcome } from './useTextInputSplices';
 
-function Harness({ mutationOutcome, onMutation = vi.fn(), onRejected = vi.fn(), onCompositionChange = vi.fn(), onHistoryIntent = vi.fn(), value = 'ab' }: {
+function Harness({ mutationOutcome, mutationOutcomeFor, onMutation = vi.fn(), onRejected = vi.fn(), onCompositionChange = vi.fn(), onHistoryIntent = vi.fn(), value = 'ab' }: {
   readonly mutationOutcome?: TextInputMutationOutcome;
+  readonly mutationOutcomeFor?: () => TextInputMutationOutcome;
   readonly onCompositionChange?: ReturnType<typeof vi.fn>;
   readonly onHistoryIntent?: ReturnType<typeof vi.fn>;
   readonly onMutation?: ReturnType<typeof vi.fn>;
@@ -18,7 +19,7 @@ function Harness({ mutationOutcome, onMutation = vi.fn(), onRejected = vi.fn(), 
     onHistoryIntent,
     onMutation: (mutation) => {
       onMutation(mutation);
-      return mutationOutcome ?? { ok: true };
+      return mutationOutcomeFor?.() ?? mutationOutcome ?? { ok: true };
     },
     onRejected,
     value,
@@ -142,5 +143,36 @@ describe('useTextInputSplices', () => {
     expect(input.value).toBe('ab');
     expect(input.selectionStart).toBe(1);
     expect(input.selectionEnd).toBe(1);
+  });
+
+  it('makes a host-restored value and selection the next accepted native checkpoint', () => {
+    let mutationCount = 0;
+    const { getByRole } = render(<Harness mutationOutcomeFor={() => {
+      mutationCount += 1;
+      return mutationCount === 1
+        ? { ok: false, reason: 'unrepresentable-input', restoreValue: 'restored' }
+        : { ok: true };
+    }} value="abc" />);
+    const input = getByRole('textbox') as HTMLTextAreaElement;
+    input.setSelectionRange(1, 1);
+    const rejectedBefore = new Event('beforeinput', { bubbles: true }) as InputEvent;
+    Object.defineProperties(rejectedBefore, { inputType: { value: 'insertText' }, isComposing: { value: false } });
+    input.dispatchEvent(rejectedBefore);
+    input.value = 'aXbc';
+    input.setSelectionRange(2, 2);
+    fireEvent.input(input);
+    expect(input.value).toBe('restored');
+    expect(input.selectionStart).toBe(1);
+    const format = new Event('beforeinput', { bubbles: true, cancelable: true }) as InputEvent;
+    Object.defineProperty(format, 'inputType', { value: 'formatBold' });
+    input.dispatchEvent(format);
+    expect(input.selectionStart).toBe(1);
+    const acceptedBefore = new Event('beforeinput', { bubbles: true }) as InputEvent;
+    Object.defineProperties(acceptedBefore, { inputType: { value: 'insertText' }, isComposing: { value: false } });
+    input.dispatchEvent(acceptedBefore);
+    input.value = 'rYestored';
+    input.setSelectionRange(2, 2);
+    fireEvent.input(input);
+    expect(mutationCount).toBe(2);
   });
 });
