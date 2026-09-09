@@ -107,6 +107,7 @@ export function useTextInputSplices({ onCompositionChange, onHistoryIntent, onMu
       isComposing: event.isComposing || isComposingRef.current,
       selection: selectionFor(node),
       ...(targetRange ? { targetRange } : {}),
+      data: event.data,
       value: node.value,
     };
   }, [reject]);

@@ -43,10 +43,26 @@ describe('deriveTextInputSplice', () => {
 
   it('refuses history and replacement edits that lack an explicit native range', () => {
     expect(deriveTextInputSplice(before('old', 'historyUndo', 3), 'older', selection(5))).toEqual({ ok: false, reason: 'unsupported-input-type', restoreSelection: selection(3), restoreValue: 'old' });
-    expect(deriveTextInputSplice(before('aaaa', 'insertReplacementText', 2), 'aaZa', selection(3))).toEqual({ ok: false, reason: 'unsupported-input-type', restoreSelection: selection(2), restoreValue: 'aaaa' });
+    expect(deriveTextInputSplice(before('aaaa', 'insertReplacementText', 2), 'aaZa', selection(3))).toEqual({ ok: false, reason: 'unrepresentable-input', restoreSelection: selection(2), restoreValue: 'aaaa' });
+  });
+
+  it('derives a spellcheck replacement only when native data and the full equation agree', () => {
+    const correction = { ...before('tehteh', 'insertReplacementText', 3), data: 'the' };
+    expect(deriveTextInputSplice(correction, 'theteh', selection(3))).toMatchObject({ ok: true, mutation: { splice: { start: 0, end: 3, insert: 'the' } } });
+    expect(deriveTextInputSplice({ ...correction, data: null }, 'theteh', selection(3))).toEqual({ ok: false, reason: 'unrepresentable-input', restoreSelection: selection(3), restoreValue: 'tehteh' });
+    expect(deriveTextInputSplice({ ...correction, data: 'THE' }, 'theteh', selection(3))).toEqual({ ok: false, reason: 'unrepresentable-input', restoreSelection: selection(3), restoreValue: 'tehteh' });
+  });
+
+  it('refuses a replacement whose inferred range cuts through a grapheme', () => {
+    const correction = { ...before('e\u0301x', 'insertReplacementText', 1), data: '' };
+    expect(deriveTextInputSplice(correction, 'e\u0301x', selection(1))).toEqual({ ok: false, reason: 'unrepresentable-input', restoreSelection: selection(1), restoreValue: 'e\u0301x' });
   });
 
   it('refuses a mutation whose retained suffix disproves the captured range', () => {
     expect(deriveTextInputSplice(before('abc', 'insertText', 1), 'aXcZ', selection(2))).toEqual({ ok: false, reason: 'unrepresentable-input', restoreSelection: selection(1), restoreValue: 'abc' });
+  });
+
+  it('refuses transpose because one replacement cannot preserve both source run styles', () => {
+    expect(deriveTextInputSplice(before('ab', 'insertTranspose', 2), 'ba', selection(2))).toEqual({ ok: false, reason: 'unsupported-input-type', restoreSelection: selection(2), restoreValue: 'ab' });
   });
 });

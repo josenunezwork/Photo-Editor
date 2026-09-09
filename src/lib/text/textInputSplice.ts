@@ -5,6 +5,8 @@
  */
 import type { TextSplice } from './textSplice';
 
+import { graphemeStarts } from '@/model/Layer';
+
 export type { TextSplice } from './textSplice';
 
 export interface TextInputSelection {
@@ -14,6 +16,7 @@ export interface TextInputSelection {
 }
 
 export interface TextInputBeforeInput {
+  readonly data?: string | null;
   readonly inputType: string;
   readonly isComposing: boolean;
   readonly selection: TextInputSelection;
@@ -45,6 +48,7 @@ const INSERT_TYPES = new Set([
   'insertCompositionText',
   'insertFromDrop',
   'insertFromPaste',
+  'insertFromPasteAsQuotation',
   'insertFromYank',
   'insertLineBreak',
   'insertParagraph',
@@ -98,6 +102,22 @@ function collapsedForwardDeletion(before: TextInputBeforeInput, afterValue: stri
   return { start: caret, end: before.value.length - retainedSuffix.length, insert: '' };
 }
 
+function hasGraphemeRange(value: string, start: number, end: number): boolean {
+  const boundaries = new Set(graphemeStarts(value));
+  boundaries.add(value.length);
+  return boundaries.has(start) && boundaries.has(end);
+}
+
+function replacementTextSplice(before: TextInputBeforeInput, afterValue: string, selectionAfter: TextInputSelection): TextSplice | null {
+  if (typeof before.data !== 'string' || selectionAfter.start !== selectionAfter.end) return null;
+  const start = selectionAfter.start - before.data.length;
+  const end = start + before.value.length - afterValue.length + before.data.length;
+  if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end < start || end > before.value.length || selectionAfter.start !== start + before.data.length || !hasGraphemeRange(before.value, start, end)) return null;
+  if (before.selection.start !== before.selection.end && (start !== before.selection.start || end !== before.selection.end)) return null;
+  const splice = selectionReplacement(before, afterValue, { start, end });
+  return splice?.insert === before.data ? splice : null;
+}
+
 /**
  * Derive a single exact DOM edit from the captured pre-input value and the
  * textarea value after the browser mutation. `data` is intentionally absent:
@@ -112,6 +132,8 @@ export function deriveTextInputSplice(before: TextInputBeforeInput, afterValue: 
 
   if (INSERT_TYPES.has(before.inputType)) {
     splice = selectionReplacement(before, afterValue, explicitRange ?? before.selection);
+  } else if (before.inputType === 'insertReplacementText') {
+    splice = explicitRange ? selectionReplacement(before, afterValue, explicitRange) : replacementTextSplice(before, afterValue, selectionAfter);
   } else if (DELETE_TYPES.has(before.inputType)) {
     if (explicitRange || before.selection.start !== before.selection.end) {
       splice = selectionReplacement(before, afterValue, explicitRange ?? before.selection);
