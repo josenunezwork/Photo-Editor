@@ -32,29 +32,11 @@ function withIsolatedProjects(base: ViteUserConfig, parallel: boolean): ViteUser
     // whose Rollup dependency loads a native addon. Keep that build-tool boundary in forks.
     'src/lib/automation/benchmark/benchmarkTasks.test.ts',
     'src/ui/automation/agentRun/look/agentLookBoundary.contract.test.ts',
-    // Production observers and tile-integrity callers use fixed-name Node channels/locks.
-    // Threads share these resource names; serial routing stays unchanged.
+    // NS1 scopes ambient coordination per worker; retain these two existing panel
+    // mount exceptions. Other process boundaries and serial routing stay unchanged.
     ...(parallel ? [
       'src/ui/panels/AutomationPanel.agentCommands.test.tsx',
       'src/ui/panels/AutomationPanel.mcpInbox.test.tsx',
-      'src/ui/automation/agentRun/creative/partner/context/ProjectContextWorkspaceAdapter.test.tsx',
-      'src/ui/automation/agentRun/creative/partner/context/projectContextController.test.ts',
-      // Node's native navigator.locks shares gimpshop-library-tile-integrity-v1.
-      // creativePartnerBrowserTurn.test.ts is already covered by the provider prefix.
-      'src/lib/library/creativeContinuityCompatibility.test.ts',
-      'src/lib/library/creativeContinuityDb.test.ts',
-      'src/lib/library/creativeContinuityLifecycle.test.ts',
-      'src/lib/library/creativeExampleDb.test.ts',
-      'src/lib/library/libraryDb.restore.test.ts',
-      'src/lib/library/libraryDb.test.ts',
-      'src/lib/library/libraryDb.transactionLifecycle.test.ts',
-      'src/lib/library/libraryMaintenance.test.ts',
-      'src/lib/library/libraryVersionActions.lazy.test.ts',
-      'src/lib/library/projectDocuments.test.ts',
-      'src/lib/library/projectSyncSidecars.lazy.test.ts',
-      'src/state/libraryStore.test.ts',
-      'src/ui/automation/agentRun/creative/references/creativeReferenceHost.test.ts',
-      'src/ui/automation/agentRun/project/creativeSeriesCanaryCapture.test.ts',
     ] : []),
   ];
 
