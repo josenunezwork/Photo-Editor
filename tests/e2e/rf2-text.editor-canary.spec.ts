@@ -1,0 +1,336 @@
+import { readFile } from 'node:fs/promises';
+
+import { expect, test, type Page } from '@playwright/test';
+import { strFromU8, unzipSync } from 'fflate';
+
+import {
+  canvasArtifact,
+  collectBrowserErrors,
+  getStatus,
+  openFreshEditor,
+  settleRender,
+} from './helpers';
+
+interface TextRun {
+  readonly end: number;
+  readonly start: number;
+  readonly style: Record<string, unknown>;
+}
+
+interface TextParagraph {
+  readonly index: number;
+  readonly style: Record<string, unknown>;
+}
+
+interface TextContentSnapshot {
+  readonly content: string;
+  readonly paragraphs?: readonly TextParagraph[];
+  readonly runs?: readonly TextRun[];
+}
+
+interface TextStateSnapshot {
+  readonly documentId: string;
+  readonly history: { readonly redoCount: number; readonly undoCount: number };
+  readonly revision: number;
+  readonly text: TextContentSnapshot;
+}
+
+interface NativeInputEventRecord {
+  readonly inputType: string;
+  readonly isComposing: boolean;
+  readonly target: string;
+  readonly type: 'beforeinput' | 'input';
+}
+
+interface ProjectManifestLayer {
+  readonly paragraphs?: readonly TextParagraph[];
+  readonly runs?: readonly TextRun[];
+  readonly text?: TextContentSnapshot;
+}
+
+interface ProjectManifest {
+  readonly layers: readonly ProjectManifestLayer[];
+}
+
+type Rf2Window = Window & {
+  __rf2TextInputEvents?: NativeInputEventRecord[];
+  __rf2TextInputEventsInstalled?: boolean;
+};
+
+async function seedStyledText(page: Page, content: string, paragraphs?: readonly TextParagraph[]): Promise<void> {
+  await page.evaluate(async ({ content, paragraphs }) => {
+    const module = await (0, eval)('import("/src/state/editorStore.ts")') as typeof import('@/state/editorStore');
+    const store = module.useEditorStore.getState();
+    store.newDocument(640, 320, 'transparent');
+    store.setHubOpen(false);
+    store.addTextLayer({
+      boxHeight: 140,
+      boxWidth: 540,
+      content,
+      fontSize: 30,
+      name: 'RF2 styled headline',
+      position: { x: 24, y: 28 },
+    });
+    const layer = module.useEditorStore.getState().document?.layers.find((candidate) => candidate.text);
+    if (!layer?.text) throw new Error('The seeded styled text layer was not created.');
+    store.setTextContent(layer.id, {
+      paragraphs,
+      runs: [
+        { end: 2, start: 0, style: { bold: true, color: '#ff304f' } },
+        { end: 4, start: 2, style: { italic: true, color: '#55d6be' } },
+      ],
+    });
+  }, { content, paragraphs: paragraphs ?? null });
+  await settleRender(page);
+}
+
+async function textState(page: Page): Promise<TextStateSnapshot> {
+  return page.evaluate(async () => {
+    const module = await (0, eval)('import("/src/state/editorStore.ts")') as typeof import('@/state/editorStore');
+    const state = module.useEditorStore.getState();
+    const layer = state.document?.layers.find((candidate) => candidate.text);
+    if (!state.document || !layer?.text) throw new Error('A text layer is not mounted.');
+    return {
+      documentId: state.document.id,
+      history: { redoCount: state.history.redoStack.length, undoCount: state.history.undoStack.length },
+      revision: state.document.revision,
+      text: layer.text,
+    };
+  });
+}
+
+async function installNativeInputTrace(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const target = window as Rf2Window;
+    target.__rf2TextInputEvents = [];
+    if (target.__rf2TextInputEventsInstalled) return;
+    const record = (event: Event) => {
+      const native = event as InputEvent;
+      const input = event.target;
+      target.__rf2TextInputEvents?.push({
+        inputType: native.inputType,
+        isComposing: native.isComposing,
+        target: input instanceof HTMLTextAreaElement ? input.getAttribute('aria-label') ?? 'textarea' : input instanceof HTMLElement ? input.tagName : 'unknown',
+        type: event.type as 'beforeinput' | 'input',
+      });
+    };
+    document.addEventListener('beforeinput', record, true);
+    document.addEventListener('input', record, true);
+    target.__rf2TextInputEventsInstalled = true;
+  });
+}
+
+async function nativeInputTrace(page: Page): Promise<readonly NativeInputEventRecord[]> {
+  return page.evaluate(() => (window as Rf2Window).__rf2TextInputEvents ?? []);
+}
+
+async function documentPointOnScreen(page: Page, x: number, y: number): Promise<{ readonly x: number; readonly y: number }> {
+  const workspace = page.locator('#canvas-workspace');
+  const box = await workspace.boundingBox();
+  const status = await getStatus(page);
+  if (!box) throw new Error('Canvas workspace bounds are unavailable.');
+  return {
+    x: box.x + status.viewport.panX + (x + 0.5) * status.viewport.zoom,
+    y: box.y + status.viewport.panY + (y + 0.5) * status.viewport.zoom,
+  };
+}
+
+async function enterInlineText(page: Page): Promise<ReturnType<Page['locator']>> {
+  const origin = await documentPointOnScreen(page, 24, 28);
+  await page.mouse.dblclick(origin.x + 2, origin.y + 2);
+  const editor = page.locator('[data-inline-text-editor="true"] textarea');
+  await expect(editor).toBeVisible();
+  return editor;
+}
+
+async function seedAndEnterInline(page: Page, content: string, paragraphs?: readonly TextParagraph[]): Promise<ReturnType<Page['locator']>> {
+  await openFreshEditor(page);
+  await seedStyledText(page, content, paragraphs);
+  return enterInlineText(page);
+}
+
+test('RF2 inline styled text uses native input deltas, inherits repeated character styles, and commits one undoable edit', async ({ page }) => {
+  const browserErrors = collectBrowserErrors(page);
+  const editor = await seedAndEnterInline(page, 'aaaa');
+  await installNativeInputTrace(page);
+  const historyBefore = (await textState(page)).history;
+
+  // The editor selects the seeded content on mount. Collapse and move the caret
+  // with Chromium keyboard input, then insert repeated characters at UTF-16 2.
+  await editor.press('ArrowRight');
+  await editor.press('Home');
+  await editor.press('ArrowRight');
+  await editor.press('ArrowRight');
+  await page.keyboard.type('aa');
+  expect(await editor.inputValue()).toBe('aaaaaa');
+
+  // Move to UTF-16 3 and delete one character with the real Delete key. This
+  // position distinguishes an exact native splice from a repeated-string guess.
+  await editor.press('ArrowLeft');
+  await editor.press('Delete');
+  expect(await editor.inputValue()).toBe('aaaaa');
+  const events = await nativeInputTrace(page);
+  expect(events.some((event) => event.type === 'beforeinput' && event.inputType === 'insertText')).toBe(true);
+  expect(events.some((event) => event.type === 'input' && event.inputType === 'insertText')).toBe(true);
+  expect(events.some((event) => event.type === 'beforeinput' && event.inputType === 'deleteContentForward')).toBe(true);
+  expect(events.every((event) => event.target.includes('Edit text on canvas'))).toBe(true);
+
+  await page.getByRole('button', { name: 'Commit', exact: true }).click();
+  await expect.poll(async () => (await textState(page)).history.undoCount).toBe(historyBefore.undoCount + 1);
+  const committed = await textState(page);
+  expect(committed.text.content).toBe('aaaaa');
+  expect(committed.text.runs).toEqual([
+    { end: 2, start: 0, style: { bold: true, color: '#ff304f' } },
+    { end: 5, start: 2, style: { italic: true, color: '#55d6be' } },
+  ]);
+
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(async () => (await textState(page)).text.content).toBe('aaaa');
+  await expect.poll(async () => (await textState(page)).history.undoCount).toBe(historyBefore.undoCount);
+  await page.keyboard.press('ControlOrMeta+Shift+z');
+  await expect.poll(async () => (await textState(page)).text.content).toBe('aaaaa');
+  await expect.poll(async () => (await textState(page)).history.undoCount).toBe(historyBefore.undoCount + 1);
+  browserErrors.assertClean();
+});
+
+test('RF2 inspector buffered text uses native keyboard input and preserves paragraph inheritance through split and join', async ({ page }) => {
+  const browserErrors = collectBrowserErrors(page);
+  await openFreshEditor(page);
+  await seedStyledText(page, 'Alpha\nBeta', [
+    { index: 1, style: { align: 'right', spaceAfter: 9 } },
+  ]);
+  const inspector = page.locator('[data-inspector-primary="text"] textarea[aria-label="Text layer content"]');
+  await expect(inspector).toBeVisible();
+  await installNativeInputTrace(page);
+  const before = await textState(page);
+
+  // Native Home/ArrowRight positions the caret immediately before the original
+  // separator. Enter splits paragraph 0; Backspace joins it again at the known
+  // boundary, so the final string is deliberately repeated and unambiguous.
+  await inspector.focus();
+  await inspector.press('ControlOrMeta+Home');
+  for (let index = 0; index < 'Alpha'.length; index += 1) await inspector.press('ArrowRight');
+  await inspector.press('Enter');
+  expect(await inspector.inputValue()).toBe('Alpha\n\nBeta');
+  await inspector.press('Backspace');
+  expect(await inspector.inputValue()).toBe('Alpha\nBeta');
+  await inspector.press('End');
+  await page.keyboard.type('!');
+  expect(await inspector.inputValue()).toBe('Alpha\nBeta!');
+  const events = await nativeInputTrace(page);
+  expect(events.some((event) => event.type === 'beforeinput' && event.inputType === 'insertLineBreak')).toBe(true);
+  expect(events.some((event) => event.type === 'input' && event.inputType === 'insertLineBreak')).toBe(true);
+  expect(events.some((event) => event.type === 'beforeinput' && event.inputType === 'deleteContentBackward')).toBe(true);
+  expect(events.every((event) => event.target === 'Text layer content')).toBe(true);
+
+  // The inspector is buffered until its visible field blurs. The document and
+  // history therefore remain at the fixture while the draft is active.
+  expect((await textState(page)).text).toEqual(before.text);
+  await inspector.blur();
+  await expect.poll(async () => (await textState(page)).history.undoCount).toBe(before.history.undoCount + 1);
+  const committed = await textState(page);
+  expect(committed.text.content).toBe('Alpha\nBeta!');
+  expect(committed.text.paragraphs).toEqual([
+    { index: 1, style: { align: 'right', spaceAfter: 9 } },
+  ]);
+
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(async () => (await textState(page)).history.undoCount).toBe(before.history.undoCount);
+  expect((await textState(page)).text.content).toBe('Alpha\nBeta');
+  await page.keyboard.press('ControlOrMeta+Shift+z');
+  await expect.poll(async () => (await textState(page)).history.undoCount).toBe(before.history.undoCount + 1);
+  expect((await textState(page)).text.content).toBe('Alpha\nBeta!');
+  browserErrors.assertClean();
+});
+
+test('RF2 saved styled text keeps runs and paragraphs, then visible editing rerasterizes after reopen', async ({ page }, testInfo) => {
+  const browserErrors = collectBrowserErrors(page);
+  await openFreshEditor(page);
+  await seedStyledText(page, 'aaaa\nBeta', [
+    { index: 1, style: { align: 'right', spaceAfter: 9 } },
+  ]);
+  const before = await textState(page);
+  const downloadPromise = page.waitForEvent('download');
+  await page.keyboard.press('Control+s');
+  const download = await downloadPromise;
+  const archivePath = testInfo.outputPath('rf2-styled-text.gimpshop');
+  await download.saveAs(archivePath);
+  const archive = new Uint8Array(await readFile(archivePath));
+  const files = unzipSync(archive);
+  const manifest = JSON.parse(strFromU8(files['manifest.json']!)) as ProjectManifest;
+  const archivedText = manifest.layers.find((layer) => layer.text)?.text;
+  expect(archivedText).toBeDefined();
+  expect(archivedText?.runs).toEqual(before.text.runs);
+  expect(archivedText?.paragraphs).toEqual(before.text.paragraphs);
+
+  await page.locator('input[type="file"][accept*=".gimpshop"]').setInputFiles(archivePath);
+  await expect.poll(async () => (await textState(page)).text.content).toBe('aaaa\nBeta');
+  await expect.poll(async () => (await textState(page)).text.runs).toEqual(before.text.runs);
+  await expect.poll(async () => (await textState(page)).text.paragraphs).toEqual(before.text.paragraphs);
+  await settleRender(page);
+  const reopenedPixels = await canvasArtifact(page, testInfo, 'rf2-styled-text-reopened');
+
+  const inspector = page.locator('[data-inspector-primary="text"] textarea[aria-label="Text layer content"]');
+  await expect(inspector).toBeVisible();
+  await inspector.focus();
+  await inspector.press('ControlOrMeta+End');
+  await page.keyboard.type('!');
+  await inspector.blur();
+  await expect.poll(async () => (await textState(page)).text.content).toBe('aaaa\nBeta!');
+  await expect.poll(async () => (await textState(page)).history.undoCount).toBe(1);
+  await settleRender(page);
+  const editedPixels = await canvasArtifact(page, testInfo, 'rf2-styled-text-rerasterized');
+  expect(editedPixels.hash).not.toBe(reopenedPixels.hash);
+  expect((await textState(page)).text.runs).toEqual(before.text.runs);
+  expect((await textState(page)).text.paragraphs).toEqual(before.text.paragraphs);
+  browserErrors.assertClean();
+});
+
+async function runProtocolComposition(page: Page, editor: ReturnType<Page['locator']>): Promise<boolean> {
+  const client = await page.context().newCDPSession(page);
+  try {
+    await client.send('Input.imeSetComposition', {
+      replacementEnd: 0,
+      replacementStart: 0,
+      selectionEnd: 1,
+      selectionStart: 1,
+      text: 'x',
+    });
+    await client.send('Input.insertText', { text: '漢' });
+    return true;
+  } catch {
+    return false;
+  } finally {
+    await client.detach().catch(() => undefined);
+    await expect(editor).toBeVisible();
+  }
+}
+
+test('RF2 Chromium IME protocol proof settles provisional composition on blur and cancel', async ({ page }) => {
+  const browserErrors = collectBrowserErrors(page);
+  const editor = await seedAndEnterInline(page, 'aaaa');
+  await installNativeInputTrace(page);
+  const historyBefore = (await textState(page)).history;
+  const supported = await runProtocolComposition(page, editor);
+  test.skip(!supported, 'Chromium CDP Input.imeSetComposition is unavailable in this browser.');
+  await expect.poll(async () => (await editor.inputValue()).length).toBeGreaterThan(4);
+  const composingEvents = await nativeInputTrace(page);
+  expect(composingEvents.some((event) => event.type === 'beforeinput' && event.isComposing)).toBe(true);
+
+  // A blur is a real lifecycle boundary. The committed model remains unchanged
+  // until the visible Commit control is used after composition has settled.
+  await editor.blur();
+  await expect.poll(async () => (await textState(page)).history.undoCount).toBe(historyBefore.undoCount);
+  await page.getByRole('button', { name: 'Commit', exact: true }).click();
+  await expect.poll(async () => (await textState(page)).history.undoCount).toBe(historyBefore.undoCount + 1);
+
+  const secondEditor = await enterInlineText(page);
+  const secondSupported = await runProtocolComposition(page, secondEditor);
+  test.skip(!secondSupported, 'Chromium CDP Input.imeSetComposition is unavailable for the second protocol sequence.');
+  // Chromium consumes the first Escape to cancel its active composition. The
+  // second key reaches the visible editor cancel path after compositionend.
+  await secondEditor.press('Escape');
+  if (await secondEditor.isVisible()) await secondEditor.press('Escape');
+  await expect.poll(async () => (await textState(page)).history.undoCount).toBe(historyBefore.undoCount + 1);
+  browserErrors.assertClean();
+});
