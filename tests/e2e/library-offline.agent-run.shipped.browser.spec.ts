@@ -177,7 +177,13 @@ async function openProjectDetail(
 ): Promise<Locator> {
   const detail = page.locator(`[data-project-detail="${projectId}"]`);
   if (!(await detail.isVisible())) {
-    await page.locator(`[data-project-card="${projectId}"]`).click();
+    const card = page.locator(`[data-project-card="${projectId}"]`);
+    if (!(await card.isVisible())) {
+      const backToProjects = page.locator('[data-project-detail-back]');
+      await expect(backToProjects).toBeVisible();
+      await backToProjects.click();
+    }
+    await card.click();
   }
   await expect(detail).toBeVisible();
   return detail;
