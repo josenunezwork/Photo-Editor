@@ -179,6 +179,7 @@ import {
 import type { DrawableKind } from '@/engine/Compositor';
 import type { ColorSamplerDocumentContext } from '@/lib/color/colorSamplers';
 import { admitDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
+import type { DocumentGeometryOperation } from '@/lib/document/documentGeometry';
 
 import {
   clearHistory as clearHistoryState,
@@ -283,6 +284,9 @@ function textContentEquivalent(left: TextContent, right: TextContent): boolean {
 export type { LayerThumbnail } from './slices/layerThumbnailSlice';
 
 export interface LayerResourceBridge {
+  /** Canvas-owned checked whole-document geometry host. A missing host refuses
+   * manual geometry; it never permits an unchecked resource fallback. */
+  executeManualDocumentGeometry?: (operation: DocumentGeometryOperation) => void;
   createLayer: (layer: Layer, fill?: readonly [number, number, number, number]) => void;
   /** Atomically allocate, upload, and attest exact Agent text pixels. */
   installLayerPixelsChecked?: (layer: Layer, width: number, height: number, pixels: Uint8Array) => boolean;
@@ -3341,6 +3345,13 @@ export const useEditorStore = create<EditorState>((set, get) => {
     resizeCanvas: (width, height, anchor = 'top-left', options) => {
       const safeWidth = Math.max(1, Math.round(width));
       const safeHeight = Math.max(1, Math.round(height));
+      const operation: DocumentGeometryOperation = { kind: 'resize-canvas', width: safeWidth, height: safeHeight, anchor };
+      const geometryHost = get().resourceBridge?.executeManualDocumentGeometry;
+      if (geometryHost && options?.isolationToken === undefined) {
+        geometryHost(operation);
+        return;
+      }
+      if (options?.isolationToken === undefined) return;
       const before = get().document;
 
       // Growth admission before any command or resource work. The resize
@@ -4921,62 +4932,12 @@ export const useEditorStore = create<EditorState>((set, get) => {
       });
     },
     flipDocument: (axis) => {
-      const horizontal = axis === 'horizontal';
-      const flipResources = (target: Document) => {
-        for (const layer of target.layers) {
-          if (layer.type !== 'group') {
-            get().resourceBridge?.flipLayer(layer.id, horizontal, !horizontal);
-          }
-        }
-      };
-
-      runDocumentCommand(
-        horizontal ? 'Flip Horizontal' : 'Flip Vertical',
-        (document) => ({
-          ...document,
-          guides: flipGuides(document.guides, axis, { width: document.width, height: document.height }),
-          layoutFrames: flipLayoutFrames(document.layoutFrames, axis, { w: document.width, h: document.height }),
-          layers: document.layers.map((layer) => ({
-            ...layer,
-            offset: horizontal
-              ? { ...layer.offset, x: document.width - layer.offset.x - layer.size.w }
-              : { ...layer.offset, y: document.height - layer.offset.y - layer.size.h },
-            rotation: -layer.rotation,
-          })),
-        }),
-        (before) => flipResources(before),
-        (before) => flipResources(before),
-      );
+      const geometryHost = get().resourceBridge?.executeManualDocumentGeometry;
+      geometryHost?.({ kind: axis === 'horizontal' ? 'flip-horizontal' : 'flip-vertical' });
     },
     rotateDocument: (clockwise) => {
-      const rotateResources = (target: Document, cw: boolean) => {
-        for (const layer of target.layers) {
-          if (layer.type !== 'group') {
-            get().resourceBridge?.rotateLayer(layer.id, cw);
-          }
-        }
-      };
-
-      runDocumentCommand(
-        clockwise ? 'Rotate 90° CW' : 'Rotate 90° CCW',
-        (document) => ({
-          ...document,
-          width: document.height,
-          height: document.width,
-          guides: rotateGuides90(document.guides, clockwise, { width: document.width, height: document.height }),
-          layoutFrames: rotateLayoutFrames90(document.layoutFrames, clockwise, { w: document.width, h: document.height }),
-          layers: document.layers.map((layer) => ({
-            ...layer,
-            sourceSize: { w: layer.sourceSize.h, h: layer.sourceSize.w },
-            size: { w: layer.size.h, h: layer.size.w },
-            offset: clockwise
-              ? { x: document.height - layer.offset.y - layer.size.h, y: layer.offset.x }
-              : { x: layer.offset.y, y: document.width - layer.offset.x - layer.size.w },
-          })),
-        }),
-        (before) => rotateResources(before, clockwise),
-        (before) => rotateResources(before, !clockwise),
-      );
+      const geometryHost = get().resourceBridge?.executeManualDocumentGeometry;
+      geometryHost?.({ kind: clockwise ? 'rotate-90-cw' : 'rotate-90-ccw' });
     },
     addLayerStyle: (type) => {
       const style = createLayerStyle(type);

@@ -15,6 +15,8 @@ import {
   agentLayerResourceSnapshotsEqual,
   transformAgentLayerResourceSnapshot,
 } from '@/engine/agentResourceSnapshot';
+import { MAX_RAW_TEXTURE_SNAPSHOT_BYTES } from '@/engine/gl/rawTextureSnapshot';
+import type { AgentDocumentGeometryResourceBundle } from '@/engine/agentDocumentGeometryResources';
 import type { AgentDocumentGeometryV1 } from '@/lib/automation/agent/recipe/agentRecipeActions';
 import { addLayer, getLayerAndDescendantIds, replaceLayers, type Document as EditorDocument } from '@/model/Document';
 import { activeLayerOf, createId, createRasterLayer, findLayerById, layerSourceSize, type Layer } from '@/model/Layer';
@@ -73,7 +75,9 @@ import {
   toDocumentTabSummary,
   type DocumentTabSession,
 } from '@/lib/document/documentTabs';
-import { admitDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
+import { admitDocumentByteGrowth, admitPredictedDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
+import { materializeDocumentGeometryPlan, planDocumentGeometry, type DocumentGeometryOperation } from '@/lib/document/documentGeometry';
+import { selectionRetainedBytes } from '@/model/Selection';
 import {
   documentToSourcePoint,
   layerContainsDocumentPoint,
@@ -1470,6 +1474,9 @@ export function CanvasView() {
   const [zoomReadout, setZoomReadout] = useState<number | null>(null);
   const [engineError, setEngineError] = useState<string | null>(null);
   const [renderPrecision, setRenderPrecision] = useState<'float16' | 'uint8' | null>(null);
+  // The store routes menu actions through this Canvas-owned transaction without
+  // making the renderer or its checked resource API part of store authority.
+  const manualDocumentGeometryRef = useRef<((operation: DocumentGeometryOperation) => void) | null>(null);
   const [canvasGeneration, setCanvasGeneration] = useState(0);
   const canvasGenerationRef = useRef(canvasGeneration);
   useEffect(() => {
@@ -2833,6 +2840,7 @@ export function CanvasView() {
       }
       contextRestorePendingRef.current = false;
       setResourceBridge({
+        executeManualDocumentGeometry: (operation) => manualDocumentGeometryRef.current?.(operation),
         createLayer: (layer, fill) => compositor.createLayerTexture(layer, fill),
         installLayerPixelsChecked: (layer, width, height, pixels) => compositor.installLayerPixelsChecked(layer, width, height, pixels),
         duplicateLayer: (sourceId, layer) => compositor.duplicateLayerTexture(sourceId, layer),
@@ -7183,159 +7191,189 @@ export function CanvasView() {
     }
   }, [openImageInDocumentTab, showToast]);
 
-  const resizeCanvasAction = useCallback(
-    ({ width, height, anchor }: SizeRequest, options?: CanvasMutationOptions) => {
-      const compositor = compositorRef.current;
-      const currentDocument = useEditorStore.getState().document;
-      const safeWidth = Math.max(1, Math.round(width));
-      const safeHeight = Math.max(1, Math.round(height));
-
-      if (!currentDocument || !compositor) {
+  /**
+   * The one manual whole-document geometry transaction. Planning and admission
+   * are deliberately before the lazy codec and strict isolation; once checked
+   * resource work starts every failure restores the exact captured predecessor.
+   */
+  const executeManualDocumentGeometry = useCallback((operation: DocumentGeometryOperation) => {
+    void (async () => {
+      const initial = useEditorStore.getState();
+      const beforeDocument = initial.document;
+      const runtime = compositorRef.current;
+      const bridge = initial.resourceBridge;
+      if (!beforeDocument || !runtime || !bridge || !renderPrecision || sourceDocumentEditIsActive()) {
+        showToast('The document is not ready for a geometry change.', 'error');
         return;
       }
-
-      if (safeWidth > compositor.caps.maxTextureSize || safeHeight > compositor.caps.maxTextureSize) {
-        showToast(`Canvas size exceeds this GPU's ${compositor.caps.maxTextureSize}px texture limit.`, 'error');
+      const planned = planDocumentGeometry(beforeDocument, operation);
+      if (planned.kind === 'no-op') return;
+      if (planned.kind === 'refused') {
+        showToast('This geometry change cannot be represented safely.', 'error');
         return;
       }
-
-      options?.mutationAuthority?.assertActive();
-      useEditorStore.getState().assertDocumentMutationAuthority(options?.mutationAuthority?.isolationToken);
-      resizeCanvasInStore(safeWidth, safeHeight, anchor, options?.mutationAuthority ? { isolationToken: options.mutationAuthority.isolationToken } : undefined);
-      showToast(`Canvas resized to ${safeWidth} x ${safeHeight}px`, 'success');
-    },
-    [resizeCanvasInStore, showToast],
-  );
-
-  const scaleImage = useCallback(
-    ({ width, height }: SizeRequest) => {
-      const compositor = compositorRef.current;
-      const bridge = useEditorStore.getState().resourceBridge;
-      const currentDocument = useEditorStore.getState().document;
-      const safeWidth = Math.max(1, Math.round(width));
-      const safeHeight = Math.max(1, Math.round(height));
-
-      if (!compositor || !bridge || !currentDocument) {
+      let resourceModule: typeof import('@/engine/documentGeometryResources');
+      let bundleModule: typeof import('@/engine/agentDocumentGeometryResources');
+      let work: ReturnType<typeof import('@/engine/documentGeometryResources').planDocumentGeometryResources>;
+      let accounting;
+      try {
+        // This codec is cold-path only. Load it before isolation so a module
+        // fetch cannot suspend while the strict mutation lease is live.
+        [resourceModule, bundleModule] = await Promise.all([
+          import('@/engine/documentGeometryResources'),
+          import('@/engine/agentDocumentGeometryResources'),
+        ]);
+        work = resourceModule.planDocumentGeometryResources(planned);
+        accounting = resourceModule.estimateDocumentGeometryResourceByteAccounting(work, renderPrecision, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
+      } catch {
+        showToast('This geometry change exceeds the checked resource limit.', 'error');
         return;
       }
-
-      if (safeWidth === currentDocument.width && safeHeight === currentDocument.height) {
+      if (planned.outputSize.w > runtime.caps.maxTextureSize || planned.outputSize.h > runtime.caps.maxTextureSize) {
+        showToast(`Canvas size exceeds this GPU's ${runtime.caps.maxTextureSize}px texture limit.`, 'error');
         return;
       }
-
-      if (safeWidth > compositor.caps.maxTextureSize || safeHeight > compositor.caps.maxTextureSize) {
-        showToast(`Image size exceeds this GPU's ${compositor.caps.maxTextureSize}px texture limit.`, 'error');
-        return;
-      }
-
-      const scaleX = safeWidth / currentDocument.width;
-      const scaleY = safeHeight / currentDocument.height;
-
-      // The after-model is pure (model maps only), so it is built — and byte
-      // admission decided — before the first GPU backup copy exists.
-      const afterLayers = currentDocument.layers.map((layer) => {
-        const size = { w: Math.max(1, Math.round(layer.size.w * scaleX)), h: Math.max(1, Math.round(layer.size.h * scaleY)) };
-        const source = layerSourceSize(layer);
-
-        return {
-          ...layer,
-          offset: { x: Math.round(layer.offset.x * scaleX), y: Math.round(layer.offset.y * scaleY) },
-          sourceSize: layer.type === 'raster'
-            ? { w: Math.max(1, Math.round(source.w * scaleX)), h: Math.max(1, Math.round(source.h * scaleY)) }
-            : { ...size },
-          size,
-        };
+      const plannedSelectionBytes = planned.selectionPlan?.outputBytes ?? selectionRetainedBytes(beforeDocument.selection);
+      const admission = admitPredictedDocumentByteGrowth({
+        beforeDocument,
+        predictedAfterRetainedBytes: planned.predictedRetainedBytes,
+        historyBytes: initial.history.estimatedMemoryBytes,
+        additionalCommandHistoryBytes: accounting.incrementalPeakBytes + selectionRetainedBytes(beforeDocument.selection) + plannedSelectionBytes,
       });
-      const after = {
-        ...replaceLayers(currentDocument, afterLayers, currentDocument.activeLayerId),
-        width: safeWidth,
-        height: safeHeight,
-        guides: scaleGuides(
-          currentDocument.guides,
-          { width: currentDocument.width, height: currentDocument.height },
-          { width: safeWidth, height: safeHeight },
-        ),
-        selection: null,
-      };
-      const admission = admitDocumentByteGrowth({
-        beforeDocument: currentDocument,
-        afterDocument: after,
-        historyBytes: useEditorStore.getState().history.estimatedMemoryBytes,
-      });
-
       if (!admission.admitted) {
         showToast(admission.refusal.message, 'error');
         return;
       }
-
-      const backups: Array<{ layer: Layer; layerBackup: string; maskBackup?: string }> = [];
-
-      for (const layer of currentDocument.layers) {
-        if (layer.type !== 'raster') {
-          continue;
-        }
-
-        const layerBackup = createId('scale-layer-backup');
-        bridge.copyLayer(layer.id, layerBackup);
-        const entry: { layer: Layer; layerBackup: string; maskBackup?: string } = { layer, layerBackup };
-
-        if (layer.hasMask) {
-          const maskBackup = createId('scale-mask-backup');
-          bridge.copyMask(layer.id, maskBackup);
-          entry.maskBackup = maskBackup;
-        }
-
-        backups.push(entry);
+      try {
+        await runtime.prepareAgentDocumentGeometryResources();
+      } catch {
+        showToast('The raster renderer is unavailable for this geometry change.', 'error');
+        return;
       }
-
-      const resample = () => {
-        const currentBridge = useEditorStore.getState().resourceBridge;
-
-        if (!currentBridge) {
-          return;
-        }
-
-        for (const entry of backups) {
-          const sourceSize = layerSourceSize(entry.layer);
-          const nextWidth = Math.max(1, Math.round(sourceSize.w * scaleX));
-          const nextHeight = Math.max(1, Math.round(sourceSize.h * scaleY));
-          currentBridge.resampleDrawable(entry.layer.id, 'layer', { x: 0, y: 0, w: sourceSize.w, h: sourceSize.h }, nextWidth, nextHeight);
-
-          if (entry.layer.hasMask) {
-            currentBridge.resampleDrawable(entry.layer.id, 'mask', { x: 0, y: 0, w: sourceSize.w, h: sourceSize.h }, nextWidth, nextHeight);
-          }
-        }
+      const prepared = useEditorStore.getState();
+      if (prepared.document !== beforeDocument || prepared.history !== initial.history || prepared.resourceBridge !== bridge
+        || compositorRef.current !== runtime || runtime.isContextLost() || sourceDocumentEditIsActive()) {
+        showToast('The document changed before the geometry change could start.', 'error');
+        return;
+      }
+      let token: DocumentIsolationToken;
+      try { token = prepared.acquireDocumentIsolation(beforeDocument.id, { mode: 'strict' }); }
+      catch { showToast('The editor is busy. Try the geometry change again.', 'error'); return; }
+      let beforeBundle: AgentDocumentGeometryResourceBundle | null = null;
+      let afterBundle: AgentDocumentGeometryResourceBundle | null = null;
+      let released = false;
+      const current = () => {
+        const state = useEditorStore.getState();
+        return state.document === beforeDocument && state.history === initial.history && state.resourceBridge === bridge
+          && compositorRef.current === runtime && !runtime.isContextLost();
       };
-      const restore = () => {
-        const currentBridge = useEditorStore.getState().resourceBridge;
-
-        if (!currentBridge) {
-          return;
-        }
-
-        for (const entry of backups) {
-          currentBridge.replaceLayer(entry.layerBackup, entry.layer.id);
-
-          if (entry.maskBackup) {
-            currentBridge.replaceMask(entry.maskBackup, entry.layer.id);
-          }
-        }
+      const captureEquals = (plan: typeof work.beforePlan, expected: AgentDocumentGeometryResourceBundle): boolean => {
+        let captured: AgentDocumentGeometryResourceBundle | null = null;
+        try {
+          captured = runtime.captureAgentDocumentGeometryResources(plan, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
+          return bundleModule.agentDocumentGeometryResourceBundlesEqual(plan, expected, captured, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
+        } finally { if (captured) bundleModule.disposeAgentDocumentGeometryResourceBundle(captured); }
       };
+      const release = (postcondition: () => boolean) => {
+        prepared.releaseDocumentIsolation(token, postcondition);
+        released = true;
+      };
+      const quarantine = () => {
+        try { useEditorStore.getState().quarantineDocumentIsolation(token, 'restore-integrity-failed'); } catch { /* terminal state is already retained */ }
+      };
+      const rollback = (): boolean => {
+        try {
+          if (!beforeBundle) return false;
+          runtime.restoreAgentDocumentGeometryResourcesChecked(work.beforePlan, beforeBundle, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
+          return captureEquals(work.beforePlan, beforeBundle) && current();
+        } catch { return false; }
+      };
+      try {
+        if (!current()) throw new Error('Geometry transaction lost currentness.');
+        const afterDocument = materializeDocumentGeometryPlan(planned, beforeDocument);
+        if (!afterDocument) throw new Error('Geometry plan is stale.');
+        beforeBundle = runtime.captureAgentDocumentGeometryResources(work.beforePlan, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
+        afterBundle = resourceModule.transformDocumentGeometryResourceBundle(work, beforeBundle, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
+        runtime.restoreAgentDocumentGeometryResourcesChecked(work.afterPlan, afterBundle, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
+        if (!captureEquals(work.afterPlan, afterBundle) || !current()) throw new Error('Geometry restore could not be verified.');
+        const retainedBefore = beforeBundle;
+        const retainedAfter = afterBundle;
+        let retired = false;
+        const retire = () => {
+          if (retired) return;
+          retired = true;
+          bundleModule.disposeAgentDocumentGeometryResourceBundle(retainedBefore);
+          bundleModule.disposeAgentDocumentGeometryResourceBundle(retainedAfter);
+        };
+        const restore = (predecessor: EditorDocument, predecessorPlan: typeof work.beforePlan, predecessorBundle: AgentDocumentGeometryResourceBundle,
+          targetPlan: typeof work.beforePlan, targetBundle: AgentDocumentGeometryResourceBundle) => {
+          const state = useEditorStore.getState();
+          if (state.document !== predecessor || compositorRef.current !== runtime || state.resourceBridge !== bridge || !captureEquals(predecessorPlan, predecessorBundle)) {
+            throw new Error('Geometry history predecessor is unavailable.');
+          }
+          runtime.restoreAgentDocumentGeometryResourcesChecked(targetPlan, targetBundle, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
+          if (compositorRef.current !== runtime || useEditorStore.getState().resourceBridge !== bridge || !captureEquals(targetPlan, targetBundle)) {
+            throw new Error('Geometry history restore could not be verified.');
+          }
+        };
+        const witness = prepared.commitCompletedDocumentResourceCommand(
+          operation.kind === 'crop' ? 'Crop' : operation.kind === 'scale-image' ? 'Scale image' : operation.kind === 'resize-canvas' ? 'Canvas size'
+            : operation.kind === 'flip-horizontal' ? 'Flip Horizontal' : operation.kind === 'flip-vertical' ? 'Flip Vertical'
+              : operation.kind === 'rotate-90-cw' ? 'Rotate 90° CW' : 'Rotate 90° CCW',
+          beforeDocument,
+          afterDocument,
+          () => restore(beforeDocument, work.beforePlan, retainedBefore, work.afterPlan, retainedAfter),
+          () => restore(afterDocument, work.afterPlan, retainedAfter, work.beforePlan, retainedBefore),
+          undefined,
+          accounting.retainedCpuBytes + selectionRetainedBytes(beforeDocument.selection) + plannedSelectionBytes,
+          {
+            isolationToken: token,
+            disposeRetainedSnapshots: retire,
+            resourceReplayRecovery: {
+              compensateRedo: () => runtime.restoreAgentDocumentGeometryResourcesChecked(work.beforePlan, retainedBefore, MAX_RAW_TEXTURE_SNAPSHOT_BYTES),
+              compensateUndo: () => runtime.restoreAgentDocumentGeometryResourcesChecked(work.afterPlan, retainedAfter, MAX_RAW_TEXTURE_SNAPSHOT_BYTES),
+              verifyPublishedRedo: () => captureEquals(work.afterPlan, retainedAfter),
+              verifyPublishedUndo: () => captureEquals(work.beforePlan, retainedBefore),
+            },
+          },
+        );
+        if (!witness || useEditorStore.getState().document?.revision !== beforeDocument.revision + 1) throw new Error('Geometry publication could not be verified.');
+        release(() => useEditorStore.getState().document?.revision === beforeDocument.revision + 1 && captureEquals(work.afterPlan, retainedAfter));
+        showToast('Geometry change applied.', 'success');
+      } catch {
+        const restored = rollback();
+        if (beforeBundle) bundleModule.disposeAgentDocumentGeometryResourceBundle(beforeBundle);
+        if (afterBundle) bundleModule.disposeAgentDocumentGeometryResourceBundle(afterBundle);
+        if (!restored) { quarantine(); showToast('Geometry recovery is required.', 'error'); return; }
+        try { if (!released) release(current); } catch { quarantine(); }
+        showToast('The geometry change could not be applied.', 'error');
+      }
+    })();
+  }, [renderPrecision, showToast, sourceDocumentEditIsActive]);
+  manualDocumentGeometryRef.current = executeManualDocumentGeometry;
 
-      resample();
-
-      const scaleBackupIds = backups.flatMap((entry) => [entry.layerBackup, entry.maskBackup].filter(Boolean) as string[]);
-      const scaleBackupBytes = backups.reduce(
-        (sum, entry) => {
-          const sourceSize = layerSourceSize(entry.layer);
-          return sum + sourceSize.w * sourceSize.h * 8 * (entry.maskBackup ? 2 : 1);
-        },
-        0,
-      );
-      commitCompletedDocumentResourceCommand('Scale image', currentDocument, after, resample, restore, scaleBackupIds, scaleBackupBytes);
-      showToast(`Image scaled to ${safeWidth} x ${safeHeight}px`, 'success');
+  const resizeCanvasAction = useCallback(
+    ({ width, height, anchor }: SizeRequest, options?: CanvasMutationOptions) => {
+      const safeWidth = Math.max(1, Math.round(width));
+      const safeHeight = Math.max(1, Math.round(height));
+      options?.mutationAuthority?.assertActive();
+      useEditorStore.getState().assertDocumentMutationAuthority(options?.mutationAuthority?.isolationToken);
+      if (options?.mutationAuthority) {
+        resizeCanvasInStore(safeWidth, safeHeight, anchor, { isolationToken: options.mutationAuthority.isolationToken });
+        return;
+      }
+      executeManualDocumentGeometry({ kind: 'resize-canvas', width: safeWidth, height: safeHeight, anchor: anchor ?? 'top-left' });
     },
-    [commitCompletedDocumentResourceCommand, showToast],
+    [executeManualDocumentGeometry, resizeCanvasInStore],
+  );
+
+  const scaleImage = useCallback(
+    ({ width, height }: SizeRequest) => {
+      const safeWidth = Math.max(1, Math.round(width));
+      const safeHeight = Math.max(1, Math.round(height));
+      executeManualDocumentGeometry({ kind: 'scale-image', width: safeWidth, height: safeHeight });
+    },
+    [executeManualDocumentGeometry],
   );
 
   const contentAwareScale = useCallback(
@@ -8483,6 +8521,7 @@ export function CanvasView() {
     circleItRing,
     commitCompletedResourceCommand,
     commitDocumentChange,
+    executeManualDocumentGeometry,
     commitInlineTextEdit,
     compositorRef,
     containerRef,

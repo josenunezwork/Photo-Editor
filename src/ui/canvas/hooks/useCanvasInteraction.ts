@@ -18,6 +18,7 @@ import {
   tileRectsForDirtyRect,
 } from '@/engine/gl/rawTextureTileSnapshot';
 import { errorMessage } from '@/lib/platform/errors';
+import type { DocumentGeometryOperation } from '@/lib/document/documentGeometry';
 import { effectComparisonOwnsEscape } from '@/lib/effect/effectComparison';
 import { effectSoloOwnsEscape } from '@/lib/effect/effectSoloPreview';
 import {
@@ -1280,6 +1281,7 @@ export interface CanvasInteractionPorts {
   readonly applySelection: EditorState['applySelection'];
   readonly previewDocument: EditorState['previewDocument'];
   readonly commitDocumentChange: EditorState['commitDocumentChange'];
+  readonly executeManualDocumentGeometry: (operation: DocumentGeometryOperation) => void;
   readonly commitCompletedResourceCommand: EditorState['commitCompletedResourceCommand'];
   readonly setForegroundColor: EditorState['setForegroundColor'];
   readonly setBackgroundColor: EditorState['setBackgroundColor'];
@@ -1749,6 +1751,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     circleItRing,
     commitCompletedResourceCommand,
     commitDocumentChange,
+    executeManualDocumentGeometry,
     commitInlineTextEdit,
     compositorRef,
     containerRef,
@@ -3736,43 +3739,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
       const cropWidth = Math.max(1, Math.round(crop.w));
       const cropHeight = Math.max(1, Math.round(crop.h));
-      const cropIsUnchanged = Math.abs(crop.x) < 1e-6
-        && Math.abs(crop.y) < 1e-6
-        && Math.abs(crop.w - currentDocument.width) < 1e-6
-        && Math.abs(crop.h - currentDocument.height) < 1e-6
-        && currentDocument.selection === null;
-
-      if (cropIsUnchanged) {
-        setInteraction(null);
-        return;
-      }
-
-      const afterLayers = currentDocument.layers.map((layer) => ({
-        ...layer,
-        offset: { x: layer.offset.x - crop.x, y: layer.offset.y - crop.y },
-      }));
-      const after = {
-        ...replaceLayers(currentDocument, afterLayers, currentDocument.activeLayerId),
-        width: cropWidth,
-        height: cropHeight,
-        guides: cropGuides(currentDocument.guides, {
-          x: crop.x,
-          y: crop.y,
-          w: cropWidth,
-          h: cropHeight,
-        }),
-        layoutFrames: cropLayoutFrames(currentDocument.layoutFrames, {
-          x: crop.x,
-          y: crop.y,
-          w: cropWidth,
-          h: cropHeight,
-        }),
-        selection: null,
-      };
-      commitDocumentChange('Crop', currentDocument, after);
+      executeManualDocumentGeometry({ kind: 'crop', x: Math.round(crop.x), y: Math.round(crop.y), width: cropWidth, height: cropHeight });
       setInteraction(null);
     },
-    [commitDocumentChange, setInteraction],
+    [executeManualDocumentGeometry, setInteraction],
   );
   commitCropRef.current = commitCrop;
 
