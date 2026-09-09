@@ -2,6 +2,8 @@ import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type Po
 
 import { resolveRunStyle, type ResolvedRunStyle, type TextContent } from '@/model/Layer';
 import { resolveTextEditingLayout, type TextEditingLayout } from '@/lib/text/textEditing';
+import type { TextInputMutation } from '@/lib/text/textInputSplice';
+import { useTextInputSplices, type TextInputCompositionChange, type TextInputRejected } from '@/ui/hooks/useTextInputSplices';
 
 interface Props {
   readonly ariaLabel: string;
@@ -13,7 +15,11 @@ interface Props {
   readonly onChange: (value: string) => void;
   readonly onCancel: () => void;
   readonly onCommit: () => void;
+  /** Compatibility draft callback until CanvasView adopts exact text splices. */
   readonly onCompositionChange?: (composing: boolean) => void;
+  readonly onCompositionLifecycle?: (change: TextInputCompositionChange) => void;
+  readonly onInputMutation?: (mutation: TextInputMutation) => void;
+  readonly onInputRejected?: (rejection: TextInputRejected) => void;
 }
 
 function canvasLayout(text: TextContent): TextEditingLayout {
@@ -61,11 +67,24 @@ function positionForOffset(layout: TextEditingLayout, text: TextContent, offset:
   return { line: Math.max(0, lineIndex), x: lineOffsetX(layout, line, text) + chosen.x, top: line.top, height: line.height };
 }
 
-export function InlineTextEditor({ ariaLabel, text, value, zoom, fallbackHeight, inputRef, onChange, onCancel, onCommit, onCompositionChange }: Props) {
+export function InlineTextEditor({ ariaLabel, text, value, zoom, fallbackHeight, inputRef, onChange, onCancel, onCommit, onCompositionChange, onCompositionLifecycle, onInputMutation, onInputRejected }: Props) {
   const liveText = useMemo(() => ({ ...text, content: value }), [text, value]);
   const layout = useMemo(() => canvasLayout(liveText), [liveText]);
   const [selection, setSelection] = useState({ anchor: value.length, focus: value.length, anchorAffinity: 'downstream' as Affinity, focusAffinity: 'downstream' as Affinity, preferredX: 0 });
   const composing = useRef(false);
+  const inputSplices = useTextInputSplices({
+    onCompositionChange: (change) => {
+      composing.current = change.phase === 'start';
+      onCompositionChange?.(change.phase === 'start');
+      onCompositionLifecycle?.(change);
+    },
+    onMutation: (mutation) => {
+      if (onInputMutation) onInputMutation(mutation);
+      else onChange(mutation.afterValue);
+    },
+    ...(onInputRejected ? { onRejected: onInputRejected } : {}),
+    value,
+  });
   const visibleLines = layout.editingLines.slice(0, layout.maxLines);
   const intrinsicWidth = Math.max(1, ...visibleLines.map((line) => line.caretStops[line.caretStops.length - 1]?.x ?? 0));
   const width = text.boxWidth ?? intrinsicWidth;
@@ -165,7 +184,7 @@ export function InlineTextEditor({ ariaLabel, text, value, zoom, fallbackHeight,
       {selectionRects.map((rect, index) => <span className="absolute bg-accent-veil" key={'selection-' + index.toString()} style={{ left: rect.left, top: rect.top, width: rect.width, height: rect.height }} />)}
       {selection.anchor === selection.focus ? <span className="absolute w-px bg-primary" data-inline-text-caret="true" style={{ left: caret.x, top: caret.top, height: caret.height }} /> : null}
     </div>
-    <textarea aria-label={ariaLabel} className="focus-ring absolute inset-0 block h-full w-full resize-none opacity-0" data-inline-text-input="true" onChange={(event) => onChange(event.currentTarget.value)} onCompositionEnd={() => { composing.current = false; onCompositionChange?.(false); readSelection(); }} onCompositionStart={() => { composing.current = true; onCompositionChange?.(true); }} onKeyDown={onKeyDown} onSelect={readSelection} ref={(node) => { (inputRef as { current: HTMLTextAreaElement | null }).current = node; }} spellCheck value={value} style={{ caretColor: 'transparent', color: 'transparent', pointerEvents: 'none' }} />
+    <textarea aria-label={ariaLabel} className="focus-ring absolute inset-0 block h-full w-full resize-none opacity-0" data-inline-text-input="true" onBeforeInput={inputSplices.onBeforeInput} onBlur={inputSplices.onBlur} onChange={inputSplices.onChange} onCompositionEnd={(event) => { inputSplices.onCompositionEnd(event); readSelection(); }} onCompositionStart={inputSplices.onCompositionStart} onKeyDown={onKeyDown} onSelect={readSelection} ref={(node) => { (inputRef as { current: HTMLTextAreaElement | null }).current = node; }} spellCheck value={value} style={{ caretColor: 'transparent', color: 'transparent', pointerEvents: 'none' }} />
     </div>
   </div>;
 }
