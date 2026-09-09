@@ -1,14 +1,16 @@
 import { readFile } from 'node:fs/promises';
 
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type TestInfo } from '@playwright/test';
 import { strFromU8, unzipSync } from 'fflate';
 
 import {
   canvasArtifact,
   collectBrowserErrors,
   getStatus,
+  mainCanvas,
   openFreshEditor,
   settleRender,
+  sha256,
 } from './helpers';
 
 import type { TextParagraph, TextRun } from '@/model/Layer';
@@ -82,6 +84,55 @@ async function seedStyledText(page: Page, content: string, paragraphs?: readonly
   }, { content, paragraphs, withoutBackground });
   await settleRender(page);
   await expect.poll(async () => (await page.locator('#canvas-workspace').boundingBox())?.height ?? 0).toBeGreaterThan(100);
+}
+
+async function fitWholeDocument(page: Page): Promise<void> {
+  const fitButtons = page.locator('button[aria-label="Fit on screen"]');
+  for (let index = 0; index < await fitButtons.count(); index += 1) {
+    const button = fitButtons.nth(index);
+    if (await button.isVisible()) {
+      await expect(button).toBeEnabled();
+      await button.click();
+      await settleRender(page);
+      return;
+    }
+  }
+  throw new Error('The visible Fit on screen action was not available.');
+}
+
+async function fullDocumentCanvasArtifact(page: Page, testInfo: TestInfo, name: string): Promise<{ hash: string }> {
+  const box = await mainCanvas(page).boundingBox();
+  if (!box) throw new Error('The main WebGL canvas does not have a visible bounding box.');
+  const clip = {
+    x: Math.round(box.x),
+    y: Math.round(box.y),
+    width: Math.max(1, Math.floor(box.width)),
+    height: Math.max(1, Math.floor(box.height)),
+  };
+  const style = [
+    '#canvas-workspace > canvas.pointer-events-none',
+    '#canvas-workspace > [data-canvas-bottom-controls="true"]',
+    '#canvas-workspace > div > [aria-live="assertive"][role="alert"]',
+    '#canvas-workspace > div > [aria-live="polite"][role="status"]',
+  ].join(', ') + ' { visibility: hidden !important; }';
+  const capture = async (): Promise<{ bytes: Buffer; hash: string }> => {
+    const bytes = await page.screenshot({ animations: 'disabled', clip, style });
+    return { bytes, hash: sha256(bytes) };
+  };
+  let previous = await capture();
+  let identicalRuns = 0;
+  const deadline = Date.now() + 10_000;
+  while (identicalRuns < 2) {
+    if (Date.now() > deadline) throw new Error(`The full canvas never settled while capturing "${name}".`);
+    await page.evaluate(() => new Promise<void>((resolve) => {
+      window.requestAnimationFrame(() => window.requestAnimationFrame(() => resolve()));
+    }));
+    const current = await capture();
+    identicalRuns = current.hash === previous.hash ? identicalRuns + 1 : 0;
+    previous = current;
+  }
+  await testInfo.attach(name + '.png', { body: previous.bytes, contentType: 'image/png' });
+  return { hash: previous.hash };
 }
 
 async function textState(page: Page): Promise<TextStateSnapshot> {
@@ -274,7 +325,9 @@ test('RF2 saved styled text keeps runs and paragraphs, then visible editing rera
   await expect.poll(async () => (await textState(page)).text.runs).toEqual(before.text.runs);
   await expect.poll(async () => (await textState(page)).text.paragraphs).toEqual(before.text.paragraphs);
   await settleRender(page);
-  const reopenedPixels = await canvasArtifact(page, testInfo, 'rf2-styled-text-reopened');
+  await fitWholeDocument(page);
+  await canvasArtifact(page, testInfo, 'rf2-styled-text-reopened');
+  const reopenedDocument = await fullDocumentCanvasArtifact(page, testInfo, 'rf2-styled-text-reopened-full-canvas');
 
   const inspector = page.locator('[data-inspector-primary="text"] textarea[aria-label="Text layer content"]');
   await page.getByRole('tab', { name: /^Inspector panel/ }).click();
@@ -292,8 +345,10 @@ test('RF2 saved styled text keeps runs and paragraphs, then visible editing rera
   await expect.poll(async () => (await textState(page)).text.content).toBe('aaaa\nBeta!');
   await expect.poll(async () => (await textState(page)).history.undoCount).toBe(1);
   await settleRender(page);
-  const editedPixels = await canvasArtifact(page, testInfo, 'rf2-styled-text-rerasterized');
-  expect(editedPixels.hash).not.toBe(reopenedPixels.hash);
+  await fitWholeDocument(page);
+  await canvasArtifact(page, testInfo, 'rf2-styled-text-rerasterized');
+  const editedDocument = await fullDocumentCanvasArtifact(page, testInfo, 'rf2-styled-text-rerasterized-full-canvas');
+  expect(editedDocument.hash).not.toBe(reopenedDocument.hash);
   expect((await textState(page)).text.runs).toEqual(before.text.runs);
   expect((await textState(page)).text.paragraphs).toEqual(before.text.paragraphs);
   browserErrors.assertClean();
