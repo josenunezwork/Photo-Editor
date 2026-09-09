@@ -3,13 +3,17 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { expect, test, type Page, type TestInfo } from '@playwright/test';
 import { writePsdUint8Array, type Psd } from 'ag-psd';
 import { strFromU8, unzipSync } from 'fflate';
+import { PNG } from 'pngjs';
 
 import {
+  type CanvasArtifact,
   canvasArtifact,
+  mainCanvas,
   collectBrowserErrors,
   expectCanvasArtifactsEqual,
   getStatus,
   openFreshEditor,
+  sha256,
   settleRender,
 } from './helpers';
 import { openCompactLayerPanelDocument } from './compact-editor-fixtures';
@@ -32,6 +36,42 @@ interface RasterState {
   pixels: { data: number[]; height: number; width: number };
   mask: { data: number[]; height: number; width: number } | null;
   selection: { data: number[]; height: number; width: number } | null;
+}
+
+/**
+ * Full visible compositor capture for geometry whose subject sits outside the
+ * shared helper's center crop. The screenshot is still the page compositor's
+ * visible canvas, with presentation overlays hidden and two stable frames.
+ */
+async function fullCanvasArtifact(page: Page, testInfo: TestInfo, name: string): Promise<CanvasArtifact> {
+  const box = await mainCanvas(page).boundingBox();
+  if (!box) throw new Error('The main WebGL canvas does not have a visible bounding box.');
+  const clip = { x: Math.round(box.x), y: Math.round(box.y), width: Math.max(1, Math.floor(box.width)), height: Math.max(1, Math.floor(box.height)) };
+  const capture = async (): Promise<{ bytes: Buffer; hash: string }> => {
+    const bytes = await page.screenshot({
+      animations: 'disabled',
+      clip,
+      style: [
+        '#canvas-workspace > canvas.pointer-events-none',
+        '#canvas-workspace > div > [aria-live="assertive"][role="alert"]',
+        '#canvas-workspace > div > [aria-live="polite"][role="status"]',
+      ].join(', ') + ' { visibility: hidden !important; }',
+    });
+    return { bytes, hash: sha256(bytes) };
+  };
+  let previous = await capture();
+  let identicalRuns = 0;
+  while (identicalRuns < 2) {
+    await page.evaluate(() => new Promise<void>((resolve) => {
+      window.requestAnimationFrame(() => window.requestAnimationFrame(() => resolve()));
+    }));
+    const current = await capture();
+    identicalRuns = current.hash === previous.hash ? identicalRuns + 1 : 0;
+    previous = current;
+  }
+  const decoded = PNG.sync.read(previous.bytes);
+  await testInfo.attach(name + '.png', { body: previous.bytes, contentType: 'image/png' });
+  return { bytes: previous.bytes, hash: previous.hash, height: decoded.height, pixels: new Uint8Array(decoded.data), width: decoded.width };
 }
 
 function asymmetricPixels(width: number, height: number): Uint8Array {
@@ -205,6 +245,7 @@ test('RF2 whole-document menu flips and quarter-turns preserve exact asymmetric 
     await expect.poll(async () => (await readRasterState(page)).document.revision).toBe(before.document.revision + 1);
     const after = await readRasterState(page);
     const afterArtifact = await canvasArtifact(page, testInfo, operation + '-after');
+    expect(after.history.redo).toBe(0);
     expect(after.pixels.data).toEqual(transformRgba(before.pixels.data, before.pixels.width, before.pixels.height, operation));
     expect(after.mask?.data).toEqual(transformRgba(before.mask?.data ?? [], before.mask?.width ?? 0, before.mask?.height ?? 0, operation));
     expect(afterArtifact.hash).not.toBe(beforeArtifact.hash);
@@ -215,7 +256,7 @@ test('RF2 whole-document menu flips and quarter-turns preserve exact asymmetric 
       expect(after.selection).toMatchObject({ width: before.selection?.height, height: before.selection?.width });
     }
     await page.keyboard.press('ControlOrMeta+z');
-    await expect.poll(async () => (await readRasterState(page)).history.redo).toBe(before.history.redo + 1);
+    await expect.poll(async () => (await readRasterState(page)).history.redo).toBe(1);
     expect({ ...(await readRasterState(page)), history: before.history }).toEqual(before);
     expectCanvasArtifactsEqual(await canvasArtifact(page, testInfo, operation + '-undone'), beforeArtifact);
     await page.keyboard.press('ControlOrMeta+Shift+z');
@@ -389,7 +430,7 @@ test('RF2 rotated editable text and vector layers retain a perspective quad and 
       source: { width: source.width, height: source.height, data: Array.from(source.data) },
     };
   });
-  const beforeQuadArtifact = await canvasArtifact(page, testInfo, 'rf2-editable-before-quad');
+  const beforeQuadArtifact = await fullCanvasArtifact(page, testInfo, 'rf2-editable-before-quad');
   const cornerStart = documentPoint(heroBefore.offset.x, heroBefore.offset.y);
   const cornerEnd = documentPoint(heroBefore.offset.x + 13, heroBefore.offset.y + 9);
   await page.mouse.move(cornerStart.x, cornerStart.y);
@@ -401,7 +442,8 @@ test('RF2 rotated editable text and vector layers retain a perspective quad and 
     return Boolean(useEditorStore.getState().document?.layers.find((layer) => layer.name === 'Hero glass card')?.quad);
   })).toBe(true);
   await settleRender(page);
-  expect((await canvasArtifact(page, testInfo, 'rf2-editable-after-quad')).hash).not.toBe(beforeQuadArtifact.hash);
+  const afterQuadArtifact = await fullCanvasArtifact(page, testInfo, 'rf2-editable-after-quad');
+  expect(afterQuadArtifact.hash).not.toBe(beforeQuadArtifact.hash);
   const heroAfterQuad = await page.evaluate(async () => {
     const { useEditorStore } = await import('/src/state/editorStore.ts');
     const state = useEditorStore.getState();
