@@ -6,7 +6,7 @@ import type { Layer, LayerQuad } from '@/model/Layer';
 import { selectionRetainedBytes } from '@/model/Selection';
 import type { Point, Size } from '@/model/types';
 import { layerQuadFromCorners } from '@/lib/layer/layerQuad';
-import { layerDocumentCorners, layerRotationCenter, rotatePointAround } from '@/lib/layer/layerTransform';
+import { layerDocumentCorners, layerRotationCenter } from '@/lib/layer/layerTransform';
 import { cropGuides, flipGuides, rotateGuides90, scaleGuides, shiftGuidesForCanvas } from '@/lib/shell/guides';
 import { planSelectionGeometry, type SelectionGeometryOperation, type SelectionGeometryPlan } from '@/lib/selection/selectionGeometry';
 
@@ -97,10 +97,9 @@ function affineFromMappedCenter(layer: Layer, map: DocumentPointMap, rotation: n
 }
 
 function affineAtMappedCenter(mappedCenter: Point, size: Size, rotation: number): Pick<Layer, 'offset' | 'rotation'> {
-  const width = size.w;
-  const height = size.h;
-  const centerOffset = rotatePointAround({ x: width / 2, y: height / 2 }, { x: 0, y: 0 }, rotation);
-  return { offset: { x: mappedCenter.x - centerOffset.x, y: mappedCenter.y - centerOffset.y }, rotation };
+  // Layer's affine rotation is around offset + size / 2. Its origin is not
+  // itself rotated, so placing the mapped center is simply offset = center-half.
+  return { offset: { x: mappedCenter.x - size.w / 2, y: mappedCenter.y - size.h / 2 }, rotation };
 }
 
 function editableLayer(layer: Layer): boolean {
@@ -132,6 +131,9 @@ function mappedAnnotations(document: Document, map: DocumentPointMap, output: Si
 export function planDocumentGeometry(before: Document, operation: DocumentGeometryOperation): DocumentGeometryPlanResult {
   if (!validDocument(before)) return { kind: 'refused', reason: 'invalid-document' };
   if (!operation || typeof operation !== 'object') return { kind: 'refused', reason: 'invalid-operation' };
+  if (!['resize-canvas', 'crop', 'scale-image', 'flip-horizontal', 'flip-vertical', 'rotate-90-cw', 'rotate-90-ccw'].includes(operation.kind)) {
+    return { kind: 'refused', reason: 'invalid-operation' };
+  }
   for (const layer of before.layers) {
     if (layer.quad && layerQuadFromCorners(layer.quad.corners) === null) return { kind: 'refused', reason: 'invalid-quad' };
   }
@@ -233,13 +235,17 @@ export function planDocumentGeometry(before: Document, operation: DocumentGeomet
         next = { ...layer, ...affineFromMappedCenter(layer, map, layer.rotation + (operation.kind === 'rotate-90-cw' ? Math.PI / 2 : -Math.PI / 2)) };
       } else if (operation.kind === 'scale-image') {
         const size = { w: layer.size.w * scaleX, h: layer.size.h * scaleY };
-        next = { ...layer, ...affineFromMappedCenter({ ...layer, size }, map, layer.rotation), size };
+        next = { ...layer, ...affineAtMappedCenter(map(layerRotationCenter(layer)), size, layer.rotation), size };
       } else {
         next = { ...layer, ...affineFromMappedCenter(layer, map, layer.rotation) };
       }
     } else if (physical && (operation.kind === 'flip-horizontal' || operation.kind === 'flip-vertical')) {
       // The source bytes have moved. Keep the four source-corner correspondences
       // explicit instead of pretending a positive-size affine can encode a reflection.
+      const quad = mapRasterQuad(layer, map, operation.kind);
+      if (!quad) return { kind: 'refused', reason: 'unrepresentable-quad' };
+      next = { ...layer, sourceSize: nextSource, size: nextSize, quad };
+    } else if (physical && (operation.kind === 'rotate-90-cw' || operation.kind === 'rotate-90-ccw') && layer.quad) {
       const quad = mapRasterQuad(layer, map, operation.kind);
       if (!quad) return { kind: 'refused', reason: 'unrepresentable-quad' };
       next = { ...layer, sourceSize: nextSource, size: nextSize, quad };

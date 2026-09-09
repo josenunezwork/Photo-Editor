@@ -110,12 +110,38 @@ describe('document geometry planning', () => {
     expect(result.resourceEntries[0]).toMatchObject({ source: null, mask: null });
   });
 
+  it('maps a rotated editable layer from its original center before uniform scaling', () => {
+    const document = documentWithLayer();
+    const source = document.layers[0];
+    if (!source) throw new Error('Missing layer.');
+    const before = { ...document, layers: [{ ...source, text: createTextContent(100, 50), offset: { x: 11, y: 7 }, rotation: Math.PI / 6 }] };
+    const result = planDocumentGeometry(before, { kind: 'scale-image', width: 200, height: 100 });
+    if (result.kind !== 'planned') throw new Error('Expected a geometry plan.');
+    expect(result.after.layers[0]).toMatchObject({ sourceSize: { w: 10, h: 20 }, size: { w: 200, h: 100 }, offset: { x: 22, y: 14 }, rotation: Math.PI / 6 });
+  });
+
+  it('maps and permutes an existing quad for a physical quarter-turn', () => {
+    const document = documentWithLayer();
+    const layer = document.layers[0];
+    if (!layer) throw new Error('Missing layer.');
+    const before = { ...document, layers: [{ ...layer, quad: { corners: [{ x: 10, y: 0 }, { x: 100, y: 0 }, { x: 90, y: 50 }, { x: 0, y: 50 }] as const } }] };
+    const result = planDocumentGeometry(before, { kind: 'rotate-90-cw' });
+    if (result.kind !== 'planned') throw new Error('Expected a geometry plan.');
+    expect(result.after.layers[0]?.quad?.corners).toEqual([
+      { x: 0, y: 0 }, { x: 50, y: 10 }, { x: 50, y: 100 }, { x: 0, y: 90 },
+    ]);
+  });
+
   it('refuses malformed quads before planning any partial after-state', () => {
     const document = documentWithLayer();
     const layer = document.layers[0];
     if (!layer) throw new Error('Missing layer.');
     const malformed = { ...document, layers: [{ ...layer, quad: { corners: [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 20, y: 0 }, { x: 30, y: 0 }] as const } }] };
     expect(planDocumentGeometry(malformed, { kind: 'rotate-90-cw' })).toEqual({ kind: 'refused', reason: 'invalid-quad' });
+  });
+
+  it('refuses unknown operation kinds at the runtime boundary', () => {
+    expect(planDocumentGeometry(documentWithLayer(), { kind: 'not-a-real-operation' } as never)).toEqual({ kind: 'refused', reason: 'invalid-operation' });
   });
 
   it('binds materialization to the exact document identity, id, and revision without bumping it', () => {
