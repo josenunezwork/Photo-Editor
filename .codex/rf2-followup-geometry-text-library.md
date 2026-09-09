@@ -57,12 +57,17 @@ interaction coordinator have one host integration owner. Commits merge serially.
 - Perspective corners preserve source-corner correspondence. Editable text and
   vectors must keep their transformed appearance after a subsequent edit,
   rerasterization and project round-trip; a temporary texture transform alone
-  is insufficient. Representation details are qualified before host adoption.
+  is insufficient. Existing affine placement and quads provide the representation;
+  no orientation field or native-project version is added. Physically flipped
+  plain raster sources keep affine placement where exact.
 - Text splices use explicit UTF-16 ranges at grapheme boundaries. Ordinary
   typing uses upstream style; paragraph-start typing uses downstream style;
   replacement inherits the first replaced character's style. Paragraph joins
   retain the left style and splits copy it. Capacity overflow refuses atomically
   rather than truncating surviving style data.
+- Output graphemes inherit source style by a monotonic provenance pass, including
+  regional-indicator re-pairing beyond the immediate splice seam. Exact styled
+  draft frames group composition into one local Undo step and retain selection.
 - Exact input capture retains each edit's intent, including repeated text and
   composition. A committed edit creates one reversible document command.
   Absent style fields and explicitly cleared fields remain distinct.
@@ -72,7 +77,12 @@ interaction coordinator have one host integration owner. Commits merge serially.
   originating error. Optional modules keep the injected transaction port.
 - The Ask display selector consumes document name/presence only; native source
   admission continues reading the current document at invocation time. No
-  measured performance improvement is claimed.
+  measured performance improvement is claimed. Selecting an already active layer
+  also preserves the document object, preventing a no-op focus change from
+  invalidating an exact text draft.
+- Text pixels are rendered before checked staging. All fallible revision/cache
+  bookkeeping precedes the final source-pointer transfer, and rejected staging
+  retains the old source and mask. History retains one document command.
 
 ## Acceptance
 
@@ -84,11 +94,20 @@ synthetic composition events are not described as human IME qualification.
 
 Shared gates are `npm run verify`, the complete serial Vitest corpus, affected
 browser/GPU cases, and three-mode artifact/privacy/budget checks. Node 24.20.0
-is used consistently. Existing numerical and residency guards remain binding;
-no new size increase is assumed. Sources stay fixed during each gate.
+is used consistently. Sources stay fixed during each gate. After moving manual
+geometry planning and inline text projection to first use and separating the
+shared geometry codec from optional Agent chunks, the measured boot size was
+528.81 kB. The owner's prior authorization to raise justified size limits is
+applied as a measured 528 → 530 kB boot calibration; the rationale is recorded in
+`scripts/check-bundle-budget.ts`. Other numerical and residency guards remain
+binding. The codec is install-cached so manual geometry works offline.
 
 ## Status
 
-Implementation is in progress. RF1 status closure and the small Ask display
-selector are integrated locally; domain design, implementation and qualification
-continue. This record makes no RF2 publication or completion claim.
+Implementation is integrated locally and the geometry/text source reviews are
+accepted. Library transaction qualification passed 199 focused tests and both
+native Chromium lifecycle cases. The real WebGL geometry resource matrix passed
+all eight cases, including float16/RGBA8, injected allocation failure and context
+restoration. Combined app journeys, final artifacts and the complete serial
+corpus remain in progress. This record makes no RF2 publication or final
+completion claim.
