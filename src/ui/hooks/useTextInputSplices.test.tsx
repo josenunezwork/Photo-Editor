@@ -76,6 +76,24 @@ describe('useTextInputSplices', () => {
     expect(onMutation).not.toHaveBeenCalled();
   });
 
+  it('keeps an accepted native edit when a later format intent arrives before React rerenders', () => {
+    const { getByRole } = render(<Harness />);
+    const input = getByRole('textbox') as HTMLTextAreaElement;
+    input.setSelectionRange(1, 1);
+    const insert = new Event('beforeinput', { bubbles: true }) as InputEvent;
+    Object.defineProperties(insert, { inputType: { value: 'insertText' }, isComposing: { value: false } });
+    input.dispatchEvent(insert);
+    input.value = 'aXb';
+    input.setSelectionRange(2, 2);
+    fireEvent.input(input);
+    const format = new Event('beforeinput', { bubbles: true, cancelable: true }) as InputEvent;
+    Object.defineProperty(format, 'inputType', { value: 'formatBold' });
+    input.dispatchEvent(format);
+    expect(format.defaultPrevented).toBe(true);
+    expect(input.value).toBe('aXb');
+    expect(input.selectionStart).toBe(2);
+  });
+
   it('restores the accepted draft before ending a composition whose final splice the host rejects', async () => {
     const onCompositionChange = vi.fn();
     const onRejected = vi.fn();

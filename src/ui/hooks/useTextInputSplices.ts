@@ -98,7 +98,7 @@ export function useTextInputSplices({ onCompositionChange, onHistoryIntent, onMu
     }
     if (event.inputType.startsWith('format')) {
       if (event.cancelable) event.preventDefault();
-      reject(node, { reason: 'unsupported-input-type', restoreValue: latestRef.current.value });
+      reject(node, { reason: 'unsupported-input-type', restoreSelection: acceptedSelectionRef.current, restoreValue: acceptedValueRef.current });
       return;
     }
     const targetRange = targetRangeFor(event);
