@@ -120,6 +120,10 @@ import {
   textStylePresetSearchEmptyState,
 } from '@/lib/text/textStylePresets';
 import { textAlignToggleItems, textStyleToggleMeta } from '@/lib/shell/toolStatus';
+import { applyTextSplice } from '@/lib/text/textSplice';
+import type { TextInputMutation } from '@/lib/text/textInputSplice';
+import { useTextInputSplices, type TextInputCompositionChange, type TextInputRejected } from '@/ui/hooks/useTextInputSplices';
+import { textCommitRefusalMessage, textInputRefusalMessage } from '@/ui/canvas/textEditCopy';
 import type { HistogramData } from '@/model/Histogram';
 import { createId, findLayerById, layerSourceSize, layerStyleDefaultParams, MAX_TEXT_BASELINE_SHIFT_PX, MAX_TEXT_PARAGRAPH_METRIC_PX, type Layer, type LayerStyleType } from '@/model/Layer';
 import type { Document } from '@/model/Document';
@@ -2097,9 +2101,22 @@ function TextEditorSection({
   const rasterizeTextLayer = useEditorStore((state) => state.rasterizeTextLayer);
   const saveCurrentTextStyleAsPreset = useEditorStore((state) => state.saveCurrentTextStyleAsPreset);
   const setTextContent = useEditorStore((state) => state.setTextContent);
+  const commitTextSplices = useEditorStore((state) => state.commitTextSplices);
+  const currentDocument = useEditorStore((state) => state.document);
   const textLayerToSelection = useEditorStore((state) => state.textLayerToSelection);
-  const [contentDraft, setContentDraft] = useState<string | null>(null);
+  const [contentDraft, setContentDraft] = useState<{
+    baseContent: string;
+    baseRevision: number;
+    currentText: NonNullable<Layer['text']>;
+    document: Document;
+    draft: string;
+    splices: readonly import('@/lib/text/textSplice').TextSplice[];
+  } | null>(null);
   const contentCancelledRef = useRef(false);
+  const contentComposingRef = useRef(false);
+  const contentBlurPendingRef = useRef(false);
+  const contentDraftRef = useRef<typeof contentDraft>(null);
+  const contentCompositionCheckpointRef = useRef<typeof contentDraft>(null);
   const [deleteTextStylePresetId, setDeleteTextStylePresetId] = useState<string | null>(null);
   const [handoffFormat, setHandoffFormat] = useState<TextLayerClipboardFormat>('html-css');
   const [saveTextStyleDialogOpen, setSaveTextStyleDialogOpen] = useState(false);
@@ -2117,8 +2134,11 @@ function TextEditorSection({
   // selection never inherits the previous layer's unflushed textarea edit.
   useEffect(() => {
     setContentDraft(null);
+    contentDraftRef.current = null;
+    contentCompositionCheckpointRef.current = null;
     contentCancelledRef.current = false;
   }, [layer.id]);
+  useEffect(() => { contentDraftRef.current = contentDraft; }, [contentDraft]);
   const text = layer.text;
 
   if (!text) {
@@ -2133,12 +2153,43 @@ function TextEditorSection({
       return;
     }
 
-    const next = resolveTextDraft(contentDraft, text.content);
-    setContentDraft(null);
-    if (next !== null) {
-      update({ content: next });
-    }
+    const draft = contentDraft;
+    if (!draft) return;
+    const status = commitTextSplices(layer.id, {
+      baseContent: draft.baseContent,
+      baseRevision: draft.baseRevision,
+      documentId: draft.document.id,
+      expectedDocument: draft.document,
+      finalContent: draft.draft,
+      splices: draft.splices,
+    });
+    if (status === 'committed' || status === 'unchanged') setContentDraft(null);
+    else actions?.showToast(textCommitRefusalMessage(status), 'error');
   };
+  const inputSplices = useTextInputSplices({
+    onCompositionChange: (change: TextInputCompositionChange) => {
+      contentComposingRef.current = change.phase === 'start';
+      if (change.phase === 'start') contentCompositionCheckpointRef.current = contentDraftRef.current;
+      if (change.phase === 'end') {
+        const checkpoint = contentCompositionCheckpointRef.current;
+        const current = contentDraftRef.current;
+        contentCompositionCheckpointRef.current = null;
+        if (checkpoint && current && checkpoint.draft === change.value) setContentDraft(checkpoint);
+      }
+      if (change.phase === 'end' && contentBlurPendingRef.current) {
+        contentBlurPendingRef.current = false;
+        queueMicrotask(commitContentDraft);
+      }
+    },
+    onMutation: (mutation: TextInputMutation) => setContentDraft((current) => {
+      if (!current || current.currentText.content !== current.draft) return current;
+      const applied = applyTextSplice(current.currentText, mutation.splice);
+      if (!applied.ok || applied.text.content !== mutation.afterValue) return current;
+      return { ...current, currentText: applied.text, draft: mutation.afterValue, splices: [...current.splices, mutation.splice] };
+    }),
+    onRejected: (rejection: TextInputRejected) => actions?.showToast(textInputRefusalMessage(rejection.reason), 'error'),
+    value: contentDraft?.draft ?? text?.content ?? '',
+  });
   const textSourceSize = layerSourceSize(layer);
   const maxTextX = Math.max(0, textSourceSize.w - 1);
   const maxTextY = Math.max(0, textSourceSize.h - 1);
@@ -2198,9 +2249,15 @@ function TextEditorSection({
       <textarea
         aria-label="Text layer content"
         className="focus-ring h-16 w-full resize-none rounded border border-border bg-input px-2 py-1.5 text-[12px] text-primary"
-        onBlur={commitContentDraft}
-        onChange={(event) => setContentDraft(event.currentTarget.value)}
-        onFocus={(event) => setContentDraft(event.currentTarget.value)}
+        onBlur={() => {
+          if (contentComposingRef.current) contentBlurPendingRef.current = true;
+          else commitContentDraft();
+        }}
+        onChange={() => undefined}
+        onFocus={() => {
+          if (!currentDocument || !text || layer.locked) return;
+          setContentDraft({ baseContent: text.content, baseRevision: currentDocument.revision, currentText: text, document: currentDocument, draft: text.content, splices: [] });
+        }}
         onKeyDown={(event) => {
           if (event.key === 'Escape') {
             event.preventDefault();
@@ -2208,8 +2265,9 @@ function TextEditorSection({
             event.currentTarget.blur();
           }
         }}
+        ref={inputSplices.ref}
         spellCheck={false}
-        value={contentDraft ?? text.content}
+        value={contentDraft?.draft ?? text.content}
       />
       <div className="space-y-1.5" data-inspector-text-quick-actions="true">
         <div className="grid gap-1">
