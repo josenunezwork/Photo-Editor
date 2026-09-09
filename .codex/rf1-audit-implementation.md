@@ -120,19 +120,49 @@ the required gates; a passing lane unit suite alone does not close RF1.
 
 ## Status
 
-Implementation remains in progress. The integrated serial Vitest corpus passed
-at clean `3f3ad147`: 1,312 files and 16,653 tests passed, with one file and 33 tests
-skipped. The final hosted browser fixtures passed across `4539b342` (four sync
-cases) and `1252a291` (Erase Local Data). The SQL wire repair is integrated and
-its source trees match the independently qualified `b236b616` migration, SQL-test
-and hosted-function trees: 15 staged, 106 hosted and 73 project-sync pgTAP checks
-passed, together with the source concurrency checks.
+All governing bounded implementation packets are integrated. The final scope
+review found no omitted packet; broad planner and styled-text feature designs
+remain the audit's explicit deferrals. Qualification remains open, with source
+checks and three-mode artifacts being refreshed at the final frozen revision.
 
-The combined standalone artifact passes the Agent limit; its 524.73 kB startup
-measurement fits the owner-authorized 528 kB limit. Final acceptance still requires
-three-mode artifact qualification and repairing the geometry post-commit review sequence exposed
-by the built browser test, completing offline/context-replacement replay proof,
-and running the final source and three-mode artifact gates. A conservative
-Terser experiment was rejected because it increased both measured aggregates;
-it is not part of the integration branch. No final completion or remote
-deployment is asserted by these intermediate receipts.
+The complete serial Vitest corpus passed at clean `3f3ad147`: 1,312 files and
+16,653 tests passed, with one file and 33 tests skipped. This is predecessor
+evidence. Hosted browser fixtures passed across `4539b342` (four sync cases)
+and `1252a291` (Erase Local Data). The integrated SQL migration, test and hosted
+function trees match qualified `b236b616`: 15 staged, 106 hosted and 73
+project-sync pgTAP checks, plus source concurrency checks.
+
+The geometry source repair `c84a1c27` is integrated as `dd890192`. Its unchanged
+built canary passed at clean `8499664a`: offline first use, exact mutation and
+History publication, post-edit review without false alerts, durable checkpoint,
+real WebGL context loss/restoration, exact pixels and two Undo/Redo cycles.
+The ineffective successor-frame waiter was removed; the repair preserves only
+the exact pending post-commit capture through its document-identity effect.
+
+At `085f72fb`, all three production builds, privacy inspections and source-map
+residency checks passed. Standalone and hosted fit their numerical limits.
+Agentic's measured optional aggregates are covered by the owner-authorized
+668/357 kB policy described above; the final artifact gate must enforce it.
+The rejected Terser experiment is absent from the integrated source.
+
+Two corrected browser canaries still require final execution: the five-case
+Agent artifact test and the standalone Library offline test. The latter's
+`bdadf2a7` run completed all pixel, version, restore, deletion and foreign-request
+assertions; its console guard was corrected to recognize only exact per-URL
+503 Offline responses during the documented deferred project-cleanup phase,
+while requiring the pending-cleanup notice. All earlier errors remain fatal.
+The Agent test's three remaining failures were public disclosure/navigation and
+zero-size wrapper locator mistakes; its corrections retain the real visible
+controls and all execution, receipt, identity and privacy assertions.
+
+The current environment refuses new localhost listeners with EPERM. A minimal
+bind check and both isolated archive-dialog probes confirmed the restriction;
+no browser assertions ran in those two probes. Archive-import Cancel failed to
+dismiss in an earlier trace, but whether that behavior predates RF1 remains
+unresolved. No source repair or baseline-runtime claim is invented for it.
+
+The A157/A186 manual Chromium plus VoiceOver check at 200% zoom also remains
+unverified. Automated focus, portal, Escape and modal-identity evidence does not
+establish human-observed spoken announcement timing. No waiver is inferred.
+These remaining gates prevent a final acceptance claim. No push, remote
+migration, live provider qualification or deployment was performed.

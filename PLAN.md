@@ -58,7 +58,7 @@ remainder is tracked elsewhere or was superseded — the entry's *Status note* s
 The entries below are the only ones not marked done. Everything else in this file and the archive
 is closed.
 
-- 🔵 **RF1 — reviewed refactor implementation (2026-09-08)** — Implementing the post-landing audit in isolated worktrees, with serial integration and independent reviews. Bounded adapter, slider, persistence, publication, resource and tooling changes are integrated; geometry, Cloud-backup fences and final qualification remain in progress. [Program](.codex/rf1-audit-implementation.md).
+- 🔵 **RF1 — reviewed refactor implementation (2026-09-08)** — All governing bounded implementation packets are integrated and independently reviewed. Geometry and Cloud-backup contract gates have scoped passes; final source/artifact checks are being refreshed. Corrected browser canaries are blocked by the current localhost restriction, and manual VoiceOver qualification remains open. [Program](.codex/rf1-audit-implementation.md).
 
 - ✅ **Creative Partner — CP00–CP19 (2026-09-07)** — Delivered on `main` at `479390be` after five Claude-orchestrated waves (48 Opus lanes, one landing gate per wave): Ask is the persistent editing conversation with the three involvement modes, reversible local drafts, partial drafts, up to three reviewed areas and a protected area, taste comparisons, Follow This Edit, the model sharing review with its allowance, Review a Series, Context and Forget, Stop/Continue, carried clauses with Withdraw, the 12/24 MP streamed tier, and the Advanced Details handoff; native History, publication boundaries, offline behaviour and recovery semantics preserved; every public journey proven through displayed UI on the dev server and the built artifacts. Final gate: verify green; bundle green (Agent 638.21/642); full corpus 16,365 / 0 / 33 skipped; cp-* 41/41; legacy 184/185 (R121, attributed below); default 113 + 4 + 7; shipped 20/20; agentic 23/23. *Status note 2026-09-07:* deferred by necessity — live-model and human quality rows (need owner credentials and raters) and legacy creative-surface retirement (a separate program once a replacement row is ready); backlog R114–R118 recorded in the ledger. [Ledger](.codex/cp-execution-ledger.md), [handoff](.codex/cp-claude-handoff.md).
 - ✅ **Creative Continuity — CC0–CC9 (2026-09-06)** — All six waves are implemented and verified locally: continuous correction/Keep/Undo, Light Balance, retained directions, reviewed visual planning, explicit local examples/preferences and adaptive series. Full gate and artifact checks pass; measured latency and supported-source limits remain explicit. [Program and execution order](.codex/north-star-creative-continuity.md).
@@ -2454,22 +2454,31 @@ provider calls, human study, implementation completion or deployment are claimed
 
 ## RF1 — reviewed refactor implementation (2026-09-08) 🔵
 
-The owner authorized implementing the completed audit against landed `a9aa3359`. The
-[implementation program](.codex/rf1-audit-implementation.md) records the exact packet boundaries,
-owned worktrees, integration order and qualification requirements. The prior planning checkout
-remains unchanged. Independent reviews have driven follow-up corrections to mixed slider input,
-partial-draft review state, renderer recovery, focus ownership and retained-memory accounting.
+The owner authorized implementing the completed audit against landed `a9aa3359`.
+All governing bounded packets are integrated; the [program](.codex/rf1-audit-implementation.md)
+records their ownership, invariants, exact evidence and explicit feature deferrals.
+The original planning checkout remains untouched.
 
-The integrated serial corpus passed at clean `3f3ad147`: 1,312 files and 16,653 tests passed,
-with one file and 33 tests skipped. Final Cloud-backup browser fixtures passed across four sync
-cases at `4539b342` and Erase Local Data at `1252a291`; the integrated SQL source matches the
-qualified 15/106/73 pgTAP and concurrency receipts. The owner authorized BOOT 524 → 528 kB
-against the integrated Node 24.20 measurement of 524.73 kB; the combined standalone Agent
-aggregate passes its unchanged limit. Agentic receives measured optional limits of 668/357 kB:
-its baseline was already 661.55/353.56 kB, while RF1 snapshot `085f72fb` measured
-663.79/354.24 kB. Standalone and hosted retain 642/351 kB; strict artifact classification,
-residency and privacy checks remain in force. These threshold changes add no shipped bytes.
-Remaining work covers the geometry
-post-commit review sequence exposed by the built browser test, offline context-replacement
-replay, and final source/three-mode artifact verification. These are intermediate receipts;
-the round remains in progress and no deployment is claimed.
+Accepted scoped evidence includes the complete predecessor corpus at `3f3ad147`
+(1,312 files / 16,653 tests passed; one file / 33 tests skipped), the five-case
+hosted browser composite, local SQL 15/106/73 pgTAP and concurrency qualification,
+and the unchanged built geometry flow at `8499664a`: offline execution, exact
+pixels and History, post-edit review, real context loss/restoration and repeated
+Undo/Redo. These receipts retain their exact source and external-service limits.
+
+The owner approved BOOT 528 kB and Agentic-only optional aggregates of 668/357 kB.
+Agentic's baseline already measured 661.55/353.56 kB; RF1 snapshot `085f72fb`
+measured 663.79/354.24 kB. Standalone and hosted retain 642/351 kB optional limits.
+The strict artifact classifier selects budgets, and all privacy, residency,
+WASM and accounting guards remain active. Threshold changes add no shipped bytes.
+
+Final qualification remains open. The Library offline run proved its complete
+pixel/version/restore/delete flow; its final guard now requires the documented
+pending cleanup notice and pairs only exact deletion-phase optional 503 errors.
+The five-case Agent canary has corrected public-control and disclosure locators.
+Both need a final browser rerun, which the current environment's localhost EPERM
+restriction prevents. The archive Cancel diagnostic is likewise unexecuted on
+baseline/current sources, so runtime attribution remains unresolved. The audit's
+manual Chromium plus VoiceOver 200% check is also unverified. Final source and
+three-mode artifacts are being refreshed; no final acceptance, push or deployment
+is claimed while these gates remain open.
