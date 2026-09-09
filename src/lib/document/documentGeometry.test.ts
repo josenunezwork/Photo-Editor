@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer, createTextContent } from '@/model/Layer';
 import { createSelectionFromMask } from '@/model/Selection';
+import { materializeSelectionGeometry } from '@/lib/selection/selectionGeometry';
+import { sourceToDocumentPoint } from '@/lib/layer/layerTransform';
 
 import { materializeDocumentGeometryPlan, planDocumentGeometry } from './documentGeometry';
 
@@ -11,7 +13,7 @@ function documentWithLayer() {
   layer.sourceSize = { w: 10, h: 20 };
   layer.size = { w: 100, h: 50 };
   layer.hasMask = true;
-  return createDocument({ id: 'doc', name: 'Geometry', width: 100, height: 50, layers: [layer], guides: [{ id: 'vertical', orientation: 'vertical', position: 25 }], layoutFrames: [{ id: 'frame', name: 'Frame', x: 10, y: 5, width: 40, height: 20, columns: 1, gutter: 0, margin: { top: 1, right: 2, bottom: 3, left: 4 }, safeArea: { top: 0, right: 0, bottom: 0, left: 0 }, visible: true }] });
+  return createDocument({ id: 'doc', name: 'Geometry', width: 100, height: 50, layers: [layer], guides: [{ id: 'vertical', orientation: 'vertical', position: 25 }], annotations: [{ id: 'inside', x: 20, y: 10, text: 'Keep', createdAt: 1 }, { id: 'outside', x: 95, y: 45, text: 'Drop', createdAt: 2 }], layoutFrames: [{ id: 'frame', name: 'Frame', x: 10, y: 5, width: 40, height: 20, columns: 1, gutter: 0, margin: { top: 1, right: 2, bottom: 3, left: 4 }, safeArea: { top: 0, right: 0, bottom: 0, left: 0 }, visible: true }] });
 }
 
 describe('document geometry planning', () => {
@@ -29,7 +31,7 @@ describe('document geometry planning', () => {
     expect(result.after.guides).toEqual([{ id: 'vertical', orientation: 'vertical', position: 35 }]);
     expect(result.after.layoutFrames[0]).toMatchObject({ x: 20, y: 15, width: 40, height: 20 });
     expect(result.selectionPlan).toBeNull();
-    expect(result.resourceEntries[0]).toMatchObject({ source: null, mask: { from: { w: 100, h: 50 }, to: { w: 120, h: 70 }, documentGrid: true } });
+    expect(result.resourceEntries[0]).toMatchObject({ source: null, mask: null });
   });
 
   it('scales physical raster bytes from source dimensions rather than display literals', () => {
@@ -48,6 +50,33 @@ describe('document geometry planning', () => {
       { x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 50 }, { x: 0, y: 50 },
     ]);
     expect(result.resourceEntries[0]).toMatchObject({ source: { from: { w: 10, h: 20 }, to: { w: 10, h: 20 } } });
+  });
+
+  it('maps every rotated physical-raster source corner through scale and quarter-turn without conflating source and display sizes', () => {
+    const document = documentWithLayer();
+    const layer = document.layers[0];
+    if (!layer) throw new Error('Missing layer.');
+    const before = { ...document, layers: [{ ...layer, offset: { x: 11, y: 7 }, rotation: Math.PI / 6 }] };
+    const corners = [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 20 }, { x: 0, y: 20 }];
+    const scaled = planDocumentGeometry(before, { kind: 'scale-image', width: 200, height: 25 });
+    const turned = planDocumentGeometry(before, { kind: 'rotate-90-cw' });
+    if (scaled.kind !== 'planned' || turned.kind !== 'planned') throw new Error('Expected geometry plans.');
+    const scaledLayer = scaled.after.layers[0];
+    const turnedLayer = turned.after.layers[0];
+    if (!scaledLayer || !turnedLayer) throw new Error('Missing planned layer.');
+    for (const corner of corners) {
+      const original = sourceToDocumentPoint(before.layers[0]!, corner);
+      const actual = sourceToDocumentPoint(scaledLayer, { x: corner.x * 2, y: corner.y * 0.5 });
+      expect(actual.x).toBeCloseTo(original.x * 2, 10);
+      expect(actual.y).toBeCloseTo(original.y * 0.5, 10);
+    }
+    // Physical CW bytes map an old source point (x,y) to (20-y,x).
+    for (const corner of corners) {
+      const original = sourceToDocumentPoint(before.layers[0]!, corner);
+      const actual = sourceToDocumentPoint(turnedLayer, { x: 20 - corner.y, y: corner.x });
+      expect(actual.x).toBeCloseTo(50 - original.y, 10);
+      expect(actual.y).toBeCloseTo(original.x, 10);
+    }
   });
 
   it('uses a quad for a reflected editable text layer while retaining its sidecar, source, and mask', () => {
@@ -80,9 +109,36 @@ describe('document geometry planning', () => {
     const result = planDocumentGeometry(before, { kind: 'crop', x: 10, y: 5, width: 80, height: 40 });
     if (result.kind !== 'planned') throw new Error('Expected a geometry plan.');
     expect(result.selectionPlan?.outputBytes).toBe(80 * 40 * Float32Array.BYTES_PER_ELEMENT);
-    const materialized = materializeDocumentGeometryPlan(result, before, null);
-    expect(materialized).toMatchObject({ width: 80, height: 40, revision: before.revision, selection: null });
-    expect(materializeDocumentGeometryPlan(result, { ...before }, null)).toBeNull();
-    expect(materializeDocumentGeometryPlan(result, { ...before, revision: before.revision + 1 }, null)).toBeNull();
+    if (!result.selectionPlan) throw new Error('Expected selection plan.');
+    const transformedSelection = materializeSelectionGeometry(result.selectionPlan);
+    expect(transformedSelection.data[0]).toBe(1);
+    const materialized = materializeDocumentGeometryPlan(result, before, transformedSelection);
+    expect(materialized).toMatchObject({ width: 80, height: 40, revision: before.revision });
+    expect(materializeDocumentGeometryPlan(result, { ...before }, transformedSelection)).toBeNull();
+    expect(materializeDocumentGeometryPlan(result, { ...before, revision: before.revision + 1 }, transformedSelection)).toBeNull();
+  });
+
+  it('crops selection data by the source crop origin and drops only cropped annotations', () => {
+    const document = documentWithLayer();
+    const data = new Float32Array(5000);
+    data[102] = 0.75;
+    const selection = createSelectionFromMask(100, 50, data);
+    const before = { ...document, selection };
+    const result = planDocumentGeometry(before, { kind: 'crop', x: 2, y: 1, width: 80, height: 40 });
+    if (result.kind !== 'planned' || !result.selectionPlan) throw new Error('Expected selection plan.');
+    const afterSelection = materializeSelectionGeometry(result.selectionPlan);
+    expect(afterSelection.data[0]).toBe(selection.data[102]);
+    expect(result.after.annotations).toEqual([{ id: 'inside', x: 18, y: 9, text: 'Keep', createdAt: 1 }]);
+  });
+
+  it('maps annotations through scale, flip, and quarter-turn without changing their records', () => {
+    const document = documentWithLayer();
+    const scaled = planDocumentGeometry(document, { kind: 'scale-image', width: 200, height: 100 });
+    const flipped = planDocumentGeometry(document, { kind: 'flip-horizontal' });
+    const turned = planDocumentGeometry(document, { kind: 'rotate-90-cw' });
+    if (scaled.kind !== 'planned' || flipped.kind !== 'planned' || turned.kind !== 'planned') throw new Error('Expected geometry plans.');
+    expect(scaled.after.annotations[0]).toEqual({ id: 'inside', x: 40, y: 20, text: 'Keep', createdAt: 1 });
+    expect(flipped.after.annotations[0]).toEqual({ id: 'inside', x: 80, y: 10, text: 'Keep', createdAt: 1 });
+    expect(turned.after.annotations[0]).toEqual({ id: 'inside', x: 40, y: 20, text: 'Keep', createdAt: 1 });
   });
 });

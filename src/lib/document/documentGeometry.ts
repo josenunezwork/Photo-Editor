@@ -3,6 +3,7 @@ import { cropLayoutFrames, flipLayoutFrames, normalizeLayoutFrames, rotateLayout
 import type { Document } from '@/model/Document';
 import type { CanvasAnchor } from '@/model/EditorValueTypes';
 import type { Layer, LayerQuad } from '@/model/Layer';
+import { selectionRetainedBytes } from '@/model/Selection';
 import type { Point, Size } from '@/model/types';
 import { layerQuadFromCorners } from '@/lib/layer/layerQuad';
 import { layerDocumentCorners, layerRotationCenter, rotatePointAround } from '@/lib/layer/layerTransform';
@@ -92,9 +93,12 @@ function mapRasterQuad(layer: Layer, map: DocumentPointMap, operation: DocumentG
 }
 
 function affineFromMappedCenter(layer: Layer, map: DocumentPointMap, rotation: number): Pick<Layer, 'offset' | 'rotation'> {
-  const mappedCenter = map(layerRotationCenter(layer));
-  const width = layer.size.w;
-  const height = layer.size.h;
+  return affineAtMappedCenter(map(layerRotationCenter(layer)), layer.size, rotation);
+}
+
+function affineAtMappedCenter(mappedCenter: Point, size: Size, rotation: number): Pick<Layer, 'offset' | 'rotation'> {
+  const width = size.w;
+  const height = size.h;
   const centerOffset = rotatePointAround({ x: width / 2, y: height / 2 }, { x: 0, y: 0 }, rotation);
   return { offset: { x: mappedCenter.x - centerOffset.x, y: mappedCenter.y - centerOffset.y }, rotation };
 }
@@ -110,6 +114,14 @@ function resourceEntry(
   mask: { readonly from: Size; readonly to: Size; readonly documentGrid: boolean } | null,
 ): DocumentGeometryResourceEntry {
   return { layerId: layer.id, source, mask, operation: source || mask ? operation.kind : 'none' };
+}
+
+function mappedAnnotations(document: Document, map: DocumentPointMap, output: Size, clip: boolean): Document['annotations'] {
+  return document.annotations.flatMap((annotation) => {
+    const point = map(annotation);
+    if (clip && (point.x < 0 || point.y < 0 || point.x > output.w || point.y > output.h)) return [];
+    return [{ ...annotation, x: point.x, y: point.y }];
+  });
 }
 
 /**
@@ -129,6 +141,7 @@ export function planDocumentGeometry(before: Document, operation: DocumentGeomet
   let selectionOperation: SelectionGeometryOperation;
   let guides = before.guides;
   let layoutFrames = before.layoutFrames;
+  let annotations = before.annotations;
   let isIdentity = false;
   if (operation.kind === 'resize-canvas') {
     if (!validDimension(operation.width) || !validDimension(operation.height) || !(operation.anchor in ANCHOR_FACTORS)) return { kind: 'refused', reason: 'invalid-operation' };
@@ -140,6 +153,7 @@ export function planDocumentGeometry(before: Document, operation: DocumentGeomet
     guides = shiftGuidesForCanvas(before.guides, delta, { width: output.w, height: output.h });
     layoutFrames = shiftLayoutFramesForCanvas(before.layoutFrames, delta, output);
     selectionOperation = { kind: 'resize', width: output.w, height: output.h, offset: delta };
+    annotations = mappedAnnotations(before, map, output, true);
   } else if (operation.kind === 'crop') {
     if (!validDimension(operation.width) || !validDimension(operation.height) || !Number.isSafeInteger(operation.x) || !Number.isSafeInteger(operation.y)
       || operation.x < 0 || operation.y < 0 || operation.x + operation.width > before.width || operation.y + operation.height > before.height) return { kind: 'refused', reason: 'invalid-operation' };
@@ -148,7 +162,10 @@ export function planDocumentGeometry(before: Document, operation: DocumentGeomet
     map = (point) => ({ x: point.x - operation.x, y: point.y - operation.y });
     guides = cropGuides(before.guides, { x: operation.x, y: operation.y, w: output.w, h: output.h });
     layoutFrames = cropLayoutFrames(before.layoutFrames, { x: operation.x, y: operation.y, w: output.w, h: output.h });
-    selectionOperation = { kind: 'crop', width: output.w, height: output.h, offset: { x: operation.x, y: operation.y } };
+    // SelectionGeometry's destination sampler reads source at destination minus
+    // offset, so crop's source origin is represented by the negative shift.
+    selectionOperation = { kind: 'crop', width: output.w, height: output.h, offset: { x: -operation.x, y: -operation.y } };
+    annotations = mappedAnnotations(before, map, output, true);
   } else if (operation.kind === 'scale-image') {
     if (!validDimension(operation.width) || !validDimension(operation.height) || (operation.sampling !== undefined && operation.sampling !== 'bilinear' && operation.sampling !== 'nearest')) return { kind: 'refused', reason: 'invalid-operation' };
     output = { w: operation.width, h: operation.height };
@@ -159,6 +176,7 @@ export function planDocumentGeometry(before: Document, operation: DocumentGeomet
     guides = scaleGuides(before.guides, { width: before.width, height: before.height }, { width: output.w, height: output.h });
     layoutFrames = normalizeLayoutFrames(before.layoutFrames.map((frame) => ({ ...frame, x: frame.x * sx, y: frame.y * sy, width: frame.width * sx, height: frame.height * sy })), output);
     selectionOperation = { kind: 'scale', width: output.w, height: output.h, sampling: operation.sampling };
+    annotations = mappedAnnotations(before, map, output, false);
   } else {
     output = operation.kind.startsWith('rotate') ? { w: before.height, h: before.width } : { w: before.width, h: before.height };
     const horizontal = operation.kind === 'flip-horizontal';
@@ -174,6 +192,7 @@ export function planDocumentGeometry(before: Document, operation: DocumentGeomet
       ? flipLayoutFrames(before.layoutFrames, horizontal ? 'horizontal' : 'vertical', { w: before.width, h: before.height })
       : rotateLayoutFrames90(before.layoutFrames, clockwise, { w: before.width, h: before.height });
     selectionOperation = { kind: operation.kind };
+    annotations = mappedAnnotations(before, map, output, false);
   }
   if (isIdentity) return { kind: 'no-op' };
 
@@ -214,12 +233,17 @@ export function planDocumentGeometry(before: Document, operation: DocumentGeomet
       } else {
         next = { ...layer, ...affineFromMappedCenter(layer, map, layer.rotation) };
       }
-    } else if (physical && (operation.kind === 'flip-horizontal' || operation.kind === 'flip-vertical' || operation.kind === 'rotate-90-cw' || operation.kind === 'rotate-90-ccw')) {
+    } else if (physical && (operation.kind === 'flip-horizontal' || operation.kind === 'flip-vertical')) {
       // The source bytes have moved. Keep the four source-corner correspondences
       // explicit instead of pretending a positive-size affine can encode a reflection.
       const quad = mapRasterQuad(layer, map, operation.kind);
       if (!quad) return { kind: 'refused', reason: 'unrepresentable-quad' };
       next = { ...layer, sourceSize: nextSource, size: nextSize, quad };
+    } else if (physical && (operation.kind === 'rotate-90-cw' || operation.kind === 'rotate-90-ccw')) {
+      // Reoriented bytes carry the quarter turn. The layer's residual rotation
+      // therefore remains untouched while its old center follows the document map.
+      const center = map(layerRotationCenter(layer));
+      next = { ...layer, sourceSize: nextSource, size: nextSize, offset: { x: center.x - nextSize.w / 2, y: center.y - nextSize.h / 2 } };
     } else if (layer.quad) {
       const quad = physical ? mapRasterQuad(layer, map, operation.kind) : quadForMappedCorners(layer, map);
       if (!quad) return { kind: 'refused', reason: 'unrepresentable-quad' };
@@ -227,22 +251,27 @@ export function planDocumentGeometry(before: Document, operation: DocumentGeomet
     } else if (operation.kind === 'rotate-90-cw' || operation.kind === 'rotate-90-ccw') {
       next = { ...layer, sourceSize: nextSource, size: nextSize, ...affineFromMappedCenter({ ...layer, size: nextSize }, map, layer.rotation + (operation.kind === 'rotate-90-cw' ? Math.PI / 2 : -Math.PI / 2)) };
     } else if (operation.kind === 'scale-image') {
-      next = { ...layer, sourceSize: nextSource, size: nextSize, offset: { x: layer.offset.x * scaleX, y: layer.offset.y * scaleY } };
+      if (Math.abs(layer.rotation) > 1e-12 && scaleX !== scaleY) {
+        const quad = quadForMappedCorners(layer, map);
+        if (!quad) return { kind: 'refused', reason: 'unrepresentable-quad' };
+        next = { ...layer, sourceSize: nextSource, size: nextSize, quad };
+      } else {
+        next = { ...layer, sourceSize: nextSource, size: nextSize, ...affineAtMappedCenter(map(layerRotationCenter(layer)), nextSize, layer.rotation) };
+      }
     } else {
       next = { ...layer, ...affineFromMappedCenter(layer, map, layer.rotation) };
     }
     layers.push(next);
-    const canvasBoundMask = layer.hasMask && (operation.kind === 'resize-canvas' || operation.kind === 'crop');
     resourceEntries.push(resourceEntry(layer, operation,
       physical ? { from: layer.sourceSize, to: nextSource } : null,
-      layer.hasMask && (physical || canvasBoundMask)
-        ? { from: canvasBoundMask ? { w: before.width, h: before.height } : layer.sourceSize, to: canvasBoundMask ? output : nextSource, documentGrid: canvasBoundMask }
+      layer.hasMask && physical
+        ? { from: layer.sourceSize, to: nextSource, documentGrid: false }
         : null));
   }
 
-  const after: Document = { ...before, width: output.w, height: output.h, guides, layoutFrames, layers };
+  const after: Document = { ...before, width: output.w, height: output.h, guides, annotations, layoutFrames, layers };
   const selectionPlan = planSelectionGeometry(before.selection, selectionOperation);
-  const currentSelectionBytes = before.selection?.data.byteLength ?? 0;
+  const currentSelectionBytes = selectionRetainedBytes(before.selection);
   const nextSelectionBytes = selectionPlan?.outputBytes ?? currentSelectionBytes;
   const retained = estimateDocumentRetainedBytes(after) - currentSelectionBytes + nextSelectionBytes;
   if (!Number.isSafeInteger(retained) || retained < 0) return { kind: 'refused', reason: 'invalid-document' };
