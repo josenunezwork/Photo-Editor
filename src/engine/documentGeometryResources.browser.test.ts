@@ -1,0 +1,405 @@
+import { chromium, type Browser, type Page } from '@playwright/test';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { ViteDevServer } from 'vite';
+
+import { startModuleBrowserServer } from '@/test/moduleBrowserServer';
+
+/**
+ * RF2 resource qualification. These cases deliberately run in Chromium so
+ * capture, half-float conversion, staged texture allocation, readback, and
+ * context recovery are exercised by a real WebGL2 implementation.
+ */
+describe('document geometry resources on real WebGL2', () => {
+  let browser: Browser;
+  let server: ViteDevServer;
+  let origin = '';
+
+  beforeAll(async () => {
+    ({ server, url: origin } = await startModuleBrowserServer());
+    try {
+      browser = await chromium.launch({ headless: true });
+    } catch (error) {
+      await server.close().catch(() => undefined);
+      throw error;
+    }
+  });
+
+  afterAll(async () => {
+    try {
+      await browser?.close();
+    } finally {
+      await server?.close();
+    }
+  });
+
+  async function withPage<T>(run: (page: Page) => Promise<T>): Promise<T> {
+    const context = await browser.newContext();
+    try {
+      const page = await context.newPage();
+      await page.goto(origin);
+      return await run(page);
+    } finally {
+      await context.close();
+    }
+  }
+
+  it.each([false, true])('captures, transforms, checks, recaptures, and restores D4 resources (%s)', async (fallback) => {
+    await withPage(async (page) => {
+      const result = await page.evaluate(async ({ fallback: forceFallback }) => {
+        const [{ Compositor }, docs, layers, geometry, resources] = await Promise.all([
+          (0, eval)('import("/src/engine/Compositor.ts")'),
+          (0, eval)('import("/src/model/Document.ts")'),
+          (0, eval)('import("/src/model/Layer.ts")'),
+          (0, eval)('import("/src/lib/document/documentGeometry.ts")'),
+          (0, eval)('import("/src/engine/documentGeometryResources.ts")'),
+        ]) as [typeof import('./Compositor'), typeof import('@/model/Document'), typeof import('@/model/Layer'), typeof import('@/lib/document/documentGeometry'), typeof import('./documentGeometryResources')];
+        type RawSnapshot = import('./gl/rawTextureSnapshot').RawTextureSnapshot;
+        type Bundle = import('./agentDocumentGeometryResources').AgentDocumentGeometryResourceBundle;
+        type Operation = import('@/lib/document/documentGeometry').DocumentGeometryOperation;
+        const maxBytes = 16 * 1024 * 1024;
+        const operations: Operation[] = [
+          { kind: 'flip-horizontal' },
+          { kind: 'flip-vertical' },
+          { kind: 'rotate-90-cw' },
+          { kind: 'rotate-90-ccw' },
+        ];
+        const equalData = (left: RawSnapshot, right: RawSnapshot, label: string) => {
+          if (left.width !== right.width || left.height !== right.height || left.storage !== right.storage || left.role !== right.role || left.origin !== right.origin) throw new Error(label + ': metadata mismatch');
+          if (left.data.length !== right.data.length) throw new Error(label + ': data length mismatch');
+          for (let index = 0; index < left.data.length; index += 1) if (left.data[index] !== right.data[index]) throw new Error(label + ': byte ' + index + ' differs');
+        };
+        const equalBundle = (left: Bundle, right: Bundle, label: string) => {
+          if (left.byteLength !== right.byteLength || left.entries.length !== right.entries.length) throw new Error(label + ': bundle shape mismatch');
+          left.entries.forEach((entry, index) => {
+            const other = right.entries[index];
+            if (!other || entry.layerId !== other.layerId) throw new Error(label + ': entry mismatch');
+            if (entry.source && other.source) equalData(entry.source, other.source, label + ':' + entry.layerId + ':source');
+            else if (entry.source || other.source) throw new Error(label + ': source presence mismatch');
+            if (entry.mask && other.mask) equalData(entry.mask, other.mask, label + ':' + entry.layerId + ':mask');
+            else if (entry.mask || other.mask) throw new Error(label + ': mask presence mismatch');
+          });
+        };
+        const rawIndex = (width: number, x: number, yRaw: number, channel: number) => (yRaw * width + x) * 4 + channel;
+        const independentD4 = (source: RawSnapshot, operation: Operation, width: number, height: number): RawSnapshot => {
+          const data = source.storage === 'rgba16f-float32' ? new Float32Array(width * height * 4) : new Uint8Array(width * height * 4);
+          const target = { ...source, width, height, data } as RawSnapshot;
+          for (let yRaw = 0; yRaw < height; yRaw += 1) for (let x = 0; x < width; x += 1) {
+            const sourceX = operation.kind === 'flip-horizontal' ? source.width - 1 - x
+              : operation.kind === 'flip-vertical' ? x
+                : operation.kind === 'rotate-90-cw' ? source.width - 1 - yRaw : yRaw;
+            const sourceY = operation.kind === 'flip-horizontal' ? yRaw
+              : operation.kind === 'flip-vertical' ? source.height - 1 - yRaw
+                : operation.kind === 'rotate-90-cw' ? x : source.height - 1 - x;
+            for (let channel = 0; channel < 4; channel += 1) target.data[rawIndex(width, x, yRaw, channel)] = source.data[rawIndex(source.width, sourceX, sourceY, channel)] ?? 0;
+          }
+          return target;
+        };
+        const run = async (operation: Operation) => {
+          const canvas = document.createElement('canvas');
+          canvas.width = 8; canvas.height = 8; document.body.appendChild(canvas);
+          const probe = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: false, antialias: false, preserveDrawingBuffer: true });
+          if (!probe) throw new Error('WebGL2 unavailable');
+          const originalGetExtension = probe.getExtension.bind(probe);
+          if (forceFallback) probe.getExtension = name => name === 'EXT_color_buffer_float' ? null : originalGetExtension(name);
+          const renderer = new Compositor(canvas);
+          const layer = layers.createRasterLayer({ id: 'd4-source', name: 'D4 source', width: 3, height: 2, hasMask: true });
+          const document = docs.createDocument({ id: 'd4-document', name: 'D4 document', width: 3, height: 2, layers: [layer] });
+          const pixels = Uint8Array.from({ length: 3 * 2 * 4 }, (_, index) => index % 4 === 3 ? 255 : (index * 37 + 19) % 251);
+          renderer.uploadPixelsToLayer(layer.id, 3, 2, pixels);
+          renderer.resources.uploadMaskData(layer.id, 3, 2, Float32Array.from([0.02, 0.31, 0.57, 0.73, 0.91, 0.14]));
+          const planned = geometry.planDocumentGeometry(document, operation);
+          if (planned.kind !== 'planned') throw new Error('D4 plan was refused: ' + planned.kind);
+          const work = resources.planDocumentGeometryResources(planned);
+          await renderer.prepareAgentDocumentGeometryResources();
+          const before = renderer.captureAgentDocumentGeometryResources(work.beforePlan, maxBytes);
+          const candidate = resources.transformDocumentGeometryResourceBundle(work, before, maxBytes);
+          const outputWidth = work.afterPlan[0]?.width ?? 0, outputHeight = work.afterPlan[0]?.height ?? 0;
+          for (const entry of before.entries) {
+            if (entry.source) equalData(entry.source, independentD4(entry.source, operation, outputWidth, outputHeight), operation.kind + ':source oracle');
+            if (entry.mask) equalData(entry.mask, independentD4(entry.mask, operation, outputWidth, outputHeight), operation.kind + ':mask oracle');
+          }
+          renderer.restoreAgentDocumentGeometryResourcesChecked(work.afterPlan, candidate, maxBytes);
+          const after = renderer.captureAgentDocumentGeometryResources(work.afterPlan, maxBytes);
+          equalBundle(candidate, after, operation.kind + ':checked recapture');
+          renderer.restoreAgentDocumentGeometryResourcesChecked(work.beforePlan, before, maxBytes);
+          const restored = renderer.captureAgentDocumentGeometryResources(work.beforePlan, maxBytes);
+          equalBundle(before, restored, operation.kind + ':restore-before');
+          const storage = before.entries[0]?.source?.storage;
+          renderer.dispose(); canvas.remove();
+          return { operation: operation.kind, storage, candidateBytes: candidate.byteLength, width: outputWidth, height: outputHeight };
+        };
+        return Promise.all(operations.map(run));
+      }, { fallback });
+      expect(result).toHaveLength(4);
+      expect(result.every(entry => entry.storage === (fallback ? 'rgba8' : 'rgba16f-float32'))).toBe(true);
+      expect(result.filter(entry => entry.width === 2 && entry.height === 3)).toHaveLength(2);
+    });
+  });
+
+  it.each([false, true])('uses lower-left aware independent oracles for resize and crop document-grid masks (%s)', async (fallback) => {
+    await withPage(async (page) => {
+      const result = await page.evaluate(async ({ fallback: forceFallback }) => {
+        const [{ Compositor }, docs, layers, geometry, resources] = await Promise.all([
+          (0, eval)('import("/src/engine/Compositor.ts")'),
+          (0, eval)('import("/src/model/Document.ts")'),
+          (0, eval)('import("/src/model/Layer.ts")'),
+          (0, eval)('import("/src/lib/document/documentGeometry.ts")'),
+          (0, eval)('import("/src/engine/documentGeometryResources.ts")'),
+        ]) as [typeof import('./Compositor'), typeof import('@/model/Document'), typeof import('@/model/Layer'), typeof import('@/lib/document/documentGeometry'), typeof import('./documentGeometryResources')];
+        type RawSnapshot = import('./gl/rawTextureSnapshot').RawTextureSnapshot;
+        type Operation = import('@/lib/document/documentGeometry').DocumentGeometryOperation;
+        const maxBytes = 16 * 1024 * 1024;
+        const equal = (a: RawSnapshot, b: RawSnapshot, label: string) => {
+          if (a.width !== b.width || a.height !== b.height || a.storage !== b.storage || a.data.length !== b.data.length) throw new Error(label + ': metadata mismatch');
+          for (let i = 0; i < a.data.length; i += 1) if (a.data[i] !== b.data[i]) throw new Error(label + ': byte ' + i + ' differs');
+        };
+        const expectedTranslate = (source: RawSnapshot, operation: Operation, width: number, height: number): RawSnapshot => {
+          const data = source.storage === 'rgba16f-float32' ? new Float32Array(width * height * 4) : new Uint8Array(width * height * 4);
+          const target = { ...source, width, height, data } as RawSnapshot;
+          const resize = operation.kind === 'resize-canvas';
+          const dx = resize ? Math.round((operation.width - source.width) * (operation.anchor === 'bottom-right' ? 1 : 0)) : -operation.x;
+          const dy = resize ? Math.round((operation.height - source.height) * (operation.anchor === 'bottom-right' ? 1 : 0)) : -operation.y;
+          for (let yTop = 0; yTop < height; yTop += 1) for (let x = 0; x < width; x += 1) {
+            const sourceX = x - dx, sourceYTop = yTop - dy;
+            if (sourceX < 0 || sourceX >= source.width || sourceYTop < 0 || sourceYTop >= source.height) continue;
+            const sourceYRaw = source.height - 1 - sourceYTop;
+            const targetYRaw = height - 1 - yTop;
+            for (let channel = 0; channel < 4; channel += 1) data[(targetYRaw * width + x) * 4 + channel] = source.data[(sourceYRaw * source.width + sourceX) * 4 + channel] ?? 0;
+          }
+          return target;
+        };
+        const run = async (operation: Operation) => {
+          const canvas = document.createElement('canvas'); canvas.width = 8; canvas.height = 8; document.body.appendChild(canvas);
+          const probe = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: false, antialias: false, preserveDrawingBuffer: true });
+          if (!probe) throw new Error('WebGL2 unavailable');
+          const originalGetExtension = probe.getExtension.bind(probe);
+          if (forceFallback) probe.getExtension = name => name === 'EXT_color_buffer_float' ? null : originalGetExtension(name);
+          const renderer = new Compositor(canvas);
+          const group = layers.createGroupLayer({ id: 'grid-mask', name: 'Grid mask', width: 3, height: 2, hasMask: true });
+          const document = docs.createDocument({ id: 'grid-document', name: 'Grid document', width: 3, height: 2, layers: [group] });
+          renderer.resources.createLayerTexture(group.id, 3, 2);
+          renderer.resources.uploadMaskData(group.id, 3, 2, Float32Array.from([0.03, 0.22, 0.41, 0.63, 0.82, 0.97]));
+          const planned = geometry.planDocumentGeometry(document, operation);
+          if (planned.kind !== 'planned') throw new Error('grid plan was refused: ' + planned.kind);
+          const work = resources.planDocumentGeometryResources(planned);
+          await renderer.prepareAgentDocumentGeometryResources();
+          const before = renderer.captureAgentDocumentGeometryResources(work.beforePlan, maxBytes);
+          const candidate = resources.transformDocumentGeometryResourceBundle(work, before, maxBytes);
+          const target = work.afterPlan[0]!;
+          const expectedSource = expectedTranslate(before.entries[0]!.source!, operation, target.width, target.height);
+          const expectedMask = expectedTranslate(before.entries[0]!.mask!, operation, target.width, target.height);
+          equal(candidate.entries[0]!.source!, expectedSource, operation.kind + ':dummy carrier oracle');
+          equal(candidate.entries[0]!.mask!, expectedMask, operation.kind + ':mask oracle');
+          renderer.restoreAgentDocumentGeometryResourcesChecked(work.afterPlan, candidate, maxBytes);
+          const after = renderer.captureAgentDocumentGeometryResources(work.afterPlan, maxBytes);
+          equal(after.entries[0]!.mask!, candidate.entries[0]!.mask!, operation.kind + ':checked recapture');
+          renderer.restoreAgentDocumentGeometryResourcesChecked(work.beforePlan, before, maxBytes);
+          const restored = renderer.captureAgentDocumentGeometryResources(work.beforePlan, maxBytes);
+          equal(restored.entries[0]!.mask!, before.entries[0]!.mask!, operation.kind + ':restore-before');
+          renderer.dispose(); canvas.remove();
+          return { kind: operation.kind, width: target.width, height: target.height, storage: before.entries[0]!.source!.storage };
+        };
+        return Promise.all([
+          run({ kind: 'resize-canvas', width: 5, height: 4, anchor: 'bottom-right' }),
+          run({ kind: 'crop', x: 1, y: 0, width: 2, height: 2 }),
+        ]);
+      }, { fallback });
+      expect(result.map(entry => [entry.kind, entry.width, entry.height])).toEqual([['resize-canvas', 5, 4], ['crop', 2, 2]]);
+      expect(result.every(entry => entry.storage === (fallback ? 'rgba8' : 'rgba16f-float32'))).toBe(true);
+    });
+  });
+
+  it.each([false, true])('scales color and mask with independent nearest/bilinear oracles, including a float16 tie (%s)', async (fallback) => {
+    await withPage(async (page) => {
+      const result = await page.evaluate(async ({ fallback: forceFallback }) => {
+        const [{ Compositor }, docs, layers, geometry, resources, manager] = await Promise.all([
+          (0, eval)('import("/src/engine/Compositor.ts")'),
+          (0, eval)('import("/src/model/Document.ts")'),
+          (0, eval)('import("/src/model/Layer.ts")'),
+          (0, eval)('import("/src/lib/document/documentGeometry.ts")'),
+          (0, eval)('import("/src/engine/documentGeometryResources.ts")'),
+          (0, eval)('import("/src/engine/ResourceManager.ts")'),
+        ]) as [typeof import('./Compositor'), typeof import('@/model/Document'), typeof import('@/model/Layer'), typeof import('@/lib/document/documentGeometry'), typeof import('./documentGeometryResources'), typeof import('./ResourceManager')];
+        type RawSnapshot = import('./gl/rawTextureSnapshot').RawTextureSnapshot;
+        type Operation = import('@/lib/document/documentGeometry').DocumentGeometryOperation;
+        const maxBytes = 16 * 1024 * 1024;
+        const clamp = (value: number, max: number) => Math.max(0, Math.min(max - 1, value));
+        const sample = (source: RawSnapshot, x: number, yTop: number, channel: number) => source.data[((source.height - 1 - yTop) * source.width + x) * 4 + channel] ?? 0;
+        const independentScale = (source: RawSnapshot, width: number, height: number, sampling: 'nearest' | 'bilinear'): RawSnapshot => {
+          const data = source.storage === 'rgba16f-float32' ? new Float32Array(width * height * 4) : new Uint8Array(width * height * 4);
+          const target = { ...source, width, height, data } as RawSnapshot;
+          for (let yTop = 0; yTop < height; yTop += 1) for (let x = 0; x < width; x += 1) {
+            const sourceX = (x + 0.5) * source.width / width - 0.5;
+            const sourceY = (yTop + 0.5) * source.height / height - 0.5;
+            const output = (height - 1 - yTop) * width * 4 + x * 4;
+            if (sampling === 'nearest') {
+              const nx = Math.round(Math.max(0, Math.min(source.width - 1, sourceX)));
+              const ny = Math.round(Math.max(0, Math.min(source.height - 1, sourceY)));
+              for (let channel = 0; channel < 4; channel += 1) data[output + channel] = sample(source, nx, ny, channel);
+              continue;
+            }
+            const sx = clamp(sourceX, source.width), sy = clamp(sourceY, source.height);
+            const left = Math.floor(sx), top = Math.floor(sy), right = Math.min(source.width - 1, left + 1), bottom = Math.min(source.height - 1, top + 1);
+            const tx = sx - left, ty = sy - top;
+            for (let channel = 0; channel < 4; channel += 1) {
+              const topValue = sample(source, left, top, channel) * (1 - tx) + sample(source, right, top, channel) * tx;
+              const bottomValue = sample(source, left, bottom, channel) * (1 - tx) + sample(source, right, bottom, channel) * tx;
+              const value = topValue * (1 - ty) + bottomValue * ty;
+              data[output + channel] = source.storage === 'rgba16f-float32' ? value : Math.max(0, Math.min(255, Math.round(value)));
+            }
+          }
+          return target;
+        };
+        const run = async (sampling: 'nearest' | 'bilinear') => {
+          const canvas = document.createElement('canvas'); canvas.width = 8; canvas.height = 8; document.body.appendChild(canvas);
+          const probe = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: false, antialias: false, preserveDrawingBuffer: true });
+          if (!probe) throw new Error('WebGL2 unavailable');
+          const originalGetExtension = probe.getExtension.bind(probe);
+          if (forceFallback) probe.getExtension = name => name === 'EXT_color_buffer_float' ? null : originalGetExtension(name);
+          const renderer = new Compositor(canvas);
+          const layer = layers.createRasterLayer({ id: 'scale-source-' + sampling, name: 'Scale source', width: 2, height: 2, hasMask: true });
+          const document = docs.createDocument({ id: 'scale-document-' + sampling, name: 'Scale document', width: 2, height: 2, layers: [layer] });
+          if (forceFallback) renderer.uploadPixelsToLayer(layer.id, 2, 2, Uint8Array.from([21, 37, 53, 255, 89, 103, 127, 255, 151, 167, 181, 255, 219, 233, 247, 255]));
+          else {
+            renderer.createLayerTexture(layer);
+            const texture = renderer.resources.getTexture(layer.id)!;
+            const tie = 2 ** -11;
+            texture.uploadPixels(manager.float32ToHalf(Float32Array.from([0.5, 0.2, 0.8, 1, 0.5 + tie, 0.4, 0.6, 1, 0.5, 0.7, 0.3, 1, 0.5 + tie, 0.9, 0.1, 1])), probe.RGBA, probe.HALF_FLOAT);
+          }
+          renderer.resources.uploadMaskData(layer.id, 2, 2, Float32Array.from([0.11, 0.37, 0.63, 0.89]));
+          const operation: Operation = { kind: 'scale-image', width: 4, height: 4, sampling };
+          const planned = geometry.planDocumentGeometry(document, operation);
+          if (planned.kind !== 'planned') throw new Error('scale plan was refused: ' + planned.kind);
+          const work = resources.planDocumentGeometryResources(planned);
+          await renderer.prepareAgentDocumentGeometryResources();
+          const before = renderer.captureAgentDocumentGeometryResources(work.beforePlan, maxBytes);
+          const candidate = resources.transformDocumentGeometryResourceBundle(work, before, maxBytes);
+          const expectedSource = independentScale(before.entries[0]!.source!, 4, 4, sampling);
+          const expectedMask = independentScale(before.entries[0]!.mask!, 4, 4, sampling);
+          const tolerance = forceFallback ? 0 : 0.0006;
+          candidate.entries[0]!.source!.data.forEach((value, index) => {
+            const expected = expectedSource.data[index] ?? 0;
+            if (Math.abs(value - expected) > tolerance) throw new Error(sampling + ': float scale oracle differs at ' + index + ': ' + value + ' != ' + expected);
+          });
+          for (let index = 0; index < candidate.entries[0]!.mask!.data.length; index += 1) {
+            if (candidate.entries[0]!.mask!.data[index] !== expectedMask.data[index]) throw new Error(sampling + ': RGBA8 mask oracle differs at ' + index);
+          }
+          if (!forceFallback) {
+            const centerRed = candidate.entries[0]!.source!.data[(2 * 4 + 1) * 4]!;
+            if (sampling === 'bilinear' && Math.abs(centerRed - 0.5) > 0.00001) throw new Error('float16 round-to-even tie did not retain 0.5: ' + centerRed);
+          }
+          renderer.restoreAgentDocumentGeometryResourcesChecked(work.afterPlan, candidate, maxBytes);
+          const after = renderer.captureAgentDocumentGeometryResources(work.afterPlan, maxBytes);
+          after.entries[0]!.source!.data.forEach((value, index) => { if (value !== candidate.entries[0]!.source!.data[index]) throw new Error(sampling + ': checked float recapture differs at ' + index); });
+          renderer.restoreAgentDocumentGeometryResourcesChecked(work.beforePlan, before, maxBytes);
+          const restored = renderer.captureAgentDocumentGeometryResources(work.beforePlan, maxBytes);
+          restored.entries[0]!.source!.data.forEach((value, index) => { if (value !== before.entries[0]!.source!.data[index]) throw new Error(sampling + ': restore-before differs at ' + index); });
+          renderer.dispose(); canvas.remove();
+          return { sampling, storage: before.entries[0]!.source!.storage, bytes: candidate.byteLength };
+        };
+        return Promise.all([run('nearest'), run('bilinear')]);
+      }, { fallback });
+      expect(result).toHaveLength(2);
+      expect(result.every(entry => entry.storage === (fallback ? 'rgba8' : 'rgba16f-float32'))).toBe(true);
+    });
+  });
+
+  it('leaves live color and mask bytes unchanged when staged allocation fails', async () => {
+    await withPage(async (page) => {
+      const result = await page.evaluate(async () => {
+        const [{ Compositor }, docs, layers, geometry, resources] = await Promise.all([
+          (0, eval)('import("/src/engine/Compositor.ts")'),
+          (0, eval)('import("/src/model/Document.ts")'),
+          (0, eval)('import("/src/model/Layer.ts")'),
+          (0, eval)('import("/src/lib/document/documentGeometry.ts")'),
+          (0, eval)('import("/src/engine/documentGeometryResources.ts")'),
+        ]) as [typeof import('./Compositor'), typeof import('@/model/Document'), typeof import('@/model/Layer'), typeof import('@/lib/document/documentGeometry'), typeof import('./documentGeometryResources')];
+        const canvas = document.createElement('canvas'); canvas.width = 8; canvas.height = 8; document.body.appendChild(canvas);
+        const gl = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: false, antialias: false, preserveDrawingBuffer: true });
+        if (!gl) throw new Error('WebGL2 unavailable');
+        const renderer = new Compositor(canvas);
+        const layer = layers.createRasterLayer({ id: 'fault-source', name: 'Fault source', width: 3, height: 2, hasMask: true });
+        const document = docs.createDocument({ id: 'fault-document', name: 'Fault document', width: 3, height: 2, layers: [layer] });
+        renderer.uploadPixelsToLayer(layer.id, 3, 2, Uint8Array.from({ length: 24 }, (_, index) => (index * 43 + 7) % 256));
+        renderer.resources.uploadMaskData(layer.id, 3, 2, Float32Array.from([0.09, 0.28, 0.47, 0.66, 0.85, 0.13]));
+        const planned = geometry.planDocumentGeometry(document, { kind: 'rotate-90-cw' });
+        if (planned.kind !== 'planned') throw new Error('fault plan was refused');
+        const work = resources.planDocumentGeometryResources(planned);
+        await renderer.prepareAgentDocumentGeometryResources();
+        const before = renderer.captureAgentDocumentGeometryResources(work.beforePlan, 16 * 1024 * 1024);
+        const candidate = resources.transformDocumentGeometryResourceBundle(work, before, 16 * 1024 * 1024);
+        const original = gl.texImage2D.bind(gl);
+        let injected = true;
+        Object.defineProperty(gl, 'texImage2D', { configurable: true, writable: true, value: (...args: Parameters<WebGL2RenderingContext['texImage2D']>) => {
+          if (injected) { injected = false; throw new Error('injected staged allocation failure'); }
+          return original(...args);
+        } });
+        let message = '';
+        try { renderer.restoreAgentDocumentGeometryResourcesChecked(work.afterPlan, candidate, 16 * 1024 * 1024); } catch (error) { message = error instanceof Error ? error.message : String(error); }
+        Object.defineProperty(gl, 'texImage2D', { configurable: true, writable: true, value: original });
+        if (!message.includes('injected staged allocation failure')) throw new Error('fault injection did not reach staged restore: ' + message);
+        const afterFault = renderer.captureAgentDocumentGeometryResources(work.beforePlan, 16 * 1024 * 1024);
+        if (afterFault.byteLength !== before.byteLength) throw new Error('fault changed live bundle byte length');
+        afterFault.entries.forEach((entry, index) => {
+          const prior = before.entries[index]!;
+          if (entry.source && prior.source) entry.source.data.forEach((value, dataIndex) => { if (value !== prior.source!.data[dataIndex]) throw new Error('fault changed live source byte ' + dataIndex); });
+          if (entry.mask && prior.mask) entry.mask.data.forEach((value, dataIndex) => { if (value !== prior.mask!.data[dataIndex]) throw new Error('fault changed live mask byte ' + dataIndex); });
+        });
+        renderer.dispose(); canvas.remove();
+        return { message, unchanged: true };
+      });
+      expect(result.unchanged).toBe(true);
+      expect(result.message).toBe('injected staged allocation failure');
+    });
+  });
+
+  it('replays a geometry checkpoint through a fresh manager after context restoration when the browser exposes loss control', async () => {
+    await withPage(async (page) => {
+      const result = await page.evaluate(async () => {
+        const [{ Compositor }, docs, layers, geometry, resources] = await Promise.all([
+          (0, eval)('import("/src/engine/Compositor.ts")'),
+          (0, eval)('import("/src/model/Document.ts")'),
+          (0, eval)('import("/src/model/Layer.ts")'),
+          (0, eval)('import("/src/lib/document/documentGeometry.ts")'),
+          (0, eval)('import("/src/engine/documentGeometryResources.ts")'),
+        ]) as [typeof import('./Compositor'), typeof import('@/model/Document'), typeof import('@/model/Layer'), typeof import('@/lib/document/documentGeometry'), typeof import('./documentGeometryResources')];
+        const canvas = document.createElement('canvas'); canvas.width = 8; canvas.height = 8; document.body.appendChild(canvas);
+        const gl = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: false, antialias: false, preserveDrawingBuffer: true });
+        if (!gl) throw new Error('WebGL2 unavailable');
+        const loss = gl.getExtension('WEBGL_lose_context') as WEBGL_lose_context | null;
+        if (!loss) { canvas.remove(); return { supported: false }; }
+        const renderer = new Compositor(canvas);
+        const layer = layers.createRasterLayer({ id: 'checkpoint-source', name: 'Checkpoint source', width: 3, height: 2, hasMask: true });
+        const document = docs.createDocument({ id: 'checkpoint-document', name: 'Checkpoint document', width: 3, height: 2, layers: [layer] });
+        renderer.uploadPixelsToLayer(layer.id, 3, 2, Uint8Array.from({ length: 24 }, (_, index) => (index * 29 + 11) % 256));
+        renderer.resources.uploadMaskData(layer.id, 3, 2, Float32Array.from([0.07, 0.24, 0.42, 0.61, 0.79, 0.96]));
+        const planned = geometry.planDocumentGeometry(document, { kind: 'flip-horizontal' });
+        if (planned.kind !== 'planned') throw new Error('checkpoint plan was refused');
+        const work = resources.planDocumentGeometryResources(planned);
+        await renderer.prepareAgentDocumentGeometryResources();
+        const before = renderer.captureAgentDocumentGeometryResources(work.beforePlan, 16 * 1024 * 1024);
+        const checkpoint = renderer.captureResourceSnapshot(16 * 1024 * 1024);
+        const lostEvent = new Promise<void>((resolve) => canvas.addEventListener('webglcontextlost', (event) => { event.preventDefault(); resolve(); }, { once: true }));
+        const restoredEvent = new Promise<void>((resolve) => canvas.addEventListener('webglcontextrestored', () => resolve(), { once: true }));
+        loss.loseContext();
+        await lostEvent;
+        loss.restoreContext();
+        await restoredEvent;
+        const fresh = new Compositor(canvas);
+        fresh.restoreResourceSnapshot(checkpoint, 16 * 1024 * 1024);
+        await fresh.prepareAgentDocumentGeometryResources();
+        const replay = fresh.captureAgentDocumentGeometryResources(work.beforePlan, 16 * 1024 * 1024);
+        if (replay.byteLength !== before.byteLength) throw new Error('fresh checkpoint byte length differs');
+        replay.entries.forEach((entry, index) => {
+          const prior = before.entries[index]!;
+          if (entry.source && prior.source) entry.source.data.forEach((value, dataIndex) => { if (value !== prior.source!.data[dataIndex]) throw new Error('fresh checkpoint source differs at ' + dataIndex); });
+          if (entry.mask && prior.mask) entry.mask.data.forEach((value, dataIndex) => { if (value !== prior.mask!.data[dataIndex]) throw new Error('fresh checkpoint mask differs at ' + dataIndex); });
+        });
+        fresh.dispose(); renderer.dispose(); canvas.remove();
+        return { supported: true, replayBytes: replay.byteLength };
+      });
+      if (!result.supported) return;
+      expect(result.replayBytes).toBeGreaterThan(0);
+    });
+  });
+});
