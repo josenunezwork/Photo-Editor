@@ -71,6 +71,7 @@ import { navigatorFitRectViewport } from '@/lib/shell/navigator';
 import {
   createEmptyDocumentTab,
   documentTabTitle,
+  estimateDocumentRetainedBytes,
   estimateDocumentSessionBytes,
   toDocumentTabSummary,
   type DocumentTabSession,
@@ -7270,18 +7271,24 @@ export function CanvasView() {
         showToast(`Canvas size exceeds this GPU's ${runtime.caps.maxTextureSize}px texture limit.`, 'error');
         return;
       }
+      if (work.afterPlan.some((entry) => entry.width > runtime.caps.maxTextureSize || entry.height > runtime.caps.maxTextureSize)) {
+        showToast(`Layer size exceeds this GPU's ${runtime.caps.maxTextureSize}px texture limit.`, 'error');
+        return;
+      }
       const plannedSelectionBytes = planned.selectionPlan?.outputBytes ?? selectionRetainedBytes(beforeDocument.selection);
-      const admission = admitPredictedDocumentByteGrowth({
+      const durableAdmission = admitPredictedDocumentByteGrowth({
         beforeDocument,
         predictedAfterRetainedBytes: planned.predictedRetainedBytes,
         historyBytes: initial.history.estimatedMemoryBytes,
-        // `incrementalPeakBytes` covers capture, candidate arrays, staged
-        // textures, and ResourceManager's per-component verification readback.
-        // The Canvas also performs one complete checked recapture after swap,
-        // so reserve a conservative whole retained bundle alongside it.
-        additionalCommandHistoryBytes: accounting.incrementalPeakBytes + accounting.retainedCpuBytes
-          + selectionRetainedBytes(beforeDocument.selection) + plannedSelectionBytes,
+        additionalCommandHistoryBytes: accounting.retainedCpuBytes + selectionRetainedBytes(beforeDocument.selection) + plannedSelectionBytes,
       });
+      const transientAdmission = admitPredictedDocumentByteGrowth({
+        beforeDocument,
+        predictedAfterRetainedBytes: estimateDocumentRetainedBytes(beforeDocument) + accounting.incrementalPeakBytes + plannedSelectionBytes,
+        historyBytes: initial.history.estimatedMemoryBytes,
+        additionalCommandHistoryBytes: 0,
+      });
+      const admission = !durableAdmission.admitted ? durableAdmission : transientAdmission;
       if (!admission.admitted) {
         showToast(admission.refusal.message, 'error');
         return;
@@ -7304,6 +7311,9 @@ export function CanvasView() {
       let beforeBundle: AgentDocumentGeometryResourceBundle | null = null;
       let afterBundle: AgentDocumentGeometryResourceBundle | null = null;
       let released = false;
+      let resourcesMutated = false;
+      let publicationStarted = false;
+      let committedAfter: EditorDocument | null = null;
       const current = () => {
         const state = useEditorStore.getState();
         return state.document === beforeDocument && state.history === initial.history && state.resourceBridge === bridge
@@ -7325,6 +7335,7 @@ export function CanvasView() {
       };
       const rollback = (): boolean => {
         try {
+          if (!resourcesMutated) return current();
           if (!beforeBundle) return false;
           runtime.restoreAgentDocumentGeometryResourcesChecked(work.beforePlan, beforeBundle, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
           return captureEquals(work.beforePlan, beforeBundle) && current();
@@ -7336,6 +7347,7 @@ export function CanvasView() {
         if (!afterDocument) throw new Error('Geometry plan is stale.');
         beforeBundle = runtime.captureAgentDocumentGeometryResources(work.beforePlan, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
         afterBundle = resourceModule.transformDocumentGeometryResourceBundle(work, beforeBundle, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
+        resourcesMutated = true;
         runtime.restoreAgentDocumentGeometryResourcesChecked(work.afterPlan, afterBundle, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
         if (!captureEquals(work.afterPlan, afterBundle) || !current()) throw new Error('Geometry restore could not be verified.');
         const retainedBefore = beforeBundle;
@@ -7365,24 +7377,35 @@ export function CanvasView() {
           beforeDocument,
           afterDocument,
           () => restore(beforeDocument, work.beforePlan, retainedBefore, work.afterPlan, retainedAfter),
-          () => restore(afterDocument, work.afterPlan, retainedAfter, work.beforePlan, retainedBefore),
+          () => {
+            if (!committedAfter) throw new Error('Geometry history successor is unavailable.');
+            restore(committedAfter, work.afterPlan, retainedAfter, work.beforePlan, retainedBefore);
+          },
           undefined,
-          accounting.retainedCpuBytes + selectionRetainedBytes(beforeDocument.selection) + plannedSelectionBytes,
+          accounting.retainedCpuBytes,
           {
             isolationToken: token,
             disposeRetainedSnapshots: retire,
             resourceReplayRecovery: {
               compensateRedo: () => runtime.restoreAgentDocumentGeometryResourcesChecked(work.beforePlan, retainedBefore, MAX_RAW_TEXTURE_SNAPSHOT_BYTES),
               compensateUndo: () => runtime.restoreAgentDocumentGeometryResourcesChecked(work.afterPlan, retainedAfter, MAX_RAW_TEXTURE_SNAPSHOT_BYTES),
-              verifyPublishedRedo: () => captureEquals(work.afterPlan, retainedAfter),
-              verifyPublishedUndo: () => captureEquals(work.beforePlan, retainedBefore),
+              verifyPublishedRedo: () => { if (!captureEquals(work.afterPlan, retainedAfter)) throw new Error('Geometry redo verification failed.'); },
+              verifyPublishedUndo: () => { if (!captureEquals(work.beforePlan, retainedBefore)) throw new Error('Geometry undo verification failed.'); },
             },
           },
         );
-        if (!witness || useEditorStore.getState().document?.revision !== beforeDocument.revision + 1) throw new Error('Geometry publication could not be verified.');
+        committedAfter = useEditorStore.getState().document;
+        publicationStarted = witness !== null || committedAfter !== beforeDocument || useEditorStore.getState().history !== initial.history;
+        if (!witness || !committedAfter || committedAfter.revision !== beforeDocument.revision + 1) throw new Error('Geometry publication could not be verified.');
         release(() => useEditorStore.getState().document?.revision === beforeDocument.revision + 1 && captureEquals(work.afterPlan, retainedAfter));
         showToast('Geometry change applied.', 'success');
       } catch {
+        const state = useEditorStore.getState();
+        if (publicationStarted || state.document !== beforeDocument || state.history !== initial.history) {
+          quarantine();
+          showToast('Geometry recovery is required.', 'error');
+          return;
+        }
         const restored = rollback();
         if (beforeBundle) bundleModule.disposeAgentDocumentGeometryResourceBundle(beforeBundle);
         if (afterBundle) bundleModule.disposeAgentDocumentGeometryResourceBundle(afterBundle);
@@ -7892,8 +7915,7 @@ export function CanvasView() {
     }
 
     commitCropRef.current?.({ x: bounds.x, y: bounds.y, w: bounds.w, h: bounds.h });
-    showToast('Cropped to selection', 'success');
-  }, [commitCropRef, showToast]);
+  }, [commitCropRef]);
 
   const flattenImage = useCallback(() => {
     const compositor = compositorRef.current;

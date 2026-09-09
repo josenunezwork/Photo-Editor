@@ -1861,64 +1861,31 @@ function withCanvasDocumentStub(run: () => void): void {
 }
 
 describe('editorStore.resizeCanvas', () => {
-  it('keeps legacy top-left anchoring when no anchor is provided', () => {
+  it('routes exact resize operations to the checked Canvas host without changing model state first', () => {
     useEditorStore.getState().newDocument(100, 50, 'transparent');
+    const before = useEditorStore.getState().document;
+    const historyBefore = useEditorStore.getState().history;
+    const executeManualDocumentGeometry = vi.fn();
+    useEditorStore.getState().setResourceBridge(createResourceBridgeMock({ executeManualDocumentGeometry }));
 
     useEditorStore.getState().resizeCanvas(120, 70);
+    useEditorStore.getState().resizeCanvas(120, 70, 'center');
 
-    expect(activeLayerOffset()).toEqual({ x: 0, y: 0 });
+    expect(executeManualDocumentGeometry).toHaveBeenNthCalledWith(1, { kind: 'resize-canvas', width: 120, height: 70, anchor: 'top-left' });
+    expect(executeManualDocumentGeometry).toHaveBeenNthCalledWith(2, { kind: 'resize-canvas', width: 120, height: 70, anchor: 'center' });
+    expect(useEditorStore.getState().document).toBe(before);
+    expect(useEditorStore.getState().history).toBe(historyBefore);
   });
 
-  it('shifts raster layers by half the canvas delta for center anchoring', () => {
+  it('refuses a bridge-less manual resize without unchecked model or history mutation', () => {
     useEditorStore.getState().newDocument(100, 50, 'transparent');
+    const before = useEditorStore.getState().document;
+    const historyBefore = useEditorStore.getState().history;
 
     useEditorStore.getState().resizeCanvas(120, 70, 'center');
 
-    expect(activeLayerOffset()).toEqual({ x: 10, y: 10 });
-  });
-
-  it('shifts guides with anchored content and drops guides outside the resized canvas', () => {
-    useEditorStore.getState().newDocument(100, 50, 'transparent');
-    useEditorStore.getState().addGuide('vertical', 90);
-    useEditorStore.getState().addGuide('horizontal', 10);
-
-    useEditorStore.getState().resizeCanvas(60, 70, 'center');
-
-    expect(documentGuides()).toEqual([
-      expect.objectContaining({ orientation: 'horizontal', position: 20 }),
-    ]);
-  });
-
-  it('intersects layout frames on shrink and restores them through undo', () => {
-    useEditorStore.getState().newDocument(100, 50, 'transparent');
-    useEditorStore.getState().setLayoutFrames([
-      { id: 'partial', name: 'Partial', x: 70, y: 0, width: 30, height: 30, columns: 1, gutter: 0, margin: { top: 0, right: 0, bottom: 0, left: 0 }, safeArea: { top: 0, right: 0, bottom: 0, left: 0 }, visible: true },
-      { id: 'outside', name: 'Outside', x: 95, y: 0, width: 5, height: 20, columns: 1, gutter: 0, margin: { top: 0, right: 0, bottom: 0, left: 0 }, safeArea: { top: 0, right: 0, bottom: 0, left: 0 }, visible: true },
-    ]);
-    useEditorStore.getState().resizeCanvas(80, 50);
-    expect(useEditorStore.getState().document?.layoutFrames).toEqual([expect.objectContaining({ id: 'partial', width: 10 })]);
-    useEditorStore.getState().undo();
-    expect(useEditorStore.getState().document?.layoutFrames).toHaveLength(2);
-  });
-
-  it('intersects and drops layout frames on a centered shrink through undo and redo', () => {
-    useEditorStore.getState().newDocument(100, 50, 'transparent');
-    useEditorStore.getState().setLayoutFrames([
-      { id: 'partial', name: 'Partial', x: 0, y: 5, width: 30, height: 30, columns: 1, gutter: 0, margin: { top: 0, right: 0, bottom: 0, left: 0 }, safeArea: { top: 0, right: 0, bottom: 0, left: 0 }, visible: true },
-      { id: 'outside', name: 'Outside', x: 0, y: 5, width: 10, height: 10, columns: 1, gutter: 0, margin: { top: 0, right: 0, bottom: 0, left: 0 }, safeArea: { top: 0, right: 0, bottom: 0, left: 0 }, visible: true },
-    ]);
-
-    useEditorStore.getState().resizeCanvas(60, 50, 'center');
-    expect(useEditorStore.getState().document?.layoutFrames).toEqual([
-      expect.objectContaining({ id: 'partial', x: 0, y: 5, width: 10, height: 30 }),
-    ]);
-
-    useEditorStore.getState().undo();
-    expect(useEditorStore.getState().document?.layoutFrames).toHaveLength(2);
-    useEditorStore.getState().redo();
-    expect(useEditorStore.getState().document?.layoutFrames).toEqual([
-      expect.objectContaining({ id: 'partial', x: 0, y: 5, width: 10, height: 30 }),
-    ]);
+    expect(useEditorStore.getState().document).toBe(before);
+    expect(useEditorStore.getState().history).toBe(historyBefore);
   });
 });
 
@@ -2009,37 +1976,19 @@ describe('editorStore guides', () => {
     expect(documentGuides().map((guide) => guide.id)).toEqual([horizontalId]);
   });
 
-  it('transforms guides with document flips and quarter turns', () => {
+  it('routes flips and quarter turns to the checked Canvas host without publishing an unchecked model', () => {
     useEditorStore.getState().newDocument(100, 50, 'transparent');
-    useEditorStore.getState().addGuide('vertical', 20);
-    useEditorStore.getState().addGuide('horizontal', 10);
+    const before = useEditorStore.getState().document;
+    const historyBefore = useEditorStore.getState().history;
+    const executeManualDocumentGeometry = vi.fn();
+    useEditorStore.getState().setResourceBridge(createResourceBridgeMock({ executeManualDocumentGeometry }));
 
     useEditorStore.getState().flipDocument('horizontal');
-    expect(documentGuides().map(({ orientation, position }) => ({ orientation, position }))).toEqual([
-      { orientation: 'vertical', position: 80 },
-      { orientation: 'horizontal', position: 10 },
-    ]);
-
     useEditorStore.getState().rotateDocument(true);
-    expect(documentGuides().map(({ orientation, position }) => ({ orientation, position }))).toEqual([
-      { orientation: 'horizontal', position: 80 },
-      { orientation: 'vertical', position: 40 },
-    ]);
-    expect(activeLayer().size).toEqual({ w: 50, h: 100 });
-    expect(activeLayer().sourceSize).toEqual({ w: 50, h: 100 });
-  });
-
-  it('transforms layout-frame coordinates and asymmetric insets with undo/redo', () => {
-    useEditorStore.getState().newDocument(100, 50, 'transparent');
-    useEditorStore.getState().setLayoutFrames([{ id: 'f', name: 'F', x: 10, y: 5, width: 30, height: 20, columns: 1, gutter: 0, margin: { top: 1, right: 2, bottom: 3, left: 4 }, safeArea: { top: 5, right: 6, bottom: 7, left: 8 }, visible: true }]);
-    useEditorStore.getState().flipDocument('horizontal');
-    expect(useEditorStore.getState().document?.layoutFrames[0]).toMatchObject({ x: 60, margin: { left: 2, right: 4 }, safeArea: { left: 6, right: 8 } });
-    useEditorStore.getState().rotateDocument(true);
-    expect(useEditorStore.getState().document?.layoutFrames[0]).toMatchObject({ x: 25, y: 60, width: 20, height: 30 });
-    useEditorStore.getState().undo(); useEditorStore.getState().undo();
-    expect(useEditorStore.getState().document?.layoutFrames[0]).toMatchObject({ x: 10, y: 5, margin: { left: 4, right: 2 } });
-    useEditorStore.getState().redo(); useEditorStore.getState().redo();
-    expect(useEditorStore.getState().document?.layoutFrames[0]?.width).toBe(20);
+    expect(executeManualDocumentGeometry).toHaveBeenNthCalledWith(1, { kind: 'flip-horizontal' });
+    expect(executeManualDocumentGeometry).toHaveBeenNthCalledWith(2, { kind: 'rotate-90-cw' });
+    expect(useEditorStore.getState().document).toBe(before);
+    expect(useEditorStore.getState().history).toBe(historyBefore);
   });
 });
 
