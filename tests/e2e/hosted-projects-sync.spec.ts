@@ -151,8 +151,8 @@ interface SyncMocks {
   readonly storageRemovals: string[];
   /** Replaces the scripted GET list rows. */
   setListRows(rows: RemoteProjectColumns[]): void;
-  /** Forces commit responses to this status (>=400 → transport error). */
-  setCommitStatus(status: number): void;
+  /** Commits the next write but drops its response as an ambiguous 500. */
+  loseNextCommitResponse(): void;
 }
 
 /**
@@ -170,8 +170,9 @@ async function installSyncMocks(page: Page): Promise<SyncMocks> {
   const storageUploads: { path: string; bytes: number }[] = [];
   const storageRemovals: string[] = [];
   let listRows: RemoteProjectColumns[] = [];
-  let commitStatus = 200;
+  let loseCommitResponse = false;
   const preparedTargets = new Map<string, { generation: string; rev: number }>();
+  const committedWrites = new Map<string, Record<string, unknown>>();
 
   await page.route(`${SUPABASE_ORIGIN}/rest/v1/rpc/**`, async (route) => {
     const request = route.request();
@@ -190,6 +191,11 @@ async function installSyncMocks(page: Page): Promise<SyncMocks> {
       const begin = body.request as Record<string, unknown>;
       beginRequests.push(begin);
       const operationId = String(begin.operationId);
+      const committed = committedWrites.get(operationId);
+      if (committed) {
+        await fulfillJson(route, committed);
+        return;
+      }
       const projectId = String(begin.projectId);
       const existing = listRows.find((row) => row.id === projectId);
       const target = {
@@ -217,10 +223,6 @@ async function installSyncMocks(page: Page): Promise<SyncMocks> {
     }
     if (name === 'commit_project_backup_write_v2') {
       commitCalls.push({ name, body });
-      if (commitStatus >= 400) {
-        await fulfillJson(route, { message: 'cloud backup commit failed' }, commitStatus);
-        return;
-      }
       const operationId = String(body.operation_id);
       const target = preparedTargets.get(operationId);
       const metadata = body.metadata as Record<string, unknown>;
@@ -240,13 +242,20 @@ async function installSyncMocks(page: Page): Promise<SyncMocks> {
         backup_generation: target.generation,
       };
       listRows = [...listRows.filter((candidate) => candidate.id !== row.id), row];
-      await fulfillJson(route, {
+      const committed = {
         outcome: 'committed',
         operationId,
         generation: target.generation,
         rev: target.rev,
         exists: true,
-      });
+      };
+      committedWrites.set(operationId, committed);
+      if (loseCommitResponse) {
+        loseCommitResponse = false;
+        await fulfillJson(route, { message: 'committed response was lost' }, 500);
+        return;
+      }
+      await fulfillJson(route, committed);
       return;
     }
     if (name === 'abandon_project_backup_write_v2') {
@@ -342,8 +351,8 @@ async function installSyncMocks(page: Page): Promise<SyncMocks> {
     setListRows: (rows) => {
       listRows = rows;
     },
-    setCommitStatus: (status) => {
-      commitStatus = status;
+    loseNextCommitResponse: () => {
+      loseCommitResponse = true;
     },
     storageRemovals,
     storageUploads,
@@ -485,27 +494,27 @@ test('an ambiguous commit surfaces Retry and replays the same durable v2 operati
   const { detail } = await openBrowserDetail(page, created.id);
   const section = detail.locator('[data-cloud-backup-section]');
 
-  // Script the commit to fail, then enable backup → the badge reports an error and
-  // the action offers Retry.
-  mocks.setCommitStatus(500);
+  // Persist the commit server-side but lose its response. The client cannot
+  // distinguish that from a failed commit, so it keeps the operation for Retry.
+  mocks.loseNextCommitResponse();
   await section.locator('[data-cloud-backup-toggle]').click();
   const status = section.locator('[data-cloud-backup-status]');
   await expect(status.locator('[data-sync-state="error"]')).toBeVisible();
   const retry = section.locator('[data-cloud-backup-now]');
   await expect(retry).toHaveText(/Retry/);
 
-  // Heal the server and retry → the push succeeds and the badge settles on synced.
+  // Retry asks begin with the same operation id. The server returns its terminal
+  // committed result, so the client settles without issuing a second commit.
   const firstOperationId = mocks.beginRequests[0]?.operationId;
   expect(typeof firstOperationId).toBe('string');
   expect(mocks.commitCalls).toHaveLength(1);
 
-  mocks.setCommitStatus(200);
   await retry.click();
   await expect(status.locator('[data-sync-state="synced"]')).toBeVisible();
-  expect(mocks.beginRequests.length).toBeGreaterThanOrEqual(2);
-  expect(mocks.commitCalls).toHaveLength(2);
+  expect(mocks.beginRequests).toHaveLength(2);
+  expect(mocks.commitCalls).toHaveLength(1);
   expect(new Set(mocks.beginRequests.map((request) => request.operationId))).toEqual(new Set([firstOperationId]));
-  expect(mocks.commitCalls[1]?.body.operation_id).toBe(firstOperationId);
+  expect(mocks.commitCalls[0]?.body.operation_id).toBe(firstOperationId);
   expect(mocks.directProjectMutations).toEqual([]);
 });
 
