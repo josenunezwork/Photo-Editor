@@ -19,6 +19,7 @@ import type { AgentDocumentGeometryV1 } from '@/lib/automation/agent/recipe/agen
 import { addLayer, getLayerAndDescendantIds, replaceLayers, type Document as EditorDocument } from '@/model/Document';
 import { activeLayerOf, createId, createRasterLayer, findLayerById, layerSourceSize, type Layer } from '@/model/Layer';
 import { applyTextSplice } from '@/lib/text/textSplice';
+import { textSourceViewportProjection, tryTextViewportToSourcePoint } from '@/lib/text/textGeometry';
 import type { TextInputCompositionChange, TextInputRejected } from '@/ui/hooks/useTextInputSplices';
 import type { TextInputMutation } from '@/lib/text/textInputSplice';
 import { textCommitRefusalMessage, textEditUpdatedMessage, textInputRefusalMessage } from './textEditCopy';
@@ -1078,6 +1079,7 @@ export function CanvasView() {
   const inlineTextAreaRef = useRef<HTMLTextAreaElement | null>(null);
   const inlineTextComposingRef = useRef(false);
   const inlineTextCommitQueuedRef = useRef(false);
+  const inlineTextCompositionCheckpointRef = useRef<InlineTextEditState | null>(null);
   const restoreComparisonDividerFocusRef = useRef(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const filePickerModeRef = useRef<FilePickerMode>('open');
@@ -4377,7 +4379,7 @@ export function CanvasView() {
     // The shared inline geometry is affine-only.  A quad has no honest
     // textarea/caret mapping, so refuse rather than committing a visually
     // displaced edit.  Properties editing remains available for that layer.
-    if (!currentDocument || !layer.text || layer.locked || layer.quad) {
+    if (!currentDocument || !layer.text || layer.locked) {
       return false;
     }
 
@@ -4390,22 +4392,28 @@ export function CanvasView() {
       h: Math.min(sourceSize.h, Math.max(48, layer.text.fontSize * layer.text.lineHeight * 2)),
     };
     useEditorStore.getState().setActiveLayer(layer.id);
+    // `setActiveLayer` publishes a fresh document object even when this layer
+    // was already active. Capture the post-publication identity that the text
+    // transaction must fence, never the pre-call object.
+    const editDocument = useEditorStore.getState().document;
+    const editLayer = findLayerById(editDocument?.layers, layer.id);
+    if (!editDocument || !editLayer?.text || editLayer.locked) return false;
     setLayerPicker(null);
     inlineTextVisibilityTargetRef.current = {
-      documentId: currentDocument.id,
-      layerId: layer.id,
+      documentId: editDocument.id,
+      layerId: editLayer.id,
     };
     dirtyRef.current = true;
     setInlineTextEdit({
       bounds,
-      baseContent: layer.text.content,
-      baseRevision: currentDocument.revision,
-      currentText: layer.text,
-      documentId: currentDocument.id,
-      expectedDocument: currentDocument,
-      draft: layer.text.content,
-      layerId: layer.id,
-      original: layer.text.content,
+      baseContent: editLayer.text.content,
+      baseRevision: editDocument.revision,
+      currentText: editLayer.text,
+      documentId: editDocument.id,
+      expectedDocument: editDocument,
+      draft: editLayer.text.content,
+      layerId: editLayer.id,
+      original: editLayer.text.content,
       splices: [],
     });
     window.requestAnimationFrame(() => {
@@ -4418,6 +4426,7 @@ export function CanvasView() {
   const cancelInlineTextEdit = useCallback(() => {
     if (inlineTextComposingRef.current) return;
     inlineTextCommitQueuedRef.current = false;
+    inlineTextCompositionCheckpointRef.current = null;
     setInlineTextEdit(null);
   }, [setInlineTextEdit]);
 
@@ -4426,7 +4435,7 @@ export function CanvasView() {
       inlineTextCommitQueuedRef.current = true;
       return;
     }
-    const edit = inlineTextEdit;
+    const edit = inlineTextEditRef.current;
 
     if (!edit) {
       return;
@@ -4470,11 +4479,17 @@ export function CanvasView() {
 
   const handleInlineTextComposition = useCallback((change: TextInputCompositionChange) => {
     inlineTextComposingRef.current = change.phase === 'start';
+    if (change.phase === 'start') inlineTextCompositionCheckpointRef.current = inlineTextEditRef.current;
+    if (change.phase === 'end') {
+      const checkpoint = inlineTextCompositionCheckpointRef.current;
+      inlineTextCompositionCheckpointRef.current = null;
+      if (checkpoint && checkpoint.draft === change.value) setInlineTextEdit(checkpoint);
+    }
     if (change.phase === 'end' && inlineTextCommitQueuedRef.current) {
       inlineTextCommitQueuedRef.current = false;
       queueMicrotask(commitInlineTextEdit);
     }
-  }, [commitInlineTextEdit]);
+  }, [commitInlineTextEdit, setInlineTextEdit]);
 
   const rejectInlineTextInput = useCallback((rejection: TextInputRejected) => {
     showToast(textInputRefusalMessage(rejection.reason), 'error');
