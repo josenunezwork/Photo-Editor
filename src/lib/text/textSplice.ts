@@ -28,6 +28,57 @@ export type TextSpliceResult =
   | { readonly ok: true; readonly text: TextContent }
   | { readonly ok: false; readonly reason: TextSpliceFailureReason };
 
+function isGraphemeBoundary(content: string, offset: number): boolean {
+  const boundaries = new Set(graphemeStarts(content));
+  boundaries.add(content.length);
+  return boundaries.has(offset);
+}
+
+/**
+ * Derives the one canonical splice that takes `currentContent` to `nextContent`
+ * for legacy whole-string callers: the longest unchanged UTF-16 prefix followed
+ * by the longest non-overlapping unchanged suffix. The inferred replacement is
+ * widened until its start and suffix boundary are grapheme boundaries in both
+ * strings, so applying it cannot cut either old or inserted text mid-cluster.
+ *
+ * This is a compatibility bridge, not evidence of user intent. For example,
+ * `aaaa` to `aaa` describes a rightmost deletion even when a user deleted an
+ * earlier repeated character; exact editing needs ordered input deltas instead.
+ */
+export function deriveCanonicalTextSplice(currentContent: string, nextContent: string): TextSplice {
+  let prefixLength = 0;
+  const prefixLimit = Math.min(currentContent.length, nextContent.length);
+
+  while (prefixLength < prefixLimit && currentContent.charCodeAt(prefixLength) === nextContent.charCodeAt(prefixLength)) {
+    prefixLength += 1;
+  }
+
+  while (prefixLength > 0
+    && (!isGraphemeBoundary(currentContent, prefixLength) || !isGraphemeBoundary(nextContent, prefixLength))) {
+    prefixLength -= 1;
+  }
+
+  let suffixLength = 0;
+  const suffixLimit = Math.min(currentContent.length - prefixLength, nextContent.length - prefixLength);
+
+  while (suffixLength < suffixLimit
+    && currentContent.charCodeAt(currentContent.length - suffixLength - 1) === nextContent.charCodeAt(nextContent.length - suffixLength - 1)) {
+    suffixLength += 1;
+  }
+
+  while (suffixLength > 0
+    && (!isGraphemeBoundary(currentContent, currentContent.length - suffixLength)
+      || !isGraphemeBoundary(nextContent, nextContent.length - suffixLength))) {
+    suffixLength -= 1;
+  }
+
+  return {
+    start: prefixLength,
+    end: currentContent.length - suffixLength,
+    insert: nextContent.slice(prefixLength, nextContent.length - suffixLength),
+  };
+}
+
 function copyRunStyle(style: TextRunStyle): TextRunStyle {
   return { ...style };
 }
@@ -185,9 +236,7 @@ export function applyTextSplice(current: TextContent, splice: TextSplice): TextS
     return { ok: false, reason: 'invalid-range' };
   }
 
-  const boundaries = new Set(graphemeStarts(current.content));
-  boundaries.add(current.content.length);
-  if (!boundaries.has(splice.start) || !boundaries.has(splice.end)) {
+  if (!isGraphemeBoundary(current.content, splice.start) || !isGraphemeBoundary(current.content, splice.end)) {
     return { ok: false, reason: 'non-grapheme-boundary' };
   }
 

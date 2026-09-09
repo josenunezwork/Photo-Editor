@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { MAX_TEXT_PARAGRAPHS_PER_LAYER, MAX_TEXT_RUNS_PER_LAYER, type TextContent } from '@/model/Layer';
-import { applyTextSplice, applyTextSplices } from './textSplice';
+import { applyTextSplice, applyTextSplices, deriveCanonicalTextSplice } from './textSplice';
 
 function textFixture(overrides: Partial<TextContent> = {}): TextContent {
   return {
@@ -30,6 +30,17 @@ function applied(text: TextContent, start: number, end: number, insert: string):
 }
 
 describe('applyTextSplice', () => {
+  it('derives one canonical whole-content compatibility splice on shared grapheme boundaries', () => {
+    expect(deriveCanonicalTextSplice('aaaa', 'aaa')).toEqual({ start: 3, end: 4, insert: '' });
+    expect(deriveCanonicalTextSplice('👍', '👎')).toEqual({ start: 0, end: 2, insert: '👎' });
+    expect(deriveCanonicalTextSplice('e\u0301', 'e\u0300')).toEqual({ start: 0, end: 2, insert: 'e\u0300' });
+    expect(deriveCanonicalTextSplice('👨‍👩', '👨‍👧')).toEqual({ start: 0, end: '👨‍👩'.length, insert: '👨‍👧' });
+
+    const current = textFixture({ content: 'a👍b' });
+    const splice = deriveCanonicalTextSplice(current.content, 'a👎b');
+    expect(applyTextSplice(current, splice)).toMatchObject({ ok: true, text: { content: 'a👎b' } });
+  });
+
   it('keeps surviving run fragments and applies ordinary-caret upstream affinity', () => {
     const text = textFixture({
       runs: [
