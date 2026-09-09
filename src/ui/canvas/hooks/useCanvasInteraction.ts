@@ -22,12 +22,10 @@ import type { DocumentGeometryOperation } from '@/lib/document/documentGeometry'
 import { effectComparisonOwnsEscape } from '@/lib/effect/effectComparison';
 import { effectSoloOwnsEscape } from '@/lib/effect/effectSoloPreview';
 import {
-  cropGuides,
   DEFAULT_GUIDE_SNAP_THRESHOLD_PX,
   guidePositionInBounds,
   snapLayerOffsetToGuides,
 } from '@/lib/shell/guides';
-import { cropLayoutFrames } from '@/model/LayoutFrame';
 import { isAutomationWorkspaceTarget, isEditableTarget } from '@/lib/shell/keymap';
 import { isRenderableQuad } from '@/lib/homography';
 import { translateLayerQuad } from '@/lib/layer/layerQuad';
