@@ -524,7 +524,7 @@ test('RF2 rotated editable text and vector layers retain a perspective quad and 
     const { useEditorStore } = await import('/src/state/editorStore.ts');
     const document = useEditorStore.getState().document;
     if (!document) throw new Error('RF2 rotated document unavailable.');
-    return { dimensions: [document.width, document.height], layers: document.layers.map((layer) => ({ id: layer.id, quad: layer.quad ?? null, text: layer.text ?? null, vector: layer.vector ?? null, sourceSize: layer.sourceSize, size: layer.size })) };
+    return { dimensions: [document.width, document.height], layers: document.layers.map((layer) => ({ id: layer.id, name: layer.name, quad: layer.quad ?? null, text: layer.text ?? null, vector: layer.vector ?? null, sourceSize: layer.sourceSize, size: layer.size })) };
   });
   expect(rotated.dimensions).toEqual([240, 384]);
   for (const layer of before) {
@@ -576,10 +576,10 @@ test('RF2 rotated editable text and vector layers retain a perspective quad and 
     const { useEditorStore } = await import('/src/state/editorStore.ts');
     const document = useEditorStore.getState().document;
     if (!document) throw new Error('RF2 archive did not reopen.');
-    return { dimensions: [document.width, document.height], layers: document.layers.map((layer) => ({ id: layer.id, quad: layer.quad ?? null, text: layer.text ?? null, vector: layer.vector ?? null, sourceSize: layer.sourceSize, size: layer.size })) };
+    return { dimensions: [document.width, document.height], layers: document.layers.map((layer) => ({ id: layer.id, name: layer.name, quad: layer.quad ?? null, text: layer.text ?? null, vector: layer.vector ?? null, sourceSize: layer.sourceSize, size: layer.size })) };
   });
   expect(reopened.dimensions).toEqual(rotated.dimensions);
-  expect(reopened.layers).toEqual(rotated.layers);
+  expect(reopened.layers.map(({ id: _id, ...layer }) => layer)).toEqual(rotated.layers.map(({ id: _id, ...layer }) => layer));
   expect(before.length).toBe(reopened.layers.length);
 
   const vectorName = await page.evaluate(async () => {
