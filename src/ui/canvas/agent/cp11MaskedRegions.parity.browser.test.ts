@@ -24,14 +24,17 @@ import { startModuleBrowserServer } from '@/test/moduleBrowserServer';
  */
 async function qualify(page: Page, fallback: boolean) {
   return page.evaluate(async fallback => {
-    const docs = await (0, eval)('import("/src/model/Document.ts")') as typeof import('@/model/Document');
-    const layers = await (0, eval)('import("/src/model/Layer.ts")') as typeof import('@/model/Layer');
-    const engine = await (0, eval)('import("/src/engine/Compositor.ts")') as typeof import('@/engine/Compositor');
-    const store = await (0, eval)('import("/src/state/editorStore.ts")') as typeof import('@/state/editorStore');
-    const native = await (0, eval)('import("/src/ui/canvas/agent/creativePartnerCandidateAdapter.ts")') as typeof import('./creativePartnerCandidateAdapter');
-    const compiler = await (0, eval)('import("/src/lib/automation/agent/creativePartner/ownedGraphCompiler.ts")') as typeof import('@/lib/automation/agent/creativePartner/ownedGraphCompiler');
-    const canonical = await (0, eval)('import("/src/lib/automation/agent/creativePartner/assignmentCanonical.ts")') as typeof import('@/lib/automation/agent/creativePartner/assignmentCanonical');
-    const maskDigest = await (0, eval)('import("/src/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan.ts")') as typeof import('@/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan');
+    // Fetch independent module roots together; every case still owns a fresh browser realm.
+    const [docs, layers, engine, store, native, compiler, canonical, maskDigest] = await Promise.all([
+      (0, eval)('import("/src/model/Document.ts")') as Promise<typeof import('@/model/Document')>,
+      (0, eval)('import("/src/model/Layer.ts")') as Promise<typeof import('@/model/Layer')>,
+      (0, eval)('import("/src/engine/Compositor.ts")') as Promise<typeof import('@/engine/Compositor')>,
+      (0, eval)('import("/src/state/editorStore.ts")') as Promise<typeof import('@/state/editorStore')>,
+      (0, eval)('import("/src/ui/canvas/agent/creativePartnerCandidateAdapter.ts")') as Promise<typeof import('./creativePartnerCandidateAdapter')>,
+      (0, eval)('import("/src/lib/automation/agent/creativePartner/ownedGraphCompiler.ts")') as Promise<typeof import('@/lib/automation/agent/creativePartner/ownedGraphCompiler')>,
+      (0, eval)('import("/src/lib/automation/agent/creativePartner/assignmentCanonical.ts")') as Promise<typeof import('@/lib/automation/agent/creativePartner/assignmentCanonical')>,
+      (0, eval)('import("/src/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan.ts")') as Promise<typeof import('@/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan')>,
+    ]);
     type Region = import('@/lib/automation/agent/creativePartner/assignmentTypes').CreativeAssignmentRegionV1;
     type Operation = import('@/lib/automation/agent/creativePartner/assignmentTypes').CreativeAssignmentOperationV1;
     type Frame = import('@/lib/automation/agent/creativePartner/assignmentTypes').CreativeAssignmentFrameV1;
@@ -81,7 +84,11 @@ async function qualify(page: Page, fallback: boolean) {
     const source = docs.createDocument({ id: 'cp11-masked-3mp', name: 'Masked native source', width, height,
       layers: [layers.createRasterLayer({ id: 'source', name: 'Immutable source', width, height })], activeLayerId: 'source' });
     const sourceModel = JSON.stringify(source);
-    const pixels = Uint8Array.from({ length: count * 4 }, (_, index) => index % 4 === 3 ? 255 : 13 + (index * 29) % 229);
+    // This case owns its full-size source buffer; preserve the original per-byte pattern.
+    const pixels = new Uint8Array(count * 4);
+    for (let index = 0; index < pixels.length; index++) {
+      pixels[index] = index % 4 === 3 ? 255 : 13 + (index * 29) % 229;
+    }
     renderer.uploadPixelsToLayer('source', width, height, pixels);
     const witness = renderer.captureLayerResourceWitness('source', width, height);
     if (!witness) throw new Error('Source residency witness unavailable');

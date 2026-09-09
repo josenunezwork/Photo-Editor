@@ -15,13 +15,16 @@ type Scenario = Readonly<{
 /** Actual native adapter/compositor/History qualification; this is not the mounted Ask UI gate. */
 async function runFixture(page: Page, scenario: Scenario) {
   return page.evaluate(async input => {
-    const docs = await (0, eval)('import("/src/model/Document.ts")') as typeof import('@/model/Document');
-    const layers = await (0, eval)('import("/src/model/Layer.ts")') as typeof import('@/model/Layer');
-    const engine = await (0, eval)('import("/src/engine/Compositor.ts")') as typeof import('@/engine/Compositor');
-    const store = await (0, eval)('import("/src/state/editorStore.ts")') as typeof import('@/state/editorStore');
-    const native = await (0, eval)('import("/src/ui/canvas/agent/creativePartnerCandidateAdapter.ts")') as typeof import('./creativePartnerCandidateAdapter');
-    const compiler = await (0, eval)('import("/src/lib/automation/agent/creativePartner/ownedGraphCompiler.ts")') as typeof import('@/lib/automation/agent/creativePartner/ownedGraphCompiler');
-    const canonical = await (0, eval)('import("/src/lib/automation/agent/creativePartner/assignmentCanonical.ts")') as typeof import('@/lib/automation/agent/creativePartner/assignmentCanonical');
+    // Fetch independent module roots together; every case still owns a fresh browser realm.
+    const [docs, layers, engine, store, native, compiler, canonical] = await Promise.all([
+      (0, eval)('import("/src/model/Document.ts")') as Promise<typeof import('@/model/Document')>,
+      (0, eval)('import("/src/model/Layer.ts")') as Promise<typeof import('@/model/Layer')>,
+      (0, eval)('import("/src/engine/Compositor.ts")') as Promise<typeof import('@/engine/Compositor')>,
+      (0, eval)('import("/src/state/editorStore.ts")') as Promise<typeof import('@/state/editorStore')>,
+      (0, eval)('import("/src/ui/canvas/agent/creativePartnerCandidateAdapter.ts")') as Promise<typeof import('./creativePartnerCandidateAdapter')>,
+      (0, eval)('import("/src/lib/automation/agent/creativePartner/ownedGraphCompiler.ts")') as Promise<typeof import('@/lib/automation/agent/creativePartner/ownedGraphCompiler')>,
+      (0, eval)('import("/src/lib/automation/agent/creativePartner/assignmentCanonical.ts")') as Promise<typeof import('@/lib/automation/agent/creativePartner/assignmentCanonical')>,
+    ]);
     const width = input.fullSize ? 2000 : 9, height = input.fullSize ? 1500 : 5;
     const timings: Record<string, number> = {};
     const fixtureStarted = performance.now();
@@ -82,11 +85,21 @@ async function runFixture(page: Page, scenario: Scenario) {
       };
     }
     const renderer = new engine.Compositor(canvas);
-    const basePixels = Uint8Array.from({ length: width * height * 4 }, (_, index) => index % 4 === 3 ? 255 : 13 + (index * 29) % 211);
+    // Keep every source byte identical while avoiding millions of array-like callbacks at 3MP.
+    // Buffers remain private to this case; no source, mask, or renderer is reused.
+    const basePixels = new Uint8Array(width * height * 4);
+    for (let index = 0; index < basePixels.length; index++) {
+      basePixels[index] = index % 4 === 3 ? 255 : 13 + (index * 29) % 211;
+    }
     if (input.action === 'nonopaque-base') basePixels[7] = 254;
-    const upperPixels = input.tier === 'S3' ? Uint8Array.from({ length: width * height * 4 }, (_, index) => index % 4 === 3
-      ? [0, 17, 85, 170, 254, 255][Math.floor(index / 4) % 6] : 9 + (index * 43) % 231) : new Uint8Array();
-    const mask = Float32Array.from({ length: input.tier === 'S3' ? width * height : 0 }, (_, index) => [0, 1, 0.125, 0.375, 0.75, 1, 0][index % 7]);
+    const upperPixels = new Uint8Array(input.tier === 'S3' ? width * height * 4 : 0);
+    const upperAlpha = [0, 17, 85, 170, 254, 255];
+    for (let index = 0; index < upperPixels.length; index++) {
+      upperPixels[index] = index % 4 === 3 ? upperAlpha[Math.floor(index / 4) % 6]! : 9 + (index * 43) % 231;
+    }
+    const mask = new Float32Array(input.tier === 'S3' ? width * height : 0);
+    const maskAlpha = [0, 1, 0.125, 0.375, 0.75, 1, 0];
+    for (let index = 0; index < mask.length; index++) mask[index] = maskAlpha[index % 7]!;
     renderer.uploadPixelsToLayer('base', width, height, basePixels);
     if (input.tier === 'S3') {
       renderer.uploadPixelsToLayer('upper', width, height, upperPixels);

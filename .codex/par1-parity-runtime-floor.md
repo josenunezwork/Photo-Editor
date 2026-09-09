@@ -4,6 +4,11 @@ Status: ⬜ handed to Codex (`gpt-6-astra`) on 2026-09-09. Baseline: `main` at `
 (TSP5 landed). Implementer: Codex, one lane in worktree `~/.gimpshop-worktrees/par1`.
 Claude plans and verifies.
 
+> **DEVIATION (implementation, 2026-09-09): baseline ref.** The assigned clean worktree is
+> `codex/par1` at `ab460edf6a85317a1125596872773c433d928a6a`, not `2148011e`.
+> `ab460edf` is the documentation-only child of `2148011e`; the two parity tests and product
+> code are identical. Fresh measurements below bind to `ab460edf` and record dirty-tree hashes.
+
 ## Read first
 
 `AGENTS.md` (§ Guardrails, § Test file naming, § Session hygiene), `PLAN.md`,
@@ -36,6 +41,15 @@ From the retained TSP5 per-case timings (serial, software renderer):
 So ~33 s is six genuinely full-size cases and ~21 s is thirty *small* cases costing ~0.7 s each —
 which for a 9×5 document is not pixel work at all but per-case setup: a fresh document, adapter,
 compiler and canvas per case. Both halves are worth understanding; neither should be cut blind.
+
+> **DEVIATION (implementation, 2026-09-09): the small-case attribution was a hypothesis.**
+> Three phase profiles put 13.65–13.71 s of the thirty small cases in their initial
+> `captureCreativeNativeSnapshot` calls, after document and compositor construction. Document,
+> WebGL-context/compositor construction, source upload/bridge setup, and adapter admission together
+> account for less than one second. The compiler is the frozen `CREATIVE_ASSIGNMENT_COMPILER_V1`
+> port (`ownedGraphCompiler.ts:305`), not a compiler constructed by the fixture. Initial native
+> rendering includes first-use operation/shader work; these seconds cannot be assigned wholesale
+> to JavaScript fixture construction or removed by skipping an asserted native snapshot.
 
 The sibling file `cp11MaskedRegions.parity.browser.test.ts` is the same shape: 2 full-size cases,
 37.8 s on the shell and 23.3 s on native Chromium.
