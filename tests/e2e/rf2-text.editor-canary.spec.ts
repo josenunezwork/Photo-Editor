@@ -135,10 +135,10 @@ async function documentCornerOnScreen(page: Page, x: number, y: number): Promise
   };
 }
 
-async function enterInlineText(page: Page): Promise<ReturnType<Page['locator']>> {
+async function enterInlineText(page: Page, documentX = 24, documentY = 28): Promise<ReturnType<Page['locator']>> {
   // Use the text box corner, which remains inside the bounded hit target even
   // when the current rasterized glyph starts below the declared text origin.
-  const origin = await documentCornerOnScreen(page, 24, 28);
+  const origin = await documentCornerOnScreen(page, documentX, documentY);
   await page.mouse.dblclick(origin.x + 2, origin.y + 2);
   const editor = page.locator('[data-inline-text-editor="true"] textarea');
   await expect(editor).toBeVisible();
@@ -257,7 +257,7 @@ test('RF2 saved styled text keeps runs and paragraphs, then visible editing rera
   ], true);
   const before = await textState(page);
   const downloadPromise = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Save Project', exact: true }).click();
+  await page.getByRole('button', { name: /^Run Save Project\./ }).click();
   const download = await downloadPromise;
   const archivePath = testInfo.outputPath('rf2-styled-text.gimpshop');
   await download.saveAs(archivePath);
@@ -290,6 +290,66 @@ test('RF2 saved styled text keeps runs and paragraphs, then visible editing rera
   expect(editedPixels.hash).not.toBe(reopenedPixels.hash);
   expect((await textState(page)).text.runs).toEqual(before.text.runs);
   expect((await textState(page)).text.paragraphs).toEqual(before.text.paragraphs);
+  browserErrors.assertClean();
+});
+
+test('RF2 quad inline text keeps native selection and caret inside the projected editor geometry', async ({ page }) => {
+  const browserErrors = collectBrowserErrors(page);
+  await openFreshEditor(page);
+  await seedStyledText(page, 'Quad');
+  await page.evaluate(async () => {
+    const module = await (0, eval)('import("/src/state/editorStore.ts")') as typeof import('@/state/editorStore');
+    const state = module.useEditorStore.getState();
+    if (!state.document) throw new Error('A document is required for the quad fixture.');
+    const layer = state.document.layers.find((candidate) => candidate.text);
+    if (!layer) throw new Error('A text layer is required for the quad fixture.');
+    state.setDocument({
+      ...state.document,
+      layers: state.document.layers.map((candidate) => candidate.id === layer.id
+        ? {
+            ...candidate,
+            quad: {
+              corners: [
+                { x: 0, y: 0 },
+                { x: 620, y: 12 },
+                { x: 640, y: 320 },
+                { x: 18, y: 308 },
+              ],
+            },
+          }
+        : candidate),
+    }, { dirty: true });
+  });
+  await settleRender(page);
+  await expect.poll(async () => (await page.locator('#canvas-workspace').boundingBox())?.height ?? 0).toBeGreaterThan(100);
+
+  const editor = await enterInlineText(page);
+  const projected = page.locator('[data-inline-text-editor="true"] > div').first();
+  await expect(projected).toBeVisible();
+  const transform = await projected.evaluate((node) => getComputedStyle(node).transform);
+  expect(transform).toMatch(/^matrix3d\(/);
+
+  await editor.press('ControlOrMeta+A');
+  expect(await editor.evaluate((node) => ({
+    start: (node as HTMLTextAreaElement).selectionStart,
+    end: (node as HTMLTextAreaElement).selectionEnd,
+  }))).toEqual({ start: 0, end: 4 });
+  await expect(page.locator('[data-inline-text-layout-preview="true"] span.bg-accent-veil')).toHaveCount(1);
+
+  await editor.press('ArrowRight');
+  const caret = page.locator('[data-inline-text-caret="true"]');
+  await expect(caret).toBeVisible();
+  const caretBox = await caret.boundingBox();
+  const editorBox = await projected.boundingBox();
+  expect(caretBox).not.toBeNull();
+  expect(editorBox).not.toBeNull();
+  expect(caretBox!.x).toBeGreaterThanOrEqual(editorBox!.x - 1);
+  expect(caretBox!.y).toBeGreaterThanOrEqual(editorBox!.y - 1);
+  expect(caretBox!.x + caretBox!.width).toBeLessThanOrEqual(editorBox!.x + editorBox!.width + 1);
+  expect(caretBox!.y + caretBox!.height).toBeLessThanOrEqual(editorBox!.y + editorBox!.height + 1);
+
+  await editor.press('Escape');
+  await expect(editor).toBeHidden();
   browserErrors.assertClean();
 });
 
