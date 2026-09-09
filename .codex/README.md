@@ -323,12 +323,13 @@ not here.
 | [`qr1-quality-round.md`](qr1-quality-round.md) | QR1 — the bounded quality round |
 | [`qr2-properties-panel-sections.md`](qr2-properties-panel-sections.md) | QR2 — PropertiesPanel sibling sections, VectorSection first |
 
-## One-off specs (13)
+## One-off specs (14)
 
 Single investigations and repairs that did not belong to a numbered series.
 
 | Spec | Title |
 |---|---|
+| [`ns1-namespaced-process-globals.md`](ns1-namespaced-process-globals.md) | NS1 — Process-global coordination resources get a namespaced identity |
 | [`flake1-prototype-poison-ipc.md`](flake1-prototype-poison-ipc.md) | FLAKE1 — defuse the prototype-poison / vitest-IPC collision across 19 test files |
 | [`j1-response-plan.md`](j1-response-plan.md) | GIMPshop Web — J1 response plan |
 | [`live1-blur-scenario-repair.md`](live1-blur-scenario-repair.md) | LIVE1 — repair the Gaussian Blur live scenario (it asserts a removed capability) |
@@ -344,6 +345,7 @@ Single investigations and repairs that did not belong to a numbered series.
 | [`tsp4-minute-scale-test-runtime.md`](tsp4-minute-scale-test-runtime.md) | TSP4 — Minutes off complete verification commands |
 | [`tsp5-source-worker-scaling-and-browser-hardware.md`](tsp5-source-worker-scaling-and-browser-hardware.md) | TSP5 — Minutes off the unit corpus: qualified worker scaling and hardware-rendered module browsers |
 | [`tsp5c-ci-order-and-helper-guard.md`](tsp5c-ci-order-and-helper-guard.md) | TSP5c — CI browser provisioning order, the module-browser helper guard, and failure-path cache cleanup |
+| [`par1-parity-runtime-floor.md`](par1-parity-runtime-floor.md) | PAR1 — The Creative Partner parity floor: where 54 seconds actually goes |
 
 ## RF — reviewed refactor implementation (3)
 
