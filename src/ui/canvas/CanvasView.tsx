@@ -7374,6 +7374,15 @@ export function CanvasView() {
         if (!current()) throw new Error('Geometry transaction lost currentness.');
         const afterDocument = documentGeometryModule.materializeDocumentGeometryPlan(planned, beforeDocument);
         if (!afterDocument) throw new Error('Geometry plan is stale.');
+        if (work.beforePlan.length === 0) {
+          const witness = prepared.commitDocumentChange(geometryEditHistoryLabel(operation), beforeDocument, afterDocument, { isolationToken: token });
+          const published = useEditorStore.getState().document;
+          publicationStarted = witness !== null || published !== beforeDocument || useEditorStore.getState().history !== initial.history;
+          if (!witness || !published || published.revision !== beforeDocument.revision + 1) throw new Error('Geometry publication could not be verified.');
+          release(() => useEditorStore.getState().document === published);
+          showToast(geometryEditSuccessMessage, 'success');
+          return;
+        }
         beforeBundle = runtime.captureAgentDocumentGeometryResources(work.beforePlan, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
         afterBundle = resourceModule.transformDocumentGeometryResourceBundle(work, beforeBundle, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
         resourcesMutated = true;
