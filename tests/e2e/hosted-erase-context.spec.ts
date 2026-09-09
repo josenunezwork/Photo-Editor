@@ -14,8 +14,8 @@ import { expect, test, type Page, type Route } from '@playwright/test';
  * Erase Local Data is only reachable from hosted sign-out, so this runs on the
  * `chromium-hosted` project (port 4187) with the same synthetic session and
  * intercepted access-session endpoint `hosted-access.spec.ts` uses. No provider
- * or Supabase request leaves the browser: `signOut({ scope: 'local' })` is local
- * by contract and the access-session route is fulfilled here.
+ * or Supabase request reaches the network: Playwright fulfills both the hosted
+ * access-session call and Auth's exact `POST /logout?scope=local` revocation.
  *
  * R60 wrote this case pinned `test.fail()` against a shipped defect: hosted
  * **Sign out** replaced the editor with the error boundary ("Error: `Tooltip`
@@ -109,6 +109,12 @@ interface OfflineSyncBoundary {
   protocolReads: number;
   projectReads: number;
   cleanupReads: number;
+  readonly authLogouts: Array<Readonly<{
+    method: string;
+    pathname: string;
+    search: string;
+    body: string | null;
+  }>>;
   readonly unexpectedRequests: string[];
 }
 
@@ -122,6 +128,7 @@ async function installOfflineSyncBoundary(page: Page): Promise<OfflineSyncBounda
     protocolReads: 0,
     projectReads: 0,
     cleanupReads: 0,
+    authLogouts: [],
     unexpectedRequests: [],
   };
   await page.route(`${SUPABASE_ORIGIN}/**`, async (route) => {
@@ -164,6 +171,17 @@ async function installOfflineSyncBoundary(page: Page): Promise<OfflineSyncBounda
   await page.route(/https:\/\/abcdefghijklmnopqrst\.supabase\.co\/storage\/v1\/object\/project-files(?:\/.*)?$/, async (route) => {
     boundary.unexpectedRequests.push(`${route.request().method()} Storage`);
     await fulfillJson(route, { message: 'Storage access was not expected.' }, 503);
+  });
+  await page.route(`${SUPABASE_ORIGIN}/auth/v1/logout*`, async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    boundary.authLogouts.push({
+      method: request.method(),
+      pathname: url.pathname,
+      search: url.search,
+      body: request.postData(),
+    });
+    await route.fulfill({ body: '', status: 204 });
   });
   return boundary;
 }
@@ -345,6 +363,12 @@ test('Erase Local Data removes every saved context row and leaves the compatibil
   expect(syncBoundary.protocolReads).toBeGreaterThan(0);
   expect(syncBoundary.projectReads).toBeGreaterThan(0);
   expect(syncBoundary.cleanupReads).toBeGreaterThan(0);
+  expect(syncBoundary.authLogouts).toEqual([{
+    method: 'POST',
+    pathname: '/auth/v1/logout',
+    search: '?scope=local',
+    body: null,
+  }]);
   expect(syncBoundary.unexpectedRequests).toEqual([]);
 
   expect(await openCompatibilityDatabase(page)).toMatchObject({ version: 5 });
