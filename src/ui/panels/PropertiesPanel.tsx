@@ -2133,9 +2133,12 @@ function TextEditorSection({
   // selection never inherits the previous session's unflushed textarea edit.
   useEffect(() => {
     const draft = contentDraftRef.current;
+    const sameDocument = draft?.document.id === currentDocument?.id;
+    const sameLayer = draft?.layerId === layer.id;
     if (
       draft
-      && draft.layerId === layer.id
+      && sameDocument
+      && sameLayer
       && draft.document !== currentDocument
       && draft.session.current.spliceCount > 0
     ) {
@@ -2144,7 +2147,7 @@ function TextEditorSection({
       setContentDraft(retained);
       return;
     }
-    if (!draft?.retainAfterRefusal) {
+    if (!sameDocument || !sameLayer || !draft?.retainAfterRefusal) {
       setContentDraft(null);
       contentDraftRef.current = null;
     }
@@ -2319,7 +2322,7 @@ function TextEditorSection({
         onFocus={(event) => {
           if (!currentDocument || !text || layer.locked) return;
           const retained = contentDraftRef.current;
-          if (retained && retained.layerId === layer.id && (retained.document === currentDocument || retained.retainAfterRefusal)) return;
+          if (retained && retained.layerId === layer.id && retained.document.id === currentDocument.id && (retained.document === currentDocument || retained.retainAfterRefusal)) return;
           const node = event.currentTarget;
           const selection = { direction: node.selectionDirection ?? 'none', end: node.selectionEnd ?? 0, start: node.selectionStart ?? 0 } as const;
           const next = { baseContent: text.content, baseRevision: currentDocument.revision, document: currentDocument, layerId: layer.id, retainAfterRefusal: false, session: createTextDraftSession(text, selection) };

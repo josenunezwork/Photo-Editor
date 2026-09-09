@@ -12,13 +12,15 @@
  * away from the accessible name (or vanishing again), and the destructive treatment being
  * flattened back into the row when somebody tidies the markup.
  */
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { PropertiesPanel } from './PropertiesPanel';
 import { TooltipProvider } from '@/ui/primitives';
 import { useEditorStore } from '@/state/editorStore';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
+import { createDocument } from '@/model/Document';
+import { createRasterLayer, createTextContent } from '@/model/Layer';
 
 class ResizeObserverMock {
   disconnect() {}
@@ -236,6 +238,26 @@ describe('Inspector text quick actions', () => {
     fireEvent.focus(input);
     expect(input.value).toBe('Headline!');
     expect(useEditorStore.getState().document?.layers.find((layer) => layer.id === layerId)?.text?.content).toBe('Headline');
+  });
+
+  it('clears a refused draft when another document reuses its layer id', async () => {
+    renderInspectorWithTextLayer();
+    const input = screen.getByRole('textbox', { name: 'Text layer content' }) as HTMLTextAreaElement;
+    const layerId = useEditorStore.getState().activeLayerId!;
+    fireEvent.focus(input);
+    input.setSelectionRange(input.value.length, input.value.length);
+    fireEvent(input, new InputEvent('beforeinput', { bubbles: true, cancelable: true, data: '!', inputType: 'insertText' }));
+    input.value = 'Headline!';
+    fireEvent.input(input, { bubbles: true, inputType: 'insertText' });
+    useEditorStore.getState().setTextContent(layerId, { bold: true });
+    await Promise.resolve();
+    fireEvent.blur(input);
+    const replacementLayer = createRasterLayer({ id: layerId, name: 'Replacement', width: 120, height: 60 });
+    replacementLayer.text = { ...createTextContent(120, 60), content: 'Replacement' };
+    await act(async () => {
+      useEditorStore.getState().setDocument(createDocument({ id: 'replacement-document', name: 'Replacement', width: 120, height: 60, layers: [replacementLayer], activeLayerId: layerId }));
+    });
+    expect(input.value).toBe('Replacement');
   });
 
   it('commits a native input delta through one styled-text history command on blur', () => {
