@@ -640,12 +640,13 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // adapter to the already-loaded Agent Run family rather than minting a root.
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/agentDocumentGeometryExecution.ts' },
   // ResourceManager reaches the codec only through its fixed dynamic import;
-  // the facade statically loads it for the checked Agent geometry transaction.
-  // Keep those two exact geometry-only leaves in the existing Agent Run root.
+  // the facade also serves ordinary manual geometry. Keep these neutral leaves
+  // install-precached and parse them on first use, independently of Agent Run,
+  // so an offline manual edit never requires optional Agent-family chunks.
   // `agentResourceSnapshot.ts` remains eager because ordinary ResourceManager
   // layer-snapshot operations still require its non-geometry helpers.
-  { chunk: 'agent-run', match: 'exact', path: 'src/engine/agentDocumentGeometryResourceCodec.ts' },
-  { chunk: 'agent-run', match: 'exact', path: 'src/engine/agentDocumentGeometryResources.ts' },
+  { chunk: 'document-geometry-resources', match: 'exact', path: 'src/engine/agentDocumentGeometryResourceCodec.ts' },
+  { chunk: 'document-geometry-resources', match: 'exact', path: 'src/engine/agentDocumentGeometryResources.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/engine/gl/creativePartnerTileReadback.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/agentProviderTurn.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/lib/library/creativeExampleDb.ts' },
