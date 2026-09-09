@@ -1,5 +1,7 @@
-import { readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { IDBFactory } from 'fake-indexeddb';
 import { describe, expect, it } from 'vitest';
@@ -30,7 +32,7 @@ describe('Agent Replay colocation canary driver', () => {
     expect(runner).toContain('[playwrightBin, \'test\', \'--config=playwright.agent-colocation.config.ts\']');
     expect(runner).toContain('spawn(command, args,');
     expect(runner).toContain('const requestedOutDir = process.env.GIMPSHOP_BUILD_OUT_DIR?.trim();');
-    expect(runner).toContain("const outDir = requestedOutDir || '.tmp/agent-colocation-dist';");
+    expect(runner).toContain('const outDir = resolveAgentColocationOutput(root, requestedOutDir);');
     expect(runner).toContain('GIMPSHOP_BUILD_OUT_DIR');
     expect(runner).toContain("env.NODE_ENV = 'production';");
     expect(runner).toContain('output directory:');
@@ -46,6 +48,53 @@ describe('Agent Replay colocation canary driver', () => {
     expect(config).toContain('actionTimeout: 15_000');
     expect(config).toContain('navigationTimeout: 15_000');
     expect(config).toContain('baseURL: `http://127.0.0.1:${port.toString()}`');
+  });
+
+  it('rejects unsafe or stale output paths before any build child can start', async () => {
+    const { resolveAgentColocationOutput } = await import('./agent-colocation-output.mjs');
+    const root = resolve(repositoryRoot);
+    expect(resolveAgentColocationOutput(root, undefined)).toBe(join(root, '.tmp', 'agent-colocation-dist'));
+    for (const requested of ['.', 'src', '..']) {
+      expect(() => resolveAgentColocationOutput(root, requested)).toThrow();
+    }
+
+    const externalParent = mkdtempSync(join(tmpdir(), 'agent-colocation-output-'));
+    try {
+      expect(() => resolveAgentColocationOutput(root, externalParent)).toThrow(/fresh nonexistent/u);
+      const freshExternal = join(externalParent, 'fresh-dist');
+      expect(resolveAgentColocationOutput(root, freshExternal)).toBe(join(realpathSync(externalParent), 'fresh-dist'));
+    } finally {
+      rmSync(externalParent, { force: true, recursive: true });
+    }
+
+    const resolvePosition = runner.indexOf('const outDir = resolveAgentColocationOutput(root, requestedOutDir);');
+    const buildPosition = runner.indexOf('const typecheckCode = await run(');
+    expect(resolvePosition).toBeGreaterThanOrEqual(0);
+    expect(buildPosition).toBeGreaterThan(resolvePosition);
+  });
+
+  it('exits before tsc or Vite when the runner receives a rejected output path', () => {
+    const externalParent = mkdtempSync(join(tmpdir(), 'agent-colocation-output-process-'));
+    try {
+      for (const requested of ['.', 'src', '..', externalParent]) {
+        const child = spawnSync(
+          process.execPath,
+          [resolve(repositoryRoot, 'scripts/run-agent-colocation-canary.mjs')],
+          {
+            cwd: repositoryRoot,
+            encoding: 'utf8',
+            env: { ...process.env, GIMPSHOP_BUILD_OUT_DIR: requested, NODE_ENV: 'production' },
+          },
+        );
+        const output = `${child.stdout}${child.stderr}`;
+        expect(child.error).toBeUndefined();
+        expect(child.status).not.toBe(0);
+        expect(output).toContain('Agent colocation');
+        expect(output).not.toContain('[agent-colocation] output directory:');
+      }
+    } finally {
+      rmSync(externalParent, { force: true, recursive: true });
+    }
   });
 
   it('keeps the browser seed byte-identical to the current source receipt corpus', () => {

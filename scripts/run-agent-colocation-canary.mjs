@@ -3,6 +3,7 @@ import { access, readFile } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { resolveAgentColocationOutput } from './agent-colocation-output.mjs';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const port = '4296';
@@ -10,12 +11,13 @@ const port = '4296';
 // selectors. The default stays under the ignored temporary tree so a canary
 // cannot dirty the checkout with a generated artifact directory.
 const requestedOutDir = process.env.GIMPSHOP_BUILD_OUT_DIR?.trim();
-const outDir = requestedOutDir || '.tmp/agent-colocation-dist';
 const nodeMajor = Number.parseInt(process.versions.node.split('.')[0] ?? '', 10);
 
 if (nodeMajor !== 24) {
   throw new Error(`Agent colocation qualification requires Node 24; received ${process.versions.node}.`);
 }
+
+const outDir = resolveAgentColocationOutput(root, requestedOutDir);
 
 const env = { ...process.env };
 for (const key of Object.keys(env)) {
