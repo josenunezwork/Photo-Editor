@@ -42,6 +42,20 @@ describe('document geometry planning', () => {
     expect(result.resourceEntries[0]).toMatchObject({ source: { from: { w: 10, h: 20 }, to: { w: 20, h: 10 } }, mask: { from: { w: 10, h: 20 }, to: { w: 20, h: 10 }, documentGrid: false } });
   });
 
+  it('scales every pixel-valued layout-frame field with anisotropic image scale', () => {
+    const document = documentWithLayer();
+    const frame = document.layoutFrames[0];
+    if (!frame) throw new Error('Missing frame.');
+    const before = { ...document, layoutFrames: [{ ...frame, columns: 2, gutter: 3, safeArea: { top: 2, right: 3, bottom: 4, left: 5 } }] };
+    const result = planDocumentGeometry(before, { kind: 'scale-image', width: 200, height: 150 });
+    if (result.kind !== 'planned') throw new Error('Expected a geometry plan.');
+    expect(result.after.layoutFrames[0]).toMatchObject({
+      x: 20, y: 15, width: 80, height: 60, gutter: 6,
+      margin: { top: 3, right: 4, bottom: 9, left: 8 },
+      safeArea: { top: 6, right: 6, bottom: 12, left: 10 },
+    });
+  });
+
   it('plans the non-raster mask carrier with its document-grid mask when dimensions change', () => {
     const document = documentWithLayer();
     const group = createGroupLayer({ id: 'group', name: 'Group', width: 100, height: 50 });
@@ -150,6 +164,15 @@ describe('document geometry planning', () => {
     if (!layer) throw new Error('Missing layer.');
     const malformed = { ...document, layers: [{ ...layer, quad: { corners: [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 20, y: 0 }, { x: 30, y: 0 }] as const } }] };
     expect(planDocumentGeometry(malformed, { kind: 'rotate-90-cw' })).toEqual({ kind: 'refused', reason: 'invalid-quad' });
+  });
+
+  it('refuses unsupported non-raster quads and malformed document selections', () => {
+    const document = documentWithLayer();
+    const group = createGroupLayer({ id: 'group', name: 'Group', width: 100, height: 50 });
+    const nonRasterQuad = { ...document, layers: [{ ...group, quad: { corners: [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 50 }, { x: 0, y: 50 }] as const } }] };
+    expect(planDocumentGeometry(nonRasterQuad, { kind: 'flip-horizontal' })).toEqual({ kind: 'refused', reason: 'invalid-quad' });
+    const selection = createSelectionFromMask(100, 50, new Float32Array(5000));
+    expect(planDocumentGeometry({ ...document, selection: { ...selection, width: 99 } }, { kind: 'flip-horizontal' })).toEqual({ kind: 'refused', reason: 'invalid-document' });
   });
 
   it('refuses unknown operation kinds at the runtime boundary', () => {

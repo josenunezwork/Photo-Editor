@@ -5,7 +5,7 @@ import type { CanvasAnchor } from '@/model/EditorValueTypes';
 import type { Layer, LayerQuad } from '@/model/Layer';
 import { selectionRetainedBytes } from '@/model/Selection';
 import type { Point, Size } from '@/model/types';
-import { layerQuadFromCorners } from '@/lib/layer/layerQuad';
+import { layerQuadFromCorners, quadTransform } from '@/lib/layer/layerQuad';
 import { layerDocumentCorners, layerRotationCenter } from '@/lib/layer/layerTransform';
 import { cropGuides, flipGuides, rotateGuides90, scaleGuides, shiftGuidesForCanvas } from '@/lib/shell/guides';
 import { materializeSelectionGeometry, planSelectionGeometry, type SelectionGeometryOperation, type SelectionGeometryPlan } from '@/lib/selection/selectionGeometry';
@@ -59,13 +59,17 @@ function validDimension(value: number): boolean {
 }
 
 function validDocument(document: Document): boolean {
-  return validDimension(document.width) && validDimension(document.height)
+  if (!(validDimension(document.width) && validDimension(document.height)
     && typeof document.id === 'string' && document.id.length > 0
     && Number.isSafeInteger(document.revision) && document.revision >= 0
     && document.layers.every((layer) => Number.isFinite(layer.offset.x) && Number.isFinite(layer.offset.y)
       && Number.isFinite(layer.rotation) && layer.size.w >= 0 && layer.size.h >= 0
       && Number.isFinite(layer.size.w) && Number.isFinite(layer.size.h)
-      && validDimension(layer.sourceSize.w) && validDimension(layer.sourceSize.h));
+      && validDimension(layer.sourceSize.w) && validDimension(layer.sourceSize.h)))) return false;
+  const selection = document.selection;
+  return selection === null || (selection.width === document.width && selection.height === document.height
+    && selection.data.length === selection.width * selection.height
+    && selection.data.every(Number.isFinite));
 }
 
 function sameSize(left: Size, right: Size): boolean {
@@ -135,7 +139,7 @@ export function planDocumentGeometry(before: Document, operation: DocumentGeomet
     return { kind: 'refused', reason: 'invalid-operation' };
   }
   for (const layer of before.layers) {
-    if (layer.quad && layerQuadFromCorners(layer.quad.corners) === null) return { kind: 'refused', reason: 'invalid-quad' };
+    if (layer.quad && (layer.type !== 'raster' || layerQuadFromCorners(layer.quad.corners) === null || quadTransform(layer) === null)) return { kind: 'refused', reason: 'invalid-quad' };
   }
 
   let output: Size;
@@ -176,7 +180,16 @@ export function planDocumentGeometry(before: Document, operation: DocumentGeomet
     const sy = output.h / before.height;
     map = (point) => ({ x: point.x * sx, y: point.y * sy });
     guides = scaleGuides(before.guides, { width: before.width, height: before.height }, { width: output.w, height: output.h });
-    layoutFrames = normalizeLayoutFrames(before.layoutFrames.map((frame) => ({ ...frame, x: frame.x * sx, y: frame.y * sy, width: frame.width * sx, height: frame.height * sy })), output);
+    layoutFrames = normalizeLayoutFrames(before.layoutFrames.map((frame) => ({
+      ...frame,
+      x: frame.x * sx,
+      y: frame.y * sy,
+      width: frame.width * sx,
+      height: frame.height * sy,
+      gutter: frame.gutter * sx,
+      margin: { top: frame.margin.top * sy, right: frame.margin.right * sx, bottom: frame.margin.bottom * sy, left: frame.margin.left * sx },
+      safeArea: { top: frame.safeArea.top * sy, right: frame.safeArea.right * sx, bottom: frame.safeArea.bottom * sy, left: frame.safeArea.left * sx },
+    })), output);
     selectionOperation = { kind: 'scale', width: output.w, height: output.h, sampling: operation.sampling };
     annotations = mappedAnnotations(before, map, output, false);
   } else {
@@ -280,7 +293,12 @@ export function planDocumentGeometry(before: Document, operation: DocumentGeomet
   }
 
   const after: Document = { ...before, width: output.w, height: output.h, guides, annotations, layoutFrames, layers };
-  const selectionPlan = planSelectionGeometry(before.selection, selectionOperation);
+  let selectionPlan: SelectionGeometryPlan | null;
+  try {
+    selectionPlan = planSelectionGeometry(before.selection, selectionOperation);
+  } catch {
+    return { kind: 'refused', reason: 'invalid-document' };
+  }
   const currentSelectionBytes = selectionRetainedBytes(before.selection);
   const nextSelectionBytes = selectionPlan?.outputBytes ?? currentSelectionBytes;
   const retained = estimateDocumentRetainedBytes(after) - currentSelectionBytes + nextSelectionBytes;
