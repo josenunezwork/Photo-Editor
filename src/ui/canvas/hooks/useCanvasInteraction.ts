@@ -4300,9 +4300,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       const existingTextLayer = textLayerAtDocumentPoint(document, docPoint);
 
       if (existingTextLayer) {
-        // A quad text layer intentionally refuses inline editing; consuming
-        // this press is essential so it cannot create an accidental second
-        // text layer beneath the warped one.
+        // Consume an existing text target even if its edit cannot start, so
+        // this press cannot create an accidental second layer beneath it.
         beginInlineTextEdit(existingTextLayer);
         event.preventDefault();
         return;

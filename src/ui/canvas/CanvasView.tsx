@@ -4401,9 +4401,8 @@ export function CanvasView() {
 
   const beginInlineTextEdit = useCallback((layer: Layer) => {
     const currentDocument = useEditorStore.getState().document;
-    // The shared inline geometry is affine-only.  A quad has no honest
-    // textarea/caret mapping, so refuse rather than committing a visually
-    // displaced edit.  Properties editing remains available for that layer.
+    // The inline plane and pointer hit mapping share the layer's affine or
+    // projective transform; the draft still requires an editable live target.
     if (!currentDocument || !layer.text || layer.locked) {
       return false;
     }
