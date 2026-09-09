@@ -2460,6 +2460,10 @@ owned worktrees, integration order and qualification requirements. The prior pla
 remains unchanged. Independent reviews have driven follow-up corrections to mixed slider input,
 partial-draft review state, renderer recovery, focus ownership and retained-memory accounting.
 
-Focused lane tests and the first integration static pass provide intermediate evidence only.
-The full integrated corpus, production artifact gates and remaining real browser/resource
-qualification have not yet completed. This round remains in progress; no deployment is claimed.
+The integrated serial corpus passed at clean `3f3ad147`: 1,312 files and 16,653 tests passed,
+with one file and 33 tests skipped. Final Cloud-backup browser fixtures passed across four sync
+cases at `4539b342` and Erase Local Data at `1252a291`; the integrated SQL source matches the
+qualified 15/106/73 pgTAP and concurrency receipts. Remaining work covers startup/Agent bundle
+regressions, the ordinary geometry post-commit review sequence exposed by the built browser
+test, offline context-replacement replay, and final source/artifact verification. These are
+intermediate receipts; the round remains in progress and no deployment is claimed.

@@ -68,7 +68,7 @@ forwarding; historical receipts; no-await exact publication fences; resource
 ownership and history atomicity; portal-confirmation input; distinct 800 px
 chrome and 640 px sheet thresholds; late Jobs cancellation; submitted clause
 identity and refusal semantics; source-text and artifact pins. No budget raises,
-wire expansion, provider calls, uploaded editor data, or deployment are implied.
+unreviewed wire expansion, provider calls, uploaded editor data, or deployment are implied.
 
 Engineering choices may narrow unsafe operations with an explicit existing
 refusal. They may not infer upload consent, replace byte evidence with pointer
@@ -76,6 +76,11 @@ equality, or describe failed rollback as a clean failure. Download does not gran
 future upload consent; old unbound backup metadata remains local until explicitly
 enabled for the current account. Any server migration must deny legacy writes to
 both tables and Storage before mixed-client safety can be claimed.
+
+The reviewed Cloud-backup implementation includes the versioned V2 RPC protocol,
+its local capability barrier and server-side write fences. That bounded protocol
+is qualified with local PostgreSQL and intercepted browser transports; applying
+it to a remote hosted service remains a separate deployment action.
 
 Styled-text splice behavior and broad whole-document routing remain the audit's
 deferred feature designs. They are not hidden prerequisites for the bounded
@@ -101,4 +106,18 @@ the required gates; a passing lane unit suite alone does not close RF1.
 
 ## Status
 
-Implementation in progress. No final gate result is asserted yet.
+Implementation remains in progress. The integrated serial Vitest corpus passed
+at clean `3f3ad147`: 1,312 files and 16,653 tests passed, with one file and 33 tests
+skipped. The final hosted browser fixtures passed across `4539b342` (four sync
+cases) and `1252a291` (Erase Local Data). The SQL wire repair is integrated and
+its source trees match the independently qualified `b236b616` migration, SQL-test
+and hosted-function trees: 15 staged, 106 hosted and 73 project-sync pgTAP checks
+passed, together with the source concurrency checks.
+
+Final acceptance still requires resolving the RF1 startup/Agent bundle
+regressions, repairing the ordinary geometry post-commit review sequence exposed
+by the built browser test, completing offline/context-replacement replay proof,
+and running the final source and three-mode artifact gates. A conservative
+Terser experiment was rejected because it increased both measured aggregates;
+it is not part of the integration branch. No final completion or remote
+deployment is asserted by these intermediate receipts.
