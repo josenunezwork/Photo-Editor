@@ -62,6 +62,16 @@ describe('Agent document geometry Canvas gateway', () => {
     const note = canvas.slice(noteStart, waitStart);
     expect(note).toContain('if (pending && state.document !== pending.document)');
 
+    const documentEffectStart = canvas.indexOf('// Exact publication updates Zustand synchronously');
+    const documentEffect = canvas.slice(
+      documentEffectStart,
+      canvas.indexOf('// History can return to the exact object', documentEffectStart),
+    );
+    expect(documentEffect).toContain('const authoritativeDocument = useEditorStore.getState().document;');
+    expect(documentEffect).toContain('presented.document !== authoritativeDocument');
+    expect(documentEffect).toContain('pending.document !== authoritativeDocument');
+    expect(documentEffect).not.toContain('pending.document !== document');
+
     const lifecycleStart = canvas.indexOf('const handleContextLost = (event: Event) => {');
     const lifecycle = canvas.slice(lifecycleStart, canvas.indexOf('// Keep the GPU viewport', lifecycleStart));
     expect(lifecycle.match(/settleAgentDocumentFrame\(false\);/g)?.length).toBeGreaterThanOrEqual(3);

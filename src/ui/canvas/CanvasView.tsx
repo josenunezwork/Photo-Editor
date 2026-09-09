@@ -1724,12 +1724,18 @@ export function CanvasView() {
   }, []);
 
   useEffect(() => {
+    // Exact publication updates Zustand synchronously, while an already queued
+    // React effect can still carry the predecessor document in this closure.
+    // Judge frame witnesses against the authoritative store object so that
+    // stale closure cannot revoke the successor before its rAF; a real store
+    // replacement remains terminal even if this closure has not caught up.
+    const authoritativeDocument = useEditorStore.getState().document;
     const presented = presentedAgentDocumentFrameRef.current;
-    if (presented && presented.document !== document) {
+    if (presented && presented.document !== authoritativeDocument) {
       presentedAgentDocumentFrameRef.current = null;
     }
     const pending = agentDocumentFrameWaiterRef.current;
-    if (pending && pending.document !== document) {
+    if (pending && pending.document !== authoritativeDocument) {
       settleAgentDocumentFrame(false);
     }
     latestRef.current = {
