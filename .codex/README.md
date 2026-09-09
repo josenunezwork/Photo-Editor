@@ -341,6 +341,7 @@ Single investigations and repairs that did not belong to a numbered series.
 | [`tsp2-test-system-big-reductions.md`](tsp2-test-system-big-reductions.md) | TSP2 — Largest justified browser-compute and isolated-runner reductions |
 | [`tsp3-seven-performance-rounds.md`](tsp3-seven-performance-rounds.md) | TSP3 — Seven further measured performance rounds |
 | [`tsp4-minute-scale-test-runtime.md`](tsp4-minute-scale-test-runtime.md) | TSP4 — Minutes off complete verification commands |
+| [`tsp5-source-worker-scaling-and-browser-hardware.md`](tsp5-source-worker-scaling-and-browser-hardware.md) | TSP5 — Minutes off the unit corpus: qualified worker scaling and hardware-rendered module browsers |
 
 ## RF — reviewed refactor implementation (2)
 
