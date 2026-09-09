@@ -2465,8 +2465,11 @@ with one file and 33 tests skipped. Final Cloud-backup browser fixtures passed a
 cases at `4539b342` and Erase Local Data at `1252a291`; the integrated SQL source matches the
 qualified 15/106/73 pgTAP and concurrency receipts. The owner authorized BOOT 524 → 528 kB
 against the integrated Node 24.20 measurement of 524.73 kB; the combined standalone Agent
-aggregate passes its unchanged limit. This changes a gate threshold without adding shipped
-bytes and leaves 3.27 kB of measured startup headroom. Remaining work covers the geometry
+aggregate passes its unchanged limit. Agentic receives measured optional limits of 668/357 kB:
+its baseline was already 661.55/353.56 kB, while RF1 snapshot `085f72fb` measured
+663.79/354.24 kB. Standalone and hosted retain 642/351 kB; strict artifact classification,
+residency and privacy checks remain in force. These threshold changes add no shipped bytes.
+Remaining work covers the geometry
 post-commit review sequence exposed by the built browser test, offline context-replacement
 replay, and final source/three-mode artifact verification. These are intermediate receipts;
 the round remains in progress and no deployment is claimed.

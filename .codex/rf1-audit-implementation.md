@@ -75,8 +75,14 @@ from 524 to 528 kB after the integrated Node 24.20 artifact at `bf2a3067` measur
 524.73 kB with 12 preloads. The threshold adds no shipped bytes and leaves 3.27 kB
 of measured headroom; the practical tradeoff is allowing future startup growth.
 The Library extractions already recovered 4.38 kB against their matched control.
-Other aggregate limits, residency guards, privacy checks and runtime gates remain
-unchanged. This authorization supersedes the earlier no-budget-raise constraint.
+The same authorization adds Agentic-specific optional aggregates of 668 kB for
+Agent code and 357 kB for other optional code. The unchanged A169 Agentic baseline
+was already 661.55/353.56 kB against the common 642/351 kB limits; RF1 snapshot
+`085f72fb` measured 663.79/354.24 kB, increases of 2.24/0.68 kB. The new limits
+leave 4.21/2.76 kB of headroom. Standalone and hosted retain 642/351 kB. Limits
+are selected from the strict emitted-artifact classifier, not environment flags.
+Entry, install, WASM, residency, privacy and runtime checks remain unchanged.
+This authorization supersedes the earlier no-budget-raise constraint.
 
 Engineering choices may narrow unsafe operations with an explicit existing
 refusal. They may not infer upload consent, replace byte evidence with pointer

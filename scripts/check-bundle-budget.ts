@@ -452,10 +452,13 @@ export const PRECACHED_JS_GZIP_BUDGET_BYTES = 1126 * KB;
 export const ON_DEMAND_JS_GZIP_BUDGET_BYTES = 642 * KB;
 // Agentic builds retain the same first-use roots and accounting as the offline
 // artifacts, but their reviewed browser-responder surface has a measured mode
-// premium. Final085f measured 663.79 kB versus the 642 kB common fence; 668
-// preserves 4.21 kB of routine packaging headroom. This is selected solely
-// from the built artifact's exact CSP markers below, never from build-time
-// environment state.
+// premium. A169's unchanged Agentic baseline measured 661.55 kB, already
+// above the common 642 kB fence. RF1 snapshot 085f72fb measured 663.79 kB:
+// +2.24 kB from the refactor. The owner authorized repricing on 2026-09-08.
+// A169 standalone had 642 - 638.23 = 3.77 kB of headroom; preserving that
+// margin gives ceil(663.79 + 3.77) = 668, with 4.21 kB measured headroom.
+// Select solely from the built artifact's exact CSP markers below, never
+// from build-time environment state.
 export const AGENTIC_ON_DEMAND_JS_GZIP_BUDGET_BYTES = 668 * KB;
 // Optional editor surfaces must remain measured even though they deliberately
 // avoid the install path. This is an aggregate (rather than a feature-size
@@ -708,9 +711,10 @@ export const AGENTIC_ON_DEMAND_JS_GZIP_BUDGET_BYTES = 668 * KB;
 // measured stack, by the same rule (N = ceil(348.01 + 2.5) = 351): headroom-neutral, sized
 // for churn, not for the next feature. Nothing here excuses the next lane's 2 kB clause.
 export const NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES = 351 * KB;
-// Final085f Agentic measured 354.24 kB. ceil(354.24 + 2.5) = 357 preserves
-// the aggregate's established churn margin while standalone and hosted retain
-// their 351 kB fence.
+// A169's unchanged Agentic baseline measured 353.56 kB, already above the
+// common 351 kB fence. RF1 snapshot 085f72fb measured 354.24 kB (+0.68 kB).
+// The same owner-authorized reprice uses ceil(354.24 + 2.5) = 357, preserving
+// the established churn margin. Standalone and hosted retain 351 kB.
 export const AGENTIC_NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES = 357 * KB;
 // WASM is measured separately from JavaScript so a binary cannot hide outside
 // every gate. The current standalone baseline is the only two LiteRT binaries
