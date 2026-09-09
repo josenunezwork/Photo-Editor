@@ -364,42 +364,34 @@ test('RF2 rotated editable text and vector layers retain a perspective quad and 
   const positionSection = page.getByRole('button', { name: /^Position & transform/ });
   if ((await positionSection.getAttribute('aria-expanded')) !== 'true') await positionSection.click();
 
-  // First make a real non-destructive size change and then a perspective edit
-  // on a non-square raster layer. This leaves sourceSize distinct from the
-  // displayed size while the quad becomes the active geometry representation.
+  // A corner drag is the real quad operation. Editable raster layers retain
+  // their canonical source and display dimensions while the quad becomes the
+  // active geometry representation.
   await page.getByRole('treegrid', { name: 'Layers' }).getByRole('row', { name: 'Hero glass card', exact: true }).click();
   await page.getByRole('button', { name: /^Free Transform tool/ }).click();
   await expect.poll(async () => (await getStatus(page)).activeTool).toBe('transform');
-  const originalHeroFrame = await page.evaluate(async () => {
+  const heroBefore = await page.evaluate(async () => {
     const { useEditorStore } = await import('/src/state/editorStore.ts');
-    const layer = useEditorStore.getState().document?.layers.find((candidate) => candidate.name === 'Hero glass card');
-    if (!layer) throw new Error('RF2 hero layer unavailable before size edit.');
-    return { offset: layer.offset, size: layer.size };
+    const state = useEditorStore.getState();
+    const layer = state.document?.layers.find((candidate) => candidate.name === 'Hero glass card');
+    if (!layer) throw new Error('RF2 hero layer unavailable before quad edit.');
+    const source = state.resourceBridge?.readLayerPixels?.(layer);
+    if (!source) throw new Error('RF2 hero source unavailable before quad edit.');
+    return {
+      id: layer.id,
+      offset: layer.offset,
+      quad: layer.quad ?? null,
+      rotation: layer.rotation,
+      size: layer.size,
+      sourceSize: layer.sourceSize,
+      text: layer.text ?? null,
+      vector: layer.vector ?? null,
+      source: { width: source.width, height: source.height, data: Array.from(source.data) },
+    };
   });
-  const edgeStart = documentPoint(originalHeroFrame.offset.x + originalHeroFrame.size.w, originalHeroFrame.offset.y + originalHeroFrame.size.h / 2);
-  const edgeEnd = documentPoint(originalHeroFrame.offset.x + originalHeroFrame.size.w + 22, originalHeroFrame.offset.y + originalHeroFrame.size.h / 2);
-  await page.mouse.move(edgeStart.x, edgeStart.y);
-  await page.mouse.down();
-  await page.mouse.move(edgeEnd.x, edgeEnd.y, { steps: 5 });
-  await page.mouse.up();
-  await settleRender(page);
-  const scaledHero = await page.evaluate(async () => {
-    const { useEditorStore } = await import('/src/state/editorStore.ts');
-    const document = useEditorStore.getState().document;
-    const layer = document?.layers.find((candidate) => candidate.name === 'Hero glass card');
-    return layer ? { sourceSize: layer.sourceSize, size: layer.size } : null;
-  });
-  expect(scaledHero).not.toBeNull();
-  expect(scaledHero!.sourceSize).not.toEqual(scaledHero!.size);
-
-  const heroFrame = await page.evaluate(async () => {
-    const { useEditorStore } = await import('/src/state/editorStore.ts');
-    const layer = useEditorStore.getState().document?.layers.find((candidate) => candidate.name === 'Hero glass card');
-    if (!layer) throw new Error('RF2 hero layer unavailable after size edit.');
-    return { offset: layer.offset, size: layer.size };
-  });
-  const cornerStart = documentPoint(heroFrame.offset.x, heroFrame.offset.y);
-  const cornerEnd = documentPoint(heroFrame.offset.x + 13, heroFrame.offset.y + 9);
+  const beforeQuadArtifact = await canvasArtifact(page, testInfo, 'rf2-editable-before-quad');
+  const cornerStart = documentPoint(heroBefore.offset.x, heroBefore.offset.y);
+  const cornerEnd = documentPoint(heroBefore.offset.x + 13, heroBefore.offset.y + 9);
   await page.mouse.move(cornerStart.x, cornerStart.y);
   await page.mouse.down();
   await page.mouse.move(cornerEnd.x, cornerEnd.y, { steps: 6 });
@@ -408,6 +400,41 @@ test('RF2 rotated editable text and vector layers retain a perspective quad and 
     const { useEditorStore } = await import('/src/state/editorStore.ts');
     return Boolean(useEditorStore.getState().document?.layers.find((layer) => layer.name === 'Hero glass card')?.quad);
   })).toBe(true);
+  await settleRender(page);
+  expect((await canvasArtifact(page, testInfo, 'rf2-editable-after-quad')).hash).not.toBe(beforeQuadArtifact.hash);
+  const heroAfterQuad = await page.evaluate(async () => {
+    const { useEditorStore } = await import('/src/state/editorStore.ts');
+    const state = useEditorStore.getState();
+    const layer = state.document?.layers.find((candidate) => candidate.name === 'Hero glass card');
+    if (!layer || !layer.quad) throw new Error('RF2 hero quad unavailable after corner edit.');
+    const source = state.resourceBridge?.readLayerPixels?.(layer);
+    if (!source) throw new Error('RF2 hero source unavailable after quad edit.');
+    return {
+      id: layer.id,
+      offset: layer.offset,
+      quad: layer.quad,
+      rotation: layer.rotation,
+      size: layer.size,
+      sourceSize: layer.sourceSize,
+      text: layer.text ?? null,
+      vector: layer.vector ?? null,
+      source: { width: source.width, height: source.height, data: Array.from(source.data) },
+    };
+  });
+  const expectedQuadCorners = [
+    { x: heroBefore.offset.x + 13, y: heroBefore.offset.y + 9 },
+    { x: heroBefore.offset.x + heroBefore.size.w, y: heroBefore.offset.y },
+    { x: heroBefore.offset.x + heroBefore.size.w, y: heroBefore.offset.y + heroBefore.size.h },
+    { x: heroBefore.offset.x, y: heroBefore.offset.y + heroBefore.size.h },
+  ];
+  expect(heroAfterQuad.quad.corners).toEqual(expectedQuadCorners);
+  expect(heroAfterQuad.offset).toEqual(heroBefore.offset);
+  expect(heroAfterQuad.rotation).toBe(heroBefore.rotation);
+  expect(heroAfterQuad.size).toEqual(heroBefore.size);
+  expect(heroAfterQuad.sourceSize).toEqual(heroBefore.sourceSize);
+  expect(heroAfterQuad.text).toEqual(heroBefore.text);
+  expect(heroAfterQuad.vector).toEqual(heroBefore.vector);
+  expect(heroAfterQuad.source).toEqual(heroBefore.source);
   await page.getByRole('button', { name: 'Rotate layer right 90 degrees' }).click();
   await expect.poll(async () => page.evaluate(async () => {
     const { useEditorStore } = await import('/src/state/editorStore.ts');
@@ -454,10 +481,27 @@ test('RF2 rotated editable text and vector layers retain a perspective quad and 
     return { dimensions: [document.width, document.height], layers: document.layers.map((layer) => ({ id: layer.id, quad: layer.quad ?? null, text: layer.text ?? null, vector: layer.vector ?? null, sourceSize: layer.sourceSize, size: layer.size })) };
   });
   expect(rotated.dimensions).toEqual([240, 384]);
-  expect(rotated.layers.some((layer) => layer.text !== null)).toBe(true);
-  expect(rotated.layers.some((layer) => layer.vector !== null)).toBe(true);
-  expect(rotated.layers.some((layer) => layer.quad !== null)).toBe(true);
-  expect(rotated.layers.some((layer) => layer.sourceSize.w !== layer.size.w || layer.sourceSize.h !== layer.size.h)).toBe(true);
+  for (const layer of before) {
+    const after = rotated.layers.find((candidate) => candidate.id === layer.id);
+    expect(after).toBeDefined();
+    expect(after?.text).toEqual(layer.text);
+    expect(after?.vector).toEqual(layer.vector);
+  }
+  const beforeHero = before.find((layer) => layer.id === heroBefore.id);
+  const rotatedHero = rotated.layers.find((layer) => layer.id === heroBefore.id);
+  expect(beforeHero?.quad).not.toBeNull();
+  expect(rotatedHero?.quad).not.toBeNull();
+  expect(rotatedHero?.sourceSize).toEqual(beforeHero?.sourceSize);
+  expect(rotatedHero?.size).toEqual(beforeHero?.size);
+  expect(rotatedHero?.quad?.corners).toEqual(beforeHero?.quad?.corners.map((corner) => ({ x: 240 - corner.y, y: corner.x })));
+  const rotatedHeroSource = await page.evaluate(async () => {
+    const { useEditorStore } = await import('/src/state/editorStore.ts');
+    const state = useEditorStore.getState();
+    const layer = state.document?.layers.find((candidate) => candidate.name === 'Hero glass card');
+    const source = layer ? state.resourceBridge?.readLayerPixels?.(layer) : null;
+    return source ? { width: source.width, height: source.height, data: Array.from(source.data) } : null;
+  });
+  expect(rotatedHeroSource).toEqual(heroBefore.source);
 
   const downloadPromise = page.waitForEvent('download');
   await page.keyboard.press('ControlOrMeta+s');
@@ -478,12 +522,10 @@ test('RF2 rotated editable text and vector layers retain a perspective quad and 
     const { useEditorStore } = await import('/src/state/editorStore.ts');
     const document = useEditorStore.getState().document;
     if (!document) throw new Error('RF2 archive did not reopen.');
-    return { dimensions: [document.width, document.height], layers: document.layers.map((layer) => ({ quad: layer.quad ?? null, text: layer.text ?? null, vector: layer.vector ?? null })) };
+    return { dimensions: [document.width, document.height], layers: document.layers.map((layer) => ({ id: layer.id, quad: layer.quad ?? null, text: layer.text ?? null, vector: layer.vector ?? null, sourceSize: layer.sourceSize, size: layer.size })) };
   });
   expect(reopened.dimensions).toEqual(rotated.dimensions);
-  expect(reopened.layers.some((layer) => layer.text !== null)).toBe(true);
-  expect(reopened.layers.some((layer) => layer.vector !== null)).toBe(true);
-  expect(reopened.layers.some((layer) => layer.quad !== null)).toBe(true);
+  expect(reopened.layers).toEqual(rotated.layers);
   expect(before.length).toBe(reopened.layers.length);
 
   const vectorName = await page.evaluate(async () => {
