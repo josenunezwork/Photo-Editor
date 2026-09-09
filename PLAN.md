@@ -60,7 +60,7 @@ is closed.
 
 - 🔵 **RF1 — reviewed refactor implementation (2026-09-08)** — All accepted bounded implementation and automated qualification gates are complete and published to `main` at `fb400a86`. The publication receipt records 202 commits from `a9aa3359`, a successful push, and matching remote and local `main` heads. Two separate qualifications remain open: Archive-result Cancel current/baseline attribution and Chrome + VoiceOver at 200%. No deployment is asserted. [Program](.codex/rf1-audit-implementation.md).
 
-- 🔵 **RF2 — geometry, styled text and custom Library transactions (2026-09-09)** — The owner authorized the deferred semantic work after RF1's status correction. Pure geometry and text contracts, native input capture, the custom Library transaction envelope, and one display selector are integrated locally. Manual geometry resources, text draft history and shared acceptance are in progress. [Program](.codex/rf2-followup-geometry-text-library.md).
+- ✅ **RF2 — geometry, styled text and custom Library transactions (2026-09-09)** — Whole-document geometry, styled-text splicing/native input, custom Library transactions and the small selector cleanup are implemented and qualified locally. The complete serial corpus passed 16,824 tests; all 12 combined Chromium journeys, `npm run verify` and three-mode artifact/privacy/budget checks passed. Native OS IME remains manually unqualified; RF2 is not pushed. [Program](.codex/rf2-followup-geometry-text-library.md).
 
 - ✅ **Creative Partner — CP00–CP19 (2026-09-07)** — Delivered on `main` at `479390be` after five Claude-orchestrated waves (48 Opus lanes, one landing gate per wave): Ask is the persistent editing conversation with the three involvement modes, reversible local drafts, partial drafts, up to three reviewed areas and a protected area, taste comparisons, Follow This Edit, the model sharing review with its allowance, Review a Series, Context and Forget, Stop/Continue, carried clauses with Withdraw, the 12/24 MP streamed tier, and the Advanced Details handoff; native History, publication boundaries, offline behaviour and recovery semantics preserved; every public journey proven through displayed UI on the dev server and the built artifacts. Final gate: verify green; bundle green (Agent 638.21/642); full corpus 16,365 / 0 / 33 skipped; cp-* 41/41; legacy 184/185 (R121, attributed below); default 113 + 4 + 7; shipped 20/20; agentic 23/23. *Status note 2026-09-07:* deferred by necessity — live-model and human quality rows (need owner credentials and raters) and legacy creative-surface retirement (a separate program once a replacement row is ready); backlog R114–R118 recorded in the ledger. [Ledger](.codex/cp-execution-ledger.md), [handoff](.codex/cp-claude-handoff.md).
 - ✅ **Creative Continuity — CC0–CC9 (2026-09-06)** — All six waves are implemented and verified locally: continuous correction/Keep/Undo, Light Balance, retained directions, reviewed visual planning, explicit local examples/preferences and adaptive series. Full gate and artifact checks pass; measured latency and supported-source limits remain explicit. [Program and execution order](.codex/north-star-creative-continuity.md).
@@ -2495,13 +2495,14 @@ failing-corpus receipts remain historical observations; they are superseded for
 automated RF1 qualification by the successful final receipts. No deployment,
 live provider, or live hosted-service qualification is asserted.
 
-## RF2 — geometry, styled text and custom Library transactions (2026-09-09) 🔵
+## RF2 — geometry, styled text and custom Library transactions (2026-09-09) ✅
 
 The owner authorized the [RF2 program](.codex/rf2-followup-geometry-text-library.md)
 against published `fb400a86`. The immediate RF1 documentation correction is complete.
 Independent worktrees isolate pure geometry planning, checked resource transforms,
 styled-text splicing and native input, Library transaction lifecycle changes, and
-host integration. The original planning checkout remains untouched.
+host integration. RF2 is preserved in a separate local worktree; the original
+checkout is currently clean on `main` at `fb400a86`.
 
 The geometry plan preserves editable text/vector sources through the existing
 affine and perspective-quad model, maps active selection coverage and document
@@ -2512,6 +2513,17 @@ preserves transaction scope and completion-only publication; project companion
 cleanup streams primary-key deletes with transaction rollback. The small Ask
 display selector has no claimed performance improvement.
 
-Implementation and shared qualification remain in progress. Focused lane receipts
-do not establish the final integration gate. No RF2 publication or deployment is
-claimed, and RF1's two separate manual/attribution qualifications remain open.
+Implementation and automated qualification are complete. Clean `c49f3022` passed
+16,824 tests across 1,336 files (33 tests and one file skipped), all 12 combined
+Chromium geometry/text/Library journeys, and `npm run verify`. The corpus includes
+the real WebGL resource matrix. The later budget/spec-only `831b4833` passed
+standalone, hosted and agentic artifact/privacy/budget checks; its largest boot
+bundle is 530.45 kB gzip under the calibrated 531 kB cap. All other numerical and
+residency guards remain intact. Product sources are unchanged after `c49f3022`;
+final closeout after `831b4833` changes documentation only.
+
+The durable local worktree and receipts are under
+`/Users/josenunez/Documents/Photo Editor Refactor Followups 2026-09-09` on
+`codex/refactor-followups-20260909`. RF2 is not pushed or deployed. Native OS IME
+remains manually unqualified, and RF1's two separate manual/attribution
+qualifications remain open.

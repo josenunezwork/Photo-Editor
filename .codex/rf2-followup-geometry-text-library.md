@@ -12,8 +12,10 @@ qualification is recorded in [RF1](rf1-audit-implementation.md).
 The owner requested the immediate RF1 status-documentation correction, then
 the audit's broader whole-document geometry, styled-text splice, custom Library
 transaction and worthwhile small selector/clone follow-ups. RF2 starts from
-freshly fetched `origin/main` at `fb400a86`. The original planning checkout stays
-on `codex/creative-partner-plan` at `3e291cfe`.
+freshly fetched `origin/main` at `fb400a86`. The original planning checkout started
+on `codex/creative-partner-plan` at `3e291cfe`; RF2 uses a separate integration
+checkout. At final delivery the original checkout is clean on `main` at
+`fb400a86`, as is remote `main`. RF2 has not been pushed.
 
 At the RF1 baseline, source supplied concrete reasons for the work: Scale Image clears the
 selection and updates dimensions without transforming editable sidecars;
@@ -101,23 +103,42 @@ Shared gates are `npm run verify`, the complete serial Vitest corpus, affected
 browser/GPU cases, and three-mode artifact/privacy/budget checks. Node 24.20.0
 is used consistently. Sources stay fixed during each gate. After moving manual
 geometry planning and inline text projection to first use and separating the
-shared geometry codec from optional Agent chunks, the final measured boot sizes
-were 528.92 kB standalone and 530.47 kB hosted. The owner's prior authorization
+shared geometry codec from optional Agent chunks, calibration at `c49f3022`
+measured boot sizes of 528.92 kB standalone and 530.47 kB hosted. The owner's prior authorization
 to raise justified size limits is applied as a measured 528 → 531 kB boot calibration; the rationale is recorded in
 `scripts/check-bundle-budget.ts`. Other numerical and residency guards remain
 binding. The codec is install-cached so manual geometry works offline.
 
 ## Status
 
-Implementation is integrated locally and the geometry/text source reviews are
-accepted. Library transaction qualification passed 199 focused tests and both
-native Chromium lifecycle cases. The real WebGL geometry resource matrix passed
-all eight cases, including float16/RGBA8, injected allocation failure and context
-restoration. Five styled-text Chromium app cases passed, including save/reopen,
-projected caret/selection, and CDP composition. Native OS IME remains a separate
-manual qualification. The first complete serial corpus found three obsolete
-geometry-admission assertions; their replacements retain admission/refusal and
-dispatch coverage. Browser qualification also found and drove fixes for exact
-Redo successor identity, resource-free Undo, and native Crop retirement.
-Combined app journeys, final artifacts and a fresh complete serial corpus remain
-in progress. This record makes no RF2 publication or final completion claim.
+Implementation and automated qualification are complete locally. The frozen,
+clean product revision `c49f30222779ab7f6ef5022fec114534f1568a17` passed:
+
+- Complete serial Vitest: 1,336 files passed and one skipped; 16,824 tests passed
+  and 33 skipped, in 481.662 seconds including the gate wrapper.
+- Combined Chromium journeys: 12/12 passed in 45.088 seconds: five geometry,
+  five styled-text and two native Library lifecycle cases. These include actual
+  source-byte and full-canvas witnesses, project save/reopen, subsequent editable
+  text/vector mutations, projected caret/selection and CDP composition.
+- `npm run verify`: exit 0 in 62.423 seconds.
+
+The corpus includes the eight-case real-WebGL geometry matrix (float16/RGBA8,
+allocation failure and context restoration). Library's supporting focused
+qualification is 199 tests. Source reviews are accepted. Browser qualification
+found and drove fixes for exact Redo successor identity, resource-free Undo and
+native Crop retirement; the final combined gate passed after those fixes.
+
+The subsequent budget/spec-only revision `831b4833c8ba158d8e202da217fbc6dd8bb4e932`
+passed all three artifact builds, privacy, budget, source-shape and mode-map
+checks. Boot gzip was 528.93 kB standalone, 530.45 kB hosted and 528.89 kB agentic,
+under the calibrated 531 kB cap. The budget/chunk policy slice also passed 109
+tests. Product and browser-test sources are unchanged since `c49f3022`; final
+closeout changes after `831b4833` are documentation only.
+
+Exact receipts are preserved in the local delivery directory
+`/Users/josenunez/Documents/Photo Editor Refactor Followups 2026-09-09`, alongside
+its integration worktree on `codex/refactor-followups-20260909`. The receipt ledger
+is `reports/delivery-receipts.md`. This is local delivery, with no remote push or
+deployment. Native operating-system IME remains manually unqualified; browser
+composition evidence does not establish Safari/Firefox behavior. The excluded
+RF1 Archive-result Cancel attribution and VoiceOver at 200% checks remain open.
