@@ -80,13 +80,55 @@ interface BrowserErrorCollector {
   assertClean: () => void;
 }
 
+// These roots are deliberate on-demand boundaries in vite.config.ts and
+// scripts/chunk-policy.ts. Pro mounts can request them after the offline
+// reload even though they are excluded from install precache; the Library
+// flow does not depend on them. Only their exact same-origin 503 Offline
+// responses are exempted from the browser-console guard below.
+const OPTIONAL_OFFLINE_CHUNK_ROOTS = [
+  '/agent-lazy/',
+  '/agent-project-lazy/',
+  '/agent-review-lazy/',
+  '/agent-learn-lazy/',
+  '/segmentation-lazy/',
+  '/agent-provider-lazy/',
+  '/agent-brief-lazy/',
+] as const;
+const OFFLINE_RESOURCE_ERROR =
+  'console: Failed to load resource: the server responded with a status of 503 (Offline)';
+
+function isOptionalOfflineChunkResponse(response: { status: () => number; statusText: () => string; url: () => string }): boolean {
+  if (response.status() !== 503 || response.statusText() !== 'Offline') return false;
+  const url = new URL(response.url());
+  const origin = new URL(test.info().project.use.baseURL as string).origin;
+  return url.origin === origin
+    && url.pathname.endsWith('.js')
+    && OPTIONAL_OFFLINE_CHUNK_ROOTS.some((root) => url.pathname.startsWith(root));
+}
+
 function collectBrowserErrors(page: Page): BrowserErrorCollector {
   const errors: string[] = [];
+  let optionalOfflineChunkResponses = 0;
+  page.on('response', (response) => {
+    if (isOptionalOfflineChunkResponse(response)) optionalOfflineChunkResponses += 1;
+  });
   page.on('console', (message) => {
     if (message.type() === 'error') errors.push('console: ' + message.text());
   });
   page.on('pageerror', (error) => errors.push('pageerror: ' + error.message));
-  return { assertClean: () => expect(errors, errors.join('\n')).toEqual([]) };
+  return {
+    assertClean: () => {
+      let remainingOptionalErrors = optionalOfflineChunkResponses;
+      const unexpectedErrors = errors.filter((error) => {
+        if (error === OFFLINE_RESOURCE_ERROR && remainingOptionalErrors > 0) {
+          remainingOptionalErrors -= 1;
+          return false;
+        }
+        return true;
+      });
+      expect(unexpectedErrors, errors.join('\n')).toEqual([]);
+    },
+  };
 }
 
 function watchForeignTraffic(page: Page): () => readonly string[] {
