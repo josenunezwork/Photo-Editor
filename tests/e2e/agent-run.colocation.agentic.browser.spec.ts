@@ -1,11 +1,11 @@
 import { readFile } from 'node:fs/promises';
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page, type Route } from '@playwright/test';
 
 const AGENT_GOAL = 'Inspect the overall image contrast before deciding whether any adjustment is needed.';
 
 interface Status {
   readonly activeLayer: { readonly id: string; readonly name: string; readonly opacity: number; readonly visible: boolean } | null;
-  readonly document: { readonly id: string; readonly name: string; readonly revision: number } | null;
+  readonly document: { readonly height: number; readonly id: string; readonly name: string; readonly revision: number; readonly width: number } | null;
   readonly experienceMode: 'essentials' | 'pro';
   readonly history: { readonly redoCount: number; readonly undoCount: number };
   readonly structure: { readonly layerCount: number; readonly maskCount: number };
@@ -44,6 +44,8 @@ interface StoredReceipt {
   };
   readonly inspections: readonly { readonly documentRevision: number; readonly sampleCount: number; readonly scope: string }[];
   readonly journal: readonly {
+    readonly errorCode: string | null;
+    readonly kind: string;
     readonly outcome: string;
     readonly revisionAfter: number;
     readonly revisionBefore: number;
@@ -71,6 +73,8 @@ async function installArtifactGuards(page: Page): Promise<ArtifactGuard> {
   const sourceRequests: string[] = [];
   const foreignRequests: string[] = [];
   const builtScripts: string[] = [];
+  const companionStatusRequests: Array<{ method: string; path: string; body: string | null }> = [];
+  const blockedCompanionRequests: string[] = [];
   page.on('request', (request) => {
     const url = new URL(request.url());
     if (url.origin === ownOrigin && /\.m?js(?:$|\?)/u.test(url.pathname)) builtScripts.push(url.pathname);
@@ -83,21 +87,45 @@ async function installArtifactGuards(page: Page): Promise<ArtifactGuard> {
       await route.abort('blockedbyclient');
       return;
     }
+    if (url.pathname.startsWith('/__gimpshop/local-ai/') && ![
+      '/__gimpshop/local-ai/agent/status',
+      '/__gimpshop/local-ai/status',
+      '/__gimpshop/local-ai/agent/inbox',
+    ].includes(url.pathname)) {
+      blockedCompanionRequests.push(url.pathname);
+      await route.abort('blockedbyclient');
+      return;
+    }
     await route.continue();
   });
+  const fixture = async (route: Route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    companionStatusRequests.push({ method: request.method(), path: url.pathname, body: request.postData() });
+    await route.fulfill({
+      contentType: 'application/json',
+      status: 200,
+      body: JSON.stringify({ ready: false, reason: 'incompatible', items: [] }),
+    });
+  };
+  await page.route('**/__gimpshop/local-ai/agent/status', fixture);
+  await page.route('**/__gimpshop/local-ai/status', fixture);
+  await page.route('**/__gimpshop/local-ai/agent/inbox', fixture);
   return {
     assert: async () => {
       expect(foreignRequests, `unexpected external request(s): ${foreignRequests.join('\n')}`).toEqual([]);
       expect(sourceRequests, `built artifact requested source module(s): ${sourceRequests.join('\n')}`).toEqual([]);
       expect(builtScripts.some((path) => path.startsWith('/assets/'))).toBe(true);
+      expect(blockedCompanionRequests, `unexpected companion request(s): ${blockedCompanionRequests.join('\n')}`).toEqual([]);
+      expect(companionStatusRequests.every(({ method, body }) => method === 'GET' && body === null)).toBe(true);
       const globals = await page.evaluate(() => {
         const candidate = window as unknown as Record<string, unknown>;
         return {
-          reviewedProcedureFault: candidate.__gimpshopReviewedProcedureV3Fault,
-          seriesRunnerHold: candidate.__gimpshopSeriesRunnerHold,
+          reviewedProcedureFault: '__gimpshopReviewedProcedureV3Fault' in candidate,
+          seriesRunnerHold: '__gimpshopSeriesRunnerHold' in candidate,
         };
       });
-      expect(globals).toEqual({ reviewedProcedureFault: undefined, seriesRunnerHold: undefined });
+      expect(globals).toEqual({ reviewedProcedureFault: false, seriesRunnerHold: false });
     },
   };
 }
@@ -206,6 +234,38 @@ test('built artifact opens a fresh Agent Run and resolves the former Replay cons
   const workspace = await openLegacy(page);
   await expect(workspace.getByRole('textbox', { name: 'Agent Run goal' })).toBeVisible();
   await expect(workspace.getByTestId('agent-run-source-local-planner')).toBeVisible();
+
+  await chooseLocalPlanner(workspace);
+  const goal = workspace.getByRole('textbox', { name: 'Agent Run goal' });
+  await goal.fill('Give this a warm vintage look.');
+  const storyboard = workspace.getByTestId('agent-ghost-storyboard');
+  await expect(storyboard).toBeVisible();
+  await expect(storyboard.getByTestId('agent-ghost-steps').locator(':scope > li')).toHaveCount(3);
+  await storyboard.getByRole('button', { name: 'Ghost preview' }).click();
+  await expect(storyboard.getByRole('img', {
+    name: 'Uncommitted ghost preview of the complete local plan',
+  })).toBeVisible();
+
+  await goal.fill('Set the active layer opacity to 50%.');
+  const beforeStrength = await status(page);
+  await workspace.getByRole('button', { name: 'Prepare Exact Preview' }).click();
+  const consent = workspace.getByTestId('agent-run-interactive-s-consent');
+  await expect(consent).toBeVisible({ timeout: 30_000 });
+  await consent.check();
+  await workspace.locator('[data-agent-run-primary-action]').click();
+  const strength = page.locator('[data-agent-proposal-strength-rail="true"]');
+  await expect(strength).toBeVisible();
+  const slider = page.getByRole('slider', { name: 'Proposal strength' });
+  await expect(slider).toHaveAttribute('aria-valuenow', '1');
+  await slider.press('ArrowDown');
+  await expect(slider).toHaveAttribute('aria-valuenow', '0.99');
+  await expect(slider).toHaveAttribute('aria-valuetext', /^99% strength\./u);
+  await slider.press('Shift+ArrowUp');
+  await expect(slider).toHaveAttribute('aria-valuenow', '1.09');
+  await expect(slider).toHaveAttribute('aria-valuetext', /^109% strength\./u);
+  await slider.press('Escape');
+  await expect(strength).toHaveCount(0);
+  expect(await status(page)).toEqual(beforeStrength);
   await guard.assert();
   clean();
 });
@@ -241,10 +301,22 @@ test('built artifact stores a run, opens Replay Stored Run, and scrubs its posit
     'turns',
     'visualObservations',
   ]);
-  expect(receipt.terminal).toEqual({ stage: 'finished', status: 'agent-completed' });
+  expect(receipt.terminal).toEqual({ stage: 'finished', status: 'agent-no-safe-action' });
   expect(receipt.inspections.length).toBeGreaterThan(0);
   const inspection = receipt.journal.find((entry) => entry.tool === 'gimpshop.inspect_image');
-  expect(inspection).toMatchObject({ outcome: 'ok', sideEffect: 'none', revisionAfter: inspection?.revisionBefore });
+  expect(inspection).toMatchObject({
+    errorCode: null,
+    kind: 'execution',
+    outcome: 'ok',
+    revisionAfter: inspection?.revisionBefore,
+    sideEffect: 'none',
+    summaryCode: 'executed',
+  });
+  const inspectionEvidence = receipt.inspections.find(
+    (entry) => entry.documentRevision === inspection?.revisionAfter,
+  );
+  expect(inspectionEvidence).toMatchObject({ scope: 'document' });
+  expect(inspectionEvidence?.sampleCount).toBeGreaterThan(0);
   expect(receipt.journal.length).toBeGreaterThan(0);
   const replay = ledger.getByRole('button', { name: 'Replay Stored Run' });
   await expect(replay).toBeVisible();
@@ -388,7 +460,12 @@ test('built artifact carries a Library member through the Project Context handof
   await tile.getByRole('button', { name: /^Open / }).click();
   await expect(page.locator('.app-chrome')).toHaveAttribute('data-hub-open', 'false');
   const opened = await status(page);
-  expect(opened.document).toMatchObject({ id: importedDocumentId, name: 'context-member' });
+  expect(opened.document).toMatchObject({
+    height: 16,
+    id: importedDocumentId,
+    name: 'context-member',
+    width: 16,
+  });
   await page.getByRole('button', { name: 'Back to the Project Hub' }).click();
   await page.getByRole('button', { exact: true, name: 'Projects' }).click();
   await card.click();
