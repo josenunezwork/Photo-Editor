@@ -1,0 +1,64 @@
+import { describe, expect, it } from 'vitest';
+
+import { createDocument } from '@/model/Document';
+import { createRasterLayer } from '@/model/Layer';
+import { planDocumentGeometry } from '@/lib/document/documentGeometry';
+import { RAW_TEXTURE_SNAPSHOT_ORIGIN, RAW_TEXTURE_SNAPSHOT_VERSION, type RawTextureSnapshot } from './gl/rawTextureSnapshot';
+import {
+  documentGeometryResourceByteAccounting,
+  planDocumentGeometryResources,
+  transformDocumentGeometryResourceBundle,
+} from './documentGeometryResources';
+
+function snapshot(width: number, height: number, values: readonly number[], storage: 'rgba16f-float32' | 'rgba8' = 'rgba16f-float32', role: 'resource-color' | 'resource-mask' = 'resource-color'): RawTextureSnapshot {
+  return storage === 'rgba16f-float32'
+    ? { version: RAW_TEXTURE_SNAPSHOT_VERSION, role, width, height, origin: RAW_TEXTURE_SNAPSHOT_ORIGIN, storage, data: new Float32Array(values) }
+    : { version: RAW_TEXTURE_SNAPSHOT_VERSION, role, width, height, origin: RAW_TEXTURE_SNAPSHOT_ORIGIN, storage, data: new Uint8Array(values) };
+}
+
+function geometry(operation: Parameters<typeof planDocumentGeometry>[1]) {
+  const layer = createRasterLayer({ id: 'raster', name: 'Raster', width: 2, height: 2 });
+  const document = createDocument({ id: 'doc', name: 'Geometry', width: 2, height: 2, layers: [layer] });
+  const plan = planDocumentGeometry(document, operation);
+  if (plan.kind !== 'planned') throw new Error('Expected geometry plan.');
+  return plan;
+}
+
+function bundle(work: ReturnType<typeof planDocumentGeometryResources>, source: RawTextureSnapshot) {
+  return { entries: [{ layerId: 'raster', source, mask: null }], byteLength: source.data.byteLength };
+}
+
+describe('manual document geometry resources', () => {
+  it('maps only physical resource changes and transforms exact flips before a renderer write', () => {
+    const work = planDocumentGeometryResources(geometry({ kind: 'flip-horizontal' }));
+    const before = bundle(work, snapshot(2, 2, [1, 0, 0, 1, 2, 0, 0, 1, 3, 0, 0, 1, 4, 0, 0, 1]));
+    const after = transformDocumentGeometryResourceBundle(work, before, 4096);
+    expect(work.beforePlan).toEqual([{ layerId: 'raster', source: true, mask: false, width: 2, height: 2 }]);
+    expect(Array.from(after.entries[0]!.source!.data)).toEqual([2, 0, 0, 1, 1, 0, 0, 1, 4, 0, 0, 1, 3, 0, 0, 1]);
+  });
+
+  it('uses top-left crop translation over lower-left snapshots and includes before, candidate, and staged bytes', () => {
+    const plan = geometry({ kind: 'crop', x: 0, y: 0, width: 2, height: 1 });
+    const masked = { ...plan, resourceEntries: [{ layerId: 'raster', operation: 'crop' as const, source: null, mask: { from: { w: 2, h: 2 }, to: { w: 2, h: 1 }, documentGrid: true } }] };
+    const work = planDocumentGeometryResources(masked);
+    const mask = snapshot(2, 2, [1, 0, 0, 1, 2, 0, 0, 1, 3, 0, 0, 1, 4, 0, 0, 1], 'rgba8', 'resource-mask');
+    const before = { entries: [{ layerId: 'raster', source: null, mask }], byteLength: mask.data.byteLength };
+    const after = transformDocumentGeometryResourceBundle(work, before, 4096);
+    expect(Array.from(after.entries[0]!.mask!.data)).toEqual([3, 0, 0, 1, 4, 0, 0, 1]);
+    expect(documentGeometryResourceByteAccounting(work, before, after, 4096)).toEqual({ retainedCpuBytes: 24, candidatePeakBytes: 16, totalPeakBytes: 32 });
+  });
+
+  it('quantizes bilinear float candidates to the RGBA16F upload/readback precision', () => {
+    const work = planDocumentGeometryResources(geometry({ kind: 'scale-image', width: 3, height: 3 }));
+    const before = bundle(work, snapshot(2, 2, [0, 0, 0, 1, 1, 0, 0, 1, .5, 0, 0, 1, .25, 0, 0, 1]));
+    const after = transformDocumentGeometryResourceBundle(work, before, 4096);
+    expect(after.entries[0]!.source!.data[16]).toBe(.4375);
+    expect(after.entries[0]!.source!.data[3]).toBe(1);
+  });
+
+  it('rejects unsupported mixed source and mask shapes before capture mapping', () => {
+    const plan = geometry({ kind: 'resize-canvas', width: 3, height: 2, anchor: 'top-left' });
+    const altered = { ...plan, resourceEntries: [{ layerId: 'raster', operation: 'resize-canvas' as const, source: { from: { w: 2, h: 2 }, to: { w: 3, h: 2 } }, mask: { from: { w: 2, h: 2 }, to: { w: 2, h: 2 }, documentGrid: true } }] };
+    expect(() => planDocumentGeometryResources(altered)).toThrow('share one texture shape');
+  });
+});
