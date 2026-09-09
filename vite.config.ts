@@ -6,7 +6,8 @@ import { defineConfig } from 'vite';
 import { deriveCacheVersion, rewriteServiceWorkerVersion, standalonePrecachePaths } from './scripts/sw-build';
 import {
   isAgentRunOnDemandChunkName,
-  AGENT_RUN_REPLAY_COLOCATION_SOURCE_PATHS,
+  AGENT_RUN_REPLAY_COMMON_SOURCE_PATHS,
+  AGENT_RUN_REPLAY_AGENTIC_SOURCE_PATHS,
   isEagerReachable,
   isLutPickerOnDemandChunkName,
   isPixelProvenanceOnDemandChunkName,
@@ -227,6 +228,8 @@ function cspMetaInjection() {
 export interface ManualChunkSourcePin {
   readonly chunk: string;
   readonly match: 'exact' | 'prefix';
+  /** Omitted means every production artifact; listed modes are exact. */
+  readonly modes?: readonly CspBuildMode[];
   readonly path: `src/${string}`;
 }
 
@@ -250,12 +253,21 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'library-project-sync-sidecars', match: 'exact', path: 'src/lib/library/projectSyncSidecars.ts' },
   // RF1: Rollup split the source-map-derived Replay set from `agent-run` and
   // introduced an emitted two-chunk static cycle. Both chunks were already
-  // fetched together, so bind exactly those 132 measured sources to the
+  // fetched together, so bind the 131 sources shared by every artifact to the
   // existing Agent root. This is intentionally not an Agent/Library prefix:
-  // adjacent modules retain their separately reviewed residency.
-  ...AGENT_RUN_REPLAY_COLOCATION_SOURCE_PATHS.map((path) => ({
+  // adjacent modules retain their separately reviewed residency. The one
+  // provider-key source stays eager in hosted builds because Hosted Privacy
+  // owns it there; agentic-only provider retry/transports join only agentic.
+  ...AGENT_RUN_REPLAY_COMMON_SOURCE_PATHS.map((path) => ({
     chunk: 'agent-run' as const,
     match: 'exact' as const,
+    path,
+  })),
+  { chunk: 'agent-run', match: 'exact', modes: ['standalone', 'agentic'], path: 'src/lib/library/providerKeyStore.ts' },
+  ...AGENT_RUN_REPLAY_AGENTIC_SOURCE_PATHS.map((path) => ({
+    chunk: 'agent-run' as const,
+    match: 'exact' as const,
+    modes: ['agentic'] as const,
     path,
   })),
   // The approved-mask authority graph, evicted from boot when `CanvasView`
@@ -731,8 +743,9 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'editor-core', match: 'exact', path: 'src/lib/shell/keymap.ts' },
 ] as const satisfies readonly ManualChunkSourcePin[];
 
-export function manualChunkForPinnedSource(id: string): string | undefined {
-  for (const pin of MANUAL_CHUNK_SOURCE_PINS) {
+export function manualChunkForPinnedSource(id: string, mode: CspBuildMode = 'standalone'): string | undefined {
+  for (const pin of MANUAL_CHUNK_SOURCE_PINS as readonly ManualChunkSourcePin[]) {
+    if (pin.modes && !pin.modes.includes(mode)) continue;
     const sourceId = `/${pin.path}`;
     if (pin.match === 'exact' ? id.endsWith(sourceId) : id.includes(sourceId)) return pin.chunk;
   }
@@ -889,7 +902,7 @@ export default defineConfig(({ command }) => {
           // Source pins are ordered. `manualChunkForPinnedSource` returns the
           // first matching exact or prefix pin, preserving every root's routing
           // without duplicating that ordered dispatch here.
-          const pinnedChunk = manualChunkForPinnedSource(id);
+          const pinnedChunk = manualChunkForPinnedSource(id, cspBuildMode);
           if (pinnedChunk !== undefined) return pinnedChunk;
           // LiteRT's JS runtime is reachable only through the exact reviewed
           // local segmentation runtime above; model and WASM retain their

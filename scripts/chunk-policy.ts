@@ -205,6 +205,20 @@ export const AGENT_RUN_REPLAY_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/automation/agent/run/agentRunReplay.ts',
 ] as const);
 
+/** The 131 Replay sources shared by standalone, hosted, and agentic artifacts. */
+export const AGENT_RUN_REPLAY_COMMON_SOURCE_PATHS = Object.freeze(
+  AGENT_RUN_REPLAY_COLOCATION_SOURCE_PATHS.filter(
+    (path) => path !== 'src/lib/library/providerKeyStore.ts',
+  ),
+);
+
+/** Agentic-only Node provider/retry sources observed in the frozen mode map. */
+export const AGENT_RUN_REPLAY_AGENTIC_SOURCE_PATHS = Object.freeze([
+  'src/lib/automation/agent/run/agentRetryRegistry.ts',
+  'src/lib/automation/provider/geminiNodeTransport.ts',
+  'src/lib/automation/provider/openaiNodeTransport.ts',
+] as const);
+
 /** The reviewed, human-gesture-only local `.cube` picker/parser boundary. */
 export const LUT_PICKER_ON_DEMAND_CHUNK_NAMES = Object.freeze(['lut-picker'] as const);
 /** Rare explicit View inspector; it is not needed for document editing or recovery. */

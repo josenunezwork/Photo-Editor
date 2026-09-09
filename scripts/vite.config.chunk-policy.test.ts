@@ -30,9 +30,12 @@ import {
   emittedChunkFileName,
   hostedVendorChunkForModule,
   manualChunkForPinnedSource,
+  type ManualChunkSourcePin,
 } from '../vite.config';
 import {
   AGENT_EXPERIENCE_ON_DEMAND_CHUNK_NAMES,
+  AGENT_RUN_REPLAY_AGENTIC_SOURCE_PATHS,
+  AGENT_RUN_REPLAY_COMMON_SOURCE_PATHS,
   AGENT_RUN_REPLAY_COLOCATION_SOURCE_PATHS,
   AGENT_LOOK_ON_DEMAND_CHUNK_NAMES,
   AGENT_PROVIDER_ON_DEMAND_CHUNK_NAMES,
@@ -119,7 +122,7 @@ const ROOTS_NOT_ENUMERATED_FOR_THE_PRECACHE_BUILDER = [
 ];
 
 describe('vite.config.ts chunk-name → emitted-root mapping', () => {
-  it('co-locates exactly the frozen Replay source-map set with agent-run', () => {
+  it('co-locates exactly the frozen Replay source-map set with agent-run by artifact mode', () => {
     // The set was extracted from the Node 24.20 RF1 baseline's
     // agentRunReplay source map. It is an explicit baseline, not a directory
     // convention: a count change requires a new artifact review.
@@ -133,8 +136,37 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
       .update(`${[...AGENT_RUN_REPLAY_COLOCATION_SOURCE_PATHS].sort().join('\n')}\n`)
       .digest('hex');
     expect(replaySourceMapDigest).toBe('9ac95336e0be1a55bf3beecc7ba64d7345f81aa849579209a4706b25db19eceb');
-    for (const path of AGENT_RUN_REPLAY_COLOCATION_SOURCE_PATHS) {
-      expect(manualChunkForPinnedSource(`/project/${path}`)).toBe('agent-run');
+    const commonDigest = createHash('sha256')
+      .update(`${[...AGENT_RUN_REPLAY_COMMON_SOURCE_PATHS].sort().join('\n')}\n`)
+      .digest('hex');
+    expect(commonDigest).toBe('3f66074bfade7bc416b8090b995e5e89556bade2112a1a3b6dbb50e383ed9edc');
+    const agenticDeltaDigest = createHash('sha256')
+      .update(`${[...AGENT_RUN_REPLAY_AGENTIC_SOURCE_PATHS].sort().join('\n')}\n`)
+      .digest('hex');
+    expect(agenticDeltaDigest).toBe('09502ae36ea3160f479e13706eb66afeb20fc1c98736d2187d19983e2f8fd731');
+    const agenticDigest = createHash('sha256')
+      .update(`${[
+        ...AGENT_RUN_REPLAY_COLOCATION_SOURCE_PATHS,
+        ...AGENT_RUN_REPLAY_AGENTIC_SOURCE_PATHS,
+      ].sort().join('\n')}\n`)
+      .digest('hex');
+    expect(agenticDigest).toBe('1f6e019812bac0ae13ada54fa5a380c75b7720e6bdd52bd3c57eab53b4f9cdf0');
+    expect(AGENT_RUN_REPLAY_COMMON_SOURCE_PATHS).toHaveLength(131);
+    for (const path of AGENT_RUN_REPLAY_COMMON_SOURCE_PATHS) {
+      for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
+        expect(manualChunkForPinnedSource(`/project/${path}`, mode)).toBe('agent-run');
+      }
+    }
+    expect(manualChunkForPinnedSource('/project/src/lib/library/providerKeyStore.ts', 'standalone'))
+      .toBe('agent-run');
+    expect(manualChunkForPinnedSource('/project/src/lib/library/providerKeyStore.ts', 'agentic'))
+      .toBe('agent-run');
+    expect(manualChunkForPinnedSource('/project/src/lib/library/providerKeyStore.ts', 'hosted'))
+      .toBeUndefined();
+    for (const path of AGENT_RUN_REPLAY_AGENTIC_SOURCE_PATHS) {
+      expect(manualChunkForPinnedSource(`/project/${path}`, 'agentic')).toBe('agent-run');
+      expect(manualChunkForPinnedSource(`/project/${path}`, 'standalone')).toBeUndefined();
+      expect(manualChunkForPinnedSource(`/project/${path}`, 'hosted')).toBeUndefined();
     }
   });
 
@@ -152,6 +184,19 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
     expect(manualChunkForPinnedSource('/project/src/lib/automation/project/jobs/interactiveRunCheckpoint.ts'))
       .toBeUndefined();
     expect(manualChunkForPinnedSource('/project/src/lib/library/creativeContinuityDbExtra.ts')).toBeUndefined();
+  });
+
+  it('keeps each mode-qualified Replay pin uniquely owned', () => {
+    const replayPaths = new Set<string>([
+      ...AGENT_RUN_REPLAY_COLOCATION_SOURCE_PATHS,
+      ...AGENT_RUN_REPLAY_AGENTIC_SOURCE_PATHS,
+    ]);
+    for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
+      const active = (MANUAL_CHUNK_SOURCE_PINS as readonly ManualChunkSourcePin[]).filter(
+        (pin) => replayPaths.has(pin.path) && (!pin.modes || pin.modes.includes(mode)),
+      );
+      expect(new Set(active.map((pin) => pin.path)).size).toBe(active.length);
+    }
   });
 
   it('defers Library maintenance parsing while preserving first-use offline availability', () => {
@@ -481,9 +526,9 @@ describe('manualChunks dispatches every source pin through the shared resolver',
 
     const manualChunksSource = viteConfigSource.slice(manualChunksStart, manualChunksEnd);
     expect(manualChunksSource).toContain(
-      'const pinnedChunk = manualChunkForPinnedSource(id);\n          if (pinnedChunk !== undefined) return pinnedChunk;',
+      'const pinnedChunk = manualChunkForPinnedSource(id, cspBuildMode);\n          if (pinnedChunk !== undefined) return pinnedChunk;',
     );
-    expect(manualChunksSource.match(/manualChunkForPinnedSource\(id\)/g)).toHaveLength(1);
+    expect(manualChunksSource.match(/manualChunkForPinnedSource\(id, cspBuildMode\)/g)).toHaveLength(1);
     expect(manualChunksSource.indexOf('if (pinnedChunk !== undefined) return pinnedChunk;'))
       .toBeLessThan(manualChunksSource.indexOf("id.includes('node_modules/@litertjs/')"));
     expect(manualChunksSource).toContain(
