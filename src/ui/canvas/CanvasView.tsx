@@ -18,6 +18,9 @@ import {
 import type { AgentDocumentGeometryV1 } from '@/lib/automation/agent/recipe/agentRecipeActions';
 import { addLayer, getLayerAndDescendantIds, replaceLayers, type Document as EditorDocument } from '@/model/Document';
 import { activeLayerOf, createId, createRasterLayer, findLayerById, layerSourceSize, type Layer } from '@/model/Layer';
+import { applyTextSplice } from '@/lib/text/textSplice';
+import type { TextInputCompositionChange, TextInputRejected } from '@/ui/hooks/useTextInputSplices';
+import type { TextInputMutation } from '@/lib/text/textInputSplice';
 import {
   createSelectionFromMask,
   type PointShape,
@@ -1073,6 +1076,7 @@ export function CanvasView() {
   const comparisonDividerRef = useRef<HTMLDivElement | null>(null);
   const inlineTextAreaRef = useRef<HTMLTextAreaElement | null>(null);
   const inlineTextComposingRef = useRef(false);
+  const inlineTextCommitQueuedRef = useRef(false);
   const restoreComparisonDividerFocusRef = useRef(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const filePickerModeRef = useRef<FilePickerMode>('open');
@@ -4393,9 +4397,14 @@ export function CanvasView() {
     dirtyRef.current = true;
     setInlineTextEdit({
       bounds,
+      baseContent: layer.text.content,
+      baseRevision: currentDocument.revision,
+      currentText: layer.text,
+      documentId: currentDocument.id,
       draft: layer.text.content,
       layerId: layer.id,
       original: layer.text.content,
+      splices: [],
     });
     window.requestAnimationFrame(() => {
       inlineTextAreaRef.current?.focus({ preventScroll: true });
@@ -4406,11 +4415,15 @@ export function CanvasView() {
 
   const cancelInlineTextEdit = useCallback(() => {
     if (inlineTextComposingRef.current) return;
+    inlineTextCommitQueuedRef.current = false;
     setInlineTextEdit(null);
   }, [setInlineTextEdit]);
 
   const commitInlineTextEdit = useCallback(() => {
-    if (inlineTextComposingRef.current) return;
+    if (inlineTextComposingRef.current) {
+      inlineTextCommitQueuedRef.current = true;
+      return;
+    }
     const edit = inlineTextEdit;
 
     if (!edit) {
@@ -4419,15 +4432,51 @@ export function CanvasView() {
 
     const storeDocument = useEditorStore.getState().document;
     const layer = findLayerById(storeDocument?.layers, edit.layerId) ?? null;
-    setInlineTextEdit(null);
-
-    if (!layer?.text || layer.locked || edit.draft === edit.original) {
+    if (!layer?.text || layer.locked) {
+      showToast('This text layer is no longer available for editing.', 'error');
       return;
     }
 
-    useEditorStore.getState().setTextContent(edit.layerId, { content: edit.draft });
+    const status = useEditorStore.getState().commitTextSplices(edit.layerId, {
+      baseContent: edit.baseContent,
+      baseRevision: edit.baseRevision,
+      documentId: edit.documentId,
+      finalContent: edit.draft,
+      splices: edit.splices,
+    });
+    if (status !== 'committed' && status !== 'unchanged') {
+      showToast('Text edit could not be applied because the text changed. Review the draft and try again.', 'error');
+      return;
+    }
+    setInlineTextEdit(null);
     showToast('Updated ' + layer.name, 'success');
   }, [inlineTextEdit, setInlineTextEdit, showToast]);
+
+  const applyInlineTextMutation = useCallback((mutation: TextInputMutation) => {
+    setInlineTextEdit((current) => {
+      if (!current || current.currentText.content !== current.draft) return current;
+      const applied = applyTextSplice(current.currentText, mutation.splice);
+      if (!applied.ok || applied.text.content !== mutation.afterValue) return current;
+      return {
+        ...current,
+        currentText: applied.text,
+        draft: mutation.afterValue,
+        splices: [...current.splices, mutation.splice],
+      };
+    });
+  }, [setInlineTextEdit]);
+
+  const handleInlineTextComposition = useCallback((change: TextInputCompositionChange) => {
+    inlineTextComposingRef.current = change.phase === 'start';
+    if (change.phase === 'end' && inlineTextCommitQueuedRef.current) {
+      inlineTextCommitQueuedRef.current = false;
+      queueMicrotask(commitInlineTextEdit);
+    }
+  }, [commitInlineTextEdit]);
+
+  const rejectInlineTextInput = useCallback((_rejection: TextInputRejected) => {
+    showToast('That text input could not be represented exactly. The draft was restored.', 'error');
+  }, [showToast]);
 
   const confirmDiscardIfNeeded = useCallback(async (): Promise<boolean> => {
     if (tabTransitionRef.current) {
@@ -8885,8 +8934,10 @@ export function CanvasView() {
               onCancel={cancelInlineTextEdit}
               onChange={(draft) => setInlineTextEdit((current) => current ? { ...current, draft } : current)}
               onCommit={commitInlineTextEdit}
-              onCompositionChange={(composing) => { inlineTextComposingRef.current = composing; }}
-              text={inlineTextLayer.text}
+              onCompositionLifecycle={handleInlineTextComposition}
+              onInputMutation={applyInlineTextMutation}
+              onInputRejected={rejectInlineTextInput}
+              text={inlineTextEdit.currentText}
               value={inlineTextEdit.draft}
               zoom={viewport.zoom}
             />

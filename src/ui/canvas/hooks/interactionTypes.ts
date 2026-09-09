@@ -1,4 +1,5 @@
-import type { Layer } from '@/model/Layer';
+import type { Layer, TextContent } from '@/model/Layer';
+import type { TextSplice } from '@/lib/text/textSplice';
 import type { Document as EditorDocument } from '@/model/Document';
 import type { GuideOrientation } from '@/model/Guide';
 import type { PointShape, RectShape, SelectionBounds } from '@/model/Selection';
@@ -123,9 +124,14 @@ export interface LayerPickerState {
 
 export interface InlineTextEditState {
   bounds: SelectionBounds;
+  baseContent: string;
+  baseRevision: number;
+  currentText: TextContent;
+  documentId: string;
   draft: string;
   layerId: string;
   original: string;
+  splices: readonly TextSplice[];
 }
 
 export interface GuideDragSession {
