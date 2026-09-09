@@ -14,9 +14,11 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+- Cloud backups with unreadable historical project details remain visible with a Delete-only action. Successful deletion removes the unavailable card, and failed cleanup stays retryable.
+- Switching Cloud backup accounts refuses a pending operation owned by the previous account without exposing its details or looping on retry.
 - Cloud backup consent is bound to the signed-in account and the current project. Older unbound backup settings require explicit re-enabling, and downloading a cloud project keeps the new local copy on this device until backup is enabled.
 - Cloud backup retries preserve the exact operation after a lost response, stop on account or consent changes, and keep failed cloud deletion cleanup visible and retryable. Controls wait for the backup state to be known before promising that a snapshot stays on this device or allowing a conflicting project deletion.
-- Agent Run whole-document flips and 90° rotations preserve raster sources and layer masks through Undo and Redo, and stop with recovery required if exact resources cannot be restored safely.
+- Agent Run whole-document flips and 90° rotations preserve raster sources and layer masks through Undo and Redo, and stop with recovery required if exact resources cannot be restored safely. Geometry requests must identify one exact whole-document operation.
 - Resource-backed Undo and Redo verify the published document and history cursor against the restored resources. Failed replay restores the previous state where possible and preserves recovery evidence when the outcome is uncertain.
 - Levels Input and Output sliders now keep pointer and keyboard gestures in Undo history, preserve the original value on track jumps, and leave unrelated drafts unchanged when a constrained adjustment does nothing.
 - Ask can prepare a fresh Keep review after Stop followed by Continue or after cancelling Mark Area, while an in-flight Keep retains its settlement and recovery state.
