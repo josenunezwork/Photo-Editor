@@ -46,6 +46,11 @@ function withIsolatedProjects(base: ViteUserConfig, parallel: boolean): ViteUser
     } catch { return false; }
     if (parallel && (!Number.isSafeInteger(qualification.qualifiedBrowserForks)
       || qualification.qualifiedBrowserForks < 1 || qualification.qualifiedBrowserForks > 4)) return false;
+    if (parallel && (!Number.isSafeInteger(qualification.qualifiedSourceWorkers)
+      || ![2, 4, 6, 8].includes(qualification.qualifiedSourceWorkers))) return false;
+    // Vitest applies these after user config and would replace the qualified counts.
+    if (parallel && ['VITEST_MAX_THREADS', 'VITEST_MIN_THREADS', 'VITEST_MAX_FORKS', 'VITEST_MIN_FORKS']
+      .some((key) => process.env[key] !== undefined)) return false;
     if (parallel && ['UPDATE_MENU_TREE_PIN', 'UPDATE_RECIPE_SURFACE_PIN', 'UPDATE_EDITOR_COMMAND_PIN']
       .some((key) => process.env[key] === '1')) return false;
     if (process.execArgv.length || process.env.NODE_OPTIONS || process.env.NODE_PATH) return false;
@@ -102,7 +107,11 @@ function withIsolatedProjects(base: ViteUserConfig, parallel: boolean): ViteUser
       poolOptions: {
         ...(parallel ? { forks: { minForks: 1, maxForks: qualification.qualifiedBrowserForks, isolate: true } } : {}),
         threads: {
-          ...(parallel ? { minThreads: 2, maxThreads: 2, isolate: true } : {}),
+          ...(parallel ? {
+            minThreads: qualification.qualifiedSourceWorkers,
+            maxThreads: qualification.qualifiedSourceWorkers,
+            isolate: true,
+          } : {}),
           execArgv: ['--no-addons', '--require', resolve(root, 'tests/runner/native-addons-guard.cjs')],
         },
       },

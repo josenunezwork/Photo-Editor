@@ -1,6 +1,7 @@
 {
   "packageLockSha256": "930e7af12c7a21a50690a9559da9ee6574ef44b9640e546c99c37f101d5f6404",
   "qualifiedBrowserForks": 3,
+  "qualifiedSourceWorkers": 6,
   "candidateNodeMajors": [
     24,
     26

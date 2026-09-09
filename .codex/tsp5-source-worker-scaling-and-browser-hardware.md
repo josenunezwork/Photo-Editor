@@ -1,6 +1,6 @@
 # TSP5 — Minutes off the unit corpus: qualified worker scaling and hardware-rendered module browsers
 
-Status: 🔵 Continuing Steps 2–3 on 2026-09-09 after the explicit cache-helper ownership extension; Step 1 and its Acceptance receipt remain the accepted checkpoint. Baseline `2399165b` on `main`.
+Status: 🟢 Steps 1–3 implemented and measured on 2026-09-09; fresh ordered Acceptance is green. Six source workers and three browser forks meet the primary target; the earlier unreproduced text parity failure remains recorded. Baseline `2399165b` on `main`.
 Implementer: Codex, one serial lane in its own worktree. Claude plans and verifies.
 
 Naming note: `tests/runner/qualify.mjs` already uses the string `tsp5-proof-*` and TSP4's final
@@ -214,7 +214,7 @@ and `CHANGELOG.md` belong to the orchestrator.
 ```
 node tests/runner/qualify.mjs
 node tests/runner/qualify.mjs --two-source-workers
-npx vitest list --no-file-parallelism | wc -l          # unchanged discovery: 1337 files
+npx vitest list --no-file-parallelism --filesOnly | wc -l # unchanged discovery: 1337 files
 /usr/bin/time -l npm run test:parallel                  # matched against 340.36 s / 872.98 user / 1,472,593,920 B
 npx vitest run --no-file-parallelism                    # serial canonical still green, report wall
 npm run test:parallel -- --coverage                     # all floors pass
@@ -455,3 +455,254 @@ The two shell files remain exactly those recorded by Step 1. **Neither target is
 267.34 s saves 73.02 s from the original 340.36 s row, and remains above 220 s and 150 s.
 The ordered singleton Vite-project setup adds transform/collection work; Step 3 now measures
 source-worker scaling against this accepted scheduling boundary.
+
+Step 2 implementation commit: `b4c993a46c3bbbe2981ffc89058626e160bdf05d`
+(`perf(test): qualify independent module browser forks`).
+
+## Step 3 measurement protocol (2026-09-09)
+
+The name-compatible helper now reads `qualifiedSourceWorkers` only from the qualification
+JSON (admitted declarations 2/4/6/8). Every existing admission refusal and native guard remains.
+`qualify.mjs --two-source-workers` retains all seven original cases and adds separate N-peer
+Node/DOM cohorts with exact membership and all-peer acknowledgements, insufficient N-1 pool
+capacity and withheld-acknowledgement negative probes, three production discovery/routing
+comparisons, and fourteen actual-config refusal probes (the original ten plus maxConcurrency,
+poolOptions, sequence, and NODE_PATH). Numeric CLI counts are refused, including by the
+qualifier itself; fixture capacities are derived from the JSON declaration in generated config.
+The first full maintained proof passes all **28 scenarios at count 2**. Negative handshake
+checks retain the original five-second timeout, and native refusal checks retain their exact
+whole-command failure diagnostic.
+
+Each 4/6/8 candidate will have a fresh two-worker full control on the Step 2 scheduling graph,
+using the same default/JSON/passive-scheduling reporters in both arms. Every pair freezes all
+non-runner inputs and changes only the declared source-worker count between arms. The passive
+reporter is temporary and observes module scheduling without changing fixtures. The 4→6 and
+6→8 marginal complete-command savings determine the smallest count whose next step buys
+under 15 seconds. No source/browser group overlap is introduced.
+
+> **DEVIATION (qualification hardening, 2026-09-09):** Declaring counts in config was not
+> sufficient to exclude environment overrides. Installed Vitest applies `VITEST_MAX_THREADS`,
+> `VITEST_MIN_THREADS`, `VITEST_MAX_FORKS`, and `VITEST_MIN_FORKS` after user config at
+> `node_modules/vitest/dist/chunks/coverage.DfSpMS-b.js:3719-3760`. A production file-only
+> invocation accepted `VITEST_MAX_THREADS=8` while JSON declared two (`unguarded-env-discovery`).
+> The parallel helper now refuses the presence of all four variables, and the maintained
+> production matrix adds four exact-message rejection probes, for **18 refusal probes / 32
+> total scenarios**. All original checks remain. The independent route oracle now separately
+> pins every process-exception class, and retains the historical discovery floor above 1,000
+> files, so correlated routing loss or all-empty discovery cannot pass by equality alone.
+> The earlier `step3-before4` full sample passed in 263.25 s with unchanged outcomes but is
+> retained only as a pre-hardening diagnostic. A fresh `step3-before4-guarded` control replaces
+> it before the first accepted source-worker pair; all later pairs use the hardened runner.
+
+The hardened count-two qualifier passes all **32 scenarios**. Its independent route oracle was
+mutation-proven: temporarily removing the security fork pattern makes qualification exit 1 with
+`Incorrect serial process boundary route: src/lib/security/...`; exact runner bytes are restored
+in `finally` before timing. The expected-red receipt is `step3-route-mutation.*`, not an accepted
+performance sample. Runner restoration SHA256:
+`15380fd47f206253e7df3a63d2d80f28cfbe1464040af1be954983935c4d533a`.
+
+> **DEVIATION (Acceptance falsification, 2026-09-09):** The first final exact parallel
+> Acceptance command (`final23-04-parallel`) fails one existing byte-exact Canvas2D comparison
+> in `src/lib/text/text.browser.test.ts:140`: “hashtag headline, auto-fit” differs by 107 RGBA
+> bytes between the current and frozen pre-CS3a renderers. Its 185.58 s timing is rejected;
+> it has 16,823 passes / 33 skips / one failure, no detected interruption, and a sampled tree
+> RSS of 8,393,392,128 B. This falsifies a claim of uniformly green executions, but does not
+> identify Metal, font metrics, or concurrent scheduling as the cause. Both renderers execute
+> sequentially on one page through Canvas2D, with no direct WebGL operation in this comparison.
+> A current focused run and six focused runs with the exact accepted Step 1 runner, JSON,
+> and server bytes pass all ten cases. Those three files are restored byte-for-byte afterward.
+> Three further complete concurrent 19-file browser cohorts pass with identical
+> 113-pass / 32-skip outcomes in 67.62 / 70.36 / 70.73 s; their SHA is the same browser SHA
+> above. No product, oracle, tolerance, launch backend, scheduling or cache change follows this
+> unreproduced failure. The failed receipt remains visible; a fresh ordered Acceptance attempt
+> is required. A repeated byte mismatch will reject the affected concurrency decision and
+> require a bounded scheduling correction plus fresh measurements, rather than repeated retries.
+
+
+## Steps 2–3 measured checkpoint (2026-09-09)
+
+Steps 2 and 3 retain fresh isolated workers, the original native-addon guards, every original
+admission refusal, all fixed-channel/process exceptions, and all coverage floors. The selected
+configuration declares **six source workers and three independent browser forks** only in
+`tests/runner/dependency-qualification.json`. The assigned test groups remain ordered:
+1,227 source files, then 19 browser files, then 91 distinct exclusive singleton projects.
+No CLI count or Vitest worker-capacity environment override is admitted. Every Node and jsdom
+cohort must observe every declared peer and every full-membership acknowledgement; all seven
+original scenarios and all five native negative checks remain, with 32 maintained scenarios
+in concurrent mode. Count 2 and candidates 4/6/8 passed on both installed Node 24.20.0 and
+Node 26.3.0. This extends concurrency qualification, not the runtime/platform/lock allowlist.
+
+| Complete parallel stage | Wall s | User CPU s | System CPU s | Max RSS B | Outcomes |
+|---|---:|---:|---:|---:|---|
+| Original baseline (2 source workers) | 340.36 | 872.98 | 105.36 | 1,472,593,920 | 1337 files; 16824 pass / 33 skip |
+| Step 1 accepted native-browser checkpoint | 314.90 | 645.19 | 100.82 | 1,521,549,312 | exact same identities and statuses |
+| Step 2 accepted browser concurrency 3 | 267.34 | 722.36 | 132.12 | 1,814,937,600 | exact same identities and statuses |
+| Step 3 selected source count 6 | 190.70 | 774.18 | 142.10 | 2,156,036,096 | exact same identities and statuses |
+
+The original baseline's Vitest phases remain verbatim: transform 11.3, setup 7.0, collect 62.0,
+tests 282.8, env 24.9, prepare 25.9. The original canonical serial row remains 449.51 s:
+transform 11.4, setup 6.4, collect 57.5, tests 279.3, env 22.9, prepare 24.1; CPU/RSS were not
+reported for that historical serial row.
+
+These stage rows do not replace fresh controls. Step 1's matched full pair is 340.33 → 314.90 s
+(25.43 s saved). Step 2's fresh accepted-Step-1 control and candidate are 319.60 → 267.34 s
+(52.26 s saved), distinct from the accepted historical 314.90 s checkpoint. Step 3 measures a
+fresh two-source-worker control before **each** 4/6/8 candidate, with the same hardened runner,
+three browser forks, default/JSON/passive scheduling reporters, and all other inputs frozen:
+
+| Source count / matched arm | Wall s | User CPU s | System CPU s | Max RSS B | Sampled tree RSS B | Saving s |
+|---|---:|---:|---:|---:|---:|---:|
+| 2-worker control for 4 | 262.84 | 715.82 | 127.78 | 1,835,171,840 | 7,823,900,672 | — |
+| 4-worker candidate | 208.26 | 741.68 | 135.42 | 1,860,960,256 | 7,874,592,768 | 54.58 |
+| 2-worker control for 6 | 263.28 | 717.62 | 130.52 | 1,706,655,744 | 7,848,804,352 | — |
+| **6-worker candidate (selected)** | **190.70** | **774.18** | **142.10** | **2,156,036,096** | **8,419,033,088** | **72.58** |
+| 2-worker control for 8 | 262.21 | 717.91 | 130.04 | 1,797,570,560 | 8,015,183,872 | — |
+| 8-worker candidate | 176.06 | 777.24 | 133.77 | 2,576,809,984 | 8,529,002,496 | 86.15 |
+
+Every accepted row has all 1,337 exact file identities and the same 16,857-case status multiset,
+SHA256 `19ec5d4f8772c951070493d2a96ed8406bd057881404552f36097cc635f8e0a2`, zero failures,
+zero swaps, and no detected interruption. The quiet two-worker controls span only 1.07 s.
+**4→6 saves 17.56 s; 6→8 saves 14.64 s.** Six is therefore the smallest measured count whose
+next step saves under 15 s, per the stated rule. Its matched CPU is 848.14 → 916.28 s
+(+8.03%); more concurrency is a CPU/memory tradeoff, not an assertion of reduced total work.
+The selection is based on these samples; the 14.64 s margin is not a guarantee for every run.
+
+The passive reporter records exactly 2,674 start/end events for 1,337 files in every trial.
+Observed source peaks are 4/6/8 as declared, browser peak is 3, and exclusive peak is 1, with
+no overlap between assigned groups. At six workers the observed group spans are 51.017 s
+source, 69.868 s browser, and 67.710 s exclusive. At eight they are 39.522/67.568/67.065 s.
+The roughly 137-second retained browser/exclusive tail limits the measured benefit of source
+scaling. The optional source/browser overlap was not enabled: the primary target is met.
+
+The chosen **three browser forks** retain the original three-repeat proof:
+
+| Browser repeat | Wall s | User CPU s | System CPU s | Max RSS B | Sampled tree RSS B |
+|---|---:|---:|---:|---:|---:|
+| r1 | 68.38 | 355.34 | 80.58 | 1,242,169,344 | 6,934,806,528 |
+| r2 | 70.74 | 364.98 | 82.41 | 1,335,132,160 | 6,989,430,784 |
+| r3 | 72.25 | 364.57 | 90.31 | 1,335,525,376 | 6,993,854,464 |
+
+All three have 19 files, 113 passed / 32 skipped cases, the same browser SHA
+`8f87010d51432669f91f8f27c40c0a293570bad7a68d4bb927aa45e0f5ac6a9c`, and peak three active
+modules from 38 complete start/end events. No port, EADDRINUSE, optimizer-cache, target-closed,
+context-loss or unhandled-error noise occurs. The three additional Acceptance stress cohorts
+also pass unchanged in 67.62/70.36/70.73 s, with the same identities and peak three; they are
+supplementary evidence after the separately retained text parity failure, not replacements
+for the original proof. The private module-browser cache root is empty after complete runs.
+
+Per-file durations use the retained JSON `(endTime - startTime) / 1000` envelope. Concurrent
+per-file latency may rise even as complete-command wall time falls; these rows are not summed.
+
+| Slow file | Before Step 1 s | Accepted Step 1 s | Selected Step 3 s |
+|---|---:|---:|---:|
+| `src/ui/canvas/agent/cp11ExistingGraph.parity.browser.test.ts` | 54.500 | 54.292 | 68.353 |
+| `src/ui/canvas/agent/cp11MaskedRegions.parity.browser.test.ts` | 37.804 | 23.298 | 27.667 |
+| `src/ui/canvas/agent/creativePartnerCandidateAdapter.parity.browser.test.ts` | 21.821 | 21.317 | 31.120 |
+| `src/ui/canvas/creativePartner/series/seriesNativeHost.parity.browser.test.ts` | 13.243 | 4.372 | 6.361 |
+| `src/engine/Compositor.adjustmentMasks.parity.browser.test.ts` | 12.822 | 6.004 | 8.742 |
+| `scripts/ai-treatment-run.test.ts` | 11.520 | 11.908 | 11.844 |
+
+`cp11ExistingGraph` and `creativePartnerCandidateAdapter` remain the two entire shell files
+(all five launches), for the seven unchanged native preparation failures documented in Step 1.
+The other 17 files retain native Chromium. The text Canvas2D failure was not attributed to
+Metal and did not trigger a renderer or oracle change; its unresolved cause remains explicit.
+
+The **120-second saving target is met**: the accepted selected sample is 340.36 → 190.70 s,
+a 149.66 s reduction. The **150-second total-wall stretch target is not met**: the selected
+sample is 40.70 s above it, and even the fastest measured eight-worker sample is 176.06 s.
+
+The fresh ordered Acceptance sequence is entirely green, with quiet-ground snapshots, frozen
+runner/product inputs, and no detected interruption. Every command is measured with
+`/usr/bin/time -l`; timings without the extra JSON/passive reporters are Acceptance confirmation,
+not replacements for matched performance rows.
+
+| Exact Acceptance command | Result | Wall s | User CPU s | System CPU s | Max RSS B |
+|---|---|---:|---:|---:|---:|
+| `node tests/runner/qualify.mjs` | seven scenarios pass | 4.19 | 4.47 | 0.76 | 216,530,944 |
+| `node tests/runner/qualify.mjs --two-source-workers` | 32 scenarios pass at six workers | 25.27 | 14.36 | 2.46 | 657,178,624 |
+| `npx vitest list --no-file-parallelism --filesOnly \| wc -l` | 1337 files | 0.55 | 0.44 | 0.12 | 142,032,896 |
+| `npm run test:parallel` | 1337 files; 16824 pass / 33 skip | 184.94 | 755.26 | 128.98 | 2,128,101,376 |
+| `npx vitest run --no-file-parallelism` | 1337 files; 16824 pass / 33 skip | 433.06 | 647.43 | 105.83 | 1,341,849,600 |
+| `npm run test:parallel -- --coverage` | same complete outcomes; all 28 floors pass | 266.41 | 949.28 | 143.01 | 3,549,511,680 |
+| `npm run verify` | every chained check and production build pass | 41.03 | 63.33 | 5.09 | 2,998,173,696 |
+
+The discovery command uses the user's expressly authorized `--filesOnly` correction to the
+historical discovery DEVIATION. The exact serial canonical command is **449.51 → 433.06 s**,
+16.45 s below the original reference. That historical comparison is not a new matched claim
+for source scaling: serial scheduling remains unchanged. The earlier matched serial JSON pair
+450.62 → 427.15 s remains the separate Step 1 evidence.
+
+Coverage reports **80.69% statements/lines, 85.54% branches, and 85.32% functions**. The seven
+four-axis threshold groups, source includes/excludes, reports and `processingConcurrency: 1`
+are unchanged. This is a complete coverage correctness gate, without a fresh matched coverage
+control or a coverage speedup claim. The parallel and coverage invocations retain only the
+expected imported base-config fallback warning; neither falls back from its own alternate
+configuration. No unhandled test error occurs. Verify includes typechecks, lint/imports,
+documentation, UI and Agent contracts, automation/artifacts, hosted checks and the production
+build. Existing Node experimental/deprecation and Vite bundle-size advisories remain warnings.
+
+Across accepted Steps 2–3 full samples and final Acceptance, the largest reported process RSS
+is **3,549,511,680 B** (coverage). The largest two-second sampled descendant RSS is
+**8,835,678,208 B**, also coverage: **7,164,321,792 B below the 16,000,000,000 B refusal line**.
+The selected matched ordinary sample reports 2,156,036,096 B process RSS and 8,419,033,088 B
+sampled tree RSS. The eight-worker trial reports 2,576,809,984 B and 8,529,002,496 B respectively.
+Process maximum is not summed tree memory; the tree measurement is a sampled lower-bound
+observation and cannot prove the absence of a shorter instantaneous peak. No measured
+configuration crosses the refusal line and every accepted full run reports zero swaps.
+
+The one earlier full Acceptance attempt failed the 107-byte Canvas2D oracle and remains a
+rejected timing receipt; it is not erased by this fresh green sequence. Its root cause remains
+unknown. Seven focused checks, three additional concurrent browser cohorts, and the final
+parallel, serial and coverage commands subsequently pass the unchanged oracle. All raw
+receipts remain available as `final23-*`, `acceptance-text-*`, `acceptance-browser-stress-*`,
+and `final23b-*`. Step 3's code review has no material open finding; the known intermittent
+text parity observation remains a disclosed risk rather than an assertion of uniform success.
+
+
+All eleven earlier DEVIATION blocks remain, with the twelfth Acceptance falsification above:
+24 launches in 19 files; actual Chromium revision 1228; the TSP4 production-LUT correction;
+root fork capacity; shared optimizer cache and its resolved ownership; missing maintained
+historical refusal probes; case-vs-file discovery; seven Metal failures in two shell files;
+CLI-overridden project fileParallelism; positional-filter parsing; four environment capacity
+overrides and renewed controls; and the unreproduced 107-byte Canvas2D mismatch. No original
+claim is silently rewritten into a stronger success assertion.
+
+The lane's exact 26 changed paths since inherited `3bf451e8` are:
+
+```
+.codex/tsp5-source-worker-scaling-and-browser-hardware.md
+src/engine/Compositor.adjustmentMasks.parity.browser.test.ts
+src/engine/documentGeometryResources.browser.test.ts
+src/lib/automation/agent/creative/candidateCorrectionDocumentV1.advanced.parity.browser.test.ts
+src/lib/automation/agent/creative/candidateCorrectionDocumentV1.parity.browser.test.ts
+src/lib/automation/agent/creative/candidateCorrectionDocumentV1.provisional.parity.browser.test.ts
+src/lib/automation/agent/creative/candidateDerivationDirectionsV1.parity.browser.test.ts
+src/lib/automation/agent/creative/candidateDerivationSeriesV1.parity.browser.test.ts
+src/lib/automation/agent/creative/cp00GraphHistory.parity.browser.test.ts
+src/lib/automation/agent/creative/creativeCorrectionResources.parity.browser.test.ts
+src/lib/automation/agent/creative/instrumentDerivationV1.parity.browser.test.ts
+src/lib/referenceImages/canonicalization.browser.test.ts
+src/lib/text/text.browser.test.ts
+src/test/moduleBrowser.ts
+src/test/moduleBrowserServer.ts
+src/ui/canvas/agent/cp11ExistingGraph.parity.browser.test.ts
+src/ui/canvas/agent/cp11MaskedRegions.parity.browser.test.ts
+src/ui/canvas/agent/creativePartnerCandidateAdapter.parity.browser.test.ts
+src/ui/canvas/creativePartner/series/seriesNativeHost.parity.browser.test.ts
+src/ui/canvas/creativeStudio/creativeStudioCanvasArtifactHost.parity.browser.test.ts
+src/ui/canvas/pixelOps/regionTileHistory.maskPrecision.browser.test.ts
+src/ui/hooks/useTextInputSplices.browser.test.ts
+tests/runner/README.md
+tests/runner/dependency-qualification.json
+tests/runner/isolated-projects.ts
+tests/runner/qualify.mjs
+```
+
+Step 1 implementation is `4e0046bf7d571d006995ca8cdc68f6779a22bc40`; its receipt is `c0018d30`.
+The orchestrator's explicit ownership extension is `7b089640`. Step 2 implementation is
+`b4c993a46c3bbbe2981ffc89058626e160bdf05d`. Step 3 implementation and this checkpoint are
+committed together with a conventional commit subject; the final report supplies its resulting
+SHA. No push or merge is performed. `package-lock.json`, `PLAN.md`, `.codex/README.md`,
+`CHANGELOG.md`, npm scripts, the coverage configuration and all product/oracle code are unchanged
+by Steps 2–3. No Playwright e2e suite was run. Raw measurements, discarded receipts, JSON
+outcomes, traces and quiet-ground snapshots remain under `node_modules/.cache/tsp5/`.
