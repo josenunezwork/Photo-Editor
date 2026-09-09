@@ -28,9 +28,15 @@ export interface DocumentGeometryResourceByteAccounting {
   readonly retainedCpuBytes: number;
   /** Candidate CPU bundle plus ResourceManager's staged replacement textures. */
   readonly candidatePeakBytes: number;
-  /** The complete peak while the predecessor, candidate and staged textures coexist. */
+  /** Existing live textures which stay resident until the checked swap completes. */
+  readonly predecessorGpuBytes: number;
+  /** New GPU textures allocated by the checked staged restore. */
+  readonly stagedGpuBytes: number;
+  /** Full resource working set: both CPU checkpoints, predecessor GPU, and staged GPU. */
   readonly totalPeakBytes: number;
 }
+
+export type DocumentGeometryResourcePrecision = 'float16' | 'uint8';
 
 type ResourceSnapshotEntry = AgentDocumentGeometryResourceBundle['entries'][number];
 
@@ -97,17 +103,49 @@ function copyPixel(source: Float32Array | Uint8Array, sourceWidth: number, sourc
   target[to + 3] = source[from + 3] ?? 0;
 }
 
-/** IEEE-754 binary16 round-trip, matching an RGBA16F upload/readback boundary. */
-function quantizeHalf(value: number): number {
-  if (!Number.isFinite(value)) return value;
-  const sign = value < 0 || Object.is(value, -0) ? -1 : 1;
-  const absolute = Math.abs(value);
-  if (absolute > 65504) return sign * Infinity;
-  if (absolute < 2 ** -24) return sign * 0;
-  if (absolute < 2 ** -14) return sign * Math.round(absolute * 2 ** 24) * 2 ** -24;
-  const exponent = Math.floor(Math.log2(absolute));
-  const unit = 2 ** (exponent - 10);
-  return sign * Math.round(absolute / unit) * unit;
+const HALF_BITS_BUFFER = new ArrayBuffer(4);
+const HALF_BITS_FLOAT = new Float32Array(HALF_BITS_BUFFER);
+const HALF_BITS_UINT = new Uint32Array(HALF_BITS_BUFFER);
+
+function roundShiftRightToEven(value: number, shift: number): number {
+  const truncated = value >>> shift;
+  const remainder = value & ((1 << shift) - 1);
+  const halfway = 1 << (shift - 1);
+  return truncated + Number(remainder > halfway || (remainder === halfway && (truncated & 1) === 1));
+}
+
+function float32ToHalfBits(value: number): number {
+  HALF_BITS_FLOAT[0] = Math.fround(value);
+  const bits = HALF_BITS_UINT[0]!;
+  const sign = (bits >>> 16) & 0x8000;
+  const exponent = (bits >>> 23) & 0xff;
+  const mantissa = bits & 0x7f_ffff;
+  if (exponent === 0xff) return sign | (mantissa === 0 ? 0x7c00 : 0x7e00);
+  const unbiasedExponent = exponent - 127;
+  if (unbiasedExponent > 15) return sign | 0x7c00;
+  if (unbiasedExponent < -25) return sign;
+  if (unbiasedExponent < -14) {
+    return sign | roundShiftRightToEven(mantissa | 0x80_0000, -unbiasedExponent - 1);
+  }
+  let halfExponent = unbiasedExponent + 15;
+  const roundedMantissa = roundShiftRightToEven(mantissa, 13);
+  if (roundedMantissa === 0x400) halfExponent += 1;
+  if (halfExponent >= 0x1f) return sign | 0x7c00;
+  return sign | (halfExponent << 10) | (roundedMantissa & 0x3ff);
+}
+
+function halfBitsToFloat32(bits: number): number {
+  const sign = (bits & 0x8000) === 0 ? 1 : -1;
+  const exponent = (bits >>> 10) & 0x1f;
+  const mantissa = bits & 0x3ff;
+  if (exponent === 0) return mantissa === 0 ? (sign < 0 ? -0 : 0) : sign * mantissa * 2 ** -24;
+  if (exponent === 0x1f) return mantissa === 0 ? sign * Infinity : Number.NaN;
+  return sign * (1 + mantissa / 1024) * 2 ** (exponent - 15);
+}
+
+/** Exact float32 → binary16 RNE → float32 storage round-trip for RGBA16F candidates. */
+export function quantizeDocumentGeometryHalf(value: number): number {
+  return halfBitsToFloat32(float32ToHalfBits(value));
 }
 
 function sample(snapshot: RawTextureSnapshot, x: number, y: number, channel: number): number {
@@ -117,7 +155,7 @@ function sample(snapshot: RawTextureSnapshot, x: number, y: number, channel: num
 }
 
 function writeSample(target: Float32Array | Uint8Array, index: number, value: number, float: boolean): void {
-  target[index] = float ? quantizeHalf(value) : Math.max(0, Math.min(255, Math.round(value)));
+  target[index] = float ? quantizeDocumentGeometryHalf(value) : Math.max(0, Math.min(255, Math.round(value)));
 }
 
 function scaleSnapshot(snapshot: RawTextureSnapshot, width: number, height: number, sampling: 'bilinear' | 'nearest'): RawTextureSnapshot {
@@ -205,12 +243,23 @@ function transformSnapshot(snapshot: RawTextureSnapshot, operation: DocumentGeom
   return permutedSnapshot(snapshot, operation.kind);
 }
 
-function transformedEntry(entry: ResourceSnapshotEntry, operation: DocumentGeometryOperation, after: AgentDocumentGeometryResourcePlanEntry): ResourceSnapshotEntry {
-  return Object.freeze({
-    layerId: entry.layerId,
-    source: entry.source ? transformSnapshot(entry.source, operation, after.width, after.height) : null,
-    mask: entry.mask ? transformSnapshot(entry.mask, operation, after.width, after.height) : null,
-  });
+function transformedEntry(
+  entry: ResourceSnapshotEntry,
+  operation: DocumentGeometryOperation,
+  after: AgentDocumentGeometryResourcePlanEntry,
+  transform: (snapshot: RawTextureSnapshot, operation: DocumentGeometryOperation, width: number, height: number) => RawTextureSnapshot,
+): ResourceSnapshotEntry {
+  let source: RawTextureSnapshot | null = null;
+  let mask: RawTextureSnapshot | null = null;
+  try {
+    source = entry.source ? transform(entry.source, operation, after.width, after.height) : null;
+    mask = entry.mask ? transform(entry.mask, operation, after.width, after.height) : null;
+    return Object.freeze({ layerId: entry.layerId, source, mask });
+  } catch (error) {
+    source?.data.fill(0);
+    mask?.data.fill(0);
+    throw error;
+  }
 }
 
 /**
@@ -221,6 +270,8 @@ export function transformDocumentGeometryResourceBundle(
   work: DocumentGeometryResourceWork,
   beforeInput: AgentDocumentGeometryResourceBundle,
   maxBytes: number,
+  /** @internal Bounded fault-injection seam; production callers use the default transformer. */
+  transform: (snapshot: RawTextureSnapshot, operation: DocumentGeometryOperation, width: number, height: number) => RawTextureSnapshot = transformSnapshot,
 ): AgentDocumentGeometryResourceBundle {
   const limit = validateRawSnapshotByteLimit(maxBytes);
   const before = normalizeAgentDocumentGeometryResourceBundle(work.beforePlan, beforeInput, limit);
@@ -239,7 +290,7 @@ export function transformDocumentGeometryResourceBundle(
   const entries: ResourceSnapshotEntry[] = [];
   try {
     for (let index = 0; index < before.entries.length; index += 1) {
-      entries.push(transformedEntry(before.entries[index]!, work.operation, work.afterPlan[index]!));
+      entries.push(transformedEntry(before.entries[index]!, work.operation, work.afterPlan[index]!, transform));
     }
     return normalizeAgentDocumentGeometryResourceBundle(work.afterPlan, { entries, byteLength: expectedAfterBytes }, limit);
   } catch (error) {
@@ -256,7 +307,50 @@ function gpuBytes(snapshot: RawTextureSnapshot): number {
   return bytes;
 }
 
-/** Calculates exact retained CPU snapshots and the concurrent candidate/staging peak. */
+function checkedBytes(value: number, label: string): number {
+  if (!Number.isSafeInteger(value) || value < 0) throw new Error(label + ' is unsafe.');
+  return value;
+}
+
+function estimatedPlanBytes(plan: readonly AgentDocumentGeometryResourcePlanEntry[], precision: DocumentGeometryResourcePrecision, gpu: boolean, maxBytes: number): number {
+  const colorBytes = gpu ? (precision === 'float16' ? 8 : 4) : (precision === 'float16' ? 16 : 4);
+  let total = 0;
+  for (const entry of plan) {
+    const pixels = checkedBytes(entry.width * entry.height, 'Document geometry resource pixels');
+    const components = Number(entry.source) * colorBytes + Number(entry.mask) * 4;
+    total = checkedBytes(total + checkedBytes(pixels * components, 'Document geometry resource component bytes'), 'Document geometry resource bundle bytes');
+  }
+  if (total > maxBytes) throw new Error('Document geometry resource bundle exceeds its byte limit.');
+  return total;
+}
+
+/**
+ * Computes admission costs from plans only, before capture or candidate-array
+ * allocation. `totalPeakBytes` includes already-live predecessor textures;
+ * callers use it for full working-set admission, not as an incremental delta.
+ */
+export function estimateDocumentGeometryResourceByteAccounting(
+  work: DocumentGeometryResourceWork,
+  precision: DocumentGeometryResourcePrecision,
+  maxBytes: number,
+): DocumentGeometryResourceByteAccounting {
+  const limit = validateRawSnapshotByteLimit(maxBytes);
+  const beforeBytes = estimatedPlanBytes(work.beforePlan, precision, false, limit);
+  const afterBytes = estimatedPlanBytes(work.afterPlan, precision, false, limit);
+  const predecessorGpuBytes = estimatedPlanBytes(work.beforePlan, precision, true, Number.MAX_SAFE_INTEGER);
+  const stagedGpuBytes = estimatedPlanBytes(work.afterPlan, precision, true, Number.MAX_SAFE_INTEGER);
+  const retainedCpuBytes = checkedBytes(beforeBytes + afterBytes, 'Document geometry retained CPU bytes');
+  const candidatePeakBytes = checkedBytes(afterBytes + stagedGpuBytes, 'Document geometry candidate peak bytes');
+  return Object.freeze({
+    retainedCpuBytes,
+    candidatePeakBytes,
+    predecessorGpuBytes,
+    stagedGpuBytes,
+    totalPeakBytes: checkedBytes(retainedCpuBytes + predecessorGpuBytes + stagedGpuBytes, 'Document geometry total peak bytes'),
+  });
+}
+
+/** Postcondition accounting from exact captured bundles; compare it with metadata admission. */
 export function documentGeometryResourceByteAccounting(
   work: DocumentGeometryResourceWork,
   beforeInput: AgentDocumentGeometryResourceBundle,
@@ -268,6 +362,8 @@ export function documentGeometryResourceByteAccounting(
   const beforeBytes = agentDocumentGeometryResourceBundleByteLength(work.beforePlan, before, maxBytes);
   const afterBytes = agentDocumentGeometryResourceBundleByteLength(work.afterPlan, after, maxBytes);
   const stagedGpuBytes = after.entries.reduce((total, entry) => total + (entry.source ? gpuBytes(entry.source) : 0) + (entry.mask ? gpuBytes(entry.mask) : 0), 0);
-  const candidatePeakBytes = afterBytes + stagedGpuBytes;
-  return Object.freeze({ retainedCpuBytes: beforeBytes + afterBytes, candidatePeakBytes, totalPeakBytes: beforeBytes + candidatePeakBytes });
+  const predecessorGpuBytes = before.entries.reduce((total, entry) => total + (entry.source ? gpuBytes(entry.source) : 0) + (entry.mask ? gpuBytes(entry.mask) : 0), 0);
+  const candidatePeakBytes = checkedBytes(afterBytes + stagedGpuBytes, 'Document geometry candidate peak bytes');
+  const retainedCpuBytes = checkedBytes(beforeBytes + afterBytes, 'Document geometry retained CPU bytes');
+  return Object.freeze({ retainedCpuBytes, candidatePeakBytes, predecessorGpuBytes, stagedGpuBytes, totalPeakBytes: checkedBytes(retainedCpuBytes + predecessorGpuBytes + stagedGpuBytes, 'Document geometry total peak bytes') });
 }

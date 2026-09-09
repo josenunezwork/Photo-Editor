@@ -6,7 +6,9 @@ import { planDocumentGeometry } from '@/lib/document/documentGeometry';
 import { RAW_TEXTURE_SNAPSHOT_ORIGIN, RAW_TEXTURE_SNAPSHOT_VERSION, type RawTextureSnapshot } from './gl/rawTextureSnapshot';
 import {
   documentGeometryResourceByteAccounting,
+  estimateDocumentGeometryResourceByteAccounting,
   planDocumentGeometryResources,
+  quantizeDocumentGeometryHalf,
   transformDocumentGeometryResourceBundle,
 } from './documentGeometryResources';
 
@@ -45,7 +47,7 @@ describe('manual document geometry resources', () => {
     const before = { entries: [{ layerId: 'raster', source: null, mask }], byteLength: mask.data.byteLength };
     const after = transformDocumentGeometryResourceBundle(work, before, 4096);
     expect(Array.from(after.entries[0]!.mask!.data)).toEqual([3, 0, 0, 1, 4, 0, 0, 1]);
-    expect(documentGeometryResourceByteAccounting(work, before, after, 4096)).toEqual({ retainedCpuBytes: 24, candidatePeakBytes: 16, totalPeakBytes: 32 });
+    expect(documentGeometryResourceByteAccounting(work, before, after, 4096)).toEqual({ retainedCpuBytes: 24, candidatePeakBytes: 16, predecessorGpuBytes: 16, stagedGpuBytes: 8, totalPeakBytes: 48 });
   });
 
   it('quantizes bilinear float candidates to the RGBA16F upload/readback precision', () => {
@@ -54,6 +56,46 @@ describe('manual document geometry resources', () => {
     const after = transformDocumentGeometryResourceBundle(work, before, 4096);
     expect(after.entries[0]!.source!.data[16]).toBe(.4375);
     expect(after.entries[0]!.source!.data[3]).toBe(1);
+  });
+
+  it('rounds float32 values to binary16 with IEEE nearest-even boundaries', () => {
+    expect(quantizeDocumentGeometryHalf(1 + 2 ** -11)).toBe(1);
+    expect(quantizeDocumentGeometryHalf(1 + 3 * 2 ** -11)).toBe(1 + 2 ** -9);
+    expect(quantizeDocumentGeometryHalf(-(1 + 2 ** -11))).toBe(-1);
+    expect(Object.is(quantizeDocumentGeometryHalf(-(2 ** -25)), -0)).toBe(true);
+    expect(quantizeDocumentGeometryHalf(.75 * 2 ** -24)).toBe(2 ** -24);
+    expect(quantizeDocumentGeometryHalf(65504)).toBe(65504);
+    expect(quantizeDocumentGeometryHalf(65519)).toBe(65504);
+    expect(quantizeDocumentGeometryHalf(65520)).toBe(Infinity);
+  });
+
+  it('estimates before allocation and distinguishes full working set from incremental candidate cost', () => {
+    const work = planDocumentGeometryResources(geometry({ kind: 'flip-horizontal' }));
+    expect(estimateDocumentGeometryResourceByteAccounting(work, 'float16', 4096)).toEqual({
+      retainedCpuBytes: 128, candidatePeakBytes: 96, predecessorGpuBytes: 32, stagedGpuBytes: 32, totalPeakBytes: 192,
+    });
+    expect(() => estimateDocumentGeometryResourceByteAccounting(work, 'float16', 32)).toThrow('exceeds its byte limit');
+  });
+
+  it('zeroes an entry source when its later mask transform faults', () => {
+    const work = {
+      beforePlan: [{ layerId: 'raster', source: true, mask: true, width: 2, height: 2 }],
+      afterPlan: [{ layerId: 'raster', source: true, mask: true, width: 2, height: 2 }],
+      operation: { kind: 'flip-horizontal' as const },
+    };
+    const source = snapshot(2, 2, Array(16).fill(1));
+    const mask = snapshot(2, 2, Array(16).fill(2), 'rgba8', 'resource-mask');
+    const before = { entries: [{ layerId: 'raster', source, mask }], byteLength: source.data.byteLength + mask.data.byteLength };
+    let allocated: RawTextureSnapshot | null = null;
+    expect(() => transformDocumentGeometryResourceBundle(work, before, 4096, (input) => {
+      if (input.role === 'resource-mask') throw new Error('injected mask failure');
+      if (input.storage !== 'rgba16f-float32') throw new Error('Unexpected source storage.');
+      const created: RawTextureSnapshot = { ...input, data: new Float32Array(input.data) };
+      allocated = created;
+      return created;
+    })).toThrow('injected mask failure');
+    expect(allocated).not.toBeNull();
+    expect(Array.from(allocated!.data)).toEqual(Array(16).fill(0));
   });
 
   it('rejects unsupported mixed source and mask shapes before capture mapping', () => {
