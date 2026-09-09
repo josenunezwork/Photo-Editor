@@ -14,8 +14,9 @@ the audit's broader whole-document geometry, styled-text splice, custom Library
 transaction and worthwhile small selector/clone follow-ups. RF2 starts from
 freshly fetched `origin/main` at `fb400a86`. The original planning checkout started
 on `codex/creative-partner-plan` at `3e291cfe`; RF2 uses a separate integration
-checkout. At final delivery the original checkout is clean on `main` at
-`fb400a86`, as is remote `main`. RF2 has not been pushed.
+checkout. At the initial local handoff, the original checkout and remote `main`
+were at `fb400a86`. The owner subsequently authorized committing and pushing
+the completed RF2 round directly to `origin/main`.
 
 At the RF1 baseline, source supplied concrete reasons for the work: Scale Image clears the
 selection and updates dimensions without transforming editable sidecars;
@@ -111,7 +112,9 @@ binding. The codec is install-cached so manual geometry works offline.
 
 ## Status
 
-Implementation and automated qualification are complete locally. The frozen,
+Implementation and automated qualification are complete. The owner authorized
+direct main publication on 2026-09-09; the publication update changes only
+documentation after the qualified implementation. The frozen,
 clean product revision `c49f30222779ab7f6ef5022fec114534f1568a17` passed:
 
 - Complete serial Vitest: 1,336 files passed and one skipped; 16,824 tests passed
@@ -138,7 +141,9 @@ closeout changes after `831b4833` are documentation only.
 Exact receipts are preserved in the local delivery directory
 `/Users/josenunez/Documents/Photo Editor Refactor Followups 2026-09-09`, alongside
 its integration worktree on `codex/refactor-followups-20260909`. The receipt ledger
-is `reports/delivery-receipts.md`. This is local delivery, with no remote push or
-deployment. Native operating-system IME remains manually unqualified; browser
+is `reports/delivery-receipts.md`; `publication-receipt.json` records the
+post-push remote SHA. The owner requested direct publication to `origin/main`;
+no deployment qualification is claimed. Native operating-system IME remains
+manually unqualified; browser
 composition evidence does not establish Safari/Firefox behavior. The excluded
 RF1 Archive-result Cancel attribution and VoiceOver at 200% checks remain open.
