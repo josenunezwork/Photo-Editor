@@ -7313,7 +7313,11 @@ export function CanvasView() {
       });
       const transientAdmission = admitPredictedDocumentByteGrowth({
         beforeDocument,
-        predictedAfterRetainedBytes: estimateDocumentRetainedBytes(beforeDocument) + accounting.incrementalPeakBytes + plannedSelectionBytes,
+        // Canvas performs a complete post-swap recapture for its publication
+        // witness. The adapter accounts only its largest staged-component
+        // readback, so reserve a complete retained bundle as well.
+        predictedAfterRetainedBytes: estimateDocumentRetainedBytes(beforeDocument) + accounting.incrementalPeakBytes
+          + accounting.retainedCpuBytes + plannedSelectionBytes,
         historyBytes: initial.history.estimatedMemoryBytes,
         additionalCommandHistoryBytes: 0,
       });
