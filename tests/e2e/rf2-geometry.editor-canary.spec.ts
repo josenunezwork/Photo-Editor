@@ -86,13 +86,24 @@ function transformScalar(input: readonly number[], width: number, height: number
   return output;
 }
 
-function cropRgba(input: readonly number[], width: number, x: number, y: number, cropWidth: number, cropHeight: number): number[] {
+function cropScalar(input: readonly number[], width: number, x: number, y: number, cropWidth: number, cropHeight: number): number[] {
   const output: number[] = [];
   for (let row = 0; row < cropHeight; row += 1) {
-    const start = ((y + row) * width + x) * 4;
-    output.push(...input.slice(start, start + cropWidth * 4));
+    const start = (y + row) * width + x;
+    output.push(...input.slice(start, start + cropWidth));
   }
   return output;
+}
+
+async function documentCornerOnScreen(page: Page, x: number, y: number): Promise<{ x: number; y: number }> {
+  const workspace = page.locator('#canvas-workspace');
+  const box = await workspace.boundingBox();
+  const status = await getStatus(page);
+  if (!box) throw new Error('Canvas workspace bounds are unavailable.');
+  return {
+    x: box.x + status.viewport.panX + x * status.viewport.zoom,
+    y: box.y + status.viewport.panY + y * status.viewport.zoom,
+  };
 }
 
 async function installAsymmetricDocument(page: Page, testInfo: TestInfo): Promise<Uint8Array> {
@@ -275,13 +286,56 @@ test('RF2 image scale and crop to selection update selected dimensions with reve
   await settleRender(page);
   const cropped = await readRasterState(page);
   expect(cropped.document).toMatchObject({ width: 5, height: 3 });
-  expect(cropped.pixels.width).toBe(5);
-  expect(cropped.pixels.height).toBe(3);
-  expect(cropped.selection).toBeNull();
-  expect(cropped.pixels.data).toEqual(cropRgba(beforeCrop.pixels.data, beforeCrop.pixels.width, 1, 1, 5, 3));
-  expect(cropped.mask?.data).toEqual(cropRgba(beforeCrop.mask?.data ?? [], beforeCrop.mask?.width ?? 0, 1, 1, 5, 3));
+  // Crop changes the document viewport and layer geometry. Raster-family
+  // sources remain non-destructively backed by their original resource
+  // dimensions; the translated texture is clipped by the new document.
+  expect(cropped.pixels).toEqual(beforeCrop.pixels);
+  expect(cropped.mask).toEqual(beforeCrop.mask);
+  expect(cropped.layer.sourceSize).toEqual(beforeCrop.layer.sourceSize);
+  expect(cropped.layer.size).toEqual(beforeCrop.layer.size);
+  expect(cropped.layer.offset).toEqual({ x: beforeCrop.layer.offset.x - 1, y: beforeCrop.layer.offset.y - 1 });
+  expect(cropped.selection).toMatchObject({ width: 5, height: 3 });
+  expect(cropped.selection?.data).toEqual(cropScalar(beforeCrop.selection?.data ?? [], beforeCrop.selection?.width ?? 0, 1, 1, 5, 3));
   await page.keyboard.press('Control+z');
   await expect.poll(async () => (await readRasterState(page)).document).toEqual(beforeCrop.document);
+  expect(await readRasterState(page)).toEqual(beforeCrop);
+  errors.assertClean();
+});
+
+test('RF2 native Crop tool drag and Enter commit translate the document without baking raster resources', async ({ page }, testInfo) => {
+  const errors = collectBrowserErrors(page);
+  await openFreshEditor(page);
+  const source = await installAsymmetricDocument(page, testInfo);
+  const before = await readRasterState(page);
+  const beforeArtifact = await canvasArtifact(page, testInfo, 'native-crop-before');
+
+  const cropTool = page.getByRole('button', { name: 'Crop tool, shortcut C' });
+  await expect(cropTool).toBeVisible();
+  await cropTool.click();
+  await expect(page.getByLabel('Crop aspect ratio')).toBeVisible();
+  await settleRender(page);
+
+  const start = await documentCornerOnScreen(page, 1, 1);
+  const end = await documentCornerOnScreen(page, 6, 4);
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  await page.mouse.move(end.x, end.y, { steps: 5 });
+  await page.mouse.up();
+  await expect(page.getByRole('button', { name: 'Apply crop' })).toBeVisible();
+  await page.keyboard.press('Enter');
+  await expect.poll(async () => (await readRasterState(page)).document.revision).toBe(before.document.revision + 1);
+  const cropped = await readRasterState(page);
+  expect(cropped.document).toMatchObject({ width: 5, height: 3 });
+  expect(cropped.pixels).toEqual(before.pixels);
+  expect(cropped.layer.sourceSize).toEqual(before.layer.sourceSize);
+  expect(cropped.layer.size).toEqual(before.layer.size);
+  expect(cropped.layer.offset).toEqual({ x: before.layer.offset.x - 1, y: before.layer.offset.y - 1 });
+  expect((await canvasArtifact(page, testInfo, 'native-crop-after')).hash).not.toBe(beforeArtifact.hash);
+  expect(source).toEqual(Uint8Array.from(cropped.pixels.data));
+
+  await page.keyboard.press('Control+z');
+  await expect.poll(async () => (await readRasterState(page)).document).toEqual(before.document);
+  expect(await readRasterState(page)).toEqual(before);
   errors.assertClean();
 });
 
