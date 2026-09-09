@@ -87,6 +87,21 @@ function copyParagraphStyle(style: TextParagraphStyle): TextParagraphStyle {
   return { ...style };
 }
 
+function runStylesEqual(a: TextRunStyle, b: TextRunStyle): boolean {
+  return a.fontFamily === b.fontFamily
+    && a.fontSize === b.fontSize
+    && a.color === b.color
+    && a.bold === b.bold
+    && a.italic === b.italic
+    && a.fontWeight === b.fontWeight
+    && a.fontStretch === b.fontStretch
+    && a.letterSpacing === b.letterSpacing
+    && a.baselineShift === b.baselineShift
+    && a.underline === b.underline
+    && a.strikethrough === b.strikethrough
+    && a.caps === b.caps;
+}
+
 function paragraphAt(content: string, offset: number): number {
   let paragraph = 0;
 
@@ -185,7 +200,19 @@ function rebasedRuns(content: string, runs: readonly TextRun[], splice: TextSpli
     });
   }
 
-  return candidates.sort((a, b) => a.start - b.start || a.end - b.end);
+  candidates.sort((a, b) => a.start - b.start || a.end - b.end);
+
+  const canonical: TextRun[] = [];
+  for (const candidate of candidates) {
+    const previous = canonical[canonical.length - 1];
+    if (previous && previous.end === candidate.start && runStylesEqual(previous.style, candidate.style)) {
+      canonical[canonical.length - 1] = { start: previous.start, end: candidate.end, style: previous.style };
+    } else {
+      canonical.push(candidate);
+    }
+  }
+
+  return canonical;
 }
 
 function rebasedParagraphs(content: string, paragraphs: readonly TextParagraph[], splice: TextSplice): TextParagraph[] {

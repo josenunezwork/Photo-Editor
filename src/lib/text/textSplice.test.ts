@@ -196,7 +196,7 @@ describe('applyTextSplice', () => {
     });
   });
 
-  it('rejects caps rather than truncating surviving sidecars', () => {
+  it('keeps a legal at-cap insertion whose temporary fragments canonically merge', () => {
     const runContent = 'x'.repeat(MAX_TEXT_RUNS_PER_LAYER + 1);
     const runs = Array.from({ length: MAX_TEXT_RUNS_PER_LAYER - 1 }, (_value, index) => ({
       start: index,
@@ -204,12 +204,29 @@ describe('applyTextSplice', () => {
       style: { fontSize: index + 10 },
     }));
     runs.push({ start: MAX_TEXT_RUNS_PER_LAYER - 1, end: MAX_TEXT_RUNS_PER_LAYER + 1, style: { fontSize: 999 } });
-    expect(applyTextSplice(textFixture({ content: runContent, runs }), {
+    const atCap = applyTextSplice(textFixture({ content: runContent, runs }), {
       start: MAX_TEXT_RUNS_PER_LAYER,
       end: MAX_TEXT_RUNS_PER_LAYER,
       insert: 'X',
-    })).toEqual({ ok: false, reason: 'run-cap-exceeded' });
+    });
+    expect(atCap.ok).toBe(true);
+    if (atCap.ok) {
+      expect(atCap.text.runs).toHaveLength(MAX_TEXT_RUNS_PER_LAYER);
+      expect(atCap.text.runs?.[MAX_TEXT_RUNS_PER_LAYER - 2]).toEqual({
+        start: MAX_TEXT_RUNS_PER_LAYER - 2,
+        end: MAX_TEXT_RUNS_PER_LAYER - 1,
+        style: { fontSize: MAX_TEXT_RUNS_PER_LAYER + 8 },
+      });
+      expect(atCap.text.runs?.[MAX_TEXT_RUNS_PER_LAYER - 1]).toEqual({
+        start: MAX_TEXT_RUNS_PER_LAYER - 1,
+        end: MAX_TEXT_RUNS_PER_LAYER + 2,
+        style: { fontSize: 999 },
+      });
+    }
 
+  });
+
+  it('rejects paragraph caps rather than truncating surviving sidecars', () => {
     const paragraphContent = Array.from({ length: MAX_TEXT_PARAGRAPHS_PER_LAYER }, () => 'x').join('\n');
     const paragraphs = Array.from({ length: MAX_TEXT_PARAGRAPHS_PER_LAYER }, (_value, index) => ({ index, style: { spaceBefore: 1 } }));
     expect(applyTextSplice(textFixture({ content: paragraphContent, paragraphs }), { start: 1, end: 1, insert: '\n' }))
