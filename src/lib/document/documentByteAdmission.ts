@@ -79,6 +79,15 @@ export interface DocumentByteGrowthInput {
   historyBytes: number;
 }
 
+export interface PredictedDocumentByteGrowthInput {
+  beforeDocument: Document | null;
+  /** Canonical planner estimate, computed before destination resource allocation. */
+  predictedAfterRetainedBytes: number;
+  historyBytes: number;
+  /** New command-owned snapshots, excluding buffers already billed in the document. */
+  additionalCommandHistoryBytes: number;
+}
+
 /**
  * Exhaustive refusal copy — one complete sentence per code, rendered with the
  * same `formatBytes` the tab-capture gate uses. A new code fails compilation
@@ -111,13 +120,23 @@ function refuse(code: DocumentByteAdmissionRefusalCode, predictedBytes: number):
  */
 export function admitDocumentByteGrowth(input: DocumentByteGrowthInput): DocumentByteAdmissionVerdict {
   const { beforeDocument, afterDocument, historyBytes } = input;
+  return admitPredictedDocumentByteGrowth({
+    beforeDocument,
+    predictedAfterRetainedBytes: estimateDocumentRetainedBytes(afterDocument),
+    historyBytes,
+    additionalCommandHistoryBytes: 0,
+  });
+}
 
-  if (!Number.isSafeInteger(historyBytes) || historyBytes < 0) {
+/** Uses the same growth policy before a geometry plan allocates its selection or snapshots. */
+export function admitPredictedDocumentByteGrowth(input: PredictedDocumentByteGrowthInput): DocumentByteAdmissionVerdict {
+  const { beforeDocument, predictedAfterRetainedBytes: afterRetained, historyBytes, additionalCommandHistoryBytes } = input;
+
+  if ([historyBytes, additionalCommandHistoryBytes, afterRetained].some((bytes) => !Number.isSafeInteger(bytes) || bytes < 0)) {
     return refuse('document-bytes-not-estimable', 0);
   }
 
   const beforeRetained = beforeDocument ? estimateDocumentRetainedBytes(beforeDocument) : 0;
-  const afterRetained = estimateDocumentRetainedBytes(afterDocument);
 
   // The estimator clamps overflow to MAX_SAFE_INTEGER; treat the clamp itself
   // as not estimable rather than comparing fictions.
@@ -126,7 +145,7 @@ export function admitDocumentByteGrowth(input: DocumentByteGrowthInput): Documen
   }
 
   const beforeBytes = historyBytes + beforeRetained;
-  const afterBytes = historyBytes + afterRetained;
+  const afterBytes = historyBytes + afterRetained + additionalCommandHistoryBytes;
 
   if (!Number.isSafeInteger(beforeBytes) || !Number.isSafeInteger(afterBytes)) {
     return refuse('document-bytes-not-estimable', 0);

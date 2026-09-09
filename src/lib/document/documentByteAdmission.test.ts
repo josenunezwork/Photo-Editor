@@ -6,6 +6,7 @@ import { createRasterLayer } from '@/model/Layer';
 import {
   DOCUMENT_BYTE_ADMISSION_CEILING_BYTES,
   admitDocumentByteGrowth,
+  admitPredictedDocumentByteGrowth,
   type DocumentByteAdmissionRefusalCode,
   type DocumentByteAdmissionVerdict,
 } from './documentByteAdmission';
@@ -35,6 +36,41 @@ const OVER_BUT_SMALLER = singleLayerDocument(12288, 16384);
 const SMALL = singleLayerDocument(100, 100);
 
 describe('admitDocumentByteGrowth', () => {
+  it('admits geometry from predicted bytes and includes newly retained history at the ceiling', () => {
+    const input = {
+      beforeDocument: SMALL,
+      predictedAfterRetainedBytes: DOCUMENT_BYTE_ADMISSION_CEILING_BYTES - 16,
+      historyBytes: 8,
+      additionalCommandHistoryBytes: 8,
+    };
+    expect(admitPredictedDocumentByteGrowth(input)).toEqual({ admitted: true });
+    const refusal = refusalOf(admitPredictedDocumentByteGrowth({ ...input, additionalCommandHistoryBytes: 9 }));
+    expect(refusal.code).toBe('document-bytes-over-ceiling');
+    expect(refusal.predictedBytes).toBe(DOCUMENT_BYTE_ADMISSION_CEILING_BYTES + 1);
+  });
+
+  it('compares total retained growth for an already oversized document', () => {
+    const input = {
+      beforeDocument: OVER_CEILING,
+      predictedAfterRetainedBytes: estimateDocumentRetainedBytes(OVER_CEILING) - 8,
+      historyBytes: 0,
+      additionalCommandHistoryBytes: 8,
+    };
+    expect(admitPredictedDocumentByteGrowth(input)).toEqual({ admitted: true });
+    expect(refusalOf(admitPredictedDocumentByteGrowth({ ...input, additionalCommandHistoryBytes: 9 })).code)
+      .toBe('document-bytes-over-ceiling');
+  });
+
+  it('refuses invalid predictions and command retention before resource allocation', () => {
+    const input = { beforeDocument: SMALL, predictedAfterRetainedBytes: 8, historyBytes: 0, additionalCommandHistoryBytes: 0 };
+    for (const invalid of [-1, 0.5, NaN, Infinity, Number.MAX_SAFE_INTEGER]) {
+      expect(refusalOf(admitPredictedDocumentByteGrowth({ ...input, predictedAfterRetainedBytes: invalid })).code)
+        .toBe('document-bytes-not-estimable');
+      expect(refusalOf(admitPredictedDocumentByteGrowth({ ...input, additionalCommandHistoryBytes: invalid })).code)
+        .toBe('document-bytes-not-estimable');
+    }
+  });
+
   it('derives its ceiling from the session constant by identity, not a new number', () => {
     expect(DOCUMENT_BYTE_ADMISSION_CEILING_BYTES).toBe(MAX_DOCUMENT_TABS_SESSION_BYTES);
     expect(DOCUMENT_BYTE_ADMISSION_CEILING_BYTES).toBe(1024 * 1024 * 1024);
