@@ -41,9 +41,10 @@ export const AGENT_RUN_ON_DEMAND_CHUNK_NAMES = Object.freeze([
   // behind the existing Agent Run first-use boundary.
   'agent-run-contracts',
   'interactiveRunCheckpoint',
-  // The goal-preflight / planner-lexicon graph. Its only STATIC importers are
-  // `agent-run` and `agentRunReplay` above — both already on-demand — and its
-  // one other consumer is the Command Palette's debounced `await import()`,
+  // The goal-preflight / planner-lexicon graph's only STATIC importers are the
+  // `agent-run` graph and `agentRunReplay.ts`, which now both emit in the
+  // existing Agent Run root. Its one other consumer is the Command Palette's
+  // debounced `await import()`,
   // fired only after the outcome heuristic has already matched. It sat in
   // `assets/` (install-precached) purely because this fail-closed exact-name
   // registry never listed it, contradicting the intent its own consumer
