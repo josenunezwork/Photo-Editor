@@ -1961,7 +1961,7 @@ test('Agent whole-document geometry restores exact real GPU bytes after an injec
   await installGeometryRestoreFault(page, 'first-call');
 
   await approvePendingAgentProposal(page, workspace);
-  await expect(page.getByRole('alertdialog', { name: 'Automation Recovery Required' })).toBeVisible();
+  await expect(workspace.locator('[data-agent-run-activity="failed"]')).toBeVisible();
 
   expect(await geometryResourceState(page)).toEqual(before);
   expect(await geometryIsolationState(page)).toEqual({ active: false, quarantine: null });
@@ -1975,7 +1975,7 @@ test('Agent whole-document geometry quarantines real GPU recovery when apply and
   await installGeometryRestoreFault(page, 'every-call');
 
   await approvePendingAgentProposal(page, workspace);
-  await expect(workspace.locator('[data-agent-run-activity="failed"]')).toBeVisible();
+  await expect(page.getByRole('alertdialog', { name: 'Automation Recovery Required' })).toBeVisible();
 
   expect(await geometryResourceState(page)).toEqual(before);
   expect(await geometryIsolationState(page)).toEqual({
