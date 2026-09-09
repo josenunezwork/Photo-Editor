@@ -85,12 +85,7 @@ import {
   getHandleFromDataTransferItem,
 } from '@/lib/platform/fsAccess';
 import { MAX_LIBRARY_THUMBNAIL_BYTES, recentAssetId } from '@/lib/library/libraryDb';
-// `saveProjectDocumentSnapshotDetailed` is statically imported (it already lives in
-// the entry chunk via `libraryStore`, so this costs no bytes) to avoid the mixed
-// static/dynamic-import warning; the heavy archive/ingest codecs stay dynamic below.
-import {
-  saveProjectDocumentSnapshotDetailed,
-} from '@/lib/library/projectDocuments';
+import { loadProjectDocuments } from '@/lib/library/projectDocumentAccess';
 import type { RecentFileKind } from '@/lib/recent/recent';
 import {
   isCurrentRecentCapture,
@@ -8155,11 +8150,17 @@ export function CanvasView() {
   // to the imported project's detail view.
   const importProjectArchiveFile = useCallback(async (file: File): Promise<void> => {
     try {
-      const [{ parseProjectArchive, importProjectArchive }, { ingestFilesToProject }, { syncArchiveToSnapshot }] =
+      const [
+        { parseProjectArchive, importProjectArchive },
+        { ingestFilesToProject },
+        { syncArchiveToSnapshot },
+        { saveProjectDocumentSnapshotDetailed },
+      ] =
         await Promise.all([
           import('@/lib/project/projectArchive'),
           import('@/lib/library/bulkIngest'),
           import('@/lib/library/syncArchive'),
+          loadProjectDocuments(),
         ]);
 
       const bytes = new Uint8Array(await file.arrayBuffer());

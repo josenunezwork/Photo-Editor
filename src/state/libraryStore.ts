@@ -43,7 +43,7 @@ import {
   type CapacitySafeVersionResultV1,
   type ProjectMutationResult,
 } from '@/lib/library/libraryDb';
-import { reconcileProjectDocumentTileIntegrity } from '@/lib/library/projectDocuments';
+import { loadProjectDocuments } from '@/lib/library/projectDocumentAccess';
 import type {
   LibraryDocumentRef,
   LibraryProject,
@@ -534,14 +534,14 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       }));
       // Tile DB unavailability must not turn successful metadata hydration into
       // a false Library error. Maintenance is deliberately nonblocking.
-      if (typeof reconcileProjectDocumentTileIntegrity === 'function') {
-        void reconcileProjectDocumentTileIntegrity().catch((error: unknown) => {
-          recordDiagnostic({
-            kind: 'notification',
-            message: 'Project snapshot integrity maintenance was deferred: ' + describeError(error),
-          });
+      void loadProjectDocuments().then(({ reconcileProjectDocumentTileIntegrity }) => (
+        reconcileProjectDocumentTileIntegrity()
+      )).catch((error: unknown) => {
+        recordDiagnostic({
+          kind: 'notification',
+          message: 'Project snapshot integrity maintenance was deferred: ' + describeError(error),
         });
-      }
+      });
     } catch {
       // IndexedDB can be unavailable (private browsing, a corrupt browser
       // profile, quota recovery). Keep the hub usable and let the caller offer a

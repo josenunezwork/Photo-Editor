@@ -30,13 +30,8 @@ import {
   imageDataToMask,
   uint8ArrayToArrayBuffer,
 } from '@/lib/export/encode';
-import {
-  assessProjectSnapshotCapacity,
-  loadProjectDocumentSnapshotHeader,
-  loadProjectDocumentSnapshotResource,
-  saveProjectDocumentSnapshotDetailed,
-  type AuthoritativeSavedProjectDocumentSnapshot,
-} from '@/lib/library/projectDocuments';
+import { loadProjectDocuments } from '@/lib/library/projectDocumentAccess';
+import type { AuthoritativeSavedProjectDocumentSnapshot } from '@/lib/library/projectDocuments';
 import type { SnapshotFidelity } from '@/lib/library/types';
 import {
   canAddDocumentTab as hasDocumentTabCapacity,
@@ -2746,6 +2741,15 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       throw new Error('The active document changed before the Library snapshot could be captured. Review the document and try again.');
     }
 
+    const {
+      assessProjectSnapshotCapacity,
+      saveProjectDocumentSnapshotDetailed,
+    } = await loadProjectDocuments();
+
+    if (!librarySnapshotIdentityMatches(useEditorStore.getState().document, capturedDocument, request)) {
+      throw new Error('The document changed while Library snapshot storage was being prepared. Save it again to capture the latest revision.');
+    }
+
     // The capacity gate deliberately comes before *any* readback. In particular,
     // an editable request must never silently become a flattened one just because
     // the exact capture would exceed this device's snapshot limits.
@@ -2829,6 +2833,16 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     }
 
     let header;
+    let projectDocuments: Awaited<ReturnType<typeof loadProjectDocuments>>;
+    try {
+      projectDocuments = await loadProjectDocuments();
+    } catch (error) {
+      return { opened: false, reason: errorMessage(error, 'Library snapshot storage could not be loaded.') };
+    }
+    const {
+      loadProjectDocumentSnapshotHeader,
+      loadProjectDocumentSnapshotResource,
+    } = projectDocuments;
     try {
       // Header-first means corrupt editable inventory fails before we allocate a
       // single full-size raster buffer. Flattened legacy heads normalize here.

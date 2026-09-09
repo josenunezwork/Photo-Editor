@@ -162,6 +162,16 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
     expect(BOOT_FORBIDDEN_SOURCE_PREFIXES).toContain('src/lib/library/libraryMaintenance.');
   });
 
+  it('defers project-document parsing while preserving first-use offline availability', () => {
+    expect(manualChunkForPinnedSource('/project/src/lib/library/projectDocuments.ts'))
+      .toBe('library-project-documents');
+    expect(emittedChunkFileName('library-project-documents')).toBe('assets/[name]-[hash].js');
+    const manifest = JSON.parse(buildPrecacheManifest(['assets/library-project-documents-abc123.js'])) as string[];
+    expect(manifest).toContain('./assets/library-project-documents-abc123.js');
+    expect(BOOT_FORBIDDEN_SOURCE_PREFIXES).toContain('src/lib/library/projectDocuments.');
+    expect(manualChunkForPinnedSource('/project/src/lib/library/projectDocumentsExtra.ts')).toBeUndefined();
+  });
+
   it('defers project-sync sidecars while retaining ordinary offline Library availability', () => {
     expect(manualChunkForPinnedSource('/project/src/lib/library/projectSyncSidecars.ts'))
       .toBe('library-project-sync-sidecars');

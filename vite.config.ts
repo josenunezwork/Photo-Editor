@@ -238,6 +238,10 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // save/delete/reconciliation. Its async boundary defers parsing on empty Hub
   // boot; this is not an on-demand network family or a precache byte eviction.
   { chunk: 'library-maintenance', match: 'exact', path: 'src/lib/library/libraryMaintenance.ts' },
+  // Project-document tiles stay install-precached for offline Library work,
+  // while the fixed projectDocumentAccess import defers their parsing until a
+  // save, open, archive import, or post-hydration reconciliation needs them.
+  { chunk: 'library-project-documents', match: 'exact', path: 'src/lib/library/projectDocuments.ts' },
   // Cloud-sync sidecars load through Library's fixed first-use import. Keep
   // their named chunk install-precached for offline availability while the
   // boot guard below prevents parsing it on an ordinary empty Hub open.
