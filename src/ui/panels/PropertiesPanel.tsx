@@ -2153,7 +2153,7 @@ function TextEditorSection({
       return;
     }
 
-    const draft = contentDraft;
+    const draft = contentDraftRef.current;
     if (!draft) return;
     const status = commitTextSplices(layer.id, {
       baseContent: draft.baseContent,
@@ -2163,7 +2163,10 @@ function TextEditorSection({
       finalContent: draft.draft,
       splices: draft.splices,
     });
-    if (status === 'committed' || status === 'unchanged') setContentDraft(null);
+    if (status === 'committed' || status === 'unchanged') {
+      contentDraftRef.current = null;
+      setContentDraft(null);
+    }
     else actions?.showToast(textCommitRefusalMessage(status), 'error');
   };
   const inputSplices = useTextInputSplices({
@@ -2257,6 +2260,7 @@ function TextEditorSection({
       <textarea
         aria-label="Text layer content"
         className="focus-ring h-16 w-full resize-none rounded border border-border bg-input px-2 py-1.5 text-[12px] text-primary"
+        readOnly={locked}
         onBlur={() => {
           if (contentComposingRef.current) contentBlurPendingRef.current = true;
           else commitContentDraft();
