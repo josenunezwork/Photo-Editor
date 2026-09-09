@@ -1491,6 +1491,24 @@ describe('createSyncEngine — download', () => {
 // ---------------------------------------------------------------------------
 
 describe('createSyncEngine — deleteRemoteProject', () => {
+  it('removes an unreadable summary after deleting through matching enabled local authority', async () => {
+    const local = makeProject({ id: 'legacy-bad', sync: enabledSync({ remoteRev: 9 }) });
+    const harness = createHarness({ projects: [local] });
+    const descriptor = unreadableDescriptor({ id: 'legacy-bad', rev: 9 });
+    harness.api.fetchRemote = vi.fn(async () => descriptor);
+    harness.state.remoteProjects = [{
+      status: 'unreadable', id: 'legacy-bad', name: descriptor.project.name,
+      notes: '', colorTag: null, updatedAt: descriptor.project.updatedAtMs,
+      reason: 'unreadable-documents',
+    }];
+
+    await harness.engine.deleteRemoteProject('legacy-bad');
+
+    expect(harness.calls.deleteRemote).toEqual(['legacy-bad']);
+    expect(harness.state.remoteProjects).toEqual([]);
+    expect(harness.state.projects[0]?.sync?.enabled).toBe(false);
+  });
+
   it('deletes an unreadable historical row with its exact v2 fence and retries the same operation', async () => {
     const harness = createHarness();
     const descriptor = unreadableDescriptor({ id: 'legacy-bad', rev: 9 });
@@ -1617,6 +1635,24 @@ describe('createSyncEngine — deleteRemoteProject', () => {
     expect(harness.api.mutations.listCleanup).toHaveBeenCalledTimes(1);
     expect(harness.api.mutations.removeCleanupObjects).toHaveBeenCalledTimes(2);
     expect(harness.state.operations.has('p1')).toBe(false);
+    expect(harness.state.projects).toEqual([]);
+  });
+
+  it('removes an unreadable summary after coordinated local and cloud deletion', async () => {
+    const local = makeProject({ id: 'legacy-bad', sync: enabledSync({ remoteRev: 9 }) });
+    const harness = createHarness({ projects: [local] });
+    const descriptor = unreadableDescriptor({ id: 'legacy-bad', rev: 9 });
+    harness.api.fetchRemote = vi.fn(async () => descriptor);
+    harness.state.remoteProjects = [{
+      status: 'unreadable', id: 'legacy-bad', name: descriptor.project.name,
+      notes: '', colorTag: null, updatedAt: descriptor.project.updatedAtMs,
+      reason: 'unreadable-documents',
+    }];
+
+    await harness.engine.deleteLocalAndCloudProject('legacy-bad');
+
+    expect(harness.calls.deleteRemote).toEqual(['legacy-bad']);
+    expect(harness.state.remoteProjects).toEqual([]);
     expect(harness.state.projects).toEqual([]);
   });
 });

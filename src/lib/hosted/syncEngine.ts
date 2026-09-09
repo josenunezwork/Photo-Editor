@@ -1141,6 +1141,15 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
     return { ...identity, operationId };
   }
 
+  function evictRemoteSummary(
+    projectId: string,
+    owner: ProjectOperationOwner,
+    generation: number,
+  ): void {
+    if (!ownerIsCurrent(owner, generation)) return;
+    store.setRemoteProjects(store.getRemoteProjects().filter((summary) => summary.id !== projectId));
+  }
+
   async function executeRemoteDelete(
     request: DeleteProjectBackupV2,
     owner: ProjectOperationOwner,
@@ -1166,6 +1175,7 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
     }
     if (!ownerIsCurrent(owner, generation)) return;
     await store.clearOperation(request.projectId, request.operationId);
+    evictRemoteSummary(request.projectId, owner, generation);
   }
 
   async function finishPendingDeleteCleanup(
@@ -1176,8 +1186,11 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
     const mutations = api.mutations;
     if (!mutations) throw new Error('Cloud backup deletion requires the v2 server protocol.');
     const operation = await store.readOperation(projectId);
-    if (!operation || operation.kind !== 'delete') return;
     if (!ownerIsCurrent(owner, generation)) return;
+    if (!operation || operation.kind !== 'delete') {
+      evictRemoteSummary(projectId, owner, generation);
+      return;
+    }
     const batches = await mutations.listCleanup();
     if (!ownerIsCurrent(owner, generation)) return;
     const batch = batches.find((candidate) => candidate.operationId === operation.operationId);
@@ -1190,6 +1203,7 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
     }
     if (ownerIsCurrent(owner, generation)) {
       await store.clearOperation(projectId, operation.operationId);
+      evictRemoteSummary(projectId, owner, generation);
     }
   }
 
@@ -1432,9 +1446,6 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
       await finishPendingDeleteCleanup(remoteId, owner, generation);
     }
     if (!ownerIsCurrent(owner, generation)) return;
-
-    store.setRemoteProjects(store.getRemoteProjects().filter((summary) => summary.id !== remoteId));
-
   }
 
   async function deleteLocalAndCloudProject(projectId: string): Promise<void> {
