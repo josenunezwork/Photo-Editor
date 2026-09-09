@@ -259,14 +259,17 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
     expect(manualChunkForPinnedSource('/project/src/lib/automation/agent/agentProviderTurn.ts')).toBe('agent-run');
   });
 
-  it('keeps the first-use geometry adapter with its Agent-family dependencies', () => {
+  it('keeps Agent execution optional while precaching the shared manual geometry codec', () => {
+    expect(manualChunkForPinnedSource('/project/src/ui/canvas/agent/agentDocumentGeometryExecution.ts')).toBe('agent-run');
     for (const path of [
-      'src/ui/canvas/agent/agentDocumentGeometryExecution.ts',
       'src/engine/agentDocumentGeometryResourceCodec.ts',
       'src/engine/agentDocumentGeometryResources.ts',
     ]) {
-      expect(manualChunkForPinnedSource(`/project/${path}`)).toBe('agent-run');
+      expect(manualChunkForPinnedSource(`/project/${path}`)).toBe('document-geometry-resources');
     }
+    expect(emittedChunkFileName('document-geometry-resources')).toBe('assets/[name]-[hash].js');
+    const manifest = JSON.parse(buildPrecacheManifest(['assets/document-geometry-resources-abc123.js'])) as string[];
+    expect(manifest).toContain('./assets/document-geometry-resources-abc123.js');
     expect(manualChunkForPinnedSource('/project/src/ui/canvas/agent/agentDocumentGeometryExecutionExtra.ts'))
       .toBeUndefined();
     expect(manualChunkForPinnedSource('/project/src/engine/agentResourceSnapshot.ts')).toBeUndefined();
