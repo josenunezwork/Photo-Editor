@@ -1,11 +1,17 @@
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { IDBFactory } from 'fake-indexeddb';
 import { describe, expect, it } from 'vitest';
 import {
   CURRENT_SIX_GOLDEN,
   currentSixGoldenReceipt,
+  currentSixReceiptCorpus,
 } from '@/lib/automation/agent/run/persistedAgentRunReceipt.testFixtures';
+import {
+  AgentRunHistoryStore,
+} from '@/lib/automation/agent/run/agentRunHistoryStore';
+import { createAgentRunTelemetry } from '@/lib/automation/agent/run/agentRunTelemetry';
 
 const scriptDirectory = dirname(fileURLToPath(import.meta.url));
 const repositoryRoot = resolve(scriptDirectory, '..');
@@ -38,5 +44,18 @@ describe('Agent Replay colocation canary driver', () => {
     const receipt = JSON.parse(CURRENT_SIX_GOLDEN) as Record<string, unknown>;
     expect(receipt.version).toBe('agent-run-receipt-v1');
     expect(receipt.terminal).toEqual({ stage: 'finished', status: 'agent-completed' });
+  });
+
+  it('accepts the canonical receipt through the shipped history schema', async () => {
+    const store = new AgentRunHistoryStore({ indexedDb: new IDBFactory() });
+    const result = await store.append({
+      id: 'canary-current-six',
+      endedAt: 1,
+      terminalStatus: 'agent-completed',
+      receipt: currentSixReceiptCorpus()[0]!.receipt,
+      goalText: 'Canonical current-six receipt replay',
+      telemetry: createAgentRunTelemetry({ now: () => 0 }).summary(),
+    });
+    expect(result.status).toBe('stored');
   });
 });
