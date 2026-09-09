@@ -145,10 +145,38 @@ async function openAgenticEditor(page: Page): Promise<void> {
   await expect(page.locator('#project-hub')).toBeVisible();
 }
 
-async function openLayeredProDocument(page: Page): Promise<void> {
-  await page.getByRole('button', { name: 'Open the layered sample document' }).click();
-  await expect.poll(async () => (await agenticStatus(page)).structure.layerCount, { timeout: 30_000 }).toBe(7);
-  await expect.poll(async () => (await agenticStatus(page)).structure.maskCount).toBe(1);
+async function openAsymmetricProDocument(page: Page): Promise<void> {
+  const picture = new PNG({ height: 240, width: 384 });
+  for (let y = 0; y < picture.height; y += 1) {
+    for (let x = 0; x < picture.width; x += 1) {
+      const offset = (y * picture.width + x) * 4;
+      picture.data[offset] = (x * 7 + y * 3) % 256;
+      picture.data[offset + 1] = x < picture.width / 3 ? 224 : (x + y * 5) % 160;
+      picture.data[offset + 2] = y < picture.height / 2 ? 32 : 208;
+      picture.data[offset + 3] = 255;
+    }
+  }
+  await page.locator('input[type="file"][accept^=".gimpshoproj"][accept*="image/png"]').setInputFiles({
+    buffer: PNG.sync.write(picture),
+    mimeType: 'image/png',
+    name: 'Geometry lazy asymmetric source.png',
+  });
+  await expect.poll(async () => {
+    const status = await agenticStatus(page);
+    return {
+      height: status.document?.height,
+      history: status.history,
+      layers: status.structure.layerCount,
+      masks: status.structure.maskCount,
+      width: status.document?.width,
+    };
+  }, { timeout: 30_000 }).toEqual({
+    height: 240,
+    history: { redoCount: 0, undoCount: 0 },
+    layers: 1,
+    masks: 0,
+    width: 384,
+  });
   const pro = page.locator('button[data-experience-mode="essentials"]');
   await pro.click();
   await expect.poll(async () => (await agenticStatus(page)).experienceMode).toBe('pro');
@@ -373,10 +401,22 @@ async function recoveryCheckpointMatches(
   }, witness);
 }
 
-async function routeGeometryProvider(page: Page): Promise<string[]> {
+interface GeometryProviderObservation {
+  outcomes: Array<'aborted-offline' | 'fulfilled'>;
+  requests: string[];
+}
+
+async function routeGeometryProvider(page: Page): Promise<GeometryProviderObservation> {
   const requests: string[] = [];
+  const outcomes: GeometryProviderObservation['outcomes'] = [];
   await page.route(`${OPENAI_ORIGIN}/**`, async (route: Route) => {
     requests.push(route.request().url());
+    if (requests.length > 1) {
+      outcomes.push('aborted-offline');
+      await route.abort('internetdisconnected');
+      return;
+    }
+    outcomes.push('fulfilled');
     await route.fulfill({
       body: JSON.stringify(GEOMETRY_PROVIDER_REPLY),
       contentType: 'application/json',
@@ -384,7 +424,7 @@ async function routeGeometryProvider(page: Page): Promise<string[]> {
       status: 200,
     });
   });
-  return requests;
+  return { outcomes, requests };
 }
 
 test('warms the private geometry codec with Agent Run, executes first use offline, and replays across real WebGL replacement', async ({ page }, testInfo: TestInfo) => {
@@ -394,19 +434,22 @@ test('warms the private geometry codec with Agent Run, executes first use offlin
   expect(html).not.toContain(agentChunk);
 
   const errors = collectBrowserErrors(page);
-  const providerRequests = await routeGeometryProvider(page);
+  const provider = await routeGeometryProvider(page);
   const agentChunkRequests: string[] = [];
   page.on('request', (request) => {
     if (new URL(request.url()).pathname.endsWith('/' + agentChunk)) agentChunkRequests.push(request.url());
   });
 
   await openAgenticEditor(page);
-  await openLayeredProDocument(page);
+  await openAsymmetricProDocument(page);
   expect(agentChunkRequests, 'The Agent Run chunk loaded before the Agent surface opened.').toEqual([]);
   const workspace = await openAgentWorkspace(page);
   await expect.poll(() => agentChunkRequests.length).toBe(1);
   const approve = await prepareGeometryProposal(workspace);
-  expect(providerRequests).toEqual([`${OPENAI_ORIGIN}/v1/responses`]);
+  expect(provider).toEqual({
+    outcomes: ['fulfilled'],
+    requests: [`${OPENAI_ORIGIN}/v1/responses`],
+  });
 
   const before = await agenticStatus(page);
   const beforeCanvas = await stableCanvasArtifact(page);
@@ -424,7 +467,10 @@ test('warms the private geometry codec with Agent Run, executes first use offlin
   });
   expect(after.history).toEqual({ redoCount: 0, undoCount: before.history.undoCount + 1 });
   expect(after.structure).toEqual(before.structure);
-  expect(providerRequests).toHaveLength(1);
+  expect(provider).toEqual({
+    outcomes: ['fulfilled'],
+    requests: [`${OPENAI_ORIGIN}/v1/responses`],
+  });
   expect(agentChunkRequests).toHaveLength(1);
   const afterCanvas = await stableCanvasArtifact(page);
   expect(changedPixelRatio(afterCanvas, beforeCanvas)).toBeGreaterThan(0.01);
@@ -452,6 +498,7 @@ test('warms the private geometry codec with Agent Run, executes first use offlin
   expectCanvasEqual(await stableCanvasArtifact(page), afterCanvas);
 
   for (let cycle = 0; cycle < 2; cycle += 1) {
+    await page.locator('#canvas-workspace').focus();
     await page.keyboard.press('ControlOrMeta+z');
     await expect.poll(async () => (await agenticStatus(page)).document?.revision).toBe(before.document!.revision);
     const undone = await agenticStatus(page);
@@ -459,11 +506,16 @@ test('warms the private geometry codec with Agent Run, executes first use offlin
     expect(undone.history).toEqual({ redoCount: 1, undoCount: before.history.undoCount });
     expectCanvasEqual(await stableCanvasArtifact(page), beforeCanvas);
 
+    await page.locator('#canvas-workspace').focus();
     await page.keyboard.press('ControlOrMeta+Shift+z');
     await expect.poll(async () => (await agenticStatus(page)).document?.revision).toBe(after.document!.revision);
     expect(await agenticStatus(page)).toEqual(after);
     expectCanvasEqual(await stableCanvasArtifact(page), afterCanvas);
   }
+  expect(provider).toEqual({
+    outcomes: ['fulfilled'],
+    requests: [`${OPENAI_ORIGIN}/v1/responses`],
+  });
 
   const evidencePath = testInfo.outputPath('geometry-lazy-offline-context-replay.json');
   await writeFile(evidencePath, JSON.stringify({
@@ -475,7 +527,7 @@ test('warms the private geometry codec with Agent Run, executes first use offlin
     contextEvents: await page.evaluate(() => (
       (window as GeometryContextProofWindow).__geometryLazyContextProof?.events ?? []
     )),
-    providerRequests,
+    provider,
   }, null, 2));
   await testInfo.attach('geometry-lazy-offline-context-replay', {
     contentType: 'application/json',
