@@ -32,6 +32,8 @@ export interface DocumentGeometryResourceByteAccounting {
   readonly predecessorGpuBytes: number;
   /** New GPU textures allocated by the checked staged restore. */
   readonly stagedGpuBytes: number;
+  /** Largest one-component raw readback held during ResourceManager staged verification. */
+  readonly verificationReadbackBytes: number;
   /** Full affected-resource working set, useful for diagnostics but not session addition. */
   readonly affectedResourcePeakBytes: number;
 }
@@ -322,6 +324,17 @@ function estimatedPlanBytes(plan: readonly AgentDocumentGeometryResourcePlanEntr
   return total;
 }
 
+function estimatedLargestVerificationReadback(plan: readonly AgentDocumentGeometryResourcePlanEntry[], precision: DocumentGeometryResourcePrecision): number {
+  const colorBytes = precision === 'float16' ? 16 : 4;
+  let largest = 0;
+  for (const entry of plan) {
+    const pixels = checkedBytes(entry.width * entry.height, 'Document geometry resource pixels');
+    if (entry.source) largest = Math.max(largest, checkedBytes(pixels * colorBytes, 'Document geometry verification readback bytes'));
+    if (entry.mask) largest = Math.max(largest, checkedBytes(pixels * 4, 'Document geometry verification readback bytes'));
+  }
+  return largest;
+}
+
 /**
  * Computes admission costs from plans only, before capture or candidate-array
  * allocation. `totalPeakBytes` includes already-live predecessor textures;
@@ -338,13 +351,15 @@ export function estimateDocumentGeometryResourceByteAccounting(
   const afterBytes = estimatedPlanBytes(work.afterPlan, precision, false, limit);
   const predecessorGpuBytes = estimatedPlanBytes(work.beforePlan, precision, true, Number.MAX_SAFE_INTEGER);
   const stagedGpuBytes = estimatedPlanBytes(work.afterPlan, precision, true, Number.MAX_SAFE_INTEGER);
+  const verificationReadbackBytes = estimatedLargestVerificationReadback(work.afterPlan, precision);
   const retainedCpuBytes = checkedBytes(beforeBytes + afterBytes, 'Document geometry retained CPU bytes');
-  const incrementalPeakBytes = checkedBytes(beforeBytes + afterBytes + stagedGpuBytes, 'Document geometry incremental peak bytes');
+  const incrementalPeakBytes = checkedBytes(beforeBytes + afterBytes + stagedGpuBytes + verificationReadbackBytes, 'Document geometry incremental peak bytes');
   return Object.freeze({
     retainedCpuBytes,
     incrementalPeakBytes,
     predecessorGpuBytes,
     stagedGpuBytes,
+    verificationReadbackBytes,
     affectedResourcePeakBytes: checkedBytes(incrementalPeakBytes + predecessorGpuBytes, 'Document geometry affected resource peak bytes'),
   });
 }
@@ -362,7 +377,8 @@ export function documentGeometryResourceByteAccounting(
   const afterBytes = agentDocumentGeometryResourceBundleByteLength(work.afterPlan, after, maxBytes);
   const stagedGpuBytes = after.entries.reduce((total, entry) => total + (entry.source ? gpuBytes(entry.source) : 0) + (entry.mask ? gpuBytes(entry.mask) : 0), 0);
   const predecessorGpuBytes = before.entries.reduce((total, entry) => total + (entry.source ? gpuBytes(entry.source) : 0) + (entry.mask ? gpuBytes(entry.mask) : 0), 0);
-  const incrementalPeakBytes = checkedBytes(beforeBytes + afterBytes + stagedGpuBytes, 'Document geometry incremental peak bytes');
+  const verificationReadbackBytes = after.entries.reduce((largest, entry) => Math.max(largest, entry.source?.data.byteLength ?? 0, entry.mask?.data.byteLength ?? 0), 0);
+  const incrementalPeakBytes = checkedBytes(beforeBytes + afterBytes + stagedGpuBytes + verificationReadbackBytes, 'Document geometry incremental peak bytes');
   const retainedCpuBytes = checkedBytes(beforeBytes + afterBytes, 'Document geometry retained CPU bytes');
-  return Object.freeze({ retainedCpuBytes, incrementalPeakBytes, predecessorGpuBytes, stagedGpuBytes, affectedResourcePeakBytes: checkedBytes(incrementalPeakBytes + predecessorGpuBytes, 'Document geometry affected resource peak bytes') });
+  return Object.freeze({ retainedCpuBytes, incrementalPeakBytes, predecessorGpuBytes, stagedGpuBytes, verificationReadbackBytes, affectedResourcePeakBytes: checkedBytes(incrementalPeakBytes + predecessorGpuBytes, 'Document geometry affected resource peak bytes') });
 }

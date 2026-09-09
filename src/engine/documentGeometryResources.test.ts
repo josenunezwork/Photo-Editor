@@ -47,7 +47,7 @@ describe('manual document geometry resources', () => {
     const before = { entries: [{ layerId: 'raster', source: null, mask }], byteLength: mask.data.byteLength };
     const after = transformDocumentGeometryResourceBundle(work, before, 4096);
     expect(Array.from(after.entries[0]!.mask!.data)).toEqual([3, 0, 0, 1, 4, 0, 0, 1]);
-    expect(documentGeometryResourceByteAccounting(work, before, after, 4096)).toEqual({ retainedCpuBytes: 24, incrementalPeakBytes: 32, predecessorGpuBytes: 16, stagedGpuBytes: 8, affectedResourcePeakBytes: 48 });
+    expect(documentGeometryResourceByteAccounting(work, before, after, 4096)).toEqual({ retainedCpuBytes: 24, incrementalPeakBytes: 40, predecessorGpuBytes: 16, stagedGpuBytes: 8, verificationReadbackBytes: 8, affectedResourcePeakBytes: 56 });
   });
 
   it('quantizes bilinear float candidates to the RGBA16F upload/readback precision', () => {
@@ -72,9 +72,26 @@ describe('manual document geometry resources', () => {
   it('estimates before allocation and distinguishes session increment from full affected resources', () => {
     const work = planDocumentGeometryResources(geometry({ kind: 'flip-horizontal' }));
     expect(estimateDocumentGeometryResourceByteAccounting(work, 'float16', 4096)).toEqual({
-      retainedCpuBytes: 128, incrementalPeakBytes: 160, predecessorGpuBytes: 32, stagedGpuBytes: 32, affectedResourcePeakBytes: 192,
+      retainedCpuBytes: 128, incrementalPeakBytes: 224, predecessorGpuBytes: 32, stagedGpuBytes: 32, verificationReadbackBytes: 64, affectedResourcePeakBytes: 256,
     });
     expect(() => estimateDocumentGeometryResourceByteAccounting(work, 'float16', 32)).toThrow('exceeds its byte limit');
+  });
+
+  it('uses the largest staged component readback rather than a whole bundle verification buffer', () => {
+    const work = {
+      beforePlan: [
+        { layerId: 'small', source: true, mask: false, width: 1, height: 1 },
+        { layerId: 'large', source: true, mask: false, width: 3, height: 2 },
+      ],
+      afterPlan: [
+        { layerId: 'small', source: true, mask: false, width: 1, height: 1 },
+        { layerId: 'large', source: true, mask: false, width: 3, height: 2 },
+      ],
+      operation: { kind: 'flip-horizontal' as const },
+    };
+    expect(estimateDocumentGeometryResourceByteAccounting(work, 'float16', 4096)).toEqual({
+      retainedCpuBytes: 224, incrementalPeakBytes: 376, predecessorGpuBytes: 56, stagedGpuBytes: 56, verificationReadbackBytes: 96, affectedResourcePeakBytes: 432,
+    });
   });
 
   it('rejects unsupported mixed source and mask shapes before capture mapping', () => {
