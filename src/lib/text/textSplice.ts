@@ -1,0 +1,238 @@
+import {
+  graphemeStarts,
+  MAX_TEXT_PARAGRAPHS_PER_LAYER,
+  MAX_TEXT_RUNS_PER_LAYER,
+  normalizeTextParagraphs,
+  normalizeTextRuns,
+  type TextContent,
+  type TextParagraph,
+  type TextParagraphStyle,
+  type TextRun,
+  type TextRunStyle,
+} from '@/model/Layer';
+
+/** A UTF-16 replacement range in a text layer's current content. */
+export interface TextSplice {
+  readonly start: number;
+  readonly end: number;
+  readonly insert: string;
+}
+
+export type TextSpliceFailureReason =
+  | 'invalid-range'
+  | 'non-grapheme-boundary'
+  | 'run-cap-exceeded'
+  | 'paragraph-cap-exceeded';
+
+export type TextSpliceResult =
+  | { readonly ok: true; readonly text: TextContent }
+  | { readonly ok: false; readonly reason: TextSpliceFailureReason };
+
+function copyRunStyle(style: TextRunStyle): TextRunStyle {
+  return { ...style };
+}
+
+function copyParagraphStyle(style: TextParagraphStyle): TextParagraphStyle {
+  return { ...style };
+}
+
+function paragraphAt(content: string, offset: number): number {
+  let paragraph = 0;
+
+  for (let index = 0; index < offset; index += 1) {
+    if (content.charCodeAt(index) === 10) {
+      paragraph += 1;
+    }
+  }
+
+  return paragraph;
+}
+
+function newlineCount(value: string): number {
+  let count = 0;
+
+  for (let index = 0; index < value.length; index += 1) {
+    if (value.charCodeAt(index) === 10) {
+      count += 1;
+    }
+  }
+
+  return count;
+}
+
+function runAt(runs: readonly TextRun[], offset: number): TextRunStyle | undefined {
+  return runs.find((run) => run.start <= offset && offset < run.end)?.style;
+}
+
+function precedingGraphemeStart(content: string, offset: number): number | undefined {
+  const starts = graphemeStarts(content);
+  let previous: number | undefined;
+
+  for (const start of starts) {
+    if (start >= offset) {
+      return previous;
+    }
+    previous = start;
+  }
+
+  return previous;
+}
+
+function insertionStyle(content: string, runs: readonly TextRun[], splice: TextSplice): TextRunStyle | undefined {
+  const replacementStartsWithNewline = splice.start < splice.end && content.charCodeAt(splice.start) === 10;
+
+  if (splice.start < splice.end && !replacementStartsWithNewline) {
+    return runAt(runs, splice.start);
+  }
+
+  const atParagraphStart = splice.start === 0 || content.charCodeAt(splice.start - 1) === 10;
+  const downstream = atParagraphStart && splice.start < content.length ? runAt(runs, splice.start) : undefined;
+
+  if (downstream) {
+    return downstream;
+  }
+
+  const previousStart = precedingGraphemeStart(content, splice.start);
+  return previousStart === undefined ? undefined : runAt(runs, previousStart);
+}
+
+function normalizeCurrent(text: TextContent): TextContent {
+  const runs = normalizeTextRuns(text.content, text.runs);
+  const paragraphs = normalizeTextParagraphs(text.content, text.paragraphs);
+  const { runs: _runs, paragraphs: _paragraphs, ...base } = text;
+
+  return {
+    ...base,
+    ...(runs ? { runs } : {}),
+    ...(paragraphs ? { paragraphs } : {}),
+  };
+}
+
+function rebasedRuns(content: string, runs: readonly TextRun[], splice: TextSplice): TextRun[] {
+  const removedLength = splice.end - splice.start;
+  const offsetDelta = splice.insert.length - removedLength;
+  const candidates: TextRun[] = [];
+
+  for (const run of runs) {
+    const leftEnd = Math.min(run.end, splice.start);
+    if (run.start < leftEnd) {
+      candidates.push({ start: run.start, end: leftEnd, style: copyRunStyle(run.style) });
+    }
+
+    const rightStart = Math.max(run.start, splice.end);
+    if (rightStart < run.end) {
+      candidates.push({ start: rightStart + offsetDelta, end: run.end + offsetDelta, style: copyRunStyle(run.style) });
+    }
+  }
+
+  const style = insertionStyle(content, runs, splice);
+  if (style && splice.insert.length > 0) {
+    candidates.push({
+      start: splice.start,
+      end: splice.start + splice.insert.length,
+      style: copyRunStyle(style),
+    });
+  }
+
+  return candidates.sort((a, b) => a.start - b.start || a.end - b.end);
+}
+
+function rebasedParagraphs(content: string, paragraphs: readonly TextParagraph[], splice: TextSplice): TextParagraph[] {
+  const startParagraph = paragraphAt(content, splice.start);
+  const deleted = content.slice(splice.start, splice.end);
+  const deletedNewlines = newlineCount(deleted);
+  // If the deleted range consumes a newline, the remaining right-hand paragraph
+  // joins the left/start paragraph and is structurally touched too.
+  const lastTouchedParagraph = deletedNewlines > 0 ? paragraphAt(content, splice.end) : startParagraph;
+  const insertedNewlines = newlineCount(splice.insert);
+  const paragraphDelta = insertedNewlines - deletedNewlines;
+  const startStyle = paragraphs.find((paragraph) => paragraph.index === startParagraph)?.style;
+  const candidates: TextParagraph[] = [];
+
+  for (const paragraph of paragraphs) {
+    if (paragraph.index < startParagraph) {
+      candidates.push({ index: paragraph.index, style: copyParagraphStyle(paragraph.style) });
+    } else if (paragraph.index > lastTouchedParagraph) {
+      candidates.push({ index: paragraph.index + paragraphDelta, style: copyParagraphStyle(paragraph.style) });
+    }
+  }
+
+  if (startStyle) {
+    for (let index = 0; index <= insertedNewlines; index += 1) {
+      candidates.push({ index: startParagraph + index, style: copyParagraphStyle(startStyle) });
+    }
+  }
+
+  return candidates.sort((a, b) => a.index - b.index);
+}
+
+function isValidRange(content: string, splice: TextSplice): boolean {
+  return typeof splice.insert === 'string'
+    && Number.isInteger(splice.start)
+    && Number.isInteger(splice.end)
+    && splice.start >= 0
+    && splice.start <= splice.end
+    && splice.end <= content.length;
+}
+
+/**
+ * Applies one explicit UTF-16 splice while preserving character and paragraph
+ * sidecars. Invalid endpoints are refused rather than snapped: callers own the
+ * caret/range that produced the splice and must not edit a different grapheme.
+ */
+export function applyTextSplice(current: TextContent, splice: TextSplice): TextSpliceResult {
+  if (!isValidRange(current.content, splice)) {
+    return { ok: false, reason: 'invalid-range' };
+  }
+
+  const boundaries = new Set(graphemeStarts(current.content));
+  boundaries.add(current.content.length);
+  if (!boundaries.has(splice.start) || !boundaries.has(splice.end)) {
+    return { ok: false, reason: 'non-grapheme-boundary' };
+  }
+
+  if (splice.start === splice.end && splice.insert.length === 0) {
+    return { ok: true, text: current };
+  }
+
+  const normalized = normalizeCurrent(current);
+  const runs = rebasedRuns(normalized.content, normalized.runs ?? [], splice);
+  if (runs.length > MAX_TEXT_RUNS_PER_LAYER) {
+    return { ok: false, reason: 'run-cap-exceeded' };
+  }
+
+  const paragraphs = rebasedParagraphs(normalized.content, normalized.paragraphs ?? [], splice);
+  if (paragraphs.length > MAX_TEXT_PARAGRAPHS_PER_LAYER) {
+    return { ok: false, reason: 'paragraph-cap-exceeded' };
+  }
+
+  const content = normalized.content.slice(0, splice.start) + splice.insert + normalized.content.slice(splice.end);
+  const normalizedRuns = normalizeTextRuns(content, runs);
+  const normalizedParagraphs = normalizeTextParagraphs(content, paragraphs);
+  const { runs: _runs, paragraphs: _paragraphs, ...base } = normalized;
+
+  return {
+    ok: true,
+    text: {
+      ...base,
+      content,
+      ...(normalizedRuns ? { runs: normalizedRuns } : {}),
+      ...(normalizedParagraphs ? { paragraphs: normalizedParagraphs } : {}),
+    },
+  };
+}
+
+/** Applies splices in order, returning no partial result when any one fails. */
+export function applyTextSplices(current: TextContent, splices: readonly TextSplice[]): TextSpliceResult {
+  let result: TextContent = current;
+
+  for (const splice of splices) {
+    const applied = applyTextSplice(result, splice);
+    if (!applied.ok) {
+      return applied;
+    }
+    result = applied.text;
+  }
+
+  return { ok: true, text: result };
+}

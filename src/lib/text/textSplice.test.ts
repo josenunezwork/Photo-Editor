@@ -1,0 +1,223 @@
+import { describe, expect, it } from 'vitest';
+
+import { MAX_TEXT_PARAGRAPHS_PER_LAYER, MAX_TEXT_RUNS_PER_LAYER, type TextContent } from '@/model/Layer';
+import { applyTextSplice, applyTextSplices } from './textSplice';
+
+function textFixture(overrides: Partial<TextContent> = {}): TextContent {
+  return {
+    align: 'left',
+    bold: false,
+    color: '#ffffff',
+    content: 'abcd',
+    fontFamily: 'Inter',
+    fontSize: 16,
+    italic: false,
+    letterSpacing: 0,
+    lineHeight: 1.25,
+    x: 0,
+    y: 0,
+    ...overrides,
+  };
+}
+
+function applied(text: TextContent, start: number, end: number, insert: string): TextContent {
+  const result = applyTextSplice(text, { start, end, insert });
+  expect(result.ok).toBe(true);
+  if (!result.ok) {
+    throw new Error(result.reason);
+  }
+  return result.text;
+}
+
+describe('applyTextSplice', () => {
+  it('keeps surviving run fragments and applies ordinary-caret upstream affinity', () => {
+    const text = textFixture({
+      runs: [
+        { start: 0, end: 2, style: { bold: true } },
+        { start: 2, end: 4, style: { italic: true } },
+      ],
+    });
+
+    expect(applied(text, 1, 1, 'X')).toMatchObject({
+      content: 'aXbcd',
+      runs: [
+        { start: 0, end: 3, style: { bold: true } },
+        { start: 3, end: 5, style: { italic: true } },
+      ],
+    });
+    expect(applied(text, 2, 2, 'X')).toMatchObject({
+      content: 'abXcd',
+      runs: [
+        { start: 0, end: 3, style: { bold: true } },
+        { start: 3, end: 5, style: { italic: true } },
+      ],
+    });
+    expect(applied(text, 4, 4, 'X')).toMatchObject({
+      content: 'abcdX',
+      runs: [
+        { start: 0, end: 2, style: { bold: true } },
+        { start: 2, end: 5, style: { italic: true } },
+      ],
+    });
+  });
+
+  it('uses downstream affinity at document and paragraph starts', () => {
+    const documentStart = textFixture({ runs: [{ start: 0, end: 4, style: { italic: true } }] });
+    expect(applied(documentStart, 0, 0, 'X')).toMatchObject({
+      content: 'Xabcd',
+      runs: [{ start: 0, end: 5, style: { italic: true } }],
+    });
+
+    const paragraphStart = textFixture({
+      content: 'a\nb',
+      runs: [
+        { start: 0, end: 2, style: { bold: true } },
+        { start: 2, end: 3, style: { italic: true } },
+      ],
+    });
+    expect(applied(paragraphStart, 2, 2, 'X')).toMatchObject({
+      content: 'a\nXb',
+      runs: [
+        { start: 0, end: 2, style: { bold: true } },
+        { start: 2, end: 4, style: { italic: true } },
+      ],
+    });
+  });
+
+  it('uses the first deleted grapheme style for replacement, except a leading newline', () => {
+    const text = textFixture({
+      content: 'ab\ncd',
+      runs: [
+        { start: 0, end: 2, style: { bold: true } },
+        { start: 2, end: 5, style: { italic: true } },
+      ],
+    });
+
+    expect(applied(text, 1, 3, 'X')).toMatchObject({
+      content: 'aXcd',
+      runs: [
+        { start: 0, end: 2, style: { bold: true } },
+        { start: 2, end: 4, style: { italic: true } },
+      ],
+    });
+    expect(applied(text, 2, 3, 'X')).toMatchObject({
+      content: 'abXcd',
+      runs: [
+        { start: 0, end: 3, style: { bold: true } },
+        { start: 3, end: 5, style: { italic: true } },
+      ],
+    });
+  });
+
+  it('removes sidecars when no styled fragments remain and keeps no-op identity', () => {
+    const text = textFixture({ runs: [{ start: 0, end: 4, style: { bold: true } }] });
+    const deleted = applied(text, 0, 4, '');
+
+    expect(deleted).toMatchObject({ content: '' });
+    expect(deleted).not.toHaveProperty('runs');
+    const noOp = applyTextSplice(text, { start: 2, end: 2, insert: '' });
+    expect(noOp).toEqual({ ok: true, text });
+    if (noOp.ok) {
+      expect(noOp.text).toBe(text);
+    }
+  });
+
+  it('deletes across two runs while retaining each surviving outer fragment', () => {
+    const text = textFixture({
+      runs: [
+        { start: 0, end: 2, style: { bold: true } },
+        { start: 2, end: 4, style: { italic: true } },
+      ],
+    });
+
+    expect(applied(text, 1, 3, '')).toMatchObject({
+      content: 'ad',
+      runs: [
+        { start: 0, end: 1, style: { bold: true } },
+        { start: 1, end: 2, style: { italic: true } },
+      ],
+    });
+  });
+
+  it('rejects non-integer, out-of-bounds, and non-grapheme ranges without snapping', () => {
+    const text = textFixture({ content: 'a👍e\u0301👨‍👩‍👧b' });
+
+    expect(applyTextSplice(text, { start: 1.5, end: 2, insert: 'X' })).toEqual({ ok: false, reason: 'invalid-range' });
+    expect(applyTextSplice(text, { start: -1, end: 0, insert: 'X' })).toEqual({ ok: false, reason: 'invalid-range' });
+    expect(applyTextSplice(text, { start: 2, end: 2, insert: 'X' })).toEqual({ ok: false, reason: 'non-grapheme-boundary' });
+    expect(applyTextSplice(text, { start: 4, end: 4, insert: 'X' })).toEqual({ ok: false, reason: 'non-grapheme-boundary' });
+    expect(applyTextSplice(text, { start: 7, end: 7, insert: 'X' })).toEqual({ ok: false, reason: 'non-grapheme-boundary' });
+  });
+
+  it('rebases paragraph entries through inserts, splits, joins, and later shifts', () => {
+    const text = textFixture({
+      content: 'one\ntwo\nthree',
+      paragraphs: [
+        { index: 0, style: { align: 'center' } },
+        { index: 1, style: { spaceBefore: 4 } },
+        { index: 2, style: { firstLineIndent: 9 } },
+      ],
+    });
+
+    expect(applied(text, 1, 1, '\n')).toMatchObject({
+      content: 'o\nne\ntwo\nthree',
+      paragraphs: [
+        { index: 0, style: { align: 'center' } },
+        { index: 1, style: { align: 'center' } },
+        { index: 2, style: { spaceBefore: 4 } },
+        { index: 3, style: { firstLineIndent: 9 } },
+      ],
+    });
+    expect(applied(text, 3, 4, '')).toMatchObject({
+      content: 'onetwo\nthree',
+      paragraphs: [
+        { index: 0, style: { align: 'center' } },
+        { index: 1, style: { firstLineIndent: 9 } },
+      ],
+    });
+    expect(applied(text, 1, 7, 'X\nY')).toMatchObject({
+      content: 'oX\nY\nthree',
+      paragraphs: [
+        { index: 0, style: { align: 'center' } },
+        { index: 1, style: { align: 'center' } },
+        { index: 2, style: { firstLineIndent: 9 } },
+      ],
+    });
+  });
+
+  it('rejects caps rather than truncating surviving sidecars', () => {
+    const runContent = 'x'.repeat(MAX_TEXT_RUNS_PER_LAYER + 1);
+    const runs = Array.from({ length: MAX_TEXT_RUNS_PER_LAYER - 1 }, (_value, index) => ({
+      start: index,
+      end: index + 1,
+      style: { fontSize: index + 10 },
+    }));
+    runs.push({ start: MAX_TEXT_RUNS_PER_LAYER - 1, end: MAX_TEXT_RUNS_PER_LAYER + 1, style: { fontSize: 999 } });
+    expect(applyTextSplice(textFixture({ content: runContent, runs }), {
+      start: MAX_TEXT_RUNS_PER_LAYER,
+      end: MAX_TEXT_RUNS_PER_LAYER,
+      insert: 'X',
+    })).toEqual({ ok: false, reason: 'run-cap-exceeded' });
+
+    const paragraphContent = Array.from({ length: MAX_TEXT_PARAGRAPHS_PER_LAYER }, () => 'x').join('\n');
+    const paragraphs = Array.from({ length: MAX_TEXT_PARAGRAPHS_PER_LAYER }, (_value, index) => ({ index, style: { spaceBefore: 1 } }));
+    expect(applyTextSplice(textFixture({ content: paragraphContent, paragraphs }), { start: 1, end: 1, insert: '\n' }))
+      .toEqual({ ok: false, reason: 'paragraph-cap-exceeded' });
+  });
+
+  it('applies repeated-content edits sequentially and rolls back the whole batch on failure', () => {
+    const text = textFixture({ content: 'aaaa', runs: [{ start: 1, end: 3, style: { bold: true } }] });
+    const success = applyTextSplices(text, [
+      { start: 1, end: 1, insert: 'X' },
+      { start: 3, end: 4, insert: 'Y' },
+    ]);
+    expect(success).toMatchObject({ ok: true, text: { content: 'aXaYa' } });
+
+    const failed = applyTextSplices(text, [
+      { start: 1, end: 1, insert: 'X' },
+      { start: 99, end: 99, insert: 'Y' },
+    ]);
+    expect(failed).toEqual({ ok: false, reason: 'invalid-range' });
+    expect(text).toEqual(textFixture({ content: 'aaaa', runs: [{ start: 1, end: 3, style: { bold: true } }] }));
+  });
+});
