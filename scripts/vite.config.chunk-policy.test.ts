@@ -20,6 +20,7 @@
 // charged to exactly one budget family, and banned from the boot preload list.
 // A root registered in `chunk-policy.ts` but missing any one link fails here.
 
+import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import { relative, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -124,6 +125,14 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
     // convention: a count change requires a new artifact review.
     expect(AGENT_RUN_REPLAY_COLOCATION_SOURCE_PATHS).toHaveLength(132);
     expect(new Set(AGENT_RUN_REPLAY_COLOCATION_SOURCE_PATHS).size).toBe(132);
+    // Independent oracle: SHA-256 of the sorted, newline-delimited `sources`
+    // entries from dist-854c5249/agent-lazy/agentRunReplay-DH2xYKeK.js.map,
+    // normalized from ../../src/... to src/.... A different membership cannot
+    // pass by merely updating the transparent routing literal above.
+    const replaySourceMapDigest = createHash('sha256')
+      .update(`${[...AGENT_RUN_REPLAY_COLOCATION_SOURCE_PATHS].sort().join('\n')}\n`)
+      .digest('hex');
+    expect(replaySourceMapDigest).toBe('9ac95336e0be1a55bf3beecc7ba64d7345f81aa849579209a4706b25db19eceb');
     for (const path of AGENT_RUN_REPLAY_COLOCATION_SOURCE_PATHS) {
       expect(manualChunkForPinnedSource(`/project/${path}`)).toBe('agent-run');
     }
@@ -138,6 +147,10 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
     ]) {
       expect(AGENT_RUN_REPLAY_COLOCATION_SOURCE_PATHS).not.toContain(path);
     }
+    expect(manualChunkForPinnedSource('/project/src/lib/automation/agent/run/agentRunLimits.ts'))
+      .toBe('agent-run-contracts');
+    expect(manualChunkForPinnedSource('/project/src/lib/automation/project/jobs/interactiveRunCheckpoint.ts'))
+      .toBeUndefined();
     expect(manualChunkForPinnedSource('/project/src/lib/library/creativeContinuityDbExtra.ts')).toBeUndefined();
   });
 
