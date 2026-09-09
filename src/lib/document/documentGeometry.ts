@@ -146,7 +146,7 @@ export function planDocumentGeometry(before: Document, operation: DocumentGeomet
   let annotations = before.annotations;
   let isIdentity = false;
   if (operation.kind === 'resize-canvas') {
-    if (!validDimension(operation.width) || !validDimension(operation.height) || !(operation.anchor in ANCHOR_FACTORS)) return { kind: 'refused', reason: 'invalid-operation' };
+    if (!validDimension(operation.width) || !validDimension(operation.height) || !Object.prototype.hasOwnProperty.call(ANCHOR_FACTORS, operation.anchor)) return { kind: 'refused', reason: 'invalid-operation' };
     output = { w: operation.width, h: operation.height };
     isIdentity = sameSize(output, { w: before.width, h: before.height });
     const factor = ANCHOR_FACTORS[operation.anchor];
@@ -208,7 +208,7 @@ export function planDocumentGeometry(before: Document, operation: DocumentGeomet
       layers.push(layer.type === 'group' ? { ...layer, sourceSize: size, size } : { ...layer, sourceSize: size, size, offset: { x: 0, y: 0 } });
       // A non-raster mask lives beside ResourceManager's mandatory dummy colour
       // carrier. Dimension-changing document-grid work must replace both.
-      resourceEntries.push(resourceEntry(layer, operation, !sameSize({ w: before.width, h: before.height }, output)
+      resourceEntries.push(resourceEntry(layer, operation, layer.hasMask && !sameSize({ w: before.width, h: before.height }, output)
         ? { from: { w: before.width, h: before.height }, to: output }
         : null, layer.hasMask
         ? { from: { w: before.width, h: before.height }, to: output, documentGrid: true }

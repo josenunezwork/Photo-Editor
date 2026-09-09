@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { createDocument } from '@/model/Document';
-import { createGroupLayer, createRasterLayer, createTextContent } from '@/model/Layer';
+import { createAdjustmentLayer, createGroupLayer, createRasterLayer, createTextContent } from '@/model/Layer';
 import { createSelectionFromMask } from '@/model/Selection';
 import { materializeSelectionGeometry } from '@/lib/selection/selectionGeometry';
 import { sourceToDocumentPoint } from '@/lib/layer/layerTransform';
@@ -56,6 +56,18 @@ describe('document geometry planning', () => {
       mask: { from: { w: 100, h: 50 }, to: { w: 120, h: 70 }, documentGrid: true },
     });
     expect(flipped.resourceEntries[0]).toMatchObject({ source: null, mask: { documentGrid: true } });
+  });
+
+  it('does not plan ResourceManager work for unmasked non-raster layers', () => {
+    const document = documentWithLayer();
+    const group = createGroupLayer({ id: 'group', name: 'Group', width: 100, height: 50 });
+    const adjustment = createAdjustmentLayer({ id: 'adjustment', name: 'Adjustment', width: 100, height: 50, effects: [] });
+    const result = planDocumentGeometry({ ...document, layers: [group, adjustment] }, { kind: 'resize-canvas', width: 120, height: 70, anchor: 'top-left' });
+    if (result.kind !== 'planned') throw new Error('Expected a geometry plan.');
+    expect(result.resourceEntries).toEqual([
+      { layerId: 'group', operation: 'none', source: null, mask: null },
+      { layerId: 'adjustment', operation: 'none', source: null, mask: null },
+    ]);
   });
 
   it('permutes source corners when a physical raster flip reorients bytes', () => {
