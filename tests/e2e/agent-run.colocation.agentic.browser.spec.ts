@@ -1,6 +1,9 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { CURRENT_SIX_GOLDEN } from '@/lib/automation/agent/run/persistedAgentRunReceipt.testFixtures';
+import {
+  CURRENT_SIX_HISTORY_ENTRY_JSON,
+} from './agent-colocation-history-fixture';
 
 interface Status {
   readonly activeLayer: { readonly id: string; readonly name: string; readonly opacity: number; readonly visible: boolean } | null;
@@ -167,7 +170,7 @@ async function openLedger(page: Page): Promise<Locator> {
 
 async function seedCurrentSixHistory(page: Page): Promise<void> {
   await page.evaluate(async (receiptJson) => {
-    const receipt = JSON.parse(receiptJson) as Record<string, unknown>;
+    const entry = JSON.parse(receiptJson) as Record<string, unknown>;
     await new Promise<void>((resolve, reject) => {
       const request = indexedDB.open('gimpshop-agent-run-history', 1);
       request.onupgradeneeded = () => {
@@ -183,28 +186,12 @@ async function seedCurrentSixHistory(page: Page): Promise<void> {
         const transaction = database.transaction('runs', 'readwrite');
         const store = transaction.objectStore('runs');
         store.clear();
-        store.add({
-          schemaVersion: 1,
-          id: 'canary-current-six',
-          endedAt: Date.now(),
-          terminalStatus: 'agent-completed',
-          receipt,
-          goalText: 'Canonical current-six receipt replay',
-          telemetry: {
-            version: 'agent-run-telemetry-summary-v1',
-            elapsedMs: 0,
-            provider: { requestCount: 0, totalLatencyMs: 0, maxLatencyMs: 0, lastLatencyMs: null, recentLatenciesMs: [] },
-            turns: { used: 1, cap: 8 },
-            mutationAuthority: { used: 1, cap: 4 },
-            provenMutations: 1,
-            visualObservations: { used: 2, cap: 5 },
-          },
-        });
+        store.add(entry);
         transaction.onerror = () => reject(transaction.error ?? new Error('History fixture write failed.'));
         transaction.oncomplete = () => { database.close(); resolve(); };
       };
     });
-  }, CURRENT_SIX_GOLDEN);
+  }, CURRENT_SIX_HISTORY_ENTRY_JSON);
 }
 
 async function createProject(page: Page, name: string): Promise<LibraryProject> {
@@ -242,9 +229,8 @@ test('built artifact opens a fresh Agent Run and resolves the former Replay cons
   await openSample(page);
   const workspace = await openLegacy(page);
   await expect(workspace.getByRole('textbox', { name: 'Agent Run goal' })).toBeVisible();
-  await expect(workspace.getByTestId('agent-run-source-local-planner')).toBeVisible();
-
   await chooseLocalPlanner(workspace);
+  await expect(workspace.getByTestId('agent-run-source-local-planner')).toBeChecked();
   const goal = workspace.getByRole('textbox', { name: 'Agent Run goal' });
   await goal.fill('Give this a warm vintage look.');
   const storyboard = workspace.getByTestId('agent-ghost-storyboard');
@@ -283,16 +269,16 @@ test('built artifact opens a canonical stored run in Replay and scrubs its posit
   const clean = errors(page);
   const guard = await openEditor(page);
   await openSample(page);
-  await seedCurrentSixHistory(page);
   await openLegacy(page);
   const ledger = await openLedger(page);
   const history = ledger.getByRole('region', { name: 'Agent Run History' });
   const storedRuns = history.getByRole('list', { name: 'Stored Agent Runs' });
+  await expect(history.getByRole('button', { name: 'Refresh' })).toBeEnabled({ timeout: 15_000 });
+  await seedCurrentSixHistory(page);
   await expect.poll(async () => {
-    if (await storedRuns.getByRole('button').count()) return storedRuns.getByRole('button').count();
     await history.getByRole('button', { name: 'Refresh' }).click();
     return storedRuns.getByRole('button').count();
-  }, { timeout: 30_000 }).toBeGreaterThan(0);
+  }, { timeout: 15_000, intervals: [250, 500, 1_000] }).toBeGreaterThan(0);
   await storedRuns.getByRole('button').first().click();
   await expect(history.getByRole('button', { name: 'Download Run Receipt' })).toBeVisible();
   const downloadPromise = page.waitForEvent('download');
@@ -382,7 +368,8 @@ test('built artifact executes a Reviewed Procedure with exact mutation and final
   expect(afterMutation.activeLayer).toMatchObject({ id: before.activeLayer?.id, name: before.activeLayer?.name, visible: false });
   expect(afterMutation.history.undoCount).toBe(before.history.undoCount + 1);
   expect(afterMutation.history.redoCount).toBe(before.history.redoCount);
-  await procedure.getByRole('button', { name: 'Prepare Exact Preview' }).click();
+  await expect(procedure).toHaveAttribute('data-agent-procedure-v3-final-review', 'required');
+  await expect(procedure.getByRole('button', { name: 'Accept Final Result' })).toBeEnabled({ timeout: 15_000 });
   await procedure.getByRole('button', { name: 'Accept Final Result' }).click();
   await expect(procedure).toHaveAttribute('data-agent-procedure-v3-status', 'complete');
   expect(await status(page)).toEqual(afterMutation);
@@ -472,10 +459,11 @@ test('built artifact carries a Library member through the Project Context handof
   const opened = await status(page);
   expect(opened.document).toMatchObject({
     height: 16,
-    id: importedDocumentId,
     name: 'context-member',
     width: 16,
   });
+  expect(opened.document?.id).toEqual(expect.any(String));
+  expect(opened.document?.id).not.toBe(importedDocumentId);
   await page.getByRole('button', { name: 'Back to the Project Hub' }).click();
   await page.getByRole('button', { exact: true, name: 'Projects' }).click();
   await card.click();

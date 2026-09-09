@@ -6,7 +6,11 @@ import { fileURLToPath } from 'node:url';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const port = '4296';
-const outDir = 'dist-agent-colocation';
+// Capture an explicit output location before sanitizing inherited build
+// selectors. The default stays under the ignored temporary tree so a canary
+// cannot dirty the checkout with a generated artifact directory.
+const requestedOutDir = process.env.GIMPSHOP_BUILD_OUT_DIR?.trim();
+const outDir = requestedOutDir || '.tmp/agent-colocation-dist';
 const nodeMajor = Number.parseInt(process.versions.node.split('.')[0] ?? '', 10);
 
 if (nodeMajor !== 24) {
@@ -17,6 +21,7 @@ const env = { ...process.env };
 for (const key of Object.keys(env)) {
   if (/^(?:VITE|GIMPSHOP)_/u.test(key)) delete env[key];
 }
+env.NODE_ENV = 'production';
 env.VITE_AGENTIC_BUILD = 'true';
 env.GIMPSHOP_BUILD_OUT_DIR = outDir;
 
@@ -83,6 +88,7 @@ process.once('SIGTERM', interrupt);
 
 let exitCode = 0;
 try {
+  console.log(`[agent-colocation] output directory: ${outDir}`);
   const packagePath = join(root, 'package.json');
   await access(packagePath, constants.R_OK);
   const packageJson = JSON.parse(await readFile(packagePath, 'utf8'));

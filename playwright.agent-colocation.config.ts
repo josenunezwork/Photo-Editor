@@ -20,9 +20,11 @@ export default defineConfig({
   testDir: './tests/e2e',
   timeout: 180_000,
   use: {
+    actionTimeout: 15_000,
     baseURL: `http://127.0.0.1:${port.toString()}`,
     browserName: 'chromium',
     launchOptions: { args: ['--enable-webgl', '--ignore-gpu-blocklist'] },
+    navigationTimeout: 15_000,
     screenshot: 'only-on-failure',
     trace: 'retain-on-failure',
   },
