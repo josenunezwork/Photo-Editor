@@ -1,9 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
-import type { Compositor } from './Compositor';
+import { Compositor } from './Compositor';
+import { createRasterLayer } from '@/model/Layer';
 
 const source = readFileSync(resolve(import.meta.dirname, 'Compositor.ts'), 'utf8');
 
@@ -42,7 +43,25 @@ describe('Compositor checked Agent text installation', () => {
     expect(method).toContain("const stageId = '__text-stage-'");
     expect(method).toContain('this.installLayerPixelsChecked(stage, width, height, pixels)');
     expect(method).toContain('this.resources.replaceLayerSourceFromStage(layer.id, stageId)');
+    expect(method).toContain('let transferred = false;');
+    expect(method).toContain('} finally {\n      if (!transferred) this.disposeLayerResource(stageId);');
     expect(method).toContain('this.disposeLayerResource(stageId);');
+    expect(method).not.toContain('this.ops.invalidateLayer(layer.id);');
+    expect(method).not.toContain('this.invalidate();');
+  });
+
+  it('releases an admitted stage when the final resource-map swap throws', () => {
+    const disposeLayerResource = vi.fn();
+    const compositor = Object.assign(Object.create(Compositor.prototype) as object, {
+      disposeLayerResource,
+      installLayerPixelsChecked: vi.fn(() => true),
+      nextAtomicTextStageId: 0,
+      resources: { replaceLayerSourceFromStage: () => { throw new Error('out of memory'); } },
+    }) as unknown as Compositor;
+    const layer = createRasterLayer({ id: 'text-layer', name: 'Text', width: 1, height: 1 });
+
+    expect(compositor.replaceLayerPixelsChecked(layer, 1, 1, new Uint8Array(4))).toBe(false);
+    expect(disposeLayerResource).toHaveBeenCalledWith('__text-stage-text-layer-0');
   });
 
   it('exposes only a bounded read-only residency witness', () => {

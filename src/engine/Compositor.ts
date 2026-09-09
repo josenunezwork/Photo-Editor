@@ -1606,15 +1606,18 @@ export class Compositor {
     const stageId = '__text-stage-' + layer.id + '-' + (this.nextAtomicTextStageId++).toString();
     const stage = { ...layer, id: stageId };
     if (!this.installLayerPixelsChecked(stage, width, height, pixels)) return false;
-    if (!this.resources.replaceLayerSourceFromStage(layer.id, stageId)) {
-      this.disposeLayerResource(stageId);
+    let transferred = false;
+    try {
+      if (!this.resources.replaceLayerSourceFromStage(layer.id, stageId)) return false;
+      transferred = true;
+      this.sourceRevisions.delete(stageId);
+      this.bumpLayerSourceRevision(layer.id);
+      return true;
+    } catch {
       return false;
+    } finally {
+      if (!transferred) this.disposeLayerResource(stageId);
     }
-    this.sourceRevisions.delete(stageId);
-    this.bumpLayerSourceRevision(layer.id);
-    this.ops.invalidateLayer(layer.id);
-    this.invalidate();
-    return true;
   }
 
   /**
