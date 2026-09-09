@@ -597,7 +597,19 @@ test('RF2 rotated editable text and vector layers retain a perspective quad and 
     if (!layer?.vector) throw new Error('RF2 reopened vector layer unavailable.');
     const source = state.resourceBridge?.readLayerPixels?.(layer);
     if (!source) throw new Error('RF2 reopened vector source unavailable.');
-    return { vector: layer.vector, quad: layer.quad ?? null, size: layer.size, sourceSize: layer.sourceSize, source: { width: source.width, height: source.height, data: Array.from(source.data) } };
+    return {
+      vectorGeometry: layer.vector.shapes.map(({ id, path, fill, stroke }) => ({
+        id,
+        path,
+        fill: { color: fill.color, alpha: fill.alpha, gradient: fill.gradient ?? null },
+        stroke,
+      })),
+      fillEnabled: layer.vector.shapes.map(({ fill }) => fill.enabled),
+      quad: layer.quad ?? null,
+      size: layer.size,
+      sourceSize: layer.sourceSize,
+      source: { width: source.width, height: source.height, data: Array.from(source.data) },
+    };
   });
   const vectorBeforeEdit = await fullCanvasArtifact(page, testInfo, 'rf2-vector-before-reedit');
   await fillEnabled.click();
@@ -610,9 +622,23 @@ test('RF2 rotated editable text and vector layers retain a perspective quad and 
     if (!layer?.vector) throw new Error('RF2 edited vector layer unavailable.');
     const source = state.resourceBridge?.readLayerPixels?.(layer);
     if (!source) throw new Error('RF2 edited vector source unavailable.');
-    return { vector: layer.vector, quad: layer.quad ?? null, size: layer.size, sourceSize: layer.sourceSize, source: { width: source.width, height: source.height, data: Array.from(source.data) } };
+    return {
+      vectorGeometry: layer.vector.shapes.map(({ id, path, fill, stroke }) => ({
+        id,
+        path,
+        fill: { color: fill.color, alpha: fill.alpha, gradient: fill.gradient ?? null },
+        stroke,
+      })),
+      fillEnabled: layer.vector.shapes.map(({ fill }) => fill.enabled),
+      quad: layer.quad ?? null,
+      size: layer.size,
+      sourceSize: layer.sourceSize,
+      source: { width: source.width, height: source.height, data: Array.from(source.data) },
+    };
   });
-  expect(vectorAfterState.vector).toEqual(vectorBeforeState.vector);
+  expect(vectorAfterState.vectorGeometry).toEqual(vectorBeforeState.vectorGeometry);
+  expect(vectorAfterState.fillEnabled[0]).toBe(!vectorBeforeState.fillEnabled[0]);
+  expect(vectorAfterState.fillEnabled.slice(1)).toEqual(vectorBeforeState.fillEnabled.slice(1));
   expect(vectorAfterState.quad).toEqual(vectorBeforeState.quad);
   expect(vectorAfterState.size).toEqual(vectorBeforeState.size);
   expect(vectorAfterState.sourceSize).toEqual(vectorBeforeState.sourceSize);
