@@ -252,12 +252,16 @@ export function planDocumentGeometry(before: Document, operation: DocumentGeomet
       } else {
         next = { ...layer, ...affineFromMappedCenter(layer, map, layer.rotation) };
       }
-    } else if (physical && (operation.kind === 'flip-horizontal' || operation.kind === 'flip-vertical')) {
+    } else if (physical && (operation.kind === 'flip-horizontal' || operation.kind === 'flip-vertical') && layer.quad) {
       // The source bytes have moved. Keep the four source-corner correspondences
       // explicit instead of pretending a positive-size affine can encode a reflection.
       const quad = mapRasterQuad(layer, map, operation.kind);
       if (!quad) return { kind: 'refused', reason: 'unrepresentable-quad' };
       next = { ...layer, sourceSize: nextSource, size: nextSize, quad };
+    } else if (physical && (operation.kind === 'flip-horizontal' || operation.kind === 'flip-vertical')) {
+      // The physical source reflection cancels the document reflection. Their
+      // conjugation reverses only the residual affine rotation, so no quad is needed.
+      next = { ...layer, ...affineAtMappedCenter(map(layerRotationCenter(layer)), nextSize, layer.rotation === 0 ? 0 : -layer.rotation) };
     } else if (physical && (operation.kind === 'rotate-90-cw' || operation.kind === 'rotate-90-ccw') && layer.quad) {
       const quad = mapRasterQuad(layer, map, operation.kind);
       if (!quad) return { kind: 'refused', reason: 'unrepresentable-quad' };

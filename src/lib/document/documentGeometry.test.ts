@@ -84,14 +84,38 @@ describe('document geometry planning', () => {
     ]);
   });
 
-  it('permutes source corners when a physical raster flip reorients bytes', () => {
+  it('keeps an unquadded physical raster flip affine while reorienting its bytes', () => {
     const document = documentWithLayer();
     const result = planDocumentGeometry(document, { kind: 'flip-horizontal' });
     if (result.kind !== 'planned') throw new Error('Expected a geometry plan.');
-    expect(result.after.layers[0]?.quad?.corners).toEqual([
-      { x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 50 }, { x: 0, y: 50 },
-    ]);
+    expect(result.after.layers[0]?.quad).toBeUndefined();
+    expect(result.after.layers[0]).toMatchObject({ offset: { x: 0, y: 0 }, rotation: 0 });
     expect(result.resourceEntries[0]).toMatchObject({ source: { from: { w: 10, h: 20 }, to: { w: 10, h: 20 } } });
+  });
+
+  it('maps rotated source-size/display-size raster flip corners through the physical source reflection without introducing a quad', () => {
+    const document = documentWithLayer();
+    const layer = document.layers[0];
+    if (!layer) throw new Error('Missing layer.');
+    const before = { ...document, layers: [{ ...layer, offset: { x: 11, y: 7 }, rotation: Math.PI / 6 }] };
+    const sourceCorners = [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 20 }, { x: 0, y: 20 }];
+    for (const [operation, mapSource, mapDocument] of [
+      ['flip-horizontal', (point: { x: number; y: number }) => ({ x: 10 - point.x, y: point.y }), (point: { x: number; y: number }) => ({ x: 100 - point.x, y: point.y })],
+      ['flip-vertical', (point: { x: number; y: number }) => ({ x: point.x, y: 20 - point.y }), (point: { x: number; y: number }) => ({ x: point.x, y: 50 - point.y })],
+    ] as const) {
+      const result = planDocumentGeometry(before, { kind: operation });
+      if (result.kind !== 'planned') throw new Error('Expected a geometry plan.');
+      const after = result.after.layers[0];
+      if (!after) throw new Error('Missing planned layer.');
+      expect(after.quad).toBeUndefined();
+      for (const corner of sourceCorners) {
+        const original = sourceToDocumentPoint(before.layers[0]!, corner);
+        const actual = sourceToDocumentPoint(after, mapSource(corner));
+        const expected = mapDocument(original);
+        expect(actual.x).toBeCloseTo(expected.x, 10);
+        expect(actual.y).toBeCloseTo(expected.y, 10);
+      }
+    }
   });
 
   it('maps every rotated physical-raster source corner through scale and quarter-turn without conflating source and display sizes', () => {
