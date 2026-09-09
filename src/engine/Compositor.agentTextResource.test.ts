@@ -48,6 +48,9 @@ describe('Compositor checked Agent text installation', () => {
     expect(method).toContain('this.disposeLayerResource(stageId);');
     expect(method).not.toContain('this.ops.invalidateLayer(layer.id);');
     expect(method).not.toContain('this.invalidate();');
+    expect(method.indexOf('this.bumpLayerSourceRevision(layer.id);')).toBeLessThan(
+      method.indexOf('this.resources.replaceLayerSourceFromStage(layer.id, stageId)'),
+    );
   });
 
   it('releases an admitted stage when the final resource-map swap throws', () => {
@@ -61,6 +64,24 @@ describe('Compositor checked Agent text installation', () => {
     const layer = createRasterLayer({ id: 'text-layer', name: 'Text', width: 1, height: 1 });
 
     expect(compositor.replaceLayerPixelsChecked(layer, 1, 1, new Uint8Array(4))).toBe(false);
+    expect(disposeLayerResource).toHaveBeenCalledWith('__text-stage-text-layer-0');
+  });
+
+  it('does not transfer an admitted stage when target revision bookkeeping throws', () => {
+    const disposeLayerResource = vi.fn();
+    const replaceLayerSourceFromStage = vi.fn(() => true);
+    const compositor = Object.assign(Object.create(Compositor.prototype) as object, {
+      bumpLayerSourceRevision: () => { throw new Error('out of memory'); },
+      disposeLayerResource,
+      installLayerPixelsChecked: vi.fn(() => true),
+      nextAtomicTextStageId: 0,
+      resources: { replaceLayerSourceFromStage },
+      sourceRevisions: new Map<string, number>(),
+    }) as unknown as Compositor;
+    const layer = createRasterLayer({ id: 'text-layer', name: 'Text', width: 1, height: 1 });
+
+    expect(compositor.replaceLayerPixelsChecked(layer, 1, 1, new Uint8Array(4))).toBe(false);
+    expect(replaceLayerSourceFromStage).not.toHaveBeenCalled();
     expect(disposeLayerResource).toHaveBeenCalledWith('__text-stage-text-layer-0');
   });
 

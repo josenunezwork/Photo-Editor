@@ -1608,10 +1608,10 @@ export class Compositor {
     if (!this.installLayerPixelsChecked(stage, width, height, pixels)) return false;
     let transferred = false;
     try {
-      if (!this.resources.replaceLayerSourceFromStage(layer.id, stageId)) return false;
-      transferred = true;
       this.sourceRevisions.delete(stageId);
       this.bumpLayerSourceRevision(layer.id);
+      if (!this.resources.replaceLayerSourceFromStage(layer.id, stageId)) return false;
+      transferred = true;
       return true;
     } catch {
       return false;
