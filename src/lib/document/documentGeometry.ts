@@ -204,7 +204,11 @@ export function planDocumentGeometry(before: Document, operation: DocumentGeomet
     if (layer.type !== 'raster') {
       const size = { w: output.w, h: output.h };
       layers.push(layer.type === 'group' ? { ...layer, sourceSize: size, size } : { ...layer, sourceSize: size, size, offset: { x: 0, y: 0 } });
-      resourceEntries.push(resourceEntry(layer, operation, null, layer.hasMask
+      // A non-raster mask lives beside ResourceManager's mandatory dummy colour
+      // carrier. Dimension-changing document-grid work must replace both.
+      resourceEntries.push(resourceEntry(layer, operation, !sameSize({ w: before.width, h: before.height }, output)
+        ? { from: { w: before.width, h: before.height }, to: output }
+        : null, layer.hasMask
         ? { from: { w: before.width, h: before.height }, to: output, documentGrid: true }
         : null));
       continue;

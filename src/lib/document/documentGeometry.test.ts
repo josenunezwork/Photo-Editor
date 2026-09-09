@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { createDocument } from '@/model/Document';
-import { createRasterLayer, createTextContent } from '@/model/Layer';
+import { createGroupLayer, createRasterLayer, createTextContent } from '@/model/Layer';
 import { createSelectionFromMask } from '@/model/Selection';
 import { materializeSelectionGeometry } from '@/lib/selection/selectionGeometry';
 import { sourceToDocumentPoint } from '@/lib/layer/layerTransform';
@@ -40,6 +40,22 @@ describe('document geometry planning', () => {
     if (result.kind !== 'planned') throw new Error('Expected a geometry plan.');
     expect(result.after.layers[0]).toMatchObject({ sourceSize: { w: 20, h: 10 }, size: { w: 200, h: 25 } });
     expect(result.resourceEntries[0]).toMatchObject({ source: { from: { w: 10, h: 20 }, to: { w: 20, h: 10 } }, mask: { from: { w: 10, h: 20 }, to: { w: 20, h: 10 }, documentGrid: false } });
+  });
+
+  it('plans the non-raster mask carrier with its document-grid mask when dimensions change', () => {
+    const document = documentWithLayer();
+    const group = createGroupLayer({ id: 'group', name: 'Group', width: 100, height: 50 });
+    group.hasMask = true;
+    const before = { ...document, layers: [group] };
+    const resized = planDocumentGeometry(before, { kind: 'resize-canvas', width: 120, height: 70, anchor: 'top-left' });
+    const flipped = planDocumentGeometry(before, { kind: 'flip-horizontal' });
+    if (resized.kind !== 'planned' || flipped.kind !== 'planned') throw new Error('Expected geometry plans.');
+    expect(resized.resourceEntries[0]).toEqual({
+      layerId: 'group', operation: 'resize-canvas',
+      source: { from: { w: 100, h: 50 }, to: { w: 120, h: 70 } },
+      mask: { from: { w: 100, h: 50 }, to: { w: 120, h: 70 }, documentGrid: true },
+    });
+    expect(flipped.resourceEntries[0]).toMatchObject({ source: null, mask: { documentGrid: true } });
   });
 
   it('permutes source corners when a physical raster flip reorients bytes', () => {
