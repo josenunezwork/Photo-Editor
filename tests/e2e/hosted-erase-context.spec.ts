@@ -90,7 +90,7 @@ async function seedHostedSession(page: Page): Promise<void> {
   });
 }
 
-async function fulfillJson(route: Route, body: Readonly<Record<string, unknown>>, status = 200): Promise<void> {
+async function fulfillJson(route: Route, body: unknown, status = 200): Promise<void> {
   await route.fulfill({
     body: JSON.stringify(body),
     contentType: 'application/json',
@@ -105,6 +105,57 @@ interface SeedResult {
   readonly rows: readonly ContinuityRow[];
 }
 
+interface OfflineSyncBoundary {
+  protocolReads: number;
+  projectReads: number;
+  readonly unexpectedRequests: string[];
+}
+
+/**
+ * Keeps the hosted sync controller on a fully intercepted read-only boundary.
+ * This erase case has no Cloud-backup opt-in, so the capability deliberately
+ * withholds mutations and any write or Storage request is a test failure.
+ */
+async function installOfflineSyncBoundary(page: Page): Promise<OfflineSyncBoundary> {
+  const boundary: OfflineSyncBoundary = {
+    protocolReads: 0,
+    projectReads: 0,
+    unexpectedRequests: [],
+  };
+  await page.route(`${SUPABASE_ORIGIN}/rest/v1/rpc/**`, async (route) => {
+    const name = new URL(route.request().url()).pathname.split('/').pop() ?? '';
+    if (name === 'get_project_backup_protocol_v2') {
+      boundary.protocolReads += 1;
+      await fulfillJson(route, {
+        protocolVersion: 2,
+        legacyMutationsDenied: false,
+        maxManifestItems: 64,
+        maxObjectBytes: 50 * 1024 * 1024,
+        prepareTtlSeconds: 900,
+        idempotencyRetentionSeconds: 2_592_000,
+      });
+      return;
+    }
+    boundary.unexpectedRequests.push(`${route.request().method()} ${name}`);
+    await fulfillJson(route, { message: 'Cloud mutation was not expected.' }, 503);
+  });
+  await page.route(`${SUPABASE_ORIGIN}/rest/v1/projects*`, async (route) => {
+    const request = route.request();
+    if (request.method() === 'GET') {
+      boundary.projectReads += 1;
+      await fulfillJson(route, []);
+      return;
+    }
+    boundary.unexpectedRequests.push(`${request.method()} projects`);
+    await fulfillJson(route, { message: 'Direct project mutation is revoked.' }, 405);
+  });
+  await page.route(/https:\/\/abcdefghijklmnopqrst\.supabase\.co\/storage\/v1\/object\/project-files(?:\/.*)?$/, async (route) => {
+    boundary.unexpectedRequests.push(`${route.request().method()} Storage`);
+    await fulfillJson(route, { message: 'Storage access was not expected.' }, 503);
+  });
+  return boundary;
+}
+
 /**
  * Every write below goes through the shipped module, not a hand-written row:
  * `saveProjectDirectionWithExampleV1` is Save Direction, `saveCreativeExampleV1`
@@ -113,7 +164,7 @@ interface SeedResult {
  * content-free per-project lifecycle fence.
  */
 async function seedContextRows(page: Page): Promise<SeedResult> {
-  return page.evaluate(async () => {
+  return page.evaluate(async (userId) => {
     const [library, continuity, examples, fixtures, digest] = await Promise.all([
       import('/src/lib/library/libraryDb.ts'),
       import('/src/lib/library/creativeContinuityDb.ts'),
@@ -168,12 +219,20 @@ async function seedContextRows(page: Page): Promise<SeedResult> {
     // Project Forget: every context row for that project goes, the fence stays.
     outcomes['fence'] = await saveDirection('erase-fence');
     outcomes['forget'] = (await continuity.forgetProjectContextV1({ projectId: 'erase-fence', expectedProjectRevision: 2 })).code;
+    await library.saveProject({
+      id: 'erase-sync',
+      name: 'erase-sync',
+      createdAt: 1,
+      updatedAt: 1,
+      documents: [],
+    });
+    outcomes['sync'] = (await library.beginProjectSyncConsentV1(userId, 'erase-sync')).status;
 
     const rows = await library.runCreativeExampleTransactionV1('readonly', (_projects, _values, _store, stored) => stored
       .filter((value): value is Record<string, unknown> => typeof value === 'object' && value !== null)
       .map((value) => ({ id: String(value['id']), kind: typeof value['kind'] === 'string' ? value['kind'] : null })));
     return { outcomes, rows };
-  });
+  }, USER_ID);
 }
 
 async function readContinuityRows(page: Page): Promise<readonly ContinuityRow[]> {
@@ -183,6 +242,16 @@ async function readContinuityRows(page: Page): Promise<readonly ContinuityRow[]>
       .filter((value): value is Record<string, unknown> => typeof value === 'object' && value !== null)
       .map((value) => ({ id: String(value['id']), kind: typeof value['kind'] === 'string' ? value['kind'] : null })));
   });
+}
+
+async function readSyncEraseState(page: Page) {
+  return page.evaluate(async (userId) => {
+    const library = await import('/src/lib/library/libraryDb.ts');
+    const authority = await library.readProjectSyncAuthorityV1(userId, 'erase-sync');
+    return authority.status === 'local-only'
+      ? { status: authority.status, reason: authority.reason, sync: authority.project.sync }
+      : { status: authority.status };
+  }, USER_ID);
 }
 
 /** The schema-5 opener CP12's rollback foundation depends on. */
@@ -198,6 +267,7 @@ async function openCompatibilityDatabase(page: Page): Promise<Readonly<{ version
 
 test('Erase Local Data removes every saved context row and leaves the compatibility opener working', async ({ page }) => {
   await seedHostedSession(page);
+  const syncBoundary = await installOfflineSyncBoundary(page);
   await page.route(`${SUPABASE_ORIGIN}/functions/v1/access-session`, async (route) => {
     const request = route.request().postDataJSON() as { action?: unknown };
     if (request.action === 'claim') {
@@ -221,7 +291,7 @@ test('Erase Local Data removes every saved context row and leaves the compatibil
   // Gate on quiet ground: seed before any sign-out interaction saturates the tab.
   const seeded = await seedContextRows(page);
   expect(seeded.outcomes).toEqual({
-    owned: 'saved', shared: 'saved', sharedSave: 'unchanged', fence: 'saved', forget: 'forgotten',
+    owned: 'saved', shared: 'saved', sharedSave: 'unchanged', fence: 'saved', forget: 'forgotten', sync: 'changed',
   });
   // Fail closed: without all three kinds present the post-erase claim is vacuous.
   for (const kind of SEEDED_KINDS) {
@@ -248,6 +318,21 @@ test('Erase Local Data removes every saved context row and leaves the compatibil
   expect(after).toHaveLength(1);
   expect(after[0]?.kind).toBeNull();
   expect(JSON.stringify(after)).not.toContain('Warm daylight');
+
+  expect(await readSyncEraseState(page)).toMatchObject({
+    status: 'local-only',
+    reason: 'missing-consent',
+    sync: {
+      enabled: false,
+      syncedAt: null,
+      remoteRev: null,
+      lastError: null,
+      replacedRemoteAt: null,
+    },
+  });
+  expect(syncBoundary.protocolReads).toBeGreaterThan(0);
+  expect(syncBoundary.projectReads).toBeGreaterThan(0);
+  expect(syncBoundary.unexpectedRequests).toEqual([]);
 
   expect(await openCompatibilityDatabase(page)).toMatchObject({ version: 5 });
   expect((await openCompatibilityDatabase(page)).stores).toContain('creativeContinuity');
