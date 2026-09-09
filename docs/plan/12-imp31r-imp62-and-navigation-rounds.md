@@ -1,0 +1,801 @@
+# IMP31R, IMP62, the quality rounds and the navigation rounds
+
+> Archived from `PLAN.md` on 2026-09-09. Entries are verbatim; status markers are as of the
+> archive date and any non-done marker carries a dated *Status note*. The live plan is
+> [`PLAN.md`](../../PLAN.md); the archive index is there too.
+
+2026-08-31 to 2026-09-03: the IMP31R re-land, the flake diagnosis, the billed live-Gemini validations, the branch-estate retirement, ADR 0068, QR1, IMP62 waves 1–4b and B1, the coherence pass, and navigation rounds 1–4.
+
+---
+
+## IMP31R — re-landed manual, current atlas, and dated Gemini evidence (2026-08-31)  ✅
+
+The original IMP31 documentation/evidence lane was lost from main. IMP31R reconstructed its durable
+parts without merging the stale source branch: historical artifacts were read only with explicit
+`git show codex/live-gemini-manual:<path>`. The first round then claimed that every manual claim had
+been rechecked against the current AX-expanded product. A separate adversarial audit disproved that
+claim with 39 confirmed defects, including a blocker where correct whole-layer selection semantics
+from main had been replaced with the opposite behavior. Its per-chapter kept/corrected/dropped table
+and closure attestation are therefore historical failed-review records, not manual-truth evidence.
+
+IMP31R-b performed the missing source pass with parallel read-only audits over all manual chapters,
+then repaired all 39 findings and the cross-file contradictions those audits exposed. The repair
+restores whole-layer photo-action semantics, current accessibility and Agent Run consent/reference
+surfaces, the three build/privacy modes, 24-record recovery, Standing Project Brief and Jobs controls,
+complete Select/text/color/shortcut enumerations, current save destinations, and the 474 × 152 export
+caption. It also shortens the root Agent Run overview to stable current boundaries instead of
+retaining obsolete provider budgets.
+
+The 2026-08-12 live-Gemini manifests, capture records, and JPEGs remain byte-for-byte **dated
+historical evidence**. IMP31R-b adds explicit historical-scope warnings to the two narrative wrappers
+and repins their digests. `docs:check` validates the retained tree, pinned artifacts, capture records,
+and frame hashes; the seven evaluator-source digests remain recorded attestations and are not
+reconstructed with `git show`. The current atlas was freshly captured transactionally in the first
+round; IMP31R-b strengthens the state assertions and re-runs that transaction rather than treating
+`docs:check` as freshness proof.
+
+The owned offline live-evaluation boundary is materially harder: a mode-0600 unlinked one-use
+descriptor primitive and an atomic, strict-child, symlink-resistant evidence publisher now have 21
+focused tests. Mutation checks proved the one-use, outside-root, repository-root, and symlink-root
+tests each go red when their guard is removed. Adversarial review found and fixed the repository-root
+equality gap, then reported no remaining correctness or security finding in the owned files.
+
+**One acceptance item remains blocked by the spec's absolute ownership boundary.** The config,
+live scenario, and wrapper test needed to replace the ambient admission marker and publish evidence
+from the billed browser path are out of scope. The lane did not install a decorative unused
+descriptor or make a provider call; both live playbooks say not to run that path until those files are
+explicitly admitted. Full details are in DEVIATION 1.
+
+First-round reported gate sweep (useful regression evidence, but not proof of the failed manual
+truth pass): lint **0 errors / 33 warnings** · typecheck · production build · focused live hardening
+**21/21** · Vitest **969 files / 12,402 passed / 1 skipped** · docs check **104 Markdown / 12 current
+atlas / 12 dated evidence frames** · fresh atlas **1 passed (59.0 s)** · shipped Agent Run browser
+artifact **7/7** · standalone privacy inspection clean · bundle entry `298.15`/340, boot
+`522.67`/524, install-precache `1120.14`/1122, Agent on-demand `331.42`/355, non-Agent on-demand
+`214.87`/220. A fixed-build-identity comparison against pre-lane `80e136f3` produced **176/176
+byte-identical dist files** and byte-identical bundle-gate output. No `src/**` file changed and no
+live provider command ran.
+
+Post-repair gate sweep (the evidence for IMP31R-b): lint **0 errors / 33 pre-existing warnings** ·
+typecheck · production build over **2,632 modules** · serial Vitest **969 passed / 1 skipped files,
+12,402 passed / 1 skipped tests** · repair-focused Vitest **105/105** · live admission **21/21** ·
+shipped artifact **7/7** · evidence publication **15/15** · docs check **104 Markdown / 12 current
+atlas / 12 dated evidence frames** · final strengthened atlas **1 passed (58.3 s)** ·
+`git diff --check` clean. The repair contains no `src/**` change and made no provider call.
+
+One deliberately unclaimed documentation boundary remains: the explicit ownership grant allowed
+only two dimension fixes in `docs/USER_GUIDE.md`. A verifier found older three-section Project Hub,
+eight-document, Agent Run budget, and static/hosted-availability prose there; IMP31R-b records those
+as out of scope instead of widening the checkout. The out-of-scope billed browser-entry integration
+also remains blocked under DEVIATION 1.
+
+**Orchestrator closeout (2026-08-31).** Round 1's manual pass failed an independent audit — 39
+confirmed defects (1 blocker, 16 major, 22 minor), including deleting main's correct
+selection-semantics text and self-contradicting `filters.md`. Round 2 (the repair) closed 38/39
+but introduced 19 new confirmed defects (a fabricated Gradient Map description, the 60-vs-61 /
+3D-LUT omission, three wrongly-deleted known-gaps entries). Round 3 split per file: three Codex
+lanes (filters+adjustments · agent-run · accessibility) with findings inlined, plus direct
+orchestrator fixes for the twice-failed items (justify enumeration, the ledger's phantom
+390 × 420 viewport — corrected with a dated ledger note and digest re-pin) and a user-guide
+refresh lane. Every round-3 lane passed a fresh adversarial audit (filters/agent-run: zero
+findings; accessibility/user-guide: one minor each, fixed on top). Verbatim coverage: all 61
+`opSearch` descriptions present exactly; 23 whole-layer actions stated once, consistently.
+Capture note: one re-run of `docs:screenshots` reproduced 11/12 images byte-identically;
+`project-detail.jpg` drifted (capture nondeterminism, committed bytes kept). The pre-existing
+suite flake (1 red in one of five full runs today, identity not captured) predates this work
+and remains open for a verifier pass.
+
+Gate sweep at merge: lint 0 errors / 33 warnings · typecheck · build (bundle unchanged) ·
+Vitest 12,402 passed / 1 skipped · docs:check (104 MD, 12 atlas, 12 evidence) ·
+docs:screenshots 1/1.
+
+## IMP31RC — the billed live-eval path is admission-gated (2026-08-31)  ✅
+
+Closes the gap IMP31R's ownership boundary left open: `GIMPSHOP_AGENT_LIVE_BROWSER_EVAL=1` in the
+ambient environment is no longer what stands between a stray export and a provider-billed browser
+run. The wrapper (`scripts/agent-run-live-browser-eval.ts`) is now the only creator of a one-use,
+title-bound, mode-0600, **unlinked** admission passed as fd 3; `playwright.agent-live.config.ts`
+consumes it exactly once before workers collect and fails closed to zero tests (naming the wrapper
+on stderr); the spec gates on config metadata, never env. The legacy variable survives only as the
+wrapper's **child-scoped** bridge to the companion fuse (an owner-authorized spec amendment —
+without it a billed run would have completed the provider call and then failed to emit the
+dispatch-count evidence headers) and is proven by test never to touch the operator's environment.
+
+**Orchestrator mutation audit, all red as required:** `unlink`+`rm` pair removed → the new ENOENT
+property test fails (the one gap round 1 left open); config consume → `null` → 5 tests fail; spec
+metadata gate neutralised → 1 test fails; companion fuse always-armed → 65 tests fail. Round-1
+guard families (perms, expiry, exact-keys, containment, 3-guard symlink layer) re-verified after
+the module's +19/−7 change. Bare `playwright test --config=playwright.agent-live.config.ts`
+resolves to **No tests found**.
+
+Gate sweep: lint 0/33 · typecheck · build (bundle untouched — scripts/tests lane) · docs:check ·
+focused 155/155 · full Vitest **12,410 passed / 1 skipped** (+8 new guard tests). The merged
+evidence ledger carries both the overclaim rewording and the dated 390 × 420 correction, re-pinned
+once from the merged bytes. Deliberately unclaimed: no live provider call was made — first billed
+validation is an owner-attended run per `docs/agents/agent-run-live-gemini-evaluation.md`.
+
+## Suite-flake diagnosis — the prototype-poison / IPC collision (2026-08-31)  ✅
+
+The intermittent full-suite red (~1-in-5 runs; noted open in the IMP31R closeout) is **pinned**:
+19 test files install throwing `Object.prototype.toJSON` / counting `then` tripwires held open
+across `await`s; vitest's forks-pool IPC flush (`JSON.stringify` consults inherited `toJSON`)
+landing inside a poisoned window throws from node's child-process serialization — a suite-level
+unhandled error with zero failing files, and the dropped batch silently loses up to ~15 test
+results. Captured red: `approvedMaskAuthority.test.ts` (install at :38-40); reproduced at clean
+`935bccee` run 3/3 while 5/5 green solo; deterministic standalone repro preserved. Corollary
+worth remembering: **a red of this class under-reports — "969 files passed" on a red run is not
+proof every test reported a verdict.** Fix lane specced at `.codex/flake1-prototype-poison-ipc.md`
+(shared recording-passthrough helper in `src/test/`, product-frame-filtered assertions, tripwire
+intent preserved across all 19 files).
+
+**FLAKE1 closeout.** `src/test/prototypePoison.ts` now installs an identity-returning recording
+`toJSON` hook and an undefined-returning recording `then` getter, filters complete stacks to the
+owned product roots, restores exact descriptors in `finally`, and rolls back atomically if the
+second hook cannot install. Its two unit tests prove test/node-internal exclusion, synthetic product
+detection for both hooks, unchanged JSON/await behavior, restoration, and rollback. The 19 granted
+async-window files now assert zero product-frame calls while retaining every guarded path, test
+case, result-shape check, and the three original authority-receiver predicates.
+
+Verification: all 19 migrated files green as separate solo runs (**293 tests**) plus helper **2/2**;
+lint **0 errors / 33 pre-existing warnings**; typecheck; production build over **2,632 modules**;
+`git diff --check`; five strictly serial normal full-suite runs, each **970 passed / 1 skipped files,
+12,412 passed / 1 skipped tests** (52.56s · 51.68s · 49.91s · 51.47s · 53.28s); and the required
+`--no-file-parallelism` hygiene run at the same counts (327.10s). Five greens meet the acceptance bar
+but are not proof against every probabilistic recurrence. No product source or Vitest config changed.
+
+**Known ownership-limited remainder:** independent review found a twentieth alias-based async
+`Object.prototype.then` hook in `regionSuggestionRequestReceipt.test.ts` that the 19-file inventory
+missed. It retains the never-settling-then hazard. The handoff made the 19-file ownership absolute,
+so FLAKE1 records rather than silently edits that file; it needs an explicit follow-up grant. Exact
+inventory, receiver-filter rationale, and evidence are in `.codex/flake1-prototype-poison-ipc.md`.
+
+## Live-Gemini billed validation — the admission-gated path works (2026-08-31)  ✅
+
+Owner-authorized. One flip-horizontal scenario through the IMP31RC strict wrapper: **1 passed,
+9.8 s** — fd-3 admission consumed once, companion source chosen through the real Run source
+disclosure, 20/4 segment consent, ≤2 upstream `gemini-3.6-flash` dispatches in one companion
+POST (header-asserted), one checked reversible revision, receipt validated and scored. It took
+five attempts: two free failures (dead pre-IMP30 Automation-panel entry; consent sentence
+templated wrong — the green suite's `AGENT_RUN_DEFAULT_BUDGET_V1` template is the fix), one
+billed attempt that completed its provider turn but failed at the receipt step (IMP30 portals
+the receipt into the Run ledger drawer), then the pass. All repairs were to the 19-day-stale
+billed spec — zero product changes; every UI string the spec depends on now comes from source
+constants or mirrors the daily-green suite's patterns, so the next drift shows up in the free
+suites first. Ledger carries the dated entry; the playbook status is flipped with the
+one-scenario scope caveat. Estimated spend: ≤4 flash dispatches on a 64 × 48 fixture.
+
+## Live-Gemini billed validation, second pass — opacity ✅, Gaussian Blur blocked on a real boundary (2026-08-31)  ✅
+
+Opacity scenario: **1 passed, 10.0 s**, first try, full chain. Gaussian Blur: **deterministic
+failure ×2** — the current agent issues a second companion turn POST for the effect-add flow and
+the evaluation's designed one-POST evidence fuse aborts it; the 2026-08-12 evidence predates this
+behavior. Recorded as a bounded negative result in the ledger with the open decision: admit an
+asserted-observation second POST (weakens the one-POST evidence claim) or leave blur unvalidated
+live. Not a product defect; no product or fuse change made. Total second-pass spend ≤6 flash
+dispatches.
+
+> **Superseded 2026-09-01 (LIVE1).** The fuse diagnosis above is wrong and is retained only as the
+> record of what was believed. The scenario asserted an effect-parameter capability the product
+> **deliberately removed on 2026-08-17** (`45a82526`) — `manage_effect` is lifecycle-only — so the
+> goal was not expressible in one declared call and widening the fuse would not have fixed it (a
+> param-free add yields the registry default, not 2). Repaired by rewriting the goal to a single
+> turn; the fuse, the companion admission, and the ≤2-dispatch ceiling were never touched. See
+> `.codex/live1-blur-scenario-repair.md`.
+
+## Branch estate retired — 195 refs to 1, zero loss (2026-08-31)  ✅
+
+Per the capability ledger's recipe, on the owner's instruction: 157 fully-main-reachable refs
+deleted; 38 unique tips archive-tagged (`archive/<branch>`) then deleted; the last three lane
+worktrees removed. `git fsck` clean; every commit ever referenced remains reachable. The
+capability record for what each branch held lives in `.codex/branch-capability-ledger.md`.
+
+## The big-file question settled — ADR 0068, deliberate largeness (2026-09-01)  ✅
+
+Owner asked whether the seven largest files work better big. Seven independent deep-reads plus
+an adversarial verifier per verdict, plus a full mining of the five prior decomposition rounds
+(pre-IMP17 → IMP54 → IMP58 → IMP59 → IMP61D/AX0/AX2). **All seven verdicts survived
+verification; none came back "should shrink wholesale."** Three are better big outright
+(`editorStore.ts`, `CanvasView.tsx`, `AiTreatmentWorkspace.tsx`); four are mixed with named
+load-bearing cores and named, priced accretion margins (`AgentRunWorkspace.tsx`,
+`useCanvasInteraction.ts`, `MenuBar.tsx`, `PropertiesPanel.tsx`). The binding forces are
+mechanisms, not taste: shared-closure authority minting, ordering-as-semantics transactions,
+the empirically-counted source-text scanner sets (2 named → 4 assumed → 8 real, IMP60B), and
+the single-closure command catalog. Decision, per-file region maps, margins, and the five
+binding rules for any future extraction: `docs/adr/0068-deliberate-largeness.md`, cross-linked
+from ARCHITECTURE.md §UI Layout. Improvement sweeps must stop ranking these files by size.
+
+## QR1 wave 1 — greppability, lint backlog, session-machine dedup (2026-09-01)  ✅
+
+Three Codex lanes, concurrent in disjoint worktrees, all mutation-audited before merge.
+
+**QR1b (greppability)** — every JSX-broken consent/authority sentence now lives as one constant in
+`runWorkspace/copy.ts` and is interpolated; tests import the constants instead of quoting them.
+`git grep "I approve Interactive S sending this exact preview…"` now returns exactly one source
+hit where it previously returned **zero** — that grep-blindness burned a billed provider call on
+2026-08-31 and cost four wrong turns in one audit. Copy scanners rewritten first with
+two-direction mutation proof; PropertiesPanel's twice-instantiated Add-popover collapsed to one.
+Convention landed in AGENTS.md.
+
+**QR1a (lint backlog)** — 28 of 33 warnings retired with per-warning triage: 16 class-(a)
+identity-stable additions, 11 class-(b) behavior-bearing (each with a mutation-proven pin, all 11
+red on mutation, green on restore), 1 class-(c) removal. Eight of AgentRunWorkspace's nine proved
+to be stable `useCallback([])` identities after the authority-spine audit; its pending-goal
+mailbox stayed class (b). **The chmod-000 reader discovery found exactly 8 source-reader suites —
+independently confirming ADR 0068 §1.3's count.** Hook-call sequence identical, 268/268. The
+remaining 5 warnings live in files no lane owned (an orchestrator scoping miss, honestly
+reported): handed to QR1a-b.
+
+**QR1d (session machines)** — convolve/smudge/clone/liquify folded into one parameterised factory
+**in place**; all four intra-file scanners untouched and green. Machine surface 554 → 494 lines
+while the file grew 238 (explicit contracts) — recorded as fact, not as the win. The win is *a fix
+lands once instead of four times*, and the fold immediately proved it: adversarial review found
+the shared finish callbacks retained the whole ports object and session for each undo entry's
+lifetime, fixed by narrowing the closure to `restoreTarget`/`target`/`finalId`/`backupId`.
+
+Gate sweep: lint 0 errors / 5 warnings (down from 33) · typecheck · build · docs:check ·
+Vitest **12,458 passed / 1 skipped** (+46 new pins). Orchestrator mutation audit: qr1a's dep pins
+red in both directions, qr1b's copy scanner red on a reintroduced bare-recipient violation, qr1d's
+narrowed-closure pin red on re-capturing `ports`.
+
+## QR1 wave 2 — lint zero reached, MenuBar margins retired (2026-09-01)  ✅
+
+**QR1a-b (the five orphan warnings)** — the warnings QR1a could not reach, each a genuine trap
+rather than a mechanical fix: a lazy **remint token** ESLint called "unnecessary" (deleting it
+breaks bounded retry after a failed chunk fetch), two **deliberately narrowed** dependency arrays
+(widening them would reset user-edited variables), a ref-cleanup false positive on a never-
+reassigned ref, and one real missing dependency. All five closed with pins first. Orchestrator
+mutation audit: the naive "fix" for the remint token (drop it, empty the array) and the naive
+widening of the recipe dependency each turn a pin red. **`npm run lint` is now 0 errors / 0
+warnings** — binary gate restored, 134 → 33 → 0 across the program.
+
+**QR1c (MenuBar margins)** — the five tail dialogs (About, Editor Handoff Fallback, Preferences,
+Save Project As, Shortcuts) moved to the shared lazy dialog barrel, shortcut-help data moved off
+the MenuBar source path, and Color Range converted to the zero-prop store-owned host precedent
+(`SavedSelectionDialog`'s shape). ADR 0068 §4 followed: empirical reader discovery first, scanners
+rewritten before the move, and **the menu-tree and command-catalog pin fixtures are byte-identical
+and green** — which is the proof the product did not change. Independent review caught a
+StrictMode effect-replay edge in the new Color Range host; fixed with a teardown before landing.
+
+**Bundle moved the right way, verified independently by the orchestrator:** entry 298.14 → **296.11
+kB**, boot 522.66 → **520.63 kB**, no budget reprice, shape guard clean.
+
+Final gate sweep: **lint 0/0** · typecheck · build · docs:check · Vitest **12,470 passed / 1
+skipped** (+58 pins over the round) · Agent Run e2e **91 passed** (the suite that drives the
+consent checkboxes QR1b rewrote — the real proof that refactor was copy-neutral).
+
+`AGENTS.md` and `CLAUDE.md` lint policy updated from "33-warning backlog" to the zero-warning
+binary gate, with the classification method recorded so the next lane inherits it.
+
+**QR1 is complete.** All four planned lanes plus the orphan-warning follow-up landed; nothing
+deferred except the items ADR 0068 deliberately left for feature lanes in the neighborhood
+(PropertiesPanel's sibling sections).
+
+## The last three open items, planned on evidence (2026-09-01)  ⚪
+
+*Status note (2026-09-09): closed here. LIVE1, the QR2 pilot and IMP62 waves 1, 2, 4a, 4b and B1 landed; whatever remains of IMP62 is tracked only in `.codex/imp62-improvement-round.md`, not in the live plan.*
+
+*Status note (2026-09-02): LIVE1 and the QR2 pilot landed with IMP62 wave 1; IMP62 waves 1, 2, 4a, 4b and B1 have landed. Whether anything of wave 3 beyond B1 remains is not recorded here — check `.codex/imp62-improvement-round.md` before scheduling more.*
+
+A 30-agent investigation (every SHIPPED/SUPERSEDED call and every M/L still-open call adversarially
+verified) turned three loose ends into three committed specs. The headline is that **one of the
+three was framed wrongly all along**:
+
+**`.codex/live1-blur-scenario-repair.md`** — the Gaussian Blur live failure was never an
+evidence-boundary decision. The test asserts an effect-parameter capability the product
+**deliberately removed on 2026-08-17** (`45a82526`): `manage_effect`'s declaration is lifecycle-only
+and rejects any `params` key, so the goal is not expressible in one declared call and the run loop
+posts a second continuation turn. **Widening the fuse would not have fixed it** — a param-free add
+yields 1.5, not 2, so fuse work would have spent billed dispatches to reach a different red. Also
+established: the fuse is a *spend* bound (one POST composed with the ≤2-dispatch companion cap gives
+each ledger row a closed arithmetic ceiling), the one-mutation claim never rested on it, and
+"widening the fuse" would really mean relaxing the companion's server-side containment. Decision:
+rewrite the scenario to a single-turn goal, touch nothing else, correct the ledger's 2026-08-31
+analysis.
+
+**`.codex/imp62-improvement-round.md`** — the 2026-08-24 sweep re-screened against today's tree:
+**60 still-open, 1 superseded, 4 verdicts overturned**. The overturns cut both ways and are the
+lesson: `Track B #13` had shipped *before the sweep was written* under vocabulary it never grepped
+for; `Track B #3` and `#10` and `Recipes #1` had shipped **partially**, which reads as done to a
+screener and as lost work to a verifier. Organised into four waves; wave 3's `B1` is materially
+**wider than the sweep measured** — `agentRunComparison` decodes stored rows with no `optional`
+list while the store grew four optional keys, so Compare Runs fails on exactly the runs worth
+comparing, and Insights and the delegation record break too.
+
+**`.codex/qr2-properties-panel-sections.md`** — a pre-audited move path for the PropertiesPanel
+margin, ordered VectorSection → LayerPositionSection → TextEditorSection, with the mandatory
+ADR 0068 §4.2 empirical scanner step. **ADR 0068 §2 corrected in the same commit**: its
+"boolean-and-callback pair" description was an undercount (1 / 4 / 5 props respectively, and
+TextEditorSection carries two disclosure pairs).
+
+## IMP62 wave 1 + LIVE1 + QR2 pilot — six lanes, one falsified hypothesis (2026-09-01)  ✅
+
+Six Codex lanes, concurrent in disjoint worktrees, all mutation-audited before merge.
+Gate sweep: **lint 0/0** · typecheck · build · docs:check · Vitest **12,488 passed / 1 skipped**.
+
+**A1 — the destroy-data fix (the sweep's #1).** Dismissing the crash-recovery notice was calling
+`discardRecoverySessions()`, destroying the checkpoints; it now clears only local UI state, so
+dismissal no longer destroys. The autosave tooltip stopped telling users to *"clear site data"* —
+which would have destroyed their uniquely-held projects — and now tells them to export first.
+Mutation-audited: restoring the destructive dismissal turns the new pin red.
+
+**A2 — the "intentionally absent" instruction.** Rather than deleting the false clause, the lane
+rewrote the teaching to enumerate the **actual** wire shape (graph/document/layer/transform key
+scopes, `effectParams` index-aligned with `effectTypes`, the optional-key compatibility nuance).
+Its pin builds a real graph through `buildAgentDocumentGraphV1` and set-compares the teaching
+against all four emitted key scopes, so the rest of the graph cannot drift silently either.
+
+**B3 — BYO-key legibility (arm 3).** `forgetProviderKey`'s boolean is no longer discarded: a
+storage failure can no longer make the UI claim a credential was forgotten while it is still
+stored. **B4 — repair honesty.** Give-ups no longer render as "Repaired"; the state→wording map is
+pinned so a new terminal state cannot silently inherit it.
+
+**QR2 pilot — VectorSection extracted**, with an ADR 0068 §4.2 finding worth recording: the
+mandatory chmod-000 probe found **eleven** source-text readers where grep found **one**. The ADR
+warned grep undercounts by ~4×; here it undercounted by 11×. Seven were class-A recursive walkers
+(no rewrite needed), the class-C LUT reader correctly stays parent-local. The advertised shared
+primitives were also wrong — `VectorSection` uses `TextActionButton`, not the two named — so the
+lane corrected the seam while keeping the no-duplication ruling.
+
+**LIVE1 — repaired, then its own hypothesis falsified by the billed run.** The scenario rewrite
+landed (the old `stdDev = 2` assertion was unrunnable since `45a82526`, so it could never have
+passed). But one billed acceptance run — against a main *already carrying A2* — still failed at
+`paused`: **the agent takes a second companion turn for an effect-add regardless**. Neither the
+parameter nor the instruction was the cause. Blur is reclassified as genuine multi-turn behaviour
+needing its own budgeted scenario id; the one-POST fuse on the three single-turn scenarios stays
+untouched. Spend: one attempt, ≤2 dispatches. The orchestrator also fixed two out-of-ownership
+blockers the lane flagged: the playbook still carried the retired admission title (its command
+would have failed admission) and PLAN's superseded fuse diagnosis is now marked as such.
+
+## IMP62 wave 2 — the half-pressure bug, the sidecar cross-cut, recipient truth (2026-09-01)  ✅
+
+Three lanes, disjoint, all mutation-audited. Gate sweep: **lint 0/0** · typecheck · build ·
+docs:check · Vitest **12,507 passed / 1 skipped** · Agent Run e2e **91 passed** · bundle clean
+(entry 296.37 / boot 521.10, both inside budget).
+
+**A3 — every mouse user has been painting at half strength.** Brush pressure was read as
+`event.pressure || 1`, but the Pointer Events spec has a pressure-less device report **0.5** while
+a button is held, and `0.5` is truthy — so the fallback never fired. The new `pointerPressure()`
+helper returns a true 1.0 for the mouse/touch sentinel while **a pen's genuine 0.5 passes through
+unchanged**, which is the half the naive fix would have broken. The lane found **10** call sites
+where the orchestrator's brief named 6 — it verified rather than trusting the count.
+
+**Sidecar cross-cut, both halves.** Human: the gesture refusal now covers layers carrying
+text/vector content, reusing the Smart Object toast and keeping the refusal *at the gesture* (a
+null target would refuse silently). Agent: the recipe-execution guard requires real pixel content,
+and the document graph now carries `contentKind` so the agent can see what it is about to act on.
+**A2's contract pin worked exactly as designed** — adding the wire field failed the build until the
+system instruction taught it, which was the entire point of sequencing A2 first. An adversarial
+review inside the lane also found and closed a fail-closed hole in the first guard shape.
+
+**B2 — recipient truth.** The falsehood tier the verifier proved never shipped: status and stage
+copy can no longer name a recipient the run is not bound to. Mutation: hardcoding `'Google Gemini'`
+back in turns 4 tests red.
+
+Mutation audits (orchestrator): restoring `|| 1` reddens the pressure pin; making the recipe guard
+fail open reddens 2; un-teaching `contentKind` reddens the A2 graph pin; the recipient hardcode
+reddens 4.
+
+**Remaining in IMP62:** B1 (now unblocked — the sidecar agent half has landed, so `graphDigest` has
+settled), then wave 4's opportunistic tail.
+
+## IMP62 B1 — Compare Runs works again, and a fifth reader can no longer drift (2026-09-01)  ✅
+
+The round's highest-value item, landed as the two commits its ordering required.
+
+**The defect.** `exactData` is fail-closed on membership, and the four readers of a stored run row
+had drifted apart: the store admitted `rewind`/`outcome`/`restorePoint`/`planBoard`, Insights and
+the delegation record admitted two of those, and `agentRunComparison.decodeRun` admitted **none**.
+Production writes `rewind` on every run and `restorePoint` on any AX21 run — so **Compare Runs
+returned "not comparable" for exactly the runs worth comparing** (any run whose mutations are still
+undoable), and Insights and the delegation record failed the same way. Three broken readers, one
+root cause.
+
+**The fix, and why it should not recur.** All four readers now consume one shared grammar
+(`agentRunHistoryEntryNames.ts`). Crucially the constant is **derived from the entry type** by a
+mapped conditional, so adding an optional property to `AgentRunHistoryEntryV1` is a **compile
+error** naming the offending record — stronger than the runtime parity test the spec asked for.
+Orchestrator-verified: adding a fifth optional key fails `tsc` with
+`TS1360 … does not satisfy the expected type`, and narrowing either reader back to its old list
+reddens the parity pin (2 cases each). The second commit wired `agentOutcomeRecordV1` into the real
+append path, so the outcome badge documented in the manual is reachable at last —
+landed **after** the read side, since writing `outcome` first would have widened the defect from
+most rows to all rows.
+
+Gate sweep: lint **0/0** · typecheck · build · docs:check · Vitest **12,514 passed / 1 skipped** ·
+Agent Run e2e **91 passed** · bundle clean.
+
+**IMP62 waves 1–3 are complete.** What remains is wave 4 — the opportunistic tail, explicitly not
+scheduled: attach those to feature lanes already in the neighbourhood, keeping the sweep's two hard
+constraints (the three export proposals must be one spec; ADR 0068 §4 governs the seven big files).
+
+## IMP62 wave 4a — three surfaces that were quietly lying (2026-09-01)  ✅
+
+Wave 4 was drafted as "opportunistic, attach to feature lanes." These three were promoted to a
+scheduled wave because they are the same species as the rest of the round: **the app displaying
+numbers that are not true.**
+
+**Scopes no longer plot transparent pixels as opaque black.** `src/lib/shell/scopes.ts` (then `src/lib/scopes.ts`) read only offsets
+0/1/2 in every accumulator, so a fully transparent composite pixel was counted as pure black — erase
+a hole, open a transparent PNG, or nudge a layer off-frame and the waveform grew a **false black
+floor at 0 IRE**, exactly the reading a colorist uses to set black point. Alpha is now coverage:
+transparent contributes nothing, partial alpha contributes proportional density. Orchestrator
+mutation, **both directions**: forcing weight to 1 (ignore alpha) reddens 3 tests; forcing it to 0
+(the naive over-suppression that would also erase a legitimate opaque-black floor) reddens 9.
+
+**Four Auto commands no longer fail silently.** `captureLayerHistogram` returns null for non-raster
+layers, so with an adjustment layer active — the primary non-destructive tone workflow — the
+Properties histogram was blank and Auto Levels / Color / Contrast / White Balance did nothing, with
+no way to tell "not applicable" from "broken". The lane took the legible-refusal option: a typed
+reason (`unavailable` | `empty`) rendered through the existing one-shot refusal channel, with the
+copy in a module per the QR1b convention. Mutation: stripping the refusal to restore silence
+reddens 5.
+
+**The library tells the truth about storage.** Size figures built their id set from
+`tileDocumentId` alone, ignoring `document.versions`, so a fully-versioned document's true residency
+was up to **6×** what "Size here" reported — and what `automationProjectAnalytics` handed an agent;
+it now uses the documented complete accounting. And `claimTileDeletion` had one caller inside crash
+recovery, so deleting a project freed **zero bytes until reload** — a user deleting 2 GB to unblock
+a save got nothing back, because the quota gate kept counting the deleted project. Deletions now
+drain eagerly at project-delete while the integrity reconciliation keeps its own path. Mutation:
+reverting to `tileDocumentId`-only accounting reddens 1.
+
+**Bundle budget repriced 1122 → 1124 kB (owner decision).** The gate went red by 1.39 kB and did
+exactly its job: no new precached chunk appeared, so there was nothing structural to evict, and the
+1.53 kB bought the three fixes above. The constant and its pinned test both carry the measurement
+and the rejected alternative — the pin exists so this can never be silent drift, and it worked.
+
+Gate sweep: lint **0/0** · typecheck · build · docs:check · Vitest **12,536 passed / 1 skipped** ·
+Agent Run e2e **91 passed** · bundle green at the new ceiling.
+
+## IMP62 wave 4b — keyboard contracts, authority honesty, two wrong surfaces (2026-09-01)  ✅
+
+Three lanes. Gate sweep: lint **0/0** · typecheck · build · docs:check · Vitest **12,564 passed /
+1 skipped** · Agent Run e2e **91 passed**.
+
+**Keyboard contracts the markup already promised.** Curves had **no keyboard route to create a
+control point** — a keyboard-only or switch user could open it and never produce anything but the
+identity line. The Layers panel is marked up as a `treegrid`, advertising Left/Right/Home/End to
+assistive tech, and handled only Up/Down. The history timeline had zero `onKeyDown` and 121 bare
+tab stops at the command cap, **each firing a full-canvas preview and a thumbnail capture on
+focus** — an a11y defect and a performance one at once; it now has a roving tab stop and focus no
+longer triggers the expensive path.
+
+**The trust dial no longer promises authority the engine overrides.** `grep operationPolicy` in the
+dial returned zero hits, so an operator could spend the two-click grant gesture and be told a
+relaxation happened that the saved operation policy would never honour. Grants for such classes are
+now refused at the gesture, ADR 0021's widened classes are disclosed, and the dead `'run-ended'`
+expiry reason is retired. **Defect 3 (a durable record of how much review actually happened) was
+NOT attempted**: the lane found it ripples through 10+ files including a generated bundle, recorded
+the scope, and explicitly disclaimed completion rather than half-landing it. That is the correct
+call and it remains open.
+
+**Two surfaces stopped showing the wrong thing.** With Quick Mask on, the status bar said "Editing
+pixels for <layer>" while strokes routed to the selection mask — and it is the only standing signal,
+since marching ants are suppressed. And the inline text editor never hid the layer being edited, so
+the committed raster stayed painted under the live draft; the restore path is pinned so an editor
+abandoned by unmount cannot strand a layer invisible.
+
+**Two integration regressions caught at the merge gate, not in production.** (1) The Curves keyboard
+route added a `role="status"` point-count region, which made wave 4a's histogram assertion ambiguous
+(`getByRole('status')` found two). Fixed by naming the message rather than assuming a single live
+region — and re-proven to still fail when the product stops rendering the refusal. (2) The honest
+trust dial disables a grant the policy would override, so an older ADR 0014 test could no longer
+complete its setup through the dial. Rewritten to assert **both** layers — the dial disables the
+grant AND the engine still forces review — so the tighten-only proof got stronger, not weaker.
+Neither lane could have seen these: both were cross-lane, in files the lanes did not own.
+
+**Bundle repriced 1124 → 1126 kB (owner decision, the second today).** Eviction was investigated and
+found unavailable rather than skipped — no new precached chunk, growth is boot-resident, and the
+trust dial already lives in agent-lazy. The constant now carries the **trend** (1122 → 1124 → 1126,
++4 kB in one day) so a third reprice must do eviction work first: a ceiling that only ever rises is
+not a budget.
+
+## Coherence pass — the docs stopped contradicting the tree (2026-09-02)  ✅
+
+A five-auditor sweep with adversarial verification over `.codex/`, PLAN.md, the binding contract
+docs, the live-Gemini chain, and the ADR set. **133 raw findings → 16 confirmed** — the verifier
+rejected 117, correctly refusing to flag this repo's deliberately-preserved superseded entries as
+defects. Two things it found were worth the whole pass:
+
+**One shipped fix was incomplete in the way that mattered most.** IMP62 A1 removed the tooltip that
+told users to "clear site data" when storage is full — guidance that destroys the very projects the
+badge is warning about. But `docs/manual/performance-and-privacy.md` **still gave that advice in two
+places**, present tense, describing current UI. The manual now quotes the shipped tooltip verbatim
+and states plainly why clearing site data is the wrong move here. A1 is only now actually done.
+
+**ADR 0004 carried the same falsehood A2 had just corrected in the model teaching** — it said the
+provider receives "no … parameters", while `effectParams` has shipped since ADR 0031 and
+`contentKind` landed in wave 2. Amended, with the amendment explaining itself.
+
+**Fourteen status lines were lying about their own work.** Five active-program specs said ⬜
+"awaiting owner go" or "blocked — do not start" for rounds that had fully merged (QR1, IMP62,
+IMP31RC, the IMP31R merge plan, QR2's pilot); nine older specs and north-stars claimed "nothing here
+is started" for programs that shipped weeks ago. **This is the highest-value class of finding in the
+sweep**: a lane handed `imp62-improvement-round.md` as its brief reads line 3 before it reads
+PLAN.md, and would either stall waiting for permission already given or re-dispatch merged work.
+Every one now states what shipped and points at the PLAN entry, with the original planning prose
+preserved below it.
+
+Also closed: the branch-capability ledger contradicted itself (§3 said IMP31 was unlanded and its
+source branches undeletable; §4 fifty lines later described the retirement that already happened);
+FLAKE1's record still said a twentieth poisoned file needed a follow-up grant, when the orchestrator
+migrated it in `7eebe42a`; and seven IMP62 user-visible changes had no CHANGELOG entry.
+
+**The convention this pass establishes:** a spec's Status line is not a historical record — it is
+read as an instruction by the next agent, and it must be updated on landing. Deviation records and
+superseded analyses below it *are* history and stay untouched.
+
+## Navigation round — PLAN.md archived, three gated indexes, `src/lib` clustered (2026-09-02)  ✅
+
+Owner asked what would make the codebase easier to navigate, then said "fix all of those". Eight
+findings, seven fixed as proposed and one fixed differently because `AGENTS.md` forbids the obvious
+cleanup:
+
+- **`PLAN.md` was 11,589 lines with 663 sections, 16 stale 🔵 markers, a reverse-chronological
+  tail, and a preamble that contradicted `CLAUDE.md`.** It is now this short file; the history is
+  archived verbatim under `docs/plan/01…10-*.md`, the 19 non-done markers were corrected with dated
+  *Status notes*, and the file rule is newest-at-the-bottom.
+- **Three indexes, gated.** `.codex/README.md` (200 specs by series; `I15` ≠ `IMP15`),
+  `docs/adr/README.md` (55 records; the gaps 0019, 0047–0055, 0059, 0063–0064 are declined
+  numbers), `scripts/README.md` (file → alias). `scripts/check-docs-indexes.ts` fails `docs:check`
+  when any is incomplete — mutation-audited by dropping a row (red) and restoring (sha-identical).
+- **`src/lib` clusters moved** into twelve subdirectories (103 files by `git mv`, 325 specifiers
+  rewritten, no chunk-routing rule touched). `pixel*`/`tool*`/`toolbar*`/`image*`/`project*` stay
+  loose on purpose: several are pinned by exact path in `vite.config.ts`.
+- **The manual split is finished.** Every `docs/USER_GUIDE.md` section was audited against the
+  chapters; 24 had substance migrated and five features had no chapter (Smart Objects, Blend If,
+  Replace Contents, Channels, layer centring) and were written from source. USER_GUIDE is a 54-line
+  redirect stub. Chapter-internal errors fixed on the way: project-hub's "eight documents" (24),
+  the stale "anchors cannot be edited" entry, the hub shortcut allowlist.
+- **One directory map.** README points at the gated `AGENTS.md` tree instead of carrying its own;
+  `compositor.ts` → `Compositor.ts` in that tree; empty `gs/` removed.
+- **Not done, and why:** the three duplicate npm aliases and the six root Playwright configs stay.
+  `AGENTS.md` § Session hygiene makes npm scripts additive-only and the configs forward
+  `--port` through `npm run`; both are now documented as deliberate instead of removed.
+
+**Codex follow-through (gpt-5.6-sol, effort high, one serial lane in the primary checkout, no git
+operations):** aligned `AGENTS.md`, `CLAUDE.md`, and the spec-authoring playbook with the
+live-plan/archive model and the gated spec, ADR, and script indexes; the service-worker comment
+now cites the manual chapter that owns the on-first-use segmentation promise. Verified by the
+orchestrator: only its four files changed; `docs:check`, focused ESLint, and the two documentation
+Vitest files passed.
+
+**Gates (orchestrator, serial):** typecheck · lint 0/0 · build (bundle gates green) · `docs:check`
+(116 files, 59 directories, 314 indexed entries) · Vitest **989 files / 12,574 tests passed, 1
+skipped** on the second run — the first run had one elapsed-time assertion fail in
+`AgentRunWorkspace.test.tsx` under suite load; it passed alone and on rerun, and its source changed
+by one import line only. **Not claimed:** no Playwright project was run (docs and a mechanical move);
+the vendored `supabase/…/hosted_agent_turn_core.mjs` still carries ~105 old `src/lib` path comments
+and was left as build output.
+
+## Navigation round 2 — the tree finished clustering, and the docs got a front door (2026-09-02)  ✅
+
+Owner asked for the eight follow-ups from the morning's navigation assessment, run as Codex lanes
+(`gpt-5.6-sol`, effort ultra, `service_tier="fast"`), four concurrent worktrees with file-disjoint
+ownership, merged in the order B → D → C → A with zero conflicts.
+
+- **Lane A — source tree (`nav2-A-moves`, 7 commits).** 88 loose `src/lib` production modules
+  moved into `pixelOps/` (27), `shell/` (43), `platform/` (14) and existing automation domains; the
+  24 exact `whole-layer-pixel-ops` pins collapsed to one `src/lib/pixelOps/` prefix pin.
+  `src/lib/automation/agent/` split into 13 feature directories (run, layer, brief, local, plan,
+  trust, selection, recipe, project, operation, delegation, capability, mcp — each ≥ 3 production
+  modules, basenames unchanged, singletons left at the root). `src/ui/automation/runWorkspace/`
+  split into seven (run, proposal, repair, reviewed, plan, hooks, provider). `src/app` renamed to
+  `src/automationRuntime` (35 files, 55 importers, coverage thresholds, lint boundary, two chunk
+  pins). Deliberately **not** moved: 13 eagerly-imported algorithms (`poisson`, `patchMatch`,
+  `seamCarving`, `homography`, `matchColor`, `medianCut`, `autoEnhance`, `flattenImage`, …) — putting
+  them under the lazy prefix would have dragged boot code across the chunk boundary; and
+  `agentRunProtocol.ts` / `agentRunBudget.ts`, whose bytes are SHA-pinned by evaluator files that
+  `docs:check` owns. 461 renames, zero stale path literals in living docs/configs/scripts/e2e.
+- **Lane B — indexes (`nav2-B-indexes`).** `docs/README.md` routes all 10 top-level docs and 9
+  directories, with "which of the four automation docs / four hosting docs do I read" routes.
+  `docs/GLOSSARY.md` defines 29 automation terms with owning source directory, manual chapter, and
+  contract; three terms (cassette, evidence ladder, ghost plan) have no manual chapter and say so.
+  `scripts/check-docs-indexes.ts` now gates both (directory-aware index; glossary paths must exist).
+  Mutation-audited by the orchestrator: dropped row → red, misspelt path → red, restored sha-identical.
+- **Lane C — capability matrix (`nav2-C-matrix`).** 60 table rows (21 cells over 800 chars, one over
+  4,000) became 106 status-led `###` sections; no tables remain; fact-parity script shows zero lost
+  literals (inline code 110 → 123, ADR ids 16 → 17, paths 18 → 24); Agent Run reconciled with ADRs
+  0024/0025/0029/0031/0032/0033/0046 — the old rows were stale (18 protocol names not 15, 53
+  scalar-safe effects not 48); four dated entries in a new *Corrections log*.
+- **Lane D — README (`nav2-D-readme`).** A 12-line *Contributing? Start here* block at line 24 (four
+  commands, ten doc links), the two new docs in the Documentation index, badge 872 → 989 files.
+- **Orchestrator reconciliation:** the first full Vitest run on the merged tree failed two
+  source-reading guards, both path fallout from lane A. `creativeStudioAgentRunHandoff.test.ts`
+  forbids any static import from `automation/agent/`, and the lane had moved
+  `agentWorkspaceGoalDraft` and `agentWorkspaceLayout` there; they are editor-shell state, so they
+  now live in `src/lib/shell/` (the guard, not the brief, decided). `MenuBar.commandPaletteBoundary`
+  expected the pre-move relative path; the expectation follows the file. `docs/manual/README.md` no longer says the matrix lags ADR 0024
+  and links the glossary and router; `CLAUDE.md` "Read first" lists both; this file's
+  `src/lib/scopes.ts` mention repointed.
+- **Not done, and why:** the six root Playwright configs and three duplicate npm aliases stay
+  (additive-only rule, `AGENTS.md § Session hygiene`); the vendored
+  `supabase/…/hosted_agent_turn_core.mjs` keeps its ~105 old `src/lib` path comments (build output).
+
+**Gates (orchestrator, serial, on the merged tree):** typecheck · lint 0/0 · build (bundle gates
+green, 77 pins live) · `docs:check` (118 files, 76 directories, 333 entries across 4 indexes, 13
+glossary paths) · Vitest **989 files / 12,580 tests passed, 1 skipped** (second run; the first run failed the two guards above). **Not claimed:** no Playwright project was run — the e2e
+specs changed only in path literals; the first real-input run after this lands should be the
+default `chromium-desktop` project.
+
+## Navigation round 3 — names, pins, section maps, the last two flat piles (2026-09-02)  ✅
+
+Owner graded the tree after nav rounds 1–2 (B+: docs A-grade, source B — the remaining confusion
+was in names, not structure), then said "orchestrate and do all of those". Spec
+`.codex/nav3-navigation-round-3.md`; seven concurrent Codex lanes (`gpt-5.6-sol`, effort ultra,
+`service_tier="fast"`, one worktree each, file-disjoint ownership, briefs in the scratchpad), merged
+B → H → C → A → D → E2 → E1 with two conflicts (both E1-moved tests whose `agent/` specifiers E2
+had rewritten — resolved by combining both sides). Wave 2 (F, G) ran as two concurrent worktrees off the wave-1 main afterwards.
+
+- **Lane A — source-pin inventory.** `npm run docs:source-pins` indexes 181 live paths: 77 chunk
+  pins, 22 SHA references, 10 boundary-script paths, 2 docs-check literals, 120 resolved
+  source-reader relationships, and 67 computed readers listed explicitly as unresolved rather than
+  guessed. `docs:check` now fails on any dangling pinned path, naming its dependents (mutation-
+  audited: dead pin → red by name, restore → sha-identical). `docs/agents/moving-files.md` (95
+  lines) is the checklist before any move; linked from spec-authoring.
+- **Lane B — names.** `src/lib/generatedReferences/` → `src/lib/referenceImages/` (9 hand-written
+  files that read as a build artifact; the rename exposed 5 lint errors the old global ignore had
+  hidden, fixed behavior-neutrally); `src/lib/workspace/` folded into `src/lib/shell/` (4 files).
+  `AGENTS.md` now states why 17 modules stay loose in `src/lib` (the eager editor graph vs the
+  `pixelOps/` prefix pin, verified against `chunk-policy.ts`). `docs/GLOSSARY.md` gained an
+  *Editor and shell vocabulary* section — shell ×3, workspace ×2, hub/library/projects, history ×2,
+  runtime vs library, reference image — 36 gated paths now.
+- **Lane C — test naming.** Audited 20 candidate infixes with evidence: `.browser`, `.lint`,
+  `.contract`, `.policy`, `.parity`, `.authority` are reserved with a defined meaning
+  (`AGENTS.md § Conventions`); `.behavior` is a free-form topic; `.wiring` has no users.
+  `docs/agents/e2e-discipline.md` routes all six Playwright configs and 35 specs in 12 rows and
+  explains why two Vitest files stay beside SHA-pinned evaluator helpers in `tests/e2e/` (one tests
+  them, the other has a pinned importer) — all nine current evaluator hashes unchanged.
+- **Lane D — section maps.** 32 numbered sections across `CanvasView`, `editorStore`,
+  `useCanvasInteraction`, `MenuBar`, `PropertiesPanel`: a `SECTION MAP` block after the last import
+  naming each file's text readers, plus `// ── N.` banners at module-scope boundaries. 117
+  insertions, 0 deletions; 22 direct source readers re-run. Found ADR 0068 drift (stale line
+  counts, 8 not 6 CanvasView readers, 15 not 16 slices, three "margins" that had already landed) —
+  recorded as a dated status note on the ADR.
+- **Lane E1 — `src/ui/automation/` clustered.** All 154 root entries (69 modules + 85 tests) into
+  seven product-lane directories (`agentRun/`, `projectMission/`, `aiTreatment/`,
+  `reviewedProcedure/`, `localRegion/`, `jobs/`, `shared/`); zero root files. 151 specifiers, 36
+  reader/boundary literals, 3 chunk pins rewritten (the Agent Run pin deliberately widened from 16
+  `Agent*` files to the 20 modules of `agentRun/`; budgets unchanged). Section maps added to
+  `AgentRunWorkspace.tsx` (12) and `AiTreatmentWorkspace.tsx` (10).
+- **Lane E2 — `agent/` root filed.** 34 modules + 35 tests moved by 69 `git mv` into nine existing
+  packages and two new ones (`execution/` 5, `review/` 9); root 121 → 52 entries. 275 specifiers
+  across 158 files rewritten, 3 text readers updated, pinned bytes byte-identical. 23 modules stay
+  at the root and are listed with the pin that holds each: 8 directly pinned (3 chunk-prefix pins,
+  3 boundary/parity scripts, `agentRunProtocol` + `agentRunBudget` via SHA-pinned evaluators), 14
+  held by a pinned importer's exact path, and `canvasPort.ts` (the injected seam).
+- **Lane H — indexes.** `docs/agents/README.md` and `docs/benchmarks/README.md` created and gated
+  (4 → 6 gated indexes, recursive for benchmarks; mutation-audited). 24 `.codex` specs gained a
+  true H1 and their "(no H1)" cells were replaced; review found a 25th (`imp16-f`, whose apparent
+  H1 was a comment inside a fenced formula) — fixed by the orchestrator.
+- **Wave 2, lane F — ARCHITECTURE refreshed and gated.** `docs/ARCHITECTURE.md` now names all 88
+  documented source directories in the section that owns their flow, all 200 rooted `src/`/`scripts/`
+  paths in it resolve, and its stale 54-op inventory reads 61. `scripts/check-architecture-map.ts`
+  (10 fixture tests; alias `docs:check:architecture`, also run inside `docs:check`) fails when a tree
+  directory is absent from the map or the map names a dead path — mutation-audited on the merged
+  tree, both arms, restore sha-identical. `documentedSourceDirectories` moved into the import-safe
+  checker and is re-exported from `check-docs.ts` (importing the aggregate gate runs it).
+- **Wave 2, lane G — imports canonicalised.** A retained codemod (`scripts/codemod-parent-imports.ts`,
+  `npm run lint:imports` for `--check`) rewrote 1,255 parent-relative specifiers in 503 files
+  (1,231 static, 5 exports, 11 dynamic, 8 import-types); 2,438 sibling `./` specifiers untouched;
+  three source-reader expectations followed the `@/` spelling. ESLint now bans `../` specifiers in
+  `src/` (a second composition block, because flat config replaces repeated rule options for the
+  lower-layer files). All 82 logical JS chunks kept identical raw sizes. Two tests that import
+  repository scripts now read `@/../scripts/…` — legal, ugly, and left as the honest spelling.
+- **Orchestrator reconciliation:** the `docs:source-pins` alias and two `scripts/README.md` rows,
+  the moving-files row in the new playbook index, the CLAUDE.md six-index bullet, the obsolete
+  `generatedReferences` ESLint ignore removed, 5 glossary owning-directory cells narrowed to
+  `agent/<package>/`, stale source-comment paths in 5 files, 27 path prefixes in the a11y audit,
+  and the ADR 0068 status note.
+
+**Gates (orchestrator, serial, merged tree):** typecheck · lint 0/0 · `docs:check` (121 files, 88
+directories, 348 entries across 6 indexes, 36 glossary paths, architecture map 88/200) · `lint:imports` clean · build + bundle gates green (entry
+296.61 / boot 522.65 / precache 1124.79 / Agent Run 332.95 / other 214.87 kB; 65 precache URLs) ·
+Vitest wave 1: **989 files / 12,597 tests passed, 1 skipped** after one path-fallout fix (lane A's
+live inventory assertion hardcoded two pre-E1 paths; the expectation followed the files); wave 2: **991 files / 12,612 tests passed, 1 skipped**, then one real failure —
+`canonicalization.browser.test.ts` serves its module graph through its own `configFile: false` Vite
+server, which had no `@/` alias, so lane G's `@/lib/guards` spelling could not be fetched by
+Chromium; the test now mirrors the alias (reproduced alone, fixed, green alone). **Not claimed:** no Playwright project was run — e2e specs changed only in path
+literals; the first real-input run after this lands should be `chromium-desktop`.
+
+## Navigation round 4 — read order, gates, the typecheck blind spot, section maps, the last flat piles (2026-09-02, landed 2026-09-03)  ✅
+
+Spec: `.codex/nav4-navigation-round-4.md`. Rounds 1–3 finished the structure; this round removed
+what still confused a reader after them: which three documents to read before any change, which one
+command runs every static gate, the fact that `typecheck` never saw `scripts/` or `tests/`, the 22
+big files without a section map, two flat piles, the agent-root residency rule, the directory
+homonyms, grep noise, and `file:line` citations in the live plan. Wave 1 ran five concurrent Codex
+lanes (gpt-5.6-sol, ultra, default tier; 15–35 min each, all `produced_work=yes`); wave 2 runs three
+move lanes serially.
+
+**Wave 1 (five lanes, file-disjoint, merged into `nav4-int` with zero conflicts).**
+
+- **Lane A — read order and sweep archive (2 commits).** Replaced the 13-document flat list with 3
+  first-tier items and 9 subsystem routes; `CLAUDE.md` ended at 76 lines and names `npm run verify`
+  as the gate. README carries the same three-item route and the split typecheck coverage. The UX
+  sweep entry moved verbatim to `docs/plan/11-ux-agent-sweep-menu.md`; Open work points at it and at
+  the IMP62 re-screen; the live-plan rule now bars `file:line`. Orchestrator reconciliation restored
+  the README *Testing & quality* bullets the lane had collapsed to one sentence, and the
+  `.codex/README.md` bullet.
+- **Lane B — gates (3 commits).** `tsconfig.scripts.json` (strict, extends the root; `lib` ES2022,
+  `paths` for `@/*` and the browser-URL `/src/*` imports e2e specs run inside `page.evaluate`,
+  `allowImportingTsExtensions`, the `src/types` and `vite-env` ambient shims). The exact config
+  exposed 90 `scripts/**`, 299 `tests/**`, 0 `src/**` diagnostics (the spec's probe had said 481/247:
+  the `/src/*.ts` extension errors were miscounted); `scripts/**` went to 0 with behaviour-neutral
+  fixes, 288 focused tests over 16 files green. New aliases `typecheck:scripts` and `verify` (the
+  eleven static gates plus build; no test suite), a CI step, an alias-index gate (all 83 aliases must
+  be named in `scripts/README.md`; the 30 unnamed ones are now indexed), `.gitattributes`
+  (`linguist-generated` for `docs/generated/**`, the agent kit, the JSON pins, the golden file,
+  the lockfile), and `.vscode/settings.json` (`search.exclude` only; nothing hidden).
+- **Lane B2 — e2e types (1 commit).** Twenty test files plus `tests/e2e/window.d.ts` (the real
+  `GimpshopAutomationApi` on `Window`): 101 substantive diagnostics to 0 with erased casts,
+  annotations, and declaration-only projections; emitted-JS AST parity 20/20; pinned SHAs unchanged;
+  30/30 evaluator tests green.
+- **Lane D — section maps (7 commits, 910 insertions, 0 deletions).** 129 numbered sections across
+  the 22 unmapped files; `scripts/check-section-maps.ts` (13 fixture cases) requires the canonical
+  header and a one-to-one match between map entries and `── N.` banners for every non-test source at
+  or above 1,500 lines under `src/` and `scripts/`; 29 files verified. Thirteen source-reader files
+  (89 tests) re-run. Two nav3 maps (`AgentRunWorkspace`, `AiTreatmentWorkspace`) used a legacy
+  `/* */` heading; the orchestrator normalized them.
+- **Lane G — residency and homonyms (1 commit).** `AGENTS.md` gained "Loose files in
+  `src/lib/automation/agent`, on purpose": all 23 root modules by holder (3 chunk-prefix pins, 3
+  boundary/parity scripts, the SHA-pinned live spec, 14 exact-path importers, `canvasPort.ts`).
+  `docs/GLOSSARY.md` gained *Directory homonyms*: `project` ×4, `recipe` ×2, `layer` ×2,
+  `automation` ×3 layers, `hooks` ×3, `history`, `guards.ts` ×2, `database.ts` ×3, `types.ts` ×7.
+  The glossary validator only admitted `src/…/` directories; the orchestrator widened it to files
+  (36 → 52 verified paths).
+
+**Orchestrator reconciliation (3 commits).** Besides the items above: the section-map gate wired into
+`docs:check` with the `docs:check:section-maps` alias and its README row; one fix inside lane B's
+Gemini-canary envelope check (it now pins the protocol's `strict: false` deliberately — a probe with
+the real builders showed both requests accepted unchanged, and that `procedureSkillCompanion.ts`
+emits `strict: true` against `responsesProtocol.ts`'s declared `false`, a contract drift left for
+its owner).
+
+**Known gap, recorded:** `tsconfig.scripts.json` excludes 8 files — the three SHA-pinned live
+evaluators (`agent-run-live-score.ts`, `agent-run.live-gemini.spec.ts`,
+`live-gemini-evidence-publication.ts`) carry 6 type errors nobody may edit while pinned, and
+TypeScript follows imports past `exclude`, so their five importers (including
+`tests/e2e/agent-run.browser.spec.ts`) are excluded too. The next deliberate re-pin should fix them.
+
+**Gates (orchestrator, serial, merged tree):** `npm run verify` green end to end · mutation audits,
+each red by name and restored sha-identical: alias index (`verify` removed from the README),
+section-map header removed and banner renamed in `Compositor.ts`, a type error appended to
+`scripts/stats.ts` under `typecheck:scripts`, a dead `src/` file path in the glossary ·
+Vitest after wave 1: **993 files / 12,629 tests passed, 1 skipped** (348 s serial).
+
+**Wave 2 (three move lanes, serial, each from the gate-swept `main`).**
+
+- **Lane F — canvas clustered (3 commits).** 50 files (26 modules + 24 tests) left the root of
+  `src/ui/canvas/` for `overlay/`, `creativeStudio/`, `snapshot/`, `pixelOps/`, and `agent/`; the
+  entry set (`CanvasView`, `CanvasActionsContext`, `optionalSurfaceLoader`,
+  `transientDocumentLifecycle`) stays at the root and the tree says so. 49 specifiers, 8 chunk pins,
+  5 reader literals, and the `CanvasView` readers line rewritten; 55 canvas files / 395 tests and 10
+  consumer files / 82 tests green; all 82 logical chunks byte-identical raw. The orchestrator
+  rewrote the two ENTRY/BOOT shape-guard prefixes in `scripts/check-bundle-budget.ts` that
+  `docs:source-pins` had not inventoried (a blind spot to close before the next move round) and one
+  source-bound comment path.
+- **Lane E — one Agent Run directory (1 commit, 210 files).** `runWorkspace/` is gone: its 46 root
+  files live in `agentRun/workspace/` and its eight topic directories folded under `agentRun/`
+  (`run/` 80, `plan/` 12, `hooks/` 8, `provider/` 7, `proposal/` 7, `repair/` 6, `reviewed/` 4,
+  `ghost/` 2); the root keeps its 20 stable surfaces. The residency rule in `AGENTS.md` was written
+  from the import graph, not the spec: the spec's "root = mounted from outside the lane" was false
+  (most panels mount internally, and `AppShell` loads `workspace/AgentWorkspaceShell` directly), so
+  the paragraph records the stable-surface cluster and that entry exception. The `runWorkspace/`
+  prefix pin retired, the ghost pin rewritten, five e2e specs and 35 a11y-audit paths updated;
+  173 UI files / 1,572 tests and 5 outside readers / 138 tests green; `agent-run` 502,908 B and
+  `agent-learn` 23,379 B raw unchanged. Three comment paths applied by the orchestrator.
+- **Lane K — one import style repo-wide, one canonical manifest (4 commits).** The codemod now
+  scans `src/`, `scripts/`, and `tests/`; it rewrote 221 specifiers in 55 files and the ESLint ban
+  on `../` into `src/` covers all three roots. `lint:imports` lists the 20 imports it deliberately
+  leaves: 15 in the three modules `vite.config.ts` loads before the alias exists (rewriting them
+  reproduced `Cannot find package '@/lib'` at config load), and 5 in SHA-pinned evaluator sources;
+  the AGENTS convention says so. Both `configFile: false` tests re-run green.
+  `docs/generated/gimpshop-automation-tools.json` is canonical; the agent-kit writer copies its bytes
+  verbatim and `automation:artifacts:check` fails closed on any byte or newline drift (proved red
+  on the old pair, then regenerated: four files).
+
+**Wave-2 gates:** `npm run verify` green after each lane; bundle after E: entry 296.61 / boot
+522.64 / precache 1124.69 / Agent Run 332.94 kB gzip, shape guard clean · final Vitest on the merged
+tree: **994 files / 12,632 tests passed, 1 skipped** (346 s serial) · Playwright `chromium-desktop`
+once, real input: 106 tests, 104 passed and 2 failed on the first run, both attributed by the baseline playbook before anything was blamed: the AI Treatment consent test failed identically at the round's base commit `f2c384b7` in a throwaway worktree (an `evaluateAll` read racing the asynchronously painted gridded preview) and is fixed here by gating on the image; the Project Mission focus test passed alone and belongs to the known order-sensitive focus class, left as is. Both pass on re-run..
