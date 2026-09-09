@@ -60,6 +60,7 @@ function targetRangeFor(event: InputEvent): Pick<TextInputSelection, 'start' | '
  */
 export function useTextInputSplices({ onCompositionChange, onHistoryIntent, onMutation, onRejected, value }: Options) {
   const beforeRef = useRef<TextInputBeforeInput | null>(null);
+  const acceptedSelectionRef = useRef<TextInputSelection>({ direction: 'none', end: 0, start: 0 });
   const acceptedValueRef = useRef(value);
   const renderedValueRef = useRef(value);
   const nodeRef = useRef<HTMLTextAreaElement | null>(null);
@@ -116,11 +117,11 @@ export function useTextInputSplices({ onCompositionChange, onHistoryIntent, onMu
     const before = beforeRef.current;
     beforeRef.current = null;
     if (!before) {
-      reject(node, { reason: 'unrepresentable-input', restoreValue: acceptedValueRef.current });
+      reject(node, { reason: 'unrepresentable-input', restoreSelection: acceptedSelectionRef.current, restoreValue: acceptedValueRef.current });
       return;
     }
     if (before.value !== acceptedValueRef.current) {
-      reject(node, { reason: 'unrepresentable-input', restoreValue: acceptedValueRef.current });
+      reject(node, { reason: 'unrepresentable-input', restoreSelection: acceptedSelectionRef.current, restoreValue: acceptedValueRef.current });
       return;
     }
     const derived = deriveTextInputSplice(before, node.value, selectionFor(node));
@@ -133,6 +134,7 @@ export function useTextInputSplices({ onCompositionChange, onHistoryIntent, onMu
       reject(node, outcome);
     } else {
       acceptedValueRef.current = derived.mutation.afterValue;
+      acceptedSelectionRef.current = derived.mutation.selectionAfter;
     }
     if (!derived.mutation.isComposing && compositionValueRef.current !== null) {
       endSequenceRef.current += 1;
@@ -186,6 +188,7 @@ export function useTextInputSplices({ onCompositionChange, onHistoryIntent, onMu
     }
     nodeRef.current = node;
     if (node) {
+      acceptedSelectionRef.current = selectionFor(node);
       node.addEventListener('beforeinput', captureBeforeInput);
       node.addEventListener('input', handleNativeInput);
       node.addEventListener('compositionstart', handleCompositionStart);

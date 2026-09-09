@@ -37,6 +37,7 @@ export type TextInputDerivation =
   | {
     readonly ok: false;
     readonly reason: TextInputRejectionReason;
+    readonly restoreSelection: TextInputSelection;
     readonly restoreValue: string;
   };
 
@@ -104,7 +105,7 @@ function collapsedForwardDeletion(before: TextInputBeforeInput, afterValue: stri
  */
 export function deriveTextInputSplice(before: TextInputBeforeInput, afterValue: string, selectionAfter: TextInputSelection): TextInputDerivation {
   if (!isRangeInValue(before.selection, before.value) || !isRangeInValue(selectionAfter, afterValue)) {
-    return { ok: false, reason: 'invalid-selection', restoreValue: before.value };
+    return { ok: false, reason: 'invalid-selection', restoreSelection: before.selection, restoreValue: before.value };
   }
   const explicitRange = before.targetRange && isRangeInValue(before.targetRange, before.value) ? before.targetRange : undefined;
   let splice: TextSplice | null = null;
@@ -122,9 +123,9 @@ export function deriveTextInputSplice(before: TextInputBeforeInput, afterValue: 
   } else if (explicitRange) {
     splice = selectionReplacement(before, afterValue, explicitRange);
   } else {
-    return { ok: false, reason: 'unsupported-input-type', restoreValue: before.value };
+    return { ok: false, reason: 'unsupported-input-type', restoreSelection: before.selection, restoreValue: before.value };
   }
 
-  if (!splice) return { ok: false, reason: 'unrepresentable-input', restoreValue: before.value };
+  if (!splice) return { ok: false, reason: 'unrepresentable-input', restoreSelection: before.selection, restoreValue: before.value };
   return { ok: true, mutation: { afterValue, inputType: before.inputType, isComposing: before.isComposing, selectionAfter, splice } };
 }

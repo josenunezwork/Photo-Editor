@@ -42,11 +42,11 @@ describe('deriveTextInputSplice', () => {
   });
 
   it('refuses history and replacement edits that lack an explicit native range', () => {
-    expect(deriveTextInputSplice(before('old', 'historyUndo', 3), 'older', selection(5))).toEqual({ ok: false, reason: 'unsupported-input-type', restoreValue: 'old' });
-    expect(deriveTextInputSplice(before('aaaa', 'insertReplacementText', 2), 'aaZa', selection(3))).toEqual({ ok: false, reason: 'unsupported-input-type', restoreValue: 'aaaa' });
+    expect(deriveTextInputSplice(before('old', 'historyUndo', 3), 'older', selection(5))).toEqual({ ok: false, reason: 'unsupported-input-type', restoreSelection: selection(3), restoreValue: 'old' });
+    expect(deriveTextInputSplice(before('aaaa', 'insertReplacementText', 2), 'aaZa', selection(3))).toEqual({ ok: false, reason: 'unsupported-input-type', restoreSelection: selection(2), restoreValue: 'aaaa' });
   });
 
   it('refuses a mutation whose retained suffix disproves the captured range', () => {
-    expect(deriveTextInputSplice(before('abc', 'insertText', 1), 'aXcZ', selection(2))).toEqual({ ok: false, reason: 'unrepresentable-input', restoreValue: 'abc' });
+    expect(deriveTextInputSplice(before('abc', 'insertText', 1), 'aXcZ', selection(2))).toEqual({ ok: false, reason: 'unrepresentable-input', restoreSelection: selection(1), restoreValue: 'abc' });
   });
 });
