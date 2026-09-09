@@ -3742,8 +3742,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       const cropY = Math.max(0, Math.min(currentDocument.height - 1, Math.round(crop.y)));
       const cropRight = Math.max(cropX + 1, Math.min(currentDocument.width, Math.round(crop.x + crop.w)));
       const cropBottom = Math.max(cropY + 1, Math.min(currentDocument.height, Math.round(crop.y + crop.h)));
-      executeManualDocumentGeometry({ kind: 'crop', x: cropX, y: cropY, width: cropRight - cropX, height: cropBottom - cropY });
+      const operation: DocumentGeometryOperation = { kind: 'crop', x: cropX, y: cropY, width: cropRight - cropX, height: cropBottom - cropY };
+      // The shared executor rejects while a source document edit is active.
+      // Retire this crop interaction before entering its synchronous preflight.
+      interactionRef.current = null;
       setInteraction(null);
+      executeManualDocumentGeometry(operation);
     },
     [executeManualDocumentGeometry, setInteraction],
   );

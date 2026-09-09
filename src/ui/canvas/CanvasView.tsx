@@ -7378,7 +7378,19 @@ export function CanvasView() {
         const afterDocument = documentGeometryModule.materializeDocumentGeometryPlan(planned, beforeDocument);
         if (!afterDocument) throw new Error('Geometry plan is stale.');
         if (work.beforePlan.length === 0) {
-          const witness = prepared.commitDocumentChange(geometryEditHistoryLabel(operation), beforeDocument, afterDocument, { isolationToken: token });
+          // Resource-free geometry still needs the completed-resource command
+          // replay route: its History-owned replay deliberately does not reuse
+          // this released strict isolation token.
+          const witness = prepared.commitCompletedDocumentResourceCommand(
+            geometryEditHistoryLabel(operation),
+            beforeDocument,
+            afterDocument,
+            () => {},
+            () => {},
+            undefined,
+            0,
+            { isolationToken: token },
+          );
           const published = useEditorStore.getState().document;
           publicationStarted = witness !== null || published !== beforeDocument || useEditorStore.getState().history !== initial.history;
           if (!witness || !published || published.revision !== beforeDocument.revision + 1) throw new Error('Geometry publication could not be verified.');

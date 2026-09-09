@@ -77,7 +77,7 @@ describe('byte admission precedes the first allocation in every UI-shaped guarde
       CANVAS_VIEW,
       'CanvasView',
       'const plannedSelectionBytes = planned.selectionPlan?.outputBytes',
-      'const witness = prepared.commitCompletedDocumentResourceCommand(',
+      'const retainedBefore = beforeBundle',
     );
 
     expectPredictedAdmissionsPrecede(transaction, 'manual document geometry', [
