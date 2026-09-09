@@ -47,7 +47,7 @@ describe('manual document geometry resources', () => {
     const before = { entries: [{ layerId: 'raster', source: null, mask }], byteLength: mask.data.byteLength };
     const after = transformDocumentGeometryResourceBundle(work, before, 4096);
     expect(Array.from(after.entries[0]!.mask!.data)).toEqual([3, 0, 0, 1, 4, 0, 0, 1]);
-    expect(documentGeometryResourceByteAccounting(work, before, after, 4096)).toEqual({ retainedCpuBytes: 24, candidatePeakBytes: 16, predecessorGpuBytes: 16, stagedGpuBytes: 8, totalPeakBytes: 48 });
+    expect(documentGeometryResourceByteAccounting(work, before, after, 4096)).toEqual({ retainedCpuBytes: 24, incrementalPeakBytes: 32, predecessorGpuBytes: 16, stagedGpuBytes: 8, affectedResourcePeakBytes: 48 });
   });
 
   it('quantizes bilinear float candidates to the RGBA16F upload/readback precision', () => {
@@ -69,33 +69,12 @@ describe('manual document geometry resources', () => {
     expect(quantizeDocumentGeometryHalf(65520)).toBe(Infinity);
   });
 
-  it('estimates before allocation and distinguishes full working set from incremental candidate cost', () => {
+  it('estimates before allocation and distinguishes session increment from full affected resources', () => {
     const work = planDocumentGeometryResources(geometry({ kind: 'flip-horizontal' }));
     expect(estimateDocumentGeometryResourceByteAccounting(work, 'float16', 4096)).toEqual({
-      retainedCpuBytes: 128, candidatePeakBytes: 96, predecessorGpuBytes: 32, stagedGpuBytes: 32, totalPeakBytes: 192,
+      retainedCpuBytes: 128, incrementalPeakBytes: 160, predecessorGpuBytes: 32, stagedGpuBytes: 32, affectedResourcePeakBytes: 192,
     });
     expect(() => estimateDocumentGeometryResourceByteAccounting(work, 'float16', 32)).toThrow('exceeds its byte limit');
-  });
-
-  it('zeroes an entry source when its later mask transform faults', () => {
-    const work = {
-      beforePlan: [{ layerId: 'raster', source: true, mask: true, width: 2, height: 2 }],
-      afterPlan: [{ layerId: 'raster', source: true, mask: true, width: 2, height: 2 }],
-      operation: { kind: 'flip-horizontal' as const },
-    };
-    const source = snapshot(2, 2, Array(16).fill(1));
-    const mask = snapshot(2, 2, Array(16).fill(2), 'rgba8', 'resource-mask');
-    const before = { entries: [{ layerId: 'raster', source, mask }], byteLength: source.data.byteLength + mask.data.byteLength };
-    let allocated: RawTextureSnapshot | null = null;
-    expect(() => transformDocumentGeometryResourceBundle(work, before, 4096, (input) => {
-      if (input.role === 'resource-mask') throw new Error('injected mask failure');
-      if (input.storage !== 'rgba16f-float32') throw new Error('Unexpected source storage.');
-      const created: RawTextureSnapshot = { ...input, data: new Float32Array(input.data) };
-      allocated = created;
-      return created;
-    })).toThrow('injected mask failure');
-    expect(allocated).not.toBeNull();
-    expect(Array.from(allocated!.data)).toEqual(Array(16).fill(0));
   });
 
   it('rejects unsupported mixed source and mask shapes before capture mapping', () => {

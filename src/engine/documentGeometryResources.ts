@@ -26,14 +26,14 @@ export interface DocumentGeometryResourceWork {
 export interface DocumentGeometryResourceByteAccounting {
   /** Both history checkpoints retained by one reversible command. */
   readonly retainedCpuBytes: number;
-  /** Candidate CPU bundle plus ResourceManager's staged replacement textures. */
-  readonly candidatePeakBytes: number;
+  /** Additional peak over the current document/session's already-live resources. */
+  readonly incrementalPeakBytes: number;
   /** Existing live textures which stay resident until the checked swap completes. */
   readonly predecessorGpuBytes: number;
   /** New GPU textures allocated by the checked staged restore. */
   readonly stagedGpuBytes: number;
-  /** Full resource working set: both CPU checkpoints, predecessor GPU, and staged GPU. */
-  readonly totalPeakBytes: number;
+  /** Full affected-resource working set, useful for diagnostics but not session addition. */
+  readonly affectedResourcePeakBytes: number;
 }
 
 export type DocumentGeometryResourcePrecision = 'float16' | 'uint8';
@@ -270,8 +270,6 @@ export function transformDocumentGeometryResourceBundle(
   work: DocumentGeometryResourceWork,
   beforeInput: AgentDocumentGeometryResourceBundle,
   maxBytes: number,
-  /** @internal Bounded fault-injection seam; production callers use the default transformer. */
-  transform: (snapshot: RawTextureSnapshot, operation: DocumentGeometryOperation, width: number, height: number) => RawTextureSnapshot = transformSnapshot,
 ): AgentDocumentGeometryResourceBundle {
   const limit = validateRawSnapshotByteLimit(maxBytes);
   const before = normalizeAgentDocumentGeometryResourceBundle(work.beforePlan, beforeInput, limit);
@@ -290,7 +288,7 @@ export function transformDocumentGeometryResourceBundle(
   const entries: ResourceSnapshotEntry[] = [];
   try {
     for (let index = 0; index < before.entries.length; index += 1) {
-      entries.push(transformedEntry(before.entries[index]!, work.operation, work.afterPlan[index]!, transform));
+      entries.push(transformedEntry(before.entries[index]!, work.operation, work.afterPlan[index]!, transformSnapshot));
     }
     return normalizeAgentDocumentGeometryResourceBundle(work.afterPlan, { entries, byteLength: expectedAfterBytes }, limit);
   } catch (error) {
@@ -334,19 +332,20 @@ export function estimateDocumentGeometryResourceByteAccounting(
   precision: DocumentGeometryResourcePrecision,
   maxBytes: number,
 ): DocumentGeometryResourceByteAccounting {
+  if (precision !== 'float16' && precision !== 'uint8') throw new Error('Document geometry resource precision is unsupported.');
   const limit = validateRawSnapshotByteLimit(maxBytes);
   const beforeBytes = estimatedPlanBytes(work.beforePlan, precision, false, limit);
   const afterBytes = estimatedPlanBytes(work.afterPlan, precision, false, limit);
   const predecessorGpuBytes = estimatedPlanBytes(work.beforePlan, precision, true, Number.MAX_SAFE_INTEGER);
   const stagedGpuBytes = estimatedPlanBytes(work.afterPlan, precision, true, Number.MAX_SAFE_INTEGER);
   const retainedCpuBytes = checkedBytes(beforeBytes + afterBytes, 'Document geometry retained CPU bytes');
-  const candidatePeakBytes = checkedBytes(afterBytes + stagedGpuBytes, 'Document geometry candidate peak bytes');
+  const incrementalPeakBytes = checkedBytes(beforeBytes + afterBytes + stagedGpuBytes, 'Document geometry incremental peak bytes');
   return Object.freeze({
     retainedCpuBytes,
-    candidatePeakBytes,
+    incrementalPeakBytes,
     predecessorGpuBytes,
     stagedGpuBytes,
-    totalPeakBytes: checkedBytes(retainedCpuBytes + predecessorGpuBytes + stagedGpuBytes, 'Document geometry total peak bytes'),
+    affectedResourcePeakBytes: checkedBytes(incrementalPeakBytes + predecessorGpuBytes, 'Document geometry affected resource peak bytes'),
   });
 }
 
@@ -363,7 +362,7 @@ export function documentGeometryResourceByteAccounting(
   const afterBytes = agentDocumentGeometryResourceBundleByteLength(work.afterPlan, after, maxBytes);
   const stagedGpuBytes = after.entries.reduce((total, entry) => total + (entry.source ? gpuBytes(entry.source) : 0) + (entry.mask ? gpuBytes(entry.mask) : 0), 0);
   const predecessorGpuBytes = before.entries.reduce((total, entry) => total + (entry.source ? gpuBytes(entry.source) : 0) + (entry.mask ? gpuBytes(entry.mask) : 0), 0);
-  const candidatePeakBytes = checkedBytes(afterBytes + stagedGpuBytes, 'Document geometry candidate peak bytes');
+  const incrementalPeakBytes = checkedBytes(beforeBytes + afterBytes + stagedGpuBytes, 'Document geometry incremental peak bytes');
   const retainedCpuBytes = checkedBytes(beforeBytes + afterBytes, 'Document geometry retained CPU bytes');
-  return Object.freeze({ retainedCpuBytes, candidatePeakBytes, predecessorGpuBytes, stagedGpuBytes, totalPeakBytes: checkedBytes(retainedCpuBytes + predecessorGpuBytes + stagedGpuBytes, 'Document geometry total peak bytes') });
+  return Object.freeze({ retainedCpuBytes, incrementalPeakBytes, predecessorGpuBytes, stagedGpuBytes, affectedResourcePeakBytes: checkedBytes(incrementalPeakBytes + predecessorGpuBytes, 'Document geometry affected resource peak bytes') });
 }
