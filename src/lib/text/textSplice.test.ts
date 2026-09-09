@@ -177,6 +177,21 @@ describe('applyTextSplice', () => {
     });
   });
 
+  it('keeps a content-identical replacement when its inherited style changes', () => {
+    const text = textFixture({
+      content: 'ab',
+      runs: [
+        { start: 0, end: 1, style: { bold: true } },
+        { start: 1, end: 2, style: { italic: true } },
+      ],
+    });
+
+    expect(applied(text, 0, 2, 'ab')).toMatchObject({
+      content: 'ab',
+      runs: [{ start: 0, end: 2, style: { bold: true } }],
+    });
+  });
+
   it('rejects non-integer, out-of-bounds, and non-grapheme ranges without snapping', () => {
     const text = textFixture({ content: 'a👍e\u0301👨‍👩‍👧b' });
 
