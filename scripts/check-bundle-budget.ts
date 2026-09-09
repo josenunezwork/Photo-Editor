@@ -259,7 +259,14 @@ export const ENTRY_GZIP_BUDGET_BYTES = 340 * KB;
 // observed boot is 530.47 kB, leaving 0.53 kB of bounded headroom. This is not
 // permission to move first-use work into boot. Install, optional-family,
 // source-shape, privacy and WASM limits stay intact.
-export const BOOT_GZIP_BUDGET_BYTES = 531 * KB;
+// Owner decision, 2026-09-09: raise the boot allowance to 700 kB for development
+// headroom. The recorded RF2 maximum above is 530.47 kB, leaving only 0.53 kB
+// under 531 and 169.53 kB under the new cap. After considering 650 kB and
+// 1000 kB, the owner explicitly chose 700 kB. This is a budget policy change,
+// not a new startup-performance measurement: emitted bytes and loading paths
+// do not change. Optional and dormant graphs retain their first-use requirements;
+// entry, precache, on-demand, source-shape, privacy and WASM guards stay intact.
+export const BOOT_GZIP_BUDGET_BYTES = 700 * KB;
 // Repriced again, 1118 -> 1120 kB, against a measured 1117.97 kB (0.03 kB headroom) partway
 // through the Agent-experience (AX) program. Nothing here is one lane's fault: AX13's shared
 // `icons` chunk growth (+0.09 kB, an unrelated new icon import), the ADR 0060 fourth authority

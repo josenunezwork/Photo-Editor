@@ -2477,8 +2477,8 @@ The source-bound c0 final gate passed `npm run verify` and all three build,
 privacy, artifact, budget, residency, and mode-map checks. Its exact
 source-equivalence receipt confirms that `fb400a86` changes only the Agent
 Playwright assertion file; the scoped production, configuration, and Library
-canary source trees are unchanged. The owner-approved BOOT cap remains 528 kB,
-and the Agentic-only optional aggregates remain 668/357 kB.
+canary source trees are unchanged. That gate used the owner-approved BOOT cap
+of 528 kB, and the Agentic-only optional aggregates remain 668/357 kB.
 
 At clean `fb400a86`, the sanitized Node 24 serial Vitest corpus passed: 1,320
 files passed, one skipped; 16,692 tests passed, 33 skipped; zero errors. The
@@ -2521,6 +2521,11 @@ standalone, hosted and agentic artifact/privacy/budget checks; its largest boot
 bundle is 530.45 kB gzip under the calibrated 531 kB cap. All other numerical and
 residency guards remain intact. Product sources are unchanged after `c49f3022`;
 final closeout after `831b4833` changes documentation only.
+
+On 2026-09-09, the owner subsequently raised `BOOT_GZIP_BUDGET_BYTES` to
+**700 kB gzip** for development headroom. This changes the acceptance threshold
+without adding shipped bytes or changing loading paths; the rationale is recorded
+beside the constant. All other budgets and source-shape guards remain intact.
 
 The durable local worktree and receipts are under
 `/Users/josenunez/Documents/Photo Editor Refactor Followups 2026-09-09` on
