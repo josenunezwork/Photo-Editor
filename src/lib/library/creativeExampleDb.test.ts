@@ -9,7 +9,14 @@ import {
   deleteCreativeExampleV1, loadCreativeExamplesV1, readCreativeExamplePreviewV1,
   revokeCreativeMemorySettlementV1, runCreativeExampleTransactionV1, saveCreativeExampleV1,
 } from './creativeExampleDb';
-import { clearCreativeExampleDataV1, deleteProjectWithTileIntegrity, loadProjectStrict, saveProject } from './libraryDb';
+import {
+  clearCreativeExampleDataV1,
+  creativeCompanionProjectIdV1,
+  creativeContinuityProjectIdV1,
+  deleteProjectWithTileIntegrity,
+  loadProjectStrict,
+  saveProject,
+} from './libraryDb';
 import { getProviderKey, setProviderKey } from './providerKeyStore';
 
 const closeBitmap = vi.fn();
@@ -263,7 +270,7 @@ describe('creative example deletion and migration', () => {
     expect(await saveCreativeExampleV1(example(), preview)).toEqual({ code: 'refused', reason: 'project-missing' });
   });
 
-  it('streams project-owned cleanup while preserving a large unrelated key set and the global close flag', async () => {
+  it('streams a large project-owned cleanup while preserving unrelated keys and the global close flag', async () => {
     await saveCreativeExampleV1(example(), preview, event());
     await runCreativeExampleTransactionV1('readwrite', (_projects, _examples, store, _continuity, continuityStore) => {
       store.put({ id: 'lifecycle', kind: 'lifecycle', epoch: crypto.randomUUID(), memoryClosed: true });
@@ -273,8 +280,16 @@ describe('creative example deletion and migration', () => {
       });
       for (let index = 0; index < 512; index += 1) {
         store.put({
+          id: JSON.stringify(['example', 'project', `owned-${index}`]),
+          projectId: 'corrupt-index-project',
+        });
+        store.put({
           id: JSON.stringify(['example', 'other', `foreign-${index}`]),
           projectId: 'other',
+        });
+        continuityStore.put({
+          id: JSON.stringify(['context', 'project', `owned-${index}`]),
+          projectId: 'corrupt-index-project',
         });
         continuityStore.put({
           id: JSON.stringify(['context', 'other', `foreign-${index}`]),
@@ -299,8 +314,8 @@ describe('creative example deletion and migration', () => {
     );
     expect(remaining.examples.filter((row) => (row as { projectId?: unknown }).projectId === 'other')).toHaveLength(512);
     expect(remaining.continuity.filter((row) => (row as { projectId?: unknown }).projectId === 'other')).toHaveLength(512);
-    expect(remaining.examples.some((row) => (row as { projectId?: unknown }).projectId === 'project')).toBe(false);
-    expect(remaining.continuity.some((row) => (row as { projectId?: unknown }).projectId === 'project')).toBe(false);
+    expect(remaining.examples.some((row) => creativeCompanionProjectIdV1((row as { id: IDBValidKey }).id) === 'project')).toBe(false);
+    expect(remaining.continuity.some((row) => creativeContinuityProjectIdV1((row as { id: IDBValidKey }).id) === 'project')).toBe(false);
     expect(remaining.examples).toContainEqual(expect.objectContaining({ id: 'lifecycle', memoryClosed: true }));
   });
 

@@ -421,23 +421,22 @@ function requireIdb(operation: string): void {
   if (!idbAvailable()) throw new Error(`IndexedDB is unavailable; cannot ${operation}.`);
 }
 
-function collectProjectCompanionKeys(
+function deleteProjectCompanionRows(
   store: IDBObjectStore,
   projectId: string,
   projectIdFromKey: (key: IDBValidKey) => string | null,
   failureMessage: string,
-): Promise<IDBValidKey[]> {
+): Promise<void> {
   return new Promise((resolve, reject) => {
-    const keys: IDBValidKey[] = [];
     const request = store.openKeyCursor();
     request.onsuccess = () => {
       try {
         const cursor = request.result;
         if (!cursor) {
-          resolve(keys);
+          resolve();
           return;
         }
-        if (projectIdFromKey(cursor.primaryKey) === projectId) keys.push(cursor.primaryKey);
+        if (projectIdFromKey(cursor.primaryKey) === projectId) store.delete(cursor.primaryKey);
         cursor.continue();
       } catch (error) {
         reject(error);
@@ -472,29 +471,29 @@ async function transactProjectRows<T>(
     const lifecycleRow = deleteCreativeProjectId !== undefined && companions
       ? idbRequestResult(companions.get('lifecycle'), 'Failed to read the creative example lifecycle.')
       : Promise.resolve<unknown>(undefined);
-    const creativeKeys = deleteCreativeProjectId !== undefined && companions
-      ? collectProjectCompanionKeys(
+    const creativeCleanup = deleteCreativeProjectId !== undefined && companions
+      ? deleteProjectCompanionRows(
         companions,
         deleteCreativeProjectId,
         creativeCompanionProjectIdV1,
         'Failed to scan creative example keys for project deletion.',
       )
-      : Promise.resolve<readonly IDBValidKey[]>([]);
-    const continuityKeys = deleteCreativeProjectId !== undefined && continuity
-      ? collectProjectCompanionKeys(
+      : Promise.resolve();
+    const continuityCleanup = deleteCreativeProjectId !== undefined && continuity
+      ? deleteProjectCompanionRows(
         continuity,
         deleteCreativeProjectId,
         creativeContinuityProjectIdV1,
         'Failed to scan creative continuity keys for project deletion.',
       )
-      : Promise.resolve<readonly IDBValidKey[]>([]);
-    const [values, creativeValues, continuityValues, priorLifecycle, ownedCreativeKeys, ownedContinuityKeys] = await Promise.all([
+      : Promise.resolve();
+    const [values, creativeValues, continuityValues, priorLifecycle] = await Promise.all([
       projectRows,
       creativeRows,
       continuityRows,
       lifecycleRow,
-      creativeKeys,
-      continuityKeys,
+      creativeCleanup,
+      continuityCleanup,
     ]);
     const rows = classifyProjectRows(values as unknown[]);
     if (readContext) {
@@ -505,8 +504,6 @@ async function transactProjectRows<T>(
     if (deleteCreativeProjectId !== undefined && companions && continuity) {
       companions.put({ id: 'lifecycle', kind: 'lifecycle', epoch: crypto.randomUUID(),
         ...(isRecord(priorLifecycle) && priorLifecycle.memoryClosed === true ? { memoryClosed: true } : {}) });
-      for (const key of ownedCreativeKeys) companions.delete(key);
-      for (const key of ownedContinuityKeys) continuity.delete(key);
     }
     return result;
   });
