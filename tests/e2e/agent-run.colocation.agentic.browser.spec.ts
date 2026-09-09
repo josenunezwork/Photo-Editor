@@ -249,8 +249,9 @@ test('built artifact opens a fresh Agent Run and resolves the former Replay cons
   await consent.check();
   await workspace.locator('[data-agent-run-primary-action]').click();
   const strength = page.locator('[data-agent-proposal-strength-rail="true"]');
-  await expect(strength).toBeVisible();
-  const slider = page.getByRole('slider', { name: 'Proposal strength' });
+  await expect(strength).toHaveCount(1);
+  const slider = strength.getByRole('slider', { name: 'Proposal strength' });
+  await expect(slider).toBeVisible();
   await expect(slider).toHaveAttribute('aria-valuenow', '1');
   await slider.press('ArrowDown');
   await expect(slider).toHaveAttribute('aria-valuenow', '0.99');
@@ -271,6 +272,9 @@ test('built artifact opens a canonical stored run in Replay and scrubs its posit
   await openSample(page);
   await openLegacy(page);
   const ledger = await openLedger(page);
+  const historyDisclosure = ledger.getByTestId('agent-run-history');
+  if ((await historyDisclosure.getAttribute('open')) === null) await historyDisclosure.locator('summary').click();
+  await expect(historyDisclosure).toHaveAttribute('open', '');
   const history = ledger.getByRole('region', { name: 'Agent Run History' });
   const storedRuns = history.getByRole('list', { name: 'Stored Agent Runs' });
   await expect(history.getByRole('button', { name: 'Refresh' })).toBeEnabled({ timeout: 15_000 });
@@ -465,6 +469,7 @@ test('built artifact carries a Library member through the Project Context handof
   expect(opened.document?.id).toEqual(expect.any(String));
   expect(opened.document?.id).not.toBe(importedDocumentId);
   await page.getByRole('button', { name: 'Back to the Project Hub' }).click();
+  if (await detail.isVisible()) await detail.getByRole('button', { name: 'Back to all projects', exact: true }).click();
   await page.getByRole('button', { exact: true, name: 'Projects' }).click();
   await card.click();
   const briefToggle = detail.locator('[data-project-brief-toggle="true"]');
