@@ -1,0 +1,485 @@
+import { createHash } from 'node:crypto';
+import { readdir, readFile, writeFile } from 'node:fs/promises';
+import { join, relative, sep } from 'node:path';
+
+import { expect, test, type Locator, type Page, type Route, type TestInfo } from '@playwright/test';
+import { PNG } from 'pngjs';
+
+import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
+import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { CREATIVE_PARTNER_HOST_COPY } from '@/ui/automation/agentRun/creative/partner/host/creativePartnerHostCopy';
+
+const OPENAI_ORIGIN = 'https://api.openai.com';
+const SYNTHETIC_PROVIDER_KEY = 'z'.repeat(48);
+const GEOMETRY_GOAL = 'Rotate the whole document 90 degrees clockwise.';
+const GEOMETRY_SOURCES = [
+  'src/engine/agentDocumentGeometryResourceCodec.ts',
+  'src/engine/agentDocumentGeometryResources.ts',
+  'src/ui/automation/agentRun/AgentRunWorkspace.tsx',
+  'src/ui/canvas/agent/agentDocumentGeometryExecution.ts',
+] as const;
+
+const GEOMETRY_PROVIDER_REPLY = {
+  id: 'resp_geometry_lazy_e2e',
+  output: [{
+    arguments: JSON.stringify({ operation: 'rotate-90-cw' }),
+    call_id: 'call_geometry_lazy_e2e',
+    name: 'gimpshop_resize_canvas',
+    type: 'function_call',
+  }],
+  status: 'completed',
+};
+
+interface AgenticStatus {
+  document: {
+    height: number;
+    name: string;
+    revision: number;
+    width: number;
+  } | null;
+  experienceMode: 'essentials' | 'pro';
+  history: { redoCount: number; undoCount: number };
+  structure: { layerCount: number; maskCount: number };
+}
+
+interface AgenticAutomationWindow {
+  gimpshopAutomation?: { getStatus: () => AgenticStatus };
+}
+
+interface CanvasArtifact {
+  hash: string;
+  height: number;
+  pixels: Uint8Array;
+  width: number;
+}
+
+interface BrowserErrorCollector {
+  assertClean: () => void;
+}
+
+interface GeometryContextProofWindow extends Window {
+  __geometryLazyContextProof?: { events: string[] };
+}
+
+interface ParsedSourceMap {
+  sources?: unknown;
+}
+
+async function distFiles(directory: string): Promise<string[]> {
+  const entries = await readdir(directory, { withFileTypes: true });
+  const nested = await Promise.all(entries.map(async (entry) => {
+    const path = join(directory, entry.name);
+    return entry.isDirectory() ? distFiles(path) : [path];
+  }));
+  return nested.flat();
+}
+
+function normalizedPath(path: string): string {
+  return path.split(sep).join('/');
+}
+
+async function geometryAgentChunk(outDir: string): Promise<string> {
+  const maps = (await distFiles(outDir)).filter((path) => path.endsWith('.js.map'));
+  const sourceOwners = new Map<string, string[]>();
+
+  for (const mapPath of maps) {
+    const parsed = JSON.parse(await readFile(mapPath, 'utf8')) as ParsedSourceMap;
+    const sources = Array.isArray(parsed.sources)
+      ? parsed.sources.filter((source): source is string => typeof source === 'string').map(normalizedPath)
+      : [];
+    for (const expectedSource of GEOMETRY_SOURCES) {
+      if (sources.some((source) => source.endsWith(expectedSource))) {
+        sourceOwners.set(expectedSource, [...(sourceOwners.get(expectedSource) ?? []), mapPath]);
+      }
+    }
+  }
+
+  for (const expectedSource of GEOMETRY_SOURCES) {
+    expect(
+      sourceOwners.get(expectedSource) ?? [],
+      `${expectedSource} must have exactly one emitted JavaScript owner.`,
+    ).toHaveLength(1);
+  }
+  const owner = sourceOwners.get(GEOMETRY_SOURCES[0])![0]!;
+  expect(GEOMETRY_SOURCES.map((source) => sourceOwners.get(source)![0])).toEqual(
+    GEOMETRY_SOURCES.map(() => owner),
+  );
+  const relativeMap = normalizedPath(relative(outDir, owner));
+  expect(relativeMap).toMatch(/^agent-lazy\/agent-run-[^/]+\.js\.map$/u);
+  return relativeMap.slice(0, -'.map'.length);
+}
+
+function collectBrowserErrors(page: Page): BrowserErrorCollector {
+  const errors: string[] = [];
+  page.on('console', (message) => {
+    if (message.type() === 'error') errors.push('console: ' + message.text());
+  });
+  page.on('pageerror', (error) => {
+    errors.push('pageerror: ' + error.message);
+  });
+  return { assertClean: () => expect(errors, errors.join('\n')).toEqual([]) };
+}
+
+async function awaitAutomationBridge(page: Page): Promise<void> {
+  await expect
+    .poll(() => page.evaluate(() => Boolean((window as AgenticAutomationWindow).gimpshopAutomation)), {
+      message: 'The agentic automation bridge never appeared on window.',
+      timeout: 30_000,
+    })
+    .toBe(true);
+}
+
+async function agenticStatus(page: Page): Promise<AgenticStatus> {
+  return page.evaluate(() => {
+    const api = (window as AgenticAutomationWindow).gimpshopAutomation;
+    if (!api) throw new Error('The GIMPshop automation bridge is not ready.');
+    return api.getStatus();
+  });
+}
+
+async function openAgenticEditor(page: Page): Promise<void> {
+  await page.addInitScript(() => window.localStorage.clear());
+  await page.goto('/');
+  await expect(page.locator('#canvas-workspace')).toBeVisible();
+  await awaitAutomationBridge(page);
+  await expect(page.locator('#project-hub')).toBeVisible();
+}
+
+async function openLayeredProDocument(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Open the layered sample document' }).click();
+  await expect.poll(async () => (await agenticStatus(page)).structure.layerCount, { timeout: 30_000 }).toBe(7);
+  await expect.poll(async () => (await agenticStatus(page)).structure.maskCount).toBe(1);
+  const pro = page.locator('button[data-experience-mode="essentials"]');
+  await pro.click();
+  await expect.poll(async () => (await agenticStatus(page)).experienceMode).toBe('pro');
+}
+
+async function openAgentWorkspace(page: Page): Promise<Locator> {
+  const shortcut = page.locator('[data-agent-run-topbar-shortcut]').and(
+    page.getByRole('button', { name: ASK_ENTRY_COPY.open, exact: true }),
+  );
+  await shortcut.click();
+  const host = page.locator('[data-creative-partner-host="true"]');
+  await expect(host.locator('[data-ask-composer="true"]')).toBeVisible();
+  await host.getByText(ASK_COPY.advanced, { exact: true }).click();
+  await host.getByRole('button', { name: CREATIVE_PARTNER_HOST_COPY.legacy, exact: true }).click();
+  const workspace = page.getByRole('region', { exact: true, name: 'Interactive Agent Run' });
+  await expect(workspace).toBeVisible();
+  return workspace;
+}
+
+async function openDisclosure(details: Locator, summaryLabel: string): Promise<void> {
+  if ((await details.getAttribute('open')) === null) {
+    await details.locator(`summary[aria-label='${summaryLabel}']`).click();
+  }
+  await expect(details).toHaveAttribute('open', '');
+}
+
+async function prepareGeometryProposal(workspace: Locator): Promise<Locator> {
+  const keyDisclosure = workspace.getByTestId('agent-browser-provider-disclosure');
+  await openDisclosure(keyDisclosure, 'Provider keys');
+  const key = keyDisclosure.getByTestId('agent-browser-provider-key-openai-browser');
+  await key.fill(SYNTHETIC_PROVIDER_KEY);
+  await keyDisclosure.getByTestId('agent-browser-provider-save-openai-browser').click();
+  await expect(keyDisclosure.getByTestId('agent-browser-provider-state-openai-browser')).toHaveText('Key stored');
+
+  const sourceDisclosure = workspace.getByTestId('agent-run-source-disclosure');
+  await openDisclosure(sourceDisclosure, 'Run source');
+  const source = sourceDisclosure.getByTestId('agent-run-source-openai-browser');
+  await source.check();
+  await expect(source).toBeChecked();
+
+  await workspace.getByLabel('Agent Run goal').fill(GEOMETRY_GOAL);
+  await workspace.getByRole('button', { name: 'Prepare Exact Preview' }).click();
+  const transferConsent = workspace.getByTestId('agent-run-interactive-s-consent');
+  await expect(transferConsent).toBeVisible({ timeout: 30_000 });
+  await transferConsent.check();
+  const arm = workspace.getByTestId('agent-browser-provider-arm-input');
+  await arm.check();
+
+  const primary = workspace.locator('[data-agent-run-primary-action]');
+  await expect.poll(async () => primary.isEnabled()).toBe(true);
+  await primary.click();
+  const approve = workspace
+    .getByRole('region', { exact: true, name: 'Agent Run Conversation' })
+    .getByRole('button', { name: 'Approve' });
+  await expect(approve).toBeVisible({ timeout: 60_000 });
+  return approve;
+}
+
+async function stableCanvasArtifact(page: Page): Promise<CanvasArtifact> {
+  const canvas = page.locator('#canvas-workspace > canvas[data-effect-comparison-active]');
+  const box = await canvas.boundingBox();
+  if (!box) throw new Error('The main WebGL canvas does not have a visible bounding box.');
+  const clip = {
+    height: Math.max(1, Math.floor(box.height * 0.5)),
+    width: Math.max(1, Math.floor(box.width * 0.6)),
+    x: Math.round(box.x + box.width * 0.2),
+    y: Math.round(box.y + box.height * 0.25),
+  };
+  const capture = async () => {
+    const bytes = await page.screenshot({
+      animations: 'disabled',
+      clip,
+      style: [
+        '#canvas-workspace > canvas.pointer-events-none',
+        '#canvas-workspace > div > [aria-live="assertive"][role="alert"]',
+        '#canvas-workspace > div > [aria-live="polite"][role="status"]',
+      ].join(', ') + ' { visibility: hidden !important; }',
+    });
+    return { bytes, hash: createHash('sha256').update(bytes).digest('hex') };
+  };
+
+  const deadline = Date.now() + 15_000;
+  let previous = await capture();
+  let stableSamples = 0;
+  while (stableSamples < 2) {
+    if (Date.now() > deadline) throw new Error('The WebGL canvas did not reach a stable presented frame.');
+    await page.evaluate(() => new Promise<void>((resolve) => {
+      window.requestAnimationFrame(() => window.requestAnimationFrame(() => resolve()));
+    }));
+    const current = await capture();
+    stableSamples = current.hash === previous.hash ? stableSamples + 1 : 0;
+    previous = current;
+  }
+  const decoded = PNG.sync.read(previous.bytes);
+  return {
+    hash: previous.hash,
+    height: decoded.height,
+    pixels: new Uint8Array(decoded.data),
+    width: decoded.width,
+  };
+}
+
+function changedPixelRatio(left: CanvasArtifact, right: CanvasArtifact, maxChannelDelta = 2): number {
+  expect({ height: left.height, width: left.width }).toEqual({ height: right.height, width: right.width });
+  let changed = 0;
+  for (let offset = 0; offset < left.pixels.length; offset += 4) {
+    const delta = Math.max(
+      Math.abs((left.pixels[offset] ?? 0) - (right.pixels[offset] ?? 0)),
+      Math.abs((left.pixels[offset + 1] ?? 0) - (right.pixels[offset + 1] ?? 0)),
+      Math.abs((left.pixels[offset + 2] ?? 0) - (right.pixels[offset + 2] ?? 0)),
+      Math.abs((left.pixels[offset + 3] ?? 0) - (right.pixels[offset + 3] ?? 0)),
+    );
+    if (delta > maxChannelDelta) changed += 1;
+  }
+  return changed / (left.width * left.height);
+}
+
+function expectCanvasEqual(actual: CanvasArtifact, expected: CanvasArtifact): void {
+  expect(changedPixelRatio(actual, expected)).toBeLessThanOrEqual(0.001);
+}
+
+async function loseAndRestoreWebGlContext(page: Page): Promise<void> {
+  const extensionAvailable = await page.evaluate(() => {
+    const canvas = document.querySelector<HTMLCanvasElement>('#canvas-workspace > canvas');
+    return Boolean(canvas?.getContext('webgl2')?.getExtension('WEBGL_lose_context'));
+  });
+  expect(extensionAvailable).toBe(true);
+  await page.evaluate(() => {
+    const canvas = document.querySelector<HTMLCanvasElement>('#canvas-workspace > canvas');
+    const extension = canvas?.getContext('webgl2')?.getExtension('WEBGL_lose_context');
+    if (!canvas || !extension) throw new Error('WEBGL_lose_context is unavailable.');
+    const events: string[] = [];
+    (window as GeometryContextProofWindow).__geometryLazyContextProof = { events };
+    canvas.addEventListener('webglcontextlost', () => {
+      events.push('lost');
+      window.setTimeout(() => extension.restoreContext(), 100);
+    }, { once: true });
+    canvas.addEventListener('webglcontextrestored', () => events.push('restored'), { once: true });
+    extension.loseContext();
+  });
+  await expect.poll(() => page.evaluate(() => (
+    (window as GeometryContextProofWindow).__geometryLazyContextProof?.events ?? []
+  )), { timeout: 15_000 }).toEqual(['lost', 'restored']);
+  await expect(page.getByRole('alert')).toHaveCount(0, { timeout: 15_000 });
+}
+
+async function recoveryCheckpointMatches(
+  page: Page,
+  witness: Readonly<{
+    height: number;
+    layerCount: number;
+    maskCount: number;
+    name: string;
+    notBefore: number;
+    revision: number;
+    width: number;
+  }>,
+): Promise<boolean> {
+  return page.evaluate(async (expected) => {
+    const databases = await indexedDB.databases();
+    if (!databases.some((database) => database.name === 'gimpshop-tile-checkpoints')) return false;
+    return new Promise<boolean>((resolve) => {
+      const request = indexedDB.open('gimpshop-tile-checkpoints');
+      request.onupgradeneeded = () => {
+        request.transaction?.abort();
+        resolve(false);
+      };
+      request.onerror = () => resolve(false);
+      request.onsuccess = () => {
+        const database = request.result;
+        if (!database.objectStoreNames.contains('documents')) {
+          database.close();
+          resolve(false);
+          return;
+        }
+        const transaction = database.transaction('documents', 'readonly');
+        const all = transaction.objectStore('documents').getAll();
+        all.onerror = () => {
+          database.close();
+          resolve(false);
+        };
+        all.onsuccess = () => {
+          type Candidate = {
+            payload?: {
+              document?: {
+                height?: unknown;
+                layers?: readonly { hasMask?: unknown }[];
+                name?: unknown;
+                revision?: unknown;
+                width?: unknown;
+              };
+              kind?: unknown;
+              layerResources?: unknown;
+            };
+            resourceIds?: unknown;
+            savedAt?: unknown;
+          };
+          const matched = all.result.some((value: unknown) => {
+            if (!value || typeof value !== 'object') return false;
+            const record = value as Candidate;
+            const payload = record.payload;
+            const document = payload?.document;
+            return payload?.kind === 'tiled-v2'
+              && typeof record.savedAt === 'number'
+              && record.savedAt >= expected.notBefore
+              && document?.name === expected.name
+              && document.revision === expected.revision
+              && document.width === expected.width
+              && document.height === expected.height
+              && Array.isArray(document.layers)
+              && document.layers.length === expected.layerCount
+              && document.layers.filter((layer) => layer.hasMask === true).length === expected.maskCount
+              && Array.isArray(payload.layerResources)
+              && Array.isArray(record.resourceIds)
+              && record.resourceIds.length > 0;
+          });
+          database.close();
+          resolve(matched);
+        };
+      };
+    });
+  }, witness);
+}
+
+async function routeGeometryProvider(page: Page): Promise<string[]> {
+  const requests: string[] = [];
+  await page.route(`${OPENAI_ORIGIN}/**`, async (route: Route) => {
+    requests.push(route.request().url());
+    await route.fulfill({
+      body: JSON.stringify(GEOMETRY_PROVIDER_REPLY),
+      contentType: 'application/json',
+      headers: { 'access-control-allow-origin': '*' },
+      status: 200,
+    });
+  });
+  return requests;
+}
+
+test('warms the private geometry codec with Agent Run, executes first use offline, and replays across real WebGL replacement', async ({ page }, testInfo: TestInfo) => {
+  const outDir = join(process.cwd(), 'dist-agentic');
+  const agentChunk = await geometryAgentChunk(outDir);
+  const html = await readFile(join(outDir, 'index.html'), 'utf8');
+  expect(html).not.toContain(agentChunk);
+
+  const errors = collectBrowserErrors(page);
+  const providerRequests = await routeGeometryProvider(page);
+  const agentChunkRequests: string[] = [];
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname.endsWith('/' + agentChunk)) agentChunkRequests.push(request.url());
+  });
+
+  await openAgenticEditor(page);
+  await openLayeredProDocument(page);
+  expect(agentChunkRequests, 'The Agent Run chunk loaded before the Agent surface opened.').toEqual([]);
+  const workspace = await openAgentWorkspace(page);
+  await expect.poll(() => agentChunkRequests.length).toBe(1);
+  const approve = await prepareGeometryProposal(workspace);
+  expect(providerRequests).toEqual([`${OPENAI_ORIGIN}/v1/responses`]);
+
+  const before = await agenticStatus(page);
+  const beforeCanvas = await stableCanvasArtifact(page);
+  const geometryNotBefore = await page.evaluate(() => Date.now());
+  expect(before.document).not.toBeNull();
+  expect(before.history.redoCount).toBe(0);
+
+  await page.context().setOffline(true);
+  await approve.click();
+  await expect.poll(async () => (await agenticStatus(page)).document?.revision).toBe(before.document!.revision + 1);
+  const after = await agenticStatus(page);
+  expect(after.document).toMatchObject({
+    height: before.document!.width,
+    width: before.document!.height,
+  });
+  expect(after.history).toEqual({ redoCount: 0, undoCount: before.history.undoCount + 1 });
+  expect(after.structure).toEqual(before.structure);
+  expect(providerRequests).toHaveLength(1);
+  expect(agentChunkRequests).toHaveLength(1);
+  const afterCanvas = await stableCanvasArtifact(page);
+  expect(changedPixelRatio(afterCanvas, beforeCanvas)).toBeGreaterThan(0.01);
+
+  // CanvasView captures the exact all-resource checkpoint synchronously before
+  // it starts the tiled recovery save. A post-geometry tiled record is therefore
+  // an observable lower bound: once it commits, the matching raw checkpoint and
+  // its retained History backups already exist. Poll that product-owned record
+  // instead of racing the autosave debounce on a busy build-backed browser.
+  await expect.poll(
+    () => recoveryCheckpointMatches(page, {
+      height: after.document!.height,
+      layerCount: after.structure.layerCount,
+      maskCount: after.structure.maskCount,
+      name: after.document!.name,
+      notBefore: geometryNotBefore,
+      revision: after.document!.revision,
+      width: after.document!.width,
+    }),
+    { message: 'The post-geometry recovery checkpoint did not become durable.', timeout: 30_000 },
+  ).toBe(true);
+  await loseAndRestoreWebGlContext(page);
+  const restored = await agenticStatus(page);
+  expect(restored).toEqual(after);
+  expectCanvasEqual(await stableCanvasArtifact(page), afterCanvas);
+
+  for (let cycle = 0; cycle < 2; cycle += 1) {
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect.poll(async () => (await agenticStatus(page)).document?.revision).toBe(before.document!.revision);
+    const undone = await agenticStatus(page);
+    expect(undone.document).toMatchObject({ height: before.document!.height, width: before.document!.width });
+    expect(undone.history).toEqual({ redoCount: 1, undoCount: before.history.undoCount });
+    expectCanvasEqual(await stableCanvasArtifact(page), beforeCanvas);
+
+    await page.keyboard.press('ControlOrMeta+Shift+z');
+    await expect.poll(async () => (await agenticStatus(page)).document?.revision).toBe(after.document!.revision);
+    expect(await agenticStatus(page)).toEqual(after);
+    expectCanvasEqual(await stableCanvasArtifact(page), afterCanvas);
+  }
+
+  const evidencePath = testInfo.outputPath('geometry-lazy-offline-context-replay.json');
+  await writeFile(evidencePath, JSON.stringify({
+    after,
+    agentChunk,
+    agentChunkRequests,
+    before,
+    canvasHashes: { after: afterCanvas.hash, before: beforeCanvas.hash },
+    contextEvents: await page.evaluate(() => (
+      (window as GeometryContextProofWindow).__geometryLazyContextProof?.events ?? []
+    )),
+    providerRequests,
+  }, null, 2));
+  await testInfo.attach('geometry-lazy-offline-context-replay', {
+    contentType: 'application/json',
+    path: evidencePath,
+  });
+  errors.assertClean();
+});
