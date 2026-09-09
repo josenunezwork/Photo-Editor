@@ -174,7 +174,7 @@ describe('Cloud sidecar first-use boundary', () => {
     const getterRequest = {
       version: 'project-backup-write-v2', projectId: 'project-1', expected: null,
       explicitCreate: true, manifest: [getterItem],
-    } as ProjectSyncWriteRequestSnapshotV2;
+    } as unknown as ProjectSyncWriteRequestSnapshotV2;
 
     for (const malformed of [request, getterRequest]) {
       await expect(library.reserveProjectSyncOperationV2(
@@ -243,6 +243,18 @@ describe('Cloud sidecar first-use boundary', () => {
     expect(rebound).toMatchObject({ status: 'changed', authority: { boundUserId: ACCOUNT_B } });
     expect(rebound.status === 'changed' ? rebound.authority?.consentEpoch : null).not.toBe(EPOCH);
     await expect(library.readProjectSyncOperationV2(ACCOUNT_B, seeded.project.id)).resolves.toBeNull();
+    await expect(library.reserveProjectSyncOperationV2(
+      ACCOUNT_B, seeded.project.id, 'write', 'f'.repeat(64), {
+        projectId: seeded.project.id,
+        projectIncarnation: INCARNATION,
+        boundUserId: ACCOUNT_B,
+        consentEpoch: rebound.status === 'changed' && rebound.authority
+          ? rebound.authority.consentEpoch
+          : EPOCH,
+        projectUpdatedAt: seeded.project.updatedAt,
+        expectedSync: rebound.status === 'changed' ? rebound.project.sync : enabledSync,
+      },
+    )).resolves.toEqual({ status: 'conflict', reason: 'account-mismatch' });
     await expect(library.clearProjectSyncOperationV2(
       seeded.project.id, ACCOUNT_B, reserved.operation.operationId,
     )).resolves.toBe(false);

@@ -882,6 +882,32 @@ describe('createSyncEngine — backupNow', () => {
     expect(state.syncBusy.p1).toBeUndefined();
   });
 
+  it('stops reservation retry when durable storage reports an account mismatch', async () => {
+    const local = makeProject({ id: 'p1', sync: enabledSync({ remoteRev: null }), documents: [snapshotRef('d1')] });
+    const apiHarness = createFakeApi();
+    const fakeStore = createFakeStore([local]);
+    fakeStore.store.reserveOperation = vi.fn(async () => ({
+      status: 'conflict' as const,
+      reason: 'account-mismatch' as const,
+    }));
+    fakeStore.store.clearOperation = vi.fn(async () => false);
+    const engine = createSyncEngine({
+      accountId: ACCOUNT_ID,
+      api: apiHarness.api,
+      store: fakeStore.store,
+      codec: createFakeCodec(),
+      snapshots: createFakeSnapshots().snapshots,
+      now: () => NOW,
+    });
+
+    await expect(engine.backupNow(local.id)).resolves.toBeUndefined();
+
+    expect(fakeStore.store.reserveOperation).toHaveBeenCalledTimes(1);
+    expect(fakeStore.store.clearOperation).not.toHaveBeenCalled();
+    expect(apiHarness.calls.begin).toEqual([]);
+    expect(last(fakeStore.state.metaUpdates)?.[1]?.lastError).toBe('Cloud backup authority changed.');
+  });
+
   it('replays the same durable write after the commit succeeds but its response is lost', async () => {
     const local = makeProject({
       id: 'p1',

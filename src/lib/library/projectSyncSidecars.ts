@@ -322,6 +322,9 @@ export function createProjectSyncSidecars(port: ProjectSyncSidecarPort) {
         if (writeReplay) store.put(projectSyncWriteReplayV2(accountId, projectId, existing.operationId, writeReplay));
         return { status: 'ready', operation: existing, reused: true };
       }
+      if (existing?.boundUserId !== undefined && existing.boundUserId !== accountId) {
+        return { status: 'conflict', reason: 'account-mismatch' };
+      }
       if (existing) return { status: 'occupied', operation: existing };
       const operation: ProjectSyncOperationV2 = {
         id: port.operationKey(projectId) as ['project-sync-operation-v2', string],
