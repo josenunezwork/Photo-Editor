@@ -22,15 +22,6 @@ function deferred(): Readonly<{ promise: Promise<void>; resolve: () => void }> {
   return { promise, resolve };
 }
 
-function deferredBoolean(): Readonly<{
-  promise: Promise<boolean>;
-  resolve: (value: boolean) => void;
-}> {
-  let resolve!: (value: boolean) => void;
-  const promise = new Promise<boolean>((settle) => { resolve = settle; });
-  return { promise, resolve };
-}
-
 function runtime(prepare: () => Promise<void>, contextLost = () => false): Compositor {
   return {
     prepareAgentDocumentGeometryResources: prepare,
@@ -54,7 +45,7 @@ describe('Canvas Agent document geometry first-use preparation', () => {
     const outcome = await executeCanvasAgentDocumentGeometry(
       { operation: 'flip-horizontal', extra: true } as unknown as AgentDocumentGeometryV1,
       { expectedDocument: document, expectedRevision: document.revision },
-      { awaitExactDocumentFrame: async () => true, currentRuntime: () => renderer, editSessionIsIdle: () => true, renderPrecision: 'float16' },
+      { currentRuntime: () => renderer, editSessionIsIdle: () => true, renderPrecision: 'float16' },
     );
 
     expect(outcome).toEqual({ code: 'target-incompatible' });
@@ -72,7 +63,6 @@ describe('Canvas Agent document geometry first-use preparation', () => {
       expectedDocument: document,
       expectedRevision: document.revision,
     }, {
-      awaitExactDocumentFrame: async () => true,
       currentRuntime: () => renderer,
       editSessionIsIdle: () => true,
       renderPrecision: 'float16',
@@ -99,7 +89,6 @@ describe('Canvas Agent document geometry first-use preparation', () => {
         expectedRevision: document.revision,
         signal: controller.signal,
       }, {
-        awaitExactDocumentFrame: async () => true,
         currentRuntime: () => currentRuntime,
         editSessionIsIdle: () => true,
         renderPrecision: 'float16',
@@ -129,7 +118,6 @@ describe('Canvas Agent document geometry first-use preparation', () => {
       expectedDocument: document,
       expectedRevision: document.revision,
     }, {
-      awaitExactDocumentFrame: async () => true,
       currentRuntime: () => renderer,
       editSessionIsIdle: () => true,
       renderPrecision: 'float16',
@@ -152,8 +140,6 @@ describe('Canvas Agent document geometry first-use preparation', () => {
     replacementSignal.abort();
     const originalAssertActive = vi.fn(() => true);
     const originalSuccessor = vi.fn();
-    const originalFrame = vi.fn(async () => true);
-    const replacementFrame = vi.fn(async () => false);
     const request: { operation: 'flip-horizontal' | 'flip-vertical' } = { operation: 'flip-horizontal' };
     const options = {
       expectedDocument: document,
@@ -163,16 +149,10 @@ describe('Canvas Agent document geometry first-use preparation', () => {
       onCheckedDocumentSuccessor: originalSuccessor as ((successor: typeof document) => void) | undefined,
     };
     const host: {
-      awaitExactDocumentFrame: (
-        expectedDocument: typeof document,
-        expectedRevision: number,
-        signal?: AbortSignal,
-      ) => Promise<boolean>;
       currentRuntime: () => Compositor | null;
       editSessionIsIdle: () => boolean;
       renderPrecision: 'float16' | 'uint8' | null;
     } = {
-      awaitExactDocumentFrame: originalFrame,
       currentRuntime: () => renderer,
       editSessionIsIdle: () => true,
       renderPrecision: 'float16',
@@ -187,28 +167,11 @@ describe('Canvas Agent document geometry first-use preparation', () => {
     options.assertActive = () => false;
     options.onCheckedDocumentSuccessor = vi.fn();
     host.currentRuntime = () => replacementRenderer;
-    host.awaitExactDocumentFrame = replacementFrame;
     host.editSessionIsIdle = () => false;
     host.renderPrecision = null;
-
-    const successor = { ...document, revision: document.revision + 1 };
-    mocks.execute.mockImplementationOnce(async (_request, input) => {
-      const forwarded = input as {
-        onCheckedDocumentSuccessor?: (published: typeof document) => void;
-      };
-      useEditorStore.setState({ document: successor });
-      forwarded.onCheckedDocumentSuccessor?.(successor);
-      return {
-        code: 'committed' as const,
-        receipt: { revisionBefore: document.revision, revisionAfter: successor.revision },
-      };
-    });
     ready.resolve();
 
-    await expect(pending).resolves.toEqual({
-      code: 'committed',
-      receipt: { revisionBefore: document.revision, revisionAfter: successor.revision },
-    });
+    await expect(pending).resolves.toEqual({ code: 'committed' });
     expect(mocks.execute).toHaveBeenCalledOnce();
     const [forwardedRequest, forwardedOptionsInput] = mocks.execute.mock.calls[0]!;
     const forwardedOptions = forwardedOptionsInput as {
@@ -230,135 +193,9 @@ describe('Canvas Agent document geometry first-use preparation', () => {
     expect(forwardedOptions.expectedRevision).toBe(document.revision);
     expect(forwardedOptions.signal).toBe(originalSignal.signal);
     expect(forwardedOptions.assertActive).toBe(originalAssertActive);
-    expect(forwardedOptions.onCheckedDocumentSuccessor).not.toBe(originalSuccessor);
+    expect(forwardedOptions.onCheckedDocumentSuccessor).toBe(originalSuccessor);
     expect(forwardedOptions.adapter.currentRuntime()).toBe(renderer);
     expect(forwardedOptions.adapter.editSessionIsIdle()).toBe(true);
     expect(forwardedOptions.adapter.admitWorkingSet(0)).toBe(true);
-    expect(originalSuccessor).toHaveBeenCalledOnce();
-    expect(originalSuccessor).toHaveBeenCalledWith(successor);
-    expect(originalFrame).toHaveBeenCalledOnce();
-    expect(originalFrame).toHaveBeenCalledWith(successor, successor.revision, originalSignal.signal);
-    expect(replacementFrame).not.toHaveBeenCalled();
-  });
-
-  it('does not resolve a committed geometry result until the exact successor frame is ready', async () => {
-    const document = createDocument({ id: 'frame-ready', name: 'Frame ready', width: 2, height: 1 });
-    const successor = { ...document, revision: document.revision + 1 };
-    const receipt = { revisionBefore: document.revision, revisionAfter: successor.revision };
-    const ready = deferredBoolean();
-    const onCheckedDocumentSuccessor = vi.fn();
-    const awaitExactDocumentFrame = vi.fn(() => ready.promise);
-    const renderer = runtime(async () => undefined);
-    useEditorStore.setState({ document, resourceBridge: {} as LayerResourceBridge });
-    mocks.execute.mockImplementationOnce(async (_request, input) => {
-      const forwarded = input as {
-        onCheckedDocumentSuccessor?: (published: typeof document) => void;
-      };
-      useEditorStore.setState({ document: successor });
-      forwarded.onCheckedDocumentSuccessor?.(successor);
-      return { code: 'committed' as const, receipt };
-    });
-
-    let settled = false;
-    const pending = executeCanvasAgentDocumentGeometry(
-      { operation: 'flip-horizontal' },
-      { expectedDocument: document, expectedRevision: document.revision, onCheckedDocumentSuccessor },
-      { awaitExactDocumentFrame, currentRuntime: () => renderer, editSessionIsIdle: () => true, renderPrecision: 'float16' },
-    ).finally(() => { settled = true; });
-    await vi.waitFor(() => expect(awaitExactDocumentFrame).toHaveBeenCalledOnce());
-    expect(settled).toBe(false);
-    expect(onCheckedDocumentSuccessor).toHaveBeenCalledWith(successor);
-
-    ready.resolve(true);
-    await expect(pending).resolves.toEqual({ code: 'committed', receipt });
-  });
-
-  it.each([true, false])('keeps a same-revision successor substitution renderer-unavailable when frame readiness is %s', async (frameReady) => {
-    const document = createDocument({ id: 'frame-aba', name: 'Frame ABA', width: 2, height: 1 });
-    const successor = { ...document, revision: document.revision + 1 };
-    const receipt = { revisionBefore: document.revision, revisionAfter: successor.revision };
-    const ready = deferredBoolean();
-    const awaitExactDocumentFrame = vi.fn(() => ready.promise);
-    const renderer = runtime(async () => undefined);
-    useEditorStore.setState({ document, resourceBridge: {} as LayerResourceBridge });
-    mocks.execute.mockImplementationOnce(async (_request, input) => {
-      const forwarded = input as {
-        onCheckedDocumentSuccessor?: (published: typeof document) => void;
-      };
-      useEditorStore.setState({ document: successor });
-      forwarded.onCheckedDocumentSuccessor?.(successor);
-      return { code: 'committed' as const, receipt };
-    });
-
-    const pending = executeCanvasAgentDocumentGeometry(
-      { operation: 'flip-horizontal' },
-      { expectedDocument: document, expectedRevision: document.revision },
-      { awaitExactDocumentFrame, currentRuntime: () => renderer, editSessionIsIdle: () => true, renderPrecision: 'float16' },
-    );
-    await vi.waitFor(() => expect(awaitExactDocumentFrame).toHaveBeenCalledOnce());
-    useEditorStore.setState({ document: { ...successor } });
-    ready.resolve(frameReady);
-
-    await expect(pending).resolves.toEqual({
-      code: 'committed-renderer-unavailable',
-      receipt,
-    });
-  });
-
-  it('preserves a committed receipt when the exact-frame waiter rejects', async () => {
-    const document = createDocument({ id: 'frame-rejected', name: 'Frame rejected', width: 2, height: 1 });
-    const successor = { ...document, revision: document.revision + 1 };
-    const receipt = { revisionBefore: document.revision, revisionAfter: successor.revision };
-    const renderer = runtime(async () => undefined);
-    useEditorStore.setState({ document, resourceBridge: {} as LayerResourceBridge });
-    mocks.execute.mockImplementationOnce(async (_request, input) => {
-      const forwarded = input as {
-        onCheckedDocumentSuccessor?: (published: typeof document) => void;
-      };
-      useEditorStore.setState({ document: successor });
-      forwarded.onCheckedDocumentSuccessor?.(successor);
-      return { code: 'committed' as const, receipt };
-    });
-
-    await expect(executeCanvasAgentDocumentGeometry(
-      { operation: 'flip-horizontal' },
-      { expectedDocument: document, expectedRevision: document.revision },
-      {
-        awaitExactDocumentFrame: async () => { throw new Error('Injected frame waiter failure.'); },
-        currentRuntime: () => renderer,
-        editSessionIsIdle: () => true,
-        renderPrecision: 'float16',
-      },
-    )).resolves.toEqual({ code: 'committed-renderer-unavailable', receipt });
-  });
-
-  it('preserves a committed result when Stop aborts its pending presentation wait', async () => {
-    const document = createDocument({ id: 'frame-stopped', name: 'Frame stopped', width: 2, height: 1 });
-    const successor = { ...document, revision: document.revision + 1 };
-    const receipt = { revisionBefore: document.revision, revisionAfter: successor.revision };
-    const ready = deferredBoolean();
-    const controller = new AbortController();
-    const awaitExactDocumentFrame = vi.fn(() => ready.promise);
-    const renderer = runtime(async () => undefined);
-    useEditorStore.setState({ document, resourceBridge: {} as LayerResourceBridge });
-    mocks.execute.mockImplementationOnce(async (_request, input) => {
-      const forwarded = input as {
-        onCheckedDocumentSuccessor?: (published: typeof document) => void;
-      };
-      useEditorStore.setState({ document: successor });
-      forwarded.onCheckedDocumentSuccessor?.(successor);
-      return { code: 'committed' as const, receipt };
-    });
-
-    const pending = executeCanvasAgentDocumentGeometry(
-      { operation: 'flip-horizontal' },
-      { expectedDocument: document, expectedRevision: document.revision, signal: controller.signal },
-      { awaitExactDocumentFrame, currentRuntime: () => renderer, editSessionIsIdle: () => true, renderPrecision: 'float16' },
-    );
-    await vi.waitFor(() => expect(awaitExactDocumentFrame).toHaveBeenCalledOnce());
-    controller.abort();
-    ready.resolve(false);
-
-    await expect(pending).resolves.toEqual({ code: 'committed', receipt });
   });
 });

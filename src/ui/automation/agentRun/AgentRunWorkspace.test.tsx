@@ -2092,6 +2092,185 @@ describe('Agent Run operational authority', () => {
     expect(heatmap.src).toContain('base64,heat');
   }, 15000);
 
+  it('keeps the exact successor post-commit capture current while the document effect observes publication', async () => {
+    const user = userEvent.setup();
+    const original = installDocument();
+    installCommittedExecution();
+    companion.requestTurn.mockImplementation(
+      (request: Parameters<typeof responseFor>[0]) =>
+        Promise.resolve(responseFor(request, LAYER_OPACITY_PROPOSAL)),
+    );
+    const postCommitCapture = deferred<{
+      blob: Blob;
+      dataUrl: string;
+      height: number;
+      width: number;
+    }>();
+    const snapshot = {
+      blob: new Blob([PNG_BYTES], { type: 'image/png' }),
+      dataUrl: PNG_DATA_URL,
+      height: 1,
+      width: 1,
+    };
+    const actions = canvasActions() as CanvasActions & {
+      snapshotComposite: ReturnType<typeof vi.fn>;
+    };
+    actions.snapshotComposite.mockImplementation(() =>
+      actions.snapshotComposite.mock.calls.length === 2
+        ? postCommitCapture.promise
+        : Promise.resolve(snapshot),
+    );
+    renderWorkspace(actions);
+
+    await prepareAndApprove(user);
+    await user.click(
+      screen.getByRole('button', { name: /Ask Gemini For A Proposal/i }),
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Approve' }));
+    await waitFor(() =>
+      expect(actions.snapshotComposite).toHaveBeenCalledTimes(2),
+    );
+    const successor = useEditorStore.getState().document;
+    expect(successor).not.toBe(original);
+    expect(successor?.revision).toBe(original.revision + 1);
+
+    await act(async () => {
+      postCommitCapture.resolve(snapshot);
+      await postCommitCapture.promise;
+    });
+
+    expect(
+      await screen.findByRole('img', { name: 'After local edit' }),
+    ).toBeTruthy();
+    expect(
+      document.querySelector(
+        '[data-agent-run-status-code="exact-preview-unavailable"]',
+      ),
+    ).toBeNull();
+  }, 15000);
+
+  it('retains an exact deferred post-commit capture through Stop without another provider turn', async () => {
+    const user = userEvent.setup();
+    installDocument();
+    installCommittedExecution();
+    companion.requestTurn.mockImplementation(
+      (request: Parameters<typeof responseFor>[0]) =>
+        Promise.resolve(responseFor(request, LAYER_OPACITY_PROPOSAL)),
+    );
+    const postCommitCapture = deferred<{
+      blob: Blob;
+      dataUrl: string;
+      height: number;
+      width: number;
+    }>();
+    const snapshot = {
+      blob: new Blob([PNG_BYTES], { type: 'image/png' }),
+      dataUrl: PNG_DATA_URL,
+      height: 1,
+      width: 1,
+    };
+    const actions = canvasActions() as CanvasActions & {
+      snapshotComposite: ReturnType<typeof vi.fn>;
+    };
+    actions.snapshotComposite.mockImplementation(() =>
+      actions.snapshotComposite.mock.calls.length === 2
+        ? postCommitCapture.promise
+        : Promise.resolve(snapshot),
+    );
+    renderWorkspace(actions);
+
+    await prepareAndApprove(user);
+    await user.click(
+      screen.getByRole('button', { name: /Ask Gemini For A Proposal/i }),
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Approve' }));
+    await waitFor(() =>
+      expect(actions.snapshotComposite).toHaveBeenCalledTimes(2),
+    );
+    await user.click(screen.getByRole('button', { name: 'Stop' }));
+
+    await act(async () => {
+      postCommitCapture.resolve(snapshot);
+      await postCommitCapture.promise;
+    });
+
+    expect(
+      await screen.findByRole('img', {
+        name: 'Exact reviewed Agent Run preview',
+      }),
+    ).toBeTruthy();
+    expect(
+      document.querySelector(
+        '[data-agent-run-status-code="exact-preview-unavailable"]',
+      ),
+    ).toBeNull();
+    expect(
+      document
+        .querySelector('[data-agent-run-stage]')
+        ?.getAttribute('data-agent-run-stage'),
+    ).toBe('stopped');
+    expect(companion.requestTurn).toHaveBeenCalledOnce();
+    expect(localExecution.execute).toHaveBeenCalledOnce();
+  }, 15000);
+
+  it('refuses a pending successor capture when the live document is replaced by a same-revision object', async () => {
+    const user = userEvent.setup();
+    installDocument();
+    installCommittedExecution();
+    companion.requestTurn.mockImplementation(
+      (request: Parameters<typeof responseFor>[0]) =>
+        Promise.resolve(responseFor(request, LAYER_OPACITY_PROPOSAL)),
+    );
+    const postCommitCapture = deferred<{
+      blob: Blob;
+      dataUrl: string;
+      height: number;
+      width: number;
+    }>();
+    const snapshot = {
+      blob: new Blob([PNG_BYTES], { type: 'image/png' }),
+      dataUrl: PNG_DATA_URL,
+      height: 1,
+      width: 1,
+    };
+    const actions = canvasActions() as CanvasActions & {
+      snapshotComposite: ReturnType<typeof vi.fn>;
+    };
+    actions.snapshotComposite.mockImplementation(() =>
+      actions.snapshotComposite.mock.calls.length === 2
+        ? postCommitCapture.promise
+        : Promise.resolve(snapshot),
+    );
+    renderWorkspace(actions);
+
+    await prepareAndApprove(user);
+    await user.click(
+      screen.getByRole('button', { name: /Ask Gemini For A Proposal/i }),
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Approve' }));
+    await waitFor(() =>
+      expect(actions.snapshotComposite).toHaveBeenCalledTimes(2),
+    );
+    const successor = useEditorStore.getState().document as Document;
+    const substituted = { ...successor };
+    act(() => useEditorStore.setState({ document: substituted }));
+
+    await act(async () => {
+      postCommitCapture.resolve(snapshot);
+      await postCommitCapture.promise;
+    });
+
+    await waitFor(() =>
+      expect(
+        document
+          .querySelector('[data-agent-run-stage]')
+          ?.getAttribute('data-agent-run-stage'),
+      ).toBe('stopped'),
+    );
+    expect(useEditorStore.getState().document).toBe(substituted);
+    expect(screen.queryByRole('img', { name: 'After local edit' })).toBeNull();
+  }, 15000);
+
   /*
     CR6b criterion 13 — the provider seat's post-commit surface is unchanged.
 

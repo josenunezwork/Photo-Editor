@@ -132,6 +132,11 @@ import {
   type AgentSegmentPreviewConsentGrantV1,
 } from '@/ui/automation/agentRun/run/agentPreviewConsent';
 import {
+  pendingPostCommitPreviewCaptureIsCurrent,
+  retireCompletedPostCommitPreviewCapture,
+  type PendingPostCommitPreviewCapture,
+} from '@/ui/automation/agentRun/run/pendingPostCommitPreviewCapture';
+import {
   evaluateAgentOperationPolicyV1,
 } from '@/lib/automation/agent/operation/agentOperationPolicy';
 import type {
@@ -1567,6 +1572,14 @@ export function AgentRunWorkspace({
   const previewPreparationPurposeRef = useRef<
     'provider-review' | 'post-commit-review' | 'local-recovery' | null
   >(null);
+  /**
+   * A checked commit publishes its exact successor before the local result
+   * capture finishes. This one-slot token lets the document effect recognize
+   * only that already-proven successor; every other generation, recovery, and
+   * object-identity fence remains terminal.
+   */
+  const pendingPostCommitPreviewCaptureRef =
+    useRef<PendingPostCommitPreviewCapture | null>(null);
   const previewGenerationRef = useRef(0);
   /** Consent is valid only for this exact prepared-preview generation. */
   const consentGenerationRef = useRef<number | null>(null);
@@ -3060,15 +3073,33 @@ export function AgentRunWorkspace({
     if (automationTransientBranchActive(useEditorStore.getState())
       || isCreativeSeriesOwnedTransientV1({ runId: runIdRef.current, sourceDocument: runDocumentRef.current, currentDocument })) return;
     const changed = documentIdentityRef.current !== currentDocument;
-    documentIdentityRef.current = currentDocument;
     if (!changed) return;
     if (
       runDocumentRef.current !== null &&
       runDocumentRef.current !== currentDocument
     ) {
+      documentIdentityRef.current = currentDocument;
       clearRunForDocumentChange();
       return;
     }
+    const pendingCapture = pendingPostCommitPreviewCaptureRef.current;
+    const liveDocument = useEditorStore.getState().document;
+    const recoveryWitness = localReviewRecoveryRef.current;
+    if (
+      pendingCapture &&
+      pendingPostCommitPreviewCaptureIsCurrent({
+        currentGeneration: previewGenerationRef.current,
+        currentToken: pendingPostCommitPreviewCaptureRef.current,
+        effectDocument: currentDocument,
+        liveDocument,
+        recoveryWitness,
+        token: pendingCapture,
+      })
+    ) {
+      documentIdentityRef.current = currentDocument;
+      return;
+    }
+    documentIdentityRef.current = currentDocument;
     if (
       preview?.document === currentDocument &&
       preview.generation === previewGenerationRef.current
@@ -3186,6 +3217,7 @@ export function AgentRunWorkspace({
     ): Promise<PreparedPreview | null> => {
       if (previewPreparationRef.current) return null;
       const purpose = options.purpose ?? 'provider-review';
+      let pendingCapture: PendingPostCommitPreviewCapture | null = null;
       // Revoke an older checked preview synchronously, before the first await.
       // A late capture can only publish if this exact generation remains live.
       const generation = invalidatePreviewAuthority({
@@ -3225,6 +3257,18 @@ export function AgentRunWorkspace({
         return null;
       }
       const beforeDocument = before.document;
+      const recoveryWitness = localReviewRecoveryRef.current;
+      if (
+        purpose === 'post-commit-review' &&
+        recoveryWitness?.document === expectedDocument &&
+        recoveryWitness.revision === beforeDocument.revision
+      ) {
+        pendingCapture = Object.freeze({
+          document: expectedDocument,
+          generation,
+        });
+        pendingPostCommitPreviewCaptureRef.current = pendingCapture;
+      }
       setStage('preparing-preview');
       setStatusCode('preparing-exact-preview');
       try {
@@ -3324,6 +3368,15 @@ export function AgentRunWorkspace({
         addTimeline('exact-preview-unavailable', 'failed');
         return null;
       } finally {
+        if (
+          pendingCapture
+        ) {
+          pendingPostCommitPreviewCaptureRef.current =
+            retireCompletedPostCommitPreviewCapture(
+              pendingPostCommitPreviewCaptureRef.current,
+              pendingCapture,
+            );
+        }
         previewPreparationRef.current = false;
         previewPreparationPurposeRef.current = null;
       }
