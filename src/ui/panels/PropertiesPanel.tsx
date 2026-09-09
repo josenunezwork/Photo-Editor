@@ -2128,13 +2128,13 @@ function TextEditorSection({
   const visibleTextStylePresetCount = filteredBuiltInTextStylePresets.length + filteredCustomTextStylePresets.length;
   const totalTextStylePresetCount = countTextStylePresets(customTextStylePresets);
   const textStylePresetEmptyState = visibleTextStylePresetCount === 0 ? textStylePresetSearchEmptyState(textStyleSearch) : null;
-  // Drop any pending content draft when the edited layer changes so a new
-  // selection never inherits the previous layer's unflushed textarea edit.
+  // Drop any pending content draft when its layer or document changes so a new
+  // selection never inherits the previous session's unflushed textarea edit.
   useEffect(() => {
     setContentDraft(null);
     contentDraftRef.current = null;
     contentCancelledRef.current = false;
-  }, [layer.id]);
+  }, [currentDocument?.id, layer.id]);
   useEffect(() => { contentDraftRef.current = contentDraft; }, [contentDraft]);
   const text = layer.text;
 
