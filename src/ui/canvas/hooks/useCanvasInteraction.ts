@@ -3735,9 +3735,14 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         return;
       }
 
-      const cropWidth = Math.max(1, Math.round(crop.w));
-      const cropHeight = Math.max(1, Math.round(crop.h));
-      executeManualDocumentGeometry({ kind: 'crop', x: Math.round(crop.x), y: Math.round(crop.y), width: cropWidth, height: cropHeight });
+      // Round edges as a pair. Rounding origin and extent independently can
+      // turn a valid fractional preview at the right/bottom boundary into an
+      // out-of-bounds checked operation.
+      const cropX = Math.max(0, Math.min(currentDocument.width - 1, Math.round(crop.x)));
+      const cropY = Math.max(0, Math.min(currentDocument.height - 1, Math.round(crop.y)));
+      const cropRight = Math.max(cropX + 1, Math.min(currentDocument.width, Math.round(crop.x + crop.w)));
+      const cropBottom = Math.max(cropY + 1, Math.min(currentDocument.height, Math.round(crop.y + crop.h)));
+      executeManualDocumentGeometry({ kind: 'crop', x: cropX, y: cropY, width: cropRight - cropX, height: cropBottom - cropY });
       setInteraction(null);
     },
     [executeManualDocumentGeometry, setInteraction],
