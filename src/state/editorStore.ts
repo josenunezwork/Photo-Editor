@@ -119,6 +119,7 @@ import { lutAssetByteLength, lutAssetForDigest, type LutAsset } from '@/model/Lu
 import { activeLayerOf, createAdjustmentLayer, createGroupLayer, createId, createLayerStyle, createRasterLayer, createSmartObjectContent, createTextContent, findLayerById, isDefaultBlendIf, layerSourceSize, normalizeBlendIf, type AdjustmentScope, type BlendIf, type Layer, type LayerColorLabel, type LayerStyleType, type TextContent } from '@/model/Layer';
 import { canLayerClipToBelow } from '@/model/LayerClipping';
 import { renderTextToPixels } from '@/lib/text/text';
+import { applyTextSplices, type TextSplice, type TextSpliceFailureReason } from '@/lib/text/textSplice';
 import { srgbToLinearChannel } from '@/lib/color/color';
 import { decimatePolyline, flattenVectorPath, renderVectorToPixels } from '@/lib/vector/vector';
 import { reconcileAnchorRef, type VectorAnchorRef } from '@/lib/vector/vectorPathEdit';
@@ -237,6 +238,23 @@ export interface ActiveEditTarget {
   kind: DrawableKind;
   layerId: string;
 }
+
+export interface TextSpliceCommitRequest {
+  readonly documentId: string;
+  readonly baseRevision: number;
+  readonly baseContent: string;
+  readonly finalContent: string;
+  readonly splices: readonly TextSplice[];
+}
+
+export type TextSpliceCommitStatus =
+  | 'committed'
+  | 'unchanged'
+  | 'document-stale'
+  | 'target-unavailable'
+  | 'content-stale'
+  | TextSpliceFailureReason
+  | 'final-content-mismatch';
 
 export type { LayerThumbnail } from './slices/layerThumbnailSlice';
 
@@ -1036,6 +1054,8 @@ interface EditorState extends AlphaSelectionSlice, AnnotationSlice, BrushTipLibr
   fitTextLayerToWidth: (layerId?: string, target?: TextFitTarget) => void;
   fitTextLayerToBounds: (layerId?: string, target?: TextFitTarget) => void;
   setTextContent: (layerId: string, partial: Partial<TextContent>) => void;
+  /** Commits exact ordered input deltas against the current styled text sidecars. */
+  commitTextSplices: (layerId: string, request: TextSpliceCommitRequest) => TextSpliceCommitStatus;
   setLayoutFrames: (frames: readonly LayoutFrame[]) => void;
   addShapeLayer: (
     kind: VectorShapeKind,
@@ -5350,6 +5370,72 @@ export const useEditorStore = create<EditorState>((set, get) => {
           }
         },
       );
+    },
+    commitTextSplices: (layerId, request) => {
+      let status: TextSpliceCommitStatus = 'document-stale';
+
+      try {
+        runDocumentCommand(
+          'Edit text',
+          (document) => {
+            // The caller's visible buffer is tied to this exact document. A
+            // same-id replacement must not receive an old edit intent.
+            if (document.id !== request.documentId || document.revision !== request.baseRevision) {
+              status = 'document-stale';
+              return document;
+            }
+
+            const layer = findLayerById(document.layers, layerId);
+            if (!layer?.text || layer.locked) {
+              status = 'target-unavailable';
+              return document;
+            }
+
+            // Replay against CURRENT sidecars only after proving that the
+            // current text still is the input surface's exact base string.
+            if (layer.text.content !== request.baseContent) {
+              status = 'content-stale';
+              return document;
+            }
+
+            const replayed = applyTextSplices(layer.text, request.splices);
+            if (!replayed.ok) {
+              status = replayed.reason;
+              return document;
+            }
+            if (replayed.text.content !== request.finalContent) {
+              status = 'final-content-mismatch';
+              return document;
+            }
+            if (replayed.text === layer.text || replayed.text.content === layer.text.content) {
+              status = 'unchanged';
+              return document;
+            }
+
+            status = 'committed';
+            return updateLayer(document, layerId, (current) => (
+              current.text && !current.locked ? { ...current, text: replayed.text } : current
+            ));
+          },
+          (_before, after) => {
+            const layer = findLayerById(after.layers, layerId);
+            if (!layer?.text || layer.locked) {
+              throw new Error('Text edit target became unavailable before rasterization.');
+            }
+            renderTextLayerPixels(layer);
+          },
+          (before) => {
+            const layer = findLayerById(before.layers, layerId);
+            if (layer?.text) renderTextLayerPixels(layer);
+          },
+        );
+      } catch {
+        // No model/history publication follows a failed resource application;
+        // callers receive a refusal and must never announce success.
+        return 'target-unavailable';
+      }
+
+      return status;
     },
     setLayoutFrames: (frames) => {
       runDocumentCommand('Update layout frames', (document) => bumpRevision({
