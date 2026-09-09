@@ -16,7 +16,9 @@ import {
   ENTRY_FORBIDDEN_SOURCE_PREFIXES,
   ENTRY_GZIP_BUDGET_BYTES,
   ON_DEMAND_JS_GZIP_BUDGET_BYTES,
+  AGENTIC_ON_DEMAND_JS_GZIP_BUDGET_BYTES,
   NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES,
+  AGENTIC_NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES,
   NON_AGENT_ON_DEMAND_JS_ROOTS,
   PRECACHED_JS_GZIP_BUDGET_BYTES,
   PRECACHE_ON_DEMAND_EXTENSIONS,
@@ -27,6 +29,8 @@ import {
   SOURCE_PATH_PINS,
   classifyBundleArtifactMode,
   formatInstallPrecacheMeasurement,
+  formatBundleBudgetLimits,
+  optionalAggregateBudgetForMode,
   TOTAL_WASM_GZIP_BUDGET_BYTES,
   TOTAL_WASM_RAW_BUDGET_BYTES,
   evaluateBundleBudget,
@@ -623,6 +627,7 @@ describe('evaluateBundleBudget', () => {
     // The constant records all five deltas, the no-duplication/source-boundary
     // audit and the unchanged entry/boot/install/non-Agent fences.
     expect(ON_DEMAND_JS_GZIP_BUDGET_BYTES).toBe(642 * KB);
+    expect(AGENTIC_ON_DEMAND_JS_GZIP_BUDGET_BYTES).toBe(668 * KB);
     // And the split-era fence directions hold: entry tighter than the 420 kB
     // monolith fence, with the shape guard's prefixes still in force.
     expect(ENTRY_GZIP_BUDGET_BYTES).toBeLessThan(420 * KB);
@@ -691,6 +696,58 @@ describe('evaluateBundleBudget', () => {
       'project-automation-lazy',
       'agent-provider-lazy',
     ]);
+  });
+});
+
+describe('optionalAggregateBudgetForMode', () => {
+  it('keeps standalone and hosted at the common optional aggregates', () => {
+    const expected = {
+      onDemandGzipBytes: 642 * KB,
+      nonAgentOnDemandGzipBytes: 351 * KB,
+    };
+    expect(optionalAggregateBudgetForMode('standalone')).toEqual(expected);
+    expect(optionalAggregateBudgetForMode('hosted')).toEqual(expected);
+  });
+
+  it('selects the Agentic aggregate only from its explicit artifact mode', () => {
+    const previous = process.env.VITE_AGENTIC_BUILD;
+    process.env.VITE_AGENTIC_BUILD = 'true';
+    try {
+      expect(optionalAggregateBudgetForMode('standalone')).toEqual({
+        onDemandGzipBytes: 642 * KB,
+        nonAgentOnDemandGzipBytes: 351 * KB,
+      });
+      expect(optionalAggregateBudgetForMode('agentic')).toEqual({
+        onDemandGzipBytes: 668 * KB,
+        nonAgentOnDemandGzipBytes: 357 * KB,
+      });
+    } finally {
+      if (previous === undefined) delete process.env.VITE_AGENTIC_BUILD;
+      else process.env.VITE_AGENTIC_BUILD = previous;
+    }
+  });
+
+  it('uses the selected values in the evaluator and CLI diagnostics', () => {
+    const agenticBudget = { ...budget, ...optionalAggregateBudgetForMode('agentic') };
+    const atThreshold = cleanReport({
+      onDemandChunkGzipBytes: { 'agent-lazy': { 'agent-run.js': 668 * KB } },
+      nonAgentOnDemandChunkGzipBytes: { 'lut-lazy': { 'lut.js': 357 * KB } },
+    });
+    expect(evaluateBundleBudget(atThreshold, agenticBudget, 'agentic')).toEqual([]);
+    expect(evaluateBundleBudget(atThreshold, { ...budget, ...optionalAggregateBudgetForMode('standalone') }, 'standalone'))
+      .toEqual([
+        expect.stringContaining('On-demand Agent Run JavaScript'),
+        expect.stringContaining('Non-Agent on-demand JavaScript'),
+      ]);
+    expect(evaluateBundleBudget(cleanReport({
+      onDemandChunkGzipBytes: { 'agent-lazy': { 'agent-run.js': 668 * KB + 1 } },
+      nonAgentOnDemandChunkGzipBytes: { 'lut-lazy': { 'lut.js': 357 * KB + 1 } },
+    }), agenticBudget, 'agentic')).toEqual([
+      expect.stringContaining('On-demand Agent Run JavaScript'),
+      expect.stringContaining('Non-Agent on-demand JavaScript'),
+    ]);
+    expect(formatBundleBudgetLimits(agenticBudget)).toContain('on-demand Agent Run <= 668.00 kB');
+    expect(formatBundleBudgetLimits(agenticBudget)).toContain('non-Agent on-demand <= 357.00 kB');
   });
 });
 
@@ -1005,6 +1062,7 @@ describe('evaluatePrecacheManifest', () => {
     // including the honest cold-offline cost and the five rejected
     // alternatives, is written on the constant itself.
     expect(NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES).toBe(351 * KB);
+    expect(AGENTIC_NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES).toBe(357 * KB);
     expect([...PRECACHE_ON_DEMAND_EXTENSIONS]).toEqual(['.tflite']);
   });
 });

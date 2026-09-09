@@ -450,6 +450,13 @@ export const PRECACHED_JS_GZIP_BUDGET_BYTES = 1126 * KB;
 // 524), install, non-Agent and WASM budgets remain unchanged. Evidence:
 // .codex/cp-execution-ledger.md § Wave 3 landed and final gate.
 export const ON_DEMAND_JS_GZIP_BUDGET_BYTES = 642 * KB;
+// Agentic builds retain the same first-use roots and accounting as the offline
+// artifacts, but their reviewed browser-responder surface has a measured mode
+// premium. Final085f measured 663.79 kB versus the 642 kB common fence; 668
+// preserves 4.21 kB of routine packaging headroom. This is selected solely
+// from the built artifact's exact CSP markers below, never from build-time
+// environment state.
+export const AGENTIC_ON_DEMAND_JS_GZIP_BUDGET_BYTES = 668 * KB;
 // Optional editor surfaces must remain measured even though they deliberately
 // avoid the install path. This is an aggregate (rather than a feature-size
 // exemption): a new first-use root has to be explicitly named below and pays
@@ -701,6 +708,10 @@ export const ON_DEMAND_JS_GZIP_BUDGET_BYTES = 642 * KB;
 // measured stack, by the same rule (N = ceil(348.01 + 2.5) = 351): headroom-neutral, sized
 // for churn, not for the next feature. Nothing here excuses the next lane's 2 kB clause.
 export const NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES = 351 * KB;
+// Final085f Agentic measured 354.24 kB. ceil(354.24 + 2.5) = 357 preserves
+// the aggregate's established churn margin while standalone and hosted retain
+// their 351 kB fence.
+export const AGENTIC_NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES = 357 * KB;
 // WASM is measured separately from JavaScript so a binary cannot hide outside
 // every gate. The current standalone baseline is the only two LiteRT binaries
 // reachable by loadLiteRt(path): 18,702,115 bytes raw / 5,677,239 bytes gzip.
@@ -1292,6 +1303,32 @@ export interface BundleReport {
   bootChunkSources: Record<string, string[] | null>;
   /** Repo-relative sources for every emitted Rollup chunk in every measured JS root. */
   allChunkSources?: Record<string, string[] | null>;
+}
+
+export interface OptionalAggregateBudget {
+  onDemandGzipBytes: number;
+  nonAgentOnDemandGzipBytes: number;
+}
+
+/**
+ * The strict artifact classifier supplies this mode; ambient build variables
+ * must not change what an already-emitted artifact is allowed to contain.
+ */
+export function optionalAggregateBudgetForMode(mode: CspBuildMode): OptionalAggregateBudget {
+  if (mode === 'agentic') {
+    return {
+      onDemandGzipBytes: AGENTIC_ON_DEMAND_JS_GZIP_BUDGET_BYTES,
+      nonAgentOnDemandGzipBytes: AGENTIC_NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES,
+    };
+  }
+  return {
+    onDemandGzipBytes: ON_DEMAND_JS_GZIP_BUDGET_BYTES,
+    nonAgentOnDemandGzipBytes: NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES,
+  };
+}
+
+export function formatBundleBudgetLimits(budget: BundleBudget): string {
+  return `entry <= ${kb(budget.entryGzipBytes)}, boot <= ${kb(budget.bootGzipBytes)}, install-precached <= ${kb(budget.precachedGzipBytes)}, on-demand Agent Run <= ${kb(budget.onDemandGzipBytes)}, non-Agent on-demand <= ${kb(budget.nonAgentOnDemandGzipBytes)} gzip`;
 }
 
 export interface BundleBudget {
@@ -2016,12 +2053,12 @@ function run(): void {
   } else {
     const artifactMode = readBundleArtifactMode(dist);
     const report = readBundleReport(dist);
+    const optionalAggregateBudget = optionalAggregateBudgetForMode(artifactMode);
     const budget: BundleBudget = {
       entryGzipBytes: ENTRY_GZIP_BUDGET_BYTES,
       bootGzipBytes: BOOT_GZIP_BUDGET_BYTES,
       precachedGzipBytes: PRECACHED_JS_GZIP_BUDGET_BYTES,
-      onDemandGzipBytes: ON_DEMAND_JS_GZIP_BUDGET_BYTES,
-      nonAgentOnDemandGzipBytes: NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES,
+      ...optionalAggregateBudget,
       forbiddenEntrySourcePrefixes: ENTRY_FORBIDDEN_SOURCE_PREFIXES,
       forbiddenBootSourcePrefixes: BOOT_FORBIDDEN_SOURCE_PREFIXES,
       forbiddenBootChunkNamePrefixes: BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES,
@@ -2082,11 +2119,7 @@ function run(): void {
       console.error('Bundle-size budget exceeded:');
       for (const error of errors) console.error(`- ${error}`);
       console.error(
-        `\nBudgets: entry <= ${kb(ENTRY_GZIP_BUDGET_BYTES)}, boot <= ${kb(
-          BOOT_GZIP_BUDGET_BYTES,
-        )}, install-precached <= ${kb(PRECACHED_JS_GZIP_BUDGET_BYTES)}, on-demand Agent Run <= ${kb(
-          ON_DEMAND_JS_GZIP_BUDGET_BYTES,
-        )}, non-Agent on-demand <= ${kb(NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES)} gzip; entry must not reach ${ENTRY_FORBIDDEN_SOURCE_PREFIXES.join(
+        `\nBudgets: ${formatBundleBudgetLimits(budget)}; entry must not reach ${ENTRY_FORBIDDEN_SOURCE_PREFIXES.join(
           ' or ',
         )}. Split code or, if intentional, change the constants in scripts/check-bundle-budget.ts with justification.`,
       );
@@ -2117,9 +2150,7 @@ function run(): void {
       console.log(
         `Bundle-size budget OK: entry ${report.entryChunk} ${kb(
           report.chunkGzipBytes[report.entryChunk] ?? 0,
-        )}, boot ${kb(boot)}, install-precached ${precached}, on-demand Agent Run ${kb(onDemand)}${onDemandDetail}, non-Agent on-demand ${kb(nonAgentOnDemand)} gzip (budgets ${kb(ENTRY_GZIP_BUDGET_BYTES)} / ${kb(
-          BOOT_GZIP_BUDGET_BYTES,
-        )} / ${kb(PRECACHED_JS_GZIP_BUDGET_BYTES)} / ${kb(ON_DEMAND_JS_GZIP_BUDGET_BYTES)} / ${kb(NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES)}); shape guard clean.`,
+        )}, boot ${kb(boot)}, install-precached ${precached}, on-demand Agent Run ${kb(onDemand)}${onDemandDetail}, non-Agent on-demand ${kb(nonAgentOnDemand)} gzip (budgets: ${formatBundleBudgetLimits(budget)}); shape guard clean.`,
       );
       console.log(
         `WASM budget OK: ${kb(wasmRaw)} raw / ${kb(wasmGzip)} gzip across ${wasmEntries.length.toString()} files (budgets ${kb(
