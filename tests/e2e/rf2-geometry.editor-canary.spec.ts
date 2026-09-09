@@ -1,0 +1,443 @@
+import { readFile, writeFile } from 'node:fs/promises';
+
+import { expect, test, type Page, type TestInfo } from '@playwright/test';
+import { writePsdUint8Array, type Psd } from 'ag-psd';
+import { strFromU8, unzipSync } from 'fflate';
+
+import {
+  canvasArtifact,
+  collectBrowserErrors,
+  expectCanvasArtifactsEqual,
+  getStatus,
+  openFreshEditor,
+  settleRender,
+} from './helpers';
+import { openCompactLayerPanelDocument } from './compact-editor-fixtures';
+
+type GeometryOperation = 'flip-horizontal' | 'flip-vertical' | 'rotate-90-cw' | 'rotate-90-ccw';
+
+interface RasterState {
+  document: { height: number; revision: number; width: number };
+  history: { redo: number; undo: number };
+  layer: {
+    id: string;
+    offset: { x: number; y: number };
+    quad: unknown;
+    rotation: number;
+    size: { h: number; w: number };
+    sourceSize: { h: number; w: number };
+    text: unknown;
+    vector: unknown;
+  };
+  pixels: { data: number[]; height: number; width: number };
+  mask: { data: number[]; height: number; width: number } | null;
+  selection: { data: number[]; height: number; width: number } | null;
+}
+
+function asymmetricPixels(width: number, height: number): Uint8Array {
+  const data = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const offset = (y * width + x) * 4;
+      data[offset] = (17 + x * 31 + y * 7) % 256;
+      data[offset + 1] = (23 + x * 11 + y * 43) % 256;
+      data[offset + 2] = (5 + x * 53 + y * 19) % 256;
+      data[offset + 3] = 255;
+    }
+  }
+  return data;
+}
+
+function transformRgba(input: readonly number[], width: number, height: number, operation: GeometryOperation): number[] {
+  const rotated = operation.startsWith('rotate');
+  const outputWidth = rotated ? height : width;
+  const output = new Array<number>(input.length);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const targetX = operation === 'flip-horizontal' ? width - 1 - x
+        : operation === 'rotate-90-cw' ? height - 1 - y
+          : operation === 'rotate-90-ccw' ? y : x;
+      const targetY = operation === 'flip-vertical' ? height - 1 - y
+        : operation === 'rotate-90-cw' ? x
+          : operation === 'rotate-90-ccw' ? width - 1 - x : y;
+      const sourceOffset = (y * width + x) * 4;
+      const targetOffset = (targetY * outputWidth + targetX) * 4;
+      for (let channel = 0; channel < 4; channel += 1) output[targetOffset + channel] = input[sourceOffset + channel]!;
+    }
+  }
+  return output;
+}
+
+function transformScalar(input: readonly number[], width: number, height: number, operation: GeometryOperation): number[] {
+  const rotated = operation.startsWith('rotate');
+  const outputWidth = rotated ? height : width;
+  const output = new Array<number>(input.length);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const targetX = operation === 'flip-horizontal' ? width - 1 - x
+        : operation === 'rotate-90-cw' ? height - 1 - y
+          : operation === 'rotate-90-ccw' ? y : x;
+      const targetY = operation === 'flip-vertical' ? height - 1 - y
+        : operation === 'rotate-90-cw' ? x
+          : operation === 'rotate-90-ccw' ? width - 1 - x : y;
+      output[targetY * outputWidth + targetX] = input[y * width + x]!;
+    }
+  }
+  return output;
+}
+
+function cropRgba(input: readonly number[], width: number, x: number, y: number, cropWidth: number, cropHeight: number): number[] {
+  const output: number[] = [];
+  for (let row = 0; row < cropHeight; row += 1) {
+    const start = ((y + row) * width + x) * 4;
+    output.push(...input.slice(start, start + cropWidth * 4));
+  }
+  return output;
+}
+
+async function installAsymmetricDocument(page: Page, testInfo: TestInfo): Promise<Uint8Array> {
+  const width = 7;
+  const height = 5;
+  const pixels = asymmetricPixels(width, height);
+  const psd: Psd = { children: [{ imageData: { data: pixels, width, height }, name: 'RF2 asymmetric' }], imageData: { data: pixels, width, height }, width, height };
+  const path = testInfo.outputPath('rf2-asymmetric.psd');
+  await writeFile(path, writePsdUint8Array(psd, { noBackground: true }));
+  await page.locator('input[type="file"][accept*=".psd"]').setInputFiles(path);
+  await expect.poll(async () => (await getStatus(page)).document?.name).toBe('rf2-asymmetric');
+  await settleRender(page);
+  return pixels;
+}
+
+async function readRasterState(page: Page): Promise<RasterState> {
+  return page.evaluate(async () => {
+    const { useEditorStore } = await import('/src/state/editorStore.ts');
+    const state = useEditorStore.getState();
+    const document = state.document;
+    const layer = document?.layers.find((candidate) => candidate.type === 'raster');
+    const readback = layer && state.resourceBridge?.readLayerPixels?.(layer);
+    if (!document || !layer || !readback) throw new Error('RF2 raster readback unavailable.');
+    const maskReadback = layer.hasMask ? state.resourceBridge?.readMaskPixels?.(layer) : null;
+    return {
+      document: { height: document.height, revision: document.revision, width: document.width },
+      history: { redo: state.history.redoStack.length, undo: state.history.undoStack.length },
+      layer: {
+        id: layer.id, offset: layer.offset, quad: layer.quad ?? null, rotation: layer.rotation,
+        size: layer.size, sourceSize: layer.sourceSize, text: layer.text ?? null, vector: layer.vector ?? null,
+      },
+      pixels: { data: Array.from(readback.data), height: readback.height, width: readback.width },
+      mask: maskReadback ? { data: Array.from(maskReadback.data), height: maskReadback.height, width: maskReadback.width } : null,
+      selection: document.selection
+        ? { data: Array.from(document.selection.data), height: document.selection.height, width: document.selection.width }
+        : null,
+    };
+  });
+}
+
+async function installFractionalSelectionAndMask(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    const { createSelectionFromMask } = await import('/src/model/Selection.ts');
+    const { useEditorStore } = await import('/src/state/editorStore.ts');
+    const state = useEditorStore.getState();
+    const document = state.document;
+    const layer = document?.layers.find((candidate) => candidate.type === 'raster');
+    if (!document || !layer || !state.resourceBridge) throw new Error('RF2 selection fixture unavailable.');
+    const selection = Float32Array.from({ length: document.width * document.height }, (_, index) => {
+      const x = index % document.width;
+      const y = Math.floor(index / document.width);
+      return x >= 1 && x < document.width - 1 && y >= 1 && y < document.height - 1 ? ((x + y) % 3) / 2 : 0;
+    });
+    state.setSelectionDirect(createSelectionFromMask(document.width, document.height, selection), 'RF2 fractional selection');
+    state.addLayerMask('white');
+    const current = useEditorStore.getState();
+    const target = current.document?.layers.find((candidate) => candidate.id === layer.id);
+    if (!target) throw new Error('RF2 mask target disappeared.');
+    current.resourceBridge?.uploadMask(target.id, target.sourceSize.w, target.sourceSize.h,
+      Float32Array.from({ length: target.sourceSize.w * target.sourceSize.h }, (_, index) => ((index * 5) % 11) / 10));
+  });
+  await expect.poll(async () => (await getStatus(page)).selection?.active).toBe(true);
+  await settleRender(page);
+}
+
+async function chooseImageMenu(page: Page, item: string): Promise<void> {
+  await page.getByRole('button', { exact: true, name: 'Image' }).click();
+  const entry = page.getByRole('menuitem', { exact: true, name: item });
+  await expect(entry).toBeEnabled();
+  await entry.click();
+  await settleRender(page);
+}
+
+async function changeSize(page: Page, title: string, action: string, width: number, height: number): Promise<void> {
+  const dialog = page.getByRole('dialog', { name: title });
+  await expect(dialog).toBeVisible();
+  await dialog.getByLabel('W').fill(width.toString());
+  await dialog.getByLabel('H').fill(height.toString());
+  await dialog.getByRole('button', { name: action, exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await settleRender(page);
+}
+
+test('RF2 whole-document menu flips and quarter-turns preserve exact asymmetric bytes through undo and redo', async ({ page }, testInfo) => {
+  const errors = collectBrowserErrors(page);
+  await openFreshEditor(page);
+  const source = await installAsymmetricDocument(page, testInfo);
+  await installFractionalSelectionAndMask(page);
+  const initial = await readRasterState(page);
+  expect(initial.pixels.data).toEqual(Array.from(source));
+  expect(initial.selection?.data.some((value) => value > 0 && value < 1)).toBe(true);
+
+  for (const operation of ['flip-horizontal', 'flip-vertical', 'rotate-90-cw', 'rotate-90-ccw'] as const) {
+    const before = await readRasterState(page);
+    const beforeArtifact = await canvasArtifact(page, testInfo, operation + '-before');
+    await chooseImageMenu(page, operation === 'flip-horizontal' ? 'Flip Horizontal'
+      : operation === 'flip-vertical' ? 'Flip Vertical'
+        : operation === 'rotate-90-cw' ? 'Rotate 90° CW' : 'Rotate 90° CCW');
+    await expect.poll(async () => (await readRasterState(page)).document.revision).toBe(before.document.revision + 1);
+    const after = await readRasterState(page);
+    const afterArtifact = await canvasArtifact(page, testInfo, operation + '-after');
+    expect(after.pixels.data).toEqual(transformRgba(before.pixels.data, before.pixels.width, before.pixels.height, operation));
+    expect(after.mask?.data).toEqual(transformRgba(before.mask?.data ?? [], before.mask?.width ?? 0, before.mask?.height ?? 0, operation));
+    expect(afterArtifact.hash).not.toBe(beforeArtifact.hash);
+    expect(after.selection?.data).toEqual(transformScalar(before.selection?.data ?? [], before.selection?.width ?? 0, before.selection?.height ?? 0, operation));
+    if (operation.startsWith('rotate')) {
+      expect(after.pixels.width).toBe(before.pixels.height);
+      expect(after.pixels.height).toBe(before.pixels.width);
+      expect(after.selection).toMatchObject({ width: before.selection?.height, height: before.selection?.width });
+    }
+    await page.keyboard.press('Control+z');
+    await expect.poll(async () => (await readRasterState(page)).history.redo).toBe(before.history.redo + 1);
+    expect({ ...(await readRasterState(page)), history: before.history }).toEqual(before);
+    expectCanvasArtifactsEqual(await canvasArtifact(page, testInfo, operation + '-undone'), beforeArtifact);
+    await page.keyboard.press('Control+Shift+z');
+    await expect.poll(async () => (await readRasterState(page)).history.undo).toBe(before.history.undo + 1);
+    expect(await readRasterState(page)).toEqual(after);
+    await page.keyboard.press('Control+z');
+    await expect.poll(async () => (await readRasterState(page)).document.revision).toBe(before.document.revision);
+  }
+  errors.assertClean();
+});
+
+test('RF2 canvas resize keeps a fractional document selection and source/mask bytes intact', async ({ page }, testInfo) => {
+  const errors = collectBrowserErrors(page);
+  await openFreshEditor(page);
+  await installAsymmetricDocument(page, testInfo);
+  await installFractionalSelectionAndMask(page);
+  const before = await readRasterState(page);
+  const beforeArtifact = await canvasArtifact(page, testInfo, 'canvas-resize-before');
+  await chooseImageMenu(page, 'Canvas Size…');
+  await changeSize(page, 'Canvas Size', 'Apply', 9, 8);
+  const after = await readRasterState(page);
+  expect(after.document).toMatchObject({ width: 9, height: 8 });
+  expect(after.pixels).toEqual(before.pixels);
+  expect(after.mask).toEqual(before.mask);
+  expect(after.layer.sourceSize).toEqual(before.layer.sourceSize);
+  expect(after.selection).toMatchObject({ width: 9, height: 8 });
+  expect(after.selection?.data.some((value) => value > 0 && value < 1)).toBe(true);
+  expect((await canvasArtifact(page, testInfo, 'canvas-resize-after')).hash).not.toBe(beforeArtifact.hash);
+  await page.keyboard.press('Control+z');
+  await expect.poll(async () => (await readRasterState(page)).document).toEqual(before.document);
+  errors.assertClean();
+});
+
+test('RF2 image scale and crop to selection update selected dimensions with reversible pixel evidence', async ({ page }, testInfo) => {
+  const errors = collectBrowserErrors(page);
+  await openFreshEditor(page);
+  await installAsymmetricDocument(page, testInfo);
+  await installFractionalSelectionAndMask(page);
+  const beforeScale = await readRasterState(page);
+  await chooseImageMenu(page, 'Image Size…');
+  await changeSize(page, 'Image Size', 'Scale', 14, 10);
+  const scaled = await readRasterState(page);
+  expect(scaled.document).toMatchObject({ width: 14, height: 10 });
+  expect(scaled.pixels).toMatchObject({ width: 14, height: 10 });
+  expect(scaled.selection).toMatchObject({ width: 14, height: 10 });
+  expect(scaled.mask).toMatchObject({ width: 14, height: 10 });
+  expect(scaled.pixels.data.some((value) => value !== 0)).toBe(true);
+  await page.keyboard.press('Control+z');
+  await expect.poll(async () => (await readRasterState(page)).document).toEqual(beforeScale.document);
+  await settleRender(page);
+  expect((await readRasterState(page)).pixels).toEqual(beforeScale.pixels);
+
+  await page.evaluate(async () => {
+    const { createSelectionFromMask } = await import('/src/model/Selection.ts');
+    const { useEditorStore } = await import('/src/state/editorStore.ts');
+    const state = useEditorStore.getState();
+    state.setSelectionDirect(createSelectionFromMask(7, 5, Float32Array.from({ length: 35 }, (_, index) => {
+      const x = index % 7; const y = Math.floor(index / 7);
+      return x >= 1 && x < 6 && y >= 1 && y < 4 ? 1 : 0;
+    })), 'RF2 crop selection');
+  });
+  const beforeCrop = await readRasterState(page);
+  await chooseImageMenu(page, 'Crop to Selection');
+  const cropDialog = page.getByRole('dialog', { name: 'Crop to Selection' });
+  await expect(cropDialog).toBeVisible();
+  await cropDialog.getByRole('button', { name: 'Crop to Selection', exact: true }).click();
+  await expect(cropDialog).toBeHidden();
+  await settleRender(page);
+  const cropped = await readRasterState(page);
+  expect(cropped.document).toMatchObject({ width: 5, height: 3 });
+  expect(cropped.pixels.width).toBe(5);
+  expect(cropped.pixels.height).toBe(3);
+  expect(cropped.selection).toBeNull();
+  expect(cropped.pixels.data).toEqual(cropRgba(beforeCrop.pixels.data, beforeCrop.pixels.width, 1, 1, 5, 3));
+  expect(cropped.mask?.data).toEqual(cropRgba(beforeCrop.mask?.data ?? [], beforeCrop.mask?.width ?? 0, 1, 1, 5, 3));
+  await page.keyboard.press('Control+z');
+  await expect.poll(async () => (await readRasterState(page)).document).toEqual(beforeCrop.document);
+  errors.assertClean();
+});
+
+test('RF2 rotated editable text and vector layers retain a perspective quad and survive save/reopen', async ({ page }, testInfo) => {
+  const errors = collectBrowserErrors(page);
+  await openFreshEditor(page);
+  await openCompactLayerPanelDocument(page);
+  await page.getByRole('button', { name: /Switch to Pro workspace/ }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-experience', 'pro');
+  await settleRender(page);
+
+  const workspace = page.locator('#canvas-workspace');
+  const workspaceBox = await workspace.boundingBox();
+  expect(workspaceBox).not.toBeNull();
+  const viewport = (await getStatus(page)).viewport;
+  const documentPoint = (x: number, y: number) => ({
+    x: workspaceBox!.x + viewport.panX + x * viewport.zoom,
+    y: workspaceBox!.y + viewport.panY + y * viewport.zoom,
+  });
+  await page.getByRole('tab', { name: /^Inspector panel/ }).click();
+  const positionSection = page.getByRole('button', { name: /^Position & transform/ });
+  if ((await positionSection.getAttribute('aria-expanded')) !== 'true') await positionSection.click();
+
+  // First make a real non-destructive size change and then a perspective edit
+  // on a non-square raster layer. This leaves sourceSize distinct from the
+  // displayed size while the quad becomes the active geometry representation.
+  await page.getByRole('treegrid', { name: 'Layers' }).getByRole('row', { name: 'Hero glass card', exact: true }).click();
+  await page.getByRole('button', { name: /^Free Transform tool/ }).click();
+  await expect.poll(async () => (await getStatus(page)).activeTool).toBe('transform');
+  const originalHeroFrame = await page.evaluate(async () => {
+    const { useEditorStore } = await import('/src/state/editorStore.ts');
+    const layer = useEditorStore.getState().document?.layers.find((candidate) => candidate.name === 'Hero glass card');
+    if (!layer) throw new Error('RF2 hero layer unavailable before size edit.');
+    return { offset: layer.offset, size: layer.size };
+  });
+  const edgeStart = documentPoint(originalHeroFrame.offset.x + originalHeroFrame.size.w, originalHeroFrame.offset.y + originalHeroFrame.size.h / 2);
+  const edgeEnd = documentPoint(originalHeroFrame.offset.x + originalHeroFrame.size.w + 22, originalHeroFrame.offset.y + originalHeroFrame.size.h / 2);
+  await page.mouse.move(edgeStart.x, edgeStart.y);
+  await page.mouse.down();
+  await page.mouse.move(edgeEnd.x, edgeEnd.y, { steps: 5 });
+  await page.mouse.up();
+  await settleRender(page);
+  const scaledHero = await page.evaluate(async () => {
+    const { useEditorStore } = await import('/src/state/editorStore.ts');
+    const document = useEditorStore.getState().document;
+    const layer = document?.layers.find((candidate) => candidate.name === 'Hero glass card');
+    return layer ? { sourceSize: layer.sourceSize, size: layer.size } : null;
+  });
+  expect(scaledHero).not.toBeNull();
+  expect(scaledHero!.sourceSize).not.toEqual(scaledHero!.size);
+
+  const heroFrame = await page.evaluate(async () => {
+    const { useEditorStore } = await import('/src/state/editorStore.ts');
+    const layer = useEditorStore.getState().document?.layers.find((candidate) => candidate.name === 'Hero glass card');
+    if (!layer) throw new Error('RF2 hero layer unavailable after size edit.');
+    return { offset: layer.offset, size: layer.size };
+  });
+  const cornerStart = documentPoint(heroFrame.offset.x, heroFrame.offset.y);
+  const cornerEnd = documentPoint(heroFrame.offset.x + 13, heroFrame.offset.y + 9);
+  await page.mouse.move(cornerStart.x, cornerStart.y);
+  await page.mouse.down();
+  await page.mouse.move(cornerEnd.x, cornerEnd.y, { steps: 6 });
+  await page.mouse.up();
+  await expect.poll(async () => page.evaluate(async () => {
+    const { useEditorStore } = await import('/src/state/editorStore.ts');
+    return Boolean(useEditorStore.getState().document?.layers.find((layer) => layer.name === 'Hero glass card')?.quad);
+  })).toBe(true);
+  await page.getByRole('button', { name: 'Rotate layer right 90 degrees' }).click();
+  await expect.poll(async () => page.evaluate(async () => {
+    const { useEditorStore } = await import('/src/state/editorStore.ts');
+    const layer = useEditorStore.getState().document?.layers.find((candidate) => candidate.name === 'Hero glass card');
+    return layer?.rotation ?? 0;
+  })).not.toBe(0);
+  await settleRender(page);
+
+  const vectorTool = page.getByRole('button', { name: /Shape tool/ });
+  if (await vectorTool.count()) await vectorTool.click();
+  else await page.keyboard.press('Shift+P');
+  await expect.poll(async () => (await getStatus(page)).activeTool).toBe('shape');
+  const bounds = await workspace.boundingBox();
+  const status = await getStatus(page);
+  expect(bounds).not.toBeNull();
+  const point = (x: number, y: number) => ({ x: bounds!.x + status.viewport.panX + (x + 0.5) * status.viewport.zoom, y: bounds!.y + status.viewport.panY + (y + 0.5) * status.viewport.zoom });
+  const shapeStart = point(28, 32);
+  const shapeEnd = point(140, 100);
+  await page.mouse.move(shapeStart.x, shapeStart.y);
+  await page.mouse.down();
+  await page.mouse.move(shapeEnd.x, shapeEnd.y, { steps: 6 });
+  await page.mouse.up();
+  await expect.poll(async () => (await getStatus(page)).activeLayer?.type).toBe('raster');
+  await expect.poll(async () => page.evaluate(async () => {
+    const { useEditorStore } = await import('/src/state/editorStore.ts');
+    return Boolean(useEditorStore.getState().document?.layers.some((layer) => layer.vector));
+  })).toBe(true);
+  await settleRender(page);
+
+  const beforeArtifact = await canvasArtifact(page, testInfo, 'rf2-editable-before-rotate');
+  const before = await page.evaluate(async () => {
+    const { useEditorStore } = await import('/src/state/editorStore.ts');
+    const document = useEditorStore.getState().document;
+    if (!document) throw new Error('RF2 compact document unavailable.');
+    return document.layers.map((layer) => ({ id: layer.id, name: layer.name, quad: layer.quad ?? null, text: layer.text ?? null, vector: layer.vector ?? null, sourceSize: layer.sourceSize, size: layer.size }));
+  });
+  await chooseImageMenu(page, 'Rotate 90° CW');
+  const rotatedArtifact = await canvasArtifact(page, testInfo, 'rf2-editable-after-rotate');
+  expect(rotatedArtifact.hash).not.toBe(beforeArtifact.hash);
+  const rotated = await page.evaluate(async () => {
+    const { useEditorStore } = await import('/src/state/editorStore.ts');
+    const document = useEditorStore.getState().document;
+    if (!document) throw new Error('RF2 rotated document unavailable.');
+    return { dimensions: [document.width, document.height], layers: document.layers.map((layer) => ({ id: layer.id, quad: layer.quad ?? null, text: layer.text ?? null, vector: layer.vector ?? null, sourceSize: layer.sourceSize, size: layer.size })) };
+  });
+  expect(rotated.dimensions).toEqual([240, 384]);
+  expect(rotated.layers.some((layer) => layer.text !== null)).toBe(true);
+  expect(rotated.layers.some((layer) => layer.vector !== null)).toBe(true);
+  expect(rotated.layers.some((layer) => layer.quad !== null)).toBe(true);
+  expect(rotated.layers.some((layer) => layer.sourceSize.w !== layer.size.w || layer.sourceSize.h !== layer.size.h)).toBe(true);
+
+  const downloadPromise = page.waitForEvent('download');
+  await page.keyboard.press('Control+s');
+  const download = await downloadPromise;
+  const archivePath = testInfo.outputPath('rf2-rotated-editable.gimpshop');
+  await download.saveAs(archivePath);
+  const files = unzipSync(new Uint8Array(await readFile(archivePath)));
+  const manifest = JSON.parse(strFromU8(files['manifest.json']!)) as { layers: Array<{ quad?: unknown; text?: unknown; vector?: unknown }> };
+  expect(manifest.layers.some((layer) => layer.text !== undefined)).toBe(true);
+  expect(manifest.layers.some((layer) => layer.vector !== undefined)).toBe(true);
+  expect(manifest.layers.some((layer) => layer.quad !== undefined)).toBe(true);
+
+  await page.locator('input[type="file"][accept*=".gimpshop"]').setInputFiles(archivePath);
+  await expect(page.getByText('Opened rf2-rotated-editable.gimpshop', { exact: true })).toBeVisible();
+  await settleRender(page);
+  expectCanvasArtifactsEqual(await canvasArtifact(page, testInfo, 'rf2-editable-reopened'), rotatedArtifact, { maxChangedPixelRatio: 0.01, maxChannelDelta: 4 });
+  const reopened = await page.evaluate(async () => {
+    const { useEditorStore } = await import('/src/state/editorStore.ts');
+    const document = useEditorStore.getState().document;
+    if (!document) throw new Error('RF2 archive did not reopen.');
+    return { dimensions: [document.width, document.height], layers: document.layers.map((layer) => ({ quad: layer.quad ?? null, text: layer.text ?? null, vector: layer.vector ?? null })) };
+  });
+  expect(reopened.dimensions).toEqual(rotated.dimensions);
+  expect(reopened.layers.some((layer) => layer.text !== null)).toBe(true);
+  expect(reopened.layers.some((layer) => layer.vector !== null)).toBe(true);
+  expect(reopened.layers.some((layer) => layer.quad !== null)).toBe(true);
+  expect(before.length).toBe(reopened.layers.length);
+
+  const vectorName = await page.evaluate(async () => {
+    const { useEditorStore } = await import('/src/state/editorStore.ts');
+    return useEditorStore.getState().document?.layers.find((layer) => layer.vector)?.name ?? null;
+  });
+  expect(vectorName).not.toBeNull();
+  await page.locator(`[data-layer-name="${vectorName!}"]`).click();
+  const fillEnabled = page.getByRole('button', { name: 'Fill enabled', exact: true });
+  await expect(fillEnabled).toBeVisible();
+  const vectorBeforeEdit = await canvasArtifact(page, testInfo, 'rf2-vector-before-reedit');
+  await fillEnabled.click();
+  await settleRender(page);
+  expect((await canvasArtifact(page, testInfo, 'rf2-vector-after-reedit')).hash).not.toBe(vectorBeforeEdit.hash);
+  errors.assertClean();
+});
