@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { DOCUMENT_BYTE_ADMISSION_CEILING_BYTES } from '@/lib/document/documentByteAdmission';
+import { admitPredictedDocumentByteGrowth, DOCUMENT_BYTE_ADMISSION_CEILING_BYTES } from '@/lib/document/documentByteAdmission';
+import { planDocumentGeometry } from '@/lib/document/documentGeometry';
 import { autoEnhanceHistogramRefusalMessage } from '@/lib/shell/autoEnhanceCopy';
 import { estimateDocumentRetainedBytes } from '@/lib/document/documentTabs';
 import { createDocument, type Document } from '@/model/Document';
@@ -174,27 +175,62 @@ describe('editorStore byte admission on geometry/creation actions', () => {
     expect(currentWarning()).toBeNull();
   });
 
-  it('refuses Canvas Size growth that would land the masked model over the ceiling', () => {
-    useEditorStore.getState().setResourceBridge(createResourceBridgeMock());
+  it('routes Canvas Size growth through the checked geometry host, whose planned prediction refuses the ceiling breach', () => {
+    const executeManualDocumentGeometry = vi.fn();
+    useEditorStore.getState().setResourceBridge(createResourceBridgeMock({ executeManualDocumentGeometry }));
     const before = installDocument(maskedGroupDocument(8192, 8192));
     const historyDepth = useEditorStore.getState().history.undoStack.length;
 
     useEditorStore.getState().resizeCanvas(16384, 8192);
 
+    expect(executeManualDocumentGeometry).toHaveBeenCalledWith({ kind: 'resize-canvas', width: 16384, height: 8192, anchor: 'top-left' });
     expect(useEditorStore.getState().history.undoStack.length).toBe(historyDepth);
     expect(useEditorStore.getState().document).toBe(before);
-    expect(currentWarning()?.message).toContain('in-session safety limit');
+    expect(currentWarning()).toBeNull();
+
+    const plan = planDocumentGeometry(before, { kind: 'resize-canvas', width: 16384, height: 8192, anchor: 'top-left' });
+    expect(plan.kind).toBe('planned');
+    if (plan.kind !== 'planned') throw new Error('fixture Canvas Size plan was unexpectedly unavailable');
+    expect(admitPredictedDocumentByteGrowth({
+      beforeDocument: before,
+      predictedAfterRetainedBytes: plan.predictedRetainedBytes,
+      historyBytes: historyDepth,
+      additionalCommandHistoryBytes: 0,
+    }).admitted).toBe(false);
   });
 
-  it('admits a shrinking Canvas Size on an already-over-ceiling document', () => {
-    useEditorStore.getState().setResourceBridge(createResourceBridgeMock());
+  it('routes a shrinking Canvas Size through the checked geometry host, whose planned prediction admits an over-ceiling predecessor', () => {
+    const executeManualDocumentGeometry = vi.fn();
+    useEditorStore.getState().setResourceBridge(createResourceBridgeMock({ executeManualDocumentGeometry }));
     const before = installDocument(maskedGroupDocument(16384, 16384));
     expect(estimateDocumentRetainedBytes(before)).toBeGreaterThan(DOCUMENT_BYTE_ADMISSION_CEILING_BYTES);
 
     useEditorStore.getState().resizeCanvas(8192, 8192);
 
-    expect(useEditorStore.getState().document?.width).toBe(8192);
-    expect(useEditorStore.getState().history.undoStack.length).toBe(1);
+    expect(executeManualDocumentGeometry).toHaveBeenCalledWith({ kind: 'resize-canvas', width: 8192, height: 8192, anchor: 'top-left' });
+    expect(useEditorStore.getState().document).toBe(before);
+    expect(useEditorStore.getState().history.undoStack.length).toBe(0);
+    expect(currentWarning()).toBeNull();
+
+    const plan = planDocumentGeometry(before, { kind: 'resize-canvas', width: 8192, height: 8192, anchor: 'top-left' });
+    expect(plan.kind).toBe('planned');
+    if (plan.kind !== 'planned') throw new Error('fixture Canvas Size plan was unexpectedly unavailable');
+    expect(admitPredictedDocumentByteGrowth({
+      beforeDocument: before,
+      predictedAfterRetainedBytes: plan.predictedRetainedBytes,
+      historyBytes: 0,
+      additionalCommandHistoryBytes: 0,
+    })).toEqual({ admitted: true });
+  });
+
+  it('leaves manual Canvas Size unchanged when no checked geometry host is installed', () => {
+    useEditorStore.getState().setResourceBridge(createResourceBridgeMock());
+    const before = installDocument(smallDocument());
+
+    useEditorStore.getState().resizeCanvas(200, 100);
+
+    expect(useEditorStore.getState().document).toBe(before);
+    expect(useEditorStore.getState().history.undoStack.length).toBe(0);
     expect(currentWarning()).toBeNull();
   });
 

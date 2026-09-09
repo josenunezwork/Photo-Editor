@@ -38,6 +38,20 @@ function expectAdmissionPrecedes(slice: string, label: string, firstEffects: rea
   }
 }
 
+function expectPredictedAdmissionsPrecede(slice: string, label: string, firstEffects: readonly string[]): void {
+  const firstAdmission = slice.indexOf('admitPredictedDocumentByteGrowth(');
+  expect(firstAdmission, `${label} asks durable predicted admission`).toBeGreaterThanOrEqual(0);
+  const secondAdmission = slice.indexOf('admitPredictedDocumentByteGrowth(', firstAdmission + 1);
+  expect(secondAdmission, `${label} asks transient predicted admission`).toBeGreaterThan(firstAdmission);
+  expect(slice.indexOf('admitPredictedDocumentByteGrowth(', secondAdmission + 1), `${label} asks exactly twice`).toBe(-1);
+
+  for (const effect of firstEffects) {
+    const effectIndex = slice.indexOf(effect);
+    expect(effectIndex, `${label} performs ${effect}`).toBeGreaterThanOrEqual(0);
+    expect(secondAdmission, `${label}: both admissions must precede ${effect}`).toBeLessThan(effectIndex);
+  }
+}
+
 describe('byte admission precedes the first allocation in every UI-shaped guarded callback', () => {
   it('surfaces store-shaped admission refusals as one existing error toast', () => {
     const warningEffect = callbackSlice(
@@ -52,14 +66,26 @@ describe('byte admission precedes the first allocation in every UI-shaped guarde
     expect(warningEffect).toContain('dismissDocumentByteAdmissionWarning()');
   });
 
-  it('scaleImage admits before the backup copies and the resample', () => {
+  it('routes scaleImage to the shared checked geometry executor', () => {
     const slice = callbackSlice(CANVAS_VIEW, 'CanvasView', 'const scaleImage = useCallback', 'const contentAwareScale = useCallback');
 
-    expectAdmissionPrecedes(slice, 'scaleImage', [
-      '.copyLayer(',
-      '.copyMask(',
-      'resample()',
-      'commitCompletedDocumentResourceCommand(',
+    expect(slice).toContain("executeManualDocumentGeometry({ kind: 'scale-image', width: safeWidth, height: safeHeight })");
+  });
+
+  it('makes durable and transient geometry admissions before codec preparation and resource work', () => {
+    const transaction = callbackSlice(
+      CANVAS_VIEW,
+      'CanvasView',
+      'const plannedSelectionBytes = planned.selectionPlan?.outputBytes',
+      'const witness = prepared.commitCompletedDocumentResourceCommand(',
+    );
+
+    expectPredictedAdmissionsPrecede(transaction, 'manual document geometry', [
+      'prepareAgentDocumentGeometryResources()',
+      'materializeDocumentGeometryPlan(',
+      'captureAgentDocumentGeometryResources(',
+      'transformDocumentGeometryResourceBundle(',
+      'restoreAgentDocumentGeometryResourcesChecked(',
     ]);
   });
 
