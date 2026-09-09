@@ -339,7 +339,9 @@ test('RF2 image scale and crop to selection update selected dimensions with reve
   expect(cropped.selection?.data).toEqual(cropScalar(beforeCrop.selection?.data ?? [], beforeCrop.selection?.width ?? 0, 1, 1, 5, 3));
   await page.keyboard.press('ControlOrMeta+z');
   await expect.poll(async () => (await readRasterState(page)).document).toEqual(beforeCrop.document);
-  expect(await readRasterState(page)).toEqual(beforeCrop);
+  const restoredCrop = await readRasterState(page);
+  expect(restoredCrop.history).toEqual({ ...beforeCrop.history, redo: 1 });
+  expect({ ...restoredCrop, history: beforeCrop.history }).toEqual(beforeCrop);
   errors.assertClean();
 });
 
@@ -379,7 +381,9 @@ test('RF2 native Crop tool drag and Enter commit translate the document without 
 
   await page.keyboard.press('ControlOrMeta+z');
   await expect.poll(async () => (await readRasterState(page)).document).toEqual(before.document);
-  expect(await readRasterState(page)).toEqual(before);
+  const restoredCrop = await readRasterState(page);
+  expect(restoredCrop.history).toEqual({ ...before.history, redo: 1 });
+  expect({ ...restoredCrop, history: before.history }).toEqual(before);
   errors.assertClean();
 });
 
@@ -533,9 +537,13 @@ test('RF2 rotated editable text and vector layers retain a perspective quad and 
   const rotatedHero = rotated.layers.find((layer) => layer.id === heroBefore.id);
   expect(beforeHero?.quad).not.toBeNull();
   expect(rotatedHero?.quad).not.toBeNull();
-  expect(rotatedHero?.sourceSize).toEqual(beforeHero?.sourceSize);
-  expect(rotatedHero?.size).toEqual(beforeHero?.size);
-  expect(rotatedHero?.quad?.corners).toEqual(beforeHero?.quad?.corners.map((corner) => ({ x: 240 - corner.y, y: corner.x })));
+  expect(rotatedHero?.sourceSize).toEqual({ w: beforeHero?.sourceSize.h, h: beforeHero?.sourceSize.w });
+  expect(rotatedHero?.size).toEqual({ w: beforeHero?.size.h, h: beforeHero?.size.w });
+  const expectedRotatedQuad = beforeHero?.quad?.corners
+    ? [beforeHero.quad.corners[3], beforeHero.quad.corners[0], beforeHero.quad.corners[1], beforeHero.quad.corners[2]]
+      .map((corner) => ({ x: 240 - corner.y, y: corner.x }))
+    : null;
+  expect(rotatedHero?.quad?.corners).toEqual(expectedRotatedQuad);
   const rotatedHeroSource = await page.evaluate(async () => {
     const { useEditorStore } = await import('/src/state/editorStore.ts');
     const state = useEditorStore.getState();
@@ -543,7 +551,11 @@ test('RF2 rotated editable text and vector layers retain a perspective quad and 
     const source = layer ? state.resourceBridge?.readLayerPixels?.(layer) : null;
     return source ? { width: source.width, height: source.height, data: Array.from(source.data) } : null;
   });
-  expect(rotatedHeroSource).toEqual(heroBefore.source);
+  expect(rotatedHeroSource).toEqual({
+    width: heroBefore.source.height,
+    height: heroBefore.source.width,
+    data: transformRgba(heroBefore.source.data, heroBefore.source.width, heroBefore.source.height, 'rotate-90-cw'),
+  });
 
   const downloadPromise = page.waitForEvent('download');
   await page.keyboard.press('ControlOrMeta+s');
@@ -578,9 +590,59 @@ test('RF2 rotated editable text and vector layers retain a perspective quad and 
   await page.locator(`[data-layer-name="${vectorName!}"]`).click();
   const fillEnabled = page.getByRole('button', { name: 'Fill enabled', exact: true });
   await expect(fillEnabled).toBeVisible();
-  const vectorBeforeEdit = await canvasArtifact(page, testInfo, 'rf2-vector-before-reedit');
+  const vectorBeforeEdit = await fullCanvasArtifact(page, testInfo, 'rf2-vector-before-reedit');
   await fillEnabled.click();
   await settleRender(page);
-  expect((await canvasArtifact(page, testInfo, 'rf2-vector-after-reedit')).hash).not.toBe(vectorBeforeEdit.hash);
+  expect((await fullCanvasArtifact(page, testInfo, 'rf2-vector-after-reedit')).hash).not.toBe(vectorBeforeEdit.hash);
+
+  const textName = await page.evaluate(async () => {
+    const { useEditorStore } = await import('/src/state/editorStore.ts');
+    return useEditorStore.getState().document?.layers.find((layer) => layer.text)?.name ?? null;
+  });
+  expect(textName).not.toBeNull();
+  await page.getByRole('treegrid', { name: 'Layers' }).getByRole('row', { name: textName!, exact: true }).click();
+  const textInput = page.locator('[data-inspector-primary="text"] textarea[aria-label="Text layer content"]');
+  await expect(textInput).toBeVisible();
+  const textBeforeEdit = await page.evaluate(async () => {
+    const { useEditorStore } = await import('/src/state/editorStore.ts');
+    const state = useEditorStore.getState();
+    const layer = state.document?.layers.find((candidate) => candidate.text);
+    if (!layer?.text) throw new Error('RF2 reopened text layer unavailable.');
+    const source = state.resourceBridge?.readLayerPixels?.(layer);
+    if (!source) throw new Error('RF2 reopened text source unavailable.');
+    return {
+      content: layer.text.content,
+      sourceSize: layer.sourceSize,
+      source: { width: source.width, height: source.height, data: Array.from(source.data) },
+    };
+  });
+  const textBeforeArtifact = await fullCanvasArtifact(page, testInfo, 'rf2-text-before-reedit');
+  await textInput.focus();
+  await textInput.press('ControlOrMeta+End');
+  await page.keyboard.type('!');
+  await expect(textInput).toHaveValue(textBeforeEdit.content + '!');
+  await textInput.blur();
+  await expect.poll(async () => page.evaluate(async () => {
+    const { useEditorStore } = await import('/src/state/editorStore.ts');
+    return useEditorStore.getState().document?.layers.find((layer) => layer.text)?.text?.content ?? null;
+  })).toBe(textBeforeEdit.content + '!');
+  await settleRender(page);
+  expect((await fullCanvasArtifact(page, testInfo, 'rf2-text-after-reedit')).hash).not.toBe(textBeforeArtifact.hash);
+  const textAfterEdit = await page.evaluate(async () => {
+    const { useEditorStore } = await import('/src/state/editorStore.ts');
+    const state = useEditorStore.getState();
+    const layer = state.document?.layers.find((candidate) => candidate.text);
+    if (!layer?.text) throw new Error('RF2 edited text layer unavailable.');
+    const source = state.resourceBridge?.readLayerPixels?.(layer);
+    if (!source) throw new Error('RF2 edited text source unavailable.');
+    return {
+      content: layer.text.content,
+      sourceSize: layer.sourceSize,
+      source: { width: source.width, height: source.height, data: Array.from(source.data) },
+    };
+  });
+  expect(textAfterEdit.content).toBe(textBeforeEdit.content + '!');
+  expect(textAfterEdit.sourceSize).toEqual(textBeforeEdit.sourceSize);
+  expect(textAfterEdit.source).not.toEqual(textBeforeEdit.source);
   errors.assertClean();
 });
