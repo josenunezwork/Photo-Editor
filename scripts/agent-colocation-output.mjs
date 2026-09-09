@@ -40,6 +40,9 @@ export function resolveAgentColocationOutput(repositoryRoot, requested) {
   if (lexicalInRepository && !isWithin(canonicalCandidate, canonicalRoot)) {
     throw new Error('Agent colocation output cannot escape the repository through a symlink.');
   }
+  if (lexicalInRepository && canonicalCandidate !== candidate) {
+    throw new Error('Agent colocation output cannot redirect through an in-repository symlink.');
+  }
 
   if (isWithin(canonicalCandidate, canonicalRoot)) {
     if (!isWithin(canonicalCandidate, tmpRoot) || canonicalCandidate === tmpRoot) {

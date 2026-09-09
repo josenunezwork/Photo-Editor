@@ -112,6 +112,19 @@ describe('Agent Replay colocation canary driver', () => {
     }
   });
 
+  it('rejects an output child redirected to another .tmp child', async () => {
+    const { resolveAgentColocationOutput } = await import('./agent-colocation-output.mjs');
+    const temporaryRoot = mkdtempSync(join(tmpdir(), 'agent-colocation-repo-child-'));
+    try {
+      mkdirSync(join(temporaryRoot, '.tmp'));
+      mkdirSync(join(temporaryRoot, '.tmp', 'victim'));
+      symlinkSync('victim', join(temporaryRoot, '.tmp', 'out'), 'dir');
+      expect(() => resolveAgentColocationOutput(temporaryRoot, '.tmp/out')).toThrow(/redirect/u);
+    } finally {
+      rmSync(temporaryRoot, { force: true, recursive: true });
+    }
+  });
+
   it('keeps the browser seed byte-identical to the current source receipt corpus', () => {
     expect(JSON.stringify(currentSixGoldenReceipt())).toBe(CURRENT_SIX_GOLDEN);
     const receipt = JSON.parse(CURRENT_SIX_GOLDEN) as Record<string, unknown>;
