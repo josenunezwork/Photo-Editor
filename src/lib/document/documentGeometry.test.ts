@@ -54,6 +54,20 @@ describe('document geometry planning', () => {
     expect(result.resourceEntries[0]).toMatchObject({ source: { from: { w: 10, h: 20 }, to: { w: 20, h: 10 } }, mask: { from: { w: 10, h: 20 }, to: { w: 20, h: 10 }, documentGrid: false } });
   });
 
+  it('refuses an extreme scale before publishing an unsafe physical source dimension', () => {
+    const document = documentWithLayer();
+    const layer = document.layers[0];
+    if (!layer) throw new Error('Missing layer.');
+    const before = {
+      ...document,
+      width: 1,
+      height: 1,
+      layers: [{ ...layer, sourceSize: { w: Number.MAX_SAFE_INTEGER, h: 1 }, size: { w: 1, h: 1 } }],
+      selection: null,
+    };
+    expect(planDocumentGeometry(before, { kind: 'scale-image', width: 2, height: 1 })).toEqual({ kind: 'refused', reason: 'invalid-document' });
+  });
+
   it('scales every pixel-valued layout-frame field with anisotropic image scale', () => {
     const document = documentWithLayer();
     const frame = document.layoutFrames[0];

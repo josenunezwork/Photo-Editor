@@ -58,6 +58,14 @@ function validDimension(value: number): boolean {
   return Number.isSafeInteger(value) && value > 0;
 }
 
+function validComputedLayerGeometry(layer: Layer): boolean {
+  return validDimension(layer.sourceSize.w) && validDimension(layer.sourceSize.h)
+    && Number.isFinite(layer.size.w) && Number.isFinite(layer.size.h)
+    && layer.size.w >= 0 && layer.size.h >= 0
+    && Number.isFinite(layer.offset.x) && Number.isFinite(layer.offset.y)
+    && Number.isFinite(layer.rotation);
+}
+
 function canonicalOperation(input: DocumentGeometryOperation): DocumentGeometryOperation | null {
   switch (input?.kind) {
     case 'resize-canvas': return Object.freeze({ kind: 'resize-canvas', width: input.width, height: input.height, anchor: input.anchor });
@@ -299,6 +307,7 @@ export function planDocumentGeometry(before: Document, input: DocumentGeometryOp
     } else {
       next = { ...layer, ...affineFromMappedCenter(layer, map, layer.rotation) };
     }
+    if (!validComputedLayerGeometry(next)) return { kind: 'refused', reason: 'invalid-document' };
     layers.push(next);
     resourceEntries.push(resourceEntry(layer, operation,
       physical ? { from: layer.sourceSize, to: nextSource } : null,
