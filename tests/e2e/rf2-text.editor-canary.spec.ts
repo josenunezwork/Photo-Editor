@@ -280,8 +280,13 @@ test('RF2 saved styled text keeps runs and paragraphs, then visible editing rera
   await page.getByRole('tab', { name: /^Inspector panel/ }).click();
   await expect(inspector).toBeVisible();
   await inspector.focus();
-  await inspector.press('ArrowDown');
-  await inspector.press('End');
+  const reopenedContent = await inspector.inputValue();
+  await inspector.press('ControlOrMeta+A');
+  await inspector.press('ArrowRight');
+  expect(await inspector.evaluate((node) => ({
+    start: (node as HTMLTextAreaElement).selectionStart,
+    end: (node as HTMLTextAreaElement).selectionEnd,
+  }))).toEqual({ start: reopenedContent.length, end: reopenedContent.length });
   await page.keyboard.type('!');
   await inspector.blur();
   await expect.poll(async () => (await textState(page)).text.content).toBe('aaaa\nBeta!');
@@ -328,22 +333,24 @@ test('RF2 quad inline text keeps native selection and caret inside the projected
   // space; click inside the rendered glyph rather than on the source corner.
   const editor = await enterInlineText(page, 36, 44);
   const projected = page.locator('[data-inline-text-editor="true"] > div').first();
-  await expect(projected).toBeVisible();
   const transform = await projected.evaluate((node) => getComputedStyle(node).transform);
   expect(transform).toMatch(/^matrix3d\(/);
 
+  await expect(editor).toBeVisible();
   await editor.press('ControlOrMeta+A');
   expect(await editor.evaluate((node) => ({
     start: (node as HTMLTextAreaElement).selectionStart,
     end: (node as HTMLTextAreaElement).selectionEnd,
   }))).toEqual({ start: 0, end: 4 });
-  await expect(page.locator('[data-inline-text-layout-preview="true"] span.bg-accent-veil')).toHaveCount(1);
+  const selection = page.locator('[data-inline-text-layout-preview="true"] span.bg-accent-veil');
+  await expect(selection).toHaveCount(1);
+  await expect(selection).toBeVisible();
 
   await editor.press('ArrowRight');
   const caret = page.locator('[data-inline-text-caret="true"]');
   await expect(caret).toBeVisible();
   const caretBox = await caret.boundingBox();
-  const editorBox = await projected.boundingBox();
+  const editorBox = await editor.boundingBox();
   expect(caretBox).not.toBeNull();
   expect(editorBox).not.toBeNull();
   expect(caretBox!.x).toBeGreaterThanOrEqual(editorBox!.x - 1);
