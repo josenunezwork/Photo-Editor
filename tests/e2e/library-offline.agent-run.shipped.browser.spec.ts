@@ -77,6 +77,7 @@ interface ShippedWindow {
 }
 
 interface BrowserErrorCollector {
+  armOptionalOfflineCleanup: () => void;
   assertClean: () => void;
 }
 
@@ -86,10 +87,10 @@ interface BrowserError {
 }
 
 // These roots are deliberate on-demand boundaries in vite.config.ts and
-// scripts/chunk-policy.ts. Pro mounts can request them after the offline
-// reload even though they are excluded from install precache; the Library
-// flow does not depend on them. Only their exact same-origin 503 Offline
-// responses are exempted from the browser-console guard below.
+// scripts/chunk-policy.ts. Project deletion may queue their device-local
+// cleanup retry after the offline confirmation even though they are excluded
+// from install precache. Only exact same-origin 503 Offline responses from
+// that post-delete phase are exempted below.
 const OPTIONAL_OFFLINE_CHUNK_ROOTS = [
   '/agent-lazy/',
   '/agent-project-lazy/',
@@ -114,7 +115,9 @@ function isOptionalOfflineChunkResponse(response: { status: () => number; status
 function collectBrowserErrors(page: Page): BrowserErrorCollector {
   const errors: BrowserError[] = [];
   const optionalOfflineChunkResponses = new Map<string, number>();
+  let optionalOfflineCleanupArmed = false;
   page.on('response', (response) => {
+    if (!optionalOfflineCleanupArmed) return;
     if (!isOptionalOfflineChunkResponse(response)) return;
     optionalOfflineChunkResponses.set(
       response.url(),
@@ -128,6 +131,9 @@ function collectBrowserErrors(page: Page): BrowserErrorCollector {
   });
   page.on('pageerror', (error) => errors.push({ message: 'pageerror: ' + error.message, url: '' }));
   return {
+    armOptionalOfflineCleanup: () => {
+      optionalOfflineCleanupArmed = true;
+    },
     assertClean: () => {
       const remainingOptionalResponses = new Map(optionalOfflineChunkResponses);
       const unexpectedErrors = errors.filter((error) => {
@@ -631,8 +637,17 @@ test('opens Library snapshots, imports an archive, saves/restores a version, and
     name: 'Delete Project',
   });
   await deleteButton.focus();
+  browserErrors.armOptionalOfflineCleanup();
   await page.keyboard.press('Enter');
   await expect(deleteDialog).toBeHidden();
+  const cleanupNotice = page.getByRole('region', { name: 'Project cleanup' });
+  await expect(cleanupNotice).toBeVisible();
+  await expect(cleanupNotice.getByRole('status')).toHaveText(
+    'The project was deleted. Its saved series drafts still need cleanup on this device.',
+  );
+  await expect(
+    cleanupNotice.getByRole('button', { name: 'Retry Cleanup', exact: true }),
+  ).toBeVisible();
   await expect
     .poll(async () =>
       (await library.listProjects()).some(
