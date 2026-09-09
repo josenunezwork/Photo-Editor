@@ -26,6 +26,20 @@ import type { TextInputCompositionChange, TextInputRejected } from '@/ui/hooks/u
 import type { TextInputMutation } from '@/lib/text/textInputSplice';
 import { textCommitRefusalMessage, textEditUpdatedMessage, textInputRefusalMessage } from './textEditCopy';
 import {
+  geometryEditBusyMessage,
+  geometryEditCanvasLimitMessage,
+  geometryEditDocumentChangedMessage,
+  geometryEditFailedMessage,
+  geometryEditHistoryLabel,
+  geometryEditLayerLimitMessage,
+  geometryEditNotReadyMessage,
+  geometryEditRecoveryRequiredMessage,
+  geometryEditRendererUnavailableMessage,
+  geometryEditResourceLimitMessage,
+  geometryEditSuccessMessage,
+  geometryEditUnrepresentableMessage,
+} from './geometryEditCopy';
+import {
   createSelectionFromMask,
   type PointShape,
   type RectShape,
@@ -7237,20 +7251,21 @@ export function CanvasView() {
    * are deliberately before the lazy codec and strict isolation; once checked
    * resource work starts every failure restores the exact captured predecessor.
    */
-  const executeManualDocumentGeometry = useCallback((operation: DocumentGeometryOperation) => {
+  const executeManualDocumentGeometry = useCallback((operationInput: DocumentGeometryOperation) => {
+    const operation = Object.freeze({ ...operationInput }) as DocumentGeometryOperation;
     void (async () => {
       const initial = useEditorStore.getState();
       const beforeDocument = initial.document;
       const runtime = compositorRef.current;
       const bridge = initial.resourceBridge;
       if (!beforeDocument || !runtime || !bridge || !renderPrecision || sourceDocumentEditIsActive()) {
-        showToast('The document is not ready for a geometry change.', 'error');
+        showToast(geometryEditNotReadyMessage, 'error');
         return;
       }
       const planned = planDocumentGeometry(beforeDocument, operation);
       if (planned.kind === 'no-op') return;
       if (planned.kind === 'refused') {
-        showToast('This geometry change cannot be represented safely.', 'error');
+        showToast(geometryEditUnrepresentableMessage, 'error');
         return;
       }
       let resourceModule: typeof import('@/engine/documentGeometryResources');
@@ -7267,15 +7282,15 @@ export function CanvasView() {
         work = resourceModule.planDocumentGeometryResources(planned);
         accounting = resourceModule.estimateDocumentGeometryResourceByteAccounting(work, renderPrecision, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
       } catch {
-        showToast('This geometry change exceeds the checked resource limit.', 'error');
+        showToast(geometryEditResourceLimitMessage, 'error');
         return;
       }
       if (planned.outputSize.w > runtime.caps.maxTextureSize || planned.outputSize.h > runtime.caps.maxTextureSize) {
-        showToast(`Canvas size exceeds this GPU's ${runtime.caps.maxTextureSize}px texture limit.`, 'error');
+        showToast(geometryEditCanvasLimitMessage(runtime.caps.maxTextureSize), 'error');
         return;
       }
       if (work.afterPlan.some((entry) => entry.width > runtime.caps.maxTextureSize || entry.height > runtime.caps.maxTextureSize)) {
-        showToast(`Layer size exceeds this GPU's ${runtime.caps.maxTextureSize}px texture limit.`, 'error');
+        showToast(geometryEditLayerLimitMessage(runtime.caps.maxTextureSize), 'error');
         return;
       }
       const plannedSelectionBytes = planned.selectionPlan?.outputBytes ?? selectionRetainedBytes(beforeDocument.selection);
@@ -7299,18 +7314,18 @@ export function CanvasView() {
       try {
         await runtime.prepareAgentDocumentGeometryResources();
       } catch {
-        showToast('The raster renderer is unavailable for this geometry change.', 'error');
+        showToast(geometryEditRendererUnavailableMessage, 'error');
         return;
       }
       const prepared = useEditorStore.getState();
       if (prepared.document !== beforeDocument || prepared.history !== initial.history || prepared.resourceBridge !== bridge
         || compositorRef.current !== runtime || runtime.isContextLost() || sourceDocumentEditIsActive()) {
-        showToast('The document changed before the geometry change could start.', 'error');
+        showToast(geometryEditDocumentChangedMessage, 'error');
         return;
       }
       let token: DocumentIsolationToken;
       try { token = prepared.acquireDocumentIsolation(beforeDocument.id, { mode: 'strict' }); }
-      catch { showToast('The editor is busy. Try the geometry change again.', 'error'); return; }
+      catch { showToast(geometryEditBusyMessage, 'error'); return; }
       let beforeBundle: AgentDocumentGeometryResourceBundle | null = null;
       let afterBundle: AgentDocumentGeometryResourceBundle | null = null;
       let released = false;
@@ -7395,9 +7410,7 @@ export function CanvasView() {
           }
         };
         const witness = prepared.commitCompletedDocumentResourceCommand(
-          operation.kind === 'crop' ? 'Crop' : operation.kind === 'scale-image' ? 'Scale image' : operation.kind === 'resize-canvas' ? 'Canvas size'
-            : operation.kind === 'flip-horizontal' ? 'Flip Horizontal' : operation.kind === 'flip-vertical' ? 'Flip Vertical'
-              : operation.kind === 'rotate-90-cw' ? 'Rotate 90° CW' : 'Rotate 90° CCW',
+          geometryEditHistoryLabel(operation),
           beforeDocument,
           afterDocument,
           () => restore(beforeDocument, work.beforePlan, retainedBefore, work.afterPlan, retainedAfter),
@@ -7428,20 +7441,20 @@ export function CanvasView() {
         release(() => useEditorStore.getState().document === committedAfter && compositorRef.current === liveRuntime
           && useEditorStore.getState().resourceBridge === liveBridge && !liveRuntime.isContextLost()
           && captureEquals(liveRuntime, work.afterPlan, retainedAfter));
-        showToast('Geometry change applied.', 'success');
+        showToast(geometryEditSuccessMessage, 'success');
       } catch {
         const state = useEditorStore.getState();
         if (publicationStarted || state.document !== beforeDocument || state.history !== initial.history) {
           quarantine();
-          showToast('Geometry recovery is required.', 'error');
+          showToast(geometryEditRecoveryRequiredMessage, 'error');
           return;
         }
         const restored = rollback();
         if (beforeBundle) bundleModule.disposeAgentDocumentGeometryResourceBundle(beforeBundle);
         if (afterBundle) bundleModule.disposeAgentDocumentGeometryResourceBundle(afterBundle);
-        if (!restored) { quarantine(); showToast('Geometry recovery is required.', 'error'); return; }
+        if (!restored) { quarantine(); showToast(geometryEditRecoveryRequiredMessage, 'error'); return; }
         try { if (!released) release(current); } catch { quarantine(); }
-        showToast('The geometry change could not be applied.', 'error');
+        showToast(geometryEditFailedMessage, 'error');
       }
     })();
   }, [renderPrecision, showToast, sourceDocumentEditIsActive]);
