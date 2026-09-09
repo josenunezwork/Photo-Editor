@@ -44,13 +44,12 @@ describe('isAgentRunOnDemandChunkName', () => {
     expect([...AGENT_RUN_ON_DEMAND_CHUNK_NAMES]).toEqual([
       'agent-run',
       'agent-run-contracts',
-      'agentRunReplay',
       'interactiveRunCheckpoint',
       'agentGoalPreflight',
     ]);
     expect(isAgentRunOnDemandChunkName('agent-run')).toBe(true);
     expect(isAgentRunOnDemandChunkName('agent-run-contracts')).toBe(true);
-    expect(isAgentRunOnDemandChunkName('agentRunReplay')).toBe(true);
+    expect(isAgentRunOnDemandChunkName('agentRunReplay')).toBe(false);
     expect(isAgentRunOnDemandChunkName('interactiveRunCheckpoint')).toBe(true);
     // Its only static importers are the two Agent Run roots above; the Command
     // Palette reaches it through a debounced await import().

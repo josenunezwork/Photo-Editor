@@ -37,10 +37,9 @@ export type GetChunkPolicyModuleInfo = (id: string) => ChunkPolicyModuleInfo | n
  */
 export const AGENT_RUN_ON_DEMAND_CHUNK_NAMES = Object.freeze([
   'agent-run',
-  // Shared tool-name and limit constants initialize before the workspace/replay
-  // cycle. This leaf remains behind the existing Agent Run first-use boundary.
+  // Shared tool-name and limit constants remain their own initialization leaf
+  // behind the existing Agent Run first-use boundary.
   'agent-run-contracts',
-  'agentRunReplay',
   'interactiveRunCheckpoint',
   // The goal-preflight / planner-lexicon graph. Its only STATIC importers are
   // `agent-run` and `agentRunReplay` above — both already on-demand — and its
