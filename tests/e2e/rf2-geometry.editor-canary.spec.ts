@@ -180,8 +180,8 @@ async function chooseImageMenu(page: Page, item: string): Promise<void> {
 async function changeSize(page: Page, title: string, action: string, width: number, height: number): Promise<void> {
   const dialog = page.getByRole('dialog', { name: title });
   await expect(dialog).toBeVisible();
-  await dialog.getByLabel('W').fill(width.toString());
-  await dialog.getByLabel('H').fill(height.toString());
+  await dialog.getByRole('spinbutton', { name: 'W', exact: true }).fill(width.toString());
+  await dialog.getByRole('spinbutton', { name: 'H', exact: true }).fill(height.toString());
   await dialog.getByRole('button', { name: action, exact: true }).click();
   await expect(dialog).toBeHidden();
   await settleRender(page);
@@ -214,14 +214,14 @@ test('RF2 whole-document menu flips and quarter-turns preserve exact asymmetric 
       expect(after.pixels.height).toBe(before.pixels.width);
       expect(after.selection).toMatchObject({ width: before.selection?.height, height: before.selection?.width });
     }
-    await page.keyboard.press('Control+z');
+    await page.keyboard.press('ControlOrMeta+z');
     await expect.poll(async () => (await readRasterState(page)).history.redo).toBe(before.history.redo + 1);
     expect({ ...(await readRasterState(page)), history: before.history }).toEqual(before);
     expectCanvasArtifactsEqual(await canvasArtifact(page, testInfo, operation + '-undone'), beforeArtifact);
-    await page.keyboard.press('Control+Shift+z');
+    await page.keyboard.press('ControlOrMeta+Shift+z');
     await expect.poll(async () => (await readRasterState(page)).history.undo).toBe(before.history.undo + 1);
     expect(await readRasterState(page)).toEqual(after);
-    await page.keyboard.press('Control+z');
+    await page.keyboard.press('ControlOrMeta+z');
     await expect.poll(async () => (await readRasterState(page)).document.revision).toBe(before.document.revision);
   }
   errors.assertClean();
@@ -244,7 +244,7 @@ test('RF2 canvas resize keeps a fractional document selection and source/mask by
   expect(after.selection).toMatchObject({ width: 9, height: 8 });
   expect(after.selection?.data.some((value) => value > 0 && value < 1)).toBe(true);
   expect((await canvasArtifact(page, testInfo, 'canvas-resize-after')).hash).not.toBe(beforeArtifact.hash);
-  await page.keyboard.press('Control+z');
+  await page.keyboard.press('ControlOrMeta+z');
   await expect.poll(async () => (await readRasterState(page)).document).toEqual(before.document);
   errors.assertClean();
 });
@@ -263,7 +263,7 @@ test('RF2 image scale and crop to selection update selected dimensions with reve
   expect(scaled.selection).toMatchObject({ width: 14, height: 10 });
   expect(scaled.mask).toMatchObject({ width: 14, height: 10 });
   expect(scaled.pixels.data.some((value) => value !== 0)).toBe(true);
-  await page.keyboard.press('Control+z');
+  await page.keyboard.press('ControlOrMeta+z');
   await expect.poll(async () => (await readRasterState(page)).document).toEqual(beforeScale.document);
   await settleRender(page);
   expect((await readRasterState(page)).pixels).toEqual(beforeScale.pixels);
@@ -279,7 +279,7 @@ test('RF2 image scale and crop to selection update selected dimensions with reve
   });
   const beforeCrop = await readRasterState(page);
   await chooseImageMenu(page, 'Crop to Selection');
-  const cropDialog = page.getByRole('dialog', { name: 'Crop to Selection' });
+  const cropDialog = page.getByRole('alertdialog', { name: 'Crop to Selection' });
   await expect(cropDialog).toBeVisible();
   await cropDialog.getByRole('button', { name: 'Crop to Selection', exact: true }).click();
   await expect(cropDialog).toBeHidden();
@@ -296,7 +296,7 @@ test('RF2 image scale and crop to selection update selected dimensions with reve
   expect(cropped.layer.offset).toEqual({ x: beforeCrop.layer.offset.x - 1, y: beforeCrop.layer.offset.y - 1 });
   expect(cropped.selection).toMatchObject({ width: 5, height: 3 });
   expect(cropped.selection?.data).toEqual(cropScalar(beforeCrop.selection?.data ?? [], beforeCrop.selection?.width ?? 0, 1, 1, 5, 3));
-  await page.keyboard.press('Control+z');
+  await page.keyboard.press('ControlOrMeta+z');
   await expect.poll(async () => (await readRasterState(page)).document).toEqual(beforeCrop.document);
   expect(await readRasterState(page)).toEqual(beforeCrop);
   errors.assertClean();
@@ -322,7 +322,10 @@ test('RF2 native Crop tool drag and Enter commit translate the document without 
   await page.mouse.move(end.x, end.y, { steps: 5 });
   await page.mouse.up();
   await expect(page.getByRole('button', { name: 'Apply crop' })).toBeVisible();
-  await page.keyboard.press('Enter');
+  const canvas = page.locator('#canvas-workspace');
+  await canvas.focus();
+  await expect(canvas).toBeFocused();
+  await canvas.press('Enter');
   await expect.poll(async () => (await readRasterState(page)).document.revision).toBe(before.document.revision + 1);
   const cropped = await readRasterState(page);
   expect(cropped.document).toMatchObject({ width: 5, height: 3 });
@@ -333,7 +336,7 @@ test('RF2 native Crop tool drag and Enter commit translate the document without 
   expect((await canvasArtifact(page, testInfo, 'native-crop-after')).hash).not.toBe(beforeArtifact.hash);
   expect(source).toEqual(Uint8Array.from(cropped.pixels.data));
 
-  await page.keyboard.press('Control+z');
+  await page.keyboard.press('ControlOrMeta+z');
   await expect.poll(async () => (await readRasterState(page)).document).toEqual(before.document);
   expect(await readRasterState(page)).toEqual(before);
   errors.assertClean();
@@ -355,7 +358,9 @@ test('RF2 rotated editable text and vector layers retain a perspective quad and 
     x: workspaceBox!.x + viewport.panX + x * viewport.zoom,
     y: workspaceBox!.y + viewport.panY + y * viewport.zoom,
   });
-  await page.getByRole('tab', { name: /^Inspector panel/ }).click();
+  const inspectorPanel = page.getByRole('button', { name: /^(?:Expand|Collapse) Inspector panel/ });
+  await expect(inspectorPanel).toBeVisible();
+  if ((await inspectorPanel.getAttribute('aria-expanded')) !== 'true') await inspectorPanel.click();
   const positionSection = page.getByRole('button', { name: /^Position & transform/ });
   if ((await positionSection.getAttribute('aria-expanded')) !== 'true') await positionSection.click();
 
@@ -455,7 +460,7 @@ test('RF2 rotated editable text and vector layers retain a perspective quad and 
   expect(rotated.layers.some((layer) => layer.sourceSize.w !== layer.size.w || layer.sourceSize.h !== layer.size.h)).toBe(true);
 
   const downloadPromise = page.waitForEvent('download');
-  await page.keyboard.press('Control+s');
+  await page.keyboard.press('ControlOrMeta+s');
   const download = await downloadPromise;
   const archivePath = testInfo.outputPath('rf2-rotated-editable.gimpshop');
   await download.saveAs(archivePath);
