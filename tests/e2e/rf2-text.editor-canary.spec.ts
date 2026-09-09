@@ -45,6 +45,13 @@ interface ProjectManifest {
   readonly layers: readonly ProjectManifestLayer[];
 }
 
+interface TextLayerRasterWitness {
+  readonly height: number;
+  readonly hash: string;
+  readonly id: string;
+  readonly width: number;
+}
+
 type Rf2Window = Window & {
   __rf2TextInputEvents?: NativeInputEventRecord[];
   __rf2TextInputEventsInstalled?: boolean;
@@ -133,6 +140,19 @@ async function fullDocumentCanvasArtifact(page: Page, testInfo: TestInfo, name: 
   }
   await testInfo.attach(name + '.png', { body: previous.bytes, contentType: 'image/png' });
   return { hash: previous.hash };
+}
+
+async function readTextLayerRasterWitness(page: Page): Promise<TextLayerRasterWitness> {
+  return page.evaluate(async () => {
+    const module = await (0, eval)('import("/src/state/editorStore.ts")') as typeof import('@/state/editorStore');
+    const state = module.useEditorStore.getState();
+    const layer = state.document?.layers.find((candidate) => candidate.text);
+    const readback = layer && state.resourceBridge?.readLayerPixels?.(layer);
+    if (!layer || !readback) throw new Error('The text layer source readback is unavailable.');
+    const digest = await crypto.subtle.digest('SHA-256', new Uint8Array(readback.data));
+    const hash = Array.from(new Uint8Array(digest), (value) => value.toString(16).padStart(2, '0')).join('');
+    return { height: readback.height, hash, id: layer.id, width: readback.width };
+  });
 }
 
 async function textState(page: Page): Promise<TextStateSnapshot> {
@@ -328,6 +348,7 @@ test('RF2 saved styled text keeps runs and paragraphs, then visible editing rera
   await fitWholeDocument(page);
   await canvasArtifact(page, testInfo, 'rf2-styled-text-reopened');
   const reopenedDocument = await fullDocumentCanvasArtifact(page, testInfo, 'rf2-styled-text-reopened-full-canvas');
+  const reopenedLayer = await readTextLayerRasterWitness(page);
 
   const inspector = page.locator('[data-inspector-primary="text"] textarea[aria-label="Text layer content"]');
   await page.getByRole('tab', { name: /^Inspector panel/ }).click();
@@ -348,7 +369,11 @@ test('RF2 saved styled text keeps runs and paragraphs, then visible editing rera
   await fitWholeDocument(page);
   await canvasArtifact(page, testInfo, 'rf2-styled-text-rerasterized');
   const editedDocument = await fullDocumentCanvasArtifact(page, testInfo, 'rf2-styled-text-rerasterized-full-canvas');
+  const editedLayer = await readTextLayerRasterWitness(page);
   expect(editedDocument.hash).not.toBe(reopenedDocument.hash);
+  expect({ id: editedLayer.id, width: editedLayer.width, height: editedLayer.height })
+    .toEqual({ id: reopenedLayer.id, width: reopenedLayer.width, height: reopenedLayer.height });
+  expect(editedLayer.hash).not.toBe(reopenedLayer.hash);
   expect((await textState(page)).text.runs).toEqual(before.text.runs);
   expect((await textState(page)).text.paragraphs).toEqual(before.text.paragraphs);
   browserErrors.assertClean();
