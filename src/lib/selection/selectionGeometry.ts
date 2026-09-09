@@ -34,6 +34,22 @@ function validDimension(value: number): boolean {
   return Number.isSafeInteger(value) && value > 0;
 }
 
+function canonicalOperation(input: SelectionGeometryOperation): SelectionGeometryOperation {
+  switch (input.kind) {
+    case 'resize':
+    case 'crop': {
+      const offset = input.offset;
+      return Object.freeze({ kind: input.kind, width: input.width, height: input.height, offset: Object.freeze({ x: offset.x, y: offset.y }) });
+    }
+    case 'scale': return Object.freeze({ kind: 'scale', width: input.width, height: input.height, ...(input.sampling === undefined ? {} : { sampling: input.sampling }) });
+    case 'flip-horizontal': return Object.freeze({ kind: 'flip-horizontal' });
+    case 'flip-vertical': return Object.freeze({ kind: 'flip-vertical' });
+    case 'rotate-90-cw': return Object.freeze({ kind: 'rotate-90-cw' });
+    case 'rotate-90-ccw': return Object.freeze({ kind: 'rotate-90-ccw' });
+    default: throw new Error('Selection geometry operation is unsupported.');
+  }
+}
+
 function outputByteLength(width: number, height: number): number {
   if (!validDimension(width) || !validDimension(height)) {
     throw new Error('Selection geometry dimensions must be positive safe integers.');
@@ -111,12 +127,13 @@ function outputShape(source: Selection, operation: SelectionGeometryOperation): 
 export function planSelectionGeometry(selection: Selection | null, operation: SelectionGeometryOperation): SelectionGeometryPlan | null {
   if (selection === null) return null;
   requireNormalizedSelection(selection);
-  const shape = outputShape(selection, operation);
+  const canonical = canonicalOperation(operation);
+  const shape = outputShape(selection, canonical);
   if (shape.unchanged) return null;
 
   return Object.freeze({
     source: selection,
-    operation,
+    operation: canonical,
     width: shape.width,
     height: shape.height,
     outputBytes: outputByteLength(shape.width, shape.height),

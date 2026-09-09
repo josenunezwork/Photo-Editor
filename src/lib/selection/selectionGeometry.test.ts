@@ -26,6 +26,18 @@ describe('selection geometry planning', () => {
     expect(plan?.source.data).toBe(source.data);
   });
 
+  it('detaches and freezes nested translation operations before materialization', () => {
+    const source = selection(3, 2, [0, .2, .4, .6, .8, 1]);
+    const operation = { kind: 'crop' as const, width: 2, height: 2, offset: { x: -1, y: 0 } };
+    const plan = planSelectionGeometry(source, operation);
+    if (!plan) throw new Error('Expected selection plan.');
+    operation.offset.x = 1;
+    expect(plan.operation).toEqual({ kind: 'crop', width: 2, height: 2, offset: { x: -1, y: 0 } });
+    expect(Object.isFrozen(plan.operation)).toBe(true);
+    if ('offset' in plan.operation) expect(Object.isFrozen(plan.operation.offset)).toBe(true);
+    expect(materializeSelectionGeometry(plan).data).toEqual(new Float32Array([.2, .4, .8, 1]));
+  });
+
   it('retains null and true identity selections by reference', () => {
     const source = selection(2, 3, [0, 1, .25, .75, .5, 0]);
     expect(planSelectionGeometry(null, { kind: 'rotate-90-cw' })).toBeNull();

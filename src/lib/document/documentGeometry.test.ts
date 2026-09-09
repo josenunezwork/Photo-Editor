@@ -22,6 +22,18 @@ describe('document geometry planning', () => {
     expect(planDocumentGeometry(document, { kind: 'resize-canvas', width: 100, height: 50, anchor: 'center' })).toEqual({ kind: 'no-op' });
   });
 
+  it('detaches the operation before an async host can mutate its caller-owned object', () => {
+    const document = documentWithLayer();
+    const operation = { kind: 'crop' as const, x: 2, y: 1, width: 80, height: 40 };
+    const result = planDocumentGeometry(document, operation);
+    if (result.kind !== 'planned') throw new Error('Expected a geometry plan.');
+    operation.x = 10;
+    operation.width = 20;
+    expect(result.operation).toEqual({ kind: 'crop', x: 2, y: 1, width: 80, height: 40 });
+    expect(Object.isFrozen(result.operation)).toBe(true);
+    expect(result.after).toMatchObject({ width: 80, height: 40 });
+  });
+
   it('plans canvas resize metadata and a document-grid mask without allocating selection output', () => {
     const document = documentWithLayer();
     const result = planDocumentGeometry(document, { kind: 'resize-canvas', width: 120, height: 70, anchor: 'center' });

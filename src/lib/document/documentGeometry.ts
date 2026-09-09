@@ -58,6 +58,19 @@ function validDimension(value: number): boolean {
   return Number.isSafeInteger(value) && value > 0;
 }
 
+function canonicalOperation(input: DocumentGeometryOperation): DocumentGeometryOperation | null {
+  switch (input?.kind) {
+    case 'resize-canvas': return Object.freeze({ kind: 'resize-canvas', width: input.width, height: input.height, anchor: input.anchor });
+    case 'crop': return Object.freeze({ kind: 'crop', x: input.x, y: input.y, width: input.width, height: input.height });
+    case 'scale-image': return Object.freeze({ kind: 'scale-image', width: input.width, height: input.height, ...(input.sampling === undefined ? {} : { sampling: input.sampling }) });
+    case 'flip-horizontal': return Object.freeze({ kind: 'flip-horizontal' });
+    case 'flip-vertical': return Object.freeze({ kind: 'flip-vertical' });
+    case 'rotate-90-cw': return Object.freeze({ kind: 'rotate-90-cw' });
+    case 'rotate-90-ccw': return Object.freeze({ kind: 'rotate-90-ccw' });
+    default: return null;
+  }
+}
+
 function validDocument(document: Document): boolean {
   if (!(validDimension(document.width) && validDimension(document.height)
     && typeof document.id === 'string' && document.id.length > 0
@@ -132,12 +145,10 @@ function mappedAnnotations(document: Document, map: DocumentPointMap, output: Si
  * buffer. Callers must admit `predictedRetainedBytes`, then materialize at their
  * currentness fence with {@link materializeDocumentGeometryPlan}.
  */
-export function planDocumentGeometry(before: Document, operation: DocumentGeometryOperation): DocumentGeometryPlanResult {
+export function planDocumentGeometry(before: Document, input: DocumentGeometryOperation): DocumentGeometryPlanResult {
   if (!validDocument(before)) return { kind: 'refused', reason: 'invalid-document' };
-  if (!operation || typeof operation !== 'object') return { kind: 'refused', reason: 'invalid-operation' };
-  if (!['resize-canvas', 'crop', 'scale-image', 'flip-horizontal', 'flip-vertical', 'rotate-90-cw', 'rotate-90-ccw'].includes(operation.kind)) {
-    return { kind: 'refused', reason: 'invalid-operation' };
-  }
+  const operation = canonicalOperation(input);
+  if (!operation) return { kind: 'refused', reason: 'invalid-operation' };
   for (const layer of before.layers) {
     if (layer.quad && (layer.type !== 'raster' || layerQuadFromCorners(layer.quad.corners) === null || quadTransform(layer) === null)) return { kind: 'refused', reason: 'invalid-quad' };
   }
