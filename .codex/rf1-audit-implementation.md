@@ -67,8 +67,16 @@ Preserve dynamic optional capabilities and invocation-time receiver/callback
 forwarding; historical receipts; no-await exact publication fences; resource
 ownership and history atomicity; portal-confirmation input; distinct 800 px
 chrome and 640 px sheet thresholds; late Jobs cancellation; submitted clause
-identity and refusal semantics; source-text and artifact pins. No budget raises,
-unreviewed wire expansion, provider calls, uploaded editor data, or deployment are implied.
+identity and refusal semantics; source-text and artifact pins. No unreviewed wire expansion, provider calls,
+uploaded editor data, or deployment are implied.
+
+On 2026-09-08 the owner explicitly authorized a size-limit increase. BOOT changes
+from 524 to 528 kB after the integrated Node 24.20 artifact at `bf2a3067` measured
+524.73 kB with 12 preloads. The threshold adds no shipped bytes and leaves 3.27 kB
+of measured headroom; the practical tradeoff is allowing future startup growth.
+The Library extractions already recovered 4.38 kB against their matched control.
+Other aggregate limits, residency guards, privacy checks and runtime gates remain
+unchanged. This authorization supersedes the earlier no-budget-raise constraint.
 
 Engineering choices may narrow unsafe operations with an explicit existing
 refusal. They may not infer upload consent, replace byte evidence with pointer
@@ -114,8 +122,9 @@ its source trees match the independently qualified `b236b616` migration, SQL-tes
 and hosted-function trees: 15 staged, 106 hosted and 73 project-sync pgTAP checks
 passed, together with the source concurrency checks.
 
-Final acceptance still requires resolving the RF1 startup/Agent bundle
-regressions, repairing the ordinary geometry post-commit review sequence exposed
+The combined standalone artifact passes the Agent limit; its 524.73 kB startup
+measurement fits the owner-authorized 528 kB limit. Final acceptance still requires
+three-mode artifact qualification and repairing the geometry post-commit review sequence exposed
 by the built browser test, completing offline/context-replacement replay proof,
 and running the final source and three-mode artifact gates. A conservative
 Terser experiment was rejected because it increased both measured aggregates;

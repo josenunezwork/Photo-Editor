@@ -240,7 +240,14 @@ export const ENTRY_GZIP_BUDGET_BYTES = 340 * KB;
 //     REMOVED, not left to rot behind a fence that was raised for it.
 // Do not let a third outcome happen quietly: AX15a still sitting here, unreachable,
 // while some later lane cites this reprice as precedent for its own.
-export const BOOT_GZIP_BUDGET_BYTES = 524 * KB;
+// RF1 owner authorization, 2026-09-08: raise 524 -> 528 kB after the exact
+// Node 24.20 integrated artifact bf2a3067 measured 524.73 kB (12 preloads).
+// The Library extractions already recovered 4.38 kB against their matched
+// control; further small chunk merges would couple unrelated cache units.
+// This changes only the acceptance threshold, not emitted bytes or residency.
+// The 4 kB allowance is 0.76% of the prior cap and leaves 3.27 kB of measured
+// headroom. Other aggregate, source-shape, privacy and WASM fences are unchanged.
+export const BOOT_GZIP_BUDGET_BYTES = 528 * KB;
 // Repriced again, 1118 -> 1120 kB, against a measured 1117.97 kB (0.03 kB headroom) partway
 // through the Agent-experience (AX) program. Nothing here is one lane's fault: AX13's shared
 // `icons` chunk growth (+0.09 kB, an unrelated new icon import), the ADR 0060 fourth authority

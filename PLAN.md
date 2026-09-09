@@ -2463,7 +2463,10 @@ partial-draft review state, renderer recovery, focus ownership and retained-memo
 The integrated serial corpus passed at clean `3f3ad147`: 1,312 files and 16,653 tests passed,
 with one file and 33 tests skipped. Final Cloud-backup browser fixtures passed across four sync
 cases at `4539b342` and Erase Local Data at `1252a291`; the integrated SQL source matches the
-qualified 15/106/73 pgTAP and concurrency receipts. Remaining work covers startup/Agent bundle
-regressions, the ordinary geometry post-commit review sequence exposed by the built browser
-test, offline context-replacement replay, and final source/artifact verification. These are
-intermediate receipts; the round remains in progress and no deployment is claimed.
+qualified 15/106/73 pgTAP and concurrency receipts. The owner authorized BOOT 524 → 528 kB
+against the integrated Node 24.20 measurement of 524.73 kB; the combined standalone Agent
+aggregate passes its unchanged limit. This changes a gate threshold without adding shipped
+bytes and leaves 3.27 kB of measured startup headroom. Remaining work covers the geometry
+post-commit review sequence exposed by the built browser test, offline context-replacement
+replay, and final source/three-mode artifact verification. These are intermediate receipts;
+the round remains in progress and no deployment is claimed.
