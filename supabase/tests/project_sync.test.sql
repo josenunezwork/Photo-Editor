@@ -318,6 +318,87 @@ select is(
   'committed project and persistent fence match'
 );
 
+-- Both initial begin-write conflict branches match the client's exact wire contract.
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"30000000-0000-4000-8000-000000000001","role":"authenticated"}', true);
+select set_config('gimpshop_test.create_conflict', public.begin_project_backup_write_v2(jsonb_build_object(
+  'version', 'project-backup-write-v2',
+  'operationId', 'a9000000-0000-4000-8000-000000000001',
+  'projectId', 'alpha', 'expected', null, 'explicitCreate', true,
+  'manifest', '[]'::jsonb
+))::text, true);
+select set_config('gimpshop_test.create_conflict_replay', public.begin_project_backup_write_v2(jsonb_build_object(
+  'version', 'project-backup-write-v2',
+  'operationId', 'a9000000-0000-4000-8000-000000000001',
+  'projectId', 'alpha', 'expected', null, 'explicitCreate', true,
+  'manifest', '[]'::jsonb
+))::text, true);
+select set_config('gimpshop_test.fence_conflict', public.begin_project_backup_write_v2(jsonb_build_object(
+  'version', 'project-backup-write-v2',
+  'operationId', 'a9000000-0000-4000-8000-000000000002',
+  'projectId', 'alpha',
+  'expected', jsonb_build_object(
+    'generation', (select backup_generation::text from public.projects where user_id = auth.uid() and id = 'alpha'),
+    'rev', 0,
+    'exists', true
+  ),
+  'explicitCreate', false,
+  'manifest', '[]'::jsonb
+))::text, true);
+select set_config('gimpshop_test.fence_conflict_replay', public.begin_project_backup_write_v2(jsonb_build_object(
+  'version', 'project-backup-write-v2',
+  'operationId', 'a9000000-0000-4000-8000-000000000002',
+  'projectId', 'alpha',
+  'expected', jsonb_build_object(
+    'generation', (select backup_generation::text from public.projects where user_id = auth.uid() and id = 'alpha'),
+    'rev', 0,
+    'exists', true
+  ),
+  'explicitCreate', false,
+  'manifest', '[]'::jsonb
+))::text, true);
+reset role;
+select is(
+  current_setting('gimpshop_test.create_conflict')::jsonb,
+  jsonb_build_object(
+    'outcome', 'conflict',
+    'operationId', 'a9000000-0000-4000-8000-000000000001',
+    'current', jsonb_build_object(
+      'generation', (select backup_generation::text from public.projects
+        where user_id = '30000000-0000-4000-8000-000000000001' and id = 'alpha'),
+      'rev', 1,
+      'exists', true
+    ),
+    'cleanupPaths', '[]'::jsonb
+  ),
+  'explicit-create begin conflict has the exact client wire shape'
+);
+select is(
+  current_setting('gimpshop_test.fence_conflict')::jsonb,
+  jsonb_build_object(
+    'outcome', 'conflict',
+    'operationId', 'a9000000-0000-4000-8000-000000000002',
+    'current', jsonb_build_object(
+      'generation', (select backup_generation::text from public.projects
+        where user_id = '30000000-0000-4000-8000-000000000001' and id = 'alpha'),
+      'rev', 1,
+      'exists', true
+    ),
+    'cleanupPaths', '[]'::jsonb
+  ),
+  'stale-fence begin conflict has the exact client wire shape'
+);
+select is(
+  current_setting('gimpshop_test.create_conflict_replay')::jsonb,
+  current_setting('gimpshop_test.create_conflict')::jsonb,
+  'explicit-create begin conflict exact replay preserves the client wire shape'
+);
+select is(
+  current_setting('gimpshop_test.fence_conflict_replay')::jsonb,
+  current_setting('gimpshop_test.fence_conflict')::jsonb,
+  'stale-fence begin conflict exact replay preserves the client wire shape'
+);
+
 -- Stranger isolation covers metadata and operation-qualified paths.
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"30000000-0000-4000-8000-000000000002","role":"authenticated"}', true);

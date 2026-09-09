@@ -824,7 +824,8 @@ begin
         'operationId', v_operation_id::text,
         'current', public.project_backup_fence_json_v2(
           v_fence.generation, v_fence.rev, v_fence.project_exists
-        )
+        ),
+        'cleanupPaths', public.project_backup_cleanup_paths_v2(v_user_id, v_operation_id)
       );
     end if;
   elsif (v_expected_generation, v_expected_rev, v_expected_exists)
@@ -836,7 +837,8 @@ begin
       'operationId', v_operation_id::text,
       'current', public.project_backup_fence_json_v2(
         v_fence.generation, v_fence.rev, v_fence.project_exists
-      )
+      ),
+      'cleanupPaths', public.project_backup_cleanup_paths_v2(v_user_id, v_operation_id)
     );
   end if;
 
