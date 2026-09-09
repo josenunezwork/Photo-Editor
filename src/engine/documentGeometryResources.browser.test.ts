@@ -114,9 +114,10 @@ describe('document geometry resources on real WebGL2', () => {
           const before = renderer.captureAgentDocumentGeometryResources(work.beforePlan, maxBytes);
           const candidate = resources.transformDocumentGeometryResourceBundle(work, before, maxBytes);
           const outputWidth = work.afterPlan[0]?.width ?? 0, outputHeight = work.afterPlan[0]?.height ?? 0;
-          for (const entry of before.entries) {
-            if (entry.source) equalData(entry.source, independentD4(entry.source, operation, outputWidth, outputHeight), operation.kind + ':source oracle');
-            if (entry.mask) equalData(entry.mask, independentD4(entry.mask, operation, outputWidth, outputHeight), operation.kind + ':mask oracle');
+          for (const [index, entry] of before.entries.entries()) {
+            const transformed = candidate.entries[index]!;
+            if (entry.source) equalData(transformed.source!, independentD4(entry.source, operation, outputWidth, outputHeight), operation.kind + ':source oracle');
+            if (entry.mask) equalData(transformed.mask!, independentD4(entry.mask, operation, outputWidth, outputHeight), operation.kind + ':mask oracle');
           }
           renderer.restoreAgentDocumentGeometryResourcesChecked(work.afterPlan, candidate, maxBytes);
           const after = renderer.captureAgentDocumentGeometryResources(work.afterPlan, maxBytes);
@@ -384,7 +385,14 @@ describe('document geometry resources on real WebGL2', () => {
         loss.loseContext();
         await lostEvent;
         loss.restoreContext();
-        await restoredEvent;
+        const restored = await Promise.race([
+          restoredEvent.then(() => true),
+          new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 2_000)),
+        ]);
+        if (!restored) {
+          renderer.dispose(); canvas.remove();
+          return { supported: false, reason: 'Chromium did not deliver webglcontextrestored within the bounded probe.' };
+        }
         const fresh = new Compositor(canvas);
         fresh.restoreResourceSnapshot(checkpoint, 16 * 1024 * 1024);
         await fresh.prepareAgentDocumentGeometryResources();
