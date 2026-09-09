@@ -1,0 +1,215 @@
+import {
+  createSelectionFromNormalizedMask,
+  type Selection,
+} from '@/model/Selection';
+
+/**
+ * A translation maps an output pixel `(x, y)` to source `(x - offset.x,
+ * y - offset.y)`. This represents both anchored canvas resizing and cropping
+ * without treating either operation as a resample.
+ */
+export type SelectionGeometryOperation =
+  | Readonly<{ kind: 'resize'; width: number; height: number; offset: Readonly<{ x: number; y: number }> }>
+  | Readonly<{ kind: 'crop'; width: number; height: number; offset: Readonly<{ x: number; y: number }> }>
+  | Readonly<{ kind: 'scale'; width: number; height: number; sampling?: 'bilinear' | 'nearest' }>
+  | Readonly<{ kind: 'flip-horizontal' }>
+  | Readonly<{ kind: 'flip-vertical' }>
+  | Readonly<{ kind: 'rotate-90-cw' }>
+  | Readonly<{ kind: 'rotate-90-ccw' }>;
+
+export interface SelectionGeometryPlan {
+  /** Exact source reference retained by the caller's currentness fence. */
+  readonly source: Selection;
+  readonly operation: SelectionGeometryOperation;
+  readonly width: number;
+  readonly height: number;
+  /** The new `Float32Array` allocation, excluding the already-retained source. */
+  readonly outputBytes: number;
+}
+
+const FLOAT32_BYTES = Float32Array.BYTES_PER_ELEMENT;
+const MAX_FLOAT32_ELEMENTS = 0xffff_ffff;
+
+function validDimension(value: number): boolean {
+  return Number.isSafeInteger(value) && value > 0;
+}
+
+function outputByteLength(width: number, height: number): number {
+  if (!validDimension(width) || !validDimension(height)) {
+    throw new Error('Selection geometry dimensions must be positive safe integers.');
+  }
+
+  const elements = width * height;
+  if (!Number.isSafeInteger(elements) || elements > MAX_FLOAT32_ELEMENTS) {
+    throw new Error('Selection geometry dimensions exceed the Float32Array limit.');
+  }
+
+  const bytes = elements * FLOAT32_BYTES;
+  if (!Number.isSafeInteger(bytes)) {
+    throw new Error('Selection geometry byte length is unsafe.');
+  }
+
+  return bytes;
+}
+
+function requireNormalizedSelection(selection: Selection): void {
+  if (!validDimension(selection.width) || !validDimension(selection.height)) {
+    throw new Error('Selection dimensions must be positive safe integers.');
+  }
+  if (!(selection.data instanceof Float32Array) || selection.data.length !== selection.width * selection.height) {
+    throw new Error('Selection mask size does not match its dimensions.');
+  }
+
+  for (let index = 0; index < selection.data.length; index += 1) {
+    const value = selection.data[index];
+    if (value === undefined || !Number.isFinite(value) || value < 0 || value > 1) {
+      throw new Error('Selection mask values must be finite numbers from 0 to 1.');
+    }
+  }
+}
+
+function translation(operation: SelectionGeometryOperation): { width: number; height: number; offsetX: number; offsetY: number } | null {
+  if (operation.kind !== 'resize' && operation.kind !== 'crop') return null;
+  const { width, height, offset } = operation;
+  if (!offset || !Number.isSafeInteger(offset.x) || !Number.isSafeInteger(offset.y)) {
+    throw new Error('Selection geometry translation offsets must be safe integers.');
+  }
+  return { width, height, offsetX: offset.x, offsetY: offset.y };
+}
+
+function outputShape(source: Selection, operation: SelectionGeometryOperation): { width: number; height: number; unchanged: boolean } {
+  const shift = translation(operation);
+  if (shift) {
+    const bytes = outputByteLength(shift.width, shift.height);
+    void bytes;
+    return {
+      width: shift.width,
+      height: shift.height,
+      unchanged: shift.width === source.width && shift.height === source.height && shift.offsetX === 0 && shift.offsetY === 0,
+    };
+  }
+
+  if (operation.kind === 'scale') {
+    const bytes = outputByteLength(operation.width, operation.height);
+    void bytes;
+    if (operation.sampling !== undefined && operation.sampling !== 'bilinear' && operation.sampling !== 'nearest') {
+      throw new Error('Selection scale sampling must be bilinear or nearest.');
+    }
+    return { width: operation.width, height: operation.height, unchanged: operation.width === source.width && operation.height === source.height };
+  }
+
+  if (operation.kind === 'flip-horizontal') return { width: source.width, height: source.height, unchanged: source.width === 1 };
+  if (operation.kind === 'flip-vertical') return { width: source.width, height: source.height, unchanged: source.height === 1 };
+  return { width: source.height, height: source.width, unchanged: source.width === 1 && source.height === 1 };
+}
+
+/**
+ * Validates source coverage and estimates the destination allocation without
+ * allocating a destination mask. A null selection and a true identity both
+ * return null, so callers can retain the current selection reference.
+ */
+export function planSelectionGeometry(selection: Selection | null, operation: SelectionGeometryOperation): SelectionGeometryPlan | null {
+  if (selection === null) return null;
+  requireNormalizedSelection(selection);
+  const shape = outputShape(selection, operation);
+  if (shape.unchanged) return null;
+
+  return Object.freeze({
+    source: selection,
+    operation,
+    width: shape.width,
+    height: shape.height,
+    outputBytes: outputByteLength(shape.width, shape.height),
+  });
+}
+
+function sampleBilinear(source: Float32Array, width: number, height: number, x: number, y: number): number {
+  // Pixel-center scaling uses edge replication. Coordinates outside the source
+  // by half a pixel therefore retain edge coverage instead of fading it to 0.
+  const clampedX = Math.max(0, Math.min(width - 1, x));
+  const clampedY = Math.max(0, Math.min(height - 1, y));
+  const left = Math.floor(clampedX);
+  const top = Math.floor(clampedY);
+  const right = Math.min(width - 1, left + 1);
+  const bottom = Math.min(height - 1, top + 1);
+  const tx = clampedX - left;
+  const ty = clampedY - top;
+  const topValue = (source[top * width + left] ?? 0) * (1 - tx) + (source[top * width + right] ?? 0) * tx;
+  const bottomValue = (source[bottom * width + left] ?? 0) * (1 - tx) + (source[bottom * width + right] ?? 0) * tx;
+  return topValue * (1 - ty) + bottomValue * ty;
+}
+
+function materializeTranslation(plan: SelectionGeometryPlan, offsetX: number, offsetY: number): Float32Array {
+  const { source, width, height } = plan;
+  const output = new Float32Array(width * height);
+  for (let y = 0; y < height; y += 1) {
+    const sourceY = y - offsetY;
+    if (sourceY < 0 || sourceY >= source.height) continue;
+    const outputRow = y * width;
+    const sourceRow = sourceY * source.width;
+    for (let x = 0; x < width; x += 1) {
+      const sourceX = x - offsetX;
+      if (sourceX >= 0 && sourceX < source.width) output[outputRow + x] = source.data[sourceRow + sourceX] ?? 0;
+    }
+  }
+  return output;
+}
+
+function materializeScale(plan: SelectionGeometryPlan, sampling: 'bilinear' | 'nearest'): Float32Array {
+  const { source, width, height } = plan;
+  const output = new Float32Array(width * height);
+  for (let y = 0; y < height; y += 1) {
+    const sourceY = (y + 0.5) * source.height / height - 0.5;
+    const outputRow = y * width;
+    for (let x = 0; x < width; x += 1) {
+      const sourceX = (x + 0.5) * source.width / width - 0.5;
+      if (sampling === 'nearest') {
+        const nearestX = Math.max(0, Math.min(source.width - 1, Math.floor(sourceX + 0.5)));
+        const nearestY = Math.max(0, Math.min(source.height - 1, Math.floor(sourceY + 0.5)));
+        output[outputRow + x] = source.data[nearestY * source.width + nearestX] ?? 0;
+      } else {
+        output[outputRow + x] = sampleBilinear(source.data, source.width, source.height, sourceX, sourceY);
+      }
+    }
+  }
+  return output;
+}
+
+function materializePermutation(plan: SelectionGeometryPlan): Float32Array {
+  const { source, width, height, operation } = plan;
+  const output = new Float32Array(width * height);
+  for (let y = 0; y < height; y += 1) {
+    const outputRow = y * width;
+    for (let x = 0; x < width; x += 1) {
+      const sourceIndex = operation.kind === 'flip-horizontal'
+        ? y * source.width + (source.width - 1 - x)
+        : operation.kind === 'flip-vertical'
+          ? (source.height - 1 - y) * source.width + x
+          : operation.kind === 'rotate-90-cw'
+            ? (source.height - 1 - x) * source.width + y
+            : x * source.width + (source.width - 1 - y);
+      output[outputRow + x] = source.data[sourceIndex] ?? 0;
+    }
+  }
+  return output;
+}
+
+/**
+ * Allocates exactly one destination mask after the host has admitted
+ * `plan.outputBytes`. The plan retains the source reference for caller-owned
+ * history accounting; no backing-buffer or content-identity claim is made.
+ */
+export function materializeSelectionGeometry(plan: SelectionGeometryPlan): Selection {
+  requireNormalizedSelection(plan.source);
+  const expectedBytes = outputByteLength(plan.width, plan.height);
+  if (expectedBytes !== plan.outputBytes) throw new Error('Selection geometry plan byte length is inconsistent.');
+
+  const shift = translation(plan.operation);
+  const output = shift
+    ? materializeTranslation(plan, shift.offsetX, shift.offsetY)
+    : plan.operation.kind === 'scale'
+      ? materializeScale(plan, plan.operation.sampling ?? 'bilinear')
+      : materializePermutation(plan);
+
+  return createSelectionFromNormalizedMask(plan.width, plan.height, output, plan.source.feather);
+}

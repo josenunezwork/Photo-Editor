@@ -1,0 +1,99 @@
+import { describe, expect, it } from 'vitest';
+
+import { createSelectionFromNormalizedMask, type Selection } from '@/model/Selection';
+
+import {
+  materializeSelectionGeometry,
+  planSelectionGeometry,
+  type SelectionGeometryOperation,
+} from './selectionGeometry';
+
+function selection(width: number, height: number, values: readonly number[]): Selection {
+  return createSelectionFromNormalizedMask(width, height, new Float32Array(values), 2);
+}
+
+function transformed(source: Selection | null, operation: SelectionGeometryOperation): Selection | null {
+  const plan = planSelectionGeometry(source, operation);
+  return plan ? materializeSelectionGeometry(plan) : source;
+}
+
+describe('selection geometry planning', () => {
+  it('plans metadata and output bytes without making a destination allocation', () => {
+    const source = selection(3, 2, [0, .2, .4, .6, .8, 1]);
+    const plan = planSelectionGeometry(source, { kind: 'resize', width: 5, height: 4, offset: { x: 1, y: 1 } });
+
+    expect(plan).toMatchObject({ source, width: 5, height: 4, outputBytes: 5 * 4 * Float32Array.BYTES_PER_ELEMENT });
+    expect(plan?.source.data).toBe(source.data);
+  });
+
+  it('retains null and true identity selections by reference', () => {
+    const source = selection(2, 3, [0, 1, .25, .75, .5, 0]);
+    expect(planSelectionGeometry(null, { kind: 'rotate-90-cw' })).toBeNull();
+    expect(transformed(source, { kind: 'resize', width: 2, height: 3, offset: { x: 0, y: 0 } })).toBe(source);
+    expect(transformed(source, { kind: 'scale', width: 2, height: 3 })).toBe(source);
+    expect(transformed(selection(1, 3, [0, .5, 1]), { kind: 'flip-horizontal' })?.data).toEqual(new Float32Array([0, .5, 1]));
+  });
+
+  it('validates selection shape, normalized values, operation dimensions, and offsets before allocation', () => {
+    const source = selection(2, 2, [0, 0, 0, 1]);
+    expect(() => planSelectionGeometry({ ...source, data: new Float32Array(3) }, { kind: 'flip-horizontal' })).toThrow('size does not match');
+    expect(() => planSelectionGeometry({ ...source, data: new Float32Array([0, 0, 0, Number.NaN]) }, { kind: 'flip-horizontal' })).toThrow('finite');
+    expect(() => planSelectionGeometry(source, { kind: 'crop', width: 0, height: 2, offset: { x: 0, y: 0 } })).toThrow('positive safe integers');
+    expect(() => planSelectionGeometry(source, { kind: 'resize', width: 2, height: 2, offset: { x: .5, y: 0 } })).toThrow('offsets');
+    expect(() => planSelectionGeometry(source, { kind: 'scale', width: 2, height: 2, sampling: 'cubic' as never })).toThrow('bilinear or nearest');
+  });
+});
+
+describe('selection geometry materialization', () => {
+  it('uses zero-outside translation for anchored expansion and positive or negative crops', () => {
+    const source = selection(3, 2, [0, .25, .5, .75, 1, .125]);
+    expect(Array.from(transformed(source, { kind: 'resize', width: 5, height: 3, offset: { x: 1, y: 1 } })!.data)).toEqual([
+      0, 0, 0, 0, 0,
+      0, 0, .25, .5, 0,
+      0, .75, 1, .125, 0,
+    ]);
+    expect(Array.from(transformed(source, { kind: 'crop', width: 2, height: 2, offset: { x: -1, y: 0 } })!.data)).toEqual([.25, .5, 1, .125]);
+    expect(Array.from(transformed(source, { kind: 'crop', width: 3, height: 2, offset: { x: 1, y: -1 } })!.data)).toEqual([0, .75, 1, 0, 0, 0]);
+  });
+
+  it('uses exact Float32 permutations for flips and nonsquare rotations', () => {
+    const source = selection(3, 2, [0, .2, .4, .6, .8, 1]);
+    expect(transformed(source, { kind: 'flip-horizontal' })!.data).toEqual(new Float32Array([.4, .2, 0, 1, .8, .6]));
+    expect(transformed(source, { kind: 'flip-vertical' })!.data).toEqual(new Float32Array([.6, .8, 1, 0, .2, .4]));
+    const clockwise = transformed(source, { kind: 'rotate-90-cw' })!;
+    const counterclockwise = transformed(source, { kind: 'rotate-90-ccw' })!;
+    expect([clockwise.width, clockwise.height]).toEqual([2, 3]);
+    expect(clockwise.data).toEqual(new Float32Array([.6, 0, .8, .2, 1, .4]));
+    expect([counterclockwise.width, counterclockwise.height]).toEqual([2, 3]);
+    expect(counterclockwise.data).toEqual(new Float32Array([.4, 1, .2, .8, 0, .6]));
+  });
+
+  it('uses pixel-center bilinear scaling with edge replication and offers exact nearest sampling', () => {
+    const source = selection(2, 2, [0, 1, .5, .25]);
+    const bilinear = transformed(source, { kind: 'scale', width: 3, height: 3 })!;
+    expect(Array.from(bilinear.data)).toEqual([
+      0, .5, 1,
+      .25, .4375, .625,
+      .5, .375, .25,
+    ]);
+    expect(Array.from(transformed(source, { kind: 'scale', width: 3, height: 3, sampling: 'nearest' })!.data)).toEqual([
+      0, 1, 1,
+      .5, .25, .25,
+      .5, .25, .25,
+    ]);
+  });
+
+  it('copies only the Float32Array view and recomputes empty or full bounds with a new selection id', () => {
+    const backing = new ArrayBuffer(64);
+    const view = new Float32Array(backing, 16, 4);
+    view.set([0, 1, .5, 0]);
+    const source = { ...selection(2, 2, [0, 0, 0, 0]), data: view, bounds: { x: 1, y: 0, w: 1, h: 2 } };
+    const result = transformed(source, { kind: 'flip-horizontal' })!;
+    expect(Array.from(result.data)).toEqual([1, 0, 0, .5]);
+    expect(result.data.buffer).not.toBe(backing);
+    expect(result.id).not.toBe(source.id);
+    expect(result.bounds).toEqual({ x: 0, y: 0, w: 2, h: 2 });
+    expect(transformed(selection(2, 2, [0, 0, 0, 0]), { kind: 'rotate-90-cw' })?.bounds).toBeNull();
+    expect(transformed(selection(2, 2, [1, 1, 1, 1]), { kind: 'rotate-90-ccw' })?.bounds).toEqual({ x: 0, y: 0, w: 2, h: 2 });
+  });
+});
