@@ -2190,7 +2190,9 @@ function TextEditorSection({
       if (!applied.ok || applied.text.content !== mutation.afterValue) {
         return { ok: false as const, reason: 'unrepresentable-input' as const, restoreValue: current.draft };
       }
-      setContentDraft({ ...current, currentText: applied.text, draft: mutation.afterValue, splices: [...current.splices, mutation.splice] });
+      const next = { ...current, currentText: applied.text, draft: mutation.afterValue, splices: [...current.splices, mutation.splice] };
+      contentDraftRef.current = next;
+      setContentDraft(next);
       return { ok: true as const };
     },
     onRejected: (rejection: TextInputRejected) => actions?.showToast(textInputRefusalMessage(rejection.reason), 'error'),

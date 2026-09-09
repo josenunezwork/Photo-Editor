@@ -258,6 +258,28 @@ export type TextSpliceCommitStatus =
   | TextSpliceFailureReason
   | 'final-content-mismatch';
 
+function sameTextStyleFields(left: object, right: object): boolean {
+  const leftEntries = Object.entries(left);
+  const rightEntries = Object.entries(right);
+  return leftEntries.length === rightEntries.length
+    && leftEntries.every(([key, value]) => Object.is(value, (right as Record<string, unknown>)[key]));
+}
+
+function textContentEquivalent(left: TextContent, right: TextContent): boolean {
+  const { paragraphs: leftParagraphs, runs: leftRuns, ...leftBase } = left;
+  const { paragraphs: rightParagraphs, runs: rightRuns, ...rightBase } = right;
+  if (!sameTextStyleFields(leftBase, rightBase)) return false;
+  if ((leftRuns?.length ?? 0) !== (rightRuns?.length ?? 0) || (leftParagraphs?.length ?? 0) !== (rightParagraphs?.length ?? 0)) return false;
+  if (!(leftRuns ?? []).every((run, index) => {
+    const candidate = rightRuns?.[index];
+    return candidate !== undefined && run.start === candidate.start && run.end === candidate.end && sameTextStyleFields(run.style, candidate.style);
+  })) return false;
+  return (leftParagraphs ?? []).every((paragraph, index) => {
+    const candidate = rightParagraphs?.[index];
+    return candidate !== undefined && paragraph.index === candidate.index && sameTextStyleFields(paragraph.style, candidate.style);
+  });
+}
+
 export type { LayerThumbnail } from './slices/layerThumbnailSlice';
 
 export interface LayerResourceBridge {
@@ -5411,7 +5433,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
               status = 'final-content-mismatch';
               return document;
             }
-            if (replayed.text === layer.text || replayed.text.content === layer.text.content) {
+            if (textContentEquivalent(replayed.text, layer.text)) {
               status = 'unchanged';
               return document;
             }

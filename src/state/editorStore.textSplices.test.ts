@@ -61,4 +61,25 @@ describe('editorStore.commitTextSplices', () => {
     expect(useEditorStore.getState().document).toBe(document);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
   });
+
+  it('commits a style-sidecar change even when the replacement text is identical', () => {
+    const { document, layer } = installTextDocument('ab');
+    useEditorStore.getState().setTextContent(layer.id, {
+      runs: [{ start: 0, end: 1, style: { bold: true } }, { start: 1, end: 2, style: { italic: true } }],
+    });
+    const current = useEditorStore.getState().document!;
+    const historyLength = useEditorStore.getState().history.undoStack.length;
+
+    expect(useEditorStore.getState().commitTextSplices(layer.id, {
+      documentId: current.id,
+      expectedDocument: current,
+      baseContent: 'ab',
+      baseRevision: current.revision,
+      splices: [{ start: 0, end: 2, insert: 'ab' }],
+      finalContent: 'ab',
+    })).toBe('committed');
+    expect(useEditorStore.getState().document?.layers.find((candidate) => candidate.id === layer.id)?.text?.runs).toEqual([{ start: 0, end: 2, style: { bold: true } }]);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(historyLength + 1);
+    expect(document).not.toBe(useEditorStore.getState().document);
+  });
 });
