@@ -474,6 +474,8 @@ test('warms the private geometry codec with Agent Run, executes first use offlin
   expect(agentChunkRequests).toHaveLength(1);
   const afterCanvas = await stableCanvasArtifact(page);
   expect(changedPixelRatio(afterCanvas, beforeCanvas)).toBeGreaterThan(0.01);
+  await expect(workspace.getByRole('img', { name: 'After local edit' })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('alert')).toHaveCount(0);
 
   // CanvasView captures the exact all-resource checkpoint synchronously before
   // it starts the tiled recovery save. A post-geometry tiled record is therefore

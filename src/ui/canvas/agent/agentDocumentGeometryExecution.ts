@@ -9,6 +9,11 @@ import { estimateAgentDocumentGeometryCapability, type AgentCanvasRenderPrecisio
 import { parseAgentResizeCanvasV1, type AgentDocumentGeometryV1 } from '@/lib/automation/agent/recipe/agentRecipeActions';
 
 interface CanvasAgentDocumentGeometryHost {
+  readonly awaitExactDocumentFrame: (
+    expectedDocument: Document,
+    expectedRevision: number,
+    signal?: AbortSignal,
+  ) => Promise<boolean>;
   readonly currentRuntime: () => Compositor | null;
   readonly editSessionIsIdle: () => boolean;
   readonly renderPrecision: AgentCanvasRenderPrecision | null;
@@ -37,6 +42,7 @@ export async function executeCanvasAgentDocumentGeometry(
     signal: options.signal,
     assertActive: options.assertActive,
     onCheckedDocumentSuccessor: options.onCheckedDocumentSuccessor,
+    awaitExactDocumentFrame: host.awaitExactDocumentFrame,
     currentRuntime: host.currentRuntime,
     editSessionIsIdle: host.editSessionIsIdle,
     renderPrecision: host.renderPrecision,
@@ -74,12 +80,16 @@ export async function executeCanvasAgentDocumentGeometry(
     return { code: 'capability-unavailable' };
   }
 
-  return executeAgentDocumentGeometryCommand(invocation.request, {
+  const publication: { successor: Document | null } = { successor: null };
+  const outcome = await executeAgentDocumentGeometryCommand(invocation.request, {
     expectedDocument: invocation.expectedDocument,
     expectedRevision: invocation.expectedRevision,
     signal: invocation.signal,
     assertActive: invocation.assertActive,
-    onCheckedDocumentSuccessor: invocation.onCheckedDocumentSuccessor,
+    onCheckedDocumentSuccessor: (successor) => {
+      publication.successor = successor;
+      invocation.onCheckedDocumentSuccessor?.(successor);
+    },
     adapter: {
       currentRuntime: invocation.currentRuntime,
       currentBridge: () => useEditorStore.getState().resourceBridge,
@@ -104,4 +114,39 @@ export async function executeCanvasAgentDocumentGeometry(
       restoreChecked: (runtime, plan, bundle, maxBytes) => runtime.restoreAgentDocumentGeometryResourcesChecked(plan, bundle, maxBytes),
     },
   });
+  const publishedSuccessor = publication.successor;
+  if (
+    (outcome.code !== 'committed' && outcome.code !== 'committed-renderer-unavailable')
+  ) {
+    return outcome;
+  }
+  if (!outcome.receipt) return outcome;
+  if (
+    !publishedSuccessor
+    || publishedSuccessor.revision !== outcome.receipt.revisionAfter
+    || useEditorStore.getState().document !== publishedSuccessor
+  ) {
+    return Object.freeze({ code: 'committed-renderer-unavailable', receipt: outcome.receipt });
+  }
+  let frameReady = false;
+  try {
+    frameReady = await invocation.awaitExactDocumentFrame(
+      publishedSuccessor,
+      outcome.receipt.revisionAfter,
+      invocation.signal,
+    );
+  } catch {
+    // Publication is already exact. A lost presentation waiter can only
+    // downgrade renderer availability; it cannot turn the commit into a
+    // rejected mutation or discard its receipt.
+  }
+  if (
+    useEditorStore.getState().document !== publishedSuccessor
+    || publishedSuccessor.revision !== outcome.receipt.revisionAfter
+  ) {
+    return Object.freeze({ code: 'committed-renderer-unavailable', receipt: outcome.receipt });
+  }
+  if (invocation.signal?.aborted) return outcome;
+  if (!frameReady) return Object.freeze({ code: 'committed-renderer-unavailable', receipt: outcome.receipt });
+  return Object.freeze({ code: 'committed', receipt: outcome.receipt });
 }

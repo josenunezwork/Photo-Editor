@@ -1327,6 +1327,18 @@ export function CanvasView() {
     channelView: useEditorStore.getState().channelView,
     channelTarget: useEditorStore.getState().channelTarget,
   });
+  const presentedAgentDocumentFrameRef = useRef<Readonly<{
+    document: EditorDocument;
+    renderer: Compositor;
+  }> | null>(null);
+  const agentDocumentFrameWaiterRef = useRef<Readonly<{
+    abort: () => void;
+    document: EditorDocument;
+    renderer: Compositor;
+    revision: number;
+    settle: (ready: boolean) => void;
+    signal?: AbortSignal;
+  }> | null>(null);
   const setCanvasActions = useCanvasActionsRegistry().setActions;
   const commandRegistry = useEditorCommandRegistry();
   const document = useEditorStore((state) => state.document);
@@ -1622,6 +1634,91 @@ export function CanvasView() {
     || moveRef.current !== null
     || sourceDocumentDraftIsActive()
   ), [cloneRef, convolveRef, guideDragRef, interactionRef, liquifyRef, moveRef, quickMaskStrokeRef, smudgeRef, sourceDocumentDraftIsActive, strokeRef]);
+  const settleAgentDocumentFrame = useCallback((ready: boolean) => {
+    const pending = agentDocumentFrameWaiterRef.current;
+    if (!pending) return;
+    agentDocumentFrameWaiterRef.current = null;
+    pending.signal?.removeEventListener('abort', pending.abort);
+    pending.settle(ready);
+  }, []);
+  const notePresentedAgentDocumentFrame = useCallback((
+    canonicalDocument: EditorDocument,
+    renderer: Compositor,
+  ) => {
+    const state = useEditorStore.getState();
+    if (
+      compositorRef.current !== renderer
+      || renderHaltedRef.current
+      || renderer.isContextLost()
+    ) {
+      presentedAgentDocumentFrameRef.current = null;
+      settleAgentDocumentFrame(false);
+      return;
+    }
+    if (
+      state.document !== canonicalDocument
+      || canonicalDocument.revision !== state.document.revision
+    ) {
+      presentedAgentDocumentFrameRef.current = null;
+      const pending = agentDocumentFrameWaiterRef.current;
+      if (pending && state.document !== pending.document) {
+        settleAgentDocumentFrame(false);
+      }
+      return;
+    }
+    presentedAgentDocumentFrameRef.current = Object.freeze({
+      document: canonicalDocument,
+      renderer,
+    });
+    const pending = agentDocumentFrameWaiterRef.current;
+    if (!pending) return;
+    settleAgentDocumentFrame(
+      pending.document === canonicalDocument
+      && pending.revision === canonicalDocument.revision
+      && pending.renderer === renderer,
+    );
+  }, [settleAgentDocumentFrame]);
+  const awaitAgentDocumentGeometryFrame = useCallback((
+    expectedDocument: EditorDocument,
+    expectedRevision: number,
+    signal?: AbortSignal,
+  ): Promise<boolean> => {
+    settleAgentDocumentFrame(false);
+    const state = useEditorStore.getState();
+    const renderer = compositorRef.current;
+    if (
+      signal?.aborted
+      || state.document !== expectedDocument
+      || expectedDocument.revision !== expectedRevision
+      || !renderer
+      || renderHaltedRef.current
+      || renderer.isContextLost()
+    ) {
+      return Promise.resolve(false);
+    }
+    const presented = presentedAgentDocumentFrameRef.current;
+    if (presented?.document === expectedDocument && presented.renderer === renderer) {
+      return Promise.resolve(true);
+    }
+    return new Promise((resolve) => {
+      const pending: NonNullable<typeof agentDocumentFrameWaiterRef.current> = Object.freeze({
+        abort: () => {
+          if (agentDocumentFrameWaiterRef.current === pending) {
+            settleAgentDocumentFrame(false);
+          }
+        },
+        document: expectedDocument,
+        renderer,
+        revision: expectedRevision,
+        settle: resolve,
+        ...(signal ? { signal } : {}),
+      });
+      agentDocumentFrameWaiterRef.current = pending;
+      signal?.addEventListener('abort', pending.abort, { once: true });
+      if (signal?.aborted) pending.abort();
+      else dirtyRef.current = true;
+    });
+  }, [settleAgentDocumentFrame]);
   const recoveryCheckedRef = useRef(false);
   const currentZoomPercent = formatZoomPercent(viewport.zoom);
   const zoomInputValue = zoomDraft ?? currentZoomPercent;
@@ -1632,6 +1729,14 @@ export function CanvasView() {
   }, []);
 
   useEffect(() => {
+    const presented = presentedAgentDocumentFrameRef.current;
+    if (presented && presented.document !== document) {
+      presentedAgentDocumentFrameRef.current = null;
+    }
+    const pending = agentDocumentFrameWaiterRef.current;
+    if (pending && pending.document !== document) {
+      settleAgentDocumentFrame(false);
+    }
     latestRef.current = {
       document,
       viewport,
@@ -1645,7 +1750,7 @@ export function CanvasView() {
     dirtyRef.current = true;
     // The rAF loop only redraws when `dirtyRef` is set, so a channel toggle that reached the store
     // but not this effect would appear to do nothing until some unrelated edit dirtied the canvas.
-  }, [canvasSize, channelTarget, channelView, compareEffectsEnabled, compareEffectsPeek, compareEffectsSplit, document, viewport]);
+  }, [canvasSize, channelTarget, channelView, compareEffectsEnabled, compareEffectsPeek, compareEffectsSplit, document, settleAgentDocumentFrame, viewport]);
 
   // History can return to the exact object captured by a completed save. That
   // object identity—not its id/revision—is the savepoint, because divergent
@@ -2767,6 +2872,8 @@ export function CanvasView() {
       event.preventDefault();
       renderHaltedRef.current = true;
       contextRestorePendingRef.current = true;
+      presentedAgentDocumentFrameRef.current = null;
+      settleAgentDocumentFrame(false);
       revokeAllDisplayedTransientFrames();
       clearActiveTransientDocumentPreview('renderer-unavailable');
       dirtyRef.current = false;
@@ -2794,6 +2901,7 @@ export function CanvasView() {
 
     try {
       const compositor = new Compositor(canvas);
+      presentedAgentDocumentFrameRef.current = null;
       setRenderPrecision(compositor.caps.colorBufferFloat ? 'float16' : 'uint8');
       compositor.setBackdrop(canvasBackdropRgb(useEditorStore.getState().appearance.theme));
       const restoringContext = contextRestorePendingRef.current;
@@ -2889,6 +2997,8 @@ export function CanvasView() {
       });
     } catch (error) {
       renderHaltedRef.current = true;
+      presentedAgentDocumentFrameRef.current = null;
+      settleAgentDocumentFrame(false);
       revokeAllDisplayedTransientFrames();
       clearActiveTransientDocumentPreview('renderer-unavailable');
       setRenderPrecision(null);
@@ -2897,6 +3007,8 @@ export function CanvasView() {
 
     return () => {
       renderHaltedRef.current = true;
+      presentedAgentDocumentFrameRef.current = null;
+      settleAgentDocumentFrame(false);
       revokeAllDisplayedTransientFrames();
       clearActiveTransientDocumentPreview('renderer-unavailable');
       canvas.removeEventListener('webglcontextlost', handleContextLost);
@@ -2907,7 +3019,7 @@ export function CanvasView() {
       setRenderPrecision(null);
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps -- The per-render tab facade reads live Zustand state but would dispose and recreate the WebGL compositor after every CanvasView render if added.
-  }, [canvasGeneration, clearActiveTransientDocumentPreview, cloneRef, liquifyRef, moveRef, pinchRef, revokeAllDisplayedTransientFrames, setInteraction, setResourceBridge, strokeRef, touchGesturePointerIdsRef, touchPointersRef]);
+  }, [canvasGeneration, clearActiveTransientDocumentPreview, cloneRef, liquifyRef, moveRef, pinchRef, revokeAllDisplayedTransientFrames, setInteraction, setResourceBridge, settleAgentDocumentFrame, strokeRef, touchGesturePointerIdsRef, touchPointersRef]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -3074,6 +3186,7 @@ export function CanvasView() {
                 notePresentedTransientFrame(presenting, renderDocument, compositor);
               }
             }
+            notePresentedAgentDocumentFrame(latest.document, compositor);
           } else {
             compositor.clear(latest.canvasSize);
           }
@@ -3081,6 +3194,8 @@ export function CanvasView() {
           dirtyRef.current = false;
         } catch (error) {
           renderHaltedRef.current = true;
+          presentedAgentDocumentFrameRef.current = null;
+          settleAgentDocumentFrame(false);
           revokeAllDisplayedTransientFrames();
           clearActiveTransientDocumentPreview('renderer-unavailable');
           setEngineError(errorMessage(error, 'Rendering failed.'));
@@ -3093,7 +3208,7 @@ export function CanvasView() {
     frame = window.requestAnimationFrame(render);
 
     return () => window.cancelAnimationFrame(frame);
-  }, [clearActiveTransientDocumentPreview, notePresentedTransientFrame, revokeAllDisplayedTransientFrames]);
+  }, [clearActiveTransientDocumentPreview, notePresentedAgentDocumentFrame, notePresentedTransientFrame, revokeAllDisplayedTransientFrames, settleAgentDocumentFrame]);
 
   // Marching-ants motion is a preference, not information: the dashed outline
   // delimits the selection identically whether or not the dashes crawl. Held in
@@ -5903,11 +6018,12 @@ export function CanvasView() {
         onCheckedDocumentSuccessor?: (successor: EditorDocument) => void;
       }>,
     ) => (await import('./agent/agentDocumentGeometryExecution')).executeCanvasAgentDocumentGeometry(request, options, {
+      awaitExactDocumentFrame: awaitAgentDocumentGeometryFrame,
       currentRuntime: () => compositorRef.current,
       editSessionIsIdle: () => !sourceDocumentEditIsActive(),
       renderPrecision,
     }),
-    [renderPrecision, sourceDocumentEditIsActive],
+    [awaitAgentDocumentGeometryFrame, renderPrecision, sourceDocumentEditIsActive],
   );
 
   // This intentionally stays synchronous: Agent recipe executors call it only

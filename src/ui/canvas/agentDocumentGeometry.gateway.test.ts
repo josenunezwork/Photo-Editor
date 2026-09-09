@@ -33,4 +33,40 @@ describe('Agent document geometry Canvas gateway', () => {
     expect(dispatcher).toContain('if (geometry && !geometryAction)');
     expect(dispatcher).not.toContain('executeAgentDocumentGeometryV1(');
   });
+
+  it('holds a committed result until the exact successor reaches every live render branch', () => {
+    const gatewayStart = canvas.indexOf('const executeAgentDocumentGeometry =');
+    const gateway = canvas.slice(
+      gatewayStart,
+      canvas.indexOf('// This intentionally stays synchronous', gatewayStart),
+    );
+    expect(gateway).toContain('awaitExactDocumentFrame: awaitAgentDocumentGeometryFrame');
+
+    const waitStart = canvas.indexOf('const awaitAgentDocumentGeometryFrame =');
+    const wait = canvas.slice(waitStart, canvas.indexOf('const recoveryCheckedRef', waitStart));
+    expect(wait.indexOf('settleAgentDocumentFrame(false);')).toBeLessThan(
+      wait.indexOf('signal?.aborted'),
+    );
+    expect(wait).toContain('state.document !== expectedDocument');
+    expect(wait).toContain('presented?.document === expectedDocument');
+    expect(wait).toContain("signal?.addEventListener('abort', pending.abort, { once: true })");
+
+    const renderStart = canvas.indexOf('const render = () => {');
+    const render = canvas.slice(renderStart, canvas.indexOf('// Marching-ants motion', renderStart));
+    const frameNote = render.indexOf('notePresentedAgentDocumentFrame(latest.document, compositor);');
+    expect(frameNote).toBeGreaterThan(render.indexOf('compositor.renderComparison('));
+    expect(frameNote).toBeGreaterThan(render.indexOf('compositor.renderTransientComparisonCheckpoint('));
+    expect(frameNote).toBeGreaterThan(render.lastIndexOf('compositor.render(renderDocument'));
+    expect(render).toContain('settleAgentDocumentFrame(false);');
+    const noteStart = canvas.indexOf('const notePresentedAgentDocumentFrame =');
+    const note = canvas.slice(noteStart, waitStart);
+    expect(note).toContain('if (pending && state.document !== pending.document)');
+
+    const lifecycleStart = canvas.indexOf('const handleContextLost = (event: Event) => {');
+    const lifecycle = canvas.slice(lifecycleStart, canvas.indexOf('// Keep the GPU viewport', lifecycleStart));
+    expect(lifecycle.match(/settleAgentDocumentFrame\(false\);/g)?.length).toBeGreaterThanOrEqual(3);
+    expect(canvasExecution).toContain('publication.successor = successor;');
+    expect(canvasExecution).toContain('useEditorStore.getState().document !== publishedSuccessor');
+    expect(canvasExecution).toContain("code: 'committed-renderer-unavailable', receipt: outcome.receipt");
+  });
 });
