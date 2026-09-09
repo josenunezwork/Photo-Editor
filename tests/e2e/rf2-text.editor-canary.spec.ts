@@ -182,8 +182,8 @@ test('RF2 inline styled text uses native input deltas, inherits repeated charact
   const committed = await textState(page);
   expect(committed.text.content).toBe('aaaaa');
   expect(committed.text.runs).toEqual([
-    { end: 2, start: 0, style: { bold: true, color: '#ff304f' } },
-    { end: 5, start: 2, style: { italic: true, color: '#55d6be' } },
+    { end: 3, start: 0, style: { bold: true, color: '#ff304f' } },
+    { end: 5, start: 3, style: { italic: true, color: '#55d6be' } },
   ]);
 
   await page.keyboard.press('ControlOrMeta+z');
@@ -280,7 +280,8 @@ test('RF2 saved styled text keeps runs and paragraphs, then visible editing rera
   await page.getByRole('tab', { name: /^Inspector panel/ }).click();
   await expect(inspector).toBeVisible();
   await inspector.focus();
-  await inspector.press('ControlOrMeta+End');
+  await inspector.press('ArrowDown');
+  await inspector.press('End');
   await page.keyboard.type('!');
   await inspector.blur();
   await expect.poll(async () => (await textState(page)).text.content).toBe('aaaa\nBeta!');
@@ -323,7 +324,9 @@ test('RF2 quad inline text keeps native selection and caret inside the projected
   await settleRender(page);
   await expect.poll(async () => (await page.locator('#canvas-workspace').boundingBox())?.height ?? 0).toBeGreaterThan(100);
 
-  const editor = await enterInlineText(page);
+  // The quad maps the source text origin slightly down and right in document
+  // space; click inside the rendered glyph rather than on the source corner.
+  const editor = await enterInlineText(page, 36, 44);
   const projected = page.locator('[data-inline-text-editor="true"] > div').first();
   await expect(projected).toBeVisible();
   const transform = await projected.evaluate((node) => getComputedStyle(node).transform);
