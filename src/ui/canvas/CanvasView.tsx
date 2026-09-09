@@ -4456,17 +4456,16 @@ export function CanvasView() {
   }, [inlineTextEdit, setInlineTextEdit, showToast]);
 
   const applyInlineTextMutation = useCallback((mutation: TextInputMutation) => {
-    setInlineTextEdit((current) => {
-      if (!current || current.currentText.content !== current.draft) return current;
-      const applied = applyTextSplice(current.currentText, mutation.splice);
-      if (!applied.ok || applied.text.content !== mutation.afterValue) return current;
-      return {
-        ...current,
-        currentText: applied.text,
-        draft: mutation.afterValue,
-        splices: [...current.splices, mutation.splice],
-      };
-    });
+    const current = inlineTextEditRef.current;
+    if (!current || current.currentText.content !== current.draft) {
+      return { ok: false as const, reason: 'unrepresentable-input' as const, restoreValue: current?.draft ?? '' };
+    }
+    const applied = applyTextSplice(current.currentText, mutation.splice);
+    if (!applied.ok || applied.text.content !== mutation.afterValue) {
+      return { ok: false as const, reason: 'unrepresentable-input' as const, restoreValue: current.draft };
+    }
+    setInlineTextEdit({ ...current, currentText: applied.text, draft: mutation.afterValue, splices: [...current.splices, mutation.splice] });
+    return { ok: true as const };
   }, [setInlineTextEdit]);
 
   const handleInlineTextComposition = useCallback((change: TextInputCompositionChange) => {

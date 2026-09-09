@@ -2181,12 +2181,18 @@ function TextEditorSection({
         queueMicrotask(commitContentDraft);
       }
     },
-    onMutation: (mutation: TextInputMutation) => setContentDraft((current) => {
-      if (!current || current.currentText.content !== current.draft) return current;
+    onMutation: (mutation: TextInputMutation) => {
+      const current = contentDraftRef.current;
+      if (!current || current.currentText.content !== current.draft) {
+        return { ok: false as const, reason: 'unrepresentable-input' as const, restoreValue: current?.draft ?? '' };
+      }
       const applied = applyTextSplice(current.currentText, mutation.splice);
-      if (!applied.ok || applied.text.content !== mutation.afterValue) return current;
-      return { ...current, currentText: applied.text, draft: mutation.afterValue, splices: [...current.splices, mutation.splice] };
-    }),
+      if (!applied.ok || applied.text.content !== mutation.afterValue) {
+        return { ok: false as const, reason: 'unrepresentable-input' as const, restoreValue: current.draft };
+      }
+      setContentDraft({ ...current, currentText: applied.text, draft: mutation.afterValue, splices: [...current.splices, mutation.splice] });
+      return { ok: true as const };
+    },
     onRejected: (rejection: TextInputRejected) => actions?.showToast(textInputRefusalMessage(rejection.reason), 'error'),
     value: contentDraft?.draft ?? text?.content ?? '',
   });
@@ -2256,7 +2262,9 @@ function TextEditorSection({
         onChange={() => undefined}
         onFocus={() => {
           if (!currentDocument || !text || layer.locked) return;
-          setContentDraft({ baseContent: text.content, baseRevision: currentDocument.revision, currentText: text, document: currentDocument, draft: text.content, splices: [] });
+          const next = { baseContent: text.content, baseRevision: currentDocument.revision, currentText: text, document: currentDocument, draft: text.content, splices: [] };
+          contentDraftRef.current = next;
+          setContentDraft(next);
         }}
         onKeyDown={(event) => {
           if (event.key === 'Escape') {
