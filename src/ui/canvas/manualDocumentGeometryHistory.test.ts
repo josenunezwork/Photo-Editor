@@ -38,8 +38,12 @@ describe('manual document geometry history', () => {
       INTERACTION_HOOK.indexOf('const commitCrop = useCallback'),
       INTERACTION_HOOK.indexOf('commitCropRef.current = commitCrop'),
     );
-    expect(cropCommit.indexOf('interactionRef.current = null')).toBeLessThan(cropCommit.indexOf('setInteraction(null)'));
-    expect(cropCommit.indexOf('setInteraction(null)')).toBeLessThan(cropCommit.indexOf('executeManualDocumentGeometry(operation)'));
+    const retireRef = cropCommit.indexOf('interactionRef.current = null');
+    const retireState = cropCommit.indexOf('setInteraction(null)');
+    const execute = cropCommit.indexOf('executeManualDocumentGeometry(operation)');
+    expect(retireRef).toBeGreaterThanOrEqual(0);
+    expect(retireRef).toBeLessThan(retireState);
+    expect(retireState).toBeLessThan(execute);
   });
 
   it('replays a resource-free canvas resize through two History undo/redo cycles after isolation release', () => {
@@ -70,8 +74,8 @@ describe('manual document geometry history', () => {
       expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
       expect(useEditorStore.getState().history.redoStack).toHaveLength(1);
       useEditorStore.getState().redo();
-      // Command publication normalizes active-layer UI state, so the target
-      // is value-exact even though Zustand publishes a fresh wrapper object.
+      // Initial publication and Redo independently bump the completed model,
+      // so their immutable successors have equal values and distinct identities.
       expect(useEditorStore.getState().document).toStrictEqual(published);
       expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
       expect(useEditorStore.getState().history.redoStack).toHaveLength(0);
