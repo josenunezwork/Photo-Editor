@@ -210,44 +210,20 @@ function outputGraphemes(content: string): Array<{ readonly start: number; reado
   return ranges;
 }
 
-function oldOffsetForOutputOffset(offset: number, splice: TextSplice): number | undefined {
-  if (offset < splice.start) {
-    return offset;
-  }
-  if (offset >= splice.start + splice.insert.length) {
-    return offset - splice.insert.length + (splice.end - splice.start);
-  }
-  return undefined;
-}
-
-function graphemeStartAt(content: string, offset: number): number {
-  let start = 0;
-
-  for (const candidate of graphemeStarts(content)) {
-    if (candidate > offset) {
-      break;
-    }
-    start = candidate;
-  }
-
-  return start;
-}
-
-function styleOwningOutputGrapheme(
-  oldContent: string,
-  oldRuns: readonly TextRun[],
-  outputRange: { readonly start: number; readonly end: number },
+function firstOldOffsetInOutputRange(
+  range: { readonly start: number; readonly end: number },
   splice: TextSplice,
-  fallback: TextRunStyle | undefined,
-): TextRunStyle | undefined {
-  for (let offset = outputRange.start; offset < outputRange.end; offset += 1) {
-    const oldOffset = oldOffsetForOutputOffset(offset, splice);
-    if (oldOffset !== undefined) {
-      return runAt(oldRuns, graphemeStartAt(oldContent, oldOffset));
-    }
+): number | undefined {
+  if (range.start < splice.start) {
+    return range.start;
   }
 
-  return fallback;
+  const insertedEnd = splice.start + splice.insert.length;
+  if (range.end <= insertedEnd) {
+    return undefined;
+  }
+
+  return Math.max(range.start, insertedEnd) - splice.insert.length + (splice.end - splice.start);
 }
 
 function resolvedOutputRuns(
@@ -258,13 +234,24 @@ function resolvedOutputRuns(
 ): TextRun[] {
   const fallbackStyle = insertionStyle(oldContent, oldRuns, splice);
   const candidates: TextRun[] = [];
+  const oldStarts = graphemeStarts(oldContent);
+  let oldGraphemeIndex = 0;
 
   // Unicode resegmentation may propagate beyond either immediate splice seam
   // (notably regional-indicator pairing). Resolve every output grapheme from
   // source provenance, then merge adjacent equal owners, rather than trusting
   // old run offsets to remain valid after the new segmentation.
   for (const range of outputGraphemes(content)) {
-    const style = styleOwningOutputGrapheme(oldContent, oldRuns, range, splice, fallbackStyle);
+    const oldOffset = firstOldOffsetInOutputRange(range, splice);
+    let style = fallbackStyle;
+
+    if (oldOffset !== undefined) {
+      while (oldGraphemeIndex + 1 < oldStarts.length && oldStarts[oldGraphemeIndex + 1]! <= oldOffset) {
+        oldGraphemeIndex += 1;
+      }
+      style = runAt(oldRuns, oldStarts[oldGraphemeIndex]!);
+    }
+
     if (style) {
       candidates.push({ start: range.start, end: range.end, style: copyRunStyle(style) });
     }
