@@ -122,8 +122,14 @@ the required gates; a passing lane unit suite alone does not close RF1.
 
 All governing bounded implementation packets are integrated. The final scope
 review found no omitted packet; broad planner and styled-text feature designs
-remain the audit's explicit deferrals. Qualification remains open, with source
-checks and three-mode artifacts being refreshed at the final frozen revision.
+remain the audit's explicit deferrals. All accepted bounded implementation and
+automated qualification gates are complete.
+
+The implementation was published to `main` at
+`fb400a86b810352b5b83571d984cd790fa0e21f1`. The publication receipt records
+202 commits from `a9aa3359099163214a0d83586c2398622c53d1f0`, exit 0 from the
+push, and matching remote and local `main` heads. This record does not assert a
+deployment, live provider, or live hosted-service qualification.
 
 The complete serial Vitest corpus passed at clean `3f3ad147`: 1,312 files and
 16,653 tests passed, with one file and 33 tests skipped. This is predecessor
@@ -139,30 +145,26 @@ real WebGL context loss/restoration, exact pixels and two Undo/Redo cycles.
 The ineffective successor-frame waiter was removed; the repair preserves only
 the exact pending post-commit capture through its document-identity effect.
 
-At `085f72fb`, all three production builds, privacy inspections and source-map
-residency checks passed. Standalone and hosted fit their numerical limits.
-Agentic's measured optional aggregates are covered by the owner-authorized
-668/357 kB policy described above; the final artifact gate must enforce it.
-The rejected Terser experiment is absent from the integrated source.
+The c0 final source-bound gate passed `npm run verify` and all three production
+build, privacy, artifact, budget, residency, and mode-map checks. The final
+source-equivalence receipt confirms that `fb400a86` changes only an Agent
+Playwright assertion file; the scoped production, configuration, and Library
+canary source trees remain equal to `c0d0ab2`. Standalone and hosted retain
+their numerical limits, and Agentic is covered by the owner-authorized 668/357
+kB policy. The rejected Terser experiment is absent from the integrated source.
 
-Two corrected browser canaries still require final execution: the five-case
-Agent artifact test and the standalone Library offline test. The latter's
-`bdadf2a7` run completed all pixel, version, restore, deletion and foreign-request
-assertions; its console guard was corrected to recognize only exact per-URL
-503 Offline responses during the documented deferred project-cleanup phase,
-while requiring the pending-cleanup notice. All earlier errors remain fatal.
-The Agent test's three remaining failures were public disclosure/navigation and
-zero-size wrapper locator mistakes; its corrections retain the real visible
-controls and all execution, receipt, identity and privacy assertions.
+At clean `fb400a86`, the sanitized Node 24 complete serial Vitest corpus passed:
+1,320 files passed, one skipped; 16,692 tests passed, 33 skipped; zero errors.
+The five-case built Agent canary passed at `fb400a86`. The one-case Library
+offline canary passed at `c0d0ab2`; the final source-equivalence receipt carries
+that qualification forward without claiming byte-identical rebuilt bundles.
 
-The current environment refuses new localhost listeners with EPERM. A minimal
-bind check and both isolated archive-dialog probes confirmed the restriction;
-no browser assertions ran in those two probes. Archive-import Cancel failed to
-dismiss in an earlier trace, but whether that behavior predates RF1 remains
-unresolved. No source repair or baseline-runtime claim is invented for it.
-
-The A157/A186 manual Chromium plus VoiceOver check at 200% zoom also remains
-unverified. Automated focus, portal, Escape and modal-identity evidence does not
-establish human-observed spoken announcement timing. No waiver is inferred.
-These remaining gates prevent a final acceptance claim. No push, remote
-migration, live provider qualification or deployment was performed.
+Two separate qualifications remain open. Archive-result Cancel failed to
+dismiss in an earlier trace; whether that failure predates RF1 requires
+separate current/baseline runtime attribution. The A157/A186 Chrome plus
+VoiceOver check at actual 200% zoom also remains unverified, because automated
+focus, portal, Escape, and modal-identity assertions do not establish
+spoken-announcement timing. Earlier
+localhost `EPERM` and failed-corpus receipts are historical facts, superseded
+for automated RF1 qualification by the successful final receipts. No waiver is
+inferred for either qualification.

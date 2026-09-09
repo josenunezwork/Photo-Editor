@@ -346,4 +346,4 @@ Single investigations and repairs that did not belong to a numbered series.
 
 | Spec | Title |
 |---|---|
-| [`rf1-audit-implementation.md`](rf1-audit-implementation.md) | RF1 — Implement the reviewed refactor audit in isolated waves |
+| [`rf1-audit-implementation.md`](rf1-audit-implementation.md) | RF1 — Published reviewed-refactor implementation; two qualifications remain |

@@ -58,7 +58,7 @@ remainder is tracked elsewhere or was superseded — the entry's *Status note* s
 The entries below are the only ones not marked done. Everything else in this file and the archive
 is closed.
 
-- 🔵 **RF1 — reviewed refactor implementation (2026-09-08)** — All governing bounded implementation packets are integrated and independently reviewed. Geometry and Cloud-backup contract gates have scoped passes; final source/artifact checks are being refreshed. Corrected browser canaries are blocked by the current localhost restriction, and manual VoiceOver qualification remains open. [Program](.codex/rf1-audit-implementation.md).
+- 🔵 **RF1 — reviewed refactor implementation (2026-09-08)** — All accepted bounded implementation and automated qualification gates are complete and published to `main` at `fb400a86`. The publication receipt records 202 commits from `a9aa3359`, a successful push, and matching remote and local `main` heads. Two separate qualifications remain open: Archive-result Cancel current/baseline attribution and Chrome + VoiceOver at 200%. No deployment is asserted. [Program](.codex/rf1-audit-implementation.md).
 
 - ✅ **Creative Partner — CP00–CP19 (2026-09-07)** — Delivered on `main` at `479390be` after five Claude-orchestrated waves (48 Opus lanes, one landing gate per wave): Ask is the persistent editing conversation with the three involvement modes, reversible local drafts, partial drafts, up to three reviewed areas and a protected area, taste comparisons, Follow This Edit, the model sharing review with its allowance, Review a Series, Context and Forget, Stop/Continue, carried clauses with Withdraw, the 12/24 MP streamed tier, and the Advanced Details handoff; native History, publication boundaries, offline behaviour and recovery semantics preserved; every public journey proven through displayed UI on the dev server and the built artifacts. Final gate: verify green; bundle green (Agent 638.21/642); full corpus 16,365 / 0 / 33 skipped; cp-* 41/41; legacy 184/185 (R121, attributed below); default 113 + 4 + 7; shipped 20/20; agentic 23/23. *Status note 2026-09-07:* deferred by necessity — live-model and human quality rows (need owner credentials and raters) and legacy creative-surface retirement (a separate program once a replacement row is ready); backlog R114–R118 recorded in the ledger. [Ledger](.codex/cp-execution-ledger.md), [handoff](.codex/cp-claude-handoff.md).
 - ✅ **Creative Continuity — CC0–CC9 (2026-09-06)** — All six waves are implemented and verified locally: continuous correction/Keep/Undo, Light Balance, retained directions, reviewed visual planning, explicit local examples/preferences and adaptive series. Full gate and artifact checks pass; measured latency and supported-source limits remain explicit. [Program and execution order](.codex/north-star-creative-continuity.md).
@@ -2459,6 +2459,11 @@ All governing bounded packets are integrated; the [program](.codex/rf1-audit-imp
 records their ownership, invariants, exact evidence and explicit feature deferrals.
 The original planning checkout remains untouched.
 
+The accepted implementation is published to `main` at
+`fb400a86b810352b5b83571d984cd790fa0e21f1`. The publication receipt records
+202 commits from `a9aa3359`, a successful push, and matching remote and local
+`main` heads. This is publication evidence only; it makes no deployment claim.
+
 Accepted scoped evidence includes the complete predecessor corpus at `3f3ad147`
 (1,312 files / 16,653 tests passed; one file / 33 tests skipped), the five-case
 hosted browser composite, local SQL 15/106/73 pgTAP and concurrency qualification,
@@ -2466,19 +2471,24 @@ and the unchanged built geometry flow at `8499664a`: offline execution, exact
 pixels and History, post-edit review, real context loss/restoration and repeated
 Undo/Redo. These receipts retain their exact source and external-service limits.
 
-The owner approved BOOT 528 kB and Agentic-only optional aggregates of 668/357 kB.
-Agentic's baseline already measured 661.55/353.56 kB; RF1 snapshot `085f72fb`
-measured 663.79/354.24 kB. Standalone and hosted retain 642/351 kB optional limits.
-The strict artifact classifier selects budgets, and all privacy, residency,
-WASM and accounting guards remain active. Threshold changes add no shipped bytes.
+The source-bound c0 final gate passed `npm run verify` and all three build,
+privacy, artifact, budget, residency, and mode-map checks. Its exact
+source-equivalence receipt confirms that `fb400a86` changes only the Agent
+Playwright assertion file; the scoped production, configuration, and Library
+canary source trees are unchanged. The owner-approved BOOT cap remains 528 kB,
+and the Agentic-only optional aggregates remain 668/357 kB.
 
-Final qualification remains open. The Library offline run proved its complete
-pixel/version/restore/delete flow; its final guard now requires the documented
-pending cleanup notice and pairs only exact deletion-phase optional 503 errors.
-The five-case Agent canary has corrected public-control and disclosure locators.
-Both need a final browser rerun, which the current environment's localhost EPERM
-restriction prevents. The archive Cancel diagnostic is likewise unexecuted on
-baseline/current sources, so runtime attribution remains unresolved. The audit's
-manual Chromium plus VoiceOver 200% check is also unverified. Final source and
-three-mode artifacts are being refreshed; no final acceptance, push or deployment
-is claimed while these gates remain open.
+At clean `fb400a86`, the sanitized Node 24 serial Vitest corpus passed: 1,320
+files passed, one skipped; 16,692 tests passed, 33 skipped; zero errors. The
+five-case built Agent canary also passed at that head. The one-case Library
+offline canary passed at `c0d0ab2`; the final source-equivalence receipt carries
+that qualification to `fb400a86` without claiming rebuilt bundles are
+byte-identical.
+
+Two separate qualifications remain open. The Archive-result Cancel failed to
+dismiss in an earlier trace; whether that failure predates RF1 remains
+unresolved pending current/baseline attribution. The Chrome + VoiceOver check
+at actual 200% zoom also remains open. Historical localhost `EPERM` and earlier
+failing-corpus receipts remain historical observations; they are superseded for
+automated RF1 qualification by the successful final receipts. No deployment,
+live provider, or live hosted-service qualification is asserted.
