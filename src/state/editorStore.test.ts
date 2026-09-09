@@ -1767,7 +1767,7 @@ function rectMask(width: number, height: number, x: number, y: number, w: number
 }
 
 function createResourceBridgeMock(overrides: Partial<LayerResourceBridge> = {}): LayerResourceBridge {
-  return {
+  const bridge: LayerResourceBridge = {
     applyCoverage: () => {},
     applyCoverageRegion: () => {},
     applyDisplacementWarp: () => {},
@@ -1788,6 +1788,7 @@ function createResourceBridgeMock(overrides: Partial<LayerResourceBridge> = {}):
     getPerfStats: () => null,
     invalidateEffectCache: () => {},
     invalidateEffectCaches: () => {},
+    installLayerPixelsChecked: () => true,
     replaceLayer: () => {},
     replaceMask: () => {},
     resampleDrawable: () => {},
@@ -1798,6 +1799,16 @@ function createResourceBridgeMock(overrides: Partial<LayerResourceBridge> = {}):
     uploadMask: () => {},
     ...overrides,
   };
+  // The ordinary store suite does not model a compositor. Model the checked
+  // replacement boundary by delegating to its existing fake image sink, so
+  // text lifecycle expectations continue to observe a completed install.
+  if (!bridge.replaceLayerPixelsChecked) {
+    bridge.replaceLayerPixelsChecked = (layer, width, height, pixels) => {
+      bridge.applyImage(layer.id, 'layer', width, height, pixels, 1);
+      return true;
+    };
+  }
+  return bridge;
 }
 
 function withCanvasDocumentStub(run: () => void): void {

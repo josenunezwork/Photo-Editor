@@ -156,6 +156,20 @@ export class ResourceManager {
     return this.resources.get(layerId)?.texture ?? null;
   }
 
+  /** Swaps a fully admitted staging source into a live layer without exposing a partial upload. */
+  replaceLayerSourceFromStage(targetId: string, stageId: string): boolean {
+    const target = this.resources.get(targetId);
+    const stage = this.resources.get(stageId);
+    if (!target || !stage || targetId === stageId
+      || target.texture.width !== stage.texture.width || target.texture.height !== stage.texture.height) return false;
+    const next = new Map(this.resources);
+    next.set(targetId, { texture: stage.texture, ...(target.mask ? { mask: target.mask } : {}) });
+    next.delete(stageId);
+    this.resources = next;
+    try { target.texture.destroy(); } catch { /* the live map already holds the staged replacement */ }
+    return true;
+  }
+
   setMask(layerId: string, mask: Texture | undefined): void {
     const resource = this.resources.get(layerId);
 

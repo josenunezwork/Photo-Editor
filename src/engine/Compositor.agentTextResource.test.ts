@@ -37,6 +37,14 @@ describe('Compositor checked Agent text installation', () => {
     expect(method).toContain('return false;');
   });
 
+  it('stages checked text replacements before publishing over a live source', () => {
+    const method = source.slice(source.indexOf('replaceLayerPixelsChecked('), source.indexOf('layerResourceMatches('));
+    expect(method).toContain("const stageId = '__text-stage-'");
+    expect(method).toContain('this.installLayerPixelsChecked(stage, width, height, pixels)');
+    expect(method).toContain('this.resources.replaceLayerSourceFromStage(layer.id, stageId)');
+    expect(method).toContain('this.disposeLayerResource(stageId);');
+  });
+
   it('exposes only a bounded read-only residency witness', () => {
     const witness = source.slice(source.indexOf('layerResourceMatches('), source.indexOf('duplicateLayerTexture('));
     expect(witness).toContain('this.resources.getTexture(layerId)');

@@ -2859,6 +2859,7 @@ export function CanvasView() {
         executeManualDocumentGeometry: (operation) => manualDocumentGeometryRef.current?.(operation),
         createLayer: (layer, fill) => compositor.createLayerTexture(layer, fill),
         installLayerPixelsChecked: (layer, width, height, pixels) => compositor.installLayerPixelsChecked(layer, width, height, pixels),
+        replaceLayerPixelsChecked: (layer, width, height, pixels) => compositor.replaceLayerPixelsChecked(layer, width, height, pixels),
         duplicateLayer: (sourceId, layer) => compositor.duplicateLayerTexture(sourceId, layer),
         disposeLayer: (layerId) => compositor.disposeLayerResource(layerId),
         disposeBackup: (backupId) => compositor.disposeBackupResource(backupId),

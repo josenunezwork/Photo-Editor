@@ -1,9 +1,47 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createDocument } from '@/model/Document';
 import { createRasterLayer, createTextContent } from '@/model/Layer';
 
-import { useEditorStore } from './editorStore';
+import { useEditorStore, type LayerResourceBridge } from './editorStore';
+
+type CheckedReplacement = NonNullable<LayerResourceBridge['replaceLayerPixelsChecked']>;
+
+function withCanvasDocumentStub(run: () => void): void {
+  const globalWithDocument = globalThis as unknown as { document?: Document };
+  const previousDocument = globalWithDocument.document;
+  const canvas = { width: 1, height: 1 };
+  const context = {
+    clearRect: () => {},
+    fillStyle: '#000000',
+    fillText: () => {},
+    font: '',
+    getImageData: () => ({ data: new Uint8ClampedArray(canvas.width * canvas.height * 4) }),
+    measureText: (text: string) => ({ width: text.length * 8 }),
+    textAlign: 'left',
+    textBaseline: 'top',
+  };
+
+  globalWithDocument.document = {
+    createElement: (tagName: string) => {
+      if (tagName !== 'canvas') throw new Error('Unexpected test element: ' + tagName);
+      return {
+        getContext: () => context as unknown as CanvasRenderingContext2D,
+        get height() { return canvas.height; },
+        set height(value: number) { canvas.height = value; },
+        get width() { return canvas.width; },
+        set width(value: number) { canvas.width = value; },
+      } as unknown as HTMLCanvasElement;
+    },
+  } as unknown as Document;
+
+  try {
+    run();
+  } finally {
+    if (previousDocument) globalWithDocument.document = previousDocument;
+    else delete globalWithDocument.document;
+  }
+}
 
 function installTextDocument(content = 'Old') {
   const layer = createRasterLayer({ id: 'text-layer', name: 'Title', width: 80, height: 40 });
@@ -81,5 +119,98 @@ describe('editorStore.commitTextSplices', () => {
     expect(useEditorStore.getState().document?.layers.find((candidate) => candidate.id === layer.id)?.text?.runs).toEqual([{ start: 0, end: 2, style: { bold: true } }]);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(historyLength + 1);
     expect(document).not.toBe(useEditorStore.getState().document);
+  });
+
+  const replacementFailures: readonly [string, CheckedReplacement][] = [
+    ['returns false', () => false],
+    ['throws', () => { throw new Error('context lost'); }],
+  ];
+
+  it.each(replacementFailures)('keeps the live source, model, and history intact when checked replacement %s', (_case, replaceLayerPixelsChecked) => {
+    withCanvasDocumentStub(() => {
+      const { document, layer } = installTextDocument();
+      const clearLayer = vi.fn();
+      const applyImage = vi.fn();
+      const bridge: LayerResourceBridge = {
+        applyCoverage: () => {},
+        applyCoverageRegion: () => {},
+        applyDisplacementWarp: () => {},
+        applyImage,
+        applyMask: () => {},
+        captureCompositeSample: () => null,
+        captureHistogram: () => null,
+        clearLayer,
+        copyLayer: () => {},
+        copyMask: () => {},
+        createLayer: () => {},
+        createMask: () => {},
+        deleteMask: () => {},
+        disposeBackup: () => {},
+        disposeLayer: () => {},
+        duplicateLayer: () => {},
+        flipLayer: () => {},
+        getPerfStats: () => null,
+        invalidateEffectCache: () => {},
+        invalidateEffectCaches: () => {},
+        installLayerPixelsChecked: () => false,
+        replaceLayerPixelsChecked,
+        replaceLayer: () => {},
+        replaceMask: () => {},
+        resampleDrawable: () => {},
+        restoreLayer: () => {},
+        restoreMask: () => {},
+        rotateLayer: () => {},
+        runBenchmark: () => null,
+        uploadMask: () => {},
+      };
+      useEditorStore.getState().setResourceBridge(bridge);
+
+      expect(useEditorStore.getState().commitTextSplices(layer.id, {
+        documentId: document.id,
+        expectedDocument: document,
+        baseRevision: document.revision,
+        baseContent: 'Old',
+        splices: [{ start: 0, end: 3, insert: 'New' }],
+        finalContent: 'New',
+      })).toBe('target-unavailable');
+      expect(clearLayer).not.toHaveBeenCalled();
+      expect(applyImage).not.toHaveBeenCalled();
+      expect(useEditorStore.getState().document).toBe(document);
+      expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    });
+  });
+
+  it('uses the checked replacement transaction for commit, Undo, and Redo', () => {
+    withCanvasDocumentStub(() => {
+      const { document, layer } = installTextDocument();
+      const installedContents: string[] = [];
+      const replaceLayerPixelsChecked = vi.fn<CheckedReplacement>((candidate) => {
+        installedContents.push(candidate.text?.content ?? '');
+        return true;
+      });
+      useEditorStore.getState().setResourceBridge({
+        applyCoverage: () => {}, applyCoverageRegion: () => {}, applyDisplacementWarp: () => {}, applyImage: () => {}, applyMask: () => {},
+        captureCompositeSample: () => null, captureHistogram: () => null, clearLayer: () => {}, copyLayer: () => {}, copyMask: () => {}, createLayer: () => {},
+        createMask: () => {}, deleteMask: () => {}, disposeBackup: () => {}, disposeLayer: () => {}, duplicateLayer: () => {}, flipLayer: () => {},
+        getPerfStats: () => null, invalidateEffectCache: () => {}, invalidateEffectCaches: () => {},
+        installLayerPixelsChecked: () => false, replaceLayer: () => {}, replaceLayerPixelsChecked, replaceMask: () => {}, resampleDrawable: () => {},
+        restoreLayer: () => {}, restoreMask: () => {}, rotateLayer: () => {}, runBenchmark: () => null, uploadMask: () => {},
+      });
+
+      expect(useEditorStore.getState().commitTextSplices(layer.id, {
+        documentId: document.id,
+        expectedDocument: document,
+        baseRevision: document.revision,
+        baseContent: 'Old',
+        splices: [{ start: 0, end: 3, insert: 'New' }],
+        finalContent: 'New',
+      })).toBe('committed');
+      useEditorStore.getState().undo();
+      useEditorStore.getState().redo();
+
+      expect(installedContents).toEqual(['New', 'Old', 'New']);
+      expect(useEditorStore.getState().document?.layers[0]?.text?.content).toBe('New');
+      expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+    });
   });
 });

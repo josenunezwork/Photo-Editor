@@ -170,6 +170,22 @@ function snapshotArrays(snapshot: ResourceManagerSnapshot): number[][] {
 }
 
 describe('ResourceManager raw recovery snapshots', () => {
+  it('keeps a live source available until a same-sized staging source is admitted', () => {
+    const harness = fakeGlHarness();
+    const manager = new ResourceManager(harness.gl, floatFormats(harness.gl));
+    const live = manager.createLayerTexture('live', 2, 1);
+    const wrongSizeStage = manager.createLayerTexture('wrong-size-stage', 1, 1);
+
+    expect(manager.replaceLayerSourceFromStage('live', 'wrong-size-stage')).toBe(false);
+    expect(manager.getTexture('live')).toBe(live);
+    expect(manager.getTexture('wrong-size-stage')).toBe(wrongSizeStage);
+
+    const stage = manager.createLayerTexture('stage', 2, 1);
+    expect(manager.replaceLayerSourceFromStage('live', 'stage')).toBe(true);
+    expect(manager.getTexture('live')).toBe(stage);
+    expect(manager.getTexture('stage')).toBeNull();
+  });
+
   it('rounds Float32 coverage to IEEE-754 binary16 nearest-even boundaries', () => {
     const input = new Float32Array([
       0.499900013,

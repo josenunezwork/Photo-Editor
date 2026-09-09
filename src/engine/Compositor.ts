@@ -645,6 +645,7 @@ function setBlendIfUniforms(program: Program, layer: Layer): void {
 // ── 3. GPU Compositor ─────────────────────────────────────────────────────────
 
 export class Compositor {
+  private nextAtomicTextStageId = 0;
   private readonly gl: WebGL2RenderingContext;
   readonly caps: GLCaps;
   readonly formats: GLTextureFormats;
@@ -1598,6 +1599,22 @@ export class Compositor {
       this.disposeLayerResource(layer.id);
       return false;
     }
+  }
+
+  /** Stages a replacement before swapping it into an existing live source. */
+  replaceLayerPixelsChecked(layer: Layer, width: number, height: number, pixels: Uint8Array): boolean {
+    const stageId = '__text-stage-' + layer.id + '-' + (this.nextAtomicTextStageId++).toString();
+    const stage = { ...layer, id: stageId };
+    if (!this.installLayerPixelsChecked(stage, width, height, pixels)) return false;
+    if (!this.resources.replaceLayerSourceFromStage(layer.id, stageId)) {
+      this.disposeLayerResource(stageId);
+      return false;
+    }
+    this.sourceRevisions.delete(stageId);
+    this.bumpLayerSourceRevision(layer.id);
+    this.ops.invalidateLayer(layer.id);
+    this.invalidate();
+    return true;
   }
 
   /**

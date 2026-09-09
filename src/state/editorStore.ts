@@ -287,8 +287,10 @@ export interface LayerResourceBridge {
    * manual geometry; it never permits an unchecked resource fallback. */
   executeManualDocumentGeometry?: (operation: DocumentGeometryOperation) => void;
   createLayer: (layer: Layer, fill?: readonly [number, number, number, number]) => void;
-  /** Atomically allocate, upload, and attest exact Agent text pixels. */
+  /** Atomically allocate, upload, and attest pixels for a source that is not live yet. */
   installLayerPixelsChecked?: (layer: Layer, width: number, height: number, pixels: Uint8Array) => boolean;
+  /** Atomically stage, install, and attest replacement pixels without disturbing a live source on failure. */
+  replaceLayerPixelsChecked?: (layer: Layer, width: number, height: number, pixels: Uint8Array) => boolean;
   /** Duplicate a raster source and/or a non-raster layer's mask backing entry. */
   duplicateLayer: (sourceId: string, target: Layer) => void;
   disposeLayer: (layerId: string) => void;
@@ -1622,15 +1624,12 @@ export const useEditorStore = create<EditorState>((set, get) => {
     }
 
     const sourceSize = layerSourceSize(layer);
-    get().resourceBridge?.clearLayer(layer.id);
-    get().resourceBridge?.applyImage(
-      layer.id,
-      'layer',
-      sourceSize.w,
-      sourceSize.h,
-      renderTextToPixels(layer.text, sourceSize.w, sourceSize.h),
-      1,
-    );
+    const bridge = get().resourceBridge;
+    if (!bridge) return;
+    const pixels = renderTextToPixels(layer.text, sourceSize.w, sourceSize.h);
+    if (bridge.replaceLayerPixelsChecked?.(layer, sourceSize.w, sourceSize.h, pixels) === true) return;
+    if (bridge.installLayerPixelsChecked?.(layer, sourceSize.w, sourceSize.h, pixels) === true) return;
+    throw new Error('Text pixels could not be installed atomically.');
   };
   // Rasterize-on-every-edit is the correctness anchor for vector layers: the
   // sidecar and the layer texture may never disagree in a committed document,
@@ -5419,9 +5418,8 @@ export const useEditorStore = create<EditorState>((set, get) => {
           },
         );
       } catch {
-        // Resource errors occur before normal command publication. The current
-        // text raster path has no checked restore witness, so this only reports
-        // a refusal; it does not claim that resource recovery succeeded.
+        // Checked installation publishes only a fully verified replacement, so
+        // a resource refusal leaves the prior document/history/source intact.
         return 'target-unavailable';
       }
 
