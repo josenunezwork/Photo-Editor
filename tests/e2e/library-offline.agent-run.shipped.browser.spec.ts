@@ -60,7 +60,7 @@ interface ShippedEditorCommandResult {
 
 interface ShippedApi {
   createProject: (name: string) => Promise<ShippedProjectSummary>;
-  getStatus: () => ShippedStatus;
+  getStatus: () => Promise<ShippedStatus>;
   listProjects: () => Promise<ShippedProjectSummary[]>;
   openImageDataUrl: (payload: {
     dataUrl: string;
@@ -496,17 +496,18 @@ test('opens Library snapshots, imports an archive, saves/restores a version, and
     `[data-project-save-version="${project.id}"]`,
   );
   await expect(saveVersion).toBeVisible();
+  await expect(saveVersion).toBeEnabled();
   const beforeFlip = await library.getStatus();
   const flipResult = await library.runEditorCommand({
     id: 'editor.image.flip-horizontal',
   });
   expect(flipResult).toMatchObject({
     command: { id: 'editor.image.flip-horizontal' },
-    outcome: 'completed',
+    outcome: 'invoked',
   });
   await expect
-    .poll(() => library.getStatus().history.undoCount)
-    .toBeGreaterThan(beforeFlip.history.undoCount);
+    .poll(async () => (await library.getStatus()).history.undoCount)
+    .toBe(beforeFlip.history.undoCount + 1);
   await saveVersion.click();
   await expect(page.getByText('Version saved · 1 kept', { exact: true })).toBeVisible();
 
