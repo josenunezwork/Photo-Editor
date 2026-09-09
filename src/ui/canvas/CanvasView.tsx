@@ -7322,10 +7322,10 @@ export function CanvasView() {
         return state.document === beforeDocument && state.history === initial.history && state.resourceBridge === bridge
           && compositorRef.current === runtime && !runtime.isContextLost();
       };
-      const captureEquals = (plan: typeof work.beforePlan, expected: AgentDocumentGeometryResourceBundle): boolean => {
+      const captureEquals = (targetRuntime: Compositor, plan: typeof work.beforePlan, expected: AgentDocumentGeometryResourceBundle): boolean => {
         let captured: AgentDocumentGeometryResourceBundle | null = null;
         try {
-          captured = runtime.captureAgentDocumentGeometryResources(plan, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
+          captured = targetRuntime.captureAgentDocumentGeometryResources(plan, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
           return bundleModule.agentDocumentGeometryResourceBundlesEqual(plan, expected, captured, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
         } finally { if (captured) bundleModule.disposeAgentDocumentGeometryResourceBundle(captured); }
       };
@@ -7341,7 +7341,7 @@ export function CanvasView() {
           if (!resourcesMutated) return current();
           if (!beforeBundle) return false;
           runtime.restoreAgentDocumentGeometryResourcesChecked(work.beforePlan, beforeBundle, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
-          return captureEquals(work.beforePlan, beforeBundle) && current();
+          return captureEquals(runtime, work.beforePlan, beforeBundle) && current();
         } catch { return false; }
       };
       try {
@@ -7352,7 +7352,7 @@ export function CanvasView() {
         afterBundle = resourceModule.transformDocumentGeometryResourceBundle(work, beforeBundle, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
         resourcesMutated = true;
         runtime.restoreAgentDocumentGeometryResourcesChecked(work.afterPlan, afterBundle, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
-        if (!captureEquals(work.afterPlan, afterBundle) || !current()) throw new Error('Geometry restore could not be verified.');
+        if (!captureEquals(runtime, work.afterPlan, afterBundle) || !current()) throw new Error('Geometry restore could not be verified.');
         const retainedBefore = beforeBundle;
         const retainedAfter = afterBundle;
         let retired = false;
@@ -7365,12 +7365,33 @@ export function CanvasView() {
         const restore = (predecessor: EditorDocument, predecessorPlan: typeof work.beforePlan, predecessorBundle: AgentDocumentGeometryResourceBundle,
           targetPlan: typeof work.beforePlan, targetBundle: AgentDocumentGeometryResourceBundle) => {
           const state = useEditorStore.getState();
-          if (state.document !== predecessor || compositorRef.current !== runtime || state.resourceBridge !== bridge || !captureEquals(predecessorPlan, predecessorBundle)) {
+          const replayRuntime = compositorRef.current;
+          const replayBridge = state.resourceBridge;
+          if (state.document !== predecessor || !replayRuntime || !replayBridge || replayRuntime.isContextLost()
+            || !captureEquals(replayRuntime, predecessorPlan, predecessorBundle)) {
             throw new Error('Geometry history predecessor is unavailable.');
           }
-          runtime.restoreAgentDocumentGeometryResourcesChecked(targetPlan, targetBundle, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
-          if (compositorRef.current !== runtime || useEditorStore.getState().resourceBridge !== bridge || !captureEquals(targetPlan, targetBundle)) {
+          replayRuntime.restoreAgentDocumentGeometryResourcesChecked(targetPlan, targetBundle, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
+          if (compositorRef.current !== replayRuntime || useEditorStore.getState().resourceBridge !== replayBridge || replayRuntime.isContextLost()
+            || !captureEquals(replayRuntime, targetPlan, targetBundle)) {
             throw new Error('Geometry history restore could not be verified.');
+          }
+          replayVerification = Object.freeze({ runtime: replayRuntime, bridge: replayBridge, plan: targetPlan, bundle: targetBundle });
+        };
+        let replayVerification: Readonly<{ runtime: Compositor; bridge: LayerResourceBridge; plan: typeof work.beforePlan; bundle: AgentDocumentGeometryResourceBundle }> | null = null;
+        const compensate = (plan: typeof work.beforePlan, bundle: AgentDocumentGeometryResourceBundle) => {
+          const recoveryRuntime = compositorRef.current;
+          const recoveryBridge = useEditorStore.getState().resourceBridge;
+          if (!recoveryRuntime || !recoveryBridge || recoveryRuntime.isContextLost()) throw new Error('Geometry history compensation runtime is unavailable.');
+          recoveryRuntime.restoreAgentDocumentGeometryResourcesChecked(plan, bundle, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
+          if (compositorRef.current !== recoveryRuntime || useEditorStore.getState().resourceBridge !== recoveryBridge
+            || !captureEquals(recoveryRuntime, plan, bundle)) throw new Error('Geometry history compensation could not be verified.');
+        };
+        const verifyReplay = () => {
+          const witness = replayVerification;
+          if (!witness || compositorRef.current !== witness.runtime || useEditorStore.getState().resourceBridge !== witness.bridge
+            || witness.runtime.isContextLost() || !captureEquals(witness.runtime, witness.plan, witness.bundle)) {
+            throw new Error('Published geometry history resources could not be verified.');
           }
         };
         const witness = prepared.commitCompletedDocumentResourceCommand(
@@ -7390,17 +7411,23 @@ export function CanvasView() {
             isolationToken: token,
             disposeRetainedSnapshots: retire,
             resourceReplayRecovery: {
-              compensateRedo: () => runtime.restoreAgentDocumentGeometryResourcesChecked(work.beforePlan, retainedBefore, MAX_RAW_TEXTURE_SNAPSHOT_BYTES),
-              compensateUndo: () => runtime.restoreAgentDocumentGeometryResourcesChecked(work.afterPlan, retainedAfter, MAX_RAW_TEXTURE_SNAPSHOT_BYTES),
-              verifyPublishedRedo: () => { if (!captureEquals(work.afterPlan, retainedAfter)) throw new Error('Geometry redo verification failed.'); },
-              verifyPublishedUndo: () => { if (!captureEquals(work.beforePlan, retainedBefore)) throw new Error('Geometry undo verification failed.'); },
+              compensateRedo: () => compensate(work.beforePlan, retainedBefore),
+              compensateUndo: () => compensate(work.afterPlan, retainedAfter),
+              verifyPublishedRedo: verifyReplay,
+              verifyPublishedUndo: verifyReplay,
             },
           },
         );
         committedAfter = useEditorStore.getState().document;
         publicationStarted = witness !== null || committedAfter !== beforeDocument || useEditorStore.getState().history !== initial.history;
         if (!witness || !committedAfter || committedAfter.revision !== beforeDocument.revision + 1) throw new Error('Geometry publication could not be verified.');
-        release(() => useEditorStore.getState().document?.revision === beforeDocument.revision + 1 && captureEquals(work.afterPlan, retainedAfter));
+        const liveRuntime = compositorRef.current;
+        const liveBridge = useEditorStore.getState().resourceBridge;
+        if (!liveRuntime || !liveBridge || liveRuntime.isContextLost()) throw new Error('Published geometry renderer is unavailable.');
+        if (liveRuntime !== runtime) liveRuntime.restoreAgentDocumentGeometryResourcesChecked(work.afterPlan, retainedAfter, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
+        release(() => useEditorStore.getState().document === committedAfter && compositorRef.current === liveRuntime
+          && useEditorStore.getState().resourceBridge === liveBridge && !liveRuntime.isContextLost()
+          && captureEquals(liveRuntime, work.afterPlan, retainedAfter));
         showToast('Geometry change applied.', 'success');
       } catch {
         const state = useEditorStore.getState();
