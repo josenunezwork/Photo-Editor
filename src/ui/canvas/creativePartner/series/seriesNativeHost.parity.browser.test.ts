@@ -1,4 +1,4 @@
-import { chromium } from '@playwright/test';
+import { launchModuleBrowser } from '@/test/moduleBrowser';
 import { describe, expect, it } from 'vitest';
 import { startModuleBrowserServer } from '@/test/moduleBrowserServer';
 
@@ -6,7 +6,7 @@ import { startModuleBrowserServer } from '@/test/moduleBrowserServer';
 describe('detached series native parity', () => {
   it.each([false, true])('refuses to call an uncorrected warm source neutral and corrects only the reviewed rectangle (RGBA8=%s)', async fallback => {
     const { server, url } = await startModuleBrowserServer();
-    const browser = await chromium.launch({ headless: true, args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
+    const browser = await launchModuleBrowser({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
     try {
       const page = await browser.newPage(); await page.goto(url);
       const result = await page.evaluate(async fallback => {
@@ -104,7 +104,7 @@ describe('detached series native parity', () => {
 
   it.each([false, true])('preserves S0/S2/S3 source resources and rebuilds exact native evidence (RGBA8=%s)', async forceRgba8 => {
     const { server, url } = await startModuleBrowserServer();
-    const browser = await chromium.launch({ headless: true, args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
+    const browser = await launchModuleBrowser({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
     try {
       const page = await browser.newPage(); await page.goto(url);
       const results = await page.evaluate(async fallback => {

@@ -1,4 +1,5 @@
-import { chromium, type Browser, type Page } from '@playwright/test';
+import { launchModuleBrowser } from '@/test/moduleBrowser';
+import { type Browser, type Page } from '@playwright/test';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { ViteDevServer } from 'vite';
 
@@ -10,7 +11,7 @@ describe('browser text raster layout parity', () => {
   beforeAll(async () => {
     ({ server, url: origin } = await startModuleBrowserServer());
     try {
-      browser = await chromium.launch({ headless: true });
+      browser = await launchModuleBrowser();
     } catch (error) {
       await server.close().catch(() => undefined);
       throw error;

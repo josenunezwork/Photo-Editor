@@ -1,4 +1,5 @@
-import { chromium, type Browser, type Page } from '@playwright/test';
+import { launchModuleBrowser } from '@/test/moduleBrowser';
+import { type Browser, type Page } from '@playwright/test';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startModuleBrowserServer } from '@/test/moduleBrowserServer';
 
@@ -323,7 +324,7 @@ describe('CP11 existing native source graph qualification', () => {
   let browser: Browser;
   beforeAll(async () => {
     host = await startModuleBrowserServer();
-    browser = await chromium.launch({ headless: true, args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
+    browser = await launchModuleBrowser({ backend: 'shell', args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
   }, 60_000);
   afterAll(async () => { await browser?.close(); await host?.server.close(); });
 

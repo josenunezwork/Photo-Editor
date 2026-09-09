@@ -1,6 +1,6 @@
 # TSP5 — Minutes off the unit corpus: qualified worker scaling and hardware-rendered module browsers
 
-Status: ⬜ handed to Codex (`gpt-6-astra`, config effort) on 2026-09-09. Baseline `2399165b` on `main`.
+Status: 🔵 Step 1 measured and verified on 2026-09-09; Step 2 awaits the bounded cache-helper ownership addition described below. Baseline `2399165b` on `main`.
 Implementer: Codex, one serial lane in its own worktree. Claude plans and verifies.
 
 Naming note: `tests/runner/qualify.mjs` already uses the string `tsp5-proof-*` and TSP4's final
@@ -60,6 +60,49 @@ why the serial figure is 449 s and not TSP4's 265 s. Three facts set the ceiling
    `chromium-1234` alongside `chromium_headless_shell-1234`; no download is needed.
 
 ## Goal
+
+> **DEVIATION (implementation, 2026-09-09):** Step 1's “19 call sites” is 19 files but
+> 24 executable launches. Baseline `3bf451e8` locations: `creativePartnerCandidateAdapter.parity.browser.test.ts:15,582,659,695`,
+> `seriesNativeHost.parity.browser.test.ts:9,107`, and
+> `creativeStudioCanvasArtifactHost.parity.browser.test.ts:14,147` account for the extra calls.
+> All 24 now use the opt-in helper; the two census launches retain their GC and precise-memory
+> arguments. No oracle, tolerance, fixture, skip or lifecycle is changed.
+
+> **DEVIATION (implementation, 2026-09-09):** The installed lock selects Chromium revision
+> **1228**, version **149.0.7827.55**, in `node_modules/playwright-core/browsers.json:4-16`.
+> Revision 1234 is also installed but is not the revision this dependency uses. The existing
+> full Chromium and shell 1228 artifacts are used without a download or dependency change.
+
+> **DEVIATION (implementation, 2026-09-09):** The TSP4 LUT precedent corrected production
+> interpolation, not just an oracle: `git show f5e6932d` changes `Texture3D` to NEAREST sampling
+> and `lut3dFragmentShader` to exact texel fetches with high-precision interpolation, retaining
+> the numerical bound while expanding the browser oracle. TSP5 makes no such product change;
+> any Metal discrepancy must remain explicit and cannot be made green by a tolerance edit.
+
+> **DEVIATION (implementation, 2026-09-09):** Vitest 3.2.7 cannot assign a fork capacity to an
+> individual project. Its installed `coverage.DfSpMS-b.js:2608-2631` reads root `maxForks`, and
+> `cli-api.DVe0nWUx.js:5738-5748` serializes only project `singleFork`/`isolate`. The proposed
+> two-project split would therefore either remain serial or parallelize the exclusive files.
+> The candidate design instead uses one browser bucket and a distinct ordered singleton project
+> for every remaining process-boundary file, with fresh forks and no `singleFork` reuse.
+> This design is subject to its own matched measurement and qualification before acceptance.
+
+> **DEVIATION (implementation, 2026-09-09):** Port-0 servers do share a Vite optimizer disk cache:
+> `src/test/moduleBrowserServer.ts:20-28` uses the same root without setting `cacheDir`.
+> Independent origins do not prove independent optimizer state. This existing helper is outside
+> the lane's file ownership, so a bounded ownership addition for per-server cache isolation and
+> cleanup was requested before Step 2. No cache-helper change is authorized or implemented yet.
+
+> **DEVIATION (implementation, 2026-09-09):** The ten historical refusal probes are not maintained
+> by the existing `tests/runner/qualify.mjs:31-58`; it contains seven isolation/native-load
+> scenarios and never loads the production alternate config. Step 3 must add maintained CLI
+> and pin-mode refusal probes as well as generalizing the peer proof; historical receipts alone
+> cannot qualify the new worker count.
+
+> **DEVIATION (implementation, 2026-09-09):** The exact Acceptance `vitest list` command counts
+> test-case output, not files. Installed `cac.BfaZ95xE.js:1433-1456` calls `ctx.collect` unless
+> `--filesOnly` is supplied. The binding command will run unchanged; an additional file-only
+> listing and exact JSON file/case/status comparison establish the 1,337-file invariant.
 
 Take **at least 120 s** off `npm run test:parallel` (340.36 → ≤ 220 s) with identical outcomes
 (1337 files, 16824 pass, 33 skip, same identities), and report the serial canonical command's
@@ -182,3 +225,68 @@ chosen source-worker count with the 4/6/8 rows, the browser fork concurrency cho
 three-repeat proof, any file left on the headless shell and why, every DEVIATION added to this
 spec, the exact list of files changed, and the commit SHAs on the lane branch. Say explicitly
 which of the 120 s / 150 s targets was met.
+
+
+> **DEVIATION (implementation, 2026-09-09):** The unchanged Metal browser cohort fails seven
+> cases in two files. `cp11ExistingGraph.parity.browser.test.ts` refuses Prepare1 with
+> `proof-unavailable` in all three 3 MP RGBA16F S0/S2/S3 all-operation cases and the three
+> RGBA16F Gaussian S2/S3 mask variants. `creativePartnerCandidateAdapter.parity.browser.test.ts`
+> similarly refuses Preparation 1 for the native Gaussian / RGBA8=false / manual=false /
+> protect=false case. The original shell cohort passed the same identities. Per constraint 6,
+> both entire files explicitly retain `backend: 'shell'` (all five launches); the other 17 files
+> use native Chromium. No numerical cause is asserted from the admission errors alone, and no
+> product code, pixel tolerance, oracle or skip changes. The failed cohort is retained as
+> `node_modules/.cache/tsp5/step1-browser-after.{log,json,receipt.json}` and has no accepted
+> speed claim. Its monitor also misidentified Chromium's own reparented crashpad helpers as peer
+> work; subsequent samples exclude crashpad daemons while still rejecting test/browser peers.
+
+
+## Step 1 measured checkpoint (2026-09-09)
+
+Initial clean lane head: `3bf451e85dfdc23208701aa108a576bd36a48735`, branch `codex/tsp5`.
+It differs from `2399165b` only in the spec and its index; runner/product inputs match.
+The inherited `node_modules` symlink was replaced with a local APFS copy before serving Vite.
+Machine/runtime reproduce the spec: Apple M5 Pro, 18 physical cores, 64 GiB, Node 26.3.0.
+The package-lock SHA remains `930e7af12c7a21a50690a9559da9ee6574ef44b9640e546c99c37f101d5f6404`.
+
+| Complete command / stage | Wall s | User CPU s | System CPU s | Max RSS B | Outcomes |
+|---|---:|---:|---:|---:|---|
+| Fresh canonical serial baseline | 450.62 | 856.55 | 105.42 | 1,457,471,488 | 1337 files; 16824 pass, 33 skip |
+| Step 1 parallel before | 340.33 | 871.20 | 105.86 | 1,539,751,936 | identical |
+| Step 1 parallel after | 314.90 | 645.19 | 100.82 | 1,521,549,312 | identical |
+
+Matched complete-command saving: **25.43 s (7.47%)**, CPU **977.06 → 746.01 s (-23.65%)**,
+reported max RSS **-1.18%**; both runs report zero swaps and no detected interference.
+The 16,857-entry sorted `(file, fullName, status)` multiset has SHA256
+`19ec5d4f8772c951070493d2a96ed8406bd057881404552f36097cc635f8e0a2` in the serial baseline
+and both parallel samples. All 1,337 exact file identities match. This maximum RSS is the
+command-reported process maximum, not summed process-tree memory; it remains below 16 GB.
+
+| Six files named by the spec (JSON file duration) | Before s | After s |
+|---|---:|---:|
+| cp11ExistingGraph.parity.browser.test.ts | 54.500 | 54.292 |
+| cp11MaskedRegions.parity.browser.test.ts | 37.804 | 23.298 |
+| creativePartnerCandidateAdapter.parity.browser.test.ts | 21.821 | 21.317 |
+| seriesNativeHost.parity.browser.test.ts | 13.243 | 4.372 |
+| Compositor.adjustmentMasks.parity.browser.test.ts | 12.822 | 6.004 |
+| ai-treatment-run.test.ts | 11.520 | 11.908 |
+
+The serial browser-only matched cohort passes 19 files / 113 cases plus 32 unchanged skips:
+**161.21 → 135.13 s**, CPU **609.84 → 381.41 s**, max RSS
+**1,334,509,568 → 1,335,214,080 B**. Exact identities/statuses match. The failed all-Metal
+cohort is rejected; its missing successful proofs buy no accepted saving. Renderer probes
+confirm Chromium 149.0.7827.55, ANGLE Metal / Apple M5 Pro for native launches and Vulkan
+SwiftShader for the two explicitly retained shell files.
+
+Typecheck, focused lint on the helper and all 19 callers, and `docs:check` pass.
+Source assertions, fixtures, lifecycle, test discovery, scheduling, dependencies and coverage
+configuration remain unchanged. Complete logs, JSON outcomes, quiet-process snapshots, time
+receipts and renderer probes are in `node_modules/.cache/tsp5/` (`baseline-serial`,
+`step1-before`, `step1-after`, `step1-browser-before`, `step1-browser-preserved`, `renderers.json`).
+The shell cohort and all full timed samples were uninterrupted and executed sequentially.
+
+**Neither target is met:** the accepted saving is 25.43 s, and 314.90 s is above both the
+220 s goal and 150 s stretch. This is not evidence of the eventual scaling ceiling. Browser
+concurrency remains one and source concurrency remains two. No 4/6/8-worker samples or
+three-repeat concurrent-browser qualification are claimed: the serial step order and the
+pending cache-helper ownership boundary prevent accepting Steps 2 and 3 yet.

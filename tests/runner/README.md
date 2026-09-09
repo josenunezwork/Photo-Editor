@@ -8,6 +8,8 @@ Use `.process.test.ts` or `.process.test.tsx` for a new source test that require
 
 Thread workers preload a native-addon guard before environment setup and run with `--no-addons`. The guard rejects extension loading and direct `process.dlopen`, records caught attempts, and schedules an uncaught error using the original `nextTick`, including late cleanup/teardown. It is a test-contract safeguard, not a sandbox against deliberately hostile code. Optional native `canvas` installation selects forks because jsdom can silently change behavior when it cannot load that addon.
 
+Module-browser tests opt in through `src/test/moduleBrowser.ts`. The helper launches native headless Chromium (`channel: 'chromium'`), preserving each caller's WebGL and memory-inspection arguments. A file whose unchanged oracle fails there must explicitly pass `backend: 'shell'` and record its counterexample in the governing spec; there is no automatic retry or renderer fallback. TSP5 retains `cp11ExistingGraph.parity.browser.test.ts` and `creativePartnerCandidateAdapter.parity.browser.test.ts` on the shell after their float/Gaussian preparation proofs refused on Metal. All assertions and tolerances remain unchanged. This choice affects those module-browser launches in every Vitest command; scheduling stays controlled by the selected runner configuration.
+
 Run the maintained qualification with each supported Node executable:
 
 ```sh

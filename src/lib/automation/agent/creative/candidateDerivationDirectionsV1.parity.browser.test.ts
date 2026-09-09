@@ -1,11 +1,11 @@
-import { chromium } from '@playwright/test';
+import { launchModuleBrowser } from '@/test/moduleBrowser';
 import { describe, expect, it } from 'vitest';
 import { startModuleBrowserServer } from '@/test/moduleBrowserServer';
 
 describe('creative whole-photo direction GPU evidence', () => {
   it('produces different color, contrast and detail responses on a patterned neutral image', async () => {
     const { server, url } = await startModuleBrowserServer();
-    const browser = await chromium.launch({ headless: true, args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
+    const browser = await launchModuleBrowser({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
     try {
       const page = await browser.newPage(); await page.goto(url);
       const result = await page.evaluate(async () => {

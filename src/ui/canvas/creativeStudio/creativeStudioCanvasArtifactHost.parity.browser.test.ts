@@ -1,4 +1,4 @@
-import { chromium } from '@playwright/test';
+import { launchModuleBrowser } from '@/test/moduleBrowser';
 import { describe, expect, it } from 'vitest';
 
 import { startModuleBrowserServer } from '@/test/moduleBrowserServer';
@@ -11,7 +11,7 @@ import { startModuleBrowserServer } from '@/test/moduleBrowserServer';
 describe('Creative Studio transient compositor cleanup', () => {
   it('stages no controller review or URL until an actual Studio host has proved real-Compositor teardown', async () => {
     const { server, url } = await startModuleBrowserServer();
-    const browser = await chromium.launch({ headless: true, args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
+    const browser = await launchModuleBrowser({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
     try {
       const page = await browser.newPage();
       await page.goto(url);
@@ -144,7 +144,7 @@ describe('Creative Studio transient compositor cleanup', () => {
 
   it('removes a checked transient layer from a real compositor', async () => {
     const { server, url } = await startModuleBrowserServer();
-    const browser = await chromium.launch({ headless: true, args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
+    const browser = await launchModuleBrowser({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
     try {
       const page = await browser.newPage();
       await page.goto(url);

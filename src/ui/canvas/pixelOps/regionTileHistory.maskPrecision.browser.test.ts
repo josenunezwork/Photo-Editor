@@ -1,4 +1,5 @@
-import { chromium, type Page } from '@playwright/test';
+import { launchModuleBrowser } from '@/test/moduleBrowser';
+import type { Page } from '@playwright/test';
 import { describe, expect, it } from 'vitest';
 
 import { startModuleBrowserServer } from '@/test/moduleBrowserServer';
@@ -84,10 +85,10 @@ async function qualifyMaskHistory(page: Page, forceRgba8: boolean) {
 describe('mask-paint tile history native storage qualification', () => {
   it.each([false, true])('keeps float/RGBA8 fallback and RGBA8 retained tiles undoable (RGBA8=%s)', async forceRgba8 => {
     const { server, url } = await startModuleBrowserServer();
-    let browser: Awaited<ReturnType<typeof chromium.launch>> | null = null;
+    let browser: Awaited<ReturnType<typeof launchModuleBrowser>> | null = null;
 
     try {
-      browser = await chromium.launch({ headless: true, args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
+      browser = await launchModuleBrowser({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
       const page = await browser.newPage();
       try {
         await page.goto(url);

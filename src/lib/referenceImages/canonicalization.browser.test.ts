@@ -1,4 +1,4 @@
-import { chromium } from '@playwright/test';
+import { launchModuleBrowser } from '@/test/moduleBrowser';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { ViteDevServer } from 'vite';
 
@@ -27,7 +27,7 @@ describe('generated-reference browser pixel canonicalization', () => {
     expect(new TextDecoder().decode(new Uint8Array(sourceBytes)))
       .toContain(PNG_PALETTE_SENTINEL);
 
-    const browser = await chromium.launch({ headless: true });
+    const browser = await launchModuleBrowser();
     try {
       const page = await browser.newPage();
       await page.goto(origin);

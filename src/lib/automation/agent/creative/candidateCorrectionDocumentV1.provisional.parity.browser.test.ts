@@ -1,11 +1,11 @@
-import { chromium } from '@playwright/test';
+import { launchModuleBrowser } from '@/test/moduleBrowser';
 import { describe, expect, it } from 'vitest';
 import { startModuleBrowserServer } from '@/test/moduleBrowserServer';
 
 describe('creative provisional instrument WebGL continuity', () => {
   it('renders three warmth refinements without changing pristine, owned-base, plain-pair or instrument-pair heads', async () => {
     const { server, url } = await startModuleBrowserServer();
-    const browser = await chromium.launch({ headless: true, args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
+    const browser = await launchModuleBrowser({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
     try {
       const page = await browser.newPage(); await page.goto(url);
       const results = await page.evaluate(async () => {

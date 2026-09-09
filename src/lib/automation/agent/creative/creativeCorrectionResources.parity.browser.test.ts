@@ -1,13 +1,13 @@
-import { chromium } from '@playwright/test';
+import { launchModuleBrowser } from '@/test/moduleBrowser';
 import { describe, expect, it } from 'vitest';
 import { startModuleBrowserServer } from '@/test/moduleBrowserServer';
 
 describe('creative correction resource owner real GPU replay', () => {
   it('copies native source storage, installs the canonical asymmetric region and exactly replays its frame', async () => {
     const { server, url } = await startModuleBrowserServer();
-    let browser: Awaited<ReturnType<typeof chromium.launch>> | null = null;
+    let browser: Awaited<ReturnType<typeof launchModuleBrowser>> | null = null;
     try {
-      browser = await chromium.launch({ headless: true, args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
+      browser = await launchModuleBrowser({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
       const page = await browser.newPage(); await page.goto(url);
       const result = await page.evaluate(async () => {
         const resources = await (0, eval)('import("/src/lib/automation/agent/creative/creativeCorrectionResources.ts")') as typeof import('./creativeCorrectionResources');

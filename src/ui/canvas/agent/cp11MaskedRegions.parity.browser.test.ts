@@ -1,4 +1,5 @@
-import { chromium, type Browser, type Page } from '@playwright/test';
+import { launchModuleBrowser } from '@/test/moduleBrowser';
+import { type Browser, type Page } from '@playwright/test';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startModuleBrowserServer } from '@/test/moduleBrowserServer';
 
@@ -331,7 +332,7 @@ describe('CP11 full-size native masked region qualification', () => {
   let host: Awaited<ReturnType<typeof startModuleBrowserServer>>;
   beforeAll(async () => {
     host = await startModuleBrowserServer();
-    browser = await chromium.launch({ headless: true, args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
+    browser = await launchModuleBrowser({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
   }, 60_000);
   afterAll(async () => { await browser?.close(); await host?.server.close(); });
   for (const fallback of [false, true]) it(`3MP S0 three ordered masks, refinement, removal and history (RGBA8=${fallback})`, async () => {
