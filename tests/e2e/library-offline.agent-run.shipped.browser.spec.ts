@@ -1,0 +1,466 @@
+import { readFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import { PNG } from 'pngjs';
+
+/**
+ * Built-standalone Library qualification for the optional document boundary.
+ *
+ * This file intentionally ends in `agent-run.shipped.browser.spec.ts`, which
+ * routes it to the one Playwright project that builds and serves `dist/`.
+ * The page uses only public Hub controls, real file/drop input, the shipped
+ * automation bridge, and DOM/request observations. It never evaluates `/src/`
+ * in the served page.
+ */
+
+const ASYMMETRIC_PNG_BASE64 =
+  'iVBORw0KGgoAAAANSUhEUgAAAAQAAAADCAYAAAC09K7GAAAAAAAAAC9JREFUeJxj+M/A8B8MGf4DAYL+L6hk/N8lNO0/Q3nHzP9n7r77L28f/39/vf1/AMIjHLp1FDjjAAAAAAAAAABJRU5ErkJgggAAAAA=';
+const ASYMMETRIC_RGBA = Uint8Array.from([
+  255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 0, 255, 0, 255, 255,
+  255, 255, 0, 255, 255, 17, 34, 51, 255, 68, 85, 102, 255, 119, 136, 153, 255,
+  204, 221, 238, 255, 31, 63, 95, 255, 191, 127, 63, 255,
+]);
+
+interface ShippedDocumentSummary {
+  id: string;
+  title: string;
+  width: number;
+  height: number;
+  layerCount: number;
+  sourceKind: 'handle' | 'snapshot' | 'placeholder';
+}
+
+interface ShippedProjectSummary {
+  id: string;
+  name: string;
+  documents: ShippedDocumentSummary[];
+}
+
+interface ShippedStatus {
+  document: { name: string; revision: number } | null;
+  experienceMode: 'essentials' | 'pro';
+  history: { redoCount: number; undoCount: number };
+}
+
+interface ShippedApi {
+  createProject: (name: string) => Promise<ShippedProjectSummary>;
+  getStatus: () => ShippedStatus;
+  listProjects: () => Promise<ShippedProjectSummary[]>;
+  openImageDataUrl: (payload: {
+    dataUrl: string;
+    mode?: 'open' | 'place';
+    name?: string;
+  }) => Promise<ShippedStatus>;
+  runEditorCommand: (request: { id: string }) => Promise<unknown>;
+}
+
+interface ShippedWindow {
+  gimpshopAutomation?: ShippedApi;
+}
+
+interface BrowserErrorCollector {
+  assertClean: () => void;
+}
+
+function collectBrowserErrors(page: Page): BrowserErrorCollector {
+  const errors: string[] = [];
+  page.on('console', (message) => {
+    if (message.type() === 'error') errors.push('console: ' + message.text());
+  });
+  page.on('pageerror', (error) => errors.push('pageerror: ' + error.message));
+  return { assertClean: () => expect(errors, errors.join('\n')).toEqual([]) };
+}
+
+function watchForeignTraffic(page: Page): () => readonly string[] {
+  const origin = new URL(test.info().project.use.baseURL as string).origin;
+  const foreign: string[] = [];
+  page.on('request', (request) => {
+    if (!/^https?:/u.test(request.url())) return;
+    if (new URL(request.url()).origin !== origin) foreign.push(request.url());
+  });
+  return () => foreign;
+}
+
+async function awaitBridge(page: Page): Promise<void> {
+  await expect
+    .poll(
+      () =>
+        page.evaluate(() =>
+          Boolean((window as ShippedWindow).gimpshopAutomation),
+        ),
+      {
+        timeout: 30_000,
+        message: 'The shipped automation bridge never appeared.',
+      },
+    )
+    .toBe(true);
+}
+
+function api(page: Page): ShippedApi {
+  return {
+    createProject: (name) =>
+      page.evaluate((projectName) => {
+        const bridge = (window as ShippedWindow).gimpshopAutomation;
+        if (!bridge)
+          throw new Error('The shipped automation bridge is not ready.');
+        return bridge.createProject(projectName);
+      }, name),
+    getStatus: () =>
+      page.evaluate(() => {
+        const bridge = (window as ShippedWindow).gimpshopAutomation;
+        if (!bridge)
+          throw new Error('The shipped automation bridge is not ready.');
+        return bridge.getStatus();
+      }),
+    listProjects: () =>
+      page.evaluate(() => {
+        const bridge = (window as ShippedWindow).gimpshopAutomation;
+        if (!bridge)
+          throw new Error('The shipped automation bridge is not ready.');
+        return bridge.listProjects();
+      }),
+    openImageDataUrl: (payload) =>
+      page.evaluate((value) => {
+        const bridge = (window as ShippedWindow).gimpshopAutomation;
+        if (!bridge)
+          throw new Error('The shipped automation bridge is not ready.');
+        return bridge.openImageDataUrl(value);
+      }, payload),
+    runEditorCommand: (request) =>
+      page.evaluate((command) => {
+        const bridge = (window as ShippedWindow).gimpshopAutomation;
+        if (!bridge)
+          throw new Error('The shipped automation bridge is not ready.');
+        return bridge.runEditorCommand(command);
+      }, request),
+  };
+}
+
+async function bootShippedHub(page: Page): Promise<void> {
+  await page.addInitScript(() => window.localStorage.clear());
+  await page.goto('/');
+  await expect(page.locator('#canvas-workspace')).toBeVisible();
+  await awaitBridge(page);
+  await expect(page.locator('#project-hub')).toBeVisible();
+  await expect(page.locator('.app-chrome')).toHaveAttribute(
+    'data-hub-open',
+    'true',
+  );
+}
+
+async function gotoProjects(page: Page): Promise<void> {
+  await page.locator('[data-hub-nav="projects"]').click();
+  await expect(page.locator('[data-hub-section="projects"]')).toBeVisible();
+}
+
+async function openProjectDetail(
+  page: Page,
+  projectId: string,
+): Promise<Locator> {
+  const detail = page.locator(`[data-project-detail="${projectId}"]`);
+  if (!(await detail.isVisible())) {
+    await page.locator(`[data-project-card="${projectId}"]`).click();
+  }
+  await expect(detail).toBeVisible();
+  return detail;
+}
+
+async function expectServiceWorkerControlled(page: Page): Promise<void> {
+  await expect
+    .poll(
+      () => page.evaluate(() => navigator.serviceWorker.controller !== null),
+      {
+        timeout: 30_000,
+        message: 'The built page never became service-worker controlled.',
+      },
+    )
+    .toBe(true);
+}
+
+async function expectLibraryOptionalChunkCached(page: Page): Promise<void> {
+  const manifest = JSON.parse(
+    await readFile(
+      join(process.cwd(), 'dist', 'precache-manifest.json'),
+      'utf8',
+    ),
+  ) as string[];
+  const optionalChunk = manifest.find((entry) =>
+    entry.includes('library-optional-actions'),
+  );
+  expect(
+    optionalChunk,
+    'version and project-document implementation must stay install-precached',
+  ).toBeDefined();
+  if (!optionalChunk) return;
+
+  const cached = await page.evaluate(async (entry) => {
+    const url = new URL(entry, `${window.location.origin}/`).toString();
+    const names = await window.caches.keys();
+    for (const name of names) {
+      if (await window.caches.open(name).then((cache) => cache.match(url)))
+        return true;
+    }
+    return false;
+  }, optionalChunk);
+  expect(
+    cached,
+    `precached Library asset was not present in Cache Storage: ${optionalChunk}`,
+  ).toBe(true);
+}
+
+function projectById(
+  projects: readonly ShippedProjectSummary[],
+  id: string,
+): ShippedProjectSummary {
+  const project = projects.find((candidate) => candidate.id === id);
+  if (!project)
+    throw new Error(`Project ${id} is absent from the shipped Library.`);
+  return project;
+}
+
+async function exportProjectArchive(
+  page: Page,
+  detail: Locator,
+  path: string,
+): Promise<void> {
+  const exportButton = detail.locator('[data-project-export-archive]');
+  await expect(exportButton).toBeEnabled();
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    exportButton.click(),
+  ]);
+  expect(download.suggestedFilename()).toContain('.gimpshoproj');
+  await download.saveAs(path);
+}
+
+async function exportDocumentPng(
+  page: Page,
+  detail: Locator,
+  documentId: string,
+  path: string,
+): Promise<void> {
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    detail.locator(`[data-project-doc-export="${documentId}"]`).click(),
+  ]);
+  await download.saveAs(path);
+}
+
+async function assertDecodedAsymmetricPng(
+  path: string,
+  label: string,
+): Promise<void> {
+  // This is deliberately the decoded output, rather than a screenshot of a
+  // scaled WebGL canvas. It catches straight-alpha quantization and snapshot
+  // identity loss while keeping the source fixture asymmetric.
+  const bytes = await readFile(path);
+  const decoded = PNG.sync.read(bytes);
+  expect(decoded.width, `${label}: width`).toBe(4);
+  expect(decoded.height, `${label}: height`).toBe(3);
+  expect(Buffer.from(decoded.data), `${label}: RGBA pixels`).toEqual(
+    Buffer.from(ASYMMETRIC_RGBA),
+  );
+}
+
+test('opens Library snapshots, imports an archive, saves/restores a version, and deletes locally while offline', async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(240_000);
+  const browserErrors = collectBrowserErrors(page);
+  const foreignRequests = watchForeignTraffic(page);
+  const instance = testInfo.workerIndex.toString();
+  const archivePath = join(tmpdir(), `library-offline-${instance}.gimpshoproj`);
+  const onlineExportPath = join(
+    tmpdir(),
+    `library-offline-${instance}-online.png`,
+  );
+  const restoredExportPath = join(
+    tmpdir(),
+    `library-offline-${instance}-restored.png`,
+  );
+
+  await bootShippedHub(page);
+  const library = api(page);
+  const project = await library.createProject('Offline Library Roundtrip');
+
+  // Establish one real snapshot through the shipped bridge and the product's
+  // public “Add current document” Hub control. The source is a deterministic,
+  // asymmetric PNG so the later decoded export is a pixel identity oracle.
+  await library.openImageDataUrl({
+    dataUrl: `data:image/png;base64,${ASYMMETRIC_PNG_BASE64}`,
+    mode: 'open',
+    name: 'asymmetric-source.png',
+  });
+  if (!(await page.locator('#project-hub').isVisible())) {
+    await library.runEditorCommand({ id: 'editor.window.project-hub' });
+  }
+  await expect(page.locator('#project-hub')).toBeVisible();
+  await gotoProjects(page);
+  let detail = await openProjectDetail(page, project.id);
+  const addCurrent = detail.locator('[data-project-add-current]');
+  await expect(addCurrent).toBeEnabled();
+  await addCurrent.click();
+  await expect(detail.locator('[data-project-doc-tile]')).toHaveCount(1);
+  const seeded = projectById(await library.listProjects(), project.id);
+  expect(seeded.documents).toHaveLength(1);
+  expect(seeded.documents[0]?.sourceKind).toBe('snapshot');
+  expect(seeded.documents[0]).toMatchObject({
+    height: 3,
+    layerCount: 1,
+    width: 4,
+  });
+  const documentId = seeded.documents[0]?.id;
+  if (!documentId)
+    throw new Error('The seeded snapshot did not expose a document id.');
+
+  // Save an archive while online so the exact portable bytes can be imported
+  // during the offline half. The document export also establishes the byte
+  // oracle before the page is taken offline.
+  await exportProjectArchive(page, detail, archivePath);
+  await exportDocumentPng(page, detail, documentId, onlineExportPath);
+  await assertDecodedAsymmetricPng(onlineExportPath, 'online snapshot export');
+  await expectServiceWorkerControlled(page);
+  await expectLibraryOptionalChunkCached(page);
+
+  // Reload the same app with the service worker already installed, then cut the
+  // network. Every Library action below therefore exercises the built artifact
+  // and its install-time cache, rather than a warmed HTTP module response.
+  await page.context().setOffline(true);
+  await page.reload();
+  await awaitBridge(page);
+  await expect(page.locator('#project-hub')).toBeVisible();
+  await gotoProjects(page);
+
+  // Snapshot reopen: the real tile button must materialize the saved document
+  // offline and preserve the decoded dimensions/identity exposed by the app.
+  detail = await openProjectDetail(page, project.id);
+  await expect(
+    detail.locator(`[data-project-doc-open="${documentId}"]`),
+  ).toBeEnabled();
+  await detail.locator(`[data-project-doc-open="${documentId}"]`).click();
+  await expect(page.locator('#project-hub')).toBeHidden();
+  await expect
+    .poll(
+      async () =>
+        (await library.listProjects()).find(
+          (candidate) => candidate.id === project.id,
+        )?.documents[0]?.sourceKind,
+    )
+    .toBe('snapshot');
+  expect((await library.getStatus()).document).toMatchObject({
+    name: 'asymmetric-source.png',
+  });
+
+  // Return to the Hub and prove the exact source pixels can still be exported
+  // from the materialized snapshot without a network fetch.
+  await library.runEditorCommand({ id: 'editor.window.project-hub' });
+  await expect(page.locator('#project-hub')).toBeVisible();
+  await gotoProjects(page);
+  detail = await openProjectDetail(page, project.id);
+  await exportDocumentPng(page, detail, documentId, restoredExportPath);
+  await assertDecodedAsymmetricPng(
+    restoredExportPath,
+    'offline snapshot export',
+  );
+
+  // Portable archive import is the same public hidden file input used by the
+  // editor. The imported project must appear offline with its document intact.
+  await page
+    .locator('input[accept*=".gimpshoproj"]')
+    .setInputFiles(archivePath);
+  await expect
+    .poll(
+      async () =>
+        (await library.listProjects()).filter((candidate) =>
+          candidate.name.startsWith('Offline Library Roundtrip'),
+        ).length,
+    )
+    .toBe(2);
+  const imported = (await library.listProjects()).find(
+    (candidate) =>
+      candidate.id !== project.id &&
+      candidate.name.startsWith('Offline Library Roundtrip'),
+  );
+  if (!imported)
+    throw new Error(
+      'The offline archive import did not create a deduped project.',
+    );
+  expect(imported.documents).toHaveLength(1);
+  await gotoProjects(page);
+  const importedDetail = await openProjectDetail(page, imported.id);
+  await expect(importedDetail.locator('[data-project-doc-tile]')).toHaveCount(
+    1,
+  );
+
+  // Save one version through the Pro Project panel, entirely offline. The
+  // active snapshot link is established by the preceding public open gesture.
+  await gotoProjects(page);
+  detail = await openProjectDetail(page, project.id);
+  await detail.locator(`[data-project-doc-open="${documentId}"]`).click();
+  await expect(page.locator('#project-hub')).toBeHidden();
+  await library.runEditorCommand({ id: 'editor.view.use-pro-workspace' });
+  await expect(page.locator('html')).toHaveAttribute('data-experience', 'pro');
+  const expandProject = page.getByRole('button', {
+    name: /Expand Project panel/u,
+  });
+  if (await expandProject.count()) await expandProject.click();
+  const saveVersion = page.locator(
+    `[data-project-save-version="${project.id}"]`,
+  );
+  await expect(saveVersion).toBeVisible();
+  await saveVersion.click();
+  await expect(saveVersion).toBeEnabled();
+
+  await library.runEditorCommand({ id: 'editor.window.project-hub' });
+  await expect(page.locator('#project-hub')).toBeVisible();
+  await gotoProjects(page);
+  detail = await openProjectDetail(page, project.id);
+  const versions = detail.locator(`[data-doc-versions="${documentId}"]`);
+  await expect(versions).toHaveAttribute('aria-label', /\(1\)/u);
+  await versions.click();
+  await expect(page.locator('[data-doc-versions-popover]')).toBeVisible();
+  await page.locator('[data-doc-version-restore]').first().click();
+  const restoreDialog = page.getByRole('alertdialog', {
+    name: 'Restore Version',
+  });
+  await expect(restoreDialog).toBeVisible();
+  await restoreDialog.getByRole('button', { name: 'Restore Version' }).click();
+  await expect(restoreDialog).toBeHidden();
+
+  // Delete is local-only on a standalone build. Confirm by keyboard after the
+  // dialog opens, then assert the durable bridge list has removed only the
+  // original project and left the imported archive available.
+  await detail.locator('[data-project-detail-delete]').click();
+  const deleteDialog = page.getByRole('alertdialog', {
+    name: 'Delete Project',
+  });
+  await expect(deleteDialog).toBeVisible();
+  const deleteButton = deleteDialog.getByRole('button', {
+    name: 'Delete Project',
+  });
+  await deleteButton.focus();
+  await page.keyboard.press('Enter');
+  await expect(deleteDialog).toBeHidden();
+  await expect
+    .poll(async () =>
+      (await library.listProjects()).some(
+        (candidate) => candidate.id === project.id,
+      ),
+    )
+    .toBe(false);
+  await expect
+    .poll(async () =>
+      (await library.listProjects()).some(
+        (candidate) => candidate.id === imported.id,
+      ),
+    )
+    .toBe(true);
+
+  expect(
+    foreignRequests(),
+    'offline standalone Library flow made foreign HTTP requests',
+  ).toEqual([]);
+  browserErrors.assertClean();
+});
