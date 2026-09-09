@@ -342,8 +342,9 @@ Single investigations and repairs that did not belong to a numbered series.
 | [`tsp3-seven-performance-rounds.md`](tsp3-seven-performance-rounds.md) | TSP3 — Seven further measured performance rounds |
 | [`tsp4-minute-scale-test-runtime.md`](tsp4-minute-scale-test-runtime.md) | TSP4 — Minutes off complete verification commands |
 
-## RF — reviewed refactor implementation (1)
+## RF — reviewed refactor implementation (2)
 
 | Spec | Title |
 |---|---|
 | [`rf1-audit-implementation.md`](rf1-audit-implementation.md) | RF1 — Published reviewed-refactor implementation; two qualifications remain |
+| [`rf2-followup-geometry-text-library.md`](rf2-followup-geometry-text-library.md) | RF2 — Whole-document geometry, styled text and custom Library transactions |
