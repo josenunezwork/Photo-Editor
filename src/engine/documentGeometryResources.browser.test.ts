@@ -103,11 +103,11 @@ describe('document geometry resources on real WebGL2', () => {
           if (forceFallback) probe.getExtension = name => name === 'EXT_color_buffer_float' ? null : originalGetExtension(name);
           const renderer = new Compositor(canvas);
           const layer = layers.createRasterLayer({ id: 'd4-source', name: 'D4 source', width: 3, height: 2, hasMask: true });
-          const document = docs.createDocument({ id: 'd4-document', name: 'D4 document', width: 3, height: 2, layers: [layer] });
+          const model = docs.createDocument({ id: 'd4-document', name: 'D4 document', width: 3, height: 2, layers: [layer] });
           const pixels = Uint8Array.from({ length: 3 * 2 * 4 }, (_, index) => index % 4 === 3 ? 255 : (index * 37 + 19) % 251);
           renderer.uploadPixelsToLayer(layer.id, 3, 2, pixels);
           renderer.resources.uploadMaskData(layer.id, 3, 2, Float32Array.from([0.02, 0.31, 0.57, 0.73, 0.91, 0.14]));
-          const planned = geometry.planDocumentGeometry(document, operation);
+          const planned = geometry.planDocumentGeometry(model, operation);
           if (planned.kind !== 'planned') throw new Error('D4 plan was refused: ' + planned.kind);
           const work = resources.planDocumentGeometryResources(planned);
           await renderer.prepareAgentDocumentGeometryResources();
@@ -176,10 +176,10 @@ describe('document geometry resources on real WebGL2', () => {
           if (forceFallback) probe.getExtension = name => name === 'EXT_color_buffer_float' ? null : originalGetExtension(name);
           const renderer = new Compositor(canvas);
           const group = layers.createGroupLayer({ id: 'grid-mask', name: 'Grid mask', width: 3, height: 2, hasMask: true });
-          const document = docs.createDocument({ id: 'grid-document', name: 'Grid document', width: 3, height: 2, layers: [group] });
+          const model = docs.createDocument({ id: 'grid-document', name: 'Grid document', width: 3, height: 2, layers: [group] });
           renderer.resources.createLayerTexture(group.id, 3, 2);
           renderer.resources.uploadMaskData(group.id, 3, 2, Float32Array.from([0.03, 0.22, 0.41, 0.63, 0.82, 0.97]));
-          const planned = geometry.planDocumentGeometry(document, operation);
+          const planned = geometry.planDocumentGeometry(model, operation);
           if (planned.kind !== 'planned') throw new Error('grid plan was refused: ' + planned.kind);
           const work = resources.planDocumentGeometryResources(planned);
           await renderer.prepareAgentDocumentGeometryResources();
@@ -258,7 +258,7 @@ describe('document geometry resources on real WebGL2', () => {
           if (forceFallback) probe.getExtension = name => name === 'EXT_color_buffer_float' ? null : originalGetExtension(name);
           const renderer = new Compositor(canvas);
           const layer = layers.createRasterLayer({ id: 'scale-source-' + sampling, name: 'Scale source', width: 2, height: 2, hasMask: true });
-          const document = docs.createDocument({ id: 'scale-document-' + sampling, name: 'Scale document', width: 2, height: 2, layers: [layer] });
+          const model = docs.createDocument({ id: 'scale-document-' + sampling, name: 'Scale document', width: 2, height: 2, layers: [layer] });
           if (forceFallback) renderer.uploadPixelsToLayer(layer.id, 2, 2, Uint8Array.from([21, 37, 53, 255, 89, 103, 127, 255, 151, 167, 181, 255, 219, 233, 247, 255]));
           else {
             renderer.createLayerTexture(layer);
@@ -268,7 +268,7 @@ describe('document geometry resources on real WebGL2', () => {
           }
           renderer.resources.uploadMaskData(layer.id, 2, 2, Float32Array.from([0.11, 0.37, 0.63, 0.89]));
           const operation: Operation = { kind: 'scale-image', width: 4, height: 4, sampling };
-          const planned = geometry.planDocumentGeometry(document, operation);
+          const planned = geometry.planDocumentGeometry(model, operation);
           if (planned.kind !== 'planned') throw new Error('scale plan was refused: ' + planned.kind);
           const work = resources.planDocumentGeometryResources(planned);
           await renderer.prepareAgentDocumentGeometryResources();
@@ -319,10 +319,10 @@ describe('document geometry resources on real WebGL2', () => {
         if (!gl) throw new Error('WebGL2 unavailable');
         const renderer = new Compositor(canvas);
         const layer = layers.createRasterLayer({ id: 'fault-source', name: 'Fault source', width: 3, height: 2, hasMask: true });
-        const document = docs.createDocument({ id: 'fault-document', name: 'Fault document', width: 3, height: 2, layers: [layer] });
+        const model = docs.createDocument({ id: 'fault-document', name: 'Fault document', width: 3, height: 2, layers: [layer] });
         renderer.uploadPixelsToLayer(layer.id, 3, 2, Uint8Array.from({ length: 24 }, (_, index) => (index * 43 + 7) % 256));
         renderer.resources.uploadMaskData(layer.id, 3, 2, Float32Array.from([0.09, 0.28, 0.47, 0.66, 0.85, 0.13]));
-        const planned = geometry.planDocumentGeometry(document, { kind: 'rotate-90-cw' });
+        const planned = geometry.planDocumentGeometry(model, { kind: 'rotate-90-cw' });
         if (planned.kind !== 'planned') throw new Error('fault plan was refused');
         const work = resources.planDocumentGeometryResources(planned);
         await renderer.prepareAgentDocumentGeometryResources();
@@ -370,10 +370,10 @@ describe('document geometry resources on real WebGL2', () => {
         if (!loss) { canvas.remove(); return { supported: false }; }
         const renderer = new Compositor(canvas);
         const layer = layers.createRasterLayer({ id: 'checkpoint-source', name: 'Checkpoint source', width: 3, height: 2, hasMask: true });
-        const document = docs.createDocument({ id: 'checkpoint-document', name: 'Checkpoint document', width: 3, height: 2, layers: [layer] });
+        const model = docs.createDocument({ id: 'checkpoint-document', name: 'Checkpoint document', width: 3, height: 2, layers: [layer] });
         renderer.uploadPixelsToLayer(layer.id, 3, 2, Uint8Array.from({ length: 24 }, (_, index) => (index * 29 + 11) % 256));
         renderer.resources.uploadMaskData(layer.id, 3, 2, Float32Array.from([0.07, 0.24, 0.42, 0.61, 0.79, 0.96]));
-        const planned = geometry.planDocumentGeometry(document, { kind: 'flip-horizontal' });
+        const planned = geometry.planDocumentGeometry(model, { kind: 'flip-horizontal' });
         if (planned.kind !== 'planned') throw new Error('checkpoint plan was refused');
         const work = resources.planDocumentGeometryResources(planned);
         await renderer.prepareAgentDocumentGeometryResources();
