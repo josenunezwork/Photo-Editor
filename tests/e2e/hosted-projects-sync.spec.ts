@@ -170,6 +170,8 @@ interface SyncMocks {
   readonly mutationEvents: string[];
   /** Captured Storage uploads (path + byte length). */
   readonly storageUploads: { path: string; bytes: number }[];
+  /** Server-admitted immutable uploads returned by begin. */
+  readonly preparedUploads: Record<string, unknown>[];
   /** Captured Storage cleanup removals. */
   readonly storageRemovals: string[];
   /** Replaces the scripted GET list rows. */
@@ -194,6 +196,7 @@ async function installSyncMocks(page: Page): Promise<SyncMocks> {
   const cleanupCompletions: string[] = [];
   const mutationEvents: string[] = [];
   const storageUploads: { path: string; bytes: number }[] = [];
+  const preparedUploads: Record<string, unknown>[] = [];
   const storageRemovals: string[] = [];
   let listRows: RemoteProjectColumns[] = [];
   let loseCommitResponse = false;
@@ -202,6 +205,7 @@ async function installSyncMocks(page: Page): Promise<SyncMocks> {
   const beginByOperation = new Map<string, Record<string, unknown>>();
   const serverFences = new Map<string, ProjectFence>();
   const pendingCleanup = new Map<string, readonly string[]>();
+  const preparedByOperation = new Map<string, readonly Record<string, unknown>[]>();
 
   await page.route(`${SUPABASE_ORIGIN}/rest/v1/rpc/**`, async (route) => {
     const request = route.request();
@@ -264,17 +268,20 @@ async function installSyncMocks(page: Page): Promise<SyncMocks> {
       const manifest = Array.isArray(begin.manifest)
         ? begin.manifest as Record<string, unknown>[]
         : [];
+      const uploads = manifest.map((item) => ({
+        documentId: item.documentId,
+        path: `${USER_ID}/v2/${projectId}/${target.generation}/${operationId}/${String(item.documentId)}/${String(item.sha256)}.gimpshop`,
+        sha256: item.sha256,
+        byteLength: item.byteLength,
+      }));
+      preparedByOperation.set(operationId, uploads);
+      preparedUploads.push(...uploads);
       await fulfillJson(route, {
         outcome: 'ready',
         operationId,
         target,
         expiresAt: new Date(Date.now() + 300_000).toISOString(),
-        uploads: manifest.map((item) => ({
-          documentId: item.documentId,
-          path: `${USER_ID}/v2/${projectId}/${target.generation}/${operationId}/${String(item.documentId)}/${String(item.sha256)}.gimpshop`,
-          sha256: item.sha256,
-          byteLength: item.byteLength,
-        })),
+        uploads,
       });
       return;
     }
@@ -292,6 +299,22 @@ async function installSyncMocks(page: Page): Promise<SyncMocks> {
         'colorTag', 'createdAtMs', 'documents', 'id', 'name', 'notes', 'updatedAtMs',
       ])) {
         await fulfillJson(route, { message: 'unknown prepared write' }, 409);
+        return;
+      }
+      const documents = Array.isArray(metadata.documents)
+        ? metadata.documents as Record<string, unknown>[]
+        : [];
+      const admitted = preparedByOperation.get(operationId) ?? [];
+      const everyPreparedUploadIsReferenced = admitted.every((item) => documents.some((document) => {
+        const archive = typeof document.archive === 'object' && document.archive !== null
+          ? document.archive as Record<string, unknown>
+          : null;
+        return document.id === item.documentId && archive?.version === 'v2'
+          && archive.path === item.path && archive.sha256 === item.sha256
+          && archive.byteLength === item.byteLength;
+      }));
+      if (!everyPreparedUploadIsReferenced) {
+        await fulfillJson(route, { message: 'manifest reference mismatch' }, 422);
         return;
       }
       const row: RemoteProjectColumns = {
@@ -447,6 +470,7 @@ async function installSyncMocks(page: Page): Promise<SyncMocks> {
     deleteRequests,
     directProjectMutations,
     mutationEvents,
+    preparedUploads,
     setListRows: (rows) => {
       listRows = rows;
       for (const row of rows) {
@@ -590,6 +614,7 @@ test('enabling Cloud backup uses the v2 begin/commit wire without pixels, handle
   expect(body).toHaveProperty('updatedAtMs');
   expect(typeof body.updatedAtMs).toBe('number');
   expect(Array.isArray(body.documents)).toBe(true);
+  expect(body.documents).toHaveLength(1);
 
   // Absent: device-local bookkeeping never leaves the machine (the privacy
   // contract from the brief, asserted key-by-key rather than by inspection).
@@ -617,11 +642,16 @@ test('enabling Cloud backup uses the v2 begin/commit wire without pixels, handle
       byteLength: manifest[0].byteLength,
       sha256: manifest[0].sha256,
     });
+    expect(doc.id).toBe(manifest[0].documentId);
+    expect(archive.path).toBe(mocks.preparedUploads[0].path);
   }
 
+  expect(mocks.preparedUploads).toHaveLength(1);
   expect(mocks.storageUploads).toHaveLength(1);
   expect(mocks.storageUploads[0].bytes).toBe(manifest[0].byteLength);
-  expect(mocks.storageUploads[0].path).toContain(String(manifest[0].sha256));
+  expect(mocks.storageUploads[0].path).toBe(
+    `/storage/v1/object/project-files/${String(mocks.preparedUploads[0].path)}`,
+  );
 });
 
 test('an ambiguous commit surfaces Retry and replays the same durable v2 operation', async ({ page }) => {

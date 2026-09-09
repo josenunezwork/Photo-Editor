@@ -114,8 +114,8 @@ interface OfflineSyncBoundary {
 
 /**
  * Keeps the hosted sync controller on a fully intercepted read-only boundary.
- * This erase case has no Cloud-backup opt-in, so the capability deliberately
- * withholds mutations and any write or Storage request is a test failure.
+ * This erase case has no Cloud-backup opt-in. The production v2 capability is
+ * available, and any write or Storage request is therefore a test failure.
  */
 async function installOfflineSyncBoundary(page: Page): Promise<OfflineSyncBoundary> {
   const boundary: OfflineSyncBoundary = {
