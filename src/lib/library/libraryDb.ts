@@ -421,6 +421,32 @@ function requireIdb(operation: string): void {
   if (!idbAvailable()) throw new Error(`IndexedDB is unavailable; cannot ${operation}.`);
 }
 
+function collectProjectCompanionKeys(
+  store: IDBObjectStore,
+  projectId: string,
+  projectIdFromKey: (key: IDBValidKey) => string | null,
+  failureMessage: string,
+): Promise<IDBValidKey[]> {
+  return new Promise((resolve, reject) => {
+    const keys: IDBValidKey[] = [];
+    const request = store.openKeyCursor();
+    request.onsuccess = () => {
+      try {
+        const cursor = request.result;
+        if (!cursor) {
+          resolve(keys);
+          return;
+        }
+        if (projectIdFromKey(cursor.primaryKey) === projectId) keys.push(cursor.primaryKey);
+        cursor.continue();
+      } catch (error) {
+        reject(error);
+      }
+    };
+    request.onerror = () => reject(request.error ?? new Error(failureMessage));
+  });
+}
+
 /** Runs one authoritative read-all/write transaction against the v2 projects store. */
 async function transactProjectRows<T>(
   work: (rows: ProjectRows, store: IDBObjectStore) => T,
@@ -428,78 +454,61 @@ async function transactProjectRows<T>(
   readContext = false,
 ): Promise<T> {
   requireIdb('maintain Library projects');
-  const db = await openDb();
-  return new Promise<T>((resolve, reject) => {
-    const tx = db.transaction(deleteCreativeProjectId === undefined && !readContext
-      ? PROJECTS_STORE : [PROJECTS_STORE, CREATIVE_EXAMPLES_STORE, CREATIVE_CONTINUITY_STORE], 'readwrite');
+  const stores = deleteCreativeProjectId === undefined && !readContext
+    ? PROJECTS_STORE : [PROJECTS_STORE, CREATIVE_EXAMPLES_STORE, CREATIVE_CONTINUITY_STORE];
+  return libraryDb.transact(stores, 'readwrite', async (tx) => {
     const store = tx.objectStore(PROJECTS_STORE);
-    const request = store.getAll();
-    let result: T | undefined;
-    let hasResult = false;
-    let operationError: unknown;
-    const contextReads = readContext ? [tx.objectStore(CREATIVE_EXAMPLES_STORE).getAll(), tx.objectStore(CREATIVE_CONTINUITY_STORE).getAll()] : [];
-    let reads = 0;
-    const ready = () => {
-      reads += 1;
-      if (reads !== 1 + contextReads.length) return;
-      try {
-        const rows = classifyProjectRows(request.result as unknown[]);
-        if (readContext) { rows.creativeExamples = contextReads[0].result as unknown[]; rows.creativeContinuity = contextReads[1].result as unknown[]; }
-        result = work(rows, store);
-        if (deleteCreativeProjectId !== undefined) {
-          const companions = tx.objectStore(CREATIVE_EXAMPLES_STORE);
-          const lifecycle = companions.get('lifecycle');
-          lifecycle.onsuccess = () => {
-            try {
-              const prior: unknown = lifecycle.result;
-              companions.put({ id: 'lifecycle', kind: 'lifecycle', epoch: crypto.randomUUID(),
-                ...(isRecord(prior) && prior.memoryClosed === true ? { memoryClosed: true } : {}) });
-            } catch (error) { operationError = error; tx.abort(); }
-          };
-          const continuity = tx.objectStore(CREATIVE_CONTINUITY_STORE);
-          const contextCursor = continuity.openKeyCursor();
-          contextCursor.onsuccess = () => {
-            const entry = contextCursor.result;
-            if (!entry) return;
-            if (creativeContinuityProjectIdV1(entry.primaryKey) === deleteCreativeProjectId) continuity.delete(entry.primaryKey);
-            entry.continue();
-          };
-          const cursor = tx.objectStore(CREATIVE_EXAMPLES_STORE).openKeyCursor();
-          cursor.onsuccess = () => {
-            const entry = cursor.result;
-            if (!entry) return;
-            if (creativeCompanionProjectIdV1(entry.primaryKey) === deleteCreativeProjectId) {
-              tx.objectStore(CREATIVE_EXAMPLES_STORE).delete(entry.primaryKey);
-            }
-            entry.continue();
-          };
-        }
-        hasResult = true;
-      } catch (error) {
-        operationError = error;
-        tx.abort();
-      }
-    };
-    request.onsuccess = ready;
-    for (const contextRead of contextReads) contextRead.onsuccess = ready;
-    request.onerror = () => {
-      operationError = request.error ?? new Error('Failed to scan Library project rows.');
-    };
-    tx.oncomplete = () => {
-      db.close();
-      if (!hasResult) {
-        reject(operationError instanceof Error ? operationError : new Error('Library project transaction produced no result.'));
-      } else {
-        resolve(result as T);
-      }
-    };
-    tx.onabort = () => {
-      db.close();
-      reject(operationError instanceof Error ? operationError : (tx.error ?? new Error('Library project transaction aborted.')));
-    };
-    tx.onerror = () => {
-      operationError ??= tx.error ?? new Error('Library project transaction failed.');
-    };
+    const projectRows = idbRequestResult(store.getAll(), 'Failed to scan Library project rows.');
+    const companions = readContext || deleteCreativeProjectId !== undefined
+      ? tx.objectStore(CREATIVE_EXAMPLES_STORE) : undefined;
+    const continuity = readContext || deleteCreativeProjectId !== undefined
+      ? tx.objectStore(CREATIVE_CONTINUITY_STORE) : undefined;
+    const creativeRows = readContext && companions
+      ? idbRequestResult(companions.getAll(), 'Failed to scan creative example rows.')
+      : Promise.resolve<unknown[] | undefined>(undefined);
+    const continuityRows = readContext && continuity
+      ? idbRequestResult(continuity.getAll(), 'Failed to scan creative continuity rows.')
+      : Promise.resolve<unknown[] | undefined>(undefined);
+    const lifecycleRow = deleteCreativeProjectId !== undefined && companions
+      ? idbRequestResult(companions.get('lifecycle'), 'Failed to read the creative example lifecycle.')
+      : Promise.resolve<unknown>(undefined);
+    const creativeKeys = deleteCreativeProjectId !== undefined && companions
+      ? collectProjectCompanionKeys(
+        companions,
+        deleteCreativeProjectId,
+        creativeCompanionProjectIdV1,
+        'Failed to scan creative example keys for project deletion.',
+      )
+      : Promise.resolve<readonly IDBValidKey[]>([]);
+    const continuityKeys = deleteCreativeProjectId !== undefined && continuity
+      ? collectProjectCompanionKeys(
+        continuity,
+        deleteCreativeProjectId,
+        creativeContinuityProjectIdV1,
+        'Failed to scan creative continuity keys for project deletion.',
+      )
+      : Promise.resolve<readonly IDBValidKey[]>([]);
+    const [values, creativeValues, continuityValues, priorLifecycle, ownedCreativeKeys, ownedContinuityKeys] = await Promise.all([
+      projectRows,
+      creativeRows,
+      continuityRows,
+      lifecycleRow,
+      creativeKeys,
+      continuityKeys,
+    ]);
+    const rows = classifyProjectRows(values as unknown[]);
+    if (readContext) {
+      rows.creativeExamples = creativeValues;
+      rows.creativeContinuity = continuityValues;
+    }
+    const result = work(rows, store);
+    if (deleteCreativeProjectId !== undefined && companions && continuity) {
+      companions.put({ id: 'lifecycle', kind: 'lifecycle', epoch: crypto.randomUUID(),
+        ...(isRecord(priorLifecycle) && priorLifecycle.memoryClosed === true ? { memoryClosed: true } : {}) });
+      for (const key of ownedCreativeKeys) companions.delete(key);
+      for (const key of ownedContinuityKeys) continuity.delete(key);
+    }
+    return result;
   });
 }
 
@@ -514,38 +523,32 @@ export async function runCreativeExampleTransactionV1<T>(
     continuityRecords: readonly unknown[], continuityStore: IDBObjectStore) => T,
 ): Promise<T> {
   if (typeof indexedDB === 'undefined') throw new Error('IndexedDB is unavailable; cannot access creative examples.');
-  const db = await openDb();
-  return new Promise<T>((resolve, reject) => {
-    let tx: IDBTransaction;
-    try { tx = db.transaction([PROJECTS_STORE, CREATIVE_EXAMPLES_STORE, CREATIVE_CONTINUITY_STORE], mode); }
-    catch (error) { db.close(); reject(error); return; }
-    const store = tx.objectStore('creativeExamples');
-    const projects = tx.objectStore('projects').getAll();
-    const examples = store.getAll();
-    const continuityStore = tx.objectStore(CREATIVE_CONTINUITY_STORE);
-    const continuity = continuityStore.getAll();
-    let completedReads = 0;
-    let result: T;
-    let operationError: unknown;
-    const ready = () => {
-      completedReads += 1;
-      if (completedReads !== 3) return;
-      try {
-        result = work((projects.result as unknown[]).filter(isLibraryProject), examples.result as unknown[], store, continuity.result as unknown[], continuityStore);
-      } catch (error) {
-        operationError = error;
-        tx.abort();
-      }
-    };
-    projects.onsuccess = ready;
-    examples.onsuccess = ready;
-    continuity.onsuccess = ready;
-    tx.oncomplete = () => { db.close(); resolve(result); };
-    tx.onabort = () => {
-      db.close();
-      reject(operationError instanceof Error ? operationError : tx.error ?? new Error('Creative example transaction aborted.'));
-    };
-  });
+  return libraryDb.transact(
+    [PROJECTS_STORE, CREATIVE_EXAMPLES_STORE, CREATIVE_CONTINUITY_STORE],
+    mode,
+    async (tx) => {
+      const store = tx.objectStore(CREATIVE_EXAMPLES_STORE);
+      const projects = idbRequestResult(
+        tx.objectStore(PROJECTS_STORE).getAll(),
+        'Failed to scan Library projects for creative examples.',
+      );
+      const examples = idbRequestResult(store.getAll(), 'Failed to scan creative example rows.');
+      const continuityStore = tx.objectStore(CREATIVE_CONTINUITY_STORE);
+      const continuity = idbRequestResult(continuityStore.getAll(), 'Failed to scan creative continuity rows.');
+      const [projectValues, exampleValues, continuityValues] = await Promise.all([
+        projects,
+        examples,
+        continuity,
+      ]);
+      return work(
+        (projectValues as unknown[]).filter(isLibraryProject),
+        exampleValues as unknown[],
+        store,
+        continuityValues as unknown[],
+        continuityStore,
+      );
+    },
+  );
 }
 
 /** Primary keys remain the ownership authority even if a secondary index is corrupt. */
@@ -749,80 +752,33 @@ export async function mutateProject(
     throw new Error('IndexedDB is unavailable; cannot mutate library project.');
   }
 
-  const db = await openDb();
-  return new Promise<ProjectMutationResult>((resolve, reject) => {
-    const tx = db.transaction(PROJECTS_STORE, 'readwrite');
+  return libraryDb.transact(PROJECTS_STORE, 'readwrite', async (tx) => {
     const store = tx.objectStore(PROJECTS_STORE);
-    const readRequest = store.get(id);
-    let result: ProjectMutationResult | undefined;
-    let operationError: unknown;
-    let settled = false;
+    const value: unknown = await idbRequestResult(
+      store.get(id),
+      'Failed to read library project for mutation.',
+    );
+    if (value === undefined) return { status: 'missing' };
+    if (!isLibraryProject(value)) {
+      throw new Error(`Cannot mutate malformed library project "${id}".`);
+    }
 
-    const fail = (error: unknown): void => {
-      if (settled) {
-        return;
-      }
-      settled = true;
-      db.close();
-      reject(error instanceof Error ? error : new Error('Library project mutation failed.'));
-    };
+    // Validate the durable preimage before handing it to user code. This
+    // keeps a corrupt/over-budget row from being normalized accidentally by
+    // a partial transform and makes the transform's input contract honest.
+    assertProjectStorable(value);
+    const next = transform(value);
+    if (next === null || next === value) return { status: 'no-op', project: value };
+    if (next.id !== id) {
+      throw new Error('A library project mutation cannot change the project id.');
+    }
 
-    readRequest.onsuccess = () => {
-      try {
-        const value: unknown = readRequest.result;
-        if (value === undefined) {
-          result = { status: 'missing' };
-          return;
-        }
-        if (!isLibraryProject(value)) {
-          throw new Error(`Cannot mutate malformed library project "${id}".`);
-        }
-
-        // Validate the durable preimage before handing it to user code. This
-        // keeps a corrupt/over-budget row from being normalized accidentally by
-        // a partial transform and makes the transform's input contract honest.
-        assertProjectStorable(value);
-        const next = transform(value);
-        if (next === null || next === value) {
-          result = { status: 'no-op', project: value };
-          return;
-        }
-        if (next.id !== id) {
-          throw new Error('A library project mutation cannot change the project id.');
-        }
-
-        assertProjectStorable(next);
-        if (!sameTileIdSet(collectProjectTileIds(value), collectProjectTileIds(next))) {
-          throw new Error('Generic project mutation cannot change tile references; use an integrity-aware operation.');
-        }
-        result = { status: 'changed', project: next };
-        store.put(next);
-      } catch (error) {
-        operationError = error;
-        tx.abort();
-      }
-    };
-    readRequest.onerror = () => {
-      operationError = readRequest.error ?? new Error('Failed to read library project for mutation.');
-    };
-    tx.oncomplete = () => {
-      if (settled) {
-        return;
-      }
-      if (!result) {
-        fail(operationError ?? new Error('Library project mutation completed without a result.'));
-        return;
-      }
-      settled = true;
-      db.close();
-      resolve(result);
-    };
-    tx.onabort = () => {
-      fail(operationError ?? tx.error ?? new Error('Library project mutation aborted.'));
-    };
-    tx.onerror = () => {
-      operationError ??= tx.error ?? new Error('Library project mutation failed.');
-    };
+    assertProjectStorable(next);
+    if (!sameTileIdSet(collectProjectTileIds(value), collectProjectTileIds(next))) {
+      throw new Error('Generic project mutation cannot change tile references; use an integrity-aware operation.');
+    }
+    store.put(next);
+    return { status: 'changed', project: next };
   });
 }
 

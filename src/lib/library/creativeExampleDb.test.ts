@@ -263,6 +263,47 @@ describe('creative example deletion and migration', () => {
     expect(await saveCreativeExampleV1(example(), preview)).toEqual({ code: 'refused', reason: 'project-missing' });
   });
 
+  it('streams project-owned cleanup while preserving a large unrelated key set and the global close flag', async () => {
+    await saveCreativeExampleV1(example(), preview, event());
+    await runCreativeExampleTransactionV1('readwrite', (_projects, _examples, store, _continuity, continuityStore) => {
+      store.put({ id: 'lifecycle', kind: 'lifecycle', epoch: crypto.randomUUID(), memoryClosed: true });
+      continuityStore.put({
+        id: JSON.stringify(['context', 'project', 'owned']),
+        projectId: 'project',
+      });
+      for (let index = 0; index < 512; index += 1) {
+        store.put({
+          id: JSON.stringify(['example', 'other', `foreign-${index}`]),
+          projectId: 'other',
+        });
+        continuityStore.put({
+          id: JSON.stringify(['context', 'other', `foreign-${index}`]),
+          projectId: 'other',
+        });
+      }
+    });
+    const getAllKeys = vi.spyOn(IDBObjectStore.prototype, 'getAllKeys').mockImplementation(() => {
+      throw new Error('Project cleanup must not materialize every Library key.');
+    });
+
+    try {
+      await deleteProjectWithTileIntegrity('project');
+      expect(getAllKeys).not.toHaveBeenCalled();
+    } finally {
+      getAllKeys.mockRestore();
+    }
+
+    const remaining = await runCreativeExampleTransactionV1(
+      'readonly',
+      (_projects, examples, _store, continuity) => ({ examples, continuity }),
+    );
+    expect(remaining.examples.filter((row) => (row as { projectId?: unknown }).projectId === 'other')).toHaveLength(512);
+    expect(remaining.continuity.filter((row) => (row as { projectId?: unknown }).projectId === 'other')).toHaveLength(512);
+    expect(remaining.examples.some((row) => (row as { projectId?: unknown }).projectId === 'project')).toBe(false);
+    expect(remaining.continuity.some((row) => (row as { projectId?: unknown }).projectId === 'project')).toBe(false);
+    expect(remaining.examples).toContainEqual(expect.objectContaining({ id: 'lifecycle', memoryClosed: true }));
+  });
+
   it('Assignment deletion detaches explicitly saved project examples, deletes events and blocks late reuse', async () => {
     await saveCreativeExampleV1(example(), preview, event());
     await deleteCreativeAssignmentDataV1('assignment');
