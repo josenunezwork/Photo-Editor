@@ -4502,15 +4502,18 @@ export function CanvasView() {
       const current = inlineTextEditRef.current;
       const session = inlineTextDraftSessionRef.current;
       const liveDocument = useEditorStore.getState().document;
-      if (!current || !session || liveDocument !== current.expectedDocument) {
+      if (!current || !session) {
         inlineTextCommitQueuedRef.current = false;
-        showToast(textCommitRefusalMessage('document-stale'), 'error');
-        setInlineTextEdit(null);
         return;
       }
       const finished = finishTextDraftComposition(setTextDraftSelection(session, change.selection));
       inlineTextDraftSessionRef.current = finished;
       setInlineTextEdit({ ...current, currentText: finished.current.currentText, draft: finished.current.currentText.content, splices: finished.splices.slice(0, finished.current.spliceCount) });
+      if (liveDocument !== current.expectedDocument) {
+        inlineTextCommitQueuedRef.current = false;
+        showToast(textCommitRefusalMessage('document-stale'), 'error');
+        return;
+      }
     }
     if (change.phase === 'end' && inlineTextCommitQueuedRef.current) {
       inlineTextCommitQueuedRef.current = false;

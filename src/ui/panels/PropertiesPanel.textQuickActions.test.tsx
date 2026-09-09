@@ -220,6 +220,24 @@ describe('Inspector text quick actions', () => {
     expect(input.value).toBe('Headline!');
   });
 
+  it('retains a refused stale draft when the Inspector is refocused', async () => {
+    renderInspectorWithTextLayer();
+    const input = screen.getByRole('textbox', { name: 'Text layer content' }) as HTMLTextAreaElement;
+    const layerId = useEditorStore.getState().activeLayerId!;
+    fireEvent.focus(input);
+    input.setSelectionRange(input.value.length, input.value.length);
+    fireEvent(input, new InputEvent('beforeinput', { bubbles: true, cancelable: true, data: '!', inputType: 'insertText' }));
+    input.value = 'Headline!';
+    fireEvent.input(input, { bubbles: true, inputType: 'insertText' });
+    useEditorStore.getState().setTextContent(layerId, { bold: true });
+    await Promise.resolve();
+    fireEvent.blur(input);
+    await Promise.resolve();
+    fireEvent.focus(input);
+    expect(input.value).toBe('Headline!');
+    expect(useEditorStore.getState().document?.layers.find((layer) => layer.id === layerId)?.text?.content).toBe('Headline');
+  });
+
   it('commits a native input delta through one styled-text history command on blur', () => {
     renderInspectorWithTextLayer();
     const input = screen.getByRole('textbox', { name: 'Text layer content' }) as HTMLTextAreaElement;

@@ -16,7 +16,7 @@ describe('InlineTextEditor bundle boundary', () => {
   it('loads the React editing surface only when a text edit begins', () => {
     expect(CANVAS_VIEW).not.toContain("import { InlineTextEditor } from './overlay/InlineTextEditor';");
     expect(CANVAS_VIEW).toContain("lazy(() => import('./overlay/InlineTextEditor')");
-    expect(CANVAS_VIEW).toContain('<Suspense fallback={null}>\n            <InlineTextEditorLazy');
+    expect(CANVAS_VIEW).toMatch(/<Suspense fallback=\{null\}>\s*<InlineTextEditorLazy/);
   });
 
   it('does not classify the offline-capable text editor as on-demand', () => {
@@ -58,7 +58,7 @@ describe('InlineTextEditor bundle boundary', () => {
     expect(invalidation).toContain('inlineTextVisibilityTargetRef.current?.documentId !== document?.id');
     expect(invalidation).toContain('setInlineTextEdit(null);');
     expect(begin).toContain('inlineTextVisibilityTargetRef.current = {');
-    expect(begin).toContain('documentId: currentDocument.id');
+    expect(begin).toContain('documentId: editDocument.id');
     expect(begin).toContain('dirtyRef.current = true;');
     expect(cancel).toContain('setInlineTextEdit(null);');
     expect(commit).toContain('setInlineTextEdit(null);');

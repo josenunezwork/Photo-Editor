@@ -2108,6 +2108,7 @@ function TextEditorSection({
     baseRevision: number;
     document: Document;
     layerId: string;
+    retainAfterRefusal: boolean;
     session: TextDraftSession;
   } | null>(null);
   const contentCancelledRef = useRef(false);
@@ -2131,10 +2132,24 @@ function TextEditorSection({
   // Drop any pending content draft when its layer or document changes so a new
   // selection never inherits the previous session's unflushed textarea edit.
   useEffect(() => {
-    setContentDraft(null);
-    contentDraftRef.current = null;
+    const draft = contentDraftRef.current;
+    if (
+      draft
+      && draft.layerId === layer.id
+      && draft.document !== currentDocument
+      && draft.session.current.spliceCount > 0
+    ) {
+      const retained = { ...draft, retainAfterRefusal: true };
+      contentDraftRef.current = retained;
+      setContentDraft(retained);
+      return;
+    }
+    if (!draft?.retainAfterRefusal) {
+      setContentDraft(null);
+      contentDraftRef.current = null;
+    }
     contentCancelledRef.current = false;
-  }, [currentDocument?.id, layer.id]);
+  }, [currentDocument, layer.id]);
   useEffect(() => { contentDraftRef.current = contentDraft; }, [contentDraft]);
   const text = layer.text;
 
@@ -2162,7 +2177,12 @@ function TextEditorSection({
       contentDraftRef.current = null;
       setContentDraft(null);
     }
-    else actions?.showToast(textCommitRefusalMessage(status), 'error');
+    else {
+      const retained = { ...draft, retainAfterRefusal: true };
+      contentDraftRef.current = retained;
+      setContentDraft(retained);
+      actions?.showToast(textCommitRefusalMessage(status), 'error');
+    }
   };
   const inputSplices = useTextInputSplices({
     onCompositionChange: (change: TextInputCompositionChange) => {
@@ -2299,10 +2319,10 @@ function TextEditorSection({
         onFocus={(event) => {
           if (!currentDocument || !text || layer.locked) return;
           const retained = contentDraftRef.current;
-          if (retained && retained.document === currentDocument && retained.layerId === layer.id) return;
+          if (retained && retained.layerId === layer.id && (retained.document === currentDocument || retained.retainAfterRefusal)) return;
           const node = event.currentTarget;
           const selection = { direction: node.selectionDirection ?? 'none', end: node.selectionEnd ?? 0, start: node.selectionStart ?? 0 } as const;
-          const next = { baseContent: text.content, baseRevision: currentDocument.revision, document: currentDocument, layerId: layer.id, session: createTextDraftSession(text, selection) };
+          const next = { baseContent: text.content, baseRevision: currentDocument.revision, document: currentDocument, layerId: layer.id, retainAfterRefusal: false, session: createTextDraftSession(text, selection) };
           contentDraftRef.current = next;
           setContentDraft(next);
         }}
