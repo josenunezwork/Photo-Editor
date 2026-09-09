@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -54,6 +54,8 @@ describe('Agent Replay colocation canary driver', () => {
     const { resolveAgentColocationOutput } = await import('./agent-colocation-output.mjs');
     const root = resolve(repositoryRoot);
     expect(resolveAgentColocationOutput(root, undefined)).toBe(join(root, '.tmp', 'agent-colocation-dist'));
+    expect(() => resolveAgentColocationOutput(root, '.tmp')).toThrow();
+    expect(resolveAgentColocationOutput(root, '.tmp/fresh-dist')).toBe(join(root, '.tmp', 'fresh-dist'));
     for (const requested of ['.', 'src', '..']) {
       expect(() => resolveAgentColocationOutput(root, requested)).toThrow();
     }
@@ -94,6 +96,19 @@ describe('Agent Replay colocation canary driver', () => {
       }
     } finally {
       rmSync(externalParent, { force: true, recursive: true });
+    }
+  });
+
+  it('rejects a redirected .tmp subtree for both default and explicit output', async () => {
+    const { resolveAgentColocationOutput } = await import('./agent-colocation-output.mjs');
+    const temporaryRoot = mkdtempSync(join(tmpdir(), 'agent-colocation-repo-'));
+    try {
+      mkdirSync(join(temporaryRoot, 'src'));
+      symlinkSync('src', join(temporaryRoot, '.tmp'), 'dir');
+      expect(() => resolveAgentColocationOutput(temporaryRoot, undefined)).toThrow(/non-symlink/u);
+      expect(() => resolveAgentColocationOutput(temporaryRoot, '.tmp')).toThrow(/non-symlink/u);
+    } finally {
+      rmSync(temporaryRoot, { force: true, recursive: true });
     }
   });
 

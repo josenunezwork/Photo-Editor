@@ -31,18 +31,19 @@ export function resolveAgentColocationOutput(repositoryRoot, requested) {
     : resolve(canonicalRoot, requestedPath);
   const lexicalInRepository = isWithin(candidate, canonicalRoot);
   const canonicalCandidate = canonicalizePath(candidate);
-  const tmpRoot = canonicalizePath(join(canonicalRoot, '.tmp'));
+  const physicalTmpRoot = join(canonicalRoot, '.tmp');
+  const tmpRoot = canonicalizePath(physicalTmpRoot);
 
-  if (lexicalInRepository && !isWithin(tmpRoot, canonicalRoot)) {
-    throw new Error(`Agent colocation output requires an in-repository ${join(canonicalRoot, '.tmp')} subtree.`);
+  if (tmpRoot !== physicalTmpRoot || !isWithin(tmpRoot, canonicalRoot)) {
+    throw new Error(`Agent colocation output requires an in-repository, non-symlink ${physicalTmpRoot} subtree.`);
   }
   if (lexicalInRepository && !isWithin(canonicalCandidate, canonicalRoot)) {
     throw new Error('Agent colocation output cannot escape the repository through a symlink.');
   }
 
   if (isWithin(canonicalCandidate, canonicalRoot)) {
-    if (!isWithin(canonicalCandidate, tmpRoot)) {
-      throw new Error(`Agent colocation output must be inside ${tmpRoot}.`);
+    if (!isWithin(canonicalCandidate, tmpRoot) || canonicalCandidate === tmpRoot) {
+      throw new Error(`Agent colocation output must be a child of ${tmpRoot}.`);
     }
     return canonicalCandidate;
   }
