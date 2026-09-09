@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 const CANVAS_VIEW = readFileSync(fileURLToPath(new URL('../CanvasView.tsx', import.meta.url)), 'utf8');
+const INLINE_TEXT_PLANE = readFileSync(fileURLToPath(new URL('./InlineTextEditorPlane.tsx', import.meta.url)), 'utf8');
 
 function sourceRegion(start: string, end: string): string {
   const startIndex = CANVAS_VIEW.indexOf(start);
@@ -15,8 +16,17 @@ function sourceRegion(start: string, end: string): string {
 describe('InlineTextEditor bundle boundary', () => {
   it('loads the React editing surface only when a text edit begins', () => {
     expect(CANVAS_VIEW).not.toContain("import { InlineTextEditor } from './overlay/InlineTextEditor';");
-    expect(CANVAS_VIEW).toContain("lazy(() => import('./overlay/InlineTextEditor')");
-    expect(CANVAS_VIEW).toMatch(/<Suspense fallback=\{null\}>\s*<InlineTextEditorLazy/);
+    expect(CANVAS_VIEW).not.toContain('@/lib/text/textGeometry');
+    expect(CANVAS_VIEW).toContain("lazy(() => import('./overlay/InlineTextEditorPlane')");
+    expect(CANVAS_VIEW).toMatch(/<Suspense fallback=\{null\}>\s*<InlineTextEditorPlaneLazy/);
+    expect(INLINE_TEXT_PLANE).toContain("import { InlineTextEditor } from './InlineTextEditor';");
+    expect(INLINE_TEXT_PLANE).toContain('@/lib/text/textGeometry');
+    expect(INLINE_TEXT_PLANE).toContain('textSourceViewportProjection(layer, viewport)');
+    expect(INLINE_TEXT_PLANE).toContain('tryTextViewportToSourcePoint(layer, viewport');
+    // Browser/E2E selectors identify the stable CanvasView shell, while the
+    // imported plane may suspend during its first offline use.
+    expect(CANVAS_VIEW).toContain('data-inline-text-editor="true"');
+    expect(INLINE_TEXT_PLANE).not.toContain('data-inline-text-editor="true"');
   });
 
   it('does not classify the offline-capable text editor as on-demand', () => {

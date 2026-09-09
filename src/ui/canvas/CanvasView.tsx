@@ -21,7 +21,6 @@ import type { AgentDocumentGeometryV1 } from '@/lib/automation/agent/recipe/agen
 import { addLayer, getLayerAndDescendantIds, replaceLayers, type Document as EditorDocument } from '@/model/Document';
 import { activeLayerOf, createId, createRasterLayer, findLayerById, layerSourceSize, type Layer } from '@/model/Layer';
 import { applyTextDraftMutation, beginTextDraftComposition, createTextDraftSession, finishTextDraftComposition, redoTextDraft, setTextDraftSelection, undoTextDraft, type TextDraftSession } from '@/lib/text/textDraft';
-import { textSourceViewportProjection, tryTextViewportToSourcePoint } from '@/lib/text/textGeometry';
 import type { TextInputCompositionChange, TextInputRejected } from '@/ui/hooks/useTextInputSplices';
 import type { TextInputMutation } from '@/lib/text/textInputSplice';
 import { textCommitRefusalMessage, textEditUpdatedMessage, textInputRefusalMessage } from './textEditCopy';
@@ -525,10 +524,10 @@ type PixelProvenanceInspectorComponent = ComponentType<{
   readonly result: PixelProvenanceResult;
 }>;
 type OptionalCanvasSurface = ComponentType<Record<string, never>>;
-// Canonical text geometry remains eager so raster and inline WYSIWYG agree.
-// This React editing surface is deferred until a person opens a text layer,
-// but remains in normal assets/ precache for cold offline document editing.
-const InlineTextEditorLazy = lazy(() => import('./overlay/InlineTextEditor').then((module) => ({ default: module.InlineTextEditor })));
+// Inline source-to-viewport projection and its editor surface are deferred
+// together until a person opens a text layer, while remaining precached for
+// cold offline document editing.
+const InlineTextEditorPlaneLazy = lazy(() => import('./overlay/InlineTextEditorPlane').then((module) => ({ default: module.InlineTextEditorPlane })));
 const ProjectArchiveResultDialogLazy = lazy(() => import('@/ui/projects/ProjectArchiveResultDialog').then((module) => ({ default: module.ProjectArchiveResultDialog })));
 const AnnotationOverlayLazy = lazy(() => import('./overlay/AnnotationOverlay').then((module) => ({ default: module.AnnotationOverlay })));
 const NotificationCenterLazy = lazy(() => import('./overlay/NotificationCenter').then((module) => ({ default: module.NotificationCenter })));
@@ -8884,7 +8883,6 @@ export function CanvasView() {
       ? { x: inlineTextLayer.text.x, y: inlineTextLayer.text.y }
       : { x: inlineTextEdit.bounds.x, y: inlineTextEdit.bounds.y })
     : null;
-  const inlineTextProjection = inlineTextLayer ? textSourceViewportProjection(inlineTextLayer, viewport) : null;
   const inlineTextScreenOrigin = inlineTextOrigin
     ? {
         x: viewport.panX + inlineTextOrigin.x * viewport.zoom,
@@ -9098,7 +9096,7 @@ export function CanvasView() {
           viewport={viewport}
         /></Suspense>
       ) : null}
-      {inlineTextLayer?.text && inlineTextEdit && inlineTextScreenOrigin && inlineTextProjection ? (
+      {inlineTextLayer?.text && inlineTextEdit && inlineTextScreenOrigin ? (
         <div
           className="absolute z-[26]"
           data-inline-text-editor="true"
@@ -9108,13 +9106,13 @@ export function CanvasView() {
             top: 0,
           }}
         >
-          <div style={{ left: 0, position: 'absolute', top: 0, transform: inlineTextProjection.transform, transformOrigin: inlineTextProjection.transformOrigin }}>
-            <div style={{ left: inlineTextLayer.text.x, position: 'absolute', top: inlineTextLayer.text.y }}>
-              <Suspense fallback={null}>
-                <InlineTextEditorLazy
+          <Suspense fallback={null}>
+            <InlineTextEditorPlaneLazy
               ariaLabel={'Edit text on canvas for ' + inlineTextLayer.name}
+              containerRef={containerRef}
               fallbackHeight={inlineTextEdit.bounds.h}
               inputRef={inlineTextAreaRef}
+              layer={inlineTextLayer}
               onCancel={cancelInlineTextEdit}
               onChange={() => undefined}
               onCommit={commitInlineTextEdit}
@@ -9122,19 +9120,11 @@ export function CanvasView() {
               onInputMutation={applyInlineTextMutation}
               onInputRejected={rejectInlineTextInput}
               onHistoryIntent={handleInlineTextHistoryIntent}
-                  pointerToSource={({ x, y }) => {
-                    const rect = containerRef.current?.getBoundingClientRect();
-                    if (!rect) return null;
-                    const source = tryTextViewportToSourcePoint(inlineTextLayer, viewport, { x: x - rect.left, y: y - rect.top });
-                    return source ? { x: source.x - inlineTextEdit.currentText.x, y: source.y - inlineTextEdit.currentText.y } : null;
-                  }}
-                  text={inlineTextEdit.currentText}
+              text={inlineTextEdit.currentText}
               value={inlineTextEdit.draft}
-                  zoom={1}
-                />
-              </Suspense>
-            </div>
-          </div>
+              viewport={viewport}
+            />
+          </Suspense>
           <div className="flex items-center justify-between gap-2 rounded-b border-x border-b border-accent-muted bg-panel px-2 py-1 shadow-xl shadow-black/40" style={{ left: inlineTextScreenOrigin.x, position: 'absolute', top: inlineTextScreenOrigin.y + ((inlineTextLayer.text.boxHeight ?? inlineTextEdit.bounds.h) * viewport.zoom) }}>
             <span className="text-[10px] text-muted">Esc cancels · ⌘Enter commits</span>
             <span className="flex gap-1">
