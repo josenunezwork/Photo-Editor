@@ -14,6 +14,9 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+- Whole-document canvas resize, crop, scale, flips and quarter-turns preserve active selections, perspective placement and editable text/vector content. Raster sources and masks use checked staging and reversible resource snapshots; transformed text remains editable in place.
+- Text editing preserves insertion styles and paragraph styles through replacements, splits, joins and Unicode grapheme changes. Inline and Properties editors capture native input intent, keep exact styled draft Undo/Redo, and retain a refused draft while its document and layer remain selected.
+
 - Cloud backups with unreadable historical project details remain visible with a Delete-only action. Successful deletion removes the unavailable card, and failed cleanup stays retryable.
 - Switching Cloud backup accounts refuses a pending operation owned by the previous account without exposing its details or looping on retry.
 - Cloud backup consent is bound to the signed-in account and the current project. Older unbound backup settings require explicit re-enabling, and downloading a cloud project keeps the new local copy on this device until backup is enabled.
