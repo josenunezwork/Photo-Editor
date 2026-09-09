@@ -95,6 +95,33 @@ describe('applyTextSplice', () => {
     });
   });
 
+  it('keeps paragraph-start default gaps default and never inherits a leading deleted newline', () => {
+    const defaultParagraph = textFixture({
+      content: 'a\nb',
+      runs: [{ start: 0, end: 2, style: { bold: true } }],
+    });
+    expect(applied(defaultParagraph, 2, 2, 'X')).toMatchObject({
+      content: 'a\nXb',
+      runs: [{ start: 0, end: 2, style: { bold: true } }],
+    });
+
+    const documentLeadingNewline = textFixture({
+      content: '\nb',
+      runs: [{ start: 0, end: 1, style: { bold: true } }],
+    });
+    const documentReplacement = applied(documentLeadingNewline, 0, 1, 'X');
+    expect(documentReplacement).toMatchObject({ content: 'Xb' });
+    expect(documentReplacement).not.toHaveProperty('runs');
+
+    const emptyParagraphNewline = textFixture({
+      content: 'a\n\nb',
+      runs: [{ start: 1, end: 2, style: { italic: true } }],
+    });
+    const emptyReplacement = applied(emptyParagraphNewline, 2, 3, 'X');
+    expect(emptyReplacement).toMatchObject({ content: 'a\nXb' });
+    expect(emptyReplacement).toMatchObject({ runs: [{ start: 1, end: 2, style: { italic: true } }] });
+  });
+
   it('uses the first deleted grapheme style for replacement, except a leading newline', () => {
     const text = textFixture({
       content: 'ab\ncd',

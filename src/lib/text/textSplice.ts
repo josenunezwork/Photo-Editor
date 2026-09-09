@@ -151,11 +151,18 @@ function insertionStyle(content: string, runs: readonly TextRun[], splice: TextS
     return runAt(runs, splice.start);
   }
 
-  const atParagraphStart = splice.start === 0 || content.charCodeAt(splice.start - 1) === 10;
-  const downstream = atParagraphStart && splice.start < content.length ? runAt(runs, splice.start) : undefined;
+  // A leading deleted newline has no character style to lend. At a document or
+  // empty-paragraph start, neither its own run nor the next paragraph may leak
+  // into the replacement; the layer default is the only unambiguous fallback.
+  if (replacementStartsWithNewline && (splice.start === 0 || content.charCodeAt(splice.start - 1) === 10)) {
+    return undefined;
+  }
 
-  if (downstream) {
-    return downstream;
+  const atParagraphStart = splice.start === 0 || content.charCodeAt(splice.start - 1) === 10;
+  if (atParagraphStart && splice.start < content.length && content.charCodeAt(splice.start) !== 10) {
+    // Undefined is meaningful here: the first character belongs to the layer
+    // default, and must not fall back to a styled newline in the prior paragraph.
+    return runAt(runs, splice.start);
   }
 
   const previousStart = precedingGraphemeStart(content, splice.start);
