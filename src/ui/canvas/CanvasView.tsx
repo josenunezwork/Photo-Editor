@@ -91,7 +91,7 @@ import {
   type DocumentTabSession,
 } from '@/lib/document/documentTabs';
 import { admitDocumentByteGrowth, admitPredictedDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
-import { materializeDocumentGeometryPlan, planDocumentGeometry, type DocumentGeometryOperation } from '@/lib/document/documentGeometry';
+import type { DocumentGeometryOperation } from '@/lib/document/documentGeometry';
 import { selectionRetainedBytes } from '@/model/Selection';
 import {
   documentToSourcePoint,
@@ -7262,23 +7262,34 @@ export function CanvasView() {
         showToast(geometryEditNotReadyMessage, 'error');
         return;
       }
-      const planned = planDocumentGeometry(beforeDocument, operation);
-      if (planned.kind === 'no-op') return;
-      if (planned.kind === 'refused') {
-        showToast(geometryEditUnrepresentableMessage, 'error');
-        return;
-      }
+      let documentGeometryModule: typeof import('@/lib/document/documentGeometry');
       let resourceModule: typeof import('@/engine/documentGeometryResources');
       let bundleModule: typeof import('@/engine/agentDocumentGeometryResources');
       let work: ReturnType<typeof import('@/engine/documentGeometryResources').planDocumentGeometryResources>;
       let accounting;
+      let planned: Extract<ReturnType<typeof import('@/lib/document/documentGeometry').planDocumentGeometry>, { readonly kind: 'planned' }>;
       try {
-        // This codec is cold-path only. Load it before isolation so a module
-        // fetch cannot suspend while the strict mutation lease is live.
-        [resourceModule, bundleModule] = await Promise.all([
+        // These helpers are cold-path only. Module loading happens before the
+        // strict mutation lease; this gesture remains tied to its original
+        // document and refuses if that source changes while loading.
+        [documentGeometryModule, resourceModule, bundleModule] = await Promise.all([
+          import('@/lib/document/documentGeometry'),
           import('@/engine/documentGeometryResources'),
           import('@/engine/agentDocumentGeometryResources'),
         ]);
+        const loaded = useEditorStore.getState();
+        if (loaded.document !== beforeDocument || loaded.history !== initial.history || loaded.resourceBridge !== bridge
+          || compositorRef.current !== runtime || runtime.isContextLost() || sourceDocumentEditIsActive()) {
+          showToast(geometryEditDocumentChangedMessage, 'error');
+          return;
+        }
+        const planResult = documentGeometryModule.planDocumentGeometry(beforeDocument, operation);
+        if (planResult.kind === 'no-op') return;
+        if (planResult.kind === 'refused') {
+          showToast(geometryEditUnrepresentableMessage, 'error');
+          return;
+        }
+        planned = planResult;
         work = resourceModule.planDocumentGeometryResources(planned);
         accounting = resourceModule.estimateDocumentGeometryResourceByteAccounting(work, renderPrecision, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
       } catch {
@@ -7361,7 +7372,7 @@ export function CanvasView() {
       };
       try {
         if (!current()) throw new Error('Geometry transaction lost currentness.');
-        const afterDocument = materializeDocumentGeometryPlan(planned, beforeDocument);
+        const afterDocument = documentGeometryModule.materializeDocumentGeometryPlan(planned, beforeDocument);
         if (!afterDocument) throw new Error('Geometry plan is stale.');
         beforeBundle = runtime.captureAgentDocumentGeometryResources(work.beforePlan, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
         afterBundle = resourceModule.transformDocumentGeometryResourceBundle(work, beforeBundle, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
