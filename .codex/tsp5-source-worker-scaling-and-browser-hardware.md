@@ -1,6 +1,6 @@
 # TSP5 — Minutes off the unit corpus: qualified worker scaling and hardware-rendered module browsers
 
-Status: 🔵 Step 1 measured and verified on 2026-09-09; Step 2 awaits the bounded cache-helper ownership addition described below. Baseline `2399165b` on `main`.
+Status: ⚠️ Partial checkpoint on 2026-09-09: Step 1 committed and all seven Acceptance commands green; Steps 2–3 await the bounded cache-helper ownership addition described below. Baseline `2399165b` on `main`.
 Implementer: Codex, one serial lane in its own worktree. Claude plans and verifies.
 
 Naming note: `tests/runner/qualify.mjs` already uses the string `tsp5-proof-*` and TSP4's final
@@ -262,7 +262,7 @@ The 16,857-entry sorted `(file, fullName, status)` multiset has SHA256
 and both parallel samples. All 1,337 exact file identities match. This maximum RSS is the
 command-reported process maximum, not summed process-tree memory; it remains below 16 GB.
 
-| Six files named by the spec (JSON file duration) | Before s | After s |
+| Six files named by the spec (JSON endTime minus startTime) | Before s | After s |
 |---|---:|---:|
 | cp11ExistingGraph.parity.browser.test.ts | 54.500 | 54.292 |
 | cp11MaskedRegions.parity.browser.test.ts | 37.804 | 23.298 |
@@ -290,3 +290,84 @@ The shell cohort and all full timed samples were uninterrupted and executed sequ
 concurrency remains one and source concurrency remains two. No 4/6/8-worker samples or
 three-repeat concurrent-browser qualification are claimed: the serial step order and the
 pending cache-helper ownership boundary prevent accepting Steps 2 and 3 yet.
+
+
+## Acceptance receipt and remaining boundary (2026-09-09)
+
+Step 1 implementation commit: `4e0046bf7d571d006995ca8cdc68f6779a22bc40`
+(`perf(test): use native Chromium for qualified module browsers`).
+The following first six binding commands ran in order on that checkpoint, on quiet ground,
+with `/usr/bin/time -l` measurements and zero detected interruptions. Each full execution
+passed 1,336 files plus one skipped file, 16,824 cases plus 33 skips, and zero errors.
+
+| Exact Acceptance command | Result | Wall s |
+|---|---|---:|
+| `node tests/runner/qualify.mjs` | all seven scenarios pass, including required negative exits | 4.27 |
+| `node tests/runner/qualify.mjs --two-source-workers` | all seven scenarios pass at unchanged count two | 3.81 |
+| `npx vitest list --no-file-parallelism \| wc -l` | exit 0; 16824 case lines, per discovery deviation | 167.58 |
+| `/usr/bin/time -l npm run test:parallel` | complete corpus green | 314.37 |
+| `npx vitest run --no-file-parallelism` | complete corpus green | 431.40 |
+| `npm run test:parallel -- --coverage` | complete corpus and all 28 floors green | 391.16 |
+
+Coverage reports 80.68% statements/lines, 85.51% branches, 85.27% functions; user/system CPU
+782.20/98.93 s, maximum RSS 3,140,763,648 B, zero swaps. This is a correctness gate, with no
+new coverage performance claim. Parallel and coverage each show only the expected imported
+base-config fallback warning; no parallel-config fallback or unhandled error occurred.
+
+A supplementary serial sample retains the exact reporters used by the initial serial baseline:
+`npx vitest run --no-file-parallelism --reporter=default --reporter=json --outputFile=<scratch>`.
+It passes the exact same 1,337-file / 16,857-case multiset and outcome SHA above, in
+**427.15 s**, versus **450.62 s** baseline (**23.47 s saved**). User/system CPU changes
+856.55/105.42 → 638.20/100.32 s; reported maximum RSS changes
+1,457,471,488 → 1,644,216,320 B. The ordinary exact-command acceptance run above is separate
+from this matched-reporter comparison. `--filesOnly` supplementation prints **1337** in 0.47 s.
+The six slow-file rows above use `(JSON endTime - JSON startTime) / 1000`, not the console
+summary's different hook envelope; every input field is retained in the JSON reports.
+
+`npm run verify`, the seventh binding command, passed in **43.06 s** (67.67 user / 4.86 sys;
+3,104,260,096 B maximum RSS), including typecheck, script types, lint/imports, documentation,
+UI and agent contracts, automation/artifacts, hosted checks and the production build. The
+existing Vite chunk-size advisory remains a build warning; no lint warning or error was added.
+All seven binding commands are green for this checkpoint. No Playwright e2e suite was run.
+All scope and performance statements apply only to Step 1: the two source workers and one
+browser fork remain unchanged. 4/6/8-worker rows and three-repeat concurrent browser proof
+are **not run**. Steps 2 and 3 have no implementation commits. The requested ownership addition
+for `src/test/moduleBrowserServer.ts` remains unanswered; no elapsed time is treated as consent.
+The lane does not claim an optimization ceiling or completion of the 120-second / 150-second
+TSP5 targets. The safe next step is per-server Vite cache isolation under explicit ownership,
+then the measured singleton-exclusive-project browser candidate, then source-worker scaling.
+
+Exact files changed by this lane since inherited `3bf451e8` (the earlier spec-registration
+commit's `.codex/README.md` change is not a lane edit):
+
+```
+.codex/tsp5-source-worker-scaling-and-browser-hardware.md
+src/engine/Compositor.adjustmentMasks.parity.browser.test.ts
+src/engine/documentGeometryResources.browser.test.ts
+src/lib/automation/agent/creative/candidateCorrectionDocumentV1.advanced.parity.browser.test.ts
+src/lib/automation/agent/creative/candidateCorrectionDocumentV1.parity.browser.test.ts
+src/lib/automation/agent/creative/candidateCorrectionDocumentV1.provisional.parity.browser.test.ts
+src/lib/automation/agent/creative/candidateDerivationDirectionsV1.parity.browser.test.ts
+src/lib/automation/agent/creative/candidateDerivationSeriesV1.parity.browser.test.ts
+src/lib/automation/agent/creative/cp00GraphHistory.parity.browser.test.ts
+src/lib/automation/agent/creative/creativeCorrectionResources.parity.browser.test.ts
+src/lib/automation/agent/creative/instrumentDerivationV1.parity.browser.test.ts
+src/lib/referenceImages/canonicalization.browser.test.ts
+src/lib/text/text.browser.test.ts
+src/test/moduleBrowser.ts
+src/ui/canvas/agent/cp11ExistingGraph.parity.browser.test.ts
+src/ui/canvas/agent/cp11MaskedRegions.parity.browser.test.ts
+src/ui/canvas/agent/creativePartnerCandidateAdapter.parity.browser.test.ts
+src/ui/canvas/creativePartner/series/seriesNativeHost.parity.browser.test.ts
+src/ui/canvas/creativeStudio/creativeStudioCanvasArtifactHost.parity.browser.test.ts
+src/ui/canvas/pixelOps/regionTileHistory.maskPrecision.browser.test.ts
+src/ui/hooks/useTextInputSplices.browser.test.ts
+tests/runner/README.md
+```
+
+
+Final independent review confirms all 22 lane-owned paths, unchanged package lock and coverage
+configuration, exact complete JSON outcomes, all 24 preserved launch call sites, and the
+reproducibility of the six-file JSON timing formula. No unresolved Step 1 code finding remains.
+The final documentation-only receipt does not change the tested helper, callers or runner inputs.
+Post-receipt `docs:check` and `git diff --check` are required before its commit.
