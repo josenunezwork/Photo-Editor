@@ -17,11 +17,16 @@ export interface TextInputCompositionChange {
 export interface TextInputRejected {
   readonly reason: TextInputRejectionReason;
   readonly restoreValue: string;
+  readonly restoreSelection?: TextInputSelection;
 }
+
+export type TextInputMutationOutcome =
+  | { readonly ok: true }
+  | { readonly ok: false; readonly reason: TextInputRejectionReason; readonly restoreSelection?: TextInputSelection; readonly restoreValue: string };
 
 interface Options {
   readonly onCompositionChange?: (change: TextInputCompositionChange) => void;
-  readonly onMutation: (mutation: TextInputMutation) => void;
+  readonly onMutation: (mutation: TextInputMutation) => TextInputMutationOutcome;
   readonly onHistoryIntent?: (intent: 'undo' | 'redo') => void;
   readonly onRejected?: (rejection: TextInputRejected) => void;
   readonly value: string;
@@ -55,16 +60,23 @@ function targetRangeFor(event: InputEvent): Pick<TextInputSelection, 'start' | '
  */
 export function useTextInputSplices({ onCompositionChange, onHistoryIntent, onMutation, onRejected, value }: Options) {
   const beforeRef = useRef<TextInputBeforeInput | null>(null);
+  const acceptedValueRef = useRef(value);
+  const renderedValueRef = useRef(value);
   const nodeRef = useRef<HTMLTextAreaElement | null>(null);
   const endSequenceRef = useRef(0);
   const isComposingRef = useRef(false);
   const compositionValueRef = useRef<string | null>(null);
   const latestRef = useRef({ onCompositionChange, onHistoryIntent, onMutation, onRejected, value });
   latestRef.current = { onCompositionChange, onHistoryIntent, onMutation, onRejected, value };
+  if (renderedValueRef.current !== value) {
+    renderedValueRef.current = value;
+    acceptedValueRef.current = value;
+  }
 
   const reject = useCallback((node: HTMLTextAreaElement, rejection: TextInputRejected) => {
     node.value = rejection.restoreValue;
-    node.setSelectionRange(Math.min(node.selectionStart ?? 0, rejection.restoreValue.length), Math.min(node.selectionEnd ?? 0, rejection.restoreValue.length), node.selectionDirection ?? 'none');
+    const selection = rejection.restoreSelection ?? selectionFor(node);
+    node.setSelectionRange(Math.min(selection.start, rejection.restoreValue.length), Math.min(selection.end, rejection.restoreValue.length), selection.direction);
     latestRef.current.onRejected?.(rejection);
   }, []);
 
@@ -77,6 +89,7 @@ export function useTextInputSplices({ onCompositionChange, onHistoryIntent, onMu
   const captureBeforeInput = useCallback((event: InputEvent) => {
     const node = event.currentTarget;
     if (!(node instanceof HTMLTextAreaElement)) return;
+    beforeRef.current = null;
     if (event.inputType === 'historyUndo' || event.inputType === 'historyRedo') {
       if (event.cancelable) event.preventDefault();
       latestRef.current.onHistoryIntent?.(event.inputType === 'historyUndo' ? 'undo' : 'redo');
@@ -103,11 +116,11 @@ export function useTextInputSplices({ onCompositionChange, onHistoryIntent, onMu
     const before = beforeRef.current;
     beforeRef.current = null;
     if (!before) {
-      reject(node, { reason: 'unrepresentable-input', restoreValue: latestRef.current.value });
+      reject(node, { reason: 'unrepresentable-input', restoreValue: acceptedValueRef.current });
       return;
     }
-    if (before.value !== latestRef.current.value) {
-      reject(node, { reason: 'unrepresentable-input', restoreValue: latestRef.current.value });
+    if (before.value !== acceptedValueRef.current) {
+      reject(node, { reason: 'unrepresentable-input', restoreValue: acceptedValueRef.current });
       return;
     }
     const derived = deriveTextInputSplice(before, node.value, selectionFor(node));
@@ -115,7 +128,12 @@ export function useTextInputSplices({ onCompositionChange, onHistoryIntent, onMu
       reject(node, derived);
       return;
     }
-    latestRef.current.onMutation(derived.mutation);
+    const outcome = latestRef.current.onMutation(derived.mutation);
+    if (!outcome.ok) {
+      reject(node, outcome);
+    } else {
+      acceptedValueRef.current = derived.mutation.afterValue;
+    }
     if (!derived.mutation.isComposing && compositionValueRef.current !== null) {
       endSequenceRef.current += 1;
       publishCompositionEnd(node);

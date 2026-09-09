@@ -3,16 +3,26 @@
 import { cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { useTextInputSplices } from './useTextInputSplices';
+import { useTextInputSplices, type TextInputMutationOutcome } from './useTextInputSplices';
 
-function Harness({ onMutation = vi.fn(), onRejected = vi.fn(), onCompositionChange = vi.fn(), onHistoryIntent = vi.fn(), value = 'ab' }: {
+function Harness({ mutationOutcome, onMutation = vi.fn(), onRejected = vi.fn(), onCompositionChange = vi.fn(), onHistoryIntent = vi.fn(), value = 'ab' }: {
+  readonly mutationOutcome?: TextInputMutationOutcome;
   readonly onCompositionChange?: ReturnType<typeof vi.fn>;
   readonly onHistoryIntent?: ReturnType<typeof vi.fn>;
   readonly onMutation?: ReturnType<typeof vi.fn>;
   readonly onRejected?: ReturnType<typeof vi.fn>;
   readonly value?: string;
 }) {
-  const { ref } = useTextInputSplices({ onCompositionChange, onHistoryIntent, onMutation, onRejected, value });
+  const { ref } = useTextInputSplices({
+    onCompositionChange,
+    onHistoryIntent,
+    onMutation: (mutation) => {
+      onMutation(mutation);
+      return mutationOutcome ?? { ok: true };
+    },
+    onRejected,
+    value,
+  });
   return <textarea aria-label="Edit text" defaultValue={value} ref={ref} />;
 }
 
@@ -64,5 +74,25 @@ describe('useTextInputSplices', () => {
     expect(before.defaultPrevented).toBe(true);
     expect(onHistoryIntent).toHaveBeenCalledWith('undo');
     expect(onMutation).not.toHaveBeenCalled();
+  });
+
+  it('restores the accepted draft before ending a composition whose final splice the host rejects', async () => {
+    const onCompositionChange = vi.fn();
+    const onRejected = vi.fn();
+    const { getByRole } = render(<Harness mutationOutcome={{ ok: false, reason: 'unrepresentable-input', restoreSelection: { start: 1, end: 1, direction: 'none' }, restoreValue: 'ab' }} onCompositionChange={onCompositionChange} onRejected={onRejected} />);
+    const input = getByRole('textbox') as HTMLTextAreaElement;
+    fireEvent.compositionStart(input);
+    fireEvent.compositionEnd(input);
+    input.setSelectionRange(1, 1);
+    const before = new Event('beforeinput', { bubbles: true }) as InputEvent;
+    Object.defineProperties(before, { inputType: { value: 'insertText' }, isComposing: { value: false } });
+    input.dispatchEvent(before);
+    input.value = 'aXb';
+    input.setSelectionRange(2, 2);
+    fireEvent.input(input);
+    await Promise.resolve();
+    expect(input.value).toBe('ab');
+    expect(onRejected).toHaveBeenCalledWith(expect.objectContaining({ restoreValue: 'ab' }));
+    expect(onCompositionChange.mock.calls.at(-1)?.[0]).toEqual({ phase: 'end', selection: { start: 1, end: 1, direction: 'none' }, value: 'ab' });
   });
 });

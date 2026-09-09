@@ -3,7 +3,7 @@ import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type Po
 import { resolveRunStyle, type ResolvedRunStyle, type TextContent } from '@/model/Layer';
 import { resolveTextEditingLayout, type TextEditingLayout } from '@/lib/text/textEditing';
 import type { TextInputMutation } from '@/lib/text/textInputSplice';
-import { useTextInputSplices, type TextInputCompositionChange, type TextInputRejected } from '@/ui/hooks/useTextInputSplices';
+import { useTextInputSplices, type TextInputCompositionChange, type TextInputMutationOutcome, type TextInputRejected } from '@/ui/hooks/useTextInputSplices';
 
 interface Props {
   readonly ariaLabel: string;
@@ -18,11 +18,11 @@ interface Props {
   /** Compatibility draft callback until CanvasView adopts exact text splices. */
   readonly onCompositionChange?: (composing: boolean) => void;
   readonly onCompositionLifecycle?: (change: TextInputCompositionChange) => void;
-  readonly onInputMutation?: (mutation: TextInputMutation) => void;
+  readonly onInputMutation?: (mutation: TextInputMutation) => TextInputMutationOutcome;
   readonly onInputRejected?: (rejection: TextInputRejected) => void;
   readonly onHistoryIntent?: (intent: 'undo' | 'redo') => void;
-  /** Maps an outer projected-editor pointer to this editor's source-space box. */
-  readonly pointerToSource?: (localViewportPoint: { readonly x: number; readonly y: number }) => { readonly x: number; readonly y: number } | null;
+  /** Maps a viewport client point through the host-owned projective transform. */
+  readonly pointerToSource?: (clientPoint: { readonly x: number; readonly y: number }) => { readonly x: number; readonly y: number } | null;
 }
 
 function canvasLayout(text: TextContent): TextEditingLayout {
@@ -83,8 +83,9 @@ export function InlineTextEditor({ ariaLabel, text, value, zoom, fallbackHeight,
       onCompositionLifecycle?.(change);
     },
     onMutation: (mutation) => {
-      if (onInputMutation) onInputMutation(mutation);
-      else onChange(mutation.afterValue);
+      if (onInputMutation) return onInputMutation(mutation);
+      onChange(mutation.afterValue);
+      return { ok: true };
     },
     ...(onHistoryIntent ? { onHistoryIntent } : {}),
     ...(onInputRejected ? { onRejected: onInputRejected } : {}),
@@ -117,8 +118,7 @@ export function InlineTextEditor({ ariaLabel, text, value, zoom, fallbackHeight,
   const setCursorAt = (event: PointerEvent<HTMLDivElement>) => {
     event.preventDefault();
     const rect = event.currentTarget.getBoundingClientRect();
-    const localViewportPoint = { x: event.clientX - rect.left, y: event.clientY - rect.top };
-    const sourcePoint = pointerToSource ? pointerToSource(localViewportPoint) : { x: localViewportPoint.x / zoom, y: localViewportPoint.y / zoom };
+    const sourcePoint = pointerToSource ? pointerToSource({ x: event.clientX, y: event.clientY }) : { x: (event.clientX - rect.left) / zoom, y: (event.clientY - rect.top) / zoom };
     if (!sourcePoint) return;
     const { x, y } = sourcePoint;
     // Hit-test against the measured line boxes rather than dividing by a
