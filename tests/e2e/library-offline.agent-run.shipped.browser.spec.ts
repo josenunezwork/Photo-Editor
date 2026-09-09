@@ -80,6 +80,11 @@ interface BrowserErrorCollector {
   assertClean: () => void;
 }
 
+interface BrowserError {
+  message: string;
+  url: string;
+}
+
 // These roots are deliberate on-demand boundaries in vite.config.ts and
 // scripts/chunk-policy.ts. Pro mounts can request them after the offline
 // reload even though they are excluded from install precache; the Library
@@ -107,26 +112,37 @@ function isOptionalOfflineChunkResponse(response: { status: () => number; status
 }
 
 function collectBrowserErrors(page: Page): BrowserErrorCollector {
-  const errors: string[] = [];
-  let optionalOfflineChunkResponses = 0;
+  const errors: BrowserError[] = [];
+  const optionalOfflineChunkResponses = new Map<string, number>();
   page.on('response', (response) => {
-    if (isOptionalOfflineChunkResponse(response)) optionalOfflineChunkResponses += 1;
+    if (!isOptionalOfflineChunkResponse(response)) return;
+    optionalOfflineChunkResponses.set(
+      response.url(),
+      (optionalOfflineChunkResponses.get(response.url()) ?? 0) + 1,
+    );
   });
   page.on('console', (message) => {
-    if (message.type() === 'error') errors.push('console: ' + message.text());
+    if (message.type() === 'error') {
+      errors.push({ message: 'console: ' + message.text(), url: message.location().url });
+    }
   });
-  page.on('pageerror', (error) => errors.push('pageerror: ' + error.message));
+  page.on('pageerror', (error) => errors.push({ message: 'pageerror: ' + error.message, url: '' }));
   return {
     assertClean: () => {
-      let remainingOptionalErrors = optionalOfflineChunkResponses;
+      const remainingOptionalResponses = new Map(optionalOfflineChunkResponses);
       const unexpectedErrors = errors.filter((error) => {
-        if (error === OFFLINE_RESOURCE_ERROR && remainingOptionalErrors > 0) {
-          remainingOptionalErrors -= 1;
+        const responseCount = remainingOptionalResponses.get(error.url) ?? 0;
+        if (error.message === OFFLINE_RESOURCE_ERROR && responseCount > 0) {
+          if (responseCount === 1) remainingOptionalResponses.delete(error.url);
+          else remainingOptionalResponses.set(error.url, responseCount - 1);
           return false;
         }
         return true;
       });
-      expect(unexpectedErrors, errors.join('\n')).toEqual([]);
+      expect(
+        unexpectedErrors.map((error) => error.message),
+        errors.map((error) => error.message).join('\n'),
+      ).toEqual([]);
     },
   };
 }
