@@ -7238,7 +7238,12 @@ export function CanvasView() {
         beforeDocument,
         predictedAfterRetainedBytes: planned.predictedRetainedBytes,
         historyBytes: initial.history.estimatedMemoryBytes,
-        additionalCommandHistoryBytes: accounting.incrementalPeakBytes + selectionRetainedBytes(beforeDocument.selection) + plannedSelectionBytes,
+        // `incrementalPeakBytes` covers capture, candidate arrays, staged
+        // textures, and ResourceManager's per-component verification readback.
+        // The Canvas also performs one complete checked recapture after swap,
+        // so reserve a conservative whole retained bundle alongside it.
+        additionalCommandHistoryBytes: accounting.incrementalPeakBytes + accounting.retainedCpuBytes
+          + selectionRetainedBytes(beforeDocument.selection) + plannedSelectionBytes,
       });
       if (!admission.admitted) {
         showToast(admission.refusal.message, 'error');

@@ -3343,6 +3343,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
       }
     },
     resizeCanvas: (width, height, anchor = 'top-left', options) => {
+      get().assertDocumentMutationAuthority(options?.isolationToken);
       const safeWidth = Math.max(1, Math.round(width));
       const safeHeight = Math.max(1, Math.round(height));
       const operation: DocumentGeometryOperation = { kind: 'resize-canvas', width: safeWidth, height: safeHeight, anchor };
@@ -4932,10 +4933,12 @@ export const useEditorStore = create<EditorState>((set, get) => {
       });
     },
     flipDocument: (axis) => {
+      get().assertDocumentMutationAuthority();
       const geometryHost = get().resourceBridge?.executeManualDocumentGeometry;
       geometryHost?.({ kind: axis === 'horizontal' ? 'flip-horizontal' : 'flip-vertical' });
     },
     rotateDocument: (clockwise) => {
+      get().assertDocumentMutationAuthority();
       const geometryHost = get().resourceBridge?.executeManualDocumentGeometry;
       geometryHost?.({ kind: clockwise ? 'rotate-90-cw' : 'rotate-90-ccw' });
     },
