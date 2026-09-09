@@ -248,17 +248,18 @@ export const ENTRY_GZIP_BUDGET_BYTES = 340 * KB;
 // The 4 kB allowance is 0.76% of the prior cap and leaves 3.27 kB of measured
 // headroom. Other aggregate, source-shape, privacy and WASM fences are unchanged.
 // RF2 follows the owner's authorization to raise justified size limits in this
-// refactor program. After the actual first-use moves (manual geometry planner
-// and inline text projection), ed8cd87e measured 528.81 kB versus RF1's 524.06.
-// The remaining 4.75 kB buys synchronous native input/splice validation, styled
-// draft history, checked text replacement and manual command admission. Those
-// store/input boundaries must be ready when the edit arrives. The neutral
-// geometry codec was also separated from optional Agent chunks, fixing offline
-// manual editing without making those optional graphs boot-reachable.
-// Calibrate 528 -> 530 kB: the observed overrun is 0.81 kB and the remaining
-// 1.19 kB is bounded headroom, not permission to move first-use work into boot.
-// Install, optional-family, source-shape, privacy and WASM limits stay intact.
-export const BOOT_GZIP_BUDGET_BYTES = 530 * KB;
+// refactor program. After the first-use moves (manual geometry planner and
+// inline text projection), final c49f3022 measured 528.92 kB standalone and
+// 530.47 kB hosted. The synchronous native input/splice validation, styled
+// draft history, checked text replacement and manual command admission must
+// be ready when the edit arrives. The neutral geometry codec was separated
+// from optional Agent chunks, fixing offline manual editing without making
+// those optional graphs boot-reachable.
+// Calibrate 528 -> 531 kB against the final three-mode artifacts: the largest
+// observed boot is 530.47 kB, leaving 0.53 kB of bounded headroom. This is not
+// permission to move first-use work into boot. Install, optional-family,
+// source-shape, privacy and WASM limits stay intact.
+export const BOOT_GZIP_BUDGET_BYTES = 531 * KB;
 // Repriced again, 1118 -> 1120 kB, against a measured 1117.97 kB (0.03 kB headroom) partway
 // through the Agent-experience (AX) program. Nothing here is one lane's fault: AX13's shared
 // `icons` chunk growth (+0.09 kB, an unrelated new icon import), the ADR 0060 fourth authority

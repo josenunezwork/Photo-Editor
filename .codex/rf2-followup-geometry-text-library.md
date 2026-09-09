@@ -15,7 +15,7 @@ transaction and worthwhile small selector/clone follow-ups. RF2 starts from
 freshly fetched `origin/main` at `fb400a86`. The original planning checkout stays
 on `codex/creative-partner-plan` at `3e291cfe`.
 
-Current source supplies concrete reasons for the work: Scale Image clears the
+At the RF1 baseline, source supplied concrete reasons for the work: Scale Image clears the
 selection and updates dimensions without transforming editable sidecars;
 whole-document flips and quarter-turns omit selection and quad handling;
 whole-string text edits do not preserve exact styled-range input intent; and
@@ -101,9 +101,9 @@ Shared gates are `npm run verify`, the complete serial Vitest corpus, affected
 browser/GPU cases, and three-mode artifact/privacy/budget checks. Node 24.20.0
 is used consistently. Sources stay fixed during each gate. After moving manual
 geometry planning and inline text projection to first use and separating the
-shared geometry codec from optional Agent chunks, the measured boot size was
-528.81 kB. The owner's prior authorization to raise justified size limits is
-applied as a measured 528 → 530 kB boot calibration; the rationale is recorded in
+shared geometry codec from optional Agent chunks, the final measured boot sizes
+were 528.92 kB standalone and 530.47 kB hosted. The owner's prior authorization
+to raise justified size limits is applied as a measured 528 → 531 kB boot calibration; the rationale is recorded in
 `scripts/check-bundle-budget.ts`. Other numerical and residency guards remain
 binding. The codec is install-cached so manual geometry works offline.
 
