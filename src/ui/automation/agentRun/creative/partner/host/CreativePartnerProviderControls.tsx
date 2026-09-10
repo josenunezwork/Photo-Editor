@@ -2,11 +2,40 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import type { CreativePartnerProviderControlsV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
 import type { AgentBrowserProviderSourceV1 } from '@/lib/automation/agent/local/agentLocalPlanner';
-import { listStoredProviders, setProviderKey, forgetProviderKey } from '@/lib/library/providerKeyStore';
+import { readStoredProviderListing, setProviderKey, forgetProviderKey } from '@/lib/library/providerKeyStore';
 import { AgentBrowserProviderControl } from '@/ui/automation/agentRun/provider/AgentBrowserProviderControl';
 import { CreativePartnerSharingReview } from '@/ui/automation/agentRun/creative/partner/CreativePartnerSharingReview';
 import { ASK_CONTROL_CLASS, ASK_REFUSAL_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { CREATIVE_PARTNER_HOST_COPY as COPY } from './creativePartnerHostCopy';
+
+/**
+ * ADR 0046 — the three ways this surface can fail the operator about their own
+ * stored key, kept apart because they license different sentences.
+ *
+ * - `update` — a paste was rejected or could not be written. Nothing changed.
+ * - `forget` — the delete did not happen. The key may still be on this device,
+ *   so this is the one that has to name revocation as the fallback: a user who
+ *   believes a credential is gone stops protecting it.
+ * - `unreadable` — the store could not be listed. The panel below is then a
+ *   stale or empty picture of nothing we actually checked, and saying so is the
+ *   whole point: "No key" must never be inferred from a read we never got.
+ *
+ * A failed delete never refreshes the list. Refreshing after one would replace
+ * a true "Key stored" with whatever the next read happened to return — and an
+ * unreadable store returns nothing, which is exactly how a key that is still
+ * present comes to be displayed as absent.
+ */
+type ProviderKeyFailureV1 = 'forget' | 'unreadable' | 'update';
+
+const PROVIDER_KEY_FAILURE_COPY: Readonly<Record<ProviderKeyFailureV1, string>> = Object.freeze({
+  forget: 'This provider key was not forgotten. The local key store could not complete that request, so the key may still be stored on this device. Try Forget again. If it keeps failing, revoke the key with your provider before using or sharing this browser.',
+  unreadable: 'Your stored provider keys could not be read on this device, so what is shown here may be incomplete. Nothing was changed.',
+  update: COPY.keyFailed,
+});
+
+function providerSourceFor(provider: 'gemini' | 'openai'): AgentBrowserProviderSourceV1 {
+  return provider === 'openai' ? 'openai-browser' : 'gemini-browser';
+}
 
 export function CreativePartnerProviderControls({ controls, assignment, sourceLabel, mode, onCancel }: {
   readonly controls: CreativePartnerProviderControlsV1;
@@ -17,23 +46,45 @@ export function CreativePartnerProviderControls({ controls, assignment, sourceLa
 }) {
   const view = useSyncExternalStore(controls.subscribe, controls.getView, controls.getView);
   const [stored, setStored] = useState<readonly AgentBrowserProviderSourceV1[]>([]);
-  const [keyFailure, setKeyFailure] = useState(false);
+  const [keyFailure, setKeyFailure] = useState<ProviderKeyFailureV1 | null>(null);
   useEffect(() => {
     if (mode !== 'setup' || !view.available) return;
     let active = true;
-    void listStoredProviders().then(providers => { if (active) setStored(providers.map(provider => provider === 'openai' ? 'openai-browser' : 'gemini-browser')); })
-      .catch(() => { if (active) setKeyFailure(true); });
+    // `readStoredProviderListing` reports an unreadable store in its value and
+    // never rejects, so there is no rejection path here to mistake for one.
+    void readStoredProviderListing().then(listing => {
+      if (!active) return;
+      if (listing.status !== 'listed') { setKeyFailure('unreadable'); return; }
+      setStored(listing.providers.map(providerSourceFor));
+    });
     return () => { active = false; };
   }, [mode, view.available]);
   const disabled = assignment.publication === 'committing' || !['idle', 'paused', 'stopped'].includes(assignment.execution);
-  const updateKey = async (source: AgentBrowserProviderSourceV1, value: string | null) => {
-    const provider = source === 'openai-browser' ? 'openai' : 'gemini';
-    setKeyFailure(false);
+  const refreshStored = async () => {
+    const listing = await readStoredProviderListing();
+    if (listing.status !== 'listed') { setKeyFailure('unreadable'); return; }
+    setStored(listing.providers.map(providerSourceFor));
+  };
+  const saveKey = async (source: AgentBrowserProviderSourceV1, value: string) => {
+    setKeyFailure(null);
     try {
-      if (value === null) await forgetProviderKey(provider); else await setProviderKey(provider, value);
-      const providers = await listStoredProviders();
-      setStored(providers.map(item => item === 'openai' ? 'openai-browser' : 'gemini-browser'));
-    } catch { setKeyFailure(true); }
+      await setProviderKey(source === 'openai-browser' ? 'openai' : 'gemini', value);
+    } catch {
+      setKeyFailure('update');
+      return;
+    }
+    await refreshStored();
+  };
+  const forgetKey = async (source: AgentBrowserProviderSourceV1) => {
+    setKeyFailure(null);
+    // The boolean is the whole contract: `false` means the row may still be
+    // there. Only a known-successful delete earns a re-read.
+    const forgotten = await forgetProviderKey(source === 'openai-browser' ? 'openai' : 'gemini');
+    if (!forgotten) {
+      setKeyFailure('forget');
+      return;
+    }
+    await refreshStored();
   };
   if (mode === 'review') {
     if (view.review) return <CreativePartnerSharingReview review={{ ...view.review,
@@ -55,8 +106,9 @@ export function CreativePartnerProviderControls({ controls, assignment, sourceLa
       <p className="text-[12px] text-secondary">{COPY.providerModel(view.provider === 'openai' ? 'OpenAI' : 'Google Gemini', view.model)}</p>
       <p className="text-[12px] text-secondary">{COPY.modelReviewFirst}</p>
       <AgentBrowserProviderControl armed={false} disabled={disabled} effectiveSource={null} maxTurns={0} onArmedChange={() => undefined}
-        storedSources={stored} onSaveKey={(source, value) => { void updateKey(source, value); }} onForgetKey={source => { void updateKey(source, null); }} />
-      {keyFailure ? <p role="status" className="text-[12px] text-secondary">{COPY.keyFailed}</p> : null}
+        storedSources={stored} onSaveKey={(source, value) => { void saveKey(source, value); }} onForgetKey={source => { void forgetKey(source); }} />
+      {keyFailure ? <p role="alert" data-testid={`creative-partner-provider-key-${keyFailure}-failed`}
+        className="rounded border border-danger bg-danger-surface p-2 text-[12px] leading-4 text-primary">{PROVIDER_KEY_FAILURE_COPY[keyFailure]}</p> : null}
     </> : <p className="text-[12px] text-secondary">{COPY.modelUnavailable}</p>}
   </section>;
 }
