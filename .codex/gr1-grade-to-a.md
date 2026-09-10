@@ -379,6 +379,80 @@ If it does matter: track changed-since-last-flush bounds, reuse a growable scrat
 destination framebuffer across the gesture. **Preserve full accumulated-stroke coverage for
 constant-opacity semantics and undo — narrowing upload work must not narrow the logical stroke.**
 
+> **DEVIATION (implementation, 2026-09-10):** H2 measured finding 10 before patching. It survives
+> in the measured CPU-stress condition: the long 128 px zigzag dropped from 35.44 to 5.34 ms
+> p95 pointer-event work and from 220 to zero rAF intervals above 25 ms across 540 events.
+> Native-speed cases on the available M5 Pro already stayed near the 60 Hz schedule; this is
+> **one physical device**, not representative-device qualification. CDP 4× CPU throttling is
+> explicitly a stress condition, not evidence from another device. Implemented resettable pending
+> bounds and reusable encoder storage while retaining permanent coverage, the pristine backup,
+> and full history bounds. Framebuffer retention cannot be implemented through the owned brush
+> files: construction/disposal is private to the read-only `Compositor.ts`, so it remains a
+> reported follow-up. A further conservative exception preserves legacy full accumulated replay
+> after any channel-target interaction for the mounted canvas, including changes before
+> pointerdown: CanvasView applies the target later on rAF and exposes no applied-target witness.
+
+**H2 profile receipt (2026-09-10).** Baseline `1b4a7c20`; MacBook Pro Mac17,8, Apple M5 Pro
+(18 CPU / 20 GPU cores), 64 GiB, macOS 27.0 (26A5416b), Chrome 152.0.7977.83, native ANGLE
+Metal with RGBA16F; Node 24.20.0. The retained native Chrome/CDP fixture invokes the real
+pointer hook, brush, bridge, compositor, and history; it imports no Playwright. Each arm uses
+the same fixture/dependencies, with only the two owned production modules frozen to the baseline
+for the control. Three trials per case, 180 continuing pointer events per trial after warmup;
+60% flow, 40% opacity, 75% hardness, 20% spacing, no smoothing/symmetry. Values below are medians
+of the three trial p95s; late-frame counts pool 540 events. A fitted 1024×768 DPR-1 viewport
+renders each callback. No peer build/test ran during profiling; the shared host's system
+`PerfPowerServices` process remained around 194% CPU. The host omits editor chrome and physical
+input dispatch; rAF intervals and actual callback intervals are not physical display latency.
+
+| CPU condition | Brush / stroke / document | Event p95 ms before → after | Encode p95 ms before → after | rAF p95 ms before → after | rAF intervals >25 ms /540 before → after |
+|---|---|---|---|---|---|
+| Native | 16 px / 600 px line / 1024² | 1.89 → 1.04 | 0.04 → 0.01 | 16.67 → 16.67 | 0 → 0 |
+| Native | 128 px / 1800 px diagonal / 2048² | 5.01 → 3.38 | 3.10 → 0.09 | 16.67 → 16.67 | 0 → 0 |
+| Native | 512 px / 3200 px diagonal / 4096×3072 | 18.95 → 16.93 | 9.90 → 0.64 | 16.67 → 16.67 | 1 → 0 |
+| Native | 128 px / 6400 px zigzag / 4096×3072 | 9.63 → 4.82 | 6.34 → 0.10 | 16.67 → 16.67 | 0 → 0 |
+| 4× CPU stress | 16 px / 600 px line / 1024² | 1.75 → 0.99 | 0.20 → 0.01 | 16.67 → 16.67 | 0 → 0 |
+| 4× CPU stress | 128 px / 1800 px diagonal / 2048² | 14.48 → 3.15 | 10.57 → 0.14 | 16.67 → 16.67 | 0 → 0 |
+| 4× CPU stress | 512 px / 3200 px diagonal / 4096×3072 | 66.00 → 36.35 | 40.94 → 1.78 | 66.67 → 33.34 | 278 → 93 |
+| 4× CPU stress | 128 px / 6400 px zigzag / 4096×3072 | 35.44 → 5.34 | 27.25 → 0.77 | 33.34 → 16.67 | 220 → 0 |
+
+The largest native dab-generation phase increased from 10.98 to 15.775 ms p95 (4× CPU:
+33.74 to 33.615 ms); total event work still improved because accumulated-area encoding fell.
+These nested phase percentiles are not additive. Continuing-event uploaded RGBA bytes per stroke
+fell from 3,640,896 to 183,296 (16 px), 495,211,804 to 4,587,520 (128 px diagonal),
+2,126,239,288 to 32,503,808 (512 px), and 1,660,396,764 to 12,978,976 (zigzag).
+Native per-event summed FBO create/delete/attach/status API-time p95s were 0.670→0.135,
+0.440→0.130, 0.405→0.070, and 0.405→0.135 ms; these do not isolate wrapper allocation or
+GPU execution. FBO creation still occurs per applied region; skipping no-dab events reduces
+counts in the diagonal cases but does not implement retention. Small-stroke timings and individual
+phase changes should not be generalized across devices or interpreted as isolated causal effects.
+
+**H2 semantic and mutation proof.** Targeted serial Vitest passed **61 tests in five files**;
+`npm run typecheck` and `npm run lint` both exited 0. The independent native guard passed
+**14 scenarios**, comparing **140 raw RGBA16F/mask checkpoints and 140 rendered 16-bit composite
+checkpoints** exactly against the baseline. It checks intermediate constant-opacity overlap,
+selection/symmetry, masks, erasing, dodge/burn, sponge, option changes and delayed channel
+propagation, plus one command per gesture, exact undo, and exact redo. Every trial had no GL error.
+Seventeen deliberate source mutations went red: clearing permanent bounds; failing to clear
+pending bounds; uploading full bounds; omitting style, document, bridge, or channel replay;
+skipping mirror-only work; ignoring Float32 rounding; losing changed coverage or its first row/
+column; always reallocating scratch; narrowing history to the last tile; replacing the pristine
+backup; and bypassing native style replay. All restorations were byte-identical. Final mutated-file
+SHA-256 values (before and after restoration) are:
+
+- `brush.ts`: `bd87d350d9d32bdc5107dafe512722ba3fc832f1f79f8fb6726aa206ea395293`
+- `useCanvasInteraction.ts`: `899f87df7b0d2400306e3ea1485835faa019abcd731dd69f8e2e83f9290f5ccf`
+
+Exact reproduction commands are in
+[`tests/performance/brushPath/README.md`](../tests/performance/brushPath/README.md).
+The checked-in [receipt](../tests/performance/brushPath/2026-09-10-receipt.json) contains all 48
+trial summaries, callback-delivery timings, mutation edits/failures/hashes, source hashes, actual
+check exit codes, and raw-artifact locations/hashes under `/private/tmp/gr3-brush-evidence`.
+No full corpus, Playwright, or build ran. Physical lower-end/Windows/mobile devices and RGBA8
+fallback remain unmeasured. Orchestrator changelog wording under `[Unreleased]`: “Reduce repeated
+coverage encoding and upload during long paint strokes while preserving accumulated opacity,
+symmetry, and undo; retain full redraw after channel-target changes.” PLAN/changelog and sibling
+files are left to their owners.
+
 **Owns:** `src/ui/canvas/CanvasView.tsx`, `src/ui/canvas/pixelOps/**`, `src/tools/paint/brush.ts`,
 `src/ui/canvas/hooks/useCanvasInteraction.ts`, any new worker module, `docs/manual/filters.md`, and
 your tests. **Reads but must not edit:** `src/engine/Compositor.ts` — if the framebuffer-wrapper

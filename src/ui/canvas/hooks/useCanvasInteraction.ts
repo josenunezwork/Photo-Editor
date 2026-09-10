@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -68,10 +69,12 @@ import {
 import type { BlendMode } from '@/model/types';
 import { createVectorFill, createVectorStroke, type VectorFill, type VectorStroke } from '@/model/VectorContent';
 import { normalizeVectorHexColor } from '@/lib/vector/vectorLayer';
-import { useEditorStore, type CompletedResourceCommandOptions } from '@/state/editorStore';
+import { useEditorStore, type CompletedResourceCommandOptions, type LayerResourceBridge } from '@/state/editorStore';
 import {
   beginBrushStroke,
+  clearPendingStrokeBounds,
   combinedStrokeDirtyRect,
+  combinedPendingStrokeDirtyRect,
   coverageToTextureBytes,
   coverageToTextureBytesRegion,
   extendBrushStroke,
@@ -1419,6 +1422,35 @@ function coverageEffectForTool(tool: EditorState['activeTool'], options: EditorS
   return undefined;
 }
 
+function coverageFlushFingerprint(
+  target: DrawableTarget,
+  erase: boolean,
+  blendMode: BlendMode,
+  foreground: string,
+  opacity: number,
+  effect: PaintCoverageEffect | undefined,
+  channelTarget: EditorState['channelTarget'],
+): string {
+  // A regional upload is correct only while it is replaying the same paint
+  // operation against the pristine backup. Mid-gesture option changes retain
+  // the live behaviour of restyling the complete accumulated coverage.
+  return JSON.stringify({
+    target: { id: target.layer.id, kind: target.kind, width: target.width, height: target.height },
+    erase,
+    blendMode,
+    foreground,
+    opacity,
+    effect: effect ?? null,
+    channelTarget,
+  });
+}
+
+interface BrushFlushState {
+  readonly fingerprint: string;
+  readonly document: EditorDocument | null;
+  readonly bridge: LayerResourceBridge | null;
+}
+
 function brushTipStampOptions(tool: EditorState['activeTool'], options: EditorState['toolOptions']): Pick<BrushOptions, 'tip' | 'tipAngle' | 'tipFollowDirection'> {
   if (tool !== 'brush' && tool !== 'eraser') return { tip: null, tipAngle: 0, tipFollowDirection: false };
   const id = tool === 'eraser' ? options.eraserTipId : options.brushTipId;
@@ -1785,6 +1817,25 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
    */
   const circleItRingRef = useRef<CircleItRingPortV1 | undefined>(circleItRing);
   circleItRingRef.current = circleItRing;
+  // UI/runtime identity belongs here rather than in the reusable paint model.
+  const brushFlushStateRef = useRef(new WeakMap<BrushStroke, BrushFlushState>());
+  const initialBrushChannelsRef = useRef(useEditorStore.getState().channelTarget);
+  const brushChannelReplayRef = useRef(!initialBrushChannelsRef.current.red
+    || !initialBrushChannelsRef.current.green || !initialBrushChannelsRef.current.blue);
+  // The compositor starts with all channels targeted, but CanvasView propagates
+  // later channel changes on rAF, with no readable applied-target witness here.
+  // A change can even precede pointerdown. Keep legacy full replay after any
+  // channel interaction for this canvas mount rather than guess when it landed.
+  useLayoutEffect(() => {
+    if (useEditorStore.getState().channelTarget !== initialBrushChannelsRef.current) {
+      brushChannelReplayRef.current = true;
+    }
+    return useEditorStore.subscribe((current, previous) => {
+      if (current.channelTarget !== previous.channelTarget) {
+        brushChannelReplayRef.current = true;
+      }
+    });
+  }, []);
   const {
     brushCursorRef,
     cloneAlignedOffsetRef,
@@ -2035,10 +2086,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     [dirtyRef, foregroundColor, toolOptions.brushOpacity],
   );
 
-  // Push the current accumulated stroke coverage to the drawable. Prefers the dirty-rect path
-  // (bounded encode + scissored composite straight from the backup); falls back to the
-  // full-canvas restore+apply when the stroke has no valid bounds. `restoreForFallback`
-  // controls whether the full path first restores the drawable (needed mid-stroke only).
+  // Push the current accumulated stroke coverage to the drawable. Permanent bounds remain
+  // history/full-restyle evidence; resettable pending bounds bound only the next upload.
+  // `restoreForFallback` controls whether a genuinely boundless path first restores the
+  // drawable (needed mid-stroke only).
   const applyStrokeCoverage = useCallback(
     (
       target: DrawableTarget,
@@ -2057,19 +2108,49 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         return;
       }
 
-      const rect = combinedStrokeDirtyRect(strokes);
+      const bridge = useEditorStore.getState().resourceBridge;
+      const channelTarget = useEditorStore.getState().channelTarget;
+      const opacity = toolOptions.brushOpacity / 100;
+      const fingerprint = coverageFlushFingerprint(target, erase, blendMode, foregroundColor, opacity, effect, channelTarget);
+      const previousFlush = brushFlushStateRef.current.get(primary);
+      if (channelTarget !== initialBrushChannelsRef.current) {
+        brushChannelReplayRef.current = true;
+      }
+      const mustRestyleFullStroke = brushChannelReplayRef.current
+        || (previousFlush !== undefined
+          && (previousFlush.fingerprint !== fingerprint
+          || previousFlush.document !== document
+          || previousFlush.bridge !== bridge));
+      const rect = mustRestyleFullStroke
+        ? combinedStrokeDirtyRect(strokes)
+        : combinedPendingStrokeDirtyRect(strokes);
 
       if (rect) {
+        const coverage = coverageToTextureBytesRegion(
+          primary.coverage,
+          primary.width,
+          rect,
+          primary.coverageScratch,
+        );
+        primary.coverageScratch = coverage;
         applyCoverageRegion(
           target,
           backupId,
           rect,
-          coverageToTextureBytesRegion(primary.coverage, primary.width, rect),
+          coverage,
           erase,
           blendMode,
           undefined,
           effect,
         );
+        clearPendingStrokeBounds(strokes);
+        brushFlushStateRef.current.set(primary, { fingerprint, document, bridge });
+        return;
+      }
+
+      // A move that did not stamp any new coverage has no GPU work unless a
+      // style/identity change above selected the permanent footprint.
+      if (combinedStrokeDirtyRect(strokes)) {
         return;
       }
 
@@ -2078,8 +2159,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
 
       applyCoverage(target, coverageToTextureBytes(primary.coverage), erase, blendMode, undefined, effect);
+      clearPendingStrokeBounds(strokes);
+      brushFlushStateRef.current.set(primary, { fingerprint, document, bridge });
     },
-    [applyCoverage, applyCoverageRegion, restoreTarget],
+    [applyCoverage, applyCoverageRegion, brushFlushStateRef, document, foregroundColor, restoreTarget, toolOptions.brushOpacity],
   );
 
   const applyImage = useCallback(

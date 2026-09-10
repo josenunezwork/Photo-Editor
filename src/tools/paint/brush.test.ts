@@ -5,9 +5,13 @@ import type { BrushTip } from './brushTip';
 
 import {
   beginBrushStroke,
+  clearPendingStrokeBounds,
+  combinedPendingStrokeDirtyRect,
   coverageToTextureBytes,
   coverageToTextureBytesRegion,
   extendBrushStroke,
+  forkBrushStroke,
+  strokePendingDirtyRect,
   strokeDirtyRect,
   type BrushOptions,
   type BrushStroke,
@@ -150,6 +154,84 @@ describe('coverageToTextureBytesRegion', () => {
         expect(region[regionOffset]).toBe(full[fullOffset]);
       }
     }
+  });
+
+  it('reuses sufficient scratch and grows it only when a later region needs more bytes', () => {
+    const coverage = new Float32Array(8 * 8);
+    coverage.fill(0.5);
+    const small = coverageToTextureBytesRegion(coverage, 8, { x: 1, y: 1, w: 2, h: 2 });
+    const reused = coverageToTextureBytesRegion(coverage, 8, { x: 3, y: 3, w: 2, h: 2 }, small);
+    const grown = coverageToTextureBytesRegion(coverage, 8, { x: 0, y: 0, w: 5, h: 5 }, reused);
+
+    expect(reused).toBe(small);
+    expect(grown).not.toBe(reused);
+    expect(grown.length).toBeGreaterThanOrEqual(5 * 5 * 4);
+    expect(grown[0]).toBe(128);
+    expect(grown[1]).toBe(128);
+    expect(grown[2]).toBe(128);
+    expect(grown[3]).toBe(255);
+  });
+});
+
+describe('pending brush bounds', () => {
+  it('resets upload bounds without narrowing the permanent accumulated footprint', () => {
+    const stroke = beginBrushStroke(96, 48, { x: 0, y: 0 }, { x: 12, y: 24, pressure: 1 }, options({ size: 8, spacing: 100 }), null);
+    const initial = strokeDirtyRect(stroke);
+    expect(strokePendingDirtyRect(stroke)).toEqual(initial);
+
+    clearPendingStrokeBounds([stroke]);
+    expect(strokePendingDirtyRect(stroke)).toBeNull();
+    expect(strokeDirtyRect(stroke)).toEqual(initial);
+
+    extendBrushStroke(stroke, { x: 72, y: 24, pressure: 1 }, options({ size: 8, spacing: 100 }), null);
+    const pending = strokePendingDirtyRect(stroke);
+    const full = strokeDirtyRect(stroke);
+    expect(pending).not.toBeNull();
+    expect(full).not.toBeNull();
+    expect(pending!.x).toBeGreaterThan(initial!.x);
+    expect(full!.x).toBe(initial!.x);
+    expect(full!.w).toBeGreaterThan(pending!.w);
+  });
+
+  it('unions and clears every symmetry sibling while retaining their shared coverage and full footprint', () => {
+    const primary = beginBrushStroke(96, 96, { x: 0, y: 0 }, { x: 18, y: 18, pressure: 1 }, options({ size: 6 }), null);
+    const mirror = forkBrushStroke(primary, { x: 78, y: 78, pressure: 1 }, options({ size: 6 }), null);
+    const permanent = [strokeDirtyRect(primary), strokeDirtyRect(mirror)];
+    const pending = combinedPendingStrokeDirtyRect([primary, mirror]);
+
+    expect(primary.coverage).toBe(mirror.coverage);
+    expect(pending).not.toBeNull();
+    expect(pending!.x).toBeLessThanOrEqual(permanent[0]!.x);
+    expect(pending!.x + pending!.w).toBeGreaterThanOrEqual(permanent[1]!.x + permanent[1]!.w);
+
+    clearPendingStrokeBounds([primary, mirror]);
+    expect(combinedPendingStrokeDirtyRect([primary, mirror])).toBeNull();
+    expect(strokeDirtyRect(primary)).toEqual(permanent[0]);
+    expect(strokeDirtyRect(mirror)).toEqual(permanent[1]);
+  });
+
+  it('does not mark a saturated hard low-flow dab pending after Float32 rounding', () => {
+    const lowFlow = options({ size: 8, flow: 35, kind: 'pencil' });
+    const primary = beginBrushStroke(48, 48, { x: 0, y: 0 }, { x: 24, y: 24, pressure: 1 }, lowFlow, null);
+    clearPendingStrokeBounds([primary]);
+
+    // A sibling dabbing the same shared pixels at the same flow has no new
+    // coverage to upload, even though its permanent footprint remains valid.
+    const repeated = forkBrushStroke(primary, { x: 24, y: 24, pressure: 1 }, lowFlow, null);
+    expect(strokeDirtyRect(repeated)).not.toBeNull();
+    expect(combinedPendingStrokeDirtyRect([primary, repeated])).toBeNull();
+  });
+
+  it('includes older pixels again when an overlapping soft dab raises their coverage', () => {
+    const soft = options({ size: 8, flow: 35, hardness: 30 });
+    const primary = beginBrushStroke(48, 48, { x: 0, y: 0 }, { x: 24, y: 24, pressure: 1 }, soft, null);
+    const before = primary.coverage.slice();
+    const footprint = strokeDirtyRect(primary);
+    clearPendingStrokeBounds([primary]);
+    const repeated = forkBrushStroke(primary, { x: 24, y: 24, pressure: 1 }, soft, null);
+    expect(primary.coverage.some((value, index) => value > before[index]!)).toBe(true);
+    expect(strokePendingDirtyRect(repeated)).not.toBeNull();
+    expect(strokeDirtyRect(primary)).toEqual(footprint);
   });
 });
 

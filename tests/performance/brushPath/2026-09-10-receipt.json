@@ -1,0 +1,4588 @@
+{
+  "date": "2026-09-10",
+  "baselineRef": "1b4a7c20",
+  "hardware": {
+    "device": "MacBook Pro Mac17,8",
+    "chip": "Apple M5 Pro",
+    "cpuCores": 18,
+    "gpuCores": 20,
+    "memoryGiB": 64,
+    "os": "macOS 27.0 (26A5416b)",
+    "node": "24.20.0"
+  },
+  "environment": {
+    "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/152.0.0.0 Safari/537.36",
+    "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5 Pro, Unspecified Version)",
+    "caps": {
+      "colorBufferFloat": true,
+      "maxTextureSize": 16384
+    },
+    "formats": {
+      "internalFormat": 34842,
+      "format": 6408,
+      "type": 5131
+    },
+    "canvas": {
+      "width": 1024,
+      "height": 768,
+      "dpr": 1
+    }
+  },
+  "method": "Median of three trial p95s; 180 continuing events per trial; late interval counts pooled over 540 events. One real device, 4x CDP CPU throttle is a stress condition, not another device. Synthetic hook host omits app chrome and physical input dispatch. No peer build/test job; system PerfPowerServices stayed about 194 percent CPU.",
+  "sourceBefore": {
+    "baselineRef": "1b4a7c20",
+    "sourceSha256": {
+      "src/tools/paint/brush.ts": "a58982fab9f31772f29cce867ab1e71a9c47d1b0166c48d00947a737ece8837e",
+      "src/ui/canvas/hooks/useCanvasInteraction.ts": "8c8d5b308b1539c883f0e33aed65d3c07bd1cd0117b19cd84cb3e982d7ff5ec2",
+      "src/engine/Compositor.ts": "8bfaba59b697c7db5cf1a12e13084a4ef6ba07574511364dd5ef40912b6cba80"
+    },
+    "fixtureSha256": "82f40bf25337788a39b3db30c8725a4ed9215e9b0f3f99f26ed0712db21c214c"
+  },
+  "sourceAfter": {
+    "baselineRef": "1b4a7c20",
+    "sourceSha256": {
+      "src/tools/paint/brush.ts": "bd87d350d9d32bdc5107dafe512722ba3fc832f1f79f8fb6726aa206ea395293",
+      "src/ui/canvas/hooks/useCanvasInteraction.ts": "899f87df7b0d2400306e3ea1485835faa019abcd731dd69f8e2e83f9290f5ccf",
+      "src/engine/Compositor.ts": "8bfaba59b697c7db5cf1a12e13084a4ef6ba07574511364dd5ef40912b6cba80"
+    },
+    "fixtureSha256": "82f40bf25337788a39b3db30c8725a4ed9215e9b0f3f99f26ed0712db21c214c"
+  },
+  "measurements": [
+    {
+      "cpuRate": 1,
+      "brushSize": 16,
+      "shape": "line",
+      "config": {
+        "size": 16,
+        "width": 1024,
+        "height": 1024,
+        "length": 600,
+        "shape": "line",
+        "frames": 180
+      },
+      "before": {
+        "eventMs": 1.885,
+        "coverageToTextureBytesRegion": 0.045,
+        "extendBrushStroke": 0.055,
+        "applyMs": 1.61,
+        "fboMs": 0.67,
+        "renderMs": 0.755,
+        "workMs": 2.605,
+        "frameMs": 16.67,
+        "frameWallMs": 18.09,
+        "slowFrames": 0,
+        "slowWallFrames": 0,
+        "overBudgetWork": 0,
+        "uploadBytesPerStroke": 3640896,
+        "framebufferCreatesPerStroke": 180,
+        "eventP95Range": [
+          1.795,
+          1.91
+        ]
+      },
+      "after": {
+        "eventMs": 1.04,
+        "coverageToTextureBytesRegion": 0.005,
+        "extendBrushStroke": 0.075,
+        "applyMs": 0.695,
+        "fboMs": 0.135,
+        "renderMs": 0.355,
+        "workMs": 1.39,
+        "frameMs": 16.67,
+        "frameWallMs": 16.84,
+        "slowFrames": 0,
+        "slowWallFrames": 0,
+        "overBudgetWork": 0,
+        "uploadBytesPerStroke": 183296,
+        "framebufferCreatesPerStroke": 180,
+        "eventP95Range": [
+          1.03,
+          1.1
+        ]
+      }
+    },
+    {
+      "cpuRate": 1,
+      "brushSize": 128,
+      "shape": "diagonal",
+      "config": {
+        "size": 128,
+        "width": 2048,
+        "height": 2048,
+        "length": 1800,
+        "shape": "diagonal",
+        "frames": 180
+      },
+      "before": {
+        "eventMs": 5.01,
+        "coverageToTextureBytesRegion": 3.095,
+        "extendBrushStroke": 1.16,
+        "applyMs": 1.405,
+        "fboMs": 0.44,
+        "renderMs": 0.4,
+        "workMs": 5.26,
+        "frameMs": 16.67,
+        "frameWallMs": 18.05,
+        "slowFrames": 0,
+        "slowWallFrames": 0,
+        "overBudgetWork": 0,
+        "uploadBytesPerStroke": 495211804,
+        "framebufferCreatesPerStroke": 180,
+        "eventP95Range": [
+          4.755,
+          5.26
+        ]
+      },
+      "after": {
+        "eventMs": 3.38,
+        "coverageToTextureBytesRegion": 0.085,
+        "extendBrushStroke": 2.34,
+        "applyMs": 0.815,
+        "fboMs": 0.13,
+        "renderMs": 0.325,
+        "workMs": 3.69,
+        "frameMs": 16.67,
+        "frameWallMs": 16.85,
+        "slowFrames": 0,
+        "slowWallFrames": 0,
+        "overBudgetWork": 0,
+        "uploadBytesPerStroke": 4587520,
+        "framebufferCreatesPerStroke": 70,
+        "eventP95Range": [
+          2.74,
+          3.745
+        ]
+      }
+    },
+    {
+      "cpuRate": 1,
+      "brushSize": 512,
+      "shape": "diagonal",
+      "config": {
+        "size": 512,
+        "width": 4096,
+        "height": 3072,
+        "length": 3200,
+        "shape": "diagonal",
+        "frames": 180
+      },
+      "before": {
+        "eventMs": 18.955,
+        "coverageToTextureBytesRegion": 9.905,
+        "extendBrushStroke": 10.98,
+        "applyMs": 3.31,
+        "fboMs": 0.405,
+        "renderMs": 0.33,
+        "workMs": 19.22,
+        "frameMs": 16.67,
+        "frameWallMs": 19.385,
+        "slowFrames": 1,
+        "slowWallFrames": 0,
+        "overBudgetWork": 45,
+        "uploadBytesPerStroke": 2126239288,
+        "framebufferCreatesPerStroke": 180,
+        "eventP95Range": [
+          18.05,
+          18.99
+        ]
+      },
+      "after": {
+        "eventMs": 16.925,
+        "coverageToTextureBytesRegion": 0.635,
+        "extendBrushStroke": 15.775,
+        "applyMs": 0.46,
+        "fboMs": 0.07,
+        "renderMs": 0.135,
+        "workMs": 17.055,
+        "frameMs": 16.67,
+        "frameWallMs": 17.61,
+        "slowFrames": 0,
+        "slowWallFrames": 0,
+        "overBudgetWork": 38,
+        "uploadBytesPerStroke": 32503808,
+        "framebufferCreatesPerStroke": 31,
+        "eventP95Range": [
+          16.9,
+          17.065
+        ]
+      }
+    },
+    {
+      "cpuRate": 1,
+      "brushSize": 128,
+      "shape": "zigzag",
+      "config": {
+        "size": 128,
+        "width": 4096,
+        "height": 3072,
+        "length": 6400,
+        "shape": "zigzag",
+        "frames": 180
+      },
+      "before": {
+        "eventMs": 9.63,
+        "coverageToTextureBytesRegion": 6.34,
+        "extendBrushStroke": 1.625,
+        "applyMs": 2.47,
+        "fboMs": 0.405,
+        "renderMs": 0.36,
+        "workMs": 9.8,
+        "frameMs": 16.67,
+        "frameWallMs": 16.835,
+        "slowFrames": 0,
+        "slowWallFrames": 0,
+        "overBudgetWork": 0,
+        "uploadBytesPerStroke": 1660396764,
+        "framebufferCreatesPerStroke": 180,
+        "eventP95Range": [
+          9.455,
+          9.685
+        ]
+      },
+      "after": {
+        "eventMs": 4.82,
+        "coverageToTextureBytesRegion": 0.1,
+        "extendBrushStroke": 3.86,
+        "applyMs": 1.355,
+        "fboMs": 0.135,
+        "renderMs": 0.325,
+        "workMs": 5.105,
+        "frameMs": 16.67,
+        "frameWallMs": 18.41,
+        "slowFrames": 0,
+        "slowWallFrames": 0,
+        "overBudgetWork": 0,
+        "uploadBytesPerStroke": 12978976,
+        "framebufferCreatesPerStroke": 180,
+        "eventP95Range": [
+          3.21,
+          4.99
+        ]
+      }
+    },
+    {
+      "cpuRate": 4,
+      "brushSize": 16,
+      "shape": "line",
+      "config": {
+        "size": 16,
+        "width": 1024,
+        "height": 1024,
+        "length": 600,
+        "shape": "line",
+        "frames": 180
+      },
+      "before": {
+        "eventMs": 1.75,
+        "coverageToTextureBytesRegion": 0.2,
+        "extendBrushStroke": 0.025,
+        "applyMs": 1.545,
+        "fboMs": 0.975,
+        "renderMs": 0.99,
+        "workMs": 2.38,
+        "frameMs": 16.67,
+        "frameWallMs": 17.31,
+        "slowFrames": 0,
+        "slowWallFrames": 0,
+        "overBudgetWork": 0,
+        "uploadBytesPerStroke": 3640896,
+        "framebufferCreatesPerStroke": 180,
+        "eventP95Range": [
+          1.595,
+          1.955
+        ]
+      },
+      "after": {
+        "eventMs": 0.99,
+        "coverageToTextureBytesRegion": 0.005,
+        "extendBrushStroke": 0.03,
+        "applyMs": 0.88,
+        "fboMs": 0.71,
+        "renderMs": 0.86,
+        "workMs": 1.27,
+        "frameMs": 16.67,
+        "frameWallMs": 18.44,
+        "slowFrames": 0,
+        "slowWallFrames": 0,
+        "overBudgetWork": 0,
+        "uploadBytesPerStroke": 183296,
+        "framebufferCreatesPerStroke": 180,
+        "eventP95Range": [
+          0.885,
+          1.095
+        ]
+      }
+    },
+    {
+      "cpuRate": 4,
+      "brushSize": 128,
+      "shape": "diagonal",
+      "config": {
+        "size": 128,
+        "width": 2048,
+        "height": 2048,
+        "length": 1800,
+        "shape": "diagonal",
+        "frames": 180
+      },
+      "before": {
+        "eventMs": 14.485,
+        "coverageToTextureBytesRegion": 10.575,
+        "extendBrushStroke": 2.325,
+        "applyMs": 2.62,
+        "fboMs": 1.04,
+        "renderMs": 1.015,
+        "workMs": 14.765,
+        "frameMs": 16.67,
+        "frameWallMs": 17.4,
+        "slowFrames": 0,
+        "slowWallFrames": 0,
+        "overBudgetWork": 7,
+        "uploadBytesPerStroke": 495211804,
+        "framebufferCreatesPerStroke": 180,
+        "eventP95Range": [
+          13.36,
+          14.525
+        ]
+      },
+      "after": {
+        "eventMs": 3.15,
+        "coverageToTextureBytesRegion": 0.14,
+        "extendBrushStroke": 2.315,
+        "applyMs": 0.945,
+        "fboMs": 0.47,
+        "renderMs": 0.715,
+        "workMs": 3.45,
+        "frameMs": 16.67,
+        "frameWallMs": 18.305,
+        "slowFrames": 0,
+        "slowWallFrames": 0,
+        "overBudgetWork": 0,
+        "uploadBytesPerStroke": 4587520,
+        "framebufferCreatesPerStroke": 70,
+        "eventP95Range": [
+          3.095,
+          3.275
+        ]
+      }
+    },
+    {
+      "cpuRate": 4,
+      "brushSize": 512,
+      "shape": "diagonal",
+      "config": {
+        "size": 512,
+        "width": 4096,
+        "height": 3072,
+        "length": 3200,
+        "shape": "diagonal",
+        "frames": 180
+      },
+      "before": {
+        "eventMs": 66,
+        "coverageToTextureBytesRegion": 40.935,
+        "extendBrushStroke": 33.74,
+        "applyMs": 7.215,
+        "fboMs": 1.09,
+        "renderMs": 1.14,
+        "workMs": 66.22,
+        "frameMs": 66.665,
+        "frameWallMs": 66.86,
+        "slowFrames": 278,
+        "slowWallFrames": 272,
+        "overBudgetWork": 344,
+        "uploadBytesPerStroke": 2126239288,
+        "framebufferCreatesPerStroke": 180,
+        "eventP95Range": [
+          64.96,
+          66
+        ]
+      },
+      "after": {
+        "eventMs": 36.35,
+        "coverageToTextureBytesRegion": 1.78,
+        "extendBrushStroke": 33.615,
+        "applyMs": 1.145,
+        "fboMs": 0.06,
+        "renderMs": 0.42,
+        "workMs": 36.74,
+        "frameMs": 33.335,
+        "frameWallMs": 37.23,
+        "slowFrames": 93,
+        "slowWallFrames": 93,
+        "overBudgetWork": 93,
+        "uploadBytesPerStroke": 32503808,
+        "framebufferCreatesPerStroke": 31,
+        "eventP95Range": [
+          36.235,
+          36.41
+        ]
+      }
+    },
+    {
+      "cpuRate": 4,
+      "brushSize": 128,
+      "shape": "zigzag",
+      "config": {
+        "size": 128,
+        "width": 4096,
+        "height": 3072,
+        "length": 6400,
+        "shape": "zigzag",
+        "frames": 180
+      },
+      "before": {
+        "eventMs": 35.44,
+        "coverageToTextureBytesRegion": 27.245,
+        "extendBrushStroke": 5.05,
+        "applyMs": 7.28,
+        "fboMs": 1.125,
+        "renderMs": 1.08,
+        "workMs": 36.16,
+        "frameMs": 33.335,
+        "frameWallMs": 36.465,
+        "slowFrames": 220,
+        "slowWallFrames": 224,
+        "overBudgetWork": 355,
+        "uploadBytesPerStroke": 1660396764,
+        "framebufferCreatesPerStroke": 180,
+        "eventP95Range": [
+          34.43,
+          35.855
+        ]
+      },
+      "after": {
+        "eventMs": 5.34,
+        "coverageToTextureBytesRegion": 0.77,
+        "extendBrushStroke": 4.5,
+        "applyMs": 1.06,
+        "fboMs": 0.815,
+        "renderMs": 0.875,
+        "workMs": 5.585,
+        "frameMs": 16.67,
+        "frameWallMs": 17.295,
+        "slowFrames": 0,
+        "slowWallFrames": 0,
+        "overBudgetWork": 0,
+        "uploadBytesPerStroke": 12978976,
+        "framebufferCreatesPerStroke": 180,
+        "eventP95Range": [
+          5.235,
+          5.35
+        ]
+      }
+    }
+  ],
+  "semanticScenarios": 14,
+  "rawCheckpoints": 140,
+  "compositeCheckpoints": 140,
+  "semanticReferenceEqual": true,
+  "mutations": [
+    {
+      "mutation": "logical-bounds-cleared",
+      "source": "src/tools/paint/brush.ts",
+      "replace": "stroke.pendingBounds = null;",
+      "with": "stroke.pendingBounds = null; stroke.bounds = null;",
+      "command": [
+        "npx",
+        "vitest",
+        "run",
+        "--no-file-parallelism",
+        "src/tools/paint/brush.test.ts"
+      ],
+      "exit": 1,
+      "beforeSha256": "bd87d350d9d32bdc5107dafe512722ba3fc832f1f79f8fb6726aa206ea395293",
+      "restoredSha256": "bd87d350d9d32bdc5107dafe512722ba3fc832f1f79f8fb6726aa206ea395293",
+      "redAssertions": [
+        "\u00d7 pending brush bounds > resets upload bounds without narrowing the permanent accumulated footprint 2ms",
+        "\u00d7 pending brush bounds > unions and clears every symmetry sibling while retaining their shared coverage and full footprint 0ms",
+        "\u00d7 pending brush bounds > includes older pixels again when an overlapping soft dab raises their coverage 0ms",
+        "AssertionError: expected null to deeply equal { x: 8, y: 20, w: 8, h: 8 }",
+        "AssertionError: expected null to deeply equal { x: 15, y: 15, w: 6, h: 6 }",
+        "AssertionError: expected null to deeply equal { x: 20, y: 20, w: 8, h: 8 }"
+      ]
+    },
+    {
+      "mutation": "pending-not-cleared",
+      "source": "src/tools/paint/brush.ts",
+      "replace": "stroke.pendingBounds = null;",
+      "with": "stroke.pendingBounds = stroke.pendingBounds ?? null;",
+      "command": [
+        "npx",
+        "vitest",
+        "run",
+        "--no-file-parallelism",
+        "src/tools/paint/brush.test.ts"
+      ],
+      "exit": 1,
+      "beforeSha256": "bd87d350d9d32bdc5107dafe512722ba3fc832f1f79f8fb6726aa206ea395293",
+      "restoredSha256": "bd87d350d9d32bdc5107dafe512722ba3fc832f1f79f8fb6726aa206ea395293",
+      "redAssertions": [
+        "\u00d7 pending brush bounds > resets upload bounds without narrowing the permanent accumulated footprint 2ms",
+        "\u00d7 pending brush bounds > unions and clears every symmetry sibling while retaining their shared coverage and full footprint 0ms",
+        "\u00d7 pending brush bounds > does not mark a saturated hard low-flow dab pending after Float32 rounding 0ms",
+        "AssertionError: expected { x: 8, y: 20, w: 8, h: 8 } to be null",
+        "AssertionError: expected { x: 15, y: 15, w: 66, h: 66 } to be null",
+        "AssertionError: expected { x: 20, y: 20, w: 8, h: 8 } to be null"
+      ]
+    },
+    {
+      "mutation": "upload-full-bounds",
+      "source": "src/ui/canvas/hooks/useCanvasInteraction.ts",
+      "replace": ": combinedPendingStrokeDirtyRect(strokes);",
+      "with": ": combinedStrokeDirtyRect(strokes);",
+      "command": [
+        "npx",
+        "vitest",
+        "run",
+        "--no-file-parallelism",
+        "src/ui/canvas/hooks/useCanvasInteraction.brushFlush.test.tsx"
+      ],
+      "exit": 1,
+      "beforeSha256": "899f87df7b0d2400306e3ea1485835faa019abcd731dd69f8e2e83f9290f5ccf",
+      "restoredSha256": "899f87df7b0d2400306e3ea1485835faa019abcd731dd69f8e2e83f9290f5ccf",
+      "redAssertions": [
+        "\u00d7 brush changed-since-flush uploads > uploads only the latest symmetry footprint until a style change requires full accumulated coverage 13ms",
+        "\u00d7 brush changed-since-flush uploads > skips a no-dab move when only a symmetry sibling has logical coverage 4ms",
+        "\u00d7 brush changed-since-flush uploads > replays earlier coverage when the document identity changes 3ms",
+        "\u00d7 brush changed-since-flush uploads > replays earlier coverage when the bridge identity changes 3ms",
+        "AssertionError: expected 9 to be greater than 9",
+        "AssertionError: expected \"spy\" to be called once, but got 2 times",
+        "AssertionError: expected 9 to be greater than 9"
+      ]
+    },
+    {
+      "mutation": "omit-style-replay",
+      "source": "src/ui/canvas/hooks/useCanvasInteraction.ts",
+      "replace": "previousFlush.fingerprint !== fingerprint",
+      "with": "false",
+      "command": [
+        "npx",
+        "vitest",
+        "run",
+        "--no-file-parallelism",
+        "src/ui/canvas/hooks/useCanvasInteraction.brushFlush.test.tsx"
+      ],
+      "exit": 1,
+      "beforeSha256": "899f87df7b0d2400306e3ea1485835faa019abcd731dd69f8e2e83f9290f5ccf",
+      "restoredSha256": "899f87df7b0d2400306e3ea1485835faa019abcd731dd69f8e2e83f9290f5ccf",
+      "redAssertions": [
+        "\u00d7 brush changed-since-flush uploads > uploads only the latest symmetry footprint until a style change requires full accumulated coverage 15ms",
+        "AssertionError: expected 33 to be 9 // Object.is equality"
+      ]
+    },
+    {
+      "mutation": "omit-channel-subscription",
+      "source": "src/ui/canvas/hooks/useCanvasInteraction.ts",
+      "replace": "if (current.channelTarget !== previous.channelTarget)",
+      "with": "if (false)",
+      "command": [
+        "npx",
+        "vitest",
+        "run",
+        "--no-file-parallelism",
+        "src/ui/canvas/hooks/useCanvasInteraction.brushFlush.test.tsx"
+      ],
+      "exit": 1,
+      "beforeSha256": "899f87df7b0d2400306e3ea1485835faa019abcd731dd69f8e2e83f9290f5ccf",
+      "restoredSha256": "899f87df7b0d2400306e3ea1485835faa019abcd731dd69f8e2e83f9290f5ccf",
+      "redAssertions": [
+        "\u00d7 brush changed-since-flush uploads > retains full replay when channels change and return before pointerdown 5ms",
+        "AssertionError: expected { x: 15, y: 9, w: 66, h: 78 } to deeply equal { x: 9, y: 9, w: 78, h: 78 }"
+      ]
+    },
+    {
+      "mutation": "omit-initial-channel-fallback",
+      "source": "src/ui/canvas/hooks/useCanvasInteraction.ts",
+      "replace": "const brushChannelReplayRef = useRef(!initialBrushChannelsRef.current.red\n    || !initialBrushChannelsRef.current.green || !initialBrushChannelsRef.current.blue);",
+      "with": "const brushChannelReplayRef = useRef(false);",
+      "command": [
+        "npx",
+        "vitest",
+        "run",
+        "--no-file-parallelism",
+        "src/ui/canvas/hooks/useCanvasInteraction.brushFlush.test.tsx"
+      ],
+      "exit": 1,
+      "beforeSha256": "899f87df7b0d2400306e3ea1485835faa019abcd731dd69f8e2e83f9290f5ccf",
+      "restoredSha256": "899f87df7b0d2400306e3ea1485835faa019abcd731dd69f8e2e83f9290f5ccf",
+      "redAssertions": [
+        "\u00d7 brush changed-since-flush uploads > starts with full replay when the canvas mounts with restricted channels 6ms",
+        "AssertionError: expected { x: 15, y: 9, w: 66, h: 78 } to deeply equal { x: 9, y: 9, w: 78, h: 78 }"
+      ]
+    },
+    {
+      "mutation": "skip-only-primary",
+      "source": "src/ui/canvas/hooks/useCanvasInteraction.ts",
+      "replace": "if (combinedStrokeDirtyRect(strokes)) {",
+      "with": "if (primary.bounds) {",
+      "command": [
+        "npx",
+        "vitest",
+        "run",
+        "--no-file-parallelism",
+        "src/ui/canvas/hooks/useCanvasInteraction.brushFlush.test.tsx"
+      ],
+      "exit": 1,
+      "beforeSha256": "899f87df7b0d2400306e3ea1485835faa019abcd731dd69f8e2e83f9290f5ccf",
+      "restoredSha256": "899f87df7b0d2400306e3ea1485835faa019abcd731dd69f8e2e83f9290f5ccf",
+      "redAssertions": [
+        "\u00d7 brush changed-since-flush uploads > skips a no-dab move when only a symmetry sibling has logical coverage 20ms",
+        "AssertionError: expected \"spy\" to not be called at all, but actually been called 1 times"
+      ]
+    },
+    {
+      "mutation": "ignore-float32-rounding",
+      "source": "src/tools/paint/brush.ts",
+      "replace": "if (stroke.coverage[index] !== current) {",
+      "with": "if (true) {",
+      "command": [
+        "npx",
+        "vitest",
+        "run",
+        "--no-file-parallelism",
+        "src/tools/paint/brush.test.ts"
+      ],
+      "exit": 1,
+      "beforeSha256": "bd87d350d9d32bdc5107dafe512722ba3fc832f1f79f8fb6726aa206ea395293",
+      "restoredSha256": "bd87d350d9d32bdc5107dafe512722ba3fc832f1f79f8fb6726aa206ea395293",
+      "redAssertions": [
+        "\u00d7 pending brush bounds > does not mark a saturated hard low-flow dab pending after Float32 rounding 2ms",
+        "AssertionError: expected { x: 20, y: 20, w: 8, h: 8 } to be null"
+      ]
+    },
+    {
+      "mutation": "never-mark-changed-coverage",
+      "source": "src/tools/paint/brush.ts",
+      "replace": "if (pendingY1 >= 0) {",
+      "with": "if (false) {",
+      "command": [
+        "npx",
+        "vitest",
+        "run",
+        "--no-file-parallelism",
+        "src/tools/paint/brush.test.ts"
+      ],
+      "exit": 1,
+      "beforeSha256": "bd87d350d9d32bdc5107dafe512722ba3fc832f1f79f8fb6726aa206ea395293",
+      "restoredSha256": "bd87d350d9d32bdc5107dafe512722ba3fc832f1f79f8fb6726aa206ea395293",
+      "redAssertions": [
+        "\u00d7 pending brush bounds > resets upload bounds without narrowing the permanent accumulated footprint 2ms",
+        "\u00d7 pending brush bounds > unions and clears every symmetry sibling while retaining their shared coverage and full footprint 0ms",
+        "\u00d7 pending brush bounds > includes older pixels again when an overlapping soft dab raises their coverage 0ms",
+        "AssertionError: expected null to deeply equal { x: 8, y: 20, w: 8, h: 8 }",
+        "AssertionError: expected null not to be null",
+        "AssertionError: expected null not to be null"
+      ]
+    },
+    {
+      "mutation": "lose-first-changed-column",
+      "source": "src/tools/paint/brush.ts",
+      "replace": "if (changedRowX0 === Infinity) changedRowX0 = x;",
+      "with": "changedRowX0 = x;",
+      "command": [
+        "npx",
+        "vitest",
+        "run",
+        "--no-file-parallelism",
+        "src/tools/paint/brush.test.ts"
+      ],
+      "exit": 1,
+      "beforeSha256": "bd87d350d9d32bdc5107dafe512722ba3fc832f1f79f8fb6726aa206ea395293",
+      "restoredSha256": "bd87d350d9d32bdc5107dafe512722ba3fc832f1f79f8fb6726aa206ea395293",
+      "redAssertions": [
+        "\u00d7 pending brush bounds > resets upload bounds without narrowing the permanent accumulated footprint 3ms",
+        "\u00d7 pending brush bounds > unions and clears every symmetry sibling while retaining their shared coverage and full footprint 0ms",
+        "AssertionError: expected { x: 13, y: 20, w: 3, h: 8 } to deeply equal { x: 8, y: 20, w: 8, h: 8 }",
+        "AssertionError: expected 19 to be less than or equal to 15"
+      ]
+    },
+    {
+      "mutation": "lose-first-changed-row",
+      "source": "src/tools/paint/brush.ts",
+      "replace": "if (pendingY0 === Infinity) pendingY0 = y;",
+      "with": "pendingY0 = y;",
+      "command": [
+        "npx",
+        "vitest",
+        "run",
+        "--no-file-parallelism",
+        "src/tools/paint/brush.test.ts"
+      ],
+      "exit": 1,
+      "beforeSha256": "bd87d350d9d32bdc5107dafe512722ba3fc832f1f79f8fb6726aa206ea395293",
+      "restoredSha256": "bd87d350d9d32bdc5107dafe512722ba3fc832f1f79f8fb6726aa206ea395293",
+      "redAssertions": [
+        "\u00d7 pending brush bounds > resets upload bounds without narrowing the permanent accumulated footprint 3ms",
+        "AssertionError: expected { x: 8, y: 27, w: 8, h: 1 } to deeply equal { x: 8, y: 20, w: 8, h: 8 }"
+      ]
+    },
+    {
+      "mutation": "always-allocate-scratch",
+      "source": "src/tools/paint/brush.ts",
+      "replace": "scratch && scratch.length >= required",
+      "with": "false",
+      "command": [
+        "npx",
+        "vitest",
+        "run",
+        "--no-file-parallelism",
+        "src/tools/paint/brush.test.ts"
+      ],
+      "exit": 1,
+      "beforeSha256": "bd87d350d9d32bdc5107dafe512722ba3fc832f1f79f8fb6726aa206ea395293",
+      "restoredSha256": "bd87d350d9d32bdc5107dafe512722ba3fc832f1f79f8fb6726aa206ea395293",
+      "redAssertions": [
+        "\u00d7 coverageToTextureBytesRegion > reuses sufficient scratch and grows it only when a later region needs more bytes 3ms",
+        "AssertionError: expected Uint8Array[ 128, 128, 128, 255, \u2026(-95) ] to be Uint8Array[ 128, 128, 128, 255, \u2026(-111) ] // Object.is equality"
+      ]
+    },
+    {
+      "mutation": "narrow-history-to-final-tile",
+      "source": "src/ui/canvas/hooks/useCanvasInteraction.ts",
+      "replace": "const dirtyRect = combinedStrokeDirtyRect([session.stroke, ...session.mirrorStrokes]);",
+      "with": "const dirtyRect = { x: 512, y: 128, w: 128, h: 128 };",
+      "command": [
+        "node",
+        "tests/performance/brushPath/run.mjs",
+        "mutation-narrow-history-to-final-tile"
+      ],
+      "exit": 1,
+      "redAssertion": "Native semantic or undo failure: brush",
+      "beforeSha256": "899f87df7b0d2400306e3ea1485835faa019abcd731dd69f8e2e83f9290f5ccf",
+      "restoredSha256": "899f87df7b0d2400306e3ea1485835faa019abcd731dd69f8e2e83f9290f5ccf"
+    },
+    {
+      "mutation": "replace-pristine-backup-midstroke",
+      "source": "src/ui/canvas/hooks/useCanvasInteraction.ts",
+      "replace": "primary.coverageScratch = coverage;\n        applyCoverageRegion(",
+      "with": "primary.coverageScratch = coverage;\n        if (restoreForFallback) copyTarget(target, backupId);\n        applyCoverageRegion(",
+      "command": [
+        "node",
+        "tests/performance/brushPath/run.mjs",
+        "mutation-replace-pristine-backup-midstroke"
+      ],
+      "exit": 1,
+      "redAssertion": "Native semantic or undo failure: brush",
+      "beforeSha256": "899f87df7b0d2400306e3ea1485835faa019abcd731dd69f8e2e83f9290f5ccf",
+      "restoredSha256": "899f87df7b0d2400306e3ea1485835faa019abcd731dd69f8e2e83f9290f5ccf"
+    },
+    {
+      "mutation": "omit-native-style-replay",
+      "source": "src/ui/canvas/hooks/useCanvasInteraction.ts",
+      "replace": "previousFlush.fingerprint !== fingerprint",
+      "with": "false",
+      "command": [
+        "node",
+        "tests/performance/brushPath/run.mjs",
+        "mutation-omit-native-style-replay"
+      ],
+      "exit": 1,
+      "redAssertion": "AssertionError [ERR_ASSERTION]",
+      "beforeSha256": "899f87df7b0d2400306e3ea1485835faa019abcd731dd69f8e2e83f9290f5ccf",
+      "restoredSha256": "899f87df7b0d2400306e3ea1485835faa019abcd731dd69f8e2e83f9290f5ccf"
+    },
+    {
+      "mutation": "omit-document-identity-replay",
+      "source": "src/ui/canvas/hooks/useCanvasInteraction.ts",
+      "replace": "previousFlush.document !== document",
+      "with": "false",
+      "command": [
+        "npx",
+        "vitest",
+        "run",
+        "--no-file-parallelism",
+        "src/ui/canvas/hooks/useCanvasInteraction.brushFlush.test.tsx"
+      ],
+      "exit": 1,
+      "beforeSha256": "899f87df7b0d2400306e3ea1485835faa019abcd731dd69f8e2e83f9290f5ccf",
+      "restoredSha256": "899f87df7b0d2400306e3ea1485835faa019abcd731dd69f8e2e83f9290f5ccf",
+      "redAssertions": [
+        "\u00d7 brush changed-since-flush uploads > replays earlier coverage when the document identity changes 6ms",
+        "AssertionError: expected { x: 33, y: 9, w: 30, h: 78 } to deeply equal { x: 9, y: 9, w: 78, h: 78 }"
+      ]
+    },
+    {
+      "mutation": "omit-bridge-identity-replay",
+      "source": "src/ui/canvas/hooks/useCanvasInteraction.ts",
+      "replace": "previousFlush.bridge !== bridge",
+      "with": "false",
+      "command": [
+        "npx",
+        "vitest",
+        "run",
+        "--no-file-parallelism",
+        "src/ui/canvas/hooks/useCanvasInteraction.brushFlush.test.tsx"
+      ],
+      "exit": 1,
+      "beforeSha256": "899f87df7b0d2400306e3ea1485835faa019abcd731dd69f8e2e83f9290f5ccf",
+      "restoredSha256": "899f87df7b0d2400306e3ea1485835faa019abcd731dd69f8e2e83f9290f5ccf",
+      "redAssertions": [
+        "\u00d7 brush changed-since-flush uploads > replays earlier coverage when the bridge identity changes 5ms",
+        "AssertionError: expected { x: 33, y: 9, w: 30, h: 78 } to deeply equal { x: 9, y: 9, w: 78, h: 78 }"
+      ]
+    }
+  ],
+  "verification": {
+    "typecheck": "pass",
+    "lint": "pass",
+    "targetedVitest": "5 files, 61 tests passed; no skips/errors",
+    "nativeParity": "14 scenarios, exact raw/composite reference, undo, redo, one command per gesture; pass"
+  },
+  "scope": {
+    "framebufferRetention": "Not implemented: requires read-only Compositor edit. Existing FBO calls are still measured.",
+    "channels": "Once channel target changes, retain full accumulated redraw until CanvasView unmount; actual renderer target is not exposed.",
+    "otherDevices": "No physical low-end, Windows, mobile, or RGBA8-fallback qualification."
+  },
+  "gates": [
+    {
+      "name": "typecheck",
+      "command": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "exit": 0,
+      "seconds": 17.03,
+      "log": "/private/tmp/gr3-brush-evidence/typecheck-final.log"
+    },
+    {
+      "name": "lint",
+      "command": [
+        "npm",
+        "run",
+        "lint"
+      ],
+      "exit": 0,
+      "seconds": 15.14,
+      "log": "/private/tmp/gr3-brush-evidence/lint-final.log"
+    },
+    {
+      "name": "targeted-vitest",
+      "command": [
+        "npx",
+        "vitest",
+        "run",
+        "--no-file-parallelism",
+        "src/tools/paint/brush.test.ts",
+        "src/ui/canvas/hooks/useCanvasInteraction.brushFlush.test.tsx",
+        "src/ui/canvas/hooks/useCanvasInteraction.quickMaskSessions.test.tsx",
+        "src/ui/canvas/hooks/useCanvasInteraction.pressure.test.ts",
+        "src/ui/canvas/hooks/sessionMachineWiring.test.ts"
+      ],
+      "exit": 0,
+      "seconds": 1.79,
+      "log": "/private/tmp/gr3-brush-evidence/targeted-vitest-final.log"
+    }
+  ],
+  "semanticSources": {
+    "control-proof": {
+      "baselineRef": "1b4a7c20",
+      "sourceSha256": {
+        "src/tools/paint/brush.ts": "a58982fab9f31772f29cce867ab1e71a9c47d1b0166c48d00947a737ece8837e",
+        "src/ui/canvas/hooks/useCanvasInteraction.ts": "8c8d5b308b1539c883f0e33aed65d3c07bd1cd0117b19cd84cb3e982d7ff5ec2",
+        "src/engine/Compositor.ts": "8bfaba59b697c7db5cf1a12e13084a4ef6ba07574511364dd5ef40912b6cba80"
+      },
+      "fixtureSha256": "82f40bf25337788a39b3db30c8725a4ed9215e9b0f3f99f26ed0712db21c214c"
+    },
+    "final-proof": {
+      "baselineRef": "1b4a7c20",
+      "sourceSha256": {
+        "src/tools/paint/brush.ts": "bd87d350d9d32bdc5107dafe512722ba3fc832f1f79f8fb6726aa206ea395293",
+        "src/ui/canvas/hooks/useCanvasInteraction.ts": "899f87df7b0d2400306e3ea1485835faa019abcd731dd69f8e2e83f9290f5ccf",
+        "src/engine/Compositor.ts": "8bfaba59b697c7db5cf1a12e13084a4ef6ba07574511364dd5ef40912b6cba80"
+      },
+      "fixtureSha256": "82f40bf25337788a39b3db30c8725a4ed9215e9b0f3f99f26ed0712db21c214c"
+    }
+  },
+  "trialSummaries": {
+    "before": [
+      {
+        "rate": 1,
+        "repeat": 0,
+        "config": {
+          "size": 16,
+          "width": 1024,
+          "height": 1024,
+          "length": 600,
+          "shape": "line",
+          "frames": 180
+        },
+        "summary": {
+          "eventMs": {
+            "p50": 0.9550001621246338,
+            "p95": 1.9099998474121094,
+            "max": 2.625,
+            "mean": 1.0331944439146254
+          },
+          "coverageToTextureBytesRegion": {
+            "p50": 0.02500009536743164,
+            "p95": 0.06000018119812012,
+            "max": 0.2200000286102295,
+            "mean": 0.027666662798987496
+          },
+          "extendBrushStroke": {
+            "p50": 0.03500008583068848,
+            "p95": 0.059999942779541016,
+            "max": 0.1099998950958252,
+            "mean": 0.03877777655919393
+          },
+          "applyMs": {
+            "p50": 0.7950000762939453,
+            "p95": 1.6100001335144043,
+            "max": 2.434999942779541,
+            "mean": 0.8567500101195441
+          },
+          "fboMs": {
+            "p50": 0.3399999141693115,
+            "p95": 0.6800000667572021,
+            "max": 1.4000003337860107,
+            "mean": 0.3689722140630086
+          },
+          "renderMs": {
+            "p50": 0.36500000953674316,
+            "p95": 0.755000114440918,
+            "max": 1.1599998474121094,
+            "mean": 0.38341666989856293
+          },
+          "workMs": {
+            "p50": 1.3199999332427979,
+            "p95": 2.575000047683716,
+            "max": 3.380000114440918,
+            "mean": 1.4175000018543666
+          },
+          "frameMs": {
+            "p50": 16.664999999999964,
+            "p95": 16.670000000000073,
+            "max": 16.670000000000528,
+            "mean": 16.665999999999997
+          },
+          "frameWallMs": {
+            "p50": 16.644999980926514,
+            "p95": 18.109999895095825,
+            "max": 18.884999990463257,
+            "mean": 16.6182777788904
+          },
+          "slowWallFrames": 0,
+          "slowFrames": 0,
+          "overBudgetWork": 0,
+          "uploadBytes": 3640896,
+          "framebufferCreates": 180,
+          "finishMs": 40.58999991416931,
+          "historyCommands": 1,
+          "glError": 0
+        }
+      },
+      {
+        "rate": 1,
+        "repeat": 1,
+        "config": {
+          "size": 16,
+          "width": 1024,
+          "height": 1024,
+          "length": 600,
+          "shape": "line",
+          "frames": 180
+        },
+        "summary": {
+          "eventMs": {
+            "p50": 1.0049998760223389,
+            "p95": 1.8849999904632568,
+            "max": 2.6599998474121094,
+            "mean": 1.1094444473584493
+          },
+          "coverageToTextureBytesRegion": {
+            "p50": 0.02500009536743164,
+            "p95": 0.040000200271606445,
+            "max": 0.06500005722045898,
+            "mean": 0.02391667233573066
+          },
+          "extendBrushStroke": {
+            "p50": 0.029999971389770508,
+            "p95": 0.05499982833862305,
+            "max": 0.13499999046325684,
+            "mean": 0.032972229851616755
+          },
+          "applyMs": {
+            "p50": 0.8400001525878906,
+            "p95": 1.6099998950958252,
+            "max": 2.2950000762939453,
+            "mean": 0.9324999981456332
+          },
+          "fboMs": {
+            "p50": 0.3600001335144043,
+            "p95": 0.6699998378753662,
+            "max": 0.9900000095367432,
+            "mean": 0.39872220622168647
+          },
+          "renderMs": {
+            "p50": 0.36500000953674316,
+            "p95": 0.9049999713897705,
+            "max": 1.3199999332427979,
+            "mean": 0.42077777915530734
+          },
+          "workMs": {
+            "p50": 1.3499999046325684,
+            "p95": 2.640000104904175,
+            "max": 3.7849998474121094,
+            "mean": 1.5315000043974982
+          },
+          "frameMs": {
+            "p50": 16.664999999999964,
+            "p95": 16.670000000000073,
+            "max": 16.670000000000073,
+            "mean": 16.666
+          },
+          "frameWallMs": {
+            "p50": 16.664999961853027,
+            "p95": 18.08999991416931,
+            "max": 18.544999837875366,
+            "mean": 16.64466666645474
+          },
+          "slowWallFrames": 0,
+          "slowFrames": 0,
+          "overBudgetWork": 0,
+          "uploadBytes": 3640896,
+          "framebufferCreates": 180,
+          "finishMs": 44.6800000667572,
+          "historyCommands": 1,
+          "glError": 0
+        }
+      },
+      {
+        "rate": 1,
+        "repeat": 2,
+        "config": {
+          "size": 16,
+          "width": 1024,
+          "height": 1024,
+          "length": 600,
+          "shape": "line",
+          "frames": 180
+        },
+        "summary": {
+          "eventMs": {
+            "p50": 0.9800000190734863,
+            "p95": 1.7949998378753662,
+            "max": 2.745000123977661,
+            "mean": 1.082777780956692
+          },
+          "coverageToTextureBytesRegion": {
+            "p50": 0.019999980926513672,
+            "p95": 0.04500007629394531,
+            "max": 0.07000017166137695,
+            "mean": 0.021194452709621853
+          },
+          "extendBrushStroke": {
+            "p50": 0.029999971389770508,
+            "p95": 0.04500007629394531,
+            "max": 0.06500005722045898,
+            "mean": 0.03030556175443861
+          },
+          "applyMs": {
+            "p50": 0.8350000381469727,
+            "p95": 1.5249998569488525,
+            "max": 2.4549999237060547,
+            "mean": 0.9215555548667907
+          },
+          "fboMs": {
+            "p50": 0.36500000953674316,
+            "p95": 0.6699998378753662,
+            "max": 0.9000003337860107,
+            "mean": 0.39436111317740546
+          },
+          "renderMs": {
+            "p50": 0.375,
+            "p95": 0.6749999523162842,
+            "max": 1.304999828338623,
+            "mean": 0.4105833305252923
+          },
+          "workMs": {
+            "p50": 1.3700001239776611,
+            "p95": 2.6050000190734863,
+            "max": 4.049999952316284,
+            "mean": 1.4945555580986871
+          },
+          "frameMs": {
+            "p50": 16.665000000000873,
+            "p95": 16.670000000000073,
+            "max": 16.670000000000073,
+            "mean": 16.666000000000004
+          },
+          "frameWallMs": {
+            "p50": 16.66000008583069,
+            "p95": 18.079999923706055,
+            "max": 19.174999952316284,
+            "mean": 16.635111110740237
+          },
+          "slowWallFrames": 0,
+          "slowFrames": 0,
+          "overBudgetWork": 0,
+          "uploadBytes": 3640896,
+          "framebufferCreates": 180,
+          "finishMs": 43.575000047683716,
+          "historyCommands": 1,
+          "glError": 0
+        }
+      },
+      {
+        "rate": 1,
+        "repeat": 0,
+        "config": {
+          "size": 128,
+          "width": 2048,
+          "height": 2048,
+          "length": 1800,
+          "shape": "diagonal",
+          "frames": 180
+        },
+        "summary": {
+          "eventMs": {
+            "p50": 2.559999942779541,
+            "p95": 4.755000114440918,
+            "max": 5.630000114440918,
+            "mean": 2.639388883113861
+          },
+          "coverageToTextureBytesRegion": {
+            "p50": 1.3149998188018799,
+            "p95": 2.9850001335144043,
+            "max": 3.43999981880188,
+            "mean": 1.3020833161142138
+          },
+          "extendBrushStroke": {
+            "p50": 0.004999876022338867,
+            "p95": 1.0199999809265137,
+            "max": 1.130000114440918,
+            "mean": 0.3141388932863871
+          },
+          "applyMs": {
+            "p50": 0.9600000381469727,
+            "p95": 1.3949999809265137,
+            "max": 1.6150000095367432,
+            "mean": 0.953083340326945
+          },
+          "fboMs": {
+            "p50": 0.2950003147125244,
+            "p95": 0.3899998664855957,
+            "max": 0.6450002193450928,
+            "mean": 0.2989722344610426
+          },
+          "renderMs": {
+            "p50": 0.26999998092651367,
+            "p95": 0.37000012397766113,
+            "max": 0.5750000476837158,
+            "mean": 0.27202777862548827
+          },
+          "workMs": {
+            "p50": 2.8550000190734863,
+            "p95": 5.0350000858306885,
+            "max": 5.694999933242798,
+            "mean": 2.9122222118907506
+          },
+          "frameMs": {
+            "p50": 16.665000000000873,
+            "p95": 16.670000000000073,
+            "max": 16.670000000000073,
+            "mean": 16.666000000000004
+          },
+          "frameWallMs": {
+            "p50": 16.669999837875366,
+            "p95": 18.420000076293945,
+            "max": 19.119999885559082,
+            "mean": 16.62783333328035
+          },
+          "slowWallFrames": 0,
+          "slowFrames": 0,
+          "overBudgetWork": 0,
+          "uploadBytes": 495211804,
+          "framebufferCreates": 180,
+          "finishMs": 48.81000018119812,
+          "historyCommands": 1,
+          "glError": 0
+        }
+      },
+      {
+        "rate": 1,
+        "repeat": 1,
+        "config": {
+          "size": 128,
+          "width": 2048,
+          "height": 2048,
+          "length": 1800,
+          "shape": "diagonal",
+          "frames": 180
+        },
+        "summary": {
+          "eventMs": {
+            "p50": 2.944999933242798,
+            "p95": 5.009999990463257,
+            "max": 5.490000009536743,
+            "mean": 2.900972220632765
+          },
+          "coverageToTextureBytesRegion": {
+            "p50": 1.3650000095367432,
+            "p95": 3.0950000286102295,
+            "max": 3.255000114440918,
+            "mean": 1.4689722180366516
+          },
+          "extendBrushStroke": {
+            "p50": 0.004999876022338867,
+            "p95": 1.2400000095367432,
+            "max": 1.5200002193450928,
+            "mean": 0.37486111455493504
+          },
+          "applyMs": {
+            "p50": 1.0250000953674316,
+            "p95": 1.4049999713897705,
+            "max": 2.009999990463257,
+            "mean": 0.9916944477293227
+          },
+          "fboMs": {
+            "p50": 0.2949998378753662,
+            "p95": 0.49500012397766113,
+            "max": 1.0149998664855957,
+            "mean": 0.3119166599379645
+          },
+          "renderMs": {
+            "p50": 0.2649998664855957,
+            "p95": 0.4250001907348633,
+            "max": 0.6749999523162842,
+            "mean": 0.27666666640175713
+          },
+          "workMs": {
+            "p50": 3.244999885559082,
+            "p95": 5.259999990463257,
+            "max": 5.744999885559082,
+            "mean": 3.1783055543899534
+          },
+          "frameMs": {
+            "p50": 16.665000000000873,
+            "p95": 16.67000000000189,
+            "max": 16.67000000000189,
+            "mean": 16.665972222222234
+          },
+          "frameWallMs": {
+            "p50": 16.670000076293945,
+            "p95": 17.77999997138977,
+            "max": 18.515000104904175,
+            "mean": 16.66827777756585
+          },
+          "slowWallFrames": 0,
+          "slowFrames": 0,
+          "overBudgetWork": 0,
+          "uploadBytes": 495211804,
+          "framebufferCreates": 180,
+          "finishMs": 48.15000009536743,
+          "historyCommands": 1,
+          "glError": 0
+        }
+      },
+      {
+        "rate": 1,
+        "repeat": 2,
+        "config": {
+          "size": 128,
+          "width": 2048,
+          "height": 2048,
+          "length": 1800,
+          "shape": "diagonal",
+          "frames": 180
+        },
+        "summary": {
+          "eventMs": {
+            "p50": 2.8550000190734863,
+            "p95": 5.259999990463257,
+            "max": 6.270000219345093,
+            "mean": 2.91930556429757
+          },
+          "coverageToTextureBytesRegion": {
+            "p50": 1.3900001049041748,
+            "p95": 3.240000009536743,
+            "max": 3.575000047683716,
+            "mean": 1.472194457054138
+          },
+          "extendBrushStroke": {
+            "p50": 0.005000114440917969,
+            "p95": 1.1600000858306885,
+            "max": 1.5699999332427979,
+            "mean": 0.36583333810170493
+          },
+          "applyMs": {
+            "p50": 0.9800000190734863,
+            "p95": 1.6400001049041748,
+            "max": 1.8450000286102295,
+            "mean": 1.0151388830608792
+          },
+          "fboMs": {
+            "p50": 0.2999999523162842,
+            "p95": 0.4399998188018799,
+            "max": 0.7349998950958252,
+            "mean": 0.3158333288298713
+          },
+          "renderMs": {
+            "p50": 0.2799999713897705,
+            "p95": 0.40000009536743164,
+            "max": 0.49000000953674316,
+            "mean": 0.2836666676733229
+          },
+          "workMs": {
+            "p50": 3.180000066757202,
+            "p95": 5.480000019073486,
+            "max": 6.6650002002716064,
+            "mean": 3.2039166821373835
+          },
+          "frameMs": {
+            "p50": 16.665000000000873,
+            "p95": 16.67000000000189,
+            "max": 16.67000000000189,
+            "mean": 16.666000000000004
+          },
+          "frameWallMs": {
+            "p50": 16.66000008583069,
+            "p95": 18.050000190734863,
+            "max": 18.554999828338623,
+            "mean": 16.633499999841053
+          },
+          "slowWallFrames": 0,
+          "slowFrames": 0,
+          "overBudgetWork": 0,
+          "uploadBytes": 495211804,
+          "framebufferCreates": 180,
+          "finishMs": 51.045000076293945,
+          "historyCommands": 1,
+          "glError": 0
+        }
+      },
+      {
+        "rate": 1,
+        "repeat": 0,
+        "config": {
+          "size": 512,
+          "width": 4096,
+          "height": 3072,
+          "length": 3200,
+          "shape": "diagonal",
+          "frames": 180
+        },
+        "summary": {
+          "eventMs": {
+            "p50": 7.479999780654907,
+            "p95": 18.954999923706055,
+            "max": 22.490000009536743,
+            "mean": 8.27366666926278
+          },
+          "coverageToTextureBytesRegion": {
+            "p50": 4.545000076293945,
+            "p95": 9.90499997138977,
+            "max": 10.714999914169312,
+            "mean": 4.706972217559814
+          },
+          "extendBrushStroke": {
+            "p50": 0,
+            "p95": 10.979999780654907,
+            "max": 12.125,
+            "mean": 1.7205833342340258
+          },
+          "applyMs": {
+            "p50": 1.6649999618530273,
+            "p95": 3.309999942779541,
+            "max": 3.9850001335144043,
+            "mean": 1.7652777764532301
+          },
+          "fboMs": {
+            "p50": 0.29000020027160645,
+            "p95": 0.4050002098083496,
+            "max": 0.5399997234344482,
+            "mean": 0.278138882584042
+          },
+          "renderMs": {
+            "p50": 0.24000000953674316,
+            "p95": 0.3300001621246338,
+            "max": 0.49000000953674316,
+            "mean": 0.19666666984558107
+          },
+          "workMs": {
+            "p50": 7.740000009536743,
+            "p95": 19.22000002861023,
+            "max": 22.519999980926514,
+            "mean": 8.471000006463793
+          },
+          "frameMs": {
+            "p50": 16.665000000000873,
+            "p95": 16.67000000000189,
+            "max": 33.330000000001746,
+            "mean": 16.75855555555556
+          },
+          "frameWallMs": {
+            "p50": 16.649999856948853,
+            "p95": 19.384999990463257,
+            "max": 22.71999979019165,
+            "mean": 16.699444443649718
+          },
+          "slowWallFrames": 0,
+          "slowFrames": 1,
+          "overBudgetWork": 18,
+          "uploadBytes": 2126239288,
+          "framebufferCreates": 180,
+          "finishMs": 134.60000014305115,
+          "historyCommands": 1,
+          "glError": 0
+        }
+      },
+      {
+        "rate": 1,
+        "repeat": 1,
+        "config": {
+          "size": 512,
+          "width": 4096,
+          "height": 3072,
+          "length": 3200,
+          "shape": "diagonal",
+          "frames": 180
+        },
+        "summary": {
+          "eventMs": {
+            "p50": 7.085000038146973,
+            "p95": 18.990000009536743,
+            "max": 23.519999980926514,
+            "mean": 8.240416667196486
+          },
+          "coverageToTextureBytesRegion": {
+            "p50": 4.170000076293945,
+            "p95": 9.90999984741211,
+            "max": 10.90999984741211,
+            "mean": 4.682194456789229
+          },
+          "extendBrushStroke": {
+            "p50": 0,
+            "p95": 10.600000143051147,
+            "max": 12.069999933242798,
+            "mean": 1.678305561012692
+          },
+          "applyMs": {
+            "p50": 1.625,
+            "p95": 3.6449999809265137,
+            "max": 4.144999980926514,
+            "mean": 1.790777787897322
+          },
+          "fboMs": {
+            "p50": 0.26999998092651367,
+            "p95": 0.4099998474121094,
+            "max": 0.5250000953674316,
+            "mean": 0.2455277853541904
+          },
+          "renderMs": {
+            "p50": 0.15000009536743164,
+            "p95": 0.33500003814697266,
+            "max": 0.4249999523162842,
+            "mean": 0.17680555714501275
+          },
+          "workMs": {
+            "p50": 7.424999952316284,
+            "p95": 19.255000114440918,
+            "max": 23.545000076293945,
+            "mean": 8.4179444498486
+          },
+          "frameMs": {
+            "p50": 16.665000000000873,
+            "p95": 16.67000000000189,
+            "max": 16.67000000000189,
+            "mean": 16.666027777777767
+          },
+          "frameWallMs": {
+            "p50": 16.649999856948853,
+            "p95": 19.444999933242798,
+            "max": 23.710000038146973,
+            "mean": 16.64083333412806
+          },
+          "slowWallFrames": 0,
+          "slowFrames": 0,
+          "overBudgetWork": 14,
+          "uploadBytes": 2126239288,
+          "framebufferCreates": 180,
+          "finishMs": 139.5849997997284,
+          "historyCommands": 1,
+          "glError": 0
+        }
+      },
+      {
+        "rate": 1,
+        "repeat": 2,
+        "config": {
+          "size": 512,
+          "width": 4096,
+          "height": 3072,
+          "length": 3200,
+          "shape": "diagonal",
+          "frames": 180
+        },
+        "summary": {
+          "eventMs": {
+            "p50": 7.130000114440918,
+            "p95": 18.050000190734863,
+            "max": 21.94000005722046,
+            "mean": 7.881611114078098
+          },
+          "coverageToTextureBytesRegion": {
+            "p50": 4.270000219345093,
+            "p95": 9.629999876022339,
+            "max": 10.629999876022339,
+            "mean": 4.658138887087504
+          },
+          "extendBrushStroke": {
+            "p50": 0,
+            "p95": 11.045000076293945,
+            "max": 12.244999885559082,
+            "mean": 1.6956111047003004
+          },
+          "applyMs": {
+            "p50": 1.2750000953674316,
+            "p95": 2.865000009536743,
+            "max": 3.049999952316284,
+            "mean": 1.4591388781865438
+          },
+          "fboMs": {
+            "p50": 0.08000016212463379,
+            "p95": 0.3250000476837158,
+            "max": 0.40000009536743164,
+            "mean": 0.1230277763472663
+          },
+          "renderMs": {
+            "p50": 0.12999987602233887,
+            "p95": 0.2850000858306885,
+            "max": 0.3299999237060547,
+            "mean": 0.13227777745988634
+          },
+          "workMs": {
+            "p50": 7.3450000286102295,
+            "p95": 18.200000047683716,
+            "max": 21.960000038146973,
+            "mean": 8.014583334657882
+          },
+          "frameMs": {
+            "p50": 16.665000000000873,
+            "p95": 16.67000000000553,
+            "max": 16.67000000000553,
+            "mean": 16.665999999999986
+          },
+          "frameWallMs": {
+            "p50": 16.65500020980835,
+            "p95": 18.600000143051147,
+            "max": 22.125,
+            "mean": 16.615861111217075
+          },
+          "slowWallFrames": 0,
+          "slowFrames": 0,
+          "overBudgetWork": 13,
+          "uploadBytes": 2126239288,
+          "framebufferCreates": 180,
+          "finishMs": 133.53999996185303,
+          "historyCommands": 1,
+          "glError": 0
+        }
+      },
+      {
+        "rate": 1,
+        "repeat": 0,
+        "config": {
+          "size": 128,
+          "width": 4096,
+          "height": 3072,
+          "length": 6400,
+          "shape": "zigzag",
+          "frames": 180
+        },
+        "summary": {
+          "eventMs": {
+            "p50": 6.690000057220459,
+            "p95": 9.454999923706055,
+            "max": 10.52999997138977,
+            "mean": 6.2567222118377686
+          },
+          "coverageToTextureBytesRegion": {
+            "p50": 4.115000009536743,
+            "p95": 6.340000152587891,
+            "max": 6.639999866485596,
+            "mean": 3.752555559741126
+          },
+          "extendBrushStroke": {
+            "p50": 0.7999999523162842,
+            "p95": 1.6500000953674316,
+            "max": 1.9550001621246338,
+            "mean": 0.9137499954965379
+          },
+          "applyMs": {
+            "p50": 1.5699999332427979,
+            "p95": 2.4700000286102295,
+            "max": 2.765000104904175,
+            "mean": 1.5278610971238877
+          },
+          "fboMs": {
+            "p50": 0.2950000762939453,
+            "p95": 0.40000009536743164,
+            "max": 0.4700000286102295,
+            "mean": 0.30105555057525635
+          },
+          "renderMs": {
+            "p50": 0.25500011444091797,
+            "p95": 0.3400001525878906,
+            "max": 0.4200000762939453,
+            "mean": 0.2577222254541185
+          },
+          "workMs": {
+            "p50": 6.965000152587891,
+            "p95": 9.710000038146973,
+            "max": 10.694999933242798,
+            "mean": 6.515138880411784
+          },
+          "frameMs": {
+            "p50": 16.665000000000873,
+            "p95": 16.67000000000553,
+            "max": 16.67000000000553,
+            "mean": 16.666000000000025
+          },
+          "frameWallMs": {
+            "p50": 16.664999961853027,
+            "p95": 16.804999828338623,
+            "max": 18.170000076293945,
+            "mean": 16.64347222248713
+          },
+          "slowWallFrames": 0,
+          "slowFrames": 0,
+          "overBudgetWork": 0,
+          "uploadBytes": 1660396764,
+          "framebufferCreates": 180,
+          "finishMs": 121.91499996185303,
+          "historyCommands": 1,
+          "glError": 0
+        }
+      },
+      {
+        "rate": 1,
+        "repeat": 1,
+        "config": {
+          "size": 128,
+          "width": 4096,
+          "height": 3072,
+          "length": 6400,
+          "shape": "zigzag",
+          "frames": 180
+        },
+        "summary": {
+          "eventMs": {
+            "p50": 6.659999847412109,
+            "p95": 9.684999942779541,
+            "max": 10.77999997138977,
+            "mean": 6.274111107985179
+          },
+          "coverageToTextureBytesRegion": {
+            "p50": 4.125,
+            "p95": 6.420000076293945,
+            "max": 6.690000057220459,
+            "mean": 3.744972218407525
+          },
+          "extendBrushStroke": {
+            "p50": 0.7549998760223389,
+            "p95": 1.625,
+            "max": 2.0199999809265137,
+            "mean": 0.9132777743869358
+          },
+          "applyMs": {
+            "p50": 1.5899999141693115,
+            "p95": 2.4749999046325684,
+            "max": 3.0850000381469727,
+            "mean": 1.5554166701104906
+          },
+          "fboMs": {
+            "p50": 0.30500006675720215,
+            "p95": 0.4049999713897705,
+            "max": 0.6050000190734863,
+            "mean": 0.30597223043441774
+          },
+          "renderMs": {
+            "p50": 0.2650001049041748,
+            "p95": 0.3599998950958252,
+            "max": 0.4049999713897705,
+            "mean": 0.26616666581895615
+          },
+          "workMs": {
+            "p50": 6.919999837875366,
+            "p95": 9.920000076293945,
+            "max": 11.054999828338623,
+            "mean": 6.540694438086616
+          },
+          "frameMs": {
+            "p50": 16.665000000000873,
+            "p95": 16.67000000000553,
+            "max": 16.67000000000553,
+            "mean": 16.665972222222223
+          },
+          "frameWallMs": {
+            "p50": 16.664999961853027,
+            "p95": 16.835000038146973,
+            "max": 18.394999980926514,
+            "mean": 16.589027778307596
+          },
+          "slowWallFrames": 0,
+          "slowFrames": 0,
+          "overBudgetWork": 0,
+          "uploadBytes": 1660396764,
+          "framebufferCreates": 180,
+          "finishMs": 122.0149998664856,
+          "historyCommands": 1,
+          "glError": 0
+        }
+      },
+      {
+        "rate": 1,
+        "repeat": 2,
+        "config": {
+          "size": 128,
+          "width": 4096,
+          "height": 3072,
+          "length": 6400,
+          "shape": "zigzag",
+          "frames": 180
+        },
+        "summary": {
+          "eventMs": {
+            "p50": 6.625,
+            "p95": 9.629999876022339,
+            "max": 10.22000002861023,
+            "mean": 6.2390277836057875
+          },
+          "coverageToTextureBytesRegion": {
+            "p50": 4.134999990463257,
+            "p95": 6.340000152587891,
+            "max": 6.634999990463257,
+            "mean": 3.743805552853478
+          },
+          "extendBrushStroke": {
+            "p50": 0.7649998664855957,
+            "p95": 1.5699999332427979,
+            "max": 1.9199998378753662,
+            "mean": 0.9046666595670912
+          },
+          "applyMs": {
+            "p50": 1.5699999332427979,
+            "p95": 2.430000066757202,
+            "max": 3.1649999618530273,
+            "mean": 1.533416673872206
+          },
+          "fboMs": {
+            "p50": 0.2999999523162842,
+            "p95": 0.440000057220459,
+            "max": 0.755000114440918,
+            "mean": 0.3062777837117513
+          },
+          "renderMs": {
+            "p50": 0.25999999046325684,
+            "p95": 0.3899998664855957,
+            "max": 0.4549999237060547,
+            "mean": 0.2641111069255405
+          },
+          "workMs": {
+            "p50": 6.880000114440918,
+            "p95": 9.800000190734863,
+            "max": 10.414999961853027,
+            "mean": 6.504055559635162
+          },
+          "frameMs": {
+            "p50": 16.665000000000873,
+            "p95": 16.67000000000553,
+            "max": 16.67000000000553,
+            "mean": 16.665999999999986
+          },
+          "frameWallMs": {
+            "p50": 16.664999961853027,
+            "p95": 16.93499994277954,
+            "max": 18.394999980926514,
+            "mean": 16.644833334287007
+          },
+          "slowWallFrames": 0,
+          "slowFrames": 0,
+          "overBudgetWork": 0,
+          "uploadBytes": 1660396764,
+          "framebufferCreates": 180,
+          "finishMs": 122.45500016212463,
+          "historyCommands": 1,
+          "glError": 0
+        }
+      },
+      {
+        "rate": 4,
+        "repeat": 0,
+        "config": {
+          "size": 16,
+          "width": 1024,
+          "height": 1024,
+          "length": 600,
+          "shape": "line",
+          "frames": 180
+        },
+        "summary": {
+          "eventMs": {
+            "p50": 1.0399999618530273,
+            "p95": 1.5950000286102295,
+            "max": 2.3949999809265137,
+            "mean": 1.0569722255071003
+          },
+          "coverageToTextureBytesRegion": {
+            "p50": 0.009999990463256836,
+            "p95": 0.20000004768371582,
+            "max": 0.8299999237060547,
+            "mean": 0.028027780850728354
+          },
+          "extendBrushStroke": {
+            "p50": 0.014999866485595703,
+            "p95": 0.02499985694885254,
+            "max": 0.8299999237060547,
+            "mean": 0.023583330048455132
+          },
+          "applyMs": {
+            "p50": 0.9399998188018799,
+            "p95": 1.2999999523162842,
+            "max": 2.299999952316284,
+            "mean": 0.9225555605358547
+          },
+          "fboMs": {
+            "p50": 0.25500011444091797,
+            "p95": 0.9800000190734863,
+            "max": 1.0099999904632568,
+            "mean": 0.4132222268316481
+          },
+          "renderMs": {
+            "p50": 0.32000017166137695,
+            "p95": 0.9850001335144043,
+            "max": 1.0899999141693115,
+            "mean": 0.4145277910762363
+          },
+          "workMs": {
+            "p50": 1.4200000762939453,
+            "p95": 2.240000009536743,
+            "max": 3.0950000286102295,
+            "mean": 1.4753611273235745
+          },
+          "frameMs": {
+            "p50": 16.665000000000873,
+            "p95": 16.67000000000553,
+            "max": 16.67000000000553,
+            "mean": 16.665999999999986
+          },
+          "frameWallMs": {
+            "p50": 16.675000190734863,
+            "p95": 17.209999799728394,
+            "max": 17.519999980926514,
+            "mean": 16.622722223069932
+          },
+          "slowWallFrames": 0,
+          "slowFrames": 0,
+          "overBudgetWork": 0,
+          "uploadBytes": 3640896,
+          "framebufferCreates": 180,
+          "finishMs": 76.46499991416931,
+          "historyCommands": 1,
+          "glError": 0
+        }
+      },
+      {
+        "rate": 4,
+        "repeat": 1,
+        "config": {
+          "size": 16,
+          "width": 1024,
+          "height": 1024,
+          "length": 600,
+          "shape": "line",
+          "frames": 180
+        },
+        "summary": {
+          "eventMs": {
+            "p50": 1.0750000476837158,
+            "p95": 1.75,
+            "max": 6.585000038146973,
+            "mean": 1.136861130926344
+          },
+          "coverageToTextureBytesRegion": {
+            "p50": 0.009999990463256836,
+            "p95": 0.16000008583068848,
+            "max": 0.5749998092651367,
+            "mean": 0.021527784400516087
+          },
+          "extendBrushStroke": {
+            "p50": 0.014999866485595703,
+            "p95": 0.020000219345092773,
+            "max": 0.8650000095367432,
+            "mean": 0.0254166669315762
+          },
+          "applyMs": {
+            "p50": 0.9850001335144043,
+            "p95": 1.5450000762939453,
+            "max": 3.634999990463257,
+            "mean": 1.0143333382076687
+          },
+          "fboMs": {
+            "p50": 0.2850000858306885,
+            "p95": 0.9499998092651367,
+            "max": 1.3849999904632568,
+            "mean": 0.40283333460489906
+          },
+          "renderMs": {
+            "p50": 0.2999999523162842,
+            "p95": 0.9900000095367432,
+            "max": 1.1449999809265137,
+            "mean": 0.42644442982143826
+          },
+          "workMs": {
+            "p50": 1.505000114440918,
+            "p95": 2.379999876022339,
+            "max": 6.609999895095825,
+            "mean": 1.5718611200650534
+          },
+          "frameMs": {
+            "p50": 16.665000000000873,
+            "p95": 16.67000000000553,
+            "max": 16.67000000000553,
+            "mean": 16.66602777777779
+          },
+          "frameWallMs": {
+            "p50": 16.664999961853027,
+            "p95": 17.30999994277954,
+            "max": 17.485000133514404,
+            "mean": 16.607777778307597
+          },
+          "slowWallFrames": 0,
+          "slowFrames": 0,
+          "overBudgetWork": 0,
+          "uploadBytes": 3640896,
+          "framebufferCreates": 180,
+          "finishMs": 75.59499979019165,
+          "historyCommands": 1,
+          "glError": 0
+        }
+      },
+      {
+        "rate": 4,
+        "repeat": 2,
+        "config": {
+          "size": 16,
+          "width": 1024,
+          "height": 1024,
+          "length": 600,
+          "shape": "line",
+          "frames": 180
+        },
+        "summary": {
+          "eventMs": {
+            "p50": 1.1400001049041748,
+            "p95": 1.9549999237060547,
+            "max": 2.6599998474121094,
+            "mean": 1.185027794043223
+          },
+          "coverageToTextureBytesRegion": {
+            "p50": 0.009999990463256836,
+            "p95": 0.24499988555908203,
+            "max": 0.7549998760223389,
+            "mean": 0.039527771208021374
+          },
+          "extendBrushStroke": {
+            "p50": 0.014999866485595703,
+            "p95": 0.029999971389770508,
+            "max": 0.7999999523162842,
+            "mean": 0.02833333412806193
+          },
+          "applyMs": {
+            "p50": 1.0299999713897705,
+            "p95": 1.6349999904632568,
+            "max": 2.5149998664855957,
+            "mean": 1.0303888983196683
+          },
+          "fboMs": {
+            "p50": 0.35000014305114746,
+            "p95": 0.9750001430511475,
+            "max": 1.125,
+            "mean": 0.45791667169994776
+          },
+          "renderMs": {
+            "p50": 0.4549999237060547,
+            "p95": 1.0399999618530273,
+            "max": 1.1449999809265137,
+            "mean": 0.49955555068122015
+          },
+          "workMs": {
+            "p50": 1.6449999809265137,
+            "p95": 2.7149999141693115,
+            "max": 3.125,
+            "mean": 1.689722235997518
+          },
+          "frameMs": {
+            "p50": 16.665000000000873,
+            "p95": 16.67000000000553,
+            "max": 16.67000000000553,
+            "mean": 16.666000000000025
+          },
+          "frameWallMs": {
+            "p50": 16.65499997138977,
+            "p95": 17.31500005722046,
+            "max": 17.555000066757202,
+            "mean": 16.610666665765976
+          },
+          "slowWallFrames": 0,
+          "slowFrames": 0,
+          "overBudgetWork": 0,
+          "uploadBytes": 3640896,
+          "framebufferCreates": 180,
+          "finishMs": 74.99500012397766,
+          "historyCommands": 1,
+          "glError": 0
+        }
+      },
+      {
+        "rate": 4,
+        "repeat": 0,
+        "config": {
+          "size": 128,
+          "width": 2048,
+          "height": 2048,
+          "length": 1800,
+          "shape": "diagonal",
+          "frames": 180
+        },
+        "summary": {
+          "eventMs": {
+            "p50": 5.835000038146973,
+            "p95": 14.485000133514404,
+            "max": 20.140000104904175,
+            "mean": 6.775999989774492
+          },
+          "coverageToTextureBytesRegion": {
+            "p50": 3.4749999046325684,
+            "p95": 10.740000009536743,
+            "max": 11.934999942779541,
+            "mean": 4.243444445398119
+          },
+          "extendBrushStroke": {
+            "p50": 0,
+            "p95": 2.299999952316284,
+            "max": 2.615000009536743,
+            "mean": 0.7961944500605266
+          },
+          "applyMs": {
+            "p50": 1.4249999523162842,
+            "p95": 2.7950000762939453,
+            "max": 3.5450000762939453,
+            "mean": 1.561777769194709
+          },
+          "fboMs": {
+            "p50": 0.3900001049041748,
+            "p95": 1.065000057220459,
+            "max": 1.4800002574920654,
+            "mean": 0.4958055443233914
+          },
+          "renderMs": {
+            "p50": 0.559999942779541,
+            "p95": 1.125,
+            "max": 1.4700000286102295,
+            "mean": 0.5723333438237508
+          },
+          "workMs": {
+            "p50": 6.420000076293945,
+            "p95": 14.975000143051147,
+            "max": 20.164999961853027,
+            "mean": 7.3494722194141815
+          },
+          "frameMs": {
+            "p50": 16.66500000000815,
+            "p95": 16.670000000012806,
+            "max": 16.670000000012806,
+            "mean": 16.666000000000025
+          },
+          "frameWallMs": {
+            "p50": 16.680000066757202,
+            "p95": 17.40000009536743,
+            "max": 20.28500008583069,
+            "mean": 16.645972222752043
+          },
+          "slowWallFrames": 0,
+          "slowFrames": 0,
+          "overBudgetWork": 5,
+          "uploadBytes": 495211804,
+          "framebufferCreates": 180,
+          "finishMs": 105.18499994277954,
+          "historyCommands": 1,
+          "glError": 0
+        }
+      },
+      {
+        "rate": 4,
+        "repeat": 1,
+        "config": {
+          "size": 128,
+          "width": 2048,
+          "height": 2048,
+          "length": 1800,
+          "shape": "diagonal",
+          "frames": 180
+        },
+        "summary": {
+          "eventMs": {
+            "p50": 6.005000114440918,
+            "p95": 13.360000133514404,
+            "max": 18.894999980926514,
+            "mean": 6.3812222295337255
+          },
+          "coverageToTextureBytesRegion": {
+            "p50": 3.4850001335144043,
+            "p95": 10.40999984741211,
+            "max": 13.065000057220459,
+            "mean": 4.2047777718967865
+          },
+          "extendBrushStroke": {
+            "p50": 0,
+            "p95": 2.3249998092651367,
+            "max": 2.930000066757202,
+            "mean": 0.8070000052452088
+          },
+          "applyMs": {
+            "p50": 1.1500000953674316,
+            "p95": 2.115000009536743,
+            "max": 2.430000066757202,
+            "mean": 1.2205555624432034
+          },
+          "fboMs": {
+            "p50": 0.1549999713897705,
+            "p95": 0.8399999141693115,
+            "max": 1.1800000667572021,
+            "mean": 0.2575833347108629
+          },
+          "renderMs": {
+            "p50": 0.375,
+            "p95": 0.9749999046325684,
+            "max": 1.4049999713897705,
+            "mean": 0.42669443819257946
+          },
+          "workMs": {
+            "p50": 6.455000162124634,
+            "p95": 13.75,
+            "max": 18.914999961853027,
+            "mean": 6.808527778254615
+          },
+          "frameMs": {
+            "p50": 16.66500000000815,
+            "p95": 16.670000000012806,
+            "max": 16.670000000012806,
+            "mean": 16.665972222222223
+          },
+          "frameWallMs": {
+            "p50": 16.670000076293945,
+            "p95": 17.31500005722046,
+            "max": 19.509999990463257,
+            "mean": 16.68594444460339
+          },
+          "slowWallFrames": 0,
+          "slowFrames": 0,
+          "overBudgetWork": 1,
+          "uploadBytes": 495211804,
+          "framebufferCreates": 180,
+          "finishMs": 102.77000021934509,
+          "historyCommands": 1,
+          "glError": 0
+        }
+      },
+      {
+        "rate": 4,
+        "repeat": 2,
+        "config": {
+          "size": 128,
+          "width": 2048,
+          "height": 2048,
+          "length": 1800,
+          "shape": "diagonal",
+          "frames": 180
+        },
+        "summary": {
+          "eventMs": {
+            "p50": 5.6600000858306885,
+            "p95": 14.525000095367432,
+            "max": 17.669999837875366,
+            "mean": 6.692694452073839
+          },
+          "coverageToTextureBytesRegion": {
+            "p50": 3.554999828338623,
+            "p95": 10.574999809265137,
+            "max": 11.990000009536743,
+            "mean": 4.328916662269169
+          },
+          "extendBrushStroke": {
+            "p50": 0.004999876022338867,
+            "p95": 2.384999990463257,
+            "max": 2.875,
+            "mean": 0.8307222088177999
+          },
+          "applyMs": {
+            "p50": 1.2649998664855957,
+            "p95": 2.619999885559082,
+            "max": 3.005000114440918,
+            "mean": 1.361777781115638
+          },
+          "fboMs": {
+            "p50": 0.25499987602233887,
+            "p95": 1.0400002002716064,
+            "max": 1.195000171661377,
+            "mean": 0.37969444195429486
+          },
+          "renderMs": {
+            "p50": 0.30499982833862305,
+            "p95": 1.0149998664855957,
+            "max": 1.375,
+            "mean": 0.4063888880941603
+          },
+          "workMs": {
+            "p50": 6.240000009536743,
+            "p95": 14.764999866485596,
+            "max": 17.699999809265137,
+            "mean": 7.09997222688463
+          },
+          "frameMs": {
+            "p50": 16.66500000000815,
+            "p95": 16.669999999998254,
+            "max": 16.670000000012806,
+            "mean": 16.66602777777775
+          },
+          "frameWallMs": {
+            "p50": 16.674999952316284,
+            "p95": 17.56500005722046,
+            "max": 20.799999952316284,
+            "mean": 16.65111111137602
+          },
+          "slowWallFrames": 0,
+          "slowFrames": 0,
+          "overBudgetWork": 1,
+          "uploadBytes": 495211804,
+          "framebufferCreates": 180,
+          "finishMs": 104.29499983787537,
+          "historyCommands": 1,
+          "glError": 0
+        }
+      },
+      {
+        "rate": 4,
+        "repeat": 0,
+        "config": {
+          "size": 512,
+          "width": 4096,
+          "height": 3072,
+          "length": 3200,
+          "shape": "diagonal",
+          "frames": 180
+        },
+        "summary": {
+          "eventMs": {
+            "p50": 24.06499981880188,
+            "p95": 66,
+            "max": 83.47499990463257,
+            "mean": 27.81499999364217
+          },
+          "coverageToTextureBytesRegion": {
+            "p50": 16.009999990463257,
+            "p95": 40.515000104904175,
+            "max": 46.31000018119812,
+            "mean": 18.323277787367502
+          },
+          "extendBrushStroke": {
+            "p50": 0,
+            "p95": 33.96000003814697,
+            "max": 35.704999923706055,
+            "mean": 5.846138885286119
+          },
+          "applyMs": {
+            "p50": 2.690000057220459,
+            "p95": 7.2149999141693115,
+            "max": 10.700000047683716,
+            "mean": 3.2030555460188124
+          },
+          "fboMs": {
+            "p50": 0.44499993324279785,
+            "p95": 1.179999828338623,
+            "max": 1.440000295639038,
+            "mean": 0.5122500114970737
+          },
+          "renderMs": {
+            "p50": 0.41499996185302734,
+            "p95": 1.1399998664855957,
+            "max": 1.4500000476837158,
+            "mean": 0.4599444482061598
+          },
+          "workMs": {
+            "p50": 24.77999997138977,
+            "p95": 66.22000002861023,
+            "max": 83.49499988555908,
+            "mean": 28.279222214221953
+          },
+          "frameMs": {
+            "p50": 33.329999999987194,
+            "p95": 66.66500000000815,
+            "max": 83.3350000000064,
+            "mean": 30.924694444444402
+          },
+          "frameWallMs": {
+            "p50": 25.545000076293945,
+            "p95": 67.05000019073486,
+            "max": 83.66499996185303,
+            "mean": 30.926055555873447
+          },
+          "slowWallFrames": 93,
+          "slowFrames": 93,
+          "overBudgetWork": 116,
+          "uploadBytes": 2126239288,
+          "framebufferCreates": 180,
+          "finishMs": 283.09999990463257,
+          "historyCommands": 1,
+          "glError": 0
+        }
+      },
+      {
+        "rate": 4,
+        "repeat": 1,
+        "config": {
+          "size": 512,
+          "width": 4096,
+          "height": 3072,
+          "length": 3200,
+          "shape": "diagonal",
+          "frames": 180
+        },
+        "summary": {
+          "eventMs": {
+            "p50": 24.069999933242798,
+            "p95": 66,
+            "max": 83.61500000953674,
+            "mean": 27.582222221957313
+          },
+          "coverageToTextureBytesRegion": {
+            "p50": 15.78000020980835,
+            "p95": 40.93500018119812,
+            "max": 46.27999997138977,
+            "mean": 18.241027772426605
+          },
+          "extendBrushStroke": {
+            "p50": 0,
+            "p95": 33.74000000953674,
+            "max": 36.00999999046326,
+            "mean": 5.805555554231008
+          },
+          "applyMs": {
+            "p50": 3.1000001430511475,
+            "p95": 7.3399999141693115,
+            "max": 11.605000019073486,
+            "mean": 3.1106111102634006
+          },
+          "fboMs": {
+            "p50": 0.18000006675720215,
+            "p95": 1.0899999141693115,
+            "max": 1.75,
+            "mean": 0.3680555621782939
+          },
+          "renderMs": {
+            "p50": 0.38499999046325684,
+            "p95": 1.1449999809265137,
+            "max": 1.7950000762939453,
+            "mean": 0.4308055493566725
+          },
+          "workMs": {
+            "p50": 24.77999997138977,
+            "p95": 66.70499992370605,
+            "max": 83.63499999046326,
+            "mean": 28.0142499950197
+          },
+          "frameMs": {
+            "p50": 33.330000000001746,
+            "p95": 66.66500000000815,
+            "max": 83.3350000000064,
+            "mean": 30.924694444444484
+          },
+          "frameWallMs": {
+            "p50": 25.394999980926514,
+            "p95": 66.85999989509583,
+            "max": 84.58500003814697,
+            "mean": 30.85550000005298
+          },
+          "slowWallFrames": 90,
+          "slowFrames": 96,
+          "overBudgetWork": 115,
+          "uploadBytes": 2126239288,
+          "framebufferCreates": 180,
+          "finishMs": 280.0199999809265,
+          "historyCommands": 1,
+          "glError": 0
+        }
+      },
+      {
+        "rate": 4,
+        "repeat": 2,
+        "config": {
+          "size": 512,
+          "width": 4096,
+          "height": 3072,
+          "length": 3200,
+          "shape": "diagonal",
+          "frames": 180
+        },
+        "summary": {
+          "eventMs": {
+            "p50": 23.83999991416931,
+            "p95": 64.96000003814697,
+            "max": 83.73000001907349,
+            "mean": 27.325166682402294
+          },
+          "coverageToTextureBytesRegion": {
+            "p50": 15.894999980926514,
+            "p95": 41.15000009536743,
+            "max": 46.05999994277954,
+            "mean": 18.27774998744329
+          },
+          "extendBrushStroke": {
+            "p50": 0,
+            "p95": 33.575000047683716,
+            "max": 35.69000005722046,
+            "mean": 5.7864166683620875
+          },
+          "applyMs": {
+            "p50": 2.25,
+            "p95": 6.460000038146973,
+            "max": 11.005000114440918,
+            "mean": 2.877055565516154
+          },
+          "fboMs": {
+            "p50": 0.1099998950958252,
+            "p95": 0.8250000476837158,
+            "max": 1.1749999523162842,
+            "mean": 0.2513610972298516
+          },
+          "renderMs": {
+            "p50": 0.14499998092651367,
+            "p95": 0.875,
+            "max": 3.359999895095825,
+            "mean": 0.3411666671435038
+          },
+          "workMs": {
+            "p50": 24.49500012397766,
+            "p95": 65.7350001335144,
+            "max": 83.75,
+            "mean": 27.6673889014456
+          },
+          "frameMs": {
+            "p50": 16.670000000012806,
+            "p95": 66.66500000000815,
+            "max": 83.33499999999185,
+            "mean": 30.46175000000003
+          },
+          "frameWallMs": {
+            "p50": 24.669999837875366,
+            "p95": 65.89000010490417,
+            "max": 83.91999983787537,
+            "mean": 30.435916667514377
+          },
+          "slowWallFrames": 89,
+          "slowFrames": 89,
+          "overBudgetWork": 113,
+          "uploadBytes": 2126239288,
+          "framebufferCreates": 180,
+          "finishMs": 289.87999987602234,
+          "historyCommands": 1,
+          "glError": 0
+        }
+      },
+      {
+        "rate": 4,
+        "repeat": 0,
+        "config": {
+          "size": 128,
+          "width": 4096,
+          "height": 3072,
+          "length": 6400,
+          "shape": "zigzag",
+          "frames": 180
+        },
+        "summary": {
+          "eventMs": {
+            "p50": 21.46499991416931,
+            "p95": 35.855000019073486,
+            "max": 43.02500009536743,
+            "mean": 20.702527769406636
+          },
+          "coverageToTextureBytesRegion": {
+            "p50": 15.139999866485596,
+            "p95": 27.009999990463257,
+            "max": 29.175000190734863,
+            "mean": 14.386888897418975
+          },
+          "extendBrushStroke": {
+            "p50": 2.6050000190734863,
+            "p95": 5.049999952316284,
+            "max": 7.934999942779541,
+            "mean": 3.249916670057509
+          },
+          "applyMs": {
+            "p50": 2.7200000286102295,
+            "p95": 7.619999885559082,
+            "max": 8.525000095367432,
+            "mean": 2.883333326710595
+          },
+          "fboMs": {
+            "p50": 0.5850000381469727,
+            "p95": 1.1749999523162842,
+            "max": 1.2749998569488525,
+            "mean": 0.6058888819482592
+          },
+          "renderMs": {
+            "p50": 0.49500012397766113,
+            "p95": 1.190000057220459,
+            "max": 1.3149998188018799,
+            "mean": 0.5728055675824483
+          },
+          "workMs": {
+            "p50": 21.649999856948853,
+            "p95": 36.34500002861023,
+            "max": 43.30999994277954,
+            "mean": 21.276333337359958
+          },
+          "frameMs": {
+            "p50": 16.669999999998254,
+            "p95": 33.3350000000064,
+            "max": 50,
+            "mean": 24.073111111111132
+          },
+          "frameWallMs": {
+            "p50": 22.730000019073486,
+            "p95": 36.93499994277954,
+            "max": 43.83999991416931,
+            "mean": 24.06361111137602
+          },
+          "slowWallFrames": 77,
+          "slowFrames": 75,
+          "overBudgetWork": 120,
+          "uploadBytes": 1660396764,
+          "framebufferCreates": 180,
+          "finishMs": 295.3050000667572,
+          "historyCommands": 1,
+          "glError": 0
+        }
+      },
+      {
+        "rate": 4,
+        "repeat": 1,
+        "config": {
+          "size": 128,
+          "width": 4096,
+          "height": 3072,
+          "length": 6400,
+          "shape": "zigzag",
+          "frames": 180
+        },
+        "summary": {
+          "eventMs": {
+            "p50": 21,
+            "p95": 34.42999982833862,
+            "max": 42.5,
+            "mean": 20.461861125628154
+          },
+          "coverageToTextureBytesRegion": {
+            "p50": 15.420000076293945,
+            "p95": 27.419999837875366,
+            "max": 28.855000019073486,
+            "mean": 14.408416661951277
+          },
+          "extendBrushStroke": {
+            "p50": 2.68500018119812,
+            "p95": 5.059999942779541,
+            "max": 7,
+            "mean": 3.234083334604899
+          },
+          "applyMs": {
+            "p50": 2.294999837875366,
+            "p95": 7.28000020980835,
+            "max": 9.144999980926514,
+            "mean": 2.634222229321798
+          },
+          "fboMs": {
+            "p50": 0.34999990463256836,
+            "p95": 1.0350000858306885,
+            "max": 1.6750001907348633,
+            "mean": 0.4493611150317722
+          },
+          "renderMs": {
+            "p50": 0.5,
+            "p95": 1.0750000476837158,
+            "max": 1.315000057220459,
+            "mean": 0.5324722210566203
+          },
+          "workMs": {
+            "p50": 21.55999994277954,
+            "p95": 35.3050000667572,
+            "max": 42.63499999046326,
+            "mean": 20.99525001313951
+          },
+          "frameMs": {
+            "p50": 16.669999999998254,
+            "p95": 33.335000000020955,
+            "max": 50,
+            "mean": 23.795361111111074
+          },
+          "frameWallMs": {
+            "p50": 22.015000104904175,
+            "p95": 35.769999980926514,
+            "max": 43.59000015258789,
+            "mean": 23.78627777761883
+          },
+          "slowWallFrames": 73,
+          "slowFrames": 73,
+          "overBudgetWork": 118,
+          "uploadBytes": 1660396764,
+          "framebufferCreates": 180,
+          "finishMs": 295.4100000858307,
+          "historyCommands": 1,
+          "glError": 0
+        }
+      },
+      {
+        "rate": 4,
+        "repeat": 2,
+        "config": {
+          "size": 128,
+          "width": 4096,
+          "height": 3072,
+          "length": 6400,
+          "shape": "zigzag",
+          "frames": 180
+        },
+        "summary": {
+          "eventMs": {
+            "p50": 21.049999952316284,
+            "p95": 35.44000005722046,
+            "max": 41.53500008583069,
+            "mean": 20.36161113447613
+          },
+          "coverageToTextureBytesRegion": {
+            "p50": 14.875,
+            "p95": 27.24500012397766,
+            "max": 28.855000019073486,
+            "mean": 14.378222216500177
+          },
+          "extendBrushStroke": {
+            "p50": 2.6649999618530273,
+            "p95": 4.865000009536743,
+            "max": 7.414999961853027,
+            "mean": 3.1591666645473904
+          },
+          "applyMs": {
+            "p50": 2.299999952316284,
+            "p95": 6.675000190734863,
+            "max": 9.575000047683716,
+            "mean": 2.59666668176651
+          },
+          "fboMs": {
+            "p50": 0.26999998092651367,
+            "p95": 1.125,
+            "max": 1.2400000095367432,
+            "mean": 0.4033055384953817
+          },
+          "renderMs": {
+            "p50": 0.4249999523162842,
+            "p95": 1.0799999237060547,
+            "max": 1.5850000381469727,
+            "mean": 0.4988888793521457
+          },
+          "workMs": {
+            "p50": 21.649999856948853,
+            "p95": 36.16000008583069,
+            "max": 41.90999984741211,
+            "mean": 20.861250012450746
+          },
+          "frameMs": {
+            "p50": 16.669999999983702,
+            "p95": 33.335000000020955,
+            "max": 50.00500000000466,
+            "mean": 23.887944444444372
+          },
+          "frameWallMs": {
+            "p50": 22.615000009536743,
+            "p95": 36.46499991416931,
+            "max": 42.36500000953674,
+            "mean": 23.931638889842564
+          },
+          "slowWallFrames": 74,
+          "slowFrames": 72,
+          "overBudgetWork": 117,
+          "uploadBytes": 1660396764,
+          "framebufferCreates": 180,
+          "finishMs": 290.72499990463257,
+          "historyCommands": 1,
+          "glError": 0
+        }
+      }
+    ],
+    "after": [
+      {
+        "rate": 1,
+        "repeat": 0,
+        "config": {
+          "size": 16,
+          "width": 1024,
+          "height": 1024,
+          "length": 600,
+          "shape": "line",
+          "frames": 180
+        },
+        "summary": {
+          "eventMs": {
+            "p50": 0.690000057220459,
+            "p95": 1.0399999618530273,
+            "max": 1.2300000190734863,
+            "mean": 0.6660000112321641
+          },
+          "coverageToTextureBytesRegion": {
+            "p50": 0,
+            "p95": 0.005000114440917969,
+            "max": 0.02500009536743164,
+            "mean": 0.0020555456479390464
+          },
+          "extendBrushStroke": {
+            "p50": 0.04999995231628418,
+            "p95": 0.07500004768371582,
+            "max": 0.12000012397766113,
+            "mean": 0.051249990198347306
+          },
+          "applyMs": {
+            "p50": 0.44500017166137695,
+            "p95": 0.684999942779541,
+            "max": 0.875,
+            "mean": 0.4279166685210334
+          },
+          "fboMs": {
+            "p50": 0.09500002861022949,
+            "p95": 0.13499999046325684,
+            "max": 0.16500020027160645,
+            "mean": 0.09533333116107517
+          },
+          "renderMs": {
+            "p50": 0.22500014305114746,
+            "p95": 0.34999990463256836,
+            "max": 0.4199998378753662,
+            "mean": 0.2231666644414266
+          },
+          "workMs": {
+            "p50": 0.9300000667572021,
+            "p95": 1.3899998664855957,
+            "max": 1.6299998760223389,
+            "mean": 0.8906666715939839
+          },
+          "frameMs": {
+            "p50": 16.664999999999964,
+            "p95": 16.670000000000073,
+            "max": 16.670000000000073,
+            "mean": 16.666000000000004
+          },
+          "frameWallMs": {
+            "p50": 16.65999984741211,
+            "p95": 16.835000038146973,
+            "max": 18.384999990463257,
+            "mean": 16.650055555502572
+          },
+          "slowWallFrames": 0,
+          "slowFrames": 0,
+          "overBudgetWork": 0,
+          "uploadBytes": 183296,
+          "framebufferCreates": 180,
+          "finishMs": 44.40499997138977,
+          "historyCommands": 1,
+          "glError": 0
+        }
+      },
+      {
+        "rate": 1,
+        "repeat": 1,
+        "config": {
+          "size": 16,
+          "width": 1024,
+          "height": 1024,
+          "length": 600,
+          "shape": "line",
+          "frames": 180
+        },
+        "summary": {
+          "eventMs": {
+            "p50": 0.755000114440918,
+            "p95": 1.0999999046325684,
+            "max": 1.3249998092651367,
+            "mean": 0.7390833298365275
+          },
+          "coverageToTextureBytesRegion": {
+            "p50": 0,
+            "p95": 0.005000114440917969,
+            "max": 0.009999990463256836,
+            "mean": 0.0018333382076687282
+          },
+          "extendBrushStroke": {
+            "p50": 0.039999961853027344,
+            "p95": 0.07999992370605469,
+            "max": 0.13500022888183594,
+            "mean": 0.04444443649715847
+          },
+          "applyMs": {
+            "p50": 0.49000000953674316,
+            "p95": 0.7400000095367432,
+            "max": 0.8550000190734863,
+            "mean": 0.48516667683919273
+          },
+          "fboMs": {
+            "p50": 0.10000014305114746,
+            "p95": 0.1400001049041748,
+            "max": 0.18000006675720215,
+            "mean": 0.10188888708750407
+          },
+          "renderMs": {
+            "p50": 0.25,
+            "p95": 0.37000012397766113,
+            "max": 0.5100002288818359,
+            "mean": 0.24994445509380764
+          },
+          "workMs": {
+            "p50": 1,
+            "p95": 1.4700000286102295,
+            "max": 1.8399999141693115,
+            "mean": 0.9907222244474623
+          },
+          "frameMs": {
+            "p50": 16.664999999999964,
+            "p95": 16.670000000000073,
+            "max": 16.670000000000073,
+            "mean": 16.666
+          },
+          "frameWallMs": {
+            "p50": 16.664999961853027,
+            "p95": 16.875,
+            "max": 18.03500008583069,
+            "mean": 16.649222222963967
+          },
+          "slowWallFrames": 0,
+          "slowFrames": 0,
+          "overBudgetWork": 0,
+          "uploadBytes": 183296,
+          "framebufferCreates": 180,
+          "finishMs": 47.75499987602234,
+          "historyCommands": 1,
+          "glError": 0
+        }
+      },
+      {
+        "rate": 1,
+        "repeat": 2,
+        "config": {
+          "size": 16,
+          "width": 1024,
+          "height": 1024,
+          "length": 600,
+          "shape": "line",
+          "frames": 180
+        },
+        "summary": {
+          "eventMs": {
+            "p50": 0.7300000190734863,
+            "p95": 1.0299999713897705,
+            "max": 1.1299998760223389,
+            "mean": 0.7106666657659743
+          },
+          "coverageToTextureBytesRegion": {
+            "p50": 0,
+            "p95": 0.005000114440917969,
+            "max": 0.009999990463256836,
+            "mean": 0.0021666593021816677
+          },
+          "extendBrushStroke": {
+            "p50": 0.039999961853027344,
+            "p95": 0.06500005722045898,
+            "max": 0.09000015258789062,
+            "mean": 0.03997221257951525
+          },
+          "applyMs": {
+            "p50": 0.49000000953674316,
+            "p95": 0.6949999332427979,
+            "max": 0.8900001049041748,
+            "mean": 0.47361110316382515
+          },
+          "fboMs": {
+            "p50": 0.10000014305114746,
+            "p95": 0.13499975204467773,
+            "max": 0.1700000762939453,
+            "mean": 0.10061111582650079
+          },
+          "renderMs": {
+            "p50": 0.25500011444091797,
+            "p95": 0.35500001907348633,
+            "max": 0.4700000286102295,
+            "mean": 0.2469722310702006
+          },
+          "workMs": {
+            "p50": 0.994999885559082,
+            "p95": 1.3799998760223389,
+            "max": 1.4849998950958252,
+            "mean": 0.9591111169921027
+          },
+          "frameMs": {
+            "p50": 16.665000000000873,
+            "p95": 16.670000000000073,
+            "max": 16.670000000000073,
+            "mean": 16.666000000000004
+          },
+          "frameWallMs": {
+            "p50": 16.65999984741211,
+            "p95": 16.83999991416931,
+            "max": 17.865000009536743,
+            "mean": 16.654444444179536
+          },
+          "slowWallFrames": 0,
+          "slowFrames": 0,
+          "overBudgetWork": 0,
+          "uploadBytes": 183296,
+          "framebufferCreates": 180,
+          "finishMs": 47.295000076293945,
+          "historyCommands": 1,
+          "glError": 0
+        }
+      },
+      {
+        "rate": 1,
+        "repeat": 0,
+        "config": {
+          "size": 128,
+          "width": 2048,
+          "height": 2048,
+          "length": 1800,
+          "shape": "diagonal",
+          "frames": 180
+        },
+        "summary": {
+          "eventMs": {
+            "p50": 0.2049999237060547,
+            "p95": 3.380000114440918,
+            "max": 4.1499998569488525,
+            "mean": 1.137222217188941
+          },
+          "coverageToTextureBytesRegion": {
+            "p50": 0,
+            "p95": 0.08500003814697266,
+            "max": 0.12000012397766113,
+            "mean": 0.026083332962459987
+          },
+          "extendBrushStroke": {
+            "p50": 0.005000114440917969,
+            "p95": 2.3399999141693115,
+            "max": 2.9149999618530273,
+            "mean": 0.6808333330684238
+          },
+          "applyMs": {
+            "p50": 0,
+            "p95": 0.815000057220459,
+            "max": 0.9149999618530273,
+            "mean": 0.24927777184380426
+          },
+          "fboMs": {
+            "p50": 0,
+            "p95": 0.13499999046325684,
+            "max": 0.25,
+            "mean": 0.043694439199235706
+          },
+          "renderMs": {
+            "p50": 0.04999995231628418,
+            "p95": 0.3450000286102295,
+            "max": 0.619999885559082,
+            "mean": 0.13319443464279174
+          },
+          "workMs": {
+            "p50": 0.25499987602233887,
+            "p95": 3.690000057220459,
+            "max": 4.5249998569488525,
+            "mean": 1.272305538919237
+          },
+          "frameMs": {
+            "p50": 16.665000000000873,
+            "p95": 16.670000000000073,
+            "max": 16.670000000000073,
+            "mean": 16.665999999999997
+          },
+          "frameWallMs": {
+            "p50": 16.65499997138977,
+            "p95": 16.795000076293945,
+            "max": 18.34999990463257,
+            "mean": 16.63766666650772
+          },
+          "slowWallFrames": 0,
+          "slowFrames": 0,
+          "overBudgetWork": 0,
+          "uploadBytes": 4587520,
+          "framebufferCreates": 70,
+          "finishMs": 66.25500011444092,
+          "historyCommands": 1,
+          "glError": 0
+        }
+      },
+      {
+        "rate": 1,
+        "repeat": 1,
+        "config": {
+          "size": 128,
+          "width": 2048,
+          "height": 2048,
+          "length": 1800,
+          "shape": "diagonal",
+          "frames": 180
+        },
+        "summary": {
+          "eventMs": {
+            "p50": 0.20000004768371582,
+            "p95": 2.740000009536743,
+            "max": 3.180000066757202,
+            "mean": 0.9853611098395454
+          },
+          "coverageToTextureBytesRegion": {
+            "p50": 0,
+            "p95": 0.07499980926513672,
+            "max": 0.08500003814697266,
+            "mean": 0.023722218142615423
+          },
+          "extendBrushStroke": {
+            "p50": 0.005000114440917969,
+            "p95": 1.7899999618530273,
+            "max": 2.305000066757202,
+            "mean": 0.5660277777247958
+          },
+          "applyMs": {
+            "p50": 0,
+            "p95": 0.755000114440918,
+            "max": 0.9050002098083496,
+            "mean": 0.23091667360729642
+          },
+          "fboMs": {
+            "p50": 0,
+            "p95": 0.1250002384185791,
+            "max": 0.23000001907348633,
+            "mean": 0.041611117786831325
+          },
+          "renderMs": {
+            "p50": 0.04500007629394531,
+            "p95": 0.3250000476837158,
+            "max": 0.44499993324279785,
+            "mean": 0.12108334302902221
+          },
+          "workMs": {
+            "p50": 0.24000000953674316,
+            "p95": 3.115000009536743,
+            "max": 3.4700000286102295,
+            "mean": 1.1081111166212294
+          },
+          "frameMs": {
+            "p50": 16.665000000000873,
+            "p95": 16.67000000000189,
+            "max": 16.67000000000189,
+            "mean": 16.666000000000004
+          },
+          "frameWallMs": {
+            "p50": 16.664999961853027,
+            "p95": 16.850000143051147,
+            "max": 18.244999885559082,
+            "mean": 16.60088888804118
+          },
+          "slowWallFrames": 0,
+          "slowFrames": 0,
+          "overBudgetWork": 0,
+          "uploadBytes": 4587520,
+          "framebufferCreates": 70,
+          "finishMs": 66.33500003814697,
+          "historyCommands": 1,
+          "glError": 0
+        }
+      },
+      {
+        "rate": 1,
+        "repeat": 2,
+        "config": {
+          "size": 128,
+          "width": 2048,
+          "height": 2048,
+          "length": 1800,
+          "shape": "diagonal",
+          "frames": 180
+        },
+        "summary": {
+          "eventMs": {
+            "p50": 0.26999998092651367,
+            "p95": 3.744999885559082,
+            "max": 4.130000114440918,
+            "mean": 1.195555559794108
+          },
+          "coverageToTextureBytesRegion": {
+            "p50": 0,
+            "p95": 0.1100001335144043,
+            "max": 0.125,
+            "mean": 0.02886111338933309
+          },
+          "extendBrushStroke": {
+            "p50": 0.005000114440917969,
+            "p95": 2.6000001430511475,
+            "max": 3.0350000858306885,
+            "mean": 0.7166389067967732
+          },
+          "applyMs": {
+            "p50": 0,
+            "p95": 0.8499999046325684,
+            "max": 1.8350000381469727,
+            "mean": 0.24633333020740086
+          },
+          "fboMs": {
+            "p50": 0,
+            "p95": 0.13000035285949707,
+            "max": 0.5899999141693115,
+            "mean": 0.04513889021343655
+          },
+          "renderMs": {
+            "p50": 0.05500006675720215,
+            "p95": 0.3250000476837158,
+            "max": 0.37000012397766113,
+            "mean": 0.1262777778837416
+          },
+          "workMs": {
+            "p50": 0.3300001621246338,
+            "p95": 4.06499981880188,
+            "max": 4.430000066757202,
+            "mean": 1.3241666714350382
+          },
+          "frameMs": {
+            "p50": 16.665000000000873,
+            "p95": 16.67000000000189,
+            "max": 16.67000000000189,
+            "mean": 16.666000000000004
+          },
+          "frameWallMs": {
+            "p50": 16.670000076293945,
+            "p95": 16.94000005722046,
+            "max": 18.27500009536743,
+            "mean": 16.575
+          },
+          "slowWallFrames": 0,
+          "slowFrames": 0,
+          "overBudgetWork": 0,
+          "uploadBytes": 4587520,
+          "framebufferCreates": 70,
+          "finishMs": 68.91499996185303,
+          "historyCommands": 1,
+          "glError": 0
+        }
+      },
+      {
+        "rate": 1,
+        "repeat": 0,
+        "config": {
+          "size": 512,
+          "width": 4096,
+          "height": 3072,
+          "length": 3200,
+          "shape": "diagonal",
+          "frames": 180
+        },
+        "summary": {
+          "eventMs": {
+            "p50": 0.05500006675720215,
+            "p95": 17.06499981880188,
+            "max": 17.99500012397766,
+            "mean": 2.827944435013665
+          },
+          "coverageToTextureBytesRegion": {
+            "p50": 0,
+            "p95": 0.6349999904632568,
+            "max": 0.7050001621246338,
+            "mean": 0.1035833305782742
+          },
+          "extendBrushStroke": {
+            "p50": 0,
+            "p95": 15.84500002861023,
+            "max": 16.634999990463257,
+            "mean": 2.5890000051922266
+          },
+          "applyMs": {
+            "p50": 0,
+            "p95": 0.4699997901916504,
+            "max": 0.5999999046325684,
+            "mean": 0.0765833298365275
+          },
+          "fboMs": {
+            "p50": 0,
+            "p95": 0.07499980926513672,
+            "max": 0.0950002670288086,
+            "mean": 0.011861108409033882
+          },
+          "renderMs": {
+            "p50": 0.005000114440917969,
+            "p95": 0.14499998092651367,
+            "max": 0.1699998378753662,
+            "mean": 0.028750003708733454
+          },
+          "workMs": {
+            "p50": 0.06499981880187988,
+            "p95": 17.199999809265137,
+            "max": 18.164999961853027,
+            "mean": 2.8572777721616958
+          },
+          "frameMs": {
+            "p50": 16.665000000000873,
+            "p95": 16.67000000000189,
+            "max": 16.67000000000189,
+            "mean": 16.66602777777779
+          },
+          "frameWallMs": {
+            "p50": 16.664999961853027,
+            "p95": 17.734999895095825,
+            "max": 18.355000019073486,
+            "mean": 16.601333333386314
+          },
+          "slowWallFrames": 0,
+          "slowFrames": 0,
+          "overBudgetWork": 13,
+          "uploadBytes": 32503808,
+          "framebufferCreates": 31,
+          "finishMs": 142.71000003814697,
+          "historyCommands": 1,
+          "glError": 0
+        }
+      },
+      {
+        "rate": 1,
+        "repeat": 1,
+        "config": {
+          "size": 512,
+          "width": 4096,
+          "height": 3072,
+          "length": 3200,
+          "shape": "diagonal",
+          "frames": 180
+        },
+        "summary": {
+          "eventMs": {
+            "p50": 0.05500006675720215,
+            "p95": 16.90000009536743,
+            "max": 18.759999990463257,
+            "mean": 2.7298888948228623
+          },
+          "coverageToTextureBytesRegion": {
+            "p50": 0,
+            "p95": 0.625,
+            "max": 0.7350001335144043,
+            "mean": 0.10011110968059964
+          },
+          "extendBrushStroke": {
+            "p50": 0,
+            "p95": 15.775000095367432,
+            "max": 17.630000114440918,
+            "mean": 2.496833327081468
+          },
+          "applyMs": {
+            "p50": 0,
+            "p95": 0.440000057220459,
+            "max": 0.4850001335144043,
+            "mean": 0.07316666973961725
+          },
+          "fboMs": {
+            "p50": 0,
+            "p95": 0.06999993324279785,
+            "max": 0.08500003814697266,
+            "mean": 0.011333333121405708
+          },
+          "renderMs": {
+            "p50": 0.009999990463256836,
+            "p95": 0.13499999046325684,
+            "max": 0.15999984741210938,
+            "mean": 0.02902777327431573
+          },
+          "workMs": {
+            "p50": 0.06500005722045898,
+            "p95": 17.03500008583069,
+            "max": 18.889999866485596,
+            "mean": 2.75958333545261
+          },
+          "frameMs": {
+            "p50": 16.665000000000873,
+            "p95": 16.67000000000189,
+            "max": 16.67000000000189,
+            "mean": 16.665972222222223
+          },
+          "frameWallMs": {
+            "p50": 16.664999961853027,
+            "p95": 17.31500005722046,
+            "max": 18.994999885559082,
+            "mean": 16.60672222243415
+          },
+          "slowWallFrames": 0,
+          "slowFrames": 0,
+          "overBudgetWork": 12,
+          "uploadBytes": 32503808,
+          "framebufferCreates": 31,
+          "finishMs": 143.17000007629395,
+          "historyCommands": 1,
+          "glError": 0
+        }
+      },
+      {
+        "rate": 1,
+        "repeat": 2,
+        "config": {
+          "size": 512,
+          "width": 4096,
+          "height": 3072,
+          "length": 3200,
+          "shape": "diagonal",
+          "frames": 180
+        },
+        "summary": {
+          "eventMs": {
+            "p50": 0.05500006675720215,
+            "p95": 16.924999952316284,
+            "max": 18.09999990463257,
+            "mean": 2.762750008371141
+          },
+          "coverageToTextureBytesRegion": {
+            "p50": 0,
+            "p95": 0.6400001049041748,
+            "max": 0.7899999618530273,
+            "mean": 0.1040555583106147
+          },
+          "extendBrushStroke": {
+            "p50": 0,
+            "p95": 15.700000047683716,
+            "max": 16.71499991416931,
+            "mean": 2.525305554601881
+          },
+          "applyMs": {
+            "p50": 0,
+            "p95": 0.46000003814697266,
+            "max": 0.630000114440918,
+            "mean": 0.07694444259007772
+          },
+          "fboMs": {
+            "p50": 0,
+            "p95": 0.07000017166137695,
+            "max": 0.08000016212463379,
+            "mean": 0.011611111958821614
+          },
+          "renderMs": {
+            "p50": 0.005000114440917969,
+            "p95": 0.13499999046325684,
+            "max": 0.18500018119812012,
+            "mean": 0.02727778222825792
+          },
+          "workMs": {
+            "p50": 0.059999942779541016,
+            "p95": 17.054999828338623,
+            "max": 18.289999961853027,
+            "mean": 2.7908333433998957
+          },
+          "frameMs": {
+            "p50": 16.665000000000873,
+            "p95": 16.67000000000553,
+            "max": 16.67000000000553,
+            "mean": 16.665999999999986
+          },
+          "frameWallMs": {
+            "p50": 16.669999837875366,
+            "p95": 17.609999895095825,
+            "max": 18.475000143051147,
+            "mean": 16.63424999978807
+          },
+          "slowWallFrames": 0,
+          "slowFrames": 0,
+          "overBudgetWork": 13,
+          "uploadBytes": 32503808,
+          "framebufferCreates": 31,
+          "finishMs": 144.03999996185303,
+          "historyCommands": 1,
+          "glError": 0
+        }
+      },
+      {
+        "rate": 1,
+        "repeat": 0,
+        "config": {
+          "size": 128,
+          "width": 4096,
+          "height": 3072,
+          "length": 6400,
+          "shape": "zigzag",
+          "frames": 180
+        },
+        "summary": {
+          "eventMs": {
+            "p50": 2.8450000286102295,
+            "p95": 4.990000009536743,
+            "max": 9.539999961853027,
+            "mean": 3.0762777659628124
+          },
+          "coverageToTextureBytesRegion": {
+            "p50": 0.07500004768371582,
+            "p95": 0.09999990463256836,
+            "max": 0.11500000953674316,
+            "mean": 0.07361109256744384
+          },
+          "extendBrushStroke": {
+            "p50": 1.7400000095367432,
+            "p95": 3.9200000762939453,
+            "max": 4.514999866485596,
+            "mean": 2.1175555533832973
+          },
+          "applyMs": {
+            "p50": 0.5950000286102295,
+            "p95": 1.3550000190734863,
+            "max": 8.934999942779541,
+            "mean": 0.6941666682561238
+          },
+          "fboMs": {
+            "p50": 0.10499978065490723,
+            "p95": 0.13499999046325684,
+            "max": 0.27500009536743164,
+            "mean": 0.10072220034069485
+          },
+          "renderMs": {
+            "p50": 0.25499987602233887,
+            "p95": 0.3400001525878906,
+            "max": 0.5900001525878906,
+            "mean": 0.24411110348171658
+          },
+          "workMs": {
+            "p50": 3.0799999237060547,
+            "p95": 5.244999885559082,
+            "max": 9.644999980926514,
+            "mean": 3.3222777591811288
+          },
+          "frameMs": {
+            "p50": 16.665000000000873,
+            "p95": 16.67000000000553,
+            "max": 16.67000000000553,
+            "mean": 16.665999999999986
+          },
+          "frameWallMs": {
+            "p50": 16.664999961853027,
+            "p95": 16.829999923706055,
+            "max": 18.22499990463257,
+            "mean": 16.579722221692403
+          },
+          "slowWallFrames": 0,
+          "slowFrames": 0,
+          "overBudgetWork": 0,
+          "uploadBytes": 12978976,
+          "framebufferCreates": 180,
+          "finishMs": 144.61500000953674,
+          "historyCommands": 1,
+          "glError": 0
+        }
+      },
+      {
+        "rate": 1,
+        "repeat": 1,
+        "config": {
+          "size": 128,
+          "width": 4096,
+          "height": 3072,
+          "length": 6400,
+          "shape": "zigzag",
+          "frames": 180
+        },
+        "summary": {
+          "eventMs": {
+            "p50": 1.6700000762939453,
+            "p95": 3.2100000381469727,
+            "max": 3.754999876022339,
+            "mean": 2.017500004503462
+          },
+          "coverageToTextureBytesRegion": {
+            "p50": 0.05500006675720215,
+            "p95": 0.07500004768371582,
+            "max": 0.08999991416931152,
+            "mean": 0.05677778191036648
+          },
+          "extendBrushStroke": {
+            "p50": 1.2049999237060547,
+            "p95": 2.6600000858306885,
+            "max": 2.7749998569488525,
+            "mean": 1.564083336459266
+          },
+          "applyMs": {
+            "p50": 0.28999996185302734,
+            "p95": 0.5800001621246338,
+            "max": 1.6099998950958252,
+            "mean": 0.3137222276793586
+          },
+          "fboMs": {
+            "p50": 0.07999992370605469,
+            "p95": 0.10500001907348633,
+            "max": 0.2500002384185791,
+            "mean": 0.08086111413107978
+          },
+          "renderMs": {
+            "p50": 0.13499999046325684,
+            "p95": 0.23000001907348633,
+            "max": 0.3299999237060547,
+            "mean": 0.1420277648501926
+          },
+          "workMs": {
+            "p50": 1.815000057220459,
+            "p95": 3.4000000953674316,
+            "max": 4.039999961853027,
+            "mean": 2.1602222124735513
+          },
+          "frameMs": {
+            "p50": 16.665000000000873,
+            "p95": 16.67000000000553,
+            "max": 16.67000000000553,
+            "mean": 16.66602777777779
+          },
+          "frameWallMs": {
+            "p50": 16.670000076293945,
+            "p95": 18.40999984741211,
+            "max": 18.630000114440918,
+            "mean": 16.61858333349228
+          },
+          "slowWallFrames": 0,
+          "slowFrames": 0,
+          "overBudgetWork": 0,
+          "uploadBytes": 12978976,
+          "framebufferCreates": 180,
+          "finishMs": 141.48499989509583,
+          "historyCommands": 1,
+          "glError": 0
+        }
+      },
+      {
+        "rate": 1,
+        "repeat": 2,
+        "config": {
+          "size": 128,
+          "width": 4096,
+          "height": 3072,
+          "length": 6400,
+          "shape": "zigzag",
+          "frames": 180
+        },
+        "summary": {
+          "eventMs": {
+            "p50": 2.8450000286102295,
+            "p95": 4.820000171661377,
+            "max": 5.674999952316284,
+            "mean": 3.0307500031259327
+          },
+          "coverageToTextureBytesRegion": {
+            "p50": 0.07500004768371582,
+            "p95": 0.10500001907348633,
+            "max": 0.13500022888183594,
+            "mean": 0.07497222556008233
+          },
+          "extendBrushStroke": {
+            "p50": 1.7400000095367432,
+            "p95": 3.859999895095825,
+            "max": 4.264999866485596,
+            "mean": 2.1191111114290027
+          },
+          "applyMs": {
+            "p50": 0.5699999332427979,
+            "p95": 1.375,
+            "max": 5.075000047683716,
+            "mean": 0.6541111032168071
+          },
+          "fboMs": {
+            "p50": 0.10000014305114746,
+            "p95": 0.1400001049041748,
+            "max": 0.16499996185302734,
+            "mean": 0.10127778583102756
+          },
+          "renderMs": {
+            "p50": 0.25999999046325684,
+            "p95": 0.3250000476837158,
+            "max": 0.6299998760223389,
+            "mean": 0.2480555494626363
+          },
+          "workMs": {
+            "p50": 3.120000123977661,
+            "p95": 5.105000019073486,
+            "max": 5.799999952316284,
+            "mean": 3.280722219414181
+          },
+          "frameMs": {
+            "p50": 16.665000000000873,
+            "p95": 16.67000000000553,
+            "max": 16.67000000000553,
+            "mean": 16.666000000000025
+          },
+          "frameWallMs": {
+            "p50": 16.664999961853027,
+            "p95": 18.43499994277954,
+            "max": 18.549999952316284,
+            "mean": 16.57919444375568
+          },
+          "slowWallFrames": 0,
+          "slowFrames": 0,
+          "overBudgetWork": 0,
+          "uploadBytes": 12978976,
+          "framebufferCreates": 180,
+          "finishMs": 142.72499990463257,
+          "historyCommands": 1,
+          "glError": 0
+        }
+      },
+      {
+        "rate": 4,
+        "repeat": 0,
+        "config": {
+          "size": 16,
+          "width": 1024,
+          "height": 1024,
+          "length": 600,
+          "shape": "line",
+          "frames": 180
+        },
+        "summary": {
+          "eventMs": {
+            "p50": 0.3100001811981201,
+            "p95": 0.8849999904632568,
+            "max": 1.25,
+            "mean": 0.4028611077202691
+          },
+          "coverageToTextureBytesRegion": {
+            "p50": 0,
+            "p95": 0.004999876022338867,
+            "max": 0.005000114440917969,
+            "mean": 0.0004999929004245334
+          },
+          "extendBrushStroke": {
+            "p50": 0.014999866485595703,
+            "p95": 0.029999971389770508,
+            "max": 0.8600001335144043,
+            "mean": 0.02549999819861518
+          },
+          "applyMs": {
+            "p50": 0.1399998664855957,
+            "p95": 0.755000114440918,
+            "max": 1.0350000858306885,
+            "mean": 0.3092222200499641
+          },
+          "fboMs": {
+            "p50": 0.04499983787536621,
+            "p95": 0.5699999332427979,
+            "max": 0.7750000953674316,
+            "mean": 0.1060833281940884
+          },
+          "renderMs": {
+            "p50": 0.07500004768371582,
+            "p95": 0.8949999809265137,
+            "max": 1.0400002002716064,
+            "mean": 0.2724722319179111
+          },
+          "workMs": {
+            "p50": 0.6650002002716064,
+            "p95": 1.184999942779541,
+            "max": 1.5550000667572021,
+            "mean": 0.677000007364485
+          },
+          "frameMs": {
+            "p50": 16.665000000000873,
+            "p95": 16.67000000000553,
+            "max": 16.67000000000553,
+            "mean": 16.666000000000025
+          },
+          "frameWallMs": {
+            "p50": 16.65999984741211,
+            "p95": 18.569999933242798,
+            "max": 19.110000133514404,
+            "mean": 16.65411111116409
+          },
+          "slowWallFrames": 0,
+          "slowFrames": 0,
+          "overBudgetWork": 0,
+          "uploadBytes": 183296,
+          "framebufferCreates": 180,
+          "finishMs": 74.90499997138977,
+          "historyCommands": 1,
+          "glError": 0
+        }
+      },
+      {
+        "rate": 4,
+        "repeat": 1,
+        "config": {
+          "size": 16,
+          "width": 1024,
+          "height": 1024,
+          "length": 600,
+          "shape": "line",
+          "frames": 180
+        },
+        "summary": {
+          "eventMs": {
+            "p50": 0.4700000286102295,
+            "p95": 1.0950000286102295,
+            "max": 1.5350000858306885,
+            "mean": 0.5145555549197727
+          },
+          "coverageToTextureBytesRegion": {
+            "p50": 0,
+            "p95": 0.005000114440917969,
+            "max": 0.005000114440917969,
+            "mean": 0.0008055501514010959
+          },
+          "extendBrushStroke": {
+            "p50": 0.014999866485595703,
+            "p95": 0.02500009536743164,
+            "max": 0.6650002002716064,
+            "mean": 0.02172223726908366
+          },
+          "applyMs": {
+            "p50": 0.4049999713897705,
+            "p95": 1,
+            "max": 1.434999942779541,
+            "mean": 0.4210555593172709
+          },
+          "fboMs": {
+            "p50": 0.04499983787536621,
+            "p95": 0.7149999141693115,
+            "max": 0.9549999237060547,
+            "mean": 0.147777783870697
+          },
+          "renderMs": {
+            "p50": 0.08999991416931152,
+            "p95": 0.8050000667572021,
+            "max": 1,
+            "mean": 0.28458333810170494
+          },
+          "workMs": {
+            "p50": 0.8400001525878906,
+            "p95": 1.4350001811981201,
+            "max": 2.0399999618530273,
+            "mean": 0.7995555559794109
+          },
+          "frameMs": {
+            "p50": 16.665000000000873,
+            "p95": 16.67000000000553,
+            "max": 16.67000000000553,
+            "mean": 16.66602777777779
+          },
+          "frameWallMs": {
+            "p50": 16.670000076293945,
+            "p95": 17.41000008583069,
+            "max": 18.47499990463257,
+            "mean": 16.64641666677263
+          },
+          "slowWallFrames": 0,
+          "slowFrames": 0,
+          "overBudgetWork": 0,
+          "uploadBytes": 183296,
+          "framebufferCreates": 180,
+          "finishMs": 76.22500014305115,
+          "historyCommands": 1,
+          "glError": 0
+        }
+      },
+      {
+        "rate": 4,
+        "repeat": 2,
+        "config": {
+          "size": 16,
+          "width": 1024,
+          "height": 1024,
+          "length": 600,
+          "shape": "line",
+          "frames": 180
+        },
+        "summary": {
+          "eventMs": {
+            "p50": 0.33500003814697266,
+            "p95": 0.9900000095367432,
+            "max": 1.5049998760223389,
+            "mean": 0.4523611095216539
+          },
+          "coverageToTextureBytesRegion": {
+            "p50": 0,
+            "p95": 0.005000114440917969,
+            "max": 0.19000005722045898,
+            "mean": 0.0022499998410542804
+          },
+          "extendBrushStroke": {
+            "p50": 0.014999866485595703,
+            "p95": 0.14499998092651367,
+            "max": 0.33500003814697266,
+            "mean": 0.02386110888587104
+          },
+          "applyMs": {
+            "p50": 0.14499998092651367,
+            "p95": 0.880000114440918,
+            "max": 1.0449998378753662,
+            "mean": 0.34461111360126073
+          },
+          "fboMs": {
+            "p50": 0.040000200271606445,
+            "p95": 0.7099997997283936,
+            "max": 0.869999885559082,
+            "mean": 0.11369444794125028
+          },
+          "renderMs": {
+            "p50": 0.08000016212463379,
+            "p95": 0.8599998950958252,
+            "max": 1.1099998950958252,
+            "mean": 0.28494444820615983
+          },
+          "workMs": {
+            "p50": 0.820000171661377,
+            "p95": 1.2699999809265137,
+            "max": 1.929999828338623,
+            "mean": 0.7407777825991313
+          },
+          "frameMs": {
+            "p50": 16.665000000000873,
+            "p95": 16.67000000000553,
+            "max": 16.67000000000553,
+            "mean": 16.665999999999986
+          },
+          "frameWallMs": {
+            "p50": 16.735000133514404,
+            "p95": 18.43999981880188,
+            "max": 19.09000015258789,
+            "mean": 16.654000000158945
+          },
+          "slowWallFrames": 0,
+          "slowFrames": 0,
+          "overBudgetWork": 0,
+          "uploadBytes": 183296,
+          "framebufferCreates": 180,
+          "finishMs": 72.23000001907349,
+          "historyCommands": 1,
+          "glError": 0
+        }
+      },
+      {
+        "rate": 4,
+        "repeat": 0,
+        "config": {
+          "size": 128,
+          "width": 2048,
+          "height": 2048,
+          "length": 1800,
+          "shape": "diagonal",
+          "frames": 180
+        },
+        "summary": {
+          "eventMs": {
+            "p50": 0.06500005722045898,
+            "p95": 3.1500000953674316,
+            "max": 3.684999942779541,
+            "mean": 1.1590277777777778
+          },
+          "coverageToTextureBytesRegion": {
+            "p50": 0,
+            "p95": 0.029999971389770508,
+            "max": 0.8600001335144043,
+            "mean": 0.02733333640628391
+          },
+          "extendBrushStroke": {
+            "p50": 0,
+            "p95": 2.315000057220459,
+            "max": 2.634999990463257,
+            "mean": 0.7931666705343459
+          },
+          "applyMs": {
+            "p50": 0,
+            "p95": 1.0699999332427979,
+            "max": 1.3549997806549072,
+            "mean": 0.2609722190433078
+          },
+          "fboMs": {
+            "p50": 0,
+            "p95": 0.18499994277954102,
+            "max": 0.9099998474121094,
+            "mean": 0.04205556180742052
+          },
+          "renderMs": {
+            "p50": 0.009999990463256836,
+            "p95": 0.7149999141693115,
+            "max": 0.9700000286102295,
+            "mean": 0.11941666338178847
+          },
+          "workMs": {
+            "p50": 0.1099998950958252,
+            "p95": 3.450000047683716,
+            "max": 4.049999952316284,
+            "mean": 1.2789166649182637
+          },
+          "frameMs": {
+            "p50": 16.66500000000815,
+            "p95": 16.669999999998254,
+            "max": 16.670000000012806,
+            "mean": 16.666000000000025
+          },
+          "frameWallMs": {
+            "p50": 16.649999856948853,
+            "p95": 18.569999933242798,
+            "max": 19.02999997138977,
+            "mean": 16.645888888835906
+          },
+          "slowWallFrames": 0,
+          "slowFrames": 0,
+          "overBudgetWork": 0,
+          "uploadBytes": 4587520,
+          "framebufferCreates": 70,
+          "finishMs": 104.17499995231628,
+          "historyCommands": 1,
+          "glError": 0
+        }
+      },
+      {
+        "rate": 4,
+        "repeat": 1,
+        "config": {
+          "size": 128,
+          "width": 2048,
+          "height": 2048,
+          "length": 1800,
+          "shape": "diagonal",
+          "frames": 180
+        },
+        "summary": {
+          "eventMs": {
+            "p50": 0.12999987602233887,
+            "p95": 3.0950000286102295,
+            "max": 3.615000009536743,
+            "mean": 1.1365833520889281
+          },
+          "coverageToTextureBytesRegion": {
+            "p50": 0,
+            "p95": 0.15999984741210938,
+            "max": 0.9200000762939453,
+            "mean": 0.033333332008785674
+          },
+          "extendBrushStroke": {
+            "p50": 0,
+            "p95": 2.315000057220459,
+            "max": 2.7200000286102295,
+            "mean": 0.7949722316530016
+          },
+          "applyMs": {
+            "p50": 0,
+            "p95": 0.934999942779541,
+            "max": 1.1150000095367432,
+            "mean": 0.22269444995456272
+          },
+          "fboMs": {
+            "p50": 0,
+            "p95": 0.5900001525878906,
+            "max": 0.9649999141693115,
+            "mean": 0.059416668944888645
+          },
+          "renderMs": {
+            "p50": 0.005000114440917969,
+            "p95": 0.7899999618530273,
+            "max": 0.9900000095367432,
+            "mean": 0.10622220701641506
+          },
+          "workMs": {
+            "p50": 0.1549999713897705,
+            "p95": 3.3399999141693115,
+            "max": 3.694999933242798,
+            "mean": 1.2431111150317722
+          },
+          "frameMs": {
+            "p50": 16.66500000000815,
+            "p95": 16.669999999998254,
+            "max": 16.670000000012806,
+            "mean": 16.666000000000025
+          },
+          "frameWallMs": {
+            "p50": 16.625,
+            "p95": 18.15500020980835,
+            "max": 18.84500002861023,
+            "mean": 16.592250000105963
+          },
+          "slowWallFrames": 0,
+          "slowFrames": 0,
+          "overBudgetWork": 0,
+          "uploadBytes": 4587520,
+          "framebufferCreates": 70,
+          "finishMs": 102.75999999046326,
+          "historyCommands": 1,
+          "glError": 0
+        }
+      },
+      {
+        "rate": 4,
+        "repeat": 2,
+        "config": {
+          "size": 128,
+          "width": 2048,
+          "height": 2048,
+          "length": 1800,
+          "shape": "diagonal",
+          "frames": 180
+        },
+        "summary": {
+          "eventMs": {
+            "p50": 0.04499983787536621,
+            "p95": 3.2750000953674316,
+            "max": 4.129999876022339,
+            "mean": 1.1697222113609314
+          },
+          "coverageToTextureBytesRegion": {
+            "p50": 0,
+            "p95": 0.1399998664855957,
+            "max": 0.9000000953674316,
+            "mean": 0.04019444253709581
+          },
+          "extendBrushStroke": {
+            "p50": 0,
+            "p95": 2.444999933242798,
+            "max": 2.9100000858306885,
+            "mean": 0.8110000001059638
+          },
+          "applyMs": {
+            "p50": 0,
+            "p95": 0.945000171661377,
+            "max": 1.4249999523162842,
+            "mean": 0.23552777502271866
+          },
+          "fboMs": {
+            "p50": 0,
+            "p95": 0.4700000286102295,
+            "max": 0.8350000381469727,
+            "mean": 0.05447221994400024
+          },
+          "renderMs": {
+            "p50": 0.005000114440917969,
+            "p95": 0.6349999904632568,
+            "max": 1.0349998474121094,
+            "mean": 0.09425001409318712
+          },
+          "workMs": {
+            "p50": 0.05500006675720215,
+            "p95": 3.484999895095825,
+            "max": 4.25,
+            "mean": 1.2681944476233589
+          },
+          "frameMs": {
+            "p50": 16.66500000000815,
+            "p95": 16.669999999998254,
+            "max": 16.670000000012806,
+            "mean": 16.666000000000025
+          },
+          "frameWallMs": {
+            "p50": 16.680000066757202,
+            "p95": 18.305000066757202,
+            "max": 18.765000104904175,
+            "mean": 16.62341666618983
+          },
+          "slowWallFrames": 0,
+          "slowFrames": 0,
+          "overBudgetWork": 0,
+          "uploadBytes": 4587520,
+          "framebufferCreates": 70,
+          "finishMs": 104.32500004768372,
+          "historyCommands": 1,
+          "glError": 0
+        }
+      },
+      {
+        "rate": 4,
+        "repeat": 0,
+        "config": {
+          "size": 512,
+          "width": 4096,
+          "height": 3072,
+          "length": 3200,
+          "shape": "diagonal",
+          "frames": 180
+        },
+        "summary": {
+          "eventMs": {
+            "p50": 0.039999961853027344,
+            "p95": 36.234999895095825,
+            "max": 36.97499990463257,
+            "mean": 6.266111105018192
+          },
+          "coverageToTextureBytesRegion": {
+            "p50": 0,
+            "p95": 1.7799999713897705,
+            "max": 2.430000066757202,
+            "mean": 0.2825833307372199
+          },
+          "extendBrushStroke": {
+            "p50": 0,
+            "p95": 33.540000200271606,
+            "max": 34.38499999046326,
+            "mean": 5.743833333916134
+          },
+          "applyMs": {
+            "p50": 0,
+            "p95": 1.0149998664855957,
+            "max": 2.1750001907348633,
+            "mean": 0.1586666636996799
+          },
+          "fboMs": {
+            "p50": 0,
+            "p95": 0.05500006675720215,
+            "max": 0.940000057220459,
+            "mean": 0.02019444439146254
+          },
+          "renderMs": {
+            "p50": 0.005000114440917969,
+            "p95": 0.38000011444091797,
+            "max": 0.809999942779541,
+            "mean": 0.04694443808661567
+          },
+          "workMs": {
+            "p50": 0.04500007629394531,
+            "p95": 36.46500015258789,
+            "max": 37.0699999332428,
+            "mean": 6.315138880411784
+          },
+          "frameMs": {
+            "p50": 16.66500000000815,
+            "p95": 33.33499999999185,
+            "max": 33.33999999999651,
+            "mean": 19.53625000000005
+          },
+          "frameWallMs": {
+            "p50": 16.640000104904175,
+            "p95": 37.09500002861023,
+            "max": 37.644999980926514,
+            "mean": 19.504638889100818
+          },
+          "slowWallFrames": 31,
+          "slowFrames": 31,
+          "overBudgetWork": 31,
+          "uploadBytes": 32503808,
+          "framebufferCreates": 31,
+          "finishMs": 278.9249999523163,
+          "historyCommands": 1,
+          "glError": 0
+        }
+      },
+      {
+        "rate": 4,
+        "repeat": 1,
+        "config": {
+          "size": 512,
+          "width": 4096,
+          "height": 3072,
+          "length": 3200,
+          "shape": "diagonal",
+          "frames": 180
+        },
+        "summary": {
+          "eventMs": {
+            "p50": 0.039999961853027344,
+            "p95": 36.34999990463257,
+            "max": 37.78999996185303,
+            "mean": 6.312944437397851
+          },
+          "coverageToTextureBytesRegion": {
+            "p50": 0,
+            "p95": 1.8199999332427979,
+            "max": 2.245000123977661,
+            "mean": 0.29330555465486313
+          },
+          "extendBrushStroke": {
+            "p50": 0,
+            "p95": 33.61500000953674,
+            "max": 34.24000000953674,
+            "mean": 5.74963889254464
+          },
+          "applyMs": {
+            "p50": 0,
+            "p95": 1.2349998950958252,
+            "max": 1.6400001049041748,
+            "mean": 0.1730833305252923
+          },
+          "fboMs": {
+            "p50": 0,
+            "p95": 0.059999942779541016,
+            "max": 0.8299999237060547,
+            "mean": 0.018749998675452337
+          },
+          "renderMs": {
+            "p50": 0.005000114440917969,
+            "p95": 0.4200000762939453,
+            "max": 0.6500000953674316,
+            "mean": 0.05427778561909993
+          },
+          "workMs": {
+            "p50": 0.04500007629394531,
+            "p95": 36.74000000953674,
+            "max": 37.984999895095825,
+            "mean": 6.367472223440806
+          },
+          "frameMs": {
+            "p50": 16.66500000000815,
+            "p95": 33.3350000000064,
+            "max": 33.33999999999651,
+            "mean": 19.536249999999967
+          },
+          "frameWallMs": {
+            "p50": 16.669999837875366,
+            "p95": 37.294999837875366,
+            "max": 38.90499997138977,
+            "mean": 19.50347222222222
+          },
+          "slowWallFrames": 31,
+          "slowFrames": 31,
+          "overBudgetWork": 31,
+          "uploadBytes": 32503808,
+          "framebufferCreates": 31,
+          "finishMs": 269.40499997138977,
+          "historyCommands": 1,
+          "glError": 0
+        }
+      },
+      {
+        "rate": 4,
+        "repeat": 2,
+        "config": {
+          "size": 512,
+          "width": 4096,
+          "height": 3072,
+          "length": 3200,
+          "shape": "diagonal",
+          "frames": 180
+        },
+        "summary": {
+          "eventMs": {
+            "p50": 0.03500008583068848,
+            "p95": 36.40999984741211,
+            "max": 37.34500002861023,
+            "mean": 6.310194449954563
+          },
+          "coverageToTextureBytesRegion": {
+            "p50": 0,
+            "p95": 1.6650002002716064,
+            "max": 2.0399999618530273,
+            "mean": 0.25102778143352933
+          },
+          "extendBrushStroke": {
+            "p50": 0,
+            "p95": 33.84500002861023,
+            "max": 34.25499987602234,
+            "mean": 5.796499992741479
+          },
+          "applyMs": {
+            "p50": 0,
+            "p95": 1.1449999809265137,
+            "max": 1.8700001239776611,
+            "mean": 0.16522222889794244
+          },
+          "fboMs": {
+            "p50": 0,
+            "p95": 0.059999942779541016,
+            "max": 0.9749999046325684,
+            "mean": 0.02375000317891439
+          },
+          "renderMs": {
+            "p50": 0.005000114440917969,
+            "p95": 0.43000006675720215,
+            "max": 0.6949999332427979,
+            "mean": 0.04811110761430529
+          },
+          "workMs": {
+            "p50": 0.04499983787536621,
+            "p95": 36.894999980926514,
+            "max": 37.875,
+            "mean": 6.3589444504843815
+          },
+          "frameMs": {
+            "p50": 16.66500000000815,
+            "p95": 33.33499999999185,
+            "max": 33.3350000000064,
+            "mean": 19.536249999999967
+          },
+          "frameWallMs": {
+            "p50": 16.585000038146973,
+            "p95": 37.230000019073486,
+            "max": 38.40499997138977,
+            "mean": 19.492250000105965
+          },
+          "slowWallFrames": 31,
+          "slowFrames": 31,
+          "overBudgetWork": 31,
+          "uploadBytes": 32503808,
+          "framebufferCreates": 31,
+          "finishMs": 265.710000038147,
+          "historyCommands": 1,
+          "glError": 0
+        }
+      },
+      {
+        "rate": 4,
+        "repeat": 0,
+        "config": {
+          "size": 128,
+          "width": 4096,
+          "height": 3072,
+          "length": 6400,
+          "shape": "zigzag",
+          "frames": 180
+        },
+        "summary": {
+          "eventMs": {
+            "p50": 2.930000066757202,
+            "p95": 5.340000152587891,
+            "max": 6.099999904632568,
+            "mean": 3.6186944431728785
+          },
+          "coverageToTextureBytesRegion": {
+            "p50": 0.029999971389770508,
+            "p95": 0.7699999809265137,
+            "max": 0.9049999713897705,
+            "mean": 0.13227778673171997
+          },
+          "extendBrushStroke": {
+            "p50": 2.2300000190734863,
+            "p95": 4.5299999713897705,
+            "max": 5.009999990463257,
+            "mean": 2.8460555659400093
+          },
+          "applyMs": {
+            "p50": 0.6099998950958252,
+            "p95": 1.0299999713897705,
+            "max": 1.2650001049041748,
+            "mean": 0.5545277780956692
+          },
+          "fboMs": {
+            "p50": 0.04499983787536621,
+            "p95": 0.8149998188018799,
+            "max": 0.934999942779541,
+            "mean": 0.18627778026792738
+          },
+          "renderMs": {
+            "p50": 0.07500004768371582,
+            "p95": 0.8849999904632568,
+            "max": 1.0250000953674316,
+            "mean": 0.2428055551317003
+          },
+          "workMs": {
+            "p50": 3.2300000190734863,
+            "p95": 5.585000038146973,
+            "max": 6.2850000858306885,
+            "mean": 3.8618611097335815
+          },
+          "frameMs": {
+            "p50": 16.66500000000815,
+            "p95": 16.669999999998254,
+            "max": 16.670000000012806,
+            "mean": 16.66602777777783
+          },
+          "frameWallMs": {
+            "p50": 16.664999961853027,
+            "p95": 17.28500008583069,
+            "max": 17.53500008583069,
+            "mean": 16.624277778466542
+          },
+          "slowWallFrames": 0,
+          "slowFrames": 0,
+          "overBudgetWork": 0,
+          "uploadBytes": 12978976,
+          "framebufferCreates": 180,
+          "finishMs": 292.25,
+          "historyCommands": 1,
+          "glError": 0
+        }
+      },
+      {
+        "rate": 4,
+        "repeat": 1,
+        "config": {
+          "size": 128,
+          "width": 4096,
+          "height": 3072,
+          "length": 6400,
+          "shape": "zigzag",
+          "frames": 180
+        },
+        "summary": {
+          "eventMs": {
+            "p50": 3.0249998569488525,
+            "p95": 5.3500001430511475,
+            "max": 6.299999952316284,
+            "mean": 3.638444436921014
+          },
+          "coverageToTextureBytesRegion": {
+            "p50": 0.029999971389770508,
+            "p95": 0.8299999237060547,
+            "max": 0.9399998188018799,
+            "mean": 0.13133332861794367
+          },
+          "extendBrushStroke": {
+            "p50": 2.25,
+            "p95": 4.5,
+            "max": 4.980000019073486,
+            "mean": 2.8419722146458097
+          },
+          "applyMs": {
+            "p50": 0.5699999332427979,
+            "p95": 1.059999942779541,
+            "max": 1.2100000381469727,
+            "mean": 0.5671666635407342
+          },
+          "fboMs": {
+            "p50": 0.04499983787536621,
+            "p95": 0.7000000476837158,
+            "max": 0.8849999904632568,
+            "mean": 0.14949999650319418
+          },
+          "renderMs": {
+            "p50": 0.07500004768371582,
+            "p95": 0.8550000190734863,
+            "max": 0.9849998950958252,
+            "mean": 0.22686110999849107
+          },
+          "workMs": {
+            "p50": 3.304999828338623,
+            "p95": 5.710000038146973,
+            "max": 6.379999876022339,
+            "mean": 3.8656944354375202
+          },
+          "frameMs": {
+            "p50": 16.66500000000815,
+            "p95": 16.670000000012806,
+            "max": 16.670000000012806,
+            "mean": 16.665999999999944
+          },
+          "frameWallMs": {
+            "p50": 16.68500018119812,
+            "p95": 17.66000008583069,
+            "max": 18.170000076293945,
+            "mean": 16.622555555237664
+          },
+          "slowWallFrames": 0,
+          "slowFrames": 0,
+          "overBudgetWork": 0,
+          "uploadBytes": 12978976,
+          "framebufferCreates": 180,
+          "finishMs": 295.90499997138977,
+          "historyCommands": 1,
+          "glError": 0
+        }
+      },
+      {
+        "rate": 4,
+        "repeat": 2,
+        "config": {
+          "size": 128,
+          "width": 4096,
+          "height": 3072,
+          "length": 6400,
+          "shape": "zigzag",
+          "frames": 180
+        },
+        "summary": {
+          "eventMs": {
+            "p50": 3.055000066757202,
+            "p95": 5.235000133514404,
+            "max": 5.894999980926514,
+            "mean": 3.6180555489328174
+          },
+          "coverageToTextureBytesRegion": {
+            "p50": 0.029999971389770508,
+            "p95": 0.5099999904632568,
+            "max": 0.8949999809265137,
+            "mean": 0.08113888767030504
+          },
+          "extendBrushStroke": {
+            "p50": 2.2899999618530273,
+            "p95": 4.384999990463257,
+            "max": 4.825000047683716,
+            "mean": 2.8624722176127966
+          },
+          "applyMs": {
+            "p50": 0.6499998569488525,
+            "p95": 1.0750000476837158,
+            "max": 1.4649999141693115,
+            "mean": 0.5873611132303874
+          },
+          "fboMs": {
+            "p50": 0.040000200271606445,
+            "p95": 0.8399999141693115,
+            "max": 0.9849998950958252,
+            "mean": 0.16086112525728014
+          },
+          "renderMs": {
+            "p50": 0.07500004768371582,
+            "p95": 0.875,
+            "max": 0.9600000381469727,
+            "mean": 0.255277771419949
+          },
+          "workMs": {
+            "p50": 3.31000018119812,
+            "p95": 5.549999952316284,
+            "max": 6.240000009536743,
+            "mean": 3.873611099190182
+          },
+          "frameMs": {
+            "p50": 16.66500000000815,
+            "p95": 16.670000000012806,
+            "max": 16.670000000012806,
+            "mean": 16.666000000000025
+          },
+          "frameWallMs": {
+            "p50": 16.670000076293945,
+            "p95": 17.295000076293945,
+            "max": 17.759999990463257,
+            "mean": 16.606805555025737
+          },
+          "slowWallFrames": 0,
+          "slowFrames": 0,
+          "overBudgetWork": 0,
+          "uploadBytes": 12978976,
+          "framebufferCreates": 180,
+          "finishMs": 294.35000014305115,
+          "historyCommands": 1,
+          "glError": 0
+        }
+      }
+    ]
+  },
+  "artifacts": {
+    "control-final.json": {
+      "path": "/private/tmp/gr3-brush-evidence/control-final.json",
+      "sha256": "90dfd0fbcf380245a6a89b9af285914bc682e2f68793d1e2af4280fdf4dfd91b"
+    },
+    "optimized-final.json": {
+      "path": "/private/tmp/gr3-brush-evidence/optimized-final.json",
+      "sha256": "e36a85029eb4f398579a7e4b9c1f9f66af59f219741a77dbe9864a912ea26ce3"
+    },
+    "control-proof.json": {
+      "path": "/private/tmp/gr3-brush-evidence/control-proof.json",
+      "sha256": "73503cd52839be01479e159871798f25846679837147698a4f527aa0a7bfbed0"
+    },
+    "final-proof.json": {
+      "path": "/private/tmp/gr3-brush-evidence/final-proof.json",
+      "sha256": "73503cd52839be01479e159871798f25846679837147698a4f527aa0a7bfbed0"
+    },
+    "typecheck-final.log": {
+      "path": "/private/tmp/gr3-brush-evidence/typecheck-final.log",
+      "sha256": "d4996771c3f09bbecdb8012de51ea17c21136d230123e7bf7fc417aa26b6f53a"
+    },
+    "lint-final.log": {
+      "path": "/private/tmp/gr3-brush-evidence/lint-final.log",
+      "sha256": "f60dbdd11dd9da6751429999802fd5dd980c6a99c47c29f7ccf43e373032c585"
+    },
+    "targeted-vitest-final.log": {
+      "path": "/private/tmp/gr3-brush-evidence/targeted-vitest-final.log",
+      "sha256": "e30e5c24b45ecafb8c61394dbf1f88b6ecfd1aedd0c29e7c4faf252ca4f3d918"
+    }
+  },
+  "notes": [
+    "Native 512 px extendBrushStroke p95 increased from 10.98 to 15.775 ms; at 4x CPU it was 33.74 to 33.615 ms. Total event time improved, chiefly from encoding less accumulated area. Nested p95 phases cannot be added.",
+    "FBO measurements sum create/delete/attach/status API times per event; no claim about JavaScript wrapper allocation or isolated GPU execution.",
+    "A prior candidate using per-pixel pending object updates had higher dab cost. The final row-extents candidate is the source pinned here.",
+    "Native mutation receipts changed the hook at the same final hook hash before the brush-only row refinement; final native reference parity and final brush mutations were rerun after that refinement."
+  ]
+}

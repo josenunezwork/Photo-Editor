@@ -22,6 +22,13 @@ export interface BrushSample {
   pressure: number;
 }
 
+export interface StrokeBounds {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
 export interface BrushStroke {
   width: number;
   height: number;
@@ -34,12 +41,12 @@ export interface BrushStroke {
   coverage: Float32Array;
   last: BrushSample;
   distanceSinceLastDab: number;
-  bounds: {
-    x0: number;
-    y0: number;
-    x1: number;
-    y1: number;
-  } | null;
+  /** Permanent gesture footprint. History and full restyles must use this. */
+  bounds: StrokeBounds | null;
+  /** Pixels whose coverage changed since the last GPU upload. */
+  pendingBounds?: StrokeBounds | null;
+  /** Per-primary-stroke reusable RGBA encoder storage. */
+  coverageScratch?: Uint8Array;
 }
 
 export function beginBrushStroke(
@@ -69,6 +76,7 @@ export function beginBrushStroke(
     last: sample,
     distanceSinceLastDab: 0,
     bounds: null,
+    pendingBounds: null,
   };
   stampDab(stroke, sample, options, selection, 0);
   return stroke;
@@ -97,6 +105,7 @@ export function forkBrushStroke(
     last: sample,
     distanceSinceLastDab: 0,
     bounds: null,
+    pendingBounds: null,
   };
   stampDab(stroke, sample, options, selection, 0);
   return stroke;
@@ -166,14 +175,22 @@ export interface StrokeDirtyRect {
  * signalling callers to fall back to the full-canvas coverage path.
  */
 export function strokeDirtyRect(stroke: BrushStroke): StrokeDirtyRect | null {
-  const bounds = stroke.bounds;
+  return boundsToDirtyRect(stroke.width, stroke.height, stroke.bounds);
+}
+
+/** The resettable changed-since-flush footprint, independent of history bounds. */
+export function strokePendingDirtyRect(stroke: BrushStroke): StrokeDirtyRect | null {
+  return boundsToDirtyRect(stroke.width, stroke.height, stroke.pendingBounds ?? null);
+}
+
+function boundsToDirtyRect(width: number, height: number, bounds: StrokeBounds | null): StrokeDirtyRect | null {
 
   if (!bounds) {
     return null;
   }
 
-  const maxX = stroke.width - 1;
-  const maxY = stroke.height - 1;
+  const maxX = width - 1;
+  const maxY = height - 1;
 
   if (maxX < 0 || maxY < 0) {
     return null;
@@ -197,13 +214,25 @@ export function strokeDirtyRect(stroke: BrushStroke): StrokeDirtyRect | null {
  * touched pixels, or `null` when none of them touched anything (callers fall back to full-canvas).
  */
 export function combinedStrokeDirtyRect(strokes: readonly BrushStroke[]): StrokeDirtyRect | null {
+  return combinedStrokeRects(strokes, strokeDirtyRect);
+}
+
+/** Union every symmetry sibling's changed-since-flush footprint. */
+export function combinedPendingStrokeDirtyRect(strokes: readonly BrushStroke[]): StrokeDirtyRect | null {
+  return combinedStrokeRects(strokes, strokePendingDirtyRect);
+}
+
+function combinedStrokeRects(
+  strokes: readonly BrushStroke[],
+  rectForStroke: (stroke: BrushStroke) => StrokeDirtyRect | null,
+): StrokeDirtyRect | null {
   let x0 = Infinity;
   let y0 = Infinity;
   let x1 = -Infinity;
   let y1 = -Infinity;
 
   for (const stroke of strokes) {
-    const rect = strokeDirtyRect(stroke);
+    const rect = rectForStroke(stroke);
 
     if (!rect) {
       continue;
@@ -222,17 +251,31 @@ export function combinedStrokeDirtyRect(strokes: readonly BrushStroke[]): Stroke
   return { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
 }
 
+/** Mark all sibling footprints consumed after their shared coverage upload. */
+export function clearPendingStrokeBounds(strokes: readonly BrushStroke[]): void {
+  for (const stroke of strokes) {
+    stroke.pendingBounds = null;
+  }
+}
+
 /**
  * Encode only the `rect` sub-region of `coverage` (row-major, `width` wide) into a tightly
- * packed grayscale RGBA byte buffer of size `rect.w * rect.h * 4`. Rows/columns outside the
- * rect are never visited, so the cost scales with the stroke's dirty area, not the canvas.
+ * packed grayscale RGBA prefix of `rect.w * rect.h * 4` bytes. A supplied scratch buffer
+ * may retain spare capacity. Rows/columns outside the rect are never visited, so the cost
+ * scales with the stroke's dirty area, not the canvas.
  */
 export function coverageToTextureBytesRegion(
   coverage: Float32Array,
   width: number,
   rect: StrokeDirtyRect,
+  scratch?: Uint8Array,
 ): Uint8Array {
-  const pixels = new Uint8Array(rect.w * rect.h * 4);
+  const required = rect.w * rect.h * 4;
+  // Returning the complete scratch buffer is intentional: WebGL uploads only the
+  // requested rect's bytes, while retaining capacity avoids an allocation for each move.
+  const pixels = scratch && scratch.length >= required
+    ? scratch
+    : new Uint8Array(Math.max(required, scratch ? scratch.length * 2 : required));
 
   for (let row = 0; row < rect.h; row += 1) {
     const sourceRow = (rect.y + row) * width + rect.x;
@@ -274,9 +317,15 @@ function stampDab(stroke: BrushStroke, sample: BrushSample, options: BrushOption
   const maxY = Math.min(stroke.height - 1, Math.ceil(sample.y + extentY + 1));
   const hardness = options.kind === 'pencil' ? 1 : Math.min(1, Math.max(0, options.hardness / 100));
   const exponent = 1 - hardness < 4e-7 ? 1e6 : 0.4 / (1 - hardness);
+  let pendingX0 = Infinity;
+  let pendingY0 = Infinity;
+  let pendingX1 = -1;
+  let pendingY1 = -1;
 
   for (let y = minY; y <= maxY; y += 1) {
     const row = y * stroke.width;
+    let changedRowX0 = Infinity;
+    let changedRowX1 = -1;
 
     for (let x = minX; x <= maxX; x += 1) {
       const dx = x + 0.5 - sample.x;
@@ -320,11 +369,30 @@ function stampDab(stroke: BrushStroke, sample: BrushSample, options: BrushOption
       const current = stroke.coverage[index] ?? 0;
 
       if (flow > current) {
-        stroke.coverage[index] = Math.min(flow, current + (flow - current) * dab);
+        const next = Math.min(flow, current + (flow - current) * dab);
+        stroke.coverage[index] = next;
+        if (stroke.coverage[index] !== current) {
+          if (changedRowX0 === Infinity) changedRowX0 = x;
+          changedRowX1 = x;
+        }
       }
 
       extendBounds(stroke, x, y);
     }
+
+    // X increases within a row, so first/last changed columns give the exact
+    // pending rectangle without a second bounds-object update for every pixel.
+    if (changedRowX1 >= 0) {
+      pendingX0 = Math.min(pendingX0, changedRowX0);
+      pendingX1 = Math.max(pendingX1, changedRowX1);
+      if (pendingY0 === Infinity) pendingY0 = y;
+      pendingY1 = y;
+    }
+  }
+
+  if (pendingY1 >= 0) {
+    extendPendingBounds(stroke, pendingX0, pendingY0);
+    extendPendingBounds(stroke, pendingX1, pendingY1);
   }
 }
 
@@ -347,4 +415,18 @@ function extendBounds(stroke: BrushStroke, x: number, y: number): void {
   stroke.bounds.y0 = Math.min(stroke.bounds.y0, y);
   stroke.bounds.x1 = Math.max(stroke.bounds.x1, x);
   stroke.bounds.y1 = Math.max(stroke.bounds.y1, y);
+}
+
+function extendPendingBounds(stroke: BrushStroke, x: number, y: number): void {
+  const bounds = stroke.pendingBounds;
+
+  if (!bounds) {
+    stroke.pendingBounds = { x0: x, y0: y, x1: x, y1: y };
+    return;
+  }
+
+  bounds.x0 = Math.min(bounds.x0, x);
+  bounds.y0 = Math.min(bounds.y0, y);
+  bounds.x1 = Math.max(bounds.x1, x);
+  bounds.y1 = Math.max(bounds.y1, y);
 }

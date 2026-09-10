@@ -1,0 +1,169 @@
+// @vitest-environment jsdom
+//
+// Exercise the public pointer path with a bridge recorder. The assertions use
+// upload rectangles at the compositor boundary: a later move may only upload
+// its new footprint, while a changed paint style must replay the full gesture.
+
+import { act, renderHook } from '@testing-library/react';
+import { useRef, type PointerEvent } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { activeLayerOf } from '@/model/Layer';
+import { createBlankDocument } from '@/model/Document';
+import { createSelectionFromMask } from '@/model/Selection';
+import { type LayerResourceBridge, useEditorStore } from '@/state/editorStore';
+import {
+  useCanvasInteraction,
+  useCanvasInteractionState,
+  type CanvasInteractionPorts,
+} from './useCanvasInteraction';
+
+function bridgeRecorder() {
+  return {
+    createLayer: vi.fn(), duplicateLayer: vi.fn(), disposeLayer: vi.fn(), disposeBackup: vi.fn(),
+    flipLayer: vi.fn(), rotateLayer: vi.fn(), clearLayer: vi.fn(), createMask: vi.fn(), deleteMask: vi.fn(),
+    copyLayer: vi.fn(), restoreLayer: vi.fn(), replaceLayer: vi.fn(), copyMask: vi.fn(), restoreMask: vi.fn(), replaceMask: vi.fn(), uploadMask: vi.fn(), applyMask: vi.fn(),
+    applyCoverage: vi.fn(), applyCoverageRegion: vi.fn<LayerResourceBridge['applyCoverageRegion']>(), applyImage: vi.fn(), applyDisplacementWarp: vi.fn(), resampleDrawable: vi.fn(),
+    invalidateEffectCache: vi.fn(), invalidateEffectCaches: vi.fn(), captureHistogram: vi.fn(() => null), captureCompositeSample: vi.fn(() => null), getPerfStats: vi.fn(() => null), runBenchmark: vi.fn(() => null),
+  } satisfies LayerResourceBridge;
+}
+
+function event(type: 'pointerdown' | 'pointermove' | 'pointercancel', x: number, y: number): PointerEvent<HTMLElement> {
+  const target = document.createElement('div');
+  target.getBoundingClientRect = () => new DOMRect(0, 0, 96, 96);
+  target.setPointerCapture = vi.fn();
+  target.releasePointerCapture = vi.fn();
+  target.hasPointerCapture = vi.fn(() => true);
+  return { type, button: 0, buttons: 1, clientX: x, clientY: y, currentTarget: target, pointerId: 19, pointerType: 'mouse', pressure: 0.5, preventDefault: vi.fn() } as unknown as PointerEvent<HTMLElement>;
+}
+
+function useHarness(): ReturnType<typeof useCanvasInteraction> {
+  const state = useCanvasInteractionState();
+  const editor = useEditorStore();
+  const containerRef = useRef(document.createElement('div'));
+  const ports: CanvasInteractionPorts = {
+    state, containerRef, compositorRef: useRef(null), dirtyRef: useRef(false), tabOperationBusyRef: useRef(false),
+    document: editor.document, viewport: editor.viewport, activeTool: 'brush', activeEditTarget: editor.activeEditTarget, toolOptions: editor.toolOptions,
+    foregroundColor: editor.foregroundColor, backgroundColor: editor.backgroundColor, showRulers: false, showGuides: false, snapToGuides: false,
+    openImageInDocumentTab: async () => undefined, showToast: vi.fn(), setCursor: editor.setCursor, beginInlineTextEdit: vi.fn(() => false), commitInlineTextEdit: vi.fn(), inlineTextEdit: null, setInlineTextEdit: vi.fn(),
+    showZoomReadout: vi.fn(), setViewport: editor.setViewport, zoomAtPoint: editor.zoomAtPoint, addGuide: editor.addGuide, moveGuide: editor.moveGuide, deleteGuide: editor.deleteGuide,
+    applySelection: editor.applySelection, previewDocument: editor.previewDocument, commitDocumentChange: editor.commitDocumentChange, executeManualDocumentGeometry: vi.fn(), commitCompletedResourceCommand: editor.commitCompletedResourceCommand,
+    setForegroundColor: editor.setForegroundColor, setBackgroundColor: editor.setBackgroundColor, recordPickedColor: editor.recordPickedColor, activeRasterLayer: (source) => activeLayerOf(source),
+  };
+  return useCanvasInteraction(ports);
+}
+
+describe('brush changed-since-flush uploads', () => {
+  beforeEach(() => {
+    useEditorStore.getState().setDocument(null);
+    useEditorStore.setState({ resourceBridge: null, viewport: { zoom: 1, panX: 0, panY: 0 }, foregroundColor: '#ffffff', toolOptions: { ...useEditorStore.getState().toolOptions, brushSize: 6, brushFlow: 100, brushOpacity: 100, brushSpacing: 100, brushSmoothing: 0, symmetryMode: 'both' } });
+  });
+  afterEach(() => useEditorStore.getState().setResourceBridge(null));
+
+  it('uploads only the latest symmetry footprint until a style change requires full accumulated coverage', () => {
+    const bridge = bridgeRecorder();
+    useEditorStore.setState({ resourceBridge: bridge, document: createBlankDocument(96, 96, 'flush') });
+    const { result, unmount } = renderHook(useHarness);
+
+    act(() => result.current.onPointerDown(event('pointerdown', 12, 12)));
+    const initial = bridge.applyCoverageRegion.mock.calls.at(-1)?.[5];
+    expect(initial).toEqual(expect.objectContaining({ x: expect.any(Number), y: expect.any(Number), w: expect.any(Number), h: expect.any(Number) }));
+
+    act(() => result.current.onPointerMove(event('pointermove', 36, 12)));
+    const incremental = bridge.applyCoverageRegion.mock.calls.at(-1)?.[5];
+    expect(incremental!.x).toBeGreaterThan(initial!.x);
+    expect(incremental!.w).toBeLessThan(initial!.w + 48);
+
+    act(() => useEditorStore.getState().setForegroundColor('#ff0000'));
+    act(() => result.current.onPointerMove(event('pointermove', 60, 12)));
+    const restyled = bridge.applyCoverageRegion.mock.calls.at(-1)?.[5];
+    // The full replay must include the first mirrored dabs, not merely the last move.
+    expect(restyled!.x).toBe(initial!.x);
+    expect(restyled!.y).toBe(initial!.y);
+    expect(restyled!.w).toBeGreaterThan(incremental!.w);
+
+    act(() => useEditorStore.setState({ channelTarget: { alpha: false, blue: false, green: true, red: false } }));
+    act(() => result.current.onPointerMove(event('pointermove', 60, 12)));
+    const channelReplay = bridge.applyCoverageRegion.mock.calls.at(-1)?.[5];
+    // A channel target is published to the compositor on rAF. The following
+    // no-dab event must retain the conservative full replay, not clear it.
+    expect(channelReplay).toEqual(restyled);
+    const callsAfterChannelChange = bridge.applyCoverageRegion.mock.calls.length;
+    act(() => result.current.onPointerMove(event('pointermove', 60, 12)));
+    expect(bridge.applyCoverageRegion).toHaveBeenCalledTimes(callsAfterChannelChange + 1);
+    expect(bridge.applyCoverageRegion.mock.calls.at(-1)?.[5]).toEqual(restyled);
+
+    act(() => result.current.endPointer(event('pointercancel', 60, 12)));
+    unmount();
+  });
+
+  it('skips a no-dab move when only a symmetry sibling has logical coverage', () => {
+    const bridge = bridgeRecorder();
+    const document = createBlankDocument(96, 96, 'symmetry-selection');
+    const selection = new Float32Array(96 * 96);
+    for (let y = 70; y < 96; y += 1) {
+      for (let x = 70; x < 96; x += 1) selection[y * 96 + x] = 1;
+    }
+    useEditorStore.setState({ resourceBridge: bridge, document: { ...document, selection: createSelectionFromMask(96, 96, selection) } });
+    const { result, unmount } = renderHook(useHarness);
+
+    act(() => result.current.onPointerDown(event('pointerdown', 12, 12)));
+    expect(bridge.applyCoverageRegion).toHaveBeenCalledOnce();
+    // The primary is selection-clipped; its bottom-right symmetry sibling is
+    // the only painted stroke. Repeating the same point makes no new dab.
+    act(() => result.current.onPointerMove(event('pointermove', 12, 12)));
+    expect(bridge.applyCoverageRegion).toHaveBeenCalledOnce();
+    expect(bridge.applyCoverage).not.toHaveBeenCalled();
+
+    act(() => result.current.endPointer(event('pointercancel', 12, 12)));
+    unmount();
+  });
+
+  it('retains full replay when channels change and return before pointerdown', () => {
+    const bridge = bridgeRecorder();
+    useEditorStore.setState({ resourceBridge: bridge, document: createBlankDocument(96, 96, 'channels-before-down') });
+    const { result, unmount } = renderHook(useHarness);
+    act(() => {
+      useEditorStore.getState().selectChannelRow('red');
+      useEditorStore.getState().resetChannels();
+    });
+    act(() => result.current.onPointerDown(event('pointerdown', 12, 12)));
+    const initial = bridge.applyCoverageRegion.mock.calls.at(-1)?.[5];
+    act(() => result.current.onPointerMove(event('pointermove', 36, 12)));
+    expect(bridge.applyCoverageRegion.mock.calls.at(-1)?.[5]).toEqual(initial);
+    act(() => result.current.endPointer(event('pointercancel', 36, 12)));
+    unmount();
+  });
+
+  it('starts with full replay when the canvas mounts with restricted channels', () => {
+    const bridge = bridgeRecorder();
+    useEditorStore.setState({ resourceBridge: bridge, document: createBlankDocument(96, 96, 'initial-channels') });
+    useEditorStore.getState().selectChannelRow('red');
+    const { result, unmount } = renderHook(useHarness);
+    act(() => result.current.onPointerDown(event('pointerdown', 12, 12)));
+    const initial = bridge.applyCoverageRegion.mock.calls.at(-1)?.[5];
+    act(() => result.current.onPointerMove(event('pointermove', 36, 12)));
+    expect(bridge.applyCoverageRegion.mock.calls.at(-1)?.[5]).toEqual(initial);
+    act(() => result.current.endPointer(event('pointercancel', 36, 12)));
+    unmount();
+  });
+
+  it.each(['document', 'bridge'] as const)('replays earlier coverage when the %s identity changes', (identity) => {
+    const bridge = bridgeRecorder();
+    const document = createBlankDocument(96, 96, 'identity');
+    useEditorStore.setState({ resourceBridge: bridge, document });
+    const { result, unmount } = renderHook(useHarness);
+    act(() => result.current.onPointerDown(event('pointerdown', 12, 12)));
+    const initial = bridge.applyCoverageRegion.mock.calls.at(-1)?.[5];
+    act(() => result.current.onPointerMove(event('pointermove', 36, 12)));
+    expect(bridge.applyCoverageRegion.mock.calls.at(-1)?.[5].x).toBeGreaterThan(initial!.x);
+    const nextBridge = identity === 'bridge' ? bridgeRecorder() : bridge;
+    act(() => useEditorStore.setState(identity === 'bridge'
+      ? { resourceBridge: nextBridge }
+      : { document: { ...document, revision: document.revision + 1 } }));
+    act(() => result.current.onPointerMove(event('pointermove', 60, 12)));
+    expect(nextBridge.applyCoverageRegion.mock.calls.at(-1)?.[5]).toEqual(initial);
+    act(() => result.current.endPointer(event('pointercancel', 60, 12)));
+    unmount();
+  });
+});
