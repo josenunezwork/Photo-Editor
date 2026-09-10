@@ -7,6 +7,7 @@
     "node": ">=20"
   },
   "scripts": {
+    "clean": "node scripts/clean.mjs",
     "dev": "vite",
     "build": "tsc -b && vite build",
     "preview": "vite preview",

@@ -520,6 +520,7 @@ separate evidence.
 |---|---|
 | `npm run dev` | Vite dev server with HMR |
 | `npm run build` | Type-check (`tsc -b`) + production build to `dist/` |
+| `npm run clean` | Remove the six generated output directories and their supported `.artifacts/` locations; preserve dependencies and source files |
 | `npm run verify` | Run every static gate plus the production build; test suites remain separate |
 | `npm run verify:full` | Run static/build gates, full unit coverage, default and Agent Run browser suites, then standalone privacy and bundle checks |
 | `npm run preview` | Serve the production build locally |
@@ -546,6 +547,15 @@ Every script file is indexed with its alias in [scripts/README.md](./scripts/REA
 aliases are exact duplicates kept on purpose (`AGENTS.md` makes npm scripts additive-only):
 `automation:ai-edit` = `automation:openai-edit`, `automation:ai-smoke` = `automation:openai-smoke`,
 and `automation:agent-gemini-browser-eval` = `test:e2e:agent-run:live`.
+
+Run `npm run clean` after stopping builds, previews, and test or AI Treatment runs. The command
+is exactly `node scripts/clean.mjs`: it removes `dist/`, `dist-agentic/`, `coverage/`,
+`test-results/`, `playwright-report/`, and `ai-treatment-runs/`, plus the coverage, test-results,
+playwright-report, and ai-treatment-runs children of `.artifacts/`. Save any run evidence you
+want to retain first. Missing directories are a no-op. The command accepts no path arguments,
+uses this checkout's script location regardless of the calling directory, and preserves
+`node_modules/`, source files, custom output destinations, and unrelated `.artifacts/` children.
+A symlink at an owned leaf is unlinked; a symlinked `.artifacts/` parent is refused.
 
 A few scripts set environment variables with POSIX `VAR=1 cmd` syntax, which `cmd.exe` does not
 understand. Each has an additive `:win` sibling using the Windows `set VAR=1&&` form —

@@ -38,6 +38,7 @@ wrappers. They have no same-named file under `scripts/`, but remain supported en
 
 | Script | Alias | Purpose |
 |---|---|---|
+| `clean.mjs` | `clean` | Removes only the six fixed legacy generated roots and the four supported `.artifacts/` children; accepts no paths, preserves dependencies and unrelated files, and refuses a symlinked `.artifacts/` parent. Stop output producers and save retained run evidence first. |
 | `check-docs.ts` | `docs:check` | The documentation gate: link and path targets, the `AGENTS.md` directory tree vs the real `src/` tree, the `docs/ARCHITECTURE.md` contributor map, the source-pin inventory, design-token mirror, registry-derived feature counts in README/manual, screenshot manifest, and the six gated indexes. CI step. |
 | `check-architecture-map.ts` | `docs:check:architecture` (also imported by `check-docs.ts`) | Requires every directory in the `AGENTS.md` source tree to appear in `docs/ARCHITECTURE.md`, rejects invalid rooted expressions, and requires every rooted `src/` / `scripts/` path there to exist. |
 | `check-section-maps.ts` | `docs:check:section-maps` (also imported by `check-docs.ts`) | Requires every non-test TypeScript source at or above 1,500 lines under `src/` and `scripts/` to carry the canonical ADR 0068 `SECTION MAP` header and matching numbered map entries and `── N.` banners. |
