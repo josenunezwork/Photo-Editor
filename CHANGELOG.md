@@ -13,6 +13,8 @@ or tool, a workflow or shortcut change, a file-format change, or a fixed bug tha
 altered behavior. Internal refactors, tests, and docs-only changes don't need one.
 
 ## [Unreleased]
+- Quick Mask now stays with each open document tab, so switching tabs restores that document's selection or layer paint destination.
+- Native Library projects restore their exact written pixels: PNG samples are decoded directly instead of through a premultiplied Canvas2D round trip, which corrupted colour beneath low and zero alpha.
 
 - Effect fades and selection-constrained effects now use premultiplied interpolation to avoid hidden-colour fringes when alpha changes, while preserving the exact original and adjusted pixels at zero and full coverage. Selections follow the displayed geometry of scaled and rotated layers.
 - Native projects with unknown effect operations or malformed nested parameters are rejected during admission with a reason, before the data can crash the renderer or inspector.
