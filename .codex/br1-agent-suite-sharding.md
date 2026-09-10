@@ -1,6 +1,7 @@
 # BR1 — Shard the Agent Run browser suite across independent workers
 
-Status: ⬜ planned 2026-09-09 (orchestrator). Hand to Codex (`gpt-6-astra`) after RF3 lands, so the
+Status: 🟡 implementing 2026-09-09; isolation and scaling measured, final qualification pending.
+Original handoff: Hand to Codex (`gpt-6-astra`) after RF3 lands, so the
 suite is green before anything reschedules it. Baseline: `main` after RF3.
 Claude plans and verifies.
 
@@ -202,3 +203,82 @@ Receipts are `../br1-receipts/measurements/{lifecycle-probe,routing-probe-run}/`
 The very short routing probe closes Vite while its background dependency scan is still running;
 Vite logs an outdated-request scan cancellation, all four probe cases pass, all children close,
 and caches are removed. This is not a full-suite performance/stability result.
+
+## Scaling evidence and selected policy (2026-09-09)
+
+All four full runs below use frozen commit `c7ed7ad9`, the same 234 collected identities,
+zero retries, clean pre-run process checks and the same measurement harness. Source hashes,
+HEAD, index and dirty state match before/after every run, and no contending sample was found.
+Each invocation is `npm run test:e2e:agent-run -- --workers=N --reporter=list,json`.
+
+| Workers | Wall s | User CPU s | System CPU s | Total CPU s | CPU / wall | Sampled peak tree RSS GB | Outcome |
+|---:|---:|---:|---:|---:|---:|---:|---|
+| 1 isolated control | 1030.92 | 1613.80 | 499.96 | 2113.76 | 2.05 | 5.602 | 234 expected |
+| 2 | 594.49 | 1809.42 | 667.06 | 2476.48 | 4.17 | 10.063 | 234 expected |
+| 3 | 473.50 | 2008.92 | 915.28 | 2924.20 | 6.18 | 12.862 | 234 expected |
+| 4 | 457.38 | 2237.59 | 1205.23 | 3442.82 | 7.53 | 15.569 | 232 expected, 2 unexpected failures; rejected |
+
+One second sampling sums observed process-tree RSS, including newly created Playwright
+crashpad handlers after reparenting and excluding pre-existing handlers. This is a sampled
+peak, not an exact peak or a private-memory/physical-pressure measurement; RSS may include
+shared pages in multiple processes. `/usr/bin/time -l` supplies full-command wall and CPU.
+The monitor refuses a run above 16,000,000,000 sampled bytes; no scaling run crossed that limit.
+Harness SHA-256: `c4e40e914523e2cf2c4e6ad3bbfdefdd8f2eea5f65328542ca60dd9ff8eaf857`.
+Receipts, raw JSON, per-second samples, ps checks, source snapshots, saved harness and artifacts
+are in `../br1-receipts/measurements/{isolated-control-1,trial-2,trial-3,trial-4}/`.
+
+The green control, two-worker and three-worker outcomes have the same 234 distinct identities:
+233 actual passes and the existing authoring expected failure, exactly one result per identity,
+retry zero. Canonical identity SHA-256 is
+`9a211d17c67888e4296b0ff438a500f0c3082faa39cbbd38df75749c667ad9f8`; identity plus expected/actual
+status, outcome and retries SHA-256 is
+`99668f15b07a574ef35fc11b5dcc468bf13daded0fb144db25ed8ac849da01ae`.
+
+> **DEVIATION (qualification finding, 2026-09-09):** Four workers reproduced the untouched
+> baseline's six-photo-series timeout, on worker 2 / port 4195. Its trace again shows the
+> immediate phone Keep visibility sample returning false after resize, followed by 115 seconds
+> waiting on the hidden Change Series Intent control at line 463; hold, acceptance and Stop
+> were never reached. This is not evidence of shared MCP/server/artifact state, and a single
+> pair cannot establish concurrency's effect on its rate. Four workers is nonetheless rejected
+> for instability; no retry, assertion, timeout or product change is used to erase the finding.
+
+> **DEVIATION (qualification finding, 2026-09-10):** Final JSON also records a second
+> four-worker failure: `cp-jobs-inbox.agent-run.browser.spec.ts:135`, header Close dismisses
+> the inbox but the launcher stays inactive for the 15-second focus assertion. This case
+> passes in the isolated control and two/three-worker trials. Its baseline reproducibility
+> is unknown; retain its separate trace and do not label it pre-existing without evidence.
+> Four-worker totals are 231 actual passes, one expected failure and two unexpected failures,
+> all 234 identities present with one attempt each. The interim one-failure count was incomplete.
+
+Three is the selected local headless count: two to three saves 20.4%, while three to four
+saves only 3.4% and four fails stability. The three-worker trial is 54.1% faster than the matched
+isolated control and below 495 seconds, but final-default repeat qualification is still pending.
+In the control, summed test durations total 1026.532 s; the two-worker ideal workload model
+already costs 513.266 s. The largest indivisible file, `agent-run.browser.spec.ts`, has 83 cases
+and costs 295.009 s alone, rising to 417.567 s in trial three. Concurrent aggregate test durations
+rise 33.4%, while wall minus the critical worker's test durations is only 3.225 s: contention
+within real test work, not dispatch overhead, limits further scaling. No files/cases are reordered.
+
+CI explicitly retains one worker; the unchanged workflow calls this same npm script. A two-core
+runner should not be asked to sustain the observed 6.18 average cores and 12.86 GB of the local
+three-worker trial. The 8-core/16 GB case is an extrapolation, not a measured host: three workers
+would leave only about 3.1 GB of a decimal 16 GB budget before OS/other apps and have bursts beyond
+its 6.18-core average. Recommend the supported two-worker CLI override there (10.06 GB measured,
+4.17 average cores, 594.49 s on this host); timing may be worse on fewer cores. CI's single-worker
+control used 5.60 GB and 2.05 average cores here; Linux CPU/RSS/wall are not claimed measured.
+Headed and PWDEBUG modes default to one because native clipboard isolation requires separate
+headless browser instances; the helper independently refuses unsafe parallel overrides.
+
+Default-suite follow-up is worthwhile given this measured 54.1% local gain, but needs its own
+resource/clipboard/dual-server inventory and repeated qualification. Its 148-case config remains
+unchanged in BR1. Final-default repeats, default-suite acceptance, verify and serial units remain
+to be recorded below.
+
+Final-policy checks (2026-09-10): ESLint for both runner files, script typecheck, explicit
+checkJs of the helper, documentation checks and diff whitespace checks pass. A Node 24.20.0
+configuration probe confirms 234 cases in each of local headless (3), CI (1), headed (1),
+`--debug` (1) and `PWDEBUG=1` (1), plus refusal of unsafe CI/PWDEBUG parallel overrides.
+The actual Node 24, `CI=1` MCP browser smoke passes all four cases with one server/worker,
+14.69 s wall and 3.35 GB sampled peak RSS; source remains unchanged during it. This is local
+macOS compatibility evidence, not a Linux or full-CI measurement. Receipts are
+`../br1-receipts/measurements/policy-probe.json` and `ci-node24-smoke/`.

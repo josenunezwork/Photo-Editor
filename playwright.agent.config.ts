@@ -8,6 +8,10 @@ if (!Number.isInteger(parallelIndex) || parallelIndex < 0 || parallelIndex > 3) 
   throw new Error('Agent browser worker index must be between zero and three.');
 }
 const port = 4193 + parallelIndex;
+// Headed browsers share the native clipboard. CI keeps its two-core serial lane.
+const singleWorkerMode = Boolean(process.env.CI)
+  || Boolean(process.env.PWDEBUG)
+  || process.argv.includes('--headed');
 
 export default defineConfig({
   expect: { timeout: 15_000 },
@@ -36,5 +40,5 @@ export default defineConfig({
   },
   // The setup helper reads the resolved count (including --workers) and starts
   // that many independent Vite/MCP processes, private caches and strict ports.
-  workers: 1,
+  workers: singleWorkerMode ? 1 : 3,
 });

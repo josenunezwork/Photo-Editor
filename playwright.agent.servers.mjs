@@ -18,7 +18,9 @@ export default async function startAgentServers(config) {
   if (!Number.isInteger(count) || count < 1 || count > 4) {
     throw new Error('Agent browser isolation supports 1–4 workers (ports 4193–4196).');
   }
-  if (count > 1 && (process.env.CI || config.projects.some(project => project.use.headless === false))) {
+  const headedOrDebug = Boolean(process.env.PWDEBUG)
+    || config.projects.some(project => project.use.headless === false);
+  if (count > 1 && (process.env.CI || headedOrDebug)) {
     throw new Error('CI and headed Agent browser runs require one worker.');
   }
   if (config.fullyParallel || config.projects.some(project => project.retries !== 0)) {

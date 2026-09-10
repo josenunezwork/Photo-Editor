@@ -44,8 +44,17 @@ exist** (`--project=default` / `--project=agent` are common hallucinations and f
   the dated evidence boundary.
 - Every dev-server `webServer` runs `npm run dev` → **never edit the tree while a suite runs**;
   HMR reloads the app mid-suite and manufactures phantom failures.
-- `workers: 1`, `fullyParallel: false` in all seven — the suites are serial by design; per-spec
-  duration is a budget, not an accident. Record suite wall-clock before and after your change.
+- `fullyParallel: false` preserves case order within files. BR1 makes Agent Run the bounded
+  exception to one worker: local headless runs default to three, while CI, headed and debug
+  runs retain one. Its dev-server entry above is implemented by `playwright.agent.servers.mjs`,
+  which starts one independent Vite/MCP/inbox process per resolved worker, using strict ports
+  4193–4196, a private temporary Vite cache and `test-results/agent-run/worker-N` artifacts.
+  Caches are removed after their server closes; browser contexts still start fresh per test.
+  Never raise workers against a shared server, edit the tree during a run, or trade retries,
+  case ordering or timeouts for speed. Headless overrides support one through four workers;
+  parallel CI/headed/debug overrides are refused. On an 8-core/16 GB machine, prefer
+  `npm run test:e2e:agent-run -- --workers=2` for memory headroom. Record suite wall-clock,
+  CPU, sampled process-tree RSS and identical outcomes before accepting a count change.
 
 ### 1a. The spec-name trap (read before naming any new spec)
 
