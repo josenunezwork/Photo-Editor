@@ -38,6 +38,7 @@ wrappers. They have no same-named file under `scripts/`, but remain supported en
 
 | Script | Alias | Purpose |
 |---|---|---|
+| `ci-browser-proof.ts` | *(digest-pinned loader in `.github/workflows/ci.yml`)* | Reuses explicit successful browser steps from a recent main-push ancestor only for the complete narrow prose tree delta; ambiguous proof runs both suites. Co-located decision tests run in the existing Vitest corpus. |
 | `clean.mjs` | `clean` | Removes only the six fixed legacy generated roots and the four supported `.artifacts/` children; accepts no paths, preserves dependencies and unrelated files, and refuses a symlinked `.artifacts/` parent. Stop output producers and save retained run evidence first. |
 | `check-docs.ts` | `docs:check` | The documentation gate: link and path targets, the `AGENTS.md` directory tree vs the real `src/` tree, the `docs/ARCHITECTURE.md` contributor map, the source-pin inventory, design-token mirror, registry-derived feature counts in README/manual, screenshot manifest, and the six gated indexes. CI step. |
 | `check-architecture-map.ts` | `docs:check:architecture` (also imported by `check-docs.ts`) | Requires every directory in the `AGENTS.md` source tree to appear in `docs/ARCHITECTURE.md`, rejects invalid rooted expressions, and requires every rooted `src/` / `scripts/` path there to exist. |

@@ -5,20 +5,25 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
 
-# The job token needs nothing but read access to the checkout: CI never writes
+# The job token reads the checkout and prior explicit CI proof: CI never writes
 # to the repo, releases, or packages (deploy.yml owns the only write path, and
 # only for its release tag). Pinning this here stops the token from inheriting a
 # broader repository/org default.
 permissions:
   contents: read
+  actions: read
 
-# Only the newest commit on a ref deserves a full CI run. A superseding push
+# Only the newest commit on a ref/event deserves a full CI run. A superseding push
 # cancels the in-flight run for the same ref — reclaiming the Docker-heavy
 # hosted-database job and the browser canaries instead of burning them on an
-# already-stale SHA. Keyed by ref so main and each PR branch stay independent.
+# already-stale SHA. Event isolation prevents a manual proof run from canceling
+# the automatic push deployment gate. Pushes can still cancel pushes: the proof
+# decision compares the full proven-ancestor..candidate delta, so a prose push
+# after canceled/failed code must run both suites. Never use push.before alone.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -26,6 +31,77 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # Load only the reviewed helper bytes, before npm or other candidate code.
+      # A helper edit requires updating this workflow pin too; both paths require
+      # full browser execution. The dependency-free helper imports only Node
+      # builtins. v8 supplies Node 24's built-in TypeScript stripping.
+      - name: Decide whether recent browser proof covers this prose push
+        id: browser-proof
+        uses: actions/github-script@v8
+        env:
+          BROWSER_WORKFLOW_SHA: ${{ github.workflow_sha }}
+        with:
+          script: |
+            core.setOutput('run', 'true');
+            let decision = {
+              version: 1, decision: 'run', reason: 'event-requires-full-browser-execution',
+              candidateSha: context.sha, checkedAt: new Date().toISOString(), examined: [],
+            };
+            let summary;
+            try {
+              if (context.eventName === 'push' && context.ref === 'refs/heads/main') {
+                const { execFileSync } = require('node:child_process');
+                const { createHash } = require('node:crypto');
+                const { stripTypeScriptTypes } = require('node:module');
+                const workflowSha = process.env.BROWSER_WORKFLOW_SHA;
+                if (!/^[0-9a-f]{40}$/.test(workflowSha || '') || workflowSha !== context.sha) {
+                  throw new Error('Workflow revision does not match push candidate');
+                }
+                const source = execFileSync('git', ['show', `${workflowSha}:scripts/ci-browser-proof.ts`], {
+                  maxBuffer: 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'],
+                  env: { ...process.env, GIT_NO_REPLACE_OBJECTS: '1' },
+                });
+                const expectedSha256 = 'a5eb167b88985ac7d82b8cd4ffc44d9de9414e2ead697b5255f66985067996d2';
+                if (createHash('sha256').update(source).digest('hex') !== expectedSha256) {
+                  throw new Error('Browser proof helper digest mismatch');
+                }
+                const code = stripTypeScriptTypes(source.toString('utf8'));
+                const helper = await import(`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`);
+                decision = await helper.decideBrowserProof({
+                  eventName: context.eventName, ref: context.ref, sha: context.sha,
+                  repository: `${context.repo.owner}/${context.repo.repo}`,
+                  payloadRepository: context.payload.repository?.full_name,
+                  runId: context.runId, serverUrl: context.serverUrl,
+                }, {
+                  ...helper.gitProofDependencies(process.cwd()), now: Date.now,
+                  listRuns: async () => (await github.rest.actions.listWorkflowRuns({
+                    ...context.repo, workflow_id: 'ci.yml', branch: 'main',
+                    event: 'push', status: 'success', per_page: helper.PROOF_RUN_LIMIT,
+                  })).data.workflow_runs,
+                  listJobs: (runId, attempt) => github.paginate(
+                    github.rest.actions.listJobsForWorkflowRunAttempt, {
+                      ...context.repo, run_id: runId, attempt_number: attempt, per_page: 100,
+                    }),
+                });
+                summary = helper.browserProofSummary(decision);
+              }
+            } catch {
+              decision = {
+                version: 1, decision: 'run', reason: 'proof-helper-unavailable-or-untrusted',
+                candidateSha: context.sha, checkedAt: new Date().toISOString(), examined: [],
+              };
+              summary = undefined;
+              core.warning('Browser proof helper unavailable or untrusted; running both full suites.');
+            }
+            summary ??= `## Browser gate decision\n\n**RUN REQUIRED — both full browser suites are required**\n\n\`\`\`json\n${JSON.stringify(decision, null, 2)}\n\`\`\`\n`;
+            core.info(`browser-proof-decision=${JSON.stringify(decision)}`);
+            await core.summary.addRaw(summary).write();
+            core.setOutput('decision', decision.decision);
+            core.setOutput('reason', decision.reason);
+            core.setOutput('run', decision.decision === 'reuse' ? 'false' : 'true');
 
       - name: Use Node.js 24
         uses: actions/setup-node@v4
@@ -113,9 +189,13 @@ jobs:
         run: npm run automation:agent-eval-ladder:cassettes
 
       - name: Browser canaries
+        id: default-browser
+        if: steps.browser-proof.outputs.run != 'false'
         run: npm run test:e2e
 
       - name: Agent Run browser canary
+        id: agent-browser
+        if: steps.browser-proof.outputs.run != 'false'
         run: npm run test:e2e:agent-run
 
       # The counts themselves are gated by `npm run docs:check` above, which derives
@@ -144,6 +224,27 @@ jobs:
           path: |
             .artifacts/playwright-report
             .artifacts/test-results
+
+      - name: Record actual browser step outcomes
+        if: always()
+        uses: actions/github-script@v8
+        env:
+          BROWSER_DECISION: ${{ steps.browser-proof.outputs.decision }}
+          BROWSER_REASON: ${{ steps.browser-proof.outputs.reason }}
+          DEFAULT_BROWSER_OUTCOME: ${{ steps.default-browser.outcome }}
+          AGENT_BROWSER_OUTCOME: ${{ steps.agent-browser.outcome }}
+        with:
+          script: |
+            const outcomes = {
+              decision: process.env.BROWSER_DECISION || 'unavailable',
+              reason: process.env.BROWSER_REASON || 'decision-step-did-not-complete',
+              defaultBrowser: process.env.DEFAULT_BROWSER_OUTCOME || 'not-observed',
+              agentBrowser: process.env.AGENT_BROWSER_OUTCOME || 'not-observed',
+            };
+            core.info(`browser-step-outcomes=${JSON.stringify(outcomes)}`);
+            await core.summary.addHeading('Actual browser step outcomes')
+              .addRaw('Skipped means no fresh browser pass. Run-required is a decision, not a test result.\n\n')
+              .addCodeBlock(JSON.stringify(outcomes, null, 2), 'json').write();
 
   hosted-database:
     runs-on: ubuntu-latest
