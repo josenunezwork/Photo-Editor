@@ -11,7 +11,7 @@ exist** (`--project=default` / `--project=agent` are common hallucinations and f
 | Command | Config | Project name(s) | Server | Port(s) |
 |---|---|---|---|---|
 | `npm run test:e2e` | [`playwright.config.ts`](../../playwright.config.ts) | `chromium-desktop`, `chromium-narrow`, `chromium-hosted` | `npm run dev` ×2 | 4179, hosted 4187 |
-| `npm run test:e2e:agent-run` | [`playwright.agent.config.ts`](../../playwright.agent.config.ts) | `chromium-agent-run` | `npm run dev` with `GIMPSHOP_LOCAL_AI` / `GIMPSHOP_AGENT_RUNS` / `GIMPSHOP_MCP` | 4193 |
+| `npm run test:e2e:agent-run` | [`playwright.agent.config.ts`](../../playwright.agent.config.ts) | `chromium-agent-run` | `playwright.agent.servers.mjs`: private Vite/MCP instances | 4193–4196 |
 | `npm run test:e2e:agent-run:shipped` | [`playwright.shipped-agent-run.config.ts`](../../playwright.shipped-agent-run.config.ts) | `chromium-shipped-agent-run` | `npm run build && npm run preview` | 4294 |
 | `npm run test:e2e:agent-run:agentic` | [`playwright.agentic.config.ts`](../../playwright.agentic.config.ts) | `chromium-agentic` | agentic `npm run build && npm run preview` (`dist-agentic`) | 4295 |
 | `node scripts/run-agent-colocation-canary.mjs` | [`playwright.agent-colocation.config.ts`](../../playwright.agent-colocation.config.ts) | `chromium-agent-colocation` | Runner builds and previews an isolated Agentic output before Playwright starts | 4296 |

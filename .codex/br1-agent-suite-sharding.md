@@ -1,6 +1,6 @@
 # BR1 — Shard the Agent Run browser suite across independent workers
 
-Status: 🟡 implementing 2026-09-09; isolation and scaling measured, final qualification pending.
+Status: 🟡 browser qualification passed 2026-09-10; final integration gates pending.
 Original handoff: Hand to Codex (`gpt-6-astra`) after RF3 lands, so the
 suite is green before anything reschedules it. Baseline: `main` after RF3.
 Claude plans and verifies.
@@ -252,7 +252,7 @@ status, outcome and retries SHA-256 is
 
 Three is the selected local headless count: two to three saves 20.4%, while three to four
 saves only 3.4% and four fails stability. The three-worker trial is 54.1% faster than the matched
-isolated control and below 495 seconds, but final-default repeat qualification is still pending.
+isolated control and below 495 seconds; final-default repeat qualification is recorded below.
 In the control, summed test durations total 1026.532 s; the two-worker ideal workload model
 already costs 513.266 s. The largest indivisible file, `agent-run.browser.spec.ts`, has 83 cases
 and costs 295.009 s alone, rising to 417.567 s in trial three. Concurrent aggregate test durations
@@ -271,8 +271,7 @@ headless browser instances; the helper independently refuses unsafe parallel ove
 
 Default-suite follow-up is worthwhile given this measured 54.1% local gain, but needs its own
 resource/clipboard/dual-server inventory and repeated qualification. Its 148-case config remains
-unchanged in BR1. Final-default repeats, default-suite acceptance, verify and serial units remain
-to be recorded below.
+unchanged in BR1. Final-default repeats and the remaining acceptance gates are recorded below.
 
 Final-policy checks (2026-09-10): ESLint for both runner files, script typecheck, explicit
 checkJs of the helper, documentation checks and diff whitespace checks pass. A Node 24.20.0
@@ -282,3 +281,45 @@ The actual Node 24, `CI=1` MCP browser smoke passes all four cases with one serv
 14.69 s wall and 3.35 GB sampled peak RSS; source remains unchanged during it. This is local
 macOS compatibility evidence, not a Linux or full-CI measurement. Receipts are
 `../br1-receipts/measurements/policy-probe.json` and `ci-node24-smoke/`.
+
+## Final-default qualification (2026-09-10)
+
+Three consecutive full runs on clean frozen commit `ae2955dc` use the actual local default:
+`npm run test:e2e:agent-run -- --reporter=list,json`, without a worker override. No source edit,
+alternate test/build run or contention intervened. Each resolves three workers, collects all
+234 identities, has 233 actual passes plus the one authored expected failure, and records
+exactly one attempt / retry zero per identity. Both canonical hashes match the control above.
+
+| Run | Wall s | User CPU s | System CPU s | Total CPU s | CPU / wall | Sampled peak tree RSS GB |
+|---|---:|---:|---:|---:|---:|---:|
+| final-1 | 453.71 | 1983.83 | 827.28 | 2811.11 | 6.20 | 13.231 |
+| final-2 | 477.02 | 2009.66 | 871.93 | 2881.59 | 6.04 | 13.231 |
+| final-3 | 451.96 | 1966.28 | 832.17 | 2798.45 | 6.19 | 13.191 |
+
+**Three-repeat gate passes, zero retries and zero flakes. Half-time target met in every run.**
+Median 453.71 s, range 451.96–477.02 s; the slowest remains 17.98 s below the 495 s target.
+Median improvement versus the matched 1030.92 s isolated control is 56.0%; versus the supplied
+984 s historical green reference it is 53.9% (historical comparison is not a matched pair).
+Peak sampled RSS across the chosen-count runs is 13,230,751,744 bytes, leaving only about
+2.77 decimal GB on a 16 GB machine before OS/other software. The two-worker recommendation
+for that smaller machine remains warranted. CPU totals rise by about one third versus serial;
+the speedup is not free. These are observed runs, not a guarantee of future timing or freedom
+from the independently recorded baseline race.
+
+Receipts are `../br1-receipts/measurements/final-{1,2,3}/`; each records identical source before
+and after, no contending samples, the frozen harness hash, full JSON, raw logs and artifacts.
+Independent final review found no code blocker. Its stale Agent Run table row was corrected
+only after this frozen sequence, alongside this evidence; the sharding contract remains one
+paragraph and the other e2e ground rules are unchanged.
+
+Four-worker Jobs finding detail: the Close action and zero-dialog assertion both pass, but
+the background editor changes to Project Hub detail during dismissal and the final project-title
+input owns focus. `AutomationWorkspaceHost.tsx:250-268` schedules launcher focus in rAF;
+`ProjectDetail.tsx:397-405` separately schedules title focus on mount/project change. The trace
+proves the route transition and final focus, not whether launcher focus briefly succeeded.
+This competing focus handoff is the evidence-backed explanation; baseline reproducibility
+remains unknown. All three final runs pass both this case and the six-photo Stop case.
+
+Remaining integration gates: unchanged default Playwright 148, `npm run verify`, and the
+canonical serial unit corpus. No product code, assertion, timeout, npm script, lockfile,
+`tests/runner/**`, PLAN, codex index or changelog has changed.
