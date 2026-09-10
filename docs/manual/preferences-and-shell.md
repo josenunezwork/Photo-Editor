@@ -333,8 +333,10 @@ Its tooltip is *Review recent editor notifications* and its accessible name coun
 e.g. *Recent notifications, 7 total, 2 errors*. A small red dot appears on the bell when the history
 contains at least one error.
 
-Clicking it opens a panel headed **Recent notifications**, newest first, each row showing a
+Activating it opens a panel headed **Recent notifications**, newest first, each row showing a
 tone icon, the message, and a relative age — **Just now**, then *3 minutes ago*, then *2 hours ago*.
+Opening the panel moves keyboard focus to its first enabled action, **Export diagnostics**. The
+bell identifies the panel for assistive technology and reports whether it is expanded.
 A notification that carried an action keeps that action button in the history row. The panel holds
 the **24** most recent notifications; older ones fall off the end.
 
@@ -343,13 +345,14 @@ Three controls in the panel header:
 | Control | Tooltip | What it does |
 | --- | --- | --- |
 | **Export diagnostics** | *Export diagnostic details for a bug report* | Writes the diagnostic log — see below |
-| **Clear notification history** | *Clear notification history* | Empties the list. The bell disappears with it |
+| **Clear notification history** | *Clear notification history* | Empties the list, closes the panel, and moves focus to the canvas workspace. The bell disappears with it |
 | **Close recent notifications** | — | Closes the panel and returns focus to the bell |
 
 **Esc** also closes the panel and returns focus to the bell; clicking outside it closes it without
 moving focus.
 
-The history lives in memory for the life of the tab. Reloading the page empties it.
+After clearing history, a new notification brings back the bell with the panel closed until you
+activate it again. The history lives in memory for the life of the tab. Reloading the page empties it.
 
 ### Export diagnostics
 
@@ -363,12 +366,15 @@ recorded: uncaught errors, unhandled promise rejections, error-boundary catches,
 preloads, and **error-tone notifications only** — success and info notifications are not failures
 and are never recorded.
 
-Each entry holds a message, an optional stack, a timestamp, the page URL, and the build identity.
-The envelope around them adds the app version, the build SHA, the export time, your browser's
-user-agent string, and the entry count. The privacy contract is explicit in the source: entries must
-never contain document pixels, layer contents, or the paths of files you opened. The user-agent
-string is the one identifying detail in the file, so give it a read before attaching it to anything
-public.
+Each entry holds a fixed diagnostic kind, code, and summary, a timestamp, and bounded build
+identity. It may also include a recognized error family, such as `TypeError`, and the page’s
+HTTP(S) scheme. Free-form messages and stacks are discarded before an entry is retained;
+filenames, hostnames, paths, query strings, and fragments are not retained either. The local toast
+and notification history still show their original messages so you can act on them.
+
+The envelope adds the app version, build SHA, export time, entry count, and a recognized browser
+family and major version when available, instead of the raw user-agent string. The diagnostic log
+contains no document pixels or layer contents. Nothing is uploaded automatically.
 
 ---
 

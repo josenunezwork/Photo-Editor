@@ -14,6 +14,12 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+- Effect fades and selection-constrained effects now use premultiplied interpolation to avoid hidden-colour fringes when alpha changes, while preserving the exact original and adjusted pixels at zero and full coverage. Selections follow the displayed geometry of scaled and rotated layers.
+- Native projects with unknown effect operations or malformed nested parameters are rejected during admission with a reason, before the data can crash the renderer or inspector.
+- Diagnostic exports now retain fixed codes and summaries, recognized error families, HTTP(S) scheme, bounded build identity, and browser family/major version. Raw messages, stacks, filenames, hosts, paths, query strings, and fragments are discarded before retention; local notification messages remain available. Opening notification history moves focus into its actions, and clearing history closes the panel and returns focus to the canvas workspace.
+- Static releases now require successful CI for the exact selected commit and run the shipped standalone browser suite against the artifact that will be published, preserving the existing privacy, bundle, and offline checks.
+- Document memory estimates now count RGBA8 layer masks at four bytes per texel, matching their GPU allocation. Selection storage remains counted separately from its retained CPU buffers.
+
 - Gaussian blur preserves constant color and alpha exactly, including opaque float documents on Mac GPUs, so Creative Partner can finish checking and Keep those drafts without an erroneous proof refusal.
 - Whole-document canvas resize, crop, scale, flips and quarter-turns preserve active selections, perspective placement and editable text/vector content. Raster sources and masks use checked staging and reversible resource snapshots; transformed text remains editable in place.
 - Text editing preserves insertion styles and paragraph styles through replacements, splits, joins and Unicode grapheme changes. Inline and Properties editors capture native input intent, keep exact styled draft Undo/Redo, and retain a refused draft while its document and layer remain selected.

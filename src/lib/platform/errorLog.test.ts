@@ -7,6 +7,7 @@ import {
   diagnosticCount,
   diagnosticFromErrorEvent,
   diagnosticFromRejectionEvent,
+  DIAGNOSTIC_MESSAGES,
   ERROR_LOG_CAPACITY,
   getDiagnostics,
   installGlobalErrorHandlers,
@@ -24,12 +25,12 @@ beforeEach(() => {
 });
 
 describe('recordDiagnostic', () => {
-  it('stores the message plus injected build identity and timestamp', () => {
+  it('stores the closed summary plus injected build identity and timestamp', () => {
     const entry = recordDiagnostic({ kind: 'error', message: 'boom' }, 1_700_000_000_000);
 
     expect(entry).toMatchObject({
       kind: 'error',
-      message: 'boom',
+      message: DIAGNOSTIC_MESSAGES.error,
       timestamp: 1_700_000_000_000,
       appVersion: '0.0.0',
       buildSha: 'test',
@@ -44,27 +45,29 @@ describe('recordDiagnostic', () => {
     expect('stack' in entry).toBe(false);
   });
 
-  it('retains a supplied stack', () => {
+  it('discards a supplied stack before retention', () => {
     const entry = recordDiagnostic({ kind: 'boundary', message: 'x', stack: 'at foo' });
-    expect(entry.stack).toBe('at foo');
+    expect(entry).not.toHaveProperty('stack');
   });
 
   it('caps the ring buffer at capacity, dropping the oldest entries', () => {
     for (let i = 0; i < ERROR_LOG_CAPACITY + 25; i += 1) {
-      recordDiagnostic({ kind: 'error', message: 'entry ' + String(i) });
+      recordDiagnostic({ kind: 'error', message: 'entry ' + String(i) }, i);
     }
 
     const entries = getDiagnostics();
     expect(entries).toHaveLength(ERROR_LOG_CAPACITY);
+    // Injected timestamps distinguish entries without retaining their private messages.
     // The oldest survivor is entry #25 (0..24 evicted), newest is the last push.
-    expect(entries[0]?.message).toBe('entry 25');
-    expect(entries[entries.length - 1]?.message).toBe('entry ' + String(ERROR_LOG_CAPACITY + 24));
+    expect(entries[0]?.timestamp).toBe(25);
+    expect(entries[entries.length - 1]?.timestamp).toBe(ERROR_LOG_CAPACITY + 24);
   });
 
   it('preserves insertion order oldest-first', () => {
-    recordDiagnostic({ kind: 'error', message: 'first' });
-    recordDiagnostic({ kind: 'error', message: 'second' });
-    expect(getDiagnostics().map((entry) => entry.message)).toEqual(['first', 'second']);
+    recordDiagnostic({ kind: 'error', message: 'first' }, 20);
+    recordDiagnostic({ kind: 'error', message: 'second' }, 10);
+    // Insertion order must survive even when the supplied clock moves backwards.
+    expect(getDiagnostics().map((entry) => entry.timestamp)).toEqual([20, 10]);
   });
 });
 
@@ -94,7 +97,10 @@ describe('serializeDiagnostics / buildDiagnosticExport', () => {
     expect(parsed.buildSha).toBe('test');
     expect(parsed.exportedAt).toBe(new Date(1_700_000_000_000).toISOString());
     expect(parsed.entryCount).toBe(2);
-    expect(parsed.entries.map((entry) => entry.message)).toEqual(['alpha', 'beta']);
+    expect(parsed.entries.map((entry) => entry.message)).toEqual([
+      DIAGNOSTIC_MESSAGES.error,
+      DIAGNOSTIC_MESSAGES.notification,
+    ]);
   });
 
   it('is pretty-printed (multi-line) valid JSON', () => {
@@ -211,9 +217,9 @@ describe('installGlobalErrorHandlers', () => {
 
     const messages = getDiagnostics().map((entry) => entry.message);
     expect(messages).toEqual([
-      'Error: render throw',
-      'Unhandled promise rejection: Error: async throw',
-      'Module preload failed: TypeError: Failed to fetch dynamically imported module: /assets/x.js',
+      DIAGNOSTIC_MESSAGES.error,
+      DIAGNOSTIC_MESSAGES.unhandledrejection,
+      DIAGNOSTIC_MESSAGES.preload,
     ]);
     expect(getDiagnostics()[2]?.kind).toBe('preload');
 

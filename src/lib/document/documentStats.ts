@@ -7,13 +7,14 @@ import { documentLutAssetBytes } from '@/model/LutAsset';
 
 const RGBA16F_BYTES_PER_PIXEL = 8;
 /**
- * A layer mask's only full-resolution storage is its R8 GPU texture
- * (`ResourceManager.uploadSelection` -> `maskToR8`), so one byte per pixel is
- * the honest figure for it. The *selection* is deliberately not counted with
- * this constant: its authoritative copy is a CPU `Float32Array`, four times
- * larger, and `selectionRetainedBytes` reads that length directly.
+ * Layer masks use RGBA8 GPU textures in `ResourceManager.createMaskTexture`
+ * and the allocation branch of `ResourceManager.uploadMaskData`: four
+ * unsigned-byte channels per texel, matching the engine's RGBA8 accounting.
+ * The *selection* is deliberately not counted with this constant: its
+ * authoritative copy is a CPU `Float32Array`, and `selectionRetainedBytes`
+ * reads its retained backing allocation directly.
  */
-const MASK_BYTES_PER_PIXEL = 1;
+const MASK_BYTES_PER_PIXEL = 4;
 
 export function estimateDocumentMemoryBytes(document: Document | null, history?: HistoryState): number {
   if (!document) {
