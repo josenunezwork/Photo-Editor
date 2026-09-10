@@ -191,3 +191,205 @@ and after, the list from constraint 4, the dist static-importer proof, the cycle
 changed, commit SHAs. State whether the 700 kB boot cap raised on 2026-09-09 is still needed
 after this fix or can return toward the measured 531 kB; that decision is the owner's, so give
 the number and stop.
+
+
+## Implementation report — 2026-09-09
+
+Implementation commit: `02a7f4b99ae47d790c3991b5164b98c9782ce587`
+(`fix(build): unpin shared Hub recipe contracts from Agent Run`). The completed
+bisect identifies `f11f1c5c`; it was accepted without rerunning the bisect.
+
+Removed exactly `src/lib/automation/recipe/toolCatalog.ts` and
+`src/lib/automation/recipe/toolCalls.ts` from colocation. Both remain unpinned in
+standalone, hosted, and agentic pin resolution. They now emit together as
+`assets/toolCalls-CY6O_zxN.js`; `agent-run-contracts` remains on-demand and is
+therefore not a valid alternative. The 130 retained sources keep their existing
+mode rules. The registration test reconstructs the original 132-source frozen
+SHA oracle by adding the two literal exclusions, and pins their absence in all
+three modes rather than weakening the oracle or the CP18 classifier.
+
+All receipts, the reproducible TypeScript source-graph audit, the emitted-JS
+inspector, the complete 132-row inventory, the full per-chunk raw/gzip table,
+and CP18's three empty-Hub request receipts are retained at:
+`/Users/josenunez/.gimpshop-worktrees/rf3-receipts/evidence/`.
+The complete inventories are `constraint4-source-graph.md` / `.json` and
+`per-chunk-bytes.md`; `audit.mts` and `inspect-dist.cjs` record the methods.
+Earlier incomplete exploratory audit receipts in `/tmp` are superseded and are
+not part of this retained evidence.
+
+### Measured bytes
+
+Bytes below are literal bytes; kB below means 1,000 bytes. Full comparison covers
+all 111 emitted JavaScript files, including the unchanged service worker.
+
+| Chunk (hash omitted) | Raw before | Raw after | Gzip before | Gzip after | Gzip delta |
+|---|---:|---:|---:|---:|---:|
+| `agent-lazy/agent-run.js` | 2,066,614 | 2,057,291 | 570,876 | 568,462 | -2,414 |
+| `agent-lazy/agent-run-contracts.js` | 1,452 | 1,452 | 667 | 667 | +0 |
+| `assets/toolCalls.js` | 0 | 9,500 | 0 | 2,748 | +2,748 |
+| `assets/index.js` | 696,674 | 696,742 | 203,743 | 203,765 | +22 |
+| `assets/AutomationRoot.js` | 63,470 | 63,508 | 17,695 | 17,717 | +22 |
+| `assets/EditorChrome.js` | 339,257 | 339,257 | 87,434 | 87,436 | +2 |
+| `agent-provider-lazy/agent-provider.js` | 36,134 | 36,171 | 12,022 | 12,038 | +16 |
+| `editor-coach-lazy/editor-coach.js` | 26,034 | 26,117 | 8,402 | 8,425 | +23 |
+
+| Budget aggregate (gzip kB) | Before | After | Delta | Unchanged cap |
+|---|---:|---:|---:|---:|
+| Entry | 203.74 | 203.76 | +0.02 | 340.00 |
+| Boot | 527.63 | 527.68 | +0.05 | 700.00 |
+| Install precache | 1098.54 | 1101.53 | +2.99 | 1126.00 |
+| Agent on-demand | 638.57 | 636.23 | -2.34 | 642.00 |
+| Non-Agent on-demand | 349.85 | 349.90 | +0.05 | 351.00 |
+
+The JS chunk sum excluding `sw.js` changes from **2,086,963 to 2,087,657 bytes
+gzip (+694 bytes)**. Splitting relocates the two modules and changes compression
+and import framing; this is not a total-byte reduction. `sw.js` stays 2,281 bytes
+gzip. No budget constant changed. The new tool chunk costs 2,748 bytes gzip;
+nearby chunks also change through import/hash churn, so that single chunk's size
+is not the total install delta.
+
+The actual final budget output is:
+
+```text
+Bundle-size budget OK: entry index-Cw0021iQ.js 203.76 kB, boot 527.68 kB, install-precached 1101.53 kB, on-demand Agent Run 636.23 kB [agent-lazy 572.77 kB, agent-brief-lazy 5.13 kB, agent-review-lazy 5.25 kB, agent-project-lazy 33.55 kB, agent-learn-lazy 10.68 kB, agent-look-lazy 8.84 kB], non-Agent on-demand 349.90 kB gzip (budgets: entry <= 340.00 kB, boot <= 700.00 kB, install-precached <= 1126.00 kB, on-demand Agent Run <= 642.00 kB, non-Agent on-demand <= 351.00 kB gzip); shape guard clean.
+WASM budget OK: 18702.12 kB raw / 5677.24 kB gzip across 2 files (budgets 19100.00 kB raw / 5850.00 kB gzip); approved path/hash allowlist clean; raw-wasm 0 files / 0.00 kB.
+Install precache OK: 88 URLs, no raw-wasm/ / litert-wasm/ / agent-lazy/ / lut-lazy/ / provenance-lazy/ / performance-lazy/ / cull-lazy/ / history-recorder-lazy/ / creative-studio-lazy/ / segmentation-lazy/ / project-mission-lazy/ / design-grammar-lazy/ / design-council-lazy/ / design-evaluators-lazy/ / design-substrate-lazy/ / design-delivery-lazy/ / agent-brief-lazy/ / agent-review-lazy/ / agent-project-lazy/ / agent-learn-lazy/ / agent-look-lazy/ / editor-coach-lazy/ / whole-layer-filters-lazy/ / project-automation-lazy/ / agent-provider-lazy/ / .tflite assets warmed at install, no precached chunk statically importing one.
+```
+
+**Owner's boot-cap decision:** this artifact measures **527.68 kB**, so a
+**531 kB** cap would leave **3.32 kB** of measured headroom. The current **700 kB**
+cap leaves **172.32 kB**. This repair adds about **0.05 kB** boot; it does not
+require the 700 kB cap. Changing the cap remains the owner's decision.
+
+### Constraint 4 — every original path reviewed
+
+The audit reads the original 132-path literal from `git show
+280f9639:scripts/chunk-policy.ts`. It parses runtime static imports and re-exports
+from TypeScript-transpiled JS, resolving aliases and sibling paths with the actual
+`tsconfig.json`. Type-only imports, declarations and tests are excluded; dynamic
+edges are recorded separately and never traversed as static edges.
+
+All 132 original paths were checked using the same method. Under the strict
+manual-pin classifier, **23 paths** have outside-registry importers: **49 edges
+at baseline**, **50 after unpinning** (the added outside classification is
+`toolCalls.ts → toolCatalog.ts`, since both are now unpinned). This is a
+conservative source inventory: an unpinned importer may itself emit within Agent
+Run, while server/benchmark modules may not survive in this standalone artifact.
+The complete JSON retains every direct importer and each source's emitted
+residency; no directory-prefix ownership assumption suppresses an importer.
+
+Cross-checking the 50 source edges against the final sourcemaps finds **43 whose
+importer has no surviving standalone map entry** and **7 whose importer emits
+outside the Agent family**, touching five original paths: `providerKeyStore.ts`,
+`toolCatalog.ts`, `toolCalls.ts`, `boundedJsonResponse.ts`, and
+`agentBrowserProviderTurn.ts`. These are recorded individually in
+`constraint4-importer-residency.md`. A surviving module does not imply every
+source import binding survives: for example `validation.ts` emits in `reports`,
+but the built `reports` chunk does not statically import `toolCalls`. The emitted
+graph proof below therefore remains independent of the source census.
+
+**Only the two recipe paths are statically reachable from the Hub's source
+roots.** Neither `src/main.tsx` nor `EditorChrome.tsx` reaches any of the 132
+through static value edges. The unconditional lazy `AutomationRoot` reaches:
+
+```text
+AutomationRoot.tsx → AutomationBridge.tsx → creativeBriefPlan.ts
+  → jobSheets.ts → validation.ts → toolCalls.ts → toolCatalog.ts
+```
+
+Thus the remaining 130 paths are reviewed and unchanged. Optional provider,
+benchmark/server, hosted-privacy, and unpinned Agent helpers are recorded below;
+none is a further Hub-reachable pin to remove. The existing hosted exclusion of
+`providerKeyStore.ts` is preserved and tested.
+
+The complete outside-registry importer list follows (paths not listed here have
+no such direct importer; all 132 have an individual row in the retained audit):
+
+- `src/lib/automation/agent/layer/agentLayerTransform.ts` <- `src/lib/automation/agent/agentCommandParityDecisions.ts` (unpinned-caller-owned)
+- `src/lib/automation/agent/recipe/agentRecipeActions.ts` <- `src/lib/automation/agent/agentCommandParityDecisions.ts` (unpinned-caller-owned)
+- `src/lib/automation/agent/agentRunProtocol.ts` <- `src/lib/automation/agent/agentKit.ts` (unpinned-caller-owned), `src/lib/automation/agent/delegation/agentDelegationProfile.ts` (unpinned-caller-owned), `src/lib/automation/agent/delegation/agentDelegationTrackRecord.ts` (unpinned-caller-owned), `src/lib/automation/agent/project/agentProjectFanOutLedger.ts` (unpinned-caller-owned), `src/lib/automation/agent/project/agentProjectFanOutPlan.ts` (unpinned-caller-owned), `src/lib/automation/benchmark/benchmarkBaselineRow.ts` (unpinned-caller-owned), `src/lib/automation/benchmark/benchmarkScoreboard.ts` (unpinned-caller-owned), `src/lib/automation/provider/hostedAgentTurnCore.ts` (unpinned-caller-owned)
+- `src/lib/automation/agent/delegation/agentAssignmentRecord.ts` <- `src/lib/automation/agent/project/agentProjectFanOutPlan.ts` (unpinned-caller-owned)
+- `src/lib/automation/agent/delegation/agentAssignmentStore.ts` <- `src/automationRuntime/agentProjectFanOutConductor.ts` (unpinned-caller-owned)
+- `src/lib/library/providerKeyStore.ts` <- `src/lib/automation/provider/creativeBrowserProviderTurn.ts` (agent-provider), `src/lib/automation/provider/creativePartnerBrowserTurn.ts` (agent-provider), `src/lib/hosted/localPrivacy.ts` (unpinned-caller-owned)
+- `src/lib/automation/agent/operation/agentOperationAllowlist.ts` <- `src/lib/automation/agent/delegation/agentDelegationTrackRecord.ts` (unpinned-caller-owned), `src/lib/automation/agent/review/agentNumericVerification.ts` (unpinned-caller-owned), `src/lib/automation/agent/trust/agentTrustGraduation.ts` (unpinned-caller-owned)
+- `src/lib/automation/agent/operation/agentOperationPolicy.ts` <- `src/lib/automation/agent/delegation/agentDelegationProfile.ts` (unpinned-caller-owned)
+- `src/lib/automation/agent/agentOutcomeAssertion.ts` <- `src/lib/automation/agent/review/agentDefaultExpectation.ts` (unpinned-caller-owned), `src/lib/automation/agent/review/agentNumericVerification.ts` (unpinned-caller-owned), `src/lib/automation/benchmark/benchmarkPredicates.ts` (unpinned-caller-owned), `src/lib/automation/benchmark/benchmarkTasks.ts` (unpinned-caller-owned)
+- `src/lib/automation/agent/trust/agentTrustPolicy.ts` <- `src/lib/automation/agent/delegation/agentDelegationProfile.ts` (unpinned-caller-owned)
+- `src/lib/automation/agent/run/agentRunPlan.ts` <- `src/lib/automation/agent/delegation/agentDelegationTrackRecord.ts` (unpinned-caller-owned)
+- `src/lib/automation/recipe/toolCatalog.ts` <- `src/lib/automation/provider/responsesProtocol.ts` (agent-provider), `src/lib/automation/recipe/toolCalls.ts` (unpinned-caller-owned)
+- `src/lib/automation/recipe/toolCalls.ts` <- `src/lib/automation/agent/agentKit.ts` (unpinned-caller-owned), `src/lib/automation/project/projectIntentPlanningContract.ts` (unpinned-caller-owned), `src/lib/automation/provider/responsesProtocol.ts` (agent-provider), `src/lib/automation/recipe/validation.ts` (unpinned-caller-owned)
+- `src/lib/automation/provider/boundedJsonResponse.ts` <- `src/lib/automation/agent/mcp/mcpInboxClient.ts` (unpinned-caller-owned), `src/lib/automation/provider/anthropicNodeTransport.ts` (unpinned-caller-owned), `src/lib/automation/provider/creativeBrowserProviderTurn.ts` (agent-provider), `src/lib/automation/provider/creativePartnerBrowserTurn.ts` (agent-provider), `src/lib/automation/provider/geminiNodeTransport.ts` (unpinned-caller-owned), `src/lib/automation/provider/procedureSkillCompanion.ts` (unpinned-caller-owned)
+- `src/lib/automation/provider/hostedAgentTurnLimits.ts` <- `src/lib/automation/provider/hostedAgentTurnCore.ts` (unpinned-caller-owned)
+- `src/lib/automation/provider/agentBrowserProviderTurn.ts` <- `src/lib/automation/provider/creativeBrowserProviderAdmission.ts` (agent-provider), `src/lib/automation/provider/creativeBrowserProviderTurn.ts` (agent-provider), `src/lib/automation/provider/creativePartnerBrowserTurn.ts` (agent-provider)
+- `src/lib/automation/provider/agentCompanion.ts` <- `src/lib/automation/provider/hostedAgentTurnCore.ts` (unpinned-caller-owned)
+- `src/lib/automation/agent/review/agentOutcomeRecord.ts` <- `src/lib/automation/agent/delegation/agentDelegationTrackRecord.ts` (unpinned-caller-owned)
+- `src/lib/automation/agent/run/agentRunHistoryEntryNames.ts` <- `src/lib/automation/agent/delegation/agentDelegationTrackRecord.ts` (unpinned-caller-owned)
+- `src/lib/automation/agent/run/agentRunHistoryStore.ts` <- `src/lib/automation/agent/delegation/agentDelegationTrackRecord.ts` (unpinned-caller-owned)
+- `src/lib/automation/agent/local/agentLocalPlanner.ts` <- `src/lib/automation/benchmark/benchmarkPredicates.ts` (unpinned-caller-owned), `src/lib/automation/benchmark/benchmarkScoreboard.ts` (unpinned-caller-owned)
+- `src/lib/automation/agent/run/persistedAgentRunReceipt.ts` <- `src/lib/automation/agent/delegation/agentDelegationTrackRecord.ts` (unpinned-caller-owned)
+- `src/lib/automation/agent/trust/agentBrowserProviderConsent.ts` <- `src/lib/automation/provider/creativeBrowserProviderAdmission.ts` (agent-provider), `src/lib/automation/provider/creativeBrowserProviderTurn.ts` (agent-provider)
+
+
+### Built static-importer and cycle proof
+
+The inspector parses **top-level static import/export declarations in all emitted
+JavaScript** with the TypeScript parser, resolves relative chunk paths, then
+computes strongly connected components. It does not treat `import()` as static.
+Sourcemaps bind the source inventory to the actual built chunks.
+
+- Baseline: 110 JS files; candidate: 111 (including `sw.js` in both counts).
+- Agent Run's source map changes **433 → 431** sources: the removed set is exactly
+  `toolCalls.ts` and `toolCatalog.ts`, with no additions.
+- Both removed sources occur only in `assets/toolCalls-CY6O_zxN.js`. Its five
+  static dependencies are `editorCommands`, `toolRegistry`, `useAutomationRuntime`,
+  `recipe-catalog`, and `reports`, all under `assets/`. Its direct static importers
+  are `agent-run`, `agent-look`, `agent-provider`, and `editor-coach`.
+- Final `agent-lazy/agent-run-Byy0qCAX.js` has six direct static importers:
+  `agent-learn`, `agent-look`, `agent-project`, `agent-provider`, `agent-review`,
+  and `editor-coach`. The NON-Agent-family consumers by budget are
+  **agent-provider and editor-coach**; the broad historical no-non-Agent claim
+  remains false. None of the six is install-precached or on the empty-Hub closure.
+- The combined static closure of `assets/index-Cw0021iQ.js`,
+  `assets/AutomationRoot-Di9NI8Rb.js`, and `assets/EditorChrome-BCCOJxPQ.js` is
+  **37 chunks with zero Agent-family chunks**. The baseline also has 37 with zero.
+- The repository budget guard proves **zero install-precached → on-demand static
+  edges**. `dist-hub-closure.json` records the independent Hub closure proof.
+- The same pre-existing five-chunk SCC and four circular-chunk warnings remain.
+  There is **no new SCC, no `agentRunReplay` file, and no Replay split/cycle**.
+  The two unpins therefore do not trigger the owner's stop-on-reintroduced-cycle
+  condition. No boot-side module is re-pinned to hide a cycle.
+
+Representative unchanged cycle edges, retained for the owner's follow-up:
+AgentRunWorkspace/proposal-strength session ↔ proposal preview coordinator;
+agentProviderTurn/responsesProtocol ↔ creativePartnerBrowserTurn/providerKeyStore;
+creativePartnerSeriesRuntime/series helpers ↔ assignment validation;
+candidateDerivationDirections/speculative limits ↔ agentGhostPlan/local planner.
+The full chunk adjacency lists and SCCs are in `dist-before.json` and
+`dist-final.json`.
+
+### Verification and handoff
+
+- `npx vitest run --no-file-parallelism scripts/vite.config.chunk-policy.test.ts scripts/chunk-policy.test.ts`:
+  **2 files, 71 tests passed**, 0.518 s.
+- Exact requested CP18 title, unchanged, with `--repeat-each=3`:
+  **3/3 passed**, 19.0 s; each receipt records `agentRequests: []` before Ask opens.
+- Baseline build and candidate build: passed. Final `npm run verify`: passed,
+  including typecheck, script typecheck, lint, import/copy/docs/authority checks,
+  and production build. Final verify's graph, source-map memberships and byte
+  sizes match the separately inspected candidate artifact.
+- Bundle budget, shape, WASM hash/path and precache static-import checks: passed.
+- `npm run privacy:inspect:dist`: **passed (standalone policy)**.
+- Read-only implementation review: no remaining findings. Only final prose
+  clarifications changed after the production/gate evidence.
+- Quiet-process checks were taken before runs; heavy gates were serial. No full
+  Playwright suite or full Vitest corpus ran. Those remain the orchestrator's
+  gates; hosted/agentic built artifacts were not rebuilt here (their pin modes
+  are covered by the targeted registration test).
+
+Changed files: `scripts/chunk-policy.ts`, `vite.config.ts` (pin documentation),
+`scripts/vite.config.chunk-policy.test.ts`, and this spec. No `src/`, E2E guard,
+budget constant, `package-lock.json`, `PLAN.md`, `.codex/README.md`, or
+`CHANGELOG.md` changes. Lockfile SHA-256 remains
+`930e7af12c7a21a50690a9559da9ee6574ef44b9640e546c99c37f101d5f6404`.
+The implementation and this report are local branch commits; this lane performs
+no merge, push, or deployment.
