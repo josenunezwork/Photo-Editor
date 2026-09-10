@@ -13,11 +13,12 @@ export {
 import { strFromU8, strToU8, zipSync } from 'fflate';
 
 import { BLEND_MODES } from '@/engine/blendModes';
+import { getOpDefinition, hasOp, isOpParamValue } from '@/engine/ops/registry';
 import type { ReadbackPixels } from '@/engine/Compositor';
 import { createDocument, type Document } from '@/model/Document';
 import type { Guide } from '@/model/Guide';
 import type { Annotation } from '@/model/Annotation';
-import type { AdjustmentNode, AdjustmentOpType, AdjustmentParamValue } from '@/model/AdjustmentNode';
+import type { AdjustmentNode, AdjustmentParamValue } from '@/model/AdjustmentNode';
 import { DOCUMENT_LUT_MAX_ASSETS, DOCUMENT_LUT_MAX_BYTES, DOCUMENT_LUT_MAX_SIZE, documentLutAssetBytes, isLutAssetId, lutPayloadDigest, type LutAsset } from '@/model/LutAsset';
 import { ADJUSTMENT_SCOPES, LAYER_COLOR_LABELS, createId, isDefaultBlendIf, normalizeBlendIf, normalizeSmartObject, normalizeTextParagraphs, normalizeTextRuns, parseTextAlign, parseTextTypographyDefaults, textCarriesParagraphTypography, textCarriesRunDecoration, type AdjustmentScope, type BlendIf, type Layer, type LayerColorLabel, type LayerStyle, type LayerStyleType, type TextContent } from '@/model/Layer';
 import { normalizeLayerClipping } from '@/model/LayerClipping';
@@ -48,6 +49,13 @@ import { normalizeLayerQuad } from '@/lib/layer/layerQuad';
 import { normalizeLayoutFrames, type LayoutFrame } from '@/model/LayoutFrame';
 
 const PROJECT_FORMAT = 'gimpshop-web';
+
+/** Native-project refusal copy shared by admission and its callers' error presentation. */
+export const projectEffectAdmissionCopy = {
+  unsupportedOperation: 'This project contains an unsupported adjustment operation.',
+  malformedParams: 'This project contains malformed adjustment parameters.',
+} as const;
+
 /** V2 makes Gradient Map's exact-ramp semantics explicit to old readers. */
 const PROJECT_VERSION = 2;
 const LEGACY_PROJECT_VERSION = 1;
@@ -233,7 +241,7 @@ export interface ParsedGimpshopProject {
   /**
    * Decoded stored selections, `[]` for an archive saved before they existed or
    * one whose rows failed validation. Malformed rows are dropped individually
-   * (the `parseEffects`/`parseLayerStyles` rule) rather than failing the load:
+   * (the `parseLayerStyles` rule) rather than failing the load:
    * losing one parked selection is strictly better than losing the document.
    */
   savedSelections: SavedSelection[];
@@ -1163,7 +1171,7 @@ export function parseTextContent(value: unknown): TextContent | undefined {
     // pre-CS3a document exactly, and an empty array is not. Malformed runs
     // normalize away here rather than dropping the whole text sidecar — a
     // dropped run is a hole in the glyph stream, which is worse than the
-    // degraded-but-coherent rule the adjustment parsers follow.
+    // degraded-but-coherent rule the optional metadata parsers follow.
     ...(runs ? { runs } : {}),
     ...typography,
     // Same rule as `runs`: omitted when nothing survives, because an absent key
@@ -1210,8 +1218,9 @@ export function parseEffects(value: unknown): AdjustmentNode[] {
     return [];
   }
 
-  // Skip malformed nodes rather than aborting the whole project load — mirrors parseLayerStyles, and the
-  // composite path already tolerates a dropped node. Losing one adjustment is far better than the document.
+  // Retain legacy tolerance for incomplete top-level rows. A supplied operation
+  // or parameter payload must be understood: reject it before renderer/UI use,
+  // with a load error rather than silently changing the project's appearance.
   const effects: AdjustmentNode[] = [];
 
   for (const entry of value) {
@@ -1219,16 +1228,38 @@ export function parseEffects(value: unknown): AdjustmentNode[] {
       continue;
     }
 
-    const rawParams = isRecord(entry.params) ? (entry.params as Record<string, AdjustmentParamValue>) : {};
+    if (!hasOp(entry.type)) {
+      throw new Error(projectEffectAdmissionCopy.unsupportedOperation);
+    }
+    if (entry.params !== undefined && !isRecord(entry.params)) {
+      throw new Error(projectEffectAdmissionCopy.malformedParams);
+    }
+    const specs = getOpDefinition(entry.type).params;
+    const entries: Array<[string, AdjustmentParamValue]> = [];
+    for (const [key, value] of Object.entries(entry.params ?? {})) {
+      const spec = specs.find((candidate) => candidate.name === key);
+      if (!isOpParamValue(value, spec)) {
+        throw new Error(projectEffectAdmissionCopy.malformedParams);
+      }
+      entries.push([key, value]);
+    }
+    // Preserve inert legacy fields and hidden seeds, but never cast their values.
+    // fromEntries also retains a literal __proto__ key without changing prototypes.
+    const rawParams = Object.fromEntries(entries);
     const params = entry.type === 'gradient-map'
       ? migrateLegacyGradientMapParams(rawParams, entry.id)
       : rawParams;
+    // Migration constructs a ramp from legacy strings; validate that result too.
+    if (entry.type === 'gradient-map' && params.gradient !== undefined
+      && !isOpParamValue(params.gradient, specs.find((spec) => spec.name === 'gradient'))) {
+      throw new Error(projectEffectAdmissionCopy.malformedParams);
+    }
     const legacyMix = entry.type === 'gradient-map' && typeof rawParams.mix === 'number' && Number.isFinite(rawParams.mix)
       ? Math.min(1, Math.max(0, rawParams.mix)) : 1;
 
     effects.push({
       id: entry.id,
-      type: entry.type as AdjustmentOpType,
+      type: entry.type,
       params,
       enabled: booleanValue(entry.enabled, true),
       opacity: Math.min(1, Math.max(0, numberValue(entry.opacity, 1))) * legacyMix,
