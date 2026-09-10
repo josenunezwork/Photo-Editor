@@ -4,7 +4,7 @@ import { Component, type ReactNode } from 'react';
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { clearDiagnostics, getDiagnostics } from '@/lib/platform/errorLog';
+import { clearDiagnostics, DIAGNOSTIC_MESSAGES, getDiagnostics } from '@/lib/platform/errorLog';
 import { LazyBoundary } from '@/ui/LazyBoundary';
 
 /** Stands in for the outer AppErrorBoundary so a re-throw has somewhere to land. */
@@ -73,7 +73,10 @@ describe('LazyBoundary', () => {
     const entries = getDiagnostics();
     expect(entries).toHaveLength(1);
     expect(entries[0]?.kind).toBe('preload');
-    expect(entries[0]?.message).toContain('dynamically imported module');
+    // Preload attribution survives sanitization as a closed code, and the raw
+    // browser text — which carries the chunk URL — must not reach the ring.
+    expect(entries[0]?.message).toBe(DIAGNOSTIC_MESSAGES.preload);
+    expect(JSON.stringify(entries[0])).not.toContain('dynamically imported module');
   });
 
   it('re-throws an ordinary application fault to the boundary above', () => {
