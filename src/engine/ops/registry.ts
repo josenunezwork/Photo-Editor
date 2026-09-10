@@ -11,6 +11,7 @@ import {
   type LevelsMap,
 } from '@/model/AdjustmentNode';
 import { createId } from '@/model/Layer';
+import { isRecord } from '@/lib/guards';
 
 export type OpCategory = 'Tone' | 'Color' | 'Blur' | 'Sharpen' | 'Noise' | 'Pixel' | 'Stylize' | 'Distort';
 export type ParamKind = 'slider' | 'curve' | 'levels' | 'gradient' | 'choice' | 'checkbox' | 'angle' | 'color';
@@ -834,17 +835,15 @@ export function createAdjustmentNode(type: AdjustmentOpType): AdjustmentNode {
   };
 }
 
-export function isCurveMap(value: AdjustmentParamValue | undefined): value is CurveMap {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) {
-    return false;
-  }
+export function isCurveMap(value: unknown): value is CurveMap {
+  if (!isRecord(value)) return false;
 
   return CURVE_CHANNELS.every((channel) => {
-    const points = (value as Partial<CurveMap>)[channel];
+    const points = value[channel];
     if (!Array.isArray(points) || points.length < 2 || points.length > 64) return false;
     const ids = new Set<string>();
-    return points.every((point) => {
-      if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y)) return false;
+    return points.every((point: unknown) => {
+      if (!isRecord(point) || !isFiniteNumber(point.x) || !isFiniteNumber(point.y)) return false;
       if (point.id === undefined) return true; // legacy archives gain ids on their first local edit.
       if (typeof point.id !== 'string' || point.id.length < 1 || point.id.length > 128 || ids.has(point.id)) return false;
       ids.add(point.id);
@@ -853,23 +852,33 @@ export function isCurveMap(value: AdjustmentParamValue | undefined): value is Cu
   });
 }
 
-export function isLevelsMap(value: AdjustmentParamValue | undefined): value is LevelsMap {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) {
-    return false;
-  }
-
-  return LEVELS_CHANNELS.every((channel) => typeof (value as Partial<LevelsMap>)[channel] === 'object');
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value);
 }
 
-export function isGradientRamp(value: AdjustmentParamValue | undefined): value is GradientRamp {
-  if (!value || typeof value !== 'object' || Array.isArray(value) || !Array.isArray((value as Partial<GradientRamp>).stops)) return false;
-  const stops = (value as GradientRamp).stops;
+export function isLevelsMap(value: unknown): value is LevelsMap {
+  if (!isRecord(value)) return false;
+
+  return LEVELS_CHANNELS.every((channel) => {
+    const state = value[channel];
+    return isRecord(state)
+      && isFiniteNumber(state.lowInput) && isFiniteNumber(state.highInput)
+      && isFiniteNumber(state.gamma)
+      && isFiniteNumber(state.lowOutput) && isFiniteNumber(state.highOutput)
+      && typeof state.clampInput === 'boolean' && typeof state.clampOutput === 'boolean';
+  });
+}
+
+export function isGradientRamp(value: unknown): value is GradientRamp {
+  if (!isRecord(value) || !Array.isArray(value.stops)) return false;
+  const stops = value.stops;
   const ids = new Set<string>();
   let previousOffset = -1;
-  return stops.length >= 2 && stops.length <= 32 && stops.every((stop) => {
-    if (!stop || typeof stop !== 'object' || typeof stop.id !== 'string' || stop.id.length < 1 || stop.id.length > 128 || ids.has(stop.id)
-      || !/^#[0-9a-f]{6}$/i.test(stop.color) || !Number.isFinite(stop.offset) || stop.offset < 0 || stop.offset > 1
-      || !Number.isFinite(stop.opacity) || stop.opacity < 0 || stop.opacity > 1
+  return stops.length >= 2 && stops.length <= 32 && stops.every((stop: unknown) => {
+    if (!isRecord(stop) || typeof stop.id !== 'string' || stop.id.length < 1 || stop.id.length > 128 || ids.has(stop.id)
+      || typeof stop.color !== 'string' || !/^#[0-9a-f]{6}$/i.test(stop.color)
+      || !isFiniteNumber(stop.offset) || stop.offset < 0 || stop.offset > 1
+      || !isFiniteNumber(stop.opacity) || stop.opacity < 0 || stop.opacity > 1
       // Serialized ramps must already be in the canonical, stable order. This
       // avoids a hidden reorder changing the meaning of same-position stops.
       || stop.offset < previousOffset) return false;
@@ -877,6 +886,33 @@ export function isGradientRamp(value: AdjustmentParamValue | undefined): value i
     previousOffset = stop.offset;
     return true;
   });
+}
+
+/** Validate untrusted archive values before assigning the serializable node type. */
+export function isAdjustmentParamValue(value: unknown): value is AdjustmentParamValue {
+  return isFiniteNumber(value) || typeof value === 'string' || typeof value === 'boolean'
+    || (Array.isArray(value) && value.every(isFiniteNumber))
+    || isCurveMap(value) || isLevelsMap(value) || isGradientRamp(value);
+}
+
+/** Parameter shapes follow the registry; numeric bounds remain the renderer's concern. */
+export function isOpParamValue(value: unknown, spec?: ParamSpec): value is AdjustmentParamValue {
+  if (!spec) return isAdjustmentParamValue(value);
+  switch (spec.kind) {
+    case 'slider':
+    case 'angle':
+      return Array.isArray(spec.defaultValue)
+        ? Array.isArray(value) && value.length === spec.defaultValue.length && value.every(isFiniteNumber)
+        : isFiniteNumber(value);
+    case 'checkbox': return typeof value === 'boolean';
+    // Choice values can be dynamic (3D LUT asset identities), so admission
+    // checks representation rather than the inspector's current option list.
+    case 'choice':
+    case 'color': return typeof value === 'string';
+    case 'curve': return isCurveMap(value);
+    case 'levels': return isLevelsMap(value);
+    case 'gradient': return isGradientRamp(value);
+  }
 }
 
 export function stableParamHash(value: unknown): string {

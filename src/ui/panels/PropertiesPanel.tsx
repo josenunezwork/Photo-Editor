@@ -48,6 +48,7 @@ import {
 
 import {
   getOpDefinition,
+  hasOp,
   opDefinitionsByCategory,
   type OpDefinition,
 } from '@/engine/ops/registry';
@@ -3675,8 +3676,11 @@ interface EffectRowProps {
 }
 
 function EffectRow({ active, canMoveDown, canMoveUp, dragging, dropIndicator, node, onDelete, onDuplicate, onDragEnd, onDragOver, onDragStart, onDrop, onMoveDown, onMoveUp, onSelect, onToggle, soloing }: EffectRowProps) {
-  const definition = getOpDefinition(node.type);
-  const rowMeta = effectRowMetaText(node);
+  // Older in-memory sessions may predate archive admission. Keep their rows
+  // removable without asking the registry or metadata formatter for an unknown op.
+  const known = hasOp(node.type);
+  const definition = known ? getOpDefinition(node.type) : { label: node.type };
+  const rowMeta = known ? effectRowMetaText(node) : '';
   const rowMetaWithSolo = rowMeta + (soloing ? ' · Solo preview' : '');
   const VisibilityIcon = node.enabled ? Eye : EyeOff;
   const unavailable = node.disabledReason === 'missing-lut-asset' && !node.enabled;
@@ -3806,6 +3810,7 @@ function NodeEditor({
   setEffectOpacity,
   setEffectParam,
 }: NodeEditorProps) {
+  if (!hasOp(node.type)) return null;
   const definition = getOpDefinition(node.type);
   const begin = () => beginEffectParamChange(layerId, node.id, 'param');
   const beginOpacity = () => beginEffectParamChange(layerId, node.id, 'opacity');
