@@ -673,3 +673,43 @@ resource name, a half-float rounding error in a blur shader, and an ordering bug
   remaining blind spot.
 - **Housekeeping** — the lane worktrees and `codex/*` branches from today, and the 700 kB boot cap
   that measurement (527.79 kB) says could return toward 531.
+
+## GR1 wave 1 — grade remediation: alpha, geometry, admission, privacy, release (2026-09-10) ✅
+
+An independent read-only grading lane (`gpt-6-astra`, effort `ultra`, no tests or builds run) graded
+`4f7af29d` at **B+ overall / B imaging** and returned ten findings. Spec: `.codex/gr1-grade-to-a.md`.
+Wave 1 ran five lanes in parallel worktrees under file-ownership lists; all five merged with zero
+conflicts.
+
+**Shipped.** Generic effect fade and selection clipping interpolated *straight* RGBA, so an opaque
+colour mixed against a transparent one leaked hidden RGB into the result; both paths now share a
+premultiplied helper in `shaders/common` that returns the operands exactly at coverage 0 and 1,
+preserving hidden RGB and sub-quantum alpha where no mixing occurs. The affine branch of
+`selectionCoverage` recentred source-space pixels by a display-space extent, so any non-destructively
+scaled layer sampled its selection at the wrong document position; it now applies the
+source-to-display scale and provably agrees with the regional-blur mapping. `isLevelsMap` admitted
+`null` channels (`typeof null === 'object'`) and unknown operation strings survived native-project
+admission, both reaching deterministic dereferences in the executor and inspector — admission now
+validates nested shapes and uses the closed op map. The diagnostic ring retained raw URLs, messages
+and stacks against its own no-user-data contract; it now stores closed codes, and Recent
+Notifications transfers focus into the panel on open (an adjacent Clear History state defect was
+found and fixed in the same lane). Static publishing no longer builds from an unqualified ref: it
+requires successful CI for the exact SHA and qualifies the emitted artifact it will deploy.
+
+**Found while fixing, not in the grade.** `MASK_BYTES_PER_PIXEL` billed layer masks at one byte
+while `ResourceManager` allocates RGBA8 — a fourfold undercount whose comment cited the *selection*
+upload path. Corrected, with a consumer audit confirming no budget or admission threshold consumes
+the estimate.
+
+**Verification.** `npm run verify` exit 0. Full serial Vitest **17,043 passed / 0 failed / 33
+skipped**. Playwright default **148 passed**, agent-run **235 passed**. Every new guard was
+mutation-audited by the orchestrator, not the implementing lane: the affine scale (4 red), the
+premultiplied mix (6 red), `isLevelsMap` (8 red), diagnostic sanitization (23 red), the mask-bytes
+correction (7 red), and the new readiness-gate branch (fires when the shipped suite stops building).
+All restores byte-identical by sha256. Landed by fast-forward so the gate-swept tree is what shipped.
+
+**Deviations recorded in the spec.** Three lanes falsified planner premises: the two shader
+citations were swapped; the suggested unconditional alpha guard would have destroyed data at
+coverage endpoints; and the "the code is right, the doc is wrong" premise was false for the
+layer-mask row. Waves 2–3 (lossy decode, Quick Mask per-tab, worker offload, architecture recon)
+remain open.
