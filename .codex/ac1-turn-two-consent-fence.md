@@ -139,4 +139,27 @@ requires explicit consent.
 Baseline command (after process polling found no peer browser/test workers):
 `npx playwright test --config=playwright.agent.config.ts tests/e2e/agent-run.browser.spec.ts
 -g "authors an adjustment layer, applies clarity-pop" --workers=1`.
-Local receipt: `.artifacts/ac1/baseline.log` (diagnostic run; no provider calls).
+Local receipt: `.artifacts/test-results/ac1/baseline.log` (diagnostic run; no provider calls).
+
+> **DEVIATION (implementation, 2026-09-10):** The repaired consent boundary exposed a second,
+> previously unreachable fixture error in the look tail. Native `addAdjustmentLayer` selects
+> the new adjustment, while `agentRecipeActionExecution.ts:activeOpaqueTarget` permits portable
+> looks only on the active pixel raster. The old case cached the previous active handle
+> (the sample's editable headline text, also an incompatible portable-look target); its
+> document-wide clarity/vibrance assertion also passed vacuously on the layered sample's
+> existing effects. The first repaired run reached turn-two consent but then correctly refused
+> that incompatible target, so the third-consent wait timed out. No executor authority was
+> widened. The case now consents to turn two and asserts a closed refusal with no further
+> mutation, then explicitly selects the existing “Hero glass card” pixel raster through the Layers UI and starts a
+> fresh consented look run. Its original closed-refusal tail remains, strengthened with exact
+> raster effect additions and revision/Undo proof. Total provider fixtures: four requests
+> across the two runs (authoring/refusal, look/refusal); every original first-step assertion
+> remains unchanged. The acceptance title/grep remains unchanged.
+
+> **DEVIATION (fixture, 2026-09-10):** The previously unreachable closed-refusal tail
+> also expected obsolete English copy and an `unsupported-command` mutation-journal
+> entry. The existing capability-gap branch writes a timeline receipt, not a mutation
+> entry (`AgentRunWorkspace.tsx`, `proposal.kind === 'capability-gap'`). The repaired
+> case binds to `CAPABILITY_GAP_COPY['unsupported-command']`, requires the exact
+> `finished` / `capability-gap-unsupported-command` status and exact receipt, and proves
+> document facts do not change on refusal. No product copy or receipt semantics changed.

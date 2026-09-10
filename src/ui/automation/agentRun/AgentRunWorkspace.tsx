@@ -529,6 +529,7 @@ import {
 // IMP15 lane F
 import {
   EMPTY_AGENT_ACCEPTED_MUTATION_LEDGER_V1,
+  MAX_AGENT_RUN_PROCEDURE_LEDGER_ENTRIES,
   recordAcceptedAgentMutationV1,
   type AgentAcceptedMutationLedgerV1,
 } from '@/lib/automation/agent/run/agentRunProcedureRecorder';
@@ -3847,9 +3848,13 @@ export function AgentRunWorkspace({
         mutationCheckpointRef.current = null;
         return checkpoint;
       };
-      const acceptedSuccessorRef: { current: EditorDocument | null } = {
-        current: null,
-      };
+      const acceptedSuccessorRef: {
+        current: {
+          document: EditorDocument;
+          revision: number;
+          ledger: AgentAcceptedMutationLedgerV1;
+        } | null;
+      } = { current: null };
       const acceptCheckedDocumentSuccessor = (successor: EditorDocument) => {
         if (
           acceptedSuccessorRef.current !== null ||
@@ -3867,7 +3872,11 @@ export function AgentRunWorkspace({
           useEditorStore.getState().document !== successor
         )
           return;
-        acceptedSuccessorRef.current = successor;
+        acceptedSuccessorRef.current = {
+          document: successor,
+          revision: successor.revision,
+          ledger: acceptedMutationLedgerRef.current,
+        };
         runDocumentRef.current = successor;
       };
       // Capture the exact pre-execution history in this owner too. The local
@@ -3899,12 +3908,15 @@ export function AgentRunWorkspace({
       )
         return 'stop';
       const documentAfterExecution = useEditorStore.getState().document;
-      const acceptedSuccessor = acceptedSuccessorRef.current;
+      const acceptedPublication = acceptedSuccessorRef.current;
+      const acceptedSuccessor = acceptedPublication?.document ?? null;
       if (
         result.kind === 'committed' &&
         (acceptedSuccessor === null ||
           documentAfterExecution !== acceptedSuccessor ||
-          result.revisionAfter !== acceptedSuccessor.revision)
+          result.revisionAfter !== acceptedPublication?.revision ||
+          acceptedSuccessor.revision !== acceptedPublication.revision ||
+          acceptedMutationLedgerRef.current !== acceptedPublication.ledger)
       ) {
         clearRunForDocumentChange();
         return 'stop';
@@ -4023,6 +4035,31 @@ export function AgentRunWorkspace({
             tool: proposal.tool,
           },
         );
+        // AC1: acceptance must agree with the exact publication captured before
+        // the executor yielded. The ledger alone never identifies a successor.
+        // ADR 0026 refunds can outlive the bounded recorder: overflow still
+        // poisons only exports, never changes the run's mutation authority.
+        // Its exact pre-append identity was checked above even in that case.
+        const ledgerBefore = acceptedPublication?.ledger;
+        const ledgerAfter = acceptedMutationLedgerRef.current;
+        const acceptedEntry = ledgerAfter.entries.at(-1);
+        const ledgerMatches = ledgerBefore && (ledgerAfter.overflowed
+          ? ledgerBefore.overflowed
+            ? ledgerAfter === ledgerBefore
+            : ledgerBefore.entries.length === MAX_AGENT_RUN_PROCEDURE_LEDGER_ENTRIES &&
+              ledgerAfter.entries === ledgerBefore.entries
+          : ledgerAfter.entries.length === ledgerBefore.entries.length + 1 &&
+            acceptedEntry?.tool === proposal.tool &&
+            acceptedEntry.revisionBefore === result.revisionBefore &&
+            acceptedEntry.revisionAfter === acceptedPublication.revision);
+        if (
+          !ledgerMatches ||
+          useEditorStore.getState().document !== acceptedSuccessor ||
+          runDocumentRef.current !== acceptedSuccessor
+        ) {
+          clearRunForDocumentChange();
+          return 'stop';
+        }
         setAcceptedMutationLedger(acceptedMutationLedgerRef.current);
         pendingCheckpointDiffRef.current = true;
         rejectedProposalRef.current = null;

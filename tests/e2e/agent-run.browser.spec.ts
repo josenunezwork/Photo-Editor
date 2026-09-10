@@ -6122,31 +6122,22 @@ test('runs Color Range, selection mask, then a whole-image effect across reviewe
 });
 
 test('authors an adjustment layer, applies clarity-pop, and renders a closed refusal', async ({ page }) => {
-  // IMP22 finding: turn 1 (manage_layer_stack add-adjustment-layer) executes,
-  // the layer appears in the Layers panel, and the run then stops itself with
-  // "document-changed-during-action" before turn 2 can be consented — the
-  // first browser exercise of IMP21-A's authoring path tripping the run's
-  // document-identity guard after its own committed mutation. The terminal
-  // banner is `run-stopped`; the specific document-change cause is retained in
-  // the exact receipt below. Setup and unrelated UI failures remain strict
-  // until the runtime owner reconciles the authoring commit.
   const browserErrors = collectBrowserErrors(page);
-  let targetHandle = '';
-  const requestCount = await installReadyCompanion(page, (turn) => {
-    if (turn === 1) return {
+  let phase: 'authoring' | 'look' = 'authoring';
+  const requestCount = await installReadyCompanion(page, (turn, request) => {
+    if (phase === 'authoring' && turn === 1) return {
       args: { action: 'add-adjustment-layer', op: 'brightness-contrast' },
       kind: 'tool-call',
       tool: 'gimpshop.manage_layer_stack',
     };
-    if (turn === 2) return {
-      args: { layer: targetHandle, presetId: 'clarity-pop' },
+    if (phase === 'look' && turn === 1) return {
+      args: { layer: request.observation.documentGraph?.activeHandle, presetId: 'clarity-pop' },
       kind: 'tool-call',
       tool: 'gimpshop.apply_portable_look',
     };
     return { kind: 'capability-gap', reasonCode: 'unsupported-command' };
   });
   await openAgentRun(page, 'Adjustment layer and clarity proof', true);
-  targetHandle = await activeAgentLayerHandle(page);
   const workspace = page.getByRole('region', { exact: true, name: 'Interactive Agent Run' });
   const ledger = await openAgentRunLedger(page);
   const consent = workspace.getByRole('checkbox', { name: AGENT_CONSENT });
@@ -6160,35 +6151,12 @@ test('authors an adjustment layer, applies clarity-pop, and renders a closed ref
   await primaryAgentAction(workspace).click();
   await approvePendingAgentProposal(page, workspace);
 
-  const runStopped = workspace.locator(
-    '[data-agent-run-stage="stopped"][data-agent-run-status-code="run-stopped"]',
-  );
-  const documentChangedDuringActionReceipt = ledger
-    .getByRole('list', { name: 'Agent Run receipts' })
-    .getByText(STATUS_COPY['document-changed-during-action'], { exact: true });
-  let outcome: 'document-changed-during-action' | 'turn-two-consent' | null = null;
-  await expect
-    .poll(
-      async () => {
-        if (
-          (await runStopped.isVisible()) &&
-          (await documentChangedDuringActionReceipt.isVisible())
-        ) {
-          outcome = 'document-changed-during-action';
-        } else if (await consent.isVisible()) {
-          outcome = 'turn-two-consent';
-        }
-        return outcome;
-      },
-      {
-        message:
-          'Expected the stopped terminal banner with its exact document-change receipt or a visible turn-two consent.',
-      },
-    )
-    .not.toBeNull();
-  if (outcome === null) throw new Error('Agent Run outcome did not settle.');
-  // Whether the runtime stops or correctly requests turn-two consent, the
-  // first authoring step has one identical, durable document contract.
+  // Turn one must settle at a fresh, unchecked consent boundary. No second
+  // request or mutation is authorized by the first proposal's approval.
+  await expect(consent).toBeVisible();
+  await expect(consent).not.toBeChecked();
+  await expect(workspace.getByRole('button', { name: 'Review & Continue' })).toBeDisabled();
+  expect(requestCount()).toBe(1);
   const after = await agentRunLayerStoreFacts(page);
   const beforeLayerIds = new Set(before.layers.map((layer) => layer.id));
   const retainedLayers = after.layers.filter((layer) => beforeLayerIds.has(layer.id));
@@ -6208,36 +6176,116 @@ test('authors an adjustment layer, applies clarity-pop, and renders a closed ref
   ]);
   expect(addedLayers.flatMap((layer) => layer.effects)).not.toContain('clarity');
   expect(addedLayers.flatMap((layer) => layer.effects)).not.toContain('vibrance');
-  if (outcome === 'document-changed-during-action') {
-    await expect(runStopped).toBeVisible();
-    await expect(documentChangedDuringActionReceipt).toBeVisible();
-    expect(requestCount()).toBe(1);
-    browserErrors.assertClean();
-    await closeAgentWorkspaceAndAssertAdjustmentLayer(page);
-    browserErrors.assertClean();
-    test.fail(
-      true,
-      'Known defect: authoring stops before the required turn-two consent.',
-    );
-    expect(outcome).toBe('turn-two-consent');
-  }
-
-  // A repaired runtime keeps the original strict authoring tail: turn two has
-  // a fresh consent boundary and the portable look remains fully reviewed.
   await expect(consent).toBeVisible();
   await consent.check();
   await reviewAndApproveAgentProposal(page, workspace);
+  // Native authoring selects the adjustment. Portable looks require an active
+  // raster, so the fixture returns a closed refusal for this turn.
+  await expect(workspace).toContainText(CAPABILITY_GAP_COPY['unsupported-command']!);
+  await expect(workspace.locator('[data-agent-run-stage="finished"][data-agent-run-status-code="capability-gap-unsupported-command"]')).toBeVisible();
+  await expect(ledger.getByRole('list', { name: 'Agent Run receipts' })
+    .getByText(CAPABILITY_GAP_COPY['unsupported-command']!, { exact: true })).toBeVisible();
+  expect(requestCount()).toBe(2);
+  expect(await agentRunLayerStoreFacts(page)).toEqual(after);
+
+  // Keep the look/refusal tail real: explicitly select an existing pixel raster,
+  // then give this new run its own goal, exact preview, and consent.
+  await closeAgentWorkspaceAndAssertAdjustmentLayer(page);
+  const lookTarget = before.layers.find(layer => layer.name === 'Hero glass card')!;
+  expect(lookTarget.type).toBe('raster');
+  await page.locator(`[role="row"][data-layer-id="${lookTarget.id}"]`).click();
+  await openLegacyAgentRunWorkspace(page);
+  await openAgentRunLedger(page);
+  phase = 'look';
+  const beforeLook = await agentRunLayerStoreFacts(page);
+  expect(beforeLook.activeLayerId).toBe(lookTarget.id);
+  await prepareAndRunProviderGoal(page, workspace, 'Apply the clarity pop look to the active layer.');
+  await expect(consent).toBeVisible();
+  await expect(consent).not.toBeChecked();
+  const afterLook = await agentRunLayerStoreFacts(page);
+  expect(afterLook.revision).toBe((beforeLook.revision ?? 0) + 1);
+  expect(afterLook.undo).toBe(beforeLook.undo + 1);
+  expect(afterLook.redo).toBe(beforeLook.redo);
+  expect(afterLook.layers.find(layer => layer.id === lookTarget.id)?.effects).toEqual([
+    ...beforeLook.layers.find(layer => layer.id === lookTarget.id)!.effects,
+    'clarity', 'vibrance',
+  ]);
   await expect.poll(() => agentRunDocumentFacts(page)).toMatchObject({ effectTypes: expect.arrayContaining(['clarity', 'vibrance']) });
   await expect(workspace.getByRole('img', { name: 'Exact reviewed Agent Run preview' })).toBeVisible();
 
   await consent.check();
   await reviewAndApproveAgentProposal(page, workspace);
-  await expect(workspace).toContainText(/could not safely complete|unsupported/i);
-  await expect(ledger.getByRole('list', { name: 'Full bounded Agent Run journal' })).toContainText('unsupported-command');
-  expect(requestCount()).toBe(3);
+  await expect(workspace).toContainText(CAPABILITY_GAP_COPY['unsupported-command']!);
+  await expect(workspace.locator('[data-agent-run-stage="finished"][data-agent-run-status-code="capability-gap-unsupported-command"]')).toBeVisible();
+  await expect(ledger.getByRole('list', { name: 'Agent Run receipts' })
+    .getByText(CAPABILITY_GAP_COPY['unsupported-command']!, { exact: true })).toBeVisible();
+  expect(requestCount()).toBe(4);
+  expect(await agentRunLayerStoreFacts(page)).toEqual(afterLook);
   browserErrors.assertClean();
   await closeAgentWorkspaceAndAssertAdjustmentLayer(page);
   browserErrors.assertClean();
+});
+
+
+test('stops for an external edit during an action after accepting its own authoring commit', async ({ page }) => {
+  const browserErrors = collectBrowserErrors(page);
+  let releaseResponse!: () => void;
+  const heldResponse = new Promise<void>((resolve) => { releaseResponse = resolve; });
+  const requestCount = await installReadyCompanion(page, async (turn) => {
+    if (turn === 1) return {
+      args: { action: 'add-adjustment-layer', op: 'brightness-contrast' },
+      kind: 'tool-call',
+      tool: 'gimpshop.manage_layer_stack',
+    };
+    // Keep the action in flight until the external-change fence has settled.
+    // A late response or downstream stale-response guard cannot pass this test.
+    await heldResponse;
+    return { kind: 'capability-gap', reasonCode: 'unsupported-command' };
+  });
+  await openAgentRun(page, 'External edit after authoring proof', 'compact-raster');
+  const workspace = page.getByRole('region', { exact: true, name: 'Interactive Agent Run' });
+  const ledger = await openAgentRunLedger(page);
+  const consent = workspace.getByRole('checkbox', { name: AGENT_CONSENT });
+  const before = await agentRunLayerStoreFacts(page);
+  try {
+    await prepareAndRunProviderGoal(page, workspace,
+      'Add a brightness contrast adjustment layer, then apply the clarity pop look to the active layer.');
+    await expect(consent).toBeVisible();
+    await expect(consent).not.toBeChecked();
+    const committed = await agentRunLayerStoreFacts(page);
+    expect(committed.revision).toBe((before.revision ?? 0) + 1);
+    expect(committed.undo).toBe(before.undo + 1);
+    expect(requestCount()).toBe(1);
+
+    await consent.check();
+    await workspace.getByRole('button', { name: 'Review & Continue' }).click();
+    await expect.poll(requestCount).toBe(2);
+    // A real native command outside Agent Run, not a provider proposal or an
+    // injected status value. It adds its own revision and Undo entry.
+    const external = await page.evaluate(async () => {
+      const { useEditorStore } = await import('/src/state/editorStore.ts');
+      const before = useEditorStore.getState().document;
+      if (!before?.activeLayerId) throw new Error('External edit target missing.');
+      useEditorStore.getState().setLayerOpacity(before.activeLayerId, 0.42);
+      const after = useEditorStore.getState().document;
+      return { changedObject: after !== before, opacity: after?.layers.find(layer => layer.id === before.activeLayerId)?.opacity };
+    });
+    expect(external).toEqual({ changedObject: true, opacity: 0.42 });
+    const after = await agentRunLayerStoreFacts(page);
+    expect(after.documentId).toBe(committed.documentId);
+    expect(after.revision).toBe((committed.revision ?? 0) + 1);
+    expect(after.undo).toBe(committed.undo + 1);
+    expect(after.redo).toBe(committed.redo);
+    await expect(ledger.getByRole('list', { name: 'Agent Run receipts' })
+      .getByText(STATUS_COPY['document-changed-during-action'], { exact: true })).toBeVisible();
+    await expect(workspace.locator('[data-agent-run-stage="stopped"]')).toBeVisible();
+    await expect(consent).toBeHidden();
+    expect(requestCount()).toBe(2);
+    expect(await agentRunLayerStoreFacts(page)).toEqual(after);
+    browserErrors.assertClean();
+  } finally {
+    releaseResponse();
+  }
 });
 
 /* -------------------------------------------------------------------------- *

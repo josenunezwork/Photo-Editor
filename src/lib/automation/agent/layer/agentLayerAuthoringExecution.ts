@@ -23,7 +23,7 @@ export function agentLayerAuthoringByteAdmittedV1(document: Document, historyByt
 }
 
 /** Calls the existing store creation verbs only after exact document and byte-admission fences hold. */
-export async function executeAgentLayerAuthoringV1(input: unknown, options: { readonly expectedDocument: Document; readonly assertActive: () => boolean; }): Promise<{ readonly code: AgentLayerAuthoringExecutionCodeV1; readonly receipt?: AgentLayerAuthoringExecutionReceiptV1 }> {
+export async function executeAgentLayerAuthoringV1(input: unknown, options: { readonly expectedDocument: Document; readonly assertActive: () => boolean; readonly onCheckedDocumentSuccessor?: (successor: Document) => void; }): Promise<{ readonly code: AgentLayerAuthoringExecutionCodeV1; readonly receipt?: AgentLayerAuthoringExecutionReceiptV1 }> {
   const action = parseAgentManageLayerStackV1(input);
   if (!action || !authoringAction(action)) return { code: 'invalid-input' };
   if (!options.assertActive()) return { code: 'cancelled' };
@@ -39,7 +39,11 @@ export async function executeAgentLayerAuthoringV1(input: unknown, options: { re
       const afterState = useEditorStore.getState();
       const after = afterState.document;
       if (!after || after.id !== before.id || after.revision !== before.revision + 1 || afterState.history === historyBefore || !commandPublishedForDocument(after)) return { code: 'commit-failed' as const };
-      return { code: 'committed' as const, receipt: { revisionBefore: before.revision, revisionAfter: after.revision } };
+      // Notify inside the native publication boundary, before the Web Lock or
+      // this async executor yields. A later store read could be an external edit.
+      const revisionAfter = after.revision;
+      try { options.onCheckedDocumentSuccessor?.(after); } catch { /* the proven publication remains committed */ }
+      return { code: 'committed' as const, receipt: { revisionBefore: before.revision, revisionAfter } };
     });
   } catch {
     return { code: 'commit-failed' };

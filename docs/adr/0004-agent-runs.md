@@ -198,9 +198,13 @@ Sampling whichever document the store holds after an `await` is not commit proof
 
 The workspace may provisionally track only that checked successor while the local
 executor finishes its history/checkpoint proof. Acceptance cross-checks the captured
-object and revision against the successful execution result and the matching entry
-in `acceptedMutationLedgerRef`. A different object, including a clone with identical
-ID/revision, an extra revision, an unproven publication, or a mismatched ledger cannot
+object and revision against the successful execution result and the exact
+`acceptedMutationLedgerRef` identity captured at publication. The subsequent append
+must retain the matching tool/revision entry, or the existing bounded recorder's
+explicit overflow state. ADR 0026 refunds may outlive that recorder cap; overflow
+continues to poison Procedure export only, never the mutation budget. A different
+object, including a clone with identical ID/revision, an extra revision, an
+unproven publication, or a mismatched ledger cannot
 be adopted as the run's own edit. Genuine external changes still stop with
 `document-changed-during-action`; reentrant mutation still requires attention.
 The existing continuation and pre-dispatch exact-object fences remain in force.

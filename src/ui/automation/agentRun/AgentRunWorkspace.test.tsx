@@ -1488,11 +1488,27 @@ describe('Agent Run operational authority', () => {
       },
       /did not return a complete receipt, so exactly what changed is not known/i,
     ],
+    [
+      'reentrant mutation',
+      {
+        code: 'reentrant-revision-change',
+        kind: 'attention-required',
+        revisionAfter: 3,
+        revisionBefore: 1,
+      },
+      STATUS_COPY['reentrant-mutation-needs-attention'],
+    ],
   ] as const)(
     'stops for typed %s outcomes and prepares local-only recovery evidence',
     async (_name, outcome, expectedCopy) => {
       const user = userEvent.setup();
       installDocument();
+      const historyStore = {
+        append: vi.fn(async () => ({ status: 'unavailable', reason: 'read-only-test-double' }) as const),
+        list: vi.fn(async () => ({ status: 'listed', entries: [], corruptCount: 0 }) as const),
+        deleteEntry: vi.fn(async () => ({ status: 'deleted' }) as const),
+        clearAll: vi.fn(async () => ({ status: 'cleared', deleted: 0 }) as const),
+      };
       companion.requestTurn.mockImplementation((request) =>
         Promise.resolve(
           responseFor(request, {
@@ -1503,7 +1519,7 @@ describe('Agent Run operational authority', () => {
         ),
       );
       localExecution.execute.mockResolvedValue(outcome);
-      renderWorkspace();
+      renderWorkspace(canvasActions(), { historyStore });
 
       await prepareAndApprove(user);
       await user.click(
@@ -1516,6 +1532,16 @@ describe('Agent Run operational authority', () => {
         expect(localExecution.execute).toHaveBeenCalledOnce(),
       );
       expect(await screen.findByText(expectedCopy)).toBeTruthy();
+      expect(document.querySelector('[data-agent-run-stage]')?.getAttribute('data-agent-run-stage')).toBe('stopped');
+      expect(companion.requestTurn).toHaveBeenCalledOnce();
+      if (outcome.code === 'reentrant-revision-change') {
+        await waitFor(() => expect(historyStore.append).toHaveBeenCalledWith(expect.objectContaining({
+          receipt: expect.objectContaining({
+            counts: expect.objectContaining({ mutationAuthorityConsumed: AGENT_RUN_OPERATIONAL_BUDGET.maxMutations }),
+            terminal: expect.objectContaining({ stage: 'stopped' }),
+          }),
+        })));
+      }
       expect(
         screen.getByText(
           /Local-only final review. These preview bytes were not sent to any provider./i,
@@ -1526,6 +1552,28 @@ describe('Agent Run operational authority', () => {
       ).toBeTruthy();
     },
   );
+
+  it('rejects a same-object revision rewrite after checked publication', async () => {
+    const user = userEvent.setup();
+    installDocument();
+    companion.requestTurn.mockImplementation((request) => Promise.resolve(responseFor(request, LAYER_OPACITY_PROPOSAL)));
+    localExecution.execute.mockImplementation(async (input: MockedLocalExecutionInput) => {
+      const committed = await commitMockedMutation(input, true);
+      const successor = useEditorStore.getState().document!;
+      // Re-reading the aliased object must not turn a later revision into the
+      // revision captured at publication, even if a result claims that value.
+      successor.revision += 1;
+      return { ...committed, revisionAfter: successor.revision };
+    });
+    renderWorkspace();
+    await prepareAndApprove(user);
+    await user.click(screen.getByRole('button', { name: /Ask Gemini For A Proposal/i }));
+    await user.click(await screen.findByRole('button', { name: 'Approve' }));
+    expect(await screen.findByText(STATUS_COPY['document-changed-during-action'])).toBeTruthy();
+    expect(document.querySelector('[data-agent-run-stage]')?.getAttribute('data-agent-run-stage')).toBe('stopped');
+    expect(companion.requestTurn).toHaveBeenCalledOnce();
+    expect(localExecution.execute).toHaveBeenCalledOnce();
+  });
 
   it('revokes reviewed consent when the authority profile changes before dispatch', async () => {
     const user = userEvent.setup();

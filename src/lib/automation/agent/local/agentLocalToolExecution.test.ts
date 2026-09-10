@@ -252,6 +252,62 @@ describe('agent local tool execution', () => {
   });
 
   it.each([
+    { action: 'add-layer', name: 'Authored layer' },
+    { action: 'add-adjustment-layer', op: 'brightness-contrast' },
+  ])('identifies the exact $action publication before yielding and rejects a later replacement', async (args) => {
+    const document = fixture();
+    useEditorStore.getState().setDocument(document);
+    const successors: ReturnType<typeof fixture>[] = [];
+    let captured: ReturnType<typeof fixture> | null = null;
+    let notifiedBeforeYield = false;
+    const unsubscribe = useEditorStore.subscribe((state) => {
+      if (captured || state.document === document || !state.document) return;
+      captured = state.document;
+      queueMicrotask(() => {
+        notifiedBeforeYield = successors[0] === captured;
+        // Same ID/revision still cannot substitute for the committed object.
+        useEditorStore.setState({ document: { ...state.document! } });
+      });
+    });
+    try {
+      const result = await executeAgentLocalToolV1(input(document, {
+        tool: 'gimpshop.manage_layer_stack', args,
+        onCheckedDocumentSuccessor: (successor) => successors.push(successor),
+      }));
+      expect(notifiedBeforeYield).toBe(true);
+      expect(successors).toHaveLength(1);
+      expect(successors[0]).toBe(captured);
+      expect(successors[0]).not.toBe(useEditorStore.getState().document);
+      expect(result.kind).not.toBe('committed');
+      expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+    } finally { unsubscribe(); }
+  });
+
+  it('classifies two native edits during one authoring action as reentrant mutation', async () => {
+    const document = fixture();
+    useEditorStore.getState().setDocument(document);
+    const successors: ReturnType<typeof fixture>[] = [];
+    const nativeAuthoring = useEditorStore.getState().addAdjustmentLayer;
+    const authoring = vi.spyOn(useEditorStore.getState(), 'addAdjustmentLayer').mockImplementation((op) => {
+      nativeAuthoring(op);
+      // Both native commands finish before the one action returns to its
+      // executor. The two revisions cannot be accepted as one checked edit.
+      const state = useEditorStore.getState();
+      state.setLayerOpacity(state.document!.activeLayerId!, 0.42);
+    });
+    try {
+      const result = await executeAgentLocalToolV1(input(document, {
+        tool: 'gimpshop.manage_layer_stack',
+        args: { action: 'add-adjustment-layer', op: 'brightness-contrast' },
+        onCheckedDocumentSuccessor: (successor) => successors.push(successor),
+      }));
+      expect(result).toEqual({ kind: 'attention-required', code: 'reentrant-revision-change', revisionBefore: 4, revisionAfter: 6 });
+      expect(successors).toEqual([]);
+      expect(useEditorStore.getState().history.undoStack).toHaveLength(2);
+    } finally { authoring.mockRestore(); }
+  });
+
+  it.each([
     ['target-locked', (document: ReturnType<typeof fixture>) => { document.layers[0] = { ...document.layers[0]!, locked: true }; return { action: 'rename', layer: 'layer-1', name: 'Changed' }; }],
     ['target-incompatible', () => ({ action: 'set-mask-enabled', layer: 'layer-1', maskEnabled: true })],
     ['invalid-hierarchy', () => ({ action: 'set-clipping', layer: 'layer-1', clipToBelow: true })],
