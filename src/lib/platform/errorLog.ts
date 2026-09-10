@@ -9,11 +9,15 @@
  * showToast explicitly. This module captures those otherwise-silent failures
  * into a bounded, exportable log the *user* can copy into a bug report.
  *
- * Privacy contract (non-negotiable): entries store only a message, an optional
- * stack, a timestamp, the page URL, and the build identity. They MUST NEVER
+ * Privacy contract (non-negotiable): entries store only a closed diagnostic
+ * kind, code, summary and recognised error family, a timestamp, the page scheme,
+ * and the build identity. They MUST NEVER
  * contain document pixels, layer contents, file paths the user opened, or any
- * other user data. Callers are responsible for not passing such data as a
- * message; the built-in handlers only forward the browser-provided error text.
+ * other user data. The recorder discards free-form messages and stacks before
+ * insertion: exception text can contain arbitrary private content that a
+ * pattern-based redactor cannot reliably recognise. Display copy remains local
+ * to its caller. Exports describe only the browser family and major version,
+ * not its raw user-agent string. Nothing is uploaded automatically.
  *
  * The buffer is a fixed-capacity ring: once full, the oldest entry is dropped
  * so a runaway error loop cannot grow memory without bound.
@@ -33,11 +37,60 @@ export const ERROR_LOG_CAPACITY = 50;
  */
 export type DiagnosticKind = 'error' | 'unhandledrejection' | 'boundary' | 'notification' | 'preload';
 
+export type DiagnosticCode = DiagnosticKind | 'editor-notification' | 'library-integrity-deferred'
+  | 'library-open-tracking-failed' | 'recovery-checkpoint-unprotected' | 'recovery-checkpoint-restored';
+
+/** Closed summaries: caller text is never retained, even for global errors. */
+export const DIAGNOSTIC_MESSAGES: Readonly<Record<DiagnosticCode, string>> = Object.freeze({
+  error: 'Uncaught error.',
+  unhandledrejection: 'Unhandled promise rejection.',
+  boundary: 'Render boundary error.',
+  notification: 'Editor error notification.',
+  preload: 'Module preload failed.',
+  'editor-notification': 'Editor error notification.',
+  'library-integrity-deferred': 'Library integrity maintenance deferred.',
+  'library-open-tracking-failed': 'Library open tracking failed.',
+  'recovery-checkpoint-unprotected': 'Recovery checkpoint unprotected.',
+  'recovery-checkpoint-restored': 'Recovery checkpoint protected again.',
+});
+
+export const MAX_DIAGNOSTIC_FIELD_LENGTH = 256;
+
+const DIAGNOSTIC_KINDS: readonly DiagnosticKind[] = ['error', 'unhandledrejection', 'boundary', 'notification', 'preload'];
+
+/** Transitional attribution for existing callers outside the editor toast path.
+ * Only fixed prefixes classify the event; no suffix enters the retained record.
+ * Callers can migrate to explicit codes without exposing display text. */
+function diagnosticCode(input: DiagnosticInput, kind: DiagnosticKind): DiagnosticCode {
+  // Every specialized code currently belongs to a notification; the five
+  // general codes retain their matching event kinds.
+  const codeKind = DIAGNOSTIC_KINDS.find((candidate) => candidate === input.code) ?? 'notification';
+  if (input.code && Object.hasOwn(DIAGNOSTIC_MESSAGES, input.code) && codeKind === kind) return input.code;
+  if (kind === 'notification') {
+    if (input.message.startsWith('Project snapshot integrity maintenance was deferred: ')) return 'library-integrity-deferred';
+    if (input.message.startsWith('Failed to persist project open-tracking analytics: ')) return 'library-open-tracking-failed';
+    if (input.message.startsWith('Crash-recovery checkpoint unprotected: ')) return 'recovery-checkpoint-unprotected';
+    if (input.message === 'Crash-recovery checkpoint protected again.') return 'recovery-checkpoint-restored';
+  }
+  return kind;
+}
+
+function errorFamily(message: string): string | undefined {
+  // Closed browser/JS exception names only, never an arbitrary Error.name.
+  return /(?:^|: |Uncaught )((?:Type|Range|Reference|Syntax|Eval|URI|Aggregate|QuotaExceeded|Abort|NotAllowed|NotFound|NotReadable|Security|InvalidState|Network)?Error)(?=:|$)/u
+    .exec(message.slice(0, MAX_DIAGNOSTIC_FIELD_LENGTH))?.[1];
+}
+
 export interface DiagnosticEntry {
   readonly kind: DiagnosticKind;
+  /** Stable diagnostic code, independent of the local display message. */
+  readonly code: DiagnosticCode;
   readonly message: string;
+  readonly errorFamily?: string;
+  /** Compatibility field: the recorder always omits it. */
   readonly stack?: string;
   readonly timestamp: number;
+  /** Legacy field name; retains only the HTTP(S) scheme, never a hostname. */
   readonly url: string;
   readonly appVersion: string;
   readonly buildSha: string;
@@ -46,6 +99,7 @@ export interface DiagnosticEntry {
 /** Fields a caller supplies; the recorder fills in the environment context. */
 export interface DiagnosticInput {
   readonly kind: DiagnosticKind;
+  readonly code?: DiagnosticCode;
   readonly message: string;
   readonly stack?: string;
 }
@@ -53,10 +107,32 @@ export interface DiagnosticInput {
 const buffer: DiagnosticEntry[] = [];
 
 function currentUrl(): string {
-  if (typeof window !== 'undefined' && window.location) {
-    return window.location.href;
+  try {
+    if (typeof window !== 'undefined' && window.location) {
+      const url = new URL(window.location.href);
+      // Even a hostname can identify a private deployment. Only the scheme
+      // survives; file/data/blob URLs are omitted entirely.
+      if (url.protocol === 'https:' || url.protocol === 'http:') {
+        return url.protocol;
+      }
+    }
+  } catch {
+    // A missing or nonstandard location must not prevent error recording.
   }
   return '';
+}
+
+function browserSummary(): string {
+  const userAgent = typeof navigator === 'undefined' ? '' : navigator.userAgent;
+  // Allow only known family labels and a bounded major version. Embedded
+  // browsers can append private application details to the raw user agent.
+  const boundedAgent = userAgent.slice(0, MAX_DIAGNOSTIC_FIELD_LENGTH);
+  // Edge and Opera also carry Chrome tokens. Prefer their own family tokens.
+  const match = /\b(Edg|OPR)\/(\d{1,3})(?:\.\d+)*(?:\s|$)/u.exec(boundedAgent)
+    ?? /\b(Firefox|Chrome|Version)\/(\d{1,3})(?:\.\d+)*(?:\s|$)/u.exec(boundedAgent);
+  if (!match) return '';
+  const family = match[1] === 'Version' ? 'Safari' : match[1] === 'Edg' ? 'Edge' : match[1] === 'OPR' ? 'Opera' : match[1];
+  return family + '/' + match[2];
 }
 
 /**
@@ -65,15 +141,19 @@ function currentUrl(): string {
  * filled in) for convenience.
  */
 export function recordDiagnostic(input: DiagnosticInput, now = Date.now()): DiagnosticEntry {
-  const entry: DiagnosticEntry = {
-    kind: input.kind,
-    message: input.message,
-    ...(input.stack ? { stack: input.stack } : {}),
+  const kind = DIAGNOSTIC_KINDS.includes(input.kind) ? input.kind : 'error';
+  const code = diagnosticCode(input, kind);
+  const family = errorFamily(input.message);
+  const entry: DiagnosticEntry = Object.freeze({
+    kind,
+    code,
+    message: DIAGNOSTIC_MESSAGES[code],
+    ...(family ? { errorFamily: family } : {}),
     timestamp: now,
     url: currentUrl(),
-    appVersion: __APP_VERSION__,
-    buildSha: __BUILD_SHA__,
-  };
+    appVersion: __APP_VERSION__.slice(0, MAX_DIAGNOSTIC_FIELD_LENGTH),
+    buildSha: __BUILD_SHA__.slice(0, MAX_DIAGNOSTIC_FIELD_LENGTH),
+  });
 
   buffer.push(entry);
   if (buffer.length > ERROR_LOG_CAPACITY) {
@@ -111,10 +191,10 @@ export interface DiagnosticExport {
 export function buildDiagnosticExport(now = Date.now()): DiagnosticExport {
   const entries = buffer.slice();
   return {
-    appVersion: __APP_VERSION__,
-    buildSha: __BUILD_SHA__,
+    appVersion: __APP_VERSION__.slice(0, MAX_DIAGNOSTIC_FIELD_LENGTH),
+    buildSha: __BUILD_SHA__.slice(0, MAX_DIAGNOSTIC_FIELD_LENGTH),
     exportedAt: new Date(now).toISOString(),
-    userAgent: typeof navigator !== 'undefined' && navigator.userAgent ? navigator.userAgent : '',
+    userAgent: browserSummary(),
     entryCount: entries.length,
     entries,
   };
@@ -278,8 +358,8 @@ export interface ErrorEventTarget {
  * The preload listener matters because a failed chunk fetch is otherwise
  * completely invisible: Vite's own handler only re-throws, and the resulting
  * rejection surfaces as an opaque `TypeError` far from its cause. Capturing it
- * here means a bug report from "the editor went blank after a deploy" carries
- * the actual reason.
+ * here classifies "the editor went blank after a deploy" as a preload failure
+ * without retaining a possibly private chunk URL or exception message.
  *
  * Defaults to the global `window`; passing an explicit target keeps this
  * testable without a DOM. A no-op uninstall is returned when no target exists
