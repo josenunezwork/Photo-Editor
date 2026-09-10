@@ -1,0 +1,280 @@
+import type { Page } from '@playwright/test';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { startModuleBrowser } from '@/test/moduleBrowser';
+
+/**
+ * Premultiplied-resampling guard for `bilinearGLSL` (`shaders/ops/shared.ts`), the single
+ * bilinear sampler behind every Distort-family op and Noise > Spread.
+ *
+ * Bilinear resampling combines four texels whose alpha differs along any transparent edge.
+ * Interpolating straight-alpha RGBA lets a fully transparent texel's hidden RGB become visible
+ * colour; GIMP resamples/composites in premultiplied linear (GIMP_ALGORITHMS.md § Global
+ * conventions, "Premultiplication").
+ *
+ * The oracle is exact rather than component-wise, and it is derived from each pixel's own
+ * measured alpha so it cannot drift with the op's geometry. With a source built only from
+ * opaque pure-red texels (a = 1) and transparent pure-blue texels (a = 0), an output pixel whose
+ * alpha came back `a` had exactly `a` of its bilinear weight on red taps and `1 - a` on blue:
+ *   premultiplied (correct): [1, 0, 0, a]      — colour is the coverage-weighted average
+ *   straight      (defect):  [a, 0, 1 - a, a]  — the hidden blue leaks in at weight 1 - a
+ * Alpha itself is identical under both forms, which is what makes it a legitimate free parameter.
+ *
+ * The "wrong" answer is not assumed: the pre-fix helper text is compiled here as a second GPU
+ * program by substituting it into the same shipped shader source, so every case is checked
+ * against a real straight-alpha render and `discriminates()` fails the test outright if the two
+ * forms are not separable.
+ */
+
+/** The helper exactly as it stood before the premultiplied fix — the counterexample oracle. */
+const straightAlphaBilinearGLSL = `
+vec4 sampleBilinear(sampler2D tex, vec2 uv, vec2 texel) {
+  vec2 coord = uv / texel - 0.5;
+  vec2 f = fract(coord);
+  vec2 base = (floor(coord) + 0.5) * texel;
+  vec4 a = mix(texture(tex, base), texture(tex, base + vec2(texel.x, 0.0)), f.x);
+  vec4 b = mix(texture(tex, base + vec2(0.0, texel.y)), texture(tex, base + texel), f.x);
+  return mix(a, b, f.y);
+}`;
+
+type Scenario = 'transparent-edge' | 'opaque-identity' | 'identity-endpoint';
+
+async function runFixture(page: Page, fallback: boolean, scenario: Scenario) {
+  return page.evaluate(async input => {
+    let checkedChannels = 0;
+    let discriminatingChannels = 0;
+    const assert = (condition: boolean, reason: string) => { if (!condition) throw new Error(reason); };
+    const tolerance = (value: number, passes: number) => {
+      const step = input.fallback ? 1 / 255 : 2 ** Math.max(-24, Math.floor(Math.log2(Math.abs(value) || 2 ** -24)) - 10);
+      return passes * (step + 8 * 2 ** -24);
+    };
+    const check = (actual: readonly number[], expected: readonly number[], label: string, passes = 1) => {
+      assert(actual.length === expected.length, `${label}: dimensions`);
+      expected.forEach((value, index) => {
+        const bound = tolerance(value, passes);
+        assert(Number.isFinite(actual[index]) && Math.abs(actual[index] - value) <= bound,
+          `${label}: channel ${index}: ${actual[index]} != ${value} (bound ${bound})`);
+        checkedChannels++;
+      });
+    };
+    /** The fixture is only a guard if the straight-alpha render is outside the accepted band. */
+    const discriminates = (expected: readonly number[], wrong: readonly number[], label: string, passes = 1) => {
+      const separated = expected.filter((value, index) => Math.abs(wrong[index] - value) > 4 * tolerance(value, passes) + 0.01);
+      assert(separated.length > 0, `${label}: straight-alpha result is indistinguishable — fixture proves nothing`);
+      discriminatingChannels += separated.length;
+    };
+
+    const [{ Program }, { Texture }, { FboPool }, { FullscreenQuad }, common, shared, distort, noise] = await Promise.all([
+      (0, eval)('import("/src/engine/gl/program.ts")') as Promise<typeof import('@/engine/gl/program')>,
+      (0, eval)('import("/src/engine/gl/texture.ts")') as Promise<typeof import('@/engine/gl/texture')>,
+      (0, eval)('import("/src/engine/gl/fboPool.ts")') as Promise<typeof import('@/engine/gl/fboPool')>,
+      (0, eval)('import("/src/engine/gl/quad.ts")') as Promise<typeof import('@/engine/gl/quad')>,
+      (0, eval)('import("/src/engine/shaders/common.ts")') as Promise<typeof import('@/engine/shaders/common')>,
+      (0, eval)('import("/src/engine/shaders/ops/shared.ts")') as Promise<typeof import('./shared')>,
+      (0, eval)('import("/src/engine/shaders/ops/distort.ts")') as Promise<typeof import('./distort')>,
+      (0, eval)('import("/src/engine/shaders/ops/noise.ts")') as Promise<typeof import('./noise')>,
+    ]);
+    type Uniform = import('@/engine/gl/program').UniformValue;
+
+    // Every shipped program that injects the helper. `oracle` marks the ones whose fragment
+    // shader is exactly `outColor = sampleBilinear(...)` at the chosen params, so the
+    // alpha-derived oracle above applies verbatim.
+    const brightenOff = { uBrighten: 0, uCaRed: 0, uCaBlue: 0 };
+    const programs: Array<{ name: string; source: string; uniforms: Record<string, Uniform>; oracle: boolean; sites: number }> = [
+      { name: 'twirl', source: distort.twirlFragmentShader, uniforms: { uAngle: 47, uRadius: 1.7 }, oracle: true, sites: 1 },
+      { name: 'ripple', source: distort.rippleFragmentShader, uniforms: { uAmplitude: 3.7, uWavelength: 9, uOrient: { kind: 'int', value: 0 } }, oracle: true, sites: 1 },
+      { name: 'waves', source: distort.wavesFragmentShader, uniforms: { uAmplitude: 3.7, uWavelength: 9, uPhase: 0.25, uCenter: [0.5, 0.5] }, oracle: true, sites: 1 },
+      { name: 'pinch', source: distort.pinchFragmentShader, uniforms: { uAmount: 0.6, uRadius: 1.7 }, oracle: true, sites: 1 },
+      { name: 'lens-distortion', source: distort.lensDistortionFragmentShader, uniforms: { uMain: 0.35, uEdge: 0.1, uZoom: 0.05 }, oracle: true, sites: 1 },
+      // Zero brighten/CA collapses §7.2 to the single green evaluation, so the remap's result
+      // reaches outColor untouched and the oracle applies. uIdentity must be 0 or nothing resamples,
+      // and the remap has to be far from identity: a gentle correction lands almost on the source
+      // grid, so every tap pair shares its alpha and the fixture stops covering the mixed case.
+      { name: 'lens-correction', source: distort.lensCorrectionFragmentShader, uniforms: { uMain: 40, uEdge: 20, uZoom: 25, uXShift: 5, uYShift: -4, ...brightenOff, uIdentity: { kind: 'int', value: 0 } }, oracle: true, sites: 1 },
+      { name: 'polar-coords', source: distort.polarFragmentShader, uniforms: { uMode: { kind: 'int', value: 0 } }, oracle: true, sites: 1 },
+      // Chromatic aberration recombines R, G/A and B from three separate remaps, so no single
+      // alpha-consistent oracle exists for it; it is held to opaque byte-identity plus proof
+      // that its three call sites reach the changed helper at all.
+      { name: 'chromatic-aberration', source: distort.chromaticAberrationFragmentShader, uniforms: { uAmount: 0.6, uMode: { kind: 'int', value: 0 }, uAngle: 0 }, oracle: false, sites: 3 },
+      { name: 'kaleidoscope', source: distort.kaleidoscopeFragmentShader, uniforms: { uSegments: 6, uAngle: 13 }, oracle: true, sites: 1 },
+      { name: 'spread', source: noise.spreadFragmentShader, uniforms: { uAmountX: 2.5, uAmountY: 2.5, uSeed: 3 }, oracle: true, sites: 1 },
+    ];
+    assert(programs.reduce((total, entry) => total + entry.sites, 0) === 12, 'Every sampleBilinear call site must be represented');
+
+    const canvas = document.createElement('canvas');
+    const gl = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: false, antialias: false, depth: false, stencil: false });
+    if (!gl || (!input.fallback && !gl.getExtension('EXT_color_buffer_float'))) throw new Error('Required WebGL2 storage unavailable');
+    gl.disable(gl.BLEND);
+    gl.disable(gl.DITHER);
+    const formats = { internalFormat: input.fallback ? gl.RGBA8 : gl.RGBA16F, format: gl.RGBA,
+      type: input.fallback ? gl.UNSIGNED_BYTE : gl.HALF_FLOAT };
+    const pool = new FboPool(gl, formats);
+    const quad = new FullscreenQuad(gl);
+    const compiled: InstanceType<typeof Program>[] = [];
+    // A power of two so `vUv / uTexel` is exact: pixel centres land on (i + 0.5) with no rounding,
+    // which is what makes the `identity-endpoint` scenario a statement about the shader rather
+    // than about float error in the coordinate round-trip.
+    const size = 32;
+
+    const sourcePixels = Array.from({ length: size * size * 4 }, (_, index) => {
+      const pixel = Math.floor(index / 4);
+      const x = pixel % size;
+      const y = Math.floor(pixel / size);
+      const channel = index % 4;
+      if (input.scenario === 'opaque-identity') {
+        // Fully opaque everywhere, with neighbouring texels deliberately far apart in colour so
+        // an interpolating resample cannot coincidentally reproduce the source.
+        return [((x * 7) % 16) / 15, ((y * 5) % 16) / 15, ((x + y) % 8) / 7, 1][channel];
+      }
+      // Opaque pure red square inside a transparent pure-blue field.
+      const opaque = x >= 11 && x <= 20 && y >= 11 && y <= 20;
+      if (opaque) return channel === 0 || channel === 3 ? 1 : 0;
+      return channel === 2 ? 1 : 0;
+    });
+    const source = new Texture(gl, { width: size, height: size, internalFormat: formats.internalFormat,
+      format: gl.RGBA, type: formats.type });
+    source.uploadPixels(
+      input.fallback ? Uint8Array.from(sourcePixels, channel => Math.round(channel * 255)) : Float32Array.from(sourcePixels),
+      gl.RGBA, input.fallback ? gl.UNSIGNED_BYTE : gl.FLOAT);
+
+    const render = (fragmentSource: string, uniforms: Record<string, Uniform>) => {
+      const target = pool.acquire(size, size);
+      try {
+        const program = new Program(gl, common.fullscreenVertexShader, fragmentSource);
+        compiled.push(program);
+        target.bind();
+        program.use();
+        source.bind(0);
+        const all: Record<string, Uniform> = {
+          uSource: { kind: 'sampler2D', value: 0 },
+          uResolution: [size, size],
+          uTexel: [1 / size, 1 / size],
+          ...uniforms,
+        };
+        Object.entries(all).forEach(([name, value]) => program.setUniform(name, value));
+        quad.drawFullscreen(program);
+        const pixels = input.fallback ? new Uint8Array(size * size * 4) : new Float32Array(size * size * 4);
+        gl.readPixels(0, 0, size, size, gl.RGBA, input.fallback ? gl.UNSIGNED_BYTE : gl.FLOAT, pixels);
+        assert(gl.getError() === gl.NO_ERROR, 'Native shader GL error');
+        return Array.from(pixels, value => input.fallback ? value / 255 : value);
+      } finally { pool.release(target); }
+    };
+
+    try {
+      let fractionalPixels = 0;
+      let identicalChannels = 0;
+      if (input.scenario === 'identity-endpoint') {
+        // Spread at amount 0 maps every destination to its own texel centre, so `f` is exactly
+        // zero and no interpolation is called for. The tap must come back verbatim — including
+        // the hidden blue under the transparent field, which un-premultiplying would erase.
+        const spread = programs.find(entry => entry.name === 'spread');
+        if (!spread) throw new Error('Spread program missing');
+        const still = { uAmountX: 0, uAmountY: 0, uSeed: 3 };
+        const fixed = render(spread.source, still);
+        const legacy = render(spread.source.split(shared.bilinearGLSL).join(input.straightAlpha), still);
+        for (let index = 0; index < fixed.length; index++) {
+          assert(fixed[index] === sourcePixels[index],
+            `Identity resample altered channel ${index}: ${fixed[index]} != ${sourcePixels[index]}`);
+          // The endpoint is a preserved property, not a new one: straight alpha agreed here.
+          assert(legacy[index] === sourcePixels[index],
+            `Identity resample oracle disagrees at channel ${index}`);
+          identicalChannels++;
+        }
+        const hiddenBlue = sourcePixels.filter((value, index) => index % 4 === 2 && value === 1
+          && sourcePixels[index + 1] === 0 && fixed[index] === 1).length;
+        assert(hiddenBlue >= 100, `Fixture must carry hidden RGB under transparent texels (${hiddenBlue})`);
+        assert(gl.getError() === gl.NO_ERROR, 'Final native GL error');
+        return { checkedChannels, discriminatingChannels, identicalChannels, fractionalPixels,
+          storage: input.fallback ? 'RGBA8' : 'RGBA16F' };
+      }
+      for (const entry of programs) {
+        // Substituting the helper proves the shipped shader really injects it: if the exported
+        // text ever stops appearing verbatim, the split below fails loudly instead of silently
+        // comparing a program against itself.
+        const parts = entry.source.split(shared.bilinearGLSL);
+        assert(parts.length === 2, `${entry.name}: shipped shader does not inject bilinearGLSL verbatim`);
+        const legacySource = parts.join(input.straightAlpha);
+        const fixed = render(entry.source, entry.uniforms);
+        const legacy = render(legacySource, entry.uniforms);
+
+        if (input.scenario === 'opaque-identity') {
+          // Hard requirement: opaque documents must not shift by one LSB.
+          let resampled = 0;
+          for (let index = 0; index < fixed.length; index++) {
+            assert(fixed[index] === legacy[index],
+              `${entry.name}: opaque input changed at channel ${index}: ${fixed[index]} != ${legacy[index]}`);
+            identicalChannels++;
+            if (fixed[index] !== sourcePixels[index]) resampled++;
+          }
+          // Byte-identity would be vacuous if the op returned its input unresampled.
+          assert(resampled >= 100, `${entry.name}: opaque fixture did not exercise interpolation (${resampled} channels moved)`);
+          continue;
+        }
+
+        let differing = 0;
+        let fractional = 0;
+        for (let pixel = 0; pixel < size * size; pixel++) {
+          const index = pixel * 4;
+          const actual = fixed.slice(index, index + 4);
+          const wrong = legacy.slice(index, index + 4);
+          if (actual.some((value, channel) => value !== wrong[channel])) differing++;
+          if (!entry.oracle) continue;
+          const alpha = actual[3];
+          if (alpha < 0.1 || alpha > 0.9) continue;
+          assert(Math.abs(alpha - wrong[3]) <= tolerance(alpha, 1),
+            `${entry.name} pixel ${pixel}: alpha must not depend on the interpolation form`);
+          fractional++;
+          const expected = [1, 0, 0, alpha];
+          // Both renders are real; the straight-alpha one must be separable from the correct one.
+          discriminates(expected, wrong, `${entry.name} pixel ${pixel}`);
+          check(actual, expected, `${entry.name} pixel ${pixel}`);
+        }
+        // Every call site must actually route through the helper that changed.
+        assert(differing > 0, `${entry.name}: fixed and straight-alpha renders agree everywhere — the call site never reaches sampleBilinear`);
+        if (entry.oracle) {
+          assert(fractional >= 4, `${entry.name}: fixture produced ${fractional} partially covered pixels, too few to guard`);
+          fractionalPixels += fractional;
+        }
+      }
+      assert(gl.getError() === gl.NO_ERROR, 'Final native GL error');
+      return { checkedChannels, discriminatingChannels, identicalChannels, fractionalPixels,
+        storage: input.fallback ? 'RGBA8' : 'RGBA16F' };
+    } finally {
+      compiled.forEach(program => program.destroy());
+      pool.dispose();
+      quad.destroy();
+      source.destroy();
+      gl.getExtension('WEBGL_lose_context')?.loseContext();
+    }
+  }, { fallback, scenario, straightAlpha: straightAlphaBilinearGLSL });
+}
+
+describe('Bilinear resampling interpolates premultiplied, not straight, alpha', () => {
+  let host: Awaited<ReturnType<typeof startModuleBrowser>>;
+  beforeAll(async () => {
+    host = await startModuleBrowser({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
+  }, 60_000);
+  afterAll(async () => { await host?.close(); });
+  for (const fallback of [false, true]) {
+    for (const scenario of ['transparent-edge', 'opaque-identity', 'identity-endpoint'] as const) {
+      it(`${scenario} in ${fallback ? 'RGBA8' : 'RGBA16F'}`, async () => {
+        const page = await host.browser.newPage();
+        try {
+          await page.goto(host.url);
+          const result = await runFixture(page, fallback, scenario);
+          expect(result.storage).toBe(fallback ? 'RGBA8' : 'RGBA16F');
+          if (scenario === 'opaque-identity') {
+            expect(result.identicalChannels).toBe(10 * 32 * 32 * 4);
+          } else if (scenario === 'identity-endpoint') {
+            expect(result.identicalChannels).toBe(32 * 32 * 4);
+          } else {
+            // Observed 284 / 1136 / 568 on both storage paths; held at ~70% so a driver that
+            // moves a pixel across the coverage band cannot quietly hollow the fixture out.
+            expect(result.fractionalPixels).toBeGreaterThanOrEqual(200);
+            expect(result.checkedChannels).toBeGreaterThanOrEqual(800);
+            expect(result.discriminatingChannels).toBeGreaterThanOrEqual(400);
+          }
+        } finally { await page.close(); }
+      }, 120_000);
+    }
+  }
+});
