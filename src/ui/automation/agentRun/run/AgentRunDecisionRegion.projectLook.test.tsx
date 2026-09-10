@@ -383,9 +383,7 @@ describe('Cloud-backup authority', () => {
     useLibraryStore.getState().setSyncAuthorityProjection('account-1', ['project-1']);
     renderBranch();
 
-    expect((await screen.findByTestId('agent-run-project-look-rollout')).textContent).toContain(
-      projectLookRolloutCloudRefusalSentenceV1('Portfolio'),
-    );
+    expect(await screen.findByText(projectLookRolloutCloudRefusalSentenceV1('Portfolio'))).toBeTruthy();
     expect(screen.queryByTestId('agent-run-project-look-rollout-offer')).toBeNull();
   });
 
