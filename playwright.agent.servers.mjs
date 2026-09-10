@@ -18,7 +18,7 @@ const serverKinds = {
     env: { GIMPSHOP_LOCAL_AI: '1', GIMPSHOP_AGENT_RUNS: '1', GIMPSHOP_MCP: '1' },
   },
   plain: {
-    label: 'Default plain', ports: [4179, 4181, 4182, 4183],
+    label: 'Default plain', ports: [4179, 4181, 4182],
     cacheRoot: resolve(root, 'node_modules/.cache/default-browser-plain'),
     env: {
       ...defaultEnvironment, VITE_HOSTED_ACCESS_ENABLED: 'false',
@@ -27,7 +27,7 @@ const serverKinds = {
     },
   },
   hosted: {
-    label: 'Default hosted', ports: [4187, 4188, 4189, 4191],
+    label: 'Default hosted', ports: [4187, 4188, 4189],
     cacheRoot: resolve(root, 'node_modules/.cache/default-browser-hosted'),
     env: {
       ...defaultEnvironment,
@@ -55,6 +55,11 @@ export default async function startAgentServers(config) {
  * @param {import('@playwright/test').FullConfig} config
  */
 export function startDefaultServers(config) {
+  // BR2's four-worker trial exceeded 16 GB sampled tree RSS. Do not admit it
+  // through a CLI override; the Agent suite keeps its independently reviewed cap.
+  if (config.workers > 3) {
+    throw new Error('Default browser isolation supports 1–3 workers; four workers exceeded the 16 GB memory ceiling.');
+  }
   // Playwright applies CLI outputDir after reloading each worker's config, which
   // would flatten our worker leaves. Keep the Agent entry's existing policy.
   if (config.workers > 1 && process.argv.some(arg => arg === '--output' || arg.startsWith('--output='))) {
@@ -73,7 +78,7 @@ async function startBrowserServers(config, kinds, label) {
   if (!Number.isInteger(count) || count < 1 || count > 4) {
     throw new Error(label === 'Agent'
       ? 'Agent browser isolation supports 1–4 workers (ports 4193–4196).'
-      : 'Default browser isolation supports 1–4 workers (plain 4179/4181–4183, hosted 4187–4189/4191).');
+      : 'Default browser isolation supports 1–3 workers (plain 4179/4181/4182, hosted 4187–4189).');
   }
   const headedOrDebug = Boolean(process.env.PWDEBUG)
     || config.projects.some(project => project.use.headless === false);

@@ -10,7 +10,7 @@ exist** (`--project=default` / `--project=agent` are common hallucinations and f
 
 | Command | Config | Project name(s) | Server | Port(s) |
 |---|---|---|---|---|
-| `npm run test:e2e` | [`playwright.config.ts`](../../playwright.config.ts) | `chromium-desktop`, `chromium-narrow`, `chromium-hosted` | `playwright.default.servers.mjs`: private plain/hosted Vite pairs | plain 4179/4181–4183, hosted 4187–4189/4191 |
+| `npm run test:e2e` | [`playwright.config.ts`](../../playwright.config.ts) | `chromium-desktop`, `chromium-narrow`, `chromium-hosted` | `playwright.default.servers.mjs`: private plain/hosted Vite pairs | plain 4179/4181/4182, hosted 4187–4189 |
 | `npm run test:e2e:agent-run` | [`playwright.agent.config.ts`](../../playwright.agent.config.ts) | `chromium-agent-run` | `playwright.agent.servers.mjs`: private Vite/MCP instances | 4193–4196 |
 | `npm run test:e2e:agent-run:shipped` | [`playwright.shipped-agent-run.config.ts`](../../playwright.shipped-agent-run.config.ts) | `chromium-shipped-agent-run` | `npm run build && npm run preview` | 4294 |
 | `npm run test:e2e:agent-run:agentic` | [`playwright.agentic.config.ts`](../../playwright.agentic.config.ts) | `chromium-agentic` | agentic `npm run build && npm run preview` (`dist-agentic`) | 4295 |
@@ -56,13 +56,14 @@ exist** (`--project=default` / `--project=agent` are common hallucinations and f
   `npm run test:e2e:agent-run -- --workers=2` for memory headroom. Record suite wall-clock,
   CPU, sampled process-tree RSS and identical outcomes before accepting a count change.
   BR2 applies the same lifecycle to the default suite through `playwright.default.servers.mjs`:
-  every slot owns both a plain server (4179/4181/4182/4183) and a hosted server (4187–4189/4191),
+  every slot owns both a plain server (4179/4181/4182) and a hosted server (4187–4189),
   each with its own process and temporary cache. Desktop/narrow projects select their slot's
   plain origin; the hosted project selects its slot's hosted origin. Child environments explicitly
   set the hosted mode and disable companion/MCP and agentic transports, and readiness checks the
   resolved mode. Default-suite artifacts use `.artifacts/test-results/worker-N`; local headless
-  runs select three workers, with the same serial CI/headed/debug and 1–4 override policy and
-  zero retries. Parallel default runs reject CLI `--output` overrides because Playwright would
+  runs select three workers, with serial CI/headed/debug and a 1–3 override policy and
+  zero retries. Four default workers exceeded the measured 16 GB ceiling and are refused.
+  On an 8-core/16 GB machine, prefer `npm run test:e2e -- --workers=2`. Parallel default runs reject CLI `--output` overrides because Playwright would
   apply the same directory to every worker. Both suites retain ordered files. **The default and Agent browser suites must
   never run concurrently**; refuse any measured count above 16 GB sampled process-tree RSS.
 

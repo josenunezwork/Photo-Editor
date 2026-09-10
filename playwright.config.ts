@@ -4,11 +4,11 @@ import { defineConfig } from '@playwright/test';
 // These disjoint ranges match the closed kinds in playwright.agent.servers.mjs.
 const slot = process.env.TEST_PARALLEL_INDEX;
 const parallelIndex = Number(slot ?? '0');
-if (!Number.isInteger(parallelIndex) || parallelIndex < 0 || parallelIndex > 3) {
-  throw new Error('Default browser worker index must be between zero and three.');
+if (!Number.isInteger(parallelIndex) || parallelIndex < 0 || parallelIndex > 2) {
+  throw new Error('Default browser worker index must be between zero and two.');
 }
-const port = [4179, 4181, 4182, 4183][parallelIndex];
-const hostedPort = [4187, 4188, 4189, 4191][parallelIndex];
+const port = [4179, 4181, 4182][parallelIndex];
+const hostedPort = 4187 + parallelIndex;
 // CI has two cores; headed browsers share the native clipboard.
 const singleWorkerMode = Boolean(process.env.CI)
   || Boolean(process.env.PWDEBUG)

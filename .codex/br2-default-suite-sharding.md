@@ -210,3 +210,59 @@ is SHA-256 `865e35077b5435800731fc60629f57b2026b82a4d7f8a23f75881dc2e881f46c`.
 > probe caught this before any default-suite timing. Use the disjoint hosted ports
 > 4187/4188/4189/4191 instead, without bypassing port safety. Partial-start cleanup closed all
 > children and removed their caches. Preserve the diagnostic receipt in `lifecycle-probe/`.
+
+## Scaling and final worker policy (2026-09-10)
+
+The full control and trials use clean frozen `e4ad009d`, identical harness/source before and
+after, zero contended samples, and `npm run test:e2e -- --workers=N --reporter=list,json`.
+
+| Workers | Wall s | User CPU s | System CPU s | Total CPU s | CPU / wall | Sampled peak tree RSS GB | Outcome |
+|---:|---:|---:|---:|---:|---:|---:|---|
+| 1 isolated control | 392.61 | 565.36 | 198.44 | 763.80 | 1.95 | 5.747 | 148 passed |
+| 2 | 229.50 | 662.69 | 279.02 | 941.71 | 4.10 | 9.042 | 148 passed |
+| 3 | 191.40 | 760.39 | 378.27 | 1138.66 | 5.95 | 13.277 | 148 passed |
+| 4 | aborted after 10.93 | unavailable | unavailable | at least 115.54 observed in samples | — | **16.648** | memory refusal; no full result |
+
+> **DEVIATION (capacity finding, 2026-09-10):** Four paired workers exceeded the hard
+> 16,000,000,000-byte ceiling at 10.67 seconds: 16,648,372,224 sampled bytes. The monitor
+> sent SIGTERM and the command exited at 10.93 seconds. `/usr/bin/time` was terminated too,
+> so it emitted no final wall/user/system record; sampled per-PID CPU maxima sum to a lower
+> bound of 115.54 CPU-seconds, not complete-command CPU. No speedup or full-suite stability
+> is claimed for four. All observed owned processes exited; emergency termination left seven
+> cache directories, removed only after matching their recorded identities and confirming
+> the processes were dead. Raw logs, samples and cleanup receipt remain in `trial-4/`.
+> The final default helper and config now **refuse counts above three**. The Agent cap remains
+> four, unchanged. Final default ports are plain 4179/4181/4182 and hosted 4187/4188/4189.
+
+Choose three locally: two clears 234 seconds by only 4.50 seconds; three saves another
+38.10 seconds (16.6%) and clears the target by 42.60 seconds, within the measured memory
+ceiling. Do not pursue four through weaker isolation. CI/headed/debug retain one worker;
+all default-suite executions use zero retries. A fresh one-worker control and three consecutive
+actual-default runs will qualify the final capacity policy on identical final source.
+
+The 1/2/3 runs contain the same 148 unique identities and all-pass statuses, one attempt each.
+Canonical identity SHA-256 is `b290d7a3b9a94877b14da7e9d3cfe40f18fcfa62cc0bdee289c33ceafe621418`;
+identity/status/outcome/retry SHA-256 is
+`aa1df266dc41e73d4eb7be8c2d241f7ef30e1d93552326ca892d23ce0de6f288`.
+
+The paired design's cost is measurable: at the three-worker peak, plain Vite/esbuild trees
+use 3.444 GB and hosted trees 3.680 GB, out of 13.277 GB total. Hosted specs ultimately use
+all three hosted slots (3/1/4 cases); those servers still carry substantial idle startup/scan
+memory. Retain this cost for strict symmetric ownership and the proven two-way routing,
+bounded to three pairs. An N+1 design could reduce it but would add a hosted project cap and
+reuse a hosted server across scheduler slots; that alternative is not measured or claimed here.
+
+The serial test-duration sum is 388.194 seconds; its largest file is `editor-canary.spec.ts`
+at 81.786 seconds, with `ai-treatment` at 48.574 and `cr8-critic-calibration` at 47.603.
+The three-worker critical slot carries 185.572 seconds of test work versus 191.40 seconds
+wall: only 5.828 seconds lie outside that slot's tests. Real test work and ordered file
+distribution, rather than dispatcher overhead, explain the non-linear gain.
+
+Lifecycle and routing probes pass after the port correction: eight distinct PIDs/ports/cache
+paths, normal shutdown and deliberate occupied hosted-port partial-start cleanup, and 12 real
+Playwright cases checking all four candidate slots under every project. Routing reads the real
+config's page/request/testInfo baseURL and outputDir, and dynamically imports served
+`hostedAccessConfig()` for both ordinary=false and hosted=true. Synthetic same-origin probe
+navigation prevents external calls. The storage/clipboard probe passes the positive same-browser
+control and negative cross-browser/fresh-context checks. Probes are retained externally;
+the final three-slot policy will be checked again before final timing.
