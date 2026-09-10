@@ -14,6 +14,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+- Gaussian blur preserves constant color and alpha exactly, including opaque float documents on Mac GPUs, so Creative Partner can finish checking and Keep those drafts without an erroneous proof refusal.
 - Whole-document canvas resize, crop, scale, flips and quarter-turns preserve active selections, perspective placement and editable text/vector content. Raster sources and masks use checked staging and reversible resource snapshots; transformed text remains editable in place.
 - Text editing preserves insertion styles and paragraph styles through replacements, splits, joins and Unicode grapheme changes. Inline and Properties editors capture native input intent, keep exact styled draft Undo/Redo, and retain a refused draft while its document and layer remain selected.
 

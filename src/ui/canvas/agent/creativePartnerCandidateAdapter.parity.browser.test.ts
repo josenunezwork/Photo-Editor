@@ -13,7 +13,7 @@ describe('Creative Partner native candidate, proof and history', () => {
     ...[false, true].map(forceRgba8 => ({ forceRgba8, recipe: 'basic' as const, manual: true, protect: false })),
     ...[false, true].map(forceRgba8 => ({ forceRgba8, recipe: 'basic' as const, manual: false, protect: true }))])('qualifies native regional/history/capture behavior ($recipe, RGBA8=$forceRgba8, manual=$manual, protect=$protect)', async ({ forceRgba8, recipe, manual, protect }) => {
     const { server, url } = await startModuleBrowserServer();
-    const browser = await launchModuleBrowser({ backend: 'chromium', args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
+    const browser = await launchModuleBrowser({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
     try {
       const page = await browser.newPage(); await page.goto(url);
       const result = await page.evaluate(async ({ fallback, recipe, manual, protect }) => {
@@ -580,7 +580,7 @@ async function qualifyFrozenProtectionAt3Mp(page: Page, fallback: boolean) {
 describe('Creative Partner frozen protection at the 3 MP source size', () => {
   it.each([false, true])('freezes, preserves exactly against the independent reference and reverses, or refuses its accounted ceiling (RGBA8=%s)', async fallback => {
     const { server, url } = await startModuleBrowserServer();
-    const browser = await launchModuleBrowser({ backend: 'chromium', args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
+    const browser = await launchModuleBrowser({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
     try {
       const page = await browser.newPage();
       await page.goto(url);
@@ -657,7 +657,7 @@ describe.runIf(process.env.CP_PROOF_CENSUS === '1')('Creative Partner proof-path
     .flatMap(path => [false, true].map(fallback => ({ path, fallback, width: tierWidth, height: tierHeight })));
   it.each(cells)('records $path allocations at $width x$height (RGBA8=$fallback)', async ({ path, fallback, width, height }) => {
     const { server, url } = await startModuleBrowserServer();
-    const browser = await launchModuleBrowser({ backend: 'chromium',
+    const browser = await launchModuleBrowser({
       args: ['--enable-webgl', '--ignore-gpu-blocklist', '--js-flags=--expose-gc', '--enable-precise-memory-info'] });
     try {
       const page = await browser.newPage();
@@ -693,7 +693,7 @@ describe.runIf(process.env.CP_PROOF_CENSUS === '1')('Creative Partner proof-path
 
   it.each(tierCells)('records the S1 $path outcome at $width x$height (RGBA8=$fallback)', async ({ path, fallback, width, height }) => {
     const { server, url } = await startModuleBrowserServer();
-    const browser = await launchModuleBrowser({ backend: 'chromium',
+    const browser = await launchModuleBrowser({
       args: ['--enable-webgl', '--ignore-gpu-blocklist', '--js-flags=--expose-gc', '--enable-precise-memory-info'] });
     try {
       const page = await browser.newPage();

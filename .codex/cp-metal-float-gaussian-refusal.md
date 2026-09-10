@@ -227,3 +227,41 @@ actual capture dimensions/storage agree (2000×1500, rgba16f-float32, retainedBy
 alpha samples are exactly 1. Thus **H1 survives**; H2–H4 do not explain these failures.
 This evidence establishes a product opaque-alpha defect, without establishing a
 nonconformant GPU driver or the compiler's internal arithmetic choice.
+
+## Product correction — 2026-09-10
+
+After committing both backend value sets in `89a5cce9`, restored normalized Gaussian
+DC gain directly in the shader. Each premultiplied channel tracks exact equality to
+the center sample across every tap. A channel constant at `c` selects `c` after
+`acc/wsum` and before unpremultiplication. This is the algebraic identity
+`sum(w*c)/sum(w) = c`, not a tolerance or an opaque threshold; a constant source
+alpha of `0.99951171875` remains exactly that value. Varying channels retain their
+original convolution and arithmetic. The per-channel form also preserves constant
+RGB across the intermediate framebuffer, which an alpha-only repair could darken.
+
+> **DEVIATION (numerical correction, 2026-09-10):** The earlier conditional design
+> discussed restoring only alpha. Independent review identified constant-color loss
+> if RGB and alpha normalization diverge before intermediate storage. The implemented
+> identity applies independently to all four premultiplied channels, preserving the
+> existing mathematical Gaussian contract and its varying-alpha convolution.
+> GIMP_ALGORITHMS §4.1 now makes this exact identity explicit. ADR 0038 records the
+> precision precedent follow-up; no LUT, layer transform, or authority decision changes.
+
+The added real-executor test failed before the fix on Metal with `Constant alpha
+0.99951171875 != 1 at 3, sigma=1.25,0`. Its strengthened form passes on Metal and
+checks 3,240 exact constant-alpha channels per storage mode (including legitimate
+near-opaque values), exact constant RGB, 135 varying-alpha channels against an
+independent one-/two-axis FIR oracle, and varying-alpha hidden-color preservation
+through the large-sigma pyramid. The existing two parked files have no oracle,
+tolerance, identity, or skip changes. All five launches now use the native default.
+
+Instrumentation is deliberately **removed**, including the global hook, guard
+wrappers, console logging, reflection and GL readback probes. The three instrumented
+product files match `ff15e7f8` byte-for-byte; the exact source and masked-frame alpha
+guards remain unchanged. Diagnostic source remains recoverable at `efd1b09a`, and
+the observed counterexample is committed above. No diagnostic bytes ship.
+
+This lane has a real Mac/Metal **module-browser reproduction of the product path**,
+including the actual compositor, candidate adapter and refusal. It does not have a
+manual Chrome session on `main` showing the public Ask/Keep UI; no such user-journey
+reproduction is claimed. The CHANGELOG entry records the verified product correction.

@@ -35,6 +35,9 @@ export function gaussianFragmentShader(half: number): string {
     'out vec4 outColor;',
     'void main() {',
     '  if (uSigma <= 0.000001) { outColor = texture(uSource, vUv); return; }',
+    '  vec4 centerColor = texture(uSource, vUv);',
+    '  if (uPremultiplyInput == 1) centerColor.rgb *= centerColor.a;',
+    '  bvec4 constantChannels = bvec4(true);',
     '  vec4 acc = vec4(0.0);',
     '  float wsum = 0.0;',
     '  float inv2s2 = 1.0 / (2.0 * uSigma * uSigma);',
@@ -43,10 +46,18 @@ export function gaussianFragmentShader(half: number): string {
     '    float w = exp(-(fi * fi) * inv2s2);',
     '    vec4 sampleColor = texture(uSource, vUv + uDir * uTexel * fi);',
     '    if (uPremultiplyInput == 1) sampleColor.rgb *= sampleColor.a;',
+    '    constantChannels = bvec4(constantChannels.x && sampleColor.x == centerColor.x,',
+    '      constantChannels.y && sampleColor.y == centerColor.y,',
+    '      constantChannels.z && sampleColor.z == centerColor.z,',
+    '      constantChannels.w && sampleColor.w == centerColor.w);',
     '    acc += sampleColor * w;',
     '    wsum += w;',
     '  }',
     '  vec4 result = acc / max(wsum, 0.000001);',
+    // The normalized FIR has exact DC gain: sum(w*c)/sum(w) = c. Preserve that
+    // identity per premultiplied channel before storage or unpremultiplication;
+    // vector accumulation/division can otherwise round opaque alpha below 1.
+    '  result = mix(result, centerColor, constantChannels);',
     '  if (uUnpremultiplyOutput == 1 && result.a > 0.000001) result.rgb /= result.a;',
     '  outColor = result;',
     '}',

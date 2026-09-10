@@ -1043,6 +1043,14 @@ fragColor = acc / wsum;                                            // re-normali
 - Bake `HALF` as a `#define`/specialization constant (GLSL loop bounds must be constant).
 - Stay in linear, premultiplied; unpremultiply at the very end. Use `CLAMP_TO_EDGE` to reproduce default `clamp`
   abyss. Avoid bilinear two-tap folding if exact match matters.
+- **Exact constant-channel identity (CP-METAL, 2026-09-10).** A normalized FIR must return
+  `c` exactly when every sampled value of a premultiplied channel equals `c`:
+  `sum(w*c)/sum(w) = c`. The shader tracks exact equality to the center sample per RGBA
+  channel and selects that value after normalization, before unpremultiplication. This
+  preserves constant RGB as well as alpha across intermediate storage. Varying channels
+  retain the convolution above, including legitimate near-opaque alpha and transparent
+  edges; there is no epsilon-based snap. Chromium/ANGLE Metal otherwise stored opaque
+  alpha as `0.99951171875` at sigma 1.25 in RGBA16F, while SwiftShader stored 1.
 
 > **Fidelity caveat:** FIR (exact, truncated) and IIR (recursive, approximate, different edge handling) diverge near
 > σ≈1.0 in AUTO mode. **For GPU, use FIR for all σ** (IIR is serial per row, doesn't vectorize) — visually matches

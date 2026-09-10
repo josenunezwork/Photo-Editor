@@ -337,7 +337,7 @@ describe('CP11 existing native source graph qualification', () => {
   let browser: Browser;
   beforeAll(async () => {
     host = await startModuleBrowserServer();
-    browser = await launchModuleBrowser({ backend: 'chromium', args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
+    browser = await launchModuleBrowser({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
   }, 60_000);
   afterAll(async () => { await browser?.close(); await host?.server.close(); });
 

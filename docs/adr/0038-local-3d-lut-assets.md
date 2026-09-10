@@ -56,3 +56,13 @@ fix; it does not relax numerical tolerances or move hardware parity to software.
 Linear-light domain normalization, alpha preservation, asset ownership, caching,
 and archive semantics remain as decided above. The cost is eight exact texture
 fetches per LUT sample on every backend rather than a hardware-filtered lookup.
+
+## Precision precedent follow-up — 2026-09-10
+
+CP-METAL applies the same numerical-contract principle to Gaussian normalization:
+opaque alpha became `0.99951171875` in RGBA16F on ANGLE Metal at sigma 1.25, but 1
+on SwiftShader. The Gaussian shader now preserves the exact constant-channel
+identity in premultiplied RGBA before unpremultiplication; varying channels keep
+their normalized convolution. Proof guards remain exact, with no renderer override
+or tolerance relaxation. See `GIMP_ALGORITHMS.md` §4.1 and the captured values in
+`.codex/cp-metal-float-gaussian-refusal.md`. This follow-up changes no LUT decision.
