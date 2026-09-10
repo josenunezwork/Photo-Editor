@@ -23,8 +23,20 @@ const PROJECT_DETAIL_SOURCE = readFileSync(
   resolve(process.cwd(), 'src/ui/projects/ProjectDetail.tsx'),
   'utf8',
 );
+const PROJECT_BRIEF_LAZY_ENTRY_SOURCE = readFileSync(
+  resolve(process.cwd(), 'src/ui/projects/agentProjectBriefEditorLazyEntry.ts'),
+  'utf8',
+);
 const PROJECT_BRIEF_HANDOFF_SOURCE = readFileSync(
   resolve(process.cwd(), 'src/lib/automation/agent/brief/agentBriefProjectHandoff.ts'),
+  'utf8',
+);
+const PROJECT_CONTEXT_LAZY_ENTRY_SOURCE = readFileSync(
+  resolve(process.cwd(), 'src/ui/projects/projectContextReturnMountLazyEntry.ts'),
+  'utf8',
+);
+const PROJECT_CONTEXT_HANDOFF_SOURCE = readFileSync(
+  resolve(process.cwd(), 'src/lib/shell/projectContextHandoff.ts'),
   'utf8',
 );
 
@@ -54,8 +66,12 @@ describe('ProjectDetail empty-state and culling affordances', () => {
   });
 
   it('keeps the capital-A editor behind the measured two-stage Agent lazy boundary', () => {
+    // GR1 moved the loader from the domain handoff module to a UI-owned lazy entry. The boundary
+    // this test protects is unchanged and asserted at the same strength — Project Detail still
+    // reaches the editor through exactly one intermediate module, never a static import — and it
+    // now additionally pins that the domain module no longer loads presentation at all.
     expect(PROJECT_DETAIL_SOURCE).toContain(
-      "import('@/lib/automation/agent/brief/agentBriefProjectHandoff')",
+      "import('@/ui/projects/agentProjectBriefEditorLazyEntry')",
     );
     expect(PROJECT_DETAIL_SOURCE).toContain(
       'module.loadAgentProjectBriefEditorV1()',
@@ -68,14 +84,21 @@ describe('ProjectDetail empty-state and culling affordances', () => {
     expect(PROJECT_DETAIL_SOURCE).not.toMatch(
       /import\s+AgentProjectBriefEditor\s+from/u,
     );
-    expect(PROJECT_BRIEF_HANDOFF_SOURCE).toContain(
+    expect(PROJECT_BRIEF_LAZY_ENTRY_SOURCE).toContain(
       "return import('@/ui/automation/agentRun/AgentProjectBriefEditor');",
     );
+    expect(PROJECT_BRIEF_HANDOFF_SOURCE).not.toMatch(/import\(\s*['"`]@\/ui\//u);
   });
 
   it('mounts saved project return only behind an explicit disclosure and the two-stage context handoff boundary', () => {
-    expect(PROJECT_DETAIL_SOURCE).toContain("import('@/lib/shell/projectContextHandoff')");
+    // GR1: same move as the brief editor above — the two-stage boundary is unchanged, the loader
+    // that performs it is now UI-owned, and the shell contract module no longer loads presentation.
+    expect(PROJECT_DETAIL_SOURCE).toContain("import('@/ui/projects/projectContextReturnMountLazyEntry')");
     expect(PROJECT_DETAIL_SOURCE).toContain('module.loadProjectContextReturnMountV1()');
+    expect(PROJECT_CONTEXT_LAZY_ENTRY_SOURCE).toContain(
+      "return import('@/ui/automation/agentRun/creative/partner/context/ProjectContextReturnAdapter')",
+    );
+    expect(PROJECT_CONTEXT_HANDOFF_SOURCE).not.toMatch(/import\(\s*['"`]@\/ui\//u);
     expect(PROJECT_DETAIL_SOURCE).toContain('{contextOpen &&');
     expect(PROJECT_DETAIL_SOURCE).toContain('setContextOpen(false);');
     expect(PROJECT_DETAIL_SOURCE).toContain('<ProjectContextReturnMount key={project.id} project={project} onNavigateToAsk={() => useEditorStore.getState().leaveHubForAsk()} />');

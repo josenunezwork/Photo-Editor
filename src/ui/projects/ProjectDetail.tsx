@@ -110,7 +110,7 @@ function AgentProjectBriefLoadFailure(_props: Readonly<{
 }
 
 const AgentProjectBriefEditor = lazy(() =>
-  import('@/lib/automation/agent/brief/agentBriefProjectHandoff')
+  import('@/ui/projects/agentProjectBriefEditorLazyEntry')
     .then((module) => module.loadAgentProjectBriefEditorV1())
     .catch(() => ({ default: AgentProjectBriefLoadFailure })),
 );
@@ -118,7 +118,7 @@ const AgentProjectBriefEditor = lazy(() =>
 function ProjectContextLoadFailure() {
   return <p role="alert" className="p-3 text-[12px] text-primary">{PROJECT_CONTEXT_RETURN_COPY.unavailable}</p>;
 }
-const ProjectContextReturnMount = lazy(() => import('@/lib/shell/projectContextHandoff')
+const ProjectContextReturnMount = lazy(() => import('@/ui/projects/projectContextReturnMountLazyEntry')
   .then(module => module.loadProjectContextReturnMountV1())
   .catch(() => ({ default: ProjectContextLoadFailure })));
 

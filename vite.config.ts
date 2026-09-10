@@ -725,6 +725,16 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // `assets/` chunk. AX3 could not write this pin itself: the budget gate
   // fails a dead pin, and these files did not exist until this lane.
   { chunk: 'agent-brief', match: 'prefix', path: 'src/lib/automation/agent/brief/agentBrief' },
+  // GR1: Project Detail's first lazy stage for the standing-brief editor. The loader used to sit
+  // in `agentBriefProjectHandoff`, so the AX5 prefix above carried it — and with it the ~1.0 kB
+  // gzip dependency-name map Vite inlines beside a `React.lazy` edge. Moving the loader out of the
+  // domain module (the UI↔library cycle the layering guard could not see) moved that map into an
+  // unpinned `assets/` chunk: measured +1.02 kB install-precached, −1.01 kB on-demand — exactly the
+  // failure mode the AX5 comment above names. This exact pin returns it to the same on-demand root
+  // it has always been fetched from. It must NOT be a `src/ui/automation/agentRun/` placement
+  // instead: the prefix pin at `agent-run` would bind the stage-1 module into the 573 kB
+  // `agent-lazy` chunk and collapse the two-stage boundary entirely.
+  { chunk: 'agent-brief', match: 'exact', path: 'src/ui/projects/agentProjectBriefEditorLazyEntry.ts' },
   // AX30: the edit-critic module binds to the `agent-learn` root AX3 reserved,
   // ahead of its badge wiring. The module ships unmounted today, so this pin is
   // inert until a first import — at which point it routes the critic to the

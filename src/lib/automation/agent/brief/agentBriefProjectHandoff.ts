@@ -39,13 +39,12 @@ export type ProjectBriefHandoffResultV1 =
   | Readonly<{ readonly code: 'brief-queued'; readonly position: number; readonly text: string }>
   | Readonly<{ readonly code: 'brief-invalid' | 'resume-required' }>;
 
-/**
- * Preserve a two-stage lazy edge so Project Detail does not precache Agent Run's
- * full dependency-name map merely to expose the standing-brief disclosure.
- */
-export function loadAgentProjectBriefEditorV1() {
-  return import('@/ui/automation/agentRun/AgentProjectBriefEditor');
-}
+// GR1: the two-stage lazy edge that keeps Project Detail from precaching Agent Run's full
+// dependency-name map now lives in `@/ui/projects/agentProjectBriefEditorLazyEntry`. Both stages
+// and their measured byte shape are unchanged; what moved is ownership. Presentation loading does
+// not belong in a domain contract module — and because the loader was a literal `import()`,
+// `no-restricted-imports` could not see the UI↔library cycle it created. Do not reintroduce it:
+// `eslint.config.js` now fails this file on any dynamic import of `@/ui` or `@/automationRuntime`.
 
 function defaultLocked(): boolean {
   return useAgentWorkspaceStore.getState().liveRunGuard
