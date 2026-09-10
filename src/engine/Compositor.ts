@@ -79,6 +79,7 @@ import {
   blendIfUniformsGLSL,
   colorManagementGLSL,
   fullscreenVertexShader,
+  premultipliedMixGLSL,
   utilityGLSL,
 } from './shaders/common';
 
@@ -417,6 +418,7 @@ const adjustmentMixFragmentShader = [
   'out vec4 outColor;',
   colorManagementGLSL,
   blendIfGLSL,
+  premultipliedMixGLSL,
   'void main() {',
   '  vec4 base = texture(uBase, vUv);',
   '  vec4 adjusted = texture(uAdjusted, vUv);',
@@ -431,7 +433,10 @@ const adjustmentMixFragmentShader = [
   '  float coverage = clamp(uOpacity * clipBase * blendIf * mask, 0.0, 1.0);',
   '  if (coverage == 0.0) { outColor = base; return; }',
   '  if (coverage == 1.0) { outColor = adjusted; return; }',
-  '  outColor = mix(base, adjusted, coverage);',
+  // A straight-alpha mix here would reveal the hidden RGB of whichever operand is more
+  // transparent (an alpha-changing effect such as Gradient Map makes them differ), so the
+  // fractional case interpolates premultiplied and un-premultiplies once.
+  '  outColor = mix_straight_alpha(base, adjusted, coverage);',
   '}',
 ].join('\n');
 

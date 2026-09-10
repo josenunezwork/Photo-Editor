@@ -1,4 +1,4 @@
-import { colorManagementGLSL } from '@/engine/shaders/common';
+import { colorManagementGLSL, premultipliedMixGLSL } from '@/engine/shaders/common';
 
 export const unsharpFragmentShader = [
   '#version 300 es',
@@ -204,8 +204,12 @@ uniform float uCenter;
 uniform float uWidth;
 uniform int uOrient;
 out vec4 outColor;
+${premultipliedMixGLSL}
 void main() {
   float pos = (uOrient == 0) ? vUv.y : vUv.x;
   float t = smoothstep(uWidth, uWidth + 0.18, abs(pos - uCenter));
-  outColor = mix(texture(uOriginal, vUv), texture(uBlurred, vUv), t);
+  // The blurred operand's alpha differs from the original's wherever the layer has a
+  // transparent edge, so the transition band must interpolate premultiplied; a straight
+  // mix would drag the hidden RGB of the more transparent side into the visible colour.
+  outColor = mix_straight_alpha(texture(uOriginal, vUv), texture(uBlurred, vUv), t);
 }`;
