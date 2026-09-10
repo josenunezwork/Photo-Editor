@@ -2,6 +2,16 @@ import type { CreativePartnerNativeCaptureV1 } from '@/engine/gl/creativePartner
 import { inspectCreativePartnerNativePixelsV1, type CreativePartnerBufferLeaseV1, type CreativePartnerNativePixelsV1, type CreativePartnerProofBufferPoolV1 } from './proofBufferPool';
 import { creativePartnerProofExtentIsValidV1, CREATIVE_PARTNER_PROOF_TILE_EDGE_V1, type CreativePartnerTileRectV1 } from './tileCoverage';
 
+/** CP-METAL temporary diagnostic: no hook is installed by the application; production removes this branch. */
+export function diagnoseCreativePartnerProofV1(guard: string, values: Readonly<Record<string, unknown>> = {}): null {
+  if (import.meta.env.DEV) {
+    const hook = (globalThis as typeof globalThis & { __CP_METAL_DIAGNOSTIC__?: (event: Readonly<Record<string, unknown>>) => void }).__CP_METAL_DIAGNOSTIC__;
+    hook?.({ guard, ...values });
+    if (import.meta.env.VITE_CP_METAL_DIAGNOSTIC === '1') console.debug('CP-METAL', JSON.stringify({ guard, ...values }));
+  }
+  return null;
+}
+
 const ROUND_CONSTANTS = new Uint32Array([
   0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
   0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
@@ -91,7 +101,7 @@ export async function digestCreativePartnerNativeSourceV1(input: Readonly<{
 }>): Promise<CreativePartnerNativeSourceDigestV1 | null> {
   const { capture, pool, signal, isCurrent, readTileInto } = input;
   const { width, height, storage } = capture;
-  if (!creativePartnerProofExtentIsValidV1(width, height) || !['rgba8', 'rgba16f-float32'].includes(storage)) return null;
+  if (!creativePartnerProofExtentIsValidV1(width, height) || !['rgba8', 'rgba16f-float32'].includes(storage)) { if (import.meta.env.DEV) diagnoseCreativePartnerProofV1('source:extent-storage', { width, height, storage }); return null; }
   const edge = CREATIVE_PARTNER_PROOF_TILE_EDGE_V1, bytesPerPixel = storage === 'rgba8' ? 4 : 16;
   const columns = Math.ceil(width / edge), rows = Math.ceil(height / edge);
   const stripBytes = width * Math.min(height, edge) * bytesPerPixel;
@@ -99,7 +109,7 @@ export async function digestCreativePartnerNativeSourceV1(input: Readonly<{
   // Includes SHA state, schedule, tail and constants; reservations are not process RSS.
   const workingBytes = stripBytes + tileBytes + 1024;
   const stripLease = pool.reserve(stripBytes + 1024), tileLease = pool.reserve(tileBytes);
-  if (!stripLease || !tileLease) { if (stripLease) pool.release(stripLease); if (tileLease) pool.release(tileLease); return null; }
+  if (!stripLease || !tileLease) { if (stripLease) pool.release(stripLease); if (tileLease) pool.release(tileLease); { if (import.meta.env.DEV) diagnoseCreativePartnerProofV1('source:reservation', { width, height, storage }); return null; } }
   let channel: MessageChannel | null = null;
   const customYield = input.yieldTask;
   let cancelPending: () => void = () => undefined;
@@ -112,42 +122,51 @@ export async function digestCreativePartnerNativeSourceV1(input: Readonly<{
   }));
   const current = () => isCurrent() && !signal.aborted && pool.isCurrent(stripLease) && pool.isCurrent(tileLease);
   try {
-    if (!current()) return null;
+    if (!current()) { if (import.meta.env.DEV) diagnoseCreativePartnerProofV1('source:initial-currency', { width, height, storage }); return null; }
     channel = customYield || typeof MessageChannel === 'undefined' ? null : new MessageChannel();
     const strip = new Uint8Array(stripBytes), tileBuffer = new ArrayBuffer(tileBytes), sha = createCreativePartnerRawSha256V1();
     let examinedBytes = 0, examinedChannels = 0, tileCount = 0, readPixels = 0, deadline = performance.now() + 8;
     for (let tileRow = rows - 1; tileRow >= 0; tileRow -= 1) {
       const y = tileRow * edge, rowHeight = Math.min(edge, height - y), usedBytes = width * rowHeight * bytesPerPixel;
       for (let column = 0; column < columns; column += 1) {
-        if (!current()) return null;
+        if (!current()) { if (import.meta.env.DEV) diagnoseCreativePartnerProofV1('source:tile-currency', { width, height, storage }); return null; }
         const x = column * edge, tileWidth = Math.min(edge, width - x);
         const tile = Object.freeze({ index: tileRow * columns + column, x, y, width: tileWidth, height: rowHeight, glY: height - y - rowHeight });
         const target = storage === 'rgba8' ? new Uint8Array(tileBuffer, 0, tileWidth * rowHeight * 4) : new Float32Array(tileBuffer, 0, tileWidth * rowHeight * 4);
         const written = await Promise.race([readTileInto(tile, target, tileLease), cancelled]);
         if (written === false || written === null || !Number.isSafeInteger(written) || written < 0
-          || written > tile.width * tile.height || !current()) return null;
+          || written > tile.width * tile.height || !current()) { if (import.meta.env.DEV) diagnoseCreativePartnerProofV1('source:tile-read', { width, height, storage }); return null; }
         readPixels += written;
         const bytes = new Uint8Array(tileBuffer, 0, tileWidth * rowHeight * bytesPerPixel), rowBytes = tileWidth * bytesPerPixel;
         for (let row = 0; row < rowHeight; row += 1) strip.set(bytes.subarray(row * rowBytes, (row + 1) * rowBytes), (row * width + x) * bytesPerPixel);
         tileCount += 1;
-        if (performance.now() >= deadline) { await Promise.race([yieldTask(), cancelled]); if (!current()) return null; deadline = performance.now() + 8; }
+        if (performance.now() >= deadline) { await Promise.race([yieldTask(), cancelled]); if (!current()) { if (import.meta.env.DEV) diagnoseCreativePartnerProofV1('source:tile-yield-currency', { width, height, storage }); return null; } deadline = performance.now() + 8; }
       }
       for (let offset = 0; offset < usedBytes; offset += 128 * 1024) {
         const count = Math.min(128 * 1024, usedBytes - offset);
-        if (storage === 'rgba8') { for (let i = offset + 3; i < offset + count; i += 4) if (strip[i] !== 255) return null; }
+        if (storage === 'rgba8') { for (let i = offset + 3; i < offset + count; i += 4) if (strip[i] !== 255) { if (import.meta.env.DEV) diagnoseCreativePartnerProofV1('source:rgba8-alpha', { width, height, storage }); return null; } }
         else {
           const values = new Float32Array(strip.buffer, offset, count / 4);
-          for (let i = 0; i < values.length; i += 1) if (!Number.isFinite(values[i]) || i % 4 === 3 && values[i] !== 1) return null;
+          const describeSample = (i: number) => {
+            const channelIndex = offset / 4 + i, pixelIndex = Math.floor(channelIndex / 4);
+            const x = pixelIndex % width, row = Math.floor(pixelIndex / width), column = Math.floor(x / edge);
+            return { width, height, storage, value: values[i], index: i, channelIndex, channel: i % 4,
+              tile: { index: tileRow * columns + column, x: column * edge, y, width: Math.min(edge, width - column * edge), height: rowHeight, glY: height - y - rowHeight },
+              pixel: { x, glY: height - y - rowHeight + row }, current: current() };
+          };
+          if (import.meta.env.DEV && offset === 0) diagnoseCreativePartnerProofV1('source:alpha-sample', describeSample(3));
+          for (let i = 0; i < values.length; i += 1) if (!Number.isFinite(values[i]) || i % 4 === 3 && values[i] !== 1)
+            { if (import.meta.env.DEV) diagnoseCreativePartnerProofV1(i % 4 === 3 ? 'source:exact-alpha' : 'source:nonfinite', describeSample(i)); return null; }
         }
-        if (!current() || !sha.update(strip.subarray(offset, offset + count))) return null;
+        if (!current() || !sha.update(strip.subarray(offset, offset + count))) { if (import.meta.env.DEV) diagnoseCreativePartnerProofV1('source:hash-update', { width, height, storage }); return null; }
         examinedBytes += count; examinedChannels += count / (storage === 'rgba8' ? 1 : 4);
-        if (performance.now() >= deadline) { await Promise.race([yieldTask(), cancelled]); if (!current()) return null; deadline = performance.now() + 8; }
+        if (performance.now() >= deadline) { await Promise.race([yieldTask(), cancelled]); if (!current()) { if (import.meta.env.DEV) diagnoseCreativePartnerProofV1('source:hash-yield-currency', { width, height, storage }); return null; } deadline = performance.now() + 8; }
       }
     }
     if (!current() || readPixels !== width * height
-      || examinedBytes !== width * height * bytesPerPixel || tileCount !== rows * columns) return null;
+      || examinedBytes !== width * height * bytesPerPixel || tileCount !== rows * columns) { if (import.meta.env.DEV) diagnoseCreativePartnerProofV1('source:completeness', { width, height, storage, readPixels, examinedBytes, tileCount, expectedTiles: rows * columns }); return null; }
     const sourceDigest = sha.finish();
     return sourceDigest && current() ? Object.freeze({ sourceDigestAlgorithm: 'sha256-native-source-v1', sourceDigest, examinedBytes, examinedChannels, tileCount, reservedWorkingBytes: workingBytes }) : null;
-  } catch { return null; }
+  } catch (error) { if (import.meta.env.DEV) diagnoseCreativePartnerProofV1('source:exception', { error: String(error) }); { if (import.meta.env.DEV) diagnoseCreativePartnerProofV1('source:catch', { width, height, storage }); return null; } }
   finally { signal.removeEventListener('abort', cancelPending); channel?.port1.close(); channel?.port2.close(); pool.release(tileLease); pool.release(stripLease); }
 }

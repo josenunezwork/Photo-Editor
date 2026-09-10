@@ -831,6 +831,14 @@ export class OpExecutor {
       program.setUniform('uPremultiplyInput', { kind: 'int', value: premultiplyInput ? 1 : 0 });
       program.setUniform('uUnpremultiplyOutput', { kind: 'int', value: unpremultiplyOutput ? 1 : 0 });
       this.quad.drawFullscreen(program);
+      if (import.meta.env.DEV && import.meta.env.VITE_CP_METAL_DIAGNOSTIC === '1') {
+        const debug = this.gl.getExtension('WEBGL_debug_renderer_info');
+        const sample = target.texture.internalFormat === this.gl.RGBA8 ? new Uint8Array(4) : new Float32Array(4);
+        this.gl.readPixels(0, 0, 1, 1, this.gl.RGBA, sample instanceof Uint8Array ? this.gl.UNSIGNED_BYTE : this.gl.FLOAT, sample);
+        console.debug('CP-METAL', JSON.stringify({ guard: 'gaussian:pass', sigma, dir, width, height,
+          storage: target.texture.internalFormat, sample: [...sample], glError: this.gl.getError(),
+          renderer: debug ? this.gl.getParameter(debug.UNMASKED_RENDERER_WEBGL) : this.gl.getParameter(this.gl.RENDERER) }));
+      }
       return target;
     } catch (error) {
       this.pool.release(target);

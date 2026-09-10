@@ -6,8 +6,18 @@ import type { CreativeAssignmentDraftV1, CreativeAssignmentGraphV1 } from '@/lib
 import type { CreativePartnerAcceptedMaskV1 } from '@/lib/automation/agent/creative/creativePartnerNativePorts';
 import { creativePreservationAllocationBudgetV1, CREATIVE_MAX_PROOF_BYTES_V1 } from '@/lib/automation/agent/creative/regions/regionalPreservationBudget';
 import { createCreativePartnerProofBufferPoolV1 } from '@/lib/automation/agent/creativePartner/resources/proofBufferPool';
-import { digestCreativePartnerNativeSourceV1 } from '@/lib/automation/agent/creativePartner/resources/nativeSourceDigest';
+import { diagnoseCreativePartnerProofV1, digestCreativePartnerNativeSourceV1 } from '@/lib/automation/agent/creativePartner/resources/nativeSourceDigest';
 import { sha256Bytes, sha256Text } from '@/lib/automation/core';
+
+/** Temporary CP-METAL observation only; private engine state is read exclusively under the test hook. */
+function diagnoseFrame(guard: string, renderer: Compositor, values: Readonly<Record<string, unknown>> = {}): null {
+  if (import.meta.env.DEV && (import.meta.env.VITE_CP_METAL_DIAGNOSTIC === '1' || Reflect.get(globalThis, '__CP_METAL_DIAGNOSTIC__'))) {
+    const gl = Reflect.get(renderer, 'gl') as WebGL2RenderingContext;
+    diagnoseCreativePartnerProofV1(guard, { ...values, generation: Reflect.get(renderer, 'contentGeneration'),
+      glError: gl.getError(), contextLost: gl.isContextLost() });
+  }
+  return null;
+}
 
 export interface CreativePartnerStreamedNativeFrameV1 {
   readonly nativeDigest: string;
@@ -34,27 +44,41 @@ export async function digestCreativePartnerNativeFrameV1(input: Readonly<{
 }>): Promise<CreativePartnerStreamedNativeFrameV1 | null> {
   const { renderer, document, width, height, storage, isCurrent } = input;
   const pool = createCreativePartnerProofBufferPoolV1();
-  if (!pool || !isCurrent()) return null;
+  if (!pool || !isCurrent()) { if (import.meta.env.DEV) diagnoseFrame('proof:pool-or-currency', renderer, { width, height, storage }); return null; }
   const controller = new AbortController();
   let capture: Awaited<ReturnType<Compositor['openCreativeNativeCapture']>> = null;
   try {
+    if (import.meta.env.DEV) diagnoseFrame('proof:before-open', renderer, { width, height, storage });
     renderer.invalidate();
     capture = await renderer.openCreativeNativeCapture(document, { signal: controller.signal, isCurrent, maxRetainedBytes: CREATIVE_MAX_PROOF_BYTES_V1 });
-    if (!capture || capture.width !== width || capture.height !== height || capture.storage !== storage || !isCurrent()) return null;
+    if (!capture || capture.width !== width || capture.height !== height || capture.storage !== storage || !isCurrent()) { if (import.meta.env.DEV) diagnoseFrame('proof:capture-admission', renderer, { capture, width, height, storage, current: isCurrent() }); return null; }
+    if (import.meta.env.DEV) diagnoseFrame('proof:capture-open', renderer, { capture, width, height, storage, current: isCurrent() });
     const ticket = capture;
-    const current = () => isCurrent() && renderer.creativeNativeCaptureIsCurrent(ticket);
+    const current = () => {
+      const value = isCurrent() && renderer.creativeNativeCaptureIsCurrent(ticket);
+      if (import.meta.env.DEV && !value) diagnoseFrame('proof:currency', renderer, { capture: ticket });
+      return value;
+    };
     const result = await digestCreativePartnerNativeSourceV1({ capture: ticket, pool, signal: controller.signal, isCurrent: current,
       // R88/R106. The digest tallies the pixels each read reports, and the report is the Compositor's
       // own: its readback validates the tile it is handed against the capture texture's own grid,
       // refuses one that does not belong to it, and returns the extent of the rectangle it issued.
       // This wiring adds no arithmetic of its own, so a read that covers fewer pixels than the tile it
       // accepted arrives short here and the digest's completeness tally refuses the frame.
-      readTileInto: (tile, target, lease) =>
-        renderer.readCreativeNativeCaptureTileInto(ticket, { tile, target, lease, pool, signal: controller.signal, isCurrent: current }) });
-    if (!result || !current()) return null;
+      readTileInto: (tile, target, lease) => {
+        const read = renderer.readCreativeNativeCaptureTileInto(ticket, { tile, target, lease, pool, signal: controller.signal, isCurrent: current });
+        if (import.meta.env.DEV && (import.meta.env.VITE_CP_METAL_DIAGNOSTIC === '1' || Reflect.get(globalThis, '__CP_METAL_DIAGNOSTIC__'))) {
+          return read.then(written => {
+            diagnoseFrame('proof:tile-read', renderer, { tile, written, current: current() });
+            return written;
+          });
+        }
+        return read;
+      } });
+    if (!result || !current()) { if (import.meta.env.DEV) diagnoseFrame('proof:stream-result', renderer, { width, height, storage }); return null; }
     return Object.freeze({ nativeDigest: result.sourceDigest, examinedBytes: result.examinedBytes,
       examinedChannels: result.examinedChannels, tileCount: result.tileCount, reservedWorkingBytes: result.reservedWorkingBytes });
-  } catch { return null; }
+  } catch (error) { if (import.meta.env.DEV) diagnoseFrame('proof:exception', renderer, { error: String(error) }); { if (import.meta.env.DEV) diagnoseFrame('proof:stream-catch', renderer, { width, height, storage }); return null; } }
   finally {
     controller.abort();
     if (capture) renderer.releaseCreativeNativeCapture(capture);
@@ -89,7 +113,9 @@ function maskedFrameValid(frame: RawTextureSnapshot | null, width: number, heigh
   const maximum = storage === 'rgba8' ? 255 : 65504;
   for (let i = 0; i < frame.data.length; i++) {
     const value = frame.data[i]!;
-    if (!Number.isFinite(value) || Math.abs(value) > maximum || i % 4 === 3 && value !== (storage === 'rgba8' ? 255 : 1)) return false;
+    if (!Number.isFinite(value) || Math.abs(value) > maximum || i % 4 === 3 && value !== (storage === 'rgba8' ? 255 : 1)) {
+      if (import.meta.env.DEV) diagnoseCreativePartnerProofV1('masked-frame:channel', { value, index: i, width, height, storage }); return false;
+    }
   }
   return true;
 }
@@ -169,7 +195,7 @@ export async function proveCreativePartnerMaskedGraphV1(input: Readonly<{
   if (compiled.strategy !== 'masked-adjustment-v1' || !creativePartnerProtectionBindingsMatchV1(protection?.binding ?? null, draft.graph.protection) || masks.length > 3
     || compiled.resourcePlan.length !== compiled.proofStages.length + (protection ? 1 : 0) || compiled.proofStages.length > 3
     || !input.isCurrent() || !creativePreservationAllocationBudgetV1(width, height, storage, 32 * 1024 * 1024,
-      protection ? 'frozen-protection' : compiled.proofStages.length ? 'masked-stage-proof' : 'whole-photo-stream').allowed) return null;
+      protection ? 'frozen-protection' : compiled.proofStages.length ? 'masked-stage-proof' : 'whole-photo-stream').allowed) { if (import.meta.env.DEV) diagnoseFrame('proof:compiled-admission', renderer, { width, height, storage }); return null; }
   const capture = (document: Document) => { renderer.invalidate(); return renderer.captureCreativeNativeSnapshot(document); };
   try {
     // A whole-photo masked graph has nothing to compare stage by stage, so its evidence streams
@@ -179,11 +205,11 @@ export async function proveCreativePartnerMaskedGraphV1(input: Readonly<{
     let nativeDigest: string | null = null;
     if (compiled.proofStages.length === 0 && !protection) {
       const streamed = await digestCreativePartnerNativeFrameV1({ renderer, document: compiled.document, width, height, storage, isCurrent: input.isCurrent });
-      if (!streamed || !input.isCurrent()) return null;
+      if (!streamed || !input.isCurrent()) { if (import.meta.env.DEV) diagnoseFrame('proof:whole-photo-stream', renderer, { width, height, storage }); return null; }
       nativeDigest = streamed.nativeDigest;
     } else {
       final = capture(compiled.document);
-      if (!maskedFrameValid(final, width, height, storage) || !input.isCurrent()) return null;
+      if (!maskedFrameValid(final, width, height, storage) || !input.isCurrent()) { if (import.meta.env.DEV) diagnoseFrame('proof:final-frame', renderer, { width, height, storage }); return null; }
     }
     let previousIndex = -1;
     for (let stageIndex = 0; stageIndex < compiled.proofStages.length; stageIndex++) {
@@ -196,14 +222,14 @@ export async function proveCreativePartnerMaskedGraphV1(input: Readonly<{
       if (!mask || mask.region.polarity !== 'edit-inside' || resource.kind !== 'mask-only' || resource.targetLayerId !== stage.adjustmentLayerId
         || resource.regionId !== stage.regionId || index <= previousIndex || index < 1 || !layer || layer.type !== 'adjustment'
         || !layer.hasMask || !layer.maskEnabled || layer.opacity !== 1 || layer.adjustmentScope !== 'backdrop'
-        || !nativeMask || nativeMask.width !== width || nativeMask.height !== height || !input.isCurrent()) return null;
+        || !nativeMask || nativeMask.width !== width || nativeMask.height !== height || !input.isCurrent()) { if (import.meta.env.DEV) diagnoseFrame('proof:stage-resource', renderer, { width, height, storage }); return null; }
       previousIndex = index;
       const outsideDocument = { ...compiled.document, layers: compiled.document.layers.slice(0, index) };
       const insideDocument = { ...compiled.document, layers: [...outsideDocument.layers, { ...layer, hasMask: false }] };
       const stageDocument = { ...compiled.document, layers: compiled.document.layers.slice(0, index + 1) };
       const outside = capture(outsideDocument); const inside = capture(insideDocument);
       const candidate = index === compiled.document.layers.length - 1 ? final : capture(stageDocument);
-      if (!outside || !inside || !candidate || !input.isCurrent() || !creativePartnerMaskedFramesMatchV1(outside, inside, candidate, mask.alpha8)) return null;
+      if (!outside || !inside || !candidate || !input.isCurrent() || !creativePartnerMaskedFramesMatchV1(outside, inside, candidate, mask.alpha8)) { if (import.meta.env.DEV) diagnoseFrame('proof:stage-equation', renderer, { width, height, storage }); return null; }
     }
     if (protection) {
       const resource = compiled.resourcePlan[compiled.resourcePlan.length - 1]!;
@@ -214,26 +240,26 @@ export async function proveCreativePartnerMaskedGraphV1(input: Readonly<{
         || resource.regionId !== protection.binding.regionId || resource.referenceBranchId !== protection.binding.referenceBranchId
         || resource.referenceFrameId !== protection.binding.referenceFrameId || resource.referenceGraphDigest !== protection.binding.referenceGraphDigest
         || layer.type !== 'raster' || layer.effects.length !== 0 || !layer.hasMask || !layer.maskEnabled || layer.opacity !== 1
-        || !nativeMask || nativeMask.width !== width || nativeMask.height !== height || !maskedFrameValid(protection.pixels, width, height, storage)) return null;
+        || !nativeMask || nativeMask.width !== width || nativeMask.height !== height || !maskedFrameValid(protection.pixels, width, height, storage)) { if (import.meta.env.DEV) diagnoseFrame('proof:protection-resource', renderer, { width, height, storage }); return null; }
       // Independence, not self-consistency: the installed carrier is built from these very bytes, so
       // comparing the two only proves they agree. Re-deriving the digest from the retained snapshot and
       // requiring the freeze-time value binds this proof to the appearance the freeze actually inspected,
       // and refuses a reference whose bytes were altered after that check. The hash reads the retained
       // array in place — a detached copy here would add a full-resolution carrier to the accounted path.
       const frozenDigest = await sha256Bytes(new Uint8Array(protection.pixels.data.buffer, protection.pixels.data.byteOffset, protection.pixels.data.byteLength));
-      if (frozenDigest !== protection.referenceDigest || !input.isCurrent()) return null;
+      if (frozenDigest !== protection.referenceDigest || !input.isCurrent()) { if (import.meta.env.DEV) diagnoseFrame('proof:frozen-digest', renderer, { width, height, storage }); return null; }
       renderer.invalidate(); const installed = renderer.captureCreativeNativeSnapshot(compiled.document, layer.id);
-      if (!maskedFrameValid(installed, width, height, storage) || installed.data.some((value, index) => value !== protection.pixels.data[index])) return null;
+      if (!maskedFrameValid(installed, width, height, storage) || installed.data.some((value, index) => value !== protection.pixels.data[index])) { if (import.meta.env.DEV) diagnoseFrame('proof:installed-reference', renderer, { width, height, storage }); return null; }
       const outside = capture({ ...compiled.document, layers: compiled.document.layers.slice(0, -1) });
-      if (!outside || !final || !input.isCurrent() || !creativePartnerProtectedFramesMatchV1(outside, protection.pixels, final, mask.alpha8)) return null;
+      if (!outside || !final || !input.isCurrent() || !creativePartnerProtectedFramesMatchV1(outside, protection.pixels, final, mask.alpha8)) { if (import.meta.env.DEV) diagnoseFrame('proof:protected-equation', renderer, { width, height, storage }); return null; }
     }
     if (final) nativeDigest = await sha256Bytes(new Uint8Array(final.data.buffer, final.data.byteOffset, final.data.byteLength).slice());
-    if (!nativeDigest || !input.isCurrent()) return null;
+    if (!nativeDigest || !input.isCurrent()) { if (import.meta.env.DEV) diagnoseFrame('proof:final-digest', renderer, { width, height, storage }); return null; }
     const proofDigest = await sha256Text(JSON.stringify({ domain: 'creative-partner-masked-native-proof-v1', nativeDigest,
       graphDigest: draft.graphDigest, masks: masks.map(mask => mask.region.maskDigest), protection: protection?.binding ?? null, stages: compiled.proofStages, width, height, storage }));
     return input.isCurrent() ? Object.freeze({ nativeDigest, proofDigest,
       kinds: Object.freeze(protection ? ['whole-photo-exact', 'preserve-complement', 'protected-reference'] as const
         : compiled.proofStages.length ? ['whole-photo-exact', 'preserve-complement'] as const : ['whole-photo-exact'] as const) }) : null;
-  } catch { return null; }
+  } catch (error) { if (import.meta.env.DEV) diagnoseFrame('proof:exception', renderer, { error: String(error) }); { if (import.meta.env.DEV) diagnoseFrame('proof:graph-catch', renderer, { width, height, storage }); return null; } }
   finally { renderer.invalidate(); }
 }

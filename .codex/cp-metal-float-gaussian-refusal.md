@@ -1,6 +1,6 @@
 # CP-METAL — Creative Partner refuses gaussian-blur proofs on RGBA16F under ANGLE Metal
 
-Status: ⬜ planned 2026-09-09 (orchestrator), to hand to Codex after TSP5 lands. Product triage,
+Status: 🔵 instrumentation prepared 2026-09-09; backend reproduction pending the shared benchmark slot. Product triage,
 not a test-performance lane. Baseline: `main` after the TSP5 fast-forward.
 
 ## Read first
@@ -124,3 +124,42 @@ The branch that fired, with the captured values on both backends; the hypothesis
 the fix and its numerical argument; before/after case tables for both files on both backends;
 whether a real-user reproduction exists (a Mac Chrome session on `main` before the fix, gaussian on
 a float document, Keep refused) and, if so, the CHANGELOG entry; files changed; commit SHAs.
+
+## Implementation record — 2026-09-09
+
+Baseline: clean `codex/cpmetal` at `ff15e7f8495b51830dce60f4eca5f9363a45720a`.
+PAR1's current fixture and case matrix are present. `node_modules` is a local directory,
+not a shared symlink. The lock SHA-256 is
+`930e7af12c7a21a50690a9559da9ee6574ef44b9640e546c99c37f101d5f6404`.
+
+> **DEVIATION (acceptance scheduling, 2026-09-09):** The owner's lane-start instruction
+> reserves the benchmark slot for BR1 and requires short, single-file checks. That supersedes
+> the aggregate engine/agent run and full serial corpus above while the timing lanes are live.
+> No Playwright e2e suite may run here. Poll `ps aux | grep -E 'vitest|playwright|chrom|vite'`
+> before every browser, build or test command, wait 60 seconds and re-check while occupied.
+> Report broad gates as deferred rather than treating focused correctness results as a full gate.
+
+### Instrumentation first
+
+The temporary diagnostic is gated by `import.meta.env.DEV` and
+`VITE_CP_METAL_DIAGNOSTIC=1` (or the explicit `globalThis.__CP_METAL_DIAGNOSTIC__`
+observer for proof events). It names null exits in the streamed proof and digest, reports
+the offending float alpha, chunk/strip index, pixel and originating tile rectangle, and
+samples alpha on successful streams for the shell comparison. Capture events report the
+requested/actual storage and dimensions, content generation, currency and WebGL error.
+Each Gaussian pass reports its sigma, direction, destination format, first native pixel,
+actual renderer and `gl.getError()`. No shader math or proof predicate changes in this slice.
+The diagnostic is temporary and will be removed after preserving the evidence in history.
+
+Capture commands use `VITE_CP_METAL_DIAGNOSTIC=1 DEBUG=pw:protocol` with the ordinary
+single-file Vitest command and verbose plus JSON reporters; the protocol log retains
+browser `Runtime.consoleAPICalled` events without adding a test-harness exception.
+Logs and JSON receipts are retained in `node_modules/.cache/cpmetal/`.
+
+Read-only math review recommends an exact constant-neighborhood alpha identity if H1
+survives: for all sampled alpha values equal to `c`, `sum(w*c)/sum(w) = c`. Returning
+that exact value before unpremultiplication would preserve normalized DC gain without
+changing the varying-alpha convolution. This is a conditional design, not a diagnosis.
+The new `gaussianAlpha.parity.browser.test.ts` exercises the actual `OpExecutor` with
+constant 1, fractional and zero alpha, both axes, the direct cap and a small pyramid case,
+plus an independent normalized FIR oracle and hidden-color check at transparent edges.
