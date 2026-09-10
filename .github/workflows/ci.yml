@@ -139,9 +139,11 @@ jobs:
         with:
           if-no-files-found: ignore
           name: browser-canary-diagnostics
+          # The two owned diagnostic roots now live beneath a hidden directory.
+          include-hidden-files: true
           path: |
-            playwright-report
-            test-results
+            .artifacts/playwright-report
+            .artifacts/test-results
 
   hosted-database:
     runs-on: ubuntu-latest

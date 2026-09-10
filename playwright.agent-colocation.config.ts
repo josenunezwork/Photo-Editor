@@ -7,7 +7,7 @@ const port = 4296;
 export default defineConfig({
   expect: { timeout: 15_000 },
   fullyParallel: false,
-  outputDir: 'test-results/agent-colocation',
+  outputDir: '.artifacts/test-results/agent-colocation',
   projects: [
     {
       name: 'chromium-agent-colocation',

@@ -7,6 +7,9 @@
     "coverage/**": true,
     "test-results/**": true,
     "playwright-report/**": true,
+    ".artifacts/coverage/**": true,
+    ".artifacts/test-results/**": true,
+    ".artifacts/playwright-report/**": true,
     ".tmp/**": true,
     // Historical plans, evidence, and lane specs remain visible but leave default search results.
     "docs/plan/**": true,

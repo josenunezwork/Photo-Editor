@@ -109,7 +109,7 @@ function next(argv: string[], index: number, flag: string): string { const value
 export function parseAiTreatmentRunnerArgs(argv: string[]): Args {
   const explicitFlags = new Set<string>();
   const repeatableFlags = new Set(['--before', '--desired-after', '--reference', '--target']);
-  const args: Args = { allowRemoteContent: false, approveAll: false, examples: [], explicitFlags, headless: false, help: false, keepOpen: false, live: false, mock: true, outDir: './ai-treatment-runs', references: [], targets: [] };
+  const args: Args = { allowRemoteContent: false, approveAll: false, examples: [], explicitFlags, headless: false, help: false, keepOpen: false, live: false, mock: true, outDir: './.artifacts/ai-treatment-runs', references: [], targets: [] };
   const befores: string[] = []; const afters: string[] = [];
   for (let i = 0; i < argv.length; i += 1) { const value = argv[i];
     if (explicitFlags.has(value) && !repeatableFlags.has(value)) throw new Error('Duplicate argument: ' + value);
@@ -142,7 +142,7 @@ export function parseAiTreatmentRunnerArgs(argv: string[]): Args {
 function usage(): string {
   return [
     'Canary: npm run automation:ai-treatment-run -- --mock --instruction "Transfer treatment" --before before.jpg --desired-after after.jpg --target target-1.jpg --target target-2.jpg [--headless]',
-    'Rollout: npm run automation:ai-treatment-run -- --approved-artifact ./ai-treatment-runs/<run>/approval.json --target target-1.jpg --target target-2.jpg [--headless]',
+    'Rollout: npm run automation:ai-treatment-run -- --approved-artifact ./.artifacts/ai-treatment-runs/<run>/approval.json --target target-1.jpg --target target-2.jpg [--headless]',
     'The canary plans once, replays target 1 locally, and writes approval.json only after verified export and screenshot evidence. Rollout revalidates that reviewed artifact and exact ordered target bytes, skips target 1, and makes zero provider requests. --live requires --allow-remote-content.',
   ].join('\n');
 }

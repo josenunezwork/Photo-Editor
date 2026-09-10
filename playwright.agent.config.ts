@@ -17,7 +17,7 @@ export default defineConfig({
   expect: { timeout: 15_000 },
   fullyParallel: false,
   globalSetup: './playwright.agent.servers.mjs',
-  outputDir: slot === undefined ? 'test-results/agent-run' : `test-results/agent-run/worker-${slot}`,
+  outputDir: slot === undefined ? '.artifacts/test-results/agent-run' : `.artifacts/test-results/agent-run/worker-${slot}`,
   projects: [
     {
       name: 'chromium-agent-run',

@@ -77,7 +77,7 @@ import {
  * Three fixture families, each driven in its own browser page — § 3.11's "at
  * least three fixture families and two recorded browser sessions" — and every
  * trial is appended to one corpus that the last test scores, writes to
- * `test-results/` as JSON, and asserts against the approved targets.
+ * `.artifacts/test-results/` as JSON, and asserts against the approved targets.
  */
 
 /** The corpus version this run records; bump it when a fixture changes. */

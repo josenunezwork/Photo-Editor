@@ -52,7 +52,7 @@ export default defineConfig(withIsolatedSerialProjects({
     testTimeout: 30_000,
     coverage: {
       provider: 'v8',
-      reportsDirectory: './coverage',
+      reportsDirectory: './.artifacts/coverage',
       include: [
         'src/lib/**',
         'src/lib/hosted/**',

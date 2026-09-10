@@ -67,7 +67,7 @@ before choosing.
   `command = "npm run build"` and `publish = "dist"`, and Netlify serves
   `public/_headers` automatically. No `[[headers]]` blocks are needed.
 
-Both platforms read `dist/public/_headers` (Cloudflare Pages and Netlify both
+Both platforms read `dist/_headers` (Cloudflare Pages and Netlify both
 support the `_headers` file format), so the full HTTP security header set below
 is applied.
 

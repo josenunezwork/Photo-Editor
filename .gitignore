@@ -4,6 +4,12 @@ coverage
 playwright-report
 test-results
 ai-treatment-runs/
+# RH1: explicit relocated outputs; retain the legacy, any-depth rules above.
+# Only these children are generated. Do not ignore .artifacts/ wholesale.
+/.artifacts/coverage/
+/.artifacts/test-results/
+/.artifacts/playwright-report/
+/.artifacts/ai-treatment-runs/
 .tmp/
 # Scratch artifacts a handoff run drops beside its spec (logs, vitest JSON).
 # Only the .md specs themselves are ever committed under .codex/.

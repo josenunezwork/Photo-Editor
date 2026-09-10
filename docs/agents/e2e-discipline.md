@@ -257,7 +257,7 @@ failure notes as potential product bugs, not spec debt.
 3. **A transient sentence cannot be sampled by a retrying matcher.** Install a `MutationObserver` on
    the live region on quiet ground before the press and assert with `expect.poll`; if the product
    should keep the sentence, assert persistence as well.
-4. **A `chromium-desktop` run wipes `test-results/agent-run/`.** Read the agent config's
+4. **A `chromium-desktop` run wipes `.artifacts/test-results/agent-run/`.** Read the agent config's
    `error-context.md` files before starting the desktop project, or regenerate them with `-g`.
 5. **Blind scenarios fail about half the time on first run.** A lane that may not run Playwright
    hands its scenarios up; the orchestrator budgets a fixer per lane and reads the error context

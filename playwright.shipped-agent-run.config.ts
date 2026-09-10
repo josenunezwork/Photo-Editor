@@ -7,7 +7,7 @@ const port = 4294;
 export default defineConfig({
   expect: { timeout: 15_000 },
   fullyParallel: false,
-  outputDir: 'test-results/shipped-agent-run',
+  outputDir: '.artifacts/test-results/shipped-agent-run',
   projects: [
     {
       name: 'chromium-shipped-agent-run',

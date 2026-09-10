@@ -41,7 +41,7 @@ export default defineConfig({
             version: LIVE_BROWSER_EVALUATION_ADMISSION_VERSION,
           },
         },
-  outputDir: 'test-results/agent-run-live',
+  outputDir: '.artifacts/test-results/agent-run-live',
   preserveOutput: 'never',
   reporter: 'list',
   retries: 0,

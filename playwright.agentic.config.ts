@@ -15,7 +15,7 @@ const outDir = 'dist-agentic';
 export default defineConfig({
   expect: { timeout: 15_000 },
   fullyParallel: false,
-  outputDir: 'test-results/agentic',
+  outputDir: '.artifacts/test-results/agentic',
   projects: [
     {
       name: 'chromium-agentic',

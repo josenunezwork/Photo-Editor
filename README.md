@@ -557,6 +557,12 @@ uses this checkout's script location regardless of the calling directory, and pr
 `node_modules/`, source files, custom output destinations, and unrelated `.artifacts/` children.
 A symlink at an owned leaf is unlinked; a symlinked `.artifacts/` parent is refused.
 
+Coverage now writes to `.artifacts/coverage/`; Playwright diagnostics to `.artifacts/test-results/`
+(with each suite's existing subdirectory), and its CI HTML report to `.artifacts/playwright-report/`.
+The AI Treatment CLI defaults to `.artifacts/ai-treatment-runs/`; an explicit `--out-dir` still
+selects a custom destination. Existing output and historical evidence are not migrated.
+Builds continue to use `dist/`, with the agentic browser suite's isolated build in `dist-agentic/`.
+
 A few scripts set environment variables with POSIX `VAR=1 cmd` syntax, which `cmd.exe` does not
 understand. Each has an additive `:win` sibling using the Windows `set VAR=1&&` form —
 `automation:planning-contracts:win`, `automation:ai-companion:win`, and

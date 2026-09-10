@@ -1228,7 +1228,7 @@ Consent applies only to the low-resolution gridded derivatives and the stated go
 
     # Local-only replay of the reviewed artifact; pass the original target order.
     npm run automation:ai-treatment-run -- \
-      --approved-artifact ./ai-treatment-runs/<run>/approval.json \
+      --approved-artifact ./.artifacts/ai-treatment-runs/<run>/approval.json \
       --target ./launch-card-a.png --target ./launch-card-b.png
 
 `--approve-all` has been retired and fails before the runner reads a task, image, starts a browser, or resolves credentials. `--approved-artifact` cannot be combined with planning, provider, or remote-content flags and requires the original ordered `--target` list. It is an approval-artifact replay command, not a bypass for canary evidence or source-byte matching.

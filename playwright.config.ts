@@ -9,7 +9,7 @@ export default defineConfig({
   },
   forbidOnly: Boolean(process.env.CI),
   fullyParallel: false,
-  outputDir: 'test-results',
+  outputDir: '.artifacts/test-results',
   projects: [
     {
       name: 'chromium-desktop',
@@ -35,7 +35,7 @@ export default defineConfig({
     // port-4193 server the ordinary projects must never gain.
   ],
   reporter: process.env.CI
-    ? [['line'], ['html', { open: 'never', outputFolder: 'playwright-report' }]]
+    ? [['line'], ['html', { open: 'never', outputFolder: '.artifacts/playwright-report' }]]
     : 'list',
   retries: process.env.CI ? 1 : 0,
   testDir: './tests/e2e',
