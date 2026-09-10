@@ -86,9 +86,25 @@ function twoLayerSnapshot(): LoadedProjectDocumentSnapshot {
 }
 
 describe('snapshot ⇄ sync archive round-trip', () => {
+  it('restores the alpha sweep through the production writer and decoder without codec seams', async () => {
+    const alphas = [0, 1, 2, 3, 5, 8, 13, 16, 32, 64, 100, 128, 200, 254, 255];
+    const colors = [[200, 100, 37], [255, 128, 1], [17, 233, 91]];
+    const data = Uint8Array.from(colors.flatMap((color) => alphas.flatMap((alpha) => [...color, alpha])));
+    const pixels = { width: alphas.length, height: colors.length, data };
+    const layer = createRasterLayer({ id: 'alpha-sweep', name: 'Soft', width: pixels.width, height: pixels.height, hasMask: true });
+    const document = createDocument({ name: 'Fidelity', width: pixels.width, height: pixels.height, layers: [layer], activeLayerId: layer.id });
+    const snapshot = { document, composite: pixels, layerPixels: new Map([[layer.id, pixels]]), maskPixels: new Map([[layer.id, pixels]]) };
+
+    const restored = await syncArchiveToSnapshot(await snapshotToSyncArchive(snapshot));
+
+    expect(restored.layerPixels.get(layer.id)).toEqual(pixels);
+    expect(restored.maskPixels.get(layer.id)).toEqual(pixels);
+    expect(restored.composite).toEqual(pixels);
+  });
+
   it('preserves document geometry, layer ids, mask, composite, and manifest fields', async () => {
     const snapshot = twoLayerSnapshot();
-    const archive = await snapshotToSyncArchive(snapshot, { encodePixels: fakeEncode });
+    const archive = await snapshotToSyncArchive(snapshot);
 
     // The archive is a superset of a saved project: manifest fields survive.
     const parsed = await parseGimpshopProject(projectFile(archive));
@@ -97,7 +113,7 @@ describe('snapshot ⇄ sync archive round-trip', () => {
     expect(parsed.manifest.document.selection).toMatchObject({ asset: 'selection.png', feather: 1.5 });
     expect(parsed.files['composite.png']).toBeInstanceOf(Uint8Array);
 
-    const restored = await syncArchiveToSnapshot(archive, { decodePng: fakeDecode });
+    const restored = await syncArchiveToSnapshot(archive);
 
     expect(restored.document.width).toBe(4);
     expect(restored.document.height).toBe(2);

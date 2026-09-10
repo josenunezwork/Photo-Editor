@@ -9,6 +9,8 @@ import { createRasterSourceProvenance } from './sourceProvenance';
 
 export interface OpenedImage {
   bitmap: TexImageSource;
+  /** Exact straight RGBA when no browser normalization or resampling was needed. */
+  pixels?: { width: number; height: number; data: Uint8Array };
   width: number;
   height: number;
   originalWidth: number;
@@ -62,6 +64,25 @@ export async function openImageFile(
   const dpi = extractImageDensityFromBytes(sourceBytes);
   const sourceProvenancePromise = createRasterSourceProvenance(file, sourceImportMode, content);
   const target = fitWithinTextureLimit(dimensions.width, dimensions.height, options.maxTextureSize);
+
+  if (!target.resized) {
+    const { canDecodePngWithoutColorConversion, decodeRgba8Png } = await import('./pngDecoder');
+    if (canDecodePngWithoutColorConversion(sourceBytes)) {
+      const pixels = await decodeRgba8Png(sourceBytes);
+      // ImageData is a straight-alpha TexImageSource. Do not draw it into a
+      // canvas before either GPU upload or Library snapshot persistence.
+      const bitmap = new ImageData(new Uint8ClampedArray(pixels.data), pixels.width, pixels.height, { colorSpace: 'srgb' });
+      return {
+        bitmap, pixels,
+        width: pixels.width, height: pixels.height,
+        originalWidth: dimensions.width, originalHeight: dimensions.height,
+        name: file.name.replace(/\.[^.]+$/, '') || 'Imported image',
+        resized: false,
+        colorProfile: extractedProfile.summary, embeddedColorProfile: extractedProfile.data,
+        dpi, sourceProvenance: await sourceProvenancePromise,
+      };
+    }
+  }
 
   if (typeof createImageBitmap === 'function') {
     const [decodedBitmap, sourceProvenance] = await Promise.all([
@@ -120,6 +141,15 @@ export async function probePlacedImageSourceSize(
 export async function decodeBlobToSrgbBitmap(blob: Blob): Promise<ImageBitmap> {
   if (typeof createImageBitmap !== 'function') {
     throw new Error('This browser cannot decode archived image layers.');
+  }
+
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  const { canDecodePngWithoutColorConversion, decodeRgba8Png } = await import('./pngDecoder');
+  if (canDecodePngWithoutColorConversion(bytes)) {
+    const pixels = await decodeRgba8Png(bytes);
+    return createImageBitmap(new ImageData(new Uint8ClampedArray(pixels.data), pixels.width, pixels.height, { colorSpace: 'srgb' }), {
+      colorSpaceConversion: 'none', imageOrientation: 'from-image', premultiplyAlpha: 'none',
+    });
   }
 
   const decoded = await createImageBitmap(blob, {

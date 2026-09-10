@@ -9,9 +9,9 @@
  * Everything here is CPU-only: no WebGL, no compositor. Writing packs the
  * snapshot's already-rehydrated layer/mask/composite pixel buffers straight into
  * the archive; reading decodes each referenced PNG asset back to raw RGBA via an
- * incidental image-decode path (see {@link decodePngToPixels}). Both directions
- * accept injectable encode/decode seams so the round-trip is unit-testable in
- * node without any canvas.
+ * exact PNG path (see {@link decodePngToPixels}) for the writer's RGBA8 format.
+ * Both directions retain injectable seams for corruption and admission tests;
+ * the production round-trip also runs in node without any canvas.
  */
 
 import type { ReadbackPixels } from '@/engine/Compositor';
@@ -266,15 +266,20 @@ function checkedSelectionWorkingSet(width: number, height: number): number {
 }
 
 /**
- * Decodes PNG bytes to a raw RGBA {@link PixelBuffer}. This is incidental image
- * *decode* IO, not canvas2d compositing — the AGENTS.md "no canvas2d
- * compositing" rule bans building composites on a 2D context; reading pixels off
- * a decoded bitmap is the sanctioned way to get raw bytes and mirrors
- * `src/lib/image/open.ts`. Feature-detects OffscreenCanvas, falling back to an
- * `HTMLCanvasElement`; throws when neither is available (node tests inject a
- * fake decoder instead).
+ * Decodes already-normalized native PNG samples exactly, with no bitmap or
+ * Canvas2D round trip. A native asset outside the writer's format is rejected,
+ * never silently retried through premultiplied browser storage.
  */
 export async function decodePngToPixels(bytes: Uint8Array): Promise<PixelBuffer> {
+  const { decodeRgba8Png } = await import('@/lib/image/pngDecoder');
+  return decodeRgba8Png(bytes);
+}
+
+/** Third-party OpenRaster PNGs may use palettes, grayscale, 16-bit, or interlace. */
+export async function decodeInterchangePngToPixels(bytes: Uint8Array): Promise<PixelBuffer> {
+  const { canDecodePngWithoutColorConversion, decodeRgba8Png } = await import('@/lib/image/pngDecoder');
+  if (canDecodePngWithoutColorConversion(bytes)) return decodeRgba8Png(bytes);
+
   if (typeof createImageBitmap !== 'function') {
     throw new Error('Image decoding is unavailable in this environment.');
   }

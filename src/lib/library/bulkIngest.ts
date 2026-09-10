@@ -5,7 +5,7 @@
  *
  * This module is the concrete reversal of IMP7's "bulk import is a decoder
  * coupled to the live GL compositor" rejection. Every decode path here is pure
- * CPU/IO: {@link openImageFile} draws into a throwaway `<canvas>`,
+ * CPU/IO: {@link openImageFile} retains exact native PNG bytes where possible,
  * {@link parsePhotoshopBuffer} returns already-`PixelBuffer`-shaped assets, and
  * `.gimpshop`/`.ora` layer/composite PNGs are decoded through the sanctioned
  * GL-free {@link decodePngToPixels} path. It MUST NOT import `ResourceManager`
@@ -40,7 +40,7 @@ import { parseOpenRasterArchive } from '@/lib/project/openRaster';
 
 import { readCaptureMetadata } from './captureMetadata';
 import { saveProjectDocumentSnapshotDetailed } from './projectDocuments';
-import { decodePngToPixels } from './syncArchive';
+import { decodeInterchangePngToPixels, decodePngToPixels } from './syncArchive';
 import { firstFittingLibraryThumbnail } from './thumbnailSizing';
 import type { LibraryCaptureMetadata, LibraryDocumentRef } from './types';
 
@@ -278,7 +278,7 @@ async function readHandleMeta(file: File, kind: IngestKind): Promise<HandleMeta>
         width: opened.originalWidth,
         height: opened.originalHeight,
         layerCount: 1,
-        thumbnailSource: canvasToPixelBuffer(opened.bitmap, opened.width, opened.height),
+        thumbnailSource: opened.pixels ?? canvasToPixelBuffer(opened.bitmap, opened.width, opened.height),
       };
     }
     case 'photoshop': {
@@ -311,7 +311,7 @@ async function readHandleMeta(file: File, kind: IngestKind): Promise<HandleMeta>
         width: parsed.document.width,
         height: parsed.document.height,
         layerCount: parsed.document.layers.length,
-        thumbnailSource: mergedBytes ? await decodePngToPixels(mergedBytes) : null,
+        thumbnailSource: mergedBytes ? await decodeInterchangePngToPixels(mergedBytes) : null,
       };
     }
   }
@@ -344,7 +344,7 @@ async function readSnapshot(file: File, kind: IngestKind): Promise<SnapshotDecod
 
 async function readRasterSnapshot(file: File, title: string): Promise<SnapshotDecode> {
   const opened = await openImageFile(file);
-  const composite = canvasToPixelBuffer(opened.bitmap, opened.width, opened.height);
+  const composite = opened.pixels ?? canvasToPixelBuffer(opened.bitmap, opened.width, opened.height);
   const layer = createRasterLayer({ name: title, width: opened.width, height: opened.height });
   const document = createDocument({ name: title, width: opened.width, height: opened.height, layers: [layer], activeLayerId: layer.id });
 
@@ -419,7 +419,7 @@ async function readOpenRasterSnapshot(file: File): Promise<SnapshotDecode> {
     const rasterBytes = parsed.files[assetPath];
 
     if (rasterBytes) {
-      layerPixels.set(layerId, await decodePngToPixels(rasterBytes));
+      layerPixels.set(layerId, await decodeInterchangePngToPixels(rasterBytes));
     }
   }
 
@@ -428,7 +428,7 @@ async function readOpenRasterSnapshot(file: File): Promise<SnapshotDecode> {
   return {
     title: parsed.document.name,
     document: parsed.document,
-    composite: mergedBytes ? await decodePngToPixels(mergedBytes) : null,
+    composite: mergedBytes ? await decodeInterchangePngToPixels(mergedBytes) : null,
     readLayerPixels: (layer) => layerPixels.get(layer.id) ?? null,
     // The openRaster parser exposes raster assets only; masks are folded into them.
     readMaskPixels: () => null,

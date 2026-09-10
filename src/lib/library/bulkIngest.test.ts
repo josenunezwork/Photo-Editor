@@ -12,7 +12,7 @@ vi.mock('@/lib/image/open', () => ({ openImageFile: vi.fn() }));
 vi.mock('@/lib/project/photoshop', () => ({ parsePhotoshopBuffer: vi.fn() }));
 vi.mock('@/lib/project/gimpshop', () => ({ parseGimpshopProject: vi.fn() }));
 vi.mock('@/lib/project/openRaster', () => ({ parseOpenRasterArchive: vi.fn() }));
-vi.mock('./syncArchive', () => ({ decodePngToPixels: vi.fn() }));
+vi.mock('./syncArchive', () => ({ decodePngToPixels: vi.fn(), decodeInterchangePngToPixels: vi.fn() }));
 vi.mock('./projectDocuments', () => ({ saveProjectDocumentSnapshotDetailed: vi.fn() }));
 
 import { openImageFile } from '@/lib/image/open';
@@ -104,6 +104,18 @@ describe('ingestFilesToProject dispatch', () => {
 });
 
 describe('handle vs snapshot strategy', () => {
+  it('persists exact opened raster bytes without a Canvas2D readback', async () => {
+    const source = { width: 2, height: 1, data: Uint8Array.from([200, 100, 37, 0, 200, 100, 37, 1]) };
+    openImageFileMock.mockResolvedValue({ ...source, pixels: source } as never);
+    saveSnapshotMock.mockResolvedValue({ tileDocumentId: 'exact-png', estimatedBytes: 8 });
+    const { deps } = captureRefs();
+    const summary = await ingestFilesToProject([{ file: makeFile('soft.png') }], 'p1', deps);
+    expect(summary.added).toBe(1);
+    const input = saveSnapshotMock.mock.calls[0]![0];
+    expect(input.composite).toEqual(source);
+    expect(input.readLayerPixels(input.document.layers[0]!)).toEqual(source);
+  });
+
   it('builds a handle ref with no tile-store write when a handle is present', async () => {
     openImageFileMock.mockResolvedValue({ width: 192, height: 128, originalWidth: 1920, originalHeight: 1280 } as never);
 
