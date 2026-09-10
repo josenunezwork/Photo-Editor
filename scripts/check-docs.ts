@@ -194,7 +194,7 @@ const HISTORICAL_LIVE_EVALUATOR_SOURCE_SHA256 = Object.freeze({
   'tests/e2e/live-gemini-evidence-publication.ts': '0a9d0985652a7a1e52081206ab03307e9d74e98e40b2f27b6f12ee53b4341e6d',
 });
 const CURRENT_LIVE_EVALUATOR_SOURCE_SHA256 = Object.freeze({
-  'playwright.agent-live.config.ts': '0500f855e9cdc3024680bd5c6d61d78f96b044d8233d89d8c97b65acfea9f8fe',
+  'playwright.agent-live.config.ts': 'c03387cf989be9be2795c631d66b5d1b90f1ebc7d2c7d6b02351eb4b0d0f1257',
   'scripts/agent-run-live-admission.test.ts': '09ad6f9fa33c94bd3aaee16400d232a37118bbac96726808a062b2fb741b12f8',
   'scripts/agent-run-live-admission.ts': '22947c16ee984ef82372ba7ee4b7cd8218c9fe6c88014b852716553f62b3d803',
   'scripts/agent-run-live-browser-eval.test.ts': 'd0ee9cc9a5503dcfbbf9dc744d3ae8640e64c14cc94d45bf39449652ddfbea9e',
