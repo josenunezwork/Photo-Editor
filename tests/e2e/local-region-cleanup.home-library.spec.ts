@@ -302,6 +302,7 @@ test('serializes a programmatic document mutation behind delayed local transient
 
   await page.evaluate(() => {
     const nativeCreateImageBitmap = window.createImageBitmap.bind(window);
+    const NativeDecompressionStream = window.DecompressionStream;
     let releaseDecode: (() => void) | null = null;
     let holdNextDecode = true;
     const testWindow = window as Window & {
@@ -318,18 +319,36 @@ test('serializes a programmatic document mutation behind delayed local transient
     testWindow.__queuedDomCommandError = null;
     testWindow.__queuedDomCommandSettled = false;
     testWindow.__releaseLocalRegionDecode = () => releaseDecode?.();
+    // Arm only after source loading has settled. Whichever production decoder
+    // the preview uses claims the same one-shot hold and release contract.
+    const holdDecode = async () => {
+      if (!holdNextDecode) return;
+      holdNextDecode = false;
+      await new Promise<void>((resolve) => {
+        releaseDecode = resolve;
+        testWindow.__localRegionDecodeHeld = true;
+      });
+    };
     window.createImageBitmap = (async (
       ...args: Parameters<typeof window.createImageBitmap>
     ) => {
-      if (holdNextDecode) {
-        holdNextDecode = false;
-        testWindow.__localRegionDecodeHeld = true;
-        await new Promise<void>((resolve) => {
-          releaseDecode = resolve;
-        });
-      }
+      await holdDecode();
       return nativeCreateImageBitmap(...args);
     }) as typeof window.createImageBitmap;
+    window.DecompressionStream = class extends NativeDecompressionStream {
+      constructor(format: CompressionFormat) {
+        super(format);
+        if (format !== 'deflate') return;
+        // Exact RGBA8 PNGs await this native inflate stream instead of a bitmap.
+        // Keep native decompression and bytes; delay delivery until released.
+        Object.defineProperty(this, 'readable', {
+          value: super.readable.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+            start: holdDecode,
+            transform(chunk, controller) { controller.enqueue(chunk); },
+          })),
+        });
+      }
+    };
   });
 
   await local.getByRole('button', { name: 'Preview Local Result' }).click();
