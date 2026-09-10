@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createBlankDocument } from '@/model/Document';
 import { createSelectionFromMask } from '@/model/Selection';
-import { useEditorStore } from '@/state/editorStore';
+import { editorDocumentSessionsEqual, useEditorStore } from '@/state/editorStore';
 
 import { createQuickMaskSlice, type QuickMaskSliceState } from './quickMaskSlice';
 
@@ -129,5 +129,72 @@ describe('quick mask store wiring', () => {
     useEditorStore.getState().redo();
     expect(useEditorStore.getState().document?.selection?.id).toBe(selection.id);
     expect(useEditorStore.getState().quickMaskActive).toBe(true);
+  });
+
+  it.each([false, true])('captures and atomically restores a tab with Quick Mask %s', (active) => {
+    useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Retained Quick Mask tab'));
+    installSelection(8, 8);
+    if (active) useEditorStore.getState().toggleQuickMask();
+    const retained = useEditorStore.getState().captureDocumentSession();
+    expect(retained.quickMaskActive).toBe(active);
+
+    useEditorStore.getState().setDocument(createBlankDocument(4, 4, 'Current Quick Mask tab'));
+    if (!active) useEditorStore.getState().toggleQuickMask();
+    const current = useEditorStore.getState().captureDocumentSession();
+    expect(current.quickMaskActive).toBe(!active);
+
+    const publications: ReturnType<typeof useEditorStore.getState>[] = [];
+    const unsubscribe = useEditorStore.subscribe((state) => publications.push(state));
+    try {
+      useEditorStore.getState().restoreDocumentSession(retained);
+    } finally {
+      unsubscribe();
+    }
+
+    // No observer may see the restored tab with the previous tab's paint route,
+    // history, dirty flag, layer selection, or pending thumbnail capture intent.
+    expect(publications).toHaveLength(1);
+    const published = publications[0]!;
+    expect(published.quickMaskActive).toBe(active);
+    expect(published.document).toBe(retained.document);
+    expect(published.document?.selection).toBe(retained.document?.selection);
+    expect(published.activeEditTarget).toEqual(retained.activeEditTarget);
+    expect(published.selectedLayerIds).toEqual(retained.selectedLayerIds);
+    expect(published.history).toBe(retained.history);
+    expect(published.dirty).toBe(retained.dirty);
+    expect(published.historyThumbnailCaptureTarget).toBeNull();
+    expect(editorDocumentSessionsEqual(published.captureDocumentSession(), retained)).toBe(true);
+
+    useEditorStore.getState().restoreDocumentSession(current);
+    expect(useEditorStore.getState().quickMaskActive).toBe(!active);
+    expect(editorDocumentSessionsEqual(useEditorStore.getState().captureDocumentSession(), current)).toBe(true);
+  });
+
+  it('rejects exact-session equality when only the Quick Mask route differs', () => {
+    useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Quick Mask equality'));
+    const inactive = useEditorStore.getState().captureDocumentSession();
+    const active = { ...inactive, quickMaskActive: true };
+
+    expect(editorDocumentSessionsEqual(inactive, { ...inactive })).toBe(true);
+    expect(editorDocumentSessionsEqual(active, { ...active })).toBe(true);
+    expect(editorDocumentSessionsEqual(inactive, active)).toBe(false);
+    expect(editorDocumentSessionsEqual(active, inactive)).toBe(false);
+  });
+
+  it('restores the Quick Mask route with the exact source session after a reverted variant', async () => {
+    useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Quick Mask variant source'));
+    useEditorStore.getState().toggleQuickMask();
+    const source = useEditorStore.getState().captureDocumentSession();
+
+    await useEditorStore.getState().withRevertedDocumentState(() => {
+      useEditorStore.getState().toggleQuickMask();
+      installSelection(8, 8);
+      expect(useEditorStore.getState().quickMaskActive).toBe(false);
+    });
+
+    expect(useEditorStore.getState().quickMaskActive).toBe(true);
+    expect(editorDocumentSessionsEqual(useEditorStore.getState().captureDocumentSession(), source)).toBe(true);
+    expect(useEditorStore.getState().automationDocumentIsolationActive).toBe(false);
+    expect(useEditorStore.getState().automationIsolationQuarantine).toBeNull();
   });
 });

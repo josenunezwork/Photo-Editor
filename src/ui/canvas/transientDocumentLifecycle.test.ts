@@ -12,7 +12,7 @@ function session(): EditorDocumentSession {
     document, dirty: false, savedProjectName: null, viewport: { zoom: 1, panX: 0, panY: 0 }, activeLayerId: document.activeLayerId,
     selectedLayerIds: document.activeLayerId ? [document.activeLayerId] : [],
     history: createHistoryState(), layerThumbnails: {}, pendingInitialFit: false, opacityDraft: null, effectDraft: null,
-    selectedEffectId: null, activeEditTarget: null, lastPickedColor: null, lastPickedColorContext: null,
+    selectedEffectId: null, activeEditTarget: null, quickMaskActive: false, lastPickedColor: null, lastPickedColorContext: null,
     compareEffectsEnabled: false, compareEffectsSplit: 0.5, compareEffectsPeek: false, effectSoloTarget: null, documentStartContext: null,
   };
 }

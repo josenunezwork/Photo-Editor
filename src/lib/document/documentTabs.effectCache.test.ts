@@ -28,6 +28,7 @@ function sessionFor(document: ReturnType<typeof createDocument>): EditorDocument
     effectDraft: null,
     selectedEffectId: null,
     activeEditTarget: null,
+    quickMaskActive: false,
     lastPickedColor: null,
     lastPickedColorContext: null,
     compareEffectsEnabled: false,

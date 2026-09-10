@@ -33,6 +33,7 @@ function documentTab(id: string): DocumentTabSession {
     effectDraft: null,
     selectedEffectId: null,
     activeEditTarget: null,
+    quickMaskActive: false,
     lastPickedColor: null,
     lastPickedColorContext: null,
     compareEffectsEnabled: false,
