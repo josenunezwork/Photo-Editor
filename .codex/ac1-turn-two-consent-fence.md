@@ -1,7 +1,8 @@
 # AC1 — Authoring stops before turn-two consent: the fence cannot tell its own commit from an external edit
 
-Status: ⬜ handed to Codex (`gpt-6-astra`) on 2026-09-10 at the owner's direction. Baseline: `main`
-at `5c5ece16`. Claude planned and will gate.
+Status: ✅ implemented on `codex/ac1` on 2026-09-10; required targeted acceptance is green.
+Claude planned and retains the full-suite/integration gate. Planning baseline: `main` at
+`5c5ece16`; implementation checkout: clean `codex/ac1` at `8e0bb4da`.
 
 > **Owner instruction, 2026-09-10.** The orchestrator surfaced that a green Agent Run suite conceals
 > a live product defect behind an authored `test.fail`. The owner asked for it fixed rather than
@@ -163,3 +164,97 @@ Local receipt: `.artifacts/test-results/ac1/baseline.log` (diagnostic run; no pr
 > case binds to `CAPABILITY_GAP_COPY['unsupported-command']`, requires the exact
 > `finished` / `capability-gap-unsupported-command` status and exact receipt, and proves
 > document facts do not change on refusal. No product copy or receipt semantics changed.
+
+## Verification and handoff — 2026-09-10
+
+**Turn two still requires explicit consent.** The repaired browser case requires a
+visible unchecked consent checkbox, disabled Review & Continue, and exactly one
+provider request after the first commit. Every original first-step document/history/
+layer assertion remains. The look tail uses a separately consented run on an explicitly
+selected pixel raster, for the fixture reasons recorded above.
+
+The authoring executor now calls `onCheckedDocumentSuccessor` synchronously after its
+existing exact native document/history/command proof (`agentLayerAuthoringExecution.ts:39–46`).
+The dispatcher passes that callback into the executor instead of sampling the store
+after `await` (`agentLocalToolExecution.ts:475`). The workspace captures the exact
+reference, scalar revision, and accepted-ledger identity (`AgentRunWorkspace.tsx:3851–3881`),
+checks them against settlement (`3911–3923`), and checks the ledger append (`4043–4063`).
+The bounded recorder's existing overflow semantics remain export-only. The document
+identity effect (`3083`), continuation guard, and pre-dispatch exact-object/preview
+authority guard remain intact. There is no workspace refactor.
+
+All browser/test runs polled `ps aux | grep -E 'vitest|playwright|chrom|vite'` first;
+peer workers were allowed to finish. Local receipts are under
+`.artifacts/test-results/ac1/` (ignored, retained for the orchestrator).
+
+| Check | Observed result | Receipt |
+| --- | --- | --- |
+| Authoring case, `-g "authors an adjustment layer, applies clarity-pop" --repeat-each=3 --workers=1` | **3 passed**, 19.9s | `authoring.log` |
+| External case, `-g "stops for an external edit during an action after accepting its own authoring commit" --repeat-each=3 --workers=1` | **3 passed**, 14.0s, after byte-identical restoration | `external.log` |
+| Required unit folders plus local-executor/authoring siblings | **224 files / 2,768 tests passed**, 83.80s | `unit-final.log` |
+| `npm run typecheck` | exit 0 | `typecheck.log` |
+| `npm run lint` | exit 0 | `lint.log` |
+| `npm run -s docs:check` | exit 0 | `docs.log` |
+| `git diff --check` | clean | terminal receipt |
+
+The unit command was:
+
+```sh
+npx vitest run --no-file-parallelism src/ui/automation/agentRun src/lib/automation/agent/run src/lib/automation/agent/local/agentLocalToolExecution.test.ts src/lib/automation/agent/layer/agentLayerAuthoring.test.ts
+```
+
+The new external case (`tests/e2e/agent-run.browser.spec.ts:6230`) holds the second
+provider response after explicit consent, performs a real native `setLayerOpacity`
+edit, and proves a different document object, revision +1, Undo +1, unchanged Redo,
+the exact `document-changed-during-action` receipt, stopped state, and hidden consent.
+The response remains held until after that assertion, so a later response-validation
+guard cannot substitute for the document fence.
+
+### Mutation receipt
+
+Only the identity effect's rejection branch was neutralised: its call to
+`clearRunForDocumentChange()` was temporarily replaced by
+`runDocumentRef.current = currentDocument`. This is the forbidden adoption of
+whatever the store holds, bypassing checked publication rather than altering the test.
+The new external case **failed** (exit 1, 21.9s) at the exact document-change receipt
+assertion after its native object/revision/Undo checks passed. The missing receipt
+was the intended failure, not fixture setup. The temporary edit was restored in
+`finally`, byte-identically; the browser test itself was unchanged.
+
+| SHA-256 evidence | Value |
+| --- | --- |
+| `AgentRunWorkspace.tsx`, original and restored | `590947085e47ef6b060188baeaecbb7ee3765fb948e59569ae51b0a6632b4cc7` |
+| `AgentRunWorkspace.tsx`, unsafe mutant | `11871a222b77e97bf1d0fae171f55d73265a8dfcb0abd5ddfec3ca14309858ef` |
+| `agent-run.browser.spec.ts`, before and after audit | `823185878600318a68c950ae1d1fe920c7dd2a8670518df9506af8510f0eb85d` |
+
+Receipts: `mutation-receipt.json`, `external-mutant.log`,
+`external-mutant-context.md`, and `external-mutant-trace.zip` in the receipt directory.
+
+### Reentrant and adjacent safety proof
+
+- `agentLocalToolExecution.test.ts:286`: one wrapped authoring action invokes two
+  real native commands. Revision 4 becomes 6 with two Undo entries; the dispatcher
+  returns exact `attention-required` / `reentrant-revision-change`, and no checked
+  successor is offered for that two-edit action.
+- `AgentRunWorkspace.test.tsx:1492`: the typed reentrant result emits
+  `reentrant-mutation-needs-attention`, stops, sends no second provider request,
+  prepares local-only recovery evidence, and submits a terminal receipt with all
+  four mutation-authority units consumed.
+- Local dispatcher tests cover both authoring forms against a later same-ID/revision
+  object replacement. The workspace also rejects a same-object revision rewrite
+  after checked publication. These checks passed in the unit command above.
+
+ADR 0004 has a dated AC1 clarification; ADR 0061 consent and ADR 0068 deliberate
+workspace size remain unchanged. No receipt or user-visible copy changed, so no
+CHANGELOG entry was made. No package lock, PLAN, or `.codex/README.md` changed.
+
+Changed files: this spec; `docs/adr/0004-agent-runs.md`;
+`src/lib/automation/agent/layer/agentLayerAuthoringExecution.ts`;
+`src/lib/automation/agent/local/agentLocalToolExecution.ts` and its co-located test;
+`src/ui/automation/agentRun/AgentRunWorkspace.tsx` and its co-located test;
+`tests/e2e/agent-run.browser.spec.ts`.
+
+Commits: `3fe91118` (ADR/spec clarification before implementation), `b60544b9`
+(verified implementation and tests). This handoff is a separate documentation commit.
+Full Agent Run, full Vitest, `npm run verify`, build and publication remain the
+orchestrator's gates; none were run or claimed by this lane. Local Node was v26.3.0.
