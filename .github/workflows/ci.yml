@@ -247,9 +247,20 @@ jobs:
       # transports while still failing on embedded credentials, source-embedding maps, remote model
       # or CDN fallbacks, and local-companion internals. Not redundant with the standalone
       # inspection above: different policy, different bytes.
+      #
+      # `GIMPSHOP_BUILD_OUT_DIR` is set for a second, non-obvious reason, and removing it
+      # reintroduces a measured artifact-corruption bug. `vite.config.ts`'s `closeBundle()` hook
+      # rewrites `<GIMPSHOP_BUILD_OUT_DIR>/_headers` with the CSP for the CURRENT mode — and Vite
+      # fires `closeBundle` when a `vite-node` server shuts down, not only after a real build. So
+      # any vite-node script run under `VITE_AGENTIC_BUILD=true` with the out dir unset stamps the
+      # agentic CSP onto `dist/_headers`, silently converting the standalone artifact's header
+      # policy. Reproduced 3/3 locally: `agentic:inspect:dist` followed by `privacy:inspect:dist`
+      # fails the standalone policy on `_headers` alone. Pointing the out dir at the agentic
+      # directory keeps that stray write inside the artifact it describes.
       - name: Inspect agentic client privacy boundary
         env:
           GIMPSHOP_PRIVACY_DIST: dist-agentic
+          GIMPSHOP_BUILD_OUT_DIR: dist-agentic
         run: npm run agentic:inspect:dist
 
       - name: Upload browser diagnostics

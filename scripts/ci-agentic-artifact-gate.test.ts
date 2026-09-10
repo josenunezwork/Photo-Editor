@@ -69,6 +69,19 @@ describe('the agentic artifact gate in CI', () => {
     expect(CI.indexOf(AGENTIC_PRIVACY_STEP)).toBeGreaterThan(CI.indexOf(AGENTIC_SUITE_STEP));
   });
 
+  it('keeps the agentic CSP stamp off the standalone artifact', () => {
+    // `closeBundle()` in vite.config.ts rewrites `<GIMPSHOP_BUILD_OUT_DIR>/_headers` with the
+    // current mode's CSP, and Vite fires `closeBundle` on vite-node server shutdown — not only
+    // after a real build. Without this variable the agentic inspection stamps the agentic CSP onto
+    // `dist/_headers`, and the standalone artifact silently stops matching its own policy
+    // (reproduced 3/3: `agentic:inspect:dist` then `privacy:inspect:dist` fails on `_headers`).
+    const stepStart = CI.lastIndexOf('- name:', CI.indexOf(AGENTIC_PRIVACY_STEP));
+    const step = CI.slice(stepStart, CI.indexOf(AGENTIC_PRIVACY_STEP) + AGENTIC_PRIVACY_STEP.length);
+    expect(step).toContain('GIMPSHOP_BUILD_OUT_DIR: dist-agentic');
+    expect(readFileSync(resolve(ROOT, 'vite.config.ts'), 'utf8'))
+      .toContain("const buildOutDir = process.env.GIMPSHOP_BUILD_OUT_DIR ?? 'dist';");
+  });
+
   it('keeps the three moving parts the wiring depends on', () => {
     // Each of these is a separate file that could drift out from under the workflow.
     expect(PACKAGE_JSON.scripts['test:e2e:agent-run:agentic']).toContain('playwright.agentic.config.ts');
