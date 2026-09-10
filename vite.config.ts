@@ -256,9 +256,10 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'library-project-sync-sidecars', match: 'exact', path: 'src/lib/library/projectSyncSidecars.ts' },
   // RF1: Rollup split the source-map-derived Replay set from `agent-run` and
   // introduced an emitted two-chunk static cycle. Both chunks were already
-  // fetched together, so bind the 131 sources shared by every artifact to the
+  // fetched together, so bind the 129 sources shared by every artifact to the
   // existing Agent root. This is intentionally not an Agent/Library prefix:
-  // adjacent modules retain their separately reviewed residency. The one
+  // adjacent modules retain their separately reviewed residency.
+  // RF3 leaves the two Hub-reachable recipe contracts unpinned. The one
   // provider-key source stays eager in hosted builds because Hosted Privacy
   // owns it there; agentic-only provider retry/transports join only agentic.
   ...AGENT_RUN_REPLAY_COMMON_SOURCE_PATHS.map((path) => ({

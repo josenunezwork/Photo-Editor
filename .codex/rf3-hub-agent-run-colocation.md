@@ -1,8 +1,82 @@
 # RF3 — The empty hub pulls the `agent-run` chunk: undo the two boot-reachable colocation pins
 
-Status: ⬜ planned 2026-09-09 (orchestrator), to hand to Codex after TSP5 lands. Product/build
+Status: Implemented and scoped gates verified 2026-09-09; see the measured baseline
+deviations and implementation report below. Original handoff: Product/build
 defect on `main`, found by the TSP5 landing gate, bisected to RF1. Baseline: `main` after the
 TSP5 fast-forward.
+
+> **DEVIATION (implementation, 2026-09-09): Assigned baseline.** This lane starts
+> from clean `codex/rf3` at `280f9639`, the assigned `main` base containing TSP5,
+> NS1, and PAR1, rather than the earlier TSP5-only boundary. The completed bisect
+> and DEV-module-graph investigation are accepted prior evidence, not repeated.
+
+> **DEVIATION (implementation, 2026-09-09): Targeted acceptance.** The first
+> acceptance command's trailing `scripts` is a second Vitest substring filter,
+> which would select unrelated script tests. Per the owner's explicit lane
+> restriction, run only the named chunk-policy tests, CP18 with three repeats,
+> production build/inspection/budget checks, and `npm run verify`. Full suites
+> remain the orchestrator's gate.
+
+> **DEVIATION (implementation, 2026-09-09): Erased importer.**
+> `src/ui/automation/shared/automationMutationExecutor.ts:11` imports
+> `AutomationToolCallAdapterResult` with `import type`; that edge is erased and
+> cannot establish the claimed runtime chain. The real value importers include
+> `recipe/validation.ts:26` and `project/projectIntentPlanningContract.ts:20`.
+> The exhaustive audit below follows emitted TypeScript value imports.
+
+> **DEVIATION (implementation, 2026-09-09): Contracts are still on-demand.**
+> `agent-run-contracts` is in `AGENT_RUN_ON_DEMAND_CHUNK_NAMES` and therefore
+> remains an Agent-family request under the unchanged CP18 classifier. Its
+> existing two pins are `agentRunLimits.ts` and `agentToolNames.ts`
+> (`vite.config.ts:709–710`). Moving the shared recipe modules there would not
+> repair this boundary; the candidate restores their unpinned placement.
+
+> **DEVIATION (implementation, 2026-09-09): Built Hub hypothesis falsified.**
+> On the actual assigned base, `npm run build` plus the bundle gate already
+> passes the precache static-import boundary. TypeScript AST inspection of every
+> emitted JavaScript file proves that entry, `AutomationRoot`, and the
+> idle-prefetched `EditorChrome` have a combined 37-chunk static closure with
+> **zero Agent-family chunks**, before and after this fix. Production
+> tree-shaking removes the source-level Hub path to the two recipe modules.
+> Therefore CP18 is correctly detecting source pin-policy drift, but its red
+> classifier result does not prove the asserted production Hub fetch regression.
+> This lane restores the source residency contract and verifies the actual
+> production placement; it does not claim a production Hub loading speedup.
+
+> **DEVIATION (implementation, 2026-09-09): Existing optional importers.**
+> The requested universal "no non-agent static importer" proof is false at
+> baseline: both `agent-provider-lazy/agent-provider` and
+> `editor-coach-lazy/editor-coach` statically import `agent-run`. Both are
+> non-Agent on-demand families, not precached or Hub-reachable chunks. They
+> remain unchanged in scope after the two unpins. The verified boundary here
+> is no boot/Hub/install-precached static importer; the broader original
+> acceptance statement remains unsatisfied, not silently allowlisted.
+
+> **DEVIATION (implementation, 2026-09-09): Existing cycles and RF1 proof.**
+> The baseline and candidate each emit four circular-chunk warnings and the
+> same five-member strongly connected component: `agent-run`, `agent-review`,
+> `agent-provider`, `agent-project`, and `agent-learn`. RF1's actual proof in
+> `/private/tmp/photo-refactor-implementation-20260908/reports/review-agent-colocation.md`
+> removed the `agentRunReplay` split and its cycle, reducing warnings from nine
+> to four; it did not prove zero cycles globally. The candidate adds no cycle,
+> emits no `agentRunReplay` chunk, and changes Agent Run's source-map membership
+> only by removing the two recipe modules. No boot-side module was re-pinned.
+
+> **DEVIATION (implementation, 2026-09-09): Measurement baseline.**
+> The available runtime is Node **26.3.0** / npm **11.16.0**. Both builds and
+> every lane gate use that same runtime and the unchanged lockfile. The current
+> baseline is **527.63 kB** boot gzip, not the historical 530.47 kB figure.
+> BOOT is computed from the entry script and explicit modulepreloads in
+> `dist/index.html`, not a recursive static-closure walk; this lane separately
+> computes the full emitted Hub closure. No budget constant is changed.
+
+> **DEVIATION (implementation, 2026-09-09): RF1 provenance and source cycles.**
+> `git show --stat f11f1c5c` names three changed files, including the registration
+> test, rather than the two stated below. The RF1 spec records the broader
+> program; the exact colocation proof is in the external review named above.
+> The chunk-policy comment's blanket acyclic-source claim is also too broad:
+> `toolCalls.ts:12` and `validation.ts:26` form a value-import cycle. The comment
+> now describes only the specific emitted Replay interface RF1 removed.
 
 ## Read first
 

@@ -57,10 +57,12 @@ export const AGENT_RUN_ON_DEMAND_CHUNK_NAMES = Object.freeze([
 ] as const);
 
 /**
- * The complete source set emitted in the frozen `agentRunReplay` artifact at
- * RF1's Node 24.20 baseline (`dist-854c5249`). Rollup split this set from
- * `agent-run`, then introduced a static chunk cycle even though the TypeScript
- * source graph is acyclic. Every fetch of either emitted chunk already fetched
+ * The Agent-owned subset of the frozen `agentRunReplay` artifact at RF1's
+ * Node 24.20 baseline (`dist-854c5249`): 130 of its 132 sources. RF3 excludes
+ * recipe/toolCatalog.ts and recipe/toolCalls.ts because their static value
+ * importers also serve the empty Hub; they retain caller-owned placement.
+ * Rollup split the Replay set from `agent-run`, then introduced a static
+ * chunk cycle across that emitted interface. Every fetch of either chunk fetched
  * its peer, so locating this exact set in `agent-run` removes that artificial
  * interface without changing the first-use root, its precache treatment, or
  * Agent accounting.
@@ -100,8 +102,6 @@ export const AGENT_RUN_REPLAY_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/automation/agent/capability/agentStepExplanation.ts',
   'src/lib/automation/agent/run/agentRunPlan.ts',
   'src/lib/automation/agent/run/agentPolicyFeedbackCopy.ts',
-  'src/lib/automation/recipe/toolCatalog.ts',
-  'src/lib/automation/recipe/toolCalls.ts',
   'src/lib/automation/provider/boundedJsonResponse.ts',
   'src/lib/automation/core/agentTurnWireBudget.ts',
   'src/lib/automation/provider/hostedAgentTurnLimits.ts',
@@ -205,7 +205,7 @@ export const AGENT_RUN_REPLAY_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/automation/agent/run/agentRunReplay.ts',
 ] as const);
 
-/** The 131 Replay sources shared by standalone, hosted, and agentic artifacts. */
+/** The 129 Replay sources shared by standalone, hosted, and agentic artifacts. */
 export const AGENT_RUN_REPLAY_COMMON_SOURCE_PATHS = Object.freeze(
   AGENT_RUN_REPLAY_COLOCATION_SOURCE_PATHS.filter(
     (path) => path !== 'src/lib/library/providerKeyStore.ts',

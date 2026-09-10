@@ -121,23 +121,31 @@ const ROOTS_NOT_ENUMERATED_FOR_THE_PRECACHE_BUILDER = [
   'design-substrate-lazy',
 ];
 
+// These two members of RF1's frozen 132-source artifact also have Hub-side
+// value importers. Keep the original source-map oracle while checking that
+// no first-use family pin claims them in any mode.
+const HUB_RECIPE_SOURCES = [
+  'src/lib/automation/recipe/toolCatalog.ts',
+  'src/lib/automation/recipe/toolCalls.ts',
+] as const;
+
 describe('vite.config.ts chunk-name → emitted-root mapping', () => {
-  it('co-locates exactly the frozen Replay source-map set with agent-run by artifact mode', () => {
+  it('co-locates the frozen Replay set minus the shared Hub contracts by artifact mode', () => {
     // The set was extracted from the Node 24.20 RF1 baseline's
     // agentRunReplay source map. It is an explicit baseline, not a directory
     // convention: a count change requires a new artifact review.
-    expect(AGENT_RUN_REPLAY_COLOCATION_SOURCE_PATHS).toHaveLength(132);
-    expect(new Set(AGENT_RUN_REPLAY_COLOCATION_SOURCE_PATHS).size).toBe(132);
+    expect(AGENT_RUN_REPLAY_COLOCATION_SOURCE_PATHS).toHaveLength(130);
+    expect(new Set(AGENT_RUN_REPLAY_COLOCATION_SOURCE_PATHS).size).toBe(130);
     // Independent oracle: SHA-256 of the sorted, newline-delimited `sources`
     // entries from dist-854c5249/agent-lazy/agentRunReplay-DH2xYKeK.js.map,
     // normalized from ../../src/... to src/.... A different membership cannot
     // pass by merely updating the transparent routing literal above.
     const replaySourceMapDigest = createHash('sha256')
-      .update(`${[...AGENT_RUN_REPLAY_COLOCATION_SOURCE_PATHS].sort().join('\n')}\n`)
+      .update(`${[...AGENT_RUN_REPLAY_COLOCATION_SOURCE_PATHS, ...HUB_RECIPE_SOURCES].sort().join('\n')}\n`)
       .digest('hex');
     expect(replaySourceMapDigest).toBe('9ac95336e0be1a55bf3beecc7ba64d7345f81aa849579209a4706b25db19eceb');
     const commonDigest = createHash('sha256')
-      .update(`${[...AGENT_RUN_REPLAY_COMMON_SOURCE_PATHS].sort().join('\n')}\n`)
+      .update(`${[...AGENT_RUN_REPLAY_COMMON_SOURCE_PATHS, ...HUB_RECIPE_SOURCES].sort().join('\n')}\n`)
       .digest('hex');
     expect(commonDigest).toBe('3f66074bfade7bc416b8090b995e5e89556bade2112a1a3b6dbb50e383ed9edc');
     const agenticDeltaDigest = createHash('sha256')
@@ -147,11 +155,12 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
     const agenticDigest = createHash('sha256')
       .update(`${[
         ...AGENT_RUN_REPLAY_COLOCATION_SOURCE_PATHS,
+        ...HUB_RECIPE_SOURCES,
         ...AGENT_RUN_REPLAY_AGENTIC_SOURCE_PATHS,
       ].sort().join('\n')}\n`)
       .digest('hex');
     expect(agenticDigest).toBe('1f6e019812bac0ae13ada54fa5a380c75b7720e6bdd52bd3c57eab53b4f9cdf0');
-    expect(AGENT_RUN_REPLAY_COMMON_SOURCE_PATHS).toHaveLength(131);
+    expect(AGENT_RUN_REPLAY_COMMON_SOURCE_PATHS).toHaveLength(129);
     for (const path of AGENT_RUN_REPLAY_COMMON_SOURCE_PATHS) {
       for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
         expect(manualChunkForPinnedSource(`/project/${path}`, mode)).toBe('agent-run');
@@ -167,6 +176,15 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
       expect(manualChunkForPinnedSource(`/project/${path}`, 'agentic')).toBe('agent-run');
       expect(manualChunkForPinnedSource(`/project/${path}`, 'standalone')).toBeUndefined();
       expect(manualChunkForPinnedSource(`/project/${path}`, 'hosted')).toBeUndefined();
+    }
+  });
+
+  it('leaves the shared Hub recipe contracts unpinned in every artifact mode', () => {
+    for (const path of HUB_RECIPE_SOURCES) {
+      expect(AGENT_RUN_REPLAY_COLOCATION_SOURCE_PATHS).not.toContain(path);
+      for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
+        expect(manualChunkForPinnedSource(`/project/${path}`, mode)).toBeUndefined();
+      }
     }
   });
 
