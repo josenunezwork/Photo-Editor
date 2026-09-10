@@ -323,12 +323,13 @@ not here.
 | [`qr1-quality-round.md`](qr1-quality-round.md) | QR1 — the bounded quality round |
 | [`qr2-properties-panel-sections.md`](qr2-properties-panel-sections.md) | QR2 — PropertiesPanel sibling sections, VectorSection first |
 
-## One-off specs (16)
+## One-off specs (17)
 
 Single investigations and repairs that did not belong to a numbered series.
 
 | Spec | Title |
 |---|---|
+| [`ci2-browser-proof-reuse.md`](ci2-browser-proof-reuse.md) | CI2 — Reuse recent explicit browser proof for narrow prose pushes |
 | [`ac1-turn-two-consent-fence.md`](ac1-turn-two-consent-fence.md) | AC1 — Authoring stops before turn-two consent: the fence cannot tell its own commit from an external edit |
 | [`rh1-repo-root-hygiene.md`](rh1-repo-root-hygiene.md) | RH1 — Repo root hygiene: one home for generated artifacts |
 | [`ns1-namespaced-process-globals.md`](ns1-namespaced-process-globals.md) | NS1 — Process-global coordination resources get a namespaced identity |
