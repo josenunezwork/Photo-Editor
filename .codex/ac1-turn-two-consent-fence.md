@@ -114,3 +114,29 @@ from an external edit; the new external-change test and its mutation receipt wit
 verified the reentrant guard still bites; the ADR you added or amended; whether any receipt copy
 changed and the CHANGELOG entry if so; files changed; commit SHAs. State plainly that turn two still
 requires explicit consent.
+
+## Implementation evidence — 2026-09-10
+
+> **DEVIATION (implementation, 2026-09-10):** The suspected immutable-object mismatch is real,
+> but the first failing fence is the document-identity effect (`AgentRunWorkspace.tsx`,
+> `clearRunForDocumentChange` caller at baseline lines 3078–3083), not the continuation checks.
+> `executeAgentLocalToolV1` already accepts synchronous checked successors for other mutation
+> families. The layer-authoring branch instead awaits `executeAgentLayerAuthoringV1` and then
+> samples the current store document (baseline lines 476–478). React processes the native
+> publication before that late notification. A targeted baseline browser run logged, in order,
+> `identity reset {runRevision:1,currentRevision:2}` then
+> `successor offered {successorRevision:2,aborted:true}`. The original authored expected failure
+> was reported as **1 passed (9.8s)** despite the missing consent. Temporary diagnostic logging
+> was removed byte-identically before implementation. The repair belongs at the synchronous
+> authoring publication boundary, with exact successor/revision and accepted-ledger checks;
+> the continuation and document-replacement fences remain intact.
+>
+> **DEVIATION (implementation, 2026-09-10):** ADR 0026 is repair-refund economics, not run
+> identity. ADR 0004 owns the exact document-object fence and fresh-preview consent; its dated
+> AC1 clarification records this repair. ADR 0061's explicit, unchecked grant semantics remain
+> unchanged. ADR 0068's deliberate workspace size is respected.
+
+Baseline command (after process polling found no peer browser/test workers):
+`npx playwright test --config=playwright.agent.config.ts tests/e2e/agent-run.browser.spec.ts
+-g "authors an adjustment layer, applies clarity-pop" --workers=1`.
+Local receipt: `.artifacts/ac1/baseline.log` (diagnostic run; no provider calls).

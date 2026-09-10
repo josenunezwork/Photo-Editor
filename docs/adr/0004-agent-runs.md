@@ -188,6 +188,31 @@ goal remains visible up to 2,000 characters, and longer values are not truncated
 or sent as the query. At capture, the handoff stages the current edited workspace
 goal, never a goal retained from an earlier terminal run.
 
+### Clarification — exact committed successors (AC1, 2026-09-10)
+
+An immutable document produced by the run's own checked mutation is an adjacent
+successor, not an external document replacement. The closed executor must identify
+that exact committed object and its revision synchronously at the proven native
+publication boundary, before returning across an asynchronous execution boundary.
+Sampling whichever document the store holds after an `await` is not commit proof.
+
+The workspace may provisionally track only that checked successor while the local
+executor finishes its history/checkpoint proof. Acceptance cross-checks the captured
+object and revision against the successful execution result and the matching entry
+in `acceptedMutationLedgerRef`. A different object, including a clone with identical
+ID/revision, an extra revision, an unproven publication, or a mismatched ledger cannot
+be adopted as the run's own edit. Genuine external changes still stop with
+`document-changed-during-action`; reentrant mutation still requires attention.
+The existing continuation and pre-dispatch exact-object fences remain in force.
+
+This clarification grants no additional mutation or transfer authority. After turn
+one, the two-step authoring workflow prepares a fresh exact preview and **turn two
+still requires explicit consent**. No consent is inferred from a commit or ledger
+entry, and no standing grant is created. ADR 0061's explicit opt-in scopes, preview
+invalidation, checkpoint epochs, budgets, counters, and receipt meanings remain
+unchanged. Verification must cover both the own-commit consent path and a concurrent
+external edit, and mutation-test the exact-successor adoption guard.
+
 ## Alternatives considered
 
 ### Give Gemini general browser, file, or script tools
