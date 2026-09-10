@@ -1,18 +1,18 @@
 name: Deploy static offline build
 
 # Publishes the default, offline-first client-only PWA — the free primary product.
-# Unlike deploy.yml (the hosted control-plane release, gated on a successful CI
-# run and hosted secrets), this is a deliberate manual dispatch: an operator
-# chooses to push the current ref to the standalone static Cloudflare Pages
-# project. It never sets VITE_HOSTED_ACCESS_ENABLED and never touches Supabase,
-# Stripe, or any control-plane resource.
+# This remains a deliberate manual dispatch: an operator chooses the ref, but
+# its exact SHA must have successful CI before this job builds and qualifies the
+# artifact it publishes to the standalone static Cloudflare Pages project.
+# It never enables hosted access or touches Supabase, Stripe, or any control-plane resource.
 #
-# Setup and rollback live in docs/HOSTED_DEPLOYMENT.md.
+# Static publish setup lives in docs/DEPLOYMENT.md.
 on:
   workflow_dispatch:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: static-offline-production
@@ -27,7 +27,32 @@ jobs:
       # empty string here explicitly pins the default offline artifact and guards
       # against a stray repository/environment variable leaking in.
       VITE_HOSTED_ACCESS_ENABLED: ''
+      VITE_AGENTIC_BUILD: ''
     steps:
+      - name: Require successful CI for the selected SHA
+        uses: actions/github-script@v8
+        with:
+          script: |
+            const repository = `${context.repo.owner}/${context.repo.repo}`;
+            // Do not filter by success: a newer failed or pending run must not
+            // be hidden by an older green run for this same commit. PR runs can
+            // test a synthetic merge; accept only push or explicit manual CI.
+            const runs = await github.paginate(github.rest.actions.listWorkflowRuns, {
+              ...context.repo, workflow_id: 'ci.yml', head_sha: context.sha, per_page: 100,
+            });
+            const latest = runs.filter(run =>
+              run.head_sha === context.sha &&
+              run.head_repository?.full_name === repository &&
+              (run.event === 'push' || run.event === 'workflow_dispatch')
+            ).sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at) || b.id - a.id)[0];
+            if (!latest || latest.status !== 'completed' || latest.conclusion !== 'success') {
+              core.setFailed(`Static release requires successful CI for ${context.sha}. Latest eligible run: ${latest ? `${latest.html_url} (${latest.status}/${latest.conclusion})` : 'none'}. Run CI for this exact ref and dispatch again after it succeeds.`);
+              return;
+            }
+            core.info(`Selected SHA ${context.sha} qualified by ${latest.html_url} (attempt ${latest.run_attempt}).`);
+            await core.summary.addHeading('Static release CI qualification')
+              .addRaw(`Commit: ${context.sha}\n\nCI: ${latest.html_url} (attempt ${latest.run_attempt})\n`).write();
+
       - name: Require the static Pages project to be configured
         env:
           STATIC_PAGES_PROJECT: ${{ vars.STATIC_PAGES_PROJECT }}
@@ -35,11 +60,13 @@ jobs:
           if [ -z "$STATIC_PAGES_PROJECT" ]; then
             echo "::error::Repository variable STATIC_PAGES_PROJECT is unset."
             echo "Set it to the standalone (non-hosted) Cloudflare Pages project name."
-            echo "See the static publish setup in docs/HOSTED_DEPLOYMENT.md."
+            echo "See the static publish setup in docs/DEPLOYMENT.md."
             exit 1
           fi
 
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
 
       - name: Use Node.js 24
         uses: actions/setup-node@v4
@@ -50,8 +77,13 @@ jobs:
       - name: Install locked dependencies
         run: npm ci
 
-      - name: Build the offline-first client
-        run: npm run build
+      - name: Install shipped-artifact browser
+        run: npx playwright install --with-deps chromium
+
+      # The existing suite builds dist itself, then serves it with vite preview.
+      # Inspect and deploy THAT directory below; never rebuild after qualification.
+      - name: Build and qualify the shipped standalone artifact
+        run: npm run test:e2e:agent-run:shipped
 
       - name: Enforce JavaScript and approved-WASM artifact budgets
         run: npx vite-node scripts/check-bundle-budget.ts
@@ -80,6 +112,15 @@ jobs:
             exit 1
           fi
           echo "Offline artifact verified: hosted marker absent, PWA manifest present."
+
+      - name: Upload shipped-artifact browser diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          if-no-files-found: ignore
+          include-hidden-files: true
+          name: static-shipped-browser-diagnostics
+          path: .artifacts/test-results/shipped-agent-run
 
       - name: Deploy the offline build to the static Cloudflare Pages project
         uses: cloudflare/wrangler-action@v3

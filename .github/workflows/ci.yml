@@ -204,8 +204,15 @@ jobs:
       - name: Feature stats
         run: npm run stats
 
-      - name: Production build
-        run: npm run build
+      # Always qualify the emitted standalone bundle, including prose pushes
+      # eligible for dev-server browser-proof reuse. This suite builds dist and
+      # previews those exact bytes; the inspections below must follow it.
+      - name: Build and qualify the shipped standalone artifact
+        id: shipped-browser
+        env:
+          VITE_HOSTED_ACCESS_ENABLED: ''
+          VITE_AGENTIC_BUILD: ''
+        run: npm run test:e2e:agent-run:shipped
 
       - name: Inspect standalone client privacy boundary
         run: npm run privacy:inspect:dist
@@ -233,6 +240,7 @@ jobs:
           BROWSER_REASON: ${{ steps.browser-proof.outputs.reason }}
           DEFAULT_BROWSER_OUTCOME: ${{ steps.default-browser.outcome }}
           AGENT_BROWSER_OUTCOME: ${{ steps.agent-browser.outcome }}
+          SHIPPED_BROWSER_OUTCOME: ${{ steps.shipped-browser.outcome }}
         with:
           script: |
             const outcomes = {
@@ -240,6 +248,7 @@ jobs:
               reason: process.env.BROWSER_REASON || 'decision-step-did-not-complete',
               defaultBrowser: process.env.DEFAULT_BROWSER_OUTCOME || 'not-observed',
               agentBrowser: process.env.AGENT_BROWSER_OUTCOME || 'not-observed',
+              shippedBrowser: process.env.SHIPPED_BROWSER_OUTCOME || 'not-observed',
             };
             core.info(`browser-step-outcomes=${JSON.stringify(outcomes)}`);
             await core.summary.addHeading('Actual browser step outcomes')
