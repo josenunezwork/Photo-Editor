@@ -508,6 +508,7 @@ export interface EditorDocumentSession {
   effectDraft: EffectDraft | null;
   selectedEffectId: string | null;
   activeEditTarget: ActiveEditTarget | null;
+  quickMaskActive: boolean;
   lastPickedColor: PickedColorReadout | null;
   lastPickedColorContext: ColorSamplerDocumentContext | null;
   compareEffectsEnabled: boolean;
@@ -562,6 +563,7 @@ export function editorDocumentSessionsEqual(left: EditorDocumentSession, right: 
     && left.effectDraft === right.effectDraft
     && left.selectedEffectId === right.selectedEffectId
     && left.activeEditTarget === right.activeEditTarget
+    && left.quickMaskActive === right.quickMaskActive
     && left.lastPickedColor === right.lastPickedColor
     && left.lastPickedColorContext === right.lastPickedColorContext
     && left.compareEffectsEnabled === right.compareEffectsEnabled
@@ -1576,12 +1578,13 @@ export const useEditorStore = create<EditorState>((set, get) => {
       effectDraft: session.effectDraft,
       selectedEffectId: normalizedLayerState?.selectedEffectId ?? null,
       activeEditTarget: normalizedLayerState?.activeEditTarget ?? null,
+      quickMaskActive: session.quickMaskActive,
       lastPickedColor: session.lastPickedColor,
       lastPickedColorContext: session.lastPickedColorContext,
       // Channel view and target are per-document view state that the session does not carry, so a
       // tab switch resets them rather than letting the previous document's channel selection
-      // silently keep restricting the brush. (`quickMaskActive` predates this and is NOT reset
-      // here, which is why it survives a tab switch — deliberately not copied.)
+      // silently keep restricting the brush. Quick Mask restores this tab's captured routing
+      // mode above, in the same publication as its document, edit target, and history.
       ...CHANNELS_SLICE_RESET,
       compareEffectsEnabled: normalizedLayerState?.compareEffectsEnabled ?? false,
       compareEffectsSplit: session.compareEffectsSplit,
@@ -2533,6 +2536,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
         effectDraft: state.effectDraft,
         selectedEffectId: state.selectedEffectId,
         activeEditTarget: state.activeEditTarget,
+        quickMaskActive: state.quickMaskActive,
         lastPickedColor: state.lastPickedColor,
         lastPickedColorContext: state.lastPickedColorContext,
         compareEffectsEnabled: state.compareEffectsEnabled,
@@ -2822,6 +2826,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
                 && restored.effectDraft === source.effectDraft
                 && restored.selectedEffectId === source.selectedEffectId
                 && restored.activeEditTarget === source.activeEditTarget
+                && restored.quickMaskActive === source.quickMaskActive
                 && restored.lastPickedColor === source.lastPickedColor
                 && restored.lastPickedColorContext === source.lastPickedColorContext
                 && restored.compareEffectsEnabled === source.compareEffectsEnabled

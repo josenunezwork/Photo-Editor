@@ -39,6 +39,7 @@ function session(history: HistoryState = createHistoryState()): EditorDocumentSe
     effectDraft: null,
     selectedEffectId: null,
     activeEditTarget: { kind: 'layer', layerId: layer.id },
+    quickMaskActive: false,
     lastPickedColor: null,
     lastPickedColorContext: null,
     compareEffectsEnabled: false,

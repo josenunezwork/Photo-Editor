@@ -16,9 +16,10 @@ export interface QuickMaskSlice {
    * True while GIMP-style Quick Mask is on: the committed selection renders as
    * a translucent red overlay (tinting the UNSELECTED area) and brush, pencil,
    * and eraser strokes edit the selection mask instead of any layer. The flag
-   * is a session-only view/routing mode — entering and leaving performs no
-   * conversion (the selection already IS the raster mask), pushes no history
-   * entry, and is never persisted.
+   * is a per-document, in-memory view/routing mode, captured and restored with
+   * its tab's session. Entering and leaving performs no conversion (the selection
+   * already IS the raster mask), pushes no history entry, and is never persisted
+   * to a project file or recovery snapshot. New documents start with it off.
    */
   quickMaskActive: boolean;
   toggleQuickMask(): ToggleQuickMaskResult;
