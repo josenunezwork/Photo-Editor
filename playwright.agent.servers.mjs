@@ -55,6 +55,11 @@ export default async function startAgentServers(config) {
  * @param {import('@playwright/test').FullConfig} config
  */
 export function startDefaultServers(config) {
+  // Playwright applies CLI outputDir after reloading each worker's config, which
+  // would flatten our worker leaves. Keep the Agent entry's existing policy.
+  if (config.workers > 1 && process.argv.some(arg => arg === '--output' || arg.startsWith('--output='))) {
+    throw new Error('Parallel default browser runs cannot override the per-worker output directory.');
+  }
   return startBrowserServers(config, ['plain', 'hosted'], 'Default');
 }
 

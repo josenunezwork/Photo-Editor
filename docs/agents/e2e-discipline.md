@@ -62,7 +62,8 @@ exist** (`--project=default` / `--project=agent` are common hallucinations and f
   set the hosted mode and disable companion/MCP and agentic transports, and readiness checks the
   resolved mode. Default-suite artifacts use `.artifacts/test-results/worker-N`; local headless
   runs select three workers, with the same serial CI/headed/debug and 1–4 override policy and
-  zero retries. Both suites retain ordered files. **The default and Agent browser suites must
+  zero retries. Parallel default runs reject CLI `--output` overrides because Playwright would
+  apply the same directory to every worker. Both suites retain ordered files. **The default and Agent browser suites must
   never run concurrently**; refuse any measured count above 16 GB sampled process-tree RSS.
 
 ### 1a. The spec-name trap (read before naming any new spec)

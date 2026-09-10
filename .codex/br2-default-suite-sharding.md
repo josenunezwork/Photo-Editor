@@ -147,7 +147,7 @@ in the three named files (3 + 1 + 4). Project names and testMatch expressions st
 | HTTP/HMR and server-side module state | The default config owns 4179 and hosted 4187. Reserve plain slots 4179/4181/4182/4183 and hosted slots 4187/4188/4189/4190; omit docs port 4180 and Agent ports 4193–4196. Each slot receives a private process of each kind; project-specific baseURL selection must be checked in page, request and testInfo. |
 | Hosted configuration | `src/lib/hosted/config.ts` reads `import.meta.env`; `vite.config.ts` also reads process env before creating its config. Set hosted flags explicitly per child, after inherited env, and verify served runtime configuration in both directions. Retain the exact hosted test URL/key and metadata. Ordinary and hosted default-suite servers must both disable the local-AI/MCP and agentic transport flags. |
 | Optimizer and SSR cache | Both former servers implicitly use `node_modules/.vite`. BR1's private `mkdtemp` cache and process-local SSR state must now apply to every plain/hosted child. Close its process before cache removal. |
-| Test artifacts and downloads | Selected `editor-canary`, `rf2-geometry`, `rf2-text` and `projects-culling` writes use `testInfo.outputPath`. No selected spec has a fixed temporary-directory write. Give each slot a final artifact directory; Playwright's internal worker staging and temporary profile/download names are already unique. |
+| Test artifacts and downloads | Selected `editor-canary`, `rf2-geometry` and `rf2-text` writes use `testInfo.outputPath`. `projects-culling.home-library.spec.ts:393` stages its archive in `tmpdir()` with both `testInfo.workerIndex` and `Date.now()` in the filename, separating concurrent workers and successive runs. No selected spec has a fixed temporary-directory write. Give each slot a final artifact directory; Playwright's internal worker staging and temporary profile/download names are already unique. |
 | Native clipboard | `automation-jobs.home-library.spec.ts` and `ai-treatment.home-library.spec.ts` exercise real clipboard reads/writes, while other cases stub it in-page. BR1 proved distinct headless Chromium processes isolate it; parallel headed/debug runs must be refused. |
 | Browser persistence and coordination | Library, recovery, hosted sessions, localStorage and IndexedDB execute in fresh Playwright BrowserContexts. `resourceScope.ts` names and Supabase channels execute in these browser realms. Preserve same-test pages and ordered file cases; no shared persistent context or storageState is selected. |
 | Hosted backend fixtures | The three hosted files route-control the test Supabase origin before navigation. Per-test browser routes and storage isolate their mocked identity/admission/sync state; no real hosted backend is part of this gate. |
@@ -178,3 +178,28 @@ without conflating worker scaling with the former shared-cache or reuseExistingS
 Initial focused ESLint, strict checkJs of both helpers, script typecheck and real list discovery
 pass; discovery is 148 cases in 32 files (28 desktop, one narrow, three hosted). Browser routing,
 lifecycle, full Agent compatibility, scaling and repeat gates remain pending at this checkpoint.
+
+> **DEVIATION (review, 2026-09-10):** The first inventory incorrectly grouped the
+> `projects-culling` archive with `testInfo.outputPath` writes. Its actual OS temporary path
+> includes workerIndex and timestamp (`projects-culling.home-library.spec.ts:393`), so it is
+> isolated already. Correct the inventory; no test assertion or path needs modification.
+
+> **DEVIATION (review, 2026-09-10):** Playwright applies `--output` before configured
+> outputDir during every worker reload (`playwright/lib/common/index.js:645`), bypassing
+> the worker leaves. Default parallel runs now refuse both CLI output-override spellings.
+> This guard is default-only; Agent behavior remains unchanged.
+
+> **DEVIATION (Agent compatibility finding, 2026-09-10):** The first full Agent run on
+> frozen `3dbdb500` records one unexpected timeout in “revoking standing preview consent
+> restores the next generation acknowledgement” (`agent-run.browser.spec.ts:6735`). All
+> 234 identities are present: 232 actual passes, one authored expected failure, one timeout,
+> one attempt each. Wall 511.25 s, CPU 2892.67 s, sampled peak tree RSS 13,565,673,472 bytes;
+> no contention, memory-limit breach or source change. This is not accepted compatibility
+> evidence and is not attributed to baseline without reproduction. Preserve the full report
+> and trace under `../br2-receipts/measurements/agent-compatibility/`; investigation follows.
+
+The first measurement launch (`agent-acceptance/`) was refused before starting any command:
+an adapted classifier mistook an idle, pre-existing Chrome crashpad helper for browser work.
+Restore the diagnostic-process distinction and classify browser identity from executable argv[0].
+No timed sample exists for that refusal. The corrected saved harness used by Agent compatibility
+is SHA-256 `865e35077b5435800731fc60629f57b2026b82a4d7f8a23f75881dc2e881f46c`.
