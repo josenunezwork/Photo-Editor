@@ -346,6 +346,7 @@ Single investigations and repairs that did not belong to a numbered series.
 | [`tsp5-source-worker-scaling-and-browser-hardware.md`](tsp5-source-worker-scaling-and-browser-hardware.md) | TSP5 — Minutes off the unit corpus: qualified worker scaling and hardware-rendered module browsers |
 | [`tsp5c-ci-order-and-helper-guard.md`](tsp5c-ci-order-and-helper-guard.md) | TSP5c — CI browser provisioning order, the module-browser helper guard, and failure-path cache cleanup |
 | [`par1-parity-runtime-floor.md`](par1-parity-runtime-floor.md) | PAR1 — The Creative Partner parity floor: where 54 seconds actually goes |
+| [`br1-agent-suite-sharding.md`](br1-agent-suite-sharding.md) | BR1 — Shard the Agent Run browser suite across independent workers |
 
 ## RF — reviewed refactor implementation (3)
 
