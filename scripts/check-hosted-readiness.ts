@@ -397,12 +397,27 @@ function run(): void {
     'npm run hosted:functions:verify',
     'npm run test:coverage',
     'npm run test:e2e',
-    'npm run build',
     'supabase test db',
     'npm run hosted:test:capacity',
   ]) {
     if (!ciWorkflow.includes(requiredGate)) {
       errors.push(`CI is missing a production release gate: ${requiredGate}`);
+    }
+  }
+
+  // The production-build gate may be satisfied either by an explicit build step or by the
+  // shipped-artifact suite, which builds dist and then previews those exact bytes -- a strictly
+  // stronger qualification. Accept that substitute ONLY while its config provably still builds,
+  // so silently dropping the build from the suite cannot silently drop it from CI.
+  if (!ciWorkflow.includes('npm run build')) {
+    const shippedSuite = 'npm run test:e2e:agent-run:shipped';
+    if (!ciWorkflow.includes(shippedSuite)) {
+      errors.push('CI is missing a production release gate: npm run build');
+    } else {
+      const shippedConfig = readFileSync(resolve(root, 'playwright.shipped-agent-run.config.ts'), 'utf8');
+      if (!/command:[^\n]*npm run build/.test(shippedConfig)) {
+        errors.push('CI delegates the production-build gate to the shipped-artifact suite, but playwright.shipped-agent-run.config.ts no longer builds dist before previewing it.');
+      }
     }
   }
 
