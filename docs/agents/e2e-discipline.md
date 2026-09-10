@@ -25,10 +25,18 @@ exist** (`--project=default` / `--project=agent` are common hallucinations and f
 - **`test:e2e:agent-run:shipped` is a real gate, not a nicety.** It is the only suite that runs
   against the built standalone artifact, and it proves the shipped bundle makes zero cross-origin
   requests, contains neither `generativelanguage.googleapis.com` nor the companion route, keeps
-  the agent-lazy chunks out of install precache, and still works offline. It is not wired into CI
-  — run it by hand before shipping anything that touches Agent Run or the chunking rules. Note its
-  `webServer` runs a full `npm run build`, so **never start it while another agent is editing the
-  tree**.
+  the agent-lazy chunks out of install precache, and still works offline. CI runs it on every
+  successful path, including prose pushes eligible to reuse the two dev-server suites' proof.
+  The manual static deploy also requires the latest eligible `ci.yml` run for its exact selected
+  SHA to be completed and successful. Only same-repository push or manual CI counts; a PR run,
+  another SHA, or an older green run behind a newer failed/pending run cannot qualify the release.
+  Missing proof or an API error blocks publication; run CI for the selected ref and dispatch again
+  after it succeeds. This applies to rollback refs too.
+  Static deploy then runs the unchanged shipped suite, followed by the existing bundle, privacy,
+  and offline-PWA inspections, and publishes that same `dist/` with no intervening rebuild.
+  Its `webServer` owns the full `npm run build`, so callers do not need a separate build first.
+  **Never start it while another agent is editing the tree.** Lane implementations still run only
+  their scoped scenarios; the landing/release gate owns the full suites on quiet ground.
 - **`test:e2e:agent-run:agentic` proves the separate ADR 0046 artifact.** It builds to
   `dist-agentic` and serves that directory, keeping its provider-origin CSP and BYO-key transports
   separate from the standalone artifact. The config itself assumes a built preview, not a live
