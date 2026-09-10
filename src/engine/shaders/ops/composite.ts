@@ -1,3 +1,5 @@
+import { premultipliedMixGLSL } from '@/engine/shaders/common';
+
 export const copyFragmentShader = [
   '#version 300 es',
   'precision highp float;',
@@ -27,6 +29,7 @@ export const selectionClipFragmentShader = [
   'uniform mat3 uLayerHomography;',
   'uniform int uUseHomography;',
   'out vec4 outColor;',
+  premultipliedMixGLSL,
   'vec2 rotatePoint(vec2 p, float angle) {',
   '  float s = sin(angle);',
   '  float c = cos(angle);',
@@ -45,8 +48,9 @@ export const selectionClipFragmentShader = [
   '      }',
   '      docPx = h.xy / h.z;',
   '    } else {',
+  '      vec2 displayedPx = localPx * uLayerSize / uSourceSize;',
   '      vec2 center = uLayerOffset + uLayerSize * 0.5;',
-  '      docPx = center + rotatePoint(localPx - uLayerSize * 0.5, uLayerRotation);',
+  '      docPx = center + rotatePoint(displayedPx - uLayerSize * 0.5, uLayerRotation);',
   '    }',
   '  }',
   '  if (docPx.x < 0.0 || docPx.y < 0.0 || docPx.x >= uDocumentSize.x || docPx.y >= uDocumentSize.y) {',
@@ -58,7 +62,7 @@ export const selectionClipFragmentShader = [
   'void main() {',
   '  vec4 original = texture(uOriginal, vUv);',
   '  vec4 adjusted = texture(uAdjusted, vUv);',
-  '  outColor = mix(original, adjusted, clamp(selectionCoverage(), 0.0, 1.0));',
+  '  outColor = mix_straight_alpha(original, adjusted, clamp(selectionCoverage(), 0.0, 1.0));',
   '}',
 ].join('\n');
 
@@ -143,8 +147,9 @@ uniform sampler2D uInput;
 uniform sampler2D uAdjusted;
 uniform float uMix;
 out vec4 outColor;
+${premultipliedMixGLSL}
 void main() {
   vec4 a = texture(uInput, vUv);
   vec4 b = texture(uAdjusted, vUv);
-  outColor = mix(a, b, clamp(uMix, 0.0, 1.0));
+  outColor = mix_straight_alpha(a, b, clamp(uMix, 0.0, 1.0));
 }`;

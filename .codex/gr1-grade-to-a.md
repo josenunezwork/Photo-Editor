@@ -95,6 +95,22 @@ These three were re-read by the planner at `4f7af29d` and are **not** hypotheses
 
 **Findings 2 and 3. Both confirmed at spec time.**
 
+> **DEVIATION (implementation, 2026-09-10):** The suggested-design citations swap the two
+> shader names: at base `147c98a3`, `composite.ts:61` is selection clipping and
+> `composite.ts:149` is effect fade. Both straight-alpha defects and the missing affine
+> scale at `composite.ts:49` hold. The implementation fixes both named exports using
+> the proposed shared premultiplied helper and leaves the homography branch unchanged.
+
+> **DEVIATION (implementation, 2026-09-10):** The suggested unconditional alpha guard
+> is insufficient at coverage endpoints. `selectionCoverage()` returns zero outside the
+> document (`composite.ts:52-54` at base `147c98a3`), where the existing straight mix
+> preserves the original pixel. Applying the proposed `> 1e-6` guard there would erase
+> hidden RGB and valid RGBA16F alpha such as `2^-22`; the same issue affects full coverage.
+> The new endpoint cases in `composite.parity.browser.test.ts` reproduced that loss on
+> both shader paths. The shared helper therefore returns the original/adjusted operand
+> exactly at 0/1 before using the proposed premultiplied interpolation and guard for
+> fractional coverage. Regional blur remains comment-only within this lane's ownership.
+
 **Why it matters.** At a 50% mix of opaque red over transparent blue, the current code yields purple
 at alpha 0.5; correct premultiplied interpolation yields red at alpha 0.5. Hidden RGB under low
 alpha becomes visible colour. Every effect can pass through the generic fade and selection-clip

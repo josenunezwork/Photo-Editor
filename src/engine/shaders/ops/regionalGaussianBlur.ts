@@ -23,7 +23,8 @@ void main() {
   // vUv is sampled at canonical source pixel centres. Map it through the
   // displayed layer scale, then rotate around the layer's document centre.
   // WebGL vUv is bottom-up while reviewed masks and source readback bytes are
-  // canonical top-down. This matches selectionClip's authoritative mapping.
+  // canonical top-down. The affine selection-clip path uses this same
+  // source-to-display scale and rotation; each path retains its mask row layout.
   vec2 sourcePoint = vec2(vUv.x * uSourceSize.x, (1.0 - vUv.y) * uSourceSize.y);
   vec2 displayed = sourcePoint * uLayerSize / uSourceSize;
   vec2 center = uLayerOffset + 0.5 * uLayerSize;

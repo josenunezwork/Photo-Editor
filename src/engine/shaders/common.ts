@@ -111,3 +111,19 @@ uniform int uBlendIfChannel;
 uniform vec4 uBlendIfThis;
 uniform vec4 uBlendIfUnder;
 `;
+
+/** Mix linear, straight-alpha effect results without exposing hidden RGB. */
+export const premultipliedMixGLSL = `
+vec4 mix_straight_alpha(vec4 original, vec4 adjusted, float amount) {
+  // Preserve unselected/full-strength pixels exactly, including hidden RGB
+  // and nonzero native alpha below the fractional-mix division threshold.
+  if (amount <= 0.0) return original;
+  if (amount >= 1.0) return adjusted;
+  vec4 originalPm = vec4(original.rgb * original.a, original.a);
+  vec4 adjustedPm = vec4(adjusted.rgb * adjusted.a, adjusted.a);
+  vec4 mixed = mix(originalPm, adjustedPm, amount);
+  return mixed.a > 0.000001
+    ? vec4(mixed.rgb / mixed.a, mixed.a)
+    : vec4(0.0);
+}
+`;
