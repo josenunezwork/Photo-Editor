@@ -1,7 +1,6 @@
-import { launchModuleBrowser } from '@/test/moduleBrowser';
+import { startModuleBrowser } from '@/test/moduleBrowser';
 import { type Browser, type Page } from '@playwright/test';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { startModuleBrowserServer } from '@/test/moduleBrowserServer';
 
 const cases = ['whole-stack', 'endpoints', 'overlapping-order', 'global-changes', 'transparent-alpha',
   'absent-versus-zero', 'mask-state', 'asymmetric-mask-grid', 'selection', 'clipping', 'blend-if', 'existing-group'] as const;
@@ -221,12 +220,12 @@ async function runFixture(page: Page, fallback: boolean, scenario: Case) {
 
 describe('Compositor native adjustment layer masks', () => {
   let browser: Browser;
-  let host: Awaited<ReturnType<typeof startModuleBrowserServer>>;
+  let host: Awaited<ReturnType<typeof startModuleBrowser>>;
   beforeAll(async () => {
-    host = await startModuleBrowserServer();
-    browser = await launchModuleBrowser({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
+    host = await startModuleBrowser({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
+    browser = host.browser;
   }, 60_000);
-  afterAll(async () => { await browser?.close(); await host?.server.close(); });
+  afterAll(async () => { await host?.close(); });
   for (const fallback of [false, true]) for (const scenario of cases) {
     it(`${scenario} in actual ${fallback ? 'RGBA8' : 'RGBA16F'} storage`, async () => {
       const page = await browser.newPage();

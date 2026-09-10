@@ -1,7 +1,6 @@
-import { launchModuleBrowser } from '@/test/moduleBrowser';
+import { startModuleBrowser } from '@/test/moduleBrowser';
 import type { Page } from '@playwright/test';
 import { describe, expect, it } from 'vitest';
-import { startModuleBrowserServer } from '@/test/moduleBrowserServer';
 import { CREATIVE_ASSIGNMENT_RELEASE_PROFILES_V1 } from '@/lib/automation/agent/creativePartner/capabilityRelease';
 
 /** Native adapter qualification. The mounted Canvas/Ask handoff is a separate CP19 browser gate. */
@@ -12,8 +11,7 @@ describe('Creative Partner native candidate, proof and history', () => {
   it.each([...([false, true].flatMap(forceRgba8 => (['basic', 'gaussian', 'sharpen'] as const).map(recipe => ({ forceRgba8, recipe, manual: false, protect: false })))),
     ...[false, true].map(forceRgba8 => ({ forceRgba8, recipe: 'basic' as const, manual: true, protect: false })),
     ...[false, true].map(forceRgba8 => ({ forceRgba8, recipe: 'basic' as const, manual: false, protect: true }))])('qualifies native regional/history/capture behavior ($recipe, RGBA8=$forceRgba8, manual=$manual, protect=$protect)', async ({ forceRgba8, recipe, manual, protect }) => {
-    const { server, url } = await startModuleBrowserServer();
-    const browser = await launchModuleBrowser({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
+    const { browser, url, close } = await startModuleBrowser({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
     try {
       const page = await browser.newPage(); await page.goto(url);
       const result = await page.evaluate(async ({ fallback, recipe, manual, protect }) => {
@@ -311,7 +309,7 @@ describe('Creative Partner native candidate, proof and history', () => {
         expect(extra.undo).toEqual([extra.snapshots[1], extra.snapshots[0], result.secondPixels]);
         expect(extra.redo).toEqual(extra.snapshots);
       }
-    } finally { await browser.close(); await server.close(); }
+    } finally { await close(); }
   }, 60_000);
 });
 
@@ -579,8 +577,7 @@ async function qualifyFrozenProtectionAt3Mp(page: Page, fallback: boolean) {
 
 describe('Creative Partner frozen protection at the 3 MP source size', () => {
   it.each([false, true])('freezes, preserves exactly against the independent reference and reverses, or refuses its accounted ceiling (RGBA8=%s)', async fallback => {
-    const { server, url } = await startModuleBrowserServer();
-    const browser = await launchModuleBrowser({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
+    const { browser, url, close } = await startModuleBrowser({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
     try {
       const page = await browser.newPage();
       await page.goto(url);
@@ -614,7 +611,7 @@ describe('Creative Partner frozen protection at the 3 MP source size', () => {
       expect(result.history).toBe(3); expect(result.distinct).toBe(3);
       expect(result.undo).toEqual([result.snapshots[1], result.snapshots[0], result.sourceDigest]);
       expect(result.redo).toEqual(result.snapshots);
-    } finally { await browser.close(); await server.close(); }
+    } finally { await close(); }
   }, 300_000);
 });
 
@@ -656,8 +653,7 @@ describe.runIf(process.env.CP_PROOF_CENSUS === '1')('Creative Partner proof-path
     'manual-capture', 'provider-capture', 'comparison-capture'] as const)
     .flatMap(path => [false, true].map(fallback => ({ path, fallback, width: tierWidth, height: tierHeight })));
   it.each(cells)('records $path allocations at $width x$height (RGBA8=$fallback)', async ({ path, fallback, width, height }) => {
-    const { server, url } = await startModuleBrowserServer();
-    const browser = await launchModuleBrowser({
+    const { browser, url, close } = await startModuleBrowser({
       args: ['--enable-webgl', '--ignore-gpu-blocklist', '--js-flags=--expose-gc', '--enable-precise-memory-info'] });
     try {
       const page = await browser.newPage();
@@ -688,12 +684,11 @@ describe.runIf(process.env.CP_PROOF_CENSUS === '1')('Creative Partner proof-path
       expect(receipt.sourceUnchanged).toBe(true);
       expect(receipt.recoveries).toEqual([]);
       expect(receipt.census.collectable).toBe(true);
-    } finally { await browser.close(); await server.close(); }
+    } finally { await close(); }
   }, 600_000);
 
   it.each(tierCells)('records the S1 $path outcome at $width x$height (RGBA8=$fallback)', async ({ path, fallback, width, height }) => {
-    const { server, url } = await startModuleBrowserServer();
-    const browser = await launchModuleBrowser({
+    const { browser, url, close } = await startModuleBrowser({
       args: ['--enable-webgl', '--ignore-gpu-blocklist', '--js-flags=--expose-gc', '--enable-precise-memory-info'] });
     try {
       const page = await browser.newPage();
@@ -730,6 +725,6 @@ describe.runIf(process.env.CP_PROOF_CENSUS === '1')('Creative Partner proof-path
       if (!admitted) expect(receipt.code).toBe('refused');
       else if (path === 'whole-photo-stream') expect(receipt.code).toBe('measured');
       else { expect(receipt.code).toBe('refused'); expect(receipt.detail.reason).toBe('capacity'); }
-    } finally { await browser.close(); await server.close(); }
+    } finally { await close(); }
   }, 900_000);
 });

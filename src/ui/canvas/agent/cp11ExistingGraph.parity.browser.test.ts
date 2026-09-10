@@ -1,7 +1,6 @@
-import { launchModuleBrowser } from '@/test/moduleBrowser';
+import { startModuleBrowser } from '@/test/moduleBrowser';
 import { type Browser, type Page } from '@playwright/test';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { startModuleBrowserServer } from '@/test/moduleBrowserServer';
 
 type Scenario = Readonly<{
   fallback: boolean;
@@ -333,13 +332,13 @@ async function runFixture(page: Page, scenario: Scenario) {
 }
 
 describe('CP11 existing native source graph qualification', () => {
-  let host: Awaited<ReturnType<typeof startModuleBrowserServer>>;
+  let host: Awaited<ReturnType<typeof startModuleBrowser>>;
   let browser: Browser;
   beforeAll(async () => {
-    host = await startModuleBrowserServer();
-    browser = await launchModuleBrowser({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
+    host = await startModuleBrowser({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
+    browser = host.browser;
   }, 60_000);
-  afterAll(async () => { await browser?.close(); await host?.server.close(); });
+  afterAll(async () => { await host?.close(); });
 
   // Six sequential full-size cases cover all seven operations per source tier/backend:
   // Gaussian in the first draft, Sharpen in its replacement, with five shared pointwise/local-tone ops.

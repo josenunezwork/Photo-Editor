@@ -1,12 +1,10 @@
-import { launchModuleBrowser } from '@/test/moduleBrowser';
+import { startModuleBrowser } from '@/test/moduleBrowser';
 import { describe, expect, it } from 'vitest';
-import { startModuleBrowserServer } from '@/test/moduleBrowserServer';
 
 /** Detached native proof/rebuild qualification; mounted Library Keep remains a separate gate. */
 describe('detached series native parity', () => {
   it.each([false, true])('refuses to call an uncorrected warm source neutral and corrects only the reviewed rectangle (RGBA8=%s)', async fallback => {
-    const { server, url } = await startModuleBrowserServer();
-    const browser = await launchModuleBrowser({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
+    const { browser, url, close } = await startModuleBrowser({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
     try {
       const page = await browser.newPage(); await page.goto(url);
       const result = await page.evaluate(async fallback => {
@@ -99,12 +97,11 @@ describe('detached series native parity', () => {
       // The correction is a whole-photo treatment, not a rectangle-local repaint.
       expect(result.untouched!.meanChroma).toBeGreaterThan(3);
       expect(result.moodOperations).toEqual([]); expect(result.moodUnchanged).toBe(true);
-    } finally { await browser.close(); await server.close(); }
+    } finally { await close(); }
   }, 60000);
 
   it.each([false, true])('preserves S0/S2/S3 source resources and rebuilds exact native evidence (RGBA8=%s)', async forceRgba8 => {
-    const { server, url } = await startModuleBrowserServer();
-    const browser = await launchModuleBrowser({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
+    const { browser, url, close } = await startModuleBrowser({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
     try {
       const page = await browser.newPage(); await page.goto(url);
       const results = await page.evaluate(async fallback => {
@@ -194,6 +191,6 @@ describe('detached series native parity', () => {
         expect(result.oracle?.storage).toBe(forceRgba8 ? 'rgba8' : 'rgba16f-float32');
         expect(result.oracle?.nativeLayerCount).toBe(result.tier === 'S3' ? 3 : 1);
       }
-    } finally { await browser.close(); await server.close(); }
+    } finally { await close(); }
   }, 60_000);
 });

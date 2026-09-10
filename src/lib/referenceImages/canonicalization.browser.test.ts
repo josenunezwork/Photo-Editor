@@ -1,8 +1,5 @@
-import { launchModuleBrowser } from '@/test/moduleBrowser';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { ViteDevServer } from 'vite';
-
-import { startModuleBrowserServer } from '@/test/moduleBrowserServer';
+import { startModuleBrowser } from '@/test/moduleBrowser';
+import { describe, expect, it } from 'vitest';
 
 import {
   PNG_PALETTE_SENTINEL,
@@ -10,24 +7,13 @@ import {
 } from './testFixtures';
 
 describe('generated-reference browser pixel canonicalization', () => {
-  let server: ViteDevServer;
-  let origin: string;
-
-  beforeAll(async () => {
-    ({ server, url: origin } = await startModuleBrowserServer());
-  });
-
-  afterAll(async () => {
-    await server?.close();
-  });
-
   it('stores only fresh PNG pixels and strips a valid non-text PLTE sentinel', async () => {
     const source = pngWithPaletteSentinelFixture();
     const sourceBytes = [...new Uint8Array(await source.arrayBuffer())];
     expect(new TextDecoder().decode(new Uint8Array(sourceBytes)))
       .toContain(PNG_PALETTE_SENTINEL);
 
-    const browser = await launchModuleBrowser();
+    const { browser, url: origin, close } = await startModuleBrowser();
     try {
       const page = await browser.newPage();
       await page.goto(origin);
@@ -142,7 +128,7 @@ describe('generated-reference browser pixel canonicalization', () => {
       expect(result.storedPixels).toEqual(result.sourcePixels);
       expect(result.storedPixels).toMatchObject({ width: 2, height: 2 });
     } finally {
-      await browser.close();
+      await close();
     }
   }, 30_000);
 });

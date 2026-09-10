@@ -1,11 +1,9 @@
-import { launchModuleBrowser } from '@/test/moduleBrowser';
+import { startModuleBrowser } from '@/test/moduleBrowser';
 import { describe, expect, it } from 'vitest';
-import { startModuleBrowserServer } from '@/test/moduleBrowserServer';
 
 describe('creative full reference stack GPU continuity', () => {
   it('preserves mixed, spatial and exposure references through corrections and retained light balance', async () => {
-    const { server, url } = await startModuleBrowserServer();
-    const browser = await launchModuleBrowser({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
+    const { browser, url, close } = await startModuleBrowser({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
     try {
       const page = await browser.newPage(); await page.goto(url);
       const results = await page.evaluate(async () => {
@@ -78,6 +76,6 @@ describe('creative full reference stack GPU continuity', () => {
           expect(result.later.slice(offset, offset + 4)).toEqual(result.light.slice(offset, offset + 4));
         }
       }
-    } finally { await browser.close(); await server.close(); }
+    } finally { await close(); }
   }, 30_000);
 });

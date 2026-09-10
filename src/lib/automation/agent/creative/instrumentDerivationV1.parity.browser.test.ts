@@ -1,11 +1,9 @@
-import { launchModuleBrowser } from '@/test/moduleBrowser';
+import { startModuleBrowser } from '@/test/moduleBrowser';
 import { describe, expect, it } from 'vitest';
-import { startModuleBrowserServer } from '@/test/moduleBrowserServer';
 
 describe('Light Balance GPU response', () => {
   it('changes balance and lift independently and restores the fixed reference treatment', async () => {
-    const { server, url } = await startModuleBrowserServer();
-    const browser = await launchModuleBrowser({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
+    const { browser, url, close } = await startModuleBrowser({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
     try {
       const page = await browser.newPage(); await page.goto(url);
       const readings = await page.evaluate(async () => {
@@ -67,6 +65,6 @@ describe('Light Balance GPU response', () => {
       }
       expect(readings.restored).toEqual(readings.zero);
       expect(readings.effectCounts).toEqual([2, 2]);
-    } finally { await browser.close(); await server.close(); }
+    } finally { await close(); }
   }, 30_000);
 });

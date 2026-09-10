@@ -1,8 +1,6 @@
-import { launchModuleBrowser } from '@/test/moduleBrowser';
+import { startModuleBrowser } from '@/test/moduleBrowser';
 import type { Page } from '@playwright/test';
 import { describe, expect, it } from 'vitest';
-
-import { startModuleBrowserServer } from '@/test/moduleBrowserServer';
 
 /**
  * Native renderer qualification for the A187 mask-paint history branch. The
@@ -84,11 +82,8 @@ async function qualifyMaskHistory(page: Page, forceRgba8: boolean) {
 
 describe('mask-paint tile history native storage qualification', () => {
   it.each([false, true])('keeps float/RGBA8 fallback and RGBA8 retained tiles undoable (RGBA8=%s)', async forceRgba8 => {
-    const { server, url } = await startModuleBrowserServer();
-    let browser: Awaited<ReturnType<typeof launchModuleBrowser>> | null = null;
-
+    const { browser, url, close } = await startModuleBrowser({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
     try {
-      browser = await launchModuleBrowser({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
       const page = await browser.newPage();
       try {
         await page.goto(url);
@@ -104,8 +99,7 @@ describe('mask-paint tile history native storage qualification', () => {
         await page.close();
       }
     } finally {
-      await browser?.close();
-      await server.close();
+      await close();
     }
   }, 60_000);
 });

@@ -1,28 +1,17 @@
-import { launchModuleBrowser } from '@/test/moduleBrowser';
+import { startModuleBrowser } from '@/test/moduleBrowser';
 import { type Browser, type Page } from '@playwright/test';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { ViteDevServer } from 'vite';
 
 import type { TextContent } from '@/model/Layer';
-import { startModuleBrowserServer } from '@/test/moduleBrowserServer';
 
 describe('browser text raster layout parity', () => {
-  let browser: Browser; let server: ViteDevServer; let origin = '';
+  let browser: Browser; let host: Awaited<ReturnType<typeof startModuleBrowser>>; let origin = '';
   beforeAll(async () => {
-    ({ server, url: origin } = await startModuleBrowserServer());
-    try {
-      browser = await launchModuleBrowser();
-    } catch (error) {
-      await server.close().catch(() => undefined);
-      throw error;
-    }
+    host = await startModuleBrowser();
+    ({ browser, url: origin } = host);
   });
   afterAll(async () => {
-    try {
-      await browser?.close();
-    } finally {
-      await server?.close();
-    }
+    await host?.close();
   });
 
   async function withPage<T>(run: (page: Page) => Promise<T>): Promise<T> {

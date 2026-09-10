@@ -1,11 +1,9 @@
-import { launchModuleBrowser } from '@/test/moduleBrowser';
+import { startModuleBrowser } from '@/test/moduleBrowser';
 import { describe, expect, it } from 'vitest';
-import { startModuleBrowserServer } from '@/test/moduleBrowserServer';
 
 describe('creative provisional instrument WebGL continuity', () => {
   it('renders three warmth refinements without changing pristine, owned-base, plain-pair or instrument-pair heads', async () => {
-    const { server, url } = await startModuleBrowserServer();
-    const browser = await launchModuleBrowser({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
+    const { browser, url, close } = await startModuleBrowser({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
     try {
       const page = await browser.newPage(); await page.goto(url);
       const results = await page.evaluate(async () => {
@@ -111,6 +109,6 @@ describe('creative provisional instrument WebGL continuity', () => {
           previous = frame.actual;
         }
       }
-    } finally { await browser.close(); await server.close(); }
+    } finally { await close(); }
   }, 30_000);
 });

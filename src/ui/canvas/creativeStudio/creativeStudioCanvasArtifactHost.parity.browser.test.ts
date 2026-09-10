@@ -1,7 +1,5 @@
-import { launchModuleBrowser } from '@/test/moduleBrowser';
+import { startModuleBrowser } from '@/test/moduleBrowser';
 import { describe, expect, it } from 'vitest';
-
-import { startModuleBrowserServer } from '@/test/moduleBrowserServer';
 
 /**
  * Real-WebGL qualification for the resource primitive used by Studio's host
@@ -10,8 +8,7 @@ import { startModuleBrowserServer } from '@/test/moduleBrowserServer';
  */
 describe('Creative Studio transient compositor cleanup', () => {
   it('stages no controller review or URL until an actual Studio host has proved real-Compositor teardown', async () => {
-    const { server, url } = await startModuleBrowserServer();
-    const browser = await launchModuleBrowser({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
+    const { browser, url, close } = await startModuleBrowser({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
     try {
       const page = await browser.newPage();
       await page.goto(url);
@@ -137,14 +134,12 @@ describe('Creative Studio transient compositor cleanup', () => {
       expect(result.partialCreatedUrls).toHaveLength(1);
       expect(result.revokedUrls).toEqual(expect.arrayContaining(result.partialCreatedUrls));
     } finally {
-      await browser.close();
-      await server.close();
+      await close();
     }
   }, 60_000);
 
   it('removes a checked transient layer from a real compositor', async () => {
-    const { server, url } = await startModuleBrowserServer();
-    const browser = await launchModuleBrowser({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
+    const { browser, url, close } = await startModuleBrowser({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
     try {
       const page = await browser.newPage();
       await page.goto(url);
@@ -165,8 +160,7 @@ describe('Creative Studio transient compositor cleanup', () => {
       });
       expect(result).toEqual({ absentBefore: true, installed: true, absentWhileInstalled: false, absentAfter: true });
     } finally {
-      await browser.close();
-      await server.close();
+      await close();
     }
   }, 60_000);
 });

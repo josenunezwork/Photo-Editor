@@ -1,12 +1,10 @@
-import { launchModuleBrowser } from '@/test/moduleBrowser';
+import { startModuleBrowser } from '@/test/moduleBrowser';
 import { describe, expect, it } from 'vitest';
-import { startModuleBrowserServer } from '@/test/moduleBrowserServer';
 
 /** W0 experiment only: native graph feasibility, not a CP publication grant or UI. */
 describe('CP00 ordered global and regional graph with native history', () => {
   it.each([false, true])('replaces global slots through two Keeps and Undo/Redo (RGBA8=%s)', async (forceRgba8) => {
-    const { server, url } = await startModuleBrowserServer();
-    const browser = await launchModuleBrowser({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
+    const { browser, url, close } = await startModuleBrowser({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
     try {
       const page = await browser.newPage(); await page.goto(url);
       const result = await page.evaluate(async (fallback) => {
@@ -146,6 +144,6 @@ describe('CP00 ordered global and regional graph with native history', () => {
         expect(result.firstFrame.slice(i * 4, i * 4 + 4)).toEqual(result.globalFrame.slice(i * 4, i * 4 + 4));
       }
       expect(result.recoveries).toEqual([]);
-    } finally { await browser.close(); await server.close(); }
+    } finally { await close(); }
   }, 60_000);
 });

@@ -1,13 +1,10 @@
-import { launchModuleBrowser } from '@/test/moduleBrowser';
+import { startModuleBrowser } from '@/test/moduleBrowser';
 import { describe, expect, it } from 'vitest';
-import { startModuleBrowserServer } from '@/test/moduleBrowserServer';
 
 describe('creative correction resource owner real GPU replay', () => {
   it('copies native source storage, installs the canonical asymmetric region and exactly replays its frame', async () => {
-    const { server, url } = await startModuleBrowserServer();
-    let browser: Awaited<ReturnType<typeof launchModuleBrowser>> | null = null;
+    const { browser, url, close } = await startModuleBrowser({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
     try {
-      browser = await launchModuleBrowser({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
       const page = await browser.newPage(); await page.goto(url);
       const result = await page.evaluate(async () => {
         const resources = await (0, eval)('import("/src/lib/automation/agent/creative/creativeCorrectionResources.ts")') as typeof import('./creativeCorrectionResources');
@@ -78,6 +75,6 @@ describe('creative correction resource owner real GPU replay', () => {
       expect(result.originalAfterUndo).toEqual(result.original); expect(result.repeated).toEqual(result.first);
       expect(result.nextFrame).not.toEqual(result.first); expect(result.liveAfterRetirement).toBe(true);
       expect(result.recoveries).toEqual([]);
-    } finally { await browser?.close(); await server.close(); }
+    } finally { await close(); }
   }, 30_000);
 });

@@ -1,31 +1,19 @@
-import { launchModuleBrowser } from '@/test/moduleBrowser';
+import { startModuleBrowser } from '@/test/moduleBrowser';
 import { type Browser, type Page } from '@playwright/test';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { ViteDevServer } from 'vite';
-
-import { startModuleBrowserServer } from '@/test/moduleBrowserServer';
 
 describe('native textarea splice bridge', () => {
   let browser: Browser;
   let origin = '';
-  let server: ViteDevServer;
+  let host: Awaited<ReturnType<typeof startModuleBrowser>>;
 
   beforeAll(async () => {
-    ({ server, url: origin } = await startModuleBrowserServer());
-    try {
-      browser = await launchModuleBrowser();
-    } catch (error) {
-      await server.close().catch(() => undefined);
-      throw error;
-    }
+    host = await startModuleBrowser();
+    ({ browser, url: origin } = host);
   });
 
   afterAll(async () => {
-    try {
-      await browser?.close();
-    } finally {
-      await server?.close();
-    }
+    await host?.close();
   });
 
   async function mountProbe(page: Page): Promise<void> {

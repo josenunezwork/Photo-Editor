@@ -1,11 +1,9 @@
-import { launchModuleBrowser } from '@/test/moduleBrowser';
+import { startModuleBrowser } from '@/test/moduleBrowser';
 import { describe, expect, it } from 'vitest';
-import { startModuleBrowserServer } from '@/test/moduleBrowserServer';
 
 describe('creative candidate graph real GPU parity', () => {
   it('renders the exact initial and repeated correction graph without accumulating treatment', async () => {
-    const { server, url } = await startModuleBrowserServer();
-    const browser = await launchModuleBrowser({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
+    const { browser, url, close } = await startModuleBrowser({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
     try {
       const page = await browser.newPage();
       await page.goto(url);
@@ -73,6 +71,6 @@ describe('creative candidate graph real GPU parity', () => {
         const offset = (y * 8 + x) * 4;
         expect(result.second.slice(offset, offset + 4)).toEqual(result.initial.slice(offset, offset + 4));
       }
-    } finally { await browser.close(); await server.close(); }
+    } finally { await close(); }
   }, 30_000);
 });

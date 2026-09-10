@@ -1,11 +1,9 @@
-import { launchModuleBrowser } from '@/test/moduleBrowser';
+import { startModuleBrowser } from '@/test/moduleBrowser';
 import { describe, expect, it } from 'vitest';
-import { startModuleBrowserServer } from '@/test/moduleBrowserServer';
 
 describe('creative whole-photo direction GPU evidence', () => {
   it('produces different color, contrast and detail responses on a patterned neutral image', async () => {
-    const { server, url } = await startModuleBrowserServer();
-    const browser = await launchModuleBrowser({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
+    const { browser, url, close } = await startModuleBrowser({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
     try {
       const page = await browser.newPage(); await page.goto(url);
       const result = await page.evaluate(async () => {
@@ -63,6 +61,6 @@ describe('creative whole-photo direction GPU evidence', () => {
       expect(edge(soft!.pixels)).toBeLessThan(edge(result.source));
       console.info('CC4 direction fixture metrics', JSON.stringify({ sourceEdge: edge(result.source), contrastEdge: edge(contrast!.pixels),
         softEdge: edge(soft!.pixels), sourceRedMinusBlue: redMinusBlue(result.source), warmRedMinusBlue: redMinusBlue(warm!.pixels) }));
-    } finally { await browser.close(); await server.close(); }
+    } finally { await close(); }
   }, 30_000);
 });
