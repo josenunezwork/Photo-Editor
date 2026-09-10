@@ -25,13 +25,22 @@ npx vite-node scripts/check-bundle-budget.ts
   mandatory offline cost, including chunks not loaded before first paint.
 - **ON-DEMAND** — JavaScript under a reviewed first-use path such as `agent-lazy/`. It is excluded
   from install precache but still fenced so lazy loading cannot become an unlimited budget. It is
-  **two** aggregates, not one: the Agent family (`AGENT_ON_DEMAND_JS_ROOTS`, **430 kB**) and
-  everything else (`NON_AGENT_ON_DEMAND_JS_ROOTS`, **351 kB**), because an Agent Run fetch and an
-  editor-menu fetch are paid by different people at different moments. Both numbers moved by owner
-  decision on 2026-09-03, and the non-Agent one twice more: 232 → 240 on 2026-09-04 (CR8c's
-  `editor-coach-lazy`, room for new code) and 240 → **348** on 2026-09-05 (cr-precache-evict, room
-  for two graphs *leaving* install precache so that fence did not have to rise a third time). Each
-  carries its measured argument on its own constant.
+  **two** aggregates, not one: the Agent family (`AGENT_ON_DEMAND_JS_ROOTS`) and everything else
+  (`NON_AGENT_ON_DEMAND_JS_ROOTS`), because an Agent Run fetch and an editor-menu fetch are paid
+  by different people at different moments.
+
+The current on-demand JavaScript gzip limits are:
+
+| Artifact | Agent family | Non-Agent aggregate |
+|---|---:|---:|
+| `standalone` / `hosted` | **642 kB** | **351 kB** |
+| `agentic` | **668 kB** | **357 kB** |
+
+`optionalAggregateBudgetForMode` in `scripts/check-bundle-budget.ts` selects these limits from
+the built artifact's classified mode, not ambient build variables. The executable constants
+(`ON_DEMAND_JS_GZIP_BUDGET_BYTES`, `NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES`, and their
+`AGENTIC_` counterparts) carry the measured rationale for each reprice. These are acceptance
+limits, not measurements of the current bundle or its remaining headroom.
 
 Plus the **shape guard**: the entry chunk's sourcemap must contain no sources under the
 `ENTRY_FORBIDDEN_SOURCE_PREFIXES` (the graphs IMP13 evicted). Byte budgets cannot see one careless
@@ -96,14 +105,15 @@ quotes to know how to measure its own cost and which root its bytes belong in.
    entry / boot / install-precached / on-demand Agent Run / non-Agent on-demand — and the delta
    on each. "I did not add much" is not a measurement.
 2. **The program's arithmetic, stated once.** Headroom is measured, never remembered — quote the
-   gate's own line, then divide by the lanes still to land. Measured 2026-09-03 by the Canvas Reply
-   fence lane, after both reprices and the `whole-layer-filters` move: **Agent on-demand 89.87 kB**
+   gate's own line, then divide by the lanes still to land. The following are historical
+   measurements, not current limits or headroom (current limits are in §1). Measured 2026-09-03
+   by the Canvas Reply fence lane, after both reprices and the `whole-layer-filters` move: **Agent on-demand 89.87 kB**
    (340.13 / 430.00), **non-Agent on-demand 2.88 kB** (229.12 / 232.00), **install-precache
    15.19 kB** (1110.81 / 1126.00), **boot 14.66 kB** (509.34 / 524.00). Superseded by the
    2026-09-05 eviction lane, measured on the cr8 union: **Agent 35.99 kB** (394.01 / 430.00),
    **non-Agent 2.57 kB** (345.43 / 348.00), **install-precache 105.49 kB** (1020.51 / 1126.00),
-   **boot 8.15 kB** (515.85 / 524.00) — install-precache is the fence with room now, and boot is
-   the tight one. Two cautions on the older line.
+   **boot 8.15 kB** (515.85 / 524.00) — install-precache had room in that tree, and boot was
+   the tight fence. Two cautions on the older line.
    It was taken on a tree that does **not** yet include cr3b's rail, which the orchestrator measured
    at 350.81 kB for the Agent family — so treat the Agent figure as a floor and re-measure. The
    non-Agent 2.88 kB was the whole aggregate's remaining room, too small for `editor-coach-lazy`;
@@ -120,13 +130,12 @@ quotes to know how to measure its own cost and which root its bytes belong in.
    - Reached only after the workspace is open, but belonging to a family → the family root:
      intake `agent-brief-lazy/`, decision `agent-review-lazy/`, project scale
      `agent-project-lazy/`, learning `agent-learn-lazy/`, Canvas Reply's Look `agent-look-lazy/`.
-     All six roots are ONE family summed against the ONE 430 kB Agent fence
+     All six roots are ONE family summed against the ONE Agent fence for the artifact's mode
+     (**642 kB** in standalone/hosted; **668 kB** in agentic)
      (`AGENT_ON_DEMAND_JS_ROOTS`) — your root's growth can red-gate a lane that only touched
-     `agent-lazy`, which is contention by design. That fence was 355 kB until 2026-09-03, when the
-     owner repriced it against a measured 350.81 kB and a sourcemap audit that found no duplication
-     left to evict; the measured argument is in `check-bundle-budget.ts` on the constant itself.
-     The reprice moved neither install-precache nor boot, and it did **not** relax rule 2's
-     2 kB per-lane stop.
+     `agent-lazy`, which is contention by design. The earlier 355 → 430 kB decision on
+     2026-09-03 and subsequent reprices are recorded on the executable constants in
+     `check-bundle-budget.ts`. The current limit does **not** relax rule 2's 2 kB per-lane stop.
    - **Rendered by the Project Hub before Agent Run opens** (a queued-brief badge, a review-inbox
      count, an assignment row) → install-precache-charged, where headroom was measured at
      **0.26 kB** on 2026-08-27. The default answer is *do not add a module there*: read
