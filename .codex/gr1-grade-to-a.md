@@ -175,6 +175,33 @@ and your new tests. **Must not** change the op registry's closed operation map o
 
 **Findings 7 and 9. Unverified by the planner — falsify first.**
 
+> **DEVIATION (implementation, 2026-09-10):** Both defect premises hold at `147c98a3`:
+> raw URL/message/stack retention is at `src/lib/platform/errorLog.ts:55-76`, the filename-bearing
+> fallback at `src/ui/canvas/hooks/useDocumentIO.ts:2542`, and the missing focus transfer/association
+> at `src/ui/canvas/overlay/NotificationCenter.tsx:119-179`. The suggested URL trimming/redaction
+> needs a stricter interpretation: a private hostname or path also identifies user context, and
+> arbitrary exception prose has no reliably recognisable sensitive-value grammar. The recorder
+> therefore retains only a closed event kind/code/summary, a recognised error family, timestamp,
+> HTTP(S) scheme, and bounded build identity; the envelope replaces raw user-agent text with a
+> recognised browser family/major version. Raw messages and stacks are discarded before insertion,
+> and entries are frozen. Four known Library/recovery notification prefixes retain closed source
+> categories without their suffixes; other callers can supply an allowlisted code. Local toast
+> display text is preserved. Unclassified editor errors still carry a generic code: operation-level
+> attribution beyond the owned toast-construction lines remains a caller-migration follow-up.
+>
+> Review also confirmed an adjacent Clear History state defect: the original
+> `NotificationCenter.tsx:137-140` cleared history without resetting `open`; persistent error toasts
+> keep the component mounted (`CanvasView.tsx:4257`, `overlay/notificationCenterMount.ts:4-8`).
+> The next notification could reopen the panel without activation or fresh focus transfer.
+> Clear now resets `open` and focuses the existing focusable canvas workspace
+> (`CanvasView.tsx:8979-8980`). Escape retains the original bell restoration.
+>
+> Ownership follow-ups are required before the landing gate: six existing raw-retention assertions
+> in `src/lib/platform/errorLog.test.ts`, the diagnostic/focus description in
+> `docs/manual/preferences-and-shell.md:336-370`, and `CHANGELOG.md` are outside this lane's
+> explicit file list. They are left unchanged and reported with a proposed integration patch;
+> the lane does not claim those existing tests are green.
+
 **Why 7 matters.** The diagnostic ring stores complete `window.location.href`, raw messages, and raw
 stacks (`src/lib/platform/errorLog.ts:55`, `:67`); error toasts feed it including a
 file-name-bearing fallback (`src/ui/canvas/hooks/useDocumentIO.ts:2542`), and the Notification

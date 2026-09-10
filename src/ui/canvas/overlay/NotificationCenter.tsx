@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 
 import { Bell, CheckCircle2, CircleAlert, Download, Info, Trash2, X } from 'lucide-react';
 
@@ -60,6 +60,7 @@ function toneIcon(tone: EditorNotification['tone']) {
 
 export function NotificationCenter({ active, history, onClearHistory, onDismiss }: NotificationCenterProps) {
   const [open, setOpen] = useState(false);
+  const panelId = useId();
   const panelRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const errorCount = history.filter((notification) => notification.tone === 'error').length;
@@ -74,6 +75,10 @@ export function NotificationCenter({ active, history, onClearHistory, onDismiss 
     if (!open) {
       return;
     }
+
+    // The panel precedes its trigger in DOM order. Enter it when opened so
+    // forward Tab reaches the history's actions, including recovery actions.
+    panelRef.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
 
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
@@ -122,6 +127,7 @@ export function NotificationCenter({ active, history, onClearHistory, onDismiss 
             <div
               aria-label="Recent notifications"
               className="absolute bottom-10 right-0 flex max-h-[min(360px,55vh)] w-[min(360px,calc(100vw-80px))] flex-col overflow-hidden rounded border border-border bg-panel-raised shadow-xl shadow-black/40"
+              id={panelId}
               ref={panelRef}
               role="region"
             >
@@ -134,7 +140,14 @@ export function NotificationCenter({ active, history, onClearHistory, onDismiss 
                   </IconButton>
                 </Tooltip>
                 <Tooltip content="Clear notification history" side="top">
-                  <IconButton label="Clear notification history" onClick={onClearHistory} size="sm">
+                  <IconButton label="Clear notification history" onClick={() => {
+                    // Clearing removes the bell as well as this focused button.
+                    // Return to the stable canvas and keep later history closed.
+                    const workspace = panelRef.current?.closest<HTMLElement>('#canvas-workspace');
+                    setOpen(false);
+                    onClearHistory();
+                    workspace?.focus();
+                  }} size="sm">
                     <Trash2 aria-hidden="true" className="h-3 w-3" />
                   </IconButton>
                 </Tooltip>
@@ -166,8 +179,8 @@ export function NotificationCenter({ active, history, onClearHistory, onDismiss 
           ) : null}
           <Tooltip content="Review recent editor notifications" side="left">
             <button
+              aria-controls={open ? panelId : undefined}
               aria-expanded={open}
-              aria-haspopup="true"
               aria-label={'Recent notifications, ' + history.length.toString() + ' total' + (errorCount > 0 ? ', ' + errorCount.toString() + ' errors' : '')}
               className="focus-ring relative grid h-8 w-8 place-items-center rounded-full border border-border bg-panel text-secondary shadow-xl shadow-black/30 backdrop-blur-sm transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
               onClick={() => setOpen((current) => !current)}

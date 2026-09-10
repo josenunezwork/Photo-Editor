@@ -4247,10 +4247,11 @@ export function CanvasView() {
     const id = toastIdRef.current;
     const notification: EditorNotification = { action, createdAt: Date.now(), id, message, tone };
     // Mirror error-tone toasts into the local diagnostic ring buffer so an
-    // exported bug report carries the surfaced error text, not just uncaught
-    // throws. Never records the info/success tones — those are not failures.
+    // exported bug report counts surfaced failures as well as uncaught throws.
+    // Display text can name private files; only a fixed code enters diagnostics.
+    // Never records the info/success tones — those are not failures.
     if (tone === 'error') {
-      recordDiagnostic({ kind: 'notification', message });
+      recordDiagnostic({ kind: 'notification', code: 'editor-notification', message: 'editor-notification-error' });
     }
     setToasts((current) => [...current, notification]);
     setNotificationHistory((current) => appendNotificationHistory(current, notification));
