@@ -7,7 +7,8 @@ import { Component, Suspense, lazy, useCallback, useEffect, useMemo, useRef, use
 
 import { Blend, Check, Columns2, Copy, Grid3X3, GripVertical, Maximize2, Ruler, Scan, Sparkles, X, ZoomIn, ZoomOut } from 'lucide-react';
 
-import { Compositor, type ReadbackPixels } from '@/engine/Compositor';
+import { Compositor, type LayerResourceResidencyWitnessV1, type ReadbackPixels } from '@/engine/Compositor';
+import { retainLayerThumbnails, type RetainedLayerThumbnail } from '@/engine/CompositorReadback';
 import type { PixelProvenanceAgentStepBindingV1, PixelProvenanceResult } from '@/lib/pixelOps/pixelProvenance';
 import type { LayerResourceSnapshot, ResourceManagerSnapshot } from '@/engine/ResourceManager';
 import {
@@ -4160,11 +4161,20 @@ export function CanvasView() {
 
   const thumbnailDocumentId = document?.id ?? null;
   const thumbnailDocumentRevision = document?.revision ?? null;
+  const layerThumbnailRetentionRef = useRef<{
+    documentId: string | null;
+    entries: Map<string, RetainedLayerThumbnail<LayerResourceResidencyWitnessV1>>;
+    published: Record<string, LayerThumbnail> | null;
+  }>({ documentId: null, entries: new Map(), published: null });
 
   useEffect(() => {
     const compositor = compositorRef.current;
+    const retention = layerThumbnailRetentionRef.current;
 
     if (!compositor || thumbnailDocumentId === null || thumbnailDocumentRevision === null) {
+      retention.documentId = null;
+      retention.entries.clear();
+      retention.published = null;
       setLayerThumbnails({});
       return undefined;
     }
@@ -4184,18 +4194,60 @@ export function CanvasView() {
         return;
       }
 
-      const thumbnails: Record<string, LayerThumbnail> = {};
-
-      for (const layer of current.layers) {
-        const layerThumb = layer.type === 'raster' ? compositor.captureLayerThumbnail(layer) : null;
-        const maskThumb = layer.hasMask ? compositor.captureLayerThumbnail(layer, true) : null;
-        thumbnails[layer.id] = {
-          layer: layerThumb ?? undefined,
-          mask: maskThumb ?? undefined,
-        };
+      // A different document owns different GPU resources; a proof taken
+      // against the previous one must never decide this document's thumbnails.
+      if (retention.documentId !== current.id) {
+        retention.documentId = current.id;
+        retention.entries.clear();
+        retention.published = null;
       }
 
-      setLayerThumbnails(thumbnails);
+      const layersById = new Map(current.layers.map((layer) => [layer.id, layer] as const));
+      // A committed revision advances for selection- and metadata-only edits
+      // too, so re-reading every layer here is mostly waste. The engine's own
+      // residency proof (texture and mask identity + their storage-mutation
+      // generations + the layer source revision + the mask generation) decides
+      // which sources actually moved; anything it cannot prove is re-read.
+      const plan = retainLayerThumbnails<LayerResourceResidencyWitnessV1>(
+        current.layers.map((layer) => layer.id),
+        retention.entries,
+        {
+          captureWitness: (layerId) => {
+            const layer = layersById.get(layerId);
+
+            if (!layer) {
+              return null;
+            }
+
+            const sourceSize = layerSourceSize(layer);
+            return compositor.captureLayerResourceWitness(layerId, sourceSize.w, sourceSize.h);
+          },
+          witnessCurrent: (witness) => compositor.layerResourceWitnessMatches(witness),
+          captureImage: (layerId) => {
+            const layer = layersById.get(layerId);
+
+            if (!layer) {
+              return {};
+            }
+
+            const layerThumb = layer.type === 'raster' ? compositor.captureLayerThumbnail(layer) : null;
+            const maskThumb = layer.hasMask ? compositor.captureLayerThumbnail(layer, true) : null;
+            return {
+              layer: layerThumb ?? undefined,
+              mask: maskThumb ?? undefined,
+            };
+          },
+        },
+      );
+
+      // Republish whenever an image moved, and whenever the store no longer
+      // holds the exact object this effect last published — a document install
+      // resets the map, and retention must not leave a stale one standing.
+      if (plan.changed || useEditorStore.getState().layerThumbnails !== retention.published) {
+        const thumbnails: Record<string, LayerThumbnail> = plan.images;
+        retention.published = thumbnails;
+        setLayerThumbnails(thumbnails);
+      }
     });
 
     return () => window.cancelAnimationFrame(frame);
