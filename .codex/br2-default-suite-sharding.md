@@ -1,7 +1,9 @@
 # BR2 — Shard the default browser suite, reusing BR1's isolation machinery
 
-Status: ⬜ handed to Codex (`gpt-6-astra`) on 2026-09-10 at the owner's direction, on BR1's
-measured recommendation. Baseline: `main` after the four-lane wave. Claude plans and gates.
+Status: 🔵 default-suite target and three-repeat qualification pass (2026-09-10);
+Agent compatibility investigation and integration gates remain in progress. Original handoff
+to Codex (`gpt-6-astra`) at the owner's direction, on BR1's measured recommendation.
+Baseline: `main` after the four-lane wave. Claude plans and gates.
 
 ## Read first
 
@@ -266,3 +268,52 @@ config's page/request/testInfo baseURL and outputDir, and dynamically imports se
 navigation prevents external calls. The storage/clipboard probe passes the positive same-browser
 control and negative cross-browser/fresh-context checks. Probes are retained externally;
 the final three-slot policy will be checked again before final timing.
+
+## Final default-suite qualification (2026-09-10)
+
+The final three-slot lifecycle probe passes six distinct server/cache identities, eight policy
+refusals (including counts four and five), and occupied hosted-port cleanup. The final routing
+probe passes nine cases: every supported slot in desktop, narrow and hosted, preserving the
+real config's project use objects and outputDir. Both CLI output-override spellings are refused
+before server startup. Node 24.20.0 policy discovery retained 148 cases in local headless, CI,
+headed, `--debug` and PWDEBUG modes, with the latter four resolving one worker.
+
+Fresh control and three consecutive actual-default runs use clean frozen `d5346421`, with
+identical before/after source/index/HEAD snapshots and no alternate workload or source edit
+between the default repeats. Source-content SHA-256 for all four runs is
+`61358b1fce927686dc8edbcc95d88e6082e8a71e42c035da72be661ee3b6cba0`.
+The control adds `--workers=1`; each final run is exactly
+`npm run test:e2e -- --reporter=list,json`, without a worker override.
+
+| Run | Workers | Wall s | User CPU s | System CPU s | Total CPU s | CPU / wall | Sampled peak tree RSS GB |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| final-control-1 | 1 | 402.49 | 569.16 | 206.15 | 775.31 | 1.93 | 5.354 |
+| final-1 | 3 | 176.18 | 768.79 | 385.87 | 1154.66 | 6.55 | 13.257 |
+| final-2 | 3 | 177.87 | 760.09 | 367.19 | 1127.28 | 6.34 | 12.891 |
+| final-3 | 3 | 200.82 | 762.56 | 382.57 | 1145.13 | 5.70 | 12.866 |
+
+**Default-suite three-repeat gate passes: all 148 identities and all-pass statuses match the
+control, one attempt each, zero retries, zero flakes, zero contended samples. The 40% target
+is met in every final run.** Canonical identity and outcome hashes match the scaling section.
+Median 177.87 seconds is 55.8% faster than the matched 402.49-second control and 54.4% below
+the supplied 390-second historical reference (the latter is not a matched pair). Even the
+slowest repeat clears 234 seconds by 33.18 seconds. CPU rises by about 45–49% versus serial;
+the gain is not linear or free. These are measured outcomes, not future timing guarantees.
+
+Maximum sampled RSS across final repeats is 13,256,507,392 bytes; across all accepted
+three-worker runs it is 13,277,315,072 bytes. RSS sums observed process trees, including newly
+created reparented Playwright crashpad handlers; it may count shared pages more than once and
+is a one-second sampled peak, not exact peak or private physical memory.
+
+Recommend `npm run test:e2e -- --workers=2` on an 8-core/16 GB machine: this host measured
+9.042 GB and 4.10 average cores at two, versus about 13.28 GB and roughly six cores at three.
+The smaller host is an extrapolation, not measured: its timing may be worse, and three leaves
+only about 2.72 decimal GB before OS and other apps. CI explicitly retains one worker for its
+two-core runner; the unchanged workflow runs both browser commands sequentially. Linux full-CI
+performance is not claimed measured. **The default and Agent browser suites must never run
+concurrently.**
+
+Receipts and canonical comparisons are retained in `../br2-receipts/measurements/`, including
+`final-control-1/`, `final-{1,2,3}/`, `default-comparison.json`, `lifecycle-final/` and
+`routing-final/`. The earlier Agent timeout remains an open finding pending its original-helper
+comparison and must not be hidden by these green default-suite results.
