@@ -713,3 +713,37 @@ citations were swapped; the suggested unconditional alpha guard would have destr
 coverage endpoints; and the "the code is right, the doc is wrong" premise was false for the
 layer-mask row. Waves 2–3 (lossy decode, Quick Mask per-tab, worker offload, architecture recon)
 remain open.
+
+## GR1 wave 2 — grade remediation: native pixel fidelity and per-tab Quick Mask (2026-09-10) ✅
+
+Two lanes from `.codex/gr1-grade-to-a.md`, run in parallel worktrees; merged with no conflicts.
+
+**Shipped.** Library and cloud restoration decoded native PNG samples through a premultiplied
+Canvas2D round trip, so the exact PNG *writer* built to prevent alpha loss sat opposite a lossy
+*reader*. The grading lane called this a structural loss path and claimed no magnitude; the lane
+measured one — in Chromium 149 the old reader changed **88 of 135 RGB channels** across a 45-pixel
+alpha sweep, maximum channel error **255**, with `(200,100,37,1)` restoring as `(255,0,0,1)`. Native
+restoration now uses an exact non-interlaced RGBA8 decoder with no Canvas fallback; an unsupported
+native profile fails explicitly rather than silently retrying through premultiplied storage.
+Quick Mask joined `EditorDocumentSession`, so a document's paint destination no longer follows the
+user into another tab; the lane also closed a reentrancy hole where a listener could change the
+route while variant isolation was briefly released.
+
+**Why every suite was green before.** The Library round-trip test injected `fakeDecode` and never
+exercised the production decoder — the writer and the reader were each tested, and the seam between
+them was not. Two tests now run the production writer → archive → production decoder → restored
+layer path without codec injection, one of them in Chromium against actual uploaded texture bytes.
+
+**Scope honestly left open.** Browser-managed fallbacks for third-party PNG profiles (palette,
+grayscale, 16-bit, interlaced) still use Canvas2D; the lane reported this rather than claiming the
+finding closed.
+
+**Verification.** `npm run verify` exit 0. Full serial Vitest **17,085 passed / 0 failed**.
+Playwright agent-run **235 passed**. The default suite found one real regression, attributed by
+baseline (green on pre-wave-2 `main`, red on the wave-2 tree) and diagnosed by instrumentation
+(`{"held":false,"calls":0}`): a spec delayed a decode by stubbing `createImageBitmap`, which the new
+exact path never calls. The hazard it guards still exists via the inflate step, so the spec now
+latches both decode primitives; proved non-vacuous by breaking `runExclusive` and watching it go red,
+restored byte-identical. Default suite then **148 passed**. Orchestrator mutation audits: the exact
+decoder (Canvas2D reintroduction turns the Chromium fidelity test red) and Quick Mask (restore-drop,
+capture-false, and session-equality mutants each red). Landed by fast-forward.
