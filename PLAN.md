@@ -374,8 +374,12 @@ two removed are hub-reachable. Zero install-precached chunks statically import a
 **Gate** on `1352a738`, serial, quiet ground: `verify` 41 s ✅ ·
 serial Vitest **1,337 files / 16,830 passed / 33 skipped**, 431 s ✅ · `test:parallel` 185 s ✅ ·
 `test:parallel` again 188 s, identical ✅ · default Playwright **148/148**, 397 s ✅ ·
-**Agent Run Playwright 234/234, 984 s ✅ — the first fully green Agent Run suite of the day, and
-the last red on the board cleared.**
+**Agent Run Playwright 234 expected outcomes, 984 s ✅ — the CP18 red cleared.** *Correction
+(2026-09-10, from the CI1 review): "234/234, fully green" overstated it. The suite is **233 passes
+plus one authored `test.fail`** at `agent-run.browser.spec.ts:6218` — "Known defect: authoring stops
+before the required turn-two consent." Playwright counts an expected failure as a pass, so a green
+Agent Run suite carries one documented product defect. Every claim of 234 in this file means 233
+passes plus that expected failure.*
 
 **Owner decision left open:** measured boot is **527.68 kB**. The 700 kB cap raised on 2026-09-09
 for development headroom is not needed by this change; a 531 kB cap would leave 3.32 kB. The
@@ -484,7 +488,7 @@ pin against the tree.
 
 `verify` 39 s ✅ · serial Vitest **1,340 files / 16,850 passed / 33 skipped**, 403 s ✅ ·
 `test:parallel` **179 s** ✅ · again **179 s**, identical ✅ · default Playwright **148/148**, 406 s ✅ ·
-**Agent Run Playwright 234/234, 483 s ✅** (from 984 s at the previous gate).
+**Agent Run Playwright 234 expected outcomes (233 passes + 1 authored `test.fail`), 483 s ✅** (from 984 s at the previous gate).
 
 **Day's arc on the unit corpus: 340.36 s → 179 s, 47 % off, no test weakened.**
 **Agent Run browser suite: 984 s → 483 s, 51 % off.** Deploy surfaces untouched: `netlify.toml`,
@@ -510,5 +514,9 @@ that substitution. Residual risk accepted: the serial routing CI uses is then pr
 - **CI path filter** (⬜, proposed, owner deciding) — CI on push-to-main is what gates the hosted
   production deploy, so browsers cannot simply be dropped. A path filter would skip them for
   documentation-only pushes, which are a large share of this repo's commits.
-- **Sharding does not help CI.** BR1 and BR2 both hold CI to one worker on its two cores, so every
+- **Sharding does not help CI.** BR1 and BR2 both hold CI to one worker, so every
   gain above is local. Improving CI needs a bigger runner or sharding across runner jobs.
+  *Correction (2026-09-10, CI1): the orchestrator asserted `ubuntu-latest` has two cores. GitHub
+  documents four for public repositories and two for private; unauthenticated API access to this
+  repository is refused, which is consistent with private but was never confirmed, and no actual CI
+  browser duration was ever observed. Do not scale local M5 timings into a CI estimate.*
