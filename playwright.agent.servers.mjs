@@ -6,7 +6,41 @@ import { fileURLToPath } from 'node:url';
 
 const helperPath = fileURLToPath(import.meta.url);
 const root = dirname(helperPath);
-const cacheRoot = resolve(root, 'node_modules/.cache/agent-browser');
+// Closed server kinds keep hosted configuration out of ordinary and Agent slots.
+const defaultEnvironment = {
+  GIMPSHOP_LOCAL_AI: '0', GIMPSHOP_AGENT_RUNS: '1', GIMPSHOP_MCP: '0',
+  VITE_AGENTIC_BUILD: 'false',
+};
+const serverKinds = {
+  agent: {
+    label: 'Agent', ports: [4193, 4194, 4195, 4196],
+    cacheRoot: resolve(root, 'node_modules/.cache/agent-browser'),
+    env: { GIMPSHOP_LOCAL_AI: '1', GIMPSHOP_AGENT_RUNS: '1', GIMPSHOP_MCP: '1' },
+  },
+  plain: {
+    label: 'Default plain', ports: [4179, 4181, 4182, 4183],
+    cacheRoot: resolve(root, 'node_modules/.cache/default-browser-plain'),
+    env: {
+      ...defaultEnvironment, VITE_HOSTED_ACCESS_ENABLED: 'false',
+      VITE_SUPABASE_URL: '', VITE_SUPABASE_ANON_KEY: '', VITE_TURNSTILE_SITE_KEY: '',
+      VITE_SUPPORT_EMAIL: '', VITE_PRIVACY_URL: '', VITE_TERMS_URL: '',
+    },
+  },
+  hosted: {
+    label: 'Default hosted', ports: [4187, 4188, 4189, 4190],
+    cacheRoot: resolve(root, 'node_modules/.cache/default-browser-hosted'),
+    env: {
+      ...defaultEnvironment,
+      VITE_HOSTED_ACCESS_ENABLED: 'true',
+      VITE_SUPABASE_URL: 'https://abcdefghijklmnopqrst.supabase.co',
+      VITE_SUPABASE_ANON_KEY: 'hosted-browser-test-public-key',
+      VITE_TURNSTILE_SITE_KEY: '1x00000000000000000000AA',
+      VITE_SUPPORT_EMAIL: 'support@example.com',
+      VITE_PRIVACY_URL: 'https://example.com/privacy',
+      VITE_TERMS_URL: 'https://example.com/terms',
+    },
+  },
+};
 // Preserve the former webServer startup ceiling. This also bounds a stuck close.
 const lifecycleTimeout = 120_000;
 
@@ -14,17 +48,35 @@ const lifecycleTimeout = 120_000;
  * @param {import('@playwright/test').FullConfig} config
  */
 export default async function startAgentServers(config) {
+  return startBrowserServers(config, ['agent'], 'Agent');
+}
+
+/** Paired plain/hosted processes for every default-suite slot.
+ * @param {import('@playwright/test').FullConfig} config
+ */
+export function startDefaultServers(config) {
+  return startBrowserServers(config, ['plain', 'hosted'], 'Default');
+}
+
+/** Shared BR1 lifecycle; only resource identities and child environments vary.
+ * @param {import('@playwright/test').FullConfig} config
+ * @param {Array<keyof typeof serverKinds>} kinds
+ * @param {string} label
+ */
+async function startBrowserServers(config, kinds, label) {
   const count = config.workers;
   if (!Number.isInteger(count) || count < 1 || count > 4) {
-    throw new Error('Agent browser isolation supports 1–4 workers (ports 4193–4196).');
+    throw new Error(label === 'Agent'
+      ? 'Agent browser isolation supports 1–4 workers (ports 4193–4196).'
+      : 'Default browser isolation supports 1–4 workers (plain 4179/4181–4183, hosted 4187–4190).');
   }
   const headedOrDebug = Boolean(process.env.PWDEBUG)
     || config.projects.some(project => project.use.headless === false);
   if (count > 1 && (process.env.CI || headedOrDebug)) {
-    throw new Error('CI and headed Agent browser runs require one worker.');
+    throw new Error(`CI and headed ${label} browser runs require one worker.`);
   }
   if (config.fullyParallel || config.projects.some(project => project.retries !== 0)) {
-    throw new Error('Agent browser isolation requires ordered files and zero retries.');
+    throw new Error(`${label} browser isolation requires ordered files and zero retries.`);
   }
   /** @type {Array<{ child: import('node:child_process').ChildProcess, closed: Promise<void>, ready: Promise<void> }>} */
   const servers = [];
@@ -39,7 +91,7 @@ export default async function startAgentServers(config) {
       await Promise.all(servers.map(async ({ child, closed }) => {
         // IPC works on Windows too; signals are only the bounded last resort.
         const deadline = setTimeout(() => {
-          exitErrors.push(new Error(`Agent server ${child.pid} exceeded its shutdown deadline.`));
+          exitErrors.push(new Error(`${label} server ${child.pid} exceeded its shutdown deadline.`));
           child.kill('SIGKILL');
         }, lifecycleTimeout);
         try {
@@ -54,19 +106,21 @@ export default async function startAgentServers(config) {
       // children. Never remove a cache before its owning process has closed.
       await Promise.all(caches.map(cache => rm(cache, { recursive: true, force: true })));
     }
-    if (exitErrors.length) throw new AggregateError(exitErrors, 'Agent browser server failed.');
+    if (exitErrors.length) throw new AggregateError(exitErrors, `${label} browser server failed.`);
   }
   try {
-    await mkdir(cacheRoot, { recursive: true });
-    for (let index = 0; index < count; index++) {
-      const port = 4193 + index;
+    for (const kind of kinds) await mkdir(serverKinds[kind].cacheRoot, { recursive: true });
+    const slots = Array.from({ length: count }, (_, index) => kinds.map(kind => ({ kind, index }))).flat();
+    for (const { kind, index } of slots) {
+      const { ports, cacheRoot, env, label: serverLabel } = serverKinds[kind];
+      const port = ports[index];
       const cacheDir = await mkdtemp(resolve(cacheRoot, `${port}-`));
       caches.push(cacheDir);
-      const child = fork(helperPath, ['--agent-browser-server', String(port), cacheDir], {
+      const child = fork(helperPath, [`--${kind}-browser-server`, String(port), cacheDir], {
         cwd: root,
         env: {
           BROWSER: 'none', FORCE_COLOR: '1', DEBUG_COLORS: '1', ...process.env,
-          GIMPSHOP_LOCAL_AI: '1', GIMPSHOP_AGENT_RUNS: '1', GIMPSHOP_MCP: '1',
+          ...env,
         },
         stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
       });
@@ -76,7 +130,7 @@ export default async function startAgentServers(config) {
       /** @type {Promise<void>} */
       const closed = new Promise(resolveClosed => {
         child.once('close', (code, signal) => {
-          const error = new Error(`Agent server ${port} closed (${signal ?? code}).`);
+          const error = new Error(`${serverLabel} server ${port} closed (${signal ?? code}).`);
           if (!stopping || code !== 0) exitErrors.push(error);
           // Also clears a pending startup timer during partial-start cleanup.
           failReady(error);
@@ -86,12 +140,12 @@ export default async function startAgentServers(config) {
       });
       /** @type {Promise<void>} */
       const ready = new Promise((resolveReady, rejectReady) => {
-        const deadline = setTimeout(() => rejectReady(new Error(`Agent server ${port} did not start within ${lifecycleTimeout} ms.`)), lifecycleTimeout);
+        const deadline = setTimeout(() => rejectReady(new Error(`${serverLabel} server ${port} did not start within ${lifecycleTimeout} ms.`)), lifecycleTimeout);
         failReady = error => { clearTimeout(deadline); rejectReady(error); };
         child.on('message', message => {
           if (message && typeof message === 'object' && 'ready' in message && message.ready === true && !readyDone) {
             if (!('pid' in message) || message.pid !== child.pid || !('port' in message) || message.port !== port || !('cacheDir' in message) || message.cacheDir !== cacheDir) {
-              failReady(new Error(`Agent server ${port} reported a different resource identity.`));
+              failReady(new Error(`${serverLabel} server ${port} reported a different resource identity.`));
               return;
             }
             readyDone = true;
@@ -112,11 +166,13 @@ export default async function startAgentServers(config) {
   }
 }
 
-async function runServer() {
+/** @param {keyof typeof serverKinds} kind */
+async function runServer(kind) {
+  const { ports, cacheRoot, label: serverLabel } = serverKinds[kind];
   const port = Number(process.argv[3]);
   const cacheDir = process.argv[4];
-  if (!Number.isInteger(port) || port < 4193 || port > 4196 || !process.send || !cacheDir || dirname(cacheDir) !== cacheRoot || !basename(cacheDir).startsWith(`${port}-`)) {
-    throw new Error('Agent browser servers must be started by the Playwright setup helper.');
+  if (!Number.isInteger(port) || !ports.includes(port) || !process.send || !cacheDir || dirname(cacheDir) !== cacheRoot || !basename(cacheDir).startsWith(`${port}-`)) {
+    throw new Error(`${serverLabel} browser servers must be started by the Playwright setup helper.`);
   }
   let stopping = false;
   let resolveStop = () => {};
@@ -134,16 +190,24 @@ async function runServer() {
     const { createServer } = await import('vite');
     if (!stopping) {
       server = await createServer({ root, configFile: resolve(root, 'vite.config.ts'), cacheDir, server: { host: '127.0.0.1', port, strictPort: true } });
+      if (kind !== 'agent' && (
+        server.config.env.VITE_HOSTED_ACCESS_ENABLED !== String(kind === 'hosted')
+        || server.config.env.VITE_AGENTIC_BUILD !== 'false'
+        || server.config.define?.__LOCAL_AI_COMPANION__ !== 'false'
+        || server.config.define?.__LOCAL_MCP_INBOX__ !== 'false'
+      )) {
+        throw new Error(`${serverLabel} server ${port} resolved a different hosted or companion mode.`);
+      }
       if (!stopping) {
         await server.listen();
         const response = await fetch(`http://127.0.0.1:${port}`, {
           signal: AbortSignal.any([startupAbort.signal, AbortSignal.timeout(lifecycleTimeout)]),
         });
         await response.arrayBuffer();
-        if (!response.ok) throw new Error(`Agent server ${port} readiness returned HTTP ${response.status}.`);
+        if (!response.ok) throw new Error(`${serverLabel} server ${port} readiness returned HTTP ${response.status}.`);
         if (!stopping) {
           const identity = { pid: process.pid, port, cacheDir };
-          console.log(`[Agent server] ${JSON.stringify(identity)}`);
+          console.log(`[${serverLabel} server] ${JSON.stringify(identity)}`);
           process.send({ ready: true, ...identity });
           await stopped;
         }
@@ -161,8 +225,9 @@ async function runServer() {
   }
 }
 
-if (process.argv[2] === '--agent-browser-server') {
-  runServer().catch(error => {
+const childKind = Object.keys(serverKinds).find(kind => process.argv[2] === `--${kind}-browser-server`);
+if (childKind === 'agent' || childKind === 'plain' || childKind === 'hosted') {
+  runServer(childKind).catch(error => {
     console.error(error);
     process.exitCode = 1;
     if (process.connected) process.disconnect();

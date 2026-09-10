@@ -124,7 +124,7 @@ whether the 40 % target was met, and whether generalising BR1's helper altered t
 Entry is clean `codex/br2` at `3cb255e1ff87003a80305c9a710d67a71f9411ca`, with a real,
 non-symlinked `node_modules`, Node 26.3.0 and Playwright 1.61.1. Both BR specs, including all
 BR1 deviations, were read before implementation. Read-only collection confirms 148 cases in
-32 files: 136 desktop cases in 27 files, four narrow cases in one file, and eight hosted cases
+32 files: 136 desktop cases in 28 files, four narrow cases in one file, and eight hosted cases
 in the three named files (3 + 1 + 4). Project names and testMatch expressions stay unchanged.
 
 > **DEVIATION (implementation, 2026-09-10):** The motivation calls the 390-second default
@@ -148,6 +148,7 @@ in the three named files (3 + 1 + 4). Project names and testMatch expressions st
 | Hosted configuration | `src/lib/hosted/config.ts` reads `import.meta.env`; `vite.config.ts` also reads process env before creating its config. Set hosted flags explicitly per child, after inherited env, and verify served runtime configuration in both directions. Retain the exact hosted test URL/key and metadata. Ordinary and hosted default-suite servers must both disable the local-AI/MCP and agentic transport flags. |
 | Optimizer and SSR cache | Both former servers implicitly use `node_modules/.vite`. BR1's private `mkdtemp` cache and process-local SSR state must now apply to every plain/hosted child. Close its process before cache removal. |
 | Test artifacts and downloads | Selected `editor-canary`, `rf2-geometry`, `rf2-text` and `projects-culling` writes use `testInfo.outputPath`. No selected spec has a fixed temporary-directory write. Give each slot a final artifact directory; Playwright's internal worker staging and temporary profile/download names are already unique. |
+| Native clipboard | `automation-jobs.home-library.spec.ts` and `ai-treatment.home-library.spec.ts` exercise real clipboard reads/writes, while other cases stub it in-page. BR1 proved distinct headless Chromium processes isolate it; parallel headed/debug runs must be refused. |
 | Browser persistence and coordination | Library, recovery, hosted sessions, localStorage and IndexedDB execute in fresh Playwright BrowserContexts. `resourceScope.ts` names and Supabase channels execute in these browser realms. Preserve same-test pages and ordered file cases; no shared persistent context or storageState is selected. |
 | Hosted backend fixtures | The three hosted files route-control the test Supabase origin before navigation. Per-test browser routes and storage isolate their mocked identity/admission/sync state; no real hosted backend is part of this gate. |
 | CPU/GPU/RAM and crash diagnostics | Host resources remain shared. Reuse BR1's one-second process-tree sampler and include newly launched crashpad helpers after reparenting. Refuse above 16,000,000,000 sampled bytes. The default and Agent browser suites must never run concurrently. |
@@ -156,3 +157,24 @@ The first process check found the landing gate running the Agent suite from the 
 (three Vite/MCP children on 4193–4195). No BR2 browser workload or timed sample was started.
 Reading, collection, design and external measurement preparation proceed while the slot is held.
 Pre-run process checks and full receipts will be retained under `../br2-receipts/measurements/`.
+
+## Implementation qualification (2026-09-10)
+
+The shared lifecycle stays in `playwright.agent.servers.mjs`; its default export retains the
+Agent profile, while `playwright.default.servers.mjs` selects the paired plain/hosted profiles.
+Agent ports, cache root, environment precedence, log/error labels, 120-second deadlines,
+readiness identity, IPC/signal cleanup and worker policy are preserved. Default readiness
+additionally rejects a resolved hosted/agentic/companion mode inconsistent with its server kind.
+
+Choose 2N servers for strict symmetric slot ownership, without adding project worker caps or
+sharing a hosted process among different slots. This deliberately costs idle hosted-server RSS;
+the measurement report will separate that cost from actual browser work. BR1's raw default
+acceptance JSON attributes only 17.533 seconds to the eight hosted cases, so the extra hosted
+processes are an isolation simplification, not a claim of material hosted-work speedup.
+
+The matched control will run the new machinery with `--workers=1`, followed by worker-count
+trials on identical frozen source. This compares private-cache runs to private-cache runs,
+without conflating worker scaling with the former shared-cache or reuseExistingServer behavior.
+Initial focused ESLint, strict checkJs of both helpers, script typecheck and real list discovery
+pass; discovery is 148 cases in 32 files (28 desktop, one narrow, three hosted). Browser routing,
+lifecycle, full Agent compatibility, scaling and repeat gates remain pending at this checkpoint.

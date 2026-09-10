@@ -1,7 +1,18 @@
 import { defineConfig } from '@playwright/test';
 
-const port = 4179;
-const hostedPort = 4187;
+// Playwright reloads this config after assigning its stable parallel slot.
+// These disjoint ranges match the closed kinds in playwright.agent.servers.mjs.
+const slot = process.env.TEST_PARALLEL_INDEX;
+const parallelIndex = Number(slot ?? '0');
+if (!Number.isInteger(parallelIndex) || parallelIndex < 0 || parallelIndex > 3) {
+  throw new Error('Default browser worker index must be between zero and three.');
+}
+const port = [4179, 4181, 4182, 4183][parallelIndex];
+const hostedPort = 4187 + parallelIndex;
+// CI has two cores; headed browsers share the native clipboard.
+const singleWorkerMode = Boolean(process.env.CI)
+  || Boolean(process.env.PWDEBUG)
+  || process.argv.includes('--headed');
 
 export default defineConfig({
   expect: {
@@ -9,7 +20,9 @@ export default defineConfig({
   },
   forbidOnly: Boolean(process.env.CI),
   fullyParallel: false,
-  outputDir: '.artifacts/test-results',
+  globalSetup: './playwright.default.servers.mjs',
+  // The coordinator cleans the parent once; workers write only their own leaves.
+  outputDir: slot === undefined ? '.artifacts/test-results' : `.artifacts/test-results/worker-${slot}`,
   projects: [
     {
       name: 'chromium-desktop',
@@ -31,13 +44,13 @@ export default defineConfig({
     },
     // Agent Run browser specs deliberately live under the dedicated
     // playwright.agent.config.ts (npm run test:e2e:agent-run): they need the
-    // development-only local-AI endpoints, WebGL launch flags, and a serial
-    // port-4193 server the ordinary projects must never gain.
+    // development-only local-AI endpoints and independent servers on 4193–4196
+    // that the ordinary and hosted projects must never gain.
   ],
   reporter: process.env.CI
     ? [['line'], ['html', { open: 'never', outputFolder: '.artifacts/playwright-report' }]]
     : 'list',
-  retries: process.env.CI ? 1 : 0,
+  retries: 0,
   testDir: './tests/e2e',
   timeout: 120_000,
   use: {
@@ -50,33 +63,6 @@ export default defineConfig({
     screenshot: 'only-on-failure',
     trace: 'retain-on-failure',
   },
-  webServer: [
-    {
-      command: `npm run dev -- --host 127.0.0.1 --port ${port.toString()} --strictPort`,
-      reuseExistingServer: !process.env.CI,
-      timeout: 120_000,
-      url: `http://127.0.0.1:${port.toString()}`,
-    },
-    {
-      // Keep the command a plain `npm run dev -- …` line: the POSIX `VAR=x cmd`
-      // prefix this used to carry is shell syntax cmd.exe does not understand,
-      // so the hosted server never started on Windows. Playwright's first-class
-      // `env` is shell-agnostic and merges over process.env, and the args after
-      // `--` still forward through npm to vite.
-      command: `npm run dev -- --host 127.0.0.1 --port ${hostedPort.toString()} --strictPort`,
-      env: {
-        VITE_HOSTED_ACCESS_ENABLED: 'true',
-        VITE_SUPABASE_URL: 'https://abcdefghijklmnopqrst.supabase.co',
-        VITE_SUPABASE_ANON_KEY: 'hosted-browser-test-public-key',
-        VITE_TURNSTILE_SITE_KEY: '1x00000000000000000000AA',
-        VITE_SUPPORT_EMAIL: 'support@example.com',
-        VITE_PRIVACY_URL: 'https://example.com/privacy',
-        VITE_TERMS_URL: 'https://example.com/terms',
-      },
-      reuseExistingServer: !process.env.CI,
-      timeout: 120_000,
-      url: `http://127.0.0.1:${hostedPort.toString()}`,
-    },
-  ],
-  workers: 1,
+  // Each slot owns both kinds; project routing selects its matching environment.
+  workers: singleWorkerMode ? 1 : 3,
 });
