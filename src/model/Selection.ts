@@ -591,9 +591,12 @@ function convolveVertical(
  *
  * A selection's authoritative storage is `Selection.data`, a `Float32Array` of
  * `width × height` — **4 bytes per pixel**, on the JS heap. That is a different
- * cost from a layer mask, whose only full-resolution copy is the R8 GPU texture
- * `ResourceManager.uploadSelection` writes, so the two must not share a
- * bytes-per-pixel constant even though both are "a mask".
+ * cost from a layer mask, whose full-resolution copy is the RGBA8 GPU texture
+ * `ResourceManager.uploadMaskData` writes via `maskToRgba8`. The two currently
+ * carry the same bytes-per-pixel figure for entirely different reasons — JS heap
+ * float storage here, GPU texel storage there — so they must not share a
+ * constant even though both are "a mask". (`maskToR8` is the *selection*
+ * texture's upload path, not the layer mask's.)
  *
  * On a 6000 × 4000 document one selection mask is 96 MB, against a history
  * budget that believes it has 512 MB to spend.

@@ -225,11 +225,10 @@ Layer-mask coverage is stored in **RGBA8 GPU textures**, not R8: both
 `ResourceManager.createMaskTexture` and the allocation branch of `uploadMaskData` use four
 bytes per pixel of texel storage. `maskToRgba8` clamps float coverage to 0..1, rounds it to an
 8-bit value, repeats that value in RGB, and sets alpha to 255. The document-memory estimate in
-`src/lib/document/documentStats.ts` still uses `MASK_BYTES_PER_PIXEL = 1`, so its layer-mask
-component undercounts that storage by a factor of four; it is not an exact GPU allocation total.
-Correcting that estimator and its stale R8 comment requires a separate source change. The
-document-wide selection has an authoritative CPU `Float32Array` and is counted separately from
-`data.byteLength`.
+`src/lib/document/documentStats.ts` bills that storage at `MASK_BYTES_PER_PIXEL = 4` to match.
+Do not confuse this path with `maskToR8`, which serves the *selection* texture from
+`uploadSelection`. The document-wide selection has an authoritative CPU `Float32Array` and is
+counted separately from `data.byteLength`.
 
 ### Live document sessions and tabs
 
