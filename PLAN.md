@@ -747,3 +747,44 @@ latches both decode primitives; proved non-vacuous by breaking `runExclusive` an
 restored byte-identical. Default suite then **148 passed**. Orchestrator mutation audits: the exact
 decoder (Canvas2D reintroduction turns the Chromium fidelity test red) and Quick Mask (restore-drop,
 capture-false, and session-equality mutants each red). Landed by fast-forward.
+
+## GR1 wave 3 — grade remediation: measured brush cost, and two lanes that declined (2026-09-10) ✅
+
+Three lanes; two were explicitly permitted to conclude without changing code, and both used that
+permission. That was the point of the wave.
+
+**Brush (shipped).** Finding 10 was the only PLAUSIBLE item in the grade — the allocation and
+growing-area work were confirmed, the frame impact was never measured. It was measured. On an idle
+M5 Pro native rAF p95 was already 16.67 ms and stayed there, so the finding does *not* reproduce on
+quiet hardware; under 4× CPU throttle it does, and late frames over 25 ms fell 278 → 93 on a 512 px
+stroke over 4096×3072 and 220 → 0 on a 128 px zigzag, with encoding p95 down 40.94 → 1.78 ms and
+27.25 → 0.77 ms. The lane also recorded a regression it caused — native 512 px dab generation
+10.98 → 15.78 ms — rather than reporting only the wins. `bounds` remains the permanent gesture
+footprint that history and full restyles use; the new `pendingBounds` carries changed-since-flush
+only, and a flush fingerprint forces a full restyle whenever the paint operation changes mid-gesture.
+
+**Architecture (declined, argued).** The grade's only architecture deduction was "some dependency
+flow back from automation into editor state," unlocalized. Recon localized it to two places — a
+documented brief-editor import cycle retained for a 0.56 kB bundle reason, and execution-policy
+refusal checks that read live state behind an overstated purity comment — and judged both deliberate
+and bounded, with no accidental editor-state mutation and no execution-authority bypass anywhere.
+Recommendation accepted: keep the A− and state the coupling, rather than move private proof and
+recovery semantics away from their owners to improve a letter.
+
+**Worker (blocked, no changes).** The synchronous-kernel migration stopped at an ownership blocker:
+Vite routes Worker bundles through a separate `config.worker.rollupOptions` that this repo's chunk
+routing does not govern, so a Worker importing the heavy kernels would return those bytes to
+install-precache against the heavy-optional-code guardrail. Unblocking needs a `vite.config.ts`
+change the lane did not own. It also falsified a planner assumption — the module-browser harness can
+already run native Workers and CSP permits them — and found a race the spec missed: brush input
+changes GPU pixels before the gesture publishes a history revision, so document/revision identity
+alone would accept a stale worker result mid-gesture. A protocol and test plan are recorded; the
+migration is deferred to its own round with its own gate. `docs/manual/filters.md` remains accurate.
+
+**Verification.** `npm run verify` exit 0. Full serial Vitest **17,096 passed / 0 failed**. Playwright
+default **148 passed**. The agent-run suite failed once on an unrelated Agent Run spec
+(`canvas-reply-project-rollout`, 120 s timeout on a UI control); it passes alone in 11.1 s, passed
+in-suite in waves 1 and 2, and the full suite reran **235 passed** — three in-suite greens against
+one red, recorded as environmental rather than attributed to this wave. Orchestrator mutation audit
+of the brush guard: forcing the narrow rect, ignoring the flush fingerprint, and ignoring channel
+replay each turn the lane's tests red; restores byte-identical. Landed by fast-forward.
