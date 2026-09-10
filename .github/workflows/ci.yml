@@ -66,6 +66,27 @@ jobs:
       - name: Type-check scripts and tests
         run: npm run typecheck:scripts
 
+      # Module-browser Vitest files need bundled Chromium; channel: 'chromium' needs the full build that playwright install chromium provides alongside the headless shell.
+      # Cache the downloaded Playwright browser binaries across runs, keyed by
+      # the lockfile (the resolved @playwright/test version lives there). The
+      # OS-level shared libraries `--with-deps` installs are NOT part of this
+      # cache, so on a hit we still run `install-deps` to (re)provision them and
+      # skip only the browser download; on a miss we do the full install.
+      - name: Cache Playwright browsers
+        id: playwright-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+
+      - name: Install browser canary (cached)
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+        run: npx playwright install-deps chromium
+
+      - name: Install browser canary
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        run: npx playwright install --with-deps chromium
+
       - name: Unit tests + coverage
         run: npm run test:coverage
 
@@ -90,26 +111,6 @@ jobs:
       # loudly and exits 0.
       - name: Evidence ladder with cassette replay tier (0 recorded, tier empty)
         run: npm run automation:agent-eval-ladder:cassettes
-
-      # Cache the downloaded Playwright browser binaries across runs, keyed by
-      # the lockfile (the resolved @playwright/test version lives there). The
-      # OS-level shared libraries `--with-deps` installs are NOT part of this
-      # cache, so on a hit we still run `install-deps` to (re)provision them and
-      # skip only the browser download; on a miss we do the full install.
-      - name: Cache Playwright browsers
-        id: playwright-cache
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
-
-      - name: Install browser canary (cached)
-        if: steps.playwright-cache.outputs.cache-hit == 'true'
-        run: npx playwright install-deps chromium
-
-      - name: Install browser canary
-        if: steps.playwright-cache.outputs.cache-hit != 'true'
-        run: npx playwright install --with-deps chromium
 
       - name: Browser canaries
         run: npm run test:e2e
