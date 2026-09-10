@@ -1,6 +1,6 @@
 # BR1 — Shard the Agent Run browser suite across independent workers
 
-Status: 🟡 browser qualification passed 2026-09-10; final integration gates pending.
+Status: ✅ implemented and qualified 2026-09-10; three stable full runs and integration gates pass.
 Original handoff: Hand to Codex (`gpt-6-astra`) after RF3 lands, so the
 suite is green before anything reschedules it. Baseline: `main` after RF3.
 Claude plans and verifies.
@@ -320,6 +320,47 @@ proves the route transition and final focus, not whether launcher focus briefly 
 This competing focus handoff is the evidence-backed explanation; baseline reproducibility
 remains unknown. All three final runs pass both this case and the six-photo Stop case.
 
-Remaining integration gates: unchanged default Playwright 148, `npm run verify`, and the
-canonical serial unit corpus. No product code, assertion, timeout, npm script, lockfile,
-`tests/runner/**`, PLAN, codex index or changelog has changed.
+## Integration acceptance and closeout (2026-09-10)
+
+All integration commands run alone on clean `5905f86b`, with unchanged source before/after,
+no contending samples and the same measurement harness. The only subsequent repository edit
+is this final evidence record.
+
+| Gate | Result | Wall s | Total CPU s | Sampled peak tree RSS GB |
+|---|---|---:|---:|---:|
+| `npm run test:e2e -- --reporter=list,json` | 148/148, one attempt each, no retries/flakes | 395.70 | 723.94 | 5.515 |
+| `npm run verify` | All type, lint, contract, readiness and production-build checks pass | 56.05 | 88.72 | 3.341 |
+| `npx vitest run --no-file-parallelism` with the wrapper-only JSON variable removed | 16,830 pass, 33 existing skips; 1,337 files pass, 1 skipped | 425.51 | 744.36 | 3.650 |
+
+The default suite remains serial on its original 4179/4187 ports and has no cross-config
+collision. Receipts are `../br1-receipts/measurements/default-acceptance/`, `verify-acceptance/`
+and `unit-acceptance-clean-env/`.
+
+> **DEVIATION (measurement finding, 2026-09-10):** The first unit invocation through the
+> browser measurement wrapper failed three provider-free live-discovery assertions: the
+> wrapper's `PLAYWRIGHT_JSON_OUTPUT_FILE` redirected child Playwright JSON away from stdout,
+> which those assertions deliberately parse. Its output file contains the exact live-spec
+> discovery JSON. No live provider call was made. Removing only that wrapper-added variable
+> with `env -u PLAYWRIGHT_JSON_OUTPUT_FILE` makes all 17 tests in that file pass, then the
+> complete unchanged serial corpus passes 16,830 tests. Preserve the failed 431.12 s run in
+> `unit-acceptance/` and the focused correction proof in `unit-reporting-probe/`; the first
+> run is invalid measurement setup, not an accepted unit gate or a retried browser flake.
+> The browser harness and all previously qualified browser receipts remain unchanged.
+
+Independent receipt audit recomputes both canonical hashes from raw JSON, checks three resolved
+workers and clean `ae2955dc` before/after snapshots for every final run, and confirms unique
+server PIDs, ports 4193/4194/4195, worker-0/1/2 artifact leaves, and nine distinct private cache
+paths across the three runs, all subsequently removed. The source snapshot has 3,490 files
+with identical tree hashes and empty patches in each final run. No unexpected result is hidden:
+the untouched baseline's responsive race and both four-worker failures remain documented above.
+
+Files changed are exactly `playwright.agent.config.ts`, new `playwright.agent.servers.mjs`,
+the sharding paragraph plus its factual table row in `docs/agents/e2e-discipline.md`, and this
+spec. No product code, spec assertion, timeout, npm script, lockfile, `tests/runner/**`, PLAN,
+codex index or changelog changed. The npm entry point and CI workflow are unchanged.
+
+Verified slices are committed as `610260fc` (resource audit/reference finding), `c7ed7ad9`
+(isolated server lifecycle and routing), `ae2955dc` (measured three-worker default and serial
+CI/headed/debug policy), and `5905f86b` (three-repeat qualification). This final documentation
+commit closes the integration receipts. BR1 meets the requested half-time target; the default
+suite is recommended for a separate inventory and qualification lane, not changed here.
