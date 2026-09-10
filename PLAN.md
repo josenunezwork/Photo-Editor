@@ -255,3 +255,86 @@ open intermittent, not attributed.
 **Lesson (owner, 2026-09-09):** implementation *and* token-heavy verification (audits, review
 fleets) run on Codex; Claude plans, gates and lands. The step-1 audit ran as a 63-agent Claude
 workflow before that correction; the steps 2–3 audit ran as a Codex lane.
+
+## NS1 + PAR1 — Namespaced process globals, and the parity floor measured honestly (2026-09-09)  ✅
+
+**Owner ask,** after reading TSP5's landing entry: *"get this going with astra"* on the hardcoded
+process-global names, and *"also get a lane to handle"* the parity runtime floor. Two Codex
+(`gpt-6-astra`) lanes in separate worktrees with cloned `node_modules`, disjoint file ownership,
+sharing one benchmark slot by an explicit quiet-check rule. Claude specced, verified and gated.
+
+### NS1 — the resource names are the product's, so give them an identity ✅
+
+`src/lib/platform/resourceScope.ts` registers five product-owned coordination names and exports
+`scopedResourceName(base)` / `setResourceScope(scope)`. **The default scope is empty and emits the
+existing names byte-for-byte**, which is the load-bearing property: a tab running the previous
+release must keep coordinating with a new one across a deploy. A non-empty scope emits
+`base:scope`, and registered bases contain no colon, so no scoped name can alias an unscoped one.
+Names resolve at lock-request and channel-open time, not module load, and the scope lives on a
+symbol-keyed realm-local global so it survives the `vi.resetModules()` calls several Library tests
+make. `src/test/setup.ts` sets `vitest:<pid>:<VITEST_WORKER_ID>`; Vitest 3.2.7 increments that id
+per dispatched file (`coverage.*.js`, `const workerId = ++id` in each pool's `runFiles`), so two
+concurrently-executing files can never share a scope — verified by the orchestrator in the
+runner source, not taken on the lane's word. [ADR 0086](docs/adr/0086-namespaced-process-coordination.md).
+
+The lane's census went past the three names in the spec. Five are in: the tile-integrity Web Lock,
+the creative-context and automation-jobs channels (all three optional optimizations with intact
+fallbacks), plus the **ambient defaults** of the automation-execution and agent-taste-ledger locks —
+scoped without touching their explicit names, injected managers, timeouts or fail-closed refusals.
+Eleven fixed IndexedDB names stay out (persistence identity; tests already inject factories), as
+does Supabase's dependency-owned auth channel. The lane declined to key the scope to
+`libraryDb.databaseName`, correctly: that names one storage envelope, not every coordination
+domain, and taking it would have changed production wire names.
+
+**All sixteen routing exceptions that TSP5's `2ac596ec` added are removed** — those files run in the
+concurrent source group again, proven three times over. The two `AutomationPanel` mounts and the
+provider-prefix boundary stay, since they were never part of that workaround. A new test observes
+the actual lock-request and channel-constructor arguments from the three original owners in an
+unconfigured realm and pins the shipped literals; mutating one literal reddens it, restore is
+sha256-identical. **No existing test's assertions changed.**
+
+### PAR1 — the parity floor: target missed, question answered ✅
+
+Solo file 55.70 → 54.39 s (**2.35 %**), sibling 24.96 → 24.70 s, complete 19-file browser group
+74.16 → 69.05 s (**6.89 %**), three accepted samples each with two contended samples discarded and
+disclosed. **The 40 % target was not reached and no full-corpus speedup is claimed.** What the lane
+bought instead is the evidence:
+
+- **Two hypotheses died.** The spec had already corrected "36 cases at 3 MP" (only 6 are; the file
+  has had a two-size design at line 25 all along). The lane then falsified the follow-on guess that
+  the thirty small cases were paying for fixture construction: document, WebGL context, compositor
+  and adapter admission together cost **under one second**, while **13.69 s** sits in their first
+  `captureCreativeNativeSnapshot` — first-use operation and shader work, not JavaScript.
+- **All six full-size cases are load-bearing**, decided one at a time with the branch each proves:
+  three source tiers × two storage precisions, pinned by the release registry, the float path
+  charging 516,554,432 bytes against a 536,870,912-byte cap. Nothing to shrink.
+- **Fixture sharing was tried and refused.** A shared-BrowserContext experiment kept fresh pages and
+  compositors and changed nothing measurable; sharing a page or compositor would need a module, DOM,
+  GL, resource and witness reset the fixture does not provide. Refusing beats a fast, order-dependent
+  suite.
+- **What was taken:** concurrent module-root loading and indexed-loop typed-array generation. The
+  full-size buffer construction fell 1.767 → 0.113 s and imports saved 0.457 s across the matrix.
+- **The Metal lever is now quantified** for the owner to sequence CP-METAL: of the six full-size
+  cases, the three RGBA8 cells that pass on hardware go **13.336 → 6.421 s (51.85 %)**; the three
+  float cells refuse on every hardware sample with `Prepare1: proof-unavailable`. Whole-file
+  hardware performance stays unqualified until that product refusal is fixed.
+
+### Wave gate (Claude, serial, on the tree that ships)
+
+One gate on `501c5ab1`, serial, quiet ground: `verify` 60 s ✅ · serial Vitest **1,337 files /
+16,829 passed / 33 skipped**, 428 s ✅ · `test:parallel` **184.8 s** ✅ · `test:parallel` **again
+185.0 s**, identical outcomes ✅ · default Playwright **148/148**, 390 s ✅ · Agent Run Playwright
+**233 passed / 1 failed**, 991 s — the failure is `CP18 public Ask: no-photo words…`, pre-existing
+on `main`, bisected to `f11f1c5c` and specced as [RF3](.codex/rf3-hub-agent-run-colocation.md);
+this wave has zero product diff against it.
+
+**The parallel command is now 184.8 s, from 340.36 s at the start of the day — 45.7 % off.** NS1's
+sixteen released files more than paid for themselves: 191.55 s → 184.8 s. Counts rise by exactly
+one file and five tests, NS1's seam test.
+
+**Deliberate second parallel run:** NS1 removed serialization that had been masking a race class, so
+one green pass would not have been evidence. Both runs carried identical outcomes.
+
+**Follow-ups unchanged:** [CP-METAL](.codex/cp-metal-float-gaussian-refusal.md) is now the only
+measured lever left on the parity floor; [TSP5c](.codex/tsp5c-ci-order-and-helper-guard.md) and
+[RF3](.codex/rf3-hub-agent-run-colocation.md) are untouched by this wave.
