@@ -475,9 +475,15 @@ The lint tier is deliberately small and deliberately **not** type-aware — see
   tier, keep it and disable-with-reason stating exactly how it differs — a stricter guard must never
   be folded into a weaker one. `src/lib/automation/guards.lint.test.ts` proves the rule fails closed.
 
-`react-hooks/exhaustive-deps` is a **warning** by rule configuration, but the repo is now at
-**0 warnings / 0 errors as of 2026-09-01** (QR1a + QR1a-b; down from 134 → 33 → 0). Treat any new
-warning as a build break: `npm run lint` is a binary gate again.
+`react-hooks/exhaustive-deps` is an **error** (GR1, 2026-09-10). It was a warning while the backlog
+was being retired, and the repo reached **0 warnings / 0 errors on 2026-09-01** (QR1a + QR1a-b; down
+from 134 → 33 → 0) — but this paragraph then told contributors a new warning was a build break while
+nothing enforced that. `npm run lint` is plain `eslint .` with no `--max-warnings`, so a new
+hook-dependency warning left `lint`, `npm run verify` and CI's lint step all green. Raising the
+severity in `eslint.config.js` closes the gap without adding a command anyone has to remember: the
+documented gate and the applied gate are now the same thing. Flipping it surfaced **zero**
+pre-existing violations, so nothing was silenced to get there, and the five hand-written
+`eslint-disable-next-line react-hooks/exhaustive-deps` justifications are untouched.
 
 The backlog was retired honestly, not silenced. Every one of the final 33 was classified and
 handled individually: identity-stable dependencies were **added** with an adjacent comment naming

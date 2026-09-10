@@ -44,8 +44,8 @@ export function setProjectContextAssignmentOccupiedV1(assignmentOccupied: boolea
   useProjectContextHandoffStore.setState({ assignmentOccupied });
 }
 
-/** Retains Project Detail's two-stage first-use boundary. */
-export function loadProjectContextReturnMountV1() {
-  return import('@/ui/automation/agentRun/creative/partner/context/ProjectContextReturnAdapter')
-    .then(module => ({ default: module.ProjectContextReturnMount }));
-}
+// GR1: Project Detail's two-stage first-use boundary is retained, but its loader now lives in
+// `@/ui/projects/projectContextReturnMountLazyEntry`. Presentation loading does not belong in a
+// shell contract module, and because the loader was a literal `import()` the layering rule could
+// not see the UI↔library cycle it created. `eslint.config.js` now fails this file on any dynamic
+// import of `@/ui` or `@/automationRuntime`.

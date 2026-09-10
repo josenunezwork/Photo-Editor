@@ -220,6 +220,49 @@ jobs:
       - name: Bundle-size budget
         run: npx vite-node scripts/check-bundle-budget.ts
 
+      # GR1: the OTHER emitted artifact. ADR 0046 ships two builds — the standalone bundle
+      # qualified above, and the agentic bundle whose CSP names two provider origins and whose
+      # chunks carry the BYO-key transports. Only the standalone one had continuous browser proof,
+      # so every build-mode-specific provider behaviour was gated by unit tests and string
+      # inspection alone. This runs the suite exactly as it stands; no spec is edited to fit CI.
+      #
+      # Unconditional, for the same reason the standalone qualification above is unconditional: a
+      # prose push eligible for dev-server browser-proof reuse still ships these bytes. It is also
+      # deliberately NOT registered in `scripts/ci-browser-proof.ts`'s BROWSER_STEPS — that helper
+      # is digest-pinned above, and an always-run step needs no reuse bookkeeping.
+      #
+      # The suite builds into `dist-agentic` (playwright.agentic.config.ts) and reports into
+      # `.artifacts/test-results/agentic`, so it cannot race the `dist/` the three steps above
+      # read — which is why it is sequenced after them rather than beside the shipped suite.
+      # It needs no provider credential: the agentic specs make no network call and read no secret.
+      - name: Build and qualify the emitted agentic artifact
+        id: agentic-browser
+        env:
+          VITE_HOSTED_ACCESS_ENABLED: ''
+        run: npm run test:e2e:agent-run:agentic
+
+      # The same privacy boundary, evaluated under the agentic policy against the agentic bytes.
+      # `GIMPSHOP_PRIVACY_DIST` points the inspector at the suite's out dir; the script's own
+      # `VITE_AGENTIC_BUILD=true` selects the policy that PERMITS the two approved provider
+      # transports while still failing on embedded credentials, source-embedding maps, remote model
+      # or CDN fallbacks, and local-companion internals. Not redundant with the standalone
+      # inspection above: different policy, different bytes.
+      #
+      # `GIMPSHOP_BUILD_OUT_DIR` is set for a second, non-obvious reason, and removing it
+      # reintroduces a measured artifact-corruption bug. `vite.config.ts`'s `closeBundle()` hook
+      # rewrites `<GIMPSHOP_BUILD_OUT_DIR>/_headers` with the CSP for the CURRENT mode — and Vite
+      # fires `closeBundle` when a `vite-node` server shuts down, not only after a real build. So
+      # any vite-node script run under `VITE_AGENTIC_BUILD=true` with the out dir unset stamps the
+      # agentic CSP onto `dist/_headers`, silently converting the standalone artifact's header
+      # policy. Reproduced 3/3 locally: `agentic:inspect:dist` followed by `privacy:inspect:dist`
+      # fails the standalone policy on `_headers` alone. Pointing the out dir at the agentic
+      # directory keeps that stray write inside the artifact it describes.
+      - name: Inspect agentic client privacy boundary
+        env:
+          GIMPSHOP_PRIVACY_DIST: dist-agentic
+          GIMPSHOP_BUILD_OUT_DIR: dist-agentic
+        run: npm run agentic:inspect:dist
+
       - name: Upload browser diagnostics
         if: always()
         uses: actions/upload-artifact@v4
@@ -241,6 +284,7 @@ jobs:
           DEFAULT_BROWSER_OUTCOME: ${{ steps.default-browser.outcome }}
           AGENT_BROWSER_OUTCOME: ${{ steps.agent-browser.outcome }}
           SHIPPED_BROWSER_OUTCOME: ${{ steps.shipped-browser.outcome }}
+          AGENTIC_BROWSER_OUTCOME: ${{ steps.agentic-browser.outcome }}
         with:
           script: |
             const outcomes = {
@@ -249,6 +293,7 @@ jobs:
               defaultBrowser: process.env.DEFAULT_BROWSER_OUTCOME || 'not-observed',
               agentBrowser: process.env.AGENT_BROWSER_OUTCOME || 'not-observed',
               shippedBrowser: process.env.SHIPPED_BROWSER_OUTCOME || 'not-observed',
+              agenticBrowser: process.env.AGENTIC_BROWSER_OUTCOME || 'not-observed',
             };
             core.info(`browser-step-outcomes=${JSON.stringify(outcomes)}`);
             await core.summary.addHeading('Actual browser step outcomes')

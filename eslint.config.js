@@ -19,6 +19,70 @@ import globals from 'globals';
  * Reformatting ~311k lines would destroy `git blame` repo-wide and risk the byte-exact surface pins
  * for zero behavioural gain. The drift that actually happened is quote style, and `quotes` closes it.
  */
+/**
+ * The record-guard vocabulary selectors, hoisted so two config blocks can share them.
+ *
+ * Flat config REPLACES a rule's options when a later matching block configures the same rule; it
+ * does not merge them. `no-restricted-syntax` is now configured twice — once repo-wide for the
+ * guard vocabulary, once for the lower layers, which also carry the layering selectors — so the
+ * shared half lives here instead of being copied and left to drift.
+ */
+const RECORD_GUARD_SELECTORS = [
+  {
+    selector:
+      'FunctionDeclaration[id.name=/^(isRecord|isPlainRecord|isExactDataRecord|isPlainObject|isPlainRecordContainer|ownRecord)$/]',
+    message:
+      'Do not declare a local record guard. Import `isRecord` from @/lib/guards, or `isPlainRecord`/`isExactDataRecord` from @/lib/automation/guards. If yours is deliberately STRICTER than the shared tier, keep it and add an eslint-disable saying exactly how it differs — a stricter guard must never be folded into a weaker one.',
+  },
+  {
+    selector:
+      'VariableDeclarator[id.name=/^(isRecord|isPlainRecord|isExactDataRecord|isPlainObject|isPlainRecordContainer|ownRecord)$/] > :matches(ArrowFunctionExpression, FunctionExpression)',
+    message:
+      'Do not declare a local record guard. Import `isRecord` from @/lib/guards, or `isPlainRecord`/`isExactDataRecord` from @/lib/automation/guards. If yours is deliberately STRICTER than the shared tier, keep it and add an eslint-disable saying exactly how it differs — a stricter guard must never be folded into a weaker one.',
+  },
+];
+
+/**
+ * GR1: the layering contract, closed for `import()`.
+ *
+ * `no-restricted-imports` only inspects static `ImportDeclaration`s, so a *literal* dynamic import
+ * walked straight through the layering block below. That is not hypothetical: it is exactly how
+ * `agentBriefProjectHandoff.ts` (a domain contract module) came to own a loader for a React editor
+ * that imports the handoff back — a UI↔library cycle the guard was written to prevent and did not
+ * see. Lazy staging is legitimate and bundle-motivated; the loader that performs it belongs to the
+ * presentation layer that needs it, not to the domain module it happens to sit next to.
+ *
+ * Only statically analysable specifiers are covered — a literal or a substitution-free template.
+ * A computed specifier cannot be classified without type information, which this config
+ * deliberately does not build; those remain the reviewer's problem.
+ */
+const UPPER_LAYER_SPECIFIER = String.raw`/^(?:@\/|(?:\.\.\/)+(?:src\/)?)(?:ui|automationRuntime)(?:\/|$)/`;
+const LAYERING_DYNAMIC_IMPORT_MESSAGE =
+  'Lower layers must not import the UI, dynamically either. `no-restricted-imports` cannot see an'
+  + ' `import()`, which is how a domain module came to own a React loader. Move the lazy entry into'
+  + ' the UI module that needs it, keeping the same lazy stages.';
+const LAYERING_DYNAMIC_IMPORT_SELECTORS = [
+  {
+    selector: `ImportExpression[source.value=${UPPER_LAYER_SPECIFIER}]`,
+    message: LAYERING_DYNAMIC_IMPORT_MESSAGE,
+  },
+  {
+    // `import(`@/ui/…`)` is a TemplateLiteral, not a Literal, so it needs its own selector or the
+    // backtick spelling is a one-character bypass of the rule above.
+    selector:
+      `ImportExpression[source.expressions.length=0][source.quasis.0.value.cooked=${UPPER_LAYER_SPECIFIER}]`,
+    message: LAYERING_DYNAMIC_IMPORT_MESSAGE,
+  },
+];
+
+/** The four lower layers. Kept as one constant so the blocks below cannot drift apart. */
+const LOWER_LAYER_FILES = [
+  'src/lib/**/*.{ts,tsx}',
+  'src/engine/**/*.{ts,tsx}',
+  'src/model/**/*.{ts,tsx}',
+  'src/tools/**/*.{ts,tsx}',
+];
+
 export default tseslint.config(
   {
     ignores: [
@@ -79,12 +143,21 @@ export default tseslint.config(
   // React hook correctness. Five files already carried
   // `// eslint-disable-next-line react-hooks/exhaustive-deps` before any linter existed — the
   // source was written expecting this plugin, so it is installed rather than those lines deleted.
+  //
+  // GR1: `exhaustive-deps` is an **error**, not a warning. `AGENTS.md` has told contributors since
+  // QR1a that a new hook-dependency warning is a build break, but nothing enforced that: `npm run
+  // lint` is plain `eslint .` with no `--max-warnings`, so a warning left lint, `npm run verify`
+  // and CI's lint step all green. Severity is where the contract belongs — raising it here keeps
+  // the existing script interface (no new command to remember, no threshold flag to forget) and
+  // makes the documented gate the one the toolchain actually applies. The backlog was already at
+  // zero when this flipped (QR1a-b, 2026-09-01), so nothing was silenced to achieve it; the
+  // pre-existing hand-written disables named above are untouched and still carry their reasons.
   {
     files: ['src/**/*.{ts,tsx}'],
     plugins: { 'react-hooks': reactHooks },
     rules: {
       'react-hooks/rules-of-hooks': 'error',
-      'react-hooks/exhaustive-deps': 'warn',
+      'react-hooks/exhaustive-deps': 'error',
     },
   },
 
@@ -236,21 +309,28 @@ export default tseslint.config(
     files: ['src/**/*.{ts,tsx}', 'scripts/**/*.ts'],
     ignores: ['src/lib/guards.ts', 'src/lib/automation/guards.ts'],
     rules: {
-      'no-restricted-syntax': [
-        'error',
-        {
-          selector:
-            'FunctionDeclaration[id.name=/^(isRecord|isPlainRecord|isExactDataRecord|isPlainObject|isPlainRecordContainer|ownRecord)$/]',
-          message:
-            'Do not declare a local record guard. Import `isRecord` from @/lib/guards, or `isPlainRecord`/`isExactDataRecord` from @/lib/automation/guards. If yours is deliberately STRICTER than the shared tier, keep it and add an eslint-disable saying exactly how it differs — a stricter guard must never be folded into a weaker one.',
-        },
-        {
-          selector:
-            'VariableDeclarator[id.name=/^(isRecord|isPlainRecord|isExactDataRecord|isPlainObject|isPlainRecordContainer|ownRecord)$/] > :matches(ArrowFunctionExpression, FunctionExpression)',
-          message:
-            'Do not declare a local record guard. Import `isRecord` from @/lib/guards, or `isPlainRecord`/`isExactDataRecord` from @/lib/automation/guards. If yours is deliberately STRICTER than the shared tier, keep it and add an eslint-disable saying exactly how it differs — a stricter guard must never be folded into a weaker one.',
-        },
-      ],
+      'no-restricted-syntax': ['error', ...RECORD_GUARD_SELECTORS],
+    },
+  },
+
+  // GR1: the layering contract, closed for literal `import()`.
+  //
+  // This block MUST repeat the record-guard selectors. Flat config replaces a rule's options when a
+  // later matching block configures the same rule — the same trap the NAV3 composition above
+  // documents for `no-restricted-imports` — so configuring `no-restricted-syntax` here with only the
+  // layering selectors would silently un-guard the record vocabulary across all of `src/lib`,
+  // `src/engine`, `src/model` and `src/tools`. Both halves are shared constants precisely so this
+  // composition cannot drift; `eslintLayering.lint.test.ts` proves both still fire from here.
+  {
+    files: LOWER_LAYER_FILES,
+    // Both exemptions of the block above are repeated for the same replace-not-merge reason: the
+    // two vocabulary modules live under `src/lib`, so omitting them here would make the shared
+    // guards unsatisfiable. `**/*.test` keeps the layering selectors off test doubles, matching the
+    // established layering blocks; lower-layer tests stay covered for record guards by the block
+    // above, which does not exempt them.
+    ignores: ['**/*.test.{ts,tsx}', 'src/lib/guards.ts', 'src/lib/automation/guards.ts'],
+    rules: {
+      'no-restricted-syntax': ['error', ...RECORD_GUARD_SELECTORS, ...LAYERING_DYNAMIC_IMPORT_SELECTORS],
     },
   },
 );
