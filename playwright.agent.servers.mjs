@@ -27,7 +27,7 @@ const serverKinds = {
     },
   },
   hosted: {
-    label: 'Default hosted', ports: [4187, 4188, 4189, 4190],
+    label: 'Default hosted', ports: [4187, 4188, 4189, 4191],
     cacheRoot: resolve(root, 'node_modules/.cache/default-browser-hosted'),
     env: {
       ...defaultEnvironment,
@@ -73,7 +73,7 @@ async function startBrowserServers(config, kinds, label) {
   if (!Number.isInteger(count) || count < 1 || count > 4) {
     throw new Error(label === 'Agent'
       ? 'Agent browser isolation supports 1–4 workers (ports 4193–4196).'
-      : 'Default browser isolation supports 1–4 workers (plain 4179/4181–4183, hosted 4187–4190).');
+      : 'Default browser isolation supports 1–4 workers (plain 4179/4181–4183, hosted 4187–4189/4191).');
   }
   const headedOrDebug = Boolean(process.env.PWDEBUG)
     || config.projects.some(project => project.use.headless === false);

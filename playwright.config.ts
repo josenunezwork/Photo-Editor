@@ -8,7 +8,7 @@ if (!Number.isInteger(parallelIndex) || parallelIndex < 0 || parallelIndex > 3) 
   throw new Error('Default browser worker index must be between zero and three.');
 }
 const port = [4179, 4181, 4182, 4183][parallelIndex];
-const hostedPort = 4187 + parallelIndex;
+const hostedPort = [4187, 4188, 4189, 4191][parallelIndex];
 // CI has two cores; headed browsers share the native clipboard.
 const singleWorkerMode = Boolean(process.env.CI)
   || Boolean(process.env.PWDEBUG)

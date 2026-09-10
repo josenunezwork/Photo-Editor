@@ -144,7 +144,7 @@ in the three named files (3 + 1 + 4). Project names and testMatch expressions st
 
 | Reachable shared resource | Evidence and isolation decision |
 |---|---|
-| HTTP/HMR and server-side module state | The default config owns 4179 and hosted 4187. Reserve plain slots 4179/4181/4182/4183 and hosted slots 4187/4188/4189/4190; omit docs port 4180 and Agent ports 4193–4196. Each slot receives a private process of each kind; project-specific baseURL selection must be checked in page, request and testInfo. |
+| HTTP/HMR and server-side module state | The default config owns 4179 and hosted 4187. Reserve plain slots 4179/4181/4182/4183 and hosted slots 4187/4188/4189/4191; omit docs port 4180 and Agent ports 4193–4196. Each slot receives a private process of each kind; project-specific baseURL selection must be checked in page, request and testInfo. |
 | Hosted configuration | `src/lib/hosted/config.ts` reads `import.meta.env`; `vite.config.ts` also reads process env before creating its config. Set hosted flags explicitly per child, after inherited env, and verify served runtime configuration in both directions. Retain the exact hosted test URL/key and metadata. Ordinary and hosted default-suite servers must both disable the local-AI/MCP and agentic transport flags. |
 | Optimizer and SSR cache | Both former servers implicitly use `node_modules/.vite`. BR1's private `mkdtemp` cache and process-local SSR state must now apply to every plain/hosted child. Close its process before cache removal. |
 | Test artifacts and downloads | Selected `editor-canary`, `rf2-geometry` and `rf2-text` writes use `testInfo.outputPath`. `projects-culling.home-library.spec.ts:393` stages its archive in `tmpdir()` with both `testInfo.workerIndex` and `Date.now()` in the filename, separating concurrent workers and successive runs. No selected spec has a fixed temporary-directory write. Give each slot a final artifact directory; Playwright's internal worker staging and temporary profile/download names are already unique. |
@@ -203,3 +203,10 @@ an adapted classifier mistook an idle, pre-existing Chrome crashpad helper for b
 Restore the diagnostic-process distinction and classify browser identity from executable argv[0].
 No timed sample exists for that refusal. The corrected saved harness used by Agent compatibility
 is SHA-256 `865e35077b5435800731fc60629f57b2026b82a4d7f8a23f75881dc2e881f46c`.
+
+> **DEVIATION (lifecycle probe, 2026-09-10):** The initial audit proposed 4190 for the
+> fourth hosted slot, but the installed Node Fetch implementation lists 4190 as an unsafe
+> port and rejects readiness with `TypeError: fetch failed` / `bad port`. The eight-server
+> probe caught this before any default-suite timing. Use the disjoint hosted ports
+> 4187/4188/4189/4191 instead, without bypassing port safety. Partial-start cleanup closed all
+> children and removed their caches. Preserve the diagnostic receipt in `lifecycle-probe/`.
