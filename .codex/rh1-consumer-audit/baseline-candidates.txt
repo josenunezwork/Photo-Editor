@@ -1,0 +1,486 @@
+ff15e7f8:.github/workflows/ci.yml:130:        run: npm run privacy:inspect:dist
+ff15e7f8:.github/workflows/ci.yml:142:            playwright-report
+ff15e7f8:.github/workflows/ci.yml:143:            test-results
+ff15e7f8:.github/workflows/deploy-static.yml:60:        run: npm run privacy:inspect:dist
+ff15e7f8:.github/workflows/deploy-static.yml:64:          index="dist/index.html"
+ff15e7f8:.github/workflows/deploy-static.yml:78:          if [ ! -f dist/manifest.webmanifest ]; then
+ff15e7f8:.github/workflows/deploy-static.yml:79:            echo "::error::dist/manifest.webmanifest is missing; the offline PWA metadata was stripped."
+ff15e7f8:.github/workflows/deploy-static.yml:89:          command: pages deploy dist --project-name=${{ vars.STATIC_PAGES_PROJECT }} --branch=main --commit-hash=${{ github.sha }} --commit-dirty=true
+ff15e7f8:.github/workflows/deploy.yml:87:        run: npm run privacy:inspect:dist
+ff15e7f8:.github/workflows/deploy.yml:93:        run: find dist -type f -name '*.map' -delete
+ff15e7f8:.github/workflows/deploy.yml:96:        run: npm run hosted:inspect:dist
+ff15e7f8:.github/workflows/deploy.yml:151:          command: pages deploy dist --project-name=${{ vars.CLOUDFLARE_PAGES_PROJECT }} --branch=main --commit-hash=${{ github.event.workflow_run.head_sha }} --commit-dirty=true
+ff15e7f8:.gitignore:2:dist
+ff15e7f8:.gitignore:4:playwright-report
+ff15e7f8:.gitignore:5:test-results
+ff15e7f8:.gitignore:6:ai-treatment-runs/
+ff15e7f8:.gitignore:22:dist-agentic
+ff15e7f8:.vscode/settings.json:4:    "dist/**": true,
+ff15e7f8:.vscode/settings.json:5:    "dist-agentic/**": true,
+ff15e7f8:.vscode/settings.json:8:    "test-results/**": true,
+ff15e7f8:.vscode/settings.json:9:    "playwright-report/**": true,
+ff15e7f8:CHANGELOG.md:704:- **Bounded local Agent Run** — Automation now puts a separately enabled local-development Agent Run first in the panel for the active document, only under Vite `serve`; production/static builds omit it even if local flags leak into a build. Each provider turn receives a bounded goal-relevant subset of the closed function catalog, while the local `agent-run-v1` protocol keeps the canonical `get_status`, `validate_recipe`, `apply_recipe`, properties, transforms, inspection, adjustment, resize/look/text, effect/selection/layer-stack, revert, and review/finish/capability-gap boundaries; `apply_photo_action` converts locally to `apply_recipe`. General browser automation stays separate. The loop uses fixed `gemini-3.6-flash` medium thinking through the Keychain-backed loopback companion, with 8 turns, 4 mutations, 5 visual observations, and at most 16 provider requests. Positional handles fail closed on local-ID collisions; names, text, paths, IDs, and pixels stay local. Optional region rectangles remain individually human-added drafts; the person chooses Content-Aware Fill, Opaque Cover, or Regional Blur and approves the exact local result. A dedicated Agent Playwright CI canary covers the mounted surface. Narrow live evidence includes the earlier inspect → Exposure proof and a separate authorized V3 text canary: one provider-backed turn for `Add a text layer “Fresh” in white at font size 48.` created canonical `#ffffff` at deterministic local `x=116`, `y=413` on a 1448 × 1086 document, revision 1 → 2/history 0 → 1, fresh unchecked review, exact Undo/Redo states, 1,641 changed composite pixels, and no browser errors. Its redacted evidence is `ai-treatment-runs/agentic-harness-live/canary-20260729T-live-text-v3-policy/` (report SHA-256 `04d111694288bc306feb4ef94e5092a9252d8a6ca06d4f64991e5d5a6b86f579`). These do not prove broad text quality, cost, availability, deployment, or spatial-removal behavior.
+ff15e7f8:GIMP_ALGORITHMS.md:1486:dist       = 0.5 * sqrt( (delta·ax/|ax|²)² + (delta·ay/|ay|²)² )   // brush units
+ff15e7f8:GIMP_ALGORITHMS.md:1487:dt         = spacing / dist                    // param step per dab
+ff15e7f8:GIMP_ALGORITHMS.md:1579:`vec = end - start`, `dist = |vec|`, `p` = pixel, `s` = start.
+ff15e7f8:GIMP_ALGORITHMS.md:1583:LINEAR:              rat = dot(p - s, vec) / (dist*dist)            // projection along axis
+ff15e7f8:GIMP_ALGORITHMS.md:1585:RADIAL:              rat = length(p - s) / dist
+ff15e7f8:GIMP_ALGORITHMS.md:1586:SQUARE:              rat = max(|dx|, |dy|) / dist                   // Chebyshev
+ff15e7f8:GIMP_ALGORITHMS.md:1589:SPIRAL (CW/CCW):     rat = frac( ang/(2PI) + length(p-s)/dist )
+ff15e7f8:README.md:466:To publish, `npm run build` and serve `dist/` as static files — see
+ff15e7f8:README.md:522:| `npm run build` | Type-check (`tsc -b`) + production build to `dist/` |
+ff15e7f8:docs/AUTOMATION.md:1011:Narrow live evidence also exists: a Keychain-backed isolated `gemini-3.6-flash` / `agentic-reasoning-v1` Agent Run completed two TURN POSTs with HTTP 200. Turn one made a document-scoped `inspect_image` request for luminance percentiles and channel means without a mutation; turn two carried one protocol-validated bounded numeric read result and added the exact non-destructive document exposure adjustment `exposure: 0.35`, `blackLevel: 0.02`. It advanced revision 1 → 2 and Undo 0 → 1, then required a fresh unchecked review with no third request. The captured numeric values were intentionally redacted, so this is not a numeric-quality claim. A separate authorized V3 text canary made one provider-backed `gemini-3.6-flash` turn for the exact natural goal `Add a text layer “Fresh” in white at font size 48.` On its 1448 × 1086 document, it produced canonical `#ffffff` at deterministic local `x=116`, `y=413`, revision 1 → 2, and history 0 → 1, then paused at a fresh unchecked review. Native Undo and Redo restored the exact text states; the composite differed at 1,641 pixels and no browser errors were recorded. Its redacted evidence is `ai-treatment-runs/agentic-harness-live/canary-20260729T-live-text-v3-policy/`, report SHA-256 `04d111694288bc306feb4ef94e5092a9252d8a6ca06d4f64991e5d5a6b86f579`. Earlier narrow denoise and layer-properties canaries also recorded local witnessed edits. These do not prove broad text quality, price/cost, availability, deployment, or spatial-removal behavior.
+ff15e7f8:docs/AUTOMATION.md:1231:      --approved-artifact ./ai-treatment-runs/<run>/approval.json \
+ff15e7f8:docs/AUTOMATION.md:1250:`npm run privacy:inspect:dist` checks a built `dist/` for browser provider transport strings and verifies that both CSP projections match the selected build mode. Two rules matter here and they are deliberately scoped differently: a **provider endpoint string** is a failure in `standalone` and `hosted` and permitted in `agentic`, which is what proves the flag-gated transports were dead-code-eliminated out of the default artifacts rather than merely left unreachable; a **key-shaped literal** is a failure in *every* mode, including `agentic`, because a credential compiled into a bundle is readable by anyone who can read the bundle. Inspect an agentic build with `npm run agentic:inspect:dist`. `npm run automation:artifacts:check` verifies that the checked-in manifest and agent kit match their source contracts and rejects retired or unexpected generated files. CI runs both checks around the corresponding build or automation-artifact stages.
+ff15e7f8:docs/DEPLOYMENT.md:8:| **A. Static-only** | The default, 100% client-side offline PWA — the free primary product. `npm run build` produces `dist/` and that is the whole deliverable. | None required (an optional Cloudflare/Netlify account only to host static files). | This page. |
+ff15e7f8:docs/DEPLOYMENT.md:21:(publish `dist/`), and read
+ff15e7f8:docs/DEPLOYMENT.md:30:(`dist/manifest.webmanifest`, the caching service worker, hashed assets, and
+ff15e7f8:docs/DEPLOYMENT.md:32:every pixel is processed in the browser. Deploying is just publishing the `dist/`
+ff15e7f8:docs/DEPLOYMENT.md:39:npm run build   # tsc -b && vite build → dist/
+ff15e7f8:docs/DEPLOYMENT.md:42:`dist/` is a self-contained static site. You can smoke it locally with
+ff15e7f8:docs/DEPLOYMENT.md:65:  - upload manually: `npx wrangler pages deploy dist --project-name=<your-project>`.
+ff15e7f8:docs/DEPLOYMENT.md:67:  `command = "npm run build"` and `publish = "dist"`, and Netlify serves
+ff15e7f8:docs/DEPLOYMENT.md:70:Both platforms read `dist/public/_headers` (Cloudflare Pages and Netlify both
+ff15e7f8:docs/DEPLOYMENT.md:105:verbatim into `dist/` by the build, and **only hosts that implement the
+ff15e7f8:docs/HOSTED_DEPLOYMENT.md:26:  CF["Cloudflare Pages: static dist/"]
+ff15e7f8:docs/HOSTED_DEPLOYMENT.md:811:hosted:inspect:dist` proves these properties before upload. These controls help a
+ff15e7f8:docs/HOSTED_DEPLOYMENT.md:982:- `npm run hosted:build` passes `hosted:inspect:dist`: no manifest exists, hosted
+ff15e7f8:docs/adr/0004-agent-runs.md:277:`ai-treatment-runs/agentic-harness-live/canary-20260729T-live-text-v3-policy/`
+ff15e7f8:docs/adr/0015-mcp-companion-endpoint.md:212:  browser-side poll, and a `dist` inspection seam that fails if either route
+ff15e7f8:docs/adr/0042-brand-kit-and-reference-board-assets.md:64:`privacy:inspect:dist` continues to gate what may reach the network.
+ff15e7f8:docs/agents/agent-ux-a11y-audit.md:67:Verified in the built stylesheet (`dist/assets/index-*.css`): zero rules match `accent\/` or
+ff15e7f8:docs/agents/agent-ux-a11y-audit.md:549:  `node_modules/@radix-ui/react-slider/dist/index.mjs:319-330` calls `preventDefault()` on `Home`,
+ff15e7f8:docs/agents/bundle-audit.md:21:- **BOOT** — entry `<script>` **plus every `<link rel="modulepreload">`** in `dist/index.html`:
+ff15e7f8:docs/agents/bundle-audit.md:50:- `dist/assets/index-*.js.map` → `sources[]` (repo-relative after stripping `../` prefixes).
+ff15e7f8:docs/agents/e2e-discipline.md:16:| `npm run test:e2e:agent-run:agentic` | [`playwright.agentic.config.ts`](../../playwright.agentic.config.ts) | `chromium-agentic` | agentic `npm run build && npm run preview` (`dist-agentic`) | 4295 |
+ff15e7f8:docs/agents/e2e-discipline.md:33:  `dist-agentic` and serves that directory, keeping its provider-origin CSP and BYO-key transports
+ff15e7f8:docs/agents/e2e-discipline.md:117:| `[<topic>.]agent-run.agentic.browser.spec.ts` | 2 | `playwright.agentic.config.ts` / `chromium-agentic`: the end-anchored `agent-run\.agentic\.browser\.spec\.ts$` fragment | built agentic preview (`dist-agentic`) | `npm run test:e2e:agent-run:agentic` |
+ff15e7f8:docs/agents/e2e-discipline.md:251:4. **A `chromium-desktop` run wipes `test-results/agent-run/`.** Read the agent config's
+ff15e7f8:docs/plan/05-improvement-i400-i489-and-r6.md:784:  local preview; the R6 workflow published `dist/` to GitHub Pages. PT71 later replaced that public path with the
+ff15e7f8:docs/plan/07-imp-rounds-1-47-and-agent-run.md:246:  dist/sw.js by the vite plugin; the hand-typed `gimpshop-v2` literal was the stale-shell root cause),
+ff15e7f8:docs/plan/07-imp-rounds-1-47-and-agent-run.md:247:  install-time precache of the full emitted asset list (`dist/precache-manifest.json` + `scripts/sw-build.ts`),
+ff15e7f8:docs/plan/07-imp-rounds-1-47-and-agent-run.md:882:`dist/assets/index-*.js.map` sources by directory (raw bytes): `src/lib/automation` **1189.2 kB**,
+ff15e7f8:docs/plan/07-imp-rounds-1-47-and-agent-run.md:1162:`automation:artifacts:check`, and `privacy:inspect:dist` green. Bundle gate green and
+ff15e7f8:docs/plan/07-imp-rounds-1-47-and-agent-run.md:2787:and install-precache/WASM gates green. The standalone privacy-dist inspector remains a pre-existing
+ff15e7f8:docs/plan/07-imp-rounds-1-47-and-agent-run.md:2810:build clean; privacy-dist, automation-artifact, UI-contract, docs, bundle-shape, WASM, and install-
+ff15e7f8:docs/plan/08-creative-studio-and-designer-team.md:80:**Browser suites:** `privacy:inspect:dist` passes and the `chromium-desktop` editor canary is
+ff15e7f8:docs/plan/08-creative-studio-and-designer-team.md:227:`agent:parity:check` (416 decisions) · `hosted:check` (19 artifacts) · `privacy:inspect:dist` ·
+ff15e7f8:docs/plan/08-creative-studio-and-designer-team.md:253:Install-precache sums all of `dist/assets`, so relocating a module is a no-op there and the
+ff15e7f8:docs/plan/08-creative-studio-and-designer-team.md:288:   never named, Rollup gave them their own chunk under `dist/assets/`. Every visitor downloaded
+ff15e7f8:docs/plan/08-creative-studio-and-designer-team.md:298:   ~0.34 kB; both stay under `dist/assets/`, so every one of these commands still works offline
+ff15e7f8:docs/plan/08-creative-studio-and-designer-team.md:546:`ui:contract:check` (7 rules) · `hosted:check` (19 artifacts) · `privacy:inspect:dist` ·
+ff15e7f8:docs/plan/09-imp-rounds-48-61-and-frontier-agency.md:683:lazy". **It is not lazy** — `dist/assets/index-*.js.map` lists `MenuBar.tsx` among the entry chunk's
+ff15e7f8:docs/plan/09-imp-rounds-48-61-and-frontier-agency.md:1214:2. Building the `agentic` and `standalone` artifacts into one `dist/` while other work ran in the
+ff15e7f8:docs/plan/09-imp-rounds-48-61-and-frontier-agency.md:1217:   the gate working, not a defect. The agentic Playwright config builds to its own `dist-agentic`.
+ff15e7f8:docs/plan/09-imp-rounds-48-61-and-frontier-agency.md:1247:clean · `privacy:inspect:dist` passes and the standalone dist contains **zero** provider-endpoint
+ff15e7f8:docs/plan/09-imp-rounds-48-61-and-frontier-agency.md:1248:strings, while the agentic dist **does** contain them — the elimination is proven in both
+ff15e7f8:docs/plan/09-imp-rounds-48-61-and-frontier-agency.md:1250:`agentic:inspect:dist` pass with `connect-src 'self' https://api.openai.com
+ff15e7f8:docs/plan/09-imp-rounds-48-61-and-frontier-agency.md:1667:  forbidden from every source-bearing emitted Rollup chunk by a new whole-dist sourcemap scan in
+ff15e7f8:docs/plan/09-imp-rounds-48-61-and-frontier-agency.md:1779:  modules, not seven; the bundle gate cannot run before a build because it reads `dist/`) — reality
+ff15e7f8:docs/plan/09-imp-rounds-48-61-and-frontier-agency.md:1901:  `automation:artifacts:check`, `privacy:inspect:dist`; Vitest 871 files / 11,132 tests with 1
+ff15e7f8:docs/plan/10-agent-experience-ax.md:63:  counterfactual: routing a probe module the old way put it in `dist/assets/` **and into the precache
+ff15e7f8:docs/plan/10-agent-experience-ax.md:677:**both a modulepreload and an install-precached chunk** — verified in `dist/index.html` and
+ff15e7f8:docs/plan/10-agent-experience-ax.md:678:`dist/precache-manifest.json` — so a byte added there is **charged twice**. AX28's synchronous mint
+ff15e7f8:docs/plan/10-agent-experience-ax.md:768:  `dist/index.html` as a modulepreload and `dist/precache-manifest.json` as precached, so AX3's root
+ff15e7f8:docs/plan/10-agent-experience-ax.md:815:`dist/precache-manifest.json`.** Measured: **+0.03 kB boot, +0.60 kB install-precache** (exactly its
+ff15e7f8:docs/plan/12-imp31r-imp62-and-navigation-rounds.md:56:byte-identical dist files** and byte-identical bundle-gate output. No `src/**` file changed and no
+ff15e7f8:eslint.config.js:25:      'dist/**',
+ff15e7f8:eslint.config.js:27:      // race the standalone `dist/` the shipped suite and privacy inspector read.
+ff15e7f8:eslint.config.js:28:      'dist-agentic/**',
+ff15e7f8:eslint.config.js:31:      'playwright-report/**',
+ff15e7f8:eslint.config.js:32:      'test-results/**',
+ff15e7f8:experiments/cp19-rollback/README.md:49:`scripts/inspect-client-privacy-dist.ts` at run time rather than transcribing them, so the scan
+ff15e7f8:experiments/cp19-rollback/README.md:50:cannot drift away from the rule the build enforces. `npm run privacy:inspect:dist` (standalone,
+ff15e7f8:experiments/cp19-rollback/README.md:51:Agent-disabled, and hosted policies) and `npm run agentic:inspect:dist` were additionally run by
+ff15e7f8:experiments/cp19-rollback/README.md:117:| M1 | Append `sk-` + 28 chars to `assets/library-maintenance-*.js` in the standalone artifact | `privacy:inspect:dist` fails with "embeds a provider credential"; the rule recorded in `matrix.json` is byte-equal to the build's and flags the same file; restored to sha256 `0ffb7966…`, passes again |
+ff15e7f8:experiments/cp19-rollback/build-final-artifacts.mjs:22: * `scripts/inspect-client-privacy-dist.ts` tightens it; this fails loudly instead.
+ff15e7f8:experiments/cp19-rollback/build-final-artifacts.mjs:24:const inspector = readFileSync(resolve(root, 'scripts/inspect-client-privacy-dist.ts'), 'utf8');
+ff15e7f8:experiments/cp19-rollback/build-final-artifacts.mjs:27:  if (!line) throw new Error(`inspect-client-privacy-dist.ts no longer declares ${name}`);
+ff15e7f8:experiments/cp19-rollback/build-final-artifacts.mjs:43:  try { privacy = { status: 'passed', output: execFileSync('npx', ['vite-node', '--script', 'scripts/inspect-client-privacy-dist.ts'], { cwd: root, env, encoding: 'utf8' }) }; }
+ff15e7f8:experiments/cp19-rollback/build-fixtures.mjs:43:    const dist = resolve(output, name, 'dist');
+ff15e7f8:experiments/cp19-rollback/build-fixtures.mjs:44:    // Never build into a worktree's own `dist`: the running tree is one of these
+ff15e7f8:experiments/cp19-rollback/build-fixtures.mjs:45:    // sources, and its `dist` belongs to whoever else is testing it.
+ff15e7f8:experiments/cp19-rollback/build-fixtures.mjs:46:    execFileSync('npm', ['run', 'build'], { cwd: source, stdio: 'inherit', env: { ...process.env, GIMPSHOP_BUILD_OUT_DIR: dist } });
+ff15e7f8:experiments/cp19-rollback/build-fixtures.mjs:49:    run('cp', ['-R', dist, app], root);
+ff15e7f8:netlify.toml:14:# public/_headers is emitted into the publish dir (dist/) by the build and is
+ff15e7f8:netlify.toml:19:  publish = "dist"
+ff15e7f8:package.json:16:    "verify:full": "npm run verify && npm run test:coverage && npm run test:e2e && npm run test:e2e:agent-run && npm run privacy:inspect:dist && vite-node scripts/check-bundle-budget.ts",
+ff15e7f8:package.json:40:    "hosted:inspect:dist": "vite-node scripts/inspect-hosted-dist.ts",
+ff15e7f8:package.json:41:    "privacy:inspect:dist": "vite-node --script scripts/inspect-client-privacy-dist.ts",
+ff15e7f8:package.json:42:    "hosted:build": "npm run hosted:check:deploy && npm run build && npm run hosted:inspect:dist",
+ff15e7f8:package.json:43:    "agentic:build": "VITE_AGENTIC_BUILD=true npm run build && npm run agentic:inspect:dist",
+ff15e7f8:package.json:44:    "agentic:inspect:dist": "VITE_AGENTIC_BUILD=true vite-node --script scripts/inspect-client-privacy-dist.ts",
+ff15e7f8:playwright.agent-colocation.config.ts:10:  outputDir: 'test-results/agent-colocation',
+ff15e7f8:playwright.agent-live.config.ts:44:  outputDir: 'test-results/agent-run-live',
+ff15e7f8:playwright.agent.config.ts:8:  outputDir: 'test-results/agent-run',
+ff15e7f8:playwright.agentic.config.ts:11:// standalone `dist/` that the shipped suite and the privacy inspector read.
+ff15e7f8:playwright.agentic.config.ts:13:const outDir = 'dist-agentic';
+ff15e7f8:playwright.agentic.config.ts:18:  outputDir: 'test-results/agentic',
+ff15e7f8:playwright.config.ts:12:  outputDir: 'test-results',
+ff15e7f8:playwright.config.ts:38:    ? [['line'], ['html', { open: 'never', outputFolder: 'playwright-report' }]]
+ff15e7f8:playwright.docs.config.ts:10:  outputDir: 'test-results/docs-screenshots',
+ff15e7f8:playwright.shipped-agent-run.config.ts:10:  outputDir: 'test-results/shipped-agent-run',
+ff15e7f8:public/sw.js:12: * time vite.config.ts rewrites it in the emitted dist/sw.js to a build-derived
+ff15e7f8:public/sw.js:27:      // manifest is emitted into dist by vite.config.ts's closeBundle. The
+ff15e7f8:scripts/README.md:58:| `inspect-client-privacy-dist.ts` | `privacy:inspect:dist`, `agentic:inspect:dist` | Proves the built artifact carries no provider credential (ADR 0046). |
+ff15e7f8:scripts/README.md:66:| `inspect-hosted-dist.ts` | `hosted:inspect:dist` | Inspects the hosted build output. |
+ff15e7f8:scripts/agent-colocation-output.mjs:30:    ? join(canonicalRoot, '.tmp', 'agent-colocation-dist')
+ff15e7f8:scripts/agent-colocation.contract.test.ts:56:    expect(resolveAgentColocationOutput(root, undefined)).toBe(join(root, '.tmp', 'agent-colocation-dist'));
+ff15e7f8:scripts/agent-colocation.contract.test.ts:58:    expect(resolveAgentColocationOutput(root, '.tmp/fresh-dist')).toBe(join(root, '.tmp', 'fresh-dist'));
+ff15e7f8:scripts/agent-colocation.contract.test.ts:66:      const freshExternal = join(externalParent, 'fresh-dist');
+ff15e7f8:scripts/agent-colocation.contract.test.ts:67:      expect(resolveAgentColocationOutput(root, freshExternal)).toBe(join(realpathSync(externalParent), 'fresh-dist'));
+ff15e7f8:scripts/ai-treatment-run.ts:112:  const args: Args = { allowRemoteContent: false, approveAll: false, examples: [], explicitFlags, headless: false, help: false, keepOpen: false, live: false, mock: true, outDir: './ai-treatment-runs', references: [], targets: [] };
+ff15e7f8:scripts/ai-treatment-run.ts:145:    'Rollout: npm run automation:ai-treatment-run -- --approved-artifact ./ai-treatment-runs/<run>/approval.json --target target-1.jpg --target target-2.jpg [--headless]',
+ff15e7f8:scripts/check-bundle-budget.test.ts:172:    const dist = mkdtempSync(resolve(tmpdir(), 'gimpshop-bundle-root-'));
+ff15e7f8:scripts/check-bundle-budget.test.ts:174:      mkdirSync(resolve(dist, 'assets'));
+ff15e7f8:scripts/check-bundle-budget.test.ts:175:      mkdirSync(resolve(dist, 'segmentation-lazy'));
+ff15e7f8:scripts/check-bundle-budget.test.ts:176:      writeFileSync(resolve(dist, 'assets', 'index.js'), 'export {};');
+ff15e7f8:scripts/check-bundle-budget.test.ts:177:      writeFileSync(resolve(dist, 'segmentation-lazy', 'local-segmentation.js'), 'export {};');
+ff15e7f8:scripts/check-bundle-budget.test.ts:178:      writeFileSync(resolve(dist, 'sw.js'), 'self.addEventListener("fetch", () => {});');
+ff15e7f8:scripts/check-bundle-budget.test.ts:179:      expect(findUnmeasuredJavaScriptOutputs(dist)).toEqual([]);
+ff15e7f8:scripts/check-bundle-budget.test.ts:183:        mkdirSync(resolve(dist, root), { recursive: true });
+ff15e7f8:scripts/check-bundle-budget.test.ts:184:        writeFileSync(resolve(dist, root, 'x.js'), 'export {};');
+ff15e7f8:scripts/check-bundle-budget.test.ts:186:      expect(findUnmeasuredJavaScriptOutputs(dist)).toEqual([]);
+ff15e7f8:scripts/check-bundle-budget.test.ts:187:      writeFileSync(resolve(dist, 'unreviewed.js'), 'export {};');
+ff15e7f8:scripts/check-bundle-budget.test.ts:188:      expect(findUnmeasuredJavaScriptOutputs(dist)).toEqual(['unreviewed.js']);
+ff15e7f8:scripts/check-bundle-budget.test.ts:190:      rmSync(dist, { force: true, recursive: true });
+ff15e7f8:scripts/check-bundle-budget.test.ts:877:      'Approved WebAssembly artifact litert-wasm/b.wasm is missing from dist.',
+ff15e7f8:scripts/check-bundle-budget.test.ts:889:      'No WebAssembly artifacts were found in dist — did the complete production build run?',
+ff15e7f8:scripts/check-bundle-budget.test.ts:926:      'Approved LiteRT runtime artifact litert-wasm/litert_wasm_internal.js is missing from dist.',
+ff15e7f8:scripts/check-bundle-budget.test.ts:999:    expect(errors).toEqual([expect.stringContaining('no readable dist/precache-manifest.json')]);
+ff15e7f8:scripts/check-bundle-budget.test.ts:1014:      'dist/precache-manifest.json is empty — the offline shell would not be cached at all.',
+ff15e7f8:scripts/check-bundle-budget.ts:45://   • all `dist/assets/*.js` combined:                  953.51 kB gzip across 31 chunks
+ff15e7f8:scripts/check-bundle-budget.ts:156:// `dist/assets/index-*.js.map` lists `src/ui/layout/MenuBar.tsx` among the ENTRY
+ff15e7f8:scripts/check-bundle-budget.ts:210://     install-precached chunk (verified in `dist/index.html` and
+ff15e7f8:scripts/check-bundle-budget.ts:211://     `dist/precache-manifest.json`), so a byte added there is charged twice. AX28's
+ff15e7f8:scripts/check-bundle-budget.ts:1063:// dist/precache-manifest.json is re-downloaded by every client on every deploy
+ff15e7f8:scripts/check-bundle-budget.ts:1289:  /** gzip byte size of every install-precached `dist/assets/*.js` chunk. */
+ff15e7f8:scripts/check-bundle-budget.ts:1385:  /** Paths relative to dist/, using forward slashes. */
+ff15e7f8:scripts/check-bundle-budget.ts:1397:/** SHA-256 values keyed by paths relative to dist/. */
+ff15e7f8:scripts/check-bundle-budget.ts:1402:   * True when this dist is the standalone/PWA artifact. The hosted build
+ff15e7f8:scripts/check-bundle-budget.ts:1408:   * Scope-relative URLs parsed from dist/precache-manifest.json, or null when
+ff15e7f8:scripts/check-bundle-budget.ts:1433:    return ['No WebAssembly artifacts were found in dist — did the complete production build run?'];
+ff15e7f8:scripts/check-bundle-budget.ts:1457:      errors.push(`Approved WebAssembly artifact ${path} is missing from dist.`);
+ff15e7f8:scripts/check-bundle-budget.ts:1505:    if (report[path] === undefined) errors.push(`Approved LiteRT runtime artifact ${path} is missing from dist.`);
+ff15e7f8:scripts/check-bundle-budget.ts:1525:      'The standalone build emitted no readable dist/precache-manifest.json — the install-precache guard cannot run. Did vite.config.ts stop writing it?',
+ff15e7f8:scripts/check-bundle-budget.ts:1529:    return ['dist/precache-manifest.json is empty — the offline shell would not be cached at all.'];
+ff15e7f8:scripts/check-bundle-budget.ts:1535:      errors.push(`dist/precache-manifest.json is missing the shell entry "${shell}".`);
+ff15e7f8:scripts/check-bundle-budget.ts:1653:    errors.push('No JavaScript chunks were found in dist/assets — did the build run?');
+ff15e7f8:scripts/check-bundle-budget.ts:1660:      `Entry chunk "${report.entryChunk}" (from index.html) is missing from dist/assets.`,
+ff15e7f8:scripts/check-bundle-budget.ts:1819: * environment: a caller can point it at a previously built dist directory.
+ff15e7f8:scripts/check-bundle-budget.ts:1831:      'Could not classify dist/index.html as exactly one standalone, hosted, or agentic artifact from its CSP and hosted-build markers.',
+ff15e7f8:scripts/check-bundle-budget.ts:1848:export function findUnmeasuredJavaScriptOutputs(dist: string): string[] {
+ff15e7f8:scripts/check-bundle-budget.ts:1849:  const rootEntries = readdirSync(dist, { withFileTypes: true });
+ff15e7f8:scripts/check-bundle-budget.ts:1856:      return visit(resolve(dist, root));
+ff15e7f8:scripts/check-bundle-budget.ts:1870:function readBundleReport(dist: string): BundleReport {
+ff15e7f8:scripts/check-bundle-budget.ts:1871:  const indexHtml = readFileSync(resolve(dist, 'index.html'), 'utf8');
+ff15e7f8:scripts/check-bundle-budget.ts:1874:    throw new Error('Could not find the entry module <script> tag in dist/index.html.');
+ff15e7f8:scripts/check-bundle-budget.ts:1884:  const assetsDir = resolve(dist, 'assets');
+ff15e7f8:scripts/check-bundle-budget.ts:1900:    AGENT_ON_DEMAND_JS_ROOTS.map((root) => [root, readChunkGzipBytes(resolve(dist, root))]),
+ff15e7f8:scripts/check-bundle-budget.ts:1903:    NON_AGENT_ON_DEMAND_JS_ROOTS.map((root) => [root, readChunkGzipBytes(resolve(dist, root))]),
+ff15e7f8:scripts/check-bundle-budget.ts:1909:  const unknownOnDemandRoots = findUnmeasuredJavaScriptOutputs(dist);
+ff15e7f8:scripts/check-bundle-budget.ts:1914:      const mapPath = resolve(dist, root, name + '.map');
+ff15e7f8:scripts/check-bundle-budget.ts:1985:function readBundleArtifactMode(dist: string): CspBuildMode {
+ff15e7f8:scripts/check-bundle-budget.ts:1986:  return classifyBundleArtifactMode(readFileSync(resolve(dist, 'index.html'), 'utf8'));
+ff15e7f8:scripts/check-bundle-budget.ts:1989:function readPrecacheReport(dist: string): PrecacheReport {
+ff15e7f8:scripts/check-bundle-budget.ts:1992:  const offlineArtifact = existsSync(resolve(dist, 'manifest.webmanifest'));
+ff15e7f8:scripts/check-bundle-budget.ts:1994:  const manifestPath = resolve(dist, 'precache-manifest.json');
+ff15e7f8:scripts/check-bundle-budget.ts:2008:function readJavaScriptArtifacts(dist: string): Record<string, string> {
+ff15e7f8:scripts/check-bundle-budget.ts:2015:        artifacts[relative(dist, absolute).replace(/\\/g, '/')] = readFileSync(absolute, 'utf8');
+ff15e7f8:scripts/check-bundle-budget.ts:2019:  if (existsSync(dist)) visit(dist);
+ff15e7f8:scripts/check-bundle-budget.ts:2023:function readWasmReport(dist: string): WasmReport {
+ff15e7f8:scripts/check-bundle-budget.ts:2032:        files[relative(dist, absolute).replace(/\\/g, '/')] = {
+ff15e7f8:scripts/check-bundle-budget.ts:2040:  visit(dist);
+ff15e7f8:scripts/check-bundle-budget.ts:2044:function readLiteRtRuntimeArtifacts(dist: string): HashedArtifactReport {
+ff15e7f8:scripts/check-bundle-budget.ts:2045:  const root = resolve(dist, 'litert-wasm');
+ff15e7f8:scripts/check-bundle-budget.ts:2053:        const path = relative(dist, absolute).replace(/\\/g, '/');
+ff15e7f8:scripts/check-bundle-budget.ts:2072:  const dist = resolve(repoRoot, 'dist');
+ff15e7f8:scripts/check-bundle-budget.ts:2073:  if (!existsSync(dist)) {
+ff15e7f8:scripts/check-bundle-budget.ts:2074:    console.error('dist/ not found — run `npm run build` before checking the bundle budget.');
+ff15e7f8:scripts/check-bundle-budget.ts:2077:    const artifactMode = readBundleArtifactMode(dist);
+ff15e7f8:scripts/check-bundle-budget.ts:2078:    const report = readBundleReport(dist);
+ff15e7f8:scripts/check-bundle-budget.ts:2090:    const wasmReport = readWasmReport(dist);
+ff15e7f8:scripts/check-bundle-budget.ts:2098:    const precacheReport = readPrecacheReport(dist);
+ff15e7f8:scripts/check-bundle-budget.ts:2099:    const javaScriptArtifacts = readJavaScriptArtifacts(dist);
+ff15e7f8:scripts/check-bundle-budget.ts:2107:      ...evaluateLiteRtRuntimeArtifacts(readLiteRtRuntimeArtifacts(dist)),
+ff15e7f8:scripts/check-bundle-budget.ts:2111:      ...evaluateCommandPaletteArtifact(dist),
+ff15e7f8:scripts/check-bundle-budget.ts:2112:      ...evaluateSegmentationLazyArtifact(dist),
+ff15e7f8:scripts/check-bundle-budget.ts:2113:      ...evaluateProjectMissionLazyArtifact(dist),
+ff15e7f8:scripts/check-bundle-budget.ts:2164:        `Install precache: dist/precache-manifest.json must not list ${[
+ff15e7f8:scripts/check-bundle-budget.ts:2196:// pure evaluator without touching dist/ on disk.
+ff15e7f8:scripts/check-command-palette-boundary.test.ts:12:  const dist = mkdtempSync(resolve(tmpdir(), 'gimpshop-command-palette-'));
+ff15e7f8:scripts/check-command-palette-boundary.test.ts:13:  fixtures.push(dist);
+ff15e7f8:scripts/check-command-palette-boundary.test.ts:14:  mkdirSync(resolve(dist, 'assets'));
+ff15e7f8:scripts/check-command-palette-boundary.test.ts:15:  writeFileSync(resolve(dist, 'assets/CommandPalette-test.js'), 'export {};');
+ff15e7f8:scripts/check-command-palette-boundary.test.ts:16:  writeFileSync(resolve(dist, 'assets/CommandPalette-test.js.map'), JSON.stringify({ sources: [
+ff15e7f8:scripts/check-command-palette-boundary.test.ts:21:  writeFileSync(resolve(dist, 'assets/index-test.js.map'), JSON.stringify({ sources: ['../../src/lib/command/commandPaletteCore.ts'] }));
+ff15e7f8:scripts/check-command-palette-boundary.test.ts:23:    writeFileSync(resolve(dist, 'manifest.webmanifest'), '{}');
+ff15e7f8:scripts/check-command-palette-boundary.test.ts:24:    writeFileSync(resolve(dist, 'precache-manifest.json'), JSON.stringify(['./assets/CommandPalette-test.js']));
+ff15e7f8:scripts/check-command-palette-boundary.test.ts:26:  return dist;
+ff15e7f8:scripts/check-command-palette-boundary.ts:4:const dist = resolve(process.cwd(), 'dist');
+ff15e7f8:scripts/check-command-palette-boundary.ts:9:  distPath = dist,
+ff15e7f8:scripts/check-command-palette-boundary.ts:15:  if (!existsSync(assetsPath)) return ['Command palette boundary: missing dist/assets; run npm run build first'];
+ff15e7f8:scripts/check-command-palette-boundary.ts:19:    if (!existsSync(manifest)) return ['Command palette boundary: standalone artifact is missing dist/precache-manifest.json'];
+ff15e7f8:scripts/check-hosted-readiness.ts:295:    'scripts/inspect-hosted-dist.ts',
+ff15e7f8:scripts/check-hosted-readiness.ts:322:    'hosted:inspect:dist',
+ff15e7f8:scripts/check-hosted-readiness.ts:352:    'npm run hosted:inspect:dist',
+ff15e7f8:scripts/check-hosted-readiness.ts:376:    'npm run hosted:inspect:dist',
+ff15e7f8:scripts/check-project-mission-boundary.test.ts:9:  const dist = mkdtempSync(resolve(tmpdir(), 'gimpshop-project-mission-boundary-'));
+ff15e7f8:scripts/check-project-mission-boundary.test.ts:10:  mkdirSync(resolve(dist, 'assets'));
+ff15e7f8:scripts/check-project-mission-boundary.test.ts:11:  mkdirSync(resolve(dist, 'project-mission-lazy'));
+ff15e7f8:scripts/check-project-mission-boundary.test.ts:12:  writeFileSync(resolve(dist, 'index.html'), '<script type="module" src="./assets/index-a.js"></script>');
+ff15e7f8:scripts/check-project-mission-boundary.test.ts:13:  writeFileSync(resolve(dist, 'precache-manifest.json'), JSON.stringify(['./', './index.html', './assets/index-a.js']));
+ff15e7f8:scripts/check-project-mission-boundary.test.ts:14:  writeFileSync(resolve(dist, 'assets', 'index-a.js'), 'export {};');
+ff15e7f8:scripts/check-project-mission-boundary.test.ts:15:  writeFileSync(resolve(dist, 'assets', 'index-a.js.map'), JSON.stringify({ sources: ['../../src/main.tsx'] }));
+ff15e7f8:scripts/check-project-mission-boundary.test.ts:16:  writeFileSync(resolve(dist, 'project-mission-lazy', 'ProjectMissionWorkspace-a.js'), 'export {};');
+ff15e7f8:scripts/check-project-mission-boundary.test.ts:17:  writeFileSync(resolve(dist, 'project-mission-lazy', 'ProjectMissionWorkspace-a.js.map'), JSON.stringify({ sources: ['../../src/ui/automation/projectMission/ProjectMissionWorkspace.tsx'] }));
+ff15e7f8:scripts/check-project-mission-boundary.test.ts:18:  return dist;
+ff15e7f8:scripts/check-project-mission-boundary.test.ts:23:    const dist = fixture();
+ff15e7f8:scripts/check-project-mission-boundary.test.ts:24:    try { expect(evaluateProjectMissionLazyArtifact(dist)).toEqual([]); }
+ff15e7f8:scripts/check-project-mission-boundary.test.ts:25:    finally { rmSync(dist, { force: true, recursive: true }); }
+ff15e7f8:scripts/check-project-mission-boundary.test.ts:29:    const dist = fixture();
+ff15e7f8:scripts/check-project-mission-boundary.test.ts:31:      writeFileSync(resolve(dist, 'assets', 'index-a.js.map'), JSON.stringify({ sources: ['../../src/ui/automation/projectMission/ProjectMissionWorkspace.tsx'] }));
+ff15e7f8:scripts/check-project-mission-boundary.test.ts:32:      writeFileSync(resolve(dist, 'precache-manifest.json'), JSON.stringify(['./project-mission-lazy/ProjectMissionWorkspace-a.js']));
+ff15e7f8:scripts/check-project-mission-boundary.test.ts:33:      const errors = evaluateProjectMissionLazyArtifact(dist).join('\n');
+ff15e7f8:scripts/check-project-mission-boundary.test.ts:36:    } finally { rmSync(dist, { force: true, recursive: true }); }
+ff15e7f8:scripts/check-project-mission-boundary.test.ts:40:    const dist = fixture();
+ff15e7f8:scripts/check-project-mission-boundary.test.ts:42:      writeFileSync(resolve(dist, 'project-mission-lazy', 'Unreviewed-a.js'), 'export {};');
+ff15e7f8:scripts/check-project-mission-boundary.test.ts:43:      expect(evaluateProjectMissionLazyArtifact(dist)).toEqual([
+ff15e7f8:scripts/check-project-mission-boundary.test.ts:46:    } finally { rmSync(dist, { force: true, recursive: true }); }
+ff15e7f8:scripts/check-project-mission-boundary.ts:4:const dist = resolve(process.cwd(), 'dist');
+ff15e7f8:scripts/check-project-mission-boundary.ts:17:export function evaluateProjectMissionLazyArtifact(distPath = dist): string[] {
+ff15e7f8:scripts/check-segmentation-lazy-boundary.test.ts:32:  const dist = mkdtempSync(resolve(tmpdir(), 'gimpshop-segmentation-boundary-'));
+ff15e7f8:scripts/check-segmentation-lazy-boundary.test.ts:33:  fixtures.push(dist);
+ff15e7f8:scripts/check-segmentation-lazy-boundary.test.ts:34:  mkdirSync(resolve(dist, 'assets'));
+ff15e7f8:scripts/check-segmentation-lazy-boundary.test.ts:35:  mkdirSync(resolve(dist, 'segmentation-lazy'));
+ff15e7f8:scripts/check-segmentation-lazy-boundary.test.ts:36:  writeFileSync(resolve(dist, 'index.html'), '<script type="module" src="./assets/index.js"></script>');
+ff15e7f8:scripts/check-segmentation-lazy-boundary.test.ts:37:  writeFileSync(resolve(dist, 'precache-manifest.json'), JSON.stringify(['./assets/index.js']));
+ff15e7f8:scripts/check-segmentation-lazy-boundary.test.ts:42:    writeFileSync(resolve(dist, 'segmentation-lazy', file), 'export {};');
+ff15e7f8:scripts/check-segmentation-lazy-boundary.test.ts:43:    writeFileSync(resolve(dist, 'segmentation-lazy', `${file}.map`), JSON.stringify({ sources }));
+ff15e7f8:scripts/check-segmentation-lazy-boundary.test.ts:45:  return dist;
+ff15e7f8:scripts/check-segmentation-lazy-boundary.test.ts:58:    const dist = artifact();
+ff15e7f8:scripts/check-segmentation-lazy-boundary.test.ts:59:    writeFileSync(resolve(dist, 'precache-manifest.json'), JSON.stringify(['./segmentation-lazy/local-segmentation-test.js']));
+ff15e7f8:scripts/check-segmentation-lazy-boundary.test.ts:60:    expect(evaluateSegmentationLazyArtifact(dist)).toEqual([
+ff15e7f8:scripts/check-segmentation-lazy-boundary.test.ts:66:    const dist = artifact();
+ff15e7f8:scripts/check-segmentation-lazy-boundary.test.ts:67:    writeFileSync(resolve(dist, 'assets', 'future-local-segmentation-test.js'), 'export {};');
+ff15e7f8:scripts/check-segmentation-lazy-boundary.test.ts:68:    expect(evaluateSegmentationLazyArtifact(dist)).toEqual([
+ff15e7f8:scripts/check-segmentation-lazy-boundary.test.ts:74:    const dist = artifact();
+ff15e7f8:scripts/check-segmentation-lazy-boundary.test.ts:75:    const lazyMap = resolve(dist, 'segmentation-lazy', 'local-segmentation-test.js.map');
+ff15e7f8:scripts/check-segmentation-lazy-boundary.test.ts:80:    writeFileSync(resolve(dist, 'assets', 'ordinary-test.js.map'), JSON.stringify({
+ff15e7f8:scripts/check-segmentation-lazy-boundary.test.ts:83:    expect(evaluateSegmentationLazyArtifact(dist)).toEqual([
+ff15e7f8:scripts/check-segmentation-lazy-boundary.ts:4:const dist = resolve(process.cwd(), 'dist');
+ff15e7f8:scripts/check-segmentation-lazy-boundary.ts:43:export function evaluateSegmentationLazyArtifact(distPath = dist): string[] {
+ff15e7f8:scripts/chunk-policy.ts:54:  // which bans it from CommandPalette-*.js and from every dist/assets/ chunk —
+ff15e7f8:scripts/chunk-policy.ts:61: * Node 24.20 baseline (`dist-854c5249`): 130 of its 132 sources. RF3 excludes
+ff15e7f8:scripts/inspect-client-privacy-dist.test.ts:6:import { inspectClientPrivacyDist } from './inspect-client-privacy-dist';
+ff15e7f8:scripts/inspect-client-privacy-dist.test.ts:22:  const dist = mkdtempSync(resolve(tmpdir(), 'gimpshop-privacy-dist-'));
+ff15e7f8:scripts/inspect-client-privacy-dist.test.ts:23:  temporaryDirectories.push(dist);
+ff15e7f8:scripts/inspect-client-privacy-dist.test.ts:24:  writeFileSync(resolve(dist, '_headers'), `/*\n  Content-Security-Policy: ${buildCspHeaderValue(mode)}\n`);
+ff15e7f8:scripts/inspect-client-privacy-dist.test.ts:26:    resolve(dist, 'index.html'),
+ff15e7f8:scripts/inspect-client-privacy-dist.test.ts:29:  return dist;
+ff15e7f8:scripts/inspect-client-privacy-dist.test.ts:38:    expect(inspectClientPrivacyDist({ dist: fixture('standalone'), mode: 'standalone' })).toEqual([]);
+ff15e7f8:scripts/inspect-client-privacy-dist.test.ts:42:    expect(inspectClientPrivacyDist({ dist: fixture('hosted'), mode: 'hosted' })).toEqual([]);
+ff15e7f8:scripts/inspect-client-privacy-dist.test.ts:46:    const dist = fixture('standalone');
+ff15e7f8:scripts/inspect-client-privacy-dist.test.ts:47:    writeFileSync(resolve(dist, 'app.js.map'), sourceMap({
+ff15e7f8:scripts/inspect-client-privacy-dist.test.ts:50:    const errors = inspectClientPrivacyDist({ dist, mode: 'standalone' });
+ff15e7f8:scripts/inspect-client-privacy-dist.test.ts:56:    const dist = fixture('standalone');
+ff15e7f8:scripts/inspect-client-privacy-dist.test.ts:57:    writeFileSync(resolve(dist, 'absent.js.map'), sourceMap());
+ff15e7f8:scripts/inspect-client-privacy-dist.test.ts:58:    writeFileSync(resolve(dist, 'excluded.js.map'), sourceMap({ sourcesContent: [null, ''] }));
+ff15e7f8:scripts/inspect-client-privacy-dist.test.ts:59:    expect(inspectClientPrivacyDist({ dist, mode: 'standalone' })).toEqual([]);
+ff15e7f8:scripts/inspect-client-privacy-dist.test.ts:63:    const dist = fixture('standalone');
+ff15e7f8:scripts/inspect-client-privacy-dist.test.ts:64:    writeFileSync(resolve(dist, 'app.js.map'), sourceMap({
+ff15e7f8:scripts/inspect-client-privacy-dist.test.ts:67:    expect(inspectClientPrivacyDist({ dist, mode: 'standalone' })).toContain(
+ff15e7f8:scripts/inspect-client-privacy-dist.test.ts:73:    const dist = fixture('standalone');
+ff15e7f8:scripts/inspect-client-privacy-dist.test.ts:74:    writeFileSync(resolve(dist, 'array.js.map'), '["export const leaked = 1"]');
+ff15e7f8:scripts/inspect-client-privacy-dist.test.ts:75:    writeFileSync(resolve(dist, 'empty-object.js.map'), '{}');
+ff15e7f8:scripts/inspect-client-privacy-dist.test.ts:76:    writeFileSync(resolve(dist, 'malformed.js.MAP'), '{not-json');
+ff15e7f8:scripts/inspect-client-privacy-dist.test.ts:77:    writeFileSync(resolve(dist, 'invalid-content.js.map'), sourceMap({ sourcesContent: {} }));
+ff15e7f8:scripts/inspect-client-privacy-dist.test.ts:78:    writeFileSync(resolve(dist, 'unknown-payload.js.map'), sourceMap({ payload: 'export const leaked = 1;' }));
+ff15e7f8:scripts/inspect-client-privacy-dist.test.ts:79:    expect(inspectClientPrivacyDist({ dist, mode: 'standalone' })).toEqual(expect.arrayContaining([
+ff15e7f8:scripts/inspect-client-privacy-dist.test.ts:86:    expect(inspectClientPrivacyDist({ dist, mode: 'standalone' })).toHaveLength(5);
+ff15e7f8:scripts/inspect-client-privacy-dist.test.ts:90:    const dist = fixture('standalone');
+ff15e7f8:scripts/inspect-client-privacy-dist.test.ts:91:    writeFileSync(resolve(dist, 'segmentation.js'), 'const model = "https://cdn.jsdelivr.net/models/selfie.tflite";');
+ff15e7f8:scripts/inspect-client-privacy-dist.test.ts:92:    writeFileSync(resolve(dist, 'litert.js'), 'fetch("https://play.google.com/log");');
+ff15e7f8:scripts/inspect-client-privacy-dist.test.ts:93:    const errors = inspectClientPrivacyDist({ dist, mode: 'standalone' });
+ff15e7f8:scripts/inspect-client-privacy-dist.test.ts:99:    const dist = fixture('standalone');
+ff15e7f8:scripts/inspect-client-privacy-dist.test.ts:100:    writeFileSync(resolve(dist, 'app.js'), 'const route = "/__gimpshop/local-ai"; const nonce = "gimpshop-local-ai-nonce";');
+ff15e7f8:scripts/inspect-client-privacy-dist.test.ts:101:    expect(inspectClientPrivacyDist({ dist, mode: 'standalone' }))
+ff15e7f8:scripts/inspect-client-privacy-dist.test.ts:106:    const dist = fixture('standalone');
+ff15e7f8:scripts/inspect-client-privacy-dist.test.ts:108:      resolve(dist, 'app.js'),
+ff15e7f8:scripts/inspect-client-privacy-dist.test.ts:111:    expect(inspectClientPrivacyDist({ dist, mode: 'standalone' })).toEqual([]);
+ff15e7f8:scripts/inspect-client-privacy-dist.test.ts:115:    const dist = fixture('standalone');
+ff15e7f8:scripts/inspect-client-privacy-dist.test.ts:116:    writeFileSync(resolve(dist, 'hosted-vendor-abc.js'), '');
+ff15e7f8:scripts/inspect-client-privacy-dist.test.ts:117:    writeFileSync(resolve(dist, 'app.js.map'), sourceMap({
+ff15e7f8:scripts/inspect-client-privacy-dist.test.ts:118:      sources: ['../node_modules/@supabase/supabase-js/dist/module/index.js'],
+ff15e7f8:scripts/inspect-client-privacy-dist.test.ts:121:    const errors = inspectClientPrivacyDist({ dist, mode: 'standalone' });
+ff15e7f8:scripts/inspect-client-privacy-dist.test.ts:127:    const dist = fixture('hosted');
+ff15e7f8:scripts/inspect-client-privacy-dist.test.ts:128:    writeFileSync(resolve(dist, 'hosted-vendor-abc.js'), '');
+ff15e7f8:scripts/inspect-client-privacy-dist.test.ts:129:    writeFileSync(resolve(dist, 'app.js.map'), sourceMap({
+ff15e7f8:scripts/inspect-client-privacy-dist.test.ts:130:      sources: ['../node_modules/@supabase/supabase-js/dist/module/index.js'],
+ff15e7f8:scripts/inspect-client-privacy-dist.test.ts:133:    expect(inspectClientPrivacyDist({ dist, mode: 'hosted' })).toEqual([]);
+ff15e7f8:scripts/inspect-client-privacy-dist.test.ts:137:    const dist = fixture('standalone');
+ff15e7f8:scripts/inspect-client-privacy-dist.test.ts:138:    writeFileSync(resolve(dist, '_headers'), `/*\n  Content-Security-Policy: ${buildCspHeaderValue('hosted')}\n`);
+ff15e7f8:scripts/inspect-client-privacy-dist.test.ts:139:    expect(inspectClientPrivacyDist({ dist, mode: 'standalone' }))
+ff15e7f8:scripts/inspect-client-privacy-dist.test.ts:156:      const dist = fixture(mode);
+ff15e7f8:scripts/inspect-client-privacy-dist.test.ts:157:      writeFileSync(resolve(dist, 'agent.js'), 'fetch("https://api.openai.com/v1/responses")');
+ff15e7f8:scripts/inspect-client-privacy-dist.test.ts:158:      const errors = inspectClientPrivacyDist({ dist, mode });
+ff15e7f8:scripts/inspect-client-privacy-dist.test.ts:169:      const dist = fixture(mode);
+ff15e7f8:scripts/inspect-client-privacy-dist.test.ts:170:      writeFileSync(resolve(dist, 'agent.js'), 'const u="https://generativelanguage.googleapis.com/v1beta"');
+ff15e7f8:scripts/inspect-client-privacy-dist.test.ts:171:      expect(inspectClientPrivacyDist({ dist, mode })).toContain(endpointError('agent.js'));
+ff15e7f8:scripts/inspect-client-privacy-dist.test.ts:181:        const dist = fixture(mode);
+ff15e7f8:scripts/inspect-client-privacy-dist.test.ts:182:        writeFileSync(resolve(dist, name), `const k=${JSON.stringify(key)};`);
+ff15e7f8:scripts/inspect-client-privacy-dist.test.ts:183:        expect(inspectClientPrivacyDist({ dist, mode })).toContain(credentialError(name));
+ff15e7f8:scripts/inspect-client-privacy-dist.test.ts:189:    const dist = fixture('agentic');
+ff15e7f8:scripts/inspect-client-privacy-dist.test.ts:191:      resolve(dist, 'app.js'),
+ff15e7f8:scripts/inspect-client-privacy-dist.test.ts:197:    expect(inspectClientPrivacyDist({ dist, mode: 'agentic' })).toEqual([]);
+ff15e7f8:scripts/inspect-client-privacy-dist.test.ts:201:    expect(inspectClientPrivacyDist({ dist: fixture('agentic'), mode: 'agentic' })).toEqual([]);
+ff15e7f8:scripts/inspect-client-privacy-dist.test.ts:205:    const dist = fixture('agentic');
+ff15e7f8:scripts/inspect-client-privacy-dist.test.ts:206:    expect(inspectClientPrivacyDist({ dist, mode: 'standalone' }))
+ff15e7f8:scripts/inspect-client-privacy-dist.ts:93:  readonly dist: string;
+ff15e7f8:scripts/inspect-client-privacy-dist.ts:97:export function inspectClientPrivacyDist({ dist, mode }: PrivacyInspection): readonly string[] {
+ff15e7f8:scripts/inspect-client-privacy-dist.ts:99:  if (!existsSync(dist)) return [`Build artifact directory is missing: ${dist}`];
+ff15e7f8:scripts/inspect-client-privacy-dist.ts:101:  const artifacts = textArtifacts(dist);
+ff15e7f8:scripts/inspect-client-privacy-dist.ts:107:        errors.push(`Shipped source map embeds application source: ${relative(dist, artifact)}`);
+ff15e7f8:scripts/inspect-client-privacy-dist.ts:109:        errors.push(`Shipped source map is malformed or noncanonical: ${relative(dist, artifact)}`);
+ff15e7f8:scripts/inspect-client-privacy-dist.ts:117:      errors.push(`Shipped artifact exposes an AI-provider browser transport: ${relative(dist, artifact)}`);
+ff15e7f8:scripts/inspect-client-privacy-dist.ts:120:      errors.push(`Shipped artifact embeds a provider credential: ${relative(dist, artifact)}`);
+ff15e7f8:scripts/inspect-client-privacy-dist.ts:123:      errors.push(`Shipped artifact exposes a remote model or CDN fallback: ${relative(dist, artifact)}`);
+ff15e7f8:scripts/inspect-client-privacy-dist.ts:126:      errors.push(`Shipped artifact exposes a LiteRT telemetry or provider endpoint: ${relative(dist, artifact)}`);
+ff15e7f8:scripts/inspect-client-privacy-dist.ts:129:      errors.push(`Shipped artifact exposes local AI companion internals: ${relative(dist, artifact)}`);
+ff15e7f8:scripts/inspect-client-privacy-dist.ts:131:    if (mode === 'standalone' && (HOSTED_ONLY_CHUNK.test(relative(dist, artifact).split('/').at(-1) ?? '')
+ff15e7f8:scripts/inspect-client-privacy-dist.ts:133:      errors.push(`Standalone artifact includes hosted-only browser code: ${relative(dist, artifact)}`);
+ff15e7f8:scripts/inspect-client-privacy-dist.ts:137:  const headersPath = resolve(dist, '_headers');
+ff15e7f8:scripts/inspect-client-privacy-dist.ts:148:  const indexPath = resolve(dist, 'index.html');
+ff15e7f8:scripts/inspect-client-privacy-dist.ts:168:if (process.argv[1]?.endsWith('inspect-client-privacy-dist.ts')) {
+ff15e7f8:scripts/inspect-client-privacy-dist.ts:171:    dist: resolve(root, process.env.GIMPSHOP_PRIVACY_DIST ?? 'dist'),
+ff15e7f8:scripts/inspect-client-privacy-dist.ts:176:    console.error('Client privacy dist inspection failed:');
+ff15e7f8:scripts/inspect-client-privacy-dist.ts:180:    console.log(`Client privacy dist inspection passed (${inspection.mode} policy).`);
+ff15e7f8:scripts/inspect-hosted-dist.ts:4:import { inspectClientPrivacyDist } from './inspect-client-privacy-dist';
+ff15e7f8:scripts/inspect-hosted-dist.ts:7:const dist = resolve(root, 'dist');
+ff15e7f8:scripts/inspect-hosted-dist.ts:11:  const absolutePath = resolve(dist, path);
+ff15e7f8:scripts/inspect-hosted-dist.ts:37:if (existsSync(resolve(dist, 'manifest.webmanifest'))) {
+ff15e7f8:scripts/inspect-hosted-dist.ts:38:  errors.push('Hosted dist must not contain manifest.webmanifest.');
+ff15e7f8:scripts/inspect-hosted-dist.ts:58:errors.push(...inspectClientPrivacyDist({ dist, mode: 'hosted' }));
+ff15e7f8:scripts/inspect-hosted-dist.ts:60:const textArtifacts = filesBelow(dist).filter((path) => /\.(?:css|html|js|json|txt|webmanifest)$/.test(path));
+ff15e7f8:scripts/inspect-hosted-dist.ts:69:  console.error('Hosted dist inspection failed:');
+ff15e7f8:scripts/inspect-hosted-dist.ts:73:  console.log(`Hosted dist inspection passed (${textArtifacts.length.toString()} text artifacts, offline PWA disabled).`);
+ff15e7f8:scripts/smoke-hosted-deployment.ts:9:// It mirrors the offline inspection in scripts/inspect-hosted-dist.ts:29 (the
+ff15e7f8:scripts/sw-build.ts:6: * emitted dist/sw.js to a build-derived value so every deploy ships a
+ff15e7f8:scripts/sw-build.ts:50: * Build the JSON content of dist/precache-manifest.json — the list of URLs the
+ff15e7f8:scripts/vite.config.chunk-policy.test.ts:140:    // entries from dist-854c5249/agent-lazy/agentRunReplay-DH2xYKeK.js.map,
+ff15e7f8:scripts/vite.config.chunk-policy.test.ts:297:    expect(hostedVendorChunkForModule('/project/node_modules/iceberg-js/dist/index.mjs', true))
+ff15e7f8:scripts/vite.config.chunk-policy.test.ts:299:    expect(hostedVendorChunkForModule('/project/node_modules/@supabase/storage-js/dist/index.mjs', true))
+ff15e7f8:scripts/vite.config.chunk-policy.test.ts:302:      '/project/node_modules/iceberg-js-extra/dist/index.mjs',
+ff15e7f8:scripts/vite.config.chunk-policy.test.ts:303:      '/project/node_modules/not-iceberg-js/dist/index.mjs',
+ff15e7f8:scripts/vite.config.chunk-policy.test.ts:308:    expect(hostedVendorChunkForModule('/project/node_modules/iceberg-js/dist/index.mjs', false))
+ff15e7f8:scripts/vite.config.chunk-policy.test.ts:430:      .filter((root) => !viteConfigSource.includes(`resolve(dist, '${root}')`));
+ff15e7f8:src/engine/ops/executor.ts:1021:    const dist = Math.max(0, distance);
+ff15e7f8:src/engine/ops/executor.ts:1023:    if (dist < 0.5) {
+ff15e7f8:src/engine/ops/executor.ts:1027:    const taps = Math.max(2, Math.min(128, Math.round(dist) + 1));
+ff15e7f8:src/engine/ops/executor.ts:1031:    const stepPx = dist / (taps - 1);
+ff15e7f8:src/engine/shaders/ops/distort.ts:76:  float dist = length(d);
+ff15e7f8:src/engine/shaders/ops/distort.ts:77:  vec2 dir = dist > 1e-4 ? d / dist : vec2(0.0);
+ff15e7f8:src/engine/shaders/ops/distort.ts:78:  float disp = sin(dist / uWavelength * TAU + uPhase * TAU) * uAmplitude;
+ff15e7f8:src/lib/automation/benchmark/benchmarkBaselineRow.ts:47: * module, which the whole-dist forbidden-prefix scan enforces.
+ff15e7f8:src/lib/library/providerKeyStore.ts:17: *     `scripts/inspect-client-privacy-dist.ts` fails artifacts for, in every
+ff15e7f8:src/lib/patchMatch.ts:238:        const dist = patchDistance(px, py, ccx, ccy, bestDist);
+ff15e7f8:src/lib/patchMatch.ts:239:        if (dist < bestDist) {
+ff15e7f8:src/lib/patchMatch.ts:240:          bestDist = dist;
+ff15e7f8:src/lib/patchMatch.ts:254:          const dist = patchDistance(px, py, rx, ry, bestDist);
+ff15e7f8:src/lib/patchMatch.ts:255:          if (dist < bestDist) {
+ff15e7f8:src/lib/patchMatch.ts:256:            bestDist = dist;
+ff15e7f8:src/lib/pixelOps/slic.ts:64:  const dist = new Float64Array(width * height);
+ff15e7f8:src/lib/pixelOps/slic.ts:67:    dist.fill(Number.POSITIVE_INFINITY);
+ff15e7f8:src/lib/pixelOps/slic.ts:88:          if (d < dist[idx]) {
+ff15e7f8:src/lib/pixelOps/slic.ts:89:            dist[idx] = d;
+ff15e7f8:src/lib/pixelOps/stipple.ts:243:        const dist = Math.sqrt(dx * dx + dy * dy);
+ff15e7f8:src/lib/pixelOps/stipple.ts:244:        let coverage = r + 0.5 - dist; // 1px anti-aliased edge
+ff15e7f8:src/lib/project/photoshop.test.ts:555:   * (ag-psd `dist/text.js`) hoists every attribute identical across all runs onto
+ff15e7f8:src/lib/project/photoshop.ts:1006: * `dist/text.js`). A three-run Inter headline therefore reports
+ff15e7f8:src/tools/paint/gradient.test.ts:348:    // dist is floored at 0.0001 so no NaN; every byte is finite and in range.
+ff15e7f8:src/tools/paint/gradient.ts:99:  const dist = Math.max(0.0001, Math.hypot(vx, vy));
+ff15e7f8:src/tools/paint/gradient.ts:121:      let ratio = shapeRatio(options.shape, rx, ry, vx, vy, dist, dist2, axis);
+ff15e7f8:src/tools/paint/gradient.ts:229:  dist: number,
+ff15e7f8:src/tools/paint/gradient.ts:234:    return Math.hypot(rx, ry) / dist;
+ff15e7f8:src/ui/canvas/pixelOps/wholeLayerFilterActions.ts:112: * The chunk lives under `dist/assets/`, so it is install-precached and works offline on a cold
+ff15e7f8:tests/e2e/agent-run.agentic.browser.spec.ts:20: * artifact — built with `VITE_AGENTIC_BUILD=true` into `dist-agentic/`, whose
+ff15e7f8:tests/e2e/agent-run.agentic.browser.spec.ts:43: * exactly what `scripts/inspect-client-privacy-dist.ts` fails an artifact for,
+ff15e7f8:tests/e2e/agent-run.agentic.browser.spec.ts:723:  const outDir = join(process.cwd(), 'dist-agentic');
+ff15e7f8:tests/e2e/agent-run.agentic.browser.spec.ts:728:  expect(metaMatch, 'dist-agentic/index.html carries no meta CSP.').not.toBeNull();
+ff15e7f8:tests/e2e/agent-run.agentic.browser.spec.ts:731:  expect(headerMatch, 'dist-agentic/_headers carries no Content-Security-Policy.').not.toBeNull();
+ff15e7f8:tests/e2e/agent-run.shipped.browser.spec.ts:27: * This config serves `dist/` through `vite preview`. `/src/**` does not exist
+ff15e7f8:tests/e2e/agent-run.shipped.browser.spec.ts:436:  const files = await distFiles(join(process.cwd(), 'dist'));
+ff15e7f8:tests/e2e/agent-run.shipped.browser.spec.ts:468:  const manifest = JSON.parse(await readFile(join(process.cwd(), 'dist', 'precache-manifest.json'), 'utf8')) as string[];
+ff15e7f8:tests/e2e/cc5-visual-correction.agent-run.agentic.browser.spec.ts:11:// Canonical playwright.agentic.config.ts builds dist-agentic and serves4295.
+ff15e7f8:tests/e2e/cr8-critic-calibration.editor-canary.spec.ts:80: * `test-results/` as JSON, and asserts against the approved targets.
+ff15e7f8:tests/e2e/geometry-lazy.agent-run.agentic.browser.spec.ts:431:  const outDir = join(process.cwd(), 'dist-agentic');
+ff15e7f8:tests/e2e/library-offline.agent-run.shipped.browser.spec.ts:14: * routes it to the one Playwright project that builds and serves `dist/`.
+ff15e7f8:tests/e2e/library-offline.agent-run.shipped.browser.spec.ts:272:        process.env.GIMPSHOP_BUILD_OUT_DIR ?? 'dist',
+ff15e7f8:vite.config.ts:69:// or modifying the default dist output.
+ff15e7f8:vite.config.ts:70:const buildOutDir = process.env.GIMPSHOP_BUILD_OUT_DIR ?? 'dist';
+ff15e7f8:vite.config.ts:108:      const dist = resolve(import.meta.dirname, buildOutDir);
+ff15e7f8:vite.config.ts:112:      const headersPath = resolve(dist, '_headers');
+ff15e7f8:vite.config.ts:123:        rmSync(resolve(dist, 'manifest.webmanifest'), { force: true });
+ff15e7f8:vite.config.ts:124:        writeFileSync(resolve(dist, 'sw.js'), hostedServiceWorkerKillSwitch, 'utf8');
+ff15e7f8:vite.config.ts:130:      // copied verbatim into dist by Vite, so we rewrite the emitted copy.
+ff15e7f8:vite.config.ts:131:      const swPath = resolve(dist, 'sw.js');
+ff15e7f8:vite.config.ts:152:      const assetPaths = emittedFiles(resolve(dist, 'assets'));
+ff15e7f8:vite.config.ts:153:      const liteRtWasmPaths = emittedFiles(resolve(dist, 'litert-wasm'));
+ff15e7f8:vite.config.ts:157:      const agentRunPaths = emittedFiles(resolve(dist, 'agent-lazy'));
+ff15e7f8:vite.config.ts:159:        lut: emittedFiles(resolve(dist, 'lut-lazy')),
+ff15e7f8:vite.config.ts:160:        provenance: emittedFiles(resolve(dist, 'provenance-lazy')),
+ff15e7f8:vite.config.ts:161:        performance: emittedFiles(resolve(dist, 'performance-lazy')),
+ff15e7f8:vite.config.ts:162:        cull: emittedFiles(resolve(dist, 'cull-lazy')),
+ff15e7f8:vite.config.ts:163:        historyRecorder: emittedFiles(resolve(dist, 'history-recorder-lazy')),
+ff15e7f8:vite.config.ts:164:        creativeStudio: emittedFiles(resolve(dist, 'creative-studio-lazy')),
+ff15e7f8:vite.config.ts:165:        segmentation: emittedFiles(resolve(dist, 'segmentation-lazy')),
+ff15e7f8:vite.config.ts:166:        projectMission: emittedFiles(resolve(dist, 'project-mission-lazy')),
+ff15e7f8:vite.config.ts:171:        agentBrief: emittedFiles(resolve(dist, 'agent-brief-lazy')),
+ff15e7f8:vite.config.ts:172:        agentReview: emittedFiles(resolve(dist, 'agent-review-lazy')),
+ff15e7f8:vite.config.ts:173:        agentProject: emittedFiles(resolve(dist, 'agent-project-lazy')),
+ff15e7f8:vite.config.ts:174:        agentLearn: emittedFiles(resolve(dist, 'agent-learn-lazy')),
+ff15e7f8:vite.config.ts:179:        agentLook: emittedFiles(resolve(dist, 'agent-look-lazy')),
+ff15e7f8:vite.config.ts:180:        editorCoach: emittedFiles(resolve(dist, 'editor-coach-lazy')),
+ff15e7f8:vite.config.ts:185:        wholeLayerFilters: emittedFiles(resolve(dist, 'whole-layer-filters-lazy')),
+ff15e7f8:vite.config.ts:190:        projectAutomation: emittedFiles(resolve(dist, 'project-automation-lazy')),
+ff15e7f8:vite.config.ts:191:        agentProvider: emittedFiles(resolve(dist, 'agent-provider-lazy')),
+ff15e7f8:vite.config.ts:194:        resolve(dist, 'precache-manifest.json'),
+ff15e7f8:vite.config.ts:870:    // dist inspector then proves no provider endpoint string survived.
+ff15e7f8:vitest.config.ts:18:    // proven by the dist inspector, not by this runner-side sentinel.
+ff15e7f8:vitest.config.ts:44:    // (node_modules, dist, cypress, dot-directories) is kept verbatim.
+ff15e7f8:.vscode/settings.json:7:    "coverage/**": true,
+ff15e7f8:docs/plan/14-tsp-creative-continuity-and-creative-partner.md:129:that workflow saving is separate. Full-runner qualification and final integrated build/coverage
+ff15e7f8:eslint.config.js:29:      'coverage/**',
+ff15e7f8:experiments/cp10/tile-proof-feasibility.mjs:64:    if (Object.keys(expected).some(key => input[key] !== expected[key])) return this.fail('coverage');
+ff15e7f8:src/engine/ops/executor.ts:1574:    program.setUniform('uCoverage', Math.min(1, Math.max(0.05, numberParam(node, 'coverage', 0.5))));
+ff15e7f8:src/engine/ops/registry.ts:751:      { name: 'coverage', label: 'Coverage', kind: 'slider', min: 0.1, max: 1, step: 0.01, defaultValue: 0.5 },
+ff15e7f8:src/lib/automation/agent/creativePartner/resources/streamedPreservation.ts:33:export type CreativePartnerStreamFailureV1 = 'coverage' | 'carrier' | 'native-values' | 'protected-mismatch' | 'blend-mismatch' | 'stale' | 'cancelled' | 'released';
+ff15e7f8:src/lib/automation/agent/creativePartner/resources/streamedPreservation.ts:92:        if (!tile || !isExactDataRecord(value) || Object.keys(value).length !== 6 || !creativePartnerTileMatchesV1(value.tile, tile)) return fail('coverage');
+ff15e7f8:src/lib/automation/agent/creativePartner/resources/streamedPreservation.ts:139:        return coverage.accept(tile) || fail('coverage');
+ff15e7f8:src/lib/automation/agent/creativePartner/resources/streamedPreservation.ts:143:      if (!current() || !coverage.complete() || examinedChannels !== region.width * region.height * 4) { if (!failure && !finished) fail('coverage'); return null; }
+ff15e7f8:src/lib/automation/spatial/spatialCleanup.test.ts:30:    await expect(createSpatialCleanupMaskDescriptorV1(new Uint8Array(4), 2, 2)).rejects.toThrow('coverage');
+ff15e7f8:src/lib/automation/spatial/spatialCleanup.test.ts:32:    await expect(createSpatialCleanupMaskDescriptorV1(new Uint8Array([255, 255, 255, 0]), 2, 2)).rejects.toThrow('coverage');
+ff15e7f8:src/lib/automation/spatial/spatialCleanup.ts:144:  const object = strictObject(value, ['kind', 'width', 'height', 'byteLength', 'sha256', 'bounds', 'selectedPixelCount', 'coverage']);
+ff15e7f8:src/lib/automation/spatial/spatialCleanupReceiptExport.ts:120:  "mask": {"kind": "alpha8-row-major-v1", "width": ${mask.width}, "height": ${mask.height}, "byteLength": ${mask.byteLength}, "sha256": ${encodeString(mask.sha256)}, "bounds": ${bounds(mask.bounds)}, "selectedPixelCount": ${mask.selectedPixelCount}, "coverage": ${mask.coverage}},
+ff15e7f8:src/lib/automation/spatial/spatialTreatmentReceiptExport.ts:57:  "mask": {"kind":"alpha8-row-major-v1","width":${mask.width},"height":${mask.height},"byteLength":${mask.byteLength},"sha256":${string(mask.sha256)},"bounds":${bounds(mask.bounds)},"selectedPixelCount":${mask.selectedPixelCount},"coverage":${mask.coverage}},
+ff15e7f8:src/lib/automation/spatial/spatialTreatmentReceiptExportV3.ts:20:  "mask": {"kind":"alpha8-row-major-v1","width":${mask.width},"height":${mask.height},"byteLength":${mask.byteLength},"sha256":${string(mask.sha256)},"bounds":${bounds(mask.bounds)},"selectedPixelCount":${mask.selectedPixelCount},"coverage":${mask.coverage}},
+ff15e7f8:src/state/editorStore.test.ts:4496:    const layer = createRasterLayer({ id: 'coverage', name: 'Coverage', width: 2, height: 1 });
+ff15e7f8:src/ui/automation/localRegion/LocalRegionCleanupWorkspace.tsx:857:        throw new Error('coverage');
+ff15e7f8:src/ui/automation/localRegion/localRegionCleanupModel.test.ts:90:    expect(() => reuseLastApprovedLocalRegionDraft(halfWidthDraft, 3, 3)).toThrow('coverage');
+ff15e7f8:src/ui/automation/localRegion/localRegionCleanupModel.test.ts:110:    expect(() => createLastApprovedLocalRegionDraft({ regions: [rect('large', 0, 0, 5001, 10_000)], sourceHeight: 100, sourceTitle: 'Prior', sourceWidth: 100, treatment: 'opaque-cover' })).toThrow('coverage');
+ff15e7f8:src/ui/automation/localRegion/localRegionCleanupModel.test.ts:166:    await expect(prepareLocalRegionCleanupMask([rect('over', 0, 0, 5001, 10_000)], 100, 100)).rejects.toThrow('coverage');
+ff15e7f8:src/ui/automation/localRegion/localRegionCleanupModel.ts:220:  if (!regions.length || localRegionCleanupCoverageRatio(regions) > 0.5) fail('coverage');
+ff15e7f8:src/ui/automation/localRegion/localRegionCleanupModel.ts:253:  if (localRegionCleanupCoverageRatio(reIdentified) > 0.5) fail('coverage');
+ff15e7f8:src/ui/automation/localRegion/localRegionCleanupModel.ts:260:  if (raster.selectedPixelCount / pixelCount > 0.5) fail('coverage');
+ff15e7f8:src/ui/canvas/CanvasView.tsx:346:} from './pixelOps/coverage';
+ff15e7f8:src/ui/canvas/agent/agentImageInspectionSample.ts:3:import { selectionValue } from '@/ui/canvas/pixelOps/coverage';
+ff15e7f8:src/ui/canvas/agent/agentSelectionCoverageCompute.ts:2:import { selectionValue } from '@/ui/canvas/pixelOps/coverage';
+ff15e7f8:src/ui/canvas/hooks/useCanvasInteraction.ts:147:} from '@/ui/canvas/pixelOps/coverage';
+ff15e7f8:src/ui/canvas/hooks/useDrawableTarget.test.ts:5:import type { DrawableTarget } from '@/ui/canvas/pixelOps/coverage';
+ff15e7f8:src/ui/canvas/hooks/useDrawableTarget.ts:7:import type { DrawableTarget } from '@/ui/canvas/pixelOps/coverage';
+ff15e7f8:src/ui/canvas/overlay/overlayPainters.tsx:29:import { selectionValue, type DrawableTarget } from '@/ui/canvas/pixelOps/coverage';
+ff15e7f8:src/ui/canvas/pixelOps/coverage.test.ts:17:} from './coverage';
+ff15e7f8:src/ui/canvas/pixelOps/pickerSample.test.ts:3:import { samplePixels } from './coverage';
+ff15e7f8:src/ui/canvas/snapshot/exportRegions.ts:19:import { intersectRects, selectionValue } from '@/ui/canvas/pixelOps/coverage';
+ff15e7f8:supabase/functions/agent-provider-turn/vendor/hosted_agent_turn_core.mjs:1435:      { name: "coverage", label: "Coverage", kind: "slider", min: 0.1, max: 1, step: 0.01, defaultValue: 0.5 },
+ff15e7f8:vitest.config.ts:55:      reportsDirectory: './coverage',

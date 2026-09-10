@@ -1,8 +1,8 @@
 # RH1 independent verification — workflows and root configuration
 
-Audit lane: `verify_workflows_root`  
-Date: 2026-09-09  
-Baseline observed: `ff15e7f8` (the worktree had only the untracked audit directory before this report)  
+Audit lane: `verify_workflows_root`
+Date: 2026-09-09
+Baseline observed: `ff15e7f8` (the worktree had only the untracked audit directory before this report)
 Scope: `.github/workflows/**`, `netlify.toml`, root non-dot configuration files other than
 `package.json`, Vite/Vitest/Playwright configs, and generated-output comments in `public/**`.
 
