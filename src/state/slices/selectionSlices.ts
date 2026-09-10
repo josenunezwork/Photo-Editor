@@ -13,11 +13,12 @@ import {
   createSavedSelection,
   nextSavedSelectionName,
   normalizeSavedSelectionName,
-  savedSelectionByteLength,
+  savedSelectionRetainedBytes,
   savedSelectionToSelection,
-  savedSelectionsByteLength,
+  savedSelectionsSessionRetainedBytes,
   MAX_SAVED_SELECTION_DOCUMENT_BYTES,
   MAX_SAVED_SELECTION_DOCUMENTS,
+  MAX_SAVED_SELECTION_SESSION_BYTES,
   MAX_SAVED_SELECTIONS_PER_DOCUMENT,
   type SavedSelection,
 } from '@/model/SavedSelection';
@@ -168,17 +169,24 @@ export function createSavedSelectionSlice<State extends SavedSelectionSliceState
         return 'too-large';
       }
 
-      const retained = replacedIndex < 0
-        ? existing
-        : existing.filter((_entry, index) => index !== replacedIndex);
-
-      if (savedSelectionsByteLength(retained) + savedSelectionByteLength(record) > MAX_SAVED_SELECTION_DOCUMENT_BYTES) {
-        return 'too-large';
-      }
-
       const next = replacedIndex < 0
         ? [...existing, record]
         : existing.map((entry, index) => (index === replacedIndex ? record : entry));
+
+      // Both caps are measured on the post-write set, deduplicated by backing
+      // buffer: a record that shares an allocation with one already stored is
+      // charged once, not twice.
+      if (savedSelectionRetainedBytes(next) > MAX_SAVED_SELECTION_DOCUMENT_BYTES) {
+        return 'too-large';
+      }
+
+      // The map is what the session cap bounds, and `withDocumentEntries` may
+      // evict another document as part of this write — so the aggregate is
+      // measured on the map this write would actually produce.
+      if (savedSelectionsSessionRetainedBytes(withDocumentEntries(state.savedSelections, document.id, next))
+        > MAX_SAVED_SELECTION_SESSION_BYTES) {
+        return 'too-large';
+      }
 
       ports.set((current) => ({
         savedSelections: withDocumentEntries(current.savedSelections, document.id, next),
@@ -244,21 +252,30 @@ export function createSavedSelectionSlice<State extends SavedSelectionSliceState
         return;
       }
 
+      const map = ports.get().savedSelections;
       const retained: SavedSelection[] = [];
-      let bytes = 0;
 
       for (const record of records) {
         if (retained.length >= MAX_SAVED_SELECTIONS_PER_DOCUMENT) {
           break;
         }
 
-        const recordBytes = savedSelectionByteLength(record);
+        const candidate = [...retained, record];
 
-        if (bytes + recordBytes > MAX_SAVED_SELECTION_DOCUMENT_BYTES) {
+        // Deduplicated per candidate set rather than accumulated per record:
+        // an archive whose rows share one backing buffer retains it once, and a
+        // record that is a window onto a larger allocation is charged for the
+        // allocation. Both checks stop admitting at the first record that would
+        // exceed a cap, exactly as the count cap does.
+        if (savedSelectionRetainedBytes(candidate) > MAX_SAVED_SELECTION_DOCUMENT_BYTES) {
           break;
         }
 
-        bytes += recordBytes;
+        if (savedSelectionsSessionRetainedBytes(withDocumentEntries(map, documentId, candidate))
+          > MAX_SAVED_SELECTION_SESSION_BYTES) {
+          break;
+        }
+
         retained.push(record);
       }
 
