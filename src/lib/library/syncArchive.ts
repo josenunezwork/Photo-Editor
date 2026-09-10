@@ -275,10 +275,17 @@ export async function decodePngToPixels(bytes: Uint8Array): Promise<PixelBuffer>
   return decodeRgba8Png(bytes);
 }
 
-/** Third-party OpenRaster PNGs may use palettes, grayscale, 16-bit, or interlace. */
+/**
+ * Third-party OpenRaster PNGs may use palettes, greyscale, 16-bit, or interlace.
+ * The exact decoder now covers every one of those except 16-bit samples, which
+ * an 8-bit destination cannot represent without a reduction rule this codebase
+ * will not invent; a colour-managed PNG is likewise not the exact decoder's to
+ * interpret. Both keep the premultiplied Canvas2D fallback below, and that
+ * remaining loss is deliberate and documented rather than silent.
+ */
 export async function decodeInterchangePngToPixels(bytes: Uint8Array): Promise<PixelBuffer> {
-  const { canDecodePngWithoutColorConversion, decodeRgba8Png } = await import('@/lib/image/pngDecoder');
-  if (canDecodePngWithoutColorConversion(bytes)) return decodeRgba8Png(bytes);
+  const { canDecodePngWithoutColorConversion, decodePngPixels } = await import('@/lib/image/pngDecoder');
+  if (canDecodePngWithoutColorConversion(bytes)) return decodePngPixels(bytes);
 
   if (typeof createImageBitmap !== 'function') {
     throw new Error('Image decoding is unavailable in this environment.');

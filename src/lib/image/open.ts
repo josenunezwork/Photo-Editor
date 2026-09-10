@@ -6,6 +6,7 @@ import type { ResourceManager } from '@/engine/ResourceManager';
 import { createDocumentColorSettings, extractColorProfileFromBytes, type ColorProfileSummary } from './colorProfile';
 import { extractImageDensityFromBytes } from './density';
 import { createRasterSourceProvenance } from './sourceProvenance';
+import { declaresNoColorTransform } from './srgbSource';
 
 export interface OpenedImage {
   bitmap: TexImageSource;
@@ -66,9 +67,9 @@ export async function openImageFile(
   const target = fitWithinTextureLimit(dimensions.width, dimensions.height, options.maxTextureSize);
 
   if (!target.resized) {
-    const { canDecodePngWithoutColorConversion, decodeRgba8Png } = await import('./pngDecoder');
+    const { canDecodePngWithoutColorConversion, decodePngPixels } = await import('./pngDecoder');
     if (canDecodePngWithoutColorConversion(sourceBytes)) {
-      const pixels = await decodeRgba8Png(sourceBytes);
+      const pixels = await decodePngPixels(sourceBytes);
       // ImageData is a straight-alpha TexImageSource. Do not draw it into a
       // canvas before either GPU upload or Library snapshot persistence.
       const bitmap = new ImageData(new Uint8ClampedArray(pixels.data), pixels.width, pixels.height, { colorSpace: 'srgb' });
@@ -96,7 +97,14 @@ export async function openImageFile(
       }),
       sourceProvenancePromise,
     ]);
-    const bitmap = normalizeBitmapToSrgbSurface(decodedBitmap, target.width, target.height);
+    // An unscaled source that declares no colour transform was decoded without
+    // one, so the Canvas2D normalization below would change nothing but the
+    // backing storage — to premultiplied 8-bit, which destroys RGB beneath
+    // zero alpha. Upload the straight-alpha bitmap instead. A resized source
+    // has already been resampled by `createImageBitmap` and stays on the
+    // existing path: resampling loss is a separate, acknowledged case.
+    const exactAlpha = !target.resized && declaresNoColorTransform(sourceBytes);
+    const bitmap = exactAlpha ? decodedBitmap : normalizeBitmapToSrgbSurface(decodedBitmap, target.width, target.height);
 
     return {
       bitmap,
@@ -144,9 +152,9 @@ export async function decodeBlobToSrgbBitmap(blob: Blob): Promise<ImageBitmap> {
   }
 
   const bytes = new Uint8Array(await blob.arrayBuffer());
-  const { canDecodePngWithoutColorConversion, decodeRgba8Png } = await import('./pngDecoder');
+  const { canDecodePngWithoutColorConversion, decodePngPixels } = await import('./pngDecoder');
   if (canDecodePngWithoutColorConversion(bytes)) {
-    const pixels = await decodeRgba8Png(bytes);
+    const pixels = await decodePngPixels(bytes);
     return createImageBitmap(new ImageData(new Uint8ClampedArray(pixels.data), pixels.width, pixels.height, { colorSpace: 'srgb' }), {
       colorSpaceConversion: 'none', imageOrientation: 'from-image', premultiplyAlpha: 'none',
     });
@@ -157,6 +165,14 @@ export async function decodeBlobToSrgbBitmap(blob: Blob): Promise<ImageBitmap> {
     imageOrientation: 'from-image',
     premultiplyAlpha: 'none',
   });
+
+  // Archive images are never resampled here, so the same rule as `openImageFile`
+  // applies: an untagged source needs no sRGB normalization pass, and skipping
+  // it keeps the alpha straight all the way to the texture upload.
+  if (declaresNoColorTransform(bytes)) {
+    return decoded;
+  }
+
   const normalized = normalizeBitmapToSrgbSurface(decoded, decoded.width, decoded.height);
 
   if (typeof ImageBitmap !== 'undefined' && normalized instanceof ImageBitmap) {
