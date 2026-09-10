@@ -212,6 +212,17 @@ to bring the reference up to the comment, not the reverse.
 **Owns:** `docs/ARCHITECTURE.md`, `GIMP_ALGORITHMS.md`, `docs/agents/bundle-audit.md`,
 `docs/agents/automation-contracts.md`, `docs/AUTOMATION.md`. **Docs only — no source edits at all.**
 
+> **DEVIATION (implementation, 2026-09-10):** All five table rows describe real documentation
+> drift, but the blanket premise that “the code is right” is false for the layer-mask memory
+> estimate. `src/lib/document/documentStats.ts:16` sets `MASK_BYTES_PER_PIXEL = 1` and `:33`
+> uses it to bill each layer mask, while `src/engine/ResourceManager.ts:206` and `:286`
+> allocate RGBA8 (four bytes per texel); `:975` quantizes float coverage into that representation.
+> Lane D documents both the actual storage and the estimator's fourfold mask-component
+> undercount instead of endorsing the one-byte claim. The estimator and its stale R8 comment
+> at `src/lib/document/documentStats.ts:10` need an orchestrator-assigned source follow-up;
+> they are outside this docs-only lane. The Quick Mask wording explicitly retains its Lane G
+> integration dependency and does not claim that the base already captures the flag.
+
 ## Lane E — Release qualification
 
 **Finding 8. Unverified by the planner — falsify first.**

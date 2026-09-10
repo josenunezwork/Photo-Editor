@@ -221,19 +221,34 @@ or billing both, would charge the same mask twice on every ordinary paint comman
 `documentPairSelectionBytes` in `src/model/Selection.ts` for the full argument, including the one
 mask the rule deliberately leaves unbilled.
 
-Note that `MASK_BYTES_PER_PIXEL = 1` in `documentStats.ts` is still right for a *layer* mask, whose
-only full-resolution storage is its R8 GPU texture. The selection is the one mask the CPU owns
-outright, and it is counted from `data.byteLength`.
+Layer-mask coverage is stored in **RGBA8 GPU textures**, not R8: both
+`ResourceManager.createMaskTexture` and the allocation branch of `uploadMaskData` use four
+bytes per pixel of texel storage. `maskToRgba8` clamps float coverage to 0..1, rounds it to an
+8-bit value, repeats that value in RGB, and sets alpha to 255. The document-memory estimate in
+`src/lib/document/documentStats.ts` still uses `MASK_BYTES_PER_PIXEL = 1`, so its layer-mask
+component undercounts that storage by a factor of four; it is not an exact GPU allocation total.
+Correcting that estimator and its stale R8 comment requires a separate source change. The
+document-wide selection has an authoritative CPU `Float32Array` and is counted separately from
+`data.byteLength`.
 
 ### Live document sessions and tabs
 
-`EditorDocumentSession` captures the exact store-owned state for one open tab: `Document`, dirty/saved-name state,
-viewport, active layer/edit target, history (including its live GPU-resource closures), thumbnails, drafts, comparison
-state, and contextual start state. `CanvasView` keeps these sessions in memory and switches them directly; ordinary tab
+`EditorDocumentSession` captures the document-specific state retained for one open tab: `Document`, dirty/saved-name
+state, viewport, active layer/edit target, Quick Mask active state (subject to the Lane G dependency below), history
+(including its live GPU-resource closures), thumbnails, drafts, comparison state, and contextual start state.
+Channel view and target reset on a tab switch; global tool preferences are not part of the captured session.
+`CanvasView` keeps these sessions in memory and switches them directly; ordinary tab
 changes do not serialize through PNG or `.gimpshop`, so source precision, hidden pixels, and undo/redo remain live.
 GPU resources stay in the shared compositor and are keyed by runtime ids. Every imported document, layer, guide,
 selection, effect, and style id is remapped before installation so two source archives cannot alias each other's
 textures or history backups.
+
+> **Integration dependency (GR1, 2026-09-10):** The Quick Mask clause requires
+> [Lane G](../.codex/gr1-grade-to-a.md#lane-g--quick-mask-becomes-per-document-state) to land.
+> It specifies that tab A retains its Quick Mask state while tab B restores its own state;
+> a new tab starts with Quick Mask off. At the GR1 base `147c98a3`, session capture omits
+> `quickMaskActive` and restore leaves the previous tab's value in place. The orchestrator must
+> pair this documentation with Lane G's capture/restore implementation and verification.
 
 ### Home and Library data layer
 
@@ -769,8 +784,12 @@ fresh-review phases; `recovery-required` quarantines an uncertain settlement ins
 
 `src/lib/automation/provider/responsesProtocol.ts` supplies the OpenAI Responses-compatible
 protocol types and bounded instruction runner without granting editor authority.
-Provider credentials and transports remain Node-side or same-device loopback
-concerns. Provider-dependent routes require their own disclosed transfer and
+In `standalone` and `hosted`, provider credentials and transports remain Node-side or
+same-device loopback concerns. The separate `agentic` artifact admits only the two reviewed
+BYO-key browser transports under [ADR 0046](./adr/0046-byo-key-browser-provider-transport.md),
+with explicit source selection and per-run arming; no artifact may contain a compiled-in key.
+See [BYO-Key Browser Providers](./AUTOMATION.md#byo-key-browser-providers-agentic-artifact).
+Provider-dependent routes require their own disclosed transfer and
 consent path; their local contract coverage is not a claim of provider quality,
 availability, cost, or deployment behavior.
 

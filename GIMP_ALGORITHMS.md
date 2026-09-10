@@ -988,8 +988,9 @@ GEGL operates on **0..1 float**; most blur/sharpen/pixelize ops run in **linear 
 
 ## 4.1 Gaussian Blur (`gegl:gaussian-blur` → two `gegl:gblur-1d` passes)
 
-**Architecture.** `gegl:gaussian-blur` is a meta-op: two 1D blurs (X then Y). Gaussian blur is **fully separable**:
-do exactly this as **two render passes**.
+**Architecture.** `gegl:gaussian-blur` is a meta-op: two 1D blurs (X then Y). Gaussian blur is **fully separable**.
+The direct GPU path uses one render pass per nonzero axis; the large-σ pyramid path described below adds
+downsample and upsample passes around those separable FIR passes.
 
 **Parameterization (key fact).** GEGL's parameter *is the standard deviation σ in pixels* ("Size X/Y" in the GIMP
 3.0 UI). There is **no separate radius** in the modern op — `std_dev_x` default `1.5`, range `0..1500`, UI
@@ -1052,9 +1053,24 @@ fragColor = acc / wsum;                                            // re-normali
   edges; there is no epsilon-based snap. Chromium/ANGLE Metal otherwise stored opaque
   alpha as `0.99951171875` at sigma 1.25 in RGBA16F, while SwiftShader stored 1.
 
-> **Fidelity caveat:** FIR (exact, truncated) and IIR (recursive, approximate, different edge handling) diverge near
-> σ≈1.0 in AUTO mode. **For GPU, use FIR for all σ** (IIR is serial per row, doesn't vectorize) — visually matches
-> the FIR path, sub-percent difference from IIR at large σ.
+**Shipped GPU path.** `src/engine/ops/gaussianPyramid.ts` sets `GAUSSIAN_DIRECT_SIGMA_MAX = 40`.
+`applyGaussianBlur` in `src/engine/ops/executor.ts` keeps the direct FIR path when the plan has no
+pyramid levels. Otherwise it downsamples by powers of two per axis, runs the residual FIR at the
+reduced resolution, and bilinearly upsamples through the saved dimensions. An axis at σ≤40 is
+not reduced, so an anisotropic blur does not downsample an axis that needs no reduction.
+
+For an axis with σ>40 and extent `n`, the planner uses
+`k = min(ceil(log2(σ / 40)), floor(log2(max(1, n))))` downsample levels and residual `σ / 2^k`.
+Dimensions are halved with integer flooring and never fall below one pixel. When the extent
+limits reduction, the residual can still exceed 40; `gaussianHalf` in
+`src/engine/ops/curveMath.ts` caps the FIR half-kernel at 160 taps. The pyramid premultiplies on
+the first downsample, stays in linear premultiplied RGBA through the residual blur, and
+unpremultiplies only on the final upsample.
+
+> **Fidelity caveat:** GEGL's FIR and IIR paths differ in their approximation and edge handling.
+> The GPU uses no recursive IIR path. Its large-σ downsample / residual-FIR / bilinear-upsample
+> pipeline is an approximation to a full-resolution Gaussian, not the full-resolution FIR
+> kernel or GEGL's IIR result. No universal sub-percent error bound is asserted for that path.
 
 ## 4.2 Unsharp Mask (`gegl:unsharp-mask`) — GIMP "Sharpen (Unsharp Mask)"
 
@@ -2064,8 +2080,8 @@ The literature assumes fully-opaque inputs. Layers are not, so GIMPshop Web defi
 | Posterize | ops/posterize shader | GPU | **P2** | Perceptual `R~G~B~`. |
 | Hue-Saturation | ops/hue-saturation shader | GPU | **P1** | HSL space; range/overlap loop; CPU passes float[7] arrays. |
 | Color Balance | ops/color-balance shader | GPU | **P1** | Perceptual sRGB; HSL-lightness tone masks. |
-| Gaussian Blur (FIR two-pass) | engine/shaders `gblur.frag` (H + V) | GPU | **P0** | Linear premultiplied; CPU computes `HALF`. |
-| Gaussian Blur (IIR) | — (optional) | CPU | **P2** | Serial per-row; skip on GPU, FIR matches visually. |
+| Gaussian Blur (direct FIR / large-σ pyramid) | engine/ops `executor.ts` + `gaussianPyramid.ts`; engine/shaders/ops `blur.ts` | GPU | **P0** | Linear premultiplied; CPU computes `HALF`; large σ uses downsample / residual FIR / bilinear upsample (§4.1). |
+| Gaussian Blur (IIR) | — (optional GEGL reference) | CPU | **P2** | Serial per-row; not implemented in the GPU path; fidelity limits in §4.1. |
 | Unsharp Mask | ops/unsharp (reuses blur + final pass) | GPU | **P1** | Linear premultiplied; threshold-gated. |
 | Convolution sharpen (legacy 3×3) | ops/convolution | GPU | **P2** | Only for very-old-GIMP parity. |
 | Noise RGB / HSV / Hurl | ops/noise shaders | GPU | **P2** | Hash/PRNG; HSV/Hurl in perceptual. |
