@@ -1,7 +1,7 @@
 # BR2 — Shard the default browser suite, reusing BR1's isolation machinery
 
-Status: 🔵 default-suite target and three-repeat qualification pass (2026-09-10);
-Agent compatibility investigation and integration gates remain in progress. Original handoff
+Status: 🔵 default-suite target, three-repeat qualification and final Agent compatibility pass
+(2026-09-10); integration gates remain in progress. Original handoff
 to Codex (`gpt-6-astra`) at the owner's direction, on BR1's measured recommendation.
 Baseline: `main` after the four-lane wave. Claude plans and gates.
 
@@ -315,5 +315,59 @@ concurrently.**
 
 Receipts and canonical comparisons are retained in `../br2-receipts/measurements/`, including
 `final-control-1/`, `final-{1,2,3}/`, `default-comparison.json`, `lifecycle-final/` and
-`routing-final/`. The earlier Agent timeout remains an open finding pending its original-helper
-comparison and must not be hidden by these green default-suite results.
+`routing-final/`. The earlier Agent timeout remains an unattributed finding; the completed
+original-helper comparison and final candidate qualification below do not erase it.
+
+## Agent compatibility qualification (2026-09-10)
+
+Run the complete Agent suite at its own default of three, with exactly
+`npm run test:e2e:agent-run -- --reporter=list,json`. The matched final comparison uses
+`5f26d44b` throughout, replacing only the helper with the exact `3cb255e1` bytes for the
+original control, then restoring the committed candidate automatically. Each command's
+before/after source snapshot is identical; the original control intentionally has only that
+helper replacement in its worktree diff. No source changes or peers occur during either run.
+
+| Helper | Wall s | User CPU s | System CPU s | Total CPU s | Sampled peak tree RSS GB | Outcome |
+|---|---:|---:|---:|---:|---:|---|
+| Original BR1 control | 505.18 | 2076.00 | 1004.24 | 3080.24 | 14.140 | 234 expected |
+| Final shared helper | 459.39 | 1978.48 | 862.52 | 2841.00 | 13.248 | 234 expected |
+
+Both contain 233 passes plus the same authored expected failure at
+`agent-run.browser.spec.ts:6124`, one attempt each, zero retries and no unexpected outcomes.
+Identity SHA-256 is `9a211d17c67888e4296b0ff438a500f0c3082faa39cbbd38df75749c667ad9f8`;
+the matching identity/status/outcome/retry signature is
+`99668f15b07a574ef35fc11b5dcc468bf13daded0fb144db25ed8ac849da01ae`.
+Exact sampled peaks are 14,140,047,360 bytes and 13,248,233,472 bytes respectively. The three
+Agent ports remain 4193–4195 with distinct PID/cache identities; all 104 attachments in each
+run map to the result's parallel slot. Independent raw-result and source-provenance audits pass.
+
+**Generalising BR1's helper preserves Agent behavior in the final acceptance comparison:**
+the unchanged Agent profile has 234/234 expected outcomes. Static review also finds identical
+Agent child arguments, environment precedence, ports, cache, readiness and cleanup; the new
+mode and output-override checks apply only to default servers. This is no claim that one
+successful comparison establishes a universal absence of timing-sensitive behavior.
+
+> **DEVIATION (Agent finding resolution, 2026-09-10):** The earlier intermediate candidate
+> timeout at `agent-run.browser.spec.ts:6762`, `stopSharing.click()`, remains an **unattributed
+> timing/actionability finding**, not a known baseline flake or confirmed helper regression.
+> The trace shows a moving local-planner status intercepting pointer input, followed by the
+> button detaching when the run reaches its finished stage. The handler was never invoked;
+> no server or routing failure is observed. The original helper completes the same identity
+> on slot one in 4.281 s and the final candidate in 4.447 s. Baseline reproduction: **no** in
+> this full control. The first candidate was at `3dbdb500`, so it is an additional observation,
+> not a strict helper-only comparison with the final control. No assertions, timeouts or
+> product behavior were changed, and no automatic retry was added. Retain all three raw
+> results, the failed trace, helper hashes and `agent-comparison.json`; do not retry this
+> finding away or use the later passes to label the first run clean.
+
+Original/final helper SHA-256 values are
+`82b3f71aae362d9153b334906228198b802a3c4ca2e59cf81e07cdf400bfa45d` and
+`b9085e685d56e74e5e3eed35995e5072387bcb42f0a7afcd1f915bb3cfe70cb1`.
+The saved final A/B snapshots differ in that file only. Receipts are `agent-original-control/`,
+`agent-final-compatibility/` and `agent-ab-setup.json` in the measurement directory.
+
+> **DEVIATION (integration contention, 2026-09-10):** `npm run verify` completed with exit
+> zero, but another worktree (`ac1`) launched Playwright after its quiet-ground precheck.
+> The sampler first detected that peer at 1.69 s and rejected the measurement. Discard the
+> timing/resource sample in `verify-acceptance/`, preserve its raw overlap evidence, wait for
+> quiet ground and repeat. This does not contaminate any earlier accepted browser sample.
