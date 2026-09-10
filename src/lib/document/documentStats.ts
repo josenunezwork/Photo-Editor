@@ -1,5 +1,6 @@
 import type { Document } from '@/model/Document';
 import type { DocumentSaveDestination } from '@/lib/document/documentTabs';
+import { embeddedColorProfileRetainedBytes } from '@/lib/image/colorProfile';
 import { layerSourceSize } from '@/model/Layer';
 import { selectionRetainedBytes } from '@/model/Selection';
 import type { HistoryState } from '@/state/history';
@@ -36,6 +37,11 @@ export function estimateDocumentMemoryBytes(document: Document | null, history?:
   }
 
   bytes += selectionRetainedBytes(document.selection);
+  // The embedded ICC profile is a CPU payload the document owns for its whole
+  // life, admitted at up to MAX_EMBEDDED_ICC_PROFILE_BYTES. Charged at its
+  // retained backing allocation, not its view length — a Uint8Array pins its
+  // whole ArrayBuffer.
+  bytes += embeddedColorProfileRetainedBytes(document.embeddedColorProfile);
   bytes += documentLutAssetBytes(document.lutAssets);
 
   return bytes + (history?.estimatedMemoryBytes ?? 0);

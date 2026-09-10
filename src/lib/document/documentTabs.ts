@@ -1,4 +1,5 @@
 import { LAYER_EFFECT_CACHE_BUDGET_BYTES, layerEffectCacheEntryBytes } from '@/engine/ops/layerEffectCacheBudget';
+import { embeddedColorProfileRetainedBytes } from '@/lib/image/colorProfile';
 import type { Document } from '@/model/Document';
 import { layerSourceSize } from '@/model/Layer';
 import type { EditorDocumentSession } from '@/state/editorStore';
@@ -100,12 +101,19 @@ export function estimateLayerEffectCacheBytes(document: Document): number {
 
 /**
  * Document-model-only share of the retained-memory estimate: float16 RGBA
- * source textures, RGBA8 masks, the float32 CPU selection, and the
- * compositor's effected-layer cache units. This is the single arithmetic the
- * tab-capture gate and the byte-admission seam (`src/lib/document/documentByteAdmission.ts`)
- * both consume — never fork a parallel formula. Clamps to
- * `Number.MAX_SAFE_INTEGER` on overflow so callers can treat that value as
- * not estimable.
+ * source textures, RGBA8 masks, the float32 CPU selection, the embedded ICC
+ * profile, and the compositor's effected-layer cache units. This is the single
+ * arithmetic the tab-capture gate and the byte-admission seam
+ * (`src/lib/document/documentByteAdmission.ts`) both consume — never fork a
+ * parallel formula. Clamps to `Number.MAX_SAFE_INTEGER` on overflow so callers
+ * can treat that value as not estimable.
+ *
+ * `embeddedColorProfile` is counted because it is a CPU payload the document
+ * owns for its whole life and the format parsers admit up to
+ * `MAX_EMBEDDED_ICC_PROFILE_BYTES` (16 MiB) of it per document — 384 MiB across
+ * a full tab strip that the 1 GiB session gate could not see before. It is
+ * charged at its retained backing allocation rather than its view length; see
+ * `embeddedColorProfileRetainedBytes`.
  */
 export function estimateDocumentRetainedBytes(document: Document): number {
   let bytes = estimateLayerEffectCacheBytes(document);
@@ -130,14 +138,21 @@ export function estimateDocumentRetainedBytes(document: Document): number {
   if (document.selection) {
     bytes += document.selection.data.byteLength;
   }
+  bytes += embeddedColorProfileRetainedBytes(document.embeddedColorProfile);
   bytes += documentLutAssetBytes(document.lutAssets);
 
   return Number.isSafeInteger(bytes) ? bytes : Number.MAX_SAFE_INTEGER;
 }
 
 /** Conservative retained-memory estimate: float16 RGBA source textures, RGBA8
- * masks, float32 CPU selection, the compositor's effected-layer cache units,
- * plus history's tracked GPU snapshots. */
+ * masks, float32 CPU selection, the embedded ICC profile, the compositor's
+ * effected-layer cache units, plus history's tracked GPU snapshots.
+ *
+ * Saved selections are deliberately NOT here: they live in the editor store's
+ * `savedSelections` map keyed by document id, outlive the tab that made them,
+ * and are bounded by their own `MAX_SAVED_SELECTION_SESSION_BYTES` aggregate in
+ * `@/model/SavedSelection`. Billing them per tab would charge a payload the tab
+ * does not own and would miss it entirely once the tab closes. */
 export function estimateDocumentSessionBytes(session: EditorDocumentSession): number {
   const document = session.document;
 

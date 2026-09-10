@@ -57,6 +57,48 @@ const UNMANAGED_PROFILE: ColorProfileSummary = {
   version: null,
 };
 
+/**
+ * Bytes an embedded ICC profile actually keeps alive, or 0 when there is none.
+ *
+ * `Document.embeddedColorProfile` is a `Uint8Array`, and a `Uint8Array` pins its
+ * whole `ArrayBuffer`: the *view's* `byteLength` is not what the heap gives back
+ * when the document closes. The PNG path proves the gap is not theoretical —
+ * `unzlibSync` below inflates into a caller-supplied
+ * `MAX_EMBEDDED_ICC_PROFILE_BYTES + 1` sentinel buffer and returns a short view
+ * over it, so an uncopied 3 KB profile would retain 16 MiB. `createDocument`
+ * copies with `.slice()` and `extractPngProfile` now copies too, which is what
+ * makes the document's charge exact; this function stays honest for any view
+ * that was not copied.
+ *
+ * A resizable buffer is charged at its maximum capacity, matching
+ * `retainedSelectionBufferBytes` in `@/model/Selection`: a buffer that can grow
+ * after admission has to be billed at what it may become, not at what it is.
+ */
+export function embeddedColorProfileRetainedBytes(profile: Uint8Array | null | undefined): number {
+  if (!profile) {
+    return 0;
+  }
+
+  const buffer = profile.buffer;
+  const maxByteLength = intrinsicBufferMaxByteLength(ArrayBuffer.prototype, buffer)
+    ?? (typeof SharedArrayBuffer === 'undefined'
+      ? null
+      : intrinsicBufferMaxByteLength(SharedArrayBuffer.prototype, buffer));
+  const bytes = maxByteLength ?? buffer.byteLength;
+
+  return Number.isSafeInteger(bytes) && bytes >= 0 ? bytes : Number.MAX_SAFE_INTEGER;
+}
+
+function intrinsicBufferMaxByteLength(prototype: object, buffer: ArrayBufferLike): number | null {
+  try {
+    const getter = Object.getOwnPropertyDescriptor(prototype, 'maxByteLength')?.get;
+    const value = getter?.call(buffer);
+    return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null;
+  } catch {
+    return null;
+  }
+}
+
 export function createDocumentColorSettings(sourceProfile: ColorProfileSummary = SRGB_PROFILE): DocumentColorSettings {
   return {
     blackPointCompensation: true,
@@ -208,7 +250,11 @@ function extractPngProfile(bytes: Uint8Array): { data: Uint8Array | null; declar
         }
 
         return {
-          data: profile,
+          // fflate hands back a short view over the sentinel-sized output
+          // buffer above, so returning it uncopied would retain
+          // MAX_EMBEDDED_ICC_PROFILE_BYTES + 1 for as long as any caller holds
+          // the profile. Copy to an exactly-sized buffer instead.
+          data: profile.slice(),
           declaredSrgb,
           name: ascii(payload, 0, separator),
         };

@@ -24,8 +24,11 @@ import {
  *   3. **run-length encoded when that is smaller** — hard-edged selections
  *      (marquee, wand, alpha) collapse to a few hundred bytes; feathered ones
  *      keep the raw bytes rather than paying RLE's worst case;
- *   4. **capped** — by count per document, by bytes per entry, and by bytes per
- *      document, so no sequence of saves can grow unbounded.
+ *   4. **capped** — by count per document, by bytes per entry, by bytes per
+ *      document, and by bytes across the whole session, so no sequence of saves
+ *      can grow unbounded. The session cap is the one that keeps the map inside
+ *      a number the live-session memory gate can be reasoned about alongside;
+ *      the first three caps left 24 x 64 MiB = 1.5 GiB reachable.
  *
  * The round-trip is lossy only in the 8-bit quantization step; bounds, feather
  * radius, and document dimensions survive exactly.
@@ -72,6 +75,28 @@ export const MAX_SAVED_SELECTION_DOCUMENTS = 24;
 export const MAX_SAVED_SELECTION_BYTES = 32 * 1024 * 1024;
 /** All stored selections for one document, summed. */
 export const MAX_SAVED_SELECTION_DOCUMENT_BYTES = 64 * 1024 * 1024;
+/**
+ * Every stored selection in the session, across every document, summed once per
+ * distinct backing buffer.
+ *
+ * **Why this exists.** The per-document cap and the document-count cap were
+ * independent: 64 MiB x `MAX_SAVED_SELECTION_DOCUMENTS` permitted 1.5 GiB of
+ * stored coverage, which is more than the entire
+ * `MAX_DOCUMENT_TABS_SESSION_BYTES` live-session gate, and none of it was
+ * visible to that gate. These records cannot simply be added to the tab
+ * estimate: the map is keyed by document id, a document's entries survive
+ * closing its tab, and no tab owns them. So they get their own aggregate
+ * ceiling instead, checked at the two seams that can grow the map
+ * (`saveActiveSelection` and `hydrateSavedSelections` in
+ * `@/state/slices/selectionSlices`).
+ *
+ * **The number.** 4x the per-document cap, so the documented single-document
+ * allowance stays reachable in full and three more documents can hold theirs
+ * alongside it, and 25% of the 1 GiB session gate, so the worst case the two
+ * budgets together permit is 1.25 GiB rather than 2.5 GiB. This calibration is
+ * flagged to the owner; the mechanism is invariant to the chosen constant.
+ */
+export const MAX_SAVED_SELECTION_SESSION_BYTES = 256 * 1024 * 1024;
 export const MAX_SAVED_SELECTION_NAME_LENGTH = 64;
 
 const MAX_RLE_RUN = 255;
@@ -105,12 +130,103 @@ export function nextSavedSelectionName(existing: readonly { readonly name: strin
   return 'Selection';
 }
 
-export function savedSelectionByteLength(record: SavedSelection): number {
-  return record.data.byteLength;
+/**
+ * Bytes one record's coverage actually keeps alive.
+ *
+ * A `Uint8Array` pins its whole `ArrayBuffer`, so the view's `byteLength` is a
+ * lower bound, not the retained cost. `validateSavedSelection` copies any view
+ * that does not own its buffer outright, which is what normally collapses the
+ * two — but a record built elsewhere, or one over a resizable buffer that can
+ * still grow after admission, must be billed at the allocation. Same rule and
+ * same shape as `retainedSelectionBufferBytes` in `@/model/Selection`.
+ */
+function retainedBufferBytes(data: Uint8Array): number {
+  const buffer = data.buffer;
+  const maxByteLength = intrinsicBufferMaxByteLength(ArrayBuffer.prototype, buffer)
+    ?? (typeof SharedArrayBuffer === 'undefined'
+      ? null
+      : intrinsicBufferMaxByteLength(SharedArrayBuffer.prototype, buffer));
+  const bytes = maxByteLength ?? buffer.byteLength;
+
+  return Number.isSafeInteger(bytes) && bytes >= 0 ? bytes : Number.MAX_SAFE_INTEGER;
 }
 
-export function savedSelectionsByteLength(records: readonly SavedSelection[]): number {
-  return records.reduce((total, record) => total + record.data.byteLength, 0);
+function intrinsicBufferMaxByteLength(prototype: object, buffer: ArrayBufferLike): number | null {
+  try {
+    const getter = Object.getOwnPropertyDescriptor(prototype, 'maxByteLength')?.get;
+    const value = getter?.call(buffer);
+    return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+function chargeRetained(retained: Map<ArrayBufferLike, number>, records: readonly SavedSelection[]): void {
+  for (const record of records) {
+    const buffer = record.data.buffer;
+    // One entry per distinct allocation: two records that are views over the
+    // same buffer retain it once between them, so the charge is the largest
+    // claim on that buffer, never the sum of the views. Summing views would
+    // replace an undercount with an overcount and refuse work that fits.
+    retained.set(buffer, Math.max(retained.get(buffer) ?? 0, retainedBufferBytes(record.data)));
+  }
+}
+
+function totalRetained(retained: Map<ArrayBufferLike, number>): number {
+  let total = 0;
+
+  for (const bytes of retained.values()) {
+    total += bytes;
+
+    if (!Number.isSafeInteger(total)) {
+      return Number.MAX_SAFE_INTEGER;
+    }
+  }
+
+  return total;
+}
+
+/**
+ * Retained bytes of one document's stored selections, deduplicated by backing
+ * buffer. This is what the per-document cap is measured against.
+ */
+export function savedSelectionRetainedBytes(records: readonly SavedSelection[]): number {
+  const retained = new Map<ArrayBufferLike, number>();
+  chargeRetained(retained, records);
+  return totalRetained(retained);
+}
+
+/**
+ * Retained bytes of the whole saved-selection map, deduplicated across
+ * documents as well as within them — hydrating the same record into several
+ * documents (which the store permits) shares one allocation and is charged
+ * once. This is what `MAX_SAVED_SELECTION_SESSION_BYTES` is measured against.
+ */
+export function savedSelectionsSessionRetainedBytes(
+  map: Readonly<Record<string, readonly SavedSelection[]>>,
+): number {
+  const retained = new Map<ArrayBufferLike, number>();
+
+  for (const records of Object.values(map)) {
+    chargeRetained(retained, records);
+  }
+
+  return totalRetained(retained);
+}
+
+/**
+ * Coverage bytes that own their allocation outright.
+ *
+ * A validated candidate arrives as an untrusted view — a `.gimpshop` asset, an
+ * automation payload — and may be a window onto a much larger buffer (a whole
+ * archive) or onto a resizable one. Storing that view would retain the larger
+ * allocation for as long as the record lives and would make every byte figure
+ * downstream a fiction. Copying once, here, is what lets the caps be measured
+ * in the units they are written in. A view that already owns exactly its own
+ * fixed buffer is passed through untouched, so the common path copies nothing.
+ */
+function ownedCoverage(data: Uint8Array): Uint8Array {
+  return data.byteOffset === 0 && retainedBufferBytes(data) === data.byteLength ? data : data.slice();
 }
 
 /** Human-readable coverage line for the dialog list ("1024 x 768 · RLE · 12 KB"). */
@@ -257,7 +373,7 @@ export function validateSavedSelection(candidate: {
       ? Math.max(0, candidate.feather)
       : 0,
     encoding: candidate.encoding,
-    data: candidate.data,
+    data: ownedCoverage(candidate.data),
   };
 }
 
