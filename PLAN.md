@@ -528,3 +528,148 @@ that substitution. Residual risk accepted: the serial routing CI uses is then pr
   documents four for public repositories and two for private; unauthenticated API access to this
   repository is refused, which is consistent with private but was never confirmed, and no actual CI
   browser duration was ever observed. Do not scale local M5 timings into a CI estimate.*
+
+## CI2 + BR2 + AC1 + TR1 — the consent fence, the second suite, the CI trigger, and the flake the new gate found (2026-09-10)  ✅
+
+**Owner asks:** shard the default browser suite; ask Astra's opinion on whether browsers must run on
+every push; fix the authored `test.fail` rather than record it as a carry; and — after the
+orchestrator's merge mistake earlier in the day — **have Astra do the merge**. Four Codex
+(`gpt-6-astra`) implementation lanes plus two read-only advisory lanes, integrated by a seventh.
+
+### AC1 — the defect a green suite was concealing ✅
+
+`agent-run.browser.spec.ts` carried `test.fail(true, 'Known defect: authoring stops before the
+required turn-two consent.')`. Playwright counts an expected failure as a pass, so **a live product
+defect had been riding inside every green Agent Run run**. A two-step goal committed turn one and
+then stopped with `document-changed-during-action` instead of requesting turn-two consent.
+
+The orchestrator's diagnosis was half right and the lane corrected it. The fences do compare
+document object identity, and the immutable store means turn one's own commit produces a new object
+— but the deeper cause is **ordering**: the authoring commit reached the identity-reset effect
+*before* the awaited dispatcher reported its successor, so the fence was asked before the answer
+existed. The baseline trace shows the reset first, then a successor notification after cancellation.
+
+**Fixed by reporting the exact committed object synchronously** from
+`agentLayerAuthoringExecution.ts`; the dispatcher forwards that proof instead of sampling the store
+after `await`; the workspace captures reference, scalar revision and accepted-ledger identity, then
+checks settlement and the ledger append. External-change, continuation, preview-authority and
+consent fences are intact, and the workspace was not refactored (ADR 0068).
+
+**The guard it could have quietly deleted is proven.** The mutation audit replaced rejection with
+adoption of the current store document — the exact lazy "fix" the spec forbade — and the new
+external-edit case failed on the missing `document-changed-during-action` receipt; restore was
+byte-identical, then 3/3. The reentrant guard still bites at both dispatcher and workspace level.
+It also found the test's previously *unreachable* tail carried an incompatible target and stale
+refusal assertions, because nothing had ever executed it. ADR 0004 records the clarification.
+
+**The milestone:** the Agent Run suite is now **235 genuine passes with zero `test.fail`**, where it
+was 233 passes plus one concealed defect. The green is real rather than partly declared.
+
+### BR2 — the second suite, 55.8 % off ✅
+
+`playwright.config.ts` still had `workers: 1`, making the default suite the larger of the two.
+
+| Workers | Wall | CPU | Peak tree RSS | Result |
+|---:|---:|---:|---:|---|
+| 1 | 392.61 s | 763.80 s | 5.75 GB | 148 passed |
+| 2 | 229.50 s | 941.71 s | 9.04 GB | 148 passed |
+| **3** | **191.40 s** | **1,138.66 s** | **13.28 GB** | **148 passed** |
+| 4 | aborted | — | **16.65 GB** | **memory refusal** |
+
+Median of three consecutive default runs **177.87 s against a matched 402.49 s control**, identical
+148 identities, zero retries, zero flakes. Four workers was terminated at 16.6 GB and the config now
+refuses above three. Each slot owns **separate plain and hosted Vite servers** with private caches —
+plain ports 4179/4181/4182, hosted 4187/4188/4189 — and hosted separation was proven **in both
+directions** across nine routing cases against the actually served configuration, not assumed. CI
+stays at one worker; an 8-core/16 GB machine should use two. Generalising BR1's helper left the Agent
+suite unchanged (234 expected outcomes, identical signatures). **The two browser suites must never
+run concurrently.** One earlier intermediate candidate run timed out at `stopSharing.click()` with a
+trace showing pointer interception then detachment; both control and final candidate pass that case,
+and the lane retained it as an **unattributed** finding rather than calling it a known flake.
+
+### CI2 — the trigger, after Astra rejected the orchestrator's proposal ✅
+
+Asked for an opinion, the CI1 advisory lane **rejected the orchestrator's path filter** with the
+flaw it had missed: `cancel-in-progress` is keyed by ref, so a documentation push can cancel an
+in-flight code run and then deploy that untested code. It also supplied the number nobody had:
+**32 documented browser catches the unit suite of the day missed** (31 product defects plus RF3's
+chunk-policy bug), a historical lower bound — and found **no case where CI caught a defect after the
+same tree passed both local suites**.
+
+Implemented as its own recommendation: reuse a recent full pass **only for a pure prose delta
+against a proven ancestor under 24 hours old**; anything code, scripts, workflow, dependency or
+harness runs both suites; missing or ambiguous proof runs them. An allowlist of executable paths was
+rejected because every newly added build input becomes a silent exemption, whereas a narrow prose
+exemption makes unfamiliar paths safe by default. The decision logic is a **digest-pinned, testable
+helper** (`scripts/ci-browser-proof.ts`) with 106 unit tests, replayed against **nine real commit
+ranges** from this repo with correct verdicts including prose-after-cancelled-code, and all three
+workflows validated by actionlint. Concurrency is now keyed by event **and** ref. **No GitHub
+Actions run was observed** — stated by the lane, and still true of this repository generally.
+
+### TR1 — the flake the new gate recipe found ✅
+
+The owner's new recipe (one `test:parallel -- --coverage` in place of serial plus two plain runs)
+**earned itself on its first run** by failing a test six gates today had passed:
+`AgentRunDecisionRegion.projectLook.test.tsx` awaited the container by test-id and then read its
+text, but the container renders "Checking Library space and saved versions…" first, so the assertion
+read the loading state. Coverage instrumentation widens that window. Pre-existing since
+`a64c2fcc` (2026-09-08) introduced the staged resolution; untouched by any lane today.
+
+One line: await the refusal text, not the container. The sweep is why it was a lane — **1,440 test
+and spec files inventoried** for the same wrong-query pattern, **no other races found**. Mutation
+audit: suppressing the resolved refusal made the repaired case fail on the loading text; restore
+byte-identical. The lane declined to claim a gate pass, since the race needs full-suite load to
+reproduce, leaving that to the orchestrator's gate — which is the correct division.
+
+### Integration, done by Astra at the owner's direction
+
+After the orchestrator dropped two commits earlier in the day with an unattended rebase resolver,
+the owner moved merging to Astra. It produced **14 commits, linear, zero merge commits, zero
+conflicts and zero manual resolutions**, in a detached worktree so nothing wrote to `main`. Order
+AC1 → CI2 → BR2, with `--empty=stop`, `--reapply-cherry-picks`, rerere disabled and no
+`rebase --continue` call. It then did the thing the orchestrator had failed to do: **verified each
+lane's intent at the merged tree**, sixteen checks with file and line evidence, plus a commit-count
+and empty-diff confirmation per branch against its original tip. Its one reported red was the
+orchestrator's own — the CI2 spec had no `.codex/README.md` row, because the lane authored that spec
+— and it correctly preserved the index rather than inventing a row.
+
+### Gate — the new recipe's first outing
+
+On `e5ba65b3`, serial, quiet ground: `verify` 40 s ✅ · **`test:parallel -- --coverage` 1,341 files /
+16,961 passed / 33 skipped, 254 s, all 28 coverage floors green** ✅ · default Playwright
+**148/148, 197 s** ✅ · Agent Run Playwright **235/235, 481 s** ✅.
+
+**16.5 minutes, against 37 this morning — and it verified the coverage floors that no earlier gate
+today checked.** The browser suites carry across the TR1 re-gate on a unit-test-only change that no
+Playwright config reads.
+
+### Where the day ended
+
+| Command | Start of day | Now | Change |
+|---|---:|---:|---|
+| `npm run test:parallel` (unit corpus) | 340.36 s | 179 s | −47 % |
+| `npm run test:e2e` | 402.49 s | 177.87 s | −56 % |
+| `npm run test:e2e:agent-run` | 1,030.92 s | 473.50 s | −54 % |
+| Local landing gate | ~37 min | ~16.5 min | −55 % |
+
+**No test was weakened to get any of it.** Every gain came from configuration nobody had tuned or
+from product defects nobody had diagnosed: worker counts, a renderer, concurrency, a hardcoded
+resource name, a half-float rounding error in a blur shader, and an ordering bug in the run loop.
+
+### Open
+
+- **BR3's levers** (⬜) — the read-only browser-surface audit ranked twelve. Its verdict:
+  *"appropriately rigorous; the clock was historically underengineered and is now partly
+  optimized."* The biggest remaining item is **64 recently added cases spending 497 s shipping
+  exhaustive pixel witnesses through the debug protocol** instead of computing them in-page; unlike
+  sharding, that keeps paying as the suite grows. It also killed two orchestrator hypotheses:
+  preview-build serving qualifies for only 12 files / 53 cases (~7.7 s), and perfect case-level
+  packing across the whole Agent suite is worth only 17–20 s.
+- **Two other `test.fail` sites** (⬜) — `agent-run.live-gemini.spec.ts` and
+  `hosted-erase-context.spec.ts`. Plausibly legitimate (the live path is admission-gated), but after
+  AC1 they deserve a look rather than an assumption.
+- **CI is still unobserved.** No GitHub run has been seen from this machine all day. CI2 changed that
+  workflow's trigger logic on local evidence alone. An authenticated `gh` would close the largest
+  remaining blind spot.
+- **Housekeeping** — the lane worktrees and `codex/*` branches from today, and the 700 kB boot cap
+  that measurement (527.79 kB) says could return toward 531.
