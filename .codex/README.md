@@ -359,3 +359,9 @@ Single investigations and repairs that did not belong to a numbered series.
 | [`rf1-audit-implementation.md`](rf1-audit-implementation.md) | RF1 — Published reviewed-refactor implementation; two qualifications remain |
 | [`rf2-followup-geometry-text-library.md`](rf2-followup-geometry-text-library.md) | RF2 — Whole-document geometry, styled text and custom Library transactions |
 | [`rf3-hub-agent-run-colocation.md`](rf3-hub-agent-run-colocation.md) | RF3 — The empty hub pulls the agent-run chunk: undo the two boot-reachable colocation pins |
+
+## GR — grade remediation (1)
+
+| Spec | Title |
+|---|---|
+| [`gr1-grade-to-a.md`](gr1-grade-to-a.md) | GR1 — Close every dimension gap from the 2026-09-10 codebase grade |
