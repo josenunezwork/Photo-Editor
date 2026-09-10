@@ -120,3 +120,66 @@ artifact dirs, MCP endpoint); the 2/3/4 worker table with wall, CPU and sampled 
 three-repeat identity proof; the CI recommendation with its reasoning; what a 16 GB machine would
 see; whether the default suite should follow; files changed; commit SHAs. State plainly whether the
 half-time target was met.
+
+## Pre-concurrency audit (implementation, 2026-09-09)
+
+Entry is clean `codex/br1` at `b1cde88465b731a2885c96b1050ca51e0c39e027`, with a real,
+non-symlinked `node_modules`. Installed Playwright 1.61.1 collects exactly 234 identities in
+36 files under the unchanged `chromium-agent-run` project. Shipped, agentic and live files
+do not match this config's end-anchored expression. The host is Darwin arm64, 18 physical
+cores, 68,719,476,736 bytes RAM, Node 26.3.0; CI selects Node 24.
+
+> **DEVIATION (implementation, 2026-09-09):** The introductory table calls default-suite
+> workers unset, but `playwright.config.ts:90` explicitly sets one worker. Its two servers
+> do not mean two concurrent workers. That config remains outside BR1.
+
+> **DEVIATION (implementation, 2026-09-09):** `TEST_PARALLEL_INDEX` exists inside a worker,
+> before Playwright reloads the config (`workerProcessEntry.js:1385-1386,1490`). Server
+> plugins start once in the coordinator before workers exist. A global setup reading the
+> resolved `FullConfig.workers` will fork exactly N Vite children and use IPC shutdown.
+> This follows supported CLI worker overrides and permits normal Windows cleanup, whereas
+> Playwright ignores `webServer.gracefulShutdown` on Windows. Worker reload still selects
+> the origin and final artifact directory; the project name and file ordering stay intact.
+
+> **DEVIATION (implementation, 2026-09-09):** MCP has no separate listener, fixed second port,
+> or inbox file. `local-ai-companion-plugin.ts:1762-1784,1809-1845` mounts its middleware on
+> Vite; `mcp-companion.ts:287-305` owns queue entries, sessions and module state in an instance
+> closure. A private Vite child and origin provide independent MCP/inbox authority without
+> changing product code.
+
+Constraint 3 inventory, completed before any worker-count change:
+
+| Reachable resource | Evidence and isolation decision |
+|---|---|
+| Vite HTTP/HMR ports | Reserve 4193–4196 for slots 0–3; bind loopback and strictPort, reject counts above four. Default/docs/hosted own 4179/4180/4187; live owns 4197; preview configs own 4294–4296. No selected spec overrides the supplied baseURL. The literal 4193 at `agent-run.browser.spec.ts:8147` is only an unused fallback when baseURL is absent. |
+| Vite optimizer/SSR state | Default disk cache is shared `node_modules/.vite`; use a private `mkdtemp` cache per server, following `moduleBrowserServer.ts:21-54` and TSP5 deviation 5. Close Vite before removal. SSR caches are process-local. Config-bundle temporary filenames are timestamp/random suffixed. Dev serving does not execute build-only dist writers. |
+| MCP sessions, inbox, results, nonce, planning gate | All are owned by the local companion/plugin instance; separate server processes and ports isolate them. Browser polling and Node request fixtures must use the same worker baseURL. No product filesystem or separate socket identity needs modification. |
+| Fixed IndexedDB/localStorage/sessionStorage names | Library, tiles/checkpoints, recovery, jobs/memory, Agent history/fanout, references, masks, Creative Studio/context data stay in fresh test BrowserContexts. The installed browser fixture is worker-scoped and context fixture is test-scoped (`playwright/lib/index.js:218-240,357-416`). Per-worker browsers and origins add isolation; intended same-test second pages retain shared context. The browser probe below confirms same-origin fresh-context localStorage and IndexedDB separation. No selected persistent context, profile, or shared storageState exists. |
+| Product coordination names | The five registered bases in `resourceScope.ts:2-8` and the direct automation lock in `agent-run.browser.spec.ts:3958` execute in browser realms. Browser contexts/origins isolate Web Locks and BroadcastChannels across workers; no Node test setup scope or product change is needed. |
+| Service workers/CacheStorage | `main.tsx:60-77` registers the SW only in production. This dev suite has no install-precache writer. |
+| Native clipboard | `agent-run.browser.spec.ts:3157-3160` writes/reads a receipt; `reviewed-procedure-v2.browser.spec.ts:281` optionally reads. Permissions alone do not isolate clipboard. Installed headless Chromium 149.0.7827.55 experimentally shares clipboard across contexts in one browser, but not across two browsers, with a reverse-write check. Parallel mode must remain headless; headed/debug runs retain one worker. |
+| Normal evidence/screenshot/download files | All selected spec writes and `cp-acceptance-fixtures.ts:21` use `testInfo.outputPath`; no executable fixed `/tmp`, `/private/tmp`, or literal `test-results` write exists in the selected set. Playwright owns unique temporary browser profiles/download directories. Final outputs will use `test-results/agent-run/worker-N`; internal staging already has unique `.playwright-artifacts-workerIndex` leaves (`runner/index.js:5011-5049`). The coordinator retains the parent outputDir so cleanup covers every worker. |
+| Optional mounted evidence output | Only the ordered evidence-ladder file writes `GIMPSHOP_AGENT_MOUNTED_EVIDENCE_OUTPUT`, and only with both correlation digests. Ordinary/CI commands leave it unset; its dedicated launcher has one writer. Preserve that explicit output contract. |
+| Native Chromium crash diagnostics | Chromium's crashpad handlers use the platform's diagnostic directory, outside the browser profile. They contain no test coordination or inbox state. The resource monitor must account for newly launched handlers even when they reparent to launchd, and distinguish these helpers from a competing browser. |
+| Host CPU/GPU/RAM | Physically shared resources remain the scaling limit. One timed command at a time, unchanged assertions/timeouts, decimal 16 GB sampled-RSS refusal, and three full zero-retry repeats determine admission. |
+
+The positive/negative browser probe is retained at
+`../br1-receipts/measurements/clipboard-probe/command.log`: same-browser clipboard marker
+visible, second-browser marker absent, reverse write isolated, peer localStorage null and
+IndexedDB database list empty. Its assertions pass. The first monitor revision classified
+newly reparented crashpad helpers as competing browsers; that diagnostic timing is rejected
+and the monitor is being corrected before full scaling measurements. Chromium's mechanism
+is also documented in its [headless clipboard implementation](https://chromium.googlesource.com/chromium/src/+/refs/tags/135.0.7049.43/components/headless/clipboard/headless_clipboard.cc).
+
+> **DEVIATION (baseline finding, 2026-09-09):** The untouched full reference run at `b1cde884`
+> is not uniformly green: 233 expected outcomes and one unexpected 120-second timeout in
+> “stops an accepted six-photo series and preserves every uncommitted source”, at
+> `canvas-reply-project-rollout.agent-run.browser.spec.ts:463`, waiting for “Change Series
+> Intent”. This precedes every BR1 edit/concurrency change. Wall 1144.30 s, user/sys
+> 1563.30/481.21 s, sampled tree RSS 5,792,038,912 bytes, zero retries and swaps. The known
+> authoring expected failure is distinct from this unexpected failure. Preserve the full
+> JSON, trace, screenshot, source hashes and V1 measurement script under
+> `../br1-receipts/measurements/baseline-1/`; this red run is not an accepted speed control.
+> Its original contention matcher also missed the actual Chrome-for-Testing process name.
+> The corrected harness will record its own source/version and stronger provenance, and a
+> fresh one-worker control will precede the scaling trials. No assertion or timeout is changed.
