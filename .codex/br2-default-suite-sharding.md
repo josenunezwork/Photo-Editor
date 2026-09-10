@@ -1,7 +1,8 @@
 # BR2 — Shard the default browser suite, reusing BR1's isolation machinery
 
-Status: 🔵 default-suite target, three-repeat qualification and final Agent compatibility pass
-(2026-09-10); integration gates remain in progress. Original handoff
+Status: 🟢 implemented and qualified (2026-09-10): default-suite target, three-repeat gate,
+final Agent compatibility and integration gates pass. One earlier unattributed Agent timing
+finding is retained below. Original handoff
 to Codex (`gpt-6-astra`) at the owner's direction, on BR1's measured recommendation.
 Baseline: `main` after the four-lane wave. Claude plans and gates.
 
@@ -169,8 +170,9 @@ readiness identity, IPC/signal cleanup and worker policy are preserved. Default 
 additionally rejects a resolved hosted/agentic/companion mode inconsistent with its server kind.
 
 Choose 2N servers for strict symmetric slot ownership, without adding project worker caps or
-sharing a hosted process among different slots. This deliberately costs idle hosted-server RSS;
-the measurement report will separate that cost from actual browser work. BR1's raw default
+sharing a hosted process among different slots. This deliberately retains hosted-server RSS
+while those servers have no active test; the report separates server trees from browser trees
+at the sampled peak, without claiming an idle-only measurement. BR1's raw default
 acceptance JSON attributes only 17.533 seconds to the eight hosted cases, so the extra hosted
 processes are an isolation simplification, not a claim of material hosted-work speedup.
 
@@ -371,3 +373,56 @@ The saved final A/B snapshots differ in that file only. Receipts are `agent-orig
 > The sampler first detected that peer at 1.69 s and rejected the measurement. Discard the
 > timing/resource sample in `verify-acceptance/`, preserve its raw overlap evidence, wait for
 > quiet ground and repeat. This does not contaminate any earlier accepted browser sample.
+
+## Integration and final report (2026-09-10)
+
+After the peer exited and a 60-second wait/recheck, the complete verification rerun passed.
+All following receipts use clean frozen `88c11b56`, identical before/after source, no peers
+and the same frozen measurement harness. The JSON reporter environment added by the browser
+harness is removed for non-Playwright commands, so nested discovery checks still receive JSON
+on stdout; this does not change repository scripts or test behavior.
+
+| Gate | Result | Complete-command wall s | Receipt |
+|---|---|---:|---|
+| `npm run verify` | PASS: both type checks, ESLint, imports, docs, UI/Agent/automation/hosted checks and production build | 42.95 | `verify-quiet/` |
+| `npx vitest run --no-file-parallelism` | PASS: 1340 files / 16850 tests; 1 file / 33 tests skipped; no failures | 421.39 | `unit-acceptance/` |
+| Node 24.20.0, `CI=1 npm run test:e2e -- --project=chromium-hosted --project=chromium-narrow --reporter=list,json` | PASS: 12/12, one worker, one attempt each, zero retries | 33.28 | `ci-node24-smoke/` |
+| Final Node 24 policy discovery/refusals | PASS: 148 cases in all five modes; local 3, CI/headed/debug/PWDEBUG 1; unsafe CI/debug overrides refused | 2.24 | `node24-policy-final/` |
+
+The CI smoke sampled 5,114,609,664 bytes RSS. It exercises all eight hosted cases and all four
+narrow ordinary cases against their correct server kinds. CI's complete one-worker Linux run
+is not claimed measured on this macOS host; full local one-worker controls and the Node 24
+configuration/runtime checks provide the available evidence. The existing CI command ordering
+and npm scripts are unchanged. No accepted benchmark has contention; the single overlapping
+verification sample is explicitly discarded above.
+
+**BR2 meets the 40% target with three workers, without changing case order or weakening
+isolation.** All three consecutive default runs are below 234 seconds with identical 148-case
+all-pass outcomes and no retry or flake. The shared helper retains Agent's 234 expected
+outcomes at its own default. The four-worker memory refusal, extra CPU/server cost, smaller-host
+recommendation and earlier Agent finding remain material parts of the result, not waived gates.
+**The default and Agent browser suites must never run concurrently.**
+
+The resource inventory and proof above cover separate process/port/HMR/SSR state, private Vite
+cache, worker output and temp paths, fresh browser persistence, clipboard process boundaries,
+route-controlled hosted fixtures, and shared host CPU/GPU/RAM. The final routing probe covers
+every project/slot pair and verifies hosted separation in both directions; lifecycle probes
+cover normal and partial-start cleanup. Independent implementation and receipt reviews report
+no material implementation blocker. The timing/actionability finding remains unfixed and
+unattributed; product code, assertions and timeouts are outside this lane's authorized scope.
+
+Exactly five files changed from handoff `3cb255e1`:
+
+| File | Final change |
+|---|---|
+| `playwright.config.ts` | Stable worker slot routing, private outputs, local 3 / CI 1, zero retries, paired global setup |
+| `playwright.agent.servers.mjs` | BR1 lifecycle generalised with closed plain/hosted profiles, runtime mode verification and default-only capacity/output refusals |
+| `playwright.default.servers.mjs` | Two-line entry selecting the default profile of the shared helper |
+| `docs/agents/e2e-discipline.md` | Document paired servers, supported worker counts, CLI restriction and concurrency/resource guidance |
+| `.codex/br2-default-suite-sharding.md` | Dated audit/deviations, all measurement and qualification evidence, retained findings and final report |
+
+Verified slices were committed as `2afbff08` (audit), `3dbdb500` (shared isolation),
+`3e411458` (output override guard), `e4ad009d` (safe fourth candidate port), `d5346421`
+(measured three-worker cap), `5f26d44b` (three-repeat qualification), and `88c11b56`
+(Agent comparison and retained finding). The runtime files have not changed since
+`d5346421`; the final report-only closeout commit is identified in the delivery message.
