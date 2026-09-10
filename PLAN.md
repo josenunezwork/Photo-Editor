@@ -380,3 +380,135 @@ the last red on the board cleared.**
 **Owner decision left open:** measured boot is **527.68 kB**. The 700 kB cap raised on 2026-09-09
 for development headroom is not needed by this change; a 531 kB cap would leave 3.32 kB. The
 constant is untouched.
+
+## CP-METAL + TSP5c + BR1 + RH1 — the Metal blur defect, CI order, browser sharding, artifact roots (2026-09-09 → 10)  ✅
+
+**Owner asks, in sequence:** fix the process-global resource names ("get this going with astra"),
+then the parity floor, then repo hygiene ("astra with subagents can handle that just fine"), then
+CP-METAL ("ensure this gets done then push to main"). Four Codex (`gpt-6-astra`) lanes in separate
+worktrees with cloned `node_modules`, disjoint ownership, one shared benchmark slot governed by an
+explicit quiet-check rule. Claude specced, merged, resolved and gated.
+
+### CP-METAL — a real product defect on the renderer every Mac user has ✅
+
+TSP5 parked two parity files on the software renderer because seven RGBA16F + gaussian cases refused
+with the product's own `proof-unavailable`. **It was not a test tolerance.** Instrumentation first,
+per the spec: a dev-gated diagnostic named every null branch, and the answer was unambiguous.
+
+| Backend | Opaque alpha after the horizontal gaussian pass at σ=1.25 |
+|---|---|
+| ANGLE Metal | `0.99951171875` (`1 − 2⁻¹¹`, one half-float step below 1) |
+| SwiftShader | exactly `1` |
+
+The proof path requires exact `1` for float storage (`nativeSourceDigest.ts`, and the same
+requirement in `maskedFrameValid`), so Metal refused where SwiftShader passed. A real user on that
+path saw *"The exact draft has not finished checking. Keep is unavailable."*
+
+**Fixed in the shader, not the guard.** `blur.ts` now preserves the exact normalized identity
+`sum(w × c) / sum(w) = c` for a constant premultiplied channel before unpremultiplication; varying
+channels keep their existing convolution. That restores GIMP's behaviour. No tolerance, guard or
+oracle was relaxed. cp11ExistingGraph went 30/6 → **36 passed** on Metal and stayed 36 on
+SwiftShader; the adapter went 11/1 → **12 passed** on both. Both files are back on the native
+default, a new `gaussianAlpha.parity.browser.test.ts` covers constant colours, fractional and
+near-opaque alpha, transparent edges and the pyramid path, and the instrumentation was deliberately
+removed with the touched files byte-identical to baseline. **Side benefit:** the serial corpus fell
+431 → 403 s, because the two heaviest parity files left the software renderer.
+*Declared gap:* no manual Chrome session on `main` was opened to watch a user hit the refusal.
+
+### BR1 — the Agent Run suite, halved ✅
+
+`workers: 1` against one dev server was the whole story. Now three isolated workers locally, one
+under CI, headed and debug; the npm script is unchanged.
+
+| Workers | Wall | CPU | Avg cores | Peak tree RSS | Outcome |
+|---:|---:|---:|---:|---:|---|
+| 1 | 1,030.92 s | 2,113.76 s | 2.05 | 5.60 GB | 234 expected |
+| 2 | 594.49 s | 2,476.48 s | 4.17 | 10.06 GB | 234 expected |
+| **3** | **473.50 s** | **2,924.20 s** | **6.18** | **12.86 GB** | **234 expected** |
+| 4 | 457.38 s | 3,442.82 s | 7.53 | 15.57 GB | **rejected — two unexpected failures** |
+
+Three consecutive qualification runs, identical outcomes. Four was declined for 3.4 % at the cost of
+stability, which is the selection rule doing its job. **At three workers only 6.18 of 18 cores were
+busy: the limit is file-level distribution, not the machine**, because `fullyParallel: false` keeps
+cases within a file ordered. Sublinear by design, and honest about it.
+
+### TSP5c — the CI ordering, the unenforced helper, the leaking caches ✅
+
+Three defects from the TSP5 audits. The browser provisioning steps move to immediately before
+`Unit tests + coverage`, byte-identical including cache key and conditions — and the lane **verified
+from Playwright 1.61.1's own source** that `install chromium` provisions both the full build and the
+headless shell, rather than assuming it. A new fail-closed contract test scans the whole tree with an
+empty allowlist so a direct `chromium.launch` in a `.browser.test` file is now a red build;
+mutation-audited, sha256-verified restore. All nineteen files across twenty-four launch sites route
+through the helper, and a rejected launch or a failing `browser.close()` can no longer strand a
+private Vite cache. `AGENTS.md`'s `.browser` bullet finally routes authors to the helper.
+**Stated plainly by the lane: CI's standing status was not observed; the reorder is correct regardless.**
+
+### RH1 — repo root hygiene, eighteen subagents, and a split verdict ✅
+
+The orchestrator recommended against relocating `dist`; the owner directed the work to proceed with
+subagents. It did, and reached a better answer than either position. Four roots moved under
+`.artifacts/` (coverage, test-results, playwright-report, ai-treatment-runs) plus an additive
+`clean` script. **`dist` stayed** — the literal Netlify and Cloudflare deploy contract — and so did
+**`dist-agentic`**, on evidence nobody had raised: installed Rollup derives sourcemap sources
+relative to the output directory, so an extra path level would change emitted `.map` bytes and
+violate the no-deployed-byte-changes constraint.
+
+It also corrected the orchestrator twice. The "108 references" figure was wrong (425 matching lines
+across 67 files, most not consumers), and six of seven Playwright configs was an undercount — all
+seven declare `outputDir`. The adversarial cross-check caught omitted editor exclusions, bare
+deployment paths, package aliases and a wrong config count; the dedicated deploy reviewer caught
+that `actions/upload-artifact@v4` excludes hidden directories by default, which would have silently
+broken CI diagnostics the moment a path gained a dot. CI now sets `include-hidden-files: true`
+scoped to the two diagnostic directories.
+
+### Merging: two semantic conflicts, and one orchestrator mistake worth recording
+
+TSP5c rewrote acquisition and teardown in all nineteen browser files while CP-METAL moved two of the
+same files off the software renderer; BR1's per-worker output directories collided with RH1's new
+parent. Both resolved by combining intents: TSP5c's single-owner lifecycle on CP-METAL's native
+default, and BR1's per-worker directories under `.artifacts/`.
+
+**The mistake:** the orchestrator first automated conflict resolution in a loop, which silently
+dropped two CP-METAL commits including the shader fix. Caught by verifying the merged result rather
+than trusting the loop, recovered from the reflog, and redone in the opposite order so there was one
+conflict point instead of four. Nothing was lost; the *check* is what saved it. **Rule: never drive
+a multi-commit rebase with an unattended resolver.**
+
+`docs:check` then caught a genuine red: RH1's one-line `outputDir` change broke the SHA-256 pin on
+`playwright.agent-live.config.ts`. Repinned the **current** wiring only, leaving the immutable
+2026-08-12 historical pin intact, after checking all nine current pins and the historical-evidence
+pin against the tree.
+
+### Wave gate on `322e0ba6`, serial, quiet ground
+
+`verify` 39 s ✅ · serial Vitest **1,340 files / 16,850 passed / 33 skipped**, 403 s ✅ ·
+`test:parallel` **179 s** ✅ · again **179 s**, identical ✅ · default Playwright **148/148**, 406 s ✅ ·
+**Agent Run Playwright 234/234, 483 s ✅** (from 984 s at the previous gate).
+
+**Day's arc on the unit corpus: 340.36 s → 179 s, 47 % off, no test weakened.**
+**Agent Run browser suite: 984 s → 483 s, 51 % off.** Deploy surfaces untouched: `netlify.toml`,
+both deploy workflows and `vite.config.ts` are unchanged, and `dist` never moved.
+
+### Owner decision on the gate recipe (2026-09-10)
+
+The orchestrator was rigorous about the cost of the commands developers run and careless about the
+cost of the gate it runs repeatedly: six gates in a day, each carrying a self-inflicted third corpus
+run plus serial duplication. Owner's call, adopted: **one `npm run test:parallel -- --coverage`
+replaces serial plus two plain parallel runs** — 266 s instead of 761 s, and it checks the 28
+coverage floors that none of the day's gates verified. `AGENTS.md` § Session hygiene already blesses
+that substitution. Residual risk accepted: the serial routing CI uses is then proven only by CI.
+
+### Open, and next
+
+- **BR2** (⬜, running) — shard the default browser suite, now the larger of the two at 406 s and
+  still `workers: 1`. [Spec](.codex/br2-default-suite-sharding.md).
+- **BR3** (⬜, running) — read-only investigation of the whole browser surface: boot-versus-work
+  attribution, which of 78 specs genuinely need the dev server (42 deep-import source), overlap
+  across the seven configs, the expensive tail, per-file case independence, and whether the 90
+  recently added cases could have been cheaper.
+- **CI path filter** (⬜, proposed, owner deciding) — CI on push-to-main is what gates the hosted
+  production deploy, so browsers cannot simply be dropped. A path filter would skip them for
+  documentation-only pushes, which are a large share of this repo's commits.
+- **Sharding does not help CI.** BR1 and BR2 both hold CI to one worker on its two cores, so every
+  gain above is local. Improving CI needs a bigger runner or sharding across runner jobs.
