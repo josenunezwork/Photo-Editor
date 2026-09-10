@@ -118,3 +118,41 @@ directions; the worker-count table with wall, CPU and sampled peak tree RSS; the
 identity proof; the hosted-server design decision with its measured justification; the CI
 recommendation; what an 8-core/16 GB machine would see; files changed; commit SHAs. State plainly
 whether the 40 % target was met, and whether generalising BR1's helper altered the Agent suite.
+
+## Pre-concurrency audit (2026-09-10)
+
+Entry is clean `codex/br2` at `3cb255e1ff87003a80305c9a710d67a71f9411ca`, with a real,
+non-symlinked `node_modules`, Node 26.3.0 and Playwright 1.61.1. Both BR specs, including all
+BR1 deviations, were read before implementation. Read-only collection confirms 148 cases in
+32 files: 136 desktop cases in 27 files, four narrow cases in one file, and eight hosted cases
+in the three named files (3 + 1 + 4). Project names and testMatch expressions stay unchanged.
+
+> **DEVIATION (implementation, 2026-09-10):** The motivation calls the 390-second default
+> suite the larger browser suite after BR1's 473-second result. Those numbers establish the
+> opposite ordering. Default remains a worthwhile independent target; neither the 234-second
+> threshold nor the identity/stability requirements change.
+
+> **DEVIATION (implementation, 2026-09-10):** The existing default config is not already a
+> zero-retry, fresh-server baseline: `playwright.config.ts` sets CI retries to one and allows
+> local reuse of both servers. BR2 will explicitly use zero retries and private strict-port
+> servers, including CI, to satisfy the binding isolation and zero-retry contract. CI still
+> resolves one worker from `process.env.CI`; no npm script or workflow change is required.
+
+> **DEVIATION (implementation, 2026-09-10):** The default config's Agent-server comment
+> still says serial port 4193. BR1 now selects three local headless workers and ports
+> 4193–4195, with a supported fourth at 4196. BR2 preserves those Agent settings exactly.
+
+| Reachable shared resource | Evidence and isolation decision |
+|---|---|
+| HTTP/HMR and server-side module state | The default config owns 4179 and hosted 4187. Reserve plain slots 4179/4181/4182/4183 and hosted slots 4187/4188/4189/4190; omit docs port 4180 and Agent ports 4193–4196. Each slot receives a private process of each kind; project-specific baseURL selection must be checked in page, request and testInfo. |
+| Hosted configuration | `src/lib/hosted/config.ts` reads `import.meta.env`; `vite.config.ts` also reads process env before creating its config. Set hosted flags explicitly per child, after inherited env, and verify served runtime configuration in both directions. Retain the exact hosted test URL/key and metadata. Ordinary and hosted default-suite servers must both disable the local-AI/MCP and agentic transport flags. |
+| Optimizer and SSR cache | Both former servers implicitly use `node_modules/.vite`. BR1's private `mkdtemp` cache and process-local SSR state must now apply to every plain/hosted child. Close its process before cache removal. |
+| Test artifacts and downloads | Selected `editor-canary`, `rf2-geometry`, `rf2-text` and `projects-culling` writes use `testInfo.outputPath`. No selected spec has a fixed temporary-directory write. Give each slot a final artifact directory; Playwright's internal worker staging and temporary profile/download names are already unique. |
+| Browser persistence and coordination | Library, recovery, hosted sessions, localStorage and IndexedDB execute in fresh Playwright BrowserContexts. `resourceScope.ts` names and Supabase channels execute in these browser realms. Preserve same-test pages and ordered file cases; no shared persistent context or storageState is selected. |
+| Hosted backend fixtures | The three hosted files route-control the test Supabase origin before navigation. Per-test browser routes and storage isolate their mocked identity/admission/sync state; no real hosted backend is part of this gate. |
+| CPU/GPU/RAM and crash diagnostics | Host resources remain shared. Reuse BR1's one-second process-tree sampler and include newly launched crashpad helpers after reparenting. Refuse above 16,000,000,000 sampled bytes. The default and Agent browser suites must never run concurrently. |
+
+The first process check found the landing gate running the Agent suite from the main checkout
+(three Vite/MCP children on 4193–4195). No BR2 browser workload or timed sample was started.
+Reading, collection, design and external measurement preparation proceed while the slot is held.
+Pre-run process checks and full receipts will be retained under `../br2-receipts/measurements/`.
