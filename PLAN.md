@@ -338,3 +338,45 @@ one green pass would not have been evidence. Both runs carried identical outcome
 **Follow-ups unchanged:** [CP-METAL](.codex/cp-metal-float-gaussian-refusal.md) is now the only
 measured lever left on the parity floor; [TSP5c](.codex/tsp5c-ci-order-and-helper-guard.md) and
 [RF3](.codex/rf3-hub-agent-run-colocation.md) are untouched by this wave.
+
+## RF3 — The hub's recipe contracts leave the Agent Run chunk (2026-09-09)  ✅
+
+**Why:** the TSP5 landing gate found one red in `npm run test:e2e:agent-run` — `CP18 public Ask:
+no-photo words…` — failing deterministically (3/3 and 2/2 alone on two checkouts). Claude bisected
+it across `479390be..3bf451e8` in a throwaway worktree, eight single-spec runs, to **`f11f1c5c`**
+(RF1, 2026-09-08), which pinned the 132 sources of the frozen `agentRunReplay` artifact into
+`agent-run` to remove an emitted two-chunk cycle. Two of those 132 are reachable from the empty
+hub's own boot path: `src/lib/automation/recipe/toolCalls.ts` and `toolCatalog.ts`, via
+`AutomationRoot → AutomationBridge → creativeBriefPlan → jobSheets → validation → toolCalls`.
+
+**The fix is two removed pins.** Both now emit as their own 2.7 kB gzip chunk. Moving them to
+`agent-run-contracts` was considered and rejected: that name is Agent-family too, so CP18 would
+still fail. `agent-run` loses exactly those two sources (433 → 431 sourcemap entries) and no
+`agentRunReplay` chunk reappears, so RF1's cycle repair survives. Total emitted JavaScript grows
+**694 bytes** through the extra boundary; **no budget constant changed**.
+
+**Two of the orchestrator's premises were falsified, and the lane recorded both:**
+
+- **The hub was never fetching the Agent graph in production.** The baseline artifact's hub static
+  closure was already **37 chunks with zero Agent-family chunks**. CP18 maps *dev-server request
+  paths* through the *production* chunk classifier, so what it caught was a classification error,
+  not a shipped loading regression: production tree-shaking removes the hub's path to those modules
+  while the dev server, which does not tree-shake, fetches them and always did. The red was real
+  and the fix is right; the harm attributed to it was not. This also confirms the AR1 analysis,
+  which had already rejected this commit as an explanation for the Agent suite's runtime.
+- **"No non-Agent chunk statically imports `agent-run`" is false, before and after.**
+  `agent-provider` and `editor-coach` do so deliberately. The spec's universal phrasing was wrong.
+
+**Constraint 4 completed:** all 132 pinned paths audited through transpiled static imports and the
+real classifier. 23 have importers outside the Agent registry (49 edges before, 50 after); only the
+two removed are hub-reachable. Zero install-precached chunks statically import an on-demand chunk.
+
+**Gate** on `1352a738`, serial, quiet ground: `verify` 41 s ✅ ·
+serial Vitest **1,337 files / 16,830 passed / 33 skipped**, 431 s ✅ · `test:parallel` 185 s ✅ ·
+`test:parallel` again 188 s, identical ✅ · default Playwright **148/148**, 397 s ✅ ·
+**Agent Run Playwright 234/234, 984 s ✅ — the first fully green Agent Run suite of the day, and
+the last red on the board cleared.**
+
+**Owner decision left open:** measured boot is **527.68 kB**. The 700 kB cap raised on 2026-09-09
+for development headroom is not needed by this change; a 531 kB cap would leave 3.32 kB. The
+constant is untouched.
