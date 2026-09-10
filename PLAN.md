@@ -61,7 +61,7 @@ remainder is tracked elsewhere or was superseded — the entry's *Status note* s
 The entries below are the only ones not marked done. Everything else in this file and the archive
 is closed.
 
-- 🔵 **RF1 — reviewed refactor implementation (2026-09-08)** — All accepted bounded implementation and automated qualification gates are complete and published to `main` at `fb400a86`. The publication receipt records 202 commits from `a9aa3359`, a successful push, and matching remote and local `main` heads. Two separate qualifications remain open: Archive-result Cancel current/baseline attribution and Chrome + VoiceOver at 200%. No deployment is asserted. [Program](.codex/rf1-audit-implementation.md).
+- ✅ **RF1 — reviewed refactor implementation (2026-09-08)** — All accepted bounded implementation and automated qualification gates are complete and published to `main` at `fb400a86`. The publication receipt records 202 commits from `a9aa3359`, a successful push, and matching remote and local `main` heads. Two separate qualifications remain open: Archive-result Cancel current/baseline attribution and Chrome + VoiceOver at 200%. *Closed 2026-09-10: the owner verified both manual qualifications and reported them good. That evidence is the owner's own session, not an in-repo receipt — the marker rests on their verification, which is the only kind available for a screen-reader and live-attribution check.* No deployment is asserted. [Program](.codex/rf1-audit-implementation.md).
 
 - ⬜ **Agent selection-mask resources (2026-09-06)** — TSP2 baseline diagnostics found selection-mask metadata without selection-derived pixel resources; repair remains separate from test optimization. [Evidence](.codex/tsp2-test-system-big-reductions.md#separate-product-follow-up).
 - ⚪ **The last three open items (2026-09-01)** — LIVE1, the QR2 pilot and IMP62 waves 1, 2, 4a,
@@ -75,7 +75,12 @@ is closed.
 
 # Recent rounds (since 2026-09-08, oldest first)
 
-## RF1 — reviewed refactor implementation (2026-09-08) 🔵
+## RF1 — reviewed refactor implementation (2026-09-08) ✅
+
+*Status note (2026-09-10):* the two manual qualifications below — Archive-result Cancel
+current/baseline attribution, and Chrome + VoiceOver at 200% — were **verified by the owner**
+and reported good. Neither could be discharged by a lane: one needs a screen reader, the other a
+live attribution judgement. The evidence is the owner's session rather than a committed receipt.
 
 The owner authorized implementing the completed audit against landed `a9aa3359`.
 All governing bounded packets are integrated; the [program](.codex/rf1-audit-implementation.md)
@@ -417,7 +422,10 @@ default, a new `gaussianAlpha.parity.browser.test.ts` covers constant colours, f
 near-opaque alpha, transparent edges and the pyramid path, and the instrumentation was deliberately
 removed with the touched files byte-identical to baseline. **Side benefit:** the serial corpus fell
 431 → 403 s, because the two heaviest parity files left the software renderer.
-*Declared gap:* no manual Chrome session on `main` was opened to watch a user hit the refusal.
+*Declared gap, discharged 2026-09-10:* the lane opened no manual Chrome session on `main` to
+watch a user hit the refusal; the **owner verified the manual path and reported it good**. The
+shader fix remains proven by the dual-backend parity runs; the user-path confirmation is the
+owner's.
 
 ### BR1 — the Agent Run suite, halved ✅
 
