@@ -417,7 +417,7 @@ copy constants or template functions; they never quote the sentence.
   - Co-located `<module>.test.ts(x)` is the default.
   - `<module>.<topic>.test.ts(x)` splits a large test by subject; the topic is free-form except
     for the reserved infixes below.
-  - `.browser` — launches a Vite-served runtime in real Chromium from Vitest.
+  - `.browser` — launches a Vite-served runtime through `src/test/moduleBrowser.ts`, defaulting to native Chromium, with `backend: 'shell'` only as a documented exception recorded in the governing spec; see [tests/runner/README.md](tests/runner/README.md).
   - `.process` — requires a fresh OS process for native addons, exit/signals, working-directory
     changes, process-wide resources, or real build/browser tooling. Qualified serial runs use
     fresh isolated threads for ordinary source tests and retain these files as forks; see
