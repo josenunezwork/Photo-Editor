@@ -159,18 +159,49 @@ export async function forgetProviderKey(provider: BrowserProviderId): Promise<bo
 }
 
 /**
+ * The result of asking which providers have a stored key.
+ *
+ * An unreadable store is not an empty one, and this type exists so a caller
+ * cannot accidentally treat it as one. {@link listStoredProviders} deliberately
+ * collapses both onto `[]` — it answers "is this source selectable", and a
+ * store nobody can read makes nothing selectable, which fails closed. A caller
+ * that instead *tells the user something about their own stored keys* needs the
+ * difference: "there is no key here" and "we could not look" are different
+ * sentences, and only one of them is safe to say about a credential.
+ */
+export type StoredProviderListingV1 =
+  | { readonly status: 'listed'; readonly providers: readonly BrowserProviderId[] }
+  | { readonly status: 'unreadable' };
+
+/**
+ * Which providers currently have a stored key, in {@link BROWSER_PROVIDER_IDS}
+ * order, or an explicit `unreadable` when the store could not be consulted at
+ * all. Like {@link listStoredProviders} this reports *providers*, never key
+ * values, and rows under an unrecognized id are ignored rather than reported.
+ */
+export async function readStoredProviderListing(): Promise<StoredProviderListingV1> {
+  try {
+    const ids = await runProviderKeyStore<IDBValidKey[]>('readonly', (store) => store.getAllKeys());
+    return { providers: BROWSER_PROVIDER_IDS.filter((provider) => ids.includes(provider)), status: 'listed' };
+  } catch {
+    return { status: 'unreadable' };
+  }
+}
+
+/**
  * Which providers currently have a stored key, in {@link BROWSER_PROVIDER_IDS}
  * order. Named for what it returns: this lists *providers*, never key values,
  * and there is deliberately no API that hands out every stored key at once.
  * Rows under an unrecognized id are ignored rather than reported.
+ *
+ * An unreadable store reads as an empty list here — the fail-closed answer for
+ * source selection. Anything that reports the state of the user's stored keys
+ * back to them must call {@link readStoredProviderListing} instead, so it can
+ * say "could not read" rather than "no keys".
  */
 export async function listStoredProviders(): Promise<BrowserProviderId[]> {
-  try {
-    const ids = await runProviderKeyStore<IDBValidKey[]>('readonly', (store) => store.getAllKeys());
-    return BROWSER_PROVIDER_IDS.filter((provider) => ids.includes(provider));
-  } catch {
-    return [];
-  }
+  const listing = await readStoredProviderListing();
+  return listing.status === 'listed' ? [...listing.providers] : [];
 }
 
 /**

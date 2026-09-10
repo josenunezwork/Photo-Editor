@@ -7,8 +7,8 @@ import { creativeAssignmentSourceFixtureV1 } from '@/lib/automation/agent/creati
 import { CreativePartnerProviderControls } from './CreativePartnerProviderControls';
 import { CREATIVE_PARTNER_HOST_COPY as COPY } from './creativePartnerHostCopy';
 
-const keys = vi.hoisted(() => ({ list: vi.fn(async () => []), save: vi.fn(), forget: vi.fn() }));
-vi.mock('@/lib/library/providerKeyStore', () => ({ listStoredProviders: keys.list, setProviderKey: keys.save, forgetProviderKey: keys.forget,
+const keys = vi.hoisted(() => ({ list: vi.fn(async () => ({ providers: [], status: 'listed' as const })), save: vi.fn(), forget: vi.fn() }));
+vi.mock('@/lib/library/providerKeyStore', () => ({ readStoredProviderListing: keys.list, setProviderKey: keys.save, forgetProviderKey: keys.forget,
   MIN_PROVIDER_KEY_CHARS: 8, MAX_PROVIDER_KEY_CHARS: 1000 }));
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 function fixture(available = true) {
