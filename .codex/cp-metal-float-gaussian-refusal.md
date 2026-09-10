@@ -1,6 +1,6 @@
 # CP-METAL — Creative Partner refuses gaussian-blur proofs on RGBA16F under ANGLE Metal
 
-Status: 🔵 instrumentation prepared 2026-09-09; backend reproduction pending the shared benchmark slot. Product triage,
+Status: 🔵 backend diagnosis captured 2026-09-10; product correction and qualification pending. Product triage,
 not a test-performance lane. Baseline: `main` after the TSP5 fast-forward.
 
 ## Read first
@@ -163,3 +163,67 @@ changing the varying-alpha convolution. This is a conditional design, not a diag
 The new `gaussianAlpha.parity.browser.test.ts` exercises the actual `OpExecutor` with
 constant 1, fractional and zero alpha, both axes, the direct cap and a small pyramid case,
 plus an independent normalized FIR oracle and hidden-color check at transparent edges.
+
+## Diagnosis receipt — 2026-09-10
+
+Resumed the seven retained paths on `codex/cpmetal`; preserved them in instrumentation
+commit `efd1b09a` before running anything. Product shaders and proof predicates still
+match baseline `ff15e7f8`. All four commands below ran separately after the required
+process poll found no active peer browser/test/Vite workload. Crashpad daemons and the
+orchestrator command lines containing the search words are not benchmark workloads.
+
+Each command used `VITE_CP_METAL_DIAGNOSTIC=1 DEBUG=pw:protocol npx vitest run
+--no-file-parallelism <file> --reporter=verbose --reporter=json
+--outputFile=node_modules/.cache/cpmetal/<receipt>.json`, with stdout/stderr in the
+corresponding `.log`. Both files first explicitly selected `backend: 'chromium'`,
+then temporarily selected `backend: 'shell'`; no other fixture/oracle edit intervened.
+
+| Receipt | File | Backend | Passed | Failed | Existing census skips |
+|---|---|---|---:|---:|---:|
+| `before-chromium-graph` | `cp11ExistingGraph.parity.browser.test.ts` | Chromium | 30 | 6 | 0 |
+| `before-chromium-adapter` | `creativePartnerCandidateAdapter.parity.browser.test.ts` | Chromium | 11 | 1 | 32 |
+| `before-shell-graph` | `cp11ExistingGraph.parity.browser.test.ts` | Shell | 36 | 0 | 0 |
+| `before-shell-adapter` | `creativePartnerCandidateAdapter.parity.browser.test.ts` | Shell | 12 | 0 | 32 |
+
+Chromium reports **ANGLE (Apple, ANGLE Metal Renderer: Apple M5 Pro, Unspecified
+Version)**; shell reports **ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM
+10.0.0) (0x0000C0DE)), SwiftShader driver)**. Chromium is version 149. The raw protocol
+console events are extracted alongside the logs as `<receipt>.events.json`.
+
+**The branch is `digestCreativePartnerNativeSourceV1`'s `source:exact-alpha`:**
+`i % 4 === 3 && values[i] !== 1`. Every failing case returns there with
+`value = 0.99951171875 = 1 - 2^-11`, `index = channelIndex = 3`, `channel = 3`,
+`pixel = {x: 0, glY: 0}`, `storage = 'rgba16f-float32'`, `current = true`.
+The propagated nulls are `proof:stream-result` then `proof:whole-photo-stream`.
+`masked-frame:channel` does **not** fire in these seven cases.
+
+| Exact failing identity (all RGBA8=false) | Metal alpha | Shell alpha | Originating tile `{index,x,y,width,height,glY}` |
+|---|---:|---:|---|
+| Graph: 3MP S0 all seven whole-photo operations | 0.99951171875 | 1 | `{40,0,1280,256,220,0}` |
+| Graph: 3MP S2 all seven whole-photo operations | 0.99951171875 | 1 | `{40,0,1280,256,220,0}` |
+| Graph: 3MP S3 all seven whole-photo operations | 0.99951171875 | 1 | `{40,0,1280,256,220,0}` |
+| Graph: S2 maskEnabled=false recipe=gaussian | 0.99951171875 | 1 | `{0,0,0,9,5,0}` |
+| Graph: S3 maskEnabled=true recipe=gaussian | 0.99951171875 | 1 | `{0,0,0,9,5,0}` |
+| Graph: S3 maskEnabled=false recipe=gaussian | 0.99951171875 | 1 | `{0,0,0,9,5,0}` |
+| Adapter: gaussian, manual=false, protect=false | 0.99951171875 | 1 | `{0,0,0,9,5,0}` |
+
+The Gaussian sigma is **1.25** on both axes. The RGBA16F target enum is **34842**.
+The sampled alpha is already wrong after the horizontal pass on Metal and remains
+the same after the vertical pass; shell returns 1 after both. Concrete first-pixel
+RGBA contrasts for the S0 3MP draft and the adapter draft:
+
+| Draft/pass | Metal RGBA | Shell RGBA |
+|---|---|---|
+| S0 3MP X | `[0.263427734375,0.351318359375,0.443359375,0.99951171875]` | `[0.263916015625,0.351806640625,0.44482421875,1]` |
+| S0 3MP Y | `[0.227294921875,0.295654296875,0.3798828125,0.99951171875]` | `[0.2276611328125,0.2958984375,0.381103515625,1]` |
+| Adapter X | `[0.1683349609375,0.2449951171875,0.333251953125,0.99951171875]` | `[0.168701171875,0.2451171875,0.333740234375,1]` |
+| Adapter Y | `[0.1837158203125,0.2498779296875,0.291748046875,0.99951171875]` | `[0.18408203125,0.25,0.292236328125,1]` |
+
+All sampled WebGL errors in both runs are **0**. No currency, storage, reservation,
+or exception guard fires. For S0, generation advances from 5 to 6 at the intentional
+invalidate/open boundary on both backends and remains 6 at tile reads. Requested and
+actual capture dimensions/storage agree (2000×1500, rgba16f-float32, retainedBytes
+24,000,000); adapter dimensions are 9×5 and retainedBytes 360. All shell streamed
+alpha samples are exactly 1. Thus **H1 survives**; H2–H4 do not explain these failures.
+This evidence establishes a product opaque-alpha defect, without establishing a
+nonconformant GPU driver or the compiler's internal arithmetic choice.
