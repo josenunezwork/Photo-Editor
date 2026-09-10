@@ -183,3 +183,22 @@ is also documented in its [headless clipboard implementation](https://chromium.g
 > Its original contention matcher also missed the actual Chrome-for-Testing process name.
 > The corrected harness will record its own source/version and stronger provenance, and a
 > fresh one-worker control will precede the scaling trials. No assertion or timeout is changed.
+
+Trace triage locates the baseline failure before the runner hold or acceptance. Immediately
+after the 390px resize, the optional canvas Keep `isVisible()` returns false. The next trace
+snapshot already shows the phone peek Keep control, with the preserved review column hidden,
+inert and aria-hidden. The following role locator therefore cannot reach Change Series Intent.
+This is an existing presentation-timing race at lines 431–463, not the later Stop/hold race.
+No BR1 test/product repair is authorized for it; any recurrence fails that candidate's gate.
+
+Lifecycle qualification before full timing: the new helper's four-server probe verifies four
+PIDs/ports/cache paths, four independent MCP sessions and nonces, cross-server session rejection
+(HTTP 404), and exactly one own inbox entry per server. Normal shutdown and a deliberate occupied
+4194 partial-start failure both leave an empty private cache root and all four ports bindable.
+Four refusal probes cover excess count, headed concurrency, fullyParallel and retries. A separate
+four-worker Playwright probe imports the real config and observes the exact worker baseURL through
+the page, request fixture and testInfo, plus four distinct final output directories and artifacts.
+Receipts are `../br1-receipts/measurements/{lifecycle-probe,routing-probe-run}/`.
+The very short routing probe closes Vite while its background dependency scan is still running;
+Vite logs an outdated-request scan cancellation, all four probe cases pass, all children close,
+and caches are removed. This is not a full-suite performance/stability result.

@@ -1,11 +1,19 @@
 import { defineConfig } from '@playwright/test';
 
-const port = 4193;
+// Playwright reloads this config after assigning the worker's stable slot.
+// The coordinator keeps the parent outputDir so it cleans every worker once.
+const slot = process.env.TEST_PARALLEL_INDEX;
+const parallelIndex = Number(slot ?? '0');
+if (!Number.isInteger(parallelIndex) || parallelIndex < 0 || parallelIndex > 3) {
+  throw new Error('Agent browser worker index must be between zero and three.');
+}
+const port = 4193 + parallelIndex;
 
 export default defineConfig({
   expect: { timeout: 15_000 },
   fullyParallel: false,
-  outputDir: 'test-results/agent-run',
+  globalSetup: './playwright.agent.servers.mjs',
+  outputDir: slot === undefined ? 'test-results/agent-run' : `test-results/agent-run/worker-${slot}`,
   projects: [
     {
       name: 'chromium-agent-run',
@@ -26,25 +34,7 @@ export default defineConfig({
     screenshot: 'only-on-failure',
     trace: 'retain-on-failure',
   },
-  webServer: {
-    // The POSIX `VAR=1 cmd` prefix this used to carry is shell syntax cmd.exe
-    // does not understand, so the agent server could not start natively on
-    // Windows — the one suite the only dev machine could never run. Playwright's
-    // first-class `env` is shell-agnostic and merges over process.env, while the
-    // args after `--` still forward through npm to vite.
-    command: `npm run dev -- --host 127.0.0.1 --port ${port.toString()} --strictPort`,
-    env: {
-      GIMPSHOP_LOCAL_AI: '1',
-      GIMPSHOP_AGENT_RUNS: '1',
-      // IMP19 H: mount the MCP companion endpoint + external-command inbox so
-      // the mcp-inbox spec can exercise the panel flow. Additive for the rest
-      // of the suite: with no MCP submissions the inbox poll returns an empty
-      // snapshot and renders nothing.
-      GIMPSHOP_MCP: '1',
-    },
-    reuseExistingServer: false,
-    timeout: 120_000,
-    url: `http://127.0.0.1:${port.toString()}`,
-  },
+  // The setup helper reads the resolved count (including --workers) and starts
+  // that many independent Vite/MCP processes, private caches and strict ports.
   workers: 1,
 });
