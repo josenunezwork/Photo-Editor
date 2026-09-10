@@ -1,6 +1,7 @@
 # CP-METAL — Creative Partner refuses gaussian-blur proofs on RGBA16F under ANGLE Metal
 
-Status: 🔵 backend diagnosis captured 2026-09-10; product correction and qualification pending. Product triage,
+Status: ✅ product correction and dual-backend focused qualification complete 2026-09-10;
+broader corpus gates deferred under the owner's active scheduling restriction. Product triage,
 not a test-performance lane. Baseline: `main` after the TSP5 fast-forward.
 
 ## Read first
@@ -265,3 +266,77 @@ This lane has a real Mac/Metal **module-browser reproduction of the product path
 including the actual compositor, candidate adapter and refusal. It does not have a
 manual Chrome session on `main` showing the public Ask/Keep UI; no such user-journey
 reproduction is claimed. The CHANGELOG entry records the verified product correction.
+
+## Final qualification and report — 2026-09-10
+
+Product/test revision: `538fd482d` on `codex/cpmetal`. Node 26.3.0, npm 11.16.0.
+Each browser and unit file ran alone with `npx vitest run --no-file-parallelism`;
+the graph and adapter files retained every original case name and assertion.
+Independent receipt review compared full assertion identities and skip sets across
+all four configurations and verified the raw diagnostic events independently.
+
+| File/backend | Before pass/fail | After pass/fail | Before / after duration | Existing skips |
+|---|---|---|---|---:|
+| `cp11ExistingGraph` / Chromium Metal | 30 / 6 | 36 / 0 | 19.93 / 27.14 s | 0 |
+| `cp11ExistingGraph` / shell SwiftShader | 36 / 0 | 36 / 0 | 52.68 / 54.39 s | 0 |
+| `creativePartnerCandidateAdapter` / Chromium Metal | 11 / 1 | 12 / 0 | 24.90 / 25.86 s | 32 |
+| `creativePartnerCandidateAdapter` / shell SwiftShader | 12 / 0 | 12 / 0 | 23.78 / 24.38 s | 32 |
+
+The before commands carry diagnostics and seven Metal cases terminate early, so
+these times are execution receipts, **not** a performance comparison. No frame-time
+or speedup claim is made. The per-tap equality checks affect all Gaussian consumers;
+their frame-time cost has not been separately benchmarked in this product lane.
+The 32 skips are the unchanged opt-in `CP_PROOF_CENSUS` cases. No skip was added.
+All six temporary shell selections (five existing launches plus the new test) were
+removed and checked byte-for-byte against the committed native-default sources.
+
+| Additional focused check | Outcome | Receipt in `node_modules/.cache/cpmetal/` |
+|---|---|---|
+| `gaussianAlpha.parity.browser.test.ts`, native Metal | 2 passed | `after-chromium-alpha.{log,json}` |
+| Same alpha regression, temporary shell | 2 passed | `after-shell-alpha.{log,json}` |
+| `cp11MaskedRegions.parity.browser.test.ts`, native | 2 passed | `after-chromium-regions.{log,json}` |
+| `Compositor.adjustmentMasks.parity.browser.test.ts`, native | 24 passed | `after-chromium-adjustment-masks.{log,json}` |
+| `gaussianPyramid.test.ts` | 12 passed | `unit-gaussian-pyramid.{log,json}` |
+| `creativePartnerNativeProof.test.ts` | 31 passed | `unit-native-proof.{log,json}` |
+| `nativeSourceDigest.test.ts` | 19 passed | `unit-native-source-digest.{log,json}` |
+| `npm run verify` | exit 0, including types, lint, contracts and production build | `verify.log` |
+| `npx vite-node scripts/check-bundle-budget.ts` | exit 0; byte, shape, WASM and precache gates pass | `bundle.log` |
+
+Built gzip sizes: entry **203.76 kB**, boot **527.79 kB**, install-precached
+**1101.64 kB**, on-demand Agent Run **636.22 kB**, non-Agent on-demand **349.89 kB**.
+All budget constants and the runner/helper files are unchanged. A search of every
+built JS and sourcemap found zero diagnostic marker/hook/environment-flag matches.
+`git diff --check` is clean. Independent code review found no correctness blocker.
+
+Evidence is retained both in the cache directory and outside the repository in
+`/Users/josenunez/.gimpshop-worktrees/cpmetal-receipts/2026-09-10-538fd482/`.
+The raw logs and `.events.json` files retain the exact observed values. An accidental
+extra native graph pass (36/36, 28.32 s), caused by a temporary backend-edit guard
+matching a comment, is honestly labelled `after-chromium-graph-repeat`; it is not
+counted as shell proof. Both real shell receipts followed verified explicit shell
+launches. Earlier scratch per-case projections based on buffered reporter text were
+discarded; the diagnosis uses raw per-session events and identical observed values.
+
+> **DEVIATION (acceptance scheduling reaffirmed, 2026-09-10):** The resumed owner
+> instruction again forbids a full Vitest corpus or Playwright e2e suite and reserves
+> timed samples for BR1 while RH1 is live. The aggregate engine/agent corpus, full
+> serial corpus and public UI journey are therefore unrun here. Focused browser,
+> unit, `verify` and bundle results above are the completed qualification, not a
+> claim that those broader gates ran. The historical TSP5 parking note in
+> `tests/runner/README.md` is outside this lane's file ownership; the orchestrator
+> can reconcile it with this completed native-backend return.
+
+Final net changed files versus `ff15e7f8`:
+
+- `src/engine/shaders/ops/blur.ts` — exact constant-channel Gaussian identity.
+- `src/engine/ops/gaussianAlpha.parity.browser.test.ts` — real-executor regression.
+- `src/ui/canvas/agent/cp11ExistingGraph.parity.browser.test.ts` and
+  `src/ui/canvas/agent/creativePartnerCandidateAdapter.parity.browser.test.ts` — native defaults only.
+- `GIMP_ALGORITHMS.md`, `docs/adr/0038-local-3d-lut-assets.md`, `CHANGELOG.md` —
+  numerical clarification, precedent record and user-visible correction.
+- `.codex/cp-metal-float-gaussian-refusal.md` — scheduling, diagnosis and final receipts.
+
+Commits: `efd1b09a` (instrumentation), `89a5cce9` (both backend value sets before
+choosing the fix), `538fd482` (shader correction, regression coverage, native defaults
+and deliberate diagnostic removal). The final documentation commit carries this
+qualification ledger. No push, merge, deployment or change to `main` is claimed.
