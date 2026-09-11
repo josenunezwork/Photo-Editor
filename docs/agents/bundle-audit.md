@@ -61,19 +61,24 @@ Measured on the 2026-09-11 standalone build, quoting the gate's own figures:
 
 | | gzip | chunks |
 |---|---:|---:|
-| BOOT, as fenced | 533.16 kB | 13 |
-| `+` `AutomationRoot`'s static closure (`AppShell.tsx:102`, rendered ungated at `:642`) | +140.14 kB | +15 |
-| `+` `prefetchEditorChrome`'s idle warm (`AppShell.tsx:461`, a bare `useEffect(…, [])`) | +130.76 kB | +9 |
-| **fetched on every cold load** | **804.07 kB** | **37** |
+| BOOT, as fenced | 533.15 kB | 13 |
+| `+` `AutomationRoot`'s static closure (`AppShell.tsx:102`, rendered ungated at `:642`) | +140.13 kB | +15 |
+| `+` `prefetchEditorChrome`'s idle warm (`AppShell.tsx:461`, a bare `useEffect(…, [])`) | +130.77 kB | +9 |
+| **fetched on every cold load** | **804.04 kB** | **37** |
 
-That is **+50.8 % over the fenced figure, and 104.07 kB above the 700 kB BOOT cap itself**. An idle
+That is **+50.8 % over the fenced figure, and 104.04 kB above the 700 kB BOOT cap itself**. An idle
 callback is a scheduling choice, not a condition: `requestIdleCallback` with a 2000 ms timeout
 fallback still runs on every load.
 
+Trust these to the kilobyte, not the hundredth. Two builds of the *same* source on the same day gave
+533.16 / 804.07 and 533.15 / 804.04 — content-hash strings are themselves bundled bytes, so every
+rebuild moves the last digit. The gate prints the current figure on every run; quote that, not this
+table, when a number has to be exact.
+
 **What bounds those bytes is INSTALL PRECACHE, not BOOT.** All 37 chunks are under `assets/`, so the
-whole 804.07 kB sits inside the 1111.71 / 1126 kB install figure — the tightest fence in the file.
+whole 804.04 kB sits inside the 1111.69 / 1126 kB install figure — the tightest fence in the file.
 There is therefore **no startup byte budget**, deliberately: a fence with ~46 kB of headroom can
-never fire before one with 14.29 kB, and a fence that cannot fire first is decoration that still
+never fire before one with 14.31 kB, and a fence that cannot fire first is decoration that still
 demands a reprice argument on every merge. What exists instead is an **inventory**
 (`STARTUP_RESIDENT_DYNAMIC_ROOTS` + `summarizeStartupResidency`), printed on every gate run, plus
 four fail-closed arms in `evaluateStartupResidency` that keep it honest — the load-bearing one being

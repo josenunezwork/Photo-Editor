@@ -68,19 +68,21 @@ const { evaluateProjectMissionLazyArtifact } = await import('./check-project-mis
 //     fail, so the browser fetches it on every cold load while BOOT reports
 //     zero for it. Measured on the 2026-09-11 standalone build, from the gate's
 //     own figures:
-//       BOOT, as fenced .................. 533.16 kB / 13 chunks
-//       + AutomationRoot's static closure  140.14 kB / 15 chunks
-//       + prefetchEditorChrome's warm ..   130.76 kB /  9 chunks
-//       = fetched on every cold load ..... 804.07 kB / 37 chunks
-//     That is +50.8% over the fenced figure, and 104.07 kB above the 700 kB
-//     BOOT cap itself. Both roots are declared in
+//       BOOT, as fenced .................. 533.15 kB / 13 chunks
+//       + AutomationRoot's static closure  140.13 kB / 15 chunks
+//       + prefetchEditorChrome's warm ..   130.77 kB /  9 chunks
+//       = fetched on every cold load ..... 804.04 kB / 37 chunks
+//     That is +50.8% over the fenced figure, and 104.04 kB above the 700 kB
+//     BOOT cap itself. Good to the kilobyte, not the hundredth: two builds of
+//     the same source gave 533.16/804.07 and 533.15/804.04, because content
+//     hashes are themselves bundled bytes. Both roots are declared in
 //     STARTUP_RESIDENT_DYNAMIC_ROOTS with the file:line that makes them
 //     unconditional, and `summarizeStartupResidency` re-derives the total on
 //     every gate run so the number stays honest as the tree changes.
 //
 //     What actually bounds those bytes today is PRECACHED, not BOOT: every
-//     startup-resident chunk is under `assets/`, so all 804.07 kB is inside the
-//     1111.71 / 1126 kB install figure, which is the tightest fence in this
+//     startup-resident chunk is under `assets/`, so all 804.04 kB is inside the
+//     1111.69 / 1126 kB install figure, which is the tightest fence in this
 //     file. `evaluateStartupResidency` arm 2 is what keeps that true — the one
 //     way out of it is a startup-resident chunk under a first-use root, where
 //     no byte fence prices it correctly.
@@ -147,7 +149,7 @@ const { evaluateProjectMissionLazyArtifact } = await import('./check-project-mis
 // are recoverable by re-routing; a boot regression is paid on every cold load.
 //
 // Defend it for what it measures, though, and know what that is. BOOT is the
-// *fenced* part of the cold load, not the whole of it: 533.16 of the 804.07 kB
+// *fenced* part of the cold load, not the whole of it: 533.15 of the 804.04 kB
 // the 2026-09-11 build actually fetches before the visitor has asked for
 // anything. The rest arrives through two `lazy()` roots the initial tree mounts
 // unconditionally, which is a chunk boundary and not a deferral — the BOOT
