@@ -55,7 +55,20 @@ export interface CloneSession {
   stroke: BrushStroke;
   sourcePixels: PixelBuffer;
   destPixels: PixelBuffer | null;
+  /**
+   * The pixels the last frame uploaded: rect-packed for the scoped path, whole
+   * drawable for the fallback and for Heal's membrane solve. Only ever read for
+   * `hasVisibleAlpha`, which asks the same question of either shape — every
+   * covered pixel lies inside the stroke's dirty rect.
+   */
   outputPixels: Uint8Array;
+  /**
+   * Backing store reused across the gesture's scoped frames, so a stroke costs
+   * one growing rect-sized allocation instead of a fresh whole-drawable one
+   * (64 MiB on a 4096² layer) per pointer sample. Grown, never shrunk, and
+   * zeroed on each reuse — the dirty rect's origin and stride move with it.
+   */
+  frameBuffer?: Uint8Array;
   sampleOffset: LocalPoint;
   sampleSpace: 'document' | 'layer';
   layerGeometry: Pick<Layer, 'offset' | 'rotation' | 'size' | 'sourceSize' | 'quad'>;

@@ -235,8 +235,19 @@ describe('raster session-machine behavior wiring', () => {
         + physicalLineSpan(rasterBrushOptionsHelperRegion()),
     );
 
-    expect(currentLines).toBeLessThanOrEqual(500);
-    expect(554 - currentLines).toBeGreaterThanOrEqual(50);
+    // QR1d folded 554 lines of four hand-rolled machines into one factory. The
+    // budget counts the extracted helpers as well as the parameterizations, so
+    // the shrink can never be reclaimed by moving code out of the regions it
+    // measures.
+    //
+    // Re-based 500 -> 520 / 50 -> 30 by F1 (2026-09-11): Clone gained a scoped
+    // dirty-rect frame with a whole-drawable fallback (`applyCloneFrame`, inside
+    // the measured scoped-raster helper region). That is new behaviour, not a
+    // re-expansion of the fold — the Clone parameterization itself shrank from
+    // 142 to 125 lines in the same change, and the helper is measured rather
+    // than hidden, which is exactly what this test exists to force.
+    expect(currentLines).toBeLessThanOrEqual(520);
+    expect(554 - currentLines).toBeGreaterThanOrEqual(30);
   });
 
   it('settles discard, tile, and snapshot history in their original order', () => {
@@ -288,8 +299,8 @@ describe('raster session-machine behavior wiring', () => {
 
   it.each([
     ['Clone', 'begin', '[applyBoundedSpotHeal, applyImage, cloneAlignedOffsetRef, cloneRef, cloneSourceRef, compositorRef, copyTarget, getDrawableTarget, showToast, toolOptions]'],
-    ['Clone', 'continue', '[applyImage, cloneRef, document, getDrawableTarget, restoreTarget, toolOptions]'],
-    ['Clone', 'finish', '[applyImage, cloneRef, commitCompletedResourceCommand, commitRegionTileCommand, copyTarget, document, getDrawableTarget, planTileHistory, restoreTarget, toolOptions]'],
+    ['Clone', 'continue', '[applyImage, applyImageRegion, cloneRef, document, getDrawableTarget, restoreTarget, toolOptions]'],
+    ['Clone', 'finish', '[applyImage, applyImageRegion, cloneRef, commitCompletedResourceCommand, commitRegionTileCommand, copyTarget, document, getDrawableTarget, planTileHistory, restoreTarget, toolOptions]'],
     ['Convolve', 'begin', '[applyImageReplaceScoped, brushOptionsForEffect, compositorRef, convolveRef, copyTarget, getDrawableTarget, toolOptions.blurSharpenMode, toolOptions.blurSharpenRate]'],
     ['Convolve', 'continue', '[applyImageReplaceScoped, brushOptionsForEffect, convolveRef, document, getDrawableTarget, toolOptions.blurSharpenMode, toolOptions.blurSharpenRate, toolOptions.brushSmoothing]'],
     ['Convolve', 'finish', '[applyImageReplaceScoped, brushOptionsForEffect, commitCompletedResourceCommand, commitRegionTileCommand, convolveRef, copyTarget, document, getDrawableTarget, planTileHistory, restoreTarget, toolOptions.blurSharpenMode, toolOptions.blurSharpenRate]'],
@@ -305,6 +316,7 @@ describe('raster session-machine behavior wiring', () => {
 
   it('preserves Clone source choice, backup restoration, footprint, and labels', () => {
     const clone = machineRegion('Clone');
+    const cloneImplementation = `${scopedRasterHelperRegion()}\n${clone}`;
 
     for (const token of [
       "mode === 'heal'",
@@ -320,9 +332,49 @@ describe('raster session-machine behavior wiring', () => {
       'filterTileRectsByCoverage',
       '{ consumesFreshCanvas: true }',
     ]) {
-      expect(clone).toContain(token);
+      expect(cloneImplementation).toContain(token);
     }
     expectFinalId(clone, 'clone-final');
+  });
+
+  /**
+   * The scoped Clone frame is the one place where "faster" and "byte-identical"
+   * are the same claim, and both halves are structural: it is only equivalent to
+   * the restore-and-upload path while it composites over the gesture's BACKUP,
+   * over the stroke's CUMULATIVE footprint, and still falls back whole-drawable
+   * when the seam refuses. A pending-only rect leaves overlapped dabs stale, and
+   * a fallback that silently became permanent would make the whole change a
+   * no-op that still passes every pixel test.
+   */
+  it('scopes the Clone frame to the cumulative dirty rect over the backup, keeping the whole-drawable fallback', () => {
+    const frame = sliceRequired(source, 'function applyCloneFrame', 'interface CloneBeginPorts');
+
+    expectInOrder(frame, [
+      'const rect = session.mode === \'heal\' ? null : strokeDirtyRect(session.stroke)',
+      'const scoped = cloneFramePixels(session, rect)',
+      'ports.applyImageRegion(target, session.backupId, rect, scoped, opacity)',
+      'session.outputPixels = scoped',
+      'return;',
+      'healPixelsFromStroke(',
+      'clonePixelsFromStroke(',
+      'ports.restoreTarget(target, session.backupId)',
+      'ports.applyImage(target, session.outputPixels, opacity)',
+    ]);
+    // The resettable since-last-flush footprint is the wrong rect here.
+    expect(frame).not.toContain('strokePendingDirtyRect');
+
+    // The reused buffer is grown and never shrunk, is handed over as a view of
+    // exactly rect.w * rect.h * 4 bytes (any other length is refused, silently,
+    // by the compositor), and is zeroed on reuse — the packed layout's origin
+    // and stride move with the rect, so last frame's bytes are another pixel's.
+    const buffer = sliceRequired(source, 'function cloneFramePixels', 'const HEAL_SOLVE_CAP');
+    expect(buffer).toContain('session.frameBuffer.length >= bytes');
+    expect(buffer).toContain('buffer.length === bytes ? buffer : buffer.subarray(0, bytes)');
+    expect(sliceRequired(source, 'function clonePixelsFromStroke', 'function cloneFramePixels')).toContain('out?.fill(0)');
+    // Clone's motion phase must go through the frame helper, not re-inline a
+    // restore plus a whole-drawable apply beside it.
+    expect(machineDefinitionRegion('Clone')).toContain('applyCloneFrame(ports, session, target)');
+    expect(machineDefinitionRegion('Clone')).not.toContain('ports.restoreTarget');
   });
 
   it('preserves Convolve scoped replacement, fallback accounting, and dynamic label', () => {
