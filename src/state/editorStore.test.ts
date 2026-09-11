@@ -4555,6 +4555,27 @@ describe('editorStore layer properties', () => {
     expect(useEditorStore.getState().activeEditTarget).toEqual({ kind: 'layer', layerId });
   });
 
+  it('bills the deleted mask backup at the layer texture format, not the mask format', () => {
+    useEditorStore.getState().newDocument(100, 50, 'transparent');
+    useEditorStore.getState().setResourceBridge(createResourceBridgeMock());
+    const layerId = activeLayer().id;
+
+    useEditorStore.getState().addLayerMask('white');
+    const before = useEditorStore.getState().history.estimatedMemoryBytes;
+
+    useEditorStore.getState().deleteLayerMask(layerId);
+
+    // `copyMask` routes to `Compositor.copyMaskTexture`, which allocates the
+    // backup through `ResourceManager.createLayerTexture` — the RGBA16F layer
+    // format at 8 B/px — and not through the RGBA8 `createMaskTexture`. The
+    // retained-memory bill has to name the allocation that actually happens:
+    // it trims history against the 512 MiB budget and feeds
+    // `admitPredictedDocumentByteGrowth`, so a half-sized bill inflates
+    // believed headroom in a gate whose job is to refuse before VRAM runs out.
+    // Same 8 as Delete layer, Layer crop and Apply layer mask.
+    expect(useEditorStore.getState().history.estimatedMemoryBytes - before).toBe(100 * 50 * 8);
+  });
+
   it('toggles layer masks only when a mask exists', () => {
     useEditorStore.getState().newDocument(100, 50, 'transparent');
     useEditorStore.getState().setResourceBridge(createResourceBridgeMock());
