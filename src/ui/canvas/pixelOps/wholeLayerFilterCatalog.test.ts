@@ -1,0 +1,37 @@
+import { describe, expect, it } from 'vitest';
+
+import { WHOLE_LAYER_FILTER_CATALOG } from './wholeLayerFilterCatalog';
+import { WHOLE_LAYER_FILTERS } from './wholeLayerFilterRegistry';
+import { WHOLE_LAYER_FILTER_PARAMS } from '@/lib/wholeLayerFilterParams';
+
+/**
+ * The whole-layer filter catalogue split in two when GR1 Lane H moved the kernels into the Worker
+ * bundle: the main thread's strings (`wholeLayerFilterCatalog`) and the worker's kernels
+ * (`wholeLayerFilterRegistry`). Two tables can disagree; these assertions are what stop them.
+ */
+describe('the whole-layer filter tables agree', () => {
+  it('carries exactly the registry key set, in the same order', () => {
+    expect(Object.keys(WHOLE_LAYER_FILTER_CATALOG)).toEqual(Object.keys(WHOLE_LAYER_FILTERS));
+  });
+
+  it('carries exactly the descriptor table key set', () => {
+    expect(Object.keys(WHOLE_LAYER_FILTER_CATALOG).sort())
+      .toEqual(Object.keys(WHOLE_LAYER_FILTER_PARAMS).sort());
+  });
+
+  it('supplies all three user-facing strings for every filter', () => {
+    for (const [method, entry] of Object.entries(WHOLE_LAYER_FILTER_CATALOG)) {
+      expect(entry.label, `${method} label`).toBeTruthy();
+      expect(entry.successMsg, `${method} successMsg`).toBeTruthy();
+      expect(entry.noLayerMsg, `${method} noLayerMsg`).toBeTruthy();
+    }
+  });
+
+  it('keeps the CMYK halftone toast from implying a color separation', () => {
+    // The word "CMYK" in the label is the hazard: this filter renders a print LOOK and leaves the
+    // layer RGB. The app has no CMYK output path at all, so a user who infers a separation would
+    // send an RGB file to a press. The disclaimer is the only place that correction reaches someone
+    // who has already run the filter, so it is pinned rather than left to a copy pass.
+    expect(WHOLE_LAYER_FILTER_CATALOG.halftoneImage.successMsg).toContain('not a color separation');
+  });
+});

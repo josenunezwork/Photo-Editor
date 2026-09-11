@@ -1,0 +1,73 @@
+import type { EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
+
+/**
+ * The message contract between `runWholeLayerPixelOp` (main thread) and
+ * `wholeLayerFilter.worker.ts`.
+ *
+ * **Types only, deliberately.** Every declaration here is erased at build time, so importing this
+ * module from the worker entry costs the worker bundle nothing. The runtime validators live in
+ * `wholeLayerFilterWorkerHost.ts`, which only the main thread imports — that is also where they
+ * belong, because the value that has to be distrusted is the one arriving *from* the worker.
+ *
+ * ── WHAT MAY CROSS, AND WHAT MAY NOT ──────────────────────────────────────────────────────────
+ *
+ * Crossing: a closed operation key, already-validated scalar parameters, dimensions, the scalar
+ * identity below, and one transferable pixel buffer.
+ *
+ * NOT crossing, ever: a registry `process` function, the Zustand store or any slice of it, a
+ * `Compositor`, a `resourceBridge`, a `Document`, a `CanvasMutationOptions` / mutation-authority
+ * object, or an `AbortSignal`. Cancellation is not a message — see `wholeLayerFilterWorkerHost.ts`
+ * for why it has to be `terminate()`.
+ */
+
+/**
+ * The immutable scalar identity of one admitted job.
+ *
+ * Scalars, not references, precisely because this travels through `structuredClone`: a cloned
+ * `Document` would compare equal on every field and still not *be* the live document object. The
+ * main thread retains the real object identities locally and re-checks them at the publication
+ * fence; what comes back from the worker is only ever echoed back for equality, never trusted as
+ * authority.
+ *
+ * `generation` is the worker instance's serial number. It is what makes a late message from a
+ * terminated worker unmistakable: cancellation bumps it, so a reply carrying the old generation
+ * is discarded rather than published.
+ */
+export interface WholeLayerFilterJobIdentity {
+  readonly requestId: number;
+  readonly generation: number;
+  readonly documentId: string;
+  readonly layerId: string;
+  readonly revision: number;
+}
+
+export interface WholeLayerFilterWorkerRequest {
+  readonly kind: 'run';
+  readonly identity: WholeLayerFilterJobIdentity;
+  /** A key of `WHOLE_LAYER_FILTERS`. Resolved against the registry inside the worker. */
+  readonly method: string;
+  readonly params: EditorCommandParameters;
+  readonly width: number;
+  readonly height: number;
+  /** A dedicated copy's buffer, transferred. The caller retains the original readback. */
+  readonly pixels: ArrayBuffer;
+}
+
+export interface WholeLayerFilterWorkerSuccess {
+  readonly kind: 'ok';
+  readonly identity: WholeLayerFilterJobIdentity;
+  readonly width: number;
+  readonly height: number;
+  readonly pixels: ArrayBuffer;
+}
+
+export interface WholeLayerFilterWorkerFailure {
+  readonly kind: 'failed';
+  readonly identity: WholeLayerFilterJobIdentity;
+  /** A closed, non-reflected reason string. Never an exception message or a stack. */
+  readonly reason: 'unknown-operation' | 'bad-request' | 'kernel-threw' | 'bad-output';
+}
+
+export type WholeLayerFilterWorkerResponse =
+  | WholeLayerFilterWorkerSuccess
+  | WholeLayerFilterWorkerFailure;

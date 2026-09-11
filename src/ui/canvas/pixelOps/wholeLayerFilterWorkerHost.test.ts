@@ -1,0 +1,321 @@
+import { describe, expect, it, vi } from 'vitest';
+
+import { WholeLayerFilterWorkerHost } from './wholeLayerFilterWorkerHost';
+import type {
+  WholeLayerFilterJobIdentity,
+  WholeLayerFilterWorkerResponse,
+} from './wholeLayerFilterWorkerProtocol';
+
+/**
+ * A scriptable stand-in for a dedicated Worker.
+ *
+ * It records every posted message and every transfer list, and lets a test deliver a reply at an
+ * exact moment — which is the only way to reproduce the races this host exists to lose safely: a
+ * reply that arrives after a cancel, after a document switch, or carrying somebody else's
+ * identity.
+ */
+class FakeWorker {
+  static instances: FakeWorker[] = [];
+
+  readonly posted: { message: unknown; transfer: readonly Transferable[] }[] = [];
+
+  terminated = 0;
+
+  readonly #listeners = new Map<string, Set<(event: unknown) => void>>();
+
+  constructor() {
+    FakeWorker.instances.push(this);
+  }
+
+  addEventListener(type: string, listener: (event: unknown) => void): void {
+    const set = this.#listeners.get(type) ?? new Set();
+    set.add(listener);
+    this.#listeners.set(type, set);
+  }
+
+  removeEventListener(type: string, listener: (event: unknown) => void): void {
+    this.#listeners.get(type)?.delete(listener);
+  }
+
+  postMessage(message: unknown, transfer: readonly Transferable[] = []): void {
+    this.posted.push({ message, transfer });
+  }
+
+  terminate(): void {
+    this.terminated += 1;
+  }
+
+  /** How many listeners the host currently holds. Zero after a settled job is the leak check. */
+  listenerCount(): number {
+    let total = 0;
+    for (const set of this.#listeners.values()) total += set.size;
+    return total;
+  }
+
+  deliver(response: WholeLayerFilterWorkerResponse | unknown): void {
+    for (const listener of [...(this.#listeners.get('message') ?? [])]) listener({ data: response });
+  }
+
+  raise(): void {
+    for (const listener of [...(this.#listeners.get('error') ?? [])]) listener({});
+  }
+}
+
+function makeHost(): { host: WholeLayerFilterWorkerHost; created: () => FakeWorker[] } {
+  FakeWorker.instances = [];
+  const host = new WholeLayerFilterWorkerHost(() => new FakeWorker() as unknown as Worker);
+  return { host, created: () => FakeWorker.instances };
+}
+
+function makeInput(identity: WholeLayerFilterJobIdentity, width = 2, height = 2) {
+  return {
+    height,
+    identity,
+    method: 'equalizeImage',
+    params: {},
+    pixels: new Uint8ClampedArray(width * height * 4),
+    width,
+  };
+}
+
+function okReply(identity: WholeLayerFilterJobIdentity, width = 2, height = 2): WholeLayerFilterWorkerResponse {
+  return { kind: 'ok', identity, width, height, pixels: new ArrayBuffer(width * height * 4) };
+}
+
+describe('WholeLayerFilterWorkerHost identity', () => {
+  it('accepts only a reply echoing the pending job exactly', async () => {
+    const { host, created } = makeHost();
+    const identity = host.nextIdentity('doc-a', 'layer-1', 4);
+    const settled = host.run(makeInput(identity));
+    const worker = created()[0];
+
+    // Each of these differs from the pending identity in exactly one scalar.
+    worker.deliver(okReply({ ...identity, requestId: identity.requestId + 1 }));
+    worker.deliver(okReply({ ...identity, documentId: 'doc-b' }));
+    worker.deliver(okReply({ ...identity, layerId: 'layer-2' }));
+    worker.deliver(okReply({ ...identity, revision: 5 }));
+    worker.deliver(okReply({ ...identity, generation: identity.generation + 1 }));
+    worker.deliver({ kind: 'ok', width: 2, height: 2, pixels: new ArrayBuffer(16) });
+    worker.deliver('not a response at all');
+
+    const raced = await Promise.race([settled, Promise.resolve('still-pending' as const)]);
+    expect(raced).toBe('still-pending');
+
+    worker.deliver(okReply(identity));
+    await expect(settled).resolves.toMatchObject({ kind: 'ok', width: 2, height: 2 });
+  });
+
+  it('rejects a reply whose dimensions or byte length do not match the request', async () => {
+    const { host, created } = makeHost();
+    const identity = host.nextIdentity('doc-a', 'layer-1', 4);
+    const settled = host.run(makeInput(identity));
+    created()[0].deliver({ kind: 'ok', identity, width: 2, height: 2, pixels: new ArrayBuffer(4) });
+
+    await expect(settled).resolves.toEqual({
+      kind: 'failed',
+      reason: 'Could not verify the whole-layer operation output.',
+    });
+  });
+
+  it('transfers the copy and never the request object itself', async () => {
+    const { host, created } = makeHost();
+    const identity = host.nextIdentity('doc-a', 'layer-1', 4);
+    const input = makeInput(identity);
+    const buffer = input.pixels.buffer;
+    void host.run(input);
+
+    const [post] = created()[0].posted;
+    expect(post.transfer).toEqual([buffer]);
+    const message = post.message as Record<string, unknown>;
+    // Nothing callable, and nothing that could carry authority, may cross.
+    for (const value of Object.values(message)) {
+      expect(typeof value).not.toBe('function');
+    }
+    expect(Object.keys(message).sort())
+      .toEqual(['height', 'identity', 'kind', 'method', 'params', 'pixels', 'width']);
+  });
+});
+
+describe('WholeLayerFilterWorkerHost cancellation', () => {
+  it('terminates the worker, settles exactly once, and drops the late reply', async () => {
+    const { host, created } = makeHost();
+    const identity = host.nextIdentity('doc-a', 'layer-1', 4);
+    const settled = host.run(makeInput(identity));
+    const worker = created()[0];
+
+    host.cancel('The filter was cancelled.');
+
+    // A cancel MESSAGE would still be sitting behind the synchronous kernel. Terminating is the
+    // only thing that actually stops it.
+    expect(worker.terminated).toBe(1);
+    expect(worker.listenerCount()).toBe(0);
+    await expect(settled).resolves.toEqual({ kind: 'cancelled', reason: 'The filter was cancelled.' });
+
+    // The reply that raced the terminate must not resurrect the job.
+    const onLate = vi.fn();
+    settled.then(onLate, onLate);
+    worker.deliver(okReply(identity));
+    await Promise.resolve();
+    expect(onLate).toHaveBeenCalledTimes(1);
+  });
+
+  it('is idempotent, and safe when idle', async () => {
+    const { host, created } = makeHost();
+    const identity = host.nextIdentity('doc-a', 'layer-1', 4);
+    const settled = host.run(makeInput(identity));
+
+    host.cancel('one');
+    host.cancel('two');
+    host.cancel('three');
+
+    await expect(settled).resolves.toEqual({ kind: 'cancelled', reason: 'one' });
+    expect(created()[0].terminated).toBe(1);
+    expect(() => { host.cancel('idle'); }).not.toThrow();
+  });
+
+  it('builds a FRESH worker for the next job, because the old one is gone', async () => {
+    const { host, created } = makeHost();
+    const first = host.nextIdentity('doc-a', 'layer-1', 4);
+    void host.run(makeInput(first));
+    host.cancel('cancelled');
+
+    const second = host.nextIdentity('doc-a', 'layer-1', 4);
+    const settled = host.run(makeInput(second));
+    expect(created()).toHaveLength(2);
+
+    created()[1].deliver(okReply(second));
+    await expect(settled).resolves.toMatchObject({ kind: 'ok' });
+  });
+
+  it('refuses an identity minted before a cancel', async () => {
+    const { host } = makeHost();
+    const stale = host.nextIdentity('doc-a', 'layer-1', 4);
+    host.cancel('cancelled');
+
+    await expect(host.run(makeInput(stale)))
+      .resolves.toEqual({ kind: 'cancelled', reason: 'The whole-layer operation was cancelled.' });
+  });
+
+  it('honours an AbortSignal that fires mid-flight', async () => {
+    const { host, created } = makeHost();
+    const controller = new AbortController();
+    const identity = host.nextIdentity('doc-a', 'layer-1', 4);
+    const settled = host.run(makeInput(identity), controller.signal);
+
+    controller.abort();
+
+    await expect(settled).resolves.toMatchObject({ kind: 'cancelled' });
+    expect(created()[0].terminated).toBe(1);
+  });
+
+  it('refuses a job whose signal is already aborted, without constructing a worker', async () => {
+    const { host, created } = makeHost();
+    const controller = new AbortController();
+    controller.abort();
+    const identity = host.nextIdentity('doc-a', 'layer-1', 4);
+
+    await expect(host.run(makeInput(identity), controller.signal)).resolves.toMatchObject({ kind: 'cancelled' });
+    expect(created()).toHaveLength(0);
+  });
+});
+
+describe('WholeLayerFilterWorkerHost admission and failure', () => {
+  it('admits one job at a time', async () => {
+    const { host } = makeHost();
+    const first = host.nextIdentity('doc-a', 'layer-1', 4);
+    void host.run(makeInput(first));
+    expect(host.busy).toBe(true);
+
+    const second = host.nextIdentity('doc-a', 'layer-1', 4);
+    await expect(host.run(makeInput(second))).resolves.toEqual({
+      kind: 'failed',
+      reason: 'Another whole-layer operation is already running.',
+    });
+  });
+
+  it('reuses the warm worker for a second job once the first settles', async () => {
+    const { host, created } = makeHost();
+    const first = host.nextIdentity('doc-a', 'layer-1', 4);
+    const firstSettled = host.run(makeInput(first));
+    created()[0].deliver(okReply(first));
+    await firstSettled;
+    expect(created()[0].listenerCount()).toBe(0);
+
+    const second = host.nextIdentity('doc-a', 'layer-1', 5);
+    void host.run(makeInput(second));
+    expect(created()).toHaveLength(1);
+  });
+
+  it('turns a closed worker failure reason into its own wording, never the worker\'s', async () => {
+    const { host, created } = makeHost();
+    const identity = host.nextIdentity('doc-a', 'layer-1', 4);
+    const settled = host.run(makeInput(identity));
+    created()[0].deliver({ kind: 'failed', identity, reason: 'kernel-threw' });
+
+    await expect(settled).resolves.toEqual({
+      kind: 'failed',
+      reason: 'Could not apply the whole-layer operation.',
+    });
+  });
+
+  it('discards a worker that raised an error, and invalidates its generation', async () => {
+    const { host, created } = makeHost();
+    const identity = host.nextIdentity('doc-a', 'layer-1', 4);
+    const settled = host.run(makeInput(identity));
+    const generationBefore = host.generation;
+    created()[0].raise();
+
+    await expect(settled).resolves.toMatchObject({ kind: 'failed' });
+    expect(created()[0].terminated).toBe(1);
+    expect(host.generation).not.toBe(generationBefore);
+  });
+
+  it('refuses honestly when the browser cannot construct a worker at all', async () => {
+    const host = new WholeLayerFilterWorkerHost(() => { throw new Error('no Worker'); });
+    const identity = host.nextIdentity('doc-a', 'layer-1', 4);
+
+    await expect(host.run(makeInput(identity))).resolves.toEqual({
+      kind: 'failed',
+      reason: 'This browser could not start the background filter worker.',
+    });
+  });
+
+  it('disposes on teardown', async () => {
+    const { host, created } = makeHost();
+    const identity = host.nextIdentity('doc-a', 'layer-1', 4);
+    const settled = host.run(makeInput(identity));
+
+    host.dispose();
+
+    expect(created()[0].terminated).toBe(1);
+    await expect(settled).resolves.toMatchObject({ kind: 'cancelled' });
+  });
+});
+
+describe('the A→B→A document switch', () => {
+  it('does not revive a job merely because its document became current again', async () => {
+    const { host, created } = makeHost();
+    // A job admitted against document A, at revision 4.
+    const inFlight = host.nextIdentity('doc-a', 'layer-1', 4);
+    const settled = host.run(makeInput(inFlight));
+    const workerA = created()[0];
+
+    // The user switches to B. The canvas cancels — which is what bumps the generation.
+    host.cancel('The filter was cancelled.');
+    await expect(settled).resolves.toMatchObject({ kind: 'cancelled' });
+
+    // ...and back to A, at the same revision, so every scalar in the old identity is current
+    // again. The stale reply still must not be accepted: it is addressed to a generation that no
+    // longer exists, and its buffer was computed from pixels nobody has re-verified.
+    const revived = host.nextIdentity('doc-a', 'layer-1', 4);
+    expect(revived.generation).not.toBe(inFlight.generation);
+    const secondSettled = host.run(makeInput(revived));
+
+    workerA.deliver(okReply(inFlight));
+    const raced = await Promise.race([secondSettled, Promise.resolve('still-pending' as const)]);
+    expect(raced).toBe('still-pending');
+
+    created()[1].deliver(okReply(revived));
+    await expect(secondSettled).resolves.toMatchObject({ kind: 'ok' });
+  });
+});
