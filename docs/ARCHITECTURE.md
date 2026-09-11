@@ -1346,7 +1346,11 @@ Compositor.uploadPixelsToLayer and commit a single undoable resource command.
   cumulative-cost dynamic program → min-seam backtrack → batched seam removal / averaged seam
   insertion (height via transpose), plus a bilinear resampler. `contentAwareScale()` in CanvasView
   carves a bounded-resolution copy, resamples to the exact requested size, and commits a
-  dimension-changing document command (like crop/scale).
+  dimension-changing document command (like crop/scale). `planCarveWorking()` sets that bound from
+  the **requested target as well as the source** — one scale for both ends — because seam cost
+  tracks the widest image the carve ever holds. Bounding the source alone left an enlargement
+  unbounded: a 1000x1000 source grown to 4096x1000 sat under a 1000px source cap yet reached ~1e10
+  elementary iterations inside one synchronous, uncancellable callback.
 - **PatchMatch inpainting** (`src/lib/patchMatch.ts`) powers Content-Aware Fill: a seeded PRNG, an
   integral-image source-validity test, and the NNF init/propagate/random-search/vote EM loop.
   `contentAwareFill()` builds a hole mask from the active selection, fills a bounded region, writes

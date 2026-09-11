@@ -497,6 +497,53 @@ export function seamCarve(
   return carveHeight(widthCarved, targetHeight);
 }
 
+/** Longest working edge a content-aware resize is allowed to carve at. */
+export const CARVE_WORKING_CAP = 1000;
+
+/** A bounded working resolution for one content-aware resize. */
+export interface CarveWorkingPlan {
+  /** Uniform scale, in (0, 1], applied to **both** the source copy and the carve target. */
+  scale: number;
+  /** Carve target width at `scale` (>= 1). */
+  width: number;
+  /** Carve target height at `scale` (>= 1). */
+  height: number;
+}
+
+/**
+ * Choose the working resolution for a content-aware resize.
+ *
+ * Seam work is driven by the *widest* image the carve ever holds, which is the
+ * larger of the source and the target — every removal and every insertion
+ * re-runs energy + the cost DP + a compaction over the whole live scratch, so
+ * the cost grows with the sum of the intermediate widths. Capping the source
+ * alone leaves an enlargement unbounded: a 1000x1000 source grown to 4096x1000
+ * is under a 1000px source cap yet reaches ~1e10 elementary iterations, which is
+ * minutes of frozen tab.
+ *
+ * One scale is applied to both ends. Scaling only one of them just relocates the
+ * blow-up (a 1000-wide source carved down to a 244-wide target is ~3e9
+ * iterations), because the carve still starts or ends outside the box.
+ * The caller resamples the result to the exact requested size afterward.
+ */
+export function planCarveWorking(
+  sourceWidth: number,
+  sourceHeight: number,
+  targetWidth: number,
+  targetHeight: number,
+  cap: number = CARVE_WORKING_CAP,
+): CarveWorkingPlan {
+  const limit = Math.max(1, cap);
+  const longestSource = Math.max(1, sourceWidth, sourceHeight);
+  const longestTarget = Math.max(1, targetWidth, targetHeight);
+  const scale = Math.min(1, limit / longestSource, limit / longestTarget);
+  return {
+    scale,
+    width: Math.max(1, Math.round(targetWidth * scale)),
+    height: Math.max(1, Math.round(targetHeight * scale)),
+  };
+}
+
 /**
  * Bilinear RGBA resample to exact dimensions. Used to (a) bound the working
  * resolution before carving large images and (b) restore the caller's exact
