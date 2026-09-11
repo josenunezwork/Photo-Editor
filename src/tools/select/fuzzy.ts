@@ -1,4 +1,4 @@
-import { createSelectionFromMask, type Selection } from '@/model/Selection';
+import { createSelectionFromNormalizedMask, type Selection } from '@/model/Selection';
 import type { SelectCriterion } from '@/model/ToolValueTypes';
 import type { Point } from '@/model/types';
 
@@ -287,7 +287,12 @@ export function fuzzySelect(
     }
   }
 
-  return createSelectionFromMask(width, height, mask);
+  // `mask` is local, is never handed to anyone else, and every value written
+  // into it came from `selectValue`, which returns inside 0..1 on every branch.
+  // Both halves of `createSelectionFromNormalizedMask`'s contract therefore
+  // hold, and skipping the clamping copy saves a full mask allocation plus a
+  // full-image pass per wand computation.
+  return createSelectionFromNormalizedMask(width, height, mask);
 }
 
 /** Explicit 8-bit sRGB reference for Select by Color; alpha defaults to opaque. */
@@ -332,9 +337,17 @@ export function selectByColor(
     );
   }
 
-  return createSelectionFromMask(source.width, source.height, mask);
+  // See the note in `fuzzySelect`: `mask` is local and already normalized.
+  return createSelectionFromNormalizedMask(source.width, source.height, mask);
 }
 
+/**
+ * Coverage for one pixel, in the inclusive 0..1 range on **every** branch —
+ * that normalization is what lets both selection builders above hand their mask
+ * straight to `createSelectionFromNormalizedMask` without a clamping copy. A
+ * change here that can return outside 0..1 (including a NaN `diff`, which falls
+ * through to 1) breaks that contract and must clamp at the call sites instead.
+ */
 function selectValue(diff: number, threshold: number, antialias: boolean): number {
   if (antialias && threshold > 0) {
     const aa = 1.5 - diff / threshold;
