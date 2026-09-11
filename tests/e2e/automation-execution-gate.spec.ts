@@ -164,6 +164,7 @@ test('serializes direct and DOM automation mutations behind an ordinary delayed 
   await page.evaluate(() => {
     const testWindow = window as OrdinaryOpenRaceWindow;
     const nativeCreateImageBitmap = window.createImageBitmap.bind(window);
+    const NativeDecompressionStream = window.DecompressionStream;
     let releaseDecode: (() => void) | null = null;
     let holdNextDecode = true;
 
@@ -173,18 +174,35 @@ test('serializes direct and DOM automation mutations behind an ordinary delayed 
     testWindow.__queuedDomOpenMutationError = null;
     testWindow.__queuedDomOpenMutationSettled = false;
     testWindow.__releaseOrdinaryOpenDecode = () => releaseDecode?.();
+    // Whichever production decoder the open path uses claims the same one-shot
+    // hold/release contract: bitmap decoding for browser-normalized sources, and
+    // the native inflate stream for exact straight-alpha PNGs.
+    const holdDecode = async () => {
+      if (!holdNextDecode) return;
+      holdNextDecode = false;
+      await new Promise<void>((resolve) => {
+        releaseDecode = resolve;
+        testWindow.__ordinaryOpenDecodeHeld = true;
+      });
+    };
     window.createImageBitmap = (async (
       ...args: Parameters<typeof window.createImageBitmap>
     ) => {
-      if (holdNextDecode) {
-        holdNextDecode = false;
-        testWindow.__ordinaryOpenDecodeHeld = true;
-        await new Promise<void>((resolve) => {
-          releaseDecode = resolve;
-        });
-      }
+      await holdDecode();
       return nativeCreateImageBitmap(...args);
     }) as typeof window.createImageBitmap;
+    window.DecompressionStream = class extends NativeDecompressionStream {
+      constructor(format: CompressionFormat) {
+        super(format);
+        if (format !== 'deflate') return;
+        Object.defineProperty(this, 'readable', {
+          value: super.readable.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+            start: holdDecode,
+            transform(chunk, controller) { controller.enqueue(chunk); },
+          })),
+        });
+      }
+    };
   });
 
   try {
@@ -600,22 +618,40 @@ test('serializes Place as Layer and refuses to publish a decoded layer when a dr
   await page.evaluate(() => {
     const testWindow = window as OrdinaryOpenRaceWindow;
     const nativeCreateImageBitmap = window.createImageBitmap.bind(window);
+    const NativeDecompressionStream = window.DecompressionStream;
     let releaseDecode: (() => void) | null = null;
     let holdNextDecode = true;
     testWindow.__ordinaryOpenDecodeHeld = false;
     testWindow.__releaseOrdinaryOpenDecode = () => releaseDecode?.();
+    // Whichever production decoder the open path uses claims the same one-shot
+    // hold/release contract: bitmap decoding for browser-normalized sources, and
+    // the native inflate stream for exact straight-alpha PNGs.
+    const holdDecode = async () => {
+      if (!holdNextDecode) return;
+      holdNextDecode = false;
+      await new Promise<void>((resolve) => {
+        releaseDecode = resolve;
+        testWindow.__ordinaryOpenDecodeHeld = true;
+      });
+    };
     window.createImageBitmap = (async (
       ...args: Parameters<typeof window.createImageBitmap>
     ) => {
-      if (holdNextDecode) {
-        holdNextDecode = false;
-        testWindow.__ordinaryOpenDecodeHeld = true;
-        await new Promise<void>((resolve) => {
-          releaseDecode = resolve;
-        });
-      }
+      await holdDecode();
       return nativeCreateImageBitmap(...args);
     }) as typeof window.createImageBitmap;
+    window.DecompressionStream = class extends NativeDecompressionStream {
+      constructor(format: CompressionFormat) {
+        super(format);
+        if (format !== 'deflate') return;
+        Object.defineProperty(this, 'readable', {
+          value: super.readable.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+            start: holdDecode,
+            transform(chunk, controller) { controller.enqueue(chunk); },
+          })),
+        });
+      }
+    };
   });
 
   try {
