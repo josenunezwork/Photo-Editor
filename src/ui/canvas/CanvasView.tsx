@@ -6521,6 +6521,23 @@ export function CanvasView() {
     pending.timer = window.setTimeout(run, 250);
   }), []);
 
+  /**
+   * Abort an in-flight whole-layer filter the moment its document stops being current.
+   *
+   * The publication fence would refuse the result anyway — it compares the exact document object —
+   * so this changes no outcome. What it changes is *when*: without it a worker keeps burning a
+   * core for up to a second or two on a result that can never be applied, and the operator is told
+   * only when it finishes. Cancelling here also invalidates the generation, which is the arm that
+   * survives an A→B→A switch back to a structurally identical document.
+   *
+   * Keyed on the document OBJECT, so it fires on any mutation, not only a tab change. That is the
+   * right granularity precisely because the fence's granularity is the same.
+   */
+  useEffect(() => {
+    const host = wholeLayerWorkerHostRef.current;
+    if (host?.busy) host.cancel('The active document changed, so the filter was cancelled.');
+  }, [document]);
+
   useEffect(() => {
     // Cleared on EVERY mount, not just the first. React 18 StrictMode mounts, unmounts and mounts
     // again in development, so a closed flag that is only ever set would stay set for the life of

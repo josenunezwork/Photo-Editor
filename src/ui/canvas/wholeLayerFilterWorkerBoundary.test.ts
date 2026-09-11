@@ -96,6 +96,16 @@ describe('the whole-layer filter worker boundary in CanvasView', () => {
     expect(body).toContain('original: sourcePixels,');
   });
 
+  it('aborts an in-flight job the moment its document stops being current', async () => {
+    // The publication fence would refuse the result anyway; this is what stops a worker burning a
+    // core for a second on a result that can never be applied, and it is what bumps the generation
+    // so an A→B→A switch back to a structurally identical document cannot revive the old reply.
+    const canvas = await canvasSource();
+    const effect = canvas.indexOf("if (host?.busy) host.cancel('The active document changed, so the filter was cancelled.');");
+    expect(effect, 'the document-invalidation abort must exist').toBeGreaterThan(-1);
+    expect(canvas.slice(effect, effect + 200)).toContain('}, [document]);');
+  });
+
   it('disposes the worker when the view closes, and re-arms on remount', async () => {
     // React 18 StrictMode mounts, unmounts and mounts again in development. A closed flag that is
     // only ever set would stay set for the life of the second tree and refuse every filter.
