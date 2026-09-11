@@ -12,12 +12,54 @@ import { CREATIVE_PARTNER_HOST_COPY } from '@/ui/automation/agentRun/creative/pa
 const OPENAI_ORIGIN = 'https://api.openai.com';
 const SYNTHETIC_PROVIDER_KEY = 'z'.repeat(48);
 const GEOMETRY_GOAL = 'Rotate the whole document 90 degrees clockwise.';
-const GEOMETRY_SOURCES = [
-  'src/engine/agentDocumentGeometryResourceCodec.ts',
-  'src/engine/agentDocumentGeometryResources.ts',
-  'src/ui/automation/agentRun/AgentRunWorkspace.tsx',
-  'src/ui/canvas/agent/agentDocumentGeometryExecution.ts',
-] as const;
+// The geometry path is split across exactly TWO emitted chunks, and the split
+// is the product behaviour this spec guards — not an accident to be tolerated.
+//
+//   * The optional Agent surface and the reviewed adapter CanvasView reaches
+//     only through its dynamic import belong to the on-demand `agent-run`
+//     family under `agent-lazy/`, which vite.config.ts deliberately EXCLUDES
+//     from the install precache manifest (ADR 0024). Nothing there may be
+//     downloaded before a human opens Ask.
+//   * The two neutral engine leaves ResourceManager reaches through its own
+//     fixed dynamic import are pinned to `document-geometry-resources`, which
+//     falls through to `assets/` and is therefore install-precached.
+//     `cbc6939d` ("fix: keep manual geometry available offline") made that
+//     move precisely so an offline geometry edit never has to resolve an
+//     optional Agent-family chunk the install deliberately skipped: before it,
+//     the codec sat in `agent-run` and a cold offline client could not load it.
+//
+// Co-location WITHIN each group still matters (one network round trip, one
+// parse, one cache entry per concern); co-location ACROSS the groups would be
+// the regression, because it would put the offline codec back behind the
+// on-demand fence. Both halves are asserted below.
+interface GeometryChunkPolicy {
+  readonly emitted: RegExp;
+  readonly label: string;
+  readonly precached: boolean;
+  readonly sources: readonly string[];
+}
+
+const AGENT_RUN_CHUNK_POLICY: GeometryChunkPolicy = {
+  emitted: /^agent-lazy\/agent-run-[^/]+\.js$/u,
+  label: 'the on-demand Agent Run segment',
+  precached: false,
+  sources: [
+    'src/ui/automation/agentRun/AgentRunWorkspace.tsx',
+    'src/ui/canvas/agent/agentDocumentGeometryExecution.ts',
+  ],
+};
+
+const GEOMETRY_RESOURCES_CHUNK_POLICY: GeometryChunkPolicy = {
+  emitted: /^assets\/document-geometry-resources-[^/]+\.js$/u,
+  label: 'the install-precached geometry codec',
+  precached: true,
+  sources: [
+    'src/engine/agentDocumentGeometryResourceCodec.ts',
+    'src/engine/agentDocumentGeometryResources.ts',
+  ],
+};
+
+const GEOMETRY_CHUNK_POLICIES = [AGENT_RUN_CHUNK_POLICY, GEOMETRY_RESOURCES_CHUNK_POLICY] as const;
 
 const GEOMETRY_PROVIDER_REPLY = {
   id: 'resp_geometry_lazy_e2e',
@@ -78,35 +120,68 @@ function normalizedPath(path: string): string {
   return path.split(sep).join('/');
 }
 
-async function geometryAgentChunk(outDir: string): Promise<string> {
+interface GeometryChunks {
+  agentRun: string;
+  geometryResources: string;
+}
+
+async function geometryChunks(outDir: string): Promise<GeometryChunks> {
   const maps = (await distFiles(outDir)).filter((path) => path.endsWith('.js.map'));
   const sourceOwners = new Map<string, string[]>();
+  const expectedSources = GEOMETRY_CHUNK_POLICIES.flatMap((policy) => policy.sources);
 
   for (const mapPath of maps) {
     const parsed = JSON.parse(await readFile(mapPath, 'utf8')) as ParsedSourceMap;
     const sources = Array.isArray(parsed.sources)
       ? parsed.sources.filter((source): source is string => typeof source === 'string').map(normalizedPath)
       : [];
-    for (const expectedSource of GEOMETRY_SOURCES) {
+    for (const expectedSource of expectedSources) {
       if (sources.some((source) => source.endsWith(expectedSource))) {
         sourceOwners.set(expectedSource, [...(sourceOwners.get(expectedSource) ?? []), mapPath]);
       }
     }
   }
 
-  for (const expectedSource of GEOMETRY_SOURCES) {
+  // One owner per source is the un-negotiated half: a module duplicated into
+  // two chunks is parsed twice and can hold two divergent module states.
+  for (const expectedSource of expectedSources) {
     expect(
       sourceOwners.get(expectedSource) ?? [],
       `${expectedSource} must have exactly one emitted JavaScript owner.`,
     ).toHaveLength(1);
   }
-  const owner = sourceOwners.get(GEOMETRY_SOURCES[0])![0]!;
-  expect(GEOMETRY_SOURCES.map((source) => sourceOwners.get(source)![0])).toEqual(
-    GEOMETRY_SOURCES.map(() => owner),
-  );
-  const relativeMap = normalizedPath(relative(outDir, owner));
-  expect(relativeMap).toMatch(/^agent-lazy\/agent-run-[^/]+\.js\.map$/u);
-  return relativeMap.slice(0, -'.map'.length);
+
+  const precacheManifest = JSON.parse(
+    await readFile(join(outDir, 'precache-manifest.json'), 'utf8'),
+  ) as string[];
+  const precached = new Set(precacheManifest.map((entry) => normalizedPath(entry).replace(/^\.\//u, '')));
+  expect(precached.size, 'The agentic artifact emitted an empty install precache manifest.').toBeGreaterThan(0);
+
+  const resolved = GEOMETRY_CHUNK_POLICIES.map((policy) => {
+    const owners = policy.sources.map((source) => normalizedPath(relative(outDir, sourceOwners.get(source)![0]!)));
+    expect(owners, `${policy.label} must own ${policy.sources.join(' and ')} in ONE emitted chunk.`)
+      .toEqual(policy.sources.map(() => owners[0]));
+    const chunk = owners[0]!.slice(0, -'.map'.length);
+    expect(chunk, `${policy.label} must be emitted under its declared on-demand root.`)
+      .toMatch(policy.emitted);
+    // The install precache list is the offline contract: `assets/` entries are
+    // warmed at install and resolve with no network, `agent-lazy/` entries are
+    // deliberately absent and can only arrive while the client is online.
+    expect(
+      precached.has(chunk),
+      policy.precached
+        ? `${chunk} must be install-precached so a cold offline client can still run geometry.`
+        : `${chunk} must stay OUT of the install precache — it is optional Agent work.`,
+    ).toBe(policy.precached);
+    return chunk;
+  });
+
+  const [agentRun, geometryResources] = resolved;
+  expect(
+    new Set(resolved).size,
+    'The offline geometry codec must not share a chunk with the on-demand Agent segment.',
+  ).toBe(GEOMETRY_CHUNK_POLICIES.length);
+  return { agentRun: agentRun!, geometryResources: geometryResources! };
 }
 
 function collectBrowserErrors(page: Page): BrowserErrorCollector {
@@ -429,22 +504,53 @@ async function routeGeometryProvider(page: Page): Promise<GeometryProviderObserv
 
 test('warms the private geometry codec with Agent Run, executes first use offline, and replays across real WebGL replacement', async ({ page }, testInfo: TestInfo) => {
   const outDir = join(process.cwd(), 'dist-agentic');
-  const agentChunk = await geometryAgentChunk(outDir);
+  const { agentRun: agentChunk, geometryResources: geometryChunk } = await geometryChunks(outDir);
+  // Install-precached is NOT the same as booted: the worker warms the geometry
+  // codec into Cache Storage at install, while index.html must still reference
+  // neither chunk, so neither is downloaded or parsed by the editor's boot.
   const html = await readFile(join(outDir, 'index.html'), 'utf8');
-  expect(html).not.toContain(agentChunk);
+  expect(html, 'The on-demand Agent segment leaked into the boot graph.').not.toContain(agentChunk);
+  expect(html, 'The geometry codec leaked into the boot graph; it is parsed on first use.')
+    .not.toContain(geometryChunk);
 
   const errors = collectBrowserErrors(page);
   const provider = await routeGeometryProvider(page);
   const agentChunkRequests: string[] = [];
+  const geometryChunkRequests: string[] = [];
+  const failedChunkRequests: string[] = [];
+  const chunkOf = (url: string): string | null => {
+    const { pathname } = new URL(url);
+    if (pathname.endsWith('/' + agentChunk)) return agentChunk;
+    return pathname.endsWith('/' + geometryChunk) ? geometryChunk : null;
+  };
   page.on('request', (request) => {
-    if (new URL(request.url()).pathname.endsWith('/' + agentChunk)) agentChunkRequests.push(request.url());
+    const chunk = chunkOf(request.url());
+    if (chunk === agentChunk) agentChunkRequests.push(request.url());
+    if (chunk === geometryChunk) geometryChunkRequests.push(request.url());
+  });
+  page.on('requestfailed', (request) => {
+    if (chunkOf(request.url())) {
+      failedChunkRequests.push(`${request.url()} — ${request.failure()?.errorText ?? 'unknown'}`);
+    }
   });
 
   await openAgenticEditor(page);
   await openAsymmetricProDocument(page);
   expect(agentChunkRequests, 'The Agent Run chunk loaded before the Agent surface opened.').toEqual([]);
+  expect(
+    geometryChunkRequests,
+    'The geometry codec loaded before anything asked for geometry — it is a first-use chunk, not a boot chunk.',
+  ).toEqual([]);
   const workspace = await openAgentWorkspace(page);
   await expect.poll(() => agentChunkRequests.length).toBe(1);
+  // The Agent segment statically imports the geometry chunk, so opening the
+  // surface is what warms the codec over the network. Everything after this
+  // line runs offline, which is what makes the first execution a real proof.
+  await expect
+    .poll(() => geometryChunkRequests.length, {
+      message: 'Opening the Agent surface never warmed the geometry codec.',
+    })
+    .toBeGreaterThanOrEqual(1);
   const approve = await prepareGeometryProposal(workspace);
   expect(provider).toEqual({
     outcomes: ['fulfilled'],
@@ -457,6 +563,7 @@ test('warms the private geometry codec with Agent Run, executes first use offlin
   expect(before.document).not.toBeNull();
   expect(before.history.redoCount).toBe(0);
 
+  const warmGeometryRequests = geometryChunkRequests.length;
   await page.context().setOffline(true);
   await approve.click();
   await expect.poll(async () => (await agenticStatus(page)).document?.revision).toBe(before.document!.revision + 1);
@@ -472,6 +579,12 @@ test('warms the private geometry codec with Agent Run, executes first use offlin
     requests: [`${OPENAI_ORIGIN}/v1/responses`],
   });
   expect(agentChunkRequests).toHaveLength(1);
+  // The geometry transaction ran with the context offline. Neither chunk may
+  // have been re-fetched (nothing could have arrived) and neither may have
+  // failed — a failure here is the codec being unreachable at first use, the
+  // exact defect the `document-geometry-resources` pin exists to prevent.
+  expect(geometryChunkRequests).toHaveLength(warmGeometryRequests);
+  expect(failedChunkRequests, failedChunkRequests.join('\n')).toEqual([]);
   const afterCanvas = await stableCanvasArtifact(page);
   expect(changedPixelRatio(afterCanvas, beforeCanvas)).toBeGreaterThan(0.01);
   await expect(workspace.getByRole('img', { name: 'After local edit' })).toBeVisible({ timeout: 30_000 });
@@ -529,7 +642,11 @@ test('warms the private geometry codec with Agent Run, executes first use offlin
     contextEvents: await page.evaluate(() => (
       (window as GeometryContextProofWindow).__geometryLazyContextProof?.events ?? []
     )),
+    failedChunkRequests,
+    geometryChunk,
+    geometryChunkRequests,
     provider,
+    warmGeometryRequests,
   }, null, 2));
   await testInfo.attach('geometry-lazy-offline-context-replay', {
     contentType: 'application/json',
