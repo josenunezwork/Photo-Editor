@@ -4,7 +4,7 @@ import type { ResourceManager } from '@/engine/ResourceManager';
 import { uint8ArrayToArrayBuffer } from '@/lib/export/encode';
 import { embedPngPixelDensity } from '@/lib/export/metadata';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
-import { decodeBlobToSrgbBitmap, decodeToDocument, decodeToLayer } from './open';
+import { decodeBlobToSrgbBitmap, decodeToDocument, decodeToLayer, probePlacedImageSourceSize } from './open';
 
 /** Real pixel payload: the production exact decoder now runs in the density test. */
 function minimalPng(): Uint8Array {
@@ -210,5 +210,96 @@ describe('file-open raster provenance', () => {
     )).rejects.toBe(uploadError);
 
     expect(resources.dispose).toHaveBeenCalledOnce();
+  });
+});
+
+/**
+ * Placement admits by probing the source size before any texture exists, and then
+ * decodes the same file. Those were two separate `<img>` header loads of one file
+ * per placed image; the probe token collapses them into one without letting a
+ * caller-supplied number reach the decode geometry.
+ */
+describe('placed-image probe reuse', () => {
+  function stubDecodeEnvironment() {
+    let constructions = 0;
+
+    vi.stubGlobal('Image', class CountingImageElement extends FakeImageElement {
+      constructor() {
+        super();
+        constructions += 1;
+      }
+    });
+    vi.stubGlobal('URL', { createObjectURL: () => 'blob:test', revokeObjectURL: vi.fn() });
+    // Inert on the expected path — every arm below fits a 3 x 2 source into a
+    // 2px limit, so the exact-PNG branch is never reached. It is stubbed so a
+    // regression that mistakes the fitted size for the natural one fails on the
+    // dimension assertion rather than on a missing global.
+    vi.stubGlobal('ImageData', class {
+      constructor(readonly data: Uint8ClampedArray, readonly width: number, readonly height: number) {}
+    });
+    const createBitmap = vi.fn(async () => ({ height: 1, width: 2 }));
+    vi.stubGlobal('createImageBitmap', createBitmap);
+
+    return { createBitmap, imageLoads: () => constructions };
+  }
+
+  /** 3 x 2 natural pixels, so a maxTextureSize of 2 fits it to 2 x 1. */
+  function placedFile(name: string): File {
+    return new File([uint8ArrayToArrayBuffer(minimalPng())], name, { type: 'image/png' });
+  }
+
+  it('decodes a placed file with a single header load when the admission probe is handed back', async () => {
+    const { createBitmap, imageLoads } = stubDecodeEnvironment();
+    const file = placedFile('placed.png');
+
+    const probe = await probePlacedImageSourceSize(file, 2);
+
+    expect(probe).toMatchObject({ file, width: 2, height: 1, source: { width: 3, height: 2 } });
+    expect(imageLoads()).toBe(1);
+
+    const { layer, warning } = await decodeToLayer(
+      file, resourcesStub(), vi.fn(), { x: 0, y: 0 }, { maxTextureSize: 2, probe },
+    );
+
+    // The decode reused the admission probe rather than loading the header again,
+    expect(imageLoads()).toBe(1);
+    // and it still read the NATURAL size from the token, never the fitted one: the
+    // resample target and the warning both stay 3 x 2 -> 2 x 1.
+    expect(createBitmap).toHaveBeenCalledWith(expect.any(File), expect.objectContaining({ resizeWidth: 2, resizeHeight: 1 }));
+    expect(warning).toContain('resized from 3 x 2px to 2 x 1px');
+    expect(layer.size).toEqual({ w: 2, h: 1 });
+  });
+
+  it('re-probes when the token belongs to a different file', async () => {
+    const { imageLoads } = stubDecodeEnvironment();
+    const probe = await probePlacedImageSourceSize(placedFile('probed.png'), 2);
+
+    expect(imageLoads()).toBe(1);
+
+    await decodeToLayer(
+      placedFile('unrelated.png'), resourcesStub(), vi.fn(), { x: 0, y: 0 }, { maxTextureSize: 2, probe },
+    );
+
+    // File identity is the whole safety argument for accepting dimensions from a
+    // caller: a token for another file must not size this decode.
+    expect(imageLoads()).toBe(2);
+  });
+
+  it('re-derives the texture fit from the live limit instead of the token', async () => {
+    const { createBitmap, imageLoads } = stubDecodeEnvironment();
+    const file = placedFile('unfitted.png');
+
+    // Probed under a limit that needed no fit at all, then decoded under a smaller one.
+    const probe = await probePlacedImageSourceSize(file, 1024);
+
+    expect(probe).toMatchObject({ width: 3, height: 2, source: { width: 3, height: 2 } });
+
+    const { warning } = await decodeToLayer(
+      file, resourcesStub(), vi.fn(), { x: 0, y: 0 }, { maxTextureSize: 2, probe },
+    );
+
+    expect(imageLoads()).toBe(1);
+    expect(createBitmap).toHaveBeenCalledWith(expect.any(File), expect.objectContaining({ resizeWidth: 2, resizeHeight: 1 }));
+    expect(warning).toContain('resized from 3 x 2px to 2 x 1px');
   });
 });
