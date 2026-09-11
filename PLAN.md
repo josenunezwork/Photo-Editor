@@ -788,3 +788,53 @@ in-suite in waves 1 and 2, and the full suite reran **235 passed** — three in-
 one red, recorded as environmental rather than attributed to this wave. Orchestrator mutation audit
 of the brush guard: forcing the narrow rect, ignoring the flush fingerprint, and ignoring channel
 replay each turn the lane's tests red; restores byte-identical. Landed by fast-forward.
+
+## GR2 — the re-grade's ten confirmed findings, closed by Opus lanes (2026-09-10) ✅
+
+The GR1 re-grade (`gpt-6-astra`, read-only, identical brief, tree at `1e26c161`) returned **B+ overall**
+with ten CONFIRMED findings. Nine are closed here across nine parallel Opus lanes in isolated
+worktrees under file-ownership lists; all nine merged with **zero conflicts**. Finding 2 (Worker
+migration) stays deferred behind its `vite.config.ts` routing blocker and the stale-result race.
+
+**Why a second round was needed at all.** GR1 built its lanes from the grader's `file:line`
+citations, so it fixed the cited *instances* and left the defect *classes*. GR2's briefs demanded a
+class sweep, and three lanes each found a further instance nobody had cited: the straight-alpha mix
+also lived in `sampleBilinear` (12 call sites across ~10 shipped distort/noise ops), the UI↔library
+dynamic-import hole also existed in `projectContextHandoff`, and the silent credential-failure
+pattern also exists in `CreativePlannerWorkspacePanel` (reported, not yet fixed). The lesson is
+recorded as `fix-the-class-not-the-citation`.
+
+**Shipped.** Premultiplied interpolation in final adjustment-layer coverage, Tilt-Shift, and shared
+bilinear resampling, with the whole engine swept and ~25 further mix sites individually judged safe
+with reasons. Exact straight-alpha decode extended to PNG at every bit depth, interlaced, paletted
+and `tRNS`, plus transparent WebP — colour-managed and 16-bit sources deliberately keep the
+Canvas2D path, because a wrong colour transform is worse than premultiplication loss. Layer
+thumbnails re-read only when a resource witness proves their source moved. ICC bytes and saved
+selections entered the session memory gates. A failed provider-key Forget is no longer reported as
+a deletion. The hooks-dependency lint rule enforces instead of warning. CI runs the emitted-agentic
+suite. The layer picker is a real Radix menu.
+
+**Found while fixing, not in either grade.** `extractPngProfile` inflated ICC data into a 16 MiB
+fflate sentinel buffer and retained a short view over it — a 128-byte profile pinned 16,777,217
+bytes, **131,072×**, verified by direct measurement. `vite.config.ts`'s `closeBundle()` fires on
+vite-node shutdown, not only after a build, so the agentic privacy inspection stamped the agentic
+CSP onto the standalone `dist/_headers` (reproduced 3/3, contained, pinned, root fix deferred). The
+layer picker's declared `role="menu"` was *actively disabling* its own Escape handler, because
+`[role="menu"]`/`[role="menuitem"]` sit in `LOCAL_SHORTCUT_BOUNDARY_SELECTOR` — a keyboard user
+could Tab in and Escape did nothing.
+
+**Six tests that could not fail.** `fakeDecode` in the Library round trip; the adjustment-mask
+oracle using alpha-preserving effects; a lens-correction fixture whose gentle parameters produced
+zero partially-covered pixels; a lint gate with no `--max-warnings`; a portal fence test using a
+native listener a portaled node can never reach; and the agentic geometry spec, stale since
+`cbc6939d` (2026-09-08) precisely because CI never ran the suite — which is finding 7 itself. Each
+was replaced with a guard proven to go red.
+
+**Verification.** `npm run verify` exit 0 · full serial Vitest **17,230 passed / 0 failed** ·
+Playwright default **148** · agent-run **235** · agentic **24** (23 before: the repaired scenario's
+browser half never executed under the stale helper). The default suite first went 146/2 — two
+execution-gate specs latching `createImageBitmap`, which the broadened exact decode no longer calls
+for their fixtures; repaired with the dual latch and proved non-vacuous by bypassing
+`runExclusive` (five specs red, byte-identical restore). Orchestrator mutation audits confirmed the
+forget guard, the thumbnail fail-safe, and the affine/premultiplied shader guards independently.
+Landed by fast-forward.
