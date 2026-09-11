@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
   computeWandSelection,
@@ -703,5 +706,78 @@ describe('wand preview trailing-frame scheduler', () => {
 
     expect(published).toEqual([]);
     expect(frames.pending()).toBe(0);
+  });
+});
+
+/**
+ * F1 — `fuzzySelect` and `selectByColor` hand their mask to
+ * `createSelectionFromNormalizedMask`, skipping the clamping copy
+ * `createSelectionFromMask` makes. That saves a second full-mask Float32Array
+ * (48 MiB at 4096x3072) and a full-image pass per wand computation, and it is
+ * only sound while `selectValue` stays inside 0..1 on every branch. These pins
+ * guard that precondition directly: without the clamp, an out-of-range coverage
+ * now reaches the Selection instead of being silently corrected.
+ */
+describe('fuzzy selection coverage normalization', () => {
+  const RAMP_SEED: RGBA = [0, 0, 0, 255];
+
+  /** A row whose distance from the seed sweeps the whole antialias band. */
+  function rampBuffer(): PixelBuffer {
+    return makeBuffer([
+      [RAMP_SEED, [40, 40, 40, 255], [80, 80, 80, 255], [110, 110, 110, 255]],
+      [[120, 120, 120, 255], [130, 130, 130, 255], [140, 140, 140, 255], [160, 160, 160, 255]],
+    ]);
+  }
+
+  function coverageReport(data: Float32Array): { max: number; min: number; partial: number } {
+    let max = Number.NEGATIVE_INFINITY;
+    let min = Number.POSITIVE_INFINITY;
+    let partial = 0;
+
+    for (const value of data) {
+      expect(Number.isFinite(value)).toBe(true);
+      max = Math.max(max, value);
+      min = Math.min(min, value);
+
+      if (value > 0 && value < 1) {
+        partial += 1;
+      }
+    }
+
+    return { max, min, partial };
+  }
+
+  it('keeps every antialiased fuzzySelect coverage inside 0..1', () => {
+    const report = coverageReport(
+      fuzzySelect(rampBuffer(), 0, 0, { ...baseOptions, antialias: true, threshold: 100 }).data,
+    );
+
+    // A vacuous pin would pass on an all-0/all-1 mask, so require the fractional
+    // branch — the only one that can leave 0..1 — to actually be exercised.
+    expect(report.partial).toBeGreaterThan(0);
+    expect(report.min).toBeGreaterThanOrEqual(0);
+    expect(report.max).toBeLessThanOrEqual(1);
+  });
+
+  it('keeps every antialiased selectByColor coverage inside 0..1', () => {
+    const report = coverageReport(
+      selectByColor(rampBuffer(), 0, { antialias: true, criterion: 'composite', threshold: 100 }).data,
+    );
+
+    expect(report.partial).toBeGreaterThan(0);
+    expect(report.min).toBeGreaterThanOrEqual(0);
+    expect(report.max).toBeLessThanOrEqual(1);
+  });
+
+  it('builds its selections through the no-copy constructor', () => {
+    const source = readFileSync(
+      join(dirname(fileURLToPath(import.meta.url)), 'fuzzy.ts'),
+      'utf8',
+    );
+
+    expect(source).toContain('createSelectionFromNormalizedMask');
+    // The clamping constructor is what the swap removed; reintroducing it here
+    // reinstates the per-computation mask copy this module exists to avoid.
+    expect(source).not.toContain('createSelectionFromMask(');
   });
 });

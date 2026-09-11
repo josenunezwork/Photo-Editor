@@ -83,6 +83,7 @@ import {
   type BrushOptions,
   type BrushSample,
   type BrushStroke,
+  type StrokeDirtyRect,
 } from '@/tools/paint/brush';
 import { cloneSampleOffset } from '@/tools/paint/clone';
 import { convolveStroke } from '@/tools/paint/convolve';
@@ -495,6 +496,14 @@ type PlanTileHistoryPort = (
   rects: readonly TileCaptureRect[],
 ) => RegionTileHistoryPlan;
 type ApplyLiquifyPathPort = (field: LiquifyField, from: LocalPoint, to: LocalPoint, gridScale: number) => void;
+/** Composites one rect-packed sub-image over `sourceId`; see `applyImageRegion`. */
+type ApplyImageRegionPort = (
+  target: DrawableTarget,
+  sourceId: string,
+  rect: PixelRegionRect,
+  pixels: Uint8Array,
+  opacity: number,
+) => boolean;
 
 function applyScopedRasterFrame(
   session: ConvolveSession | SmudgeSession,
@@ -504,6 +513,40 @@ function applyScopedRasterFrame(
   pixels: Uint8Array,
 ): void {
   if (!applyImageReplaceScoped(target, session.backupId, rect, pixels)) session.wholeDrawableRewrite = true;
+}
+
+/**
+ * One Clone frame, scoped to the stroke's dirty rect when the seam allows it.
+ * The rect MUST be `strokeDirtyRect` (cumulative), never the pending one:
+ * coverage grows monotonically, so a dab overlapping an earlier one raises that
+ * pixel's coverage and every covered pixel has to be re-composited against the
+ * backup each frame — a pending-only rect would leave the overlap stale and too
+ * light for the rest of the gesture. See {@link applyImageRegion} for why one
+ * scissored pass stands in for both the restore and the whole-drawable upload,
+ * and for why the scoped and unscoped paths agree byte for byte.
+ *
+ * The fallback is today's exact path and recomputes the whole-drawable buffer,
+ * because the scoped one is rect-packed. Heal never takes the scoped path: its
+ * membrane solve indexes the result with the full `stroke.width` stride.
+ */
+function applyCloneFrame(ports: CloneContinuePorts, session: CloneSession, target: DrawableTarget): void {
+  const opacity = ports.toolOptions.brushOpacity / 100;
+  const rect = session.mode === 'heal' ? null : strokeDirtyRect(session.stroke);
+
+  if (rect) {
+    const scoped = cloneFramePixels(session, rect);
+
+    if (ports.applyImageRegion(target, session.backupId, rect, scoped, opacity)) {
+      session.outputPixels = scoped;
+      return;
+    }
+  }
+
+  session.outputPixels = session.mode === 'heal' && session.destPixels
+    ? healPixelsFromStroke(session.stroke, session.sourcePixels, session.destPixels, session.sampleOffset, session.sampleSpace, session.layerGeometry)
+    : clonePixelsFromStroke(session.stroke, session.sourcePixels, session.sampleOffset, session.sampleSpace, session.layerGeometry);
+  ports.restoreTarget(target, session.backupId);
+  ports.applyImage(target, session.outputPixels, opacity);
 }
 
 interface CloneBeginPorts {
@@ -519,6 +562,7 @@ interface CloneBeginPorts {
 
 interface CloneContinuePorts {
   readonly applyImage: ApplyImagePort;
+  readonly applyImageRegion: ApplyImageRegionPort;
   readonly document: EditorDocument | null;
   readonly restoreTarget: RestoreTargetPort;
   readonly toolOptions: EditorState['toolOptions'];
@@ -693,24 +737,7 @@ const cloneSessionMachine = createLayerSessionMachine<
         brushOptionsForRasterEffect(ports.toolOptions),
         ports.document?.selection ?? null,
       );
-      ports.restoreTarget(target, session.backupId);
-      session.outputPixels = session.mode === 'heal' && session.destPixels
-        ? healPixelsFromStroke(
-            session.stroke,
-            session.sourcePixels,
-            session.destPixels,
-            session.sampleOffset,
-            session.sampleSpace,
-            session.layerGeometry,
-          )
-        : clonePixelsFromStroke(
-            session.stroke,
-            session.sourcePixels,
-            session.sampleOffset,
-            session.sampleSpace,
-            session.layerGeometry,
-          );
-      ports.applyImage(target, session.outputPixels, ports.toolOptions.brushOpacity / 100);
+      applyCloneFrame(ports, session, target);
     },
   },
   planFinish: (ports, session, target) => {
@@ -1496,17 +1523,43 @@ function strokeToSourceSample(
   return { sx, sy };
 }
 
+/**
+ * Coverage-scaled source sample for a stroke.
+ *
+ * With no `rect` this visits and allocates the whole drawable — `stroke.width *
+ * stroke.height * 4` bytes, 64 MiB on a 4096² layer — which is what
+ * {@link healPixelsFromStroke} needs, because its membrane solve indexes the
+ * result with the full `stroke.width` stride.
+ *
+ * With a `rect` it visits only that rectangle and returns a tightly packed
+ * `rect.w * rect.h * 4` buffer, ready to hand to `applyImageRegion` without a
+ * second packing copy. `out`, when given, must be exactly that length; it is
+ * zeroed first, because pixels the stroke does not cover must read as
+ * transparent and a reused buffer still holds the previous frame's rect.
+ */
 function clonePixelsFromStroke(
   stroke: BrushStroke,
   source: ExportPixelBuffer,
   sampleOffset: LocalPoint,
   sampleSpace: 'document' | 'layer' = 'layer',
   layerGeometry: Pick<Layer, 'offset' | 'rotation' | 'size' | 'sourceSize'> | null = null,
+  rect: StrokeDirtyRect | null = null,
+  out: Uint8Array | null = null,
 ): Uint8Array {
-  const data = new Uint8Array(stroke.width * stroke.height * 4);
+  const originX = rect?.x ?? 0;
+  const originY = rect?.y ?? 0;
+  const width = rect?.w ?? stroke.width;
+  const height = rect?.h ?? stroke.height;
+  const data = out ?? new Uint8Array(width * height * 4);
+  // A fresh allocation is already zero; a reused one still holds the previous
+  // frame's rect, at a different origin and stride.
+  out?.fill(0);
 
-  for (let y = 0; y < stroke.height; y += 1) {
-    for (let x = 0; x < stroke.width; x += 1) {
+  for (let row = 0; row < height; row += 1) {
+    const y = originY + row;
+
+    for (let column = 0; column < width; column += 1) {
+      const x = originX + column;
       const coverage = stroke.coverage[y * stroke.width + x] ?? 0;
 
       if (coverage <= 0) {
@@ -1520,7 +1573,7 @@ function clonePixelsFromStroke(
       }
 
       const sourceOffset = (sample.sy * source.width + sample.sx) * 4;
-      const targetOffset = (y * stroke.width + x) * 4;
+      const targetOffset = (row * width + column) * 4;
       data[targetOffset] = source.data[sourceOffset] ?? 0;
       data[targetOffset + 1] = source.data[sourceOffset + 1] ?? 0;
       data[targetOffset + 2] = source.data[sourceOffset + 2] ?? 0;
@@ -1529,6 +1582,30 @@ function clonePixelsFromStroke(
   }
 
   return data;
+}
+
+/**
+ * One frame's rect-packed clone sample, reusing the session's buffer.
+ *
+ * The stroke's dirty rect only ever grows, so the buffer is grown and never
+ * shrunk; the returned view is exactly `rect.w * rect.h * 4` bytes, which
+ * `applyImageRegionToDrawable` requires exactly and silently refuses otherwise.
+ */
+function cloneFramePixels(session: CloneSession, rect: StrokeDirtyRect): Uint8Array {
+  const bytes = rect.w * rect.h * 4;
+  const buffer = session.frameBuffer && session.frameBuffer.length >= bytes
+    ? session.frameBuffer
+    : new Uint8Array(bytes);
+  session.frameBuffer = buffer;
+  return clonePixelsFromStroke(
+    session.stroke,
+    session.sourcePixels,
+    session.sampleOffset,
+    session.sampleSpace,
+    session.layerGeometry,
+    rect,
+    buffer.length === bytes ? buffer : buffer.subarray(0, bytes),
+  );
 }
 
 /** Long-edge cap (px) for the per-continue heal membrane solve, bounding cost on long strokes. */
@@ -2174,11 +2251,23 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   );
 
   /**
-   * Region-scoped variant of {@link applyImage}. `pixels` is the full-drawable
-   * buffer; only `rect` is uploaded and composited, sampling the pre-gesture
-   * `sourceId` snapshot so texels outside the rect keep their exact RGBA16F
-   * values instead of being rewritten from the 8-bit buffer. Returns false when
-   * the seam is unavailable, so callers fall back to the whole-drawable path.
+   * Region-scoped variant of {@link applyImage}. `pixels` is the **rect-packed**
+   * sub-image (exactly `rect.w * rect.h * 4` bytes — the compositor refuses any
+   * other length); only `rect` is uploaded and composited, sampling the
+   * pre-gesture `sourceId` snapshot so texels outside the rect keep their exact
+   * RGBA16F values instead of being rewritten from the 8-bit buffer. Returns
+   * false when the seam is unavailable, so callers fall back to the
+   * whole-drawable path. Callers holding a full-drawable buffer pack it with
+   * {@link imagePixelsRegion} first; the clone frame fills a rect-sized buffer
+   * directly and so never materialises a full-drawable one at all.
+   *
+   * In composite mode this is also what lets Clone drop its per-sample restore:
+   * the shader samples `sourceId` — the pre-gesture backup — rather than the
+   * destination, so `region(backup, rect, paint)` equals
+   * `restore(backup); applyImage(wholePaint)` restricted to `rect`. Outside the
+   * rect the whole-drawable form composites zero alpha over the backup, which
+   * is the identity for every pixel the drawable's opening full apply already
+   * settled — so the two paths agree byte for byte, frame for frame.
    */
   const applyImageRegion = useCallback(
     (target: DrawableTarget, sourceId: string, rect: PixelRegionRect, pixels: Uint8Array, opacity: number, replace = false) => {
@@ -2195,7 +2284,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         target.width,
         target.height,
         rect,
-        imagePixelsRegion(pixels, target.width, rect),
+        pixels,
         opacity,
         replace,
       );
@@ -2870,22 +2959,22 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   const continueClone = useCallback(
     (event: PointerEvent<HTMLElement>, docPoint: LocalPoint) => cloneSessionMachine.continue(
       cloneRef, getDrawableTarget,
-      { applyImage, document, restoreTarget, toolOptions },
+      { applyImage, applyImageRegion, document, restoreTarget, toolOptions },
       event, docPoint,
     ),
-    [applyImage, cloneRef, document, getDrawableTarget, restoreTarget, toolOptions],
+    [applyImage, applyImageRegion, cloneRef, document, getDrawableTarget, restoreTarget, toolOptions],
   );
 
   const finishClone = useCallback(
     (pointerId: number) => cloneSessionMachine.finish(
       cloneRef, getDrawableTarget,
       {
-        applyImage, document, restoreTarget, toolOptions, copyTarget,
+        applyImage, applyImageRegion, document, restoreTarget, toolOptions, copyTarget,
         commitRegionTileCommand, commitCompletedResourceCommand, planTileHistory,
       },
       pointerId,
     ),
-    [applyImage, cloneRef, commitCompletedResourceCommand, commitRegionTileCommand, copyTarget, document, getDrawableTarget, planTileHistory, restoreTarget, toolOptions],
+    [applyImage, applyImageRegion, cloneRef, commitCompletedResourceCommand, commitRegionTileCommand, copyTarget, document, getDrawableTarget, planTileHistory, restoreTarget, toolOptions],
   );
 
   const brushOptionsForEffect = useCallback((): BrushOptions => brushOptionsForRasterEffect(toolOptions), [toolOptions]);
@@ -2906,7 +2995,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
    */
   const applyImageReplaceScoped = useCallback(
     (target: DrawableTarget, sourceId: string, rect: PixelRegionRect | null, pixels: Uint8Array): boolean => {
-      if (rect && applyImageRegion(target, sourceId, rect, pixels, 1, true)) {
+      if (rect && applyImageRegion(target, sourceId, rect, imagePixelsRegion(pixels, target.width, rect), 1, true)) {
         return true;
       }
 
@@ -3096,8 +3185,31 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     [applyCoverage, commitCompletedResourceCommand, commitRegionTileCommand, compositorRef, copyTarget, getDrawableTarget, planTileHistory, restoreTarget, toolOptions],
   );
 
+  /**
+   * Single-entry source readback for the wand's hover **preview only**.
+   *
+   * Both wand readbacks allocate a fresh document-sized RGBA8 buffer and finish
+   * with a synchronous full-canvas `gl.readPixels` — a GPU pipeline stall — and
+   * the merged one composites the whole document first. The preview scheduler
+   * runs one computation per animation frame while the pointer moves, so that
+   * was a stall and a document-sized allocation per frame.
+   *
+   * The key is deliberately narrower than `wandPreviewKey`: these pixels depend
+   * only on the document, its revision, the active layer and the sampling
+   * space, so scrubbing tolerance or toggling antialias reuses one readback
+   * instead of re-reading the GPU every frame.
+   *
+   * It is never consulted by `runWandSelect`. A stroke can change GPU pixels
+   * without advancing `document.revision` (PERF1's disclosed regression), so a
+   * shared cache could commit a real selection computed from stale pixels.
+   * Confined to the preview the worst case is one transient outline, and it is
+   * dropped by `clearWandPreview` — which the tool/document effect below runs
+   * whenever the wand stops being the active tool, i.e. before any stroke that
+   * could desynchronise it can start.
+   */
+  const wandReadbackCacheRef = useRef<{ key: string; pixels: ExportPixelBuffer } | null>(null);
   const computeWandSelectionAt = useCallback(
-    (docPoint: LocalPoint): Selection | null => {
+    (docPoint: LocalPoint, cacheReadback = false): Selection | null => {
       const compositor = compositorRef.current;
       const currentDocument = useEditorStore.getState().document;
       const layer = activeRasterLayer(currentDocument);
@@ -3111,9 +3223,17 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         docPoint,
         documentToSourcePoint(layer, docPoint),
       );
-      const sourcePixels = sample.source === 'document'
-        ? compositor.readCompositePixelsSrgb(currentDocument)
-        : compositor.readLayerPixelsSrgb(layer);
+      const readbackKey = `${currentDocument.id}:${currentDocument.revision}:${layer.id}:${sample.source}`;
+      const cachedReadback = cacheReadback ? wandReadbackCacheRef.current : null;
+      const sourcePixels = cachedReadback?.key === readbackKey
+        ? cachedReadback.pixels
+        : sample.source === 'document'
+          ? compositor.readCompositePixelsSrgb(currentDocument)
+          : compositor.readLayerPixelsSrgb(layer);
+
+      if (cacheReadback) {
+        wandReadbackCacheRef.current = sourcePixels ? { key: readbackKey, pixels: sourcePixels } : null;
+      }
 
       if (
         !sourcePixels ||
@@ -3146,7 +3266,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   useEffect(() => {
     const scheduler = createWandPreviewScheduler<CanvasWandPreviewRequest, Selection | null>({
       cancelFrame: (frame) => window.cancelAnimationFrame(frame),
-      compute: (request) => computeWandSelectionAtRef.current(request.point),
+      // `true` opts this — and only this — call site into the preview readback
+      // cache. `runWandSelect` deliberately keeps taking a fresh readback.
+      compute: (request) => computeWandSelectionAtRef.current(request.point, true),
       onError: () => {
         wandPreviewCacheRef.current = null;
         if (wandPreviewPointerInsideRef.current || wandToleranceScrubActiveRef.current) {
@@ -3188,6 +3310,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     wandPreviewLastPointRef.current = null;
     wandToleranceScrubActiveRef.current = false;
     wandPreviewCacheRef.current = null;
+    // Releases the retained document-sized readback along with the cached
+    // outline, and is the only thing standing between the preview cache and a
+    // document whose GPU pixels moved under it.
+    wandReadbackCacheRef.current = null;
     hideWandPreview();
   }, [hideWandPreview]);
   const wandPreviewKey = useMemo(() => [
