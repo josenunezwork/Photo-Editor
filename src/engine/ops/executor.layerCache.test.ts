@@ -3,9 +3,15 @@ import { describe, expect, it, vi } from 'vitest';
 import { OpExecutor } from './executor';
 import { LAYER_EFFECT_CACHE_BUDGET_BYTES, layerEffectCacheEntryBytes } from './layerEffectCacheBudget';
 
+interface StubFramebuffer {
+  destroy: () => void;
+  setSize: () => void;
+  texture: { width: number; height: number; label: string };
+}
+
 interface CacheEntry {
   key: string;
-  framebuffer: { destroy: () => void; setSize: () => void; texture: { width: number; height: number; label: string } };
+  framebuffer: StubFramebuffer;
   bytes: number;
 }
 
@@ -27,13 +33,19 @@ function createExecutorStub(destroyed: string[]) {
     invalidateLayer: vi.fn((layerId: string) => {
       layerCache.delete(layerId);
     }),
-    createFramebuffer: vi.fn((width: number, height: number) => ({
+    createFramebuffer: vi.fn((width: number, height: number): StubFramebuffer => ({
       destroy: () => destroyed.push(`${String(width)}x${String(height)}`),
       setSize: () => undefined,
       texture: { width, height, label: 'cache' },
     })),
     layerCacheRetainedBytes: OpExecutor.prototype.layerCacheRetainedBytes,
-    evictLayerCache: (OpExecutor.prototype as unknown as { evictLayerCache: (keepLayerId: string) => void }).evictLayerCache,
+    evictLayerCache: (OpExecutor.prototype as unknown as {
+      evictLayerCache: (
+        keepLayerId: string,
+        incomingBytes: number,
+        recycleSize: { readonly width: number; readonly height: number } | null,
+      ) => StubFramebuffer | null;
+    }).evictLayerCache,
   };
 }
 
@@ -43,7 +55,7 @@ type ApplyLayerEffects = (
   source: { width: number; height: number },
   effects: Array<{ enabled: boolean; id: string; type: string; params: Record<string, never> }>,
   sourceRevision: number,
-) => unknown;
+) => { width: number; height: number };
 
 const applyLayerEffects = OpExecutor.prototype.applyLayerEffects as unknown as ApplyLayerEffects;
 
@@ -58,7 +70,7 @@ describe('OpExecutor effected-layer cache', () => {
     expect(layerEffectCacheEntryBytes(0, 10, true)).toBe(0);
   });
 
-  it('evicts least-recently-used entries once the budget is exceeded', () => {
+  it('sacrifices the most recently used entry once the budget is exceeded', () => {
     const destroyed: string[] = [];
     const stub = createExecutorStub(destroyed);
     // Each entry is 96 MB, so the third store exceeds the 256 MiB budget.
@@ -71,9 +83,12 @@ describe('OpExecutor effected-layer cache', () => {
 
     applyLayerEffects.call(stub, 'layer-c', size, [enabledEffect('c')], 1);
 
-    // 3 x 96 MB is over budget: the oldest entry goes, the newest is kept.
-    expect([...stub.layerCache.keys()]).toEqual(['layer-b', 'layer-c']);
-    expect(destroyed).toHaveLength(1);
+    // 3 x 96 MB is over budget. The compositor re-walks the layer list in the
+    // same order on the next composite, so `layer-b` — the most recent entry
+    // that is not the one being produced — is the one needed furthest in the
+    // future and is the one given up; `layer-a` is needed first next frame and
+    // survives.
+    expect([...stub.layerCache.keys()]).toEqual(['layer-a', 'layer-c']);
     expect(OpExecutor.prototype.layerCacheRetainedBytes.call(stub)).toBeLessThanOrEqual(LAYER_EFFECT_CACHE_BUDGET_BYTES);
   });
 
@@ -85,13 +100,13 @@ describe('OpExecutor effected-layer cache', () => {
     applyLayerEffects.call(stub, 'layer-a', size, [enabledEffect('a')], 1);
     applyLayerEffects.call(stub, 'layer-b', size, [enabledEffect('b')], 1);
     // Re-reading layer-a at the same revision/effects is a hit; it must become
-    // the most recent entry so the next eviction drops layer-b instead.
+    // the most recent entry so the next eviction gives up layer-a instead.
     applyLayerEffects.call(stub, 'layer-a', size, [enabledEffect('a')], 1);
     expect([...stub.layerCache.keys()]).toEqual(['layer-b', 'layer-a']);
     expect(stub.createFramebuffer).toHaveBeenCalledTimes(2);
 
     applyLayerEffects.call(stub, 'layer-c', size, [enabledEffect('c')], 1);
-    expect([...stub.layerCache.keys()]).toEqual(['layer-a', 'layer-c']);
+    expect([...stub.layerCache.keys()]).toEqual(['layer-b', 'layer-c']);
   });
 
   it('keeps a single oversized entry rather than caching nothing at all', () => {
@@ -103,5 +118,124 @@ describe('OpExecutor effected-layer cache', () => {
     expect([...stub.layerCache.keys()]).toEqual(['huge']);
     expect(destroyed).toEqual([]);
     expect(OpExecutor.prototype.layerCacheRetainedBytes.call(stub)).toBeGreaterThan(LAYER_EFFECT_CACHE_BUDGET_BYTES);
+  });
+
+  it('keeps hitting when a repeating layer scan is one entry larger than the budget', () => {
+    const destroyed: string[] = [];
+    const stub = createExecutorStub(destroyed);
+    const size = { width: 4000, height: 3000 };
+    const scan = () => {
+      for (const id of ['layer-a', 'layer-b', 'layer-c']) {
+        applyLayerEffects.call(stub, id, size, [enabledEffect(id)], 1);
+      }
+    };
+
+    // Three 96 MB effected layers against a 256 MiB budget: capacity is two, so
+    // one layer per composite must miss. Freeing the *oldest* entry instead
+    // made every layer miss on every composite forever — the cache reached a
+    // fixed point where the entry it freed was always the one wanted next.
+    scan();
+    expect(stub.applyEffects).toHaveBeenCalledTimes(3);
+
+    scan();
+    // Cycle position 1: layer-a and layer-c hit, only layer-b recomputes.
+    expect(stub.applyEffects).toHaveBeenCalledTimes(4);
+
+    scan();
+    // Cycle position 2: layer-b hits, layer-a and layer-c recompute.
+    expect(stub.applyEffects).toHaveBeenCalledTimes(6);
+
+    scan();
+    expect(stub.applyEffects).toHaveBeenCalledTimes(7);
+
+    // 12 stack evaluations over four composites instead of 12 for the first
+    // composite plus 3 forever, and the two framebuffers allocated by the cold
+    // composite are the only two ever allocated.
+    expect(stub.createFramebuffer).toHaveBeenCalledTimes(2);
+    expect(destroyed).toEqual([]);
+  });
+
+  it('hands the evicted framebuffer to the incoming entry when the sizes match', () => {
+    const destroyed: string[] = [];
+    const stub = createExecutorStub(destroyed);
+    const size = { width: 4000, height: 3000 };
+
+    applyLayerEffects.call(stub, 'layer-a', size, [enabledEffect('a')], 1);
+    const fromB = applyLayerEffects.call(stub, 'layer-b', size, [enabledEffect('b')], 1);
+    const fromC = applyLayerEffects.call(stub, 'layer-c', size, [enabledEffect('c')], 1);
+
+    // layer-c reuses the framebuffer layer-b gave up rather than destroying a
+    // 96 MB RGBA16F target and immediately allocating another of the same shape.
+    expect(fromC).toBe(fromB);
+    expect(stub.createFramebuffer).toHaveBeenCalledTimes(2);
+    expect(destroyed).toEqual([]);
+  });
+
+  it('destroys an evicted framebuffer whose dimensions do not match the incoming entry', () => {
+    const destroyed: string[] = [];
+    const stub = createExecutorStub(destroyed);
+
+    applyLayerEffects.call(stub, 'layer-a', { width: 4000, height: 3000 }, [enabledEffect('a')], 1);
+    applyLayerEffects.call(stub, 'layer-b', { width: 4000, height: 3000 }, [enabledEffect('b')], 1);
+    // Same byte count, transposed shape: reusing it would need a `setSize`,
+    // which reallocates the texture storage anyway.
+    applyLayerEffects.call(stub, 'layer-c', { width: 3000, height: 4000 }, [enabledEffect('c')], 1);
+
+    expect(destroyed).toEqual(['4000x3000']);
+    expect(stub.createFramebuffer).toHaveBeenCalledTimes(3);
+    expect([...stub.layerCache.keys()]).toEqual(['layer-a', 'layer-c']);
+  });
+
+  it('never gives up the entry it is about to overwrite in place', () => {
+    const destroyed: string[] = [];
+    const stub = createExecutorStub(destroyed);
+
+    // 160 MB + 96 MB fits; re-rendering layer-b at 240 MB does not, so the
+    // reserve pass has to free something with layer-b's own entry resident.
+    applyLayerEffects.call(stub, 'layer-a', { width: 5000, height: 4000 }, [enabledEffect('a')], 1);
+    const firstB = applyLayerEffects.call(stub, 'layer-b', { width: 4000, height: 3000 }, [enabledEffect('b')], 1);
+    const secondB = applyLayerEffects.call(stub, 'layer-b', { width: 6000, height: 5000 }, [enabledEffect('b')], 1);
+
+    // layer-b's framebuffer is the one `applyLayerEffects` is about to resize
+    // and overwrite: freeing it here would hand the caller a destroyed target.
+    expect(secondB).toBe(firstB);
+    expect(destroyed).toEqual(['5000x4000']);
+    expect([...stub.layerCache.keys()]).toEqual(['layer-b']);
+    expect(OpExecutor.prototype.layerCacheRetainedBytes.call(stub)).toBeLessThanOrEqual(LAYER_EFFECT_CACHE_BUDGET_BYTES);
+  });
+
+  it('charges a re-render against the bytes its own stale entry already holds', () => {
+    const destroyed: string[] = [];
+    const stub = createExecutorStub(destroyed);
+    const size = { width: 4000, height: 3000 };
+
+    applyLayerEffects.call(stub, 'layer-a', size, [enabledEffect('a')], 1);
+    applyLayerEffects.call(stub, 'layer-b', size, [enabledEffect('b')], 1);
+    // A paint dab bumps layer-b's source revision. Its resident framebuffer is
+    // overwritten in place, so the cache is not about to grow by another 96 MB
+    // and no neighbour needs to be given up.
+    applyLayerEffects.call(stub, 'layer-b', size, [enabledEffect('b')], 2);
+
+    expect([...stub.layerCache.keys()]).toEqual(['layer-a', 'layer-b']);
+    expect(destroyed).toEqual([]);
+    expect(stub.createFramebuffer).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not strand the recycled framebuffer when the effect stack throws', () => {
+    const destroyed: string[] = [];
+    const stub = createExecutorStub(destroyed);
+    const size = { width: 4000, height: 3000 };
+
+    applyLayerEffects.call(stub, 'layer-a', size, [enabledEffect('a')], 1);
+    applyLayerEffects.call(stub, 'layer-b', size, [enabledEffect('b')], 1);
+    stub.applyEffects.mockImplementationOnce(() => {
+      throw new Error('shader compile failed');
+    });
+
+    expect(() => applyLayerEffects.call(stub, 'layer-c', size, [enabledEffect('c')], 1))
+      .toThrow('shader compile failed');
+    // layer-b was already evicted to make room, so nothing else can free it.
+    expect(destroyed).toEqual(['4000x3000']);
+    expect([...stub.layerCache.keys()]).toEqual(['layer-a']);
   });
 });

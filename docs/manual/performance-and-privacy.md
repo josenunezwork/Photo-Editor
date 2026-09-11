@@ -36,8 +36,15 @@ zoom and pan.
 - **The whole-frame composite cache.** One finished composite is held, keyed by document id,
   document revision, variant, width, and height. If nothing changed, nothing is redrawn.
 - **The per-layer effect cache.** Each layer's effect-stack output is cached in VRAM and reused
-  while that layer's source revision is unchanged. It is a byte-budgeted LRU with a hard ceiling of
-  **256 MiB** across all cached layers; the least recently used entries are evicted past that.
+  while that layer's source revision is unchanged. It is byte-budgeted with a hard ceiling of
+  **256 MiB** across all cached layers. Past that ceiling the cache gives up its *most* recently used
+  entry, not its oldest: the compositor re-walks the layer list in the same order on every composite,
+  so the entry it just finished with is the one wanted furthest in the future, while dropping the
+  oldest would be the one choice that guarantees a miss on the very next layer — three full-size
+  effected layers against this budget used to miss on every layer of every composite forever. Room is
+  made before the effect stack runs rather than after it is stored, and the framebuffer a displaced
+  entry gives up is handed straight to the layer that displaced it whenever the two are the same
+  size, so holding the line costs no reallocation.
 - **The framebuffer pool.** Intermediate render targets are acquired from and released back to a
   pool rather than allocated per pass.
 

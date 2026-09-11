@@ -98,7 +98,11 @@ export class OpExecutor {
   private readonly pool: FboPool;
   private readonly quad: FullscreenQuad;
   private readonly programs = new Map<string, Program>();
-  /** Insertion order is LRU order: a cache hit re-inserts to mark recency. */
+  /**
+   * Insertion order is recency order: a cache hit re-inserts to mark recency.
+   * Under budget pressure `evictLayerCache` sacrifices the *most* recent end —
+   * see its doc comment for why that is the right end for this access pattern.
+   */
   private readonly layerCache = new Map<string, CachedLayerEffects>();
   private readonly lutCache = new Map<string, LutCacheEntry>();
   /** Per-node Curve/Gradient LUTs are tiny but may be produced by long edit sessions. */
@@ -146,8 +150,26 @@ export class OpExecutor {
       return cached.framebuffer.texture;
     }
 
-    const result = this.applyEffects(source, enabled, source.width, source.height, selectionClip);
-    const framebuffer = cached?.framebuffer ?? this.createFramebuffer(source.width, source.height);
+    const bytes = layerEffectCacheEntryBytes(source.width, source.height, this.formats.type !== this.gl.UNSIGNED_BYTE);
+    // Make room *before* the stack runs rather than evicting after the insert.
+    // Insert-then-evict peaked one whole entry above the budget, and it
+    // destroyed a framebuffer of exactly the shape the incoming entry was about
+    // to allocate — 96 MB of alloc+free per effected layer per composite at
+    // 4000x3000. `applyEffects` never reads or writes `layerCache`, so the
+    // headroom reserved here still holds when the entry lands below.
+    const recycled = this.evictLayerCache(layerId, bytes, cached ? null : source);
+    let result: EffectResult;
+
+    try {
+      result = this.applyEffects(source, enabled, source.width, source.height, selectionClip);
+    } catch (error) {
+      // Eviction now precedes the stack, so a throwing pass must not strand the
+      // framebuffer it handed back: nothing else references it any more.
+      recycled?.destroy();
+      throw error;
+    }
+
+    const framebuffer = cached?.framebuffer ?? recycled ?? this.createFramebuffer(source.width, source.height);
 
     if (framebuffer.texture.width !== source.width || framebuffer.texture.height !== source.height) {
       framebuffer.setSize(source.width, source.height);
@@ -156,12 +178,7 @@ export class OpExecutor {
     this.copyInto(result.texture, framebuffer);
     this.release(result);
     this.layerCache.delete(layerId);
-    this.layerCache.set(layerId, {
-      key,
-      framebuffer,
-      bytes: layerEffectCacheEntryBytes(source.width, source.height, this.formats.type !== this.gl.UNSIGNED_BYTE),
-    });
-    this.evictLayerCache(layerId);
+    this.layerCache.set(layerId, { key, framebuffer, bytes });
 
     return framebuffer.texture;
   }
@@ -182,31 +199,75 @@ export class OpExecutor {
   }
 
   /**
-   * Frees least-recently-used entries until the cache is inside its byte budget.
-   * `keepLayerId` is the entry whose texture the caller is about to return, so
-   * it is never freed; every other entry's texture was already consumed by the
-   * layer that produced it earlier in this frame.
+   * Frees cached entries until an incoming entry of `incomingBytes` fits inside
+   * the byte budget, and returns a framebuffer the caller may reuse for it
+   * instead of allocating a fresh one (`null` when nothing reusable was freed).
+   *
+   * `keepLayerId` is the layer being recomputed: its entry is never freed —
+   * either its texture is the one the caller is about to return, or it is the
+   * resident stale framebuffer `applyLayerEffects` overwrites in place — so its
+   * current bytes are discounted from the projection instead of counted twice.
+   * Every other entry's texture was already consumed by the layer that produced
+   * it earlier in this frame.
+   *
+   * **Victims are taken most-recently-used first.** The compositor's access
+   * pattern is a fixed-order scan of the layer list (`renderLayerSequence`)
+   * repeated once per composite, and LRU is the provable worst case for a
+   * cyclic scan larger than the cache: with three 96 MB effected layers against
+   * the 256 MiB budget (capacity two), LRU settles into a fixed point where the
+   * entry it frees is always the one needed next, so every composite misses on
+   * every layer forever. Under a repeating scan the most recently used entry is
+   * the one needed furthest in the future, which makes freeing it the
+   * Belady-optimal choice; the same three layers then hold a 50% hit rate. Only
+   * the sacrificed end changes — the hit path still re-inserts, so insertion
+   * order keeps meaning "recency", and an entry never touched this frame is
+   * still preferred over one that was.
    */
-  private evictLayerCache(keepLayerId: string): void {
-    let bytes = this.layerCacheRetainedBytes();
+  private evictLayerCache(
+    keepLayerId: string,
+    incomingBytes: number,
+    recycleSize: { readonly width: number; readonly height: number } | null,
+  ): Framebuffer | null {
+    let bytes = this.layerCacheRetainedBytes() - (this.layerCache.get(keepLayerId)?.bytes ?? 0) + incomingBytes;
 
     if (bytes <= LAYER_EFFECT_CACHE_BUDGET_BYTES) {
-      return;
+      return null;
     }
 
-    for (const [layerId, entry] of [...this.layerCache]) {
+    let recycled: Framebuffer | null = null;
+
+    // Iterating a copy: the loop deletes from the Map it walks.
+    for (const [layerId, entry] of [...this.layerCache].reverse()) {
       if (bytes <= LAYER_EFFECT_CACHE_BUDGET_BYTES) {
-        return;
+        break;
       }
 
+      // Reversing visits the keep entry first, so the skip has to stay ahead of
+      // the destroy: that texture is live.
       if (layerId === keepLayerId) {
         continue;
       }
 
-      entry.framebuffer.destroy();
       this.layerCache.delete(layerId);
       bytes -= entry.bytes;
+
+      // Only an exact dimension match is free. A mismatched framebuffer would
+      // need `setSize`, which reallocates the texture storage anyway, so those
+      // victims are destroyed exactly as before.
+      if (
+        recycled === null &&
+        recycleSize !== null &&
+        entry.framebuffer.texture.width === recycleSize.width &&
+        entry.framebuffer.texture.height === recycleSize.height
+      ) {
+        recycled = entry.framebuffer;
+        continue;
+      }
+
+      entry.framebuffer.destroy();
     }
+
+    return recycled;
   }
 
   applyEffects(source: Texture, effects: AdjustmentNode[], width: number, height: number, selectionClip: SelectionClip | null = null): EffectResult {
