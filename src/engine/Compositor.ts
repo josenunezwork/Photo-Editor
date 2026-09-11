@@ -1356,12 +1356,53 @@ export class Compositor {
     this.quad.drawFullscreen(this.comparisonOverlayProgram);
   }
 
+  /**
+   * Frees the reused per-gesture staging textures and drops the references.
+   *
+   * Both are scratch buffers deliberately kept alive across the flushes of one
+   * gesture so the hot path uploads a dirty rect instead of reallocating — do
+   * NOT call this from `applyCoverageRegionToDrawable` /
+   * `applyImageRegionToDrawable`. Until now nothing ever freed them, so the
+   * full-drawable RGBA8 coverage buffer outlived the stroke, the document and
+   * the tab switch: the compositor's lifetime is the canvas mount's, not the
+   * document's.
+   *
+   * The fields MUST be nulled, not merely destroyed. `Texture.destroy()` frees
+   * the GL handle but leaves `width`/`height` intact, so a destroyed-but-
+   * retained reference both keeps billing its bytes in
+   * {@link creativeNativeAllocationStats} and — worse — still satisfies the
+   * dimensions check in `applyCoverageRegionToDrawable`, which would then skip
+   * the allocate branch and bind a deleted GL name on the very next paint.
+   */
+  private releaseStrokeStagingTextures(): void {
+    this.coverageStrokeTexture?.destroy();
+    this.coverageStrokeTexture = null;
+    this.imageRegionTexture?.destroy();
+    this.imageRegionTexture = null;
+  }
+
+  /**
+   * Retained bytes of the staging textures above. Both allocate a literal
+   * `gl.RGBA8`/`UNSIGNED_BYTE` store regardless of `formats`, so the per-pixel
+   * cost is fixed at 4 and does not follow the float-fallback branch.
+   */
+  private strokeStagingBytes(): number {
+    const coverage = this.coverageStrokeTexture;
+    const region = this.imageRegionTexture;
+    return (coverage ? coverage.width * coverage.height * 4 : 0)
+      + (region ? region.width * region.height * 4 : 0);
+  }
+
   clear(canvasSize: CanvasSize): void {
     this.creativeCaptures?.revokeAll();
     this.releaseComparisonSnapshot();
     // No document means no "before" for anything: the checkpoint's binding
     // could never match again, so hold its screen-sized texture no longer.
     this.releaseTransientComparisonCheckpoint();
+    // Nor is there a drawable to stage a stroke onto. The next paint takes the
+    // allocate branch and uploads its rect before the first sample, so the
+    // released buffer costs one texImage2D, not a frame of correctness.
+    this.releaseStrokeStagingTextures();
     this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, null);
     this.gl.viewport(0, 0, Math.max(1, Math.round(canvasSize.width * canvasSize.dpr)), Math.max(1, Math.round(canvasSize.height * canvasSize.dpr)));
     this.gl.clearColor(this.backdrop[0], this.backdrop[1], this.backdrop[2], 1);
@@ -1394,8 +1435,10 @@ export class Compositor {
     this.copyProgram.destroy();
     this.warpProgram.destroy();
     this.liquifyTexture?.destroy();
-    this.coverageStrokeTexture?.destroy();
-    this.imageRegionTexture?.destroy();
+    // Routed through the helper so the fields are nulled: a bare destroy leaves
+    // the dimensions readable and `estimatedMainTextureBytes` non-zero after
+    // dispose (experiments/cp10/cp10-tile.agent-run.browser.spec.ts).
+    this.releaseStrokeStagingTextures();
     this.flipProgram.destroy();
     this.rotateProgram.destroy();
     this.compositeProgram.destroy();
@@ -1716,8 +1759,12 @@ export class Compositor {
     let accumulatorBytes = 0;
     for (const framebuffer of new Set([this.accumulatorA, this.accumulatorB])) if (framebuffer) accumulatorBytes += framebuffer.texture.width * framebuffer.texture.height * pixelBytes;
     const effectCacheBytes = this.ops.layerCacheRetainedBytes();
-    return Object.freeze({ resources, pool, captures, accumulatorBytes, effectCacheBytes,
-      estimatedMainTextureBytes: resources.estimatedTextureBytes + pool.estimatedTextureBytes + captures.retainedBytes + accumulatorBytes + effectCacheBytes });
+    // Per-gesture staging is a main pixel allocation like any other: the
+    // coverage buffer is drawable-sized, so omitting it under-reported the
+    // renderer by tens of MiB for the whole life of a stroke.
+    const stagingBytes = this.strokeStagingBytes();
+    return Object.freeze({ resources, pool, captures, accumulatorBytes, effectCacheBytes, stagingBytes,
+      estimatedMainTextureBytes: resources.estimatedTextureBytes + pool.estimatedTextureBytes + captures.retainedBytes + accumulatorBytes + effectCacheBytes + stagingBytes });
   }
 
 
