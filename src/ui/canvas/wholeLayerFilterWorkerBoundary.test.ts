@@ -106,6 +106,65 @@ describe('the whole-layer filter worker boundary in CanvasView', () => {
     expect(canvas.slice(effect, effect + 200)).toContain('}, [document]);');
   });
 
+  it('mints the job identity before the Cancel control is exposed', async () => {
+    // PERF1/F7. `WholeLayerFilterWorkerHost.cancel()` on an IDLE host records nothing but a
+    // generation bump — no flag, no pending promise to reject. So an identity minted after the
+    // two-frame `deferHeavyWork` yield carries the already-bumped generation, `run`'s
+    // `identity.generation !== this.#generation` refusal compares equal, and the job the operator
+    // just cancelled is admitted anyway. Cancel is clickable a full frame before the deferred
+    // callback runs (longer when the main thread is stalled — exactly the operator who reaches for
+    // it), so the mint must happen while the pre-cancel generation is still current.
+    //
+    // It must nonetheless stay AFTER the awaited worker-factory import and the `workerHost.busy`
+    // early return: above those it would either call a method on a host that does not exist yet or
+    // burn a request id on a path that never runs.
+    const body = runWholeLayerPixelOpBody(await canvasSource());
+    const busy = body.indexOf('if (workerHost.busy) {');
+    const mint = body.indexOf('const identity = workerHost.nextIdentity(');
+    const cancellable = body.indexOf('setCancellableBusyWork({');
+    const defer = body.indexOf('await deferHeavyWork(');
+    expect(busy, 'the busy early return must exist').toBeGreaterThan(-1);
+    expect(mint, 'the identity must be minted after the busy early return').toBeGreaterThan(busy);
+    expect(cancellable, 'Cancel must be exposed only after the identity is minted').toBeGreaterThan(mint);
+    expect(defer, 'the yield must follow the Cancel registration').toBeGreaterThan(cancellable);
+    // One mint only: a second call below the yield would re-stamp the post-cancel generation.
+    expect(body.match(/workerHost\.nextIdentity\(/g) ?? []).toHaveLength(1);
+  });
+
+  it('refuses a job cancelled before admission, before paying for the readback', async () => {
+    // Two arms of `workerHost.generation !== identity.generation` must survive: the pre-admission
+    // one inside the deferred callback (which is what saves the full-layer GPU→CPU readback and the
+    // full-layer copy) and the publication fence (which catches a cancel landing during the worker
+    // round trip). Neither is redundant and neither may be deleted as such.
+    const body = runWholeLayerPixelOpBody(await canvasSource());
+    expect(body.match(/workerHost\.generation !== identity\.generation/g) ?? []).toHaveLength(2);
+
+    const defer = body.indexOf('await deferHeavyWork(');
+    const stop = body.indexOf('assertDocumentMutationAuthority', defer);
+    const preAdmission = body.indexOf('if (workerHost.generation !== identity.generation) {', defer);
+    const readback = body.indexOf('compositor.readLayerPixelsSrgb(liveLayer)');
+    expect(stop, 'Stop must be asserted first inside the deferred callback').toBeGreaterThan(defer);
+    // Stop wins before identity checks; the identity check wins before the readback and the copy.
+    expect(preAdmission, 'the pre-admission fence must follow the Stop assertions').toBeGreaterThan(stop);
+    expect(readback, 'the readback must follow the pre-admission fence').toBeGreaterThan(preAdmission);
+    expect(body.slice(preAdmission, readback)).toContain('cancelledBeforeAdmission = true;');
+
+    // An honoured Cancel is not a failure. `noOpReason` is surfaced with `showToast(..., 'error')`,
+    // so reusing it here would turn the operator's own Cancel into a red error toast; this path
+    // reports 'info', matching the worker's own `kind: 'cancelled'` outcome.
+    const flag = body.indexOf('let cancelledBeforeAdmission = false;');
+    const honoured = body.indexOf('if (cancelledBeforeAdmission) {');
+    const noOpBlock = body.indexOf('if (noOpReason || !sourcePixels || !copy) {');
+    expect(flag, 'the pre-admission cancel flag must exist').toBeGreaterThan(-1);
+    expect(honoured, 'the continuation must honour the flag').toBeGreaterThan(flag);
+    expect(noOpBlock, 'it must be honoured before the read-failure branch').toBeGreaterThan(honoured);
+    const honouredBlock = body.slice(honoured, noOpBlock);
+    expect(honouredBlock).toContain("showToast(reason, 'info');");
+    expect(honouredBlock, 'an honoured Cancel must never raise an error toast').not.toMatch(/showToast\([^)]*'error'\)/);
+    expect(honouredBlock.match(/showToast\(/g) ?? []).toHaveLength(1);
+    expect(honouredBlock).toContain('return canvasActionNoOp(reason, revisionBefore);');
+  });
+
   it('disposes the worker when the view closes, and re-arms on remount', async () => {
     // React 18 StrictMode mounts, unmounts and mounts again in development. A closed flag that is
     // only ever set would stay set for the life of the second tree and refuse every filter.

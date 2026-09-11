@@ -7322,6 +7322,16 @@ export function CanvasView() {
         return canvasActionNoOp(reason, revisionBefore);
       }
 
+      // Minted HERE, before the Cancel control below is exposed, and deliberately not after the
+      // two-frame yield. `cancel()` bumps the host generation unconditionally, but with no pending
+      // job it leaves no other record; an identity minted after the yield would carry the bumped
+      // generation and `run` would admit the very job the operator just cancelled. Minted from the
+      // retained pre-defer captures, which the in-defer fence below proves are still the live
+      // document/layer/revision, so every scalar is byte-identical to the old post-defer mint on
+      // every path that proceeds. Nothing else crosses: no registry function, no store, no GPU
+      // resource, no authority object.
+      const identity = workerHost.nextIdentity(currentDocument.id, layer.id, currentDocument.revision);
+
       /**
        * True while a pointer-driven raster gesture owns this layer's GPU pixels.
        *
@@ -7334,6 +7344,7 @@ export function CanvasView() {
         || liquifyRef.current?.layerId === layerId;
 
       let noOpReason: string | null = null;
+      let cancelledBeforeAdmission = false;
       const staged: { copy: Uint8ClampedArray | null; original: ReadbackPixels | null } = {
         copy: null,
         original: null,
@@ -7367,6 +7378,15 @@ export function CanvasView() {
           // before identity checks, readback, allocation, or processing.
           assertCanvasMutationActive(options);
           useEditorStore.getState().assertDocumentMutationAuthority(options?.mutationAuthority?.isolationToken);
+          // Cancel is clickable from the moment the busy overlay first paints, which is a whole
+          // frame before this callback runs. `cancel()` on an idle host records nothing except the
+          // generation bump, so this comparison against the pre-yield identity is the only thing
+          // that sees such a click — and seeing it here is what saves the operator the full-layer
+          // GPU readback and copy below. `run`'s own stale-identity refusal remains the backstop.
+          if (workerHost.generation !== identity.generation) {
+            cancelledBeforeAdmission = true;
+            return;
+          }
           const liveState = useEditorStore.getState();
           const liveDocument = liveState.document;
           const liveLayer = activeRasterLayer(liveDocument);
@@ -7395,6 +7415,15 @@ export function CanvasView() {
           staged.copy = new Uint8ClampedArray(sourcePixels.data.buffer.slice(0));
         });
 
+        if (cancelledBeforeAdmission) {
+          // 'info', not 'error': the operator asked for this, exactly as with the worker's own
+          // `kind: 'cancelled'` outcome. `noOpReason` is deliberately not reused — it is surfaced
+          // as an error, and an honoured Cancel is not a failure.
+          const reason = 'The filter was cancelled.';
+          showToast(reason, 'info');
+          return canvasActionNoOp(reason, revisionBefore);
+        }
+
         const sourcePixels = staged.original;
         const copy = staged.copy;
         if (noOpReason || !sourcePixels || !copy) {
@@ -7403,9 +7432,6 @@ export function CanvasView() {
           return canvasActionNoOp(reason, revisionBefore);
         }
 
-        // Minted from the live scalars, under the host's current generation. Nothing else crosses:
-        // no registry function, no store, no GPU resource, no authority object.
-        const identity = workerHost.nextIdentity(currentDocument.id, layer.id, currentDocument.revision);
         const outcome = await workerHost.run({
           height: sourcePixels.height,
           identity,
