@@ -10,6 +10,8 @@
  * stale bytes and, just as importantly, the reuse window that stops it from
  * evicting the set a live document re-acquires on every frame.
  */
+import { readFileSync } from 'node:fs';
+
 import { describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => {
@@ -127,5 +129,165 @@ describe('FboPool idle byte bound', () => {
 
     expect(pool.allocationStats().idle).toBe(32);
     expect(destroyCalls(0)).toBe(1);
+  });
+});
+
+/**
+ * The idle set's retirement deadline.
+ *
+ * `MIN_IDLE_ACQUISITION_AGE` is counted in acquisitions, so it can only expire
+ * while something is still compositing. Close every document and sit in the
+ * Project Hub — which `CanvasView` renders, so the compositor stays alive — and
+ * the clock freezes with the window still open: the whole idle set of a
+ * document that no longer exists is retained until the compositor is disposed.
+ * `retireIdle` is the other half, measured in wall-clock time, and these cover
+ * both directions — it charges the byte bound once work has stopped, and it
+ * never charges a set that work is still reusing.
+ */
+describe('FboPool idle retirement deadline', () => {
+  const RETIREMENT_MS = 15_000;
+
+  it('retires an over-budget idle set once work has stopped', () => {
+    mocks.created.length = 0;
+    const pool = new FboPool(gl, formats);
+    leaseTogether(pool, 4);
+
+    // 384 MiB, inside the reuse window, and no future acquisition will advance
+    // that window: exactly the state a closed document leaves behind.
+    expect(pool.allocationStats().idleBytes).toBe(4 * BIG_BYTES);
+
+    pool.retireIdle(0);
+    pool.retireIdle(RETIREMENT_MS);
+
+    const stats = pool.allocationStats();
+    expect(stats.idleBytes).toBeLessThanOrEqual(MAX_IDLE_BYTES);
+    expect(stats.idleBytes).toBe(2 * BIG_BYTES);
+    expect([0, 1, 2, 3].map(destroyCalls)).toEqual([1, 1, 0, 0]);
+  });
+
+  it('waits out the whole deadline before retiring anything', () => {
+    mocks.created.length = 0;
+    const pool = new FboPool(gl, formats);
+    leaseTogether(pool, 4);
+
+    pool.retireIdle(1_000);
+    pool.retireIdle(1_000 + RETIREMENT_MS - 1);
+    expect([0, 1, 2, 3].map(destroyCalls)).toEqual([0, 0, 0, 0]);
+
+    pool.retireIdle(1_000 + RETIREMENT_MS);
+    expect([0, 1, 2, 3].map(destroyCalls)).toEqual([1, 1, 0, 0]);
+  });
+
+  it('never retires while a lease is outstanding, and restarts the deadline when it unwinds', () => {
+    mocks.created.length = 0;
+    const pool = new FboPool(gl, formats);
+    leaseTogether(pool, 4);
+    // A frame in flight holds document-sized targets — a clipping run alone
+    // holds three — and re-acquires the rest immediately.
+    const held = pool.acquire(BIG.width, BIG.height);
+    expect(pool.allocationStats().idleBytes).toBe(3 * BIG_BYTES);
+    expect(3 * BIG_BYTES).toBeGreaterThan(MAX_IDLE_BYTES);
+
+    pool.retireIdle(0);
+    pool.retireIdle(10 * RETIREMENT_MS);
+    expect([0, 1, 2, 3].map(destroyCalls)).toEqual([0, 0, 0, 0]);
+
+    // Unwinding the lease must not hand the next tick an already-expired
+    // deadline: the quiet spell is measured from the end of the work.
+    pool.release(held);
+    pool.retireIdle(10 * RETIREMENT_MS + 1);
+    expect([0, 1, 2, 3].map(destroyCalls)).toEqual([0, 0, 0, 0]);
+    expect(pool.allocationStats().idleBytes).toBe(4 * BIG_BYTES);
+  });
+
+  it('keeps a working set that is still being reused, however long the session runs', () => {
+    mocks.created.length = 0;
+    const pool = new FboPool(gl, formats);
+
+    // A minute of frames — four deadlines' worth of wall clock — each one
+    // re-acquiring the whole set, exactly as a live document does. Elapsed time
+    // must not evict a set that work is still touching: re-creating one of
+    // these measured 0.63 ms, and a frame needs all of them.
+    for (let frame = 0; frame < 60; frame += 1) {
+      leaseTogether(pool, 4);
+      pool.retireIdle(frame * 1_000);
+    }
+
+    expect(mocks.created).toHaveLength(4);
+    expect([0, 1, 2, 3].map(destroyCalls)).toEqual([0, 0, 0, 0]);
+    expect(pool.allocationStats().idleBytes).toBe(4 * BIG_BYTES);
+  });
+
+  it('re-arms when work resumes, so one quiet spell cannot retire the next set', () => {
+    mocks.created.length = 0;
+    const pool = new FboPool(gl, formats);
+    leaseTogether(pool, 4);
+    pool.retireIdle(0);
+    pool.retireIdle(RETIREMENT_MS);
+    expect([0, 1, 2, 3].map(destroyCalls)).toEqual([1, 1, 0, 0]);
+
+    // The two survivors plus two fresh targets: over budget again, but acquired
+    // one tick ago, so the very next retirement pass must decline it.
+    leaseTogether(pool, 4);
+    expect(mocks.created).toHaveLength(6);
+    pool.retireIdle(RETIREMENT_MS + 1);
+    expect(mocks.created.map((framebuffer) => framebuffer.destroy.mock.calls.length)).toEqual([1, 1, 0, 0, 0, 0]);
+    expect(pool.allocationStats().idleBytes).toBe(4 * BIG_BYTES);
+  });
+
+  it('is inert after dispose', () => {
+    mocks.created.length = 0;
+    const pool = new FboPool(gl, formats);
+    leaseTogether(pool, 4);
+    pool.dispose();
+
+    expect(() => pool.retireIdle(10 * RETIREMENT_MS)).not.toThrow();
+    expect([0, 1, 2, 3].map(destroyCalls)).toEqual([1, 1, 1, 1]);
+  });
+});
+
+/**
+ * The deadline only fires if something calls it, and `fboPool.ts` cannot call
+ * itself: its acquisition clock is precisely what has stopped. The render
+ * loop's `requestAnimationFrame` callback is the one clock still ticking when
+ * the composite goes quiet, so the drive is part of this contract. It is
+ * guarded as source structure because the render effect lives inside a
+ * 10k-line component — the same reason
+ * `CanvasView.layerThumbnailRetention.contract.test.ts` guards its neighbour
+ * that way.
+ */
+describe('FboPool idle retirement drive', () => {
+  const canvasView = readFileSync(new URL('../../ui/canvas/CanvasView.tsx', import.meta.url), 'utf8');
+
+  it('runs from the render loop on the frames that composite nothing', () => {
+    const start = canvasView.indexOf('const render = (nowMs: number) => {');
+    expect(start, 'the render callback must take the rAF timestamp').toBeGreaterThanOrEqual(0);
+    const end = canvasView.indexOf('frame = window.requestAnimationFrame(render);', start);
+    expect(end, 'the render callback must reschedule itself').toBeGreaterThan(start);
+
+    const loop = canvasView.slice(start, end);
+    const idleBranch = loop.indexOf(
+      '} else if (compositor && !renderHaltedRef.current && !compositor.isContextLost() && !retirementFailed) {',
+    );
+    const retire = loop.indexOf('compositor.pool.retireIdle(nowMs);');
+    expect(idleBranch, 'retirement is gated exactly like the composite: live compositor, not halted, context intact')
+      .toBeGreaterThanOrEqual(0);
+    expect(retire, 'retirement runs on the branch that composites nothing').toBeGreaterThan(idleBranch);
+  });
+
+  it('cannot take the render loop down with it', () => {
+    // `Texture.destroy()` throws on an exhausted storage-mutation generation,
+    // and the reschedule that keeps the canvas alive sits outside the
+    // composite's try/catch — so an escape from the retirement branch would
+    // freeze every future frame. Reclaiming memory must never cost that.
+    const start = canvasView.indexOf('const render = (nowMs: number) => {');
+    const end = canvasView.indexOf('frame = window.requestAnimationFrame(render);', start);
+    const loop = canvasView.slice(start, end);
+
+    const attempt = loop.indexOf('try {\n          compositor.pool.retireIdle(nowMs);\n        } catch (error) {');
+    expect(attempt, 'the retirement call must be wrapped where it is made').toBeGreaterThanOrEqual(0);
+    // Latched off rather than retried: a throwing trim does not re-stamp its
+    // deadline, so an unlatched branch would raise on every subsequent tick.
+    expect(loop.slice(attempt)).toContain('retirementFailed = true;');
   });
 });
