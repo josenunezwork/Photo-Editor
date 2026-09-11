@@ -3096,8 +3096,31 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     [applyCoverage, commitCompletedResourceCommand, commitRegionTileCommand, compositorRef, copyTarget, getDrawableTarget, planTileHistory, restoreTarget, toolOptions],
   );
 
+  /**
+   * Single-entry source readback for the wand's hover **preview only**.
+   *
+   * Both wand readbacks allocate a fresh document-sized RGBA8 buffer and finish
+   * with a synchronous full-canvas `gl.readPixels` — a GPU pipeline stall — and
+   * the merged one composites the whole document first. The preview scheduler
+   * runs one computation per animation frame while the pointer moves, so that
+   * was a stall and a document-sized allocation per frame.
+   *
+   * The key is deliberately narrower than `wandPreviewKey`: these pixels depend
+   * only on the document, its revision, the active layer and the sampling
+   * space, so scrubbing tolerance or toggling antialias reuses one readback
+   * instead of re-reading the GPU every frame.
+   *
+   * It is never consulted by `runWandSelect`. A stroke can change GPU pixels
+   * without advancing `document.revision` (PERF1's disclosed regression), so a
+   * shared cache could commit a real selection computed from stale pixels.
+   * Confined to the preview the worst case is one transient outline, and it is
+   * dropped by `clearWandPreview` — which the tool/document effect below runs
+   * whenever the wand stops being the active tool, i.e. before any stroke that
+   * could desynchronise it can start.
+   */
+  const wandReadbackCacheRef = useRef<{ key: string; pixels: ExportPixelBuffer } | null>(null);
   const computeWandSelectionAt = useCallback(
-    (docPoint: LocalPoint): Selection | null => {
+    (docPoint: LocalPoint, cacheReadback = false): Selection | null => {
       const compositor = compositorRef.current;
       const currentDocument = useEditorStore.getState().document;
       const layer = activeRasterLayer(currentDocument);
@@ -3111,9 +3134,17 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         docPoint,
         documentToSourcePoint(layer, docPoint),
       );
-      const sourcePixels = sample.source === 'document'
-        ? compositor.readCompositePixelsSrgb(currentDocument)
-        : compositor.readLayerPixelsSrgb(layer);
+      const readbackKey = `${currentDocument.id}:${currentDocument.revision}:${layer.id}:${sample.source}`;
+      const cachedReadback = cacheReadback ? wandReadbackCacheRef.current : null;
+      const sourcePixels = cachedReadback?.key === readbackKey
+        ? cachedReadback.pixels
+        : sample.source === 'document'
+          ? compositor.readCompositePixelsSrgb(currentDocument)
+          : compositor.readLayerPixelsSrgb(layer);
+
+      if (cacheReadback) {
+        wandReadbackCacheRef.current = sourcePixels ? { key: readbackKey, pixels: sourcePixels } : null;
+      }
 
       if (
         !sourcePixels ||
@@ -3146,7 +3177,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   useEffect(() => {
     const scheduler = createWandPreviewScheduler<CanvasWandPreviewRequest, Selection | null>({
       cancelFrame: (frame) => window.cancelAnimationFrame(frame),
-      compute: (request) => computeWandSelectionAtRef.current(request.point),
+      // `true` opts this — and only this — call site into the preview readback
+      // cache. `runWandSelect` deliberately keeps taking a fresh readback.
+      compute: (request) => computeWandSelectionAtRef.current(request.point, true),
       onError: () => {
         wandPreviewCacheRef.current = null;
         if (wandPreviewPointerInsideRef.current || wandToleranceScrubActiveRef.current) {
@@ -3188,6 +3221,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     wandPreviewLastPointRef.current = null;
     wandToleranceScrubActiveRef.current = false;
     wandPreviewCacheRef.current = null;
+    // Releases the retained document-sized readback along with the cached
+    // outline, and is the only thing standing between the preview cache and a
+    // document whose GPU pixels moved under it.
+    wandReadbackCacheRef.current = null;
     hideWandPreview();
   }, [hideWandPreview]);
   const wandPreviewKey = useMemo(() => [
