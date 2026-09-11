@@ -5428,6 +5428,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         return;
       }
 
+      // Secondary path only. The layer picker is a real Radix menu now
+      // (`LayerPickerMenu` in `CanvasView.tsx`), it takes focus when it opens,
+      // and it owns Escape itself — and once focus is inside it this listener
+      // has already bailed above, because `[role="menu"]` is one of
+      // `isEditableTarget`'s boundaries. This branch survives for the case where
+      // the picker is open while focus is still out on the canvas.
       if (event.key === 'Escape' && layerPicker) {
         setLayerPicker(null);
         event.preventDefault();

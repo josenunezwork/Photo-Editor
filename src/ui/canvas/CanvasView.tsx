@@ -3,8 +3,9 @@ import { viewportForPinch } from '@/lib/shell/touchGesture';
 import type { RegionReviewControllerV1 } from '@/lib/automation/agent/creativePartner/regions/regionReviewController';
 import type { RegionNavigationGestureV1 } from '@/ui/automation/agentRun/creative/partner/regions/RegionMaskOverlay';
 import { fitViewport } from '@/state/slices/viewportSlice';
-import { Component, Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type PointerEvent as ReactPointerEvent, type ReactNode, type SetStateAction } from 'react';
+import { Component, Suspense, lazy, useCallback, useEffect, useId, useMemo, useRef, useState, type ComponentType, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject, type SetStateAction } from 'react';
 
+import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { Blend, Check, Columns2, Copy, Grid3X3, GripVertical, Maximize2, Ruler, Scan, Sparkles, X, ZoomIn, ZoomOut } from 'lucide-react';
 
 import { Compositor, type LayerResourceResidencyWitnessV1, type ReadbackPixels } from '@/engine/Compositor';
@@ -205,7 +206,7 @@ import type { EditorCommandParameters } from '@/lib/automation/recipe/editorComm
 import type { WholeLayerFilterSpec } from './pixelOps/wholeLayerFilterRegistry';
 import { useAgentCanvasGateway, type AgentCanvasGatewayCommands } from './hooks/useAgentCanvasGateway';
 import { useCanvasInteraction, useCanvasInteractionState } from './hooks/useCanvasInteraction';
-import type { InlineTextEditState } from './hooks/interactionTypes';
+import type { InlineTextEditState, LayerPickerState } from './hooks/interactionTypes';
 import { useDocumentIO, useDocumentLifecycle } from './hooks/useDocumentIO';
 import {
   createLayerBlendPreview,
@@ -1077,6 +1078,121 @@ export function assessAgentRasterTransformTarget(
 export const CANVAS_PEEK_INSET_VARIABLE = '--agent-canvas-reply-peek-inset';
 const CANVAS_BOTTOM_INSET_STYLE = { bottom: `calc(0.75rem + var(${CANVAS_PEEK_INSET_VARIABLE}, 0px))` } as const;
 const CANVAS_BOTTOM_STACKED_INSET_STYLE = { bottom: `calc(3.5rem + var(${CANVAS_PEEK_INSET_VARIABLE}, 0px))` } as const;
+
+const EMPTY_LAYER_PICKER_LAYERS: readonly Layer[] = [];
+const LAYER_PICKER_CONTENT_CLASS ='z-50 w-56 overflow-hidden rounded border border-border bg-panel p-1 shadow-xl shadow-black/50 data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out';
+const LAYER_PICKER_ITEM_CLASS = 'focus-ring flex w-full cursor-default select-none items-center justify-between gap-2 rounded px-2 py-1.5 text-left text-[11px] text-secondary outline-none transition-colors duration-150 ease-pro data-[highlighted]:bg-hover data-[highlighted]:text-primary';
+
+export interface LayerPickerMenuProps {
+  /** The open picker — its document point and the stack of layer ids under it — or `null` when closed. */
+  readonly picker: LayerPickerState | null;
+  /** The open document's layer tree, used to resolve each id to its name. */
+  readonly layers: readonly Layer[];
+  /**
+   * The surface the context-menu gesture opened this from. Focus returns here
+   * on every close, because the opener is a pointer gesture on the canvas
+   * rather than a button that could hold focus itself.
+   */
+  readonly openerRef: RefObject<HTMLElement | null>;
+  readonly onClose: () => void;
+  readonly onSelectLayer: (layerId: string) => void;
+}
+
+/**
+ * The "Layers under pointer" picker.
+ *
+ * It is a real menu, so it is built from the same Radix menu primitive every
+ * other menu in this app uses rather than from bare `role="menu"` markup. That
+ * is what supplies the interaction the roles promise — focus enters the menu on
+ * open, a roving `tabindex` moves between items, Arrow/Home/End and typeahead
+ * navigate, Escape dismisses, and focus returns to the opener on close. An
+ * earlier version declared the roles and implemented none of it, which left a
+ * keyboard user with a menu that behaved unlike every neighbouring one.
+ *
+ * The anchor is a zero-area element parked at the pointer point inside the
+ * canvas workspace; Radix's popper positions the portaled content against it
+ * and keeps it on screen, replacing the hand-rolled edge clamp this popup used
+ * to carry. Because the roles are now real, the canvas keymap's existing
+ * `[role="menu"]` boundary (`isEditableTarget`, `src/lib/shell/keymap.ts`)
+ * fences the whole menu off from the canvas key bindings — no arrow key here
+ * can reach the Move-tool nudge, and no bare letter can switch tools.
+ */
+export function LayerPickerMenu({ layers, onClose, onSelectLayer, openerRef, picker }: LayerPickerMenuProps) {
+  const labelId = useId();
+  const open = picker !== null;
+  const entries = picker
+    ? picker.layerIds
+      .map((layerId) => findLayerById(layers, layerId))
+      .filter((layer): layer is Layer => layer !== null)
+    : [];
+
+  return (
+    <DropdownMenu.Root
+      modal={false}
+      onOpenChange={(nextOpen) => {
+        // The picker is opened by the canvas context-menu gesture, never by the
+        // anchor. Only Radix's close intents (Escape, outside interaction, item
+        // select) are adopted.
+        if (!nextOpen) {
+          onClose();
+        }
+      }}
+      open={open}
+    >
+      <DropdownMenu.Trigger asChild>
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute h-0 w-0"
+          data-layer-picker-anchor="true"
+          style={{ left: picker?.x ?? 0, top: picker?.y ?? 0 }}
+          tabIndex={-1}
+        />
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Portal>
+        <DropdownMenu.Content
+          align="start"
+          alignOffset={0}
+          // Radix labels its content from the trigger; the trigger here is the
+          // invisible anchor, so the visible heading below names the menu.
+          aria-labelledby={labelId}
+          className={LAYER_PICKER_CONTENT_CLASS}
+          collisionPadding={8}
+          data-gimpshop-focus-layer="true"
+          data-layer-picker="true"
+          onCloseAutoFocus={(event) => {
+            // Radix would restore focus to the anchor, which is hidden and
+            // inert. Send it back to the canvas workspace the gesture came from.
+            event.preventDefault();
+            openerRef.current?.focus({ preventScroll: true });
+          }}
+          onPointerDown={(event) => {
+            // Keep a press inside the menu from reaching the canvas surface,
+            // which would clear the picker and start a tool interaction.
+            event.stopPropagation();
+          }}
+          side="bottom"
+          sideOffset={0}
+        >
+          <DropdownMenu.Label className="px-2 py-1 text-[10px] font-medium uppercase tracking-normal text-muted" id={labelId}>
+            Layers under pointer
+          </DropdownMenu.Label>
+          {entries.map((layer) => (
+            <DropdownMenu.Item
+              className={LAYER_PICKER_ITEM_CLASS}
+              key={layer.id}
+              onSelect={() => {
+                onSelectLayer(layer.id);
+              }}
+            >
+              <span className="truncate">{layer.name}</span>
+              <span className="shrink-0 text-[9px] uppercase text-muted">{layer.text ? 'Text' : 'Layer'}</span>
+            </DropdownMenu.Item>
+          ))}
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
+  );
+}
 
 export function CanvasView() {
   const containerRef = useRef<HTMLElement | null>(null);
@@ -9217,43 +9333,24 @@ export function CanvasView() {
           </div>
         </div>
       ) : null}
-      {layerPicker && document ? (
-        <div
-          aria-label="Layers under pointer"
-          className="absolute z-[35] w-56 overflow-hidden rounded border border-border bg-panel p-1 shadow-xl shadow-black/50"
-          onPointerDown={(event) => event.stopPropagation()}
-          role="menu"
-          style={{
-            left: Math.min(layerPicker.x, Math.max(8, canvasSize.width - 232)),
-            top: Math.min(layerPicker.y, Math.max(8, canvasSize.height - Math.min(280, layerPicker.layerIds.length * 38 + 12))),
-          }}
-        >
-          <div className="px-2 py-1 text-[10px] font-medium uppercase tracking-normal text-muted">Layers under pointer</div>
-          {layerPicker.layerIds.map((layerId) => {
-            const layer = findLayerById(document.layers, layerId);
-
-            if (!layer) {
-              return null;
-            }
-
-            return (
-              <button
-                className="focus-ring flex w-full items-center justify-between gap-2 rounded px-2 py-1.5 text-left text-[11px] text-secondary hover:bg-hover hover:text-primary"
-                key={layer.id}
-                onClick={() => {
-                  useEditorStore.getState().setActiveLayer(layer.id);
-                  setLayerPicker(null);
-                }}
-                role="menuitem"
-                type="button"
-              >
-                <span className="truncate">{layer.name}</span>
-                <span className="shrink-0 text-[9px] uppercase text-muted">{layer.text ? 'Text' : 'Layer'}</span>
-              </button>
-            );
-          })}
-        </div>
-      ) : null}
+      {/*
+        Mounted unconditionally rather than behind `layerPicker`: the menu's
+        close lifecycle — Radix's own dismissal, then the focus handoff back to
+        the canvas — has to run on the render where `picker` becomes null, which
+        an unmount would skip.
+      */}
+      <LayerPickerMenu
+        layers={document?.layers ?? EMPTY_LAYER_PICKER_LAYERS}
+        onClose={() => {
+          setLayerPicker(null);
+        }}
+        onSelectLayer={(layerId) => {
+          useEditorStore.getState().setActiveLayer(layerId);
+          setLayerPicker(null);
+        }}
+        openerRef={containerRef}
+        picker={document ? layerPicker : null}
+      />
       {transientDocumentPreviewState ? (
         <div
           aria-hidden="true"
