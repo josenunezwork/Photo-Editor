@@ -2387,6 +2387,46 @@ export class Compositor {
     return this.readTextureSrgb(texture, texture.width, texture.height, true);
   }
 
+  /**
+   * One-texel sibling of {@link readMaskPixelsSrgb}, in mask coverage (0..1).
+   *
+   * The provenance inspector needs exactly one mask byte per masked layer.
+   * Getting it from the full readback allocated a whole mask-sized CPU buffer
+   * plus a mask-sized RGBA8 FBO per layer, and threw outright past
+   * `MAX_RGBA8_BUFFER_BYTES` — which the inspector's outer catch turned into a
+   * failed inspection. Measured on a 4096x4096 mask in headless Chromium:
+   * 67,108,864 bytes and 68.1 ms for the full readback, 4 bytes and 2.2 ms
+   * here (`src/engine/boundedReadbackParity.browser.test.ts` holds the
+   * byte-identity proof).
+   *
+   * `readTexturePixelSrgb` is index-identical to `readTextureSrgb`: both
+   * sample the source at `1.0 - v`, so texel (x, y) here is the same byte the
+   * full readback puts at `(y * width + x) * 4`. The mask's established row
+   * orientation is therefore carried through unchanged — deliberately,
+   * because correcting it is a separate behavioural question
+   * (`.codex/cr7-circle-it.md`), not part of a bounded readback.
+   *
+   * An out-of-texture coordinate returns 0 rather than throwing, matching what
+   * the full-readback caller produced from an out-of-range index.
+   */
+  sampleMaskPixelSrgb(layer: Layer, x: number, y: number): number | null {
+    if (!layer.hasMask) {
+      return null;
+    }
+
+    const texture = this.resources.getMask(layer.id);
+
+    if (!texture) {
+      return null;
+    }
+
+    if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || y < 0 || x >= texture.width || y >= texture.height) {
+      return 0;
+    }
+
+    return (this.readback.readTexturePixelSrgb(texture, x, y, true)[0] ?? 0) / 255;
+  }
+
   readCompositePixelsSrgb(document: Document): ReadbackPixels {
     const composite = this.composite(document);
     return this.readTextureSrgb(composite.texture, document.width, document.height, false);
