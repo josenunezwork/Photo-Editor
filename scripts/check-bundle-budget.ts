@@ -55,9 +55,44 @@ const { evaluateProjectMissionLazyArtifact } = await import('./check-project-mis
 //     lands. Lowered from 420 (the pre-split monolith's fence) so the win the
 //     splits bought cannot silently erode back.
 //   • BOOT fences everything index.html loads before first paint (the entry
-//     `<script>` plus every `<link rel="modulepreload">`). This is the figure
-//     a user actually waits for; ENTRY alone would miss a regression that
-//     merely shuffles weight into a preloaded vendor chunk.
+//     `<script>` plus every `<link rel="modulepreload">`). ENTRY alone would
+//     miss a regression that merely shuffles weight into a preloaded vendor
+//     chunk.
+//
+//     WHAT BOOT DOES NOT COUNT, and it is not a small remainder. Its input is
+//     index.html — the entry `<script>` and the `<link rel="modulepreload">`
+//     set, read in `readBundleReport` — so it counts what the STATIC entry
+//     graph pulls and nothing else. A chunk reached by `import()` is absent
+//     from both, and `lazy()` plus an unconditional render is exactly that:
+//     the tree mounts it on the first render pass with no condition that can
+//     fail, so the browser fetches it on every cold load while BOOT reports
+//     zero for it. Measured on the 2026-09-11 standalone build, from the gate's
+//     own figures:
+//       BOOT, as fenced .................. 533.15 kB / 13 chunks
+//       + AutomationRoot's static closure  140.13 kB / 15 chunks
+//       + prefetchEditorChrome's warm ..   130.77 kB /  9 chunks
+//       = fetched on every cold load ..... 804.04 kB / 37 chunks
+//     That is +50.8% over the fenced figure, and 104.04 kB above the 700 kB
+//     BOOT cap itself. Good to the kilobyte, not the hundredth: two builds of
+//     the same source gave 533.16/804.07 and 533.15/804.04, because content
+//     hashes are themselves bundled bytes. Both roots are declared in
+//     STARTUP_RESIDENT_DYNAMIC_ROOTS with the file:line that makes them
+//     unconditional, and `summarizeStartupResidency` re-derives the total on
+//     every gate run so the number stays honest as the tree changes.
+//
+//     What actually bounds those bytes today is PRECACHED, not BOOT: every
+//     startup-resident chunk is under `assets/`, so all 804.04 kB is inside the
+//     1111.69 / 1126 kB install figure, which is the tightest fence in this
+//     file. `evaluateStartupResidency` arm 2 is what keeps that true — the one
+//     way out of it is a startup-resident chunk under a first-use root, where
+//     no byte fence prices it correctly.
+//
+//     The rule this implies, which is the reason any of it is written down:
+//     `lazy()` on an unconditionally rendered root is a CHUNK BOUNDARY, NOT A
+//     DEFERRAL. It moves parse off the critical path — a real and worthwhile
+//     win — and it buys BOOT headroom the user never receives. So it is not a
+//     way to fit new startup work under this cap. Make the render conditional,
+//     or accept the work as startup cost and justify it as startup cost.
 //   • PRECACHED fences all JavaScript every standalone visitor downloads at
 //     install. It inherited the former TOTAL fence's 1050 kB, which had that
 //     exact install-cost meaning. Repriced to 1080 kB at IMP24 integration
@@ -112,6 +147,17 @@ const { evaluateProjectMissionLazyArtifact } = await import('./check-project-mis
 // first paint, so raising it slows the app for everyone — including people who
 // never open the feature that needed the room. Entry and precache regressions
 // are recoverable by re-routing; a boot regression is paid on every cold load.
+//
+// Defend it for what it measures, though, and know what that is. BOOT is the
+// *fenced* part of the cold load, not the whole of it: 533.15 of the 804.04 kB
+// the 2026-09-11 build actually fetches before the visitor has asked for
+// anything. The rest arrives through two `lazy()` roots the initial tree mounts
+// unconditionally, which is a chunk boundary and not a deferral — the BOOT
+// bullet above has the breakdown, STARTUP_RESIDENT_DYNAMIC_ROOTS has the
+// declarations, and the gate prints the total on every run. The consequence for
+// this paragraph: "it stayed under BOOT" is not the same claim as "it did not
+// slow the cold load", and re-routing startup work through an unconditionally
+// rendered lazy root moves the number without moving the wait.
 //
 // Raising a budget is allowed. It costs a measured argument, in this comment,
 // with the alternatives you rejected and their numbers — see the PRECACHED
@@ -791,8 +837,23 @@ export const ENTRY_FORBIDDEN_SOURCE_PREFIXES = [
   'src/lib/automation/procedure/',
   'src/lib/automation/project/',
   ...SHIPPED_FORBIDDEN_SOURCE_PREFIXES,
-  // IMP13 Lane B: the 105 kB recipe catalog is menu-action data, loaded on
-  // demand inside MenuBar's callbacks. It was one `recipes.ts`, so a file-level
+  // IMP13 Lane B: the 105 kB recipe catalog is menu-action data, fenced out of
+  // the entry chunk and out of the whole boot set.
+  //
+  // Corrected 2026-09-11, because the rationale this comment used to give was
+  // stale and flattering. It said the catalog is "loaded on demand inside
+  // MenuBar's callbacks", which reads as "a visitor who never opens that menu
+  // never fetches it". That is not what ships. `assets/AutomationRoot-*.js`
+  // carries a top-level `import{…}from"./recipe-catalog-*.js"` — a real static
+  // edge, not a callback — and AutomationRoot is rendered unconditionally by
+  // the first render pass (AppShell.tsx:642). So the catalog's 20.08 kB gzip is
+  // startup-resident on every cold load, through the one door these prefixes do
+  // not watch. The prefixes below are still correct and still load-bearing:
+  // they keep the catalog out of ENTRY and out of BOOT, which is what a source
+  // prefix can do. They were never able to keep it out of the cold load, and
+  // the fix is at the mount site, not here. See STARTUP_RESIDENT_DYNAMIC_ROOTS.
+  //
+  // It was one `recipes.ts`, so a file-level
   // prefix fenced the whole catalog. IMP55 split that god module into modules
   // named for what they hold, and every importer was repointed at them — which
   // would have left this rule guarding an orphan barrel while the catalog itself
@@ -1243,6 +1304,63 @@ export const NON_AGENT_ON_DEMAND_JS_ROOTS = [
   'worker-lazy',
 ] as const;
 export const PRECACHE_ON_DEMAND_EXTENSIONS = ['.tflite'] as const;
+
+/**
+ * A dynamic-import root the FIRST RENDER PASS reaches unconditionally.
+ *
+ * `lazy()` plus an unconditional render is a chunk boundary, not a deferral.
+ * The chunk leaves the entry graph and leaves index.html's modulepreload list,
+ * so it leaves ENTRY and it leaves BOOT — but the browser still fetches it on
+ * every cold load, because the tree that mounts it has no condition to fail.
+ * The source says so itself at `src/ui/layout/AppShell.tsx:94-101`: "They mount
+ * unconditionally and immediately … the deferral is a chunk boundary, not a
+ * behaviour change." That is a true statement about behaviour and a silent one
+ * about accounting: BOOT stops counting bytes the user still waits for.
+ *
+ * These entries are what closes that gap. They are an INVENTORY, not a fence —
+ * `summarizeStartupResidency` walks each root's transitive static-import
+ * closure and the gate reports the total on every run, so the difference
+ * between "what index.html preloads" and "what a cold load actually fetches"
+ * is a printed number instead of an exercise for the reader.
+ *
+ * Why this list is hand-declared and cannot be derived. Nothing in dist can
+ * tell a `lazy()` root the tree always mounts from one it mounts behind a
+ * predicate; both emit the same `import("./X-hash.js")`. The classification is
+ * a source fact, so it is written down here with the file:line that makes it
+ * true, and `evaluateStartupResidency` holds the declaration itself to account:
+ * a root that stops matching an emitted chunk, or that has become a static
+ * import, fails rather than quietly dropping out of the total.
+ *
+ * The limit of that, stated because a declaration-driven inventory must state
+ * one: a NEW unconditionally-mounted root that nobody declares is invisible
+ * here, exactly as it is invisible to BOOT today. This list does not detect
+ * that; it makes the omission a reviewable, documented one instead of an
+ * unstated one, and it makes the honest figure available the moment someone
+ * does declare it.
+ */
+export interface StartupResidentDynamicRoot {
+  /**
+   * Dist-relative chunk-path prefix, hash excluded (`assets/AutomationRoot-`).
+   * Rollup names these chunks after the module, so the prefix survives content
+   * changes; a source rename breaks it, which is what the staleness arm is for.
+   */
+  readonly chunkPathPrefix: string;
+  /** The unconditional mount site, with the file:line that proves it. */
+  readonly reason: string;
+}
+
+export const STARTUP_RESIDENT_DYNAMIC_ROOTS: readonly StartupResidentDynamicRoot[] = [
+  {
+    chunkPathPrefix: 'assets/AutomationRoot-',
+    reason:
+      'AppShell.tsx:102 defines it with lazy(); AppShell.tsx:642 renders <AutomationRoot /> inside <Suspense fallback={null}> with no gate, so the first render pass fetches it and its static closure — the automation bridge and job coordinator must exist before any user interaction.',
+  },
+  {
+    chunkPathPrefix: 'assets/EditorChrome-',
+    reason:
+      'AppShell.tsx:461 calls prefetchEditorChrome() from a bare useEffect(..., []), which warms the barrel through requestIdleCallback with a 2000 ms timeout fallback (AppShell.tsx:121-128). Idle is a scheduling choice, not a condition: every cold load fetches it whether or not the visitor leaves the hub.',
+  },
+];
 
 /**
  * ADR 0024: the shipped Agent Run is local-planner-only. The companion's
@@ -1779,6 +1897,203 @@ export function evaluateWorkerArtifactRouting(
   return errors;
 }
 
+/** One declared root's contribution to the startup-residency inventory. */
+export interface StartupResidentRootMeasurement {
+  chunkPathPrefix: string;
+  /** Emitted chunks the prefix matched. Empty means the declaration is stale. */
+  matchedChunkPaths: string[];
+  /** Chunks this root adds that nothing measured before it already pulled. */
+  addedChunkPaths: string[];
+  addedGzipBytes: number;
+}
+
+/**
+ * What a cold load actually fetches, measured rather than assumed.
+ *
+ * Three sets, each strictly containing the last:
+ *   bootChunkPaths   — what index.html lists (the figure BOOT fences).
+ *   bootClosurePaths — plus anything those chunks statically import.
+ *   residentChunkPaths — plus every declared startup-resident root's closure.
+ */
+export interface StartupResidencySummary {
+  bootChunkPaths: string[];
+  bootGzipBytes: number;
+  bootClosurePaths: string[];
+  bootClosureGzipBytes: number;
+  roots: StartupResidentRootMeasurement[];
+  residentChunkPaths: string[];
+  residentGzipBytes: number;
+}
+
+/**
+ * The startup-residency inventory.
+ *
+ * Walks the emitted chunk graph the same way `evaluatePrecacheStaticImportBoundary`
+ * does — `parseStaticImportSpecifiers` (static edges only; a dynamic import is
+ * the thing a first-use root exists for) resolved with `resolveEmittedReference`
+ * against the importing chunk's own directory — and takes the transitive closure
+ * from two seeds: the boot set index.html names, and every declared
+ * unconditionally-mounted dynamic root.
+ *
+ * Bytes come from the report's own per-chunk gzip figures rather than being
+ * recomputed, so the total is summed from exactly the numbers ENTRY, BOOT,
+ * PRECACHED and the on-demand aggregates are summed from. An unmeasured chunk
+ * contributes zero and is listed, never silently skipped.
+ */
+export function summarizeStartupResidency(
+  report: BundleReport,
+  artifacts: Record<string, string>,
+  roots: readonly StartupResidentDynamicRoot[],
+): StartupResidencySummary {
+  const gzipByPath = new Map<string, number>();
+  for (const [name, bytes] of Object.entries(report.chunkGzipBytes)) {
+    gzipByPath.set(`assets/${name}`, bytes);
+  }
+  for (const grouped of [report.onDemandChunkGzipBytes, report.nonAgentOnDemandChunkGzipBytes]) {
+    for (const [root, chunks] of Object.entries(grouped)) {
+      for (const [name, bytes] of Object.entries(chunks)) gzipByPath.set(`${root}/${name}`, bytes);
+    }
+  }
+
+  const staticEdges = new Map<string, string[]>();
+  for (const [path, source] of Object.entries(artifacts)) {
+    const directory = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
+    const edges = new Set<string>();
+    for (const specifier of parseStaticImportSpecifiers(source)) {
+      if (!specifier.startsWith('.') && !specifier.startsWith('/')) continue;
+      const resolved = resolveEmittedReference(directory, specifier);
+      if (resolved in artifacts) edges.add(resolved);
+    }
+    staticEdges.set(path, [...edges]);
+  }
+
+  const closure = (seeds: readonly string[], seen: Set<string>): Set<string> => {
+    const pending = [...seeds];
+    while (pending.length > 0) {
+      const next = pending.pop();
+      if (next === undefined || seen.has(next)) continue;
+      seen.add(next);
+      for (const edge of staticEdges.get(next) ?? []) if (!seen.has(edge)) pending.push(edge);
+    }
+    return seen;
+  };
+  const bytesOf = (paths: Iterable<string>): number => {
+    let sum = 0;
+    for (const path of paths) sum += gzipByPath.get(path) ?? 0;
+    return sum;
+  };
+
+  const bootChunkPaths = report.bootChunks.map((name) => `assets/${name}`);
+  const resident = closure(bootChunkPaths, new Set<string>());
+  const bootClosurePaths = [...resident].sort();
+
+  const measurements: StartupResidentRootMeasurement[] = [];
+  for (const root of roots) {
+    const matchedChunkPaths = Object.keys(artifacts)
+      .filter((path) => path.startsWith(root.chunkPathPrefix))
+      .sort();
+    const before = new Set(resident);
+    closure(matchedChunkPaths, resident);
+    const addedChunkPaths = [...resident].filter((path) => !before.has(path)).sort();
+    measurements.push({
+      chunkPathPrefix: root.chunkPathPrefix,
+      matchedChunkPaths,
+      addedChunkPaths,
+      addedGzipBytes: bytesOf(addedChunkPaths),
+    });
+  }
+
+  const residentChunkPaths = [...resident].sort();
+  return {
+    bootChunkPaths,
+    bootGzipBytes: bytesOf(bootChunkPaths),
+    bootClosurePaths,
+    bootClosureGzipBytes: bytesOf(bootClosurePaths),
+    roots: measurements,
+    residentChunkPaths,
+    residentGzipBytes: bytesOf(residentChunkPaths),
+  };
+}
+
+/**
+ * Four arms that keep the inventory above honest. None of them is a byte fence
+ * and none of them can be satisfied by raising a number.
+ *
+ * NO STARTUP BYTE BUDGET IS DEFINED, deliberately. Every startup-resident chunk
+ * today is under `assets/`, so startup residency is a subset of install
+ * precache, and PRECACHED bounds it with far less headroom than any startup
+ * fence would have. A fence that can never fire before an existing one is
+ * decoration that still demands a reprice argument on every merge. Arm 2 is
+ * what makes that containment a proven invariant instead of a lucky fact, and
+ * it is the arm that matters: it is the one hole neither BOOT nor PRECACHED nor
+ * the on-demand aggregates can see.
+ *
+ *   1. STALE DECLARATION — a declared root matching no emitted chunk. The
+ *      failure mode this catches is a rename: the mount site is unchanged, the
+ *      bytes are unchanged, and the reported total silently improves.
+ *   2. RESIDENCY ESCAPE — a startup-resident chunk under a first-use root.
+ *      Those roots are excluded from install precache and charged to an
+ *      on-demand aggregate documented as "a visitor who never opens it pays
+ *      zero". A chunk the first render pass fetches unconditionally makes that
+ *      sentence false. BOOT cannot see it (not preloaded), PRECACHED cannot see
+ *      it (not precached), and the on-demand aggregate counts it while
+ *      mis-describing who pays. `evaluatePrecacheStaticImportBoundary` does not
+ *      reach it either: that guard bans a precached chunk STATICALLY importing
+ *      a first-use root, and this shape is a dynamic import, which is exactly
+ *      what it deliberately permits.
+ *   3. DECLARATION OBSOLETE — a declared root all of whose chunks are already
+ *      in the boot closure. It is a static import now, BOOT already counts it,
+ *      and the declaration describes a boundary that no longer exists.
+ *   4. BOOT SET INCOMPLETE — a chunk the boot set statically imports that
+ *      index.html does not preload. The browser must fetch it before the boot
+ *      graph can evaluate, so BOOT would be under-reporting its own figure.
+ *      Zero on every build measured so far; it holds the property that makes
+ *      the reported BOOT number complete for static edges.
+ */
+export function evaluateStartupResidency(
+  summary: StartupResidencySummary,
+  roots: readonly StartupResidentDynamicRoot[],
+  policy: PrecachePolicy,
+): string[] {
+  const errors: string[] = [];
+  const bootClosure = new Set(summary.bootClosurePaths);
+
+  for (const root of roots) {
+    const measured = summary.roots.find(
+      (candidate) => candidate.chunkPathPrefix === root.chunkPathPrefix,
+    );
+    if (!measured || measured.matchedChunkPaths.length === 0) {
+      errors.push(
+        `Startup-resident root "${root.chunkPathPrefix}" matched no emitted chunk, so its bytes have dropped out of the startup-residency inventory while nothing proved they stopped being fetched. Re-point the prefix at the chunk Rollup now emits, or delete the entry if the mount really did become conditional. Declared because: ${root.reason}`,
+      );
+      continue;
+    }
+    if (measured.matchedChunkPaths.every((path) => bootClosure.has(path))) {
+      errors.push(
+        `Startup-resident root "${root.chunkPathPrefix}" resolves entirely inside the boot closure (${measured.matchedChunkPaths.join(', ')}), so it is a static import now and BOOT already counts it. Remove the entry — a declaration describing a chunk boundary that no longer exists makes the inventory harder to trust, not easier.`,
+      );
+    }
+  }
+
+  for (const path of summary.residentChunkPaths) {
+    const root = policy.onDemandPathSegments.find((segment) => path.startsWith(segment));
+    if (root === undefined) continue;
+    errors.push(
+      `${path} is fetched on every cold load (the first render pass reaches it unconditionally) but lives under the first-use root ${root}, which is excluded from install precache and charged to an on-demand aggregate that prices it as a surface the visitor chose to open. Those two things cannot both be true. Make the mount conditional, or move the chunk back to assets/ and pay for it where the install and boot fences can see it.`,
+    );
+  }
+
+  const listed = new Set(summary.bootChunkPaths);
+  const unlisted = summary.bootClosurePaths.filter((path) => !listed.has(path));
+  if (unlisted.length > 0) {
+    errors.push(
+      `The boot set statically imports ${unlisted.length.toString()} chunk(s) index.html does not modulepreload (${unlisted.join(', ')}). The browser must fetch them before the boot graph evaluates, so the BOOT figure is under-reporting the bytes it exists to fence.`,
+    );
+  }
+
+  return errors;
+}
+
 /**
  * Pure budget evaluation: given the gzip sizes of each JS chunk and which one
  * is the entry, return a list of human-readable budget violations (empty when
@@ -2246,8 +2561,14 @@ function run(): void {
       onDemandPathSegments: PRECACHE_ON_DEMAND_PATH_SEGMENTS,
       onDemandExtensions: PRECACHE_ON_DEMAND_EXTENSIONS,
     };
+    const startupResidency = summarizeStartupResidency(
+      report,
+      javaScriptArtifacts,
+      STARTUP_RESIDENT_DYNAMIC_ROOTS,
+    );
     const errors = [
       ...evaluateBundleBudget(report, budget, artifactMode),
+      ...evaluateStartupResidency(startupResidency, STARTUP_RESIDENT_DYNAMIC_ROOTS, precachePolicy),
       ...evaluateWasmBudget(wasmReport, wasmBudget),
       ...evaluateLiteRtRuntimeArtifacts(readLiteRtRuntimeArtifacts(dist)),
       ...evaluatePrecacheManifest(precacheReport, precachePolicy),
@@ -2328,6 +2649,22 @@ function run(): void {
         `Bundle-size budget OK: entry ${report.entryChunk} ${kb(
           report.chunkGzipBytes[report.entryChunk] ?? 0,
         )}, boot ${kb(boot)}, install-precached ${precached}, on-demand Agent Run ${kb(onDemand)}${onDemandDetail}, non-Agent on-demand ${kb(nonAgentOnDemand)} gzip (budgets: ${formatBundleBudgetLimits(budget)}); shape guard clean.`,
+      );
+      // Not a budget line: no number here is an acceptance limit. It is the
+      // accounting BOOT does not do — what a cold load fetches before the
+      // visitor has asked for anything, `lazy()` roots the tree mounts
+      // unconditionally included.
+      console.log(
+        `Startup residency (inventory, not a fence): ${kb(startupResidency.residentGzipBytes)} gzip across ${startupResidency.residentChunkPaths.length.toString()} chunks — boot ${kb(
+          startupResidency.bootGzipBytes,
+        )} across ${startupResidency.bootChunkPaths.length.toString()}, plus ${startupResidency.roots
+          .map(
+            (root) =>
+              `${root.chunkPathPrefix}* +${kb(root.addedGzipBytes)}/${root.addedChunkPaths.length.toString()}`,
+          )
+          .join(', ')}. Bounded by install-precache (every startup-resident chunk is under assets/); BOOT fences ${kb(
+          startupResidency.bootGzipBytes,
+        )} of it.`,
       );
       console.log(
         `WASM budget OK: ${kb(wasmRaw)} raw / ${kb(wasmGzip)} gzip across ${wasmEntries.length.toString()} files (budgets ${kb(

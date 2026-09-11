@@ -18,9 +18,9 @@ npx vite-node scripts/check-bundle-budget.ts
 ## 1. The four budgets answer different questions
 
 - **ENTRY** — the entry chunk alone (`assets/index-*.js`): fences the hub's cold boot.
-- **BOOT** — entry `<script>` **plus every `<link rel="modulepreload">`** in `dist/index.html`:
-  the figure a user actually waits for. ENTRY alone misses a regression that merely shuffles
-  weight into a preloaded vendor chunk.
+- **BOOT** — entry `<script>` **plus every `<link rel="modulepreload">`** in `dist/index.html`.
+  ENTRY alone misses a regression that merely shuffles weight into a preloaded vendor chunk.
+  BOOT is the fenced part of the cold load, **not all of it** — see § 1.1.
 - **INSTALL PRECACHE** — every JavaScript chunk the standalone service worker installs. It catches
   mandatory offline cost, including chunks not loaded before first paint.
 - **ON-DEMAND** — JavaScript under a reviewed first-use path such as `agent-lazy/`. It is excluded
@@ -48,6 +48,65 @@ static import re-pinning a split subsystem while staying under the cap; the sour
 
 Changing the constants requires written justification in the file — that demand is itself part of
 the contract (see the AGENTS.md guardrail).
+
+### 1.1 What BOOT does not count: startup residency
+
+BOOT's input is `dist/index.html` — the entry `<script>` and the `<link rel="modulepreload">` set.
+So it counts what the **static** entry graph pulls, and nothing else. A chunk reached by `import()`
+appears in neither, and **`lazy()` plus an unconditional render is exactly that**: the initial tree
+mounts it on the first render pass with no condition that can fail, so every cold load fetches it
+while BOOT reports zero for it.
+
+Measured on the 2026-09-11 standalone build, quoting the gate's own figures:
+
+| | gzip | chunks |
+|---|---:|---:|
+| BOOT, as fenced | 533.15 kB | 13 |
+| `+` `AutomationRoot`'s static closure (`AppShell.tsx:102`, rendered ungated at `:642`) | +140.13 kB | +15 |
+| `+` `prefetchEditorChrome`'s idle warm (`AppShell.tsx:461`, a bare `useEffect(…, [])`) | +130.77 kB | +9 |
+| **fetched on every cold load** | **804.04 kB** | **37** |
+
+That is **+50.8 % over the fenced figure, and 104.04 kB above the 700 kB BOOT cap itself**. An idle
+callback is a scheduling choice, not a condition: `requestIdleCallback` with a 2000 ms timeout
+fallback still runs on every load.
+
+Trust these to the kilobyte, not the hundredth. Two builds of the *same* source on the same day gave
+533.16 / 804.07 and 533.15 / 804.04 — content-hash strings are themselves bundled bytes, so every
+rebuild moves the last digit. The gate prints the current figure on every run; quote that, not this
+table, when a number has to be exact.
+
+**What bounds those bytes is INSTALL PRECACHE, not BOOT.** All 37 chunks are under `assets/`, so the
+whole 804.04 kB sits inside the 1111.69 / 1126 kB install figure — the tightest fence in the file.
+There is therefore **no startup byte budget**, deliberately: a fence with ~46 kB of headroom can
+never fire before one with 14.31 kB, and a fence that cannot fire first is decoration that still
+demands a reprice argument on every merge. What exists instead is an **inventory**
+(`STARTUP_RESIDENT_DYNAMIC_ROOTS` + `summarizeStartupResidency`), printed on every gate run, plus
+four fail-closed arms in `evaluateStartupResidency` that keep it honest — the load-bearing one being
+that a startup-resident chunk may not live under a first-use root, which is the single case where
+neither BOOT nor PRECACHE nor the on-demand aggregates price it correctly.
+
+**The rule, and the reason any of this is written down: `lazy()` on an unconditionally rendered root
+is a chunk boundary, not a deferral.** It moves parse off the critical path, which is a real win, and
+it buys BOOT headroom the user never receives. It is not a way to fit new startup work under the cap.
+Make the render conditional, or accept the work as startup cost and justify it as startup cost.
+"It stayed under BOOT" is not the same claim as "it did not slow the cold load".
+
+**Deriving the figure by hand** (the gate does this for you; this is the method, for auditing it or
+for a root not yet declared). No new tooling is needed — `scripts/check-bundle-budget.ts` already
+ships every piece:
+
+1. Parse **static** chunk-to-chunk edges from every emitted `.js` in `dist` — `import … from "./x.js"`,
+   bare `import "./x.js"`, `export … from "./x.js"`. Exclude `import("./x.js")`: a dynamic edge is the
+   whole point of a first-use root. (`parseStaticImportSpecifiers`.)
+2. Resolve each specifier against the **importing chunk's own directory**, not the dist root — Vite
+   writes them relative to the emitting chunk. (`resolveEmittedReference`.)
+3. Seed with the boot set, take the transitive closure, then add each unconditionally-mounted
+   `lazy()` root's chunk and re-close. Each root's **marginal** contribution is what it adds that the
+   sets before it did not already hold; sum the chunks' gzip sizes from the report, do not recompute
+   them.
+4. Cross-check that the boot closure equals the boot set index.html lists. It did on every build
+   measured so far (13 = 13, 0 extra) — that equality is what makes the reported BOOT number complete
+   for static edges, and arm 4 of `evaluateStartupResidency` fails if it ever stops holding.
 
 ## 2. Attribution method (where do the bytes come from?)
 
