@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  CARVE_WORKING_CAP,
   carveHeight,
   carveWidth,
   computeEnergy,
   findLowestVerticalSeams,
   findVerticalSeam,
   insertVerticalSeams,
+  planCarveWorking,
   removeVerticalSeam,
   removeVerticalSeamsBatch,
   resampleBilinear,
@@ -300,5 +302,79 @@ describe('seamCarve', () => {
     for (let i = 0; i < result.width * result.height; i += 1) {
       expect(result.data[i * 4 + 3]).toBe(255);
     }
+  });
+});
+
+describe('planCarveWorking', () => {
+  it('bounds an enlargement whose SOURCE is already under the cap (regression)', () => {
+    // 1000x1000 -> 4096x1000 is under a source-only cap, so the carve used to run
+    // at the full 4096px target: ~1e10 elementary iterations in one synchronous,
+    // uncancellable callback.
+    const plan = planCarveWorking(1000, 1000, 4096, 1000);
+
+    expect(plan.scale).toBeCloseTo(CARVE_WORKING_CAP / 4096, 12);
+    expect(plan.scale).toBeLessThan(1);
+    expect(Math.max(plan.width, plan.height)).toBeLessThanOrEqual(CARVE_WORKING_CAP);
+    // The working SOURCE is bounded by the same scale, not just the target.
+    expect(Math.round(1000 * plan.scale)).toBeLessThanOrEqual(CARVE_WORKING_CAP);
+  });
+
+  it('leaves a large-source shrink on exactly the scale it used before', () => {
+    // 4096x3072 -> 2048x3072: the source long edge still decides, so this case is
+    // unchanged by the target-aware bound.
+    const plan = planCarveWorking(4096, 3072, 2048, 3072);
+
+    expect(plan.scale).toBeCloseTo(CARVE_WORKING_CAP / 4096, 12);
+    expect(plan.width).toBe(Math.round(2048 * plan.scale));
+    expect(plan.height).toBe(Math.round(3072 * plan.scale));
+  });
+
+  it('does not scale when both the source and the target fit the cap', () => {
+    const plan = planCarveWorking(800, 600, 900, 640);
+
+    expect(plan.scale).toBe(1);
+    expect(plan.width).toBe(900);
+    expect(plan.height).toBe(640);
+  });
+
+  it('never returns a degenerate or out-of-range plan', () => {
+    const tiny = planCarveWorking(4000, 4000, 1, 1);
+    expect(tiny.scale).toBeGreaterThan(0);
+    expect(tiny.width).toBeGreaterThanOrEqual(1);
+    expect(tiny.height).toBeGreaterThanOrEqual(1);
+
+    const degenerate = planCarveWorking(0, 0, 0, 0);
+    expect(degenerate.scale).toBe(1);
+    expect(degenerate.width).toBe(1);
+    expect(degenerate.height).toBe(1);
+  });
+
+  it('keeps a bounded plan bounded on the axis that grows the most', () => {
+    for (const [sw, sh, tw, th] of [
+      [1000, 1000, 4096, 1000],
+      [50, 50, 16384, 16384],
+      [16384, 50, 50, 16384],
+      [1200, 900, 3000, 200],
+    ]) {
+      const plan = planCarveWorking(sw, sh, tw, th);
+      const workingSourceEdge = Math.max(Math.round(sw * plan.scale), Math.round(sh * plan.scale));
+      expect(Math.max(plan.width, plan.height)).toBeLessThanOrEqual(CARVE_WORKING_CAP);
+      expect(workingSourceEdge).toBeLessThanOrEqual(CARVE_WORKING_CAP);
+    }
+  });
+
+  it('carves inside the cap and the caller still reaches the exact requested size', () => {
+    const img = solid(40, 40, 90, 100, 110);
+    paintColumn(img, 20, 250, 30, 30);
+    const plan = planCarveWorking(img.width, img.height, 120, 40, 20);
+
+    expect(plan.scale).toBeCloseTo(20 / 120, 12);
+    const working = resampleBilinear(img, Math.round(img.width * plan.scale), Math.round(img.height * plan.scale));
+    const carved = seamCarve(working, plan.width, plan.height);
+    expect(Math.max(carved.width, carved.height)).toBeLessThanOrEqual(20);
+
+    const finalImage = resampleBilinear(carved, 120, 40);
+    expect(finalImage.width).toBe(120);
+    expect(finalImage.height).toBe(40);
   });
 });

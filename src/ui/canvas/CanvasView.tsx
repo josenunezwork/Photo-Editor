@@ -194,7 +194,7 @@ import { MAX_RGBA8_BUFFER_BYTES, checkedRgba8BufferByteLength, formatBytes } fro
 import { MULTI_LAYER_MERGE_MAX_WORKING_SET_BYTES, estimateMultiLayerMergeBytes, multiLayerMergeActionMeta, multiLayerMergeSummary, type MultiLayerMergeKind } from '@/lib/multiLayerMerge';
 import { sha256Blob, sha256Bytes } from '@/lib/automation/core/digest';
 import { automationExecutionGate } from '@/lib/automation/recipe/executionGate';
-import { resampleBilinear, seamCarve, type CarveImage } from '@/lib/seamCarving';
+import { planCarveWorking, resampleBilinear, seamCarve, type CarveImage } from '@/lib/seamCarving';
 import { inpaint } from '@/lib/patchMatch';
 import { solveLaplaceFill } from '@/lib/poisson';
 import { removeRedEyeRegion } from '@/tools/paint/redEye';
@@ -7996,20 +7996,16 @@ export function CanvasView() {
 
         // Carve at a bounded working resolution for interactive speed, then
         // resample to the caller's exact requested dimensions (a 1:1 resample is a
-        // crisp copy, so small images stay pixel-exact).
-        const CARVE_CAP = 1000;
-        const longEdge = Math.max(source.width, source.height);
-        const workingScale = longEdge > CARVE_CAP ? CARVE_CAP / longEdge : 1;
+        // crisp copy, so small images stay pixel-exact). The bound covers the
+        // requested target as well as the source: an enlargement past the source's
+        // long edge is otherwise carved at full target width.
+        const plan = planCarveWorking(source.width, source.height, safeWidth, safeHeight);
         const working =
-          workingScale < 1
-            ? resampleBilinear(source, Math.round(source.width * workingScale), Math.round(source.height * workingScale))
+          plan.scale < 1
+            ? resampleBilinear(source, Math.round(source.width * plan.scale), Math.round(source.height * plan.scale))
             : source;
 
-        const carved = seamCarve(
-          working,
-          Math.max(1, Math.round(safeWidth * workingScale)),
-          Math.max(1, Math.round(safeHeight * workingScale)),
-        );
+        const carved = seamCarve(working, plan.width, plan.height);
         const finalImage =
           carved.width === safeWidth && carved.height === safeHeight ? carved : resampleBilinear(carved, safeWidth, safeHeight);
 
