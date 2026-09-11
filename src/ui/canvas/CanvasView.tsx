@@ -3135,8 +3135,10 @@ export function CanvasView() {
 
   useEffect(() => {
     let frame = 0;
+    /** Latched by a throwing idle retirement; see the branch that sets it. */
+    let retirementFailed = false;
 
-    const render = () => {
+    const render = (nowMs: number) => {
       const compositor = compositorRef.current;
 
       if (compositor && dirtyRef.current && !renderHaltedRef.current && !compositor.isContextLost()) {
@@ -3229,6 +3231,28 @@ export function CanvasView() {
           revokeAllDisplayedTransientFrames();
           clearActiveTransientDocumentPreview('renderer-unavailable');
           setEngineError(errorMessage(error, 'Rendering failed.'));
+        }
+      } else if (compositor && !renderHaltedRef.current && !compositor.isContextLost() && !retirementFailed) {
+        // This tick is the only clock still running once `dirtyRef` goes false,
+        // and the FBO pool's reuse window is counted in acquisitions — so a
+        // pool that has stopped being acquired from can never age its idle set
+        // out on its own. Closing every document leaves this component mounted
+        // (the Hub is rendered by it), so without this drive the idle targets
+        // of a document that no longer exists are retained until the compositor
+        // is disposed. The pool's own guards decide whether anything is due;
+        // this is a cheap early return on all but one frame in ~900.
+        try {
+          compositor.pool.retireIdle(nowMs);
+        } catch (error) {
+          // Reclaiming memory must never cost the canvas its loop. The
+          // reschedule below is outside the composite's own try/catch, so an
+          // escape here would stop every future frame — a far worse outcome
+          // than an over-budget idle set, which is a cost and not a corruption.
+          // Latched off rather than retried, because the trim does not re-stamp
+          // its deadline when it throws and would otherwise raise this on every
+          // subsequent tick.
+          retirementFailed = true;
+          setEngineError(errorMessage(error, 'Releasing idle GPU memory failed.'));
         }
       }
 

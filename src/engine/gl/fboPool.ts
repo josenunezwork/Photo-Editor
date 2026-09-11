@@ -32,6 +32,23 @@ export class FboPool {
    * of further interaction.
    */
   private static readonly MIN_IDLE_ACQUISITION_AGE = 128;
+  /**
+   * The other half of {@link MIN_IDLE_ACQUISITION_AGE}, and the only half that
+   * can expire when work stops. That window is counted in *acquisitions*, and
+   * acquisitions only happen while something is compositing — so closing every
+   * document and sitting in the Project Hub freezes the clock with the window
+   * still open, and the idle set of a document that no longer exists is
+   * retained until the compositor itself is disposed. {@link retireIdle}
+   * measures *time* instead and charges {@link MAX_IDLE_BYTES} without the
+   * reuse exemption once the pool has been completely quiet this long.
+   *
+   * 15 s is chosen to clear a human pause, not a frame pause: the render loop
+   * is "not dirty" between brush strokes, and re-creating a working set costs
+   * ~0.63 ms per 4096x3072 target (≈6 ms for the ten a frame needs), so a
+   * one-second deadline would pay that between every stroke. It is far below
+   * any walked-away window.
+   */
+  private static readonly IDLE_RETIREMENT_MS = 15_000;
 
   private readonly gl: WebGL2RenderingContext;
   private readonly formats: GLTextureFormats;
@@ -47,6 +64,15 @@ export class FboPool {
   private acquisitions = 0;
   private readonly lastUsed = new WeakMap<Framebuffer, number>();
   private disposed = false;
+  /**
+   * {@link retireIdle}'s arming state: the caller's clock reading when the pool
+   * was first seen completely idle, and the acquisition count it held then. The
+   * pool reads no clock of its own — the render loop passes the one it already
+   * has — and a changed acquisition count is exactly what "work happened since"
+   * means, so no stamping is added to the `acquire`/`release` hot path.
+   */
+  private idleSinceMs: number | null = null;
+  private idleSinceAcquisitions = 0;
 
   constructor(gl: WebGL2RenderingContext, formats: GLTextureFormats) {
     this.gl = gl;
@@ -107,6 +133,50 @@ export class FboPool {
     this.lastUsed.set(framebuffer, this.acquisitions);
     this.pool.set(key, list);
     this.pruneIdle();
+  }
+
+  /**
+   * Retires an idle set that has stopped being reused, charging it
+   * {@link MAX_IDLE_BYTES} with the reuse exemption bypassed. `nowMs` is the
+   * caller's wall clock — in production the render loop's `requestAnimationFrame`
+   * timestamp, which is the only clock still ticking once the composite goes
+   * quiet.
+   *
+   * Safe to call on every frame: it returns before any scan of `available`
+   * unless the pool has held zero leases *and* made zero acquisitions for
+   * {@link IDLE_RETIREMENT_MS}. Both conditions matter. A frame in flight holds
+   * up to three document-sized targets across a clipping run and re-acquires
+   * the rest immediately, so a lease outstanding means "do not touch"; and an
+   * acquisition since the last observation means the set is a live working set,
+   * which must be kept however long the session has run.
+   */
+  retireIdle(nowMs: number): void {
+    // Only the lease test is load-bearing here, and it is the one this method
+    // must not get wrong. The other two are deliberate belt and braces, each a
+    // single comparison: `dispose()` has already cleared both sets, and the
+    // reset is subsumed by the re-arm below, because `available` only ever
+    // grows through `release` — which always follows an `acquire` that moved
+    // `acquisitions`.
+    if (this.disposed || this.inUse.size > 0 || this.available.size === 0) {
+      this.idleSinceMs = null;
+      return;
+    }
+
+    if (this.idleSinceMs === null || this.idleSinceAcquisitions !== this.acquisitions) {
+      this.idleSinceMs = nowMs;
+      this.idleSinceAcquisitions = this.acquisitions;
+      return;
+    }
+
+    if (nowMs - this.idleSinceMs < FboPool.IDLE_RETIREMENT_MS) return;
+
+    while (this.idleBytes() > FboPool.MAX_IDLE_BYTES) {
+      if (!this.evictOldestIdle(false)) break;
+    }
+
+    // Re-arm instead of re-scanning `available` on each of the next ~900 idle
+    // frames: the pass above already brought the set inside the byte bound.
+    this.idleSinceMs = nowMs;
   }
 
   /** On-demand allocation accounting; no handles escape and no per-frame scan is added. */
