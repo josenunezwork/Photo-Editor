@@ -6521,29 +6521,41 @@ export function CanvasView() {
     pending.timer = window.setTimeout(run, 250);
   }), []);
 
-  useEffect(() => () => {
-    for (const pending of deferHeavyWorkRef.current) {
-      if (pending.firstFrame !== null) {
-        window.cancelAnimationFrame(pending.firstFrame);
-      }
-      if (pending.secondFrame !== null) {
-        window.cancelAnimationFrame(pending.secondFrame);
-      }
-      if (pending.timer !== null) {
-        window.clearTimeout(pending.timer);
+  useEffect(() => {
+    // Cleared on EVERY mount, not just the first. React 18 StrictMode mounts, unmounts and mounts
+    // again in development, so a closed flag that is only ever set would stay set for the life of
+    // the second tree and refuse every filter with "the active document changed" — a defect that
+    // reproduces in `npm run dev` and in nothing else.
+    wholeLayerWorkerClosedRef.current = false;
+    // Captured at mount rather than read in the cleanup: `useRef(new Set())` creates this Set once
+    // and nothing reassigns `.current`, so the two are the same object — but the exhaustive-deps
+    // rule cannot know that, and reading a ref's `.current` inside a cleanup is the pattern it is
+    // right to flag in general.
+    const pendingHeavyWork = deferHeavyWorkRef.current;
+    return () => {
+      for (const pending of pendingHeavyWork) {
+        if (pending.firstFrame !== null) {
+          window.cancelAnimationFrame(pending.firstFrame);
+        }
+        if (pending.secondFrame !== null) {
+          window.cancelAnimationFrame(pending.secondFrame);
+        }
+        if (pending.timer !== null) {
+          window.clearTimeout(pending.timer);
+        }
+
+        pending.settled = true;
+        pending.reject(new Error('Canvas work was cancelled because the editor view closed.'));
       }
 
-      pending.settled = true;
-      pending.reject(new Error('Canvas work was cancelled because the editor view closed.'));
-    }
-
-    deferHeavyWorkRef.current.clear();
-    // A running Worker outlives the React tree that started it, and its reply would arrive to a
-    // publication path whose compositor and resource bridge are gone. Terminate it here rather
-    // than relying on the stale-generation drop, which only protects a host that still exists.
-    wholeLayerWorkerClosedRef.current = true;
-    wholeLayerWorkerHostRef.current?.dispose();
-    wholeLayerWorkerHostRef.current = null;
+      pendingHeavyWork.clear();
+      // A running Worker outlives the React tree that started it, and its reply would arrive to a
+      // publication path whose compositor and resource bridge are gone. Terminate it here rather
+      // than relying on the stale-generation drop, which only protects a host that still exists.
+      wholeLayerWorkerClosedRef.current = true;
+      wholeLayerWorkerHostRef.current?.dispose();
+      wholeLayerWorkerHostRef.current = null;
+    };
   }, []);
 
   const runSelectionFill = useCallback(

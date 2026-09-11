@@ -258,6 +258,12 @@ export class WholeLayerFilterWorkerHost {
     // A malformed or stale reply is not an error to report — it is a message for a job that no
     // longer exists. Drop it and keep waiting for the one this host is actually pending on.
     if (!isWorkerResponse(response)) return;
+    // Deliberately redundant with `identityMatches`'s own generation arm below, and proven so:
+    // mutating this line alone leaves `wholeLayerFilterWorkerHost.test.ts` green, because a
+    // pending job's generation is always the current one (every path that bumps the generation
+    // also settles and clears the pending job). It is kept as an explicit statement of the rule —
+    // a reply from a superseded worker is not this host's business — so a later edit to
+    // `identityMatches` cannot silently take the rule with it. Neutralising BOTH arms goes red.
     if (response.identity.generation !== this.#generation) return;
     if (!identityMatches(pending.identity, response.identity)) return;
 
