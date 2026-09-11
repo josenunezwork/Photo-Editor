@@ -38,6 +38,8 @@ import {
   evaluateLiteRtRuntimeArtifacts,
   evaluatePrecacheManifest,
   evaluatePrecacheStaticImportBoundary,
+  evaluateWorkerArtifactRouting,
+  evaluateWorkerOutputRouting,
   evaluateSourcePathPinExistence,
   parseStaticImportSpecifiers,
   evaluateWasmBudget,
@@ -48,6 +50,7 @@ import {
   type WasmBudget,
   type WasmReport,
 } from './check-bundle-budget';
+import { WORKER_OUTPUT_FILE_KINDS, workerOutputFileName } from './chunk-policy';
 import { buildCspMetaValue } from '@/lib/security/cspPolicy';
 
 describe('evaluateSourcePathPinExistence', () => {
@@ -695,6 +698,9 @@ describe('evaluateBundleBudget', () => {
       // install precache 2026-09-05 (north-star §11.38).
       'project-automation-lazy',
       'agent-provider-lazy',
+      // Vite's separate worker build, reserved 2026-09-11: worker output is
+      // fetched by new Worker(url) and can never be a legitimate modulepreload.
+      'worker-lazy',
     ]);
   });
 });
@@ -1022,8 +1028,8 @@ describe('evaluatePrecacheManifest', () => {
   });
 
   it('keeps every on-demand class in the shipped policy', () => {
-    expect([...PRECACHE_ON_DEMAND_PATH_SEGMENTS]).toEqual(['raw-wasm/', 'litert-wasm/', 'agent-lazy/', 'lut-lazy/', 'provenance-lazy/', 'performance-lazy/', 'cull-lazy/', 'history-recorder-lazy/', 'creative-studio-lazy/', 'segmentation-lazy/', 'project-mission-lazy/', 'design-grammar-lazy/', 'design-council-lazy/', 'design-evaluators-lazy/', 'design-substrate-lazy/', 'design-delivery-lazy/', 'agent-brief-lazy/', 'agent-review-lazy/', 'agent-project-lazy/', 'agent-learn-lazy/', 'agent-look-lazy/', 'editor-coach-lazy/', 'whole-layer-filters-lazy/', 'project-automation-lazy/', 'agent-provider-lazy/']);
-    expect([...NON_AGENT_ON_DEMAND_JS_ROOTS]).toEqual(['raw-wasm', 'litert-wasm', 'lut-lazy', 'provenance-lazy', 'performance-lazy', 'cull-lazy', 'history-recorder-lazy', 'creative-studio-lazy', 'segmentation-lazy', 'project-mission-lazy', 'design-grammar-lazy', 'design-council-lazy', 'design-evaluators-lazy', 'design-substrate-lazy', 'design-delivery-lazy', 'editor-coach-lazy', 'whole-layer-filters-lazy', 'project-automation-lazy', 'agent-provider-lazy']);
+    expect([...PRECACHE_ON_DEMAND_PATH_SEGMENTS]).toEqual(['raw-wasm/', 'litert-wasm/', 'agent-lazy/', 'lut-lazy/', 'provenance-lazy/', 'performance-lazy/', 'cull-lazy/', 'history-recorder-lazy/', 'creative-studio-lazy/', 'segmentation-lazy/', 'project-mission-lazy/', 'design-grammar-lazy/', 'design-council-lazy/', 'design-evaluators-lazy/', 'design-substrate-lazy/', 'design-delivery-lazy/', 'agent-brief-lazy/', 'agent-review-lazy/', 'agent-project-lazy/', 'agent-learn-lazy/', 'agent-look-lazy/', 'editor-coach-lazy/', 'whole-layer-filters-lazy/', 'project-automation-lazy/', 'agent-provider-lazy/', 'worker-lazy/']);
+    expect([...NON_AGENT_ON_DEMAND_JS_ROOTS]).toEqual(['raw-wasm', 'litert-wasm', 'lut-lazy', 'provenance-lazy', 'performance-lazy', 'cull-lazy', 'history-recorder-lazy', 'creative-studio-lazy', 'segmentation-lazy', 'project-mission-lazy', 'design-grammar-lazy', 'design-council-lazy', 'design-evaluators-lazy', 'design-substrate-lazy', 'design-delivery-lazy', 'editor-coach-lazy', 'whole-layer-filters-lazy', 'project-automation-lazy', 'agent-provider-lazy', 'worker-lazy']);
     // AX3: the Agent family. agent-lazy plus the four reserved AX roots are
     // ONE family against the ONE 430 kB Agent fence; a root here must never
     // also appear in the non-Agent aggregate above.
@@ -1126,5 +1132,84 @@ describe('evaluatePrecacheStaticImportBoundary', () => {
     expect(parseStaticImportSpecifiers('export{a}from"./y.js";')).toEqual(['./y.js']);
     expect(parseStaticImportSpecifiers('import"./side-effect.js";')).toEqual(['./side-effect.js']);
     expect(parseStaticImportSpecifiers('const p=import("./lazy.js");')).toEqual([]);
+  });
+});
+
+describe('worker-build output routing', () => {
+  // Two arms, deliberately independent. Arm 1 reads the configured patterns
+  // and holds even with no worker in the tree; arm 2 reads real emitted
+  // artifacts and is what catches a config that looks right and emits wrong.
+  const policy = {
+    onDemandPathSegments: PRECACHE_ON_DEMAND_PATH_SEGMENTS,
+    onDemandExtensions: PRECACHE_ON_DEMAND_EXTENSIONS,
+  } as const;
+
+  it('accepts the routes the build actually configures', () => {
+    const routed = Object.fromEntries(
+      WORKER_OUTPUT_FILE_KINDS.map((kind) => [kind, workerOutputFileName(kind)]),
+    ) as Record<(typeof WORKER_OUTPUT_FILE_KINDS)[number], string>;
+    expect(evaluateWorkerOutputRouting(routed, policy)).toEqual([]);
+  });
+
+  it('fails every kind left on the install-precached Vite default', () => {
+    const defaulted = {
+      entry: 'assets/[name]-[hash].js',
+      chunk: 'assets/[name]-[hash].js',
+      asset: 'assets/[name]-[hash].[ext]',
+    } as const;
+    const errors = evaluateWorkerOutputRouting(defaulted, policy);
+    expect(errors).toHaveLength(3);
+    expect(errors[0]).toContain('Worker entry output is routed to');
+    expect(errors[1]).toContain('Worker chunk output is routed to');
+    expect(errors[2]).toContain('Worker asset output is routed to');
+  });
+
+  it('names a kind that was dropped from the worker output config', () => {
+    // The realistic regression: Vite spreads the repo config OVER its own
+    // defaults, so a removed key is not a type error and not a build failure.
+    const missingChunk = {
+      entry: workerOutputFileName('entry'),
+      asset: workerOutputFileName('asset'),
+    } as unknown as Record<(typeof WORKER_OUTPUT_FILE_KINDS)[number], string>;
+    const errors = evaluateWorkerOutputRouting(missingChunk, policy);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain('Worker chunk output has no configured file name');
+  });
+
+  it('fails a worker constructed from a sibling path in the precached root', () => {
+    // The exact emitted shape measured on 2026-09-11 with a throwaway probe:
+    // Vite writes worker URLs RELATIVE to the constructing chunk, so a worker
+    // beside its importer in assets/ carries no directory in the literal at
+    // all. Resolving it against the chunk is what makes that case visible.
+    const errors = evaluateWorkerArtifactRouting({
+      'assets/index-abc.js':
+        'function w(e){return new Worker(""+new URL("wholeLayerKernels-CKP4.js",import.meta.url).href,{name:e})}',
+    }, policy);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain('assets/wholeLayerKernels-CKP4.js');
+    expect(errors[0]).toContain('under no PRECACHE_ON_DEMAND_PATH_SEGMENTS root');
+  });
+
+  it('accepts the routed form, including a SharedWorker and a nested importer', () => {
+    const errors = evaluateWorkerArtifactRouting({
+      'assets/index-abc.js':
+        'function w(e){return new Worker(""+new URL("../worker-lazy/wholeLayerKernels-CKP4.js",import.meta.url).href,{type:"module",name:e})}',
+      'whole-layer-filters-lazy/whole-layer-filters-abc.js':
+        'const s=new SharedWorker(new URL("../worker-lazy/seamCarving-Dta.js",import.meta.url));',
+      'assets/vendor-abc.js':
+        'const b=new Worker(URL.createObjectURL(blob));',
+    }, policy);
+    expect(errors).toEqual([]);
+  });
+
+  it('resolves an absolute worker URL from the dist root, not the chunk', () => {
+    // A hand-written absolute URL is the one form a relative resolve would
+    // misfile: joined onto the chunk directory it would become
+    // assets/assets/... and match nothing, quietly passing.
+    const errors = evaluateWorkerArtifactRouting({
+      'assets/index-abc.js': 'new Worker("/assets/wholeLayerKernels-CKP4.js")',
+    }, policy);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain('dist/assets/wholeLayerKernels-CKP4.js');
   });
 });

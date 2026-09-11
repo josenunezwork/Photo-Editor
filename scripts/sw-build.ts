@@ -121,6 +121,14 @@ export function buildPrecacheManifest(assetPaths: readonly string[]): string {
     // a route, so every install warmed it. Runtime-cached on first use.
     if (isOnDemandProjectAutomationAssetPath(normalized)) continue;
     if (isOnDemandAgentProviderAssetPath(normalized)) continue;
+    // Everything Vite's separate worker build emits. A Worker is by
+    // definition the heavy, optional, off-main-thread half of a feature, and
+    // Vite's own worker output default would have put it in `assets/` —
+    // install-precached — because `config.worker.rollupOptions.output` is a
+    // second, independent output config that none of the main build's chunk
+    // routing reaches. Runtime-cached on the gesture that first constructs the
+    // worker, like every root above.
+    if (isOnDemandWorkerAssetPath(normalized)) continue;
     assets.add(`./${normalized}`);
   }
   const list = ['./', './index.html', ...[...assets].sort()];
@@ -303,6 +311,19 @@ export function isOnDemandAgentProviderAssetPath(path: string): boolean {
   return normalized.startsWith('agent-provider-lazy/');
 }
 /**
+ * Output from Vite's separate worker build, routed to its own root by
+ * `workerOutputFileName` in `scripts/chunk-policy.ts`.
+ *
+ * The exact top-level root is matched, like every predicate above, so a nested
+ * `assets/worker-lazy/…` lookalike stays ordinary install surface. The root
+ * covers the worker entry, any chunk the worker build splits out, and any
+ * asset it references — Vite takes all three names from one output config.
+ */
+export function isOnDemandWorkerAssetPath(path: string): boolean {
+  const normalized = path.replace(/\\/g, '/').replace(/^\.?\/+/, '');
+  return normalized.startsWith('worker-lazy/');
+}
+/**
  * Return a deterministic precache manifest source list for the standalone
  * worker. Vite emits hashed imports (including the local .tflite model) under
  * `assets/`; LiteRT's browser-selected WASM runtime is deliberately copied to
@@ -320,7 +341,7 @@ export function standalonePrecachePaths(
   assetPaths: readonly string[],
   liteRtWasmPaths: readonly string[],
   agentRunPaths: readonly string[] = [],
-  optionalRoots: Readonly<{ lut?: readonly string[]; provenance?: readonly string[]; performance?: readonly string[]; cull?: readonly string[]; historyRecorder?: readonly string[]; creativeStudio?: readonly string[]; segmentation?: readonly string[]; projectMission?: readonly string[]; agentBrief?: readonly string[]; agentReview?: readonly string[]; agentProject?: readonly string[]; agentLearn?: readonly string[]; agentLook?: readonly string[]; editorCoach?: readonly string[]; wholeLayerFilters?: readonly string[]; projectAutomation?: readonly string[]; agentProvider?: readonly string[] }> = {},
+  optionalRoots: Readonly<{ lut?: readonly string[]; provenance?: readonly string[]; performance?: readonly string[]; cull?: readonly string[]; historyRecorder?: readonly string[]; creativeStudio?: readonly string[]; segmentation?: readonly string[]; projectMission?: readonly string[]; agentBrief?: readonly string[]; agentReview?: readonly string[]; agentProject?: readonly string[]; agentLearn?: readonly string[]; agentLook?: readonly string[]; editorCoach?: readonly string[]; wholeLayerFilters?: readonly string[]; projectAutomation?: readonly string[]; agentProvider?: readonly string[]; worker?: readonly string[] }> = {},
 ): string {
   return buildPrecacheManifest([
     ...assetPaths.map((path) => `assets/${path.replace(/^\.?\/+/, '')}`),
@@ -343,5 +364,6 @@ export function standalonePrecachePaths(
     ...(optionalRoots.wholeLayerFilters ?? []).map((path) => `whole-layer-filters-lazy/${path.replace(/^\.?\/+/, '')}`),
     ...(optionalRoots.projectAutomation ?? []).map((path) => `project-automation-lazy/${path.replace(/^\.?\/+/, '')}`),
     ...(optionalRoots.agentProvider ?? []).map((path) => `agent-provider-lazy/${path.replace(/^\.?\/+/, '')}`),
+    ...(optionalRoots.worker ?? []).map((path) => `worker-lazy/${path.replace(/^\.?\/+/, '')}`),
   ]);
 }

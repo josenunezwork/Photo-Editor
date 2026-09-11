@@ -8,12 +8,16 @@ import {
   EDITOR_COACH_ON_DEMAND_CHUNK_NAMES,
   DESIGNER_TEAM_ON_DEMAND_CHUNK_NAMES,
   CREATIVE_STUDIO_ON_DEMAND_CHUNK_NAMES,
+  CULL_ON_DEMAND_CHUNK_NAMES,
   LUT_PICKER_ON_DEMAND_CHUNK_NAMES,
   LOCAL_SEGMENTATION_ON_DEMAND_CHUNK_NAMES,
+  PERFORMANCE_ON_DEMAND_CHUNK_NAMES,
   PIXEL_PROVENANCE_ON_DEMAND_CHUNK_NAMES,
   PROJECT_AUTOMATION_ON_DEMAND_CHUNK_NAMES,
   PROJECT_MISSION_ON_DEMAND_CHUNK_NAMES,
   WHOLE_LAYER_FILTERS_ON_DEMAND_CHUNK_NAMES,
+  WORKER_ON_DEMAND_OUTPUT_ROOT,
+  WORKER_OUTPUT_FILE_KINDS,
   type ChunkPolicyModuleInfo,
   type GetChunkPolicyModuleInfo,
   isEagerReachable,
@@ -37,6 +41,7 @@ import {
   isWholeLayerFiltersOnDemandChunkName,
   projectAutomationOnDemandChunkRoot,
   wholeLayerFiltersOnDemandChunkRoot,
+  workerOutputFileName,
 } from './chunk-policy';
 
 describe('isAgentRunOnDemandChunkName', () => {
@@ -519,5 +524,71 @@ describe('the two 2026-09-05 install-precache eviction roots', () => {
     for (const name of PROJECT_AUTOMATION_ON_DEMAND_CHUNK_NAMES) {
       expect((AGENT_PROVIDER_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name)).toBe(false);
     }
+  });
+});
+
+describe('worker-build output root', () => {
+  // The fifth kind of registration in this file, and the only one that is not
+  // a chunk-NAME registry. Vite builds Workers in a separate Rollup pass whose
+  // output file names come from config.worker.rollupOptions.output, so there is
+  // no chunk name to review and no name map to consult: the routing is three
+  // patterns, applied to everything that pass emits.
+  it('reserves exactly one root for every worker-build artifact', () => {
+    expect(WORKER_ON_DEMAND_OUTPUT_ROOT).toBe('worker-lazy');
+    expect([...WORKER_OUTPUT_FILE_KINDS]).toEqual(['entry', 'chunk', 'asset']);
+  });
+
+  it('routes all three output kinds out of the install-precached root', () => {
+    // All three, because Vite spreads this output config over its own
+    // assets/-rooted defaults: a kind left unconfigured silently keeps the
+    // default, which is the whole failure this root exists to prevent.
+    expect(workerOutputFileName('entry')).toBe('worker-lazy/[name]-[hash].js');
+    expect(workerOutputFileName('chunk')).toBe('worker-lazy/[name]-[hash].js');
+    expect(workerOutputFileName('asset')).toBe('worker-lazy/[name]-[hash].[ext]');
+    for (const kind of WORKER_OUTPUT_FILE_KINDS) {
+      expect(workerOutputFileName(kind).startsWith('assets/')).toBe(false);
+    }
+  });
+
+  it('keeps the emitted directory unhashed, like every other root', () => {
+    // A root that hashed its own directory would break every path-segment
+    // predicate downstream: the precache filter, the budget root lists and
+    // the boot chunk-name ban all match on this exact literal.
+    for (const kind of WORKER_OUTPUT_FILE_KINDS) {
+      const [root, ...rest] = workerOutputFileName(kind).split('/');
+      expect(root).toBe(WORKER_ON_DEMAND_OUTPUT_ROOT);
+      expect(rest).toHaveLength(1);
+      expect(rest[0].startsWith('[name]-[hash].')).toBe(true);
+    }
+  });
+
+  it('is not a chunk name any main-build registry can claim', () => {
+    // The scope statement on the constant, enforced: this root holds worker
+    // output and nothing else, so no reserved chunk name may equal it and no
+    // name mapper may resolve to it. The reverse direction matters too — a
+    // future 'worker' chunk name in the MAIN build must keep failing closed
+    // to assets/, where the precache and boot guards already watch it.
+    const reserved = new Set([
+      ...AGENT_EXPERIENCE_ON_DEMAND_CHUNK_NAMES,
+      ...AGENT_LOOK_ON_DEMAND_CHUNK_NAMES,
+      ...AGENT_PROVIDER_ON_DEMAND_CHUNK_NAMES,
+      ...AGENT_RUN_ON_DEMAND_CHUNK_NAMES,
+      ...CREATIVE_STUDIO_ON_DEMAND_CHUNK_NAMES,
+      ...CULL_ON_DEMAND_CHUNK_NAMES,
+      ...DESIGNER_TEAM_ON_DEMAND_CHUNK_NAMES,
+      ...EDITOR_COACH_ON_DEMAND_CHUNK_NAMES,
+      ...LUT_PICKER_ON_DEMAND_CHUNK_NAMES,
+      ...LOCAL_SEGMENTATION_ON_DEMAND_CHUNK_NAMES,
+      ...PERFORMANCE_ON_DEMAND_CHUNK_NAMES,
+      ...PIXEL_PROVENANCE_ON_DEMAND_CHUNK_NAMES,
+      ...PROJECT_AUTOMATION_ON_DEMAND_CHUNK_NAMES,
+      ...PROJECT_MISSION_ON_DEMAND_CHUNK_NAMES,
+      ...WHOLE_LAYER_FILTERS_ON_DEMAND_CHUNK_NAMES,
+    ] as readonly string[]);
+    expect(reserved.has(WORKER_ON_DEMAND_OUTPUT_ROOT)).toBe(false);
+    expect(reserved.has('worker')).toBe(false);
+    expect(wholeLayerFiltersOnDemandChunkRoot('worker')).toBeNull();
+    expect(agentProviderOnDemandChunkRoot('worker')).toBeNull();
+    expect(projectAutomationOnDemandChunkRoot('worker')).toBeNull();
   });
 });

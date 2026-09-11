@@ -4,6 +4,11 @@ import { basename, relative, resolve } from 'node:path';
 import { gzipSync } from 'node:zlib';
 
 import { MANUAL_CHUNK_SOURCE_PINS } from '../vite.config';
+import {
+  WORKER_OUTPUT_FILE_KINDS,
+  workerOutputFileName,
+  type WorkerOutputFileKind,
+} from './chunk-policy';
 import { buildCspMetaValue, type CspBuildMode } from '@/lib/security/cspPolicy';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
@@ -1052,6 +1057,10 @@ export const BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES = [
   // back on the cold path without any source moving.
   'project-automation-lazy',
   'agent-provider-lazy',
+  // Vite's separate worker build. Registry hygiene, reserved before any worker
+  // exists: worker output is fetched by `new Worker(url)` and can never
+  // legitimately appear as a `<link rel=modulepreload>` in index.html.
+  'worker-lazy',
 ] as const;
 
 // Install-precache membership guard for the standalone/PWA artifact.
@@ -1133,6 +1142,16 @@ export const PRECACHE_ON_DEMAND_PATH_SEGMENTS = [
   // not an open Agent Run workspace.
   'project-automation-lazy/',
   'agent-provider-lazy/',
+  // Everything Vite's SEPARATE worker build emits, reserved 2026-09-11 ahead
+  // of the CPU-kernel Worker migration. Unlike every root above it, this one
+  // is not reached by an `await import()` at all: a worker entry is fetched by
+  // `new Worker(url)`, and Vite bundles it through
+  // `config.worker.rollupOptions.output` — a second, independent output config
+  // that none of the main build's chunk routing governs, whose default is
+  // `assets/`. Before this reservation a worker's bytes were mandatory install
+  // cost by construction. Charged to NON_AGENT_ON_DEMAND_JS_ROOTS: the planned
+  // fetcher is a person picking a filter from the editor's own menu.
+  'worker-lazy/',
 ] as const;
 
 /**
@@ -1207,6 +1226,21 @@ export const NON_AGENT_ON_DEMAND_JS_ROOTS = [
   // NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES.
   'project-automation-lazy',
   'agent-provider-lazy',
+  // Vite's separate worker build (see PRECACHE_ON_DEMAND_PATH_SEGMENTS above).
+  // Reserved empty: no worker ships yet. Charged here rather than to the Agent
+  // family because the only planned worker is the whole-layer CPU kernel
+  // worker behind Image > Filters. An Agent-Run-only worker would need its own
+  // reserved root — the worker build's file names are ONE policy for every
+  // worker in the repo, so a second family cannot be expressed by adding a
+  // chunk name the way every other root here can.
+  //
+  // Note for whoever lands the first worker: a worker bundle is a separate
+  // Rollup pass that shares no chunk with the main graph, so a kernel reached
+  // from BOTH the worker and a main-thread fallback ships TWICE. That is the
+  // one case where this root's growth is not matched by a fall in
+  // 'whole-layer-filters-lazy', and with the aggregate's measured headroom it
+  // is the difference between neutral and red.
+  'worker-lazy',
 ] as const;
 export const PRECACHE_ON_DEMAND_EXTENSIONS = ['.tflite'] as const;
 
@@ -1631,6 +1665,117 @@ export function evaluatePrecacheStaticImportBoundary(
     }
   }
 
+  return errors;
+}
+
+
+/**
+ * Resolve one emitted-artifact reference against the directory of the file that
+ * contains it, producing a dist-relative path.
+ *
+ * Extracted unchanged from `evaluatePrecacheStaticImportBoundary` so the worker
+ * routing guard below resolves references exactly the way the static-import
+ * boundary does. A leading slash is an absolute reference from the dist root —
+ * a form Rollup never emits under a relative base, but one a hand-written
+ * worker URL can use, and resolving it relatively would classify it into
+ * whatever directory happened to contain the reference.
+ */
+function resolveEmittedReference(directory: string, specifier: string): string {
+  const segments = specifier.startsWith('/') || directory === '' ? [] : directory.split('/');
+  for (const part of specifier.split('/')) {
+    if (part === '.' || part === '') continue;
+    if (part === '..') segments.pop();
+    else segments.push(part);
+  }
+  return segments.join('/');
+}
+
+/**
+ * The worker-output routing guard, arm 1: the configured file-name patterns.
+ *
+ * Vite builds Workers in a SEPARATE Rollup pass whose output file names come
+ * from `config.worker.rollupOptions.output` and never from
+ * `build.rollupOptions` — `bundleWorkerEntry` in the installed Vite 6.4.3
+ * (`node_modules/vite/dist/node/chunks/dep-Dm0c1Wj2.js`) calls
+ * `bundle.generate()` with its own assets-rooted defaults for all three kinds
+ * and spreads the repo's output config over them. So a kind that is dropped,
+ * renamed, or misspelled does not fail loudly; it silently reverts to the
+ * install-precached root, and every byte fence here stays green while the
+ * install cost of an optional heavy graph becomes mandatory. Measured with a
+ * throwaway probe on 2026-09-11, before this guard existed: a Worker importing
+ * the whole-layer CPU kernels added 14.30 kB gzip to install precache
+ * (1108.70 to 1123.01 kB) and one precache URL, and the gate printed OK.
+ *
+ * This arm re-derives the three patterns `vite.config.ts` builds its worker
+ * output from and fails if any stops resolving under a reviewed on-demand root.
+ * It is deliberately independent of whether a worker exists — arm 2 below reads
+ * real artifacts and is therefore vacuous until the first worker ships, while
+ * this arm holds the policy from the day it is written. That the config
+ * actually USES these patterns is the fourth registration test's job
+ * (`scripts/vite.config.chunk-policy.test.ts`).
+ */
+export function evaluateWorkerOutputRouting(
+  fileNames: Readonly<Record<WorkerOutputFileKind, string>>,
+  policy: PrecachePolicy,
+): string[] {
+  const errors: string[] = [];
+  for (const kind of WORKER_OUTPUT_FILE_KINDS) {
+    const pattern = (fileNames[kind] ?? '').replace(/\\/g, '/').replace(/^\.?\/+/, '');
+    if (pattern === '') {
+      errors.push(
+        `Worker ${kind} output has no configured file name, so Vite's own install-precached assets/ default applies. Route it through workerOutputFileName('${kind}') in scripts/chunk-policy.ts.`,
+      );
+      continue;
+    }
+    if (!policy.onDemandPathSegments.some((segment) => pattern.startsWith(segment))) {
+      errors.push(
+        `Worker ${kind} output is routed to "${pattern}", which is under no PRECACHE_ON_DEMAND_PATH_SEGMENTS root — the service worker would warm it into every install. A Worker is the heavy, optional, off-main-thread half of a feature; route it to a reserved first-use root instead (AGENTS.md, the heavy-optional-code guardrail).`,
+      );
+    }
+  }
+  return errors;
+}
+
+/**
+ * The worker-output routing guard, arm 2: real emitted artifacts.
+ *
+ * Config that looks right and emits wrong is the entire failure mode here, so
+ * this arm never reads the config. It walks every emitted JavaScript file for
+ * `new Worker(...)` and `new SharedWorker(...)`, resolves the URL literal each
+ * construction is handed against the EMITTING chunk's own directory, and fails
+ * if the result is not under a reviewed on-demand root. Resolving relatively is
+ * not optional: Vite writes worker URLs relative to the chunk that constructs
+ * them, so a worker sitting beside its importer in `assets/` is referenced by
+ * bare file name, with no directory in the literal at all.
+ *
+ * Scope, stated because a scan must state one. It classifies a construction
+ * whose URL is a literal — Vite's own `new URL(..., import.meta.url)` form and
+ * a hand-written string both qualify. A construction handed a blob:, data:, or
+ * computed URL carries no emitted path to classify and is skipped; it also
+ * cannot put bytes in a precached root, because it emits no separate file.
+ */
+export function evaluateWorkerArtifactRouting(
+  artifacts: Record<string, string>,
+  policy: PrecachePolicy,
+): string[] {
+  const errors: string[] = [];
+  for (const [path, source] of Object.entries(artifacts)) {
+    const directory = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
+    const constructions = /\bnew\s+(?:Shared)?Worker\s*\(/g;
+    for (let match = constructions.exec(source); match; match = constructions.exec(source)) {
+      // The URL is the first argument, so the first path-shaped literal after
+      // the opening parenthesis is it. The window is wide enough for Vite's
+      // `"" + new URL(..., import.meta.url).href` wrapper and narrow enough
+      // that a later, unrelated literal cannot be mistaken for one.
+      const reference = /["'`]([^"'`]*\.js)["'`]/.exec(source.slice(match.index, match.index + 240));
+      if (!reference) continue;
+      const resolved = resolveEmittedReference(directory, reference[1]);
+      if (policy.onDemandPathSegments.some((segment) => resolved.startsWith(segment))) continue;
+      errors.push(
+        `${path} constructs a Worker from "${reference[1]}" (dist/${resolved}), which is under no PRECACHE_ON_DEMAND_PATH_SEGMENTS root — the service worker warms it into every install, making an optional off-main-thread graph a mandatory download for everyone. Vite routes worker output through config.worker.rollupOptions.output, whose default is the install-precached assets/ root; see workerOutputFileName in scripts/chunk-policy.ts.`,
+      );
+    }
+  }
   return errors;
 }
 
@@ -2107,6 +2252,15 @@ function run(): void {
       ...evaluateLiteRtRuntimeArtifacts(readLiteRtRuntimeArtifacts(dist)),
       ...evaluatePrecacheManifest(precacheReport, precachePolicy),
       ...evaluatePrecacheStaticImportBoundary(javaScriptArtifacts, precacheReport, precachePolicy),
+      // Vite's separate worker build: the configured routes, then the real
+      // emitted references. Arm 1 holds even with no worker in the tree.
+      ...evaluateWorkerOutputRouting(
+        Object.fromEntries(
+          WORKER_OUTPUT_FILE_KINDS.map((kind) => [kind, workerOutputFileName(kind)]),
+        ) as Record<WorkerOutputFileKind, string>,
+        precachePolicy,
+      ),
+      ...evaluateWorkerArtifactRouting(javaScriptArtifacts, precachePolicy),
       ...evaluateAgentCompanionArtifactAbsence(javaScriptArtifacts, artifactMode),
       ...evaluateCommandPaletteArtifact(dist),
       ...evaluateSegmentationLazyArtifact(dist),

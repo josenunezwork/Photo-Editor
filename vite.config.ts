@@ -23,6 +23,7 @@ import {
   wholeLayerFiltersOnDemandChunkRoot,
   projectAutomationOnDemandChunkRoot,
   agentProviderOnDemandChunkRoot,
+  workerOutputFileName,
 } from './scripts/chunk-policy';
 import { buildCspHeaderValue, buildCspMetaValue, type CspBuildMode } from './src/lib/security/cspPolicy';
 import { localAiCompanionPlugin } from './scripts/local-ai-companion-plugin';
@@ -189,6 +190,14 @@ function hostedArtifactBoundary() {
         // dormant one.
         projectAutomation: emittedFiles(resolve(dist, 'project-automation-lazy')),
         agentProvider: emittedFiles(resolve(dist, 'agent-provider-lazy')),
+        // Everything Vite's SEPARATE worker build emits (see the `worker`
+        // block at the bottom of this file). Enumerated for the reason the AX
+        // comment above gives, and with the most at stake of any root here: a
+        // worker is by definition the heavy, optional, off-main-thread half of
+        // a feature, and Vite's own default would have put it in `assets/`.
+        // Enumerating it makes the exclusion PROVEN by the pure manifest
+        // builder's tests rather than accidental-by-omission.
+        worker: emittedFiles(resolve(dist, 'worker-lazy')),
       };
       writeFileSync(
         resolve(dist, 'precache-manifest.json'),
@@ -951,6 +960,44 @@ export default defineConfig(({ command }) => {
           }
           return 'vendor';
         },
+      },
+    },
+  },
+  // Vite builds Workers through a SEPARATE Rollup pass with its own output
+  // config: `bundleWorkerEntry` in the installed Vite 6.4.3
+  // (`node_modules/vite/dist/node/chunks/dep-Dm0c1Wj2.js`) calls
+  // `bundle.generate({ entryFileNames, chunkFileNames, assetFileNames,
+  // ...config.worker.rollupOptions.output })`, defaulting all three to the
+  // assets directory as `[name]-[hash]`. None of `build.rollupOptions` above —
+  // not `emittedChunkFileName`, not `manualChunks`, not one reserved root — is
+  // consulted for a worker. Without this block a Worker importing the
+  // whole-layer CPU kernels emits them into `dist/assets/`, which is warmed
+  // into every install: measured with a throwaway probe on 2026-09-11 at
+  // +14.30 kB gzip of install precache (1108.70 to 1123.01 kB) and +1 precache
+  // URL, with the bundle gate still reporting OK. That is the mandatory
+  // install cost for optional heavy code the AGENTS.md heavy-optional-code
+  // guardrail forbids, arriving through the one door the gate did not watch.
+  //
+  // All three kinds are set, because Vite spreads this output object over its
+  // own defaults: an omitted kind silently keeps the `assets/` default.
+  //
+  // `worker.format` is deliberately NOT set here. Vite's default is `iife`,
+  // which implies Rollup's `inlineDynamicImports` — measured with the same
+  // probe: an `await import()` inside the worker was inlined into the single
+  // worker entry rather than emitted as a chunk. So today the worker build
+  // emits exactly one JavaScript file per worker entry, and `chunkFileNames`
+  // is the route for the day a lane opts into `format: 'es'` to split inside a
+  // worker. That flip is a runtime contract (module workers need
+  // `new Worker(url, { type: 'module' })`, which Vite writes automatically for
+  // the `?worker` import form) and a browser-support decision, so it belongs
+  // to the lane that writes the worker, not to this routing policy. Both
+  // routes are in place and gated either way.
+  worker: {
+    rollupOptions: {
+      output: {
+        entryFileNames: workerOutputFileName('entry'),
+        chunkFileNames: workerOutputFileName('chunk'),
+        assetFileNames: workerOutputFileName('asset'),
       },
     },
   },

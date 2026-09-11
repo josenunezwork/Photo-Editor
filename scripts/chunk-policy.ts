@@ -565,6 +565,91 @@ export function agentProviderOnDemandChunkRoot(name: string): string | null {
   return isAgentProviderOnDemandChunkName(name) ? `${name}-lazy` : null;
 }
 
+/**
+ * The reserved output root for EVERY artifact Vite's SEPARATE worker build
+ * emits: the worker entry, any chunk that build splits out, and any asset it
+ * references.
+ *
+ * Why this root exists at all. Vite does not build Workers through
+ * `build.rollupOptions`. `bundleWorkerEntry` runs its own Rollup pass and takes
+ * its file names from `config.worker.rollupOptions.output`, defaulting all
+ * three kinds to `<assetsDir>/[name]-[hash]…` — verified in the installed Vite
+ * 6.4.3 at `node_modules/vite/dist/node/chunks/dep-Dm0c1Wj2.js`, in
+ * `bundleWorkerEntry`'s `bundle.generate({ entryFileNames, chunkFileNames,
+ * assetFileNames, ...workerConfig })` call, where the repo's worker output
+ * config is spread OVER those defaults. Nothing in `emittedChunkFileName` is
+ * consulted for a worker, so every reserved root in this file was invisible to
+ * worker output. Measured with a throwaway probe on 2026-09-11: a Worker
+ * importing the whole-layer CPU kernels emitted 14.30 kB gzip of them into
+ * `dist/assets/`, install-precache went 1108.70 → 1123.01 kB, precache URLs
+ * 89 → 90, and the bundle gate still printed OK — because `assets/` is the one
+ * root it expects Rollup output in. That is precisely the mandatory install
+ * cost for optional heavy code that the AGENTS.md heavy-optional-code
+ * guardrail forbids.
+ *
+ * Why a NEW root rather than reusing `whole-layer-filters-lazy/`. Reuse was the
+ * first option assessed, and it fails on three counts:
+ *
+ *   1. The worker build's file names are ONE policy for every worker in the
+ *      repo, present and future. They are patterns, not a name → root map, so
+ *      there is no per-worker arm to add. Naming that single policy after the
+ *      CPU filters would route a future decode or segmentation worker into the
+ *      filters' directory, and a path name is a product contract, not a
+ *      substring heuristic (docs/agents/bundle-audit.md §3).
+ *   2. A worker bundle is a separate Rollup pass that shares no chunk with the
+ *      main graph, so a worker's copy of the kernels is ADDITIONAL bytes, not
+ *      relocated ones. Folding them into `whole-layer-filters-lazy/` would make
+ *      that root's growth unattributable: a 23rd filter and a second copy of
+ *      all 22 would read identically on the gate's per-root line.
+ *   3. `whole-layer-filters-lazy/` is defined by the module its single
+ *      `await import()` door reaches. A worker entry is reached by
+ *      `new Worker(url)` — not by an import at all. Two different fetch
+ *      mechanisms in one directory is how a root stops meaning anything.
+ *
+ * Scope, stated because a catch-all root must state one: this root holds
+ * worker-build output and nothing else. It is not a general "heavy things"
+ * root, and no main-build chunk name maps to it. A worker that belongs to a
+ * family with its own fence — an Agent-Run-only worker, say — needs its own
+ * reserved root and its own entry in `AGENT_ON_DEMAND_JS_ROOTS`. The
+ * fail-closed default charges every worker to the NON-Agent aggregate, because
+ * the only worker the repo has planned is the whole-layer CPU kernel worker a
+ * person reaches from the editor's own Filters menu.
+ *
+ * The honest cost, the same one every root here pays: a COLD first use with no
+ * network degrades until the browser has been online once, because the service
+ * worker runtime-caches this root on the gesture that first fetches it.
+ */
+export const WORKER_ON_DEMAND_OUTPUT_ROOT = 'worker-lazy';
+
+/**
+ * The three file-name kinds `config.worker.rollupOptions.output` accepts. Vite
+ * supplies its own `assets/` default for all three and then spreads the repo's
+ * output config over them, so configuring fewer than three leaves the omitted
+ * kind on Vite's default — which is the install-precached root.
+ */
+export const WORKER_OUTPUT_FILE_KINDS = Object.freeze(['entry', 'chunk', 'asset'] as const);
+
+export type WorkerOutputFileKind = (typeof WORKER_OUTPUT_FILE_KINDS)[number];
+
+/**
+ * The emitted file-name pattern for one kind of worker-build output.
+ *
+ * Unconditional by design, and deliberately the opposite fail direction from
+ * `emittedChunkFileName`'s name map. In the main build an unreviewed chunk name
+ * falling through to `assets/` is the safe answer: `assets/` is measured,
+ * install-precached, and watched by the boot and shape guards. For worker
+ * output `assets/` IS the failure, so there is no name to review and no
+ * fall-through — everything the worker build emits routes out of install
+ * precache, and a worker whose bytes should be mandatory is the case that has
+ * to argue for itself.
+ *
+ * `scripts/check-bundle-budget.ts` re-derives all three patterns and fails if
+ * any of them stops resolving under a registered on-demand root.
+ */
+export function workerOutputFileName(kind: WorkerOutputFileKind): string {
+  return `${WORKER_ON_DEMAND_OUTPUT_ROOT}/[name]-[hash].${kind === 'asset' ? '[ext]' : 'js'}`;
+}
+
 
 interface WalkResult {
   eager: boolean;

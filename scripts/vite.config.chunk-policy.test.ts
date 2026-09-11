@@ -25,7 +25,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { relative, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-import {
+import config, {
   MANUAL_CHUNK_SOURCE_PINS,
   emittedChunkFileName,
   hostedVendorChunkForModule,
@@ -51,6 +51,9 @@ import {
   PROJECT_AUTOMATION_ON_DEMAND_CHUNK_NAMES,
   PROJECT_MISSION_ON_DEMAND_CHUNK_NAMES,
   WHOLE_LAYER_FILTERS_ON_DEMAND_CHUNK_NAMES,
+  WORKER_ON_DEMAND_OUTPUT_ROOT,
+  WORKER_OUTPUT_FILE_KINDS,
+  workerOutputFileName,
 } from './chunk-policy';
 import {
   AGENT_ON_DEMAND_JS_ROOTS,
@@ -812,3 +815,85 @@ describe('the 2026-09-05 eviction pins resolve to their roots, in order', () => 
     for (const index of evictionIndexes) expect(index).toBeLessThan(firstPrefixIndex);
   });
 });
+
+/**
+ * The worker-build route (2026-09-11), the fifth registration in this file and
+ * the only one with no chunk name. Vite builds Workers in a SEPARATE Rollup
+ * pass and takes its output file names from config.worker.rollupOptions.output
+ * — bundleWorkerEntry in the installed Vite, which spreads that object over its
+ * own assets/-rooted defaults. So emittedChunkFileName, manualChunks and every
+ * reserved root above are simply not consulted, and a worker importing the
+ * whole-layer CPU kernels put them in install precache with a green gate.
+ *
+ * This block walks the same chain the reserved-name block walks, for a route
+ * that is three patterns rather than a name map: routed by vite.config.ts,
+ * filtered out of the install precache, charged to exactly one budget family,
+ * banned from the boot preload list, and enumerated for the manifest builder.
+ */
+describe('vite.config.ts worker-build output route', () => {
+  const workerOutput = (config as unknown as ViteConfigFactory)(
+    { command: 'build', mode: 'production' },
+  ).worker?.rollupOptions?.output ?? {};
+
+  it('routes all three worker output kinds through the reserved root', () => {
+    // The step this file exists for, applied to the worker pass: a root
+    // registered in chunk-policy.ts that the config never USES emits into
+    // assets/ and joins the install precache — silently, with every byte
+    // fence green. Reading the real config object is what closes that gap.
+    expect(workerOutput.entryFileNames).toBe(workerOutputFileName('entry'));
+    expect(workerOutput.chunkFileNames).toBe(workerOutputFileName('chunk'));
+    expect(workerOutput.assetFileNames).toBe(workerOutputFileName('asset'));
+    for (const kind of WORKER_OUTPUT_FILE_KINDS) {
+      expect(workerOutputFileName(kind).startsWith(`${WORKER_ON_DEMAND_OUTPUT_ROOT}/`)).toBe(true);
+    }
+  });
+
+  it('completes the same chain every reserved root must complete', () => {
+    expect(PRECACHE_ON_DEMAND_PATH_SEGMENTS).toContain(`${WORKER_ON_DEMAND_OUTPUT_ROOT}/`);
+    // Charged to exactly one family. Non-Agent, because the only planned
+    // worker is the whole-layer CPU kernel worker reached from Image >
+    // Filters, with no Agent Run workspace involved (bundle-audit §5.3
+    // routes by fetcher, never by which program asked).
+    expect(NON_AGENT_ON_DEMAND_JS_ROOTS).toContain(WORKER_ON_DEMAND_OUTPUT_ROOT);
+    expect(AGENT_ON_DEMAND_JS_ROOTS).not.toContain(WORKER_ON_DEMAND_OUTPUT_ROOT);
+    // A worker entry is fetched by new Worker(url) and can never legitimately
+    // be a modulepreload.
+    expect(BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES).toContain(WORKER_ON_DEMAND_OUTPUT_ROOT);
+    // Enumerated for the manifest builder, so the exclusion is PROVEN by the
+    // pure builder rather than resting on it never seeing the directory.
+    expect(viteConfigSource).toContain(`resolve(dist, '${WORKER_ON_DEMAND_OUTPUT_ROOT}')`);
+  });
+
+  it('keeps worker output out of the install precache manifest', () => {
+    const list = JSON.parse(buildPrecacheManifest([
+      'assets/index-abc.js',
+      `${WORKER_ON_DEMAND_OUTPUT_ROOT}/wholeLayerKernels-abc.js`,
+      `${WORKER_ON_DEMAND_OUTPUT_ROOT}/seamCarving-abc.js`,
+    ])) as string[];
+    expect(list.some((path) => path.startsWith(`./${WORKER_ON_DEMAND_OUTPUT_ROOT}/`))).toBe(false);
+    expect(list).toContain('./assets/index-abc.js');
+  });
+
+  it('is not reachable from the MAIN build name map', () => {
+    // Scope, enforced from the other side: this root holds worker-pass output
+    // and nothing else, so no main-build chunk name may resolve into it.
+    for (const chunkName of [...RESERVED_CHUNK_NAMES, 'worker', 'worker-lazy', 'vendor']) {
+      expect(emittedChunkFileName(chunkName).startsWith(`${WORKER_ON_DEMAND_OUTPUT_ROOT}/`)).toBe(false);
+    }
+  });
+});
+
+/**
+ * The shape of vite.config.ts's default export, narrowed to the worker output
+ * this block reads. Declared rather than imported from Vite so the assertion
+ * is on the repo's own config object and not on a Vite type alias.
+ */
+interface ViteConfigFactory {
+  (env: { command: string; mode: string }): {
+    worker?: { rollupOptions?: { output?: {
+      entryFileNames?: unknown;
+      chunkFileNames?: unknown;
+      assetFileNames?: unknown;
+    } } };
+  };
+}

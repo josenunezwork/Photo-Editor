@@ -23,6 +23,7 @@ import {
   isOnDemandProjectAutomationAssetPath,
   isOnDemandProjectMissionAssetPath,
   isOnDemandRawDecoderAssetPath,
+  isOnDemandWorkerAssetPath,
   rewriteServiceWorkerVersion,
   standalonePrecachePaths,
 } from './sw-build';
@@ -489,6 +490,48 @@ describe('standalonePrecachePaths', () => {
     expect(list).toContain('./assets/project-automation-lazy/nested.js');
     expect(list).toContain('./assets/agent-provider-lazy/nested.js');
     expect(list).toContain('./assets/project-mission-lazy/ProjectMissionWorkspace-abc123.js');
+    expect(list).toContain('./assets/app.js');
+  });
+
+  it('matches the worker-build root without capturing a nested lookalike', () => {
+    expect(isOnDemandWorkerAssetPath('worker-lazy/wholeLayerKernels-abc123.js')).toBe(true);
+    expect(isOnDemandWorkerAssetPath('./worker-lazy/wholeLayerKernels-abc123.js')).toBe(true);
+    // Vite takes the worker entry, chunk and asset names from ONE output
+    // config, so all three kinds land under this one root and all three must
+    // match here: a dependency chunk and a referenced asset, not just an entry.
+    expect(isOnDemandWorkerAssetPath('worker-lazy/seamCarving-abc123.js')).toBe(true);
+    expect(isOnDemandWorkerAssetPath('worker-lazy/kernelTable-abc123.bin')).toBe(true);
+    // Exact top-level root only, like every predicate above.
+    expect(isOnDemandWorkerAssetPath('assets/worker-lazy/x.js')).toBe(false);
+    expect(isOnDemandWorkerAssetPath('assets/worker-lazy-shim.js')).toBe(false);
+    expect(isOnDemandWorkerAssetPath('assets/app.js')).toBe(false);
+    // The load-bearing negative: sw.js is the SERVICE worker, a reviewed
+    // top-level artifact this root must never claim and that the install
+    // manifest handles on its own terms.
+    expect(isOnDemandWorkerAssetPath('sw.js')).toBe(false);
+    // No neighbouring root claims worker output, and it claims none of theirs.
+    expect(isOnDemandAgentRunAssetPath('worker-lazy/wholeLayerKernels-abc.js')).toBe(false);
+    expect(isOnDemandWholeLayerFiltersAssetPath('worker-lazy/wholeLayerKernels-abc.js')).toBe(false);
+    expect(isOnDemandWorkerAssetPath('whole-layer-filters-lazy/filters-abc.js')).toBe(false);
+  });
+
+  it('enumerates and omits the worker-build root', () => {
+    // This is the root Vite fills by DEFAULT with install-precached output:
+    // worker file names come from config.worker.rollupOptions.output, a second
+    // output config none of the main build's chunk routing governs, whose own
+    // default is assets/. Enumerated by vite.config.ts and filtered here, so
+    // the exclusion is proven by the pure builder rather than resting on the
+    // builder never being handed the directory — the DT0 mistake.
+    const list = JSON.parse(standalonePrecachePaths(
+      ['app.js', 'worker-lazy/nested.js'], [], [], {
+        worker: ['wholeLayerKernels-abc123.js', 'seamCarving-abc123.js'],
+      },
+    )) as string[];
+    expect(list).not.toContain('./worker-lazy/wholeLayerKernels-abc123.js');
+    expect(list).not.toContain('./worker-lazy/seamCarving-abc123.js');
+    expect(list.some((path) => path.startsWith('./worker-lazy/'))).toBe(false);
+    // A nested lookalike below assets/ stays ordinary install surface.
+    expect(list).toContain('./assets/worker-lazy/nested.js');
     expect(list).toContain('./assets/app.js');
   });
 });
