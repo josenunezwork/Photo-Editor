@@ -490,7 +490,9 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           x: Math.round((currentDocument.width - Math.min(currentDocument.width, compositor.caps.maxTextureSize)) * 0.5),
           y: Math.round((currentDocument.height - Math.min(currentDocument.height, compositor.caps.maxTextureSize)) * 0.5),
         },
-        { maxTextureSize: compositor.caps.maxTextureSize },
+        // The admission probe above already read this File's natural size; hand it
+        // back so the decode reuses it instead of loading the header a second time.
+        { maxTextureSize: compositor.caps.maxTextureSize, probe: placedSourceSize },
       );
       if (sourceDocumentEditIsActive()) {
         compositor.disposeLayerResource(layer.id);
@@ -3059,7 +3061,8 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     }
 
     const witness = { document: currentDocument, id: currentDocument.id, revision: currentDocument.revision };
-    const opened = await openImageFile(file, { maxTextureSize: compositor.caps.maxTextureSize }, 'place');
+    // `nextSource` probed this exact File above; reusing it keeps the decode to one header load.
+    const opened = await openImageFile(file, { maxTextureSize: compositor.caps.maxTextureSize, probe: nextSource }, 'place');
     const live = useEditorStore.getState().document;
 
     if (!live || live !== witness.document || live.id !== witness.id || live.revision !== witness.revision) {

@@ -27,9 +27,30 @@ export interface OpenedImage {
 
 export type LayerUploader = (layerId: string, source: TexImageSource) => void;
 
+/**
+ * The result of {@link probePlacedImageSourceSize}, bound to the exact `File`
+ * it was measured from. `width`/`height` are the fitted source size admission
+ * checks predict; `source` is the raw natural size the probe read, which is
+ * what {@link openImageFile} needs (it drives `originalWidth`/`originalHeight`,
+ * the resize warning, and the `resized` flag). Hand the whole token back to
+ * `openImageFile` to let it skip its own duplicate `<img>` probe.
+ */
+export interface PlacedImageProbe {
+  readonly file: File;
+  readonly width: number;
+  readonly height: number;
+  readonly source: { readonly width: number; readonly height: number };
+}
+
 export interface OpenImageOptions {
   maxTextureSize?: number;
   preserveExistingResources?: boolean;
+  /**
+   * A probe already taken for this same `File` by {@link probePlacedImageSourceSize}.
+   * Reused only when the `File` identity matches, and only for the natural
+   * dimensions — the texture fit is always re-derived from `maxTextureSize`.
+   */
+  probe?: PlacedImageProbe;
 }
 
 export interface ImportedLayer {
@@ -53,8 +74,13 @@ export async function openImageFile(
   options: OpenImageOptions = {},
   sourceImportMode: RasterSourceImportMode = 'open',
 ): Promise<OpenedImage> {
+  // An admission probe for this exact File already read the natural size through
+  // the same `<img>` path, so re-loading it would decode the header twice for one
+  // gesture. The identity check is on the File object itself: dimensions from any
+  // other source could silently mis-scale the layer.
+  const probedDimensions = options.probe?.file === file ? options.probe.source : null;
   const [dimensions, content] = await Promise.all([
-    probeImageDimensions(file),
+    probedDimensions ?? probeImageDimensions(file),
     file.arrayBuffer(),
   ]);
   const sourceBytes = new Uint8Array(content);
@@ -129,16 +155,18 @@ export async function openImageFile(
  * file would allocate (after the texture-limit fit), for byte-admission checks
  * that must run before any raster decode upload or texture exists. Reuses the
  * exact probe and fit arithmetic `openImageFile` runs, so the prediction
- * cannot drift from the eventual allocation. Performs no GPU work.
+ * cannot drift from the eventual allocation, and the returned token can be
+ * handed back to `openImageFile` as `options.probe` so the prediction *is* the
+ * allocation rather than a second identical measurement. Performs no GPU work.
  */
 export async function probePlacedImageSourceSize(
   file: File,
   maxTextureSize: number | undefined,
-): Promise<{ width: number; height: number }> {
+): Promise<PlacedImageProbe> {
   const dimensions = await probeImageDimensions(file);
   const target = fitWithinTextureLimit(dimensions.width, dimensions.height, maxTextureSize);
 
-  return { width: target.width, height: target.height };
+  return { file, width: target.width, height: target.height, source: dimensions };
 }
 
 /**
