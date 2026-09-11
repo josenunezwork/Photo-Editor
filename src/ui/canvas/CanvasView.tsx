@@ -398,7 +398,7 @@ import {
 //   5. Active targets and chrome helpers        — Layer lookup and shell-state helpers keep target and document-tab presentation aligned.
 //   6. Mutation and agent-transform fences      — Cancellation, live-runtime, and snapshot checks fail closed before raster work begins.
 //   7. Canvas coordinator                       — One closure owns refs and rAF loops, I/O, exports, spatial and whole-image ops, gateway input, and JSX.
-// Search for "── N." to jump. Readers that parse this file as text: documentByteAdmissionWiring.test.ts, overlay/inlineTextEditorBoundary.test.ts, overlay/notificationCenterMount.test.ts, optionalSurfaceLoader.test.ts, overlay/pixelProvenanceBoundary.test.ts, recoverySessionDismissal.test.ts, segmentation-lazy/segmentationLazyBoundary.test.ts, pixelOps/spatialContentAwareFill.test.ts.
+// Search for "── N." to jump. Readers that parse this file as text: documentByteAdmissionWiring.test.ts, overlay/inlineTextEditorBoundary.test.ts, overlay/notificationCenterMount.test.ts, optionalSurfaceLoader.test.ts, overlayIdleGate.contract.test.ts, overlay/pixelProvenanceBoundary.test.ts, recoverySessionDismissal.test.ts, segmentation-lazy/segmentationLazyBoundary.test.ts, pixelOps/spatialContentAwareFill.test.ts.
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── 1. First-use surface boundaries ──────────────────────────────────────────
@@ -1069,6 +1069,81 @@ export function assessAgentRasterTransformTarget(
 }
 
 // ── 7. Canvas coordinator ────────────────────────────────────────────────────
+
+/**
+ * The live (ref-read) inputs of one overlay frame — everything the overlay's rAF
+ * loop can observe *without* its effect tearing down and rebuilding.
+ *
+ * Every reference member is deliberately `unknown`: the fence compares them by
+ * IDENTITY and must never look inside one. `brushCursorRef` is handed a fresh
+ * `{x, y}` per pointer move, so identity can over-paint by a frame but can never
+ * under-paint — whereas a value comparison would silently under-paint the day a
+ * writer starts mutating a point in place.
+ */
+export interface OverlayLiveSignature {
+  /** `prefersReducedMotionRef.current` — pins the ants' dash phase to 0 when set. */
+  readonly reducedMotion: boolean;
+  /** `overlay.width` — assigning it is what CLEARS the canvas, so it belongs here. */
+  readonly surfaceWidth: number;
+  /** `overlay.height` — likewise. */
+  readonly surfaceHeight: number;
+  /** `brushCursorRef.current`. */
+  readonly cursor: unknown;
+  /** `cloneSourceRef.current`. */
+  readonly cloneSource: unknown;
+  /** `cloneAlignedOffsetRef.current`. */
+  readonly cloneAlignedOffset: unknown;
+  /** `transientCanvasMarksPaintRef.current`. */
+  readonly canvasMarks: unknown;
+  /** `quickMaskStrokeRef.current` — the session object is mutated IN PLACE. */
+  readonly quickMaskSession: unknown;
+  /** `quickMaskStrokeRef.current.revision`, or -1 with no session: the in-place mutation's witness. */
+  readonly quickMaskRevision: number;
+}
+
+/**
+ * PERF/F10 — the overlay's idle repaint fence.
+ *
+ * The overlay rAF loop clears and repaints the whole DPR-scaled 2D canvas on
+ * every frame. On a 1512x874 pane at dpr 2 that is 5,285,952 device pixels per
+ * frame — a measured ~0.30 ms of GPU fill each time, ~18 ms per second at 60 Hz —
+ * on an editor nobody is touching. It is also the ONLY surface that keeps an
+ * idle page compositing at all: the sibling WebGL loop already gates on
+ * `dirtyRef`, and an idle editor runs no CSS animations.
+ *
+ * Everything the overlay draws is either an effect dependency — a change there
+ * tears the loop down and rebuilds it, and a rebuilt loop always paints its
+ * first frame — or one of the live values in `OverlayLiveSignature`, read from
+ * refs on purpose so a pointer move never restarts the load-order-sensitive
+ * loop. A frame whose live values equal the last PAINTED frame's would put the
+ * same pixels back, so it is skipped and the previous frame is left on screen.
+ *
+ * Marching ants are the one genuinely time-driven consumer (the three
+ * `antsPhase` calls). While any ants boundary is on screen and motion is allowed
+ * the fence never engages. Under `prefers-reduced-motion` `antsPhase` pins to 0,
+ * so the dashes are static and the fence may engage again — but `reducedMotion`
+ * is in the signature, so flipping the preference repaints once either way.
+ */
+export function overlayRepaintIsRedundant(
+  painted: OverlayLiveSignature | null,
+  live: OverlayLiveSignature,
+  antsPresent: boolean,
+): boolean {
+  // Nothing painted yet by THIS effect instance. The canvas still holds the
+  // previous instance's pixels, so the first frame must always repaint —
+  // otherwise a restart whose new inputs draw nothing leaves stale affordances.
+  if (painted === null) return false;
+  if (antsPresent && !live.reducedMotion) return false;
+  return painted.reducedMotion === live.reducedMotion
+    && painted.surfaceWidth === live.surfaceWidth
+    && painted.surfaceHeight === live.surfaceHeight
+    && painted.cursor === live.cursor
+    && painted.cloneSource === live.cloneSource
+    && painted.cloneAlignedOffset === live.cloneAlignedOffset
+    && painted.canvasMarks === live.canvasMarks
+    && painted.quickMaskSession === live.quickMaskSession
+    && painted.quickMaskRevision === live.quickMaskRevision;
+}
 
 /**
  * CR1 — the phone peek strip publishes its measured border-box height into
@@ -3303,6 +3378,18 @@ export function CanvasView() {
       ? selectionBoundary(overlayPreviewSelection, viewport, canvasSize, 'preview')
       : null;
 
+    /*
+      PERF/F10 — all three ants boundaries are computed from dependencies, so
+      whether this instance has animating content is fixed for its lifetime. A
+      null committed boundary can still coexist with a live wand or overlay
+      preview, which is why all three are ORed rather than just the committed one.
+    */
+    const antsPresent = committedSelectionBoundary !== null
+      || wandPreviewBoundary !== null
+      || overlayPreviewBoundary !== null;
+    /** The live values behind the last PAINTED frame; `null` until this instance paints once. */
+    let paintedOverlaySignature: OverlayLiveSignature | null = null;
+
     if (!quickMaskActive) {
       // Do not retain a stale (up to 4M px) tint raster across an exit.
       quickMaskTintRef.current = null;
@@ -3917,6 +4004,32 @@ export function CanvasView() {
     };
 
     const draw = () => {
+      /*
+        PERF/F10 — read every live input this frame could draw from, then skip
+        the frame outright when none of them moved. The early return MUST stay
+        above `setTransform`/`clearRect`: clearing and then skipping the painters
+        would blank the overlay instead of preserving it.
+      */
+      const quickMaskSession = quickMaskStrokeRef.current;
+      const liveSignature: OverlayLiveSignature = {
+        reducedMotion: prefersReducedMotionRef.current,
+        surfaceWidth: overlay.width,
+        surfaceHeight: overlay.height,
+        cursor: brushCursorRef.current,
+        cloneSource: cloneSourceRef.current,
+        cloneAlignedOffset: cloneAlignedOffsetRef.current,
+        canvasMarks: transientCanvasMarksPaintRef.current,
+        quickMaskSession,
+        quickMaskRevision: quickMaskSession ? quickMaskSession.revision : -1,
+      };
+
+      if (overlayRepaintIsRedundant(paintedOverlaySignature, liveSignature, antsPresent)) {
+        frame = window.requestAnimationFrame(draw);
+        return;
+      }
+
+      paintedOverlaySignature = liveSignature;
+
       context.setTransform(canvasSize.dpr, 0, 0, canvasSize.dpr, 0, 0);
       context.clearRect(0, 0, canvasSize.width, canvasSize.height);
 
