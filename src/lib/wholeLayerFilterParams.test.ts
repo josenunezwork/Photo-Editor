@@ -16,6 +16,8 @@ import { describe, expect, it } from 'vitest';
 import type { CarveImage } from '@/lib/seamCarving';
 
 import { WHOLE_LAYER_FILTERS } from '@/ui/canvas/pixelOps/wholeLayerFilterRegistry';
+import { WHOLE_LAYER_FILTER_CATALOG } from '@/ui/canvas/pixelOps/wholeLayerFilterCatalog';
+import { resolveWholeLayerFilterParams } from '@/ui/canvas/pixelOps/wholeLayerFilterResolvedParams';
 import { EDITOR_COMMAND_PARAMETERS_V1 } from '@/lib/automation/recipe/editorCommands';
 import { PINNED_EDITOR_COMMANDS } from '@/lib/automation/recipe/editorCommandCatalogPin';
 
@@ -98,12 +100,22 @@ describe('whole-layer filter parameter table', () => {
 describe('running at defaults is unchanged (the no-regression proof)', () => {
   // The expensive spatial filters are bounded by their own `workingEdge`, and this fixture is far
   // below every cap, so each of these runs in microseconds.
-  it.each(METHODS)('%s: process(img, {}) === process(img, defaults)', (method) => {
+  //
+  // GR1 Lane H moved the descriptor fallback out of the kernels and onto the boundary: the
+  // registry now lives inside the Worker bundle, and importing the descriptor table there would
+  // ship a second copy of it. So the empty record is resolved by `resolveWholeLayerFilterParams`
+  // before it reaches `process`, exactly as `runWholeLayerPixelOp` does in production — which is
+  // what this now runs. The property under test is unchanged ("supplying no parameters runs the
+  // filter at its shipped defaults"); only the seam it is measured at moved, and the missing half
+  // — that resolving nothing yields exactly the defaults — is asserted for all 22 in
+  // `src/ui/canvas/pixelOps/wholeLayerFilterResolvedParams.test.ts`, alongside a new guarantee
+  // that no kernel reads a parameter name its descriptor does not declare.
+  it.each(METHODS)('%s: process(img, resolve({})) === process(img, resolve(defaults))', (method) => {
     const spec = WHOLE_LAYER_FILTERS[method];
     const defaults = WHOLE_LAYER_FILTER_PARAMS[method].defaults;
 
-    const fromEmpty = spec.process(fixture(), {});
-    const fromDefaults = spec.process(fixture(), defaults);
+    const fromEmpty = spec.process(fixture(), resolveWholeLayerFilterParams(method, {}));
+    const fromDefaults = spec.process(fixture(), resolveWholeLayerFilterParams(method, defaults));
 
     expect(fromEmpty.width).toBe(fromDefaults.width);
     expect(fromEmpty.height).toBe(fromDefaults.height);
@@ -111,10 +123,13 @@ describe('running at defaults is unchanged (the no-regression proof)', () => {
   });
 
   it.each(METHODS)('%s: the history label at defaults is the bare label', (method) => {
-    const spec = WHOLE_LAYER_FILTERS[method];
+    // The label moved to the main thread's catalogue when GR1 Lane H put the kernels inside the
+    // Worker bundle; the registry keeps only the processor. The two tables are pinned to the same
+    // key set by `wholeLayerFilterCatalog.test.ts`.
+    const { label } = WHOLE_LAYER_FILTER_CATALOG[method];
     const defaults = WHOLE_LAYER_FILTER_PARAMS[method].defaults;
-    expect(photoActionHistoryLabel(method, spec.label, defaults)).toBe(spec.label);
-    expect(photoActionHistoryLabel(method, spec.label, {})).toBe(spec.label);
+    expect(photoActionHistoryLabel(method, label, defaults)).toBe(label);
+    expect(photoActionHistoryLabel(method, label, {})).toBe(label);
   });
 });
 

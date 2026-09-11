@@ -1,0 +1,104 @@
+import { WHOLE_LAYER_FILTERS, type WholeLayerFilterSpec } from './wholeLayerFilterRegistry';
+import { applyWholeLayerFilter } from './wholeLayerFilterRun';
+import type {
+  WholeLayerFilterWorkerFailure,
+  WholeLayerFilterWorkerRequest,
+  WholeLayerFilterWorkerResponse,
+} from './wholeLayerFilterWorkerProtocol';
+
+/**
+ * The whole-layer CPU filter Worker (GR1 Lane H).
+ *
+ * **Pure computation, and nothing else.** It owns no document, no GPU resource, no store and no
+ * authority; it cannot publish pixels, and it is not asked to decide whether publishing is
+ * allowed. It receives a closed operation key, validated scalar parameters, dimensions and one
+ * transferred pixel buffer, and returns a buffer. Every question about *whether this result may
+ * be applied* is answered on the main thread, after the reply arrives, against object identities
+ * this side never sees.
+ *
+ * **There is no cancel message.** A kernel here is a synchronous loop that can run for seconds; a
+ * `postMessage('cancel')` would sit in this worker's event queue behind it and be read only after
+ * the work it was meant to stop had already finished. The host cancels by `terminate()`.
+ * Consequently this file needs no abort handling at all — the thread simply ceases to exist.
+ *
+ * `worker.format` is Vite's default `iife`, so this emits one classic worker script and the
+ * browser floor stays at "supports Worker" rather than "supports module workers".
+ */
+
+interface WholeLayerFilterWorkerScope {
+  addEventListener: (type: 'message', listener: (event: MessageEvent) => void) => void;
+  postMessage: (message: WholeLayerFilterWorkerResponse, transfer: Transferable[]) => void;
+}
+
+const scope = globalThis as unknown as WholeLayerFilterWorkerScope;
+
+function isRunRequest(value: unknown): value is WholeLayerFilterWorkerRequest {
+  if (typeof value !== 'object' || value === null) return false;
+  const candidate = value as Partial<WholeLayerFilterWorkerRequest>;
+  const identity = candidate.identity;
+  return candidate.kind === 'run'
+    && typeof candidate.method === 'string'
+    && typeof candidate.params === 'object' && candidate.params !== null
+    && Number.isInteger(candidate.width) && (candidate.width ?? 0) > 0
+    && Number.isInteger(candidate.height) && (candidate.height ?? 0) > 0
+    && candidate.pixels instanceof ArrayBuffer
+    && candidate.pixels.byteLength === (candidate.width ?? 0) * (candidate.height ?? 0) * 4
+    && typeof identity === 'object' && identity !== null
+    && Number.isInteger(identity.requestId)
+    && Number.isInteger(identity.generation);
+}
+
+scope.addEventListener('message', (event: MessageEvent) => {
+  const request: unknown = event.data;
+  if (!isRunRequest(request)) return;
+
+  const fail = (reason: WholeLayerFilterWorkerFailure['reason']): void => {
+    scope.postMessage({ kind: 'failed', identity: request.identity, reason }, []);
+  };
+
+  const spec: WholeLayerFilterSpec | undefined = (
+    WHOLE_LAYER_FILTERS as Record<string, WholeLayerFilterSpec | undefined>
+  )[request.method];
+  if (!spec) {
+    fail('unknown-operation');
+    return;
+  }
+
+  let result;
+  try {
+    result = applyWholeLayerFilter(
+      spec,
+      {
+        width: request.width,
+        height: request.height,
+        // The transferred buffer is this thread's now; wrap it rather than copy it again.
+        data: new Uint8ClampedArray(request.pixels),
+      },
+      request.params,
+    );
+  } catch {
+    // A kernel fault must not take the worker's message loop with it, and its message must not
+    // be reflected to the host: the host turns a closed reason into its own copy.
+    fail('kernel-threw');
+    return;
+  }
+
+  if (result.width !== request.width
+    || result.height !== request.height
+    || result.data.byteLength !== request.width * request.height * 4) {
+    fail('bad-output');
+    return;
+  }
+
+  // `applyWholeLayerFilter` may return the very buffer it was handed (a filter that mutates in
+  // place), or a fresh one. Either way the worker keeps no reference after the transfer.
+  const pixels = result.data.buffer instanceof ArrayBuffer && result.data.byteOffset === 0
+    && result.data.byteLength === result.data.buffer.byteLength
+    ? result.data.buffer
+    : result.data.slice().buffer;
+
+  scope.postMessage(
+    { kind: 'ok', identity: request.identity, width: result.width, height: result.height, pixels },
+    [pixels],
+  );
+});

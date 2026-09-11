@@ -200,10 +200,12 @@ import { solveLaplaceFill } from '@/lib/poisson';
 import { removeRedEyeRegion } from '@/tools/paint/redEye';
 import { matchColor } from '@/lib/matchColor';
 import { medianCut } from '@/lib/medianCut';
-import { applyWholeLayerFilter, createWholeLayerFilterActions } from './pixelOps/wholeLayerFilterActions';
+import { createWholeLayerFilterActions } from './pixelOps/wholeLayerFilterActions';
 import { photoActionHistoryLabel } from '@/lib/wholeLayerFilterParams';
 import type { EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
-import type { WholeLayerFilterSpec } from './pixelOps/wholeLayerFilterRegistry';
+import type { WholeLayerFilterCatalogEntry, WholeLayerFilterMethod } from './pixelOps/wholeLayerFilterCatalog';
+import { resolveWholeLayerFilterParams } from './pixelOps/wholeLayerFilterResolvedParams';
+import type { WholeLayerFilterWorkerHost } from './pixelOps/wholeLayerFilterWorkerHost';
 import { useAgentCanvasGateway, type AgentCanvasGatewayCommands } from './hooks/useAgentCanvasGateway';
 import { useCanvasInteraction, useCanvasInteractionState } from './hooks/useCanvasInteraction';
 import type { InlineTextEditState, LayerPickerState } from './hooks/interactionTypes';
@@ -4750,6 +4752,24 @@ export function CanvasView() {
     settled: boolean;
     timer: number | null;
   }>());
+  /**
+   * The one whole-layer CPU filter Worker host for this canvas (GR1 Lane H).
+   *
+   * Held in a ref rather than constructed per call so a batch recipe's second filter reuses the
+   * warm thread, and so the teardown effect below has one thing to dispose. The host itself
+   * constructs and destroys the underlying `Worker`: every cancellation terminates it, because a
+   * cancel *message* cannot be read by a worker whose event loop is occupied by a synchronous
+   * kernel.
+   */
+  const wholeLayerWorkerHostRef = useRef<WholeLayerFilterWorkerHost | null>(null);
+  /** Set once the view is tearing down, so a host constructed across an await is not retained. */
+  const wholeLayerWorkerClosedRef = useRef(false);
+  /**
+   * The Cancel affordance for the busy overlay, present only while a job that can actually be
+   * cancelled is in flight. Every other `deferHeavyWork` caller runs a synchronous kernel on this
+   * thread and genuinely cannot be interrupted, so offering them a button would be a lie.
+   */
+  const [cancellableBusyWork, setCancellableBusyWork] = useState<{ cancel: () => void; label: string } | null>(null);
   const documentLifecycle = useDocumentLifecycle({
     activeDocumentTabIdRef,
     activeSpatialContentAwareFillLeaseRef,
@@ -6518,6 +6538,12 @@ export function CanvasView() {
     }
 
     deferHeavyWorkRef.current.clear();
+    // A running Worker outlives the React tree that started it, and its reply would arrive to a
+    // publication path whose compositor and resource bridge are gone. Terminate it here rather
+    // than relying on the stale-generation drop, which only protects a host that still exists.
+    wholeLayerWorkerClosedRef.current = true;
+    wholeLayerWorkerHostRef.current?.dispose();
+    wholeLayerWorkerHostRef.current = null;
   }, []);
 
   const runSelectionFill = useCallback(
@@ -7179,17 +7205,55 @@ export function CanvasView() {
     }
   }, [commitLayerTileCommand, showToast]);
 
+  /**
+   * Runs one whole-layer CPU filter (GR1 Lane H).
+   *
+   * ── WHAT CHANGED, AND WHY THE FENCES MOVED ────────────────────────────────────────────────────
+   *
+   * The kernel used to run **on this thread**, inside `deferHeavyWork`'s synchronous callback, at
+   * a size budgeted for roughly 2e8 loop iterations. For as long as it ran the browser could not
+   * animate the busy spinner, deliver a keystroke, or honour a Stop. It now runs in a Worker and
+   * this function owns only the parts that must stay here: the GPU readback, the identity and
+   * live-raster fences, and the checked transaction.
+   *
+   * Three yields now exist where there was one, and each is followed by a full re-fence:
+   *
+   *   1. `deferHeavyWork` — two animation frames, so the spinner paints. The readback happens
+   *      inside its synchronous callback, after the first fence, exactly as before.
+   *   2. `host.run` — the worker round trip. This is the seconds-long one.
+   *   3. nothing after. The publication fence and `commitWholeLayerPixelOpTransaction` are one
+   *      synchronous run of instructions with no await between them.
+   *
+   * ── WHY A DOCUMENT/REVISION CHECK IS NOT ENOUGH ───────────────────────────────────────────────
+   *
+   * `commitCompletedResourceCommand`'s resource-only commit explicitly cannot use the store's
+   * exact-predecessor check, because the GPU has already been mutated by the time it runs. So a
+   * stale worker result is NOT rejected downstream — the fence has to stop the upload from
+   * happening at all. Two things make that possible:
+   *
+   *   - the **exact document object** is retained locally and compared by identity, not by
+   *     `{id, revision}`, so an A→B→A tab switch that produces a structurally equal document
+   *     cannot revive this job; and
+   *   - `hasActiveRasterEditSession` is consulted, because a paint/clone/liquify gesture writes
+   *     GPU coverage immediately and only publishes to history on gesture completion. Those pixels
+   *     changed with **no revision bump**, so a revision check alone would let a worker result
+   *     computed from the pre-stroke layer overwrite the stroke. This is the same predicate the
+   *     reviewed Regional Blur path uses, for the same reason.
+   *
+   * The worker's `generation` is the third arm: cancelling anything terminates the thread and
+   * invalidates every identity minted before it, so a reply that races the terminate is dropped.
+   */
   const runWholeLayerPixelOp = useCallback(
     async (
-      spec: WholeLayerFilterSpec,
-      method: string,
+      entry: WholeLayerFilterCatalogEntry,
+      method: WholeLayerFilterMethod,
       params: EditorCommandParameters,
       options?: CanvasMutationOptions,
     ): Promise<CanvasActionOutcome> => {
-      const { noLayerMsg, successMsg } = spec;
+      const { noLayerMsg, successMsg } = entry;
       // The History entry names the parameters the operator actually chose (IMP32). At defaults
-      // this is byte-identical to `spec.label`, so nothing existing changes.
-      const label = photoActionHistoryLabel(method, spec.label, params);
+      // this is byte-identical to the catalogue label, so nothing existing changes.
+      const label = photoActionHistoryLabel(method, entry.label, params);
       const compositor = compositorRef.current;
       const { document: currentDocument, resourceBridge } = useEditorStore.getState();
       const layer = activeRasterLayer(currentDocument);
@@ -7203,73 +7267,173 @@ export function CanvasView() {
       }
       assertCanvasMutationActive(options);
       useEditorStore.getState().assertDocumentMutationAuthority(options?.mutationAuthority?.isolationToken);
+
+      let host = wholeLayerWorkerHostRef.current;
+      if (!host) {
+        try {
+          const { createWholeLayerFilterWorkerHost } = await import('./pixelOps/wholeLayerFilterWorkerFactory');
+          host = createWholeLayerFilterWorkerHost();
+        } catch {
+          const reason = 'Could not start the background filter worker.';
+          showToast(reason, 'error');
+          return canvasActionNoOp(reason, revisionBefore);
+        }
+        if (wholeLayerWorkerClosedRef.current) {
+          host.dispose();
+          const reason = 'The active document changed before the operation could begin.';
+          return canvasActionNoOp(reason, revisionBefore);
+        }
+        wholeLayerWorkerHostRef.current ??= host;
+        host = wholeLayerWorkerHostRef.current;
+      }
+      const workerHost = host;
+      if (workerHost.busy) {
+        const reason = 'Another whole-layer operation is already running.';
+        showToast(reason, 'info');
+        return canvasActionNoOp(reason, revisionBefore);
+      }
+
+      /**
+       * True while a pointer-driven raster gesture owns this layer's GPU pixels.
+       *
+       * Those tools write coverage on every pointer event and publish to history only when the
+       * gesture completes, so the document revision can be unchanged while the layer's pixels are
+       * not. Follows the reviewed Regional Blur precedent exactly.
+       */
+      const hasActiveRasterEditSession = (layerId: string): boolean => strokeRef.current?.layerId === layerId
+        || cloneRef.current?.layerId === layerId
+        || liquifyRef.current?.layerId === layerId;
+
       let noOpReason: string | null = null;
-      const commitResult: { witness: DocumentCommitWitness | null } = { witness: null };
+      const staged: { copy: Uint8ClampedArray | null; original: ReadbackPixels | null } = {
+        copy: null,
+        original: null,
+      };
 
-      await deferHeavyWork(label, () => {
-        // This is deliberately the first work after the two-frame yield. Do
-        // not move a GPU readback, CPU process, or resource allocation above
-        // this exact identity/revision fence.
-        // First instruction after deferHeavyWork resolves: Stop must win
-        // before identity checks, readback, allocation, or processing.
-        assertCanvasMutationActive(options);
-        useEditorStore.getState().assertDocumentMutationAuthority(options?.mutationAuthority?.isolationToken);
-        const liveState = useEditorStore.getState();
-        const liveDocument = liveState.document;
-        const liveLayer = activeRasterLayer(liveDocument);
-        if (compositorRef.current !== compositor
-          || liveState.resourceBridge !== resourceBridge
-          || liveDocument !== currentDocument
-          || liveDocument.revision !== currentDocument.revision
-          || !liveLayer
-          || liveLayer.id !== layer.id) {
-          noOpReason = 'The active document changed before the operation could begin.';
-          return;
+      // The busy label is registered here, around the whole asynchronous job, so it survives the
+      // worker round trip; `deferHeavyWork` below pushes and pops its own entry underneath it.
+      // `reject` is what the teardown effect calls, so unmount terminates the worker.
+      const busyEntry = {
+        firstFrame: null as number | null,
+        label,
+        reject: () => { workerHost.cancel('The filter was cancelled because the editor view closed.'); },
+        resolve: () => { /* settled by this function's own control flow */ },
+        secondFrame: null as number | null,
+        settled: false,
+        timer: null as number | null,
+      };
+      deferHeavyWorkRef.current.add(busyEntry);
+      setBusyLabel(label);
+      setCancellableBusyWork({
+        cancel: () => { workerHost.cancel('The filter was cancelled.'); },
+        label,
+      });
+
+      try {
+        await deferHeavyWork(label, () => {
+          // This is deliberately the first work after the two-frame yield. Do
+          // not move a GPU readback, CPU process, or resource allocation above
+          // this exact identity/revision fence.
+          // First instruction after deferHeavyWork resolves: Stop must win
+          // before identity checks, readback, allocation, or processing.
+          assertCanvasMutationActive(options);
+          useEditorStore.getState().assertDocumentMutationAuthority(options?.mutationAuthority?.isolationToken);
+          const liveState = useEditorStore.getState();
+          const liveDocument = liveState.document;
+          const liveLayer = activeRasterLayer(liveDocument);
+          if (compositorRef.current !== compositor
+            || liveState.resourceBridge !== resourceBridge
+            || liveDocument !== currentDocument
+            || liveDocument.revision !== currentDocument.revision
+            || !liveLayer
+            || liveLayer.id !== layer.id
+            || hasActiveRasterEditSession(liveLayer.id)) {
+            noOpReason = 'The active document changed before the operation could begin.';
+            return;
+          }
+
+          // Re-check immediately before the first expensive GPU→CPU readback.
+          assertCanvasMutationActive(options);
+          const sourcePixels = compositor.readLayerPixelsSrgb(liveLayer);
+          if (!sourcePixels) {
+            noOpReason = 'Could not read the active layer.';
+            return;
+          }
+          // The original readback stays on this thread: it is the rollback oracle the transaction
+          // verifies against, and it must not be detached by the transfer. Only this dedicated
+          // copy's buffer crosses.
+          staged.original = sourcePixels;
+          staged.copy = new Uint8ClampedArray(sourcePixels.data.buffer.slice(0));
+        });
+
+        const sourcePixels = staged.original;
+        const copy = staged.copy;
+        if (noOpReason || !sourcePixels || !copy) {
+          const reason = noOpReason ?? 'Could not read the active layer.';
+          showToast(reason, 'error');
+          return canvasActionNoOp(reason, revisionBefore);
         }
 
-        // Re-check immediately before the first expensive GPU→CPU readback.
-        assertCanvasMutationActive(options);
-        const sourcePixels = compositor.readLayerPixelsSrgb(liveLayer);
-        if (!sourcePixels) {
-          noOpReason = 'Could not read the active layer.';
-          return;
-        }
-        // Bounded by the spec's `workingEdge` (if it declares one) so an
-        // O(N·window) CPU filter cannot freeze the tab on a large layer. Still
-        // fully synchronous — the fences below depend on it.
-        const result = applyWholeLayerFilter(spec, {
-          width: sourcePixels.width,
+        // Minted from the live scalars, under the host's current generation. Nothing else crosses:
+        // no registry function, no store, no GPU resource, no authority object.
+        const identity = workerHost.nextIdentity(currentDocument.id, layer.id, currentDocument.revision);
+        const outcome = await workerHost.run({
           height: sourcePixels.height,
-          data: new Uint8ClampedArray(sourcePixels.data.buffer.slice(0)),
-        }, params);
-        if (result.width !== sourcePixels.width || result.height !== sourcePixels.height
-          || result.data.byteLength !== sourcePixels.data.byteLength) {
-          noOpReason = 'Could not verify the whole-layer operation output.';
-          return;
-        }
-        const output = new Uint8Array(result.data.buffer, result.data.byteOffset, result.data.byteLength);
+          identity,
+          method,
+          // Resolved here, against the authoritative descriptor table, so the worker carries no
+          // copy of it and only the closed scalar vocabulary crosses.
+          params: resolveWholeLayerFilterParams(method, params),
+          pixels: copy,
+          width: sourcePixels.width,
+        }, options?.signal);
 
-        // Keep the final fence adjacent to the transactional mutation. The
-        // helper is fully synchronous, so no event can interleave before the
-        // upload, checked snapshots, and history witness are established.
+        if (outcome.kind !== 'ok') {
+          showToast(outcome.reason, outcome.kind === 'cancelled' ? 'info' : 'error');
+          return canvasActionNoOp(outcome.reason, revisionBefore);
+        }
+        if (outcome.width !== sourcePixels.width
+          || outcome.height !== sourcePixels.height
+          || outcome.data.byteLength !== sourcePixels.data.byteLength) {
+          const reason = 'Could not verify the whole-layer operation output.';
+          showToast(reason, 'error');
+          return canvasActionNoOp(reason, revisionBefore);
+        }
+        const output = new Uint8Array(outcome.data.buffer, outcome.data.byteOffset, outcome.data.byteLength);
+
+        // ── THE PUBLICATION FENCE ────────────────────────────────────────────────────────────────
+        // Everything from here to the transaction is one synchronous run. No await, no yield, no
+        // allocation that could trigger one. The store's resource-only commit cannot reject a
+        // stale result after the GPU has been written, so this is the only thing standing between
+        // a superseded computation and the wrong layer's pixels.
         assertCanvasMutationActive(options);
         useEditorStore.getState().assertDocumentMutationAuthority(options?.mutationAuthority?.isolationToken);
         const mutationState = useEditorStore.getState();
         const mutationDocument = mutationState.document;
         const mutationLayer = activeRasterLayer(mutationDocument);
+        if (workerHost.generation !== identity.generation) {
+          const reason = 'The filter was cancelled.';
+          showToast(reason, 'info');
+          return canvasActionNoOp(reason, revisionBefore);
+        }
         if (compositorRef.current !== compositor
+          || compositor.isContextLost()
           || mutationState.resourceBridge !== resourceBridge
           || mutationDocument !== currentDocument
           || mutationDocument.revision !== currentDocument.revision
           || !mutationLayer
-          || mutationLayer.id !== layer.id) {
-          noOpReason = 'The active document changed before the operation could be applied.';
-          return;
+          || mutationLayer.id !== layer.id
+          || hasActiveRasterEditSession(mutationLayer.id)) {
+          const reason = 'The active document changed before the operation could be applied.';
+          showToast(reason, 'error');
+          return canvasActionNoOp(reason, revisionBefore);
         }
+
         const backupId = createId('op-backup');
         const finalId = createId('op-final');
+        let commitWitness: DocumentCommitWitness;
         try {
-          commitResult.witness = commitWholeLayerPixelOpTransaction({
+          commitWitness = commitWholeLayerPixelOpTransaction({
             backupId,
             finalId,
             layerId: layer.id,
@@ -7291,42 +7455,41 @@ export function CanvasView() {
               options?.mutationAuthority ? { isolationToken: options.mutationAuthority.isolationToken } : undefined,
             ),
           });
-          const publishedState = useEditorStore.getState();
-          const published = publishedState.document;
-          const publishedCommand = commandPublishedForDocument(published);
-          const publication = {
-            witness: commitResult.witness,
-            published,
-            publishedCommand,
-            topUndoCommand: publishedState.history.undoStack[publishedState.history.undoStack.length - 1],
-          };
-          if (!wholeLayerPixelOpPublicationIsExact(publication)) {
-            noOpReason = 'Could not confirm the whole-layer operation publication.';
-            return;
-          }
-          try { options?.onCheckedDocumentSuccessor?.(publication.published); } catch { /* publication is already proven */ }
         } catch (error) {
           if (error instanceof WholeLayerPixelOpIntegrityError) throw error;
-          noOpReason = 'Could not apply the whole-layer operation.';
-          return;
+          const reason = 'Could not apply the whole-layer operation.';
+          showToast(reason, 'error');
+          return canvasActionNoOp(reason, revisionBefore);
         }
-        showToast(successMsg, 'success');
-      });
 
-      if (noOpReason) {
-        showToast(noOpReason, 'error');
-        return canvasActionNoOp(noOpReason, revisionBefore);
+        const publishedState = useEditorStore.getState();
+        const published = publishedState.document;
+        const publishedCommand = commandPublishedForDocument(published);
+        const publication = {
+          witness: commitWitness,
+          published,
+          publishedCommand,
+          topUndoCommand: publishedState.history.undoStack[publishedState.history.undoStack.length - 1],
+        };
+        if (!wholeLayerPixelOpPublicationIsExact(publication)) {
+          const reason = 'Could not confirm the whole-layer operation publication.';
+          showToast(reason, 'error');
+          return canvasActionNoOp(reason, revisionBefore);
+        }
+        try { options?.onCheckedDocumentSuccessor?.(publication.published); } catch { /* publication is already proven */ }
+
+        showToast(successMsg, 'success');
+        dirtyRef.current = true;
+        return canvasActionAppliedAtRevision(label, revisionBefore, commitWitness.revision);
+      } finally {
+        busyEntry.settled = true;
+        deferHeavyWorkRef.current.delete(busyEntry);
+        const remaining = Array.from(deferHeavyWorkRef.current);
+        setBusyLabel(remaining[remaining.length - 1]?.label ?? null);
+        setCancellableBusyWork(null);
       }
-      const commitWitness = commitResult.witness;
-      if (!commitWitness) {
-        const reason = 'Could not confirm the whole-layer operation revision.';
-        showToast(reason, 'error');
-        return canvasActionNoOp(reason, revisionBefore);
-      }
-      dirtyRef.current = true;
-      return canvasActionAppliedAtRevision(label, revisionBefore, commitWitness.revision);
     },
-    [commitCompletedResourceCommand, deferHeavyWork, showToast],
+    [cloneRef, commitCompletedResourceCommand, deferHeavyWork, liquifyRef, showToast, strokeRef],
   );
 
   const wholeLayerFilterActions = useMemo(
@@ -9785,6 +9948,22 @@ export function CanvasView() {
           <div className="flex items-center gap-2.5 rounded-lg border border-border bg-panel px-4 py-2.5 text-[12px] font-medium text-primary shadow-xl shadow-black/40 backdrop-blur-sm">
             <span aria-hidden="true" className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-accent-muted border-t-accent" />
             {busyLabel + '…'}
+            {/*
+              Cancel appears ONLY for work that can actually stop (today: the whole-layer CPU
+              filter Worker). Every other `deferHeavyWork` caller runs its kernel on this thread
+              inside one synchronous callback, so a button would render and then be unclickable
+              until the work it offered to cancel had already finished. The container stays
+              `pointer-events-none`; the button opts itself back in.
+            */}
+            {cancellableBusyWork && cancellableBusyWork.label === busyLabel ? (
+              <button
+                className="pointer-events-auto rounded border border-border px-2 py-0.5 text-[11px] font-medium text-secondary hover:bg-hover hover:text-primary focus-visible:outline focus-visible:outline-1 focus-visible:outline-accent"
+                onClick={cancellableBusyWork.cancel}
+                type="button"
+              >
+                Cancel
+              </button>
+            ) : null}
           </div>
         </div>
       ) : null}

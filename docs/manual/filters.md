@@ -275,10 +275,13 @@ Practical consequences:
   move a value and it reads `Denoise (Non-Local Means) (h 48)`, listing up to three changed
   parameters and then `+N more`. A photo action bakes pixels, so this is the only record of what
   was decided.
-- **It blocks the tab while it runs.** A centred spinner appears over the canvas reading the
-  action's name followed by an ellipsis — for example `Non-local means denoise…`. There is no
-  cancel button. Long-running actions are bounded by a working-resolution cap so this stays on the
-  order of a second or two rather than minutes; see *Working-resolution caps* below.
+- **It runs off the main thread, and you can cancel it.** A centred spinner appears over the
+  canvas reading the action's name followed by an ellipsis — for example
+  `Non-local means denoise…` — with a **Cancel** button beside it. The pixel computation happens on
+  a background thread, so the tab keeps responding while it runs: the spinner animates, the window
+  scrolls, and Cancel takes effect immediately rather than after the work finishes. Cancelling
+  leaves the layer exactly as it was and adds nothing to History. Long-running actions are still
+  bounded by a working-resolution cap; see *Working-resolution caps* below.
 
 ### Cleanup and correction
 
@@ -332,7 +335,7 @@ reads *Extract a color palette from the current image into swatches*.
 
 ### Working-resolution caps
 
-Six photo actions are expensive per pixel and would otherwise freeze the tab on a large layer, so
+Six photo actions are expensive per pixel and would otherwise run for minutes on a large layer, so
 they run at a bounded working resolution and are resampled back to the layer's exact dimensions.
 Below the cap, the result is byte-identical to the unbounded path — small and medium layers are
 untouched.
@@ -519,10 +522,12 @@ Two more things worth knowing:
   `Denoise applied`, `Retinex (MSRCR) applied`, `Painterly (anisotropic Kuwahara) applied`,
   `Adaptive contrast applied`, `Histogram equalization applied`, `Quantized to a 16-color palette`,
   `Content-aware fill applied`, and so on. If you did not see a toast, the action did not run.
-- **A stalled-looking tab is usually the spinner.** The busy overlay is `aria-live="polite"` and
-  announces the running action's name; it is not cancellable. If you find yourself waiting on a very
-  large document, note that the six capped actions are already bounded, and the uncapped ones are
-  linear in pixel count.
+- **The spinner is not a stalled tab.** The busy overlay is `aria-live="polite"` and announces the
+  running action's name, and its **Cancel** button stops the work rather than waiting for it. The
+  reading and writing of the layer's pixels still happen on the main thread, so a very large
+  document can produce a brief pause at the start and at the end of the action; the computation in
+  between does not block. The six capped actions are bounded on top of that, and the uncapped ones
+  are linear in pixel count.
 
 ## Boundaries
 
@@ -535,13 +540,14 @@ Stated plainly, so you are not surprised:
   apply it — the dialog previews the History entry, not the pixels — so to dial a result back,
   duplicate the layer first and use layer opacity, or use the equivalent effect node where one
   exists.
-- **Parameter ranges are a work budget, not a taste budget.** Several of these filters are
-  synchronous CPU work with no cancel button, and a parameter that multiplies the inner loop can
-  freeze the tab even though the working-resolution cap bounds the *size* of the image. So the
-  ranges are chosen such that the most expensive legal combination stays within roughly twice the
+- **Parameter ranges are a work budget, not a taste budget.** A parameter that multiplies the
+  inner loop can make an action take minutes even though the working-resolution cap bounds the
+  *size* of the image. The tab stays usable and Cancel still works — the computation is on a
+  background thread — but a filter you have to cancel is not a filter you can use. So the ranges
+  are chosen such that the most expensive legal combination stays within roughly twice the
   default's cost. That is why Non-Local Means denoise stops at `searchRadius 6`, and why the Median
   Filter — which has no resolution cap and therefore runs at full size — stops at `radius 2`. For
-  heavier impulse removal, run it twice: two undoable steps rather than one frozen tab.
+  heavier impulse removal, run it twice: two undoable steps rather than one long wait.
 - The 23 whole-layer photo actions **ignore the active selection**; **Content-Aware Fill** is the
   photo action that requires one. **Smooth Fill** and **Remove Red-eye** are separate selection-bound
   Edit commands. If you need an ordinary filter confined to a region, add an effect node with a

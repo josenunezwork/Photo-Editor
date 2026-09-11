@@ -54,22 +54,12 @@ describe('WHOLE_LAYER_FILTERS working bounds', () => {
     }
   });
 
-  it('still supplies the three user-facing strings for every filter', () => {
+  it('supplies a pure processor for every filter', () => {
+    // The three user-facing strings moved to `wholeLayerFilterCatalog.ts` when GR1 Lane H put this
+    // module inside the Worker bundle; `wholeLayerFilterCatalog.test.ts` now pins them, including
+    // the CMYK-halftone disclaimer. What the registry still owes is a callable kernel per method.
     for (const [method, spec] of Object.entries(SPECS)) {
-      expect(spec.label, `${method} label`).toBeTruthy();
-      expect(spec.successMsg, `${method} successMsg`).toBeTruthy();
-      expect(spec.noLayerMsg, `${method} noLayerMsg`).toBeTruthy();
       expect(typeof spec.process, `${method} process`).toBe('function');
     }
-  });
-
-  it('keeps the CMYK halftone toast from implying a color separation', () => {
-    // The word "CMYK" in the label is the hazard: this filter renders a print LOOK and leaves the
-    // layer RGB. The app has no CMYK output path at all, so a user who infers a separation would
-    // send an RGB file to a press. The disclaimer is the only place that correction reaches someone
-    // who has already run the filter, so it is pinned rather than left to a copy pass.
-    const halftone = SPECS.halftoneImage;
-    expect(halftone, 'halftoneImage must exist').toBeDefined();
-    expect(halftone.successMsg).toContain('not a color separation');
   });
 });
