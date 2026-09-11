@@ -838,3 +838,74 @@ for their fixtures; repaired with the dual latch and proved non-vacuous by bypas
 `runExclusive` (five specs red, byte-identical restore). Orchestrator mutation audits confirmed the
 forget guard, the thumbnail fail-safe, and the affine/premultiplied shader guards independently.
 Landed by fast-forward.
+
+## PERF1 — the performance dimension: heavy kernels off the main thread (2026-09-11) ✅
+
+The GR1/GR2 grades both held Performance at B+, naming synchronous CPU kernels as the blocker and
+adding two PLAUSIBLE, explicitly unmeasured concerns. Three Opus lanes; all three merged cleanly.
+
+**Worker output routing (the unblocker).** A prior round stopped here rather than ship a guardrail
+violation. Vite bundles workers through a separate `config.worker.rollupOptions.output` that this
+repo never configured, and — the detail that made it dangerous — the repo config is *spread over*
+Vite's defaults, so configuring fewer than all three filename kinds silently leaves the omitted one
+on `assets/`. The lane reproduced the violation rather than asserting it: a throwaway worker
+importing the 22 kernels shipped **14.30 kB into install-precache with the gate reporting OK**, on
+2.99 kB of headroom. It also established that **worker bundles duplicate rather than relocate**, and
+that a dead worker reference still emits and precaches. Reuse of `whole-layer-filters-lazy/` was
+assessed first and declined (the worker pass has one filename policy for every worker in the repo,
+so reuse would route a future decode or segmentation worker into the filters' directory). New
+`worker-lazy/` root, registered in all four places, two independent gate arms — configured patterns
+and real emitted `new Worker(...)` references — with zero budget movement.
+
+**The migration.** `deferHeavyWork` painted a spinner across two animation frames and then ran the
+kernel synchronously, so 22 filters each froze the tab for the ~2e8-iteration budget the registry
+admits by design. Measured, dev build, M-series:
+
+| Filter | Before (longest block) | After (longest gap) | Frames during |
+|---|---|---|---|
+| Non-local means denoise 2048² | 1747.3 ms, 1 frame | 17.9 ms | 219 |
+| Anisotropic Kuwahara 4096×3072 | 857.6 ms, 1 frame | 68.0 ms | 107 |
+| Total-variation denoise 2048² | 661.8 ms, 1 frame | 23.6 ms | 82 |
+
+Cancel during a running NLM kernel settles at 213.7 ms against an 1834 ms full run, exactly once.
+Cancellation is `terminate()` and a generation bump, never a message — a cancel message cannot be
+read by a worker whose event loop is occupied by a synchronous kernel. The publication fence
+compares the exact document **object**, captured revision, layer, compositor and bridge identity, GL
+health, worker generation and `hasActiveRasterEditSession`, because the store's resource-only commit
+cannot apply its exact-predecessor check after GPU mutation — the fence must prevent the upload, not
+rely on rejection afterwards. A source-level test asserts no `await` exists between the fence and the
+checked transaction.
+
+**No budget was retuned.** The naive migration measured 351.79 / 351.00 kB — red by 0.79. The lane
+removed duplications it had introduced (a worker-local defaults table, then 22 label/toast strings to
+a main-thread catalogue, then parameters resolved at the boundary) to reach **350.47 / 351.00**, with
+`whole-layer-filters-lazy` gone from the main graph and `worker-lazy` at 13.20 kB.
+
+**The two PLAUSIBLE items, split by measurement.** The image probe was *rejected*: an `<img>` load is
+3.7–49 ms against a 240–727 ms decode, ten loaded 8000×6000 images added 20 MiB RSS (the encoded
+size, not rasters), and `img.decode()` never settles while hidden — Chromium parses the header and
+rasterises at paint, so no pre-admission decode happens. The proposed header-parser fix was also
+found to be a correctness hazard: EXIF orientations 5–8 swap dimensions, which would produce wrong
+admission decisions. `open.ts` untouched. The FBO pool was *confirmed*: driving the real compositor,
+10 idle document-sized framebuffers hold 240 MiB at 2048×1536 and 960 MiB at 4096×3072, and one
+measured session sat at 966 MiB idle. Now bounded by 256 MiB LRU byte eviction with a 128-acquisition
+reuse window, because re-creating one 4096×3072 target costs 0.63 ms and a frame needs ten — a naive
+byte cap would have cost ~6 ms/frame. Steady state: 200 acquisitions over 20 composites touched 7
+framebuffers and created none.
+
+**Found by running the real app.** React 18 StrictMode's dev mount/unmount/mount left a teardown flag
+set, so every filter refused with "the active document changed". No unit test would have surfaced it.
+
+**Verification.** `npm run verify` exit 0 · full serial Vitest **17,418 passed / 0 failed** ·
+Playwright default **148** · agent-run **235** · agentic **24**. 24 lane mutations (23 red, one
+equivalent mutant disclosed with its both-arms neutralisation shown red) plus orchestrator audits of
+the cancel-terminates guard and the FBO byte eviction; all restores byte-identical. One regression —
+a stroke changing GPU pixels without advancing the revision — is proven **structurally only**;
+`strokeRef` could not be driven from the automation bridge and synthetic pointer-drag is a known
+blind spot. Landed by fast-forward.
+
+**Open follow-ups.** `MANUAL_CHUNK_SOURCE_PINS` still pins `whole-layer-filters` to the registry and
+its 21 kernels, but the main build no longer emits that chunk — the pins are inert and an owner may
+retire them. `wholeLayerFilterActions.ts` carries a stale comment claiming the chunk is
+install-precached. Parameterised photo actions still return `invoked` rather than `completed` through
+`runEditorCommand`, which is why only `editor.image.equalize` could be measured end-to-end headlessly.
