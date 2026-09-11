@@ -33,10 +33,39 @@ function stage(id: string, kind: PixelProvenanceStage['kind'], deltaE: number): 
   };
 }
 
+/**
+ * The mask plane the whole-mask readback used to hand back, in its shipped
+ * RGBA8 shape (coverage replicated into R). Deliberately NOT square and with a
+ * distinct value per texel, so a transposed or flipped index cannot agree with
+ * the correct one; it is kept here so the one-texel double below can be shown
+ * to return exactly the byte the old `data[(y * width + x) * 4]` index
+ * produced.
+ */
+const MASK_READBACK = {
+  width: 4,
+  height: 3,
+  data: Uint8Array.from({ length: 4 * 3 * 4 }, (_unused, index) =>
+    index % 4 === 3 ? 255 : index % 4 === 0 ? (Math.floor(index / 4) + 1) * 17 : 0),
+};
+
+/**
+ * Stands in for `Compositor.sampleMaskPixelSrgb`, which reads one texel
+ * through the same shader and flip as the full readback — so the double must
+ * index the plane above, never invent a value. Out-of-mask coordinates report
+ * 0 without throwing, exactly as the old out-of-range index did.
+ */
+function maskTexel(x: number, y: number): number | null {
+  if (!Number.isInteger(x) || !Number.isInteger(y)
+    || x < 0 || y < 0 || x >= MASK_READBACK.width || y >= MASK_READBACK.height) {
+    return 0;
+  }
+  return (MASK_READBACK.data[(y * MASK_READBACK.width + x) * 4] ?? 0) / 255;
+}
+
 function fakeCompositor(): PixelProvenanceCompositor {
   return {
     isRendererAvailable: () => true,
-    readMaskPixelsSrgb: () => ({ width: 2, height: 2, data: new Uint8Array([128, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255]) }),
+    sampleMaskPixelSrgb: (_layer, x, y) => maskTexel(x, y),
     // The test double stands in only for renderer readback; production
     // inspector code delegates every checkpoint to Compositor + GPU shaders.
     sampleCompositePixel: (document) => document.revision > 0
@@ -91,6 +120,60 @@ describe('inspectPixelProvenance', () => {
     expect(history).toEqual(beforeHistory);
     expect(sample).toHaveBeenCalled();
     expect(sample).toHaveBeenLastCalledWith(document, 0, 0);
+  });
+
+  /*
+    A one-pixel inspection must request one-pixel work. Reading the whole mask
+    back to index a single byte allocated a mask-sized CPU buffer and a
+    mask-sized RGBA8 framebuffer per masked layer, and threw above
+    MAX_RGBA8_BUFFER_BYTES — which the outer catch turned into a failed
+    inspection for the entire document. The coordinates below are deliberately
+    asymmetric: a transposed sample would agree with the correct one on the
+    diagonal.
+  */
+  it('reads one mask texel per masked layer, and reports the byte the full readback indexed', () => {
+    const layer = createRasterLayer({ id: 'layer', name: 'Layer', width: 4, height: 3, hasMask: true });
+    const document = createDocument({ id: 'doc', name: 'Masked', width: 4, height: 3, layers: [layer] });
+    const compositor = fakeCompositor();
+    const sampleMask = vi.spyOn(compositor, 'sampleMaskPixelSrgb');
+
+    const result = inspectPixelProvenance(compositor, document, 3, 1);
+
+    expect(result.status).toBe('ok');
+    if (result.status !== 'ok') return;
+    // 136 is MASK_READBACK's texel (3, 1) — exactly what
+    // `data[(1 * 4 + 3) * 4] / 255` produced before the swap. Texel (1, 3)
+    // does not exist, so a transposed read reports 0 here.
+    expect(result.layers[0]?.maskValue).toBe(136 / 255);
+    expect(sampleMask).toHaveBeenCalledTimes(1);
+    expect(sampleMask).toHaveBeenCalledWith(layer, 3, 1);
+  });
+
+  it('reports zero coverage outside the mask instead of failing the whole inspection', () => {
+    const layer = createRasterLayer({ id: 'layer', name: 'Layer', width: 4, height: 3, hasMask: true });
+    const document = createDocument({ id: 'doc', name: 'Masked', width: 6, height: 5, layers: [layer] });
+    const compositor = fakeCompositor();
+    const sampleMask = vi.spyOn(compositor, 'sampleMaskPixelSrgb');
+
+    const result = inspectPixelProvenance(compositor, document, 5, 4);
+
+    expect(result.status).toBe('ok');
+    if (result.status !== 'ok') return;
+    expect(result.layers[0]?.maskValue).toBe(0);
+    expect(sampleMask).toHaveBeenCalledWith(layer, 5, 4);
+  });
+
+  it('reports an unusable mask resource as unknown rather than as zero coverage', () => {
+    const layer = createRasterLayer({ id: 'layer', name: 'Layer', width: 4, height: 3, hasMask: true });
+    const document = createDocument({ id: 'doc', name: 'Masked', width: 4, height: 3, layers: [layer] });
+    const compositor = fakeCompositor();
+    compositor.sampleMaskPixelSrgb = () => null;
+
+    const result = inspectPixelProvenance(compositor, document, 0, 0);
+
+    expect(result.status).toBe('ok');
+    if (result.status !== 'ok') return;
+    expect(result.layers[0]?.maskValue).toBeNull();
   });
 
   it('returns a clear no-renderer result without attempting a sample', () => {

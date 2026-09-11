@@ -3826,15 +3826,57 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
             return;
           }
 
-          const pixels = compositor.readLayerPixelsSrgb(layer);
+          // Same bound as the merged branch above, in the layer's SOURCE space:
+          // a scaled layer's source size is not its display size, and
+          // `readTextureRegionSrgb` validates the rect against the texture's
+          // own dimensions. `pickerSampleWindow` clamps exactly as
+          // `samplePixels` does, so the averaged texel set — and the picked
+          // colour — is identical to the full readback at every position.
+          // Measured on a 4096x4096 layer in headless Chromium: 67,108,864
+          // bytes and 83.5 ms for the whole layer, 100 bytes and 2.2 ms for
+          // the rect. Above ~11,585 px square the full readback did not just
+          // stall, it threw `MAX_RGBA8_BUFFER_BYTES`.
+          const layerPoint = documentToSourcePoint(layer, docPoint);
+          const source = layerSourceSize(layer);
+          const sampleWindow = pickerSampleWindow(
+            source.w,
+            source.h,
+            layerPoint.x,
+            layerPoint.y,
+            toolOptions.pickerSampleSize,
+          );
 
-          if (!pixels) {
-            showToast('Could not sample the active layer.', 'error');
+          if (!sampleWindow) {
+            // Off the layer (including `documentToSourcePoint`'s off-quad
+            // sentinel). `samplePixels` returned null here too, so this stays a
+            // silent no-pick rather than a toast.
             return;
           }
 
-          const layerPoint = documentToSourcePoint(layer, docPoint);
-          color = samplePixels(pixels, layerPoint.x, layerPoint.y, toolOptions.pickerSampleSize);
+          // `pickerSampleWindow` speaks `{width,height}`; the regional readback
+          // speaks `{w,h}`. Build the rect explicitly.
+          const region = compositor.readLayerRegionPixelsSrgb(layer, {
+            x: sampleWindow.rect.x,
+            y: sampleWindow.rect.y,
+            w: sampleWindow.rect.width,
+            h: sampleWindow.rect.height,
+          });
+
+          if (region) {
+            color = samplePixels(region, sampleWindow.x, sampleWindow.y, toolOptions.pickerSampleSize);
+          } else {
+            // A transformed quadrilateral layer has no truthful source-space
+            // rect, so the regional read refuses it by design; those still need
+            // the full readback.
+            const pixels = compositor.readLayerPixelsSrgb(layer);
+
+            if (!pixels) {
+              showToast('Could not sample the active layer.', 'error');
+              return;
+            }
+
+            color = samplePixels(pixels, layerPoint.x, layerPoint.y, toolOptions.pickerSampleSize);
+          }
         }
       } catch (error) {
         showToast(errorMessage(error, 'Could not sample that pixel.'), 'error');

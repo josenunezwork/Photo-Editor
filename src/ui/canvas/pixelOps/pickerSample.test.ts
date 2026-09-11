@@ -1,4 +1,10 @@
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
 import { describe, expect, it } from 'vitest';
+
+import { MAX_RGBA8_BUFFER_BYTES } from '@/lib/dimensions';
 
 import { samplePixels } from './coverage';
 import { pickerSampleWindow } from './pickerSample';
@@ -17,15 +23,15 @@ interface ReadbackStub {
  * real method would accept (all-integer, non-empty, fully inside the document).
  */
 function mockRectReadback(
-  documentWidth: number,
-  documentHeight: number,
+  surfaceWidth: number,
+  surfaceHeight: number,
   rect: { x: number; y: number; width: number; height: number },
   texel: (x: number, y: number) => [number, number, number, number],
 ): ReadbackStub {
   const valid = Number.isSafeInteger(rect.x) && Number.isSafeInteger(rect.y)
     && Number.isSafeInteger(rect.width) && Number.isSafeInteger(rect.height)
     && rect.x >= 0 && rect.y >= 0 && rect.width >= 1 && rect.height >= 1
-    && rect.x + rect.width <= documentWidth && rect.y + rect.height <= documentHeight;
+    && rect.x + rect.width <= surfaceWidth && rect.y + rect.height <= surfaceHeight;
 
   if (!valid) {
     throw new Error('Invalid composite sample rect.');
@@ -55,6 +61,16 @@ function mockFullReadback(
 ): ReadbackStub {
   return mockRectReadback(width, height, { x: 0, y: 0, width, height }, texel);
 }
+
+/** The picker's own wiring, read as text; `runPicker` has no mountable seam. */
+const interactionSource = readFileSync(
+  join(dirname(fileURLToPath(import.meta.url)), '..', 'hooks', 'useCanvasInteraction.ts'),
+  'utf8',
+);
+const runPickerSource = interactionSource.slice(
+  interactionSource.indexOf('const runPicker = useCallback('),
+  interactionSource.indexOf('const commitGradient = useCallback('),
+);
 
 describe('pickerSampleWindow', () => {
   it('centres a 1 px sample on the clicked texel', () => {
@@ -159,5 +175,109 @@ describe('picker rect readback parity with the full-composite readback', () => {
     );
 
     expect(color).not.toBeNull();
+  });
+});
+
+/*
+  The non-merged branch samples the ACTIVE LAYER, so its window must be built
+  from the layer's canonical SOURCE size and a `documentToSourcePoint` centre —
+  never the document's size or the document point. A scaled layer's source is
+  not its display size, and `readTextureRegionSrgb` validates the rect against
+  the texture's own dimensions; building the window with the document's would
+  silently change every colour picked near a layer edge.
+*/
+describe('picker rect readback parity in the layer source space', () => {
+  const texel = (x: number, y: number): [number, number, number, number] => [
+    (x * 13) % 256,
+    (y * 5) % 256,
+    (x * 3 + y * 29) % 256,
+    255,
+  ];
+
+  it('picks the same colour as the full layer readback at every source position', () => {
+    // Deliberately not square and not the document's shape: a width/height or a
+    // document/source mix-up moves the clamp and changes the average.
+    const sourceWidth = 11;
+    const sourceHeight = 6;
+    const full = mockFullReadback(sourceWidth, sourceHeight, texel);
+
+    for (const sampleSize of [1, 3, 5]) {
+      for (let y = 0; y < sourceHeight; y += 1) {
+        for (let x = 0; x < sourceWidth; x += 1) {
+          const window = pickerSampleWindow(sourceWidth, sourceHeight, x, y, sampleSize);
+          expect(window).not.toBeNull();
+
+          const bounded = samplePixels(
+            mockRectReadback(sourceWidth, sourceHeight, window!.rect, texel),
+            window!.x,
+            window!.y,
+            sampleSize,
+          );
+
+          expect(bounded).toEqual(samplePixels(full, x, y, sampleSize));
+        }
+      }
+    }
+  });
+
+  it('bounds a layer whose full readback would exceed MAX_RGBA8_BUFFER_BYTES', () => {
+    // 12,000 x 12,000 source: 576,000,000 B of RGBA, over the 512 MiB cap, so
+    // `readLayerPixelsSrgb` threw and the picker reported "Could not sample
+    // that pixel." for every click on a layer this size.
+    const source = 12_000;
+    expect(source * source * 4).toBeGreaterThan(MAX_RGBA8_BUFFER_BYTES);
+
+    const points = [[0, 0], [source - 1, 0], [0, source - 1], [source - 1, source - 1], [6_000, 4_321]] as const;
+
+    for (const [x, y] of points) {
+      const window = pickerSampleWindow(source, source, x, y, 5);
+      expect(window).not.toBeNull();
+      expect(window!.rect.width * window!.rect.height).toBeLessThanOrEqual(25);
+      expect(() => mockRectReadback(source, source, window!.rect, texel)).not.toThrow();
+      expect(samplePixels(
+        mockRectReadback(source, source, window!.rect, texel),
+        window!.x,
+        window!.y,
+        5,
+      )).not.toBeNull();
+    }
+  });
+
+  it('refuses an off-layer centre, which is the silent no-pick the picker already had', () => {
+    // `documentToSourcePoint` reports this sentinel for a point that does not
+    // project onto a quad layer at all. It is finite, so the centre check —
+    // not the finiteness check — is what has to reject it.
+    expect(pickerSampleWindow(2048, 2048, -1e9, -1e9, 5)).toBeNull();
+    expect(pickerSampleWindow(2048, 2048, 2048, 10, 5)).toBeNull();
+  });
+});
+
+/*
+  A one-pixel sample must not request layer-scale work. Both picker branches
+  are pinned here because `runPicker` lives inside a 5,000-line hook with no
+  mountable seam of its own; the parity above proves the colour, this proves
+  the wiring that reaches it.
+*/
+describe('bounded Color Picker wiring', () => {
+  it('reads a bounded rect on both branches', () => {
+    expect(runPickerSource).toContain('captureCompositeRectSample');
+    expect(runPickerSource).toContain('readLayerRegionPixelsSrgb');
+    expect(runPickerSource).not.toContain('readCompositePixelsSrgb');
+  });
+
+  it('builds the layer window in source space, from the layer source size', () => {
+    expect(runPickerSource).toContain('documentToSourcePoint(layer, docPoint)');
+    expect(runPickerSource).toContain('layerSourceSize(layer)');
+    expect(runPickerSource).toContain('source.w');
+    expect(runPickerSource).toContain('source.h');
+  });
+
+  it('keeps the full-layer readback only as the quad-layer fallback', () => {
+    const boundary = runPickerSource.indexOf('if (region) {');
+    expect(boundary).toBeGreaterThan(0);
+    expect(runPickerSource.slice(0, boundary)).not.toContain('readLayerPixelsSrgb');
+    const fallback = runPickerSource.slice(boundary);
+    expect(fallback).toContain('readLayerPixelsSrgb');
+    expect(fallback).toContain("showToast('Could not sample the active layer.', 'error')");
   });
 });

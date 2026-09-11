@@ -129,7 +129,12 @@ export type PixelProvenanceResult = PixelProvenanceInspection | PixelProvenanceU
 
 export interface PixelProvenanceCompositor {
   isRendererAvailable(): boolean;
-  readMaskPixelsSrgb(layer: Layer): { width: number; height: number; data: Uint8Array } | null;
+  /**
+   * One mask texel as coverage (0..1); `null` when the layer has no mask
+   * resource. Deliberately the one-texel sampler and not the whole-mask
+   * readback: this inspection reads exactly one byte per masked layer.
+   */
+  sampleMaskPixelSrgb(layer: Layer, x: number, y: number): number | null;
   sampleCompositePixel(document: Document, x: number, y: number): RgbaColor | null;
   sampleCompositePixelSrgb16(document: Document, x: number, y: number): Uint16Array | null;
 }
@@ -351,16 +356,20 @@ function isSpatialStage(checkpoint: PlannedStage, layer: Layer, document: Docume
   return checkpoint.effects.some((node) => node.enabled && opSpatialPadPx(node, size) !== 0);
 }
 
+/**
+ * One mask byte, read as one texel.  The whole-mask readback this replaced
+ * allocated a mask-sized CPU buffer and a mask-sized RGBA8 framebuffer per
+ * masked layer to index a single byte, and threw above
+ * `MAX_RGBA8_BUFFER_BYTES` — failing the entire inspection through the outer
+ * catch.  `sampleMaskPixelSrgb` returns the identical byte (same shader, same
+ * `1.0 - v` flip, same index) and reports 0 for an out-of-source point, so the
+ * reported coverage is unchanged at every coordinate.
+ */
 function readMaskValue(compositor: PixelProvenanceCompositor, layer: Layer, x: number, y: number): number | null {
   if (!layer.hasMask || !layer.maskEnabled) return 1;
   if (layer.type !== 'raster') return null;
-  const readback = compositor.readMaskPixelsSrgb(layer);
-  if (!readback) return null;
   const source = documentToSourcePoint(layer, { x: x + 0.5, y: y + 0.5 });
-  const sampleX = Math.floor(source.x);
-  const sampleY = Math.floor(source.y);
-  if (sampleX < 0 || sampleY < 0 || sampleX >= readback.width || sampleY >= readback.height) return 0;
-  return (readback.data[(sampleY * readback.width + sampleX) * 4] ?? 0) / 255;
+  return compositor.sampleMaskPixelSrgb(layer, Math.floor(source.x), Math.floor(source.y));
 }
 
 function srgbByteToLabChannel(value: number): number {
