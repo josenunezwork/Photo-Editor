@@ -17,6 +17,8 @@ import { unzipSync } from 'fflate';
 const root = resolve(process.env.PERF3_ROOT || fileURLToPath(new URL('../../../', import.meta.url)));
 const evidence = resolve(process.env.PERF3_OUTPUT || '/private/tmp/photo-perf3-evidence');
 const mode = process.env.PERF3_MODE || 'all';
+const repeatsInput = Number.parseInt(process.env.PERF3_REPEATS || '3', 10);
+const repeats = Number.isSafeInteger(repeatsInput) && repeatsInput > 0 ? repeatsInput : 3;
 const tag = process.env.PERF3_TAG || `io-${root.split('/').at(-1)}`;
 const chromePath = process.env.PERF3_CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const debug = process.env.PERF3_DEBUG === '1';
@@ -144,11 +146,15 @@ function instrumentationInit() {
     longTasks: [],
     raf: [],
     notices: [],
+    marks: [],
     started: 0,
   };
   globalThis.__perf3Data = data;
   globalThis.__perf3Record = (name, ms, bytes = null) => {
     if (data.active) data.records.push({ name, ms, bytes });
+  };
+  globalThis.__perf3Mark = (name, detail = null) => {
+    if (data.active) data.marks.push({ name, detail, t: performance.now() });
   };
   globalThis.__perf3Begin = () => {
     data.active = true;
@@ -158,6 +164,7 @@ function instrumentationInit() {
     data.longTasks.length = 0;
     data.raf.length = 0;
     data.notices.length = 0;
+    data.marks.length = 0;
   };
   globalThis.__perf3End = () => { data.active = false; };
   globalThis.__perf3ObserveLive = () => {
@@ -184,6 +191,16 @@ function instrumentationInit() {
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);
+  document.addEventListener('click', (event) => {
+    const target = event.target instanceof Element ? event.target.closest('[role="menuitem"]') : null;
+    const text = target?.textContent?.replace(/\s+/gu, ' ').trim() ?? '';
+    const label = /^Save Project(?:\s*(?:Cmd|Ctrl)\+S)?$/u.test(text)
+      ? 'Save Project'
+      : /^Quick Export PNG$/u.test(text)
+        ? 'Quick Export PNG'
+        : null;
+    if (label) globalThis.__perf3Mark?.('action.click', label);
+  }, true);
   const wrap = (prototype, name, bytes) => {
     const original = prototype[name];
     if (!original || original.__perf3Wrapped) return;
@@ -280,6 +297,12 @@ function archiveEvidence(path, expectedPixels = null) {
   return { archiveBytes: archive.byteLength, manifestLayers: manifest.layers?.length ?? 0, assets };
 }
 
+function actionElapsedMs(marks, fallbackMs) {
+  const clicked = marks.find((mark) => mark.name === 'action.click');
+  const completed = [...marks].reverse().find((mark) => mark.name === 'action.complete');
+  return clicked && completed ? completed.t - clicked.t : fallbackMs;
+}
+
 async function waitForStatus(page, predicate, timeout = 120000) {
   await page.waitForFunction(predicate, null, { timeout });
 }
@@ -337,17 +360,29 @@ async function runDownloadAction(page, label, noticePattern, outputPath) {
   await page.getByRole('button', { name: 'File', exact: true }).click();
   if (debug) console.error(`[download:${label}] menu items`, await page.getByRole('menuitem').allTextContents());
   if (debug) console.error(`[download:${label}] before item click`);
-  const item = await page.getByRole('menuitem', { name: label, exact: true }).elementHandle();
-  if (!item) throw new Error(`Could not resolve menu item ${label}.`);
-  await item.evaluate((element) => {
-    setTimeout(() => element.click(), 0);
-  });
+  const itemName = label === 'Save Project'
+    ? /^Save Project(?:\s*(?:Cmd|Ctrl)\+S)?$/u
+    : /^Quick Export PNG$/u;
+  await page.getByRole('menuitem', { name: itemName }).click();
   if (debug) console.error(`[download:${label}] after item click`);
-  if (debug) console.error(`[download:${label}] clicked`, await page.evaluate(() => window.gimpshopAutomation?.getStatus?.()), await page.locator('[role="dialog"]').allTextContents());
   const download = await downloadPromise;
+  await page.evaluate(() => window.__perf3Mark?.('download.event'));
   await download.saveAs(outputPath);
-  const noticeObserved = await waitForNotice(page, noticePattern, 2_000);
-  return { download, noticeObserved };
+  if (label === 'Save Project') {
+    await waitForStatus(page, () => {
+      const value = window.gimpshopAutomation?.getStatus?.();
+      return value?.saveStatus === 'Saved project' || value?.saveStatus === 'Downloaded copy';
+    });
+  }
+  const noticeObserved = await waitForNotice(page, noticePattern);
+  if (!noticeObserved) throw new Error(`${label} did not publish its success notice.`);
+  await page.evaluate(() => window.__perf3Mark?.('action.complete'));
+  const actionStatus = await status(page);
+  const actionData = await page.evaluate(() => ({
+    marks: window.__perf3Data?.marks ?? [],
+    notices: window.__perf3Data?.notices ?? [],
+  }));
+  return { download, noticeObserved, actionStatus, ...actionData };
 }
 
 async function runCase(context, browserPid, fixture, kind) {
@@ -370,42 +405,78 @@ async function runCase(context, browserPid, fixture, kind) {
     if (kind === 'sample') await openSample(page); else await openFixture(page, fixture);
     const opened = performance.now();
     const before = await status(page);
-    await page.evaluate(() => window.__perf3Begin());
-    const savePath = resolve(evidence, `${tag}-${kind}.gimpshop`);
-    const saveStart = performance.now();
-    await runDownloadAction(page, 'Save Project', /Downloaded .*\.gimpshop/u, savePath);
-    const saveDone = performance.now();
-    const saved = await status(page);
-    await page.evaluate(() => window.__perf3End());
-    const saveTelemetry = await page.evaluate(() => window.__perf3Data);
     const expected = kind === 'small-odd' || kind === 'large-odd' ? { width: fixture.width, height: fixture.height, data: fixture.inputPixels } : null;
-    const archive = archiveEvidence(savePath, expected);
+    const saveActions = [];
+    const exportActions = [];
+    for (let index = 0; index < repeats; index += 1) {
+      await page.evaluate(() => window.__perf3Begin());
+      const savePath = resolve(evidence, `${tag}-${kind}-save-${index + 1}.gimpshop`);
+      const saveStart = performance.now();
+      const saveResult = await runDownloadAction(page, 'Save Project', /(?:Saved|Downloaded) .*\.gimpshop/u, savePath);
+      const saveDone = performance.now();
+      const saveTelemetry = await page.evaluate(() => window.__perf3Data);
+      await page.evaluate(() => window.__perf3End());
+      const saved = saveResult.actionStatus;
+      saveActions.push({
+        index: index + 1,
+        elapsedMs: actionElapsedMs(saveResult.marks, saveDone - saveStart),
+        nodeElapsedMs: saveDone - saveStart,
+        status: saved.saveStatus,
+        historyPublished: saved.saveStatus === 'Saved project' || saved.saveStatus === 'Downloaded copy',
+        savepointPublished: saved.saveStatus === 'Saved project' || saved.saveStatus === 'Downloaded copy',
+        archive: archiveEvidence(savePath, expected),
+        noticeObserved: saveResult.noticeObserved,
+        marks: saveResult.marks,
+        notices: saveResult.notices,
+        records: saveTelemetry.records,
+        gl: saveTelemetry.gl,
+        longTasks: saveTelemetry.longTasks,
+        maxFrameMs: Math.max(0, ...saveTelemetry.raf),
+      });
 
-    await page.evaluate(() => window.__perf3Begin());
-    const exportPath = resolve(evidence, `${tag}-${kind}.png`);
-    const exportStart = performance.now();
-    await runDownloadAction(page, 'Quick Export PNG', /Exported .*\.png/u, exportPath);
-    const exportDone = performance.now();
-    await page.evaluate(() => window.__perf3End());
-    const exportTelemetry = await page.evaluate(() => window.__perf3Data);
-    const outputPng = PNG.sync.read(await readFile(exportPath));
+      await page.evaluate(() => window.__perf3Begin());
+      const exportPath = resolve(evidence, `${tag}-${kind}-export-${index + 1}.png`);
+      const exportStart = performance.now();
+      const exportResult = await runDownloadAction(page, 'Quick Export PNG', /Exported .*\.png/u, exportPath);
+      const exportDone = performance.now();
+      const exportTelemetry = await page.evaluate(() => window.__perf3Data);
+      await page.evaluate(() => window.__perf3End());
+      const outputPng = PNG.sync.read(await readFile(exportPath));
+      exportActions.push({
+        index: index + 1,
+        elapsedMs: actionElapsedMs(exportResult.marks, exportDone - exportStart),
+        nodeElapsedMs: exportDone - exportStart,
+        bytes: (await readFile(exportPath)).byteLength,
+        width: outputPng.width,
+        height: outputPng.height,
+        decodedSha256: sha256(outputPng.data),
+        noticeObserved: exportResult.noticeObserved,
+        marks: exportResult.marks,
+        notices: exportResult.notices,
+        records: exportTelemetry.records,
+        gl: exportTelemetry.gl,
+        longTasks: exportTelemetry.longTasks,
+        maxFrameMs: Math.max(0, ...exportTelemetry.raf),
+      });
+    }
     const after = await status(page);
+    const peakSamples = samples;
     return {
       case: kind,
       input: kind === 'sample' ? { source: 'bundled-layered-sample' } : { file: fixture.path, width: fixture.width, height: fixture.height, inputSha256: sha256(fixture.inputPixels) },
       structure: before.structure,
-      elapsedMs: { openToVisible: opened - openedAt, saveToVisible: saveDone - saveStart, exportToVisible: exportDone - exportStart },
-      save: { historyPublished: saved.saveStatus === 'Downloaded copy', archive },
-      export: { bytes: (await readFile(exportPath)).byteLength, width: outputPng.width, height: outputPng.height, decodedSha256: sha256(outputPng.data) },
+      elapsedMs: { openToVisible: opened - openedAt, saveToVisible: saveActions.map((action) => action.elapsedMs), exportToVisible: exportActions.map((action) => action.elapsedMs) },
+      save: { historyPublished: saveActions.at(-1)?.historyPublished ?? false, savepointPublished: saveActions.at(-1)?.savepointPublished ?? false, actions: saveActions },
+      export: { actions: exportActions },
       responsiveness: {
-        save: { longTasks: saveTelemetry.longTasks, maxFrameMs: Math.max(0, ...saveTelemetry.raf) },
-        export: { longTasks: exportTelemetry.longTasks, maxFrameMs: Math.max(0, ...exportTelemetry.raf) },
+        save: saveActions.map(({ longTasks, maxFrameMs }) => ({ longTasks, maxFrameMs })),
+        export: exportActions.map(({ longTasks, maxFrameMs }) => ({ longTasks, maxFrameMs })),
       },
-      stages: { save: saveTelemetry.records, export: exportTelemetry.records },
-      gl: { save: saveTelemetry.gl, export: exportTelemetry.gl },
-      memory: { peakRssKb: Math.max(0, ...samples.map((sample) => sample.rssKb)), peakCpuPercent: Math.max(0, ...samples.map((sample) => sample.cpuPercent)), samples, processCount: Math.max(0, ...samples.map((sample) => sample.processCount)) },
+      stages: { save: saveActions.map(({ records }) => records), export: exportActions.map(({ records }) => records) },
+      gl: { save: saveActions.map(({ gl }) => gl), export: exportActions.map(({ gl }) => gl) },
+      memory: { peakRssKb: Math.max(0, ...peakSamples.map((sample) => sample.rssKb)), peakCpuPercent: Math.max(0, ...peakSamples.map((sample) => sample.cpuPercent)), samples: peakSamples, processCount: Math.max(0, ...peakSamples.map((sample) => sample.processCount)) },
       cancellation: { supported: false, reason: 'Save Project and Quick Export PNG expose no production cancellation control.' },
-      publication: { saveStatus: after.saveStatus, saveToast: saveTelemetry.notices.at(-1) ?? null, exportToast: exportTelemetry.notices.at(-1) ?? null },
+      publication: { saveStatus: after.saveStatus, saveToast: saveActions.at(-1)?.notices.at(-1) ?? null, exportToast: exportActions.at(-1)?.notices.at(-1) ?? null },
     };
   } finally {
     clearInterval(sampler);
@@ -451,7 +522,7 @@ try {
   const receipt = { runner: 'perf3-document-io-v1', mode, tag, root, ref: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim(), sourceSha256, environment, results };
   const path = resolve(evidence, `${tag}.json`);
   await writeFile(path, JSON.stringify(receipt, null, 2));
-  console.log(JSON.stringify({ path, ref: receipt.ref, cases: results.map((result) => ({ case: result.case, elapsedMs: result.elapsedMs, structure: result.structure, saveBytes: result.save.archive.archiveBytes, exportBytes: result.export.bytes, peakRssKb: result.memory.peakRssKb })) }));
+  console.log(JSON.stringify({ path, ref: receipt.ref, cases: results.map((result) => ({ case: result.case, elapsedMs: result.elapsedMs, structure: result.structure, saveBytes: result.save.actions.at(-1)?.archive.archiveBytes ?? null, exportBytes: result.export.actions.at(-1)?.bytes ?? null, peakRssKb: result.memory.peakRssKb })) }));
 } finally {
   await context.close().catch(() => {});
   await browser.close().catch(() => {});
