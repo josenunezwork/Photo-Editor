@@ -1,6 +1,33 @@
-import { describe, expect, it } from 'vitest';
+// @vitest-environment jsdom
+import { cleanup, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { createElement } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { emptyCanvasActionMeta, emptyCanvasSampleTourItems } from '@/lib/shell/emptyCanvas';
+import { TooltipProvider } from '@/ui/primitives';
+import { StartSection, type StartSectionProps } from './StartSection';
 import { folderImportMeta } from './StartSection';
+import { START_SECTION_COPY } from './startSectionCopy';
+
+afterEach(cleanup);
+
+function props(overrides: Partial<StartSectionProps> = {}): StartSectionProps {
+  return {
+    experienceMode: 'essentials', newMeta: emptyCanvasActionMeta('new'), openMeta: emptyCanvasActionMeta('open'),
+    pasteMeta: emptyCanvasActionMeta('paste'), sampleMeta: emptyCanvasActionMeta('sample'), sampleTourItems: emptyCanvasSampleTourItems(),
+    showMoreStartOptions: false, quickCanvasRequest: { width: 1600, height: 1000, dpi: 72, fill: 'transparent' }, projectCount: 0,
+    onToggleMoreStartOptions: vi.fn(), onOpenNewDocumentSetup: vi.fn(), onOpenFilePicker: vi.fn(), onImportFolder: vi.fn(),
+    onPasteImage: vi.fn(), onCreateSample: vi.fn(), onCreateNewDocument: vi.fn(), onOpenSampleTour: vi.fn(), onOpenProjects: vi.fn(), ...overrides,
+  };
+}
+
+function renderStart(input = props()) {
+  return {
+    input,
+    ...render(createElement(TooltipProvider, null, createElement(StartSection, input))),
+  };
+}
 
 describe('folderImportMeta', () => {
   it('offers real folder import only when directory picking is available', () => {
@@ -20,5 +47,55 @@ describe('folderImportMeta', () => {
     expect(fallback.subtitle).toContain('multi-file picker');
     expect(fallback.tooltip).toContain('multi-file picker');
     expect(`${fallback.subtitle} ${fallback.tooltip}`.toLowerCase()).not.toContain('folder');
+  });
+});
+
+describe('StartSection', () => {
+  it('makes Open File the first, sole primary action while retaining New Canvas and import wiring', async () => {
+    const { container, input } = renderStart();
+    expect(screen.getByRole('heading', { name: START_SECTION_COPY.heading })).toBeTruthy();
+    expect(screen.getByText(START_SECTION_COPY.body)).toBeTruthy();
+    const buttons = [...container.querySelectorAll('button')];
+    expect(buttons.slice(0, 3).map((button) => button.getAttribute('aria-label'))).toEqual([
+      'Open an image or GIMPshop project from disk',
+      'Open New Document setup to choose canvas size, DPI, and fill',
+      'Select multiple images',
+    ]);
+    expect(buttons[0]?.className).toContain('bg-action');
+    expect(buttons[1]?.className).not.toContain('bg-action');
+    expect(buttons[2]?.className).not.toContain('bg-action');
+    const user = userEvent.setup();
+    await user.click(buttons[0]!);
+    await user.click(buttons[1]!);
+    await user.click(buttons[2]!);
+    expect(input.onOpenFilePicker).toHaveBeenCalledTimes(1);
+    expect(input.onOpenNewDocumentSetup).toHaveBeenCalledTimes(1);
+    expect(input.onImportFolder).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['essentials', 'pro'] as const)('keeps compact paste, sample, and quick canvas actions wired in %s mode', async (experienceMode) => {
+    const input = props({ experienceMode });
+    renderStart(input);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: input.pasteMeta.ariaLabel }));
+    await user.click(screen.getByRole('button', { name: input.sampleMeta.ariaLabel }));
+    await user.click(screen.getByRole('button', { name: 'Create a quick 1600 by 1000 pixel transparent canvas' }));
+    expect(input.onPasteImage).toHaveBeenCalledTimes(1);
+    expect(input.onCreateSample).toHaveBeenCalledTimes(1);
+    expect(input.onCreateNewDocument).toHaveBeenCalledExactlyOnceWith(input.quickCanvasRequest);
+  });
+
+  it('keeps Essentials disclosure closed until requested and leaves Pro tours and presets available', async () => {
+    const essentials = renderStart();
+    expect(essentials.container.querySelector('#empty-start-more-options')?.className).toContain('hidden');
+    const disclosure = screen.getByRole('button', { name: new RegExp(START_SECTION_COPY.moreStartingOptions) });
+    expect(disclosure.getAttribute('aria-expanded')).toBe('false');
+    await userEvent.setup().click(disclosure);
+    expect(essentials.input.onToggleMoreStartOptions).toHaveBeenCalledTimes(1);
+    cleanup();
+    const pro = renderStart(props({ experienceMode: 'pro' }));
+    expect(pro.container.querySelector('#empty-start-more-options')?.className).not.toContain('hidden');
+    expect(screen.getByRole('button', { name: 'Open layered sample and focus editable text controls' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Create HD canvas, 1920 x 1080 px · 72 DPI · Transparent background' })).toBeTruthy();
   });
 });

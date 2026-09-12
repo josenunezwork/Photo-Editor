@@ -14,6 +14,7 @@ import { Tooltip } from '@/ui/primitives';
 
 import type { NewDocumentRequest } from '@/ui/canvas/CanvasActionsContext';
 import { showStartProjectsCta } from './hubModel';
+import { START_SECTION_COPY } from './startSectionCopy';
 
 const sampleTourIcons: Record<EmptyCanvasSampleTourId, typeof Type> = {
   'editable-type': Type,
@@ -108,7 +109,24 @@ export function StartSection({
   return (
     <div className="min-h-0 flex-1 overflow-y-auto p-4">
       <div className="mx-auto w-full max-w-[720px]">
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <header className="mb-4">
+          <h1 className="text-[18px] font-semibold tracking-tight text-primary">{START_SECTION_COPY.heading}</h1>
+          <p className="mt-1 text-[12px] text-secondary">{START_SECTION_COPY.body}</p>
+        </header>
+
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3 sm:gap-3">
+          <Tooltip content={openMeta.tooltip} side="top">
+            <button
+              aria-label={openMeta.ariaLabel}
+              className="group focus-ring rounded border border-action-border bg-action px-3 py-3 text-left shadow-sm shadow-black/20 transition-[background,border,color,box-shadow] duration-150 ease-pro hover:border-accent-hover hover:bg-action-hover hover:shadow-md hover:shadow-black/30"
+              onClick={onOpenFilePicker}
+              type="button"
+            >
+              <FolderOpen aria-hidden="true" className="mb-2 h-5 w-5 text-white transition-transform duration-150 ease-pro group-hover:scale-110" />
+              <span className="block text-[13px] font-semibold text-white">{openMeta.label}</span>
+              <span className="mt-1 block text-[11px] text-white/80">{openMeta.subtitle}</span>
+            </button>
+          </Tooltip>
           <Tooltip content={newMeta.tooltip} side="top">
             <button
               aria-label={newMeta.ariaLabel}
@@ -119,18 +137,6 @@ export function StartSection({
               <FilePlus2 aria-hidden="true" className="mb-3 h-5 w-5 text-accent transition-transform duration-150 ease-pro group-hover:scale-110" />
               <span className="block text-[13px] font-medium text-primary">{newMeta.label}</span>
               <span className="numeric mt-1 block text-[11px] text-muted">{newMeta.subtitle}</span>
-            </button>
-          </Tooltip>
-          <Tooltip content={openMeta.tooltip} side="top">
-            <button
-              aria-label={openMeta.ariaLabel}
-              className="group focus-ring rounded border border-border bg-input px-3 py-2.5 text-left transition-[background,border,color,transform,box-shadow] duration-150 ease-pro hover:-translate-y-0.5 hover:border-accent-muted hover:bg-hover hover:shadow-lg hover:shadow-black/20"
-              onClick={onOpenFilePicker}
-              type="button"
-            >
-              <FolderOpen aria-hidden="true" className="mb-3 h-5 w-5 text-accent transition-transform duration-150 ease-pro group-hover:scale-110" />
-              <span className="block text-[13px] font-medium text-primary">{openMeta.label}</span>
-              <span className="mt-1 block text-[11px] text-muted">{openMeta.subtitle}</span>
             </button>
           </Tooltip>
           <Tooltip content={folderMeta.tooltip} side="top">
@@ -145,38 +151,9 @@ export function StartSection({
               <span className="mt-1 block text-[11px] text-muted">{folderMeta.subtitle}</span>
             </button>
           </Tooltip>
-          {experienceMode === 'pro' ? (
-            <>
-              <Tooltip content={pasteMeta.tooltip} side="top">
-                <button
-                  aria-label={pasteMeta.ariaLabel}
-                  className="group focus-ring rounded border border-border bg-input px-3 py-2.5 text-left transition-[background,border,color,transform,box-shadow] duration-150 ease-pro hover:-translate-y-0.5 hover:border-accent-muted hover:bg-hover hover:shadow-lg hover:shadow-black/20"
-                  onClick={onPasteImage}
-                  type="button"
-                >
-                  <ClipboardPaste aria-hidden="true" className="mb-3 h-5 w-5 text-accent transition-transform duration-150 ease-pro group-hover:scale-110" />
-                  <span className="block text-[13px] font-medium text-primary">{pasteMeta.label}</span>
-                  <span className="mt-1 block text-[11px] text-muted">{pasteMeta.subtitle}</span>
-                </button>
-              </Tooltip>
-              <Tooltip content={sampleMeta.tooltip} side="top">
-                <button
-                  aria-label={sampleMeta.ariaLabel}
-                  className="group focus-ring rounded border border-border bg-input px-3 py-2.5 text-left transition-[background,border,color,transform,box-shadow] duration-150 ease-pro hover:-translate-y-0.5 hover:border-accent-muted hover:bg-hover hover:shadow-lg hover:shadow-black/20"
-                  onClick={onCreateSample}
-                  type="button"
-                >
-                  <Sparkles aria-hidden="true" className="mb-3 h-5 w-5 text-accent transition-transform duration-150 ease-pro group-hover:scale-110" />
-                  <span className="block text-[13px] font-medium text-primary">{sampleMeta.label}</span>
-                  <span className="mt-1 block text-[11px] text-muted">{sampleMeta.subtitle}</span>
-                </button>
-              </Tooltip>
-            </>
-          ) : null}
         </div>
 
-        {experienceMode === 'essentials' ? (
-          <div className="mt-3 grid grid-cols-1 gap-2 min-[420px]:grid-cols-3">
+        <div className="mt-3 grid grid-cols-3 gap-2">
             <button
               aria-label={pasteMeta.ariaLabel}
               className="focus-ring flex min-w-0 items-center gap-2 rounded border border-border bg-input px-2.5 py-2 text-left text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
@@ -184,7 +161,7 @@ export function StartSection({
               type="button"
             >
               <ClipboardPaste aria-hidden="true" className="h-4 w-4 shrink-0 text-accent" />
-              <span className="leading-tight">Paste from clipboard</span>
+              <span className="leading-tight">Paste image</span>
             </button>
             <button
               aria-label={sampleMeta.ariaLabel}
@@ -203,27 +180,11 @@ export function StartSection({
             >
               <FilePlus2 aria-hidden="true" className="h-4 w-4 shrink-0 text-accent" />
               <span className="min-w-0">
-                <span className="block truncate">Quick canvas</span>
-                <span className="numeric block truncate text-[9px] text-muted">1600 x 1000 transparent</span>
+                <span className="block truncate">{START_SECTION_COPY.quickCanvas}</span>
+                <span className="numeric block truncate text-[9px] text-muted">{START_SECTION_COPY.quickCanvasSummary}</span>
               </span>
             </button>
-          </div>
-        ) : (
-          <div className="mt-3">
-            <button
-              aria-label="Create a quick 1600 by 1000 pixel transparent canvas"
-              className="focus-ring flex w-full min-w-0 items-center justify-between gap-3 rounded border border-border bg-input px-3 py-2 text-left text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-              onClick={() => onCreateNewDocument(quickCanvasRequest)}
-              type="button"
-            >
-              <span className="flex min-w-0 items-center gap-2">
-                <FilePlus2 aria-hidden="true" className="h-4 w-4 shrink-0 text-accent" />
-                <span className="font-medium text-primary">Quick canvas</span>
-              </span>
-              <span className="numeric truncate text-[10px] text-muted">1600 x 1000 · 72 DPI · transparent</span>
-            </button>
-          </div>
-        )}
+        </div>
 
         {experienceMode === 'essentials' ? (
           <button
@@ -233,8 +194,8 @@ export function StartSection({
             onClick={onToggleMoreStartOptions}
             type="button"
           >
-            <span>More starting options</span>
-            <span className="text-[10px] text-secondary">{showMoreStartOptions ? 'Hide' : 'Presets and sample tours'}</span>
+            <span>{START_SECTION_COPY.moreStartingOptions}</span>
+            <span className="text-[10px] text-secondary">{showMoreStartOptions ? START_SECTION_COPY.hide : START_SECTION_COPY.presetsAndSampleTours}</span>
           </button>
         ) : null}
         <div
