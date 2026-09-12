@@ -287,13 +287,8 @@ describe('LayersPanel document and row presentation', () => {
     renderPanel();
 
     const status = screen.getByLabelText('Layer stack status: 4/5 visible, 1 hidden, 1 groups, 1 text layers');
-    expect(status.textContent).toContain('Visible4/5');
-    expect(status.textContent).toContain('Hidden1');
-    expect(status.textContent).toContain('Groups1');
-    expect(status.textContent).toContain('Text1');
-    expect(screen.getByLabelText('1 hidden layer.')).toBeTruthy();
-    expect(screen.getByLabelText('1 group, 0 collapsed groups.')).toBeTruthy();
-    expect(screen.getByLabelText('1 text layer.')).toBeTruthy();
+    expect(status.textContent).toContain('4/5');
+    expect(status.textContent).toContain('1');
   });
 });
 
@@ -530,11 +525,40 @@ describe('LayersPanel groups, filters, and rename', () => {
     expect((search as HTMLInputElement).value).toBe('');
   });
 
+  it('keeps label filters compact until requested, then reports active filters and retains clear access', async () => {
+    installStandardDocument();
+    const user = userEvent.setup();
+    renderPanel();
+
+    const disclosure = screen.getByRole('button', { name: 'Show layer label filters' });
+    expect(disclosure.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByRole('group', { name: 'Layer label filters' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'No active layer filters to clear' }).getAttribute('aria-disabled')).toBe('true');
+
+    disclosure.focus();
+    await user.keyboard('{Enter}');
+    expect(screen.getByRole('button', { name: 'Hide layer label filters' }).getAttribute('aria-expanded')).toBe('true');
+    await user.click(screen.getByRole('button', { name: 'Filter red labeled layers, 1 layer' }));
+
+    expect(screen.getByRole('button', { name: 'Hide layer label filters, 1 active filter' }).textContent).toContain('Filters · 1 active');
+    expect(screen.getByRole('button', { name: 'Clear layer search and label filters' }).getAttribute('aria-disabled')).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Hide layer label filters, 1 active filter' }));
+    expect(screen.queryByRole('group', { name: 'Layer label filters' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Show layer label filters, 1 active filter' })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Clear layer search and label filters' }));
+    const clearedDisclosure = screen.getByRole('button', { name: 'Show layer label filters' });
+    expect(clearedDisclosure).toBeTruthy();
+    await waitFor(() => expect(document.activeElement).toBe(clearedDisclosure));
+  });
+
   it('shows exact query-and-label empty copy and clears both filters in one action', async () => {
     installStandardDocument();
     const user = userEvent.setup();
     renderPanel();
 
+    await user.click(screen.getByRole('button', { name: 'Show layer label filters' }));
+    expect(screen.getByRole('group', { name: 'Layer label filters' })).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Filter red labeled layers, 1 layer' }));
     expect(screen.getByRole('button', { name: 'Showing red labeled layers, 1 layer' }).getAttribute('aria-pressed')).toBe('true');
     expect(screen.getByRole('treegrid', { name: 'Layers' }).getAttribute('aria-rowcount')).toBe('1');
@@ -544,6 +568,14 @@ describe('LayersPanel groups, filters, and rename', () => {
     expect(screen.getByText('No matching layers')).toBeTruthy();
     expect(screen.getByText('No layers match “background” within Red labeled layers. Clear search or label filters to show the full stack.')).toBeTruthy();
     expect(screen.queryByRole('treegrid', { name: 'Layers' })).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Clear filters' }));
+    const recoveryDisclosure = screen.getByRole('button', { name: 'Hide layer label filters' });
+    await waitFor(() => expect(document.activeElement).toBe(recoveryDisclosure));
+    expect(screen.getByRole('treegrid', { name: 'Layers' }).getAttribute('aria-rowcount')).toBe('4');
+
+    await user.click(screen.getByRole('button', { name: 'Filter red labeled layers, 1 layer' }));
+    await user.type(screen.getByRole('searchbox', { name: 'Search layers' }), 'background');
 
     await user.click(screen.getByRole('button', { name: 'Clear layer search and label filters' }));
     expect(screen.getByRole('treegrid', { name: 'Layers' }).getAttribute('aria-rowcount')).toBe('4');
@@ -560,7 +592,7 @@ describe('LayersPanel groups, filters, and rename', () => {
     expect(row('Retouch Group').getAttribute('aria-expanded')).toBe('false');
 
     await user.type(screen.getByRole('searchbox', { name: 'Search layers' }), 'group child');
-    expect(row('Retouch Group').getAttribute('aria-expanded')).toBeNull();
+    expect(row('Retouch Group').getAttribute('aria-expanded')).toBe('true');
     expect(within(row('Retouch Group')).queryByRole('button', { name: 'Collapse group' })).toBeNull();
     expect(row('Group Child').getAttribute('aria-level')).toBe('2');
     expect(layerById('layer-group').collapsed).toBe(true);

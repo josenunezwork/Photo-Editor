@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent } from 'react';
 
 import * as ContextMenu from '@radix-ui/react-context-menu';
 import { clsx } from 'clsx';
@@ -21,6 +21,7 @@ import {
   Pencil,
   Plus,
   Search,
+  SlidersHorizontal,
   SquareDashed,
   Trash2,
   Type,
@@ -48,6 +49,7 @@ import {
   layerListEmptyState,
   layerMaskActionMeta,
   layerPanelClearFiltersMeta,
+  layerPanelFilterDisclosureMeta,
   layerPanelFooterActionMeta,
   layerPanelHeaderControlMeta,
   layerPanelLockActionMeta,
@@ -885,8 +887,11 @@ export function LayersPanel() {
   const [fileDragActive, setFileDragActive] = useState(false);
   const [layerSearch, setLayerSearch] = useState('');
   const [layerColorFilter, setLayerColorFilter] = useState<LayerColorFilter>('all');
+  const [layerFiltersExpanded, setLayerFiltersExpanded] = useState(false);
+  const [restoreFilterDisclosureFocus, setRestoreFilterDisclosureFocus] = useState(false);
   const selectionAnchorRef = useRef<string | null>(null);
   const layerListRef = useRef<HTMLDivElement | null>(null);
+  const filterDisclosureRef = useRef<HTMLButtonElement | null>(null);
   const activeLayer = findLayerById(document?.layers, activeLayerId) ?? null;
   const blendTargetLayers = useMemo(() => {
     if (!document || !activeLayer) {
@@ -973,6 +978,7 @@ export function LayersPanel() {
       ?? visibleLayerIds[0]
       ?? null;
   const layerFilterActive = layerSearchResult.query.length > 0 || layerSearchResult.colorLabel !== 'all';
+  const activeLabelFilterCount = layerSearchResult.colorLabel === 'all' ? 0 : 1;
   const matchedLayerCount = layerSearchResult.matchingLayerIds.size;
   const layerFilterCount = layerFilterActive
     ? layerFilterCountMeta(matchedLayerCount, layers.length, document?.layers.length ?? 0)
@@ -1084,6 +1090,11 @@ export function LayersPanel() {
     : lockActionMeta.tooltip;
   const layerSearchMeta = layerPanelSearchMeta(Boolean(document));
   const clearFiltersMeta = layerPanelClearFiltersMeta(Boolean(document), layerFilterActive);
+  const filterDisclosureMeta = layerPanelFilterDisclosureMeta(
+    Boolean(document),
+    activeLabelFilterCount,
+    layerFiltersExpanded,
+  );
   const layerStackCopyMeta = layerStackSummaryCopyMeta(Boolean(document), layerFilterActive);
   const addLayerMeta = layerPanelFooterActionMeta('add-layer', footerActionContext);
   const addGroupMeta = layerPanelFooterActionMeta('add-group', footerActionContext);
@@ -1270,7 +1281,17 @@ export function LayersPanel() {
   const clearLayerFilters = () => {
     setLayerSearch('');
     setLayerColorFilter('all');
+    setRestoreFilterDisclosureFocus(true);
   };
+
+  useEffect(() => {
+    if (!restoreFilterDisclosureFocus) {
+      return;
+    }
+
+    filterDisclosureRef.current?.focus();
+    setRestoreFilterDisclosureFocus(false);
+  }, [restoreFilterDisclosureFocus]);
 
   const handleFileListDragOver = (event: DragEvent<HTMLDivElement>) => {
     if (!dataTransferHasFiles(event.dataTransfer)) {
@@ -1546,7 +1567,7 @@ export function LayersPanel() {
   };
 
   return (
-    <div className="flex min-h-0 flex-col gap-2 p-3">
+    <div className="flex min-h-0 flex-col gap-1 p-2">
       <div className="overflow-hidden rounded border border-border bg-panel" data-selected-layer-strip="true">
         <div className="grid grid-cols-[minmax(0,1fr)_96px] gap-2 p-2">
           <div className="min-w-0">
@@ -1704,66 +1725,49 @@ export function LayersPanel() {
         </TooltipIconButton>
       </div>
 
-      {layerStackStatus ? (
-        <Tooltip content={layerStackStatus.tooltip} side="bottom">
-          <div
-            aria-label={layerStackStatus.ariaLabel}
-            className="focus-ring grid grid-cols-2 gap-1 rounded border border-border bg-input p-1"
-            tabIndex={0}
-          >
-            {layerStackStatus.chips.map((chip) => {
-              const Icon = layerStackStatusIcons[chip.id];
+      <div className="flex h-7 items-center gap-1 rounded border border-border bg-input px-1">
+        {layerStackStatus ? (
+          <Tooltip content={layerStackStatus.tooltip} side="bottom">
+            <div
+              aria-label={layerStackStatus.ariaLabel}
+              className="focus-ring flex min-w-0 items-center gap-1 px-0.5 text-[11px] text-secondary"
+              tabIndex={0}
+            >
+              {layerStackStatus.chips.map((chip) => {
+                const Icon = layerStackStatusIcons[chip.id];
 
-              return (
-                <div
-                  aria-label={chip.tooltip}
-                  className="flex min-w-0 items-center gap-1.5 rounded bg-panel px-1.5 py-1 text-[11px] text-secondary"
-                  key={chip.id}
-                >
-                  <Icon aria-hidden="true" className="h-3 w-3 shrink-0 text-muted" />
-                  <span className="truncate">{chip.label}</span>
-                  <span className="numeric ml-auto text-primary">{chip.value}</span>
-                </div>
-              );
-            })}
-          </div>
-        </Tooltip>
-      ) : null}
-
-      <div className="flex h-8 items-center gap-1 rounded border border-border bg-input px-2">
-        {layerColorFilterOptions.map((option) => {
-          const active = layerColorFilter === option.value;
-          const meta = layerColorFilterOptionMeta(option.value, layerColorFilterCounts[option.value], active);
-
-          return (
-            <Tooltip content={meta.tooltip} key={option.value} side="bottom">
-              <button
-                aria-label={meta.ariaLabel}
-                aria-pressed={active}
-                className={clsx(
-                  'focus-ring grid h-6 w-6 place-items-center rounded border transition-colors duration-150 ease-pro disabled:cursor-not-allowed disabled:opacity-40',
-                  active ? 'border-accent bg-active' : 'border-border hover:border-accent hover:bg-hover',
-                )}
-                disabled={!document}
-                onClick={() => setLayerColorFilter(option.value)}
-                type="button"
-              >
-                {option.value === 'all' ? (
-                  <span
+                return (
+                  <div
                     aria-hidden="true"
-                    className="h-3.5 w-3.5 rounded-sm border border-border"
-                    style={{ background: 'conic-gradient(#ef4444, #f97316, #eab308, #22c55e, #3b82f6, #a855f7, #ef4444)' }}
-                  />
-                ) : option.color ? (
-                  <span aria-hidden="true" className="h-3.5 w-3.5 rounded-sm" style={{ backgroundColor: option.color }} />
-                ) : (
-                  <span aria-hidden="true" className="h-3.5 w-3.5 rounded-sm border border-dashed border-muted" />
-                )}
-              </button>
-            </Tooltip>
-          );
-        })}
-        <span aria-hidden="true" className="mx-1 h-4 w-px bg-border" />
+                    className="flex min-w-0 items-center gap-1 rounded"
+                    key={chip.id}
+                  >
+                    <Icon aria-hidden="true" className="h-3 w-3 shrink-0 text-muted" />
+                    <span className="numeric text-primary">{chip.value}</span>
+                  </div>
+                );
+              })}
+            </div>
+          </Tooltip>
+        ) : null}
+        <span aria-hidden="true" className="h-4 w-px shrink-0 bg-border" />
+        <button
+          aria-controls={layerFiltersExpanded ? 'layer-label-filters' : undefined}
+          aria-expanded={layerFiltersExpanded}
+          aria-label={filterDisclosureMeta.ariaLabel}
+          className={clsx(
+            'focus-ring inline-flex min-w-0 flex-1 items-center gap-1 rounded px-1 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40',
+            activeLabelFilterCount > 0 && 'bg-accent-surface text-primary',
+          )}
+          disabled={!document}
+          onClick={() => setLayerFiltersExpanded((expanded) => !expanded)}
+          ref={filterDisclosureRef}
+          type="button"
+        >
+          <SlidersHorizontal aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+          <span className="truncate">{filterDisclosureMeta.label}</span>
+          <ChevronDown aria-hidden="true" className={clsx('ml-auto h-3.5 w-3.5 shrink-0 transition-transform duration-150 ease-pro', layerFiltersExpanded && 'rotate-180')} />
+        </button>
         <TooltipIconButton
           className="h-6 w-6"
           disabled={!document || !layerFilterActive}
@@ -1776,6 +1780,51 @@ export function LayersPanel() {
           <X aria-hidden="true" className="h-3.5 w-3.5" />
         </TooltipIconButton>
       </div>
+
+      {layerFiltersExpanded ? (
+        <div
+          aria-label="Layer label filters"
+          className="flex h-8 items-center gap-1 rounded border border-border bg-input px-2"
+          id="layer-label-filters"
+          role="group"
+        >
+          {layerColorFilterOptions.map((option) => {
+            const active = layerColorFilter === option.value;
+            const meta = layerColorFilterOptionMeta(option.value, layerColorFilterCounts[option.value], active);
+
+            return (
+              <Tooltip content={meta.tooltip} key={option.value} side="bottom">
+                <button
+                  aria-label={meta.ariaLabel}
+                  aria-pressed={active}
+                  className={clsx(
+                    'focus-ring grid h-6 w-6 place-items-center rounded border transition-colors duration-150 ease-pro disabled:cursor-not-allowed disabled:opacity-40',
+                    active ? 'border-accent bg-active' : 'border-border hover:border-accent hover:bg-hover',
+                  )}
+                  disabled={!document}
+                  onClick={() => {
+                    setLayerColorFilter(option.value);
+                    setLayerFiltersExpanded(true);
+                  }}
+                  type="button"
+                >
+                  {option.value === 'all' ? (
+                    <span
+                      aria-hidden="true"
+                      className="h-3.5 w-3.5 rounded-sm border border-border"
+                      style={{ background: 'conic-gradient(#ef4444, #f97316, #eab308, #22c55e, #3b82f6, #a855f7, #ef4444)' }}
+                    />
+                  ) : option.color ? (
+                    <span aria-hidden="true" className="h-3.5 w-3.5 rounded-sm" style={{ backgroundColor: option.color }} />
+                  ) : (
+                    <span aria-hidden="true" className="h-3.5 w-3.5 rounded-sm border border-dashed border-muted" />
+                  )}
+                </button>
+              </Tooltip>
+            );
+          })}
+        </div>
+      ) : null}
 
       <div
         className={clsx(
@@ -2253,7 +2302,7 @@ function LayerRow({
       <ContextMenu.Trigger asChild>
         <div
           aria-label={layer.name}
-          aria-expanded={layer.type === 'group' && !forceExpanded ? groupVisuallyExpanded : undefined}
+          aria-expanded={layer.type === 'group' ? groupVisuallyExpanded : undefined}
           aria-level={depth + 1}
           aria-selected={selected}
           className={clsx(

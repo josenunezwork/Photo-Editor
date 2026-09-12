@@ -14,6 +14,7 @@ import {
   layerMaskActionMeta,
   layerPanelFooterActionMeta,
   layerPanelClearFiltersMeta,
+  layerPanelFilterDisclosureMeta,
   layerPanelHeaderControlMeta,
   layerPanelLockActionMeta,
   layerPanelSearchMeta,
@@ -177,6 +178,29 @@ describe('layerPanelClearFiltersMeta', () => {
     expect(layerPanelClearFiltersMeta(true, true)).toEqual({
       ariaLabel: 'Clear layer search and label filters',
       tooltip: 'Clear layer search and label filters',
+    });
+  });
+});
+
+describe('layerPanelFilterDisclosureMeta', () => {
+  it('explains the disabled label-filter disclosure before a document exists', () => {
+    expect(layerPanelFilterDisclosureMeta(false, 3, false)).toEqual({
+      ariaLabel: 'Open or create a document to filter layer labels',
+      label: 'Filters',
+      tooltip: 'Open or create a document to filter layer labels',
+    });
+  });
+
+  it('reports active search and label filters while retaining the disclosure action', () => {
+    expect(layerPanelFilterDisclosureMeta(true, 2, false)).toEqual({
+      ariaLabel: 'Show layer label filters, 2 active filters',
+      label: 'Filters · 2 active',
+      tooltip: 'Show layer label filters, 2 active filters',
+    });
+    expect(layerPanelFilterDisclosureMeta(true, 1, true)).toEqual({
+      ariaLabel: 'Hide layer label filters, 1 active filter',
+      label: 'Filters · 1 active',
+      tooltip: 'Hide layer label filters, 1 active filter',
     });
   });
 });
