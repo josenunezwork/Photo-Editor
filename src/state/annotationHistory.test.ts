@@ -52,4 +52,20 @@ describe('annotation history integration', () => {
     expect(after.history.undoStack).toHaveLength(undoCount);
     expect(after.dirty).toBe(dirty);
   });
+
+  it('keeps the original gesture undo after undoing an intervening edit', () => {
+    const id = useEditorStore.getState().addAnnotation(10, 20, 'Initial')!;
+    useEditorStore.getState().moveAnnotation(id, 30, 40);
+    useEditorStore.getState().moveAnnotation(id, 45, 55);
+    useEditorStore.getState().updateAnnotationText(id, 'Changed');
+    useEditorStore.getState().undo();
+    useEditorStore.getState().moveAnnotation(id, 60, 70);
+
+    expect(useEditorStore.getState().history.redoStack).toEqual([]);
+    expect(useEditorStore.getState().history.undoStack.map((command) => command.label)).toEqual([
+      'Add annotation', 'Move annotation',
+    ]);
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document?.annotations[0]).toMatchObject({ x: 10, y: 20, text: 'Initial' });
+  });
 });

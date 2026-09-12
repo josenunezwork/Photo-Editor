@@ -2,7 +2,7 @@ import { normalizeAnnotationPoint } from '@/lib/shell/annotations';
 import { bumpRevision, type Document } from '@/model/Document';
 import type { Annotation } from '@/model/Annotation';
 import { createId } from '@/model/Layer';
-import type { HistoryState } from '@/state/history';
+import type { Command, HistoryState } from '@/state/history';
 
 export interface AnnotationSliceState {
   document: Document | null;
@@ -37,29 +37,33 @@ export interface AnnotationSlicePorts<State extends AnnotationSliceState> {
 
 export function createAnnotationSlice<State extends AnnotationSliceState>(ports: AnnotationSlicePorts<State>): AnnotationSlice {
   const { get, commitDocumentChange, now = () => Date.now() } = ports;
-  // `history.ts` deliberately keeps resource-backed coalescing generic. Notes
-  // are model-only, so this slice can retain the first document in a continuous
-  // text/drag gesture and give the replacement entry a single sensible undo.
-  const undoDocumentByCoalesceKey = new Map<string, Document>();
+  // History owns these snapshots. Weak command keys let retired/closed history
+  // release them without waiting for another annotation gesture. Keying by the
+  // actual command also preserves an earlier gesture's origin after Undo; a
+  // single last-key cache would forget it when a different gesture intervenes.
+  const undoDocumentByCommand = new WeakMap<Command, Document>();
 
-  const coalescedOptions = (key: string, document: Document): AnnotationCommitOptions => {
+  const commitCoalescedChange = (
+    label: string,
+    key: string,
+    document: Document,
+    buildNext: (current: Document) => Document,
+  ): void => {
     const undoStack = get().history?.undoStack;
-    const previousKey = undoStack?.[undoStack.length - 1]?.coalesceKey;
-
-    if (previousKey !== key) {
-      undoDocumentByCoalesceKey.delete(key);
+    const previousCommand = undoStack?.[undoStack.length - 1];
+    const undoDocument = previousCommand?.coalesceKey === key
+      ? undoDocumentByCommand.get(previousCommand) ?? document
+      : document;
+    commitDocumentChange(label, buildNext, { coalesceKey: key, undoDocument });
+    const nextUndoStack = get().history?.undoStack;
+    const nextCommand = nextUndoStack?.[nextUndoStack.length - 1];
+    if (nextCommand && nextCommand !== previousCommand && nextCommand.coalesceKey === key) {
+      undoDocumentByCommand.set(nextCommand, undoDocument);
     }
-
-    const undoDocument = undoDocumentByCoalesceKey.get(key) ?? document;
-    undoDocumentByCoalesceKey.set(key, undoDocument);
-    return { coalesceKey: key, undoDocument };
   };
-
-  const endCoalescingGesture = () => undoDocumentByCoalesceKey.clear();
 
   return {
     addAnnotation: (x, y, text = '') => {
-      endCoalescingGesture();
       const document = get().document;
       const point = document ? normalizeAnnotationPoint(x, y, document) : null;
       const createdAt = now();
@@ -89,7 +93,7 @@ export function createAnnotationSlice<State extends AnnotationSliceState>(ports:
         return;
       }
 
-      commitDocumentChange('Move annotation', (document) => {
+      commitCoalescedChange('Move annotation', key, current, (document) => {
         const annotation = document.annotations.find((candidate) => candidate.id === annotationId);
         const point = annotation ? normalizeAnnotationPoint(x, y, document) : null;
 
@@ -103,7 +107,7 @@ export function createAnnotationSlice<State extends AnnotationSliceState>(ports:
             candidate.id === annotationId ? { ...candidate, ...point } : candidate
           )),
         });
-      }, coalescedOptions(key, current));
+      });
     },
     updateAnnotationText: (annotationId, text) => {
       const current = get().document;
@@ -113,7 +117,7 @@ export function createAnnotationSlice<State extends AnnotationSliceState>(ports:
         return;
       }
 
-      commitDocumentChange('Edit annotation', (document) => {
+      commitCoalescedChange('Edit annotation', key, current, (document) => {
         const annotation = document.annotations.find((candidate) => candidate.id === annotationId);
 
         if (!annotation || annotation.text === text) {
@@ -126,10 +130,9 @@ export function createAnnotationSlice<State extends AnnotationSliceState>(ports:
             candidate.id === annotationId ? { ...candidate, text } : candidate
           )),
         });
-      }, coalescedOptions(key, current));
+      });
     },
     deleteAnnotation: (annotationId) => {
-      endCoalescingGesture();
       commitDocumentChange('Delete annotation', (document) => {
         const annotations = document.annotations.filter((annotation) => annotation.id !== annotationId);
         return annotations.length === document.annotations.length
