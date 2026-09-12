@@ -971,3 +971,74 @@ for the user-visible content-aware-scale trade; `pngWriter.ts`'s header claims a
 uncompressed while three callers pass `{ level: 6 }`, so archives re-deflate already-deflated PNG bytes;
 `wholeLayerFilterRegistry.ts:70` cites `CARVE_CAP`, now renamed `CARVE_WORKING_CAP`. Non-Agent on-demand
 sits at **350.51 / 351.00 kB** — 0.49 kB of headroom for whatever lands next in that root.
+
+## HUNT1 — a defect-class sweep, and the thirteen defects it found (2026-09-11) ✅
+
+Rather than grade the codebase again, this round hunted the *shapes* that had actually proved real in the
+GR1/GR2/PERF rounds. Ten independent lenses swept the tree blind to each other — wrong-dimension bounds,
+swallowed user intent, retention without retirement, pixel math, toothless tests, doc-vs-code, error
+swallowing, ordering/identity, declared-not-implemented, hot-path waste — calibrated with real examples
+(the 40 s content-aware-scale cap, the Cancel that bumped a generation and ran anyway, the 131,072×
+ICC retention, `typeof null === 'object'`). 21 unique candidates, adversarially reviewed by three lenses
+each (is it real / can a user reach it / does it matter, defaulting to refuted when uncertain), then fixed
+in thirteen mutually disjoint lanes that merged with **zero conflicts**.
+
+**The best finding came from asking what the sweep could not see.** A critic was tasked with naming a
+defect *shape* the ten lenses structurally miss, and it did: **inverse-pair asymmetry across a persistence
+seam** — "the writer learned the new field, the reader never did." Every lens is single-site; here neither
+site is wrong, and the defect exists only in the difference between their field sets, introduced by the
+shape of a commit rather than a function. Its instance: crash recovery restored a `Document` with
+`annotations === undefined`. The writer persists it (`sessionRecovery.ts` `cloneDocumentMetadata`), the
+migration defaulted only `layers` and `layoutFrames`, `isStoredTiledSession` contains zero references to
+`annotations` so a stale record is **admitted** rather than rejected, and `restoreTiledSession` never calls
+`createDocument`, so none of its defaults apply. Eight consumers then call `.some`/`.find`/`.map`/`.filter`
+on it unguarded — one optional-chaining the *document* rather than the field. Git shows the asymmetry
+exactly: tiled-v2 shipped 2026-07-12; `Document.annotations` landed 2026-08-11 and that commit's entire
+change to `sessionRecovery.ts` is the one writer line. **Restoring a pre-August checkpoint threw.**
+
+The fix is the class, not the field: every omittable field is defaulted, and the new guard derives its
+field list from `createDocument` **at runtime**, so a future `Document` field joins the sweep automatically
+with no list to maintain. That lane also corrected this round's brief twice with evidence rather than
+argument — `lutAssets` is already normalised on every load path (proved by it *passing* the totality sweep
+against unfixed source while 12 siblings went red, which is what shows the sweep is not vacuously failing),
+and `guides` is undefined-capable by type but unreachable because it shipped in the original writer. It
+declined to default `colorSettings`, requiring it at admission instead, because inventing sRGB for a
+document that had another profile is a colour-fidelity change — and wrote the resulting rule into both
+files: *a field may be required only if it predates the format; anything added after must be defaulted*,
+since rejecting an older checkpoint destroys it, a worse bug than the crash. Its root-cause note: the old
+type asserted `annotations: Annotation[]` on data predating the field, "which is precisely why typecheck
+was green over a crash."
+
+**Also fixed.** Save Version wrote stale document metadata over freshly-captured pixels (data loss on an
+explicit save, duplicated in the fallback dialog); Surface Blur bled hidden RGB from `alpha === 0`
+neighbours — the fourth straight-alpha instance, narrowed by reviewers from the reporter's claim since for
+0<alpha<255 the stored RGB *is* the genuine colour; selection fill read pixels before the busy yield; the
+Agent Run publication map pinned every closed document; `closeBundle` fired on vite-node shutdown (the root
+cause an earlier round only contained); the agent GPU budget charged effect-cache units by canvas rather
+than layer pixels; region-mask refinement repainted the whole mask per pointermove; the inspector histogram
+re-read the GPU every frame during effect drags; archives deflated already-deflated PNG bytes, contradicting
+`pngWriter`'s own header; Quick Mask was announced as a lone radio option; and a disposed layer leaked its
+`maskGenerations` entry.
+
+**A whole GPU parity suite was proved to be doing nothing.** `lut3d.parity.test.ts` sat behind
+`describe.skipIf(gl === null)` where `gl` was always null in the runner — it read as coverage and asserted
+nothing, the same shape as the `fakeDecode` seam found in GR2. It now runs, which is why skips fell 33 → 32.
+
+**Verification.** `npm run verify` exit 0 · full serial Vitest **17,574 passed / 0 failed** (+80) ·
+Playwright default **148**, agentic **24**, agent-run **235**.
+
+**Open — a genuinely intermittent spec, recorded rather than dismissed.**
+`canvas-reply-project-rollout.agent-run.browser.spec.ts:340` timed out at 120 s waiting for
+`Change Series Intent`. It passes alone in 11.1 s. Attribution was run rather than assumed: it also failed
+once during the PERF round on a tree with none of these changes; the full suite passes on pre-fix `main`
+(235) and on the fix tree when rerun (235). So one red on each of two unrelated trees, green on every
+rerun — **intermittent, not caused by this round**. It is not filed as a known flake: a 120 s timeout that
+only appears under suite load is either a real race in the app or a spec waiting on the wrong signal, and
+it deserves its own investigation.
+
+**Other follow-ups reported by lanes, not owned.** `resampleBilinear` (`src/lib/seamCarving.ts`)
+interpolates all four channels straight with no premultiply, so oversized layers are contaminated before
+Surface Blur runs — a fifth straight-alpha site. All eleven `clearRecoverySession` call sites discard its
+new failure return, and `discardRecoverySessions` clears the UI list optimistically before the deletes
+resolve, so a hard failure tells the user a record is gone and re-offers it next launch. A new
+`DiagnosticCode` would be needed to report a failed discard.
