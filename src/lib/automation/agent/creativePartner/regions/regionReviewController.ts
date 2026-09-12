@@ -1,5 +1,5 @@
 import type { PointShape, RectShape } from '@/model/Selection';
-import type { BrushSample } from '@/tools/paint/brush';
+import type { BrushSample, StrokeDirtyRect } from '@/tools/paint/brush';
 import type { CreativeAssignmentFrameV1, CreativeAssignmentRegionV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { CreativeAssignmentRegionAdoptionPortV1 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
 import { reviewedSelectionAlpha8DigestV1 } from '@/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan';
@@ -98,13 +98,21 @@ export function createRegionReviewControllerV1(options: RegionReviewControllerOp
   };
   const refreshRefinement = () => {
     if (!refinement) return;
-    emit({ maskGeneration: view.maskGeneration + 1, refinement: refinement.getState(),
-      canAccept: !refinement.getState().activeStroke, invalidGeometry: false });
+    const state = refinement.getState();
+    emit({ maskGeneration: view.maskGeneration + 1, refinement: state,
+      canAccept: !state.activeStroke, invalidGeometry: false });
   };
   return Object.freeze({
     getView: () => view,
     subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },
     getPreviewMask: (): Uint8Array | null => refinement?.getSnapshot() ?? mask?.slice() ?? null,
+    /**
+     * Refresh only `rect` of a caller-retained preview plane. It exists so a viewer painting a
+     * live refinement stroke does no work proportional to the whole mask on every pointer sample;
+     * `false` (no refinement in flight) means the caller must fall back to `getPreviewMask()`.
+     */
+    readPreviewRegion: (target: Uint8Array, rect: StrokeDirtyRect | null): boolean =>
+      refinement?.readRegion(target, rect) ?? false,
     beginMark(): void {
       if (!disposed && ['marking', 'reviewing', 'matching'].includes(view.phase)) {
         matching?.abort(); matching = null; mask = null; ring = null; candidates.clear();
