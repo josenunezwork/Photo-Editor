@@ -1,6 +1,10 @@
 import { installTransientResources, releaseTransientResources, type InstalledTransientResource } from './transientResourceLifecycle';
 import { discardRecoverySessionCheckpoints } from './recoverySessionDiscard';
-import { recoveryDiscardFailureMessage } from './recoverySessionCopy';
+import {
+  recoveryDiscardFailureMessage,
+  recoveryDiscardPendingLabel,
+  recoveryDiscardRetryLabel,
+} from './recoverySessionCopy';
 import { viewportForPinch } from '@/lib/shell/touchGesture';
 import type { RegionReviewControllerV1 } from '@/lib/automation/agent/creativePartner/regions/regionReviewController';
 import type { RegionNavigationGestureV1 } from '@/ui/automation/agentRun/creative/partner/regions/RegionMaskOverlay';
@@ -10146,12 +10150,14 @@ export function CanvasView() {
       ) : null}
       {recoverySessions.length > 0 && recoverySessions[0] && !document ? (
         <Dialog
+          dismissable={!recoveryDiscardPending}
           onOpenChange={(next) => {
             if (!next && !recoveryDiscardPendingRef.current) {
               setRecoverySessions([]);
             }
           }}
           open
+          showCloseButton={!recoveryDiscardPending}
           title="Restore previous tabs?"
         >
           <div className="space-y-4">
@@ -10170,7 +10176,7 @@ export function CanvasView() {
                 onClick={() => void discardRecoverySessions()}
                 type="button"
               >
-                {recoveryDiscardPending ? 'Discarding…' : recoveryDiscardError ? 'Retry Discard' : 'Discard'}
+                {recoveryDiscardPending ? recoveryDiscardPendingLabel : recoveryDiscardError ? recoveryDiscardRetryLabel : 'Discard'}
               </button>
               <button
                 className="focus-ring h-8 rounded border border-action-border bg-action ring-1 ring-inset ring-action-border px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-action-hover"

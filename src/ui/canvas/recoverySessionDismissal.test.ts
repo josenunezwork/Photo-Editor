@@ -31,6 +31,8 @@ describe('recovery-session dismissal boundary', () => {
     expect(dismissWiring).toContain('!recoveryDiscardPendingRef.current');
     expect(dismissWiring).toContain('setRecoverySessions([]);');
     expect(dismissWiring).not.toContain('clearRecoverySession');
+    expect(recoveryDialog).toContain('dismissable={!recoveryDiscardPending}');
+    expect(recoveryDialog).toContain('showCloseButton={!recoveryDiscardPending}');
   });
 
   it('awaits explicit discard outcomes, retains failed checkpoints, and fences restore while deletion is pending', () => {
