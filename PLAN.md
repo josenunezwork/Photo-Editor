@@ -65,6 +65,9 @@ only to its accepted scope. Recheck a dated candidate before scheduling it.
   the installed Node 26 compressor. Resolve the required-runtime failure without
   treating that alternative pass as qualification.
   [Matched measurements](.codex/cleanup-docs-20260912.md#bundle-baseline-investigation).
+  The subsequent UI round measured 351.50 kB before its changes and 351.53 kB
+  afterward on Node 24.20.0 with unchanged budgets; the aggregate still fails.
+  [UI-round measurements](.codex/ux-20260912-editor-experience.md#fresh-baseline-evidence).
 - ⬜ **Agent selection-mask resources** — TSP2 recorded selection metadata without
   readable selection-derived pixels. Its product repair was excluded from the
   test-performance round; no closure is recorded here.
@@ -435,3 +438,37 @@ locally on `main`; no push or deployment was requested or performed.
 
 Full decisions and validation evidence:
 [cleanup record](.codex/cleanup-docs-20260912.md).
+
+## UI and UX improvements (2026-09-12) ✅
+
+Five independent implementation lanes improved Home, narrow editor navigation,
+Layers, shared inputs/dialogs and phone controls, with separate review and
+verification agents. Changes were integrated serially from isolated worktrees.
+Open File now leads the Start screen; secondary actions stay compact on desktop
+and readable on phones. Continue editing keeps all open documents in one row.
+Tool Options exposes overflow navigation and resets its position on tool changes.
+The compact Layers controls leave three complete rows visible at 1280 × 720,
+compared with one before this round, while keeping active filters and recovery
+focus understandable. Name dialogs open ready to type; numeric drafts preserve
+external updates; narrow text-alignment choices and close actions remain reachable.
+
+The full serial unit suite at `ebd1300c` passed **17,684 tests, 32 skipped across
+1,407 files**, in 582.34 seconds. A later CSS layout fix in `faf62fea` passed all
+**16 affected tests**; `npm run verify` was repeated and passed on that revision.
+Default Playwright passed **149 cases** in 5.0 minutes, followed by Agent Run
+Playwright with **235 cases** in 11.5 minutes. Both ran against the same executable
+source and exited 0 without reruns. Final documentation checks passed.
+
+Real browser checks cover the Home hierarchy, Tool Options scrolling, Layers
+filter focus and visible-row count. A separate fixture using actual dialog
+components verifies narrow action labels, initial focus and every alignment
+choice at 320/375px, plus the compact 1280px layout.
+
+The additional Node 24 bundle gate remains red at **351.53/351.00 kB**, compared
+with **351.50 kB** on this round's unchanged source baseline. Budgets were not
+raised. Native VoiceOver, Safari, physical touch, OS-level 200% zoom, coverage
+floors, shipped-artifact browser suites and live services were not newly qualified.
+All delivery is local on `main`; no push or deployment was requested or performed.
+
+Full scope, decisions and evidence:
+[UI improvement record](.codex/ux-20260912-editor-experience.md).
