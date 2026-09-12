@@ -68,21 +68,9 @@ These repeated names sit at different architectural layers; the full path is the
 | `database.ts` | `src/lib/automation/project/jobs/`, `src/lib/automation/project/memory/`, `src/lib/referenceImages/` | The three databases persist, respectively, job queues/events/items and interactive checkpoints; procedure skills and outcome exemplars; and generated-reference objects, candidates, and receipts. |
 | `types.ts` | `src/lib/automation/project/jobs/`, `src/lib/automation/project/memory/`, `src/lib/hosted/`, `src/lib/library/`, `src/lib/referenceImages/`, `src/model/`, `src/ui/automation/agentRun/workspace/` | In order, these files define metadata-only job ledgers; procedure-skill and outcome-memory records; hosted access/API DTOs; local Library project and recent records; generated-reference codecs; core editor blend/layer/geometry types; and Agent Run UI stage and review state. |
 
-## Known disagreements
+## Terminology limits
 
-- `docs/AUTOMATION.md` still contains a legacy sentence after its Capability Gallery description
-  saying static and hosted builds omit Agent Run; this contradicts
-  `docs/manual/agent-run.md` and [ADR 0024](adr/0024-keyless-agent-run-ships.md), which define the
-  shipped keyless local-planner surface and keep only the optional companion development-only.
-- The Reviewed Procedures manual labels its third format “V3 (Procedure M),” which can read as a
-  synonym; the V3 source contracts and ADR 0007 distinguish the V3 language from the Procedure M
-  execution profile, so this glossary keeps both meanings in one row without merging them.
-- “Brief” is overloaded: the recipe area owns a Creative Brief that plans a job sheet, Agent Run
-  also has a durable assignment brief, and Creative Studio has its own zero-authority brief grammar;
-  the table defines the recipe workflow's user-facing term.
-- “Proposal,” “treatment,” and “witness” name families of related artifacts rather than one wire
-  shape, so the table states their shared authority boundary and names the area that owns the
-  user-facing usage.
-- “Ghost plan” is an internal source term, while the user-facing contract calls the feature an
-  on-device or Ghost preview; recorded provider cassettes and the Creative Studio evidence ladder
-  likewise have no owning chapter in `docs/manual/` today.
+- Procedure V3 names a source language; Procedure M names an execution profile. They are related but not synonyms.
+- “Brief” is overloaded. The table's row describes the recipe workflow; Agent Run and Creative Studio own separate brief records.
+- “Proposal,” “treatment,” and “witness” describe families of records rather than one shared wire shape. Follow the source path in the row before assuming compatible fields or authority.
+- “Ghost plan” is an internal source term. The user-facing material calls the feature an on-device or Ghost preview. Provider cassettes and the Creative Studio evidence ladder are contributor concepts and currently have no dedicated manual chapter.

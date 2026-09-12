@@ -1,19 +1,18 @@
 # Capability Matrix
 
-This matrix is GIMPshop Web’s authoritative current-use boundary: it says whether a capability is
-shipped, gated, partial, unsupported, or proposed, and records the consent, execution, data, and
+This matrix is GIMPshop Web’s current-use boundary: it says whether a capability is
+implemented, gated, partial, unsupported, or proposed, and records the consent, execution, data, and
 evidence limits that make a workflow safe to use now. The task-oriented manual explains how to use
 those capabilities; the cited ADRs govern the underlying decisions. This is not a roadmap or a
 promise of full Photoshop compatibility.
 
-Feature counts come from `npm run stats`. The tested baseline is **871 Vitest files / 11,131 passed,
-1 file / 1 test skipped, measured at IMP61A (2026-08-26)**, plus **33 Playwright journeys (231
-browser tests, measured at IMP59, 2026-08-21)**. The on-disk Vitest count on 2026-08-26 was **872**
-(verified by `find`); the extra live-provider-gated `agent-run-live-score.test.ts` skips without
-keys. The Playwright figure has not been re-measured since IMP59.
+The source registries and `npm run stats` are authoritative for changing counts. Historical suite
+measurements belong to their dated plan or evidence record; they are useful context, not a current
+test inventory.
 
-Current registry counts are **61 non-destructive operations across 8 categories**, **61 blend modes
-(40 Default, 21 Legacy)**, **24 look presets**, **8 layer styles**, and **11 style presets**.
+## How To Read This Matrix
+
+`Shipped` means the repository contains the named implementation and its local contract. It does not claim a production deployment, provider availability, account entitlement, or current verification outside the checked source tree. `Gated` and `partial` describe limits that the local implementation intentionally retains. For a behavior change, verify the named source and tests; for a release claim, use current build and deployment evidence.
 
 ## How To Read Agent Run Availability And Authority
 
@@ -291,7 +290,7 @@ artifact unless `GIMPSHOP_AGENT_RUNS=0` compiles it out. Its 18 canonical protoc
 status/image inspection, recipe validation/application, layer properties, adjustments, transforms,
 revert, canvas resize, looks, text, effects, selection, layer-stack/style actions (including empty
 raster and supported adjustment-layer creation), layer masks, compatibility raster transforms, and
-reviewed export. `manage_effect` currently admits 53 registry-derived scalar-safe operations. These
+reviewed export. `manage_effect` admits the registry-derived scalar-safe operation set. These
 protocol names are not provider declarations.
 
 **Boundary:** The keyless planner uses no provider. Gemini routes use fixed `gemini-3.6-flash`,
@@ -415,7 +414,7 @@ including reverted attempts, remains journaled and receipted.
 
 **Status:** shipped
 
-**What works:** For qualitative goals, a provider plan may name one of 23 closed shipped-preset IDs
+**What works:** For qualitative goals, a provider plan may name a closed shipped-preset ID
 ([ADR 0034](adr/0034-shipped-preset-plan-steps.md)). The harness resolves it from frozen system
 constants derived from the on-device lexicon; the card labels **— shipped preset values** and shows
 every concrete value. Tests pin preset parameters through the same parsers as direct calls and

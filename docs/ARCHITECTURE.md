@@ -1,13 +1,13 @@
 # Architecture
 
-This guide explains how the project is organized and how a user action becomes rendered pixels. The binding contract remains [../AGENTS.md](../AGENTS.md); this file is a contributor map.
+This guide maps the current source tree and the main runtime paths from a user action to rendered pixels. The binding product contract remains [../AGENTS.md](../AGENTS.md); use this guide to find an owner, then verify implementation details in the named module and its tests. Dated ADRs and evidence records retain their own historical claims and are not current-release assertions.
 
 Application source is rooted at `src/`: `src/main.tsx` applies startup preferences and hosted/offline policy
 before React mounts, while `src/App.tsx` composes the hosted access gate with the editor shell.
 
 ## Design Goals
 
-GIMPshop Web is a single-page, offline-capable image editor. The app is designed around four constraints:
+GIMPshop Web is a single-page, offline-capable image editor. Its main constraints are:
 
 - The document model is non-destructive by default.
 - Pixel compositing and filters run through WebGL2, not Canvas2D.
@@ -55,8 +55,7 @@ The document model lives under `src/model/`.
 
 The model intentionally stores metadata and command state, not raw WebGL handles. GPU resources are owned by the engine/canvas layer and addressed by layer ids.
 
-Because layers are addressed by id, "find the layer with this id" is the single most common operation
-in the codebase — it was written out by hand 186 times before IMP56. Use the two helpers in
+Because layers are addressed by id, use the two helpers in
 `src/model/Layer.ts` rather than a fresh `.find()`:
 
 - `findLayerById(layers, layerId)` → `Layer | undefined`. Both arguments tolerate `null`/`undefined`,
@@ -245,12 +244,9 @@ textures or history backups.
 
 ### Home and Library data layer
 
-The Project Hub and the Pro Projects panel share a small dedicated store, `src/state/libraryStore.ts`, kept
-deliberately separate from the ~5k-line `editorStore` so the hub, Project-panel, and Automation surfaces can all
-consume library state without any one of them monopolizing the editor store (which the library layer leaves
-untouched). `useLibraryStore` is a hydrated cache with no `persist` middleware: every write flows through the
-`src/lib/library/libraryDb.ts` helpers first and the in-memory state mirrors what was durably persisted, matching the
-repo's hand-rolled-module convention.
+The Project Hub and Pro Projects panel share `src/state/libraryStore.ts`. It keeps library view state and a hydrated
+cache separate from editor session state, so Hub, Project, and automation surfaces can use it without widening
+`editorStore`. Library writes go through `src/lib/library/libraryDb.ts`; the store then reflects the durable result.
 
 Product-owned ambient Web Locks and BroadcastChannels resolve their registered names through `src/lib/platform/resourceScope.ts`, with a caller-selected bootstrap namespace and byte-identical empty-scope production names ([ADR 0086](adr/0086-namespaced-process-coordination.md)).
 
@@ -450,9 +446,9 @@ When adding a new mutating feature:
 
 ## Automation Architecture
 
-Automation is a set of closed, local contracts layered under the React surface;
-it is not a second editor or a generic command interpreter. The current
-directory boundary is deliberate:
+Automation is a set of closed, local contracts layered under the React surface. It is not a second editor or a
+general command interpreter. The map below is deliberately explicit because these directories mark authority and
+residency boundaries; it is checked against the contributor tree.
 
 ```text
 src/automationRuntime/                         coordinators, bridges, runtime composition
