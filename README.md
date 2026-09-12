@@ -37,10 +37,9 @@ For everything else, start with the [documentation router](./docs/README.md).
 
 ## What it is
 
-GIMPshop Web is **not** a toy filter demo. It is a real, layered image editor — built like a
-desktop application but shipped as a static web app. The default build has no server or upload path:
-open it, drop in an image, and every pixel is processed on your GPU. An optional hosted control plane
-adds sign-in, admission, and billing; it receives project metadata and snapshot archives only when a
+GIMPshop Web is a layered image editor with a static web-app delivery model. The default build has
+no server or upload path: image editing stays in the browser. An optional hosted control plane adds
+sign-in, admission, and billing; it receives project metadata and snapshot archives only when a
 signed-in user explicitly enables Cloud backup for that individual project.
 
 The image-processing core deliberately **ports GIMP / GEGL algorithms** — blend modes, tone and
@@ -52,7 +51,7 @@ color operations, spatial filters, selections, and color management all follow d
 | **61** non-destructive operations across 8 categories | **61** GIMP/GEGL blend modes (40 default-linear + 21 legacy) |
 | **8** Photoshop-parity layer styles + **11** style presets | Text Type Styles + Text/HTML/CSS/SVG handoff preview |
 | **24** live-preview look presets + histogram auto-enhance | Automation recipes + LLM/browser-agent command inbox |
-| **100%** client-side · installable PWA · works offline | Native `.gimpshop` + layered OpenRaster/PSD interchange |
+| Default static build: client-side, installable PWA, and offline after installation | Native `.gimpshop` + layered OpenRaster/PSD interchange |
 
 <sub>Feature counts above are generated from the runtime registries by [`npm run stats`](#feature-stats) and gated in CI by `npm run docs:check`; the test badge counts the Vitest files the runner collects, not individual assertions.</sub>
 
@@ -97,12 +96,9 @@ workflow is shipped and on-device, not a roadmap promise:
   (metadata, ratings/flags, and every readable local document) that re-imports into the Library on another
   device — no account and no cloud required. Its results identify skipped and intentionally excluded documents.
 
-That is the project workflow, stated honestly. **Photoshop** delivers this only by pairing you with **Adobe Bridge**
-or **Lightroom** — separate products, separate windows, a subscription. **GIMP** has no project
-management at all. GIMPshop Web ships ingest, culling, versioning, search, and single-file portable
-projects in the same 100%-client-side editor, free in both Essentials and Pro. (Cloud backup of a
-project is the one optional, hosted-only, per-project opt-in; ratings and flags travel with it, while
-version history stays local by design.)
+GIMPshop Web keeps ingest, culling, versioning, search, and portable projects in the same editor.
+Cloud backup is the one optional, hosted-only, per-project opt-in: ratings and flags can travel with
+the project, while version history remains local by design.
 
 ## Product tour
 
@@ -126,8 +122,7 @@ layer scopes, and queues responsive dimensions without changing the canvas.
 
 ## Why this is hard
 
-Most "browser photo editors" are a `<canvas>` with a few `filter:` CSS calls. This one is closer to
-the real thing, and the interesting engineering is underneath:
+The editor keeps its image-processing work explicit rather than delegating it to CSS filters:
 
 - **A real compositor, in linear light.** Layers are composited bottom-to-top in **RGBA16F
   linear-light space** with sRGB display conversion, ping-pong framebuffer passes, and the full
@@ -388,10 +383,8 @@ Hosted mode wraps the same local image engine in a production control plane:
 - Stripe Checkout, signed/idempotent webhooks, and Customer Portal self-service keep billing server-authoritative.
 - Hosted builds fail closed when Supabase, CAPTCHA, support, privacy, or terms configuration is missing.
 
-The expected small-production baseline is approximately **$25.83–$26.67/month** plus Stripe transaction
-fees; paid transactional email raises that to roughly **$45.83–$46.67/month**. A vendor-free-tier pilot
-can be $0, but is not the production recommendation. See [the cost model](./docs/HOSTED_COSTS.md) for
-current assumptions and official sources.
+See [the cost model](./docs/HOSTED_COSTS.md) for the dated operating assumptions, vendor sources,
+and the conditions under which they must be refreshed before a budget decision.
 
 Start with the [database architecture](./docs/DATABASE_ARCHITECTURE.md), then follow the
 [production deployment runbook](./docs/HOSTED_DEPLOYMENT.md). A normal `npm run build` remains offline-first;
@@ -447,9 +440,9 @@ See [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) for the full contributor map.
 | Tests | Vitest + V8 coverage, Playwright browser canaries |
 
 The default editor needs no backend, WASM toolchain, or native dependencies: it ships as static,
-offline-capable assets. The optional hosted build adds only the narrow Supabase/Stripe identity,
-admission, and billing control plane described above; pixels and project files stay local except for the
-per-project **Cloud backup** a signed-in hosted user explicitly opts into.
+offline-capable assets. The optional hosted build adds the narrow Supabase/Stripe identity,
+admission, and billing control plane described above; pixels and project files stay local except for
+the per-project **Cloud backup** a signed-in hosted user explicitly opts into.
 
 ## Run locally
 
@@ -497,7 +490,7 @@ Agent Run exposes no generic browser, filesystem, shell, export, or command-stri
 The current UI, budgets, recovery path, consent variants, and transport boundaries are documented
 in [Agent Run](./docs/manual/agent-run.md). The closed supported/unsupported capability boundary
 lives in the [Capability Matrix](./docs/CAPABILITY_MATRIX.md); provider and harness details live in
-[Automation and LLM Tooling](./docs/AUTOMATION.md#bounded-local-agent-runs).
+[Automation and LLM Tooling](./docs/AUTOMATION.md#bounded-local-agent-runs-v2-surface).
 
 Reviewed Procedure V3 also provides a local **Procedure M** lane. Its default is
 review after every mutation and at most four mutations. When an import requests
@@ -659,9 +652,9 @@ modules grouped by subject (`color/`, `layer/`, `text/`, `automation/`, `export/
 ## Documentation
 
 - [AGENTS.md](./AGENTS.md) — implementation contract: architecture rules, design tokens, guardrails.
-- [PLAN.md](./PLAN.md) — the live plan: open work and the rounds since 2026-08-31. Older history is archived
-  verbatim under [docs/plan/](./docs/plan/01-foundation-m0-m7.md), indexed at the top of PLAN.md.
-- [CLAUDE.md](./CLAUDE.md) — the two-tier read order, working agreement, and milestone verification route.
+- [PLAN.md](./PLAN.md) — the live plan and recent rounds. Earlier rounds are maintained historical
+  records under [docs/plan/](./docs/plan/), indexed at the top of PLAN.md.
+- [CLAUDE.md](./CLAUDE.md) — contributor read order, worktree practice, and verification route.
 - [GIMP_ALGORITHMS.md](./GIMP_ALGORITHMS.md) — authoritative math reference for the GIMP/GEGL ops.
 - [.codex/README.md](./.codex/README.md) — index of every milestone spec by series, and how the `m`/`I`/`IMP`/`AX`/`DT` numbering schemes relate.
 

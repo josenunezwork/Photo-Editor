@@ -1,9 +1,8 @@
 # GIMP / GEGL Algorithm Reference
 
-Authoritative, primary-source-verified reference for reproducing GIMP 2.10 / 3.0 (GEGL/babl) image
-operations in a WebGL2/GLSL + TypeScript photo editor. Every formula below is checked against GIMP/GEGL/babl
-source (see the per-section source links). GIMP 3.0 keeps the 2.10 GEGL math unchanged; "legacy" notes refer
-to the pre-2.10 (2.8) integer path, which is called out per-op where it diverges.
+Authoritative reference for reproducing GIMP 2.10 / 3.0 (GEGL/babl) image operations in a WebGL2/GLSL and
+TypeScript photo editor. Sections identify their primary GIMP, GEGL, or babl sources. GIMP 3.0 retains the
+2.10 GEGL math covered here; “legacy” identifies the pre-2.10 (2.8) integer path when it differs.
 
 ## Global conventions
 
@@ -2056,11 +2055,12 @@ The literature assumes fully-opaque inputs. Layers are not, so GIMPshop Web defi
 
 ## Implementation priority & mapping
 
-`Pass` column: **GPU** = fragment-shader pass; **CPU** = TypeScript / compute (branchy, stateful, or topological);
-**Hybrid** = CPU precompute (LUT/coeffs/dab list) + GPU per-pixel. Priority: **P0** core/MVP, **P1** important,
-**P2** later.
+`Pass` column: **GPU** = fragment-shader pass; **CPU** = TypeScript or compute for branchy, stateful, or
+topological work; **Hybrid** = CPU precomputation (LUT, coefficients, or dab list) plus GPU per-pixel work.
+Priority: **P0** core/MVP, **P1** important, **P2** later. The location column is a placement guide, not a
+current source-file inventory; confirm current paths before editing.
 
-| Algorithm | Codebase location | Pass | Priority | Notes |
+| Algorithm | Intended codebase location | Pass | Priority | Notes |
 |---|---|---|---|---|
 | `srgb_to_linear` / `linear_to_srgb` | engine/shaders (common GLSL include) + TS color util | GPU + CPU | **P0** | Foundation; exact babl constants. |
 | RGB↔HSL / RGB↔HSV | engine/shaders (common) + TS color util | GPU + CPU | **P0** | Hexcone math on sRGB-encoded RGB. |

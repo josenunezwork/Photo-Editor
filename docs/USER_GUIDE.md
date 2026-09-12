@@ -1,9 +1,8 @@
-# User Guide
+# User Guide Redirect
 
-The user manual has moved. It now lives as task-shaped chapters under
-[`docs/manual/`](manual/README.md), and every section this file used to hold has been folded into
-the chapter that owns that topic. This stub stays so that old links and bookmarks keep resolving;
-read the chapter, not this page.
+The current user manual is organized as task-based chapters in
+[`docs/manual/`](manual/README.md). This page preserves old links and bookmarks: use the table
+below to find the chapter that now owns the topic.
 
 ## Where each old section went
 

@@ -1,13 +1,13 @@
 # GIMPshop Web — Project Spec & Conventions (read this first)
 
 A browser-based, Photoshop-class photo editor whose **image-processing core faithfully
-ports GIMP / GEGL algorithms** (blend modes, tone/color ops, spatial filters, selections,
-color management). The image engine is 100% client-side and works offline. An
-optional hosted control plane may provide authentication, global admission, and
-billing, and otherwise remains identity/admission/billing-only — **except** for the
-explicit, per-project **opt-in Cloud backup** of Library projects described in the
-guardrails below (see `docs/adr/0002-hosted-project-backup.md`). Absent that opt-in,
-it must never receive editor pixels or project files.
+ports GIMP / GEGL algorithms** (blend modes, tone and color operations, spatial filters,
+selections, and color management). The default static build processes images entirely in the
+browser and is available offline after installation. An optional hosted control plane may provide
+authentication, global admission, and billing; it remains limited to those concerns except for the
+explicit, per-project **opt-in Cloud backup** of Library projects described below (see
+`docs/adr/0002-hosted-project-backup.md`). Without that opt-in, it must never receive editor
+pixels or project files.
 
 > This file is the **contract** for all implementation work. Read it fully before editing.
 > A companion file `GIMP_ALGORITHMS.md` (when present) is the authoritative math reference —
@@ -33,7 +33,7 @@ Non-destructive editing modeled on GIMP 2.10+/3.0's GEGL pipeline.
   prebuilt artifact. No Rust/C toolchain enters the repo's build. All other CPU ops (flood fill,
   histogram, and similar work) remain TypeScript, written to be hot-path efficient (typed arrays,
   no per-pixel allocs).
-- Package manager: **npm**. Requires Node 20+ (see `engines`); CI and the dev environment run Node 24.x.
+- Package manager: **npm**. Requires Node 20+ (see `engines`); CI uses Node 24.x.
 - **Optional hosted control plane:** Supabase Auth + PostgreSQL + Edge Functions,
   Stripe Checkout/Billing/Portal, and Cloudflare Pages. Hosted mode is build-time
   opt-in; local/default builds retain the offline PWA.
@@ -215,14 +215,15 @@ src/
 `autoEnhance.ts`, `cropToSelection.ts`, `dimensions.ts`, `flattenImage.ts`, `homography.ts`,
 `matchColor.ts`, `medianCut.ts`, `multiLayerMerge.ts`, `patchMatch.ts`, `pixelOutput.ts`,
 `poisson.ts`, `seamCarving.ts`, and `stampVisible.ts`, plus their co-located tests. They stay in
-Rollup's caller-owned chunks, including the eager editor graph. `vite.config.ts` splits `src/lib/pixelOps/` across two
-chunks: 21 exact pins bind the filter modules and their registry to `whole-layer-filters`, a
-first-use root emitted at `whole-layer-filters-lazy/` and charged to the non-Agent on-demand
-aggregate, and the `src/lib/pixelOps/` prefix pin below them catches the rest —
-`exposureFusion`/`focusStack`/`imagePyramid` — in the install-precached, parse-on-first-use
-`whole-layer-pixel-ops` chunk. The exact pins must stay above the prefix pin (first match wins),
-and `whole-layer-pixel-ops` deliberately keeps no on-demand route, so moving an eager module under
-that prefix would make the Merge pixel-op chunk boot-reachable. `mathUtils.ts` and `rect.ts` are cross-domain numeric/geometry primitives;
+Rollup's caller-owned chunks, including the eager editor graph. `vite.config.ts` retains 22 exact
+manual-chunk pins: 21 whole-layer filter modules plus their registry, above the `src/lib/pixelOps/`
+prefix pin; first-match routing makes that order binding. Those pins describe source routing, not
+the CPU kernels' emitted output: the kernels run only in their dedicated Worker and Vite emits that
+separate Rollup graph under `worker-lazy/`. The prefix pin catches the remaining
+`exposureFusion`/`focusStack`/`imagePyramid` modules in the install-precached,
+parse-on-first-use `whole-layer-pixel-ops` chunk. That chunk deliberately has no on-demand route,
+so moving an eager module under the prefix would make the Merge pixel-op chunk boot-reachable.
+`mathUtils.ts` and `rect.ts` are cross-domain numeric/geometry primitives;
 `guards.ts` is the lint-mandated shared record vocabulary; and `wholeLayerFilterParams.ts` bridges
 eager menu/recipe callers with the first-use filter registry without crossing the prefix pin.
 `vectorToolWiring.test.ts` stays loose because it checks wiring across `shell/` modules rather than
