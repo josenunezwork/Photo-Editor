@@ -21,6 +21,8 @@ import {
   rememberProjectDocumentLink,
 } from '@/ui/projects/projectDocumentLinkage';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
+import type { Document as EditorDocument } from '@/model/Document';
+import type { LibrarySnapshotCaptureRequest } from '@/ui/canvas/CanvasActionsContext';
 import { addCurrentDocument } from '@/ui/projects/addCurrentDocument';
 import { ProjectCleanupNotice } from '@/ui/projects/ProjectCleanupNotice';
 import { ProjectSnapshotFallbackDialog } from '@/ui/projects/ProjectSnapshotFallbackDialog';
@@ -30,6 +32,59 @@ import { editableSnapshotDecision, pendingSnapshotMatches } from '@/ui/projects/
 function notesPreview(notes: string): string {
   const collapsed = notes.replace(/\s+/g, ' ').trim();
   return collapsed.length > 100 ? collapsed.slice(0, 100) + '…' : collapsed;
+}
+
+/**
+ * Shown when the canvas moved on during a version save. Both save paths below
+ * await twice (the capacity assessment, then the GPU readback + durable write)
+ * and neither await blocks the editor, so a save that started on revision N can
+ * land while the document sits at N+1.
+ */
+const VERSION_SOURCE_MOVED_COPY =
+  'The document changed while the version was being saved. Save it again to capture the latest revision.';
+
+/**
+ * Fences a durable Library capture to one exact document object and revision,
+ * exactly as {@link addCurrentDocument} does. Passing a bare document id
+ * instead lets Canvas capture whatever the document has *become*, which is how
+ * freshly-captured pixels end up filed under stale metadata.
+ */
+function librarySnapshotRequestFor(document: EditorDocument): LibrarySnapshotCaptureRequest {
+  return { documentId: document.id, expectedDocument: document, expectedRevision: document.revision };
+}
+
+/**
+ * The metadata persisted onto a {@link LibraryDocumentRef} must describe the
+ * document whose pixels were actually captured — `planProjectDocumentVersionV1`
+ * writes these straight onto the durable ref, and `revisionAtAdd` later feeds
+ * the capacity-safe push's optimistic-concurrency check.
+ */
+function versionMetadataFor(document: EditorDocument): {
+  title: string;
+  width: number;
+  height: number;
+  layerCount: number;
+  revision: number;
+} {
+  return {
+    title: document.name.trim() || 'Untitled',
+    width: document.width,
+    height: document.height,
+    layerCount: document.layers.length,
+    revision: document.revision,
+  };
+}
+
+/**
+ * Refuses rather than writes when the live document is no longer the one that
+ * was captured. Editor commands replace the `Document` value instead of
+ * mutating it in place, so object identity is the whole check — the same
+ * primary clause `librarySnapshotIdentityMatches` uses at the Canvas boundary.
+ */
+function assertVersionSourceStillLive(captured: EditorDocument): void {
+  if (useEditorStore.getState().document !== captured) {
+    throw new Error(VERSION_SOURCE_MOVED_COPY);
+  }
 }
 
 /**
@@ -187,26 +242,24 @@ export function ProjectPanel() {
     }
 
     setWorking(true);
+    // One immutable document value owns this whole save. Everything below —
+    // the capacity assessment, the capture fence, and the persisted metadata —
+    // must describe THIS revision or refuse.
+    const captured = activeDocument;
 
     try {
-      const decision = editableSnapshotDecision(await assessProjectSnapshotCapacity(activeDocument, 'editable'));
+      const decision = editableSnapshotDecision(await assessProjectSnapshotCapacity(captured, 'editable'));
       if (decision.kind === 'confirm-flattened') {
-        setFlattenedTarget({ project, ref, documentId: activeDocument.id, revision: activeDocument.revision });
+        setFlattenedTarget({ project, ref, documentId: captured.id, revision: captured.revision });
         return;
       }
       if (decision.kind === 'blocked') {
         actions.showToast(decision.message, 'error');
         return;
       }
-      const saved = await actions.captureLibrarySnapshot('editable', activeDocument.id);
-      await pushDocumentVersion(project.id, ref.id, {
-        ...saved,
-        title: activeDocument.name.trim() || 'Untitled',
-        width: activeDocument.width,
-        height: activeDocument.height,
-        layerCount: activeDocument.layers.length,
-        revision: activeDocument.revision,
-      });
+      const saved = await actions.captureLibrarySnapshot('editable', librarySnapshotRequestFor(captured));
+      assertVersionSourceStillLive(captured);
+      await pushDocumentVersion(project.id, ref.id, { ...saved, ...versionMetadataFor(captured) });
 
       // Report how many versions survived pruning at the cap of 5.
       const kept =
@@ -621,18 +674,16 @@ export function ProjectPanel() {
           }
           const versionRef = target.ref;
           if (!actions || !activeDocument) return;
+          // `pendingSnapshotMatches` only proves the document is unchanged at
+          // the moment of confirmation; the capture and the durable write both
+          // still await afterwards, so this save is fenced the same way.
+          const captured = activeDocument;
           void (async () => {
             setWorking(true);
             try {
-              const saved = await actions.captureLibrarySnapshot('flattened', activeDocument.id);
-              await pushDocumentVersion(target.project.id, versionRef.id, {
-                ...saved,
-                title: activeDocument.name.trim() || 'Untitled',
-                width: activeDocument.width,
-                height: activeDocument.height,
-                layerCount: activeDocument.layers.length,
-                revision: activeDocument.revision,
-              });
+              const saved = await actions.captureLibrarySnapshot('flattened', librarySnapshotRequestFor(captured));
+              assertVersionSourceStillLive(captured);
+              await pushDocumentVersion(target.project.id, versionRef.id, { ...saved, ...versionMetadataFor(captured) });
               actions.showToast('Flattened version saved.', 'success');
             } catch (error) {
               actions.showToast(error instanceof Error ? error.message : 'Could not save the version.', 'error');
