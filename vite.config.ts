@@ -105,6 +105,28 @@ function hostedArtifactBoundary() {
             + '  </head>',
         );
     },
+  };
+}
+
+// The WRITE half of the artifact boundary: everything that mutates the emitted
+// directory once a bundle exists. `apply: 'build'` is load-bearing, not
+// cosmetic. Vite's plugin container fires `closeBundle` when a DEV SERVER
+// closes too — `EnvironmentPluginContainer.close()` calls `buildEnd` and then
+// `closeBundle` on every registered plugin, unconditionally — so an
+// unrestricted version of this plugin rewrote `<buildOutDir>/_headers` with the
+// *current process's* CSP mode on the shutdown of any `vite-node` script or
+// Playwright dev server that loads this config, and in hosted mode
+// additionally deleted `manifest.webmanifest` and replaced `sw.js` with the
+// kill switch. GR2 reproduced that 3/3 and contained it by passing
+// `GIMPSHOP_BUILD_OUT_DIR` at one CI call site; this restriction is the root
+// fix, and leaves that containment working exactly as it does today.
+// `transformIndexHtml` above deliberately stays unrestricted: the hosted dev
+// server (`playwright.agent.servers.mjs`, port 4187) must keep serving the
+// hosted document, and a transform writes nothing to disk.
+function hostedArtifactPostBuild() {
+  return {
+    name: 'gimpshop-hosted-artifact-post-build',
+    apply: 'build' as const,
     closeBundle() {
       const dist = resolve(import.meta.dirname, buildOutDir);
       // public/_headers is copied before plugins run. Rewrite its CSP from the
@@ -1001,7 +1023,7 @@ export default defineConfig(({ command }) => {
       },
     },
   },
-  plugins: [react(), cspMetaInjection(), hostedArtifactBoundary(), ...(localAiCompanionEnabled ? [localAiCompanionPlugin()] : [])],
+  plugins: [react(), cspMetaInjection(), hostedArtifactBoundary(), hostedArtifactPostBuild(), ...(localAiCompanionEnabled ? [localAiCompanionPlugin()] : [])],
   resolve: {
     alias: {
       '@': decodeURIComponent(new URL('./src', import.meta.url).pathname),
