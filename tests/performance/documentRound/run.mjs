@@ -19,6 +19,7 @@ const evidence = resolve(process.env.PERF3_OUTPUT || '/private/tmp/photo-perf3-e
 const mode = process.env.PERF3_MODE || 'all';
 const tag = process.env.PERF3_TAG || `io-${root.split('/').at(-1)}`;
 const chromePath = process.env.PERF3_CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const debug = process.env.PERF3_DEBUG === '1';
 const sourceFiles = [
   'src/ui/canvas/CanvasView.tsx',
   'src/ui/canvas/hooks/useDocumentIO.ts',
@@ -40,7 +41,7 @@ function profileTransform() {
     transform(code, id) {
       const cleanId = id.split('?')[0];
       if (cleanId === resolve(root, 'src/lib/export/pngWriter.ts')) {
-        code = code.replace("import { zlibSync } from 'fflate';", "import { zlibSync as __perf3NativeZlibSync } from 'fflate';");
+        code = code.replace(/import\s*\{\s*zlibSync(?:\s+as\s+\w+)?\s*\}\s*from\s*['"]fflate['"];?/u, "import { zlibSync as __perf3NativeZlibSync } from 'fflate';");
         code = code.replace('function filterScanlines(', 'function __perf3FilterScanlines(');
         code = code.replace('export function encodeRgba8Png(', 'function __perf3EncodeRgba8Png(');
         code = code.replace('zlibSync(filterScanlines(', '__perf3ZlibSync(filterScanlines(');
@@ -74,15 +75,17 @@ export function encodeRgba8Png(pixels, options = {}) {
         return { code, map: null };
       }
       if (cleanId === resolve(root, 'src/lib/project/gimpshop.ts')) {
-        code = code.replace("import { strFromU8, strToU8, zipSync, type Zippable } from 'fflate';", "import { strFromU8, strToU8, zipSync as __perf3NativeZipSync, type Zippable } from 'fflate';");
+        code = code.replace(/import\s*\{\s*strFromU8,\s*strToU8,\s*zipSync(?:\s+as\s+\w+)?(?:,\s*type\s+Zippable)?\s*\}\s*from\s*['"]fflate['"];?/u, "import { strFromU8, strToU8, zipSync as __perf3NativeZipSync } from 'fflate';");
         code = code.replace('return zipSync(files, { level: 6 });', "const __perf3ZipStarted = performance.now();\n  const __perf3Archive = __perf3NativeZipSync(files, { level: 6 });\n  globalThis.__perf3Record?.('archive.zip', performance.now() - __perf3ZipStarted, __perf3Archive.byteLength);\n  return __perf3Archive;");
         return { code, map: null };
       }
       if (cleanId === resolve(root, 'src/engine/CompositorReadback.ts')) {
         const signature = 'readTextureSrgb(texture: Texture, width: number, height: number, maskOnly: boolean): ReadbackPixels {';
         code = code.replace(signature, '__perf3ReadTextureSrgb(texture: Texture, width: number, height: number, maskOnly: boolean): ReadbackPixels {');
+        code = code.replace('  readTextureSrgb(texture, width, height, maskOnly) {', '  __perf3ReadTextureSrgb(texture, width, height, maskOnly) {');
         const marker = '  /**\n   * Reads an in-bounds top-left source region';
-        const insertion = `  readTextureSrgb(texture: Texture, width: number, height: number, maskOnly: boolean): ReadbackPixels {
+        const jsMarker = '  /*\n   * Reads an in-bounds top-left source region';
+        const insertion = `  readTextureSrgb(texture, width, height, maskOnly) {
     const started = performance.now();
     try {
       return this.__perf3ReadTextureSrgb(texture, width, height, maskOnly);
@@ -93,26 +96,31 @@ export function encodeRgba8Png(pixels, options = {}) {
 
 `;
         if (code.includes(marker)) code = code.replace(marker, insertion + marker);
+        else if (code.includes(jsMarker)) code = code.replace(jsMarker, insertion + jsMarker);
         return { code, map: null };
       }
       if (cleanId === resolve(root, 'src/engine/gl/texture.ts')) {
         code = code.replace('  uploadImage(source: TexImageSource): void {', '  __perf3UploadImage(source: TexImageSource): void {');
+        code = code.replace('  uploadImage(source) {', '  __perf3UploadImage(source) {');
         code = code.replace('  uploadPixels(data: ArrayBufferView | null, format = this.format, type = this.type): void {', '  __perf3UploadPixels(data: ArrayBufferView | null, format = this.format, type = this.type): void {');
+        code = code.replace('  uploadPixels(data, format = this.format, type = this.type) {', '  __perf3UploadPixels(data, format = this.format, type = this.type) {');
         code = code.replace('  uploadSubPixels(\n', '  __perf3UploadSubPixels(\n');
+        code = code.replace('  uploadSubPixels(\n    xOffset,', '  __perf3UploadSubPixels(\n    xOffset,');
         const marker = '  resize(width: number, height: number): void {';
-        const insertion = `  uploadImage(source: TexImageSource): void {
+        const jsMarker = '  resize(width, height) {';
+        const insertion = `  uploadImage(source) {
     const started = performance.now();
     try { return this.__perf3UploadImage(source); }
     finally { globalThis.__perf3Record?.('texture.upload-image', performance.now() - started, this.width * this.height * 4); }
   }
 
-  uploadPixels(data: ArrayBufferView | null, format = this.format, type = this.type): void {
+  uploadPixels(data, format = this.format, type = this.type) {
     const started = performance.now();
     try { return this.__perf3UploadPixels(data, format, type); }
     finally { globalThis.__perf3Record?.('texture.upload', performance.now() - started, data?.byteLength ?? 0); }
   }
 
-  uploadSubPixels(xOffset: number, yOffset: number, width: number, height: number, data: ArrayBufferView, format = this.format, type = this.type): void {
+  uploadSubPixels(xOffset, yOffset, width, height, data, format = this.format, type = this.type) {
     const started = performance.now();
     try { return this.__perf3UploadSubPixels(xOffset, yOffset, width, height, data, format, type); }
     finally { globalThis.__perf3Record?.('texture.upload-sub', performance.now() - started, data.byteLength); }
@@ -120,6 +128,7 @@ export function encodeRgba8Png(pixels, options = {}) {
 
 `;
         if (code.includes(marker)) code = code.replace(marker, insertion + marker);
+        else if (code.includes(jsMarker)) code = code.replace(jsMarker, insertion + jsMarker);
         return { code, map: null };
       }
       return undefined;
@@ -224,10 +233,17 @@ function fixturePixels(width, height) {
 }
 
 async function writeFixtures() {
+  const smallWidth = Number.parseInt(process.env.PERF3_SMALL_WIDTH || '37', 10);
+  const smallHeight = Number.parseInt(process.env.PERF3_SMALL_HEIGHT || '29', 10);
+  const largeWidth = Number.parseInt(process.env.PERF3_PNG_WIDTH || '1600', 10);
+  const largeHeight = Number.parseInt(process.env.PERF3_PNG_HEIGHT || '1001', 10);
+  if (![smallWidth, smallHeight, largeWidth, largeHeight].every((value) => Number.isSafeInteger(value) && value > 0)) {
+    throw new Error('PERF3_*_WIDTH and PERF3_*_HEIGHT must be positive integers.');
+  }
   const specs = [
-    { name: 'small-odd', width: 37, height: 29 },
-    { name: 'large-odd', width: 1600, height: 1001 },
-  ];
+    { name: 'small-odd', width: smallWidth, height: smallHeight },
+    { name: 'large-odd', width: largeWidth, height: largeHeight },
+  ].filter((spec) => mode !== 'small' || spec.name === 'small-odd');
   const files = [];
   for (const spec of specs) {
     const path = resolve(evidence, `${tag}-${spec.name}.png`);
@@ -271,7 +287,17 @@ async function waitForStatus(page, predicate, timeout = 120000) {
 async function status(page) { return page.evaluate(() => window.gimpshopAutomation?.getStatus()); }
 
 async function waitForNotice(page, pattern, timeout = 120000) {
-  await page.waitForFunction((source) => [...document.querySelectorAll('[role="status"], [aria-live]')].some((node) => new RegExp(source, 'u').test(node.textContent ?? '')), pattern.source, { timeout });
+  try {
+    await page.waitForFunction((source) => {
+      const regex = new RegExp(source, 'u');
+      const visible = [...document.querySelectorAll('[role="status"], [aria-live]')].some((node) => regex.test(node.textContent ?? ''));
+      const observed = window.__perf3Data?.notices?.some((text) => regex.test(text)) ?? false;
+      return visible || observed;
+    }, pattern.source, { timeout });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 async function settleCanvas(page) {
@@ -284,9 +310,16 @@ async function settleCanvas(page) {
 
 async function openFixture(page, fixture) {
   const input = page.locator('input[type="file"][accept*="gimpshop"]');
+  if (debug) console.error(`[fixture] file input count ${await input.count()}`);
   await input.setInputFiles(fixture.path);
-  await waitForStatus(page, () => Boolean(window.gimpshopAutomation?.getStatus?.().document));
-  await waitForNotice(page, /^Opened /u);
+  if (debug) console.error('[fixture] file set');
+  await page.waitForFunction(({ width, height }) => {
+    const document = window.gimpshopAutomation?.getStatus?.().document;
+    return document?.width === width && document?.height === height;
+  }, { width: fixture.width, height: fixture.height }, { timeout: 120_000 });
+  if (debug) console.error('[fixture] document ready');
+  if (debug) console.error('[fixture] status', await page.evaluate(() => window.gimpshopAutomation?.getStatus?.()));
+  if (debug) console.error('[fixture] live text', await page.locator('[role="status"], [aria-live]').allTextContents(), await page.evaluate(() => window.__perf3Data?.notices));
   await settleCanvas(page);
 }
 
@@ -296,18 +329,25 @@ async function openSample(page) {
     const value = window.gimpshopAutomation?.getStatus?.();
     return Boolean(value?.document && value.structure.layerCount >= 3 && value.structure.maskCount >= 1);
   });
-  await waitForNotice(page, /Opened layered sample project/u);
   await settleCanvas(page);
 }
 
 async function runDownloadAction(page, label, noticePattern, outputPath) {
-  const downloadPromise = page.waitForEvent('download');
+  const downloadPromise = page.waitForEvent('download', { timeout: 120_000 });
   await page.getByRole('button', { name: 'File', exact: true }).click();
-  await page.getByRole('menuitem', { name: label, exact: true }).click();
+  if (debug) console.error(`[download:${label}] menu items`, await page.getByRole('menuitem').allTextContents());
+  if (debug) console.error(`[download:${label}] before item click`);
+  const item = await page.getByRole('menuitem', { name: label, exact: true }).elementHandle();
+  if (!item) throw new Error(`Could not resolve menu item ${label}.`);
+  await item.evaluate((element) => {
+    setTimeout(() => element.click(), 0);
+  });
+  if (debug) console.error(`[download:${label}] after item click`);
+  if (debug) console.error(`[download:${label}] clicked`, await page.evaluate(() => window.gimpshopAutomation?.getStatus?.()), await page.locator('[role="dialog"]').allTextContents());
   const download = await downloadPromise;
   await download.saveAs(outputPath);
-  await waitForNotice(page, noticePattern);
-  return download;
+  const noticeObserved = await waitForNotice(page, noticePattern, 2_000);
+  return { download, noticeObserved };
 }
 
 async function runCase(context, browserPid, fixture, kind) {
@@ -315,11 +355,16 @@ async function runCase(context, browserPid, fixture, kind) {
   const samples = [];
   const sampler = setInterval(() => { const sample = processSample(browserPid); if (sample) samples.push({ t: Date.now(), ...sample }); }, 100);
   page.on('console', (message) => { if (message.type() === 'error') console.error(`[${kind}:console] ${message.text()}`); });
-  page.on('pageerror', (error) => console.error(`[${kind}:pageerror] ${error.message}`));
+  page.on('pageerror', (error) => console.error(`[${kind}:pageerror] ${error.stack ?? error.message}`));
+  page.on('close', () => console.error(`[${kind}:page-close]`));
   try {
+    if (debug) console.error(`[${kind}] goto ${origin}`);
     await page.goto(origin, { waitUntil: 'domcontentloaded' });
+    if (debug) console.error(`[${kind}] domcontentloaded`);
     await page.locator('#canvas-workspace').waitFor({ state: 'visible' });
+    if (debug) console.error(`[${kind}] workspace visible`);
     await waitForStatus(page, () => Boolean(window.gimpshopAutomation));
+    if (debug) console.error(`[${kind}] bridge ready`);
     await page.evaluate(() => window.__perf3ObserveLive());
     const openedAt = performance.now();
     if (kind === 'sample') await openSample(page); else await openFixture(page, fixture);
@@ -378,7 +423,9 @@ const server = await createServer({
 });
 await server.listen();
 const origin = server.resolvedUrls.local[0];
-const browserServer = await chromium.launchServer({ headless: true, executablePath: chromePath, args: ['--enable-webgl', '--ignore-gpu-blocklist', '--use-angle=metal', '--window-size=1440,1000'] });
+const browserArgs = ['--enable-webgl', '--ignore-gpu-blocklist', '--window-size=1440,1000'];
+if (process.env.PERF3_ANGLE) browserArgs.push(`--use-angle=${process.env.PERF3_ANGLE}`);
+const browserServer = await chromium.launchServer({ headless: true, executablePath: chromePath, args: browserArgs });
 const browser = await chromium.connect(browserServer.wsEndpoint());
 const context = await browser.newContext({ acceptDownloads: true });
 await context.addInitScript(instrumentationInit);
@@ -387,7 +434,7 @@ const fixtures = await writeFixtures();
 const results = [];
 try {
   if (mode === 'all' || mode === 'sample') results.push(await runCase(context, browserServer.process().pid, null, 'sample'));
-  if (mode === 'all' || mode === 'png') {
+  if (mode === 'all' || mode === 'png' || mode === 'small') {
     for (const fixture of fixtures) results.push(await runCase(context, browserServer.process().pid, fixture, fixture.name));
   }
   const environment = await context.newPage().then(async (page) => {
