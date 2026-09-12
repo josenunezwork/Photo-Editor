@@ -16,6 +16,8 @@ import {
   removeVerticalSeam,
   removeVerticalSeamsBatch,
   resampleBilinear,
+  resampleBilinearSteps,
+  seamCarveSteps,
   seamCarve,
   transposeImage,
   type CarveImage,
@@ -96,6 +98,13 @@ function patterned(width: number, height: number): CarveImage {
     data[index] = state >>> 24;
   }
   return { width, height, data };
+}
+
+function drainSteps<T>(steps: Generator<void, T, void>): { value: T; yields: number } {
+  let yields = 0;
+  let next = steps.next();
+  while (!next.done) { yields += 1; next = steps.next(); }
+  return { value: next.value, yields };
 }
 
 describe('computeEnergy', () => {
@@ -480,6 +489,12 @@ describe('findLowestVerticalSeams + removeVerticalSeamsBatch', () => {
 });
 
 describe('resampleBilinear', () => {
+  it('step core matches the synchronous wrapper and checkpoints a skinny large row', () => {
+    const image = patterned(7, 1);
+    const stepped = drainSteps(resampleBilinearSteps(image, 2_049, 1));
+    expect(Array.from(stepped.value.data)).toEqual(Array.from(resampleBilinear(image, 2_049, 1).data));
+    expect(stepped.yields).toBeGreaterThan(1);
+  });
   it('returns an identical copy for a 1:1 resample (no softening)', () => {
     const img = solid(5, 4, 12, 34, 56);
     paintColumn(img, 2, 200, 100, 50);
@@ -606,6 +621,12 @@ describe('seam work avoidance structure', () => {
 });
 
 describe('seamCarve', () => {
+  it('step core matches sync output and checkpoints skinny multi-seam work', () => {
+    const image = patterned(19, 7);
+    const stepped = drainSteps(seamCarveSteps(image, 11, 5));
+    expect(Array.from(stepped.value.data)).toEqual(Array.from(seamCarve(image, 11, 5).data));
+    expect(stepped.yields).toBeGreaterThan(3);
+  });
   it('reaches the target on both axes', () => {
     const img = solid(8, 6, 110, 120, 130);
     paintColumn(img, 4, 255, 255, 0);

@@ -16,17 +16,22 @@ function linearToSrgbByte(value: number): number {
   if (!Number.isFinite(value)) return Math.round(linearToSrgbChannel(value) * 255);
 
   const clamped = Math.min(1, Math.max(0, value));
-  if (!linearEncodeBytes) {
-    linearEncodeBytes = new Uint8Array(LINEAR_ENCODE_BUCKETS + 1);
-    for (let index = 0; index <= LINEAR_ENCODE_BUCKETS; index += 1) {
-      linearEncodeBytes[index] = Math.round(linearToSrgbChannel(index / LINEAR_ENCODE_BUCKETS) * 255);
-    }
-  }
+  if (!linearEncodeBytes) return Math.round(linearToSrgbChannel(clamped) * 255);
 
   const bucket = Math.min(LINEAR_ENCODE_BUCKETS - 1, Math.floor(clamped * LINEAR_ENCODE_BUCKETS));
   const lower = linearEncodeBytes[bucket];
   if (lower === linearEncodeBytes[bucket + 1]) return lower;
   return Math.round(linearToSrgbChannel(clamped) * 255);
+}
+
+function* ensureLinearEncodeBytesSteps(): Generator<void, void, void> {
+  if (linearEncodeBytes) return;
+  const table = new Uint8Array(LINEAR_ENCODE_BUCKETS + 1);
+  for (let index = 0; index <= LINEAR_ENCODE_BUCKETS; index += 1) {
+    table[index] = Math.round(linearToSrgbChannel(index / LINEAR_ENCODE_BUCKETS) * 255);
+    if ((index + 1) % 512 === 0) yield;
+  }
+  linearEncodeBytes = table;
 }
 
 /**
@@ -76,6 +81,12 @@ const WEIGHT_SCALE = 1e5;
 
 function cloneImage(img: CarveImage): CarveImage {
   return { width: img.width, height: img.height, data: new Uint8ClampedArray(img.data) };
+}
+
+function drainSync<T>(steps: Generator<void, T, void>): T {
+  let next = steps.next();
+  while (!next.done) next = steps.next();
+  return next.value;
 }
 
 /** Replicate-edge index clamp. */
@@ -281,7 +292,7 @@ export function removeVerticalSeam(img: CarveImage, seam: Int32Array): CarveImag
  * dependency-affected seam neighbourhood is recomputed. This preserves the
  * iterative one-at-a-time result without reallocating the full image each step.
  */
-export function findLowestVerticalSeams(img: CarveImage, count: number, weights?: Float32Array): Int32Array[] {
+export function* findLowestVerticalSeamsSteps(img: CarveImage, count: number, weights?: Float32Array): Generator<void, Int32Array[], void> {
   const { width, height } = img;
   if (count <= 0 || width <= 1) return [];
 
@@ -292,7 +303,10 @@ export function findLowestVerticalSeams(img: CarveImage, count: number, weights?
   let dstData = new Uint8ClampedArray(width * height * 4);
   let srcMap = new Int32Array(width * height);
   let dstMap = new Int32Array(width * height);
-  for (let i = 0; i < width * height; i += 1) srcMap[i] = i % width;
+  for (let i = 0; i < width * height; i += 1) {
+    srcMap[i] = i % width;
+    if ((i + 1) % 16_384 === 0) yield;
+  }
   let srcW: Float32Array | undefined = weights ? new Float32Array(weights) : undefined;
   let dstW: Float32Array | undefined = weights ? new Float32Array(width * height) : undefined;
 
@@ -328,7 +342,9 @@ export function findLowestVerticalSeams(img: CarveImage, count: number, weights?
           }
           srcEnergy[row + x] = Math.sqrt(g) + (srcW ? srcW[row + x] * WEIGHT_SCALE : 0);
         }
+        if ((y + 1) % 16 === 0) yield;
       }
+      yield;
     }
 
     // --- cumulative-cost dynamic program ---
@@ -352,7 +368,9 @@ export function findLowestVerticalSeams(img: CarveImage, count: number, weights?
       const previous = previousCost;
       previousCost = currentCost;
       currentCost = previous;
+      if ((y + 1) % 16 === 0) yield;
     }
+    yield;
 
     // --- backtrack the cheapest seam ---
     let endX = 0;
@@ -398,7 +416,9 @@ export function findLowestVerticalSeams(img: CarveImage, count: number, weights?
         dstW.set(srcW.subarray(srcRow, srcRow + remove), dstRow);
         dstW.set(srcW.subarray(srcRow + remove + 1, srcRow + curWidth), dstRow + remove);
       }
+      if ((y + 1) % 16 === 0) yield;
     }
+    yield;
 
     // Removing a connected seam only changes dual-gradient neighbours in the
     // three rows it touches. All other compacted energy entries describe the
@@ -427,7 +447,9 @@ export function findLowestVerticalSeams(img: CarveImage, count: number, weights?
         }
         dstEnergy[row + x] = Math.sqrt(g) + (dstW ? dstW[row + x] * WEIGHT_SCALE : 0);
       }
+      if ((y + 1) % 16 === 0) yield;
     }
+    yield;
 
     // swap buffers
     const t = srcData;
@@ -450,6 +472,11 @@ export function findLowestVerticalSeams(img: CarveImage, count: number, weights?
   return seams;
 }
 
+/** Synchronous compatibility wrapper over {@link findLowestVerticalSeamsSteps}. */
+export function findLowestVerticalSeams(img: CarveImage, count: number, weights?: Float32Array): Int32Array[] {
+  return drainSync(findLowestVerticalSeamsSteps(img, count, weights));
+}
+
 /**
  * Insert `count` vertical seams, growing the image width. Each inserted column
  * is the average of its horizontal neighbours so the addition is smooth. At most
@@ -463,6 +490,7 @@ export function insertVerticalSeams(img: CarveImage, count: number, weights?: Fl
   // scratch copy bottoms out at one column), so cap the request to match.
   const safeCount = Math.min(count, Math.max(0, width - 1));
   if (safeCount <= 0) return cloneImage(img);
+  if (!linearEncodeBytes) drainSync(ensureLinearEncodeBytesSteps());
 
   const seams = findLowestVerticalSeams(img, safeCount, weights);
   const insertCount = seams.length;
@@ -507,6 +535,44 @@ export function insertVerticalSeams(img: CarveImage, count: number, weights?: Fl
   return { width: newWidth, height, data: out };
 }
 
+export function* insertVerticalSeamsSteps(img: CarveImage, count: number, weights?: Float32Array): Generator<void, CarveImage, void> {
+  const { width, height, data } = img;
+  const safeCount = Math.min(count, Math.max(0, width - 1));
+  if (safeCount <= 0) return cloneImage(img);
+  yield* ensureLinearEncodeBytesSteps();
+  const seams = yield* findLowestVerticalSeamsSteps(img, safeCount, weights);
+  if (seams.length <= 0) return cloneImage(img);
+  const insertsAt: number[][] = Array.from({ length: height }, () => []);
+  let scheduled = 0;
+  for (const seam of seams) {
+    for (let y = 0; y < height; y += 1) {
+      insertsAt[y].push(seam[y]);
+      scheduled += 1;
+      if (scheduled % 16_384 === 0) yield;
+    }
+  }
+  const newWidth = width + seams.length;
+  const out = new Uint8ClampedArray(newWidth * height * 4);
+  for (let y = 0; y < height; y += 1) {
+    const columns = insertsAt[y].slice().sort((a, b) => a - b);
+    let ci = 0; let writeX = 0;
+    for (let x = 0; x < width; x += 1) {
+      const source = (y * width + x) * 4;
+      const destination = (y * newWidth + writeX) * 4;
+      out[destination] = data[source]; out[destination + 1] = data[source + 1];
+      out[destination + 2] = data[source + 2]; out[destination + 3] = data[source + 3]; writeX += 1;
+      while (ci < columns.length && columns[ci] === x) {
+        const right = (y * width + clampIndex(x + 1, width - 1)) * 4;
+        interpolateRgbaLinearPremultiplied(data, out, (y * newWidth + writeX) * 4, source, 0.5, right, 0.5);
+        writeX += 1; ci += 1;
+      }
+    }
+    if ((y + 1) % 16 === 0) yield;
+  }
+  yield;
+  return { width: newWidth, height, data: out };
+}
+
 /**
  * Remove a batch of distinct vertical seams in a single compaction pass.
  * `seams` must reference distinct original columns per row (as produced by
@@ -541,6 +607,29 @@ export function removeVerticalSeamsBatch(img: CarveImage, seams: Int32Array[]): 
   return { width: newWidth, height, data: out };
 }
 
+export function* removeVerticalSeamsBatchSteps(img: CarveImage, seams: Int32Array[]): Generator<void, CarveImage, void> {
+  const { width, height, data } = img;
+  const newWidth = Math.max(1, width - seams.length);
+  const out = new Uint8ClampedArray(newWidth * height * 4);
+  const removeRow = new Uint8Array(width);
+  for (let y = 0; y < height; y += 1) {
+    removeRow.fill(0);
+    for (const seam of seams) if (seam[y] >= 0 && seam[y] < width) removeRow[seam[y]] = 1;
+    let writeX = 0;
+    for (let x = 0; x < width && writeX < newWidth; x += 1) {
+      if (removeRow[x]) continue;
+      const source = (y * width + x) * 4;
+      const destination = (y * newWidth + writeX) * 4;
+      out[destination] = data[source]; out[destination + 1] = data[source + 1];
+      out[destination + 2] = data[source + 2]; out[destination + 3] = data[source + 3];
+      writeX += 1;
+    }
+    if ((y + 1) % 16 === 0) yield;
+  }
+  yield;
+  return { width: newWidth, height, data: out };
+}
+
 /** Transpose an RGBA image (swap rows/columns) so vertical machinery handles horizontal seams. */
 export function transposeImage(img: CarveImage): CarveImage {
   const { width, height, data } = img;
@@ -558,6 +647,22 @@ export function transposeImage(img: CarveImage): CarveImage {
   return { width: height, height: width, data: out };
 }
 
+export function* transposeImageSteps(img: CarveImage): Generator<void, CarveImage, void> {
+  const { width, height, data } = img;
+  const out = new Uint8ClampedArray(width * height * 4);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const source = (y * width + x) * 4;
+      const destination = (x * height + y) * 4;
+      out[destination] = data[source]; out[destination + 1] = data[source + 1];
+      out[destination + 2] = data[source + 2]; out[destination + 3] = data[source + 3];
+    }
+    if ((y + 1) % 16 === 0) yield;
+  }
+  yield;
+  return { width: height, height: width, data: out };
+}
+
 function transposeScalar(field: Float32Array, width: number, height: number): Float32Array {
   const out = new Float32Array(width * height);
   for (let y = 0; y < height; y += 1) {
@@ -570,38 +675,40 @@ function transposeScalar(field: Float32Array, width: number, height: number): Fl
 
 /** Carve (remove or insert seams) along width to reach `targetWidth`. */
 export function carveWidth(img: CarveImage, targetWidth: number, weights?: Float32Array): CarveImage {
+  return drainSync(carveWidthSteps(img, targetWidth, weights));
+}
+
+/** Cooperative width-carving path; sync callers retain {@link carveWidth}. */
+export function* carveWidthSteps(img: CarveImage, targetWidth: number, weights?: Float32Array): Generator<void, CarveImage, void> {
   const target = Math.max(1, Math.round(targetWidth));
   if (target === img.width) return cloneImage(img);
-
   if (target < img.width) {
     const removals = Math.min(img.width - target, img.width - 1);
-    const seams = findLowestVerticalSeams(img, removals, weights);
-    return removeVerticalSeamsBatch(img, seams);
+    const seams = yield* findLowestVerticalSeamsSteps(img, removals, weights);
+    return yield* removeVerticalSeamsBatchSteps(img, seams);
   }
-
-  // Growing: insert seams in passes (each adds at most width-1) until we reach
-  // the target. resampleBilinear backstops degenerate widths (< 2) where no seam
-  // can be inserted, and guarantees the exact requested width.
   let current = cloneImage(img);
-  let curWeights = weights ? new Float32Array(weights) : undefined;
+  let currentWeights = weights ? new Float32Array(weights) : undefined;
   while (current.width < target) {
     const before = current.width;
-    current = insertVerticalSeams(current, target - current.width, curWeights);
-    // After growth the weight field no longer aligns 1:1; drop it for later passes.
-    curWeights = undefined;
-    if (current.width <= before) break; // no progress possible (width < 2)
+    current = yield* insertVerticalSeamsSteps(current, target - current.width, currentWeights);
+    currentWeights = undefined;
+    if (current.width <= before) break;
   }
-  if (current.width !== target) {
-    current = resampleBilinear(current, target, current.height);
-  }
+  if (current.width !== target) return yield* resampleBilinearSteps(current, target, current.height);
   return current;
 }
 
 /** Carve along height to reach `targetHeight` (via transpose + width carve). */
 export function carveHeight(img: CarveImage, targetHeight: number, weights?: Float32Array): CarveImage {
+  return drainSync(carveHeightSteps(img, targetHeight, weights));
+}
+
+export function* carveHeightSteps(img: CarveImage, targetHeight: number, weights?: Float32Array): Generator<void, CarveImage, void> {
   const transposedWeights = weights ? transposeScalar(weights, img.width, img.height) : undefined;
-  const carved = carveWidth(transposeImage(img), targetHeight, transposedWeights);
-  return transposeImage(carved);
+  const transposed = yield* transposeImageSteps(img);
+  const carved = yield* carveWidthSteps(transposed, targetHeight, transposedWeights);
+  return yield* transposeImageSteps(carved);
 }
 
 /**
@@ -616,8 +723,23 @@ export function seamCarve(
   targetHeight: number,
   options: SeamCarveOptions = {},
 ): CarveImage {
-  const widthCarved = carveWidth(img, targetWidth, options.weights);
-  return carveHeight(widthCarved, targetHeight);
+  return drainSync(seamCarveSteps(img, targetWidth, targetHeight, options));
+}
+
+/**
+ * Cooperative content-aware shrink path. It publishes only a completed image;
+ * callers may abandon the iterator before that point without observing buffers.
+ */
+export function* seamCarveSteps(
+  img: CarveImage,
+  targetWidth: number,
+  targetHeight: number,
+  options: SeamCarveOptions = {},
+): Generator<void, CarveImage, void> {
+  const widthCarved = yield* carveWidthSteps(img, targetWidth, options.weights);
+  // Height carving uses the same vertical iterator after transpose. The two
+  // transpose copies remain synchronous bounded allocation/copy phases.
+  return yield* carveHeightSteps(widthCarved, targetHeight);
 }
 
 /** Longest working edge a content-aware resize is allowed to carve at. */
@@ -673,13 +795,18 @@ export function planCarveWorking(
  * requested output dimensions afterward. A 1:1 resample returns an identical
  * copy (no softening), so it is safe to route every result through it.
  */
-export function resampleBilinear(img: CarveImage, targetWidth: number, targetHeight: number): CarveImage {
+/**
+ * Yielding exact bilinear resampling core. It never yields within a pixel, so
+ * all arithmetic association and output bytes match the synchronous wrapper.
+ */
+export function* resampleBilinearSteps(img: CarveImage, targetWidth: number, targetHeight: number): Generator<void, CarveImage, void> {
   const tw = Math.max(1, Math.round(targetWidth));
   const th = Math.max(1, Math.round(targetHeight));
   const { width, height, data } = img;
   if (tw === width && th === height) return cloneImage(img);
 
   const out = new Uint8ClampedArray(tw * th * 4);
+  yield* ensureLinearEncodeBytesSteps();
   const scaleX = width / tw;
   const scaleY = height / th;
   const x0Offsets = new Int32Array(tw);
@@ -694,6 +821,7 @@ export function resampleBilinear(img: CarveImage, targetWidth: number, targetHei
     xFractions[x] = sx - x0;
   }
 
+  let pixelsSinceYield = 0;
   for (let y = 0; y < th; y += 1) {
     const sy = Math.min(height - 1, Math.max(0, (y + 0.5) * scaleY - 0.5));
     const y0 = Math.floor(sy);
@@ -721,8 +849,18 @@ export function resampleBilinear(img: CarveImage, targetWidth: number, targetHei
         i11,
         fx * fy,
       );
+      pixelsSinceYield += 1;
+      if (pixelsSinceYield === 512) {
+        pixelsSinceYield = 0;
+        yield;
+      }
     }
   }
 
   return { width: tw, height: th, data: out };
+}
+
+/** Synchronous compatibility wrapper over {@link resampleBilinearSteps}. */
+export function resampleBilinear(img: CarveImage, targetWidth: number, targetHeight: number): CarveImage {
+  return drainSync(resampleBilinearSteps(img, targetWidth, targetHeight));
 }
