@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
 
 import * as Popover from '@radix-ui/react-popover';
-import { AlignCenter, AlignLeft, AlignRight, ArrowRightLeft, Bold, Copy, GripVertical, Image, Italic, Maximize2, Plus, RotateCcw, SlidersHorizontal, Trash2, Upload, ZoomIn, ZoomOut } from 'lucide-react';
+import { AlignCenter, AlignLeft, AlignRight, ArrowLeft, ArrowRight, ArrowRightLeft, Bold, Copy, GripVertical, Image, Italic, Maximize2, Plus, RotateCcw, SlidersHorizontal, Trash2, Upload, ZoomIn, ZoomOut } from 'lucide-react';
 import { clsx } from 'clsx';
 
 import type { BlendMode } from '@/model/types';
@@ -72,6 +72,8 @@ import { getStarterBrushTips, type BrushTip } from '@/tools/paint/brushTip';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { ConfirmDialog, NumberInput, ScrubValue, Select, Separator, Slider, ToggleGroup, Tooltip, TooltipIconButton } from '@/ui/primitives';
 
+import { toolOptionsBarCopy } from './toolOptionsBarCopy';
+
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Option Vocabularies             — Criteria, aspect ratios, and angle conversions feed the complete tool-control catalog.
 //   2. Tool Options Orchestrator       — Active-tool derivation, handlers, and primary JSX share one store-backed closure.
@@ -106,10 +108,15 @@ const aspectRatioOptions: Array<{ value: AspectRatioPreset; label: string }> = [
 ];
 const RAD_TO_DEG = 180 / Math.PI;
 const DEG_TO_RAD = Math.PI / 180;
+const TOOL_OPTIONS_HORIZONTAL_PADDING_PX = 24;
 
 // ── 2. Tool Options Orchestrator ──────────────────────────────────────────────
 
 export function ToolOptionsBar() {
+  const optionsBarRef = useRef<HTMLElement>(null);
+  const optionsContentRef = useRef<HTMLDivElement>(null);
+  const optionsViewportRef = useRef<HTMLDivElement>(null);
+  const [optionsOverflow, setOptionsOverflow] = useState({ atEnd: true, atStart: true, present: false });
   const actions = useCanvasActions();
   const document = useEditorStore((state) => state.document);
   const activeTool = useEditorStore((state) => state.activeTool);
@@ -156,6 +163,87 @@ export function ToolOptionsBar() {
     hasDocument,
     hasSelection: Boolean(document?.selection?.bounds),
   });
+
+  useEffect(() => {
+    const viewport = optionsViewportRef.current;
+
+    if (!viewport || !hasDocument) {
+      setOptionsOverflow((current) => (
+        current.atEnd && current.atStart && !current.present
+          ? current
+          : { atEnd: true, atStart: true, present: false }
+      ));
+      return;
+    }
+
+    const refreshOverflow = () => {
+      const availableWidth = Math.max(
+        viewport.clientWidth,
+        (optionsBarRef.current?.clientWidth ?? 0) - TOOL_OPTIONS_HORIZONTAL_PADDING_PX,
+      );
+      const maxScrollLeft = Math.max(0, viewport.scrollWidth - viewport.clientWidth);
+      const next = {
+        atEnd: viewport.scrollLeft >= maxScrollLeft - 1,
+        atStart: viewport.scrollLeft <= 1,
+        present: viewport.scrollWidth > availableWidth + 1,
+      };
+
+      setOptionsOverflow((current) => (
+        current.atEnd === next.atEnd && current.atStart === next.atStart && current.present === next.present
+          ? current
+          : next
+      ));
+    };
+
+    refreshOverflow();
+    viewport.addEventListener('scroll', refreshOverflow, { passive: true });
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(refreshOverflow);
+    observer?.observe(viewport);
+    if (optionsBarRef.current) {
+      observer?.observe(optionsBarRef.current);
+    }
+    if (optionsContentRef.current) {
+      observer?.observe(optionsContentRef.current);
+    }
+
+    return () => {
+      viewport.removeEventListener('scroll', refreshOverflow);
+      observer?.disconnect();
+    };
+  }, [hasDocument]);
+
+  useLayoutEffect(() => {
+    const viewport = optionsViewportRef.current;
+
+    if (!viewport || !hasDocument) {
+      return;
+    }
+
+    viewport.scrollLeft = 0;
+    const maxScrollLeft = Math.max(0, viewport.scrollWidth - viewport.clientWidth);
+    const availableWidth = Math.max(
+      viewport.clientWidth,
+      (optionsBarRef.current?.clientWidth ?? 0) - TOOL_OPTIONS_HORIZONTAL_PADDING_PX,
+    );
+    setOptionsOverflow({
+      atEnd: maxScrollLeft <= 1,
+      atStart: true,
+      present: viewport.scrollWidth > availableWidth + 1,
+    });
+  }, [activeTool, hasDocument]);
+
+  const moveToolOptions = (direction: 'next' | 'previous') => {
+    const viewport = optionsViewportRef.current;
+
+    if (!viewport) {
+      return;
+    }
+
+    viewport.scrollBy({
+      behavior: 'smooth',
+      left: (direction === 'next' ? 1 : -1) * Math.max(160, Math.floor(viewport.clientWidth * 0.75)),
+    });
+  };
 
   if (!hasDocument) {
     return (
@@ -262,9 +350,28 @@ export function ToolOptionsBar() {
 
   return (
     <section
-      className="flex h-optionsbar min-w-0 items-center gap-3 overflow-x-auto border-b border-strong bg-panel-raised px-3"
+      aria-label={toolOptionsBarCopy.controlsLabel(activeToolMeta.label)}
+      className="flex h-optionsbar min-w-0 items-center overflow-hidden border-b border-strong bg-panel-raised px-3"
       data-document-state="ready"
+      ref={optionsBarRef}
     >
+      {optionsOverflow.present ? (
+        <button
+          aria-label={toolOptionsBarCopy.previous}
+          className="focus-ring mr-1 grid h-7 w-7 shrink-0 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+          disabled={optionsOverflow.atStart}
+          onClick={() => moveToolOptions('previous')}
+          title={toolOptionsBarCopy.previous}
+          type="button"
+        >
+          <ArrowLeft aria-hidden="true" className="h-3.5 w-3.5" />
+        </button>
+      ) : null}
+      <div
+        className="flex min-w-0 flex-1 items-center gap-3 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        ref={optionsViewportRef}
+      >
+        <div className="flex min-w-max items-center gap-3 pr-3" ref={optionsContentRef}>
       <Tooltip
         content={(
           <span className="block max-w-[240px]">
@@ -1026,6 +1133,20 @@ export function ToolOptionsBar() {
       */}
       {!isSelectionTool && !isPaintTool && activeTool !== 'bucket' && activeTool !== 'gradient' && activeTool !== 'move' && activeTool !== 'transform' && activeTool !== 'text' && activeTool !== 'zoom' && activeTool !== 'hand' && activeTool !== 'picker' && activeTool !== 'crop' && activeTool !== 'shape' && activeTool !== 'pen' && activeTool !== 'liquify' ? (
         <div className="text-[11px] text-muted">Ready</div>
+      ) : null}
+        </div>
+      </div>
+      {optionsOverflow.present ? (
+        <button
+          aria-label={toolOptionsBarCopy.next}
+          className="focus-ring ml-1 grid h-7 w-7 shrink-0 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+          disabled={optionsOverflow.atEnd}
+          onClick={() => moveToolOptions('next')}
+          title={toolOptionsBarCopy.next}
+          type="button"
+        >
+          <ArrowRight aria-hidden="true" className="h-3.5 w-3.5" />
+        </button>
       ) : null}
     </section>
   );

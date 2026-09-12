@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ToolOptionsBar } from './ToolOptionsBar';
+import { toolOptionsBarCopy } from './toolOptionsBarCopy';
 import { TOOL_SHORTCUTS } from '@/lib/shell/keymap';
 import { activeLayerOf } from '@/model/Layer';
 import { TOOL_IDS, TOOL_LABELS, type ToolId } from '@/model/toolRegistry';
@@ -15,9 +16,24 @@ import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { TooltipProvider } from '@/ui/primitives';
 
 class ResizeObserverMock {
-  disconnect() {}
+  static callbacks = new Set<ResizeObserverCallback>();
+
+  constructor(private readonly callback: ResizeObserverCallback) {
+    ResizeObserverMock.callbacks.add(callback);
+  }
+
+  disconnect() {
+    ResizeObserverMock.callbacks.delete(this.callback);
+  }
+
   observe() {}
   unobserve() {}
+
+  static notify(): void {
+    for (const callback of ResizeObserverMock.callbacks) {
+      callback([], {} as ResizeObserver);
+    }
+  }
 }
 
 vi.stubGlobal('ResizeObserver', ResizeObserverMock);
@@ -279,6 +295,63 @@ afterEach(() => {
     viewport: { ...baselineViewport },
   });
   vi.clearAllMocks();
+  ResizeObserverMock.callbacks.clear();
+});
+
+describe('ToolOptionsBar overflow navigation', () => {
+  it('reveals named navigation only when dense controls overflow, preserves controls, and follows scrolling and resizing', async () => {
+    const user = userEvent.setup();
+    renderReadyBar('brush');
+
+    const viewport = screen.getByRole('region', { name: toolOptionsBarCopy.controlsLabel('Brush') }).querySelector('[class*="overflow-x-auto"]');
+    expect(viewport).not.toBeNull();
+    const scrollBy = vi.fn();
+    Object.defineProperties(viewport!, {
+      clientWidth: { configurable: true, value: 240 },
+      scrollBy: { configurable: true, value: scrollBy },
+      scrollLeft: { configurable: true, value: 0, writable: true },
+      scrollWidth: { configurable: true, value: 720 },
+    });
+    const bar = screen.getByRole('region', { name: toolOptionsBarCopy.controlsLabel('Brush') });
+    Object.defineProperty(bar, 'clientWidth', { configurable: true, value: 264 });
+
+    act(() => ResizeObserverMock.notify());
+
+    const previous = screen.getByRole('button', { name: toolOptionsBarCopy.previous }) as HTMLButtonElement;
+    const next = screen.getByRole('button', { name: toolOptionsBarCopy.next }) as HTMLButtonElement;
+    expect(previous.disabled).toBe(true);
+    expect(next.disabled).toBe(false);
+    expect(screen.getByRole('button', { name: 'Brush tip' })).not.toBeNull();
+    expect(screen.getByRole('slider', { name: 'Brush size' })).not.toBeNull();
+
+    await user.click(next);
+    expect(scrollBy).toHaveBeenCalledWith({ behavior: 'smooth', left: 180 });
+
+    Object.defineProperty(viewport!, 'scrollLeft', { configurable: true, value: 480, writable: true });
+    fireEvent.scroll(viewport!);
+    expect(previous.disabled).toBe(false);
+    expect(next.disabled).toBe(true);
+
+    Object.defineProperty(viewport!, 'clientWidth', { configurable: true, value: 576 });
+    Object.defineProperty(viewport!, 'scrollWidth', { configurable: true, value: 640 });
+    Object.defineProperty(bar, 'clientWidth', { configurable: true, value: 664 });
+    act(() => ResizeObserverMock.notify());
+    expect(screen.queryByRole('button', { name: toolOptionsBarCopy.previous })).toBeNull();
+    expect(screen.queryByRole('button', { name: toolOptionsBarCopy.next })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Brush tip' })).not.toBeNull();
+
+    Object.defineProperty(viewport!, 'clientWidth', { configurable: true, value: 240 });
+    Object.defineProperty(viewport!, 'scrollWidth', { configurable: true, value: 720 });
+    Object.defineProperty(bar, 'clientWidth', { configurable: true, value: 264 });
+    act(() => ResizeObserverMock.notify());
+    expect(screen.getByRole('button', { name: toolOptionsBarCopy.previous })).not.toBeNull();
+
+    Object.defineProperty(viewport!, 'scrollLeft', { configurable: true, value: 480, writable: true });
+    fireEvent.scroll(viewport!);
+    setTool('pencil');
+    expect(viewport!.scrollLeft).toBe(0);
+    expect((screen.getByRole('button', { name: toolOptionsBarCopy.previous }) as HTMLButtonElement).disabled).toBe(true);
+  });
 });
 
 describe('ToolOptionsBar branch routing', () => {
