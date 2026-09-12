@@ -14,6 +14,7 @@ vi.mock('@/lib/library/projectDocuments', () => ({ loadProjectDocumentComposite:
 vi.mock('@/lib/platform/fsAccess', () => ({ ensureReadPermission }));
 
 import { CullMode } from './CullMode';
+import { CullPreviewCache } from './cullPreviewCache';
 
 Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { value: () => undefined, configurable: true });
 const putImageData = vi.fn();
@@ -131,14 +132,16 @@ describe('CullMode preview cache wiring', () => {
   it('does not publish a late preview after Cull unmounts', async () => {
     const pending = deferred<PixelBuffer | null>();
     loadComposite.mockReturnValue(pending.promise);
-    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const dispose = vi.spyOn(CullPreviewCache.prototype, 'dispose');
     const view = open([snapshot('first', 'slow-tile')]);
 
     await waitFor(() => expect(loadComposite).toHaveBeenCalledTimes(1));
     view.unmount();
+    const cache = dispose.mock.instances.at(-1) as unknown as CullPreviewCache;
+    expect(dispose).toHaveBeenCalledTimes(1);
     await act(async () => pending.resolve(pixels()));
 
-    expect(consoleError).not.toHaveBeenCalled();
+    expect(cache.retainedByteLength).toBe(0);
   });
 
   it('does not let a stale first asset overwrite the newly selected asset', async () => {

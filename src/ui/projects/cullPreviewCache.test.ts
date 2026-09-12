@@ -71,6 +71,26 @@ describe('CullPreviewCache', () => {
     expect(cache.retainedByteLength).toBe(0);
   });
 
+  it('does not let an invalidated same-key request overwrite its replacement', async () => {
+    const cache = new CullPreviewCache();
+    const oldLoad = deferred<PixelBuffer | null>();
+    const replacementLoad = deferred<PixelBuffer | null>();
+    const oldPixels = pixels(4);
+    const replacementPixels = pixels(4);
+    replacementPixels.data[0] = 7;
+
+    const oldRequest = cache.load('snapshot:reused-key', () => oldLoad.promise);
+    cache.prune(new Set());
+    const replacementRequest = cache.load('snapshot:reused-key', () => replacementLoad.promise);
+    replacementLoad.resolve(replacementPixels);
+    await replacementRequest;
+    oldLoad.resolve(oldPixels);
+    await oldRequest;
+
+    expect(cache.get('snapshot:reused-key')).toBe(replacementPixels);
+    expect(cache.retainedByteLength).toBe(4);
+  });
+
   it('retires every cached value on dispose and ignores later completions', async () => {
     const cache = new CullPreviewCache();
     await cache.load('snapshot:shown', async () => pixels(4));

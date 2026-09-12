@@ -13,7 +13,6 @@ type CacheEntry = {
 
 type PendingLoad = {
   promise: Promise<PixelBuffer | null>;
-  active: boolean;
 };
 
 /**
@@ -51,9 +50,9 @@ export class CullPreviewCache {
       return pending.promise;
     }
 
-    const request = { active: true } as PendingLoad;
+    const request = {} as PendingLoad;
     const promise = loader().then((pixels) => {
-      if (pixels && !this.disposed && request.active && this.inFlight.get(key) === request) {
+      if (pixels && !this.disposed && this.inFlight.get(key) === request) {
         this.set(key, pixels);
       }
       return pixels;
@@ -81,9 +80,6 @@ export class CullPreviewCache {
   dispose(): void {
     this.disposed = true;
     this.entries.clear();
-    for (const request of this.inFlight.values()) {
-      request.active = false;
-    }
     this.inFlight.clear();
     this.retainedBytes = 0;
   }
@@ -95,11 +91,7 @@ export class CullPreviewCache {
 
   private invalidate(key: string): void {
     this.removeEntry(key);
-    const pending = this.inFlight.get(key);
-    if (pending) {
-      pending.active = false;
-      this.inFlight.delete(key);
-    }
+    this.inFlight.delete(key);
   }
 
   private set(key: string, pixels: PixelBuffer): void {
