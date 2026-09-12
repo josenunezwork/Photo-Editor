@@ -845,7 +845,7 @@ function* resampleBilinearCoreSteps(
   const tw = Math.max(1, Math.round(targetWidth));
   const th = Math.max(1, Math.round(targetHeight));
   const { width, height, data } = img;
-  if (tw === width && th === height) return cloneImage(img);
+  if (tw === width && th === height) return { width, height, data: new Uint8ClampedArray(data) };
 
   const out = new Uint8ClampedArray(tw * th * 4);
   yield* setupSteps;
@@ -916,11 +916,14 @@ export function resampleBilinear(img: CarveImage, targetWidth: number, targetHei
  * the main-thread LUT and its first-use setup.
  */
 export function resampleBilinearUncached(img: CarveImage, targetWidth: number, targetHeight: number): CarveImage {
-  return drainSync(resampleBilinearCoreSteps(
+  const steps = resampleBilinearCoreSteps(
     img,
     targetWidth,
     targetHeight,
     linearToSrgbByteUncached,
     [],
-  ));
+  );
+  let next = steps.next();
+  while (!next.done) next = steps.next();
+  return next.value;
 }

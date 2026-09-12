@@ -504,9 +504,11 @@ describe('resampleBilinear', () => {
   it('returns an identical copy for a 1:1 resample (no softening)', () => {
     const img = solid(5, 4, 12, 34, 56);
     paintColumn(img, 2, 200, 100, 50);
-    const result = resampleBilinear(img, 5, 4);
-    expect(result.data).not.toBe(img.data);
-    expect(Array.from(result.data)).toEqual(Array.from(img.data));
+    for (const resample of [resampleBilinear, resampleBilinearUncached]) {
+      const result = resample(img, 5, 4);
+      expect(result.data).not.toBe(img.data);
+      expect(Array.from(result.data)).toEqual(Array.from(img.data));
+    }
   });
 
   it('resizes to the exact target dimensions', () => {
@@ -603,6 +605,15 @@ describe('resampleBilinear', () => {
       expect(Array.from(cached.data)).toEqual(Array.from(expected.data));
       expect(Array.from(uncached.data)).toEqual(Array.from(expected.data));
     }
+  });
+
+  it('drains every worker resampling checkpoint before returning the complete image', () => {
+    const source = patterned(7, 5);
+    const expected = baselineResample(source, 37, 29);
+    const result = resampleBilinearUncached(source, 37, 29);
+    expect(result.width).toBe(37);
+    expect(result.height).toBe(29);
+    expect(Array.from(result.data)).toEqual(Array.from(expected.data));
   });
 
   it('keeps the shared arithmetic core callback explicit and required', () => {
