@@ -365,3 +365,9 @@ Single investigations and repairs that did not belong to a numbered series.
 | Spec | Title |
 |---|---|
 | [`gr1-grade-to-a.md`](gr1-grade-to-a.md) | GR1 — Close every dimension gap from the 2026-09-10 codebase grade |
+
+## HUNT — confirmed defect hunts (1)
+
+| Spec | Title |
+|---|---|
+| [`hunt2-confirmed-defects.md`](hunt2-confirmed-defects.md) | HUNT2 — Confirmed defects and mutation-proven regressions |
