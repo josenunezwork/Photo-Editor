@@ -13,9 +13,9 @@ const LINEAR_ENCODE_BUCKETS = 65_536;
 let linearEncodeBytes: Uint8Array | undefined;
 
 function linearToSrgbByte(value: number): number {
-  if (linearEncodeBytes && Number.isFinite(value)) {
-    const clamped = Math.min(1, Math.max(0, value));
-    const bucket = Math.min(LINEAR_ENCODE_BUCKETS - 1, Math.floor(clamped * LINEAR_ENCODE_BUCKETS));
+  if (linearEncodeBytes && value >= 0 && value < 1) {
+    // In this range unsigned truncation is exactly floor, and both endpoints exist.
+    const bucket = (value * LINEAR_ENCODE_BUCKETS) >>> 0;
     const lower = linearEncodeBytes[bucket];
     if (lower === linearEncodeBytes[bucket + 1]) return lower;
   }
@@ -808,18 +808,6 @@ export function* resampleBilinearSteps(img: CarveImage, targetWidth: number, tar
   yield* ensureLinearEncodeBytesSteps();
   const scaleX = width / tw;
   const scaleY = height / th;
-  const x0Offsets = new Int32Array(tw);
-  const x1Offsets = new Int32Array(tw);
-  const xFractions = new Float64Array(tw);
-
-  for (let x = 0; x < tw; x += 1) {
-    const sx = Math.min(width - 1, Math.max(0, (x + 0.5) * scaleX - 0.5));
-    const x0 = Math.floor(sx);
-    x0Offsets[x] = x0 * 4;
-    x1Offsets[x] = Math.min(width - 1, x0 + 1) * 4;
-    xFractions[x] = sx - x0;
-  }
-
   let pixelsSinceYield = 0;
   for (let y = 0; y < th; y += 1) {
     const sy = Math.min(height - 1, Math.max(0, (y + 0.5) * scaleY - 0.5));
@@ -828,11 +816,14 @@ export function* resampleBilinearSteps(img: CarveImage, targetWidth: number, tar
     const fy = sy - y0;
 
     for (let x = 0; x < tw; x += 1) {
-      const fx = xFractions[x];
-      const i00 = y0 * width * 4 + x0Offsets[x];
-      const i01 = y0 * width * 4 + x1Offsets[x];
-      const i10 = y1 * width * 4 + x0Offsets[x];
-      const i11 = y1 * width * 4 + x1Offsets[x];
+      const sx = Math.min(width - 1, Math.max(0, (x + 0.5) * scaleX - 0.5));
+      const x0 = Math.floor(sx);
+      const x1 = Math.min(width - 1, x0 + 1);
+      const fx = sx - x0;
+      const i00 = y0 * width * 4 + x0 * 4;
+      const i01 = y0 * width * 4 + x1 * 4;
+      const i10 = y1 * width * 4 + x0 * 4;
+      const i11 = y1 * width * 4 + x1 * 4;
       const dst = (y * tw + x) * 4;
 
       interpolateRgbaLinearPremultiplied(
