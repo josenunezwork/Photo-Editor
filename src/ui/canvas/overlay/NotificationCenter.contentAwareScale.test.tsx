@@ -1,0 +1,98 @@
+// @vitest-environment jsdom
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import type { EditorNotification } from '@/lib/platform/notifications';
+import { TooltipProvider } from '@/ui/primitives';
+
+import {
+  contentAwareScaleCancelledMessage,
+  contentAwareScalePublicationFailedMessage,
+  contentAwareScaleSuccessMessage,
+} from '@/ui/canvas/contentAwareScaleCopy';
+
+import { NotificationCenter } from './NotificationCenter';
+
+beforeEach(() => {
+  vi.stubGlobal('ResizeObserver', class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  });
+});
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+function contentAwareScaleNotifications(): readonly EditorNotification[] {
+  return [
+    {
+      id: 701,
+      createdAt: Date.now(),
+      message: contentAwareScaleSuccessMessage(1600, 1200),
+      tone: 'success',
+    },
+    {
+      id: 702,
+      createdAt: Date.now(),
+      message: contentAwareScaleCancelledMessage,
+      tone: 'info',
+    },
+    {
+      id: 703,
+      createdAt: Date.now(),
+      message: contentAwareScalePublicationFailedMessage,
+      tone: 'error',
+    },
+  ];
+}
+
+function center(active: readonly EditorNotification[], history = active, onDismiss = vi.fn()) {
+  return (
+    <TooltipProvider>
+      <div id="canvas-workspace" tabIndex={-1}>
+        <NotificationCenter active={active} history={history} onClearHistory={vi.fn()} onDismiss={onDismiss} />
+      </div>
+    </TooltipProvider>
+  );
+}
+
+describe('Content-Aware Scale notifications', () => {
+  it('routes completion and cancellation politely, failure assertively, and dismisses the exact notification', async () => {
+    const user = userEvent.setup();
+    const notices = contentAwareScaleNotifications();
+    const onDismiss = vi.fn();
+    render(center(notices, notices, onDismiss));
+
+    const polite = screen.getByRole('status');
+    expect(within(polite).getByText(contentAwareScaleSuccessMessage(1600, 1200))).toBeTruthy();
+    expect(within(polite).getByText(contentAwareScaleCancelledMessage)).toBeTruthy();
+    expect(screen.getByRole('alert').textContent).toContain(contentAwareScalePublicationFailedMessage);
+
+    const bell = screen.getByRole('button', { name: 'Recent notifications, 3 total, 1 errors' });
+    await user.click(bell);
+    expect(screen.getByRole('region', { name: 'Recent notifications' })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Dismiss notification: ' + contentAwareScaleSuccessMessage(1600, 1200) }));
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+    expect(onDismiss).toHaveBeenCalledWith(701);
+  });
+
+  it('removes its Escape ownership marker when it closes', async () => {
+    const user = userEvent.setup();
+    const notices = contentAwareScaleNotifications().slice(0, 2);
+    render(center([], notices));
+    const bell = screen.getByRole('button', { name: 'Recent notifications, 2 total' });
+
+    await user.click(bell);
+    expect(document.querySelector('[data-notification-center-open="true"]')).toBeTruthy();
+
+    const event = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Escape' });
+    act(() => window.dispatchEvent(event));
+    expect(event.defaultPrevented).toBe(true);
+    await waitFor(() => expect(document.querySelector('[data-notification-center-open="true"]')).toBeNull());
+  });
+});
