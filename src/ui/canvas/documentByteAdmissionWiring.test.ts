@@ -52,6 +52,52 @@ function expectPredictedAdmissionsPrecede(slice: string, label: string, firstEff
   }
 }
 
+function expectContentAwareScaleAdmissionPrecedes(slice: string): void {
+  const admissionIndex = slice.indexOf('admitPredictedDocumentByteGrowth(');
+  expect(admissionIndex, 'contentAwareScale asks predicted byte admission').toBeGreaterThanOrEqual(0);
+  expect(
+    slice.indexOf('admitPredictedDocumentByteGrowth(', admissionIndex + 1),
+    'contentAwareScale asks exactly one predicted byte admission',
+  ).toBe(-1);
+
+  const finalOutputBytes = 'const finalOutputBytes = safeWidth * safeHeight * 4;';
+  const finalOutputBytesIndex = slice.indexOf(finalOutputBytes);
+  expect(finalOutputBytesIndex, `contentAwareScale includes ${finalOutputBytes}`).toBeGreaterThanOrEqual(0);
+  expect(finalOutputBytesIndex, 'contentAwareScale calculates the final redo charge before admitting it').toBeLessThan(admissionIndex);
+  const admissionArgs = [
+    'beforeDocument: currentDocument',
+    'predictedAfterRetainedBytes: estimateDocumentRetainedBytes(after)',
+    'historyBytes: initial.history.estimatedMemoryBytes',
+    'additionalCommandHistoryBytes: finalOutputBytes',
+  ];
+  const refusal = 'if (!admission.admitted) {';
+  const refusalIndex = slice.indexOf(refusal);
+  const refusalEnd = slice.indexOf('\n      }\n\n      if (contentAwareScaleOperationRef.current', refusalIndex);
+  expect(refusalIndex, `contentAwareScale includes ${refusal}`).toBeGreaterThanOrEqual(0);
+  expect(refusalEnd, 'contentAwareScale bounds the admission refusal before it reserves busy work').toBeGreaterThan(refusalIndex);
+  const refusalBlock = slice.slice(refusalIndex, refusalEnd);
+  expect(refusalBlock, 'contentAwareScale surfaces an admission refusal').toContain("showToast(admission.refusal.message, 'error')");
+  expect(refusalBlock, 'contentAwareScale returns after an admission refusal').toContain('return;');
+  for (const requirement of [...admissionArgs, refusal]) {
+    const requirementIndex = slice.indexOf(requirement);
+    expect(requirementIndex, `contentAwareScale includes ${requirement}`).toBeGreaterThanOrEqual(0);
+    expect(admissionIndex, `contentAwareScale admits before ${requirement}`).toBeLessThan(requirementIndex);
+  }
+
+  for (const effect of [
+    'deferHeavyWork(',
+    'readCompositePixelsSrgb(',
+    'contentAwareScaleWorkSteps(',
+    'uploadPixelsToLayer(',
+    'commitCompletedDocumentResourceCommand(',
+  ]) {
+    const effectIndex = slice.indexOf(effect);
+    expect(effectIndex, `contentAwareScale still performs ${effect}`).toBeGreaterThanOrEqual(0);
+    expect(admissionIndex, `contentAwareScale: admission must precede ${effect}`).toBeLessThan(effectIndex);
+    expect(refusalEnd, `contentAwareScale: completed admission refusal must precede ${effect}`).toBeLessThan(effectIndex);
+  }
+}
+
 describe('byte admission precedes the first allocation in every UI-shaped guarded callback', () => {
   it('surfaces store-shaped admission refusals as one existing error toast', () => {
     const warningEffect = callbackSlice(
@@ -89,15 +135,10 @@ describe('byte admission precedes the first allocation in every UI-shaped guarde
     ]);
   });
 
-  it('contentAwareScale admits before the deferred readback/carve/upload work', () => {
+  it('contentAwareScale reserves its final redo buffer before deferred readback, cooperative carve, upload, and History publication', () => {
     const slice = callbackSlice(CANVAS_VIEW, 'CanvasView', 'const contentAwareScale = useCallback', 'const extractImagePalette = useCallback');
 
-    expectAdmissionPrecedes(slice, 'contentAwareScale', [
-      'deferHeavyWork(',
-      'readCompositePixelsSrgb(',
-      'uploadPixelsToLayer(',
-      'commitCompletedDocumentResourceCommand(',
-    ]);
+    expectContentAwareScaleAdmissionPrecedes(slice);
   });
 
   it('createNewDocument admits before the background layer texture exists', () => {
