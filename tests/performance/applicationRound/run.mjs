@@ -64,13 +64,13 @@ page.on('console', (message) => console.error(`[browser:${message.type()}] ${mes
 page.on('pageerror', (error) => console.error(`[pageerror] ${error.message}`));
 
 await page.addInitScript(() => {
-  const data = { records: [], stages: [], gl: [], longTasks: [], raf: [], notices: [], noticeBefore: [], active: false, started: 0, submitStart: null, productionDone: null, visibleAt: null, stableAt: null, cancelRequestedAt: null, cancelClickedAt: null };
+  const data = { records: [], stages: [], gl: [], longTasks: [], raf: [], notices: [], noticeBefore: [], active: false, started: 0, submitStart: null, productionDone: null, visibleAt: null, stableAt: null, cancelIntendedAt: null, cancelDispatchAt: null, cancelClickedAt: null, cancelTerminalNoticeAt: null, cancelBusyGoneAt: null };
   window.__perf3Data = data;
   window.__perf3Record = (name, ms) => data.records.push({ name, ms });
   window.__perf3Stage = (name, ms) => data.stages.push({ name, ms });
   window.__perf3Begin = () => {
     data.records.length = 0; data.stages.length = 0; data.gl.length = 0; data.longTasks.length = 0; data.raf.length = 0; data.notices.length = 0;
-    data.active = true; data.started = performance.now(); data.submitStart = null; data.productionDone = null; data.visibleAt = null; data.stableAt = null; data.cancelRequestedAt = null; data.cancelClickedAt = null;
+    data.active = true; data.started = performance.now(); data.submitStart = null; data.productionDone = null; data.visibleAt = null; data.stableAt = null; data.cancelIntendedAt = null; data.cancelDispatchAt = null; data.cancelClickedAt = null; data.cancelTerminalNoticeAt = null; data.cancelBusyGoneAt = null;
   };
   window.__perf3End = () => { data.active = false; };
   window.__perf3ObserveLive = () => {
@@ -88,7 +88,12 @@ await page.addInitScript(() => {
     try { new PerformanceObserver((list) => { for (const entry of list.getEntries()) if (data.active) data.longTasks.push({ start: entry.startTime, duration: entry.duration }); }).observe({ type: 'longtask', buffered: true }); } catch { /* browser may omit longtask */ }
   }
   let previous = 0;
-  const frame = (now) => { if (data.active && previous) data.raf.push(now - previous); previous = now; requestAnimationFrame(frame); };
+  const frame = (now) => {
+    if (data.active && previous) data.raf.push(now - previous);
+    if (data.cancelDispatchAt !== null && data.cancelTerminalNoticeAt === null && data.notices.some((text) => text === 'Content-Aware Scale was cancelled.')) data.cancelTerminalNoticeAt = now;
+    if (data.cancelTerminalNoticeAt !== null && data.cancelBusyGoneAt === null && ![...document.querySelectorAll('[role="status"]')].some((node) => node.textContent?.trim() === 'Content-Aware Scale…')) data.cancelBusyGoneAt = now;
+    previous = now; requestAnimationFrame(frame);
+  };
   requestAnimationFrame(frame);
   const wrap = (prototype, name, bytes) => {
     const original = prototype[name];
@@ -227,25 +232,25 @@ async function runCas() {
   const pid = browserServer.process().pid;
   const samples = [];
   const sampler = setInterval(() => { const sample = processSample(pid); if (sample) samples.push({ t: Date.now(), ...sample }); }, 100);
-  await page.evaluate(() => {
+  const cancelAfterMs = process.env.PERF3_CANCEL_AFTER_MS === undefined ? null : Math.max(0, Number(process.env.PERF3_CANCEL_AFTER_MS));
+  await page.evaluate((delay) => {
     window.__perf3Begin();
     window.__perf3ObserveLive();
     const button = [...document.querySelectorAll('button')].find((node) => node.textContent?.trim() === 'Scale');
-    button?.addEventListener('click', () => { window.__perf3Data.submitStart = performance.now(); }, { once: true, capture: true });
-  });
-  const cancelAfterMs = process.env.PERF3_CANCEL_AFTER_MS === undefined ? null : Math.max(0, Number(process.env.PERF3_CANCEL_AFTER_MS));
-  if (cancelAfterMs !== null && Number.isFinite(cancelAfterMs)) {
-    await page.evaluate((delay) => {
+    button?.addEventListener('click', () => {
+      window.__perf3Data.submitStart = performance.now();
+      if (delay === null || !Number.isFinite(delay)) return;
+      window.__perf3Data.cancelIntendedAt = window.__perf3Data.submitStart + delay;
       setTimeout(() => {
-        window.__perf3Data.cancelRequestedAt = performance.now();
+        window.__perf3Data.cancelDispatchAt = performance.now();
         const cancel = [...document.querySelectorAll('button')].find((node) => node.textContent?.trim() === 'Cancel Content-Aware Scale' || node.getAttribute('aria-label') === 'Cancel Content-Aware Scale');
         if (cancel instanceof HTMLElement) {
           cancel.click();
           window.__perf3Data.cancelClickedAt = performance.now();
         }
       }, delay);
-    }, cancelAfterMs);
-  }
+    }, { once: true, capture: true });
+  }, cancelAfterMs);
   await dialog.getByRole('button', { name: 'Scale', exact: true }).click();
   const cancellationRequested = cancelAfterMs !== null && Number.isFinite(cancelAfterMs);
   try {
@@ -271,6 +276,10 @@ async function runCas() {
     await waitFor((expected) => window.__perf3Data?.notices?.some((text) => (text.includes(String(expected.width)) && text.includes(String(expected.height))) || text.includes('Could not confirm Content-Aware Scale.')), 30000, { width, height });
   }
   await page.evaluate(() => { window.__perf3Data.visibleAt = performance.now(); });
+  const cancellationClicked = await page.evaluate(() => window.__perf3Data.cancelClickedAt !== null);
+  if (cancellationRequested && cancellationClicked) {
+    await waitFor(() => window.__perf3Data?.cancelTerminalNoticeAt !== null && window.__perf3Data?.cancelBusyGoneAt !== null, 30000);
+  }
   const after = await status();
   const canvas = await stableCanvas();
   await page.evaluate(() => { window.__perf3Data.stableAt = performance.now(); });
@@ -285,7 +294,7 @@ async function runCas() {
   const telemetry = await page.evaluate(() => window.__perf3Data);
   const submitStart = telemetry.submitStart;
   const historyPublished = after.document.revision > before.document.revision && after.history.undoCount === before.history.undoCount + 1;
-  const visibleSuccess = telemetry.notices.some((text) => text.includes(String(width)) && text.includes(String(height)));
+  const visibleSuccess = telemetry.notices.some((text) => text === `Content-Aware Scale resized the image to ${width} × ${height} px.` || text === `Content-aware scaled to ${width} x ${height}px`);
   const publicationFailure = telemetry.notices.some((text) => text.includes('Could not confirm Content-Aware Scale.'));
   const cancellationUnchanged = cancellationRequested
     && after.document.width === before.document.width
@@ -330,7 +339,7 @@ async function runCas() {
     after: { document: after.document, history: after.history },
     elapsedMs: { submitToProductionDone: telemetry.productionDone - submitStart, submitToVisibleSuccess: telemetry.visibleAt - submitStart, submitToStableCanvas: telemetry.stableAt - submitStart },
     visibleSuccess,
-    publicationFeedback: cancellationUnchanged ? 'cancelled' : visibleSuccess ? 'success' : 'baseline-publication-failure',
+    publicationFeedback: cancellationUnchanged ? 'cancelled' : publicationFailure ? 'baseline-publication-failure' : visibleSuccess ? 'success' : 'unknown-terminal',
     historyPublished,
     stableCanvas: canvas,
     export: { source: sourceExport, result: resultExport },
@@ -347,21 +356,21 @@ async function runCas() {
       requested: true,
       requestedAfterMs: cancelAfterMs,
       clicked: telemetry.cancelClickedAt !== null,
-      latencyMs: telemetry.cancelClickedAt === null || telemetry.cancelRequestedAt === null ? null : telemetry.cancelClickedAt - telemetry.cancelRequestedAt,
+      intendedDispatchAt: telemetry.cancelIntendedAt,
+      actualDispatchAt: telemetry.cancelDispatchAt,
+      clickAt: telemetry.cancelClickedAt,
+      dispatchLatencyMs: telemetry.cancelClickedAt === null || telemetry.cancelDispatchAt === null ? null : telemetry.cancelClickedAt - telemetry.cancelDispatchAt,
+      terminalNoticeAt: telemetry.cancelTerminalNoticeAt,
+      busyGoneAt: telemetry.cancelBusyGoneAt,
       historyUnchanged: cancellationUnchanged,
       inputBufferPreserved: cancellationUnchanged && resultExport.sha256 === sourceExport.sha256,
       outcome: cancellationUnchanged ? 'cancelled-before-publication' : 'completed-or-cancel-was-too-late',
-    } : { requested: false, outcome: 'unsupported-by-current-production-flow' },
+    } : { requested: false, outcome: 'not-requested' },
   };
 }
 
 try {
-  const environment = await page.evaluate(() => {
-    const canvas = document.querySelector('#canvas-workspace canvas');
-    const gl = canvas?.getContext('webgl2');
-    const renderer = gl?.getExtension('WEBGL_debug_renderer_info');
-    return { userAgent: navigator.userAgent, renderer: renderer ? gl.getParameter(renderer.UNMASKED_RENDERER_WEBGL) : 'unavailable', dimensions: [innerWidth, innerHeight] };
-  });
+  let environment = null;
   const repeat = Math.max(1, Number(process.env.PERF3_REPEAT || 1));
   const repeatSamePage = process.env.PERF3_REPEAT_SAME_PAGE !== '0';
   const results = [];
@@ -376,6 +385,14 @@ try {
         const current = window.gimpshopAutomation?.getStatus?.();
         return current?.document?.width === expected.width && current?.document?.height === expected.height && current?.history?.undoCount === expected.undoCount;
       }, 30000, { width: source.width, height: source.height, undoCount: results[0].before.history.undoCount });
+    }
+    if (!environment) {
+      environment = await page.evaluate(() => {
+        const canvas = document.querySelector('#canvas-workspace canvas');
+        const gl = canvas?.getContext('webgl2');
+        const renderer = gl?.getExtension('WEBGL_debug_renderer_info');
+        return { userAgent: navigator.userAgent, renderer: renderer ? gl.getParameter(renderer.UNMASKED_RENDERER_WEBGL) : 'unavailable', dimensions: [innerWidth, innerHeight] };
+      });
     }
     results.push({ iteration: index + 1, ...await (mode === 'cas' ? runCas() : runCas()) });
   }
