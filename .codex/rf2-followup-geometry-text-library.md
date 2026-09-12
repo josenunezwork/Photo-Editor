@@ -1,5 +1,8 @@
 # RF2 — Whole-document geometry, styled text and custom Library transactions
 
+> **Status clarification (2026-09-12):** RF1's separate Cancel-attribution and VoiceOver checks were reported passed by the owner on 2026-09-10. RF2's native OS IME limitation remains separate. The historical scope and handoff notes below retain the state when they were written.
+> See [the archived outcome](../docs/plan/15-september-08-10-quality-and-performance.md).
+
 ## Read first
 
 Read `AGENTS.md`, `PLAN.md`, ADR 0068 and the verification, bundle, e2e and

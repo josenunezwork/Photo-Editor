@@ -1,9 +1,8 @@
 # Documentation
 
-This is the routing index for GIMPshop Web's documentation. Start with the table that matches
-what you are trying to do; user-facing behavior lives in the task-shaped manual, contributor
-contracts live in the architecture and automation references, and historical records stay in
-their dated directories.
+Start with the [user manual](manual/README.md) for editor tasks,
+[architecture](ARCHITECTURE.md) for implementation, and the [live plan](../PLAN.md)
+for current work. The tables below identify each document's purpose and audience.
 
 ## Top-level documents
 
@@ -30,8 +29,8 @@ their dated directories.
 | [comments/](comments/) | Point-in-time persona and product-review commentary | Product designers, reviewers, and future auditors | When reconstructing the context behind a review; do not treat it as current product proof |
 | [evidence/](evidence/) | Dated evaluation ledgers and pinned evidence manifests | Verifiers, auditors, and maintainers of evaluated automation paths | When checking the provenance and limits of a historical or live-provider claim |
 | [generated/](generated/) | Machine-generated automation manifests, tool catalogs, commands, and sample reports | Automation integrators and maintainers | After regenerating automation artifacts or when inspecting the exact generated contract; never hand-edit these files |
-| [manual/](manual/) | The current 27-chapter, task-shaped user manual and its start-here route | End users, support, product reviewers, and documentation writers | For how the shipped application behaves and how to complete a user task |
-| [plan/](plan/) | Verbatim archives of closed milestone plans and acceptance criteria | Contributors and auditors researching earlier work | Only for historical context; use the root `PLAN.md` for current work |
+| [manual/](manual/) | Current user guidance organized by task | End users, support, product reviewers, and documentation writers | For how the shipped application behaves and how to complete a user task |
+| [plan/](plan/) | Edited historical milestone plans, acceptance criteria, and dated outcomes | Contributors and auditors researching earlier work | For historical context; use [the live plan](../PLAN.md) for current work |
 | [screenshots/](screenshots/) | Canonical documentation images plus their capture and naming contract | Documentation authors and visual verifiers | When adding, refreshing, or citing a product screenshot |
 
 ## Which automation document do I read?
@@ -62,3 +61,33 @@ The neighboring recipe and reviewed-procedure workflows have their own manual ch
   read [DATABASE_ARCHITECTURE.md](DATABASE_ARCHITECTURE.md).
 - To estimate and control hosted **vendor costs**, read [HOSTED_COSTS.md](HOSTED_COSTS.md) and
   re-check its dated prices before making a budget decision.
+
+## Current guidance and historical evidence
+
+The manual and contributor references describe intended current behavior. Check
+implementation claims against the relevant source, configuration, and tests when
+editing them. The [capability matrix](CAPABILITY_MATRIX.md) distinguishes available
+workflows from proposals and records their authority boundaries.
+
+Plans, decision records, specifications, and evaluation reports serve different
+purposes:
+
+- **[PLAN.md](../PLAN.md)** lists active work and recent outcomes; its archive index
+  links every earlier plan file.
+- **[Plan archives](plan/)** preserve milestone headings, requirements, results,
+  deviations, and qualification limits. Their wording was edited on 2026-09-12;
+  the earlier text remains available in Git at `ecf9920c`.
+- **[Specifications](../.codex/README.md)** retain the original assignment and later
+  implementation notes. A proposed task or acceptance criterion is not evidence
+  that it shipped or passed.
+- **[ADRs](adr/README.md)** retain their own decision status. Editorial changes do
+  not approve a draft or expand an existing authority boundary.
+- **[Evidence](evidence/)** records what was observed at a named revision and date.
+  An old passing run does not qualify today's tree, a deployment, or an external
+  service. Preserve raw receipts and pinned ledgers.
+
+When rewriting a historical account, keep the original dates and outcomes. Add a
+clearly dated correction when later evidence changes the interpretation. Do not
+replace old measurements with current ones or silently close deferred work.
+Regenerate files under `generated/` through their owning commands; do not hand-edit
+them. Run `npm run docs:check` after documentation changes.

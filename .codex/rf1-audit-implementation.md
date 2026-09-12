@@ -1,5 +1,8 @@
 # RF1 — Implement the reviewed refactor audit
 
+> **Status clarification (2026-09-12):** The owner reported both outstanding RF1 manual checks passed on 2026-09-10: Archive-result Cancel attribution and Chrome + VoiceOver at 200%. This is owner-session evidence, not a new automated receipt or deployment qualification.
+> See [the archived outcome](../docs/plan/15-september-08-10-quality-and-performance.md).
+
 ## Read first
 
 Read `AGENTS.md`, `PLAN.md`, ADR 0068, and the applicable playbooks in

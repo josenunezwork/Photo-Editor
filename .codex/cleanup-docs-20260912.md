@@ -10,8 +10,11 @@ Read `AGENTS.md`, `PLAN.md`, `docs/README.md`, and
 The owner requested codebase cleanup, including rewriting documentation and older plans
 for clearer wording and greater accuracy. Work started on clean `main` at
 `ecf9920c7af20e19a1ec2885aa25741a86d1c656`.
-The tracked text inventory contains 457 files. It includes 14 plan archives and 278
-files in `.codex/`, as well as generated documentation, licenses, and raw evidence.
+At that baseline, `git ls-files '*.md' '*.mdx' '*.rst' '*.txt'` listed 457
+tracked files, including 14 plan archives and 278 entries beneath `.codex/`. The
+latter includes nested records and non-Markdown receipts; it is not a count of
+top-level specifications. Generated documentation, licenses, and raw evidence
+are included in the inventory.
 The live plan contradicts its RF1 closure note, and the specification index contains
 stale fixed counts. These are confirmed documentation defects, not product failures.
 

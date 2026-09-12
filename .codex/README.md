@@ -1,10 +1,23 @@
 # `.codex/` — milestone specs
 
 Every milestone is specified here before it is implemented (see `CLAUDE.md`). This index lists
-all 238 specs by series; `npm run docs:check` fails if a spec is missing from it, so add a row
+the specifications and implementation records by series; `npm run docs:check` fails if a spec is missing from it, so add a row
 when you add a spec. Deviations from a spec are recorded inside the spec file itself
-(`docs/agents/spec-authoring.md`). Status lives in `PLAN.md` and its archive under `docs/plan/`,
-not here.
+([spec-authoring playbook](../docs/agents/spec-authoring.md)). Outcomes live in
+[PLAN.md](../PLAN.md) and its [dated archives](../docs/plan/). This index describes
+subjects, not whether an assignment is currently active or complete.
+
+## Reading a historical specification
+
+A spec records an assignment, suggested design, constraints, and acceptance
+criteria. Later deviation and completion notes explain what implementation found.
+Read those notes and the owning plan outcome before treating an original proposal
+as current work. Draft status is not an authority grant, and a completed bounded
+round can still retain unscheduled follow-ups.
+
+The `I1`–`I489`, PT, and UXP items are recorded in plan archives; they are different
+series from the later `imp*`, `ax*`, and other specification files below. Prefixes
+organize related records and do not determine implementation status.
 
 ## How the prefixes relate
 
@@ -16,12 +29,12 @@ not here.
 | `ax<N>` | Agent-experience lanes | `docs/plan/10-…` |
 | `dt<N>`, `cs<N>` | Designer Team, Creative Studio | `docs/plan/08-…` |
 | `fa<N>` | Frontier agency | `docs/plan/09-…` |
-| `qr<N>`, one-offs | Quality rounds and single repairs | `PLAN.md` |
-| `cr<N>` | Canvas Reply program (the asking experience) | `PLAN.md` |
-| `cc<N>` | Creative Continuity (selective correction, instruments, references and series) | `PLAN.md` |
-| `cp<N>` | Creative Partner (Ask, involvement, context and draft-first series; CP00–CP19 execution packets) | `PLAN.md` |
+| `qr<N>`, one-offs | Quality rounds and single repairs | `docs/plan/12-…`, `15-…`, and `PLAN.md` |
+| `cr<N>` | Canvas Reply program (the asking experience) | `docs/plan/13-…` |
+| `cc<N>` | Creative Continuity (selective correction, instruments, references and series) | `docs/plan/14-…` |
+| `cp<N>` | Creative Partner (Ask, involvement, context and draft-first series; CP00–CP19 execution packets) | `docs/plan/14-…` and `15-…` |
 
-## North-star program plans (12)
+## North-star program plans
 
 `north-star-<program>.md` — the standing description of a multi-milestone program (agent experience, agent perception, Creative Studio, Designer Team, frontier agency, outcome editor, UX/agent sweep). Read one before any lane in its program.
 
@@ -40,7 +53,7 @@ not here.
 | [`north-star-outcome-editor.md`](north-star-outcome-editor.md) | North star — the Outcome Editor |
 | [`north-star-ux-agent-improvements.md`](north-star-ux-agent-improvements.md) | North star — the UX and agent improvement sweep (2026-08-24) |
 
-## M — foundation milestones (10)
+## M — foundation milestones
 
 `m<N>-<slug>.md` — the original build, M0 scaffold through M7 robustness. Archived plan: `docs/plan/01-foundation-m0-m7.md`.
 
@@ -57,7 +70,7 @@ not here.
 | [`m6b-polish.md`](m6b-polish.md) | M6b — Polish & QA |
 | [`m7-robustness.md`](m7-robustness.md) | M7 — Robustness fixes (final bug-hunt) |
 
-## IMP — improvement rounds (123)
+## IMP — improvement rounds
 
 `imp<N>[letter]-<slug>.md` — the numbered improvement rounds from IMP13 onward, one file per round or per lane (`imp61a`…`imp61f`). **Not the same series as the `I1`–`I489` improvement items** in `docs/plan/02`–`05`, which never had specs. `imp31r`/`imp31rc` are the re-land of IMP31.
 
@@ -187,7 +200,7 @@ not here.
 | [`imp61f-proposal-identity-and-grammar.md`](imp61f-proposal-identity-and-grammar.md) | IMP61F — Proposal identity, and a policy grammar that refuses ordinary English |
 | [`imp62-improvement-round.md`](imp62-improvement-round.md) | IMP62 — the improvement round, drawn from the re-screened sweep |
 
-## AX — agent-experience program (33)
+## AX — agent-experience program
 
 `ax<N>-<slug>.md` — the 33 lanes of the 2026-08-27..30 program. Plan archive: `docs/plan/10-agent-experience-ax.md`.
 
@@ -227,7 +240,7 @@ not here.
 | [`ax32-procedure-provenance.md`](ax32-procedure-provenance.md) | AX32 — Procedure provenance: portable, signed, reviewable |
 | [`ax33-touch-review.md`](ax33-touch-review.md) | AX33 — Touch review: the triage half of the lifecycle, on a phone |
 
-## CR — Canvas Reply program (9)
+## CR — Canvas Reply program
 
 `cr<N>-<slug>.md` — the asking-experience program opened 2026-09-03 (`north-star-canvas-reply.md`): one spec per change, written by nine parallel Codex planning lanes and reviewed by the orchestrator. Status lives in `PLAN.md`.
 
@@ -243,7 +256,7 @@ not here.
 | [`cr8-the-critics-speak.md`](cr8-the-critics-speak.md) | CR8 — The critics speak: measured dissent on frames, Guard, and Jobs |
 | [`cr9-do-this-to-the-rest.md`](cr9-do-this-to-the-rest.md) | CR9 — Do this to the rest: one kept look, safely across the set |
 
-## CC — Creative Continuity (11)
+## CC — Creative Continuity
 
 `cc<N>-<slug>.md` — implementation plans opened 2026-09-06 after the owner's creative direction and parallel-planning request. Read [`north-star-creative-continuity.md`](north-star-creative-continuity.md) for the shared contract, ownership and wave schedule. These are plans; implementation and authority acceptance are recorded separately in `PLAN.md` and the assigned decisions.
 
@@ -261,9 +274,9 @@ not here.
 | [`cc9-integration-and-wave-execution.md`](cc9-integration-and-wave-execution.md) | CC9 — Integration and wave execution |
 | [`cc-resource-evidence.md`](cc-resource-evidence.md) | CC8 — Native resource, fallback and mutation evidence |
 
-## CP — Creative Partner (8)
+## CP — Creative Partner
 
-`cp<N>-<slug>.md` — five specifications supporting the [CP program](north-star-creative-partner.md). CP0–CP4 are documents; CP00–CP19 are the twenty owned execution packets in CP4.
+`cp<N>-<slug>.md` — numbered specifications supporting the [CP program](north-star-creative-partner.md). CP0–CP4 are documents; CP00–CP19 are the twenty owned execution packets in CP4.
 
 | Spec | Title |
 |---|---|
@@ -276,7 +289,7 @@ not here.
 | [`cp-metal-float-gaussian-refusal.md`](cp-metal-float-gaussian-refusal.md) | CP-METAL — Creative Partner refuses gaussian-blur proofs on RGBA16F under ANGLE Metal |
 | [`cp-claude-handoff.md`](cp-claude-handoff.md) | CP stopping checkpoint — Claude continuation, isolated WIP, exact evidence and next work |
 
-## DT — Designer Team (10)
+## DT — Designer Team
 
 `dt<N>-<slug>.md` — DT0 foundation through DT8 quality lab. Plan archive: `docs/plan/08-creative-studio-and-designer-team.md`.
 
@@ -293,7 +306,7 @@ not here.
 | [`dt7-delivery-matrix.md`](dt7-delivery-matrix.md) | DT7 — Delivery matrix: from a pick to a client package |
 | [`dt8-quality-lab.md`](dt8-quality-lab.md) | DT8 — The quality lab: earning the right to claim designer quality |
 
-## CS — Creative Studio (3)
+## CS — Creative Studio
 
 `cs<N>-<slug>.md` — Creative Studio milestones; `creative-studio-finish-plan.md` is the plan for the unbuilt remainder.
 
@@ -303,7 +316,7 @@ not here.
 | [`cs4-real-council.md`](cs4-real-council.md) | CS4 — Real council (spec, 2026-08-17) |
 | [`creative-studio-finish-plan.md`](creative-studio-finish-plan.md) | Creative Studio — finishing plan (DRAFT, 2026-08-17) |
 
-## FA — frontier agency (4)
+## FA — frontier agency
 
 `fa<N>-<slug>.md` — the frontier-agency milestones (BYO-key transport, task-success benchmark).
 
@@ -314,7 +327,7 @@ not here.
 | [`fa7-task-success-benchmark.md`](fa7-task-success-benchmark.md) | FA7 — Task-success benchmark (measurement without gating) |
 | [`fa7a-benchmark.md`](fa7a-benchmark.md) | FA7A — Task-success benchmark, stage A (the pure suite) |
 
-## QR — quality rounds (2)
+## QR — quality rounds
 
 `qr<N>-<slug>.md` — lint, greppability and decomposition rounds.
 
@@ -323,7 +336,7 @@ not here.
 | [`qr1-quality-round.md`](qr1-quality-round.md) | QR1 — the bounded quality round |
 | [`qr2-properties-panel-sections.md`](qr2-properties-panel-sections.md) | QR2 — PropertiesPanel sibling sections, VectorSection first |
 
-## One-off specs (17)
+## One-off specs
 
 Single investigations and repairs that did not belong to a numbered series.
 
@@ -352,27 +365,27 @@ Single investigations and repairs that did not belong to a numbered series.
 | [`br1-agent-suite-sharding.md`](br1-agent-suite-sharding.md) | BR1 — Shard the Agent Run browser suite across independent workers |
 | [`br2-default-suite-sharding.md`](br2-default-suite-sharding.md) | BR2 — Shard the default browser suite, reusing BR1's isolation machinery |
 
-## RF — reviewed refactor implementation (3)
+## RF — reviewed refactor implementation
 
 | Spec | Title |
 |---|---|
-| [`rf1-audit-implementation.md`](rf1-audit-implementation.md) | RF1 — Published reviewed-refactor implementation; two qualifications remain |
+| [`rf1-audit-implementation.md`](rf1-audit-implementation.md) | RF1 — Reviewed refactor implementation and qualification record |
 | [`rf2-followup-geometry-text-library.md`](rf2-followup-geometry-text-library.md) | RF2 — Whole-document geometry, styled text and custom Library transactions |
 | [`rf3-hub-agent-run-colocation.md`](rf3-hub-agent-run-colocation.md) | RF3 — The empty hub pulls the agent-run chunk: undo the two boot-reachable colocation pins |
 
-## GR — grade remediation (1)
+## GR — grade remediation
 
 | Spec | Title |
 |---|---|
 | [`gr1-grade-to-a.md`](gr1-grade-to-a.md) | GR1 — Close every dimension gap from the 2026-09-10 codebase grade |
 
-## HUNT — confirmed defect hunts (1)
+## HUNT — confirmed defect hunts
 
 | Spec | Title |
 |---|---|
 | [`hunt2-confirmed-defects.md`](hunt2-confirmed-defects.md) | HUNT2 — Confirmed defects and mutation-proven regressions |
 
-## PERF — application performance (1)
+## PERF — application performance
 
 | Spec | Title |
 |---|---|

@@ -67,7 +67,7 @@ export interface WholeLayerFilterSpec {
    * Long-edge cap (px) for the resolution `process` actually runs at. Above it,
    * `applyWholeLayerFilter` downsamples the layer, runs the filter, and resamples
    * the result back to the layer's exact dimensions — the same bound the
-   * content-aware-scale path (CARVE_CAP), `stipple`, and `RegionFillConfig.cap`
+   * content-aware-scale path (CARVE_WORKING_CAP), `stipple`, and `RegionFillConfig.cap`
    * already use. Omit it for filters that are O(N) in the pixel count, or that
    * bound themselves internally.
    *
