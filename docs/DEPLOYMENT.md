@@ -1,13 +1,13 @@
 # Deployment
 
-GIMPshop Web ships in two independent shapes. Pick the track you are deploying;
-they do not overlap and never share cloud configuration.
+GIMPshop Web has three deployment tracks. Pick one artifact for a release;
+the hosted and agentic build flags are mutually exclusive.
 
 | Track | What it is | Cloud services | Guide |
 | --- | --- | --- | --- |
 | **A. Static-only** | The default, 100% client-side offline PWA — the free primary product. `npm run build` produces `dist/` and that is the whole deliverable. | None required (an optional Cloudflare/Netlify account only to host static files). | This page. |
 | **B. Hosted control plane** | The optional commercial build with Supabase Auth, a 10-seat admission lease, and Stripe billing. | Supabase + Stripe + Cloudflare, a domain, and SMTP. | [HOSTED_DEPLOYMENT.md](./HOSTED_DEPLOYMENT.md). |
-| **C. Agentic (BYO key)** | Track A plus the ADR 0046 browser provider transports: the operator supplies their own OpenAI or Gemini API key and Agent Run calls the provider straight from the page. `npm run agentic:build`. | **None** — no backend, no vendor account of yours. The key is the end user's. | This page, below. |
+| **C. Agentic (BYO key)** | Track A plus the ADR 0046 browser provider transports: the user supplies their own OpenAI or Gemini API key and Agent Run calls the provider from the page. `npm run agentic:build`. | No GIMPshop-operated backend. The user needs a provider account and key. | This page, below. |
 
 If you only want the free editor online, you are on **Track A** — read on. If you
 are standing up the paid hosted experience, skip to **Track B** below.
@@ -63,9 +63,9 @@ before choosing.
   - run the checked-in `.github/workflows/deploy-static.yml` workflow
     (`workflow_dispatch`), which builds and uploads for you; or
   - upload manually: `npx wrangler pages deploy dist --project-name=<your-project>`.
-- **Netlify.** Connect the repository; the checked-in `netlify.toml` sets
-  `command = "npm run build"` and `publish = "dist"`, and Netlify serves
-  `public/_headers` automatically. No `[[headers]]` blocks are needed.
+- **Netlify.** Connect the repository. The checked-in `netlify.toml` runs
+  `npm run build` and publishes `dist`; Netlify serves the emitted `_headers`
+  file, so no separate `[[headers]]` blocks are needed.
 
 Both platforms read `dist/_headers` (Cloudflare Pages and Netlify both
 support the `_headers` file format), so the full HTTP security header set below

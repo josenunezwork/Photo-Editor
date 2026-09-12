@@ -27,6 +27,7 @@ flowchart LR
   A["Supabase Auth"]
   F["Supabase Edge Functions"]
   DB["Supabase Postgres"]
+  Storage["Private project-files Storage\n(explicit Cloud backup only)"]
   S["Stripe Checkout, Billing, and Portal"]
   E["Custom SMTP provider"]
 
@@ -37,6 +38,7 @@ flowchart LR
   F -->|"create Checkout or Portal session"| S
   S -->|"signed subscription webhooks"| F
   A -->|"confirmation and recovery email"| E
+  B -->|"explicit per-project backup only"| Storage
 ```
 
 The trust boundary matters: Cloudflare and every `VITE_*` value are public.
@@ -539,16 +541,14 @@ Official reference: [deploying Supabase Edge Functions](https://supabase.com/doc
 
 ### Optional: hosted Agent Run provider proxy (ADR 0029) — owner decision
 
-The sixth checked-in function, `agent-provider-turn`, is **not part of the
-standard launch** and is **not deployed by the canonical workflow's mandate
-alone**. It exists code-complete behind an explicit owner/ops enablement
-decision (see [`docs/adr/0029-hosted-agent-provider-proxy.md`](./adr/0029-hosted-agent-provider-proxy.md)):
-deploying it gives signed-in hosted users provider-backed Agent Run turns,
-which creates real per-turn Gemini spend (see
-[`HOSTED_COSTS.md`](./HOSTED_COSTS.md)). Until every step below is executed,
-hosted clients fail closed to the shipped keyless planner exactly as if the
-function did not exist. Do not deploy it casually; skipping this section
-changes nothing about the rest of the launch.
+The canonical workflow deploys the checked-in `agent-provider-turn` source with
+the other functions, but the standard launch leaves it inert: it does not apply
+the quota migration or supply a Gemini key. That is an explicit owner/ops
+decision (see [`docs/adr/0029-hosted-agent-provider-proxy.md`](./adr/0029-hosted-agent-provider-proxy.md)).
+Until every step below is complete, hosted clients continue to use the shipped
+keyless planner and the function refuses before a provider call. Enabling it
+creates real per-turn Gemini spend; use the dated planning estimate in
+[`HOSTED_COSTS.md`](./HOSTED_COSTS.md) only after re-checking the vendor price.
 
 Enablement steps, in order:
 
@@ -644,8 +644,11 @@ Enablement steps, in order:
    npx -y deno@2.5.6 task --config supabase/functions/deno.json verify
    ```
 
-4. **Deploy** like the other authenticated functions (never with
-   `--no-verify-jwt`):
+4. **Deploy or confirm deployment** like the other authenticated functions
+   (never with `--no-verify-jwt`). The canonical workflow's unqualified
+   `supabase functions deploy` already deploys every checked-in function; use
+   this command after a source-only change or when enabling it outside that
+   release path:
 
    ```bash
    npx supabase@2.109.1 functions deploy agent-provider-turn
@@ -833,8 +836,9 @@ there is no `workflow_dispatch` or direct push deploy path. The release job then
 3. synchronizes the same reviewed live Stripe Price ID into the database and
    Edge Function environment, plus the canonical app origin and live-mode
    assertion;
-4. deploys every checked-in Edge Function, including `delete-account` and the
-   non-JWT Stripe webhook according to `supabase/config.toml`;
+4. deploys every checked-in Edge Function, including `delete-account`, the
+   non-JWT Stripe webhook, and the inert-by-default `agent-provider-turn`
+   source according to `supabase/config.toml`;
 5. confirms the four authenticated endpoints allow only the configured
    production origin and confirms the unsigned webhook returns
    `missing_signature`; and
@@ -1014,7 +1018,8 @@ Use this order to avoid a partially configured paywall:
     attestation, and push the reviewed release commit to `main`.
 10. Wait for both CI jobs to pass and for the ordered release workflow to build
     and inspect, apply migrations, synchronize server runtime configuration,
-    deploy all five functions, pass the remote smoke, then publish that exact
+    deploy the core five functions plus the inert provider-proxy source, pass
+    the remote smoke, then publish that exact
     frontend commit. Never dispatch or upload another ref.
 11. Run authentication, one free-seat claim, one live low-value subscription,
     portal access, cancellation-policy, and webhook checks.
@@ -1201,7 +1206,9 @@ the endpoint, replay failed deliveries from Stripe, and verify entitlements.
 - [ ] Stripe live/test mode and Price ID mismatches fail closed.
 - [ ] Signup, checkout, portal, and admission endpoints have vendor and
       application rate limits appropriate to measured traffic.
-- [ ] No images or project files cross the hosted control-plane boundary.
+- [ ] No image or project-file payload crosses the hosted boundary without a
+      user enabling Cloud backup for that specific project; its private Storage
+      path, deletion, and retention behavior have been verified.
 - [ ] Privacy policy, terms, refund/cancellation policy, support route, and
       account-deletion process are published before taking payment.
 - [ ] A dependency/security scan and secret scan are clean for the release tag.
@@ -1219,9 +1226,9 @@ the endpoint, replay failed deliveries from Stripe, and verify entitlements.
    communications owner, and record UTC times.
 2. Preserve request IDs, deployment IDs, Stripe event IDs, database metrics,
    and vendor status-page evidence. Do not paste secrets or customer payloads.
-3. Decide whether document confidentiality is implicated. This architecture
-   stores no images server-side, so identity/billing exposure and editor-file
-   exposure are different incident classes.
+3. Decide whether document confidentiality is implicated. Identity/billing data
+   and Cloud-backup archives are separate incident classes; ordinary editor
+   files remain local unless the affected user opted a project into backup.
 4. Contain the smallest component:
    - leaked browser key: review RLS/grants, rotate publishable key if needed;
    - leaked service/Stripe/webhook secret: rotate immediately, update Supabase,

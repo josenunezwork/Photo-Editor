@@ -9,11 +9,12 @@ support labor, a business entity, accounting, legal/privacy/tax advice,
 insurance, paid observability, password-management seats, refunds, disputes, or
 tax collected from customers.
 
-This estimate prices the optional hosted access-control plane. The editor's
-WebGL rendering, project data, images, exports, undo history, and recovery data
-remain in the browser. The hosted services store only identity, admission,
-billing, and operational metadata. That boundary keeps storage and egress costs
-small and predictable.
+This estimate prices the optional hosted access-control plane. WebGL rendering,
+ordinary project data, images, exports, undo history, and recovery data remain
+in the browser. The one exception is an explicit per-project Cloud backup: it
+stores that project's metadata and snapshot archives in private Supabase
+Storage. The baseline below assumes nobody enables that optional feature, so
+its Storage and egress use are not included.
 
 ## Executive estimate
 
@@ -38,8 +39,8 @@ this guide uses the product's default **$9/month** customer-facing price label.
 - One Supabase production project uses the default Micro compute size.
 - Database contents remain well below 8 GB and monthly active users remain well
   below 100,000.
-- No images or `.gimpshop` files are uploaded. Cloud storage is therefore not a
-  baseline cost.
+- No user enables Cloud backup. Its project archives and the related Storage and
+  egress use are therefore outside this baseline.
 - Cloudflare serves only the static Vite build. Supabase Edge Functions serve
   the authenticated access and billing API.
 - Authentication email stays within 100 messages/day and 3,000/month. If the
@@ -174,7 +175,7 @@ users with no subscribers still cost approximately $26.25/month in production;
 | Supabase PITR | $100/month per seven days, plus at least Small compute | Optional finer-grained recovery; not needed for this metadata-only baseline |
 | Cloudflare Workers Paid | $5/month minimum | Not needed while Pages serves only static assets; relevant if APIs move to Workers |
 | Resend Pro | $20/month for 50,000 emails | When the free SMTP allowance/support posture is insufficient |
-| Gemini API for the hosted Agent Run provider proxy (ADR 0029) | Usage-priced per token; a text-only turn is roughly 5,000–10,000 input + under 1,000 output tokens across at most 2 provider requests, so budget on the order of **$1 per 1,000 turns** at current Flash-tier list prices and re-check Google's pricing page before enabling; the 200-turn/user/day quota caps the worst case | Only after the owner deploys `agent-provider-turn` and sets its key per HOSTED_DEPLOYMENT.md; $0 while undeployed (the shipped default is the keyless planner) |
+| Gemini API for the hosted Agent Run provider proxy (ADR 0029) | Usage-priced per token; a text-only turn is roughly 5,000–10,000 input + under 1,000 output tokens across at most 2 provider requests, so budget on the order of **$1 per 1,000 turns** at the dated Flash-tier list prices. Re-check Google's pricing page before enabling; the 200-turn/user/day quota caps the worst case. | Only after the owner applies the quota migration and supplies a provider key as described in `HOSTED_DEPLOYMENT.md`; $0 while the shipped keyless planner remains in use. |
 | Domain | Registry and TLD dependent | Annual renewal; Cloudflare Registrar adds no markup |
 
 Supabase's spend cap covers Edge Function invocations, egress, disk, MAU, and
@@ -184,7 +185,8 @@ upcoming invoice weekly during launch.
 
 ## Cost controls
 
-1. Keep document pixels and project archives client-side.
+1. Keep document pixels client-side. Treat each opt-in project archive as a
+   separately measured Storage and egress cost.
 2. Keep Cloudflare Pages static; do not add Pages Functions unless there is a
    measured reason.
 3. Keep one production Supabase project on Micro until metrics justify more.

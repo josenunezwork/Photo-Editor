@@ -11,6 +11,8 @@ answers five questions:
 3. Does this user have a current paid subscription that bypasses the free pool?
 4. Can operators prove what the admission and billing systems did?
 5. Can an authenticated user be deleted without leaving a live Stripe charge?
+6. When a user explicitly enables Cloud backup for a project, can that project
+   use an owner-scoped metadata row and private snapshot storage?
 
 By default it does **not** store or process canvas pixels, layer textures,
 native `.gimpshop` projects, imported files, exports, undo history, clipboard
@@ -79,7 +81,8 @@ flowchart TB
   Stripe -->|"signed raw webhook"| WebhookFn
   WebhookFn -->|"service-only atomic projection"| DB
 
-  UI -. "no editor pixels or files" .-> DB
+  UI -. "control-plane data only" .-> DB
+  UI -->|"explicit per-project backup only"| Storage["Private project-files Storage"]
 ```
 
 Cloudflare and all `VITE_*` values are public. Supabase Edge Functions are the
@@ -112,8 +115,11 @@ The architecture is correct only while all of these remain true:
 8. **The browser cannot write billing or capacity rows directly.** It can call
    narrowly granted authenticated RPCs; billing projection and cleanup are
    service-only.
-9. **Image data never enters the control plane.** Schema and function payloads
-   contain account, lease, and Stripe metadata only.
+9. **Editor content stays local unless a user opts in to Cloud backup.** The
+   control-plane schema and functions carry account, lease, and Stripe metadata;
+   the separate private `project-files` bucket receives only explicitly backed-up
+   project snapshot archives and their bounded metadata (including the documented
+   small per-document thumbnails).
 10. **Hosted gating is optional.** A build without the hosted flag never needs
     this database and retains the original offline editor behavior.
 11. **One active Checkout attempt exists per user.** PostgreSQL owns its
@@ -137,6 +143,7 @@ erDiagram
   AUTH_USERS ||--o| ACCESS_LEASES : "holds"
   AUTH_USERS ||--o{ RATE_LIMIT_BUCKETS : "is throttled by"
   AUTH_USERS ||--o{ BILLING_CHECKOUT_ATTEMPTS : "starts"
+  AUTH_USERS ||--o{ PROJECTS : "backs up explicitly"
   AUTH_USERS |o--o| ACCOUNT_DELETION_REQUESTS : "leaves tombstone"
   AUTH_USERS o|--o{ AUDIT_LOG : "may act in"
 
@@ -237,6 +244,14 @@ erDiagram
     text target_id
     jsonb metadata
     timestamptz created_at
+  }
+  PROJECTS {
+    uuid user_id PK,FK
+    text id PK
+    text name
+    jsonb documents
+    bigint rev
+    uuid backup_generation
   }
 ```
 
@@ -692,7 +707,9 @@ reducing accidental exposure when the schema evolves.
 
 ## Row-level security and grants
 
-RLS is enabled on all nine public application tables.
+RLS is enabled on every public application table. The Cloud backup protocol
+also has service-only tables; its separate rules are described in
+[Opt-in project backup](#opt-in-project-backup).
 
 | Table | Browser access | Service access |
 | --- | --- | --- |
@@ -705,6 +722,7 @@ RLS is enabled on all nine public application tables.
 | `account_deletion_requests` | None | Full |
 | `billing_events` | None | Full |
 | `audit_log` | None | Full |
+| `projects` | Authenticated users select only their own opted-in projects; v2 mutation RPCs and owner-scoped Storage policies control writes | Full |
 
 Grants and RLS are separate defenses. A table must pass both. The Supabase
 service/secret key bypasses RLS and therefore must never appear in the browser,
@@ -750,7 +768,9 @@ baseline. It protects PostgreSQL state, not external systems:
 - Function secrets are recovered from the password manager, not the backup.
 - Stripe remains the billing-system record.
 - Cloudflare deployments and DNS are recovered through Cloudflare/Git.
-- Local user documents were never in the database.
+- Local user documents remain outside the database unless the user explicitly
+  creates a Cloud backup; its metadata is in the database and its archives are
+  in Storage, which this database backup does not include.
 
 After restoring an older database, keep hosted access closed while reconciling
 every Stripe subscription changed after the restore point. Otherwise an older
