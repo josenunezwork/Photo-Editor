@@ -90,6 +90,7 @@ import {
   layerStyleSearchEmptyState,
   layerStyleStackToggleMeta,
 } from '@/lib/layer/layerStyleMeta';
+import { isTransientRenderRevision } from '@/lib/layer/layerBlendPreview';
 import { layerClipboardPayload, layerCssClassName, type LayerClipboardFormat } from '@/lib/layer/layerCss';
 import { clampFinite } from '@/lib/mathUtils';
 import { adjacentOp, countOps, filterOpCategories, firstOp, flattenOps, opDescription, opSearchEmptyState } from '@/lib/shell/opSearch';
@@ -577,18 +578,44 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
     activeOpButtonRef.current?.scrollIntoView({ block: 'nearest' });
   }, [activeOpType, addPopoverOpen]);
 
+  const histogramDocumentRevision = document?.revision ?? null;
+  const histogramLayerIdRef = useRef<string | null>(null);
+
   useEffect(() => {
     if (!active || !activeLayer || !bridge) {
+      histogramLayerIdRef.current = null;
       setHistogram(null);
       return;
     }
 
+    // captureHistogram re-runs the layer's whole effect stack into an off-screen
+    // target and then blocks on a synchronous gl.readPixels. An open effect draft
+    // stamps a transient (negative) revision on every preview tick of any node
+    // parameter or node opacity, so recomputing here would stall the shared
+    // context once per frame — for every parameter, not just the tone ops — to
+    // produce a readout the commit refreshes anyway (commit and cancel both land
+    // a positive revision). CanvasView's layer-thumbnail readback skips transient
+    // revisions for exactly this reason. Unlike thumbnails, which are keyed per
+    // layer in a map, this effect publishes one histogram for whichever layer is
+    // active — so hold only a capture that already belongs to this layer. A layer
+    // with none of its own still reads now, whether the panel first rendered or
+    // regained `active` mid-preview; the guard can never leave another layer's
+    // histogram — or nothing at all — standing in for it.
+    if (
+      histogramLayerIdRef.current === activeLayer.id
+      && histogramDocumentRevision !== null
+      && isTransientRenderRevision(histogramDocumentRevision)
+    ) {
+      return;
+    }
+
     const frame = window.requestAnimationFrame(() => {
+      histogramLayerIdRef.current = activeLayer.id;
       setHistogram(bridge.captureHistogram(activeLayer));
     });
 
     return () => window.cancelAnimationFrame(frame);
-  }, [active, activeLayer, bridge, document?.revision]);
+  }, [active, activeLayer, bridge, histogramDocumentRevision]);
 
   const runEmptyStateAction = (kind: PropertiesPanelEmptyAction['kind']) => {
     if (kind === 'open-file') {
