@@ -420,6 +420,14 @@ describe('editorStore live document sessions', () => {
     expect(commandPublishedForWitness(witness)).toBe(outer);
     expect(commandPublishedForWitness(witness)).not.toBe(state.history.undoStack.at(-1));
     expect(commandPublishedForDocument(state.document)).toBeNull();
+
+    const deref = vi.spyOn(WeakRef.prototype, 'deref').mockReturnValue(undefined);
+    try {
+      expect(commandPublishedForWitness(witness)).toBeNull();
+    } finally {
+      deref.mockRestore();
+    }
+    expect(commandPublishedForWitness(witness)).toBe(outer);
   });
 
   it('moves completed resource commands exactly once across undo and redo when document subscribers throw after publication', () => {
