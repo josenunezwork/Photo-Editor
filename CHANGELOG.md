@@ -13,6 +13,14 @@ or tool, a workflow or shortcut change, a file-format change, or a fixed bug tha
 altered behavior. Internal refactors, tests, and docs-only changes don't need one.
 
 ## [Unreleased]
+- Distributed worker source maps omit embedded application source, matching the existing privacy policy for the main bundle in standalone and agentic builds.
+- Content-Aware Scale and capped CPU filters interpolate pixels in linear light with alpha weighting, avoiding dark or colored transparency fringes while preserving exact transparent endpoints and untouched source pixels.
+- Failed recovery-checkpoint discards stay visible with a retry action; the dialog waits for storage and prevents conflicting actions during deletion.
+- Older Library snapshots restore missing annotation metadata before opening, so annotation tools, image geometry operations and subsequent saves remain usable.
+- Clear Recent Files reports failures from both IndexedDB and localStorage, retaining the recent-file list for retry until both stores confirm deletion.
+- Cull mode bounds retained full-resolution previews by their backing-buffer bytes, shares in-flight reads, and prevents late previews from replacing the currently selected photo.
+- Annotation coalescing releases obsolete document snapshots with their history commands while preserving the original gesture's Undo target after intervening edits.
+- Content-Aware Scale rechecks its document and active gesture after the busy yield, and retires an unpublished layer instead of reporting success when the history commit is refused.
 - Quick Mask now stays with each open document tab, so switching tabs restores that document's selection or layer paint destination.
 - Native Library projects restore their exact written pixels: PNG samples are decoded directly instead of through a premultiplied Canvas2D round trip, which corrupted colour beneath low and zero alpha.
 

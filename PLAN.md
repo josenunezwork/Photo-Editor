@@ -1042,3 +1042,62 @@ Surface Blur runs — a fifth straight-alpha site. All eleven `clearRecoverySess
 new failure return, and `discardRecoverySessions` clears the UI list optimistically before the deletes
 resolve, so a hard failure tells the user a record is gone and re-offers it next launch. A new
 `DiagnosticCode` would be needed to report a failed discard.
+
+## HUNT2 — confirmed defects with mutation-proven regressions (2026-09-12) ✅
+
+The fresh hunt started from clean `main` at `c960b8a9`, with HUNT1 already included.
+Independent read-only discovery and review covered the owner's ten defect shapes; each accepted
+fix has a reachable production path, a counterexample, and a deliberately broken implementation
+that makes its new guard fail. Full findings, historical writer/reader evidence, source restoration
+hashes, rejected suspicions and command receipts live in
+[`hunt2-confirmed-defects.md`](.codex/hunt2-confirmed-defects.md).
+
+**Corrected behavior.** Bilinear resampling and seam insertion now interpolate linear-premultiplied
+color while preserving exact source texels and hidden RGB. Recovery Discard waits for deletion and
+retains failures for retry; its pending dialog exposes no ineffective Close control. Older Library
+snapshots migrate missing annotations before either reader publishes them. Clear Recent Files
+honors both IndexedDB and localStorage outcomes. Annotation gesture origins follow the lifetime of
+their actual History commands through a WeakMap, preserving Undo after an intervening edit.
+Cull uses a shared 96 MiB cache accounted by backing-buffer bytes, deduplicates loads, retires stale
+requests, and handles StrictMode setup/cleanup correctly. Content-Aware Scale rechecks its exact
+source after the busy yield and disposes a layer when History refuses publication.
+
+These close HUNT1's explicit resampling and recovery-Discard follow-ups. The other automatic
+`clearRecoverySession` callers were not changed without an identified false success promise.
+
+**An additional artifact defect was reproduced at baseline.** The normal build and its existing
+55 config/privacy tests were green while the separate privacy inspector rejected the worker map's
+27 embedded application source bodies. The worker Rollup output now excludes sources just as the
+main output does. Removing only that worker flag makes the new production-config guard fail.
+Both rebuilt artifacts have 29 worker source paths and zero embedded bodies; privacy inspection
+passes under their respective policies.
+
+**Tests were tested too.** Restoring straight-channel interpolation, optimistic deletion, missing
+migration, the strong annotation Map, missing cache fences or the worker omission makes the relevant
+regression red. Review rejected a console-warning-only unmount oracle and a compile-breaking scale
+mutation; the accepted replacements detect missing real cache disposal and a compiling identity
+comparison defect. All fixed sources were restored byte-identically after mutation. No existing
+test was weakened, no `eslint-disable` was deleted, and no gate budget or timeout was raised.
+
+**Measured limits.** Ten 4096×3072 previews previously retained 480 MiB. The new settled-cache cap
+is 96 MiB; the visible preview and already-started IO remain separate owners. Correct resampling
+costs more: isolated 1000×1000 → 2048×2048 took about 40 ms with the old incorrect math and
+290–301 ms in the warmed exact lookup implementation (409.67 ms in its first measured run).
+The lookup matches all 2,852 bytes of the direct corrected comparison fixture. This is a pixel
+correctness change, with no whole-operation speedup claim.
+
+**Settled-source verification at `e195e91b`.** `npm run verify` exit 0; full serial Vitest
+**17,614 passed / 0 failed, 32 skipped across 1,401 files**, 497.47 s; Playwright default
+**148** (3.7 min), Agent Run **235** (7.5 min), shipped standalone **21** (1.9 min), agentic
+**24** (1.6 min). Both artifact privacy checks pass. Bundle gates pass unchanged: boot
+535.83/700 kB, install 1115.25/1126 kB, Agent on demand 637.14/642 kB, non-Agent on demand
+350.91/351 kB gzip. The latter has only 0.09 kB headroom. Recovery also passed a real Chromium
+smoke with injected IndexedDB deletion failures and a successful retry.
+
+A worker-config edit landed on main during the first serial run despite isolated-checkout routing.
+That provisional green run was discarded; the entire serial corpus was repeated on frozen source,
+and all four browser suites then ran sequentially without edits. No final executed check remains
+red. Existing skips and the explicitly empty/ungated provider cassette corpus remain distinct from
+the completed checks; coverage instrumentation and billed live-provider evaluation were not run.
+HUNT1's intermittent series-intent cases passed this full run, but their earlier mechanism remains
+undiagnosed. All changes are local; no push or deployment was performed.
