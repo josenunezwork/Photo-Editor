@@ -26,6 +26,7 @@ const sourceFiles = [
   'src/ui/canvas/CanvasView.tsx',
   'src/ui/canvas/hooks/useDocumentIO.ts',
   'src/lib/project/gimpshop.ts',
+  'src/lib/project/projectArchive.ts',
   'src/lib/export/pngWriter.ts',
   'src/engine/CompositorReadback.ts',
   'src/engine/gl/texture.ts',
@@ -52,6 +53,7 @@ function profileTransform() {
 function __perf3Record(name, ms, bytes) {
   globalThis.__perf3Record?.(name, ms, bytes ?? null);
 }
+
 function filterScanlines(pixels, width, height) {
   const started = performance.now();
   const result = __perf3FilterScanlines(pixels, width, height);
@@ -134,6 +136,29 @@ export function encodeRgba8Png(pixels, options = {}) {
         return { code, map: null };
       }
       return undefined;
+    },
+  };
+}
+
+function rawSourcePlugin() {
+  return {
+    name: 'perf3-raw-source-hash',
+    configureServer(server) {
+      server.middlewares.use((request, response, next) => {
+        if (!request.url?.startsWith('/__perf3-raw-source?')) {
+          next();
+          return;
+        }
+        const requested = new URL(request.url, 'http://127.0.0.1').searchParams.get('path');
+        if (!requested || !sourceFiles.includes(requested)) {
+          response.statusCode = 404;
+          response.end('unknown source');
+          return;
+        }
+        response.statusCode = 200;
+        response.setHeader('Content-Type', 'text/plain; charset=utf-8');
+        response.end(readFileSync(resolve(root, requested)));
+      });
     },
   };
 }
@@ -309,6 +334,26 @@ async function waitForStatus(page, predicate, timeout = 120000) {
 
 async function status(page) { return page.evaluate(() => window.gimpshopAutomation?.getStatus()); }
 
+async function verifyRuntimeSourceHashes(page) {
+  const observed = await page.evaluate(async (paths) => {
+    const entries = await Promise.all(paths.map(async (path) => {
+      const response = await fetch(`/__perf3-raw-source?path=${encodeURIComponent(path)}`);
+      if (!response.ok) throw new Error(`Raw source request failed for ${path}: ${response.status.toString()}`);
+      const bytes = new TextEncoder().encode(await response.text());
+      const digest = await crypto.subtle.digest('SHA-256', bytes);
+      return [path, [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('')];
+    }));
+    return Object.fromEntries(entries);
+  }, sourceFiles);
+  const mismatches = sourceFiles.filter((path) => observed[path] !== sourceSha256[path]);
+  if (mismatches.length > 0) throw new Error(`Runtime raw-source hash mismatch: ${mismatches.join(', ')}`);
+  return observed;
+}
+
+function totalBlockingTime(longTasks) {
+  return longTasks.reduce((total, task) => total + Math.max(0, task.duration - 50), 0);
+}
+
 async function waitForNotice(page, pattern, timeout = 120000) {
   try {
     await page.waitForFunction((source) => {
@@ -401,9 +446,14 @@ async function runCase(context, browserPid, fixture, kind) {
     await waitForStatus(page, () => Boolean(window.gimpshopAutomation));
     if (debug) console.error(`[${kind}] bridge ready`);
     await page.evaluate(() => window.__perf3ObserveLive());
+    const runtimeSourceHashes = await verifyRuntimeSourceHashes(page);
+    await page.evaluate(() => window.__perf3Begin());
     const openedAt = performance.now();
     if (kind === 'sample') await openSample(page); else await openFixture(page, fixture);
+    await page.evaluate(() => window.__perf3Mark?.('open.complete'));
     const opened = performance.now();
+    const openTelemetry = await page.evaluate(() => window.__perf3Data);
+    await page.evaluate(() => window.__perf3End());
     const before = await status(page);
     const expected = kind === 'small-odd' || kind === 'large-odd' ? { width: fixture.width, height: fixture.height, data: fixture.inputPixels } : null;
     const saveActions = [];
@@ -431,6 +481,7 @@ async function runCase(context, browserPid, fixture, kind) {
         records: saveTelemetry.records,
         gl: saveTelemetry.gl,
         longTasks: saveTelemetry.longTasks,
+        totalBlockingTimeMs: totalBlockingTime(saveTelemetry.longTasks),
         maxFrameMs: Math.max(0, ...saveTelemetry.raf),
       });
 
@@ -456,6 +507,7 @@ async function runCase(context, browserPid, fixture, kind) {
         records: exportTelemetry.records,
         gl: exportTelemetry.gl,
         longTasks: exportTelemetry.longTasks,
+        totalBlockingTimeMs: totalBlockingTime(exportTelemetry.longTasks),
         maxFrameMs: Math.max(0, ...exportTelemetry.raf),
       });
     }
@@ -464,16 +516,18 @@ async function runCase(context, browserPid, fixture, kind) {
     return {
       case: kind,
       input: kind === 'sample' ? { source: 'bundled-layered-sample' } : { file: fixture.path, width: fixture.width, height: fixture.height, inputSha256: sha256(fixture.inputPixels) },
+      runtimeSourceHashes,
       structure: before.structure,
       elapsedMs: { openToVisible: opened - openedAt, saveToVisible: saveActions.map((action) => action.elapsedMs), exportToVisible: exportActions.map((action) => action.elapsedMs) },
       save: { historyPublished: saveActions.at(-1)?.historyPublished ?? false, savepointPublished: saveActions.at(-1)?.savepointPublished ?? false, actions: saveActions },
       export: { actions: exportActions },
       responsiveness: {
-        save: saveActions.map(({ longTasks, maxFrameMs }) => ({ longTasks, maxFrameMs })),
-        export: exportActions.map(({ longTasks, maxFrameMs }) => ({ longTasks, maxFrameMs })),
+        open: { longTasks: openTelemetry.longTasks, totalBlockingTimeMs: totalBlockingTime(openTelemetry.longTasks), maxFrameMs: Math.max(0, ...openTelemetry.raf) },
+        save: saveActions.map(({ longTasks, totalBlockingTimeMs, maxFrameMs }) => ({ longTasks, totalBlockingTimeMs, maxFrameMs })),
+        export: exportActions.map(({ longTasks, totalBlockingTimeMs, maxFrameMs }) => ({ longTasks, totalBlockingTimeMs, maxFrameMs })),
       },
-      stages: { save: saveActions.map(({ records }) => records), export: exportActions.map(({ records }) => records) },
-      gl: { save: saveActions.map(({ gl }) => gl), export: exportActions.map(({ gl }) => gl) },
+      stages: { open: openTelemetry.records, save: saveActions.map(({ records }) => records), export: exportActions.map(({ records }) => records) },
+      gl: { open: openTelemetry.gl, save: saveActions.map(({ gl }) => gl), export: exportActions.map(({ gl }) => gl) },
       memory: { peakRssKb: Math.max(0, ...peakSamples.map((sample) => sample.rssKb)), peakCpuPercent: Math.max(0, ...peakSamples.map((sample) => sample.cpuPercent)), samples: peakSamples, processCount: Math.max(0, ...peakSamples.map((sample) => sample.processCount)) },
       cancellation: { supported: false, reason: 'Save Project and Quick Export PNG expose no production cancellation control.' },
       publication: { saveStatus: after.saveStatus, saveToast: saveActions.at(-1)?.notices.at(-1) ?? null, exportToast: exportActions.at(-1)?.notices.at(-1) ?? null },
@@ -489,7 +543,7 @@ const server = await createServer({
   configFile: resolve(root, 'vite.config.ts'),
   cacheDir: resolve(evidence, `vite-cache-${tag}`),
   logLevel: 'error',
-  plugins: [profileTransform()],
+  plugins: [rawSourcePlugin(), profileTransform()],
   server: { host: '127.0.0.1', port: 0, watch: null, fs: { allow: [root, evidence] } },
 });
 await server.listen();
