@@ -80,6 +80,79 @@ describe('bilateral', () => {
     }
   });
 
+  it('does not bleed a fully-transparent neighbour’s hidden RGB into opaque pixels', () => {
+    // A small opaque patch ringed by alpha-0 pixels that still carry a loud hidden
+    // colour — exactly what an eraser (which keeps dst.rgb) or a decoded PNG cutout
+    // leaves behind. Every visible pixel is the same grey, so an alpha-aware filter
+    // must return that grey byte-for-byte; an alpha-blind one averages in magenta.
+    const W = 9;
+    const H = 9;
+    const img = makeImage(W, H, (x, y) => (
+      x >= 3 && x <= 5 && y >= 3 && y <= 5 ? [128, 128, 128, 255] : [255, 0, 255, 0]
+    ));
+    const out = bilateral(img, { radius: 4, rangeSigma: 90 });
+    for (let y = 3; y <= 5; y += 1) {
+      for (let x = 3; x <= 5; x += 1) {
+        const i = (y * W + x) * 4;
+        expect([out.data[i], out.data[i + 1], out.data[i + 2]], `visible pixel ${x},${y}`)
+          .toEqual([128, 128, 128]);
+      }
+    }
+  });
+
+  it('leaves a fully-transparent pixel’s hidden RGB untouched', () => {
+    // Matches median/kuwahara/crosshatch: invisible pixels are not processed, so a
+    // later un-erase or alpha edit recovers the colour that was actually there.
+    const W = 7;
+    const H = 7;
+    const img = makeImage(W, H, (x, y) => (
+      x === 3 && y === 3 ? [10, 200, 30, 0] : [240, 240, 240, 255]
+    ));
+    const out = bilateral(img, { radius: 3, rangeSigma: 120 });
+    const i = (3 * W + 3) * 4;
+    expect([out.data[i], out.data[i + 1], out.data[i + 2], out.data[i + 3]]).toEqual([10, 200, 30, 0]);
+  });
+
+  it('still averages partially-transparent neighbours', () => {
+    // 0 < alpha < 255 stores the genuine colour shown at that coverage, so excluding
+    // it would be a different bug. This pins the guard to alpha === 0 only.
+    const W = 9;
+    const H = 9;
+    const img = makeImage(W, H, (x, y) => (
+      x === 4 && y === 4 ? [100, 100, 100, 255] : [200, 200, 200, 128]
+    ));
+    const out = bilateral(img, { radius: 4, rangeSigma: 120 });
+    const i = (4 * W + 4) * 4;
+    expect(out.data[i]).toBeGreaterThan(150);
+    expect(out.data[i + 3]).toBe(255);
+  });
+
+  it('is byte-identical on a fully-opaque layer (alpha guards never fire)', () => {
+    // Golden captured from the pre-alpha-guard implementation. The guards are pure
+    // additions on the transparent path; an opaque layer must produce the same bytes
+    // it always did, so this pin is what proves the fix changed no visible output.
+    const W = 37;
+    const H = 29;
+    let seed = 987654321;
+    const rnd = () => {
+      seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+      return (seed >>> 15) & 0xff;
+    };
+    const img = makeImage(W, H, () => [rnd(), rnd(), rnd(), 255]);
+    const out = bilateral(img, { radius: 4, rangeSigma: 45 });
+    let hash = 2166136261 >>> 0;
+    let sum = 0;
+    for (let i = 0; i < out.data.length; i += 1) {
+      hash ^= out.data[i];
+      hash = Math.imul(hash, 16777619) >>> 0;
+      sum += out.data[i];
+    }
+    expect(hash).toBe(2619615116);
+    expect(sum).toBe(683311);
+    expect(Array.from(out.data.slice(0, 12))).toEqual([251, 13, 52, 255, 196, 195, 114, 255, 54, 52, 53, 255]);
+    expect(Array.from(out.data.slice(-12))).toEqual([176, 202, 193, 255, 104, 183, 196, 255, 102, 164, 149, 255]);
+  });
+
   it('is deterministic', () => {
     const build = () => makeImage(28, 20, (x, y) => [(x * 7) % 256, (y * 11) % 256, ((x + y) * 5) % 256, 255]);
     const a = bilateral(build(), { radius: 3 });
