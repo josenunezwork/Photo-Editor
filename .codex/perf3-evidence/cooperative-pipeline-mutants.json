@@ -1,0 +1,45 @@
+{
+  "scope": "src/ui/canvas/pixelOps/contentAwareScaleCooperative.test.ts",
+  "productSource": "src/ui/canvas/pixelOps/contentAwareScaleCooperative.ts",
+  "productSourceSha256Before": "c5c6859f0a19f5bf570cdb17ad6687949f1fb2800b75d4efe53f3de25b87cafd",
+  "productSourceSha256Restored": "c5c6859f0a19f5bf570cdb17ad6687949f1fb2800b75d4efe53f3de25b87cafd",
+  "testSourceSha256": "5a5f4898caa9ed7c9de38e6da41d39ed8447ca9de3dfdc74a4629efda2548a1e",
+  "targetedCoverage": {
+    "statements": "30/30",
+    "branches": "20/20",
+    "functions": "2/2",
+    "lines": "30/30",
+    "reportsDirectory": "/private/tmp/photo-perf3-evidence/cooperative-targeted-coverage"
+  },
+  "mutants": [
+    {
+      "name": "remove-pre-resample-bypass",
+      "mutation": "Change plan.scale < 1 to plan.scale <= 1.",
+      "typecheck": "npx tsc -b --pretty false: passed",
+      "test": "focused test red: scale-one path invokes the unexpected pre-resampler"
+    },
+    {
+      "name": "ignore-final-height-mismatch",
+      "mutation": "Change the final width-and-height equality guard to width-or-height.",
+      "typecheck": "npx tsc -b --pretty false: passed",
+      "test": "focused test red: height-only mismatch returns the carved buffer instead of the requested final image"
+    },
+    {
+      "name": "remove-inside-pump-abort",
+      "mutation": "Remove the abort check after an incomplete iterator step.",
+      "typecheck": "npx tsc -b --pretty false: passed",
+      "test": "focused test red: a completed buffer publishes after cancellation"
+    },
+    {
+      "name": "schedule-timeout-after-stale",
+      "mutation": "Remove the currentness check immediately before timeout scheduling.",
+      "typecheck": "npx tsc -b --pretty false: passed",
+      "test": "focused test red: stale iterator schedules a timeout"
+    }
+  ],
+  "restoredVerification": [
+    "npx vitest run src/ui/canvas/pixelOps/contentAwareScaleCooperative.test.ts --coverage --coverage.include=src/ui/canvas/pixelOps/contentAwareScaleCooperative.ts --coverage.reportsDirectory=/private/tmp/photo-perf3-evidence/cooperative-targeted-coverage --no-file-parallelism: 9 passed",
+    "npx eslint src/ui/canvas/pixelOps/contentAwareScaleCooperative.test.ts: passed",
+    "git diff --check: passed"
+  ]
+}

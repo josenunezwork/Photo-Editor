@@ -1,0 +1,533 @@
+{
+  "runner": "perf3-application-round-v1",
+  "mode": "cas",
+  "tag": "qualified-cas-small-grow-candidate",
+  "repeat": 2,
+  "repeatSamePage": true,
+  "root": "/Users/josenunez/Projects/Photo Editor",
+  "ref": "795db2ad92988459e98260940ea36279af5d7a91",
+  "sourceSha256": {
+    "src/lib/seamCarving.ts": "f72e3190af39d6a2e33c7e4ee5389367cb180cd829db3bb127da2244bf27aa8a",
+    "src/ui/canvas/CanvasView.tsx": "c6e8a34fe5873ee76a2888ea85a953b40e24bc4d62a43dce7b9c52e1f0ba4f05",
+    "src/engine/Compositor.ts": "31accee92d7339c4b14d693d63b820aae3cc9bcd80081ab7b8ade9ac0bc3fa8a",
+    "src/lib/export/pngWriter.ts": "1a800008f2a36330480cb41f10b7f4156a6272b96c329b9d0a6648040a635290",
+    "src/state/editorStore.ts": "1f50428f9d09f2ff9d631916b017e3ac8de8d6ab4b84076d555f07f3a50641be"
+  },
+  "environment": {
+    "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/152.0.0.0 Safari/537.36",
+    "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5 Pro, Unspecified Version)",
+    "dimensions": [
+      1440,
+      1000
+    ]
+  },
+  "results": [
+    {
+      "iteration": 1,
+      "case": "cas-png-63x47-to-81x59",
+      "target": {
+        "width": 81,
+        "height": 59
+      },
+      "before": {
+        "document": {
+          "dpi": 72,
+          "height": 47,
+          "id": "doc-8e56422f-85f9-42bc-80ca-41d2893c06bd",
+          "name": "perf3-63x47",
+          "revision": 1,
+          "width": 63
+        },
+        "history": {
+          "redoCount": 0,
+          "undoCount": 0
+        }
+      },
+      "after": {
+        "document": {
+          "dpi": 72,
+          "height": 59,
+          "id": "doc-8e56422f-85f9-42bc-80ca-41d2893c06bd",
+          "name": "perf3-63x47",
+          "revision": 3,
+          "width": 81
+        },
+        "history": {
+          "redoCount": 0,
+          "undoCount": 1
+        }
+      },
+      "elapsedMs": {
+        "submitToProductionDone": 124.79999995231628,
+        "submitToVisibleSuccess": 202.10000014305115,
+        "submitToStableCanvas": 492.60000014305115
+      },
+      "visibleSuccess": true,
+      "publicationFeedback": "success",
+      "historyPublished": true,
+      "stableCanvas": {
+        "ms": 287.88075000000026,
+        "hash": "66bb8aa1867a9f743f2e75832b2eb39a7aaff8f8682fc2f0c7519609bb6d671f"
+      },
+      "export": {
+        "source": {
+          "sha256": "a6ed6bb52f71e75f63142d2dd1f205a31c5f1e74f11805825e270b9456ffb80d",
+          "bytes": 2773
+        },
+        "result": {
+          "sha256": "f4857e27c674088d0e15d3732a4d3690e57451da2ef81ffce2d5190201961c40",
+          "bytes": 7353
+        }
+      },
+      "historyVerification": {
+        "undoReturnedToSource": true,
+        "redoReturnedToResult": true,
+        "sourceExport": {
+          "sha256": "a6ed6bb52f71e75f63142d2dd1f205a31c5f1e74f11805825e270b9456ffb80d",
+          "bytes": 2773
+        },
+        "undoExport": {
+          "sha256": "a6ed6bb52f71e75f63142d2dd1f205a31c5f1e74f11805825e270b9456ffb80d",
+          "bytes": 2773
+        },
+        "resultExport": {
+          "sha256": "f4857e27c674088d0e15d3732a4d3690e57451da2ef81ffce2d5190201961c40",
+          "bytes": 7353
+        },
+        "redoExport": {
+          "sha256": "f4857e27c674088d0e15d3732a4d3690e57451da2ef81ffce2d5190201961c40",
+          "bytes": 7353
+        }
+      },
+      "gpuFinishMs": 0,
+      "stages": [],
+      "stageBreakdown": "full-app seam stage instrumentation intentionally omitted; use the separate corrected-kernel receipt for energy/DP/backtrack/compact",
+      "records": [],
+      "liveNotices": [
+        "23 KB retained",
+        "Exported perf3-63x47.png",
+        "Content-Aware Scale…",
+        "56 KB retained",
+        "Exported perf3-63x47.pngContent-Aware Scale resized the image to 81 × 59 px."
+      ],
+      "gl": [
+        {
+          "name": "texImage2D",
+          "ms": 0,
+          "bytes": null
+        },
+        {
+          "name": "readPixels",
+          "ms": 0.8999998569488525,
+          "bytes": 11844
+        },
+        {
+          "name": "texImage2D",
+          "ms": 0,
+          "bytes": null
+        },
+        {
+          "name": "texImage2D",
+          "ms": 0,
+          "bytes": null
+        },
+        {
+          "name": "texImage2D",
+          "ms": 0,
+          "bytes": 19116
+        },
+        {
+          "name": "texImage2D",
+          "ms": 0,
+          "bytes": null
+        },
+        {
+          "name": "texImage2D",
+          "ms": 0,
+          "bytes": null
+        },
+        {
+          "name": "texImage2D",
+          "ms": 0,
+          "bytes": null
+        },
+        {
+          "name": "readPixels",
+          "ms": 1.7999999523162842,
+          "bytes": 5120
+        },
+        {
+          "name": "texImage2D",
+          "ms": 0,
+          "bytes": null
+        },
+        {
+          "name": "readPixels",
+          "ms": 0.7999999523162842,
+          "bytes": 19116
+        },
+        {
+          "name": "finish",
+          "ms": 0,
+          "bytes": null
+        }
+      ],
+      "responsiveness": {
+        "totalBlockingTimeMs": 0,
+        "longTasks": [],
+        "longTaskTotalMs": 0,
+        "longTaskOver50Ms": 0,
+        "raf": [
+          16.700000000000728,
+          16.599999999999454,
+          16.699999999999818,
+          16.600000000000364,
+          16.699999999999818,
+          16.699999999999818,
+          16.700000000000728,
+          16.699999999999818,
+          16.599999999999454,
+          16.700000000000728,
+          16.699999999999818,
+          16.599999999999454,
+          16.700000000000728,
+          16.699999999999818,
+          16.599999999999454,
+          16.700000000000728,
+          16.699999999999818,
+          16.599999999999454,
+          16.700000000000728,
+          33.29999999999927,
+          16.700000000000728,
+          33.29999999999927,
+          16.700000000000728,
+          16.599999999999454,
+          16.699999999999818,
+          16.700000000000728,
+          16.599999999999454,
+          16.699999999999818,
+          16.600000000000364,
+          16.800000000000182,
+          16.599999999999454,
+          16.600000000000364,
+          16.800000000000182,
+          16.599999999999454,
+          16.700000000000728,
+          16.699999999999818,
+          16.599999999999454,
+          16.700000000000728,
+          16.599999999999454,
+          16.699999999999818,
+          16.700000000000728,
+          16.699999999999818,
+          16.599999999999454
+        ],
+        "maxFrameMs": 33.29999999999927,
+        "frameP95Ms": 16.800000000000182
+      },
+      "memory": {
+        "samples": [
+          {
+            "t": 1789235489039,
+            "rssKb": 1334608,
+            "cpuPercent": 72.5,
+            "processCount": 7
+          },
+          {
+            "t": 1789235489142,
+            "rssKb": 1334736,
+            "cpuPercent": 56.8,
+            "processCount": 7
+          },
+          {
+            "t": 1789235489246,
+            "rssKb": 1339024,
+            "cpuPercent": 36.5,
+            "processCount": 7
+          },
+          {
+            "t": 1789235489373,
+            "rssKb": 1351264,
+            "cpuPercent": 78.4,
+            "processCount": 7
+          },
+          {
+            "t": 1789235489465,
+            "rssKb": 1351456,
+            "cpuPercent": 91.2,
+            "processCount": 7
+          },
+          {
+            "t": 1789235489564,
+            "rssKb": 1357696,
+            "cpuPercent": 73,
+            "processCount": 7
+          },
+          {
+            "t": 1789235489664,
+            "rssKb": 1358352,
+            "cpuPercent": 73,
+            "processCount": 7
+          }
+        ],
+        "peakRssKb": 1358352,
+        "peakCpuPercent": 91.2,
+        "sampleScope": "Chrome parent plus all descendant renderer/GPU/utility/worker processes"
+      },
+      "cancellation": {
+        "requested": false,
+        "outcome": "not-requested"
+      }
+    },
+    {
+      "iteration": 2,
+      "case": "cas-png-63x47-to-81x59",
+      "target": {
+        "width": 81,
+        "height": 59
+      },
+      "before": {
+        "document": {
+          "dpi": 72,
+          "height": 47,
+          "id": "doc-8e56422f-85f9-42bc-80ca-41d2893c06bd",
+          "name": "perf3-63x47",
+          "revision": 1,
+          "width": 63
+        },
+        "history": {
+          "redoCount": 1,
+          "undoCount": 0
+        }
+      },
+      "after": {
+        "document": {
+          "dpi": 72,
+          "height": 59,
+          "id": "doc-8e56422f-85f9-42bc-80ca-41d2893c06bd",
+          "name": "perf3-63x47",
+          "revision": 3,
+          "width": 81
+        },
+        "history": {
+          "redoCount": 0,
+          "undoCount": 1
+        }
+      },
+      "elapsedMs": {
+        "submitToProductionDone": 120.10000014305115,
+        "submitToVisibleSuccess": 166.79999995231628,
+        "submitToStableCanvas": 420.10000014305115
+      },
+      "visibleSuccess": true,
+      "publicationFeedback": "success",
+      "historyPublished": true,
+      "stableCanvas": {
+        "ms": 251.23375000000124,
+        "hash": "8f22a04856c73ff370cfc19df0994a5729267faeecbdf3264ab13c71565cbfc8"
+      },
+      "export": {
+        "source": {
+          "sha256": "a6ed6bb52f71e75f63142d2dd1f205a31c5f1e74f11805825e270b9456ffb80d",
+          "bytes": 2773
+        },
+        "result": {
+          "sha256": "f4857e27c674088d0e15d3732a4d3690e57451da2ef81ffce2d5190201961c40",
+          "bytes": 7353
+        }
+      },
+      "historyVerification": {
+        "undoReturnedToSource": true,
+        "redoReturnedToResult": true,
+        "sourceExport": {
+          "sha256": "a6ed6bb52f71e75f63142d2dd1f205a31c5f1e74f11805825e270b9456ffb80d",
+          "bytes": 2773
+        },
+        "undoExport": {
+          "sha256": "a6ed6bb52f71e75f63142d2dd1f205a31c5f1e74f11805825e270b9456ffb80d",
+          "bytes": 2773
+        },
+        "resultExport": {
+          "sha256": "f4857e27c674088d0e15d3732a4d3690e57451da2ef81ffce2d5190201961c40",
+          "bytes": 7353
+        },
+        "redoExport": {
+          "sha256": "f4857e27c674088d0e15d3732a4d3690e57451da2ef81ffce2d5190201961c40",
+          "bytes": 7353
+        }
+      },
+      "gpuFinishMs": 0,
+      "stages": [],
+      "stageBreakdown": "full-app seam stage instrumentation intentionally omitted; use the separate corrected-kernel receipt for energy/DP/backtrack/compact",
+      "records": [],
+      "liveNotices": [
+        "42 KB retained",
+        "Content-Aware Scale resized the image to 81 × 59 px.Exported perf3-63x47.pngExported perf3-63x47.pngExported perf3-63x47.pngExported perf3-63x47.png",
+        "Content-Aware Scale…",
+        "56 KB retained",
+        "Content-Aware Scale resized the image to 81 × 59 px.Exported perf3-63x47.pngExported perf3-63x47.pngExported perf3-63x47.pngExported perf3-63x47.pngContent-Aware Scale resized the image to 81 × 59 px.",
+        "Exported perf3-63x47.pngExported perf3-63x47.pngExported perf3-63x47.pngExported perf3-63x47.pngContent-Aware Scale resized the image to 81 × 59 px."
+      ],
+      "gl": [
+        {
+          "name": "texImage2D",
+          "ms": 0,
+          "bytes": null
+        },
+        {
+          "name": "readPixels",
+          "ms": 0.5999999046325684,
+          "bytes": 11844
+        },
+        {
+          "name": "texImage2D",
+          "ms": 0,
+          "bytes": null
+        },
+        {
+          "name": "texImage2D",
+          "ms": 0,
+          "bytes": null
+        },
+        {
+          "name": "texImage2D",
+          "ms": 0,
+          "bytes": 19116
+        },
+        {
+          "name": "texImage2D",
+          "ms": 0,
+          "bytes": null
+        },
+        {
+          "name": "texImage2D",
+          "ms": 0,
+          "bytes": null
+        },
+        {
+          "name": "texImage2D",
+          "ms": 0,
+          "bytes": null
+        },
+        {
+          "name": "readPixels",
+          "ms": 0.8000001907348633,
+          "bytes": 5120
+        },
+        {
+          "name": "texImage2D",
+          "ms": 0,
+          "bytes": null
+        },
+        {
+          "name": "readPixels",
+          "ms": 0.7000000476837158,
+          "bytes": 19116
+        },
+        {
+          "name": "finish",
+          "ms": 0,
+          "bytes": null
+        }
+      ],
+      "responsiveness": {
+        "totalBlockingTimeMs": 0,
+        "longTasks": [],
+        "longTaskTotalMs": 0,
+        "longTaskOver50Ms": 0,
+        "raf": [
+          16.69999999999891,
+          16.600000000000364,
+          16.700000000000728,
+          16.69999999999891,
+          16.600000000000364,
+          16.700000000000728,
+          16.69999999999891,
+          16.600000000000364,
+          16.700000000000728,
+          16.69999999999891,
+          16.600000000000364,
+          16.700000000000728,
+          16.69999999999891,
+          16.700000000000728,
+          16.600000000000364,
+          16.600000000000364,
+          16.799999999999272,
+          16.600000000000364,
+          33.29999999999927,
+          16.700000000000728,
+          16.600000000000364,
+          16.69999999999891,
+          16.600000000000364,
+          16.799999999999272,
+          16.600000000000364,
+          16.700000000000728,
+          16.600000000000364,
+          16.69999999999891,
+          16.700000000000728,
+          16.600000000000364,
+          16.69999999999891,
+          16.600000000000364,
+          16.700000000000728,
+          16.69999999999891,
+          16.600000000000364,
+          16.700000000000728,
+          16.69999999999891,
+          16.600000000000364,
+          16.799999999999272,
+          16.600000000000364
+        ],
+        "maxFrameMs": 33.29999999999927,
+        "frameP95Ms": 16.799999999999272
+      },
+      "memory": {
+        "samples": [
+          {
+            "t": 1789235492866,
+            "rssKb": 1408688,
+            "cpuPercent": 52.6,
+            "processCount": 7
+          },
+          {
+            "t": 1789235492970,
+            "rssKb": 1408848,
+            "cpuPercent": 40.4,
+            "processCount": 7
+          },
+          {
+            "t": 1789235493071,
+            "rssKb": 1410032,
+            "cpuPercent": 35,
+            "processCount": 7
+          },
+          {
+            "t": 1789235493172,
+            "rssKb": 1417152,
+            "cpuPercent": 35,
+            "processCount": 7
+          },
+          {
+            "t": 1789235493271,
+            "rssKb": 1418256,
+            "cpuPercent": 74.4,
+            "processCount": 7
+          },
+          {
+            "t": 1789235493370,
+            "rssKb": 1419776,
+            "cpuPercent": 62.8,
+            "processCount": 7
+          }
+        ],
+        "peakRssKb": 1419776,
+        "peakCpuPercent": 74.4,
+        "sampleScope": "Chrome parent plus all descendant renderer/GPU/utility/worker processes"
+      },
+      "cancellation": {
+        "requested": false,
+        "outcome": "not-requested"
+      }
+    }
+  ],
+  "resamplerProbe": null
+}

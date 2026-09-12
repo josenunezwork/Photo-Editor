@@ -1,0 +1,6479 @@
+{
+  "runner": "perf3-document-io-v1",
+  "mode": "all",
+  "tag": "qualified-io-baseline-a",
+  "root": "/private/tmp/photo-perf3-baseline",
+  "ref": "9f727fbe0ea218154dfa21a0ed57f73f98aa96b0",
+  "sourceSha256": {
+    "src/ui/canvas/CanvasView.tsx": "bbe6778b9d195dde2c3f36df85a2053e57475b7d75b5447b4ca190467e267e19",
+    "src/ui/canvas/hooks/useDocumentIO.ts": "699afffb8fc9e782383b6385c2c17234201d6ea013aae84aa5c6708ec8c65987",
+    "src/lib/project/gimpshop.ts": "2f9fc0f0cde7cba39ab69162a190b28027c6f3bc5883098f929cba6219479f11",
+    "src/lib/project/projectArchive.ts": "41096d1149755106228c8369fb6ef647e8ea90800e08877ced9db5d7541b3b2d",
+    "src/lib/export/pngWriter.ts": "d982171fbe9b640132d66ca5e59903902e294b18c537bcfc5f7b2293e0a31f79",
+    "src/engine/CompositorReadback.ts": "bbf83f5a726d7116333f6f63f7287af07f79c4f3b72c1671f7e7bca922b26c6c",
+    "src/engine/gl/texture.ts": "322d5dd926ff4899e09bdd3743bad0631440af6391a28fb2ac90fbcbbb5e0866"
+  },
+  "environment": {
+    "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/152.0.0.0 Safari/537.36",
+    "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5 Pro, Unspecified Version)",
+    "dimensions": [
+      1280,
+      720
+    ]
+  },
+  "results": [
+    {
+      "case": "sample",
+      "input": {
+        "source": "bundled-layered-sample"
+      },
+      "runtimeSourceHashes": {
+        "src/ui/canvas/CanvasView.tsx": "bbe6778b9d195dde2c3f36df85a2053e57475b7d75b5447b4ca190467e267e19",
+        "src/ui/canvas/hooks/useDocumentIO.ts": "699afffb8fc9e782383b6385c2c17234201d6ea013aae84aa5c6708ec8c65987",
+        "src/lib/project/gimpshop.ts": "2f9fc0f0cde7cba39ab69162a190b28027c6f3bc5883098f929cba6219479f11",
+        "src/lib/project/projectArchive.ts": "41096d1149755106228c8369fb6ef647e8ea90800e08877ced9db5d7541b3b2d",
+        "src/lib/export/pngWriter.ts": "d982171fbe9b640132d66ca5e59903902e294b18c537bcfc5f7b2293e0a31f79",
+        "src/engine/CompositorReadback.ts": "bbf83f5a726d7116333f6f63f7287af07f79c4f3b72c1671f7e7bca922b26c6c",
+        "src/engine/gl/texture.ts": "322d5dd926ff4899e09bdd3743bad0631440af6391a28fb2ac90fbcbbb5e0866"
+      },
+      "structure": {
+        "effectCount": 7,
+        "groupCount": 1,
+        "hiddenLayerCount": 0,
+        "layerCount": 7,
+        "lockedLayerCount": 0,
+        "maskCount": 1,
+        "statusText": "7 layers · 1 group · all visible · 1 mask · 7 effects · 5 styles",
+        "styleCount": 5,
+        "visibleLayerCount": 7
+      },
+      "elapsedMs": {
+        "openToVisible": 276.3382499999998,
+        "saveToVisible": [
+          1345.8999998569489,
+          1486.7000000476837,
+          1218
+        ],
+        "exportToVisible": [
+          888.2000000476837,
+          604.2999999523163,
+          615.1000001430511
+        ]
+      },
+      "save": {
+        "historyPublished": true,
+        "savepointPublished": true,
+        "actions": [
+          {
+            "index": 1,
+            "elapsedMs": 1345.8999998569489,
+            "nodeElapsedMs": 1704.9967079999988,
+            "status": "Saved project",
+            "historyPublished": true,
+            "savepointPublished": true,
+            "archive": {
+              "archiveBytes": 1906616,
+              "manifestLayers": 7,
+              "assets": [
+                {
+                  "asset": "layers/layer-214d01b8-b4ad-42c3-9254-a0d47761da85.png",
+                  "width": 1600,
+                  "height": 1000,
+                  "decodedBytes": 6400000,
+                  "decodedSha256": "34d73690e3cfad79c56a627ba6f6412725cd5bfd3db6cdfd5dca9dcf6ee2e237"
+                },
+                {
+                  "asset": "layers/layer-b909d958-446e-4ddf-8e15-395cea5b22b1.png",
+                  "width": 1600,
+                  "height": 1000,
+                  "decodedBytes": 6400000,
+                  "decodedSha256": "0938b551b7d0c788dd1c7437705ace1403110f8c18ef94dd6af773cb7789a494"
+                },
+                {
+                  "asset": "masks/layer-b909d958-446e-4ddf-8e15-395cea5b22b1.png",
+                  "width": 1600,
+                  "height": 1000,
+                  "decodedBytes": 6400000,
+                  "decodedSha256": "66fd79a6b826ff7565e41ed03234bf1b3e1030e46818287d79ee18f8712edc08"
+                },
+                {
+                  "asset": "layers/layer-6d2296b0-6393-40eb-aac9-bfabf51e425a.png",
+                  "width": 640,
+                  "height": 360,
+                  "decodedBytes": 921600,
+                  "decodedSha256": "a587d26b6afa33c8397112fb408cc1bf6f80c68977601adc9d0c4172f347d62a"
+                },
+                {
+                  "asset": "layers/layer-1631acd4-b26f-44ae-bf58-899229376a51.png",
+                  "width": 1600,
+                  "height": 1000,
+                  "decodedBytes": 6400000,
+                  "decodedSha256": "29e993eb508fd3effb68f3827b076d4b749a83a5ba9f5fa9fba9eaf8d588e46e"
+                },
+                {
+                  "asset": "layers/layer-2f45037f-6413-45b1-8275-47820398ead5.png",
+                  "width": 1600,
+                  "height": 1000,
+                  "decodedBytes": 6400000,
+                  "decodedSha256": "622bd6168dcfe95181d5d950980e36756021333d0647c5c0cd248a06a6ef7460"
+                }
+              ]
+            },
+            "noticeObserved": true,
+            "marks": [
+              {
+                "name": "action.click",
+                "detail": "Save Project",
+                "t": 6846.100000143051
+              },
+              {
+                "name": "download.event",
+                "detail": null,
+                "t": 8096.600000143051
+              },
+              {
+                "name": "action.complete",
+                "detail": null,
+                "t": 8192
+              }
+            ],
+            "notices": [
+              "93 MB retained",
+              "Opened layered sample project",
+              "Opened layered sample projectDownloaded Layered sample project.gimpshop — the browser owns the copy."
+            ],
+            "records": [
+              {
+                "name": "compositor.readback",
+                "ms": 2.299999952316284,
+                "bytes": 31360
+              },
+              {
+                "name": "compositor.readback",
+                "ms": 41.5,
+                "bytes": 6400000
+              },
+              {
+                "name": "compositor.readback",
+                "ms": 21.100000143051147,
+                "bytes": 6400000
+              },
+              {
+                "name": "compositor.readback",
+                "ms": 19.59999990463257,
+                "bytes": 6400000
+              },
+              {
+                "name": "compositor.readback",
+                "ms": 10.5,
+                "bytes": 921600
+              },
+              {
+                "name": "compositor.readback",
+                "ms": 9.100000143051147,
+                "bytes": 6400000
+              },
+              {
+                "name": "compositor.readback",
+                "ms": 8.699999809265137,
+                "bytes": 6400000
+              },
+              {
+                "name": "png.filter",
+                "ms": 84.89999985694885,
+                "bytes": 6401000
+              },
+              {
+                "name": "png.zlib",
+                "ms": 438.7999999523163,
+                "bytes": 1180925
+              },
+              {
+                "name": "png.encode",
+                "ms": 527.1999998092651,
+                "bytes": 1180982
+              },
+              {
+                "name": "png.filter",
+                "ms": 66.79999995231628,
+                "bytes": 6401000
+              },
+              {
+                "name": "png.zlib",
+                "ms": 74.70000004768372,
+                "bytes": 463257
+              },
+              {
+                "name": "png.encode",
+                "ms": 142.70000004768372,
+                "bytes": 463314
+              },
+              {
+                "name": "png.filter",
+                "ms": 61.700000047683716,
+                "bytes": 6401000
+              },
+              {
+                "name": "png.zlib",
+                "ms": 64.20000004768372,
+                "bytes": 102093
+              },
+              {
+                "name": "png.encode",
+                "ms": 126.09999990463257,
+                "bytes": 102150
+              },
+              {
+                "name": "png.filter",
+                "ms": 13.200000047683716,
+                "bytes": 921960
+              },
+              {
+                "name": "png.zlib",
+                "ms": 42.69999980926514,
+                "bytes": 118786
+              },
+              {
+                "name": "png.encode",
+                "ms": 56.30000019073486,
+                "bytes": 118843
+              },
+              {
+                "name": "png.filter",
+                "ms": 56,
+                "bytes": 6401000
+              },
+              {
+                "name": "png.zlib",
+                "ms": 37.799999952316284,
+                "bytes": 18768
+              },
+              {
+                "name": "png.encode",
+                "ms": 94,
+                "bytes": 18825
+              },
+              {
+                "name": "png.filter",
+                "ms": 56.80000019073486,
+                "bytes": 6401000
+              },
+              {
+                "name": "png.zlib",
+                "ms": 29.399999856948853,
+                "bytes": 18953
+              },
+              {
+                "name": "png.encode",
+                "ms": 86.30000019073486,
+                "bytes": 19010
+              },
+              {
+                "name": "archive.zip",
+                "ms": 4.6000001430511475,
+                "bytes": 1906616
+              },
+              {
+                "name": "compositor.readback",
+                "ms": 35.09999990463257,
+                "bytes": 6400000
+              }
+            ],
+            "gl": [
+              {
+                "name": "texImage2D",
+                "ms": 0,
+                "bytes": null
+              },
+              {
+                "name": "readPixels",
+                "ms": 0.7999999523162842,
+                "bytes": 31360
+              },
+              {
+                "name": "texImage2D",
+                "ms": 0,
+                "bytes": null
+              },
+              {
+                "name": "readPixels",
+                "ms": 38.89999985694885,
+                "bytes": 6400000
+              },
+              {
+                "name": "texImage2D",
+                "ms": 0,
+                "bytes": null
+              },
+              {
+                "name": "readPixels",
+                "ms": 19,
+                "bytes": 6400000
+              },
+              {
+                "name": "texImage2D",
+                "ms": 0,
+                "bytes": null
+              },
+              {
+                "name": "readPixels",
+                "ms": 17.299999952316284,
+                "bytes": 6400000
+              },
+              {
+                "name": "texImage2D",
+                "ms": 0,
+                "bytes": null
+              },
+              {
+                "name": "readPixels",
+                "ms": 6.799999952316284,
+                "bytes": 921600
+              },
+              {
+                "name": "texImage2D",
+                "ms": 0,
+                "bytes": null
+              },
+              {
+                "name": "readPixels",
+                "ms": 7.799999952316284,
+                "bytes": 6400000
+              },
+              {
+                "name": "texImage2D",
+                "ms": 0,
+                "bytes": null
+              },
+              {
+                "name": "readPixels",
+                "ms": 7.200000047683716,
+                "bytes": 6400000
+              },
+              {
+                "name": "texImage2D",
+                "ms": 0,
+                "bytes": null
+              },
+              {
+                "name": "readPixels",
+                "ms": 34,
+                "bytes": 6400000
+              }
+            ],
+            "longTasks": [
+              {
+                "start": 6888.600000143051,
+                "duration": 111
+              },
+              {
+                "start": 7003.400000095367,
+                "duration": 527
+              },
+              {
+                "start": 7536.5,
+                "duration": 142
+              },
+              {
+                "start": 7680.400000095367,
+                "duration": 126
+              },
+              {
+                "start": 7806.799999952316,
+                "duration": 56
+              },
+              {
+                "start": 7863.400000095367,
+                "duration": 94
+              },
+              {
+                "start": 7958.299999952316,
+                "duration": 134
+              }
+            ],
+            "totalBlockingTimeMs": 840,
+            "maxFrameMs": 533.2000000000007
+          },
+          {
+            "index": 2,
+            "elapsedMs": 1486.7000000476837,
+            "nodeElapsedMs": 1791.1633329999986,
+            "status": "Saved project",
+            "historyPublished": true,
+            "savepointPublished": true,
+            "archive": {
+              "archiveBytes": 1906617,
+              "manifestLayers": 7,
+              "assets": [
+                {
+                  "asset": "layers/layer-214d01b8-b4ad-42c3-9254-a0d47761da85.png",
+                  "width": 1600,
+                  "height": 1000,
+                  "decodedBytes": 6400000,
+                  "decodedSha256": "34d73690e3cfad79c56a627ba6f6412725cd5bfd3db6cdfd5dca9dcf6ee2e237"
+                },
+                {
+                  "asset": "layers/layer-b909d958-446e-4ddf-8e15-395cea5b22b1.png",
+                  "width": 1600,
+                  "height": 1000,
+                  "decodedBytes": 6400000,
+                  "decodedSha256": "0938b551b7d0c788dd1c7437705ace1403110f8c18ef94dd6af773cb7789a494"
+                },
+                {
+                  "asset": "masks/layer-b909d958-446e-4ddf-8e15-395cea5b22b1.png",
+                  "width": 1600,
+                  "height": 1000,
+                  "decodedBytes": 6400000,
+                  "decodedSha256": "66fd79a6b826ff7565e41ed03234bf1b3e1030e46818287d79ee18f8712edc08"
+                },
+                {
+                  "asset": "layers/layer-6d2296b0-6393-40eb-aac9-bfabf51e425a.png",
+                  "width": 640,
+                  "height": 360,
+                  "decodedBytes": 921600,
+                  "decodedSha256": "a587d26b6afa33c8397112fb408cc1bf6f80c68977601adc9d0c4172f347d62a"
+                },
+                {
+                  "asset": "layers/layer-1631acd4-b26f-44ae-bf58-899229376a51.png",
+                  "width": 1600,
+                  "height": 1000,
+                  "decodedBytes": 6400000,
+                  "decodedSha256": "29e993eb508fd3effb68f3827b076d4b749a83a5ba9f5fa9fba9eaf8d588e46e"
+                },
+                {
+                  "asset": "layers/layer-2f45037f-6413-45b1-8275-47820398ead5.png",
+                  "width": 1600,
+                  "height": 1000,
+                  "decodedBytes": 6400000,
+                  "decodedSha256": "622bd6168dcfe95181d5d950980e36756021333d0647c5c0cd248a06a6ef7460"
+                }
+              ]
+            },
+            "noticeObserved": true,
+            "marks": [
+              {
+                "name": "action.click",
+                "detail": "Save Project",
+                "t": 9928.200000047684
+              },
+              {
+                "name": "download.event",
+                "detail": null,
+                "t": 11317.200000047684
+              },
+              {
+                "name": "action.complete",
+                "detail": null,
+                "t": 11414.900000095367
+              }
+            ],
+            "notices": [
+              "93 MB retained",
+              "Opened layered sample projectDownloaded Layered sample project.gimpshop — the browser owns the copy.Exported Layered sample project.png",
+              "Downloaded Layered sample project.gimpshop — the browser owns the copy.Exported Layered sample project.png",
+              "Downloaded Layered sample project.gimpshop — the browser owns the copy.Exported Layered sample project.pngDownloaded Layered sample project.gimpshop — the browser owns the copy."
+            ],
+            "records": [
+              {
+                "name": "compositor.readback",
+                "ms": 41.5,
+                "bytes": 6400000
+              },
+              {
+                "name": "compositor.readback",
+                "ms": 18.59999990463257,
+                "bytes": 6400000
+              },
+              {
+                "name": "compositor.readback",
+                "ms": 20.200000047683716,
+                "bytes": 6400000
+              },
+              {
+                "name": "compositor.readback",
+                "ms": 9.399999856948853,
+                "bytes": 921600
+              },
+              {
+                "name": "compositor.readback",
+                "ms": 7.700000047683716,
+                "bytes": 6400000
+              },
+              {
+                "name": "compositor.readback",
+                "ms": 8,
+                "bytes": 6400000
+              },
+              {
+                "name": "png.filter",
+                "ms": 82.40000009536743,
+                "bytes": 6401000
+              },
+              {
+                "name": "png.zlib",
+                "ms": 444.40000009536743,
+                "bytes": 1180925
+              },
+              {
+                "name": "png.encode",
+                "ms": 529,
+                "bytes": 1180982
+              },
+              {
+                "name": "png.filter",
+                "ms": 140,
+                "bytes": 6401000
+              },
+              {
+                "name": "png.zlib",
+                "ms": 94.5,
+                "bytes": 463257
+              },
+              {
+                "name": "png.encode",
+                "ms": 235.40000009536743,
+                "bytes": 463314
+              },
+              {
+                "name": "png.filter",
+                "ms": 130.20000004768372,
+                "bytes": 6401000
+              },
+              {
+                "name": "png.zlib",
+                "ms": 87,
+                "bytes": 102093
+              },
+              {
+                "name": "png.encode",
+                "ms": 217.5,
+                "bytes": 102150
+              },
+              {
+                "name": "png.filter",
+                "ms": 11.700000047683716,
+                "bytes": 921960
+              },
+              {
+                "name": "png.zlib",
+                "ms": 27.799999952316284,
+                "bytes": 118786
+              },
+              {
+                "name": "png.encode",
+                "ms": 39.700000047683716,
+                "bytes": 118843
+              },
+              {
+                "name": "png.filter",
+                "ms": 55.5,
+                "bytes": 6401000
+              },
+              {
+                "name": "png.zlib",
+                "ms": 24.200000047683716,
+                "bytes": 18768
+              },
+              {
+                "name": "png.encode",
+                "ms": 79.70000004768372,
+                "bytes": 18825
+              },
+              {
+                "name": "png.filter",
+                "ms": 56.19999980926514,
+                "bytes": 6401000
+              },
+              {
+                "name": "png.zlib",
+                "ms": 25.100000143051147,
+                "bytes": 18953
+              },
+              {
+                "name": "png.encode",
+                "ms": 81.29999995231628,
+                "bytes": 19010
+              },
+              {
+                "name": "archive.zip",
+                "ms": 4.199999809265137,
+                "bytes": 1906617
+              },
+              {
+                "name": "compositor.readback",
+                "ms": 35.10000014305115,
+                "bytes": 6400000
+              }
+            ],
+            "gl": [
+              {
+                "name": "texImage2D",
+                "ms": 0,
+                "bytes": null
+              },
+              {
+                "name": "readPixels",
+                "ms": 35.40000009536743,
+                "bytes": 6400000
+              },
+              {
+                "name": "texImage2D",
+                "ms": 0,
+                "bytes": null
+              },
+              {
+                "name": "readPixels",
+                "ms": 17.200000047683716,
+                "bytes": 6400000
+              },
+              {
+                "name": "texImage2D",
+                "ms": 0,
+                "bytes": null
+              },
+              {
+                "name": "readPixels",
+                "ms": 18.299999952316284,
+                "bytes": 6400000
+              },
+              {
+                "name": "texImage2D",
+                "ms": 0,
+                "bytes": null
+              },
+              {
+                "name": "readPixels",
+                "ms": 5.200000047683716,
+                "bytes": 921600
+              },
+              {
+                "name": "texImage2D",
+                "ms": 0,
+                "bytes": null
+              },
+              {
+                "name": "readPixels",
+                "ms": 7.200000047683716,
+                "bytes": 6400000
+              },
+              {
+                "name": "texImage2D",
+                "ms": 0,
+                "bytes": null
+              },
+              {
+                "name": "readPixels",
+                "ms": 7.400000095367432,
+                "bytes": 6400000
+              },
+              {
+                "name": "texImage2D",
+                "ms": 0,
+                "bytes": null
+              },
+              {
+                "name": "readPixels",
+                "ms": 34.200000047683716,
+                "bytes": 6400000
+              }
+            ],
+            "longTasks": [
+              {
+                "start": 9971.900000095367,
+                "duration": 105
+              },
+              {
+                "start": 10078.299999952316,
+                "duration": 529
+              },
+              {
+                "start": 10614.299999952316,
+                "duration": 235
+              },
+              {
+                "start": 10850.900000095367,
+                "duration": 217
+              },
+              {
+                "start": 11108.600000143051,
+                "duration": 79
+              },
+              {
+                "start": 11188.600000143051,
+                "duration": 125
+              }
+            ],
+            "totalBlockingTimeMs": 990,
+            "maxFrameMs": 533.2999999999993
+          },
+          {
+            "index": 3,
+            "elapsedMs": 1218,
+            "nodeElapsedMs": 1536.0162920000002,
+            "status": "Saved project",
+            "historyPublished": true,
+            "savepointPublished": true,
+            "archive": {
+              "archiveBytes": 1906616,
+              "manifestLayers": 7,
+              "assets": [
+                {
+                  "asset": "layers/layer-214d01b8-b4ad-42c3-9254-a0d47761da85.png",
+                  "width": 1600,
+                  "height": 1000,
+                  "decodedBytes": 6400000,
+                  "decodedSha256": "34d73690e3cfad79c56a627ba6f6412725cd5bfd3db6cdfd5dca9dcf6ee2e237"
+                },
+                {
+                  "asset": "layers/layer-b909d958-446e-4ddf-8e15-395cea5b22b1.png",
+                  "width": 1600,
+                  "height": 1000,
+                  "decodedBytes": 6400000,
+                  "decodedSha256": "0938b551b7d0c788dd1c7437705ace1403110f8c18ef94dd6af773cb7789a494"
+                },
+                {
+                  "asset": "masks/layer-b909d958-446e-4ddf-8e15-395cea5b22b1.png",
+                  "width": 1600,
+                  "height": 1000,
+                  "decodedBytes": 6400000,
+                  "decodedSha256": "66fd79a6b826ff7565e41ed03234bf1b3e1030e46818287d79ee18f8712edc08"
+                },
+                {
+                  "asset": "layers/layer-6d2296b0-6393-40eb-aac9-bfabf51e425a.png",
+                  "width": 640,
+                  "height": 360,
+                  "decodedBytes": 921600,
+                  "decodedSha256": "a587d26b6afa33c8397112fb408cc1bf6f80c68977601adc9d0c4172f347d62a"
+                },
+                {
+                  "asset": "layers/layer-1631acd4-b26f-44ae-bf58-899229376a51.png",
+                  "width": 1600,
+                  "height": 1000,
+                  "decodedBytes": 6400000,
+                  "decodedSha256": "29e993eb508fd3effb68f3827b076d4b749a83a5ba9f5fa9fba9eaf8d588e46e"
+                },
+                {
+                  "asset": "layers/layer-2f45037f-6413-45b1-8275-47820398ead5.png",
+                  "width": 1600,
+                  "height": 1000,
+                  "decodedBytes": 6400000,
+                  "decodedSha256": "622bd6168dcfe95181d5d950980e36756021333d0647c5c0cd248a06a6ef7460"
+                }
+              ]
+            },
+            "noticeObserved": true,
+            "marks": [
+              {
+                "name": "action.click",
+                "detail": "Save Project",
+                "t": 12811.400000095367
+              },
+              {
+                "name": "download.event",
+                "detail": null,
+                "t": 13926.400000095367
+              },
+              {
+                "name": "action.complete",
+                "detail": null,
+                "t": 14029.400000095367
+              }
+            ],
+            "notices": [
+              "93 MB retained",
+              "Exported Layered sample project.pngDownloaded Layered sample project.gimpshop — the browser owns the copy.Exported Layered sample project.png",
+              "Downloaded Layered sample project.gimpshop — the browser owns the copy.Exported Layered sample project.png",
+              "Downloaded Layered sample project.gimpshop — the browser owns the copy.Exported Layered sample project.pngDownloaded Layered sample project.gimpshop — the browser owns the copy."
+            ],
+            "records": [
+              {
+                "name": "compositor.readback",
+                "ms": 42.59999990463257,
+                "bytes": 6400000
+              },
+              {
+                "name": "compositor.readback",
+                "ms": 19,
+                "bytes": 6400000
+              },
+              {
+                "name": "compositor.readback",
+                "ms": 18.899999856948853,
+                "bytes": 6400000
+              },
+              {
+                "name": "compositor.readback",
+                "ms": 8.900000095367432,
+                "bytes": 921600
+              },
+              {
+                "name": "compositor.readback",
+                "ms": 8.700000047683716,
+                "bytes": 6400000
+              },
+              {
+                "name": "compositor.readback",
+                "ms": 7.900000095367432,
+                "bytes": 6400000
+              },
+              {
+                "name": "png.filter",
+                "ms": 79.09999990463257,
+                "bytes": 6401000
+              },
+              {
+                "name": "png.zlib",
+                "ms": 397.2000000476837,
+                "bytes": 1180925
+              },
+              {
+                "name": "png.encode",
+                "ms": 478.40000009536743,
+                "bytes": 1180982
+              },
+              {
+                "name": "png.filter",
+                "ms": 62.799999952316284,
+                "bytes": 6401000
+              },
+              {
+                "name": "png.zlib",
+                "ms": 59.40000009536743,
+                "bytes": 463257
+              },
+              {
+                "name": "png.encode",
+                "ms": 123,
+                "bytes": 463314
+              },
+              {
+                "name": "png.filter",
+                "ms": 57.200000047683716,
+                "bytes": 6401000
+              },
+              {
+                "name": "png.zlib",
+                "ms": 52.89999985694885,
+                "bytes": 102093
+              },
+              {
+                "name": "png.encode",
+                "ms": 110.29999995231628,
+                "bytes": 102150
+              },
+              {
+                "name": "png.filter",
+                "ms": 11.099999904632568,
+                "bytes": 921960
+              },
+              {
+                "name": "png.zlib",
+                "ms": 27.300000190734863,
+                "bytes": 118786
+              },
+              {
+                "name": "png.encode",
+                "ms": 38.700000047683716,
+                "bytes": 118843
+              },
+              {
+                "name": "png.filter",
+                "ms": 53.90000009536743,
+                "bytes": 6401000
+              },
+              {
+                "name": "png.zlib",
+                "ms": 23.700000047683716,
+                "bytes": 18768
+              },
+              {
+                "name": "png.encode",
+                "ms": 77.70000004768372,
+                "bytes": 18825
+              },
+              {
+                "name": "png.filter",
+                "ms": 54,
+                "bytes": 6401000
+              },
+              {
+                "name": "png.zlib",
+                "ms": 24.59999990463257,
+                "bytes": 18953
+              },
+              {
+                "name": "png.encode",
+                "ms": 78.69999980926514,
+                "bytes": 19010
+              },
+              {
+                "name": "archive.zip",
+                "ms": 3.3999998569488525,
+                "bytes": 1906616
+              },
+              {
+                "name": "compositor.readback",
+                "ms": 36.10000014305115,
+                "bytes": 6400000
+              }
+            ],
+            "gl": [
+              {
+                "name": "texImage2D",
+                "ms": 0.09999990463256836,
+                "bytes": null
+              },
+              {
+                "name": "readPixels",
+                "ms": 35.799999952316284,
+                "bytes": 6400000
+              },
+              {
+                "name": "texImage2D",
+                "ms": 0,
+                "bytes": null
+              },
+              {
+                "name": "readPixels",
+                "ms": 17.40000009536743,
+                "bytes": 6400000
+              },
+              {
+                "name": "texImage2D",
+                "ms": 0,
+                "bytes": null
+              },
+              {
+                "name": "readPixels",
+                "ms": 17.200000047683716,
+                "bytes": 6400000
+              },
+              {
+                "name": "texImage2D",
+                "ms": 0,
+                "bytes": null
+              },
+              {
+                "name": "readPixels",
+                "ms": 5,
+                "bytes": 921600
+              },
+              {
+                "name": "texImage2D",
+                "ms": 0,
+                "bytes": null
+              },
+              {
+                "name": "readPixels",
+                "ms": 8.299999952316284,
+                "bytes": 6400000
+              },
+              {
+                "name": "texImage2D",
+                "ms": 0,
+                "bytes": null
+              },
+              {
+                "name": "readPixels",
+                "ms": 7.300000190734863,
+                "bytes": 6400000
+              },
+              {
+                "name": "texImage2D",
+                "ms": 0,
+                "bytes": null
+              },
+              {
+                "name": "readPixels",
+                "ms": 34.5,
+                "bytes": 6400000
+              }
+            ],
+            "longTasks": [
+              {
+                "start": 12856.200000047684,
+                "duration": 106
+              },
+              {
+                "start": 12963.200000047684,
+                "duration": 478
+              },
+              {
+                "start": 13446,
+                "duration": 123
+              },
+              {
+                "start": 13570.400000095367,
+                "duration": 110
+              },
+              {
+                "start": 13722,
+                "duration": 77
+              },
+              {
+                "start": 13800.100000143051,
+                "duration": 123
+              }
+            ],
+            "totalBlockingTimeMs": 717,
+            "maxFrameMs": 483.3000000000011
+          }
+        ]
+      },
+      "export": {
+        "actions": [
+          {
+            "index": 1,
+            "elapsedMs": 888.2000000476837,
+            "nodeElapsedMs": 1218.559208999999,
+            "bytes": 2248928,
+            "width": 1600,
+            "height": 1000,
+            "decodedSha256": "23d5ff9b5de5d8378bdd06c4376f5f9cf9ab38249db8530de35dbb18e9403328",
+            "noticeObserved": true,
+            "marks": [
+              {
+                "name": "action.click",
+                "detail": "Quick Export PNG",
+                "t": 8695.400000095367
+              },
+              {
+                "name": "download.event",
+                "detail": null,
+                "t": 9441.400000095367
+              },
+              {
+                "name": "action.complete",
+                "detail": null,
+                "t": 9583.600000143051
+              }
+            ],
+            "notices": [
+              "93 MB retained",
+              "Opened layered sample projectDownloaded Layered sample project.gimpshop — the browser owns the copy.",
+              "Opened layered sample projectDownloaded Layered sample project.gimpshop — the browser owns the copy.Exported Layered sample project.png"
+            ],
+            "records": [
+              {
+                "name": "compositor.readback",
+                "ms": 37.10000014305115,
+                "bytes": 6400000
+              },
+              {
+                "name": "png.filter",
+                "ms": 94.39999985694885,
+                "bytes": 6401000
+              },
+              {
+                "name": "png.zlib",
+                "ms": 374,
+                "bytes": 2248850
+              },
+              {
+                "name": "png.encode",
+                "ms": 472.7000000476837,
+                "bytes": 2248907
+              }
+            ],
+            "gl": [
+              {
+                "name": "texImage2D",
+                "ms": 0,
+                "bytes": null
+              },
+              {
+                "name": "readPixels",
+                "ms": 35.5,
+                "bytes": 6400000
+              },
+              {
+                "name": "readPixels",
+                "ms": 63.39999985694885,
+                "bytes": 25600000
+              },
+              {
+                "name": "readPixels",
+                "ms": 35.200000047683716,
+                "bytes": 25600000
+              },
+              {
+                "name": "readPixels",
+                "ms": 16.899999856948853,
+                "bytes": 6400000
+              },
+              {
+                "name": "readPixels",
+                "ms": 8,
+                "bytes": 3686400
+              },
+              {
+                "name": "readPixels",
+                "ms": 18.700000047683716,
+                "bytes": 25600000
+              },
+              {
+                "name": "readPixels",
+                "ms": 18,
+                "bytes": 25600000
+              }
+            ],
+            "longTasks": [
+              {
+                "start": 8737.400000095367,
+                "duration": 175
+              },
+              {
+                "start": 8953.799999952316,
+                "duration": 474
+              }
+            ],
+            "totalBlockingTimeMs": 549,
+            "maxFrameMs": 466.7000000000007
+          },
+          {
+            "index": 2,
+            "elapsedMs": 604.2999999523163,
+            "nodeElapsedMs": 910.1854999999996,
+            "bytes": 2248928,
+            "width": 1600,
+            "height": 1000,
+            "decodedSha256": "23d5ff9b5de5d8378bdd06c4376f5f9cf9ab38249db8530de35dbb18e9403328",
+            "noticeObserved": true,
+            "marks": [
+              {
+                "name": "action.click",
+                "detail": "Quick Export PNG",
+                "t": 11851.900000095367
+              },
+              {
+                "name": "download.event",
+                "detail": null,
+                "t": 12317.400000095367
+              },
+              {
+                "name": "action.complete",
+                "detail": null,
+                "t": 12456.200000047684
+              }
+            ],
+            "notices": [
+              "93 MB retained",
+              "Downloaded Layered sample project.gimpshop — the browser owns the copy.Exported Layered sample project.pngDownloaded Layered sample project.gimpshop — the browser owns the copy.",
+              "Exported Layered sample project.pngDownloaded Layered sample project.gimpshop — the browser owns the copy.",
+              "Exported Layered sample project.pngDownloaded Layered sample project.gimpshop — the browser owns the copy.Exported Layered sample project.png"
+            ],
+            "records": [
+              {
+                "name": "compositor.readback",
+                "ms": 35.200000047683716,
+                "bytes": 6400000
+              },
+              {
+                "name": "png.filter",
+                "ms": 90.40000009536743,
+                "bytes": 6401000
+              },
+              {
+                "name": "png.zlib",
+                "ms": 319,
+                "bytes": 2248850
+              },
+              {
+                "name": "png.encode",
+                "ms": 414.40000009536743,
+                "bytes": 2248907
+              }
+            ],
+            "gl": [
+              {
+                "name": "texImage2D",
+                "ms": 0,
+                "bytes": null
+              },
+              {
+                "name": "readPixels",
+                "ms": 34.40000009536743,
+                "bytes": 6400000
+              }
+            ],
+            "longTasks": [
+              {
+                "start": 11891.900000095367,
+                "duration": 415
+              }
+            ],
+            "totalBlockingTimeMs": 365,
+            "maxFrameMs": 416.59999999999854
+          },
+          {
+            "index": 3,
+            "elapsedMs": 615.1000001430511,
+            "nodeElapsedMs": 925.116750000001,
+            "bytes": 2248928,
+            "width": 1600,
+            "height": 1000,
+            "decodedSha256": "23d5ff9b5de5d8378bdd06c4376f5f9cf9ab38249db8530de35dbb18e9403328",
+            "noticeObserved": true,
+            "marks": [
+              {
+                "name": "action.click",
+                "detail": "Quick Export PNG",
+                "t": 14461
+              },
+              {
+                "name": "download.event",
+                "detail": null,
+                "t": 14935.100000143051
+              },
+              {
+                "name": "action.complete",
+                "detail": null,
+                "t": 15076.100000143051
+              }
+            ],
+            "notices": [
+              "93 MB retained",
+              "Downloaded Layered sample project.gimpshop — the browser owns the copy.Exported Layered sample project.pngDownloaded Layered sample project.gimpshop — the browser owns the copy.",
+              "Downloaded Layered sample project.gimpshop — the browser owns the copy.Exported Layered sample project.pngDownloaded Layered sample project.gimpshop — the browser owns the copy.Exported Layered sample project.png"
+            ],
+            "records": [
+              {
+                "name": "compositor.readback",
+                "ms": 34.89999985694885,
+                "bytes": 6400000
+              },
+              {
+                "name": "png.filter",
+                "ms": 90.40000009536743,
+                "bytes": 6401000
+              },
+              {
+                "name": "png.zlib",
+                "ms": 325.59999990463257,
+                "bytes": 2248850
+              },
+              {
+                "name": "png.encode",
+                "ms": 420.10000014305115,
+                "bytes": 2248907
+              }
+            ],
+            "gl": [
+              {
+                "name": "texImage2D",
+                "ms": 0,
+                "bytes": null
+              },
+              {
+                "name": "readPixels",
+                "ms": 34.299999952316284,
+                "bytes": 6400000
+              }
+            ],
+            "longTasks": [
+              {
+                "start": 14500.5,
+                "duration": 421
+              }
+            ],
+            "totalBlockingTimeMs": 371,
+            "maxFrameMs": 416.7000000000007
+          }
+        ]
+      },
+      "responsiveness": {
+        "open": {
+          "longTasks": [
+            {
+              "start": 6158.200000047684,
+              "duration": 73
+            },
+            {
+              "start": 6231.5,
+              "duration": 69
+            }
+          ],
+          "totalBlockingTimeMs": 42,
+          "maxFrameMs": 133.29999999999927
+        },
+        "save": [
+          {
+            "longTasks": [
+              {
+                "start": 6888.600000143051,
+                "duration": 111
+              },
+              {
+                "start": 7003.400000095367,
+                "duration": 527
+              },
+              {
+                "start": 7536.5,
+                "duration": 142
+              },
+              {
+                "start": 7680.400000095367,
+                "duration": 126
+              },
+              {
+                "start": 7806.799999952316,
+                "duration": 56
+              },
+              {
+                "start": 7863.400000095367,
+                "duration": 94
+              },
+              {
+                "start": 7958.299999952316,
+                "duration": 134
+              }
+            ],
+            "totalBlockingTimeMs": 840,
+            "maxFrameMs": 533.2000000000007
+          },
+          {
+            "longTasks": [
+              {
+                "start": 9971.900000095367,
+                "duration": 105
+              },
+              {
+                "start": 10078.299999952316,
+                "duration": 529
+              },
+              {
+                "start": 10614.299999952316,
+                "duration": 235
+              },
+              {
+                "start": 10850.900000095367,
+                "duration": 217
+              },
+              {
+                "start": 11108.600000143051,
+                "duration": 79
+              },
+              {
+                "start": 11188.600000143051,
+                "duration": 125
+              }
+            ],
+            "totalBlockingTimeMs": 990,
+            "maxFrameMs": 533.2999999999993
+          },
+          {
+            "longTasks": [
+              {
+                "start": 12856.200000047684,
+                "duration": 106
+              },
+              {
+                "start": 12963.200000047684,
+                "duration": 478
+              },
+              {
+                "start": 13446,
+                "duration": 123
+              },
+              {
+                "start": 13570.400000095367,
+                "duration": 110
+              },
+              {
+                "start": 13722,
+                "duration": 77
+              },
+              {
+                "start": 13800.100000143051,
+                "duration": 123
+              }
+            ],
+            "totalBlockingTimeMs": 717,
+            "maxFrameMs": 483.3000000000011
+          }
+        ],
+        "export": [
+          {
+            "longTasks": [
+              {
+                "start": 8737.400000095367,
+                "duration": 175
+              },
+              {
+                "start": 8953.799999952316,
+                "duration": 474
+              }
+            ],
+            "totalBlockingTimeMs": 549,
+            "maxFrameMs": 466.7000000000007
+          },
+          {
+            "longTasks": [
+              {
+                "start": 11891.900000095367,
+                "duration": 415
+              }
+            ],
+            "totalBlockingTimeMs": 365,
+            "maxFrameMs": 416.59999999999854
+          },
+          {
+            "longTasks": [
+              {
+                "start": 14500.5,
+                "duration": 421
+              }
+            ],
+            "totalBlockingTimeMs": 371,
+            "maxFrameMs": 416.7000000000007
+          }
+        ]
+      },
+      "stages": {
+        "open": [
+          {
+            "name": "texture.upload-image",
+            "ms": 0.09999990463256836,
+            "bytes": 6400000
+          },
+          {
+            "name": "texture.upload-image",
+            "ms": 0,
+            "bytes": 6400000
+          },
+          {
+            "name": "texture.upload-image",
+            "ms": 0.9000000953674316,
+            "bytes": 921600
+          },
+          {
+            "name": "texture.upload-image",
+            "ms": 0,
+            "bytes": 6400000
+          },
+          {
+            "name": "texture.upload-image",
+            "ms": 0,
+            "bytes": 6400000
+          },
+          {
+            "name": "texture.upload",
+            "ms": 0.5,
+            "bytes": 6400000
+          }
+        ],
+        "save": [
+          [
+            {
+              "name": "compositor.readback",
+              "ms": 2.299999952316284,
+              "bytes": 31360
+            },
+            {
+              "name": "compositor.readback",
+              "ms": 41.5,
+              "bytes": 6400000
+            },
+            {
+              "name": "compositor.readback",
+              "ms": 21.100000143051147,
+              "bytes": 6400000
+            },
+            {
+              "name": "compositor.readback",
+              "ms": 19.59999990463257,
+              "bytes": 6400000
+            },
+            {
+              "name": "compositor.readback",
+              "ms": 10.5,
+              "bytes": 921600
+            },
+            {
+              "name": "compositor.readback",
+              "ms": 9.100000143051147,
+              "bytes": 6400000
+            },
+            {
+              "name": "compositor.readback",
+              "ms": 8.699999809265137,
+              "bytes": 6400000
+            },
+            {
+              "name": "png.filter",
+              "ms": 84.89999985694885,
+              "bytes": 6401000
+            },
+            {
+              "name": "png.zlib",
+              "ms": 438.7999999523163,
+              "bytes": 1180925
+            },
+            {
+              "name": "png.encode",
+              "ms": 527.1999998092651,
+              "bytes": 1180982
+            },
+            {
+              "name": "png.filter",
+              "ms": 66.79999995231628,
+              "bytes": 6401000
+            },
+            {
+              "name": "png.zlib",
+              "ms": 74.70000004768372,
+              "bytes": 463257
+            },
+            {
+              "name": "png.encode",
+              "ms": 142.70000004768372,
+              "bytes": 463314
+            },
+            {
+              "name": "png.filter",
+              "ms": 61.700000047683716,
+              "bytes": 6401000
+            },
+            {
+              "name": "png.zlib",
+              "ms": 64.20000004768372,
+              "bytes": 102093
+            },
+            {
+              "name": "png.encode",
+              "ms": 126.09999990463257,
+              "bytes": 102150
+            },
+            {
+              "name": "png.filter",
+              "ms": 13.200000047683716,
+              "bytes": 921960
+            },
+            {
+              "name": "png.zlib",
+              "ms": 42.69999980926514,
+              "bytes": 118786
+            },
+            {
+              "name": "png.encode",
+              "ms": 56.30000019073486,
+              "bytes": 118843
+            },
+            {
+              "name": "png.filter",
+              "ms": 56,
+              "bytes": 6401000
+            },
+            {
+              "name": "png.zlib",
+              "ms": 37.799999952316284,
+              "bytes": 18768
+            },
+            {
+              "name": "png.encode",
+              "ms": 94,
+              "bytes": 18825
+            },
+            {
+              "name": "png.filter",
+              "ms": 56.80000019073486,
+              "bytes": 6401000
+            },
+            {
+              "name": "png.zlib",
+              "ms": 29.399999856948853,
+              "bytes": 18953
+            },
+            {
+              "name": "png.encode",
+              "ms": 86.30000019073486,
+              "bytes": 19010
+            },
+            {
+              "name": "archive.zip",
+              "ms": 4.6000001430511475,
+              "bytes": 1906616
+            },
+            {
+              "name": "compositor.readback",
+              "ms": 35.09999990463257,
+              "bytes": 6400000
+            }
+          ],
+          [
+            {
+              "name": "compositor.readback",
+              "ms": 41.5,
+              "bytes": 6400000
+            },
+            {
+              "name": "compositor.readback",
+              "ms": 18.59999990463257,
+              "bytes": 6400000
+            },
+            {
+              "name": "compositor.readback",
+              "ms": 20.200000047683716,
+              "bytes": 6400000
+            },
+            {
+              "name": "compositor.readback",
+              "ms": 9.399999856948853,
+              "bytes": 921600
+            },
+            {
+              "name": "compositor.readback",
+              "ms": 7.700000047683716,
+              "bytes": 6400000
+            },
+            {
+              "name": "compositor.readback",
+              "ms": 8,
+              "bytes": 6400000
+            },
+            {
+              "name": "png.filter",
+              "ms": 82.40000009536743,
+              "bytes": 6401000
+            },
+            {
+              "name": "png.zlib",
+              "ms": 444.40000009536743,
+              "bytes": 1180925
+            },
+            {
+              "name": "png.encode",
+              "ms": 529,
+              "bytes": 1180982
+            },
+            {
+              "name": "png.filter",
+              "ms": 140,
+              "bytes": 6401000
+            },
+            {
+              "name": "png.zlib",
+              "ms": 94.5,
+              "bytes": 463257
+            },
+            {
+              "name": "png.encode",
+              "ms": 235.40000009536743,
+              "bytes": 463314
+            },
+            {
+              "name": "png.filter",
+              "ms": 130.20000004768372,
+              "bytes": 6401000
+            },
+            {
+              "name": "png.zlib",
+              "ms": 87,
+              "bytes": 102093
+            },
+            {
+              "name": "png.encode",
+              "ms": 217.5,
+              "bytes": 102150
+            },
+            {
+              "name": "png.filter",
+              "ms": 11.700000047683716,
+              "bytes": 921960
+            },
+            {
+              "name": "png.zlib",
+              "ms": 27.799999952316284,
+              "bytes": 118786
+            },
+            {
+              "name": "png.encode",
+              "ms": 39.700000047683716,
+              "bytes": 118843
+            },
+            {
+              "name": "png.filter",
+              "ms": 55.5,
+              "bytes": 6401000
+            },
+            {
+              "name": "png.zlib",
+              "ms": 24.200000047683716,
+              "bytes": 18768
+            },
+            {
+              "name": "png.encode",
+              "ms": 79.70000004768372,
+              "bytes": 18825
+            },
+            {
+              "name": "png.filter",
+              "ms": 56.19999980926514,
+              "bytes": 6401000
+            },
+            {
+              "name": "png.zlib",
+              "ms": 25.100000143051147,
+              "bytes": 18953
+            },
+            {
+              "name": "png.encode",
+              "ms": 81.29999995231628,
+              "bytes": 19010
+            },
+            {
+              "name": "archive.zip",
+              "ms": 4.199999809265137,
+              "bytes": 1906617
+            },
+            {
+              "name": "compositor.readback",
+              "ms": 35.10000014305115,
+              "bytes": 6400000
+            }
+          ],
+          [
+            {
+              "name": "compositor.readback",
+              "ms": 42.59999990463257,
+              "bytes": 6400000
+            },
+            {
+              "name": "compositor.readback",
+              "ms": 19,
+              "bytes": 6400000
+            },
+            {
+              "name": "compositor.readback",
+              "ms": 18.899999856948853,
+              "bytes": 6400000
+            },
+            {
+              "name": "compositor.readback",
+              "ms": 8.900000095367432,
+              "bytes": 921600
+            },
+            {
+              "name": "compositor.readback",
+              "ms": 8.700000047683716,
+              "bytes": 6400000
+            },
+            {
+              "name": "compositor.readback",
+              "ms": 7.900000095367432,
+              "bytes": 6400000
+            },
+            {
+              "name": "png.filter",
+              "ms": 79.09999990463257,
+              "bytes": 6401000
+            },
+            {
+              "name": "png.zlib",
+              "ms": 397.2000000476837,
+              "bytes": 1180925
+            },
+            {
+              "name": "png.encode",
+              "ms": 478.40000009536743,
+              "bytes": 1180982
+            },
+            {
+              "name": "png.filter",
+              "ms": 62.799999952316284,
+              "bytes": 6401000
+            },
+            {
+              "name": "png.zlib",
+              "ms": 59.40000009536743,
+              "bytes": 463257
+            },
+            {
+              "name": "png.encode",
+              "ms": 123,
+              "bytes": 463314
+            },
+            {
+              "name": "png.filter",
+              "ms": 57.200000047683716,
+              "bytes": 6401000
+            },
+            {
+              "name": "png.zlib",
+              "ms": 52.89999985694885,
+              "bytes": 102093
+            },
+            {
+              "name": "png.encode",
+              "ms": 110.29999995231628,
+              "bytes": 102150
+            },
+            {
+              "name": "png.filter",
+              "ms": 11.099999904632568,
+              "bytes": 921960
+            },
+            {
+              "name": "png.zlib",
+              "ms": 27.300000190734863,
+              "bytes": 118786
+            },
+            {
+              "name": "png.encode",
+              "ms": 38.700000047683716,
+              "bytes": 118843
+            },
+            {
+              "name": "png.filter",
+              "ms": 53.90000009536743,
+              "bytes": 6401000
+            },
+            {
+              "name": "png.zlib",
+              "ms": 23.700000047683716,
+              "bytes": 18768
+            },
+            {
+              "name": "png.encode",
+              "ms": 77.70000004768372,
+              "bytes": 18825
+            },
+            {
+              "name": "png.filter",
+              "ms": 54,
+              "bytes": 6401000
+            },
+            {
+              "name": "png.zlib",
+              "ms": 24.59999990463257,
+              "bytes": 18953
+            },
+            {
+              "name": "png.encode",
+              "ms": 78.69999980926514,
+              "bytes": 19010
+            },
+            {
+              "name": "archive.zip",
+              "ms": 3.3999998569488525,
+              "bytes": 1906616
+            },
+            {
+              "name": "compositor.readback",
+              "ms": 36.10000014305115,
+              "bytes": 6400000
+            }
+          ]
+        ],
+        "export": [
+          [
+            {
+              "name": "compositor.readback",
+              "ms": 37.10000014305115,
+              "bytes": 6400000
+            },
+            {
+              "name": "png.filter",
+              "ms": 94.39999985694885,
+              "bytes": 6401000
+            },
+            {
+              "name": "png.zlib",
+              "ms": 374,
+              "bytes": 2248850
+            },
+            {
+              "name": "png.encode",
+              "ms": 472.7000000476837,
+              "bytes": 2248907
+            }
+          ],
+          [
+            {
+              "name": "compositor.readback",
+              "ms": 35.200000047683716,
+              "bytes": 6400000
+            },
+            {
+              "name": "png.filter",
+              "ms": 90.40000009536743,
+              "bytes": 6401000
+            },
+            {
+              "name": "png.zlib",
+              "ms": 319,
+              "bytes": 2248850
+            },
+            {
+              "name": "png.encode",
+              "ms": 414.40000009536743,
+              "bytes": 2248907
+            }
+          ],
+          [
+            {
+              "name": "compositor.readback",
+              "ms": 34.89999985694885,
+              "bytes": 6400000
+            },
+            {
+              "name": "png.filter",
+              "ms": 90.40000009536743,
+              "bytes": 6401000
+            },
+            {
+              "name": "png.zlib",
+              "ms": 325.59999990463257,
+              "bytes": 2248850
+            },
+            {
+              "name": "png.encode",
+              "ms": 420.10000014305115,
+              "bytes": 2248907
+            }
+          ]
+        ]
+      },
+      "gl": {
+        "open": [
+          {
+            "name": "texImage2D",
+            "ms": 0,
+            "bytes": null
+          },
+          {
+            "name": "texImage2D",
+            "ms": 0,
+            "bytes": null
+          },
+          {
+            "name": "texImage2D",
+            "ms": 0,
+            "bytes": null
+          },
+          {
+            "name": "texImage2D",
+            "ms": 0,
+            "bytes": null
+          },
+          {
+            "name": "texImage2D",
+            "ms": 0,
+            "bytes": null
+          },
+          {
+            "name": "texImage2D",
+            "ms": 0,
+            "bytes": null
+          },
+          {
+            "name": "texImage2D",
+            "ms": 0,
+            "bytes": null
+          },
+          {
+            "name": "texImage2D",
+            "ms": 0,
+            "bytes": null
+          },
+          {
+            "name": "texImage2D",
+            "ms": 0.9000000953674316,
+            "bytes": null
+          },
+          {
+            "name": "texImage2D",
+            "ms": 0,
+            "bytes": null
+          },
+          {
+            "name": "texImage2D",
+            "ms": 0,
+            "bytes": null
+          },
+          {
+            "name": "texImage2D",
+            "ms": 0,
+            "bytes": null
+          },
+          {
+            "name": "texImage2D",
+            "ms": 0,
+            "bytes": null
+          },
+          {
+            "name": "texImage2D",
+            "ms": 0,
+            "bytes": null
+          },
+          {
+            "name": "texImage2D",
+            "ms": 0,
+            "bytes": null
+          },
+          {
+            "name": "texImage2D",
+            "ms": 0,
+            "bytes": null
+          },
+          {
+            "name": "texImage2D",
+            "ms": 0.5,
+            "bytes": 6400000
+          },
+          {
+            "name": "texImage2D",
+            "ms": 0,
+            "bytes": null
+          },
+          {
+            "name": "texImage2D",
+            "ms": 0,
+            "bytes": null
+          },
+          {
+            "name": "texImage2D",
+            "ms": 0,
+            "bytes": null
+          },
+          {
+            "name": "texImage2D",
+            "ms": 0,
+            "bytes": null
+          },
+          {
+            "name": "texImage2D",
+            "ms": 0,
+            "bytes": null
+          },
+          {
+            "name": "texImage2D",
+            "ms": 0,
+            "bytes": null
+          },
+          {
+            "name": "texImage2D",
+            "ms": 0,
+            "bytes": null
+          },
+          {
+            "name": "texImage2D",
+            "ms": 0,
+            "bytes": null
+          },
+          {
+            "name": "texImage2D",
+            "ms": 0,
+            "bytes": null
+          },
+          {
+            "name": "texImage2D",
+            "ms": 0,
+            "bytes": null
+          },
+          {
+            "name": "texImage2D",
+            "ms": 0,
+            "bytes": null
+          },
+          {
+            "name": "texImage2D",
+            "ms": 0,
+            "bytes": null
+          },
+          {
+            "name": "texImage2D",
+            "ms": 0,
+            "bytes": null
+          },
+          {
+            "name": "readPixels",
+            "ms": 8.099999904632568,
+            "bytes": 5120
+          },
+          {
+            "name": "texImage2D",
+            "ms": 0,
+            "bytes": null
+          },
+          {
+            "name": "readPixels",
+            "ms": 0.5999999046325684,
+            "bytes": 5120
+          },
+          {
+            "name": "texImage2D",
+            "ms": 0,
+            "bytes": null
+          },
+          {
+            "name": "readPixels",
+            "ms": 0.7000000476837158,
+            "bytes": 5120
+          },
+          {
+            "name": "texImage2D",
+            "ms": 0,
+            "bytes": null
+          },
+          {
+            "name": "readPixels",
+            "ms": 0.5999999046325684,
+            "bytes": 5120
+          },
+          {
+            "name": "texImage2D",
+            "ms": 0,
+            "bytes": null
+          },
+          {
+            "name": "readPixels",
+            "ms": 0.7000000476837158,
+            "bytes": 5120
+          },
+          {
+            "name": "texImage2D",
+            "ms": 0,
+            "bytes": null
+          },
+          {
+            "name": "readPixels",
+            "ms": 0.6000001430511475,
+            "bytes": 5120
+          }
+        ],
+        "save": [
+          [
+            {
+              "name": "texImage2D",
+              "ms": 0,
+              "bytes": null
+            },
+            {
+              "name": "readPixels",
+              "ms": 0.7999999523162842,
+              "bytes": 31360
+            },
+            {
+              "name": "texImage2D",
+              "ms": 0,
+              "bytes": null
+            },
+            {
+              "name": "readPixels",
+              "ms": 38.89999985694885,
+              "bytes": 6400000
+            },
+            {
+              "name": "texImage2D",
+              "ms": 0,
+              "bytes": null
+            },
+            {
+              "name": "readPixels",
+              "ms": 19,
+              "bytes": 6400000
+            },
+            {
+              "name": "texImage2D",
+              "ms": 0,
+              "bytes": null
+            },
+            {
+              "name": "readPixels",
+              "ms": 17.299999952316284,
+              "bytes": 6400000
+            },
+            {
+              "name": "texImage2D",
+              "ms": 0,
+              "bytes": null
+            },
+            {
+              "name": "readPixels",
+              "ms": 6.799999952316284,
+              "bytes": 921600
+            },
+            {
+              "name": "texImage2D",
+              "ms": 0,
+              "bytes": null
+            },
+            {
+              "name": "readPixels",
+              "ms": 7.799999952316284,
+              "bytes": 6400000
+            },
+            {
+              "name": "texImage2D",
+              "ms": 0,
+              "bytes": null
+            },
+            {
+              "name": "readPixels",
+              "ms": 7.200000047683716,
+              "bytes": 6400000
+            },
+            {
+              "name": "texImage2D",
+              "ms": 0,
+              "bytes": null
+            },
+            {
+              "name": "readPixels",
+              "ms": 34,
+              "bytes": 6400000
+            }
+          ],
+          [
+            {
+              "name": "texImage2D",
+              "ms": 0,
+              "bytes": null
+            },
+            {
+              "name": "readPixels",
+              "ms": 35.40000009536743,
+              "bytes": 6400000
+            },
+            {
+              "name": "texImage2D",
+              "ms": 0,
+              "bytes": null
+            },
+            {
+              "name": "readPixels",
+              "ms": 17.200000047683716,
+              "bytes": 6400000
+            },
+            {
+              "name": "texImage2D",
+              "ms": 0,
+              "bytes": null
+            },
+            {
+              "name": "readPixels",
+              "ms": 18.299999952316284,
+              "bytes": 6400000
+            },
+            {
+              "name": "texImage2D",
+              "ms": 0,
+              "bytes": null
+            },
+            {
+              "name": "readPixels",
+              "ms": 5.200000047683716,
+              "bytes": 921600
+            },
+            {
+              "name": "texImage2D",
+              "ms": 0,
+              "bytes": null
+            },
+            {
+              "name": "readPixels",
+              "ms": 7.200000047683716,
+              "bytes": 6400000
+            },
+            {
+              "name": "texImage2D",
+              "ms": 0,
+              "bytes": null
+            },
+            {
+              "name": "readPixels",
+              "ms": 7.400000095367432,
+              "bytes": 6400000
+            },
+            {
+              "name": "texImage2D",
+              "ms": 0,
+              "bytes": null
+            },
+            {
+              "name": "readPixels",
+              "ms": 34.200000047683716,
+              "bytes": 6400000
+            }
+          ],
+          [
+            {
+              "name": "texImage2D",
+              "ms": 0.09999990463256836,
+              "bytes": null
+            },
+            {
+              "name": "readPixels",
+              "ms": 35.799999952316284,
+              "bytes": 6400000
+            },
+            {
+              "name": "texImage2D",
+              "ms": 0,
+              "bytes": null
+            },
+            {
+              "name": "readPixels",
+              "ms": 17.40000009536743,
+              "bytes": 6400000
+            },
+            {
+              "name": "texImage2D",
+              "ms": 0,
+              "bytes": null
+            },
+            {
+              "name": "readPixels",
+              "ms": 17.200000047683716,
+              "bytes": 6400000
+            },
+            {
+              "name": "texImage2D",
+              "ms": 0,
+              "bytes": null
+            },
+            {
+              "name": "readPixels",
+              "ms": 5,
+              "bytes": 921600
+            },
+            {
+              "name": "texImage2D",
+              "ms": 0,
+              "bytes": null
+            },
+            {
+              "name": "readPixels",
+              "ms": 8.299999952316284,
+              "bytes": 6400000
+            },
+            {
+              "name": "texImage2D",
+              "ms": 0,
+              "bytes": null
+            },
+            {
+              "name": "readPixels",
+              "ms": 7.300000190734863,
+              "bytes": 6400000
+            },
+            {
+              "name": "texImage2D",
+              "ms": 0,
+              "bytes": null
+            },
+            {
+              "name": "readPixels",
+              "ms": 34.5,
+              "bytes": 6400000
+            }
+          ]
+        ],
+        "export": [
+          [
+            {
+              "name": "texImage2D",
+              "ms": 0,
+              "bytes": null
+            },
+            {
+              "name": "readPixels",
+              "ms": 35.5,
+              "bytes": 6400000
+            },
+            {
+              "name": "readPixels",
+              "ms": 63.39999985694885,
+              "bytes": 25600000
+            },
+            {
+              "name": "readPixels",
+              "ms": 35.200000047683716,
+              "bytes": 25600000
+            },
+            {
+              "name": "readPixels",
+              "ms": 16.899999856948853,
+              "bytes": 6400000
+            },
+            {
+              "name": "readPixels",
+              "ms": 8,
+              "bytes": 3686400
+            },
+            {
+              "name": "readPixels",
+              "ms": 18.700000047683716,
+              "bytes": 25600000
+            },
+            {
+              "name": "readPixels",
+              "ms": 18,
+              "bytes": 25600000
+            }
+          ],
+          [
+            {
+              "name": "texImage2D",
+              "ms": 0,
+              "bytes": null
+            },
+            {
+              "name": "readPixels",
+              "ms": 34.40000009536743,
+              "bytes": 6400000
+            }
+          ],
+          [
+            {
+              "name": "texImage2D",
+              "ms": 0,
+              "bytes": null
+            },
+            {
+              "name": "readPixels",
+              "ms": 34.299999952316284,
+              "bytes": 6400000
+            }
+          ]
+        ]
+      },
+      "memory": {
+        "peakRssKb": 1798480,
+        "peakCpuPercent": 188.3,
+        "samples": [
+          {
+            "t": 1789235354751,
+            "rssKb": 960000,
+            "cpuPercent": 144.4,
+            "processCount": 7
+          },
+          {
+            "t": 1789235354849,
+            "rssKb": 968656,
+            "cpuPercent": 144.4,
+            "processCount": 7
+          },
+          {
+            "t": 1789235354963,
+            "rssKb": 970112,
+            "cpuPercent": 108.60000000000001,
+            "processCount": 7
+          },
+          {
+            "t": 1789235355658,
+            "rssKb": 982848,
+            "cpuPercent": 15.7,
+            "processCount": 7
+          },
+          {
+            "t": 1789235356463,
+            "rssKb": 986688,
+            "cpuPercent": 10,
+            "processCount": 7
+          },
+          {
+            "t": 1789235357265,
+            "rssKb": 1003776,
+            "cpuPercent": 13.5,
+            "processCount": 7
+          },
+          {
+            "t": 1789235357519,
+            "rssKb": 1012816,
+            "cpuPercent": 15.100000000000001,
+            "processCount": 7
+          },
+          {
+            "t": 1789235357994,
+            "rssKb": 1013088,
+            "cpuPercent": 10.1,
+            "processCount": 7
+          },
+          {
+            "t": 1789235358713,
+            "rssKb": 1013456,
+            "cpuPercent": 9.5,
+            "processCount": 7
+          },
+          {
+            "t": 1789235359524,
+            "rssKb": 1024480,
+            "cpuPercent": 15.2,
+            "processCount": 7
+          },
+          {
+            "t": 1789235359653,
+            "rssKb": 1033056,
+            "cpuPercent": 24.2,
+            "processCount": 7
+          },
+          {
+            "t": 1789235359759,
+            "rssKb": 1039344,
+            "cpuPercent": 31.1,
+            "processCount": 7
+          },
+          {
+            "t": 1789235359864,
+            "rssKb": 1043424,
+            "cpuPercent": 31.1,
+            "processCount": 7
+          },
+          {
+            "t": 1789235359965,
+            "rssKb": 1056256,
+            "cpuPercent": 47.7,
+            "processCount": 7
+          },
+          {
+            "t": 1789235360077,
+            "rssKb": 1092704,
+            "cpuPercent": 78,
+            "processCount": 7
+          },
+          {
+            "t": 1789235360178,
+            "rssKb": 1122544,
+            "cpuPercent": 142.2,
+            "processCount": 7
+          },
+          {
+            "t": 1789235360288,
+            "rssKb": 1166976,
+            "cpuPercent": 167.29999999999998,
+            "processCount": 7
+          },
+          {
+            "t": 1789235360397,
+            "rssKb": 1169552,
+            "cpuPercent": 188.3,
+            "processCount": 7
+          },
+          {
+            "t": 1789235360555,
+            "rssKb": 1171296,
+            "cpuPercent": 129.39999999999998,
+            "processCount": 7
+          },
+          {
+            "t": 1789235360659,
+            "rssKb": 1189840,
+            "cpuPercent": 105.69999999999999,
+            "processCount": 7
+          },
+          {
+            "t": 1789235360759,
+            "rssKb": 1208144,
+            "cpuPercent": 102.3,
+            "processCount": 7
+          },
+          {
+            "t": 1789235360864,
+            "rssKb": 1284800,
+            "cpuPercent": 102.3,
+            "processCount": 7
+          },
+          {
+            "t": 1789235360961,
+            "rssKb": 1286944,
+            "cpuPercent": 107,
+            "processCount": 7
+          },
+          {
+            "t": 1789235361064,
+            "rssKb": 1286576,
+            "cpuPercent": 117.9,
+            "processCount": 7
+          },
+          {
+            "t": 1789235361163,
+            "rssKb": 1322448,
+            "cpuPercent": 155.8,
+            "processCount": 7
+          },
+          {
+            "t": 1789235361261,
+            "rssKb": 1344480,
+            "cpuPercent": 148.4,
+            "processCount": 7
+          },
+          {
+            "t": 1789235361362,
+            "rssKb": 1344672,
+            "cpuPercent": 148.4,
+            "processCount": 7
+          },
+          {
+            "t": 1789235361462,
+            "rssKb": 1344848,
+            "cpuPercent": 113.19999999999999,
+            "processCount": 7
+          },
+          {
+            "t": 1789235361562,
+            "rssKb": 1357504,
+            "cpuPercent": 75.80000000000001,
+            "processCount": 7
+          },
+          {
+            "t": 1789235361662,
+            "rssKb": 1407136,
+            "cpuPercent": 92.4,
+            "processCount": 7
+          },
+          {
+            "t": 1789235361765,
+            "rssKb": 1430416,
+            "cpuPercent": 101.5,
+            "processCount": 7
+          },
+          {
+            "t": 1789235361864,
+            "rssKb": 1431536,
+            "cpuPercent": 101.5,
+            "processCount": 7
+          },
+          {
+            "t": 1789235361966,
+            "rssKb": 1432096,
+            "cpuPercent": 106.8,
+            "processCount": 7
+          },
+          {
+            "t": 1789235362067,
+            "rssKb": 1432560,
+            "cpuPercent": 103.1,
+            "processCount": 7
+          },
+          {
+            "t": 1789235362169,
+            "rssKb": 1433360,
+            "cpuPercent": 104,
+            "processCount": 7
+          },
+          {
+            "t": 1789235362278,
+            "rssKb": 1446176,
+            "cpuPercent": 103.8,
+            "processCount": 7
+          },
+          {
+            "t": 1789235362373,
+            "rssKb": 1465328,
+            "cpuPercent": 107.8,
+            "processCount": 7
+          },
+          {
+            "t": 1789235362473,
+            "rssKb": 1464160,
+            "cpuPercent": 107.8,
+            "processCount": 7
+          },
+          {
+            "t": 1789235362572,
+            "rssKb": 1471504,
+            "cpuPercent": 123.7,
+            "processCount": 7
+          },
+          {
+            "t": 1789235362673,
+            "rssKb": 1480288,
+            "cpuPercent": 115.9,
+            "processCount": 7
+          },
+          {
+            "t": 1789235362774,
+            "rssKb": 1502368,
+            "cpuPercent": 114.9,
+            "processCount": 7
+          },
+          {
+            "t": 1789235362989,
+            "rssKb": 1508240,
+            "cpuPercent": 92.2,
+            "processCount": 7
+          },
+          {
+            "t": 1789235363084,
+            "rssKb": 1492304,
+            "cpuPercent": 58.2,
+            "processCount": 7
+          },
+          {
+            "t": 1789235363186,
+            "rssKb": 1492384,
+            "cpuPercent": 57.5,
+            "processCount": 7
+          },
+          {
+            "t": 1789235363287,
+            "rssKb": 1492416,
+            "cpuPercent": 46.3,
+            "processCount": 7
+          },
+          {
+            "t": 1789235363387,
+            "rssKb": 1499008,
+            "cpuPercent": 41.4,
+            "processCount": 7
+          },
+          {
+            "t": 1789235363487,
+            "rssKb": 1585520,
+            "cpuPercent": 41.4,
+            "processCount": 7
+          },
+          {
+            "t": 1789235363588,
+            "rssKb": 1674800,
+            "cpuPercent": 67.9,
+            "processCount": 7
+          },
+          {
+            "t": 1789235363687,
+            "rssKb": 1686992,
+            "cpuPercent": 110.7,
+            "processCount": 7
+          },
+          {
+            "t": 1789235363789,
+            "rssKb": 1690144,
+            "cpuPercent": 112.4,
+            "processCount": 7
+          },
+          {
+            "t": 1789235363890,
+            "rssKb": 1690912,
+            "cpuPercent": 107.5,
+            "processCount": 7
+          },
+          {
+            "t": 1789235363991,
+            "rssKb": 1691616,
+            "cpuPercent": 107.5,
+            "processCount": 7
+          },
+          {
+            "t": 1789235364094,
+            "rssKb": 1673280,
+            "cpuPercent": 107.8,
+            "processCount": 7
+          },
+          {
+            "t": 1789235364191,
+            "rssKb": 1673296,
+            "cpuPercent": 104,
+            "processCount": 7
+          },
+          {
+            "t": 1789235364290,
+            "rssKb": 1673328,
+            "cpuPercent": 67.4,
+            "processCount": 7
+          },
+          {
+            "t": 1789235364391,
+            "rssKb": 1648320,
+            "cpuPercent": 60.8,
+            "processCount": 7
+          },
+          {
+            "t": 1789235364493,
+            "rssKb": 1648336,
+            "cpuPercent": 60.8,
+            "processCount": 7
+          },
+          {
+            "t": 1789235364595,
+            "rssKb": 1648688,
+            "cpuPercent": 46.3,
+            "processCount": 7
+          },
+          {
+            "t": 1789235364694,
+            "rssKb": 1660992,
+            "cpuPercent": 46.1,
+            "processCount": 7
+          },
+          {
+            "t": 1789235364795,
+            "rssKb": 1687392,
+            "cpuPercent": 68,
+            "processCount": 7
+          },
+          {
+            "t": 1789235364895,
+            "rssKb": 1689648,
+            "cpuPercent": 84.2,
+            "processCount": 7
+          },
+          {
+            "t": 1789235364997,
+            "rssKb": 1690336,
+            "cpuPercent": 89.7,
+            "processCount": 7
+          },
+          {
+            "t": 1789235365097,
+            "rssKb": 1690928,
+            "cpuPercent": 89.7,
+            "processCount": 7
+          },
+          {
+            "t": 1789235365199,
+            "rssKb": 1691408,
+            "cpuPercent": 94.1,
+            "processCount": 7
+          },
+          {
+            "t": 1789235365300,
+            "rssKb": 1697808,
+            "cpuPercent": 98,
+            "processCount": 7
+          },
+          {
+            "t": 1789235365401,
+            "rssKb": 1691152,
+            "cpuPercent": 100.5,
+            "processCount": 7
+          },
+          {
+            "t": 1789235365502,
+            "rssKb": 1694272,
+            "cpuPercent": 99.19999999999999,
+            "processCount": 7
+          },
+          {
+            "t": 1789235365602,
+            "rssKb": 1699088,
+            "cpuPercent": 99.19999999999999,
+            "processCount": 7
+          },
+          {
+            "t": 1789235365704,
+            "rssKb": 1701184,
+            "cpuPercent": 103.9,
+            "processCount": 7
+          },
+          {
+            "t": 1789235365806,
+            "rssKb": 1691264,
+            "cpuPercent": 103.1,
+            "processCount": 7
+          },
+          {
+            "t": 1789235365908,
+            "rssKb": 1700720,
+            "cpuPercent": 105,
+            "processCount": 7
+          },
+          {
+            "t": 1789235366006,
+            "rssKb": 1715920,
+            "cpuPercent": 109.4,
+            "processCount": 7
+          },
+          {
+            "t": 1789235366170,
+            "rssKb": 1715984,
+            "cpuPercent": 72.8,
+            "processCount": 7
+          },
+          {
+            "t": 1789235366268,
+            "rssKb": 1700688,
+            "cpuPercent": 57.9,
+            "processCount": 7
+          },
+          {
+            "t": 1789235366369,
+            "rssKb": 1700720,
+            "cpuPercent": 57.9,
+            "processCount": 7
+          },
+          {
+            "t": 1789235366471,
+            "rssKb": 1700800,
+            "cpuPercent": 44.2,
+            "processCount": 7
+          },
+          {
+            "t": 1789235366570,
+            "rssKb": 1716272,
+            "cpuPercent": 30.6,
+            "processCount": 7
+          },
+          {
+            "t": 1789235366672,
+            "rssKb": 1721648,
+            "cpuPercent": 64.1,
+            "processCount": 7
+          },
+          {
+            "t": 1789235366773,
+            "rssKb": 1723296,
+            "cpuPercent": 80,
+            "processCount": 7
+          },
+          {
+            "t": 1789235366874,
+            "rssKb": 1724032,
+            "cpuPercent": 87.7,
+            "processCount": 7
+          },
+          {
+            "t": 1789235366973,
+            "rssKb": 1736144,
+            "cpuPercent": 87.7,
+            "processCount": 7
+          },
+          {
+            "t": 1789235367074,
+            "rssKb": 1736672,
+            "cpuPercent": 94.2,
+            "processCount": 7
+          },
+          {
+            "t": 1789235367175,
+            "rssKb": 1736896,
+            "cpuPercent": 61.4,
+            "processCount": 7
+          },
+          {
+            "t": 1789235367275,
+            "rssKb": 1738704,
+            "cpuPercent": 51,
+            "processCount": 7
+          },
+          {
+            "t": 1789235367377,
+            "rssKb": 1738848,
+            "cpuPercent": 40.4,
+            "processCount": 7
+          },
+          {
+            "t": 1789235367479,
+            "rssKb": 1739760,
+            "cpuPercent": 40.4,
+            "processCount": 7
+          },
+          {
+            "t": 1789235367577,
+            "rssKb": 1740864,
+            "cpuPercent": 42.6,
+            "processCount": 7
+          },
+          {
+            "t": 1789235367679,
+            "rssKb": 1767136,
+            "cpuPercent": 67.5,
+            "processCount": 7
+          },
+          {
+            "t": 1789235367781,
+            "rssKb": 1773904,
+            "cpuPercent": 81.7,
+            "processCount": 7
+          },
+          {
+            "t": 1789235367880,
+            "rssKb": 1774496,
+            "cpuPercent": 88,
+            "processCount": 7
+          },
+          {
+            "t": 1789235367981,
+            "rssKb": 1774816,
+            "cpuPercent": 88,
+            "processCount": 7
+          },
+          {
+            "t": 1789235368082,
+            "rssKb": 1775600,
+            "cpuPercent": 94.30000000000001,
+            "processCount": 7
+          },
+          {
+            "t": 1789235368184,
+            "rssKb": 1776320,
+            "cpuPercent": 96,
+            "processCount": 7
+          },
+          {
+            "t": 1789235368285,
+            "rssKb": 1783888,
+            "cpuPercent": 99.6,
+            "processCount": 7
+          },
+          {
+            "t": 1789235368385,
+            "rssKb": 1770752,
+            "cpuPercent": 103.5,
+            "processCount": 7
+          },
+          {
+            "t": 1789235368484,
+            "rssKb": 1781744,
+            "cpuPercent": 103.5,
+            "processCount": 7
+          },
+          {
+            "t": 1789235368589,
+            "rssKb": 1798480,
+            "cpuPercent": 101.5,
+            "processCount": 7
+          },
+          {
+            "t": 1789235368776,
+            "rssKb": 1675616,
+            "cpuPercent": 97.7,
+            "processCount": 7
+          },
+          {
+            "t": 1789235368877,
+            "rssKb": 1676080,
+            "cpuPercent": 71.4,
+            "processCount": 7
+          },
+          {
+            "t": 1789235368978,
+            "rssKb": 1676208,
+            "cpuPercent": 71.4,
+            "processCount": 7
+          },
+          {
+            "t": 1789235369081,
+            "rssKb": 1676240,
+            "cpuPercent": 54.099999999999994,
+            "processCount": 7
+          },
+          {
+            "t": 1789235369180,
+            "rssKb": 1691120,
+            "cpuPercent": 43.5,
+            "processCount": 7
+          },
+          {
+            "t": 1789235369282,
+            "rssKb": 1696544,
+            "cpuPercent": 68.6,
+            "processCount": 7
+          },
+          {
+            "t": 1789235369383,
+            "rssKb": 1697952,
+            "cpuPercent": 84.2,
+            "processCount": 7
+          },
+          {
+            "t": 1789235369485,
+            "rssKb": 1698688,
+            "cpuPercent": 84.2,
+            "processCount": 7
+          },
+          {
+            "t": 1789235369589,
+            "rssKb": 1720032,
+            "cpuPercent": 88.9,
+            "processCount": 7
+          },
+          {
+            "t": 1789235369686,
+            "rssKb": 1680176,
+            "cpuPercent": 115.69999999999999,
+            "processCount": 7
+          }
+        ],
+        "processCount": 7
+      },
+      "cancellation": {
+        "supported": false,
+        "reason": "Save Project and Quick Export PNG expose no production cancellation control."
+      },
+      "publication": {
+        "saveStatus": "Saved project",
+        "saveToast": "Downloaded Layered sample project.gimpshop — the browser owns the copy.Exported Layered sample project.pngDownloaded Layered sample project.gimpshop — the browser owns the copy.",
+        "exportToast": "Downloaded Layered sample project.gimpshop — the browser owns the copy.Exported Layered sample project.pngDownloaded Layered sample project.gimpshop — the browser owns the copy.Exported Layered sample project.png"
+      }
+    },
+    {
+      "case": "small-odd",
+      "input": {
+        "file": "/private/tmp/photo-perf3-evidence/qualified-io-baseline-a-small-odd.png",
+        "width": 37,
+        "height": 29,
+        "inputSha256": "c527096fcb8d3f499e056af21255f233ae1f760efa22524e23aaf774942c3a02"
+      },
+      "runtimeSourceHashes": {
+        "src/ui/canvas/CanvasView.tsx": "bbe6778b9d195dde2c3f36df85a2053e57475b7d75b5447b4ca190467e267e19",
+        "src/ui/canvas/hooks/useDocumentIO.ts": "699afffb8fc9e782383b6385c2c17234201d6ea013aae84aa5c6708ec8c65987",
+        "src/lib/project/gimpshop.ts": "2f9fc0f0cde7cba39ab69162a190b28027c6f3bc5883098f929cba6219479f11",
+        "src/lib/project/projectArchive.ts": "41096d1149755106228c8369fb6ef647e8ea90800e08877ced9db5d7541b3b2d",
+        "src/lib/export/pngWriter.ts": "d982171fbe9b640132d66ca5e59903902e294b18c537bcfc5f7b2293e0a31f79",
+        "src/engine/CompositorReadback.ts": "bbf83f5a726d7116333f6f63f7287af07f79c4f3b72c1671f7e7bca922b26c6c",
+        "src/engine/gl/texture.ts": "322d5dd926ff4899e09bdd3743bad0631440af6391a28fb2ac90fbcbbb5e0866"
+      },
+      "structure": {
+        "effectCount": 0,
+        "groupCount": 0,
+        "hiddenLayerCount": 0,
+        "layerCount": 1,
+        "lockedLayerCount": 0,
+        "maskCount": 0,
+        "statusText": "1 layer · all visible",
+        "styleCount": 0,
+        "visibleLayerCount": 1
+      },
+      "elapsedMs": {
+        "openToVisible": 183.04824999999983,
+        "saveToVisible": [
+          100.59999990463257,
+          84.59999990463257,
+          100.59999990463257
+        ],
+        "exportToVisible": [
+          32.19999980926514,
+          28.700000047683716,
+          45.299999952316284
+        ]
+      },
+      "save": {
+        "historyPublished": true,
+        "savepointPublished": true,
+        "actions": [
+          {
+            "index": 1,
+            "elapsedMs": 100.59999990463257,
+            "nodeElapsedMs": 345.012625000003,
+            "status": "Saved project",
+            "historyPublished": true,
+            "savepointPublished": true,
+            "archive": {
+              "archiveBytes": 2495,
+              "manifestLayers": 1,
+              "assets": [
+                {
+                  "asset": "layers/layer-5baf0d48-ce9a-424a-8bc6-2784465af14d.png",
+                  "width": 37,
+                  "height": 29,
+                  "decodedBytes": 4292,
+                  "decodedSha256": "c527096fcb8d3f499e056af21255f233ae1f760efa22524e23aaf774942c3a02"
+                }
+              ]
+            },
+            "noticeObserved": true,
+            "marks": [
+              {
+                "name": "action.click",
+                "detail": "Save Project",
+                "t": 893.7999999523163
+              },
+              {
+                "name": "download.event",
+                "detail": null,
+                "t": 955
+              },
+              {
+                "name": "action.complete",
+                "detail": null,
+                "t": 994.3999998569489
+              }
+            ],
+            "notices": [
+              "8 KB retained",
+              "Downloaded qualified-io-baseline-a-small-odd.gimpshop — the browser owns the copy."
+            ],
+            "records": [
+              {
+                "name": "compositor.readback",
+                "ms": 2.5,
+                "bytes": 4292
+              },
+              {
+                "name": "png.filter",
+                "ms": 0.09999990463256836,
+                "bytes": 4321
+              },
+              {
+                "name": "png.zlib",
+                "ms": 0.7000000476837158,
+                "bytes": 1098
+              },
+              {
+                "name": "png.encode",
+                "ms": 1,
+                "bytes": 1155
+              },
+              {
+                "name": "archive.zip",
+                "ms": 0.5999999046325684,
+                "bytes": 2495
+              },
+              {
+                "name": "compositor.readback",
+                "ms": 2.6000001430511475,
+                "bytes": 4292
+              },
+              {
+                "name": "png.filter",
+                "ms": 0.09999990463256836,
+                "bytes": 4321
+              },
+              {
+                "name": "png.zlib",
+                "ms": 0.2999999523162842,
+                "bytes": 1578
+              },
+              {
+                "name": "png.encode",
+                "ms": 0.39999985694885254,
+                "bytes": 1635
+              }
+            ],
+            "gl": [
+              {
+                "name": "texImage2D",
+                "ms": 0,
+                "bytes": null
+              },
+              {
+                "name": "readPixels",
+                "ms": 0.7000000476837158,
+                "bytes": 4292
+              },
+              {
+                "name": "texImage2D",
+                "ms": 0,
+                "bytes": null
+              },
+              {
+                "name": "readPixels",
+                "ms": 0.7000000476837158,
+                "bytes": 4292
+              }
+            ],
+            "longTasks": [],
+            "totalBlockingTimeMs": 0,
+            "maxFrameMs": 16.700000000000045
+          },
+          {
+            "index": 2,
+            "elapsedMs": 84.59999990463257,
+            "nodeElapsedMs": 482.7438750000001,
+            "status": "Saved project",
+            "historyPublished": true,
+            "savepointPublished": true,
+            "archive": {
+              "archiveBytes": 2495,
+              "manifestLayers": 1,
+              "assets": [
+                {
+                  "asset": "layers/layer-5baf0d48-ce9a-424a-8bc6-2784465af14d.png",
+                  "width": 37,
+                  "height": 29,
+                  "decodedBytes": 4292,
+                  "decodedSha256": "c527096fcb8d3f499e056af21255f233ae1f760efa22524e23aaf774942c3a02"
+                }
+              ]
+            },
+            "noticeObserved": true,
+            "marks": [
+              {
+                "name": "action.click",
+                "detail": "Save Project",
+                "t": 1791.7000000476837
+              },
+              {
+                "name": "download.event",
+                "detail": null,
+                "t": 1845.0999999046326
+              },
+              {
+                "name": "action.complete",
+                "detail": null,
+                "t": 1876.2999999523163
+              }
+            ],
+            "notices": [
+              "8 KB retained",
+              "Downloaded qualified-io-baseline-a-small-odd.gimpshop — the browser owns the copy.Exported qualified-io-baseline-a-small-odd.png",
+              "Downloaded qualified-io-baseline-a-small-odd.gimpshop — the browser owns the copy.Exported qualified-io-baseline-a-small-odd.pngDownloaded qualified-io-baseline-a-small-odd.gimpshop — the browser owns the copy."
+            ],
+            "records": [
+              {
+                "name": "compositor.readback",
+                "ms": 2.299999952316284,
+                "bytes": 4292
+              },
+              {
+                "name": "png.filter",
+                "ms": 0.09999990463256836,
+                "bytes": 4321
+              },
+              {
+                "name": "png.zlib",
+                "ms": 0.20000004768371582,
+                "bytes": 1098
+              },
+              {
+                "name": "png.encode",
+                "ms": 0.2999999523162842,
+                "bytes": 1155
+              },
+              {
+                "name": "archive.zip",
+                "ms": 0.20000004768371582,
+                "bytes": 2495
+              },
+              {
+                "name": "compositor.readback",
+                "ms": 2,
+                "bytes": 4292
+              },
+              {
+                "name": "png.filter",
+                "ms": 0.10000014305114746,
+                "bytes": 4321
+              },
+              {
+                "name": "png.zlib",
+                "ms": 0.2999999523162842,
+                "bytes": 1578
+              },
+              {
+                "name": "png.encode",
+                "ms": 0.40000009536743164,
+                "bytes": 1635
+              }
+            ],
+            "gl": [
+              {
+                "name": "texImage2D",
+                "ms": 0,
+                "bytes": null
+              },
+              {
+                "name": "readPixels",
+                "ms": 0.7000000476837158,
+                "bytes": 4292
+              },
+              {
+                "name": "texImage2D",
+                "ms": 0.09999990463256836,
+                "bytes": null
+              },
+              {
+                "name": "readPixels",
+                "ms": 1.0999999046325684,
+                "bytes": 4292
+              }
+            ],
+            "longTasks": [],
+            "totalBlockingTimeMs": 0,
+            "maxFrameMs": 16.799999999999955
+          },
+          {
+            "index": 3,
+            "elapsedMs": 100.59999990463257,
+            "nodeElapsedMs": 505.5157919999983,
+            "status": "Saved project",
+            "historyPublished": true,
+            "savepointPublished": true,
+            "archive": {
+              "archiveBytes": 2495,
+              "manifestLayers": 1,
+              "assets": [
+                {
+                  "asset": "layers/layer-5baf0d48-ce9a-424a-8bc6-2784465af14d.png",
+                  "width": 37,
+                  "height": 29,
+                  "decodedBytes": 4292,
+                  "decodedSha256": "c527096fcb8d3f499e056af21255f233ae1f760efa22524e23aaf774942c3a02"
+                }
+              ]
+            },
+            "noticeObserved": true,
+            "marks": [
+              {
+                "name": "action.click",
+                "detail": "Save Project",
+                "t": 2748
+              },
+              {
+                "name": "download.event",
+                "detail": null,
+                "t": 2797.7999999523163
+              },
+              {
+                "name": "action.complete",
+                "detail": null,
+                "t": 2848.5999999046326
+              }
+            ],
+            "notices": [
+              "8 KB retained",
+              "Downloaded qualified-io-baseline-a-small-odd.gimpshop — the browser owns the copy.Exported qualified-io-baseline-a-small-odd.pngDownloaded qualified-io-baseline-a-small-odd.gimpshop — the browser owns the copy.Exported qualified-io-baseline-a-small-odd.png",
+              "Downloaded qualified-io-baseline-a-small-odd.gimpshop — the browser owns the copy.Exported qualified-io-baseline-a-small-odd.pngDownloaded qualified-io-baseline-a-small-odd.gimpshop — the browser owns the copy.Exported qualified-io-baseline-a-small-odd.pngDownloaded qualified-io-baseline-a-small-odd.gimpshop — the browser owns the copy."
+            ],
+            "records": [
+              {
+                "name": "compositor.readback",
+                "ms": 4,
+                "bytes": 4292
+              },
+              {
+                "name": "png.filter",
+                "ms": 0.09999990463256836,
+                "bytes": 4321
+              },
+              {
+                "name": "png.zlib",
+                "ms": 0.20000004768371582,
+                "bytes": 1098
+              },
+              {
+                "name": "png.encode",
+                "ms": 0.2999999523162842,
+                "bytes": 1155
+              },
+              {
+                "name": "archive.zip",
+                "ms": 0.2999999523162842,
+                "bytes": 2495
+              },
+              {
+                "name": "compositor.readback",
+                "ms": 1.6000001430511475,
+                "bytes": 4292
+              },
+              {
+                "name": "png.filter",
+                "ms": 0.10000014305114746,
+                "bytes": 4321
+              },
+              {
+                "name": "png.zlib",
+                "ms": 0.19999980926513672,
+                "bytes": 1578
+              },
+              {
+                "name": "png.encode",
+                "ms": 0.2999999523162842,
+                "bytes": 1635
+              }
+            ],
+            "gl": [
+              {
+                "name": "texImage2D",
+                "ms": 0,
+                "bytes": null
+              },
+              {
+                "name": "readPixels",
+                "ms": 1.7999999523162842,
+                "bytes": 4292
+              },
+              {
+                "name": "texImage2D",
+                "ms": 0,
+                "bytes": null
+              },
+              {
+                "name": "readPixels",
+                "ms": 1.2000000476837158,
+                "bytes": 4292
+              }
+            ],
+            "longTasks": [],
+            "totalBlockingTimeMs": 0,
+            "maxFrameMs": 16.800000000000182
+          }
+        ]
+      },
+      "export": {
+        "actions": [
+          {
+            "index": 1,
+            "elapsedMs": 32.19999980926514,
+            "nodeElapsedMs": 393.1294170000001,
+            "bytes": 1656,
+            "width": 37,
+            "height": 29,
+            "decodedSha256": "8217d38069a69b272158ff40ab2615fa3452624d16f4df9eebef0f2002c9fafd",
+            "noticeObserved": true,
+            "marks": [
+              {
+                "name": "action.click",
+                "detail": "Quick Export PNG",
+                "t": 1358.7000000476837
+              },
+              {
+                "name": "download.event",
+                "detail": null,
+                "t": 1381.8999998569489
+              },
+              {
+                "name": "action.complete",
+                "detail": null,
+                "t": 1390.8999998569489
+              }
+            ],
+            "notices": [
+              "8 KB retained",
+              "Downloaded qualified-io-baseline-a-small-odd.gimpshop — the browser owns the copy.",
+              "Downloaded qualified-io-baseline-a-small-odd.gimpshop — the browser owns the copy.Exported qualified-io-baseline-a-small-odd.png"
+            ],
+            "records": [
+              {
+                "name": "compositor.readback",
+                "ms": 3.0999999046325684,
+                "bytes": 4292
+              },
+              {
+                "name": "png.filter",
+                "ms": 0.09999990463256836,
+                "bytes": 4321
+              },
+              {
+                "name": "png.zlib",
+                "ms": 0.2999999523162842,
+                "bytes": 1578
+              },
+              {
+                "name": "png.encode",
+                "ms": 0.39999985694885254,
+                "bytes": 1635
+              }
+            ],
+            "gl": [
+              {
+                "name": "texImage2D",
+                "ms": 0,
+                "bytes": null
+              },
+              {
+                "name": "readPixels",
+                "ms": 2.299999952316284,
+                "bytes": 4292
+              }
+            ],
+            "longTasks": [],
+            "totalBlockingTimeMs": 0,
+            "maxFrameMs": 16.700000000000045
+          },
+          {
+            "index": 2,
+            "elapsedMs": 28.700000047683716,
+            "nodeElapsedMs": 429.25374999999985,
+            "bytes": 1656,
+            "width": 37,
+            "height": 29,
+            "decodedSha256": "8217d38069a69b272158ff40ab2615fa3452624d16f4df9eebef0f2002c9fafd",
+            "noticeObserved": true,
+            "marks": [
+              {
+                "name": "action.click",
+                "detail": "Quick Export PNG",
+                "t": 2275.2999999523163
+              },
+              {
+                "name": "download.event",
+                "detail": null,
+                "t": 2297.5
+              },
+              {
+                "name": "action.complete",
+                "detail": null,
+                "t": 2304
+              }
+            ],
+            "notices": [
+              "8 KB retained",
+              "Downloaded qualified-io-baseline-a-small-odd.gimpshop — the browser owns the copy.Exported qualified-io-baseline-a-small-odd.pngDownloaded qualified-io-baseline-a-small-odd.gimpshop — the browser owns the copy.",
+              "Downloaded qualified-io-baseline-a-small-odd.gimpshop — the browser owns the copy.Exported qualified-io-baseline-a-small-odd.pngDownloaded qualified-io-baseline-a-small-odd.gimpshop — the browser owns the copy.Exported qualified-io-baseline-a-small-odd.png"
+            ],
+            "records": [
+              {
+                "name": "compositor.readback",
+                "ms": 1.7000000476837158,
+                "bytes": 4292
+              },
+              {
+                "name": "png.filter",
+                "ms": 0.09999990463256836,
+                "bytes": 4321
+              },
+              {
+                "name": "png.zlib",
+                "ms": 0.2999999523162842,
+                "bytes": 1578
+              },
+              {
+                "name": "png.encode",
+                "ms": 0.39999985694885254,
+                "bytes": 1635
+              }
+            ],
+            "gl": [
+              {
+                "name": "texImage2D",
+                "ms": 0,
+                "bytes": null
+              },
+              {
+                "name": "readPixels",
+                "ms": 0.8999998569488525,
+                "bytes": 4292
+              }
+            ],
+            "longTasks": [],
+            "totalBlockingTimeMs": 0,
+            "maxFrameMs": 16.800000000000182
+          },
+          {
+            "index": 3,
+            "elapsedMs": 45.299999952316284,
+            "nodeElapsedMs": 404.2415000000001,
+            "bytes": 1656,
+            "width": 37,
+            "height": 29,
+            "decodedSha256": "8217d38069a69b272158ff40ab2615fa3452624d16f4df9eebef0f2002c9fafd",
+            "noticeObserved": true,
+            "marks": [
+              {
+                "name": "action.click",
+                "detail": "Quick Export PNG",
+                "t": 3209.2000000476837
+              },
+              {
+                "name": "download.event",
+                "detail": null,
+                "t": 3251.2000000476837
+              },
+              {
+                "name": "action.complete",
+                "detail": null,
+                "t": 3254.5
+              }
+            ],
+            "notices": [
+              "8 KB retained",
+              "Downloaded qualified-io-baseline-a-small-odd.gimpshop — the browser owns the copy.Exported qualified-io-baseline-a-small-odd.pngDownloaded qualified-io-baseline-a-small-odd.gimpshop — the browser owns the copy.Exported qualified-io-baseline-a-small-odd.pngDownloaded qualified-io-baseline-a-small-odd.gimpshop — the browser owns the copy.",
+              "Downloaded qualified-io-baseline-a-small-odd.gimpshop — the browser owns the copy.Exported qualified-io-baseline-a-small-odd.pngDownloaded qualified-io-baseline-a-small-odd.gimpshop — the browser owns the copy.Exported qualified-io-baseline-a-small-odd.pngDownloaded qualified-io-baseline-a-small-odd.gimpshop — the browser owns the copy.Exported qualified-io-baseline-a-small-odd.png"
+            ],
+            "records": [
+              {
+                "name": "compositor.readback",
+                "ms": 2.4000000953674316,
+                "bytes": 4292
+              },
+              {
+                "name": "png.filter",
+                "ms": 0.10000014305114746,
+                "bytes": 4321
+              },
+              {
+                "name": "png.zlib",
+                "ms": 0.20000004768371582,
+                "bytes": 1578
+              },
+              {
+                "name": "png.encode",
+                "ms": 0.3000001907348633,
+                "bytes": 1635
+              }
+            ],
+            "gl": [
+              {
+                "name": "readPixels",
+                "ms": 0.2999999523162842,
+                "bytes": 17168
+              },
+              {
+                "name": "texImage2D",
+                "ms": 0,
+                "bytes": null
+              },
+              {
+                "name": "readPixels",
+                "ms": 1.8999998569488525,
+                "bytes": 4292
+              }
+            ],
+            "longTasks": [],
+            "totalBlockingTimeMs": 0,
+            "maxFrameMs": 16.700000000000273
+          }
+        ]
+      },
+      "responsiveness": {
+        "open": {
+          "longTasks": [],
+          "totalBlockingTimeMs": 0,
+          "maxFrameMs": 16.700000000000045
+        },
+        "save": [
+          {
+            "longTasks": [],
+            "totalBlockingTimeMs": 0,
+            "maxFrameMs": 16.700000000000045
+          },
+          {
+            "longTasks": [],
+            "totalBlockingTimeMs": 0,
+            "maxFrameMs": 16.799999999999955
+          },
+          {
+            "longTasks": [],
+            "totalBlockingTimeMs": 0,
+            "maxFrameMs": 16.800000000000182
+          }
+        ],
+        "export": [
+          {
+            "longTasks": [],
+            "totalBlockingTimeMs": 0,
+            "maxFrameMs": 16.700000000000045
+          },
+          {
+            "longTasks": [],
+            "totalBlockingTimeMs": 0,
+            "maxFrameMs": 16.800000000000182
+          },
+          {
+            "longTasks": [],
+            "totalBlockingTimeMs": 0,
+            "maxFrameMs": 16.700000000000273
+          }
+        ]
+      },
+      "stages": {
+        "open": [
+          {
+            "name": "texture.upload-image",
+            "ms": 0,
+            "bytes": 4292
+          },
+          {
+            "name": "compositor.readback",
+            "ms": 1.9000000953674316,
+            "bytes": 4292
+          },
+          {
+            "name": "png.filter",
+            "ms": 0.6000001430511475,
+            "bytes": 4321
+          },
+          {
+            "name": "png.zlib",
+            "ms": 1.1999998092651367,
+            "bytes": 1578
+          },
+          {
+            "name": "png.encode",
+            "ms": 2,
+            "bytes": 1635
+          },
+          {
+            "name": "compositor.readback",
+            "ms": 1.5,
+            "bytes": 4292
+          }
+        ],
+        "save": [
+          [
+            {
+              "name": "compositor.readback",
+              "ms": 2.5,
+              "bytes": 4292
+            },
+            {
+              "name": "png.filter",
+              "ms": 0.09999990463256836,
+              "bytes": 4321
+            },
+            {
+              "name": "png.zlib",
+              "ms": 0.7000000476837158,
+              "bytes": 1098
+            },
+            {
+              "name": "png.encode",
+              "ms": 1,
+              "bytes": 1155
+            },
+            {
+              "name": "archive.zip",
+              "ms": 0.5999999046325684,
+              "bytes": 2495
+            },
+            {
+              "name": "compositor.readback",
+              "ms": 2.6000001430511475,
+              "bytes": 4292
+            },
+            {
+              "name": "png.filter",
+              "ms": 0.09999990463256836,
+              "bytes": 4321
+            },
+            {
+              "name": "png.zlib",
+              "ms": 0.2999999523162842,
+              "bytes": 1578
+            },
+            {
+              "name": "png.encode",
+              "ms": 0.39999985694885254,
+              "bytes": 1635
+            }
+          ],
+          [
+            {
+              "name": "compositor.readback",
+              "ms": 2.299999952316284,
+              "bytes": 4292
+            },
+            {
+              "name": "png.filter",
+              "ms": 0.09999990463256836,
+              "bytes": 4321
+            },
+            {
+              "name": "png.zlib",
+              "ms": 0.20000004768371582,
+              "bytes": 1098
+            },
+            {
+              "name": "png.encode",
+              "ms": 0.2999999523162842,
+              "bytes": 1155
+            },
+            {
+              "name": "archive.zip",
+              "ms": 0.20000004768371582,
+              "bytes": 2495
+            },
+            {
+              "name": "compositor.readback",
+              "ms": 2,
+              "bytes": 4292
+            },
+            {
+              "name": "png.filter",
+              "ms": 0.10000014305114746,
+              "bytes": 4321
+            },
+            {
+              "name": "png.zlib",
+              "ms": 0.2999999523162842,
+              "bytes": 1578
+            },
+            {
+              "name": "png.encode",
+              "ms": 0.40000009536743164,
+              "bytes": 1635
+            }
+          ],
+          [
+            {
+              "name": "compositor.readback",
+              "ms": 4,
+              "bytes": 4292
+            },
+            {
+              "name": "png.filter",
+              "ms": 0.09999990463256836,
+              "bytes": 4321
+            },
+            {
+              "name": "png.zlib",
+              "ms": 0.20000004768371582,
+              "bytes": 1098
+            },
+            {
+              "name": "png.encode",
+              "ms": 0.2999999523162842,
+              "bytes": 1155
+            },
+            {
+              "name": "archive.zip",
+              "ms": 0.2999999523162842,
+              "bytes": 2495
+            },
+            {
+              "name": "compositor.readback",
+              "ms": 1.6000001430511475,
+              "bytes": 4292
+            },
+            {
+              "name": "png.filter",
+              "ms": 0.10000014305114746,
+              "bytes": 4321
+            },
+            {
+              "name": "png.zlib",
+              "ms": 0.19999980926513672,
+              "bytes": 1578
+            },
+            {
+              "name": "png.encode",
+              "ms": 0.2999999523162842,
+              "bytes": 1635
+            }
+          ]
+        ],
+        "export": [
+          [
+            {
+              "name": "compositor.readback",
+              "ms": 3.0999999046325684,
+              "bytes": 4292
+            },
+            {
+              "name": "png.filter",
+              "ms": 0.09999990463256836,
+              "bytes": 4321
+            },
+            {
+              "name": "png.zlib",
+              "ms": 0.2999999523162842,
+              "bytes": 1578
+            },
+            {
+              "name": "png.encode",
+              "ms": 0.39999985694885254,
+              "bytes": 1635
+            }
+          ],
+          [
+            {
+              "name": "compositor.readback",
+              "ms": 1.7000000476837158,
+              "bytes": 4292
+            },
+            {
+              "name": "png.filter",
+              "ms": 0.09999990463256836,
+              "bytes": 4321
+            },
+            {
+              "name": "png.zlib",
+              "ms": 0.2999999523162842,
+              "bytes": 1578
+            },
+            {
+              "name": "png.encode",
+              "ms": 0.39999985694885254,
+              "bytes": 1635
+            }
+          ],
+          [
+            {
+              "name": "compositor.readback",
+              "ms": 2.4000000953674316,
+              "bytes": 4292
+            },
+            {
+              "name": "png.filter",
+              "ms": 0.10000014305114746,
+              "bytes": 4321
+            },
+            {
+              "name": "png.zlib",
+              "ms": 0.20000004768371582,
+              "bytes": 1578
+            },
+            {
+              "name": "png.encode",
+              "ms": 0.3000001907348633,
+              "bytes": 1635
+            }
+          ]
+        ]
+      },
+      "gl": {
+        "open": [
+          {
+            "name": "texImage2D",
+            "ms": 0,
+            "bytes": null
+          },
+          {
+            "name": "texImage2D",
+            "ms": 0,
+            "bytes": null
+          },
+          {
+            "name": "texImage2D",
+            "ms": 0,
+            "bytes": null
+          },
+          {
+            "name": "texImage2D",
+            "ms": 0,
+            "bytes": null
+          },
+          {
+            "name": "texImage2D",
+            "ms": 0,
+            "bytes": null
+          },
+          {
+            "name": "texImage2D",
+            "ms": 0,
+            "bytes": null
+          },
+          {
+            "name": "readPixels",
+            "ms": 0.9000000953674316,
+            "bytes": 4292
+          },
+          {
+            "name": "texImage2D",
+            "ms": 0,
+            "bytes": null
+          },
+          {
+            "name": "readPixels",
+            "ms": 0.9000000953674316,
+            "bytes": 5120
+          },
+          {
+            "name": "texImage2D",
+            "ms": 0,
+            "bytes": null
+          },
+          {
+            "name": "readPixels",
+            "ms": 1,
+            "bytes": 4292
+          }
+        ],
+        "save": [
+          [
+            {
+              "name": "texImage2D",
+              "ms": 0,
+              "bytes": null
+            },
+            {
+              "name": "readPixels",
+              "ms": 0.7000000476837158,
+              "bytes": 4292
+            },
+            {
+              "name": "texImage2D",
+              "ms": 0,
+              "bytes": null
+            },
+            {
+              "name": "readPixels",
+              "ms": 0.7000000476837158,
+              "bytes": 4292
+            }
+          ],
+          [
+            {
+              "name": "texImage2D",
+              "ms": 0,
+              "bytes": null
+            },
+            {
+              "name": "readPixels",
+              "ms": 0.7000000476837158,
+              "bytes": 4292
+            },
+            {
+              "name": "texImage2D",
+              "ms": 0.09999990463256836,
+              "bytes": null
+            },
+            {
+              "name": "readPixels",
+              "ms": 1.0999999046325684,
+              "bytes": 4292
+            }
+          ],
+          [
+            {
+              "name": "texImage2D",
+              "ms": 0,
+              "bytes": null
+            },
+            {
+              "name": "readPixels",
+              "ms": 1.7999999523162842,
+              "bytes": 4292
+            },
+            {
+              "name": "texImage2D",
+              "ms": 0,
+              "bytes": null
+            },
+            {
+              "name": "readPixels",
+              "ms": 1.2000000476837158,
+              "bytes": 4292
+            }
+          ]
+        ],
+        "export": [
+          [
+            {
+              "name": "texImage2D",
+              "ms": 0,
+              "bytes": null
+            },
+            {
+              "name": "readPixels",
+              "ms": 2.299999952316284,
+              "bytes": 4292
+            }
+          ],
+          [
+            {
+              "name": "texImage2D",
+              "ms": 0,
+              "bytes": null
+            },
+            {
+              "name": "readPixels",
+              "ms": 0.8999998569488525,
+              "bytes": 4292
+            }
+          ],
+          [
+            {
+              "name": "readPixels",
+              "ms": 0.2999999523162842,
+              "bytes": 17168
+            },
+            {
+              "name": "texImage2D",
+              "ms": 0,
+              "bytes": null
+            },
+            {
+              "name": "readPixels",
+              "ms": 1.8999998569488525,
+              "bytes": 4292
+            }
+          ]
+        ]
+      },
+      "memory": {
+        "peakRssKb": 1395952,
+        "peakCpuPercent": 228.7,
+        "samples": [
+          {
+            "t": 1789235370088,
+            "rssKb": 1076672,
+            "cpuPercent": 107.70000000000002,
+            "processCount": 7
+          },
+          {
+            "t": 1789235370182,
+            "rssKb": 1150928,
+            "cpuPercent": 148.7,
+            "processCount": 7
+          },
+          {
+            "t": 1789235370286,
+            "rssKb": 1177760,
+            "cpuPercent": 191.9,
+            "processCount": 7
+          },
+          {
+            "t": 1789235370385,
+            "rssKb": 1225824,
+            "cpuPercent": 228.7,
+            "processCount": 7
+          },
+          {
+            "t": 1789235370484,
+            "rssKb": 1254432,
+            "cpuPercent": 228.7,
+            "processCount": 7
+          },
+          {
+            "t": 1789235370584,
+            "rssKb": 1289984,
+            "cpuPercent": 223,
+            "processCount": 7
+          },
+          {
+            "t": 1789235370683,
+            "rssKb": 1303920,
+            "cpuPercent": 213.1,
+            "processCount": 7
+          },
+          {
+            "t": 1789235370786,
+            "rssKb": 1307648,
+            "cpuPercent": 152.1,
+            "processCount": 7
+          },
+          {
+            "t": 1789235370892,
+            "rssKb": 1313024,
+            "cpuPercent": 108.8,
+            "processCount": 7
+          },
+          {
+            "t": 1789235370987,
+            "rssKb": 1345520,
+            "cpuPercent": 108.8,
+            "processCount": 7
+          },
+          {
+            "t": 1789235371085,
+            "rssKb": 1351904,
+            "cpuPercent": 131.29999999999998,
+            "processCount": 7
+          },
+          {
+            "t": 1789235371187,
+            "rssKb": 1352672,
+            "cpuPercent": 108.3,
+            "processCount": 7
+          },
+          {
+            "t": 1789235371288,
+            "rssKb": 1352832,
+            "cpuPercent": 75,
+            "processCount": 7
+          },
+          {
+            "t": 1789235371389,
+            "rssKb": 1354544,
+            "cpuPercent": 64.89999999999999,
+            "processCount": 7
+          },
+          {
+            "t": 1789235371487,
+            "rssKb": 1355680,
+            "cpuPercent": 64.89999999999999,
+            "processCount": 7
+          },
+          {
+            "t": 1789235371589,
+            "rssKb": 1360864,
+            "cpuPercent": 54.1,
+            "processCount": 7
+          },
+          {
+            "t": 1789235371689,
+            "rssKb": 1361072,
+            "cpuPercent": 53.5,
+            "processCount": 7
+          },
+          {
+            "t": 1789235371792,
+            "rssKb": 1362608,
+            "cpuPercent": 36.8,
+            "processCount": 7
+          },
+          {
+            "t": 1789235371890,
+            "rssKb": 1365904,
+            "cpuPercent": 79.1,
+            "processCount": 7
+          },
+          {
+            "t": 1789235371990,
+            "rssKb": 1366384,
+            "cpuPercent": 79.1,
+            "processCount": 7
+          },
+          {
+            "t": 1789235372092,
+            "rssKb": 1366368,
+            "cpuPercent": 75.6,
+            "processCount": 7
+          },
+          {
+            "t": 1789235372191,
+            "rssKb": 1366368,
+            "cpuPercent": 57.60000000000001,
+            "processCount": 7
+          },
+          {
+            "t": 1789235372292,
+            "rssKb": 1366656,
+            "cpuPercent": 37.5,
+            "processCount": 7
+          },
+          {
+            "t": 1789235372396,
+            "rssKb": 1366448,
+            "cpuPercent": 44.2,
+            "processCount": 7
+          },
+          {
+            "t": 1789235372498,
+            "rssKb": 1377472,
+            "cpuPercent": 44.2,
+            "processCount": 8
+          },
+          {
+            "t": 1789235372597,
+            "rssKb": 1393312,
+            "cpuPercent": 51.800000000000004,
+            "processCount": 9
+          },
+          {
+            "t": 1789235372697,
+            "rssKb": 1393328,
+            "cpuPercent": 51.2,
+            "processCount": 9
+          },
+          {
+            "t": 1789235372799,
+            "rssKb": 1393856,
+            "cpuPercent": 46.2,
+            "processCount": 9
+          },
+          {
+            "t": 1789235372901,
+            "rssKb": 1395088,
+            "cpuPercent": 71.7,
+            "processCount": 9
+          },
+          {
+            "t": 1789235372998,
+            "rssKb": 1395552,
+            "cpuPercent": 71.7,
+            "processCount": 9
+          },
+          {
+            "t": 1789235373102,
+            "rssKb": 1395696,
+            "cpuPercent": 74.8,
+            "processCount": 9
+          },
+          {
+            "t": 1789235373203,
+            "rssKb": 1395952,
+            "cpuPercent": 55.6,
+            "processCount": 9
+          }
+        ],
+        "processCount": 9
+      },
+      "cancellation": {
+        "supported": false,
+        "reason": "Save Project and Quick Export PNG expose no production cancellation control."
+      },
+      "publication": {
+        "saveStatus": "Saved project",
+        "saveToast": "Downloaded qualified-io-baseline-a-small-odd.gimpshop — the browser owns the copy.Exported qualified-io-baseline-a-small-odd.pngDownloaded qualified-io-baseline-a-small-odd.gimpshop — the browser owns the copy.Exported qualified-io-baseline-a-small-odd.pngDownloaded qualified-io-baseline-a-small-odd.gimpshop — the browser owns the copy.",
+        "exportToast": "Downloaded qualified-io-baseline-a-small-odd.gimpshop — the browser owns the copy.Exported qualified-io-baseline-a-small-odd.pngDownloaded qualified-io-baseline-a-small-odd.gimpshop — the browser owns the copy.Exported qualified-io-baseline-a-small-odd.pngDownloaded qualified-io-baseline-a-small-odd.gimpshop — the browser owns the copy.Exported qualified-io-baseline-a-small-odd.png"
+      }
+    },
+    {
+      "case": "large-odd",
+      "input": {
+        "file": "/private/tmp/photo-perf3-evidence/qualified-io-baseline-a-large-odd.png",
+        "width": 4031,
+        "height": 3023,
+        "inputSha256": "efeec97a0e8a7393660527a7f8a0c31bb671029219dc64d0442a820316c9ea48"
+      },
+      "runtimeSourceHashes": {
+        "src/ui/canvas/CanvasView.tsx": "bbe6778b9d195dde2c3f36df85a2053e57475b7d75b5447b4ca190467e267e19",
+        "src/ui/canvas/hooks/useDocumentIO.ts": "699afffb8fc9e782383b6385c2c17234201d6ea013aae84aa5c6708ec8c65987",
+        "src/lib/project/gimpshop.ts": "2f9fc0f0cde7cba39ab69162a190b28027c6f3bc5883098f929cba6219479f11",
+        "src/lib/project/projectArchive.ts": "41096d1149755106228c8369fb6ef647e8ea90800e08877ced9db5d7541b3b2d",
+        "src/lib/export/pngWriter.ts": "d982171fbe9b640132d66ca5e59903902e294b18c537bcfc5f7b2293e0a31f79",
+        "src/engine/CompositorReadback.ts": "bbf83f5a726d7116333f6f63f7287af07f79c4f3b72c1671f7e7bca922b26c6c",
+        "src/engine/gl/texture.ts": "322d5dd926ff4899e09bdd3743bad0631440af6391a28fb2ac90fbcbbb5e0866"
+      },
+      "structure": {
+        "effectCount": 0,
+        "groupCount": 0,
+        "hiddenLayerCount": 0,
+        "layerCount": 1,
+        "lockedLayerCount": 0,
+        "maskCount": 0,
+        "statusText": "1 layer · all visible",
+        "styleCount": 0,
+        "visibleLayerCount": 1
+      },
+      "elapsedMs": {
+        "openToVisible": 1706.2156250000007,
+        "saveToVisible": [
+          1742.7000000476837,
+          1921.2999999523163,
+          1659
+        ],
+        "exportToVisible": [
+          2178,
+          2615.2000000476837,
+          2041.2000000476837
+        ]
+      },
+      "save": {
+        "historyPublished": true,
+        "savepointPublished": true,
+        "actions": [
+          {
+            "index": 1,
+            "elapsedMs": 1742.7000000476837,
+            "nodeElapsedMs": 1969.8452500000021,
+            "status": "Saved project",
+            "historyPublished": true,
+            "savepointPublished": true,
+            "archive": {
+              "archiveBytes": 1879800,
+              "manifestLayers": 1,
+              "assets": [
+                {
+                  "asset": "layers/layer-e03a0bbc-94b8-4802-9c67-264ebfe2b92f.png",
+                  "width": 4031,
+                  "height": 3023,
+                  "decodedBytes": 48742852,
+                  "decodedSha256": "efeec97a0e8a7393660527a7f8a0c31bb671029219dc64d0442a820316c9ea48"
+                }
+              ]
+            },
+            "noticeObserved": true,
+            "marks": [
+              {
+                "name": "action.click",
+                "detail": "Save Project",
+                "t": 2466.2000000476837
+              },
+              {
+                "name": "download.event",
+                "detail": null,
+                "t": 4141.200000047684
+              },
+              {
+                "name": "action.complete",
+                "detail": null,
+                "t": 4208.900000095367
+              }
+            ],
+            "notices": [
+              "93 MB retained",
+              "Downloaded qualified-io-baseline-a-large-odd.gimpshop — the browser owns the copy."
+            ],
+            "records": [
+              {
+                "name": "compositor.readback",
+                "ms": 300.7000000476837,
+                "bytes": 48742852
+              },
+              {
+                "name": "png.filter",
+                "ms": 558,
+                "bytes": 48745875
+              },
+              {
+                "name": "png.zlib",
+                "ms": 420.89999985694885,
+                "bytes": 1878396
+              },
+              {
+                "name": "png.encode",
+                "ms": 983,
+                "bytes": 1878453
+              },
+              {
+                "name": "archive.zip",
+                "ms": 4.5,
+                "bytes": 1879800
+              },
+              {
+                "name": "compositor.readback",
+                "ms": 307.2999999523163,
+                "bytes": 48742852
+              }
+            ],
+            "gl": [
+              {
+                "name": "texImage2D",
+                "ms": 0,
+                "bytes": null
+              },
+              {
+                "name": "readPixels",
+                "ms": 299.39999985694885,
+                "bytes": 48742852
+              },
+              {
+                "name": "texImage2D",
+                "ms": 0,
+                "bytes": null
+              },
+              {
+                "name": "readPixels",
+                "ms": 306.10000014305115,
+                "bytes": 48742852
+              }
+            ],
+            "longTasks": [
+              {
+                "start": 2506.100000143051,
+                "duration": 301
+              },
+              {
+                "start": 2834.100000143051,
+                "duration": 1303
+              }
+            ],
+            "totalBlockingTimeMs": 1504,
+            "maxFrameMs": 1283.3000000000002
+          },
+          {
+            "index": 2,
+            "elapsedMs": 1921.2999999523163,
+            "nodeElapsedMs": 2240.141958,
+            "status": "Saved project",
+            "historyPublished": true,
+            "savepointPublished": true,
+            "archive": {
+              "archiveBytes": 1879801,
+              "manifestLayers": 1,
+              "assets": [
+                {
+                  "asset": "layers/layer-e03a0bbc-94b8-4802-9c67-264ebfe2b92f.png",
+                  "width": 4031,
+                  "height": 3023,
+                  "decodedBytes": 48742852,
+                  "decodedSha256": "efeec97a0e8a7393660527a7f8a0c31bb671029219dc64d0442a820316c9ea48"
+                }
+              ]
+            },
+            "noticeObserved": true,
+            "marks": [
+              {
+                "name": "action.click",
+                "detail": "Save Project",
+                "t": 7848.200000047684
+              },
+              {
+                "name": "download.event",
+                "detail": null,
+                "t": 9671.900000095367
+              },
+              {
+                "name": "action.complete",
+                "detail": null,
+                "t": 9769.5
+              }
+            ],
+            "notices": [
+              "93 MB retained",
+              "Downloaded qualified-io-baseline-a-large-odd.gimpshop — the browser owns the copy.Exported qualified-io-baseline-a-large-odd.png",
+              "Downloaded qualified-io-baseline-a-large-odd.gimpshop — the browser owns the copy.Exported qualified-io-baseline-a-large-odd.pngDownloaded qualified-io-baseline-a-large-odd.gimpshop — the browser owns the copy.",
+              "Exported qualified-io-baseline-a-large-odd.pngDownloaded qualified-io-baseline-a-large-odd.gimpshop — the browser owns the copy."
+            ],
+            "records": [
+              {
+                "name": "compositor.readback",
+                "ms": 299.2999999523163,
+                "bytes": 48742852
+              },
+              {
+                "name": "png.filter",
+                "ms": 563,
+                "bytes": 48745875
+              },
+              {
+                "name": "png.zlib",
+                "ms": 597.2000000476837,
+                "bytes": 1878396
+              },
+              {
+                "name": "png.encode",
+                "ms": 1163.7000000476837,
+                "bytes": 1878453
+              },
+              {
+                "name": "archive.zip",
+                "ms": 3.8999998569488525,
+                "bytes": 1879801
+              },
+              {
+                "name": "compositor.readback",
+                "ms": 307.69999980926514,
+                "bytes": 48742852
+              }
+            ],
+            "gl": [
+              {
+                "name": "texImage2D",
+                "ms": 0,
+                "bytes": null
+              },
+              {
+                "name": "readPixels",
+                "ms": 297.2999999523163,
+                "bytes": 48742852
+              },
+              {
+                "name": "texImage2D",
+                "ms": 0,
+                "bytes": null
+              },
+              {
+                "name": "readPixels",
+                "ms": 306.7999999523163,
+                "bytes": 48742852
+              }
+            ],
+            "longTasks": [
+              {
+                "start": 7885.800000190735,
+                "duration": 299
+              },
+              {
+                "start": 8186,
+                "duration": 1481
+              }
+            ],
+            "totalBlockingTimeMs": 1680,
+            "maxFrameMs": 1483.2000000000007
+          },
+          {
+            "index": 3,
+            "elapsedMs": 1659,
+            "nodeElapsedMs": 1971.68275,
+            "status": "Saved project",
+            "historyPublished": true,
+            "savepointPublished": true,
+            "archive": {
+              "archiveBytes": 1879800,
+              "manifestLayers": 1,
+              "assets": [
+                {
+                  "asset": "layers/layer-e03a0bbc-94b8-4802-9c67-264ebfe2b92f.png",
+                  "width": 4031,
+                  "height": 3023,
+                  "decodedBytes": 48742852,
+                  "decodedSha256": "efeec97a0e8a7393660527a7f8a0c31bb671029219dc64d0442a820316c9ea48"
+                }
+              ]
+            },
+            "noticeObserved": true,
+            "marks": [
+              {
+                "name": "action.click",
+                "detail": "Save Project",
+                "t": 13413.5
+              },
+              {
+                "name": "download.event",
+                "detail": null,
+                "t": 14989.200000047684
+              },
+              {
+                "name": "action.complete",
+                "detail": null,
+                "t": 15072.5
+              }
+            ],
+            "notices": [
+              "93 MB retained",
+              "Downloaded qualified-io-baseline-a-large-odd.gimpshop — the browser owns the copy.Exported qualified-io-baseline-a-large-odd.png",
+              "Downloaded qualified-io-baseline-a-large-odd.gimpshop — the browser owns the copy.Exported qualified-io-baseline-a-large-odd.pngDownloaded qualified-io-baseline-a-large-odd.gimpshop — the browser owns the copy.",
+              "Exported qualified-io-baseline-a-large-odd.pngDownloaded qualified-io-baseline-a-large-odd.gimpshop — the browser owns the copy."
+            ],
+            "records": [
+              {
+                "name": "compositor.readback",
+                "ms": 302.5,
+                "bytes": 48742852
+              },
+              {
+                "name": "png.filter",
+                "ms": 528.2999999523163,
+                "bytes": 48745875
+              },
+              {
+                "name": "png.zlib",
+                "ms": 376.2000000476837,
+                "bytes": 1878396
+              },
+              {
+                "name": "png.encode",
+                "ms": 908.1000001430511,
+                "bytes": 1878453
+              },
+              {
+                "name": "archive.zip",
+                "ms": 4.400000095367432,
+                "bytes": 1879800
+              },
+              {
+                "name": "compositor.readback",
+                "ms": 308.5,
+                "bytes": 48742852
+              }
+            ],
+            "gl": [
+              {
+                "name": "texImage2D",
+                "ms": 0,
+                "bytes": null
+              },
+              {
+                "name": "readPixels",
+                "ms": 299.90000009536743,
+                "bytes": 48742852
+              },
+              {
+                "name": "texImage2D",
+                "ms": 0,
+                "bytes": null
+              },
+              {
+                "name": "readPixels",
+                "ms": 306.7000000476837,
+                "bytes": 48742852
+              }
+            ],
+            "longTasks": [
+              {
+                "start": 13452.400000095367,
+                "duration": 302
+              },
+              {
+                "start": 13756.700000047684,
+                "duration": 1228
+              }
+            ],
+            "totalBlockingTimeMs": 1430,
+            "maxFrameMs": 1233.2000000000007
+          }
+        ]
+      },
+      "export": {
+        "actions": [
+          {
+            "index": 1,
+            "elapsedMs": 2178,
+            "nodeElapsedMs": 2890.8217909999985,
+            "bytes": 9217915,
+            "width": 4031,
+            "height": 3023,
+            "decodedSha256": "dde07b851bfbdee718624fce55a940727250da973b5c980ed94563499e4ce3fd",
+            "noticeObserved": true,
+            "marks": [
+              {
+                "name": "action.click",
+                "detail": "Quick Export PNG",
+                "t": 5127.600000143051
+              },
+              {
+                "name": "download.event",
+                "detail": null,
+                "t": 6903.900000095367
+              },
+              {
+                "name": "action.complete",
+                "detail": null,
+                "t": 7305.600000143051
+              }
+            ],
+            "notices": [
+              "93 MB retained",
+              "Downloaded qualified-io-baseline-a-large-odd.gimpshop — the browser owns the copy.",
+              "Downloaded qualified-io-baseline-a-large-odd.gimpshop — the browser owns the copy.Exported qualified-io-baseline-a-large-odd.png"
+            ],
+            "records": [
+              {
+                "name": "compositor.readback",
+                "ms": 305.5,
+                "bytes": 48742852
+              },
+              {
+                "name": "png.filter",
+                "ms": 615,
+                "bytes": 48745875
+              },
+              {
+                "name": "png.zlib",
+                "ms": 794.5,
+                "bytes": 9217837
+              },
+              {
+                "name": "png.encode",
+                "ms": 1437.2000000476837,
+                "bytes": 9217894
+              }
+            ],
+            "gl": [
+              {
+                "name": "readPixels",
+                "ms": 485.7000000476837,
+                "bytes": 194971408
+              },
+              {
+                "name": "texImage2D",
+                "ms": 0,
+                "bytes": null
+              },
+              {
+                "name": "readPixels",
+                "ms": 304.39999985694885,
+                "bytes": 48742852
+              }
+            ],
+            "longTasks": [
+              {
+                "start": 4534.5,
+                "duration": 492
+              },
+              {
+                "start": 5127.200000047684,
+                "duration": 310
+              },
+              {
+                "start": 5439.200000047684,
+                "duration": 1442
+              }
+            ],
+            "totalBlockingTimeMs": 2094,
+            "maxFrameMs": 1450
+          },
+          {
+            "index": 2,
+            "elapsedMs": 2615.2000000476837,
+            "nodeElapsedMs": 2951.705041999998,
+            "bytes": 9217915,
+            "width": 4031,
+            "height": 3023,
+            "decodedSha256": "dde07b851bfbdee718624fce55a940727250da973b5c980ed94563499e4ce3fd",
+            "noticeObserved": true,
+            "marks": [
+              {
+                "name": "action.click",
+                "detail": "Quick Export PNG",
+                "t": 10296.700000047684
+              },
+              {
+                "name": "download.event",
+                "detail": null,
+                "t": 12509.300000190735
+              },
+              {
+                "name": "action.complete",
+                "detail": null,
+                "t": 12911.900000095367
+              }
+            ],
+            "notices": [
+              "93 MB retained",
+              "Exported qualified-io-baseline-a-large-odd.pngDownloaded qualified-io-baseline-a-large-odd.gimpshop — the browser owns the copy.",
+              "Downloaded qualified-io-baseline-a-large-odd.gimpshop — the browser owns the copy.",
+              "Downloaded qualified-io-baseline-a-large-odd.gimpshop — the browser owns the copy.Exported qualified-io-baseline-a-large-odd.png"
+            ],
+            "records": [
+              {
+                "name": "compositor.readback",
+                "ms": 306,
+                "bytes": 48742852
+              },
+              {
+                "name": "png.filter",
+                "ms": 1224.2000000476837,
+                "bytes": 48745875
+              },
+              {
+                "name": "png.zlib",
+                "ms": 635.5999999046326,
+                "bytes": 9217837
+              },
+              {
+                "name": "png.encode",
+                "ms": 1877.4000000953674,
+                "bytes": 9217894
+              }
+            ],
+            "gl": [
+              {
+                "name": "texImage2D",
+                "ms": 0,
+                "bytes": null
+              },
+              {
+                "name": "readPixels",
+                "ms": 305.2999999523163,
+                "bytes": 48742852
+              }
+            ],
+            "longTasks": [
+              {
+                "start": 10296.5,
+                "duration": 309
+              },
+              {
+                "start": 10607.5,
+                "duration": 1884
+              }
+            ],
+            "totalBlockingTimeMs": 2093,
+            "maxFrameMs": 1883.199999999999
+          },
+          {
+            "index": 3,
+            "elapsedMs": 2041.2000000476837,
+            "nodeElapsedMs": 2375.8465829999986,
+            "bytes": 9217915,
+            "width": 4031,
+            "height": 3023,
+            "decodedSha256": "dde07b851bfbdee718624fce55a940727250da973b5c980ed94563499e4ce3fd",
+            "noticeObserved": true,
+            "marks": [
+              {
+                "name": "action.click",
+                "detail": "Quick Export PNG",
+                "t": 15598.600000143051
+              },
+              {
+                "name": "download.event",
+                "detail": null,
+                "t": 17215.200000047684
+              },
+              {
+                "name": "action.complete",
+                "detail": null,
+                "t": 17639.800000190735
+              }
+            ],
+            "notices": [
+              "93 MB retained",
+              "Exported qualified-io-baseline-a-large-odd.pngDownloaded qualified-io-baseline-a-large-odd.gimpshop — the browser owns the copy.",
+              "Downloaded qualified-io-baseline-a-large-odd.gimpshop — the browser owns the copy.",
+              "Downloaded qualified-io-baseline-a-large-odd.gimpshop — the browser owns the copy.Exported qualified-io-baseline-a-large-odd.png"
+            ],
+            "records": [
+              {
+                "name": "compositor.readback",
+                "ms": 304.5,
+                "bytes": 48742852
+              },
+              {
+                "name": "png.filter",
+                "ms": 584.2999999523163,
+                "bytes": 48745875
+              },
+              {
+                "name": "png.zlib",
+                "ms": 643.1000001430511,
+                "bytes": 9217837
+              },
+              {
+                "name": "png.encode",
+                "ms": 1246.2000000476837,
+                "bytes": 9217894
+              }
+            ],
+            "gl": [
+              {
+                "name": "texImage2D",
+                "ms": 0,
+                "bytes": null
+              },
+              {
+                "name": "readPixels",
+                "ms": 303,
+                "bytes": 48742852
+              }
+            ],
+            "longTasks": [
+              {
+                "start": 15598.300000190735,
+                "duration": 307
+              },
+              {
+                "start": 15907.700000047684,
+                "duration": 1253
+              }
+            ],
+            "totalBlockingTimeMs": 1460,
+            "maxFrameMs": 1266.7000000000007
+          }
+        ]
+      },
+      "responsiveness": {
+        "open": {
+          "longTasks": [
+            {
+              "start": 1135.2000000476837,
+              "duration": 906
+            }
+          ],
+          "totalBlockingTimeMs": 856,
+          "maxFrameMs": 900
+        },
+        "save": [
+          {
+            "longTasks": [
+              {
+                "start": 2506.100000143051,
+                "duration": 301
+              },
+              {
+                "start": 2834.100000143051,
+                "duration": 1303
+              }
+            ],
+            "totalBlockingTimeMs": 1504,
+            "maxFrameMs": 1283.3000000000002
+          },
+          {
+            "longTasks": [
+              {
+                "start": 7885.800000190735,
+                "duration": 299
+              },
+              {
+                "start": 8186,
+                "duration": 1481
+              }
+            ],
+            "totalBlockingTimeMs": 1680,
+            "maxFrameMs": 1483.2000000000007
+          },
+          {
+            "longTasks": [
+              {
+                "start": 13452.400000095367,
+                "duration": 302
+              },
+              {
+                "start": 13756.700000047684,
+                "duration": 1228
+              }
+            ],
+            "totalBlockingTimeMs": 1430,
+            "maxFrameMs": 1233.2000000000007
+          }
+        ],
+        "export": [
+          {
+            "longTasks": [
+              {
+                "start": 4534.5,
+                "duration": 492
+              },
+              {
+                "start": 5127.200000047684,
+                "duration": 310
+              },
+              {
+                "start": 5439.200000047684,
+                "duration": 1442
+              }
+            ],
+            "totalBlockingTimeMs": 2094,
+            "maxFrameMs": 1450
+          },
+          {
+            "longTasks": [
+              {
+                "start": 10296.5,
+                "duration": 309
+              },
+              {
+                "start": 10607.5,
+                "duration": 1884
+              }
+            ],
+            "totalBlockingTimeMs": 2093,
+            "maxFrameMs": 1883.199999999999
+          },
+          {
+            "longTasks": [
+              {
+                "start": 15598.300000190735,
+                "duration": 307
+              },
+              {
+                "start": 15907.700000047684,
+                "duration": 1253
+              }
+            ],
+            "totalBlockingTimeMs": 1460,
+            "maxFrameMs": 1266.7000000000007
+          }
+        ]
+      },
+      "stages": {
+        "open": [
+          {
+            "name": "texture.upload-image",
+            "ms": 8,
+            "bytes": 48742852
+          },
+          {
+            "name": "compositor.readback",
+            "ms": 330.5,
+            "bytes": 48742852
+          }
+        ],
+        "save": [
+          [
+            {
+              "name": "compositor.readback",
+              "ms": 300.7000000476837,
+              "bytes": 48742852
+            },
+            {
+              "name": "png.filter",
+              "ms": 558,
+              "bytes": 48745875
+            },
+            {
+              "name": "png.zlib",
+              "ms": 420.89999985694885,
+              "bytes": 1878396
+            },
+            {
+              "name": "png.encode",
+              "ms": 983,
+              "bytes": 1878453
+            },
+            {
+              "name": "archive.zip",
+              "ms": 4.5,
+              "bytes": 1879800
+            },
+            {
+              "name": "compositor.readback",
+              "ms": 307.2999999523163,
+              "bytes": 48742852
+            }
+          ],
+          [
+            {
+              "name": "compositor.readback",
+              "ms": 299.2999999523163,
+              "bytes": 48742852
+            },
+            {
+              "name": "png.filter",
+              "ms": 563,
+              "bytes": 48745875
+            },
+            {
+              "name": "png.zlib",
+              "ms": 597.2000000476837,
+              "bytes": 1878396
+            },
+            {
+              "name": "png.encode",
+              "ms": 1163.7000000476837,
+              "bytes": 1878453
+            },
+            {
+              "name": "archive.zip",
+              "ms": 3.8999998569488525,
+              "bytes": 1879801
+            },
+            {
+              "name": "compositor.readback",
+              "ms": 307.69999980926514,
+              "bytes": 48742852
+            }
+          ],
+          [
+            {
+              "name": "compositor.readback",
+              "ms": 302.5,
+              "bytes": 48742852
+            },
+            {
+              "name": "png.filter",
+              "ms": 528.2999999523163,
+              "bytes": 48745875
+            },
+            {
+              "name": "png.zlib",
+              "ms": 376.2000000476837,
+              "bytes": 1878396
+            },
+            {
+              "name": "png.encode",
+              "ms": 908.1000001430511,
+              "bytes": 1878453
+            },
+            {
+              "name": "archive.zip",
+              "ms": 4.400000095367432,
+              "bytes": 1879800
+            },
+            {
+              "name": "compositor.readback",
+              "ms": 308.5,
+              "bytes": 48742852
+            }
+          ]
+        ],
+        "export": [
+          [
+            {
+              "name": "compositor.readback",
+              "ms": 305.5,
+              "bytes": 48742852
+            },
+            {
+              "name": "png.filter",
+              "ms": 615,
+              "bytes": 48745875
+            },
+            {
+              "name": "png.zlib",
+              "ms": 794.5,
+              "bytes": 9217837
+            },
+            {
+              "name": "png.encode",
+              "ms": 1437.2000000476837,
+              "bytes": 9217894
+            }
+          ],
+          [
+            {
+              "name": "compositor.readback",
+              "ms": 306,
+              "bytes": 48742852
+            },
+            {
+              "name": "png.filter",
+              "ms": 1224.2000000476837,
+              "bytes": 48745875
+            },
+            {
+              "name": "png.zlib",
+              "ms": 635.5999999046326,
+              "bytes": 9217837
+            },
+            {
+              "name": "png.encode",
+              "ms": 1877.4000000953674,
+              "bytes": 9217894
+            }
+          ],
+          [
+            {
+              "name": "compositor.readback",
+              "ms": 304.5,
+              "bytes": 48742852
+            },
+            {
+              "name": "png.filter",
+              "ms": 584.2999999523163,
+              "bytes": 48745875
+            },
+            {
+              "name": "png.zlib",
+              "ms": 643.1000001430511,
+              "bytes": 9217837
+            },
+            {
+              "name": "png.encode",
+              "ms": 1246.2000000476837,
+              "bytes": 9217894
+            }
+          ]
+        ]
+      },
+      "gl": {
+        "open": [
+          {
+            "name": "texImage2D",
+            "ms": 0,
+            "bytes": null
+          },
+          {
+            "name": "texImage2D",
+            "ms": 0,
+            "bytes": null
+          },
+          {
+            "name": "texImage2D",
+            "ms": 8,
+            "bytes": null
+          },
+          {
+            "name": "texImage2D",
+            "ms": 0,
+            "bytes": null
+          },
+          {
+            "name": "texImage2D",
+            "ms": 0,
+            "bytes": null
+          },
+          {
+            "name": "texImage2D",
+            "ms": 0,
+            "bytes": null
+          },
+          {
+            "name": "readPixels",
+            "ms": 321.7999999523163,
+            "bytes": 48742852
+          },
+          {
+            "name": "texImage2D",
+            "ms": 0,
+            "bytes": null
+          },
+          {
+            "name": "readPixels",
+            "ms": 1.5,
+            "bytes": 5120
+          }
+        ],
+        "save": [
+          [
+            {
+              "name": "texImage2D",
+              "ms": 0,
+              "bytes": null
+            },
+            {
+              "name": "readPixels",
+              "ms": 299.39999985694885,
+              "bytes": 48742852
+            },
+            {
+              "name": "texImage2D",
+              "ms": 0,
+              "bytes": null
+            },
+            {
+              "name": "readPixels",
+              "ms": 306.10000014305115,
+              "bytes": 48742852
+            }
+          ],
+          [
+            {
+              "name": "texImage2D",
+              "ms": 0,
+              "bytes": null
+            },
+            {
+              "name": "readPixels",
+              "ms": 297.2999999523163,
+              "bytes": 48742852
+            },
+            {
+              "name": "texImage2D",
+              "ms": 0,
+              "bytes": null
+            },
+            {
+              "name": "readPixels",
+              "ms": 306.7999999523163,
+              "bytes": 48742852
+            }
+          ],
+          [
+            {
+              "name": "texImage2D",
+              "ms": 0,
+              "bytes": null
+            },
+            {
+              "name": "readPixels",
+              "ms": 299.90000009536743,
+              "bytes": 48742852
+            },
+            {
+              "name": "texImage2D",
+              "ms": 0,
+              "bytes": null
+            },
+            {
+              "name": "readPixels",
+              "ms": 306.7000000476837,
+              "bytes": 48742852
+            }
+          ]
+        ],
+        "export": [
+          [
+            {
+              "name": "readPixels",
+              "ms": 485.7000000476837,
+              "bytes": 194971408
+            },
+            {
+              "name": "texImage2D",
+              "ms": 0,
+              "bytes": null
+            },
+            {
+              "name": "readPixels",
+              "ms": 304.39999985694885,
+              "bytes": 48742852
+            }
+          ],
+          [
+            {
+              "name": "texImage2D",
+              "ms": 0,
+              "bytes": null
+            },
+            {
+              "name": "readPixels",
+              "ms": 305.2999999523163,
+              "bytes": 48742852
+            }
+          ],
+          [
+            {
+              "name": "texImage2D",
+              "ms": 0,
+              "bytes": null
+            },
+            {
+              "name": "readPixels",
+              "ms": 303,
+              "bytes": 48742852
+            }
+          ]
+        ]
+      },
+      "memory": {
+        "peakRssKb": 2521424,
+        "peakCpuPercent": 229,
+        "samples": [
+          {
+            "t": 1789235373659,
+            "rssKb": 1188272,
+            "cpuPercent": 162,
+            "processCount": 9
+          },
+          {
+            "t": 1789235373762,
+            "rssKb": 1213968,
+            "cpuPercent": 193.90000000000003,
+            "processCount": 9
+          },
+          {
+            "t": 1789235373857,
+            "rssKb": 1232256,
+            "cpuPercent": 193.90000000000003,
+            "processCount": 9
+          },
+          {
+            "t": 1789235373958,
+            "rssKb": 1276944,
+            "cpuPercent": 172.39999999999998,
+            "processCount": 9
+          },
+          {
+            "t": 1789235374055,
+            "rssKb": 1290368,
+            "cpuPercent": 229,
+            "processCount": 9
+          },
+          {
+            "t": 1789235374158,
+            "rssKb": 1290448,
+            "cpuPercent": 147.6,
+            "processCount": 9
+          },
+          {
+            "t": 1789235374255,
+            "rssKb": 1290448,
+            "cpuPercent": 91.80000000000001,
+            "processCount": 9
+          },
+          {
+            "t": 1789235374355,
+            "rssKb": 1290464,
+            "cpuPercent": 91.80000000000001,
+            "processCount": 9
+          },
+          {
+            "t": 1789235374454,
+            "rssKb": 1290464,
+            "cpuPercent": 57.199999999999996,
+            "processCount": 9
+          },
+          {
+            "t": 1789235374557,
+            "rssKb": 1290528,
+            "cpuPercent": 35.6,
+            "processCount": 9
+          },
+          {
+            "t": 1789235374661,
+            "rssKb": 1297936,
+            "cpuPercent": 23.799999999999997,
+            "processCount": 9
+          },
+          {
+            "t": 1789235374758,
+            "rssKb": 1369920,
+            "cpuPercent": 69.39999999999999,
+            "processCount": 9
+          },
+          {
+            "t": 1789235374861,
+            "rssKb": 1369920,
+            "cpuPercent": 69.39999999999999,
+            "processCount": 9
+          },
+          {
+            "t": 1789235374962,
+            "rssKb": 1463824,
+            "cpuPercent": 81.19999999999999,
+            "processCount": 9
+          },
+          {
+            "t": 1789235375062,
+            "rssKb": 1499872,
+            "cpuPercent": 99.19999999999999,
+            "processCount": 9
+          },
+          {
+            "t": 1789235375164,
+            "rssKb": 1566544,
+            "cpuPercent": 104.7,
+            "processCount": 9
+          },
+          {
+            "t": 1789235375266,
+            "rssKb": 1778896,
+            "cpuPercent": 104.1,
+            "processCount": 9
+          },
+          {
+            "t": 1789235375363,
+            "rssKb": 1753904,
+            "cpuPercent": 104.1,
+            "processCount": 9
+          },
+          {
+            "t": 1789235375465,
+            "rssKb": 1806544,
+            "cpuPercent": 118.6,
+            "processCount": 9
+          },
+          {
+            "t": 1789235375569,
+            "rssKb": 1839040,
+            "cpuPercent": 110.2,
+            "processCount": 9
+          },
+          {
+            "t": 1789235375668,
+            "rssKb": 1905744,
+            "cpuPercent": 124.9,
+            "processCount": 9
+          },
+          {
+            "t": 1789235375770,
+            "rssKb": 1866496,
+            "cpuPercent": 139.7,
+            "processCount": 9
+          },
+          {
+            "t": 1789235375869,
+            "rssKb": 1872032,
+            "cpuPercent": 139.7,
+            "processCount": 9
+          },
+          {
+            "t": 1789235375970,
+            "rssKb": 1872768,
+            "cpuPercent": 135.39999999999998,
+            "processCount": 9
+          },
+          {
+            "t": 1789235376071,
+            "rssKb": 1873888,
+            "cpuPercent": 97.69999999999999,
+            "processCount": 9
+          },
+          {
+            "t": 1789235376171,
+            "rssKb": 1891472,
+            "cpuPercent": 106.1,
+            "processCount": 9
+          },
+          {
+            "t": 1789235376270,
+            "rssKb": 1923024,
+            "cpuPercent": 104.2,
+            "processCount": 9
+          },
+          {
+            "t": 1789235376370,
+            "rssKb": 1970480,
+            "cpuPercent": 104.2,
+            "processCount": 9
+          },
+          {
+            "t": 1789235376473,
+            "rssKb": 1995488,
+            "cpuPercent": 101.69999999999999,
+            "processCount": 9
+          },
+          {
+            "t": 1789235376576,
+            "rssKb": 2028416,
+            "cpuPercent": 104.19999999999999,
+            "processCount": 9
+          },
+          {
+            "t": 1789235376678,
+            "rssKb": 2061056,
+            "cpuPercent": 103.7,
+            "processCount": 9
+          },
+          {
+            "t": 1789235376782,
+            "rssKb": 2073136,
+            "cpuPercent": 104.1,
+            "processCount": 9
+          },
+          {
+            "t": 1789235376879,
+            "rssKb": 2081888,
+            "cpuPercent": 104.1,
+            "processCount": 9
+          },
+          {
+            "t": 1789235376981,
+            "rssKb": 2088688,
+            "cpuPercent": 102.19999999999999,
+            "processCount": 9
+          },
+          {
+            "t": 1789235377078,
+            "rssKb": 2092192,
+            "cpuPercent": 120.19999999999999,
+            "processCount": 9
+          },
+          {
+            "t": 1789235377180,
+            "rssKb": 2092736,
+            "cpuPercent": 118,
+            "processCount": 9
+          },
+          {
+            "t": 1789235377282,
+            "rssKb": 2093264,
+            "cpuPercent": 110.1,
+            "processCount": 9
+          },
+          {
+            "t": 1789235377389,
+            "rssKb": 2099616,
+            "cpuPercent": 107.5,
+            "processCount": 9
+          },
+          {
+            "t": 1789235377486,
+            "rssKb": 2072656,
+            "cpuPercent": 107.5,
+            "processCount": 9
+          },
+          {
+            "t": 1789235377583,
+            "rssKb": 2104592,
+            "cpuPercent": 109.1,
+            "processCount": 9
+          },
+          {
+            "t": 1789235377687,
+            "rssKb": 2135920,
+            "cpuPercent": 106.6,
+            "processCount": 9
+          },
+          {
+            "t": 1789235377953,
+            "rssKb": 2106400,
+            "cpuPercent": 76.30000000000001,
+            "processCount": 9
+          },
+          {
+            "t": 1789235378055,
+            "rssKb": 2103040,
+            "cpuPercent": 49.400000000000006,
+            "processCount": 9
+          },
+          {
+            "t": 1789235378156,
+            "rssKb": 2130704,
+            "cpuPercent": 71.30000000000001,
+            "processCount": 9
+          },
+          {
+            "t": 1789235378257,
+            "rssKb": 2182640,
+            "cpuPercent": 82.8,
+            "processCount": 9
+          },
+          {
+            "t": 1789235378356,
+            "rssKb": 2251936,
+            "cpuPercent": 82.8,
+            "processCount": 9
+          },
+          {
+            "t": 1789235378458,
+            "rssKb": 2304800,
+            "cpuPercent": 90.50000000000001,
+            "processCount": 9
+          },
+          {
+            "t": 1789235378558,
+            "rssKb": 2369616,
+            "cpuPercent": 93.6,
+            "processCount": 9
+          },
+          {
+            "t": 1789235378659,
+            "rssKb": 2190432,
+            "cpuPercent": 102.8,
+            "processCount": 9
+          },
+          {
+            "t": 1789235378765,
+            "rssKb": 2153712,
+            "cpuPercent": 87.1,
+            "processCount": 9
+          },
+          {
+            "t": 1789235378861,
+            "rssKb": 2184688,
+            "cpuPercent": 87.1,
+            "processCount": 9
+          },
+          {
+            "t": 1789235378962,
+            "rssKb": 2218128,
+            "cpuPercent": 92.9,
+            "processCount": 9
+          },
+          {
+            "t": 1789235379066,
+            "rssKb": 2290032,
+            "cpuPercent": 97.9,
+            "processCount": 9
+          },
+          {
+            "t": 1789235379166,
+            "rssKb": 2297888,
+            "cpuPercent": 119.80000000000001,
+            "processCount": 9
+          },
+          {
+            "t": 1789235379266,
+            "rssKb": 2305760,
+            "cpuPercent": 117.1,
+            "processCount": 9
+          },
+          {
+            "t": 1789235379366,
+            "rssKb": 2319040,
+            "cpuPercent": 117.1,
+            "processCount": 9
+          },
+          {
+            "t": 1789235379469,
+            "rssKb": 2347600,
+            "cpuPercent": 111.80000000000001,
+            "processCount": 9
+          },
+          {
+            "t": 1789235379572,
+            "rssKb": 2370112,
+            "cpuPercent": 105.5,
+            "processCount": 9
+          },
+          {
+            "t": 1789235379670,
+            "rssKb": 2376736,
+            "cpuPercent": 105.2,
+            "processCount": 9
+          },
+          {
+            "t": 1789235379773,
+            "rssKb": 2378000,
+            "cpuPercent": 108.30000000000001,
+            "processCount": 9
+          },
+          {
+            "t": 1789235379873,
+            "rssKb": 2379216,
+            "cpuPercent": 108.30000000000001,
+            "processCount": 9
+          },
+          {
+            "t": 1789235379976,
+            "rssKb": 2380480,
+            "cpuPercent": 107.2,
+            "processCount": 9
+          },
+          {
+            "t": 1789235380076,
+            "rssKb": 2381744,
+            "cpuPercent": 103.6,
+            "processCount": 9
+          },
+          {
+            "t": 1789235380174,
+            "rssKb": 2383056,
+            "cpuPercent": 103.7,
+            "processCount": 9
+          },
+          {
+            "t": 1789235380276,
+            "rssKb": 2384384,
+            "cpuPercent": 103.5,
+            "processCount": 9
+          },
+          {
+            "t": 1789235380378,
+            "rssKb": 2385744,
+            "cpuPercent": 103.5,
+            "processCount": 9
+          },
+          {
+            "t": 1789235380482,
+            "rssKb": 2447552,
+            "cpuPercent": 104.19999999999999,
+            "processCount": 9
+          },
+          {
+            "t": 1789235380577,
+            "rssKb": 2447584,
+            "cpuPercent": 106.60000000000001,
+            "processCount": 9
+          },
+          {
+            "t": 1789235380676,
+            "rssKb": 2447616,
+            "cpuPercent": 67.7,
+            "processCount": 9
+          },
+          {
+            "t": 1789235380775,
+            "rssKb": 2447616,
+            "cpuPercent": 42.7,
+            "processCount": 9
+          },
+          {
+            "t": 1789235380877,
+            "rssKb": 2447568,
+            "cpuPercent": 42.7,
+            "processCount": 9
+          },
+          {
+            "t": 1789235381051,
+            "rssKb": 2447568,
+            "cpuPercent": 17.9,
+            "processCount": 9
+          },
+          {
+            "t": 1789235381152,
+            "rssKb": 2447472,
+            "cpuPercent": 16.7,
+            "processCount": 9
+          },
+          {
+            "t": 1789235381254,
+            "rssKb": 2241296,
+            "cpuPercent": 39.2,
+            "processCount": 9
+          },
+          {
+            "t": 1789235381357,
+            "rssKb": 2241328,
+            "cpuPercent": 39.2,
+            "processCount": 9
+          },
+          {
+            "t": 1789235381458,
+            "rssKb": 2194832,
+            "cpuPercent": 28.1,
+            "processCount": 9
+          },
+          {
+            "t": 1789235381558,
+            "rssKb": 2226864,
+            "cpuPercent": 53.7,
+            "processCount": 9
+          },
+          {
+            "t": 1789235381663,
+            "rssKb": 2259360,
+            "cpuPercent": 73.8,
+            "processCount": 9
+          },
+          {
+            "t": 1789235381762,
+            "rssKb": 2289536,
+            "cpuPercent": 85.9,
+            "processCount": 9
+          },
+          {
+            "t": 1789235381859,
+            "rssKb": 2298272,
+            "cpuPercent": 85.9,
+            "processCount": 9
+          },
+          {
+            "t": 1789235381960,
+            "rssKb": 2306960,
+            "cpuPercent": 94.19999999999999,
+            "processCount": 9
+          },
+          {
+            "t": 1789235382064,
+            "rssKb": 2315600,
+            "cpuPercent": 106.9,
+            "processCount": 9
+          },
+          {
+            "t": 1789235382165,
+            "rssKb": 2324160,
+            "cpuPercent": 107.4,
+            "processCount": 9
+          },
+          {
+            "t": 1789235382263,
+            "rssKb": 2332928,
+            "cpuPercent": 105,
+            "processCount": 9
+          },
+          {
+            "t": 1789235382364,
+            "rssKb": 2338736,
+            "cpuPercent": 105,
+            "processCount": 9
+          },
+          {
+            "t": 1789235382467,
+            "rssKb": 2339328,
+            "cpuPercent": 107,
+            "processCount": 9
+          },
+          {
+            "t": 1789235382568,
+            "rssKb": 2339600,
+            "cpuPercent": 102.80000000000001,
+            "processCount": 9
+          },
+          {
+            "t": 1789235382670,
+            "rssKb": 2339904,
+            "cpuPercent": 103.4,
+            "processCount": 9
+          },
+          {
+            "t": 1789235382768,
+            "rssKb": 2340416,
+            "cpuPercent": 101.7,
+            "processCount": 9
+          },
+          {
+            "t": 1789235382869,
+            "rssKb": 2288720,
+            "cpuPercent": 101.7,
+            "processCount": 9
+          },
+          {
+            "t": 1789235382968,
+            "rssKb": 2258896,
+            "cpuPercent": 103.5,
+            "processCount": 9
+          },
+          {
+            "t": 1789235383070,
+            "rssKb": 2291392,
+            "cpuPercent": 102.7,
+            "processCount": 9
+          },
+          {
+            "t": 1789235383170,
+            "rssKb": 2323376,
+            "cpuPercent": 102.4,
+            "processCount": 9
+          },
+          {
+            "t": 1789235383274,
+            "rssKb": 2383392,
+            "cpuPercent": 106.19999999999999,
+            "processCount": 9
+          },
+          {
+            "t": 1789235383499,
+            "rssKb": 2336720,
+            "cpuPercent": 113.3,
+            "processCount": 9
+          },
+          {
+            "t": 1789235383596,
+            "rssKb": 2337504,
+            "cpuPercent": 72,
+            "processCount": 9
+          },
+          {
+            "t": 1789235383698,
+            "rssKb": 2337632,
+            "cpuPercent": 65,
+            "processCount": 9
+          },
+          {
+            "t": 1789235383801,
+            "rssKb": 2337632,
+            "cpuPercent": 46.8,
+            "processCount": 9
+          },
+          {
+            "t": 1789235383899,
+            "rssKb": 2295328,
+            "cpuPercent": 38.1,
+            "processCount": 9
+          },
+          {
+            "t": 1789235384002,
+            "rssKb": 2327824,
+            "cpuPercent": 38.1,
+            "processCount": 9
+          },
+          {
+            "t": 1789235384105,
+            "rssKb": 2360320,
+            "cpuPercent": 63,
+            "processCount": 9
+          },
+          {
+            "t": 1789235384204,
+            "rssKb": 2434160,
+            "cpuPercent": 76.3,
+            "processCount": 9
+          },
+          {
+            "t": 1789235384306,
+            "rssKb": 2437968,
+            "cpuPercent": 105.8,
+            "processCount": 9
+          },
+          {
+            "t": 1789235384407,
+            "rssKb": 2441904,
+            "cpuPercent": 108.30000000000001,
+            "processCount": 9
+          },
+          {
+            "t": 1789235384504,
+            "rssKb": 2445856,
+            "cpuPercent": 108.30000000000001,
+            "processCount": 9
+          },
+          {
+            "t": 1789235384605,
+            "rssKb": 2449856,
+            "cpuPercent": 105.4,
+            "processCount": 9
+          },
+          {
+            "t": 1789235384716,
+            "rssKb": 2453776,
+            "cpuPercent": 103.3,
+            "processCount": 9
+          },
+          {
+            "t": 1789235384807,
+            "rssKb": 2457696,
+            "cpuPercent": 108.1,
+            "processCount": 9
+          },
+          {
+            "t": 1789235384909,
+            "rssKb": 2461840,
+            "cpuPercent": 104.7,
+            "processCount": 9
+          },
+          {
+            "t": 1789235385010,
+            "rssKb": 2465808,
+            "cpuPercent": 102.69999999999999,
+            "processCount": 9
+          },
+          {
+            "t": 1789235385112,
+            "rssKb": 2469744,
+            "cpuPercent": 102.69999999999999,
+            "processCount": 9
+          },
+          {
+            "t": 1789235385213,
+            "rssKb": 2473680,
+            "cpuPercent": 103.1,
+            "processCount": 9
+          },
+          {
+            "t": 1789235385312,
+            "rssKb": 2485920,
+            "cpuPercent": 100.5,
+            "processCount": 9
+          },
+          {
+            "t": 1789235385414,
+            "rssKb": 2494608,
+            "cpuPercent": 102.4,
+            "processCount": 9
+          },
+          {
+            "t": 1789235385515,
+            "rssKb": 2498000,
+            "cpuPercent": 101.3,
+            "processCount": 9
+          },
+          {
+            "t": 1789235385615,
+            "rssKb": 2499488,
+            "cpuPercent": 101.3,
+            "processCount": 9
+          },
+          {
+            "t": 1789235385716,
+            "rssKb": 2500976,
+            "cpuPercent": 102.4,
+            "processCount": 9
+          },
+          {
+            "t": 1789235385817,
+            "rssKb": 2502528,
+            "cpuPercent": 101.8,
+            "processCount": 9
+          },
+          {
+            "t": 1789235385920,
+            "rssKb": 2504048,
+            "cpuPercent": 100.9,
+            "processCount": 9
+          },
+          {
+            "t": 1789235386023,
+            "rssKb": 2505504,
+            "cpuPercent": 100.6,
+            "processCount": 9
+          },
+          {
+            "t": 1789235386119,
+            "rssKb": 2471872,
+            "cpuPercent": 100.6,
+            "processCount": 9
+          },
+          {
+            "t": 1789235386218,
+            "rssKb": 2471872,
+            "cpuPercent": 97,
+            "processCount": 9
+          },
+          {
+            "t": 1789235386319,
+            "rssKb": 2471872,
+            "cpuPercent": 61.6,
+            "processCount": 9
+          },
+          {
+            "t": 1789235386418,
+            "rssKb": 2471872,
+            "cpuPercent": 39.199999999999996,
+            "processCount": 9
+          },
+          {
+            "t": 1789235386623,
+            "rssKb": 2471872,
+            "cpuPercent": 26.4,
+            "processCount": 9
+          },
+          {
+            "t": 1789235386724,
+            "rssKb": 2471888,
+            "cpuPercent": 17.2,
+            "processCount": 9
+          },
+          {
+            "t": 1789235386827,
+            "rssKb": 2471888,
+            "cpuPercent": 23.3,
+            "processCount": 9
+          },
+          {
+            "t": 1789235386928,
+            "rssKb": 2471888,
+            "cpuPercent": 21.1,
+            "processCount": 9
+          },
+          {
+            "t": 1789235387028,
+            "rssKb": 2425248,
+            "cpuPercent": 26.3,
+            "processCount": 9
+          },
+          {
+            "t": 1789235387132,
+            "rssKb": 2457968,
+            "cpuPercent": 26.3,
+            "processCount": 9
+          },
+          {
+            "t": 1789235387229,
+            "rssKb": 2490464,
+            "cpuPercent": 54.8,
+            "processCount": 9
+          },
+          {
+            "t": 1789235387330,
+            "rssKb": 2521424,
+            "cpuPercent": 75.89999999999999,
+            "processCount": 9
+          },
+          {
+            "t": 1789235387431,
+            "rssKb": 2408352,
+            "cpuPercent": 97.4,
+            "processCount": 9
+          },
+          {
+            "t": 1789235387531,
+            "rssKb": 2417552,
+            "cpuPercent": 105.10000000000001,
+            "processCount": 9
+          },
+          {
+            "t": 1789235387634,
+            "rssKb": 2426688,
+            "cpuPercent": 104.5,
+            "processCount": 9
+          },
+          {
+            "t": 1789235387736,
+            "rssKb": 2435808,
+            "cpuPercent": 101.8,
+            "processCount": 9
+          },
+          {
+            "t": 1789235387840,
+            "rssKb": 2445072,
+            "cpuPercent": 102.9,
+            "processCount": 9
+          },
+          {
+            "t": 1789235387940,
+            "rssKb": 2364512,
+            "cpuPercent": 115.5,
+            "processCount": 9
+          },
+          {
+            "t": 1789235388039,
+            "rssKb": 2365552,
+            "cpuPercent": 115.30000000000001,
+            "processCount": 9
+          },
+          {
+            "t": 1789235388139,
+            "rssKb": 2366096,
+            "cpuPercent": 108.19999999999999,
+            "processCount": 9
+          },
+          {
+            "t": 1789235388245,
+            "rssKb": 2330928,
+            "cpuPercent": 108.19999999999999,
+            "processCount": 9
+          },
+          {
+            "t": 1789235388342,
+            "rssKb": 2346048,
+            "cpuPercent": 108.6,
+            "processCount": 9
+          },
+          {
+            "t": 1789235388444,
+            "rssKb": 2378032,
+            "cpuPercent": 107.1,
+            "processCount": 9
+          },
+          {
+            "t": 1789235388548,
+            "rssKb": 2425392,
+            "cpuPercent": 103.9,
+            "processCount": 9
+          },
+          {
+            "t": 1789235388802,
+            "rssKb": 2364864,
+            "cpuPercent": 77.80000000000001,
+            "processCount": 9
+          },
+          {
+            "t": 1789235388902,
+            "rssKb": 2365008,
+            "cpuPercent": 60.8,
+            "processCount": 9
+          },
+          {
+            "t": 1789235389002,
+            "rssKb": 2365008,
+            "cpuPercent": 60.8,
+            "processCount": 9
+          },
+          {
+            "t": 1789235389104,
+            "rssKb": 2365008,
+            "cpuPercent": 48.9,
+            "processCount": 9
+          },
+          {
+            "t": 1789235389204,
+            "rssKb": 2323216,
+            "cpuPercent": 33.099999999999994,
+            "processCount": 9
+          },
+          {
+            "t": 1789235389306,
+            "rssKb": 2355712,
+            "cpuPercent": 55.099999999999994,
+            "processCount": 9
+          },
+          {
+            "t": 1789235389406,
+            "rssKb": 2388416,
+            "cpuPercent": 72.39999999999999,
+            "processCount": 9
+          },
+          {
+            "t": 1789235389508,
+            "rssKb": 2462912,
+            "cpuPercent": 72.39999999999999,
+            "processCount": 9
+          },
+          {
+            "t": 1789235389608,
+            "rssKb": 2468704,
+            "cpuPercent": 98.6,
+            "processCount": 9
+          },
+          {
+            "t": 1789235389711,
+            "rssKb": 2477104,
+            "cpuPercent": 100.8,
+            "processCount": 9
+          },
+          {
+            "t": 1789235389809,
+            "rssKb": 2485200,
+            "cpuPercent": 103.8,
+            "processCount": 9
+          },
+          {
+            "t": 1789235389911,
+            "rssKb": 2479936,
+            "cpuPercent": 104.1,
+            "processCount": 9
+          },
+          {
+            "t": 1789235390012,
+            "rssKb": 2488128,
+            "cpuPercent": 101.7,
+            "processCount": 9
+          },
+          {
+            "t": 1789235390112,
+            "rssKb": 2494576,
+            "cpuPercent": 101.7,
+            "processCount": 9
+          },
+          {
+            "t": 1789235390213,
+            "rssKb": 2483040,
+            "cpuPercent": 103.5,
+            "processCount": 8
+          },
+          {
+            "t": 1789235390315,
+            "rssKb": 2484512,
+            "cpuPercent": 101.5,
+            "processCount": 8
+          },
+          {
+            "t": 1789235390417,
+            "rssKb": 2485920,
+            "cpuPercent": 103,
+            "processCount": 8
+          },
+          {
+            "t": 1789235390517,
+            "rssKb": 2487376,
+            "cpuPercent": 102.1,
+            "processCount": 8
+          },
+          {
+            "t": 1789235390619,
+            "rssKb": 2488864,
+            "cpuPercent": 102.1,
+            "processCount": 8
+          },
+          {
+            "t": 1789235390723,
+            "rssKb": 2508160,
+            "cpuPercent": 101.5,
+            "processCount": 8
+          },
+          {
+            "t": 1789235390818,
+            "rssKb": 2249920,
+            "cpuPercent": 110.80000000000001,
+            "processCount": 8
+          },
+          {
+            "t": 1789235390922,
+            "rssKb": 2249920,
+            "cpuPercent": 103.6,
+            "processCount": 8
+          },
+          {
+            "t": 1789235391018,
+            "rssKb": 2249920,
+            "cpuPercent": 65.4,
+            "processCount": 8
+          },
+          {
+            "t": 1789235391123,
+            "rssKb": 2249920,
+            "cpuPercent": 65.4,
+            "processCount": 8
+          },
+          {
+            "t": 1789235391371,
+            "rssKb": 2249904,
+            "cpuPercent": 27,
+            "processCount": 8
+          }
+        ],
+        "processCount": 9
+      },
+      "cancellation": {
+        "supported": false,
+        "reason": "Save Project and Quick Export PNG expose no production cancellation control."
+      },
+      "publication": {
+        "saveStatus": "Saved project",
+        "saveToast": "Exported qualified-io-baseline-a-large-odd.pngDownloaded qualified-io-baseline-a-large-odd.gimpshop — the browser owns the copy.",
+        "exportToast": "Downloaded qualified-io-baseline-a-large-odd.gimpshop — the browser owns the copy.Exported qualified-io-baseline-a-large-odd.png"
+      }
+    }
+  ]
+}

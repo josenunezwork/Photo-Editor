@@ -1,0 +1,336 @@
+import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { createRequire } from 'node:module';
+import { performance } from 'node:perf_hooks';
+import process from 'node:process';
+
+const root = process.env.PERF3_ROOT || process.cwd();
+const require = createRequire(`${root}/package.json`);
+const typescript = require('typescript');
+const repeatCount = Math.max(1, Number.parseInt(process.env.PERF3_REPEATS || '1', 10));
+const noAxisMap = process.env.PERF3_NO_AXIS === '1';
+const tsOptions = { module: typescript.ModuleKind.ESNext, target: typescript.ScriptTarget.ES2022 };
+
+function source(relativePath) {
+  return readFileSync(`${root}/${relativePath}`, 'utf8');
+}
+
+function stripExports(text) {
+  return text.replace(/^export\s+/gm, '');
+}
+
+function stagePrelude() {
+  return `
+const __perf3State = () => globalThis.__perf3StageState;
+function __stageStart(name) {
+  const state = __perf3State();
+  if (!state) return;
+  state.starts[name] = globalThis.performance.now();
+}
+function __stageEnd(name) {
+  const state = __perf3State();
+  if (!state) return;
+  const start = state.starts[name];
+  if (start === undefined) return;
+  state.totals[name] = (state.totals[name] || 0) + (globalThis.performance.now() - start);
+  state.counts[name] = (state.counts[name] || 0) + 1;
+  delete state.starts[name];
+}
+`;
+}
+
+function instrumentSeamSource(text) {
+  let out = text;
+  const setupNeedle = '  let srcData = new Uint8ClampedArray(img.data);';
+  if (out.includes(setupNeedle)) {
+    out = out.replace(setupNeedle, `  __stageStart('allocation_setup');\n${setupNeedle}`);
+    out = out.replace(
+      '  let curWidth = width;\n',
+      "  let curWidth = width;\n  __stageEnd('allocation_setup');\n",
+    );
+  }
+
+  const energyNeedle = '    // --- dual-gradient energy (replicate borders) ---';
+  const dpNeedle = '    // --- cumulative-cost dynamic program ---';
+  const backtrackNeedle = '    // --- backtrack the cheapest seam ---';
+  const compactionNeedle = '    // --- compact src → dst (colour + index map';
+  if (out.includes(energyNeedle) && out.includes(dpNeedle)) {
+    out = out.replace(energyNeedle, `    __stageStart('energy');\n${energyNeedle}`);
+    out = out.replace(dpNeedle, `    __stageEnd('energy');\n\n    __stageStart('dp');\n${dpNeedle}`);
+    out = out.replace(backtrackNeedle, `    __stageEnd('dp');\n\n    __stageStart('backtrack');\n${backtrackNeedle}`);
+    out = out.replace(compactionNeedle, `    __stageEnd('backtrack');\n\n    __stageStart('compaction');\n${compactionNeedle}`);
+  }
+
+  const refreshNeedle = '    // Removing a connected seam only changes dual-gradient neighbours';
+  if (out.includes(refreshNeedle)) {
+    out = out.replace(refreshNeedle, `    __stageEnd('compaction');\n\n    __stageStart('energy_refresh');\n${refreshNeedle}`);
+    out = out.replace('    // swap buffers\n', "    __stageEnd('energy_refresh');\n\n    // swap buffers\n");
+  } else {
+    out = out.replace('    // swap buffers\n', "    __stageEnd('compaction');\n\n    // swap buffers\n");
+  }
+  return out;
+}
+
+function rewriteNoAxisMap(text) {
+  if (!noAxisMap) return text;
+  let out = text;
+  out = out.replace(
+    /  const x0Offsets = new Int32Array\(tw\);\n  const x1Offsets = new Int32Array\(tw\);\n  const xFractions = new Float64Array\(tw\);\n\n  for \(let x = 0; x < tw; x \+= 1\) \{\n    const sx = Math\.min\(width - 1, Math\.max\(0, \(x \+ 0\.5\) \* scaleX - 0\.5\)\);\n    const x0 = Math\.floor\(sx\);\n    x0Offsets\[x\] = x0 \* 4;\n    x1Offsets\[x\] = Math\.min\(width - 1, x0 \+ 1\) \* 4;\n    xFractions\[x\] = sx - x0;\n  \}\n/,
+    '',
+  );
+  out = out.replace(
+    /      const fx = xFractions\[x\];\n      const i00 = y0 \* width \* 4 \+ x0Offsets\[x\];\n      const i01 = y0 \* width \* 4 \+ x1Offsets\[x\];\n      const i10 = y1 \* width \* 4 \+ x0Offsets\[x\];\n      const i11 = y1 \* width \* 4 \+ x1Offsets\[x\];/,
+    `      const sx = Math.min(width - 1, Math.max(0, (x + 0.5) * scaleX - 0.5));
+      const x0 = Math.floor(sx);
+      const x1 = Math.min(width - 1, x0 + 1);
+      const fx = sx - x0;
+      const i00 = y0 * width * 4 + x0 * 4;
+      const i01 = y0 * width * 4 + x1 * 4;
+      const i10 = y1 * width * 4 + x0 * 4;
+      const i11 = y1 * width * 4 + x1 * 4;`,
+  );
+  return out;
+}
+
+function loadModule(text, suffix) {
+  const compiled = typescript.transpile(text, tsOptions);
+  return import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}#${suffix}`);
+}
+
+async function loadSeam(instrumented) {
+  let text = source('src/lib/seamCarving.ts');
+  const math = stripExports(source('src/lib/mathUtils.ts'));
+  const color = stripExports(
+    source('src/lib/color/color.ts')
+      .replace("import { clamp01 } from '@/lib/mathUtils';", '')
+      .replace('export { clamp01 };', ''),
+  );
+  text = text.replace("import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';", `${math}\n${color}`);
+  text = rewriteNoAxisMap(text);
+  if (instrumented) text = `${stagePrelude()}\n${instrumentSeamSource(text)}`;
+  return loadModule(text, `seam-${instrumented ? 'instrumented' : 'plain'}-${Date.now()}-${Math.random()}`);
+}
+
+function instrumentPngSource(text) {
+  const realZlib = `
+const { zlibSync: __perf3RealZlibSync } = globalThis.__perf3Require('fflate');
+function zlibSync(...args) {
+  __stageStart('png_zlib');
+  try { return __perf3RealZlibSync(...args); } finally { __stageEnd('png_zlib'); }
+}
+`;
+  let out = text.replace("import { zlibSync } from 'fflate';", realZlib);
+  out = out.replace(
+    'function filterScanlines(pixels: Uint8Array, width: number, height: number): Uint8Array {',
+    "function filterScanlines(pixels: Uint8Array, width: number, height: number): Uint8Array {\n  __stageStart('png_filter');",
+  );
+  out = out.replace('  return out;\n}\n\n/** Structurally identical to `PixelBuffer`', "  __stageEnd('png_filter');\n  return out;\n}\n\n/** Structurally identical to `PixelBuffer'");
+  return `${stagePrelude()}\n${out}`;
+}
+
+async function loadPng(instrumented) {
+  const dimensions = stripExports(source('src/lib/dimensions.ts'));
+  let text = source('src/lib/export/pngWriter.ts');
+  text = text.replace("import { checkedRgba8BufferByteLength } from '@/lib/dimensions';", dimensions);
+  if (instrumented) text = instrumentPngSource(text);
+  else text = text.replace("import { zlibSync } from 'fflate';", "const { zlibSync } = globalThis.__perf3Require('fflate');");
+  return loadModule(text, `png-${instrumented ? 'instrumented' : 'plain'}-${Date.now()}-${Math.random()}`);
+}
+
+function stageState() {
+  return { starts: Object.create(null), totals: Object.create(null), counts: Object.create(null) };
+}
+
+function resetStages() {
+  const state = stageState();
+  globalThis.__perf3StageState = state;
+  return state;
+}
+
+function memorySnapshot() {
+  const memory = process.memoryUsage();
+  return {
+    rss: memory.rss,
+    heapUsed: memory.heapUsed,
+    external: memory.external,
+    arrayBuffers: memory.arrayBuffers,
+  };
+}
+
+function memoryDelta(before, after) {
+  return Object.fromEntries(Object.keys(before).map((key) => [key, after[key] - before[key]]));
+}
+
+function hashBytes(bytes) {
+  return createHash('sha256').update(bytes).digest('hex');
+}
+
+function fixture(width, height, kind = 'patterned', mixedAlpha = false) {
+  const data = new Uint8ClampedArray(width * height * 4);
+  let seed = 0x12345678;
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const offset = (y * width + x) * 4;
+      if (kind === 'flat') {
+        data[offset] = 34;
+        data[offset + 1] = 71;
+        data[offset + 2] = 129;
+        data[offset + 3] = 255;
+      } else if (kind === 'noise') {
+        for (let channel = 0; channel < 4; channel += 1) {
+          seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+          data[offset + channel] = seed >>> 24;
+        }
+      } else {
+        data[offset] = (x * 17 + y * 7) & 255;
+        data[offset + 1] = (x * 3 + y * 19) & 255;
+        data[offset + 2] = (x * 13 + y * 11) & 255;
+        data[offset + 3] = mixedAlpha ? (x * 23 + y * 29) & 255 : 255;
+      }
+    }
+  }
+  return { width, height, data };
+}
+
+function deterministicSeamAllocationBytes(width, height, targetWidth, targetHeight, seamCount, hasWeights, stepped) {
+  const pixels = width * height;
+  const bytes = {
+    sourceData: pixels * 4,
+    destinationData: pixels * 4,
+    sourceMap: pixels * 4,
+    destinationMap: pixels * 4,
+    sourceWeights: hasWeights ? pixels * 4 : 0,
+    destinationWeights: hasWeights ? pixels * 4 : 0,
+    energy: pixels * 4,
+    backpointers: pixels,
+    seamScratch: height * 4,
+    returnedSeams: seamCount * height * 4,
+  };
+  if (stepped) {
+    bytes.destinationEnergy = pixels * 4;
+    bytes.previousCost = width * 4;
+    bytes.currentCost = width * 4;
+  } else {
+    bytes.cost = pixels * 4;
+  }
+  return {
+    scope: 'initial vertical findLowestVerticalSeams invocation',
+    input: pixels * 4,
+    exactOutput: targetWidth * targetHeight * 4,
+    typedArrays: bytes,
+    typedArrayTotal: Object.values(bytes).reduce((sum, value) => sum + value, 0),
+    note: 'A full seamCarve may run additional width-growth passes and a transposed height pass; those allocations are reported only by process memory deltas here.',
+  };
+}
+
+function expectedResampleAllocationBytes(width, height, targetWidth, targetHeight) {
+  return { output: targetWidth * targetHeight * 4, total: targetWidth * targetHeight * 4 };
+}
+
+async function timedCall(label, fn, stageModule = false) {
+  if (stageModule) resetStages();
+  const before = memorySnapshot();
+  const start = performance.now();
+  const value = fn();
+  const ms = performance.now() - start;
+  const after = memorySnapshot();
+  const stages = stageModule ? globalThis.__perf3StageState : null;
+  return {
+    label,
+    ms,
+    value,
+    memoryDelta: memoryDelta(before, after),
+    stages: stages ? { totals: { ...stages.totals }, counts: { ...stages.counts } } : undefined,
+  };
+}
+
+function summarizeCall(call, bytes) {
+  return {
+    ms: call.ms,
+    sha256: hashBytes(bytes),
+    memoryDelta: call.memoryDelta,
+    stages: call.stages,
+  };
+}
+
+async function compareCalls(label, plainFn, instrumentedFn, bytesFn, extra = {}) {
+  for (let repeat = 0; repeat < repeatCount; repeat += 1) {
+    const plain = await timedCall(`${label}:plain`, plainFn);
+    const instrumented = await timedCall(`${label}:instrumented`, instrumentedFn, true);
+    const plainBytes = bytesFn(plain.value);
+    const instrumentedBytes = bytesFn(instrumented.value);
+    const result = {
+      type: label,
+      repeat,
+      ...extra,
+      uninstrumented: summarizeCall(plain, plainBytes),
+      instrumented: summarizeCall(instrumented, instrumentedBytes),
+      instrumentationOverheadMs: instrumented.ms - plain.ms,
+      instrumentationOverheadPercent: plain.ms === 0 ? null : ((instrumented.ms - plain.ms) / plain.ms) * 100,
+      outputHashEqual: hashBytes(plainBytes) === hashBytes(instrumentedBytes),
+    };
+    console.log(JSON.stringify(result));
+  }
+}
+
+async function runWarmedResamplerMicroprobe() {
+  if (process.env.PERF3_RESAMPLE_MICROPROBE !== '1') return;
+  const optimized = seamPlain.resampleBilinear;
+  const uncached = seamPlain.resampleBilinearUncached;
+  if (typeof uncached !== 'function') {
+    console.log(JSON.stringify({
+      type: 'resampler_microprobe',
+      status: 'skipped',
+      reason: 'selected source does not export resampleBilinearUncached',
+    }));
+    return;
+  }
+
+  const image = fixture(1000, 1000, 'patterned', true);
+  const target = [2048, 2048];
+  const warmups = Math.max(1, Number.parseInt(process.env.PERF3_RESAMPLE_WARMUPS || '2', 10));
+  for (let repeat = 0; repeat < repeatCount; repeat += 1) {
+    for (let index = 0; index < warmups; index += 1) optimized(image, ...target);
+    const optimizedCall = await timedCall('resampleBilinear:warmed', () => optimized(image, ...target));
+    for (let index = 0; index < warmups; index += 1) uncached(image, ...target);
+    const uncachedCall = await timedCall('resampleBilinearUncached:warmed', () => uncached(image, ...target));
+    const optimizedBytes = optimizedCall.value.data;
+    const uncachedBytes = uncachedCall.value.data;
+    const optimizedHash = hashBytes(optimizedBytes);
+    const uncachedHash = hashBytes(uncachedBytes);
+    console.log(JSON.stringify({
+      type: 'resampler_microprobe',
+      status: 'measured',
+      repeat,
+      source: root,
+      input: [image.width, image.height],
+      target,
+      warmups,
+      optimized: {
+        implementation: 'resampleBilinear',
+        ms: optimizedCall.ms,
+        sha256: optimizedHash,
+        memoryDelta: optimizedCall.memoryDelta,
+      },
+      uncached: {
+        implementation: 'resampleBilinearUncached',
+        ms: uncachedCall.ms,
+        sha256: uncachedHash,
+        memoryDelta: uncachedCall.memoryDelta,
+      },
+      optimizedOverUncachedRatio: uncachedCall.ms === 0 ? null : optimizedCall.ms / uncachedCall.ms,
+      outputHashEqual: optimizedHash === uncachedHash,
+      deterministicOutputBytes: image.width === target[0] && image.height === target[1]
+        ? image.data.byteLength
+        : target[0] * target[1] * 4,
+    }));
+  }
+}
+
+const module = await loadSeam(false);
+const entry = typeof module.resampleBilinearUncached === 'function' ? 'resampleBilinearUncached' : 'resampleBilinear';
+const input = fixture(1000, 1000, 'patterned', true);
+for (let repeat = 0; repeat < 6; repeat += 1) {
+ const start = performance.now(); const output = module[entry](input, 2048, 2048); const ms = performance.now() - start;
+ console.log(JSON.stringify({ root, entry, repeat, ms, sha256: hashBytes(output.data), outputBytes: output.data.byteLength }));
+}

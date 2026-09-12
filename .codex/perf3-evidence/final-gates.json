@@ -1,0 +1,106 @@
+[
+  {
+    "gate": "verify",
+    "command": "npm run verify",
+    "exitCode": 0,
+    "elapsedSeconds": 44.542,
+    "log": "final-verify.log",
+    "sha256": "906eae383954bde5f8f6150867a2ed01a7e0e4803b9d307f21ec6cda8d2c625a"
+  },
+  {
+    "gate": "coverage",
+    "command": "npm run test:coverage",
+    "exitCode": 0,
+    "elapsedSeconds": 611.247,
+    "log": "final-coverage.log",
+    "sha256": "33c977110602874990510d53df8501cbc3210766b22a0f8b083551ef6953ea7b"
+  },
+  {
+    "gate": "hosted-functions",
+    "command": "npm run hosted:functions:verify",
+    "exitCode": 0,
+    "elapsedSeconds": 1.275,
+    "log": "final-hosted-functions.log",
+    "sha256": "4d0beb0c732a2bcb6fc4aa2b9f5fdd72f9b7af1bc284b1bb09624ec908d83414"
+  },
+  {
+    "gate": "cassette-replay",
+    "command": "npm run automation:cassette-replay",
+    "exitCode": 0,
+    "elapsedSeconds": 0.49,
+    "log": "final-cassette-replay.log",
+    "sha256": "45de65ed3bc8ea6a60277c808ca0513e03bbd7c292a90e323aac48b78c6e7cc1"
+  },
+  {
+    "gate": "cassette-ladder",
+    "command": "npm run automation:agent-eval-ladder:cassettes",
+    "exitCode": 0,
+    "elapsedSeconds": 1.092,
+    "log": "final-cassette-ladder.log",
+    "sha256": "9ea97043fccce133fcb21fff4912d12d4258c32ecffbc87cfc1fb90faa8f7929"
+  },
+  {
+    "gate": "e2e-default",
+    "command": "npm run test:e2e",
+    "exitCode": 0,
+    "elapsedSeconds": 187.592,
+    "log": "final-e2e-default.log",
+    "sha256": "641ec3b983ced0541d0d244a287d99925daf426d8395c910787b99593ae1b73a"
+  },
+  {
+    "gate": "e2e-agent",
+    "command": "npm run test:e2e:agent-run",
+    "exitCode": 0,
+    "elapsedSeconds": 472.215,
+    "log": "final-e2e-agent.log",
+    "sha256": "02fd518f0d2684d74b279399d6b46019fa2a67aaaf25c99d64fe866a4fc4727f"
+  },
+  {
+    "gate": "stats",
+    "command": "npm run stats",
+    "exitCode": 0,
+    "elapsedSeconds": 0.663,
+    "log": "final-stats.log",
+    "sha256": "cbacb8de083b3e22e50b7aca3d708218fadde68bd1bfa859b68c55982b6ebbd3"
+  },
+  {
+    "gate": "e2e-shipped",
+    "command": "npm run test:e2e:agent-run:shipped",
+    "exitCode": 0,
+    "elapsedSeconds": 118.133,
+    "log": "final-e2e-shipped.log",
+    "sha256": "ad1b1e65b3adccf6329cd954a5c19e096b5ba3726ee6c3b9fc3d76e67df1b7c5"
+  },
+  {
+    "gate": "privacy-standalone",
+    "command": "npm run privacy:inspect:dist",
+    "exitCode": 0,
+    "elapsedSeconds": 0.513,
+    "log": "final-privacy-standalone.log",
+    "sha256": "eda22dfe82d9483004606c817dfed7e6c96b29273b460fc2428e682b124ebcbb"
+  },
+  {
+    "gate": "bundle",
+    "command": "npx vite-node scripts/check-bundle-budget.ts",
+    "exitCode": 0,
+    "elapsedSeconds": 1.366,
+    "log": "final-bundle.log",
+    "sha256": "1d6bad930aed34fb5855e8cbb8e05fec983147335ed4d61ce162029e1a13a2f3"
+  },
+  {
+    "gate": "e2e-agentic",
+    "command": "npm run test:e2e:agent-run:agentic",
+    "exitCode": 0,
+    "elapsedSeconds": 101.109,
+    "log": "final-e2e-agentic.log",
+    "sha256": "90785ee3546fa07ace3c16d5c7d0902eb3dd0098c9016d94052d2129cd36436b"
+  },
+  {
+    "gate": "privacy-agentic",
+    "command": "GIMPSHOP_PRIVACY_DIST=dist-agentic GIMPSHOP_BUILD_OUT_DIR=dist-agentic npm run agentic:inspect:dist",
+    "exitCode": 0,
+    "elapsedSeconds": 0.596,
+    "log": "final-privacy-agentic.log",
+    "sha256": "85bb7e3f0396b52956727f60f71573ed9d132fc5b0580e32b12cb74baef92547"
+  }
+]

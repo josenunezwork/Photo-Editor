@@ -1,0 +1,76 @@
+{
+  "sha256": "887cc99eddef645fc1e7e4a6940a3042539f6f02e5b1f20cd7e5eee716c57448",
+  "restored": true,
+  "results": [
+    {
+      "mutant": "map-setup-yield",
+      "exit": 1,
+      "red": true
+    },
+    {
+      "mutant": "insertion-schedule-yield",
+      "exit": 1,
+      "red": true
+    },
+    {
+      "mutant": "cold-lut-yield",
+      "exit": 1,
+      "red": true
+    },
+    {
+      "mutant": "cold-lut-early-publish",
+      "exit": 1,
+      "red": true
+    },
+    {
+      "mutant": "weighted-transpose-yield",
+      "exit": 1,
+      "red": true
+    },
+    {
+      "mutant": "resample-pixel-yield",
+      "exit": 1,
+      "red": true
+    },
+    {
+      "mutant": "energy-row-yield",
+      "exit": 1,
+      "red": true
+    },
+    {
+      "mutant": "energy-tail-yield",
+      "exit": 1,
+      "red": true
+    },
+    {
+      "mutant": "dp-row-yield",
+      "exit": 1,
+      "red": true
+    },
+    {
+      "mutant": "dp-tail-yield",
+      "exit": 1,
+      "red": true
+    },
+    {
+      "mutant": "compact-row-yield",
+      "exit": 1,
+      "red": true
+    },
+    {
+      "mutant": "compact-tail-yield",
+      "exit": 1,
+      "red": true
+    },
+    {
+      "mutant": "refresh-row-yield",
+      "exit": 1,
+      "red": true
+    },
+    {
+      "mutant": "refresh-tail-yield",
+      "exit": 1,
+      "red": true
+    }
+  ]
+}

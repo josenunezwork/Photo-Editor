@@ -1,0 +1,14 @@
+{
+  "head": "c462b17d20396b4d12fda3207ab8f820621fa5f5",
+  "fileCount": 2990,
+  "sha256": "d1f53d50eb0b65230dbec52f6ad06d9b045da9a1810b1c19ada38baaedfd4c78",
+  "measuredProductFiles": {
+    "src/lib/seamCarving.ts": "bad9c2ad47fae378e2136f60b46d117b66f45b77794de74c5c99abde4bfd36ce",
+    "src/ui/canvas/CanvasView.tsx": "e966be11c521b669c6598e31f36b464c6bb4b9d8f117854e6da80835901be4e4",
+    "src/engine/Compositor.ts": "31accee92d7339c4b14d693d63b820aae3cc9bcd80081ab7b8ade9ac0bc3fa8a",
+    "src/lib/export/pngWriter.ts": "1a800008f2a36330480cb41f10b7f4156a6272b96c329b9d0a6648040a635290",
+    "src/state/editorStore.ts": "1f50428f9d09f2ff9d631916b017e3ac8de8d6ab4b84076d555f07f3a50641be"
+  },
+  "qualification": "All 13 final commands exited 0; source/config/test freeze verified unchanged afterward. Empty provider-cassette corpus remains explicitly skipped.",
+  "sourceUnchangedAfterGates": true
+}

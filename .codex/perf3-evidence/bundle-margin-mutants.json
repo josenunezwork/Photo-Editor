@@ -1,0 +1,37 @@
+{
+  "beforeSha256": "bad9c2ad47fae378e2136f60b46d117b66f45b77794de74c5c99abde4bfd36ce",
+  "restoredSha256": "bad9c2ad47fae378e2136f60b46d117b66f45b77794de74c5c99abde4bfd36ce",
+  "mutants": [
+    {
+      "name": "alias-noop-copy",
+      "checks": [
+        {
+          "kind": "types",
+          "exitCode": 0,
+          "log": "bundle-margin-mutant-alias-noop-copy-types.log"
+        },
+        {
+          "kind": "test",
+          "exitCode": 1,
+          "log": "bundle-margin-mutant-alias-noop-copy-test.log"
+        }
+      ]
+    },
+    {
+      "name": "omit-worker-drain",
+      "checks": [
+        {
+          "kind": "types",
+          "exitCode": 0,
+          "log": "bundle-margin-mutant-omit-worker-drain-types.log"
+        },
+        {
+          "kind": "test",
+          "exitCode": 1,
+          "log": "bundle-margin-mutant-omit-worker-drain-test.log"
+        }
+      ]
+    }
+  ],
+  "initialSurvivor": "Omitted worker drain survived earlier sub-512-pixel fixtures; new 37x29 frozen-oracle fixture detects it."
+}

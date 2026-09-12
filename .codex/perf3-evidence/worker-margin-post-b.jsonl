@@ -1,0 +1,6 @@
+{"root":"/private/tmp/photo-perf3-bundle-margin","entry":"resampleBilinearUncached","repeat":0,"ms":160.904375,"sha256":"b904e08dccedf80135e514fbb676637c3958a3b9bf9b2cd603553de9b6969c80","outputBytes":16777216}
+{"root":"/private/tmp/photo-perf3-bundle-margin","entry":"resampleBilinearUncached","repeat":1,"ms":161.10445900000002,"sha256":"b904e08dccedf80135e514fbb676637c3958a3b9bf9b2cd603553de9b6969c80","outputBytes":16777216}
+{"root":"/private/tmp/photo-perf3-bundle-margin","entry":"resampleBilinearUncached","repeat":2,"ms":156.62033299999996,"sha256":"b904e08dccedf80135e514fbb676637c3958a3b9bf9b2cd603553de9b6969c80","outputBytes":16777216}
+{"root":"/private/tmp/photo-perf3-bundle-margin","entry":"resampleBilinearUncached","repeat":3,"ms":155.88983399999995,"sha256":"b904e08dccedf80135e514fbb676637c3958a3b9bf9b2cd603553de9b6969c80","outputBytes":16777216}
+{"root":"/private/tmp/photo-perf3-bundle-margin","entry":"resampleBilinearUncached","repeat":4,"ms":155.45675000000006,"sha256":"b904e08dccedf80135e514fbb676637c3958a3b9bf9b2cd603553de9b6969c80","outputBytes":16777216}
+{"root":"/private/tmp/photo-perf3-bundle-margin","entry":"resampleBilinearUncached","repeat":5,"ms":158.09691600000008,"sha256":"b904e08dccedf80135e514fbb676637c3958a3b9bf9b2cd603553de9b6969c80","outputBytes":16777216}

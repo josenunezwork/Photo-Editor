@@ -1,0 +1,21 @@
+{
+  "baseline": {
+    "runs": 3,
+    "stableCanvasMedianMs": 4016.699999809265,
+    "terminalFeedbackMedianMs": 3410.199999809265,
+    "longestFrameMedianMs": 3316.6000000000004,
+    "tbtMedianMs": 3254,
+    "historyPublished": true,
+    "visibleSuccess": false
+  },
+  "candidate": {
+    "runs": 3,
+    "stableCanvasMedianMs": 2227.600000143051,
+    "terminalFeedbackMedianMs": 1792.7000000476837,
+    "longestFrameMedianMs": 50,
+    "tbtMedianMs": 25,
+    "historyPublished": true,
+    "visibleSuccess": true
+  },
+  "scope": "Separate final-source confirmation: candidate then baseline, 3 actions per side; does not replace the larger interleaved headline."
+}

@@ -1,0 +1,5 @@
+
+> gimpshop-web@0.0.0 privacy:inspect:dist
+> vite-node --script scripts/inspect-client-privacy-dist.ts
+
+Client privacy dist inspection passed (standalone policy).

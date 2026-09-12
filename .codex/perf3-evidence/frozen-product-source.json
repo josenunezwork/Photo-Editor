@@ -1,0 +1,23 @@
+{
+  "baseline": "9f727fbe0ea218154dfa21a0ed57f73f98aa96b0",
+  "productRef": "ffb56f4d",
+  "sourceFiles": {
+    "src/lib/export/pngWriter.test.ts": "3617af3f380a9230a0e58612e9e1f63118dc725b0d4b0b59ee173b9139f713dd",
+    "src/lib/export/pngWriter.ts": "1a800008f2a36330480cb41f10b7f4156a6272b96c329b9d0a6648040a635290",
+    "src/lib/seamCarving.test.ts": "c9f68bcaf93a01af11eb388cb9555400720ba2787f9a0d00aae038ad8f23c9d5",
+    "src/lib/seamCarving.ts": "f72e3190af39d6a2e33c7e4ee5389367cb180cd829db3bb127da2244bf27aa8a",
+    "src/state/editorStore.test.ts": "b914a8a584afa343e78cde1790696c23baa7c3014bdca3130d4bd373cc9b1233",
+    "src/state/editorStore.ts": "1f50428f9d09f2ff9d631916b017e3ac8de8d6ab4b84076d555f07f3a50641be",
+    "src/ui/canvas/CanvasView.deferredPixelWork.contract.test.ts": "cd1da8b5391e6e9aece38f34c9f3ed9f38bda94ea1955f1eca5e5c969fae78e2",
+    "src/ui/canvas/CanvasView.tsx": "c6e8a34fe5873ee76a2888ea85a953b40e24bc4d62a43dce7b9c52e1f0ba4f05",
+    "src/ui/canvas/contentAwareScaleAccessibility.contract.test.ts": "4316a10ccf0e508058c82e7717b40f195b46dae9e21c79405d311c0788f7b123",
+    "src/ui/canvas/contentAwareScaleCopy.ts": "7bce2da80df515a6668a779758a33b721289ed5857bd0d96e5863e2f4a3b45f2",
+    "src/ui/canvas/overlay/NotificationCenter.tsx": "14547b1186d2ee2fc4b446770db55a8c97046229394bbbc8370928849f364e99",
+    "src/ui/canvas/pixelOps/contentAwareScaleCooperative.test.ts": "ea3737071ca3a6fab890520a171beee89362104c55b7cc5083884989ba28fe1e",
+    "src/ui/canvas/pixelOps/contentAwareScaleCooperative.ts": "c5c6859f0a19f5bf570cdb17ad6687949f1fb2800b75d4efe53f3de25b87cafd",
+    "src/ui/canvas/pixelOps/contentAwareScalePublication.test.ts": "211dad59b0952f5844c4408868ec1b7ccae4541a49f38468794b042cc5ec400f",
+    "src/ui/canvas/pixelOps/contentAwareScalePublication.ts": "3bc00f96c12c80ce4a87523a2b83657ee8c40fb93e566eec92fd3bceb972b023",
+    "src/ui/canvas/pixelOps/wholeLayerFilterRun.test.ts": "e0abf7669d9ebd6f0f9454762b19d496225204b57873cb131ecf748311765af6",
+    "src/ui/canvas/pixelOps/wholeLayerFilterRun.ts": "2846b0d9e0fe582c74ffb3530f3f7f6f5d6e1878cefa861fad3d8548720c15d7"
+  }
+}

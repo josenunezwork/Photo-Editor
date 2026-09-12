@@ -1,0 +1,310 @@
+
+ RUN  v3.2.7 /Users/josenunez/Projects/Photo Editor
+
+ ❯ |isolated-source| src/state/editorStore.test.ts (273 tests | 1 failed) 135ms
+   ✓ unavailable LUT effect controls > refuses to re-enable a missing LUT without adding a history entry or revision 1ms
+   ✓ editorStore live document sessions > keeps a reviewed selection unchanged while a save-held document transition is active 1ms
+   ✓ editorStore live document sessions > keeps exact lineage through a resource gesture, Undo, and Redo without admitting a clone 1ms
+   ✓ editorStore live document sessions > keeps long command lineage weak and bounded without retaining a document graph 7ms
+   ✓ editorStore live document sessions > passes an explicit completed-resource coalesce key to history without inferring one 0ms
+   ✓ editorStore live document sessions > retires completed-resource CPU snapshots exactly once 1ms
+   ✓ editorStore live document sessions > publishes a completed document and its new command before a retired redo disposer frees then throws 1ms
+   ✓ editorStore live document sessions > keeps a published completed command after subscriber and retired-cleanup failures 0ms
+   ✓ editorStore live document sessions > retains an outer command and releases its detached redo exactly once when a subscriber follows up then throws 1ms
+   ✓ editorStore live document sessions > does not dispose a retired command a reentrant subscriber makes reachable again 0ms
+   ✓ editorStore live document sessions > rechecks reachability between retired disposers when an earlier disposer reattaches a later command 0ms
+   ✓ editorStore live document sessions > removes a command that reattaches itself from inside its disposer 1ms
+   ✓ editorStore live document sessions > removes a self-reattaching retired redo during a planned push cleanup 0ms
+   ✓ editorStore live document sessions > sweeps an earlier freed command a later disposer reattaches 0ms
+   ✓ editorStore live document sessions > resolves only the exact current document published by its completed command 0ms
+   × editorStore live document sessions > retains a witness receipt when a synchronous subscriber replaces the published document 6ms
+     → expected { label: 'Content-Aware Scale', …(3) } to be null
+   ✓ editorStore live document sessions > moves completed resource commands exactly once across undo and redo when document subscribers throw after publication 2ms
+   ✓ editorStore live document sessions > reconciles an already-inverted resource command below a subscriber follow-up without applying its inverse twice 0ms
+   ✓ editorStore live document sessions > reconciles an already-redone resource command before a subscriber follow-up without losing its backup 1ms
+   ✓ editorStore live document sessions > preserves a non-throwing subscriber follow-up across resource undo and redo 0ms
+   ✓ editorStore live document sessions > uses the same reconciled step boundary when jumping through history 0ms
+   ✓ editorStore live document sessions > preserves a non-resource document-command follow-up when undo publishes normally 0ms
+   ✓ editorStore live document sessions > honors clear-history reentry during resource undo and releases the detached backup once 0ms
+   ✓ editorStore live document sessions > honors clear-history reentry during resource redo and releases the detached backup once 0ms
+   ✓ editorStore live document sessions > honors a document replacement during resource undo rather than resurrecting its old command 0ms
+   ✓ editorStore live document sessions > rejects recursive undo from a synchronous subscriber so the inverse runs once 0ms
+   ✓ editorStore live document sessions > does not reuse a stale resource publication witness after a pre-bump inverse failure 0ms
+   ✓ editorStore live document sessions > keeps the exact-session comparator audited against every session field 0ms
+   ✓ editorStore live document sessions > returns the exact completed-command revision even when a subscriber immediately commits again 0ms
+   ✓ editorStore live document sessions > requires the exact document-isolation capability for replacement, restore, and completed commits 1ms
+   ✓ editorStore live document sessions > proves ownership by token-bound document object identity, not a forgeable document id 0ms
+   ✓ editorStore live document sessions > blocks supported session/workspace actions from a synchronous public release subscriber 0ms
+   ✓ editorStore live document sessions > detects a reentrant restore listener changing a session field before an exact-session check 0ms
+   ✓ editorStore live document sessions > gates ordinary strict-isolation mutation entry points but keeps permissive variant branches compatible 2ms
+   ✓ editorStore live document sessions > restores and releases when disposable variant-history installation throws 1ms
+   ✓ editorStore live document sessions > restores and releases after successful variant inverses even when backup disposal reports a leak 1ms
+   ✓ editorStore live document sessions > detaches the public variant timeline before backup disposal can reenter undo 0ms
+   ✓ editorStore live document sessions > binds completed document commands to the installed after-document revision 0ms
+   ✓ editorStore live document sessions > restores the exact document, viewport, undo and redo timeline without serialization 1ms
+   ✓ editorStore live document sessions > reverts an automation variant branch without consuming the source redo or leaking created layers 1ms
+   ✓ editorStore live document sessions > restores the exact multi-layer selection after an automation variant 1ms
+   ✓ editorStore live document sessions > blocks document replacement while an automation variant branch is active 0ms
+   ✓ editorStore live document sessions > exposes the isolation lease for the global UI guard until a slow variant restores the source 1ms
+   ✓ editorStore live document sessions > disposes the closed session layer and history resources 0ms
+   ✓ editorStore live document sessions > attempts every session resource cleanup and reports failures after the attempt 0ms
+   ✓ editorStore live document sessions > attempts every completed-command backup disposer when one backup fails 0ms
+   ✓ editorStore live document sessions > detaches history before a failing explicit clear so later undo and redo cannot touch disposed commands 0ms
+   ✓ editorStore live document sessions > still disposes detached history when a clear-history subscriber throws after publication 0ms
+   ✓ editorStore live document sessions > disposes masked group and adjustment backing resources with their session 0ms
+   ✓ editorStore live document sessions > releases an added layer resource on undo and recreates it on redo 0ms
+   ✓ editorStore live document sessions > releases every duplicated raster resource on undo and recreates the subtree on redo 1ms
+   ✓ editorStore live document sessions > rolls back every allocated duplicate when a subtree copy fails partway through 0ms
+   ✓ editorStore live document sessions > duplicates and releases a masked group resource entry with its subtree 1ms
+   ✓ editorStore live document sessions > restores a deleted non-raster mask through its retained backup 1ms
+   ✓ editorStore live document sessions > rolls back an add-layer texture when allocation throws after creating its id 0ms
+   ✓ editorStore live document sessions > releases a non-raster mask dummy source when adding the mask is undone 1ms
+   ✓ editorStore live document sessions > rolls back a partial raster or non-raster mask allocation when createMask throws 0ms
+   ✓ editorStore live document sessions > resolves a fresh bridge for exact mask bytes on undo and redo after context restore 1ms
+   ✓ editorStore live document sessions > fails undo and redo before metadata publication when the current bridge is missing 1ms
+   ✓ editorStore live document sessions > fails undo without publishing metadata when deleteMask replaces the live bridge 0ms
+   ✓ editorStore fresh blank canvas lifecycle > allocates a transparent raster resource for automation-created blank documents 0ms
+   ✓ editorStore fresh blank canvas lifecycle > keeps launch guidance through view, workspace, and structural changes until content is authored 1ms
+   ✓ editorStore fresh blank canvas lifecycle > restores and reconsumes launch guidance when the first authored content is undone and redone 1ms
+   ✓ editorStore fresh blank canvas lifecycle > makes completed document and pixel-resource content boundaries reversible 1ms
+   ✓ editorStore fresh blank canvas lifecycle > clears fresh-canvas guidance for loaded documents and accepts an explicit blank-canvas boundary 0ms
+   ✓ editorStore fresh blank canvas lifecycle > does not consume launch guidance for canonical no-op document commands 0ms
+   ✓ editorStore fresh blank canvas lifecycle > preserves launch guidance across a canceled document preview 0ms
+   ✓ editorStore.applyPreset > commits the exact deterministic nodes shown by a look audition as one undoable command 1ms
+   ✓ editorStore.applyPreset > applies a captured definition without consulting mutable custom presets 0ms
+   ✓ editorStore.resizeCanvas > routes exact resize operations to the checked Canvas host without changing model state first 0ms
+   ✓ editorStore.resizeCanvas > refuses a bridge-less manual resize without unchecked model or history mutation 0ms
+   ✓ editorStore guides > adds a clamped guide as an undoable command 0ms
+   ✓ editorStore guides > returns an existing duplicate and rejects invalid or documentless additions without history churn 0ms
+   ✓ editorStore guides > moves guides with clamping and skips missing or unchanged moves 0ms
+   ✓ editorStore guides > deletes one guide and clears the remainder without no-op history entries 1ms
+   ✓ editorStore guides > routes flips and quarter turns to the checked Canvas host without publishing an unchecked model 0ms
+   ✓ editorStore.resetEffectParams > restores every parameter and opacity to op defaults as one undoable command 2ms
+   ✓ editorStore.resetEffectParams > is a no-op with no history entry when the node is already at defaults 0ms
+   ✓ editorStore.resetLayerStyleParams > restores every parameter to preset defaults as one undoable command 1ms
+   ✓ editorStore.resetLayerStyleParams > is a no-op with no history entry when the style is already at defaults 0ms
+   ✓ editorStore effect-param preview revisions > stamps a transient (negative) revision on preview ticks while a draft is active 0ms
+   ✓ editorStore effect-param preview revisions > does not stamp a transient revision when there is no active draft (keyboard/discrete edits) 0ms
+   ✓ editorStore effect-param preview revisions > restores a real, positive, monotonic revision on commit and records history 1ms
+   ✓ editorStore effect-param preview revisions > labels a param-slider drag "Change effect parameter" 0ms
+   ✓ editorStore effect-param preview revisions > labels an opacity-slider drag "Change effect opacity" regardless of input method 0ms
+   ✓ editorStore effect-param preview revisions > restores a real revision on the opacity preview/commit path too 0ms
+   ✓ editorStore.saveCurrentLayerAsPreset > uses the requested custom preset name 0ms
+   ✓ editorStore.saveCurrentLayerAsPreset > preserves node enabled state and opacity when saving and applying a custom look 1ms
+   ✓ editorStore.saveCurrentLayerAsPreset > suffixes duplicate custom preset names 0ms
+   ✓ editorStore.saveCurrentLayerAsPreset > deletes custom presets by id 0ms
+   ✓ editorStore.duplicateEffect > inserts a deep-cloned effect copy after the source and selects it 1ms
+   ✓ editorStore.duplicateEffect > undoes a duplicated effect back to the source selection 0ms
+   ✓ editorStore.setEffectStackEnabled > bypasses every effect in the stack as one undoable command 1ms
+   ✓ editorStore.setEffectStackEnabled > enables a mixed stack without adding history for an already enabled stack 1ms
+   ✓ editorStore effect solo target > stores only view ownership and keeps it while the selected effect is tuned 1ms
+   ✓ editorStore effect solo target > clears on effect selection, active-layer, workspace, and document replacement boundaries 1ms
+   ✓ editorStore.duplicateLayerStyle > inserts a deep-cloned layer style copy after the source 0ms
+   ✓ editorStore.duplicateLayerStyle > undoes a duplicated layer style 0ms
+   ✓ editorStore.setLayerStylesEnabled > bypasses every layer style as one undoable command 1ms
+   ✓ editorStore.setLayerStylesEnabled > enables a mixed layer style stack without adding history for an already enabled stack 0ms
+   ✓ editorStore.reorderLayerStyle > reorders layer styles as one undoable command 1ms
+   ✓ editorStore.reorderLayerStyle > does not add history when dropping a layer style on itself 0ms
+   ✓ editorStore.reorderLayerStyle > honors above/below drop placement in both drag directions 1ms
+   ✓ editorStore.reorderLayerStyle > does not add history when the placed drop keeps the current order 0ms
+   ✓ editorStore.reorderEffect drop placement > inserts above or below the target row in both drag directions 1ms
+   ✓ editorStore.reorderEffect drop placement > does not add history when the placed drop keeps the current order 0ms
+   ✓ editorStore.customLayerStylePresets > saves the active layer style stack as a custom preset 0ms
+   ✓ editorStore.customLayerStylePresets > suffixes duplicate custom layer style preset names and deletes by id 0ms
+   ✓ editorStore.customLayerStylePresets > applies custom layer style presets as fresh undoable styles 1ms
+   ✓ editorStore colors > swaps foreground and background colors 0ms
+   ✓ editorStore colors > resets foreground and background colors to the editor defaults 0ms
+   ✓ editorStore colors > tracks normalized recent foreground and background colors 0ms
+   ✓ editorStore colors > caps recent colors at the newest twelve entries 1ms
+   ✓ editorStore colors > clears recent colors without changing active colors 0ms
+   ✓ editorStore colors > ignores invalid color updates 0ms
+   ✓ editorStore colors > saves normalized active colors as a bounded reusable palette 1ms
+   ✓ editorStore colors > imports multiple saved palette colors in source order 0ms
+   ✓ editorStore colors > deletes saved palette colors by normalized hex value 0ms
+   ✓ editorStore colors > clears every saved palette color 0ms
+   ✓ editorStore colors > sorts saved palette colors by hue 0ms
+   ✓ editorStore colors > records normalized last color picker metadata 0ms
+   ✓ editorStore colors > pins the last picker readout with document revision and layer source identity 0ms
+   ✓ editorStore colors > renames, refreshes, deletes, and clears pinned picker snapshots explicitly 1ms
+   ✓ editorStore tool options > defaults the marquee to normal style with 200×200 fixed-size dimensions 0ms
+   ✓ editorStore tool options > switches to fixed-size marquee and updates the exact dimensions independently 0ms
+   ✓ editorStore tool options > updates wand and bucket edge antialiasing independently 0ms
+   ✓ editorStore tool options > keeps the magic wand tolerance preview on by default and remembers the session toggle 0ms
+   ✓ editorStore tool options > keeps a reusable six-segment rotations-only radial symmetry setup by default 0ms
+   ✓ editorStore tool options > keeps wand and bucket diagonal connectivity off by default and independently editable 0ms
+   ✓ editorStore tool options > keeps fill opacity separate from brush opacity 0ms
+   ✓ editorStore tool options > keeps clone source alignment fixed by default and editable 0ms
+   ✓ editorStore tool options > keeps tonal and effect brush defaults independent and editable 0ms
+   ✓ editorStore tool options > keeps clone sampling on the active layer by default and editable 0ms
+   ✓ editorStore tool options > keeps color picker source merged by default and independently editable 0ms
+   ✓ editorStore.resetWorkspace > restores the default visible workspace chrome 1ms
+   ✓ editorStore effects comparison view state > guards unavailable comparison, clamps the split, and leaves canonical editing state untouched 1ms
+   ✓ editorStore effects comparison view state > auto-exits comparison when a document mutation removes the last comparable effect 0ms
+   ✓ editorStore effects comparison view state > resets comparison view state for workspace, replacement, and new-document boundaries 1ms
+   ✓ editorStore experience mode > switches disclosure without changing editing state 0ms
+   ✓ editorStore experience mode > toggles modes and keeps Reset Workspace mode-neutral 0ms
+   ✓ editorStore.setPanelWidth > clamps the panel dock width to the supported range 0ms
+   ✓ editorStore.setAllPanelsCollapsed > collapses and expands every dock panel together 0ms
+   ✓ editorStore.setAllPanelsCollapsed > leaves the preserved Pro accordion snapshot untouched in Essentials 0ms
+   ✓ editorStore.focusPanel > expands the requested panel and collapses the rest 0ms
+   ✓ editorStore.focusPanel > selects an Essentials tab without mutating the Pro accordion snapshot 0ms
+   ✓ editorStore.focusPanel > uses core panel toggle commands as Focus Dock selection in Essentials 0ms
+   ✓ editorStore.togglePerfHud > defaults to hidden and flips on toggle 0ms
+   ✓ editorStore.addGroup > uses the requested group name 1ms
+   ✓ editorStore layer properties > renames the active layer through setLayerName 0ms
+   ✓ editorStore layer properties > ignores blank and unchanged layer names without adding history commands 0ms
+   ✓ editorStore layer properties > updates active layer visibility and lock state 0ms
+   ✓ editorStore layer properties > sets a layer color label through undoable state 0ms
+   ✓ editorStore layer properties > commits one blend-mode command and restores it through undo and redo 0ms
+   ✓ editorStore layer properties > does not dirty or revise the document for same-mode and invalid blend requests 0ms
+   ✓ editorStore layer properties > allows groups to switch between isolated Normal and Pass-through 0ms
+   ✓ editorStore layer properties > sets the active raster layer offset through undoable state 0ms
+   ✓ editorStore layer properties > does not move locked raster layers through setLayerOffset 0ms
+   ✓ editorStore layer properties > ignores non-finite layer offsets without recording history 0ms
+   ✓ editorStore layer properties > aligns the active raster layer to the canvas through undoable state 0ms
+   ✓ editorStore layer properties > aligns the active raster layer to the current selection 0ms
+   ✓ editorStore layer properties > snaps the active raster layer to canvas and selection anchors through undoable state 1ms
+   ✓ editorStore layer properties > does not snap locked, group, missing, selectionless, or already anchored layer targets 0ms
+   ✓ editorStore layer properties > centers the active raster layer in the canvas through one undoable command 0ms
+   ✓ editorStore layer properties > centers the active raster layer in the current selection 0ms
+   ✓ editorStore layer properties > resets the active raster layer transform through one undoable command 0ms
+   ✓ editorStore layer properties > does not align locked, group, missing, or selectionless targets 0ms
+   ✓ editorStore layer properties > does not reset locked, group, missing, or already reset layer transforms 0ms
+   ✓ editorStore layer properties > clears a perspective quad as part of Reset Layer Transform, and undo restores it 0ms
+   ✓ editorStore layer properties > carries the quad along when a command writes a new offset 0ms
+   ✓ editorStore layer properties > flips the active raster layer resources through undoable commands 0ms
+   ✓ editorStore layer properties > does not flip locked, group, missing, or bridge-less layer targets 0ms
+   ✓ editorStore layer properties > fits the active raster layer through undoable display metadata without resampling source pixels 1ms
+   ✓ editorStore layer properties > fits without a resource bridge and ignores invalid or already fitted layer targets 0ms
+   ✓ editorStore layer properties > fills canvas and selection bounds by scaling display geometry without source crops 1ms
+   ✓ editorStore layer properties > fills without a resource bridge and ignores invalid or already filled layer targets 0ms
+   ✓ editorStore layer properties > crops the active raster layer to canvas and selection bounds through undoable resource commands 1ms
+   ✓ editorStore layer properties > maps a destructive display-space crop onto scaled source pixels 0ms
+   ✓ editorStore layer properties > does not crop locked, group, text, missing, selectionless, bridge-less, already cropped, or non-overlapping targets 0ms
+   ✓ editorStore layer properties > rotates the active raster layer by degree deltas through undoable commands 0ms
+   ✓ editorStore layer properties > does not rotate locked, group, missing, or invalid degree-delta targets 0ms
+   ✓ editorStore layer properties > sets the active raster layer rotation through undoable state 0ms
+   ✓ editorStore layer properties > does not rotate locked raster layers through setLayerRotation 0ms
+   ✓ editorStore layer properties > requires an active selection before adding a selection mask 1ms
+   ✓ editorStore layer properties > resamples a document selection into canonical source pixels when creating a mask 0ms
+   ✓ editorStore layer properties > cancels an effect parameter preview exactly without history or a transient revision 0ms
+   ✓ editorStore layer properties > maps mask and continuous luminosity source coverage into document selections 1ms
+   ✓ editorStore layer properties > selects a newly added mask target and restores the prior target on undo 1ms
+   ✓ editorStore layer properties > does not replace an existing layer mask with a new mask command 0ms
+   ✓ editorStore layer properties > returns to the layer pixel target when the active mask is deleted 0ms
+   ✓ editorStore layer properties > bills the deleted mask backup at the layer texture format, not the mask format 0ms
+   ✓ editorStore layer properties > toggles layer masks only when a mask exists 0ms
+   ✓ editorStore layer properties > shows only the requested layer and keeps ancestors visible 0ms
+   ✓ editorStore layer properties > shows all layers after a visibility isolation 0ms
+   ✓ editorStore.duplicateActiveLayer > uses the requested duplicate root layer name 0ms
+   ✓ editorStore.duplicateActiveLayer > assigns readable sequential names to repeated duplicates 0ms
+   ✓ editorStore.duplicateActiveLayer > continues the copy series when duplicating the original again 0ms
+   ✓ editorStore.setAllGroupsCollapsed > collapses and expands every group through undoable history 0ms
+   ✓ editorStore.setAllGroupsCollapsed > does not push history when every group already matches the requested state 0ms
+   ✓ editorStore.moveActiveLayerToBoundary > moves the active layer to the top of its sibling stack 0ms
+   ✓ editorStore.moveActiveLayerToBoundary > moves the active layer to the bottom of its sibling stack 0ms
+   ✓ editorStore.moveActiveLayerToBoundary > keeps nested layers inside their parent group 0ms
+   ✓ editorStore.addTextLayer > owns text layer GPU resources across add, undo, and redo 7ms
+   ✓ editorStore.addTextLayer > cleans up a text layer when creation fails before history publication 0ms
+   ✓ editorStore.addTextLayer > cleans up a text layer when rendering fails before history publication 0ms
+   ✓ editorStore.addTextLayer > uses requested text layer name and content 0ms
+   ✓ editorStore.addTextLayer > clamps text layer typography options 0ms
+   ✓ editorStore.addTextLayer > uses requested text style options 0ms
+   ✓ editorStore.addTextLayer > falls back to honest default text when requested content is blank 0ms
+   ✓ editorStore.addTextLayer > preserves exact nonblank content and name strings while retaining whitespace-only fallbacks 0ms
+   ✓ editorStore.addTextLayer > keeps point-based text placement compatibility 0ms
+   ✓ editorStore.setTextContent > clamps editable text geometry, tracking, and line spacing 1ms
+   ✓ editorStore.setTextContent > normalizes editable text color and keeps a non-empty font family 0ms
+   ✓ editorStore.setTextContent > materializes bounded text dimensions and explicitly returns to point text 0ms
+   ✓ editorStore.setTextContent > refuses a non-finite DT6a typography value instead of storing it 1ms
+   ✓ editorStore.setTextContent > drops paragraph entries a content edit left addressing nothing 1ms
+   ✓ editorStore.rasterizeTextLayer > removes text editability while preserving the raster layer and undo history 0ms
+   ✓ editorStore.rasterizeTextLayer > does not rasterize locked, missing, or non-text layers 0ms
+   ✓ editorStore.textLayerToSelection > creates an undoable selection from editable text pixels 2ms
+   ✓ editorStore.textLayerToSelection > ignores missing and non-text layers without changing selection history 0ms
+   ✓ editorStore.textLayerToSelection > combines text alpha with the current selection when requested 1ms
+   ✓ editorStore.textLayerToSelection > maps editable text alpha through the layer offset before selecting 0ms
+   ✓ editorStore.layerBoundsToSelection > creates an undoable selection from the active layer bounds 1ms
+   ✓ editorStore.layerBoundsToSelection > clips partially off-canvas layer bounds to the document 0ms
+   ✓ editorStore.layerBoundsToSelection > rasterizes the displayed rotated layer polygon 0ms
+   ✓ editorStore.layerBoundsToSelection > combines layer bounds with the current selection when requested 0ms
+   ✓ editorStore.layerBoundsToSelection > ignores group, missing, and fully off-document layer bounds without changing history 0ms
+   ✓ editorStore.centerTextLayer > centers editable text bounds and keeps the action undoable 1ms
+   ✓ editorStore.centerTextLayer > does not center locked, missing, or non-text layers 0ms
+   ✓ editorStore.fitTextLayerToWidth > fits editable text to the canvas width and keeps the action undoable 1ms
+   ✓ editorStore.fitTextLayerToWidth > does not fit locked, missing, non-text, or selectionless targets 0ms
+   ✓ editorStore.fitTextLayerToBounds > fits editable text to the canvas bounds and keeps the action undoable 1ms
+   ✓ editorStore.fitTextLayerToBounds > does not fit locked, missing, non-text, or selectionless targets 0ms
+   ✓ editorStore.applyTextStylePreset > applies a type style without replacing the text or position 0ms
+   ✓ editorStore.applyTextStylePreset > is undoable as one text-style command 0ms
+   ✓ editorStore.applyTextStylePreset > ignores missing presets and non-text active layers 0ms
+   ✓ editorStore.customTextStylePresets > saves the active text style and applies it to another text layer 1ms
+   ✓ editorStore.customTextStylePresets > deduplicates custom text style labels against built-ins and deletes custom presets 0ms
+   ✓ editorStore.customTextStylePresets > does not save a type style without an active text layer 0ms
+   ✓ editorStore layer multi-selection > keeps the active layer inside a deterministic non-empty selection 1ms
+   ✓ editorStore layer multi-selection > repairs a stale restored session before publishing its layer selection 0ms
+   ✓ editorStore layer multi-selection > clears stale active and selected IDs when restoring an empty document session 0ms
+   ✓ editorStore layer multi-selection > publishes and round-trips completed documents with exact layer selection state 0ms
+   ✓ editorStore layer multi-selection > publishes and round-trips completed resource documents with exact layer selection state 1ms
+   ✓ editorStore layer multi-selection > publishes and round-trips an explicit completed-resource selection mapping 0ms
+   ✓ editorStore layer multi-selection > normalizes invalid IDs, duplicates, and a missing active member in document order 0ms
+   ✓ editorStore layer multi-selection > drops selected descendants when their ancestor group already owns the operation 0ms
+   ✓ editorStore layer multi-selection > collapses nested selected descendants to the outermost structural roots 0ms
+   ✓ editorStore layer multi-selection > normalizes an explicitly co-selected clipping base and dependent without changing lone targets 0ms
+   ✓ editorStore layer multi-selection > deletes the normalized set in one undoable round trip 0ms
+   ✓ editorStore layer multi-selection > duplicates the normalized set in one undoable round trip and selects the copies 0ms
+   ✓ editorStore layer multi-selection > duplicates selected clipping members after the complete original run 0ms
+   ✓ editorStore layer multi-selection > duplicates separate clipping and independent roots at their own source anchors 0ms
+   ✓ editorStore layer multi-selection > changes selected visibility in one undoable round trip 0ms
+   ✓ editorStore layer multi-selection > keeps a row-only visibility request single when the row is outside the set 0ms
+   ✓ editorStore layer multi-selection > retains explicit active-only scope for pinned legacy editor commands 1ms
+   ✓ editorStore layer multi-selection > changes selected locks in one undoable round trip 0ms
+   ✓ editorStore layer multi-selection > groups the normalized set in one undoable round trip 0ms
+   ✓ editorStore layer multi-selection > groups selected clipping members without reparenting an unselected dependent 0ms
+   ✓ editorStore layer multi-selection > ungroups only the active group while preserving every surviving selected layer 0ms
+   ✓ editorStore layer multi-selection > reorders the normalized drag set in one undoable round trip 1ms
+   ✓ editorStore layer multi-selection > changes selected opacity in one undoable round trip 0ms
+   ✓ editorStore layer multi-selection > keeps an active clipped layer inside the property write set 0ms
+   ✓ editorStore layer multi-selection > commits a selected opacity gesture as one undoable round trip 1ms
+   ✓ editorStore layer multi-selection > lazily begins and commits a keyboard-style opacity preview as one command 0ms
+   ✓ editorStore layer multi-selection > changes selected blend modes in one undoable round trip 0ms
+   ✓ editorStore layer multi-selection > can normalize a mixed selected blend set to the active mode in one command 0ms
+   ✓ editorStore layer multi-selection > rejects a mixed adjustment selection instead of partially changing blend modes 0ms
+   ✓ editorStore layer multi-selection > keeps rename single-target and applies it only to the active layer 0ms
+   ✓ editorStore clipping masks and adjustment scope > creates and releases a clipping mask as undoable document commands 0ms
+   ✓ editorStore clipping masks and adjustment scope > rejects a clipping mask without a same-parent raster or group base 0ms
+   ✓ editorStore clipping masks and adjustment scope > switches an adjustment between group and clipping-base scope with undo 0ms
+   ✓ editorStore clipping masks and adjustment scope > normalizes clipping safely across reorder, delete, and undo 1ms
+   ✓ editorStore clipping masks and adjustment scope > quarantines a failed variant rollback instead of falsely restoring or releasing the source 1ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  |isolated-source| src/state/editorStore.test.ts > editorStore live document sessions > retains a witness receipt when a synchronous subscriber replaces the published document
+AssertionError: expected { label: 'Content-Aware Scale', …(3) } to be null
+
+- Expected:
+null
+
++ Received:
+{
+  "do": [Function do],
+  "label": "Content-Aware Scale",
+  "retainedSelectionBuffers": [],
+  "undo": [Function undo],
+}
+
+ ❯ src/state/editorStore.test.ts:426:51
+    424|     const deref = vi.spyOn(WeakRef.prototype, 'deref').mockReturnValue…
+    425|     try {
+    426|       expect(commandPublishedForWitness(witness)).toBeNull();
+       |                                                   ^
+    427|     } finally {
+    428|       deref.mockRestore();
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 272 passed (273)
+   Start at  10:38:02
+   Duration  570ms (transform 279ms, setup 12ms, collect 327ms, tests 135ms, environment 0ms, prepare 24ms)

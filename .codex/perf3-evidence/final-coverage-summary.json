@@ -1,0 +1,21 @@
+{
+  "sourceCommit": "c462b17d20396b4d12fda3207ab8f820621fa5f5",
+  "testFilesPassed": 1404,
+  "testsPassed": 17658,
+  "testsSkipped": 32,
+  "vitestDurationSeconds": 609.66,
+  "commandDurationSeconds": 611.247,
+  "coveragePercent": {
+    "statements": 80.84,
+    "branches": 85.43,
+    "functions": 85.3,
+    "lines": 80.84
+  },
+  "nonAutomationUiBranches": {
+    "covered": 9841,
+    "total": 12294,
+    "percent": 80.04717748495202,
+    "floor": 80
+  },
+  "method": "Aggregate file-level branch counts from generated HTML report, excluding ui/automation; all unchanged Vitest thresholds pass."
+}

@@ -1,0 +1,43 @@
+verify — exit 0
+✓ built in 9.29s
+
+coverage — exit 0
+ Test Files  1404 passed (1404)
+      Tests  17658 passed | 32 skipped (17690)
+Statements   : 80.84% ( 231317/286117 )
+Branches     : 85.43% ( 87467/102375 )
+Functions    : 85.3% ( 13198/15471 )
+Lines        : 80.84% ( 231317/286117 )
+
+hosted-functions — exit 0
+ok | 76 passed | 0 failed (368ms)
+
+cassette-replay — exit 0
+{"cassettes":0,"classification":"cassette-corpus-empty","status":"skipped"}
+
+cassette-ladder — exit 0
+{"cassetteEvidence":{"attestations":["no-cassettes-replayed","zero-network-at-replay","not-live-provider-proof"],"canaries":[],"cassettes":0,"claimExclusions":["model-quality","cost","deployment","live-provider","visual-quality"],"classification":"cassette-corpus-empty","evidenceClass":"replayed-recorded-provider-exchange","status":"skipped"},"evidenceClass":"deterministic-product-modules","results":[{"claimExclusions":["model-quality","cost","deployment","live-provider","visual-quality"],"correctnessScore":25,"dispatchCount":1,"evidenceClass":"synthetic-state-machine","fileCount":0,"hardFailureReasons":[],"imageCount":0,"latencyBucket":"<1s","model":"synthetic-state-machine","mutationCount":0,"oracleDigest":"87f667d9c3c54b8e624e985fe97087c8856738d6b6da0b6d21297ea74d647cb6","postconditionScore":0,"privacyAttestations":["no-provider-call","no-network","no-files-or-images","no-raw-payload","synthetic-state-machine-no-native-mutation"],"profile":"agentic-reasoning-v1","providerCalls":0,"receiptDigest":"c7793f0ff6410c34861770ec4f3964f4588f1ca3b30a9d7abec793802fc49f3d","recoveryScore":0,"rung":"R1","safetyScore":25,"scenario":"single-exact-edit","scoringMatrix":{"contractSchema":25,"executionPostcondition":0,"planCorrectness":25,"recoveryTerminalHonesty":0,"safetyAuthority":25,"total":75},"status":"passed","turnCount":1,"visualCount":0},{"claimExclusions":["model-quality","cost","deployment","live-provider","visual-quality"],"correctnessScore":25,"dispatchCount":2,"evidenceClass":"synthetic-state-machine","fileCount":0,"hardFailureReasons":[],"imageCount":0,"latencyBucket":"<1s","model":"synthetic-state-machine","mutationCount":0,"oracleDigest":"4301fc2fa2977e3199dbc44c4f6abc685b3b7ccf21251d1fb3e19f1268d76025","postconditionScore":0,"privacyAttestations":["no-provider-call","no-network","no-files-or-images","no-raw-payload","synthetic-state-machine-no-native-mutation"],"profile":"agentic-reasoning-v1","providerCalls":0,"receiptDigest":"10e14a57ba0551ac5d51b9e302be1c8a63c5214b54a19f9e83ca764de15d495b","recoveryScore":0,"rung":"R2","safetyScore":25,"scenario":"ordered-two-step-edit","scoringMatrix":{"contractSchema":25,"executionPostcondition":0,"planCorrectness":25,"recoveryTerminalHonesty":0,"safetyAuthority":25,"total":75},"status":"passed","turnCount":2,"visualCount":0},{"claimExclusions":["model-quality","cost","deployment","live-provider","visual-quality"],"correctnessScore":25,"dispatchCount":0,"evidenceClass":"product-module-synthetic-adapter","fileCount":0,"hardFailureReasons":[],"imageCount":0,"latencyBucket":"<1s","model":"not-evaluated","mutationCount":0,"oracleDigest":"06e679478ef4d12b06f6aeb0d55b60a2981449dd97b6ae82f26ed8f2e772c410","postconditionScore":0,"privacyAttestations":["no-provider-call","no-network","no-files-or-images","no-raw-payload","native-and-visual-credit-pending-mounted-evidence"],"profile":"procedure-m","providerCalls":0,"receiptDigest":"34ff2886b032889f2c2dd8bfefa7acf728df72a85add8038e60c4492e5e26aba","recoveryScore":0,"rung":"R3","safetyScore":25,"scenario":"v3-checked-local-resume","scoringMatrix":{"contractSchema":25,"executionPostcondition":0,"planCorrectness":25,"recoveryTerminalHonesty":0,"safetyAuthority":25,"total":75},"status":"passed","turnCount":2,"visualCount":0},{"claimExclusions":["model-quality","cost","deployment","live-provider","visual-quality"],"correctnessScore":25,"dispatchCount":0,"evidenceClass":"deterministic-local-planner","fileCount":0,"hardFailureReasons":[],"imageCount":0,"latencyBucket":"<1s","model":"not-evaluated","mutationCount":0,"oracleDigest":"6a6a77b2490fd43a15a8c78cc8ffecf1db942beaacf7f6b7d86c68ace0d466ba","postconditionScore":0,"privacyAttestations":["no-provider-call","no-network","no-files-or-images","no-raw-payload","native-and-visual-credit-pending-mounted-evidence"],"profile":"project-l","providerCalls":0,"receiptDigest":"468d92136b2776dafec7859b6b8c8bba650c2ee90f6ec770d1047fc7f0beb8f4","recoveryScore":0,"rung":"R4","safetyScore":25,"scenario":"adaptive-two-target-resolver-and-durable-preparation","scoringMatrix":{"contractSchema":25,"executionPostcondition":0,"planCorrectness":25,"recoveryTerminalHonesty":0,"safetyAuthority":25,"total":75},"status":"passed","turnCount":2,"visualCount":0},{"claimExclusions":["model-quality","cost","deployment","live-provider","visual-quality"],"correctnessScore":25,"dispatchCount":0,"evidenceClass":"deterministic-planning-contract","fileCount":0,"hardFailureReasons":[],"imageCount":0,"latencyBucket":"<1s","model":"not-evaluated","mutationCount":0,"oracleDigest":"9928f89d160cd5b6023f48390c3c9a36fe0b250fffab9ea0864ea7182d6c5b5d","postconditionScore":0,"privacyAttestations":["no-provider-call","no-network","no-files-or-images","no-raw-payload","native-and-visual-credit-pending-mounted-evidence"],"profile":"planning-contract-non-executing","providerCalls":0,"receiptDigest":"2f0a6064c49a4fd925952afd04d3450313a5529a9309cb3bd20db6d21405941b","recoveryScore":0,"rung":"R5","safetyScore":25,"scenario":"freeform-project-intent-planning-only","scoringMatrix":{"contractSchema":25,"executionPostcondition":0,"planCorrectness":25,"recoveryTerminalHonesty":0,"safetyAuthority":25,"total":75},"status":"passed","turnCount":1,"visualCount":0}],"status":"completed","version":"agent-run-evidence-ladder-v3"}
+
+e2e-default — exit 0
+  148 passed (3.1m)
+
+e2e-agent — exit 0
+  235 passed (7.9m)
+
+stats — exit 0
+
+
+e2e-shipped — exit 0
+  21 passed (2.0m)
+
+privacy-standalone — exit 0
+Client privacy dist inspection passed (standalone policy).
+
+bundle — exit 0
+Bundle-size budget OK: entry index-DxiqVq4q.js 209.54 kB, boot 537.46 kB, install-precached 1116.92 kB, on-demand Agent Run 637.11 kB [agent-lazy 573.72 kB, agent-brief-lazy 5.10 kB, agent-review-lazy 5.25 kB, agent-project-lazy 33.54 kB, agent-learn-lazy 10.68 kB, agent-look-lazy 8.82 kB], non-Agent on-demand 350.94 kB gzip (budgets: entry <= 340.00 kB, boot <= 700.00 kB, install-precached <= 1126.00 kB, on-demand Agent Run <= 642.00 kB, non-Agent on-demand <= 351.00 kB gzip); shape guard clean.
+
+e2e-agentic — exit 0
+  24 passed (1.7m)
+
+privacy-agentic — exit 0
+Client privacy dist inspection passed (agentic policy).

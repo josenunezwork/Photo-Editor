@@ -1,0 +1,60 @@
+{
+  "scope": "Content-Aware Scale notifications mounted coverage",
+  "commit": "4bc4a63da18d3c12ba668a063d6d5761d0e415e3",
+  "tests": {
+    "path": "src/ui/canvas/overlay/NotificationCenter.contentAwareScale.test.tsx",
+    "sha256": "9b343ca6b724521a1af301a71b337f83d03b5083bcc07f958947d63e0d359a80"
+  },
+  "commands": [
+    {
+      "command": "npx vitest run src/ui/canvas/overlay/NotificationCenter.keyboard.test.tsx src/ui/canvas/overlay/NotificationCenter.contentAwareScale.test.tsx --no-file-parallelism",
+      "exit": 0,
+      "result": "2 files, 6 tests passed"
+    },
+    {
+      "command": "npx eslint src/ui/canvas/overlay/NotificationCenter.contentAwareScale.test.tsx",
+      "exit": 0,
+      "result": "passed"
+    },
+    {
+      "command": "npx tsc --noEmit",
+      "exit": 0,
+      "result": "passed"
+    },
+    {
+      "command": "npx vitest run src/ui/canvas/overlay/NotificationCenter.keyboard.test.tsx src/ui/canvas/overlay/NotificationCenter.contentAwareScale.test.tsx --coverage --no-file-parallelism --coverage.reportsDirectory=/private/tmp/photo-perf3-evidence/notification-targeted-coverage",
+      "exit": 1,
+      "result": "2 files, 6 tests passed; process exits nonzero only because this partial run evaluates unrelated full-corpus coverage thresholds"
+    }
+  ],
+  "coverage": {
+    "report": "/private/tmp/photo-perf3-evidence/notification-targeted-coverage/ui/canvas/overlay/NotificationCenter.tsx.html",
+    "branches": "52/57",
+    "note": "Diagnostic module figure only; it is not a full-gate pass."
+  },
+  "mutants": [
+    {
+      "change": "removed data-notification-center-open marker",
+      "command": "npx vitest run src/ui/canvas/overlay/NotificationCenter.contentAwareScale.test.tsx --no-file-parallelism",
+      "exit": 1,
+      "assertion": "expected null to be truthy while opening the notification panel"
+    },
+    {
+      "change": "changed error toast filter from tone === 'error' to tone !== 'error'",
+      "command": "npx vitest run src/ui/canvas/overlay/NotificationCenter.contentAwareScale.test.tsx --no-file-parallelism",
+      "exit": 1,
+      "assertion": "assertive alert text contained success and cancellation text instead of the publication failure"
+    },
+    {
+      "change": "changed toast dismiss callback from notification.id to notification.id + 1",
+      "command": "npx vitest run src/ui/canvas/overlay/NotificationCenter.contentAwareScale.test.tsx --no-file-parallelism",
+      "exit": 1,
+      "assertion": "expected dismiss ID 701 and received 702"
+    }
+  ],
+  "restoration": {
+    "productPath": "src/ui/canvas/overlay/NotificationCenter.tsx",
+    "productSha256": "14547b1186d2ee2fc4b446770db55a8c97046229394bbbc8370928849f364e99",
+    "restoredByteIdentically": true
+  }
+}

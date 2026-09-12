@@ -1,0 +1,30 @@
+[
+  {
+    "log": "full-coverage-initial-failure.log",
+    "sha256": "216eb5549de63ce3b154d9be1394d69a316bbd2381f6bdd1746402e4c3c4d2f9",
+    "bytes": 192321,
+    "failure": "stale byte-admission wiring assertion",
+    "remedy": "Test-only 69faeebc pins predicted output-byte admission and refused-work boundaries."
+  },
+  {
+    "log": "full-coverage-threshold-failure.log",
+    "sha256": "0803970531cf6cea4eaea93d466887652ce1aa0e29b6ccb1a623a1531458967c",
+    "bytes": 192692,
+    "failure": "UI branch coverage 79.96253% below unchanged 80%",
+    "remedy": "Test-only 024eb7e2 and 53f0106e exercise real staged/cancellation/feedback boundaries."
+  },
+  {
+    "log": "full-privacy-standalone-empty-env.log",
+    "sha256": "a9c1cc65f996e6ea6fd8f4bc8f1c63752ef8a7f126165a575bd94c33581ddc8e",
+    "bytes": 428,
+    "failure": "root command used empty-string hosted flag, retaining optional imports",
+    "remedy": "Canonical standalone command unsets mode flags; no product or privacy-rule edits."
+  },
+  {
+    "log": "full-bundle.log",
+    "sha256": "5dd95dca132d2d4e865b6f9e67ed674c5cb3bbc47545be9e811a079987d78649",
+    "bytes": 3990,
+    "failure": "non-Agent aggregate 351004 bytes exceeds unchanged 351000 ceiling",
+    "remedy": "c462b17d removes equivalent uncached wrapper dependencies; final artifact passes at 350.94/351.00 kB with unchanged routing and budget."
+  }
+]

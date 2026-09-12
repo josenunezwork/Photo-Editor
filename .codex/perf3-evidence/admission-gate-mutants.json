@@ -1,0 +1,32 @@
+{
+  "scope": "src/ui/canvas/documentByteAdmissionWiring.test.ts",
+  "productSource": "src/ui/canvas/CanvasView.tsx",
+  "productSourceSha256Before": "e966be11c521b669c6598e31f36b464c6bb4b9d8f117854e6da80835901be4e4",
+  "productSourceSha256Restored": "e966be11c521b669c6598e31f36b464c6bb4b9d8f117854e6da80835901be4e4",
+  "testSourceSha256": "f300dd0dbe75d056eba8029cd31f5eb464b89470453c12ec27b7bb464c36ce00",
+  "mutants": [
+    {
+      "name": "omit-predicted-admission",
+      "mutation": "Replace the predicted admission call with an admitted local verdict.",
+      "typecheck": "npx tsc -b --pretty false: passed",
+      "test": "npx vitest run src/ui/canvas/documentByteAdmissionWiring.test.ts --no-file-parallelism: red (missing predicted admission)"
+    },
+    {
+      "name": "move-predicted-admission-after-cooperative-carve",
+      "mutation": "Keep a compiling provisional verdict before the refusal and place the real predicted admission after contentAwareScaleWorkSteps.",
+      "typecheck": "npx tsc -b --pretty false: passed",
+      "test": "npx vitest run src/ui/canvas/documentByteAdmissionWiring.test.ts --no-file-parallelism: red (admission follows refusal)"
+    },
+    {
+      "name": "omit-final-redo-history-charge",
+      "mutation": "Replace additionalCommandHistoryBytes: finalOutputBytes with 0 in Content-Aware Scale only.",
+      "typecheck": "npx tsc -b --pretty false: passed",
+      "test": "npx vitest run src/ui/canvas/documentByteAdmissionWiring.test.ts --no-file-parallelism: red (missing final redo charge)"
+    }
+  ],
+  "restoredVerification": [
+    "npx vitest run src/ui/canvas/documentByteAdmissionWiring.test.ts --no-file-parallelism: 7 passed",
+    "npx eslint src/ui/canvas/documentByteAdmissionWiring.test.ts: passed",
+    "git diff --check: passed"
+  ]
+}

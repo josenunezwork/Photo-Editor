@@ -1,0 +1,5 @@
+
+> gimpshop-web@0.0.0 agentic:inspect:dist
+> VITE_AGENTIC_BUILD=true vite-node --script scripts/inspect-client-privacy-dist.ts
+
+Client privacy dist inspection passed (agentic policy).

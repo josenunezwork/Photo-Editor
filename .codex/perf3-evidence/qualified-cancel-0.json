@@ -1,0 +1,221 @@
+{
+  "runner": "perf3-application-round-v1",
+  "mode": "cas",
+  "tag": "qualified-cancel-0",
+  "repeat": 1,
+  "repeatSamePage": true,
+  "root": "/Users/josenunez/Projects/Photo Editor",
+  "ref": "795db2ad92988459e98260940ea36279af5d7a91",
+  "sourceSha256": {
+    "src/lib/seamCarving.ts": "f72e3190af39d6a2e33c7e4ee5389367cb180cd829db3bb127da2244bf27aa8a",
+    "src/ui/canvas/CanvasView.tsx": "c6e8a34fe5873ee76a2888ea85a953b40e24bc4d62a43dce7b9c52e1f0ba4f05",
+    "src/engine/Compositor.ts": "31accee92d7339c4b14d693d63b820aae3cc9bcd80081ab7b8ade9ac0bc3fa8a",
+    "src/lib/export/pngWriter.ts": "1a800008f2a36330480cb41f10b7f4156a6272b96c329b9d0a6648040a635290",
+    "src/state/editorStore.ts": "1f50428f9d09f2ff9d631916b017e3ac8de8d6ab4b84076d555f07f3a50641be"
+  },
+  "environment": {
+    "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/152.0.0.0 Safari/537.36",
+    "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5 Pro, Unspecified Version)",
+    "dimensions": [
+      1440,
+      1000
+    ]
+  },
+  "results": [
+    {
+      "iteration": 1,
+      "qa": null,
+      "case": "cas-png-4031x3023-to-3225x2418",
+      "target": {
+        "width": 3225,
+        "height": 2418
+      },
+      "before": {
+        "document": {
+          "dpi": 72,
+          "height": 3023,
+          "id": "doc-770d3359-7f5f-4701-9bde-5ed213c2d8c5",
+          "name": "perf3-4031x3023",
+          "revision": 1,
+          "width": 4031
+        },
+        "history": {
+          "redoCount": 0,
+          "undoCount": 0
+        }
+      },
+      "after": {
+        "document": {
+          "dpi": 72,
+          "height": 3023,
+          "id": "doc-770d3359-7f5f-4701-9bde-5ed213c2d8c5",
+          "name": "perf3-4031x3023",
+          "revision": 1,
+          "width": 4031
+        },
+        "history": {
+          "redoCount": 0,
+          "undoCount": 0
+        }
+      },
+      "elapsedMs": {
+        "submitToProductionDone": 14.900000095367432,
+        "submitToVisibleSuccess": 15.5,
+        "submitToStableCanvas": 608.1000001430511
+      },
+      "visibleSuccess": false,
+      "publicationFeedback": "cancelled",
+      "historyPublished": false,
+      "stableCanvas": {
+        "ms": 571.1474170000001,
+        "hash": "8746fb5f25da06e812fcc9cbeb2a54151082cb7d1beb3393e9ee3240fab18247"
+      },
+      "export": {
+        "source": {
+          "sha256": "3a404f10059bf4327003bf97a5c9b44fed6db98d9a037819f81d6ddc3af865e7",
+          "bytes": 8952850
+        },
+        "result": {
+          "sha256": "3a404f10059bf4327003bf97a5c9b44fed6db98d9a037819f81d6ddc3af865e7",
+          "bytes": 8952850
+        }
+      },
+      "historyVerification": null,
+      "gpuFinishMs": 0.10000014305114746,
+      "stages": [],
+      "stageBreakdown": "full-app seam stage instrumentation intentionally omitted; use the separate corrected-kernel receipt for energy/DP/backtrack/compact",
+      "records": [],
+      "liveNotices": [
+        "93 MB retained",
+        "Exported perf3-4031x3023.png",
+        "Content-Aware Scale…",
+        "Exported perf3-4031x3023.pngContent-Aware Scale was cancelled."
+      ],
+      "gl": [
+        {
+          "name": "finish",
+          "ms": 0,
+          "bytes": null
+        }
+      ],
+      "responsiveness": {
+        "totalBlockingTimeMs": 0,
+        "longTasks": [],
+        "longTaskTotalMs": 0,
+        "longTaskOver50Ms": 0,
+        "raf": [
+          16.600000000000364,
+          16.700000000000728,
+          16.69999999999891,
+          16.600000000000364,
+          16.700000000000728,
+          16.69999999999891,
+          16.600000000000364,
+          16.700000000000728,
+          16.600000000000364,
+          16.69999999999891,
+          16.600000000000364,
+          16.700000000000728,
+          16.69999999999891,
+          16.700000000000728,
+          16.69999999999891,
+          16.600000000000364,
+          16.700000000000728,
+          16.69999999999891,
+          16.600000000000364,
+          16.600000000000364,
+          16.700000000000728,
+          16.69999999999891,
+          16.600000000000364,
+          16.799999999999272,
+          16.600000000000364,
+          16.600000000000364,
+          16.799999999999272,
+          16.600000000000364,
+          16.700000000000728,
+          16.69999999999891,
+          16.600000000000364,
+          16.600000000000364,
+          16.799999999999272,
+          16.600000000000364,
+          16.700000000000728,
+          16.600000000000364,
+          16.69999999999891,
+          16.700000000000728,
+          16.600000000000364,
+          16.599999999998545,
+          16.700000000000728,
+          16.700000000000728,
+          16.599999999998545,
+          16.80000000000109
+        ],
+        "maxFrameMs": 16.80000000000109,
+        "frameP95Ms": 16.799999999999272
+      },
+      "memory": {
+        "samples": [
+          {
+            "t": 1789235853247,
+            "rssKb": 2170144,
+            "cpuPercent": 128.89999999999998,
+            "processCount": 7
+          },
+          {
+            "t": 1789235853346,
+            "rssKb": 2171296,
+            "cpuPercent": 96.2,
+            "processCount": 7
+          },
+          {
+            "t": 1789235853448,
+            "rssKb": 2101216,
+            "cpuPercent": 88.10000000000001,
+            "processCount": 7
+          },
+          {
+            "t": 1789235853548,
+            "rssKb": 2104048,
+            "cpuPercent": 108.9,
+            "processCount": 7
+          },
+          {
+            "t": 1789235853646,
+            "rssKb": 2104064,
+            "cpuPercent": 73.4,
+            "processCount": 7
+          },
+          {
+            "t": 1789235853748,
+            "rssKb": 2108272,
+            "cpuPercent": 73.4,
+            "processCount": 7
+          },
+          {
+            "t": 1789235853846,
+            "rssKb": 2104896,
+            "cpuPercent": 68.6,
+            "processCount": 7
+          }
+        ],
+        "peakRssKb": 2171296,
+        "peakCpuPercent": 128.89999999999998,
+        "sampleScope": "Chrome parent plus all descendant renderer/GPU/utility/worker processes"
+      },
+      "cancellation": {
+        "requested": true,
+        "requestedAfterMs": 0,
+        "clicked": true,
+        "intendedDispatchAt": 11117.5,
+        "actualDispatchAt": 11126.5,
+        "clickAt": 11126.800000190735,
+        "dispatchLatencyMs": 0.3000001907348633,
+        "terminalNoticeAt": 11148.9,
+        "busyGoneAt": 11148.9,
+        "historyUnchanged": true,
+        "inputBufferPreserved": true,
+        "outcome": "cancelled-before-publication"
+      }
+    }
+  ],
+  "resamplerProbe": null
+}

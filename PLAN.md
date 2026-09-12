@@ -1101,3 +1101,46 @@ red. Existing skips and the explicitly empty/ungated provider cassette corpus re
 the completed checks; coverage instrumentation and billed live-provider evaluation were not run.
 HUNT1's intermittent series-intent cases passed this full run, but their earlier mechanism remains
 undiagnosed. All changes are local; no push or deployment was performed.
+
+## PERF3 — application performance and cancellable exact scaling (2026-09-12)
+
+Implementation and final qualification are complete. See
+[the measured performance record](.codex/perf3-application-performance.md) and
+[accepted receipts](.codex/perf3-evidence/manifest.json).
+
+Exact energy reuse makes complete Node seam helper calls approximately 2.3–3.4× faster;
+cooperative Content-Aware Scale turns multi-second frame stalls into bounded CPU
+slices while retaining exact pixels and History. The matched 1 MP action improves
+from 3.90 s to 2.38 s through stable visible completion; longest frame gap falls
+from 3.34 s to 75 ms. Corrected browser resampling improves 201 → 110 ms warmed,
+without using HUNT2's incorrect old pixels as a target. PNG filter work is reduced
+exactly, but full save/export gains are workload-dependent and smaller.
+
+Cancellation, document/resource/epoch fences, byte accounting and exact History
+publication are tested with mutations. The old CAS +1-revision confirmation bug is
+fixed; retained witness receipts cannot pin retired command pixels. Real browser
+cases cover odd/small/large/enlarged/shrunk inputs and inputs near the 16,384-pixel
+dimension limit (not a newly qualified 512 MiB retained-byte ceiling), masked layers,
+Undo/Redo, cancellation, Escape ownership, narrow layout and reduced motion.
+
+No test-runner optimization, resolution/quality reduction, unsafe pixel cache,
+budget increase, new WASM, provider transport or upload authority is introduced.
+A shared CAS worker was rejected at the unchanged bundle gate. Atomic readback,
+DP, recovery transfers and compression remain explicit bottlenecks.
+
+Final executable source `c462b17d` remained byte-identical across all required gates:
+`npm run verify` passed; coverage **17,658 passed, 32 existing skips / 1,404 files**,
+with every unchanged floor satisfied; hosted functions **76/76**; browser suites
+default **148**, Agent Run **235**, shipped standalone **21**, agentic **24**.
+Both artifact privacy checks and all bundle/shape/WASM/install-precache guards pass.
+Final gzip budgets: entry **209.54/340**, boot **537.46/700**, install
+**1116.92/1126**, Agent **637.11/642**, non-Agent **350.94/351 kB**. The last
+mechanical cleanup removes redundant worker-reachable wrappers, resolving the
+prior 4-byte overrun without changing routing, pixels or a budget.
+
+Cassette commands explicitly replayed no provider corpus; no live-provider or
+deployment proof is claimed. Dedicated CAS VoiceOver, 200% zoom, coarsened-clock
+latency and the 512 MiB retained-byte ceiling were not newly qualified. Earlier
+failed attempts, corrected mutation-test gaps and surviving exploratory mutants
+are retained in the performance record. No final executed gate remains red.
+All delivery is local on `main`; no push or deployment was requested or performed.

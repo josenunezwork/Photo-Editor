@@ -1,0 +1,6 @@
+{"root":"/private/tmp/photo-perf3-baseline","entry":"resampleBilinear","repeat":0,"ms":174.21349999999998,"sha256":"b904e08dccedf80135e514fbb676637c3958a3b9bf9b2cd603553de9b6969c80","outputBytes":16777216}
+{"root":"/private/tmp/photo-perf3-baseline","entry":"resampleBilinear","repeat":1,"ms":171.897292,"sha256":"b904e08dccedf80135e514fbb676637c3958a3b9bf9b2cd603553de9b6969c80","outputBytes":16777216}
+{"root":"/private/tmp/photo-perf3-baseline","entry":"resampleBilinear","repeat":2,"ms":171.54912500000006,"sha256":"b904e08dccedf80135e514fbb676637c3958a3b9bf9b2cd603553de9b6969c80","outputBytes":16777216}
+{"root":"/private/tmp/photo-perf3-baseline","entry":"resampleBilinear","repeat":3,"ms":171.77633400000002,"sha256":"b904e08dccedf80135e514fbb676637c3958a3b9bf9b2cd603553de9b6969c80","outputBytes":16777216}
+{"root":"/private/tmp/photo-perf3-baseline","entry":"resampleBilinear","repeat":4,"ms":172.01074999999992,"sha256":"b904e08dccedf80135e514fbb676637c3958a3b9bf9b2cd603553de9b6969c80","outputBytes":16777216}
+{"root":"/private/tmp/photo-perf3-baseline","entry":"resampleBilinear","repeat":5,"ms":171.02925000000005,"sha256":"b904e08dccedf80135e514fbb676637c3958a3b9bf9b2cd603553de9b6969c80","outputBytes":16777216}
