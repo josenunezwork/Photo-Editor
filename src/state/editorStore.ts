@@ -1174,6 +1174,12 @@ interface CompletedResourceCommandWitness {
 // pre-publication resource failure.
 const completedResourceCommandWitnesses = new WeakMap<Command, CompletedResourceCommandWitness>();
 
+// A commit witness is created inside the Zustand updater before synchronous
+// subscribers can replace the document or history. Retain its exact command
+// identity so callers can later distinguish a live History owner from a
+// same-id/revision replacement that erased document-scoped publication state.
+const commandsByDocumentCommitWitness = new WeakMap<DocumentCommitWitness, Command>();
+
 // This deliberately keys by object identity, not document id/revision. Agent
 // receipts need to prove which command published the exact reviewed document;
 // a subscriber may otherwise replace it with an indistinguishable clone.
@@ -2013,6 +2019,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
           // synchronously after set(), so reading get().document afterwards can
           // observe a re-entrant N+1 mutation rather than this commit's N.
           witnessRef.value = Object.freeze({ documentId: document.id, revision: document.revision });
+          commandsByDocumentCommitWitness.set(witnessRef.value, contextual.command);
         }
 
         const nextState = {
@@ -6141,6 +6148,11 @@ export function commandPublishedForDocument(document: Document | null): Command 
   }
 
   return publishedCommandsByDocument.get(document) ?? null;
+}
+
+/** Resolves the exact command that produced a completed-document witness. */
+export function commandPublishedForWitness(witness: DocumentCommitWitness | null): Command | null {
+  return witness ? commandsByDocumentCommitWitness.get(witness) ?? null : null;
 }
 
 /**

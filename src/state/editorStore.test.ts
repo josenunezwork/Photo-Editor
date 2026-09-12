@@ -11,6 +11,7 @@ import { isTransientRenderRevision } from '@/lib/layer/layerBlendPreview';
 
 import {
   commandPublishedForDocument,
+  commandPublishedForWitness,
   documentsSharePublishedLineage,
   editorDocumentSessionsEqual,
   initializeBlankDocumentResources,
@@ -392,6 +393,33 @@ describe('editorStore live document sessions', () => {
     unsubscribe();
 
     expect(commandPublishedForDocument(useEditorStore.getState().document)).toBeNull();
+  });
+
+  it('retains a witness receipt when a synchronous subscriber replaces the published document', () => {
+    const before = createBlankDocument(20, 20, 'Witness receipt before');
+    const after = { ...before, name: 'Witness receipt after' };
+    useEditorStore.getState().setDocument(before);
+    let replaced = false;
+    const impostor = { label: 'Content-Aware Scale', do: () => undefined, undo: () => undefined };
+    const unsubscribe = useEditorStore.subscribe((state, previous) => {
+      if (!replaced && state.document !== previous.document && state.document?.name === 'Witness receipt after') {
+        replaced = true;
+        useEditorStore.setState({
+          document: { ...state.document },
+          history: { ...state.history, undoStack: [...state.history.undoStack, impostor] },
+        });
+      }
+    });
+
+    const witness = useEditorStore.getState().commitDocumentChange('Content-Aware Scale', before, after);
+    unsubscribe();
+    const state = useEditorStore.getState();
+    const outer = state.history.undoStack.at(-2);
+
+    expect(witness).not.toBeNull();
+    expect(commandPublishedForWitness(witness)).toBe(outer);
+    expect(commandPublishedForWitness(witness)).not.toBe(state.history.undoStack.at(-1));
+    expect(commandPublishedForDocument(state.document)).toBeNull();
   });
 
   it('moves completed resource commands exactly once across undo and redo when document subscribers throw after publication', () => {

@@ -1,5 +1,14 @@
 import { planCarveWorking, resampleBilinearSteps, seamCarveSteps, type CarveImage } from '@/lib/seamCarving';
 
+/**
+ * A clock deadline normally keeps each pump below one short browser task. This
+ * cap retains that guarantee when `performance.now()` is coarse or frozen.
+ */
+// The ordinary 8 ms deadline is the browser scheduling mechanism. This is
+// deliberately high enough that a normal clock reaches that deadline first;
+// it only bounds privacy-coarsened or frozen clocks.
+export const MAX_CONTENT_AWARE_SCALE_STEPS_PER_PUMP = 1024;
+
 export function* contentAwareScaleWorkSteps(source: CarveImage, targetWidth: number, targetHeight: number): Generator<void, CarveImage, void> {
   const plan = planCarveWorking(source.width, source.height, targetWidth, targetHeight);
   const working = plan.scale < 1
@@ -14,11 +23,18 @@ export async function drainCooperatively<T>(steps: Generator<void, T, void>, sig
   for (;;) {
     if (signal.aborted || !isCurrent()) { steps.return(undefined as unknown as T); return null; }
     const deadline = performance.now() + 8;
+    let stepsThisPump = 0;
     do {
+      stepsThisPump += 1;
       const next = steps.next();
-      if (next.done) return next.value;
-      if (signal.aborted || !isCurrent()) { steps.return(undefined as unknown as T); return null; }
-    } while (performance.now() < deadline);
+      if (next.done) {
+        if (isCurrent()) return next.value;
+        steps.return(undefined as unknown as T);
+        return null;
+      }
+      if (signal.aborted) { steps.return(undefined as unknown as T); return null; }
+    } while (stepsThisPump < MAX_CONTENT_AWARE_SCALE_STEPS_PER_PUMP && performance.now() < deadline);
+    if (!isCurrent()) { steps.return(undefined as unknown as T); return null; }
     await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
   }
 }

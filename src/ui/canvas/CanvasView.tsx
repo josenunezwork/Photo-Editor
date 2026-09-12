@@ -1,5 +1,5 @@
 import { installTransientResources, releaseTransientResources, type InstalledTransientResource } from './transientResourceLifecycle';
-import { contentAwareScaleAlreadyRunningMessage, contentAwareScaleBusyLabel, contentAwareScaleCancelLabel, contentAwareScaleCancelledMessage, contentAwareScaleDocumentChangedMessage, contentAwareScalePublicationFailedMessage, contentAwareScaleStaleMessage, contentAwareScaleSuccessMessage } from './contentAwareScaleCopy';
+import { contentAwareScaleAlreadyRunningMessage, contentAwareScaleBusyLabel, contentAwareScaleCancelButtonText, contentAwareScaleCancelLabel, contentAwareScaleCancelledMessage, contentAwareScaleDocumentChangedMessage, contentAwareScalePublicationFailedMessage, contentAwareScaleStaleMessage, contentAwareScaleSuccessMessage } from './contentAwareScaleCopy';
 import { contentAwareScaleCommitMatches, contentAwareScaleWorkIsCurrent } from './pixelOps/contentAwareScalePublication';
 import { discardRecoverySessionCheckpoints } from './recoverySessionDiscard';
 import {
@@ -8,6 +8,8 @@ import {
   recoveryDiscardRetryLabel,
 } from './recoverySessionCopy';
 import { viewportForPinch } from '@/lib/shell/touchGesture';
+import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR } from '@/lib/shell/focusLayer';
+import { isEditableTarget } from '@/lib/shell/keymap';
 import type { RegionReviewControllerV1 } from '@/lib/automation/agent/creativePartner/regions/regionReviewController';
 import type { RegionNavigationGestureV1 } from '@/ui/automation/agentRun/creative/partner/regions/RegionMaskOverlay';
 import { fitViewport } from '@/state/slices/viewportSlice';
@@ -143,7 +145,7 @@ import {
 import { ProjectHub } from '@/ui/hub/ProjectHub';
 import { ProjectsSection } from '@/ui/hub/ProjectsSection';
 import { CloseDocumentDialog, type CloseDocumentRequest } from '@/ui/dialogs/CloseDocumentDialog';
-import { commandPublishedForDocument, normalizeLayerOperationIds, useEditorStore, type CompletedResourceCommandOptions, type DocumentCommitWitness, type DocumentIsolationToken, type DocumentTransitionToken, type LayerResourceBridge, type LayerThumbnail } from '@/state/editorStore';
+import { commandPublishedForDocument, commandPublishedForWitness, normalizeLayerOperationIds, useEditorStore, type CompletedResourceCommandOptions, type DocumentCommitWitness, type DocumentIsolationToken, type DocumentTransitionToken, type LayerResourceBridge, type LayerThumbnail } from '@/state/editorStore';
 import { currentHistoryIndex, historyTimelineEntries } from '@/state/history';
 import { historyThumbnailKey } from '@/lib/history/historyVisuals';
 import { activeTabSavepointMatches, useDocumentTabsStore } from '@/state/documentTabsStore';
@@ -4921,6 +4923,11 @@ export function CanvasView() {
    * thread and genuinely cannot be interrupted, so offering them a button would be a lie.
    */
   const [cancellableBusyWork, setCancellableBusyWork] = useState<{ cancel: () => void; label: string; owner: object } | null>(null);
+  const cancelContentAwareScale = useCallback((controller: AbortController): void => {
+    if (contentAwareScaleOperationRef.current !== controller) return;
+    controller.abort();
+    window.requestAnimationFrame(() => globalThis.document.getElementById('canvas-workspace')?.focus({ preventScroll: true }));
+  }, []);
   const documentLifecycle = useDocumentLifecycle({
     activeDocumentTabIdRef,
     activeSpatialContentAwareFillLeaseRef,
@@ -6706,6 +6713,25 @@ export function CanvasView() {
   }, [document]);
 
   useEffect(() => {
+    const cancelOnUnhandledEscape = (event: KeyboardEvent) => {
+      const controller = contentAwareScaleOperationRef.current;
+      if (event.key !== 'Escape' || event.defaultPrevented || event.repeat || !controller || isEditableTarget(event.target)) return;
+      const target = event.target;
+      if (target instanceof Element && target.closest(OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR)) return;
+      // Recent notifications owns Escape with a window listener but is not a
+      // portalled focus layer. Explicitly yield before it can close and this
+      // operation can cancel in the same physical keypress.
+      if (globalThis.document.querySelector(OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR)
+        || globalThis.document.querySelector('[data-notification-center-open="true"]')) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      cancelContentAwareScale(controller);
+    };
+    window.addEventListener('keydown', cancelOnUnhandledEscape);
+    return () => window.removeEventListener('keydown', cancelOnUnhandledEscape);
+  }, [cancelContentAwareScale]);
+
+  useEffect(() => {
     // Cleared on EVERY mount, not just the first. React 18 StrictMode mounts, unmounts and mounts
     // again in development, so a closed flag that is only ever set would stay set for the life of
     // the second tree and refuse every filter with "the active document changed" — a defect that
@@ -8122,7 +8148,6 @@ export function CanvasView() {
       const currentDocument = initial.document;
       const resourceBridge = initial.resourceBridge;
       const documentReplacementEpoch = initial.documentReplacementEpoch;
-      const initialHistory = initial.history;
       const safeWidth = Math.max(1, Math.round(width));
       const safeHeight = Math.max(1, Math.round(height));
 
@@ -8168,7 +8193,7 @@ export function CanvasView() {
         return;
       }
 
-      if (contentAwareScaleOperationRef.current || wholeLayerWorkerHostRef.current?.busy) {
+      if (contentAwareScaleOperationRef.current || wholeLayerWorkerHostRef.current?.busy || deferHeavyWorkRef.current.size > 0) {
         showToast(contentAwareScaleAlreadyRunningMessage, 'info');
         return;
       }
@@ -8189,7 +8214,7 @@ export function CanvasView() {
       deferHeavyWorkRef.current.add(busyEntry);
       setBusyLabel(contentAwareScaleBusyLabel);
       setCancellableBusyWork({
-        cancel: () => controller.abort(),
+        cancel: () => cancelContentAwareScale(controller),
         label: contentAwareScaleBusyLabel,
         owner: controller,
       });
@@ -8208,7 +8233,7 @@ export function CanvasView() {
       };
 
       void (async () => {
-        let publicationStarted = false;
+        let publishedWitness: DocumentCommitWitness | null = null;
         try {
           let source: CarveImage | null = null;
           let sourceResourceWitness: ReturnType<typeof compositor.captureDocumentResourceWitness> = null;
@@ -8263,15 +8288,25 @@ export function CanvasView() {
             undefined,
             pixels.byteLength,
           );
-          publicationStarted = witness !== null;
           if (!witness) {
             compositor.disposeLayerResource(layer.id);
             showToast(contentAwareScalePublicationFailedMessage, 'error');
             return;
           }
+          publishedWitness = witness;
           const published = useEditorStore.getState();
           const topUndoCommand = published.history.undoStack[published.history.undoStack.length - 1];
-          if (!contentAwareScaleCommitMatches(witness, after, published.document, topUndoCommand)) {
+          const publishedCommand = commandPublishedForDocument(published.document);
+          const witnessedCommand = commandPublishedForWitness(witness);
+          if (!contentAwareScaleCommitMatches(witness, after, published.document, publishedCommand, witnessedCommand, topUndoCommand)) {
+            const liveDocumentOwnsLayer = published.document?.layers.some((entry) => entry.id === layer.id) === true;
+            const historyOwnsLayer = witnessedCommand !== null && (
+              published.history.undoStack.includes(witnessedCommand)
+              || published.history.redoStack.includes(witnessedCommand)
+            );
+            if (!(liveDocumentOwnsLayer || historyOwnsLayer)) {
+              compositor.disposeLayerResource(layer.id);
+            }
             showToast(contentAwareScalePublicationFailedMessage, 'error');
             return;
           }
@@ -8285,8 +8320,13 @@ export function CanvasView() {
           // command. That resource is no longer provisional; reclaiming it
           // here would corrupt the published redo path.
           const state = useEditorStore.getState();
-          const historyOwnsLayer = publicationStarted || state.document !== currentDocument || state.history !== initialHistory;
-          if (!historyOwnsLayer) {
+          const liveDocumentOwnsLayer = state.document?.layers.some((entry) => entry.id === layer.id) === true;
+          const witnessedCommand = commandPublishedForWitness(publishedWitness);
+          const historyOwnsLayer = witnessedCommand !== null && (
+            state.history.undoStack.includes(witnessedCommand)
+            || state.history.redoStack.includes(witnessedCommand)
+          );
+          if (!(liveDocumentOwnsLayer || historyOwnsLayer)) {
             try { compositor.disposeLayerResource(layer.id); } catch { /* Exact absence is not required before publication. */ }
           }
           showToast(contentAwareScalePublicationFailedMessage, 'error');
@@ -8302,7 +8342,7 @@ export function CanvasView() {
         }
       })();
     },
-    [commitCompletedDocumentResourceCommand, deferHeavyWork, showToast, sourceDocumentEditIsActive],
+    [cancelContentAwareScale, commitCompletedDocumentResourceCommand, deferHeavyWork, showToast, sourceDocumentEditIsActive],
   );
 
   const extractImagePalette = useCallback(async (): Promise<CanvasActionOutcome> => {
@@ -10308,10 +10348,12 @@ export function CanvasView() {
         </Dialog>
       ) : null}
       {busyLabel ? (
-        <div aria-live="polite" className="pointer-events-none absolute inset-0 z-40 grid place-items-center" role="status">
+        <div className="pointer-events-none absolute inset-0 z-40 grid place-items-center">
           <div className="flex items-center gap-2.5 rounded-lg border border-border bg-panel px-4 py-2.5 text-[12px] font-medium text-primary shadow-xl shadow-black/40 backdrop-blur-sm">
-            <span aria-hidden="true" className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-accent-muted border-t-accent" />
-            {busyLabel + '…'}
+            <span aria-atomic="true" aria-live="polite" className="flex min-w-0 items-center gap-2.5" role="status">
+              <span aria-hidden="true" className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-accent-muted border-t-accent motion-reduce:animate-none" />
+              <span>{busyLabel + '…'}</span>
+            </span>
             {/*
               Cancel appears ONLY for work that can actually stop (today: the whole-layer CPU
               filter Worker). Every other `deferHeavyWork` caller runs its kernel on this thread
@@ -10321,11 +10363,13 @@ export function CanvasView() {
             */}
             {cancellableBusyWork && cancellableBusyWork.label === busyLabel ? (
               <button
-                className="pointer-events-auto h-8 rounded border border-border px-2 text-[11px] font-medium text-secondary hover:bg-hover hover:text-primary focus-visible:outline focus-visible:outline-1 focus-visible:outline-accent"
+                aria-keyshortcuts={cancellableBusyWork.label === contentAwareScaleBusyLabel ? 'Escape' : undefined}
+                aria-label={cancellableBusyWork.label === contentAwareScaleBusyLabel ? contentAwareScaleCancelLabel : undefined}
+                className="focus-ring pointer-events-auto h-8 rounded border border-border px-2 text-[11px] font-medium text-secondary hover:bg-hover hover:text-primary"
                 onClick={cancellableBusyWork.cancel}
                 type="button"
               >
-                {contentAwareScaleCancelLabel}
+                {contentAwareScaleCancelButtonText}
               </button>
             ) : null}
           </div>

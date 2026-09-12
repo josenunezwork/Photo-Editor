@@ -127,6 +127,7 @@ export function NotificationCenter({ active, history, onClearHistory, onDismiss 
             <div
               aria-label="Recent notifications"
               className="absolute bottom-10 right-0 flex max-h-[min(360px,55vh)] w-[min(360px,calc(100vw-80px))] flex-col overflow-hidden rounded border border-border bg-panel-raised shadow-xl shadow-black/40"
+              data-notification-center-open="true"
               id={panelId}
               ref={panelRef}
               role="region"

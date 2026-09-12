@@ -137,6 +137,7 @@ describe('the content-aware scale working-resolution plan in CanvasView', () => 
     expect(body).toContain('additionalCommandHistoryBytes: finalOutputBytes');
     expect(body).toContain('pixels.byteLength,');
     const finalFence = body.lastIndexOf('assertDocumentMutationAuthority();');
+    expect(body.match(/assertDocumentMutationAuthority\(\);/g) ?? []).toHaveLength(2);
     expect(finalFence, 'the final mutation authority fence must exist').toBeGreaterThan(-1);
     expect(body.indexOf('compositor.uploadPixelsToLayer(layer.id', finalFence)).toBeGreaterThan(finalFence);
     expect(contentAwareScalePublicationFailedMessage).toBeTruthy();
@@ -147,13 +148,19 @@ describe('the content-aware scale working-resolution plan in CanvasView', () => 
     const body = contentAwareScaleBody();
     expect(body).toContain('contentAwareScaleWorkSteps(source, safeWidth, safeHeight)');
     expect(body).toContain('drainCooperatively(');
-    expect(body).toContain('cancel: () => controller.abort()');
+    expect(body).toContain('cancel: () => cancelContentAwareScale(controller)');
     expect(body).toContain('contentAwareScaleOperationRef.current === controller');
     expect(body).toContain('current?.owner === controller ? null : current');
+    expect(body).toContain('const witnessedCommand = commandPublishedForWitness(publishedWitness);');
+    expect(body).toContain('state.history.undoStack.includes(witnessedCommand)');
+    expect(body).toContain('state.history.redoStack.includes(witnessedCommand)');
+    expect(body).toContain('state.document?.layers.some((entry) => entry.id === layer.id) === true');
+    expect(body).toContain('const witnessedCommand = commandPublishedForWitness(witness);');
+    expect(body).toContain('compositor.disposeLayerResource(layer.id);');
     expect(body).not.toContain('seamCarve(');
     expect(body).not.toContain('resampleBilinear(');
     expect(contentAwareScaleBusyLabel).toBeTruthy();
-    expect(contentAwareScaleSuccessMessage(4, 5)).toBe('Content-aware scaled to 4 x 5px.');
+    expect(contentAwareScaleSuccessMessage(4, 5)).toBe('Content-Aware Scale resized the image to 4 × 5 px.');
   });
 
   it('keeps the full cooperative interval busy, tears it down on document lifecycle changes, and blocks reciprocal filter overlap', () => {
@@ -168,6 +175,7 @@ describe('the content-aware scale working-resolution plan in CanvasView', () => 
     expect(cleanup, 'the outer busy entry must retire only in owner cleanup').toBeGreaterThan(iterator);
     expect(source).toContain("contentAwareScaleOperationRef.current?.abort();");
     expect(source).toContain('if (contentAwareScaleOperationRef.current) {');
+    expect(body).toContain('deferHeavyWorkRef.current.size > 0');
     expect(source).toContain('contentAwareScaleCancelLabel');
     expect(source).toContain('pointer-events-auto h-8 rounded');
   });

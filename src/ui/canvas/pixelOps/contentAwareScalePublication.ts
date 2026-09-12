@@ -48,6 +48,8 @@ export function contentAwareScaleCommitMatches(
   witness: DocumentCommitWitness,
   after: ContentAwareScaleDocumentIdentity,
   published: Document | null,
+  publishedCommand: Command | null,
+  witnessedCommand: Command | null,
   topUndoCommand: Command | undefined,
 ): boolean {
   return witness.documentId === after.id
@@ -55,5 +57,7 @@ export function contentAwareScaleCommitMatches(
     && published !== null
     && published.id === witness.documentId
     && published.revision === witness.revision
-    && topUndoCommand?.label === 'Content-Aware Scale';
+    && publishedCommand !== null
+    && publishedCommand === topUndoCommand
+    && witnessedCommand === topUndoCommand;
 }

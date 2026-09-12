@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 
 import { createDocument, replaceLayers } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
-import { useEditorStore } from '@/state/editorStore';
+import { commandPublishedForDocument, commandPublishedForWitness, useEditorStore } from '@/state/editorStore';
 import { contentAwareScaleCommitMatches, contentAwareScaleWorkIsCurrent } from './contentAwareScalePublication';
 
 beforeEach(() => useEditorStore.getState().setDocument(null));
@@ -41,21 +41,25 @@ describe('content-aware scale deferred publication fence', () => {
     );
     const published = useEditorStore.getState();
     const topUndoCommand = published.history.undoStack.at(-1);
+    const publishedCommand = commandPublishedForDocument(published.document);
+    const witnessedCommand = commandPublishedForWitness(witness);
 
     expect(after.revision).toBe(current.revision + 1);
     expect(witness).not.toBeNull();
-    expect(contentAwareScaleCommitMatches(witness!, after, published.document, topUndoCommand)).toBe(true);
+    expect(contentAwareScaleCommitMatches(witness!, after, published.document, publishedCommand, witnessedCommand, topUndoCommand)).toBe(true);
     // The old before+1 check rejects the actual replaceLayers->completed-resource successor.
     expect(witness!.revision).toBe(current.revision + 2);
   });
 
-  it('refuses an old +1 witness, a replacement publication, or a different top command', () => {
+  it('refuses an old +1 witness, a same-revision clone without the exact publication receipt, or a same-label impostor', () => {
     const after = { id: 'document-a', revision: 8 };
     const published = { id: 'document-a', revision: 9 } as unknown as import('@/model/Document').Document;
     const top = { label: 'Content-Aware Scale' } as import('@/state/history').Command;
-    expect(contentAwareScaleCommitMatches({ documentId: 'document-a', revision: 9 }, after, published, top)).toBe(true);
-    expect(contentAwareScaleCommitMatches({ documentId: 'document-a', revision: 8 }, after, published, top)).toBe(false);
-    expect(contentAwareScaleCommitMatches({ documentId: 'document-a', revision: 9 }, after, { ...published, revision: 10 }, top)).toBe(false);
-    expect(contentAwareScaleCommitMatches({ documentId: 'document-a', revision: 9 }, after, published, { ...top, label: 'Other' })).toBe(false);
+    expect(contentAwareScaleCommitMatches({ documentId: 'document-a', revision: 9 }, after, published, top, top, top)).toBe(true);
+    expect(contentAwareScaleCommitMatches({ documentId: 'document-a', revision: 8 }, after, published, top, top, top)).toBe(false);
+    expect(contentAwareScaleCommitMatches({ documentId: 'document-a', revision: 9 }, after, { ...published, revision: 10 }, top, top, top)).toBe(false);
+    expect(contentAwareScaleCommitMatches({ documentId: 'document-a', revision: 9 }, after, { ...published }, null, top, top)).toBe(false);
+    expect(contentAwareScaleCommitMatches({ documentId: 'document-a', revision: 9 }, after, published, { ...top }, top, top)).toBe(false);
+    expect(contentAwareScaleCommitMatches({ documentId: 'document-a', revision: 9 }, after, published, top, { ...top }, top)).toBe(false);
   });
 });

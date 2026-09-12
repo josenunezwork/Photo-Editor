@@ -3,9 +3,10 @@ export const contentAwareScalePublicationFailedMessage = 'Could not confirm Cont
 export const contentAwareScaleBusyLabel = 'Content-Aware Scale';
 export const contentAwareScaleCancelledMessage = 'Content-Aware Scale was cancelled.';
 export const contentAwareScaleAlreadyRunningMessage = 'Another content-aware or whole-layer operation is already running.';
-export const contentAwareScaleStaleMessage = 'The active document changed while Content-Aware Scale was running.';
-export const contentAwareScaleCancelLabel = 'Cancel';
+export const contentAwareScaleStaleMessage = 'The active document changed, so Content-Aware Scale was cancelled.';
+export const contentAwareScaleCancelLabel = 'Cancel Content-Aware Scale';
+export const contentAwareScaleCancelButtonText = 'Cancel';
 
 export function contentAwareScaleSuccessMessage(width: number, height: number): string {
-  return `Content-aware scaled to ${width} x ${height}px.`;
+  return `Content-Aware Scale resized the image to ${width} × ${height} px.`;
 }
