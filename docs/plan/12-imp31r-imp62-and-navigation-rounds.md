@@ -1,8 +1,12 @@
 # IMP31R, IMP62, the quality rounds and the navigation rounds
 
-> Archived from `PLAN.md` on 2026-09-09. Entries are verbatim; status markers are as of the
-> archive date and any non-done marker carries a dated *Status note*. The live plan is
-> [`PLAN.md`](../../PLAN.md); the archive index is there too.
+> Archived from `PLAN.md` on 2026-09-09 and editorially revised on 2026-09-12 from
+> `ecf9920c`. This is a historical account: its headings, dates, identifiers, acceptance
+> criteria, measurements, and recorded limitations are retained, while its prose has been
+> clarified. Results describe the stated historical checkout and run; they are not proof of
+> current source, runtime, deployment, or external-service behavior. Status markers are as of
+> the archive date, with later closures called out in dated *Status notes*. For live work, use
+> [`PLAN.md`](../../PLAN.md) and its archive index.
 
 2026-08-31 to 2026-09-03: the IMP31R re-land, the flake diagnosis, the billed live-Gemini validations, the branch-estate retirement, ADR 0068, QR1, IMP62 waves 1–4b and B1, the coherence pass, and navigation rounds 1–4.
 
@@ -18,21 +22,21 @@ claim with 39 confirmed defects, including a blocker where correct whole-layer s
 from main had been replaced with the opposite behavior. Its per-chapter kept/corrected/dropped table
 and closure attestation are therefore historical failed-review records, not manual-truth evidence.
 
-IMP31R-b performed the missing source pass with parallel read-only audits over all manual chapters,
-then repaired all 39 findings and the cross-file contradictions those audits exposed. The repair
-restores whole-layer photo-action semantics, current accessibility and Agent Run consent/reference
-surfaces, the three build/privacy modes, 24-record recovery, Standing Project Brief and Jobs controls,
-complete Select/text/color/shortcut enumerations, current save destinations, and the 474 × 152 export
-caption. It also shortens the root Agent Run overview to stable current boundaries instead of
-retaining obsolete provider budgets.
+IMP31R-b performed the missing source pass with parallel read-only audits of all manual chapters,
+then repaired the 39 findings and the cross-file contradictions those audits exposed. At the time,
+the repair restored whole-layer photo-action semantics; documented accessibility and Agent Run
+consent/reference surfaces; the three build/privacy modes; 24-record recovery; Standing Project
+Brief and Jobs controls; Select/text/color/shortcut enumerations; save destinations; and the
+474 × 152 export caption. It also replaced obsolete provider budgets in the root Agent Run overview
+with the stable boundaries then documented.
 
 The 2026-08-12 live-Gemini manifests, capture records, and JPEGs remain byte-for-byte **dated
 historical evidence**. IMP31R-b adds explicit historical-scope warnings to the two narrative wrappers
 and repins their digests. `docs:check` validates the retained tree, pinned artifacts, capture records,
 and frame hashes; the seven evaluator-source digests remain recorded attestations and are not
-reconstructed with `git show`. The current atlas was freshly captured transactionally in the first
-round; IMP31R-b strengthens the state assertions and re-runs that transaction rather than treating
-`docs:check` as freshness proof.
+reconstructed with `git show`. The atlas was captured transactionally in the first round; IMP31R-b
+strengthened the state assertions and re-ran that transaction rather than treating `docs:check` as
+freshness proof.
 
 The owned offline live-evaluation boundary is materially harder: a mode-0600 unlinked one-use
 descriptor primitive and an atomic, strict-child, symlink-resistant evidence publisher now have 21
@@ -78,7 +82,7 @@ lanes (filters+adjustments · agent-run · accessibility) with findings inlined,
 orchestrator fixes for the twice-failed items (justify enumeration, the ledger's phantom
 390 × 420 viewport — corrected with a dated ledger note and digest re-pin) and a user-guide
 refresh lane. Every round-3 lane passed a fresh adversarial audit (filters/agent-run: zero
-findings; accessibility/user-guide: one minor each, fixed on top). Verbatim coverage: all 61
+findings; accessibility/user-guide: one minor each, fixed on top). Coverage check: all 61
 `opSearch` descriptions present exactly; 23 whole-layer actions stated once, consistently.
 Capture note: one re-run of `docs:screenshots` reproduced 11/12 images byte-identically;
 `project-detail.jpg` drifted (capture nondeterminism, committed bytes kept). The pre-existing
@@ -521,9 +525,8 @@ source branches undeletable; §4 fifty lines later described the retirement that
 FLAKE1's record still said a twentieth poisoned file needed a follow-up grant, when the orchestrator
 migrated it in `7eebe42a`; and seven IMP62 user-visible changes had no CHANGELOG entry.
 
-**The convention this pass establishes:** a spec's Status line is not a historical record — it is
-read as an instruction by the next agent, and it must be updated on landing. Deviation records and
-superseded analyses below it *are* history and stay untouched.
+**Convention established by this pass:** a spec's Status line is operational guidance, so it must be
+updated on landing. Deviation records and superseded analyses below it remain historical evidence.
 
 ## Navigation round — PLAN.md archived, three gated indexes, `src/lib` clustered (2026-09-02)  ✅
 
@@ -532,9 +535,10 @@ findings, seven fixed as proposed and one fixed differently because `AGENTS.md` 
 cleanup:
 
 - **`PLAN.md` was 11,589 lines with 663 sections, 16 stale 🔵 markers, a reverse-chronological
-  tail, and a preamble that contradicted `CLAUDE.md`.** It is now this short file; the history is
-  archived verbatim under `docs/plan/01…10-*.md`, the 19 non-done markers were corrected with dated
-  *Status notes*, and the file rule is newest-at-the-bottom.
+  tail, and a preamble that contradicted `CLAUDE.md`.** The round shortened the live file, moved
+  history to the numbered plan archives, corrected 19 non-done markers with dated *Status notes*,
+  and put the file rule at newest-at-the-bottom. The archives are historical records, not current
+  instructions.
 - **Three indexes, gated.** `.codex/README.md` (200 specs by series; `I15` ≠ `IMP15`),
   `docs/adr/README.md` (55 records; the gaps 0019, 0047–0055, 0059, 0063–0064 are declined
   numbers), `scripts/README.md` (file → alias). `scripts/check-docs-indexes.ts` fails `docs:check`
@@ -713,7 +717,7 @@ move lanes serially.
 - **Lane A — read order and sweep archive (2 commits).** Replaced the 13-document flat list with 3
   first-tier items and 9 subsystem routes; `CLAUDE.md` ended at 76 lines and names `npm run verify`
   as the gate. README carries the same three-item route and the split typecheck coverage. The UX
-  sweep entry moved verbatim to `docs/plan/11-ux-agent-sweep-menu.md`; Open work points at it and at
+  sweep entry moved to `docs/plan/11-ux-agent-sweep-menu.md` as a historical record; Open work points at it and at
   the IMP62 re-screen; the live-plan rule now bars `file:line`. Orchestrator reconciliation restored
   the README *Testing & quality* bullets the lane had collapsed to one sentence, and the
   `.codex/README.md` bullet.

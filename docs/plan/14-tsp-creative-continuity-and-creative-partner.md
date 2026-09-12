@@ -1,8 +1,12 @@
 # APS1, the test-suite performance rounds, Creative Continuity and Creative Partner
 
-> Archived from `PLAN.md` on 2026-09-09. Entries are verbatim; status markers are as of the
-> archive date and any non-done marker carries a dated *Status note*. The live plan is
-> [`PLAN.md`](../../PLAN.md); the archive index is there too.
+> Archived from `PLAN.md` on 2026-09-09 and editorially revised on 2026-09-12 from
+> `ecf9920c`. This historical account retains every milestone heading, identifier, date,
+> acceptance command, measurement, and deferred item, while clarifying the narrative. Its results
+> apply only to the stated checkout and run; they are not proof of current source, runtime,
+> deployment, provider, hosted-service, or human-quality behavior. Status markers are as of the
+> archive date, with later closures recorded in dated *Status notes*. Use [`PLAN.md`](../../PLAN.md)
+> for live work.
 
 2026-09-05 to 2026-09-07: Pure Agent Run plan staging, TSP1–TSP4, the Creative Continuity planning and all-wave implementation, and Creative Partner planning and delivery.
 
@@ -18,7 +22,7 @@ imports. Keep consent, promise resolvers, execution, rollback, and the keyless-o
 measured result will be recorded here. Canvas/store extraction remains follow-up work.
 
 
-**Status note (2026-09-05):** implemented the four-declaration pilot and moved its six-case test
+**Status note (2026-09-05):** the four-declaration pilot was implemented and its six-case test moved
 to Node in `plan/agentPlanCanvasStaging.test.ts`. The workspace component body is byte-identical;
 source refusal and duplicate-ownership guards were mutation-proven. Independent review found no
 remaining issue. `verify`, standalone privacy, and all bundle fences pass; full serial Vitest
@@ -36,9 +40,9 @@ implementation ownership, serial measurement slots, isolation constraints, and a
 Optimize repeated setup, fixture input, clocks, scans, and browser work only when equivalent
 coverage and behavior are demonstrated. Keep complete diagnostics and the canonical serial gates.
 
-**Status note (2026-09-05):** completed the measured pass after 18 Astra whole-system audits.
-Test/harness changes retain file/context isolation, all coverage floors, calibration samples and
-pixel/history/authority proof. Full serial Vitest passes 14,288 tests (one existing skip),
+**Status note (2026-09-05):** the measured pass followed 18 Astra whole-system audits.
+Test and harness changes retained file/context isolation, coverage floors, calibration samples, and
+pixel/history/authority proof. The recorded full serial Vitest result was 14,288 tests (one existing skip),
 coverage passes every threshold, default Chromium passes 122, and Agent Run records 144 expected
 outcomes (143 ordinary passes and one narrow historical expected failure). A malformed drift
 fixture is now a strict passing regression test; a separately baseline-reproduced Look input race
@@ -171,7 +175,8 @@ is active; this verified unit checkpoint is being pushed directly to main.
 
 ## Creative Continuity — implementation planning (2026-09-06)  ✅
 
-*Status note:* the planning deliverable is complete. The later all-wave entry records implementation and current verification; the following paragraphs preserve the original planning boundary.
+*Status note:* the planning deliverable is complete. The later all-wave entry records implementation
+and its historical verification; the following paragraphs retain the original planning boundary.
 
 The owner requested plans that Codex can execute with many agents in parallel or in waves. The
 Creative Continuity program defines ten owned specifications and a five-wave implementation
@@ -213,19 +218,19 @@ including the latest test-performance main baseline `22720d98`. Independent agen
 worktrees and one shared-host writer. ADRs 0076–0079 record the delegated decisions. The
 [program and evidence map](../../.codex/north-star-creative-continuity.md) records exact boundaries.
 
-The mounted experience now includes request → whole-photo preview → reviewed regional
+The delivered mounted experience included request → whole-photo preview → reviewed regional
 correction → exact Keep → Undo/Redo, Light Balance, retained directions, reviewed visual
 planning in the agentic artifact, explicit local references and preferences, project rehearsal,
 per-photo adaptation, Stop, expected-head Put Back and fresh review of remaining photos.
-Stage-specific native browser tests cover all of these paths, including RGBA8 fallback,
+Stage-specific native browser tests covered those paths, including RGBA8 fallback,
 3 MP admission, resource cleanup, phone input and post-disposal preference withdrawal.
 
-The final Compare ownership regression is causally green on `a65b4cf4`. Quiet timing at
+The final Compare ownership regression was causally green on `a65b4cf4`. Quiet timing at
 `a748b899` measured small-photo warm correction median 86.35 ms and 3 MP median 1496.6 ms;
-the latter misses the proposed 150 ms / 1 s targets. Full integration and artifact gates pass as recorded below. Human preference, live-model quality
-and remote publication are not claimed.
+the latter missed the proposed 150 ms / 1 s targets. The historical integration and artifact gates
+are recorded below. Human preference, live-model quality, and remote publication were not claimed.
 
-**Final gate:** `npm run verify:full` passed at `e1469779`: typing, lint 0/0, docs/contracts,
+**Final gate:** `npm run verify:full` passed at `e1469779` with typing, lint 0/0, docs/contracts,
 automation/readiness, build, full coverage **14,883 passed / 1 skipped**, editor browser **122
 passed**, Agent browser **183 expected outcomes** (one unchanged marked authoring failure),
 standalone privacy and all bundle/WASM/precache fences. Coverage thresholds remain unchanged.
@@ -272,4 +277,17 @@ provider calls, human study, implementation completion or deployment are claimed
 
 ## Creative Partner — CP00–CP19 delivered (2026-09-07)  ✅
 
-✅ **Creative Partner — CP00–CP19 (2026-09-07)** — Delivered on `main` at `479390be` after five Claude-orchestrated waves (48 Opus lanes, one landing gate per wave): Ask is the persistent editing conversation with the three involvement modes, reversible local drafts, partial drafts, up to three reviewed areas and a protected area, taste comparisons, Follow This Edit, the model sharing review with its allowance, Review a Series, Context and Forget, Stop/Continue, carried clauses with Withdraw, the 12/24 MP streamed tier, and the Advanced Details handoff; native History, publication boundaries, offline behaviour and recovery semantics preserved; every public journey proven through displayed UI on the dev server and the built artifacts. Final gate: verify green; bundle green (Agent 638.21/642); full corpus 16,365 / 0 / 33 skipped; cp-* 41/41; legacy 184/185 (R121, attributed below); default 113 + 4 + 7; shipped 20/20; agentic 23/23. *Status note 2026-09-07:* deferred by necessity — live-model and human quality rows (need owner credentials and raters) and legacy creative-surface retirement (a separate program once a replacement row is ready); backlog R114–R118 recorded in the ledger. [Ledger](../../.codex/cp-execution-ledger.md), [handoff](../../.codex/cp-claude-handoff.md).
+✅ **Creative Partner — CP00–CP19 (2026-09-07)** — The recorded delivery landed on `main` at
+`479390be` after five Claude-orchestrated waves (48 Opus lanes, one landing gate per wave). It
+covered the persistent Ask conversation and its three involvement modes; reversible and partial
+local drafts; up to three reviewed areas plus a protected area; taste comparisons; Follow This
+Edit; model-sharing review and allowance; Review a Series; Context and Forget; Stop/Continue;
+carried clauses with Withdraw; the 12/24 MP streamed tier; and the Advanced Details handoff.
+Native History, publication boundaries, offline behavior, and recovery semantics were retained.
+The listed public journeys were exercised through the displayed UI on the development server and
+built artifacts. Final gate: verify green; bundle green (Agent 638.21/642); full corpus 16,365 / 0 /
+33 skipped; cp-* 41/41; legacy 184/185 (R121, attributed below); default 113 + 4 + 7; shipped
+20/20; agentic 23/23. *Status note 2026-09-07:* live-model and human-quality rows required owner
+credentials and raters, and legacy creative-surface retirement required a separate program after a
+replacement row is ready. Backlog R114–R118 is recorded in the ledger. [Ledger](../../.codex/cp-execution-ledger.md),
+[handoff](../../.codex/cp-claude-handoff.md).

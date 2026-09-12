@@ -1,8 +1,11 @@
 # The Canvas Reply program
 
-> Archived from `PLAN.md` on 2026-09-09. Entries are verbatim; status markers are as of the
-> archive date and any non-done marker carries a dated *Status note*. The live plan is
-> [`PLAN.md`](../../PLAN.md); the archive index is there too.
+> Archived from `PLAN.md` on 2026-09-09 and editorially revised on 2026-09-12 from
+> `ecf9920c`. This historical account preserves every milestone heading, identifier, date,
+> acceptance result, measurement, and recorded limitation while clarifying the narrative. Each
+> claim applies to the dated checkout or run named beside it; it does not establish current source,
+> runtime, deployment, provider, or hosted-service behavior. Status markers are as of the archive
+> date, with later closures in dated *Status notes*. For live work, use [`PLAN.md`](../../PLAN.md).
 
 2026-09-03 to 2026-09-05: the planning round, the byte runway, cr1–cr9 and their cuts, the fence reprices, the RENAME lane, the critics and the calibration corpus, and the program close.
 
@@ -10,13 +13,13 @@
 
 ## Canvas Reply program — planning round (2026-09-03)  ✅
 
-*Status note (2026-09-09): the program closed on 2026-09-05 (see "Canvas Reply — program close" below); the marker was stale.*
+*Status note (2026-09-09): the program closed on 2026-09-05; see “Canvas Reply — program close” below. The earlier marker was stale.*
 
 **Owner ask:** *"be creative; look at how the agentic harness works … we are not married to how it
-functions … think of giving the user a magical experience."* A 69-agent pass (seven source readers,
-ten angle designers, fifty judged proposals, synthesis, adversarial critic) plus one live keyless run
-driven through `window.gimpshopAutomation` produced the vision, published to the owner as the
-artifact "The Canvas Is the Reply" and distilled into
+functions … think of giving the user a magical experience."* A 69-agent investigation (seven source
+readers, ten angle designers, fifty judged proposals, synthesis, and adversarial review), plus one
+live keyless run through `window.gimpshopAutomation`, produced the design artifact “The Canvas Is the
+Reply” and distilled it into
 [`.codex/north-star-canvas-reply.md`](../../.codex/north-star-canvas-reply.md). Measured live: the
 two-node "warm vintage look" costs **12 gestures, 2 consent ticks, ≈700 words of chrome, ≈100 s**;
 the Looks panel does it in one click. Organising idea: **the canvas is the reply** — proposals render
@@ -1303,7 +1306,7 @@ subagent in its own worktree under a file-ownership brief, audited by the orches
 mutation of its own, and landed by fast-forward behind a gate that, from the cr4 train on, ran the full
 serial Vitest suite, both byte gates and both Playwright configs — one gate per lane, then one per wave.
 
-**What the owner gets.** On the on-device planner seat: the canvas is the reply (a proposal, a plan step,
+**Recorded delivered behavior.** On the on-device planner seat, the canvas is the reply: a proposal, a plan step,
 a released strength, a Look, a Circle It region, a Fan candidate, a kept Instant window all appear on the
 photograph before anything commits, and one labelled press commits exactly one undoable entry); the
 strength handle on the proposal seat, the plan seat and the unplanned keyless seat; Instant windows of up
@@ -1312,21 +1315,23 @@ two-press rewind; Look before and after an edit with pins that de-collide; Circl
 and with the ring assist and nouns; the Fan's two-to-four shipped Looks under a refusal; the critics' voices
 on the reviewed frame, on history frames and on Look auditions, the Jobs receipt with real ΔE, the Guard
 line after a keyless edit; and "Do this to the other N" over a kept canary with one non-evicting Library
-version per target. Provider seats are byte-identical throughout. Eight ADRs minted or amended (0069–0075
+version per target. The record reports provider seats as byte-identical for the program's measured builds.
+Eight ADRs were minted or amended (0069–0075
 and the 0034 amendments), forty-one north-star decisions (§11), a lane preamble with six textual scan
 suites and five browser traps, and an e2e discipline doc that now names the traps.
 
-**What the browser kept finding.** Roughly half of the blind scenarios failed on first run; roughly half
-of those were product defects nothing in jsdom could see. The ones worth remembering: a rail dead under
+**Browser findings.** Roughly half of the blind scenarios failed on first run; roughly half of those
+were product defects that jsdom could not expose. The notable findings were a rail dead under
 StrictMode, an Instant window that never dispatched, a watchdog that revoked the window on its own first
 edit, a one-edit window, a Guard unreachable in every dev session and then unreachable on the keyless
 build, a proposal-seat release revoked by its own resolver's unmount, a consent button swallowed by pointer
 capture, a mask readback that is RGBA8 and row-reversed (and a shipped Mask → Selection that is therefore
 inverted — a task for the owner). Every one became a rule in the lane preamble.
 
-**Bytes at close.** Entry 291.96 of 340, boot 518.83 of 524, install-precache
+**Bytes at close.** The closing measured build reported entry 291.96 of 340, boot 518.83 of 524, install-precache
 1028.75 of 1126 (after the evictions; 1123 before), Agent on-demand 405.06 of 430,
-non-Agent 348.03 of 351 — every fence green, every reprice measured and argued on the constant.
+non-Agent 348.03 of 351. Every recorded fence was green; the rationale for each reprice was recorded
+on its constant.
 
 **Left for the owner as task chips:** Phase D (Morning Review) with its own byte room; the rehearsal
 adapters and mount; Circle It's latency measurement; the Mask → Selection inversion; the Pixel Provenance
