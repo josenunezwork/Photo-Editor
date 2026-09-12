@@ -104,14 +104,14 @@ export function rememberRecentFile(entry: Omit<RecentFileEntry, 'id' | 'timestam
   return next;
 }
 
-export function clearRecentFiles(): RecentFileEntry[] {
+/** Returns whether the persisted MRU is known to have been erased. */
+export function clearRecentFiles(): boolean {
   try {
     window.localStorage.removeItem(RECENT_FILES_KEY);
+    return true;
   } catch {
-    // Treat storage failures as an empty in-memory recent list.
+    return false;
   }
-
-  return [];
 }
 
 export function filterRecentFiles(entries: RecentFileEntry[], query: string): RecentFileEntry[] {

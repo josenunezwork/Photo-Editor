@@ -1,8 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 
 const recentAssetsMock = vi.hoisted(() => vi.fn(async () => true));
+const clearStoredRecentFilesMock = vi.hoisted(() => vi.fn(() => true));
 
 vi.mock('@/lib/library/libraryDb', () => ({ clearRecentAssets: recentAssetsMock }));
+vi.mock('@/lib/recent/recent', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/recent/recent')>()),
+  clearRecentFiles: clearStoredRecentFilesMock,
+}));
 
 import { createBlankDocument } from '@/model/Document';
 import { createAdjustmentNode } from '@/engine/ops/registry';
@@ -131,6 +136,19 @@ describe('recent files slice', () => {
     slice.rememberRecentFile('retain-on-failure.png', 'image');
     const beforeClear = state.recentFiles;
     recentAssetsMock.mockResolvedValueOnce(false);
+
+    await expect(slice.clearRecentFiles()).resolves.toBe(false);
+    expect(state.recentFiles).toBe(beforeClear);
+  });
+
+  it('retains the visible MRU when localStorage rejects removal after durable assets clear', async () => {
+    let state = {} as RecentFilesSliceState;
+    const set = (partial: Partial<RecentFilesSliceState>) => { state = { ...state, ...partial }; };
+    const slice = createRecentFilesSlice({ set });
+    state = { ...state, ...slice };
+    slice.rememberRecentFile('storage-refused.png', 'image');
+    const beforeClear = state.recentFiles;
+    clearStoredRecentFilesMock.mockReturnValueOnce(false);
 
     await expect(slice.clearRecentFiles()).resolves.toBe(false);
     expect(state.recentFiles).toBe(beforeClear);

@@ -94,8 +94,22 @@ describe('recent-file persistence', () => {
     rememberRecentFile({ name: 'portrait.png', kind: 'image' });
     expect(loadRecentFiles()).toHaveLength(1);
 
-    expect(clearRecentFiles()).toEqual([]);
+    expect(clearRecentFiles()).toBe(true);
     expect(loadRecentFiles()).toEqual([]);
+  });
+
+  it('reports failure and retains the persisted MRU when localStorage rejects removal', () => {
+    rememberRecentFile({ name: 'still-recent.png', kind: 'image' });
+    const removeItem = vi.spyOn(globalThis.localStorage, 'removeItem').mockImplementation(() => {
+      throw new Error('Storage access denied');
+    });
+
+    try {
+      expect(clearRecentFiles()).toBe(false);
+      expect(loadRecentFiles()).toMatchObject([{ name: 'still-recent.png', kind: 'image' }]);
+    } finally {
+      removeItem.mockRestore();
+    }
   });
 
   it('keeps the in-memory MRU result when persistent storage rejects the write', () => {

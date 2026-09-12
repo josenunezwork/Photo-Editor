@@ -36,7 +36,11 @@ export function createRecentFilesSlice(ports: RecentFilesSlicePorts): RecentFile
         return false;
       }
 
-      set({ recentFiles: clearStoredRecentFiles() });
+      if (!clearStoredRecentFiles()) {
+        return false;
+      }
+
+      set({ recentFiles: [] });
       return true;
     },
   };
