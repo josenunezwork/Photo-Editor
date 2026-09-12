@@ -1,3 +1,7 @@
+import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
+
+const SRGB8_TO_LINEAR = Float64Array.from({ length: 256 }, (_, value) => srgbToLinearChannel(value / 255));
+
 /**
  * Seam carving — content-aware image resizing.
  *
@@ -52,6 +56,58 @@ function clampIndex(value: number, max: number): number {
   if (value < 0) return 0;
   if (value > max) return max;
   return value;
+}
+
+/**
+ * Interpolate encoded, straight-alpha RGBA source texels in premultiplied
+ * linear-light space, then return the result to the document's straight sRGB
+ * representation. A fully transparent result has no premultiplied colour to
+ * unpremultiply, so it instead preserves its straight colour by interpolating
+ * that colour in linear light. This avoids gamma-dark interpolation without
+ * destroying hidden RGB in exact transparent texels.
+ */
+function interpolateRgbaLinearPremultiplied(
+  source: Uint8ClampedArray,
+  destination: Uint8ClampedArray,
+  destinationOffset: number,
+  firstOffset: number,
+  firstWeight: number,
+  secondOffset: number,
+  secondWeight: number,
+  thirdOffset = firstOffset,
+  thirdWeight = 0,
+  fourthOffset = firstOffset,
+  fourthWeight = 0,
+): void {
+  const alpha = (source[firstOffset + 3] * firstWeight
+    + source[secondOffset + 3] * secondWeight
+    + source[thirdOffset + 3] * thirdWeight
+    + source[fourthOffset + 3] * fourthWeight) / 255;
+  const alphaByte = Math.round(alpha * 255);
+
+  destination[destinationOffset + 3] = alphaByte;
+  if (alpha === 0) {
+    for (let channel = 0; channel < 3; channel += 1) {
+      const straightLinear = SRGB8_TO_LINEAR[source[firstOffset + channel]] * firstWeight
+        + SRGB8_TO_LINEAR[source[secondOffset + channel]] * secondWeight
+        + SRGB8_TO_LINEAR[source[thirdOffset + channel]] * thirdWeight
+        + SRGB8_TO_LINEAR[source[fourthOffset + channel]] * fourthWeight;
+      destination[destinationOffset + channel] = Math.round(linearToSrgbChannel(straightLinear) * 255);
+    }
+    return;
+  }
+
+  for (let channel = 0; channel < 3; channel += 1) {
+    const premultipliedLinear = SRGB8_TO_LINEAR[source[firstOffset + channel]]
+      * (source[firstOffset + 3] / 255) * firstWeight
+      + SRGB8_TO_LINEAR[source[secondOffset + channel]]
+        * (source[secondOffset + 3] / 255) * secondWeight
+      + SRGB8_TO_LINEAR[source[thirdOffset + channel]]
+        * (source[thirdOffset + 3] / 255) * thirdWeight
+      + SRGB8_TO_LINEAR[source[fourthOffset + channel]]
+        * (source[fourthOffset + 3] / 255) * fourthWeight;
+    destination[destinationOffset + channel] = Math.round(linearToSrgbChannel(premultipliedLinear / alpha) * 255);
+  }
 }
 
 /**
@@ -371,10 +427,7 @@ export function insertVerticalSeams(img: CarveImage, count: number, weights?: Fl
         const rightX = clampIndex(x + 1, width - 1);
         const right = (y * width + rightX) * 4;
         const ins = (y * newWidth + writeX) * 4;
-        out[ins] = (data[src] + data[right]) >> 1;
-        out[ins + 1] = (data[src + 1] + data[right + 1]) >> 1;
-        out[ins + 2] = (data[src + 2] + data[right + 2]) >> 1;
-        out[ins + 3] = (data[src + 3] + data[right + 3]) >> 1;
+        interpolateRgbaLinearPremultiplied(data, out, ins, src, 0.5, right, 0.5);
         writeX += 1;
         ci += 1;
       }
@@ -578,11 +631,19 @@ export function resampleBilinear(img: CarveImage, targetWidth: number, targetHei
       const i11 = (y1 * width + x1) * 4;
       const dst = (y * tw + x) * 4;
 
-      for (let c = 0; c < 4; c += 1) {
-        const top = data[i00 + c] * (1 - fx) + data[i01 + c] * fx;
-        const bottom = data[i10 + c] * (1 - fx) + data[i11 + c] * fx;
-        out[dst + c] = Math.round(top * (1 - fy) + bottom * fy);
-      }
+      interpolateRgbaLinearPremultiplied(
+        data,
+        out,
+        dst,
+        i00,
+        (1 - fx) * (1 - fy),
+        i01,
+        fx * (1 - fy),
+        i10,
+        (1 - fx) * fy,
+        i11,
+        fx * fy,
+      );
     }
   }
 

@@ -82,6 +82,18 @@ describe('applyWholeLayerFilter', () => {
     }
   });
 
+  it('keeps opaque colour at a transparency edge through a capped identity filter', () => {
+    const image = makeImage(32, 16, (x) => (x < 16 ? [0, 0, 0, 0] : [0, 0, 255, 255]));
+    const out = applyWholeLayerFilter(specWith((img) => img, 16), image);
+
+    // The source alpha is restored by the runner. RGB must still be unpremultiplied
+    // after each resample, otherwise this first opaque pixel becomes dark blue.
+    const firstOpaque = 16 * 4;
+    const nextOpaque = 17 * 4;
+    expect(Array.from(out.data.slice(firstOpaque, firstOpaque + 4))).toEqual([0, 0, 255, 255]);
+    expect(Array.from(out.data.slice(nextOpaque, nextOpaque + 4))).toEqual([0, 0, 255, 255]);
+  });
+
   it('fails closed when a bounded filter returns the wrong dimensions', () => {
     // Returned untouched so the caller's own width/height/byteLength check rejects it, rather
     // than being resampled into a plausible-looking buffer. Since GR1 Lane H that caller is the

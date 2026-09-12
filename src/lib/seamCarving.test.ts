@@ -196,6 +196,71 @@ describe('insertVerticalSeams', () => {
       expect(result.data[i * 4 + 3]).toBe(255);
     }
   });
+
+  it('inserts a linear-light, premultiplied midpoint for unequal alpha', () => {
+    const img: CarveImage = {
+      width: 3,
+      height: 1,
+      data: new Uint8ClampedArray([
+        255, 0, 0, 64,
+        0, 0, 255, 192,
+        12, 34, 56, 255,
+      ]),
+    };
+    // The large negative bias makes the first seam deterministic, so the new
+    // pixel is the midpoint of the red and blue texels above.
+    const result = insertVerticalSeams(img, 1, new Float32Array([-1, 0, 0]));
+
+    expect(Array.from(result.data.slice(0, 4))).toEqual([255, 0, 0, 64]);
+    expect(Array.from(result.data.slice(4, 8))).toEqual([137, 0, 225, 128]);
+  });
+
+  it('keeps an inserted endpoint texel byte-exact', () => {
+    const img: CarveImage = {
+      width: 3,
+      height: 1,
+      data: new Uint8ClampedArray([
+        12, 34, 56, 78,
+        90, 123, 45, 67,
+        210, 180, 150, 129,
+      ]),
+    };
+    const result = insertVerticalSeams(img, 1, new Float32Array([0, 0, -1]));
+
+    expect(Array.from(result.data.slice(8, 12))).toEqual([210, 180, 150, 129]);
+    expect(Array.from(result.data.slice(12, 16))).toEqual([210, 180, 150, 129]);
+  });
+
+  it('interpolates hidden RGB in linear light when an inserted midpoint is fully transparent', () => {
+    const img: CarveImage = {
+      width: 3,
+      height: 1,
+      data: new Uint8ClampedArray([
+        255, 0, 0, 0,
+        0, 255, 0, 0,
+        1, 2, 3, 255,
+      ]),
+    };
+    const result = insertVerticalSeams(img, 1, new Float32Array([-1, 0, 0]));
+
+    expect(Array.from(result.data.slice(4, 8))).toEqual([188, 188, 0, 0]);
+  });
+
+  it('keeps a fully transparent duplicated endpoint byte-exact', () => {
+    const img: CarveImage = {
+      width: 3,
+      height: 1,
+      data: new Uint8ClampedArray([
+        255, 0, 0, 255,
+        0, 255, 0, 255,
+        12, 34, 56, 0,
+      ]),
+    };
+    const result = insertVerticalSeams(img, 1, new Float32Array([0, 0, -1]));
+
+    expect(Array.from(result.data.slice(8, 12))).toEqual([12, 34, 56, 0]);
+    expect(Array.from(result.data.slice(12, 16))).toEqual([12, 34, 56, 0]);
+  });
 });
 
 describe('transposeImage', () => {
@@ -275,6 +340,51 @@ describe('resampleBilinear', () => {
       expect(result.data[i * 4 + 1]).toBe(140);
       expect(result.data[i * 4 + 2]).toBe(210);
     }
+  });
+
+  it('resamples in linear premultiplied space and ignores transparent hidden RGB', () => {
+    const img: CarveImage = {
+      width: 2,
+      height: 2,
+      data: new Uint8ClampedArray([
+        255, 0, 0, 0,
+        0, 0, 0, 255,
+        255, 255, 255, 255,
+        0, 255, 0, 0,
+      ]),
+    };
+
+    expect(Array.from(resampleBilinear(img, 1, 1).data)).toEqual([188, 188, 188, 128]);
+  });
+
+  it('interpolates fully transparent straight RGB in linear light', () => {
+    const img: CarveImage = {
+      width: 2,
+      height: 2,
+      data: new Uint8ClampedArray([
+        255, 0, 0, 0,
+        0, 255, 0, 0,
+        0, 0, 255, 0,
+        255, 255, 255, 0,
+      ]),
+    };
+
+    expect(Array.from(resampleBilinear(img, 1, 1).data)).toEqual([188, 188, 188, 0]);
+  });
+
+  it('keeps colour when a positive alpha rounds to zero', () => {
+    const img: CarveImage = {
+      width: 2,
+      height: 2,
+      data: new Uint8ClampedArray([
+        255, 0, 0, 1,
+        0, 0, 0, 0,
+        0, 0, 0, 0,
+        0, 0, 0, 0,
+      ]),
+    };
+
+    expect(Array.from(resampleBilinear(img, 1, 1).data)).toEqual([255, 0, 0, 0]);
   });
 });
 
