@@ -406,7 +406,7 @@ flowchart LR
   Compositor -->|sRGB blit| Canvas([Canvas])
   HostedGate["Optional hosted gate"] -. "auth · lease · billing metadata" .-> ControlPlane["Supabase + Stripe"]
   HostedGate --> UI
-  Canvas -. "pixels never sent" .-> ControlPlane
+  Library["Local Library"] -. "per-project opt-in backup" .-> Backup["Supabase project metadata<br/>and private archive Storage"]
 ```
 
 TypeScript model objects hold document data; the canvas bridge owns all GPU-side resources and
@@ -612,10 +612,11 @@ must still run when required by the changed boundary.
   responsive workspaces, rendered project round-trip, multi-document pixel/history continuity and close confirmation,
   exact WebGL context restoration, lazy PSD layered import/export, the Projects hub and detail, culling at 320/375/480
   px, durable Jobs, cross-tab locking, hosted sign-in, the 11th-user upgrade boundary, lease-expiry recovery, and the
-  Cloud-backup privacy contract (no pixels, handles, or local analytics on the wire). Failure artifacts retain the
-  browser report and test results for diagnosis.
-- **67 Edge Function tests** cover account deletion, Checkout idempotency and rate limits, exact-price drift,
-  CORS, request parsing, Stripe signatures, and subscription normalization. CI separately runs 147 pgTAP assertions
+  Cloud-backup contract (explicit per-project opt-in for bounded metadata and snapshot archives;
+  file handles and local analytics stay on-device). Failure artifacts retain the browser report
+  and test results for diagnosis.
+- **Edge Function tests** cover account deletion, Checkout idempotency and rate limits, exact-price drift,
+  CORS, request parsing, Stripe signatures, and subscription normalization. CI separately runs pgTAP assertions
   and the local-only 20-client capacity race; those database gates require a running local Supabase stack and are not
   implied by a normal `npm test` run.
 - **Registry-integrity tests** assert the parallel metadata tables stay in sync — every operation is

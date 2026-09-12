@@ -397,7 +397,7 @@ expired. Prepare a fresh sharing review.*
 This is provider sharing, not Cloud backup. The key stays in this browser's `gimpshop-library`
 storage and is not written into a project, recipe, receipt, export, or Cloud backup. Cloud backup,
 where a signed-in hosted user has enabled it for one project, has its own project-level review and
-uploads only the bounded project data described in [The Project Hub](project-hub.md#cloud-backup).
+uploads only the bounded project data described in [The Project Hub](project-hub.md#cloud-backup-hosted-builds-only).
 
 A model can prepare and check drafts. It cannot keep them — *The model can prepare and check
 editable drafts within this agreement. Keep applies a draft.*

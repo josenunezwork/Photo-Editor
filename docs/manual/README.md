@@ -3,11 +3,9 @@
 Use **Start here** to reach a task, then use the chapter table as a reference. This index routes
 people to current workflows; the linked capability matrix defines availability and authority.
 
-Use the **Start here** route to reach a task, then use the chapter table as a reference. This index describes current user workflows; build modes and authority limits are defined by the linked capability reference.
-
 Twenty-seven task-shaped chapters covering the editor as it actually ships. Everything here
-describes a browser application: your files are read by the browser and your pixels are processed
-on your GPU. The default standalone path does not upload them. The explicit exceptions are a
+describes a browser application: files are read and image operations run locally,
+using WebGL2 for compositing and TypeScript for CPU processing. The default standalone path does not upload them. The explicit exceptions are a
 hosted project's per-project **Cloud backup**, the separately built `agentic` artifact's
 operator-selected BYO-key provider source, and the documented development/hosted provider routes;
 each has its own review and consent boundary.
