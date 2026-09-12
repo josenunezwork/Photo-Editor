@@ -102,9 +102,16 @@ export function projectSnapshotLayerMaskResourceId(layerId: string): string {
  * `Uint8Array` and any selection `Float32Array`), so — unlike the localStorage
  * MRU — no JSON round-trip or field stripping is required.
  */
+type SnapshotDefaultedDocumentField = 'annotations' | 'layoutFrames' | 'lutAssets';
+
+type StoredProjectSnapshotDocument =
+  Omit<Document, SnapshotDefaultedDocumentField>
+  & Partial<Pick<Document, SnapshotDefaultedDocumentField>>;
+
 export interface ProjectDocumentSnapshotPayload {
   version: 1;
-  document: Document;
+  /** Additive fields may be absent from snapshots written by older builds. */
+  document: StoredProjectSnapshotDocument;
   /** Undefined only on snapshots written before fidelity classification existed. */
   fidelity?: SnapshotFidelity;
 }
@@ -267,6 +274,16 @@ function hasCompleteEditableResources(document: Document, resourceIds: ReadonlyS
 
 function isSnapshotFidelity(value: unknown): value is SnapshotFidelity {
   return value === 'editable' || value === 'flattened';
+}
+
+/** Restores fields added after snapshot v1 before any document reaches a caller. */
+function migrateStoredProjectSnapshotDocument(document: StoredProjectSnapshotDocument): Document {
+  return {
+    ...document,
+    annotations: document.annotations ?? [],
+    layoutFrames: document.layoutFrames ?? [],
+    lutAssets: document.lutAssets ?? cloneLutAssets(null),
+  };
 }
 
 function normalizedFlattenedDocument(document: Document): Document {
@@ -668,15 +685,16 @@ export async function loadProjectDocumentSnapshotHeader(
     return null;
   }
 
-  const completeEditable = hasCompleteEditableResources(payload.document, resourceIds);
+  const storedDocument = migrateStoredProjectSnapshotDocument(payload.document);
+  const completeEditable = hasCompleteEditableResources(storedDocument, resourceIds);
   if (payload.fidelity === 'editable' && !completeEditable) {
     throw new Error(`Editable project snapshot "${tileDocumentId}" is corrupt: required layer resources are missing.`);
   }
 
   const fidelity: SnapshotFidelity = payload.fidelity ?? (completeEditable ? 'editable' : 'flattened');
   const rawDocument = fidelity === 'flattened'
-    ? normalizedFlattenedDocument(payload.document)
-    : { ...payload.document, lutAssets: cloneLutAssets(payload.document.lutAssets) };
+    ? normalizedFlattenedDocument(storedDocument)
+    : { ...storedDocument, lutAssets: cloneLutAssets(storedDocument.lutAssets) };
   const document = await normalizeStoredLutDocument({
     ...rawDocument,
     // Library snapshots are structured-cloned with no manifest and no version,

@@ -1,7 +1,8 @@
 import { IDBFactory, IDBKeyRange, IDBObjectStore } from 'fake-indexeddb';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { createDocument } from '@/model/Document';
+import { planDocumentGeometry } from '@/lib/document/documentGeometry';
+import { createDocument, type Document } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import * as LayerModule from '@/model/Layer';
 import { createSelectionFromMask } from '@/model/Selection';
@@ -113,6 +114,31 @@ async function storeRawSnapshot(
     version: 1,
   }, saves);
 }
+
+/**
+ * Fields present when snapshot v1 shipped. A stored v1 record without one is
+ * corrupt rather than old; every field added later must be defaulted by the
+ * reader because an older release could not have written it.
+ */
+const SNAPSHOT_V1_DOCUMENT_FIELDS: ReadonlySet<keyof Document> = new Set([
+  'activeLayerId',
+  'colorSettings',
+  'dpi',
+  'embeddedColorProfile',
+  'guides',
+  'height',
+  'id',
+  'layers',
+  'name',
+  'revision',
+  'selection',
+  'width',
+]);
+
+const snapshotDocumentFields = Object.keys(twoLayerDocument().document) as Array<keyof Document>;
+const additiveSnapshotDocumentFields = snapshotDocumentFields.filter((field) => (
+  !SNAPSHOT_V1_DOCUMENT_FIELDS.has(field)
+));
 
 describe('assembleSnapshotPixelBuffer', () => {
   it('reconstructs the exact RGBA buffer from extracted tiles', () => {
@@ -252,9 +278,10 @@ describe('project document snapshots', () => {
     expect(loaded?.layerPixels.has(overlay.id)).toBe(false);
   });
 
-  it('defaults literal legacy editable and flattened snapshots without LUT assets or layout frames', async () => {
+  it('defaults literal legacy editable and flattened snapshots without annotations, LUT assets, or layout frames', async () => {
     const { document, background, overlay, composite, sources, masks } = twoLayerDocument();
     const legacy = { ...document } as Partial<typeof document>;
+    delete legacy.annotations;
     delete legacy.lutAssets;
     delete legacy.layoutFrames;
     await storeRawSnapshot('legacy-lut-editable', legacy as typeof document, new Map([
@@ -265,15 +292,65 @@ describe('project document snapshots', () => {
     ]), 'editable');
     await storeRawSnapshot('legacy-lut-flat', legacy as typeof document, new Map([[PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID, composite]]), 'flattened');
 
+    const editableHeader = await loadProjectDocumentSnapshotHeader('legacy-lut-editable');
+    const flattenedHeader = await loadProjectDocumentSnapshotHeader('legacy-lut-flat');
     const editable = await loadProjectDocumentSnapshot('legacy-lut-editable');
     const flattened = await loadProjectDocumentSnapshot('legacy-lut-flat');
+    expect(editableHeader!.document.annotations).toEqual([]);
+    expect(flattenedHeader!.document.annotations).toEqual([]);
+    expect(editable!.document.annotations).toEqual([]);
+    expect(flattened!.document.annotations).toEqual([]);
     expect(Object.getPrototypeOf(editable!.document.lutAssets)).toBeNull();
     expect(Object.getPrototypeOf(flattened!.document.lutAssets)).toBeNull();
     expect(editable!.document.lutAssets).toEqual({});
     expect(flattened!.document.lutAssets).toEqual({});
     expect(editable!.document.layoutFrames).toEqual([]);
     expect(flattened!.document.layoutFrames).toEqual([]);
+    // Canvas Size, Image Size, Rotate, Flip, and Crop all call this planner;
+    // its annotation mapping is intentionally unguarded after publication.
+    expect(planDocumentGeometry(editable!.document, {
+      kind: 'resize-canvas',
+      width: 8,
+      height: 8,
+      anchor: 'top-left',
+    })).toMatchObject({ kind: 'planned' });
   });
+
+  it('enumerates every additive document field through the current constructor shape', () => {
+    expect(additiveSnapshotDocumentFields).toEqual(expect.arrayContaining([
+      'annotations',
+      'layoutFrames',
+      'lutAssets',
+    ]));
+    expect(snapshotDocumentFields.length).toBeGreaterThanOrEqual(15);
+  });
+
+  it.each(additiveSnapshotDocumentFields)(
+    'defaults stored v1 document field %s through header and full snapshot loads',
+    async (field) => {
+      const { document, background, overlay, composite, sources, masks } = twoLayerDocument();
+      const storedDocument = { ...document } as Partial<Document>;
+      delete storedDocument[field];
+      const tileDocumentId = `legacy-missing-${field}`;
+      await storeRawSnapshot(tileDocumentId, storedDocument as Document, new Map([
+        [PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID, composite],
+        [projectSnapshotLayerSourceResourceId(background.id), sources.get(background.id)!],
+        [projectSnapshotLayerSourceResourceId(overlay.id), sources.get(overlay.id)!],
+        [projectSnapshotLayerMaskResourceId(overlay.id), masks.get(overlay.id)!],
+      ]), 'editable');
+
+      const header = await loadProjectDocumentSnapshotHeader(tileDocumentId);
+      const loaded = await loadProjectDocumentSnapshot(tileDocumentId);
+      expect(
+        header?.document[field],
+        `The snapshot header left additive field "${field}" undefined.`,
+      ).toBeDefined();
+      expect(
+        loaded?.document[field],
+        `The full snapshot load left additive field "${field}" undefined.`,
+      ).toBeDefined();
+    },
+  );
 
   it('classifies a complete legacy v1 resource inventory as editable', async () => {
     const { document, background, overlay, composite, sources, masks } = twoLayerDocument();
@@ -349,7 +426,9 @@ describe('project document snapshots', () => {
     );
 
     const loaded = await loadProjectDocumentSnapshot('modern-flat');
+    const header = await loadProjectDocumentSnapshotHeader('modern-flat');
     expect(loaded?.fidelity).toBe('flattened');
+    expect(header?.document.annotations).toEqual(enriched.annotations);
     expect(loaded?.document).toMatchObject({
       name: 'Preserved Name',
       width: 6,
