@@ -66,9 +66,9 @@ afterwards.
 1. **Open the app.** You land on the **Project Hub**, a full-screen home rather than an empty
    canvas. A profile with no projects yet opens on **Start**; a profile that already has projects
    opens on **Projects**.
-2. **Get an image on screen.** On **Start**, the three primary tiles are **New Canvas** (choose
-   size, DPI, and fill), **Open File** (an image or `.gimpshop` project from disk), and the folder
-   import tile. Below them sit compact actions including **Paste from clipboard**, **Open the
+2. **Get an image on screen.** On **Start**, **Open File** is the highlighted first action for an
+   image or `.gimpshop` project from disk. **New Canvas** lets you choose size, DPI, and fill;
+   the adjacent folder import tile opens several images. Below them sit compact actions for **Paste image**, **Open the
    sample document**, and **Quick canvas** (a ready-to-edit 1600 × 1000 transparent document).
    If you want to look around before committing your own photo, **Open the sample document** loads a
    layered demo with groups, a mask, live effects, layer styles, and editable text.
@@ -115,7 +115,8 @@ A left navigation rail (a segmented row on narrow screens) switches four section
   repair offers are not included yet.
 
 A **Continue editing** strip appears above the active section whenever at least one document is
-open, with one card per tab.
+open, with one card per tab in a single horizontally scrollable row. Scroll or use Tab to reach
+the remaining documents without pushing the active Home section down the page.
 
 Four ways back to the hub. The first three preserve every open tab; the fourth is simply what
 closing your last document does:
@@ -182,7 +183,9 @@ With the hub closed and a document open, the window is laid out top to bottom:
   **Ask** button (accessible name **Open Ask**), the hosted account button
   (hosted builds), the Essentials/Pro control, the editor-handoff button (Pro only), the command
   center launcher, and a document status chip reading the active document title and zoom.
-- **Tool options bar** — the options for the current tool.
+- **Tool options bar** — the options for the current tool. When the row does not fit, previous
+  and next controls scroll through the available options. Switching tools returns the row to its
+  beginning; keyboard focus can also reach every option.
 - **Toolbar** (left column) — the tools. In Essentials it ends with **More tools**.
 - **Document tab strip** — the Home button (**Back to the Project Hub**), one tab per open
   document, and a new-tab button. Up to **24** documents stay open at once, each with its own GPU

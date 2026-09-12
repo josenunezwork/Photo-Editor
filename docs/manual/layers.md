@@ -629,7 +629,8 @@ stack and changes what exports.
 
 ## Searching and filtering the stack
 
-Below the header strip is a **Search layers** field and a row of colour-label swatches.
+Below the header strip is a **Search layers** field. The compact row beneath it combines stack
+counts with **Filters**, which opens the colour-label swatches.
 
 **Search** matches far more than names. The indexed text for each layer includes:
 
@@ -654,21 +655,24 @@ names drawn in the accent colour; ancestors and descendants of a match are shown
 count chip beside the field reads `4/17`, and its tooltip distinguishes matches from context rows:
 "Showing 9 layers with context for 4 layers matching out of 17 layers total."
 
-**Label swatches** filter by colour label. The first swatch is **All labels**; the dashed swatch is
+Open **Filters** to filter by colour label. The first swatch is **All labels**; the dashed swatch is
 "unlabeled layers". Each tooltip includes how many layers currently carry that label. The **X**
-button at the end clears both the search text and the label filter ("Clear layer search and label
-filters"); it is disabled with "No active layer filters to clear" when neither is active.
+button beside **Filters** clears both the search text and the label filter ("Clear layer search and
+label filters"); it stays available when the swatches are collapsed. An active label filter is
+marked on the disclosure. The clear action is disabled with "No active layer filters to clear"
+when neither a query nor a label filter is active.
 
 When nothing matches, the list shows **No matching layers** with a body naming the query and label,
 and a **Clear filters** button.
 
-While any filter is active, groups are force-expanded and drag-reordering is disabled.
+While any filter is active, groups are force-expanded and drag-reordering is disabled. Clearing
+filters restores each group's stored expansion state and returns keyboard focus to **Filters**.
 
 ### The stack status readout
 
-Between the search field and the swatches is a four-chip readout: **Visible** (`9/17`), **Hidden**,
-**Groups**, and **Text**. Its tooltip additionally reports locked layers, collapsed groups, and
-adjustment layers.
+Beside **Filters** is a compact icon-and-count readout for visible layers (`9/17`), hidden layers,
+groups, and text layers. Focus or hover this readout for the full summary, including locked layers,
+collapsed groups, and adjustment layers. The compact row leaves more room for the layer list.
 
 ## Copying stack information out
 

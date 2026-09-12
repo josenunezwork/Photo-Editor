@@ -13,6 +13,10 @@ or tool, a workflow or shortcut change, a file-format change, or a fixed bug tha
 altered behavior. Internal refactors, tests, and docs-only changes don't need one.
 
 ## [Unreleased]
+- Home gives Open File clear priority, adds a short introduction, and keeps Paste, the sample, and Quick canvas in a compact group with readable phone layouts. Open-document cards use one scrollable row, and Home header controls have larger touch targets.
+- Tool Options identifies the active tool's controls for assistive technology and shows scroll controls when settings extend beyond the available width.
+- Layers uses a compact status row and an accessible Filters disclosure to leave more space for the stack. Clearing filters restores keyboard focus, and filtered groups report their visible expansion state.
+- Layer and project name dialogs focus their labelled input on opening, text metrics have distinct accessible names, and Close Document actions wrap without clipping at phone widths. Untouched numeric fields preserve newer external values instead of committing stale drafts on blur.
 - Content-Aware Scale reuses exact seam energy and yields between bounded CPU slices, keeping the editor responsive and allowing cancellation before publication. Successful edits now confirm the exact History entry; Undo and Redo retain their exact pixels.
 - Correct linear-light, alpha-weighted image resampling uses an exact bounded lookup fast path. Native project saves and PNG exports avoid filter work that cannot affect the encoded output.
 - Distributed worker source maps omit embedded application source, matching the existing privacy policy for the main bundle in standalone and agentic builds.

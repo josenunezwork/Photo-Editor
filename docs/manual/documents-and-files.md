@@ -70,21 +70,17 @@ immediately:
 
 ### The Project Hub Start tiles
 
-The Project Hub is the front door. Its **Start** section offers three tiles in both workspaces:
+The Project Hub is the front door. Its **Start** section introduces the available paths and
+offers three tiles in both workspaces. **Open File** comes first and is the primary action:
 
-- **New Canvas** — "Choose size, DPI, and fill"; opens the New Document dialog.
 - **Open File** — "Image or .gimpshop project"; opens the file picker.
+- **New Canvas** — "Choose size, DPI, and fill"; opens the New Document dialog.
 - **Import Folder** — "Open supported images in a folder". On browsers without a directory picker
   this tile becomes **Select Multiple Images**, "Open supported images with a multi-file picker".
 
-Pro adds two more tiles:
-
-- **Paste Image** — "Clipboard image".
-- **Try Sample** — "Layered demo document".
-
-Essentials puts those two in a compact quick row instead, labelled **Paste from clipboard** and
-**Open the sample document**, alongside **Quick canvas**. The sample action's visible label,
-accessible name, and behaviour all agree, and the label wraps to two lines rather than truncating.
+Both workspaces put **Paste image**, **Open the sample document**, and **Quick canvas** in a
+compact secondary group below the tiles. These actions remain available without opening a
+disclosure. At phone widths the group adapts so action names stay readable.
 
 The three primary tiles sit in one balanced row: they stack to a single column only on the
 narrowest widths and spread to three across from small screens up, so **Import Folder** is never
