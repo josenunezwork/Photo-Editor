@@ -1,14 +1,22 @@
 # Improvement phase I1–I30 and the hardening pass
 
-> Archived from `PLAN.md` on 2026-09-02. Entries are verbatim, oldest first; status markers
-> are as of the archive date and a few carry a dated *Status note* where the old marker had
-> gone stale. The live plan is [`PLAN.md`](../../PLAN.md); the archive index is there too.
+> Archived from `PLAN.md` on 2026-09-02 and editorially revised on 2026-09-12. The entries remain
+> oldest first, with their original headings, identifiers, status markers, requirements, measurements,
+> deviations, and limits preserved. The original wording is recoverable from `ecf9920c`; status markers
+> describe the archive date unless a dated *Status note* says otherwise. For current work, use
+> [`PLAN.md`](../../PLAN.md) and its archive index.
 
-New filters, creative color ops, presets, layer styles, text layers, transforms, export options, and the audits between them. Ends with the resume-grade hardening pass.
+This phase records new filters, creative colour operations, presets, layer styles, text layers,
+transforms, export options, and the intervening audits. It ends with the historical resume-grade
+hardening pass.
+
+> **Reading evidence in this archive.** Validation statements record the checks available when the
+> item closed. They do not establish present-day runtime, deployment, browser, or compatibility status.
+> Source-verified, manual, CDP, and browser evidence retain those distinct meanings.
 
 ---
 
-**Phase — Improvement phase (Claude-implemented directly, no Codex)**
+**Phase — Improvement phase (historically implemented directly by Claude, without Codex)**
 
 
 ## I1 — New filters & adjustments  ✅

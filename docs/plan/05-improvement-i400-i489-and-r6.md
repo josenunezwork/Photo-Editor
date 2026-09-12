@@ -1,10 +1,17 @@
 # Improvement items I400–I489 and R6 (ship it)
 
-> Archived from `PLAN.md` on 2026-09-02. Entries are verbatim, oldest first; status markers
-> are as of the archive date and a few carry a dated *Status note* where the old marker had
-> gone stale. The live plan is [`PLAN.md`](../../PLAN.md); the archive index is there too.
+> Archived from `PLAN.md` on 2026-09-02 and editorially revised on 2026-09-12. The entries remain
+> oldest first, with their original headings, identifiers, status markers, requirements, measurements,
+> deviations, and limits preserved. The original wording is recoverable from `ecf9920c`; status markers
+> describe the archive date unless a dated *Status note* says otherwise. For current work, use
+> [`PLAN.md`](../../PLAN.md) and its archive index.
 
-The last of the numbered improvement items, then R6: PWA, deploy, presentation and a fresh audit.
+This archive covers the final numbered improvement items, followed by R6: PWA, deployment,
+presentation, and a fresh audit.
+
+> **Reading evidence in this archive.** Validation statements record the checks available when the
+> item closed. They do not establish present-day runtime, deployment, browser, or compatibility status.
+> Source-verified, manual, CDP, and browser evidence retain those distinct meanings.
 
 ---
 
