@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { StrictMode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { PixelBuffer } from '@/lib/export/encode';
@@ -7,15 +8,21 @@ import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { useLibraryStore } from '@/state/libraryStore';
 
 const loadComposite = vi.hoisted(() => vi.fn());
+const ensureReadPermission = vi.hoisted(() => vi.fn());
 
 vi.mock('@/lib/library/projectDocuments', () => ({ loadProjectDocumentComposite: loadComposite }));
+vi.mock('@/lib/platform/fsAccess', () => ({ ensureReadPermission }));
 
 import { CullMode } from './CullMode';
 
 Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { value: () => undefined, configurable: true });
 const putImageData = vi.fn();
 Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {
-  value: () => ({ putImageData }),
+  value: () => ({
+    drawImage: () => undefined,
+    getImageData: () => ({ data: new Uint8ClampedArray(4) }),
+    putImageData,
+  }),
   configurable: true,
 });
 class TestImageData {
@@ -36,6 +43,19 @@ function snapshot(id: string, tileDocumentId: string): LibraryDocumentRef {
     layerCount: 1,
     thumbnail: null,
     source: { kind: 'snapshot', tileDocumentId },
+    addedAt: 1,
+  };
+}
+
+function handleDocument(id: string): LibraryDocumentRef {
+  return {
+    id,
+    title: id,
+    width: 1,
+    height: 1,
+    layerCount: 1,
+    thumbnail: null,
+    source: { kind: 'handle', handle: { getFile: vi.fn(async () => new File(['x'], 'photo.png')) } as unknown as FileSystemFileHandle },
     addedAt: 1,
   };
 }
@@ -62,6 +82,7 @@ afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
   loadComposite.mockReset();
+  ensureReadPermission.mockReset();
   putImageData.mockReset();
   useLibraryStore.setState(initialLibrary);
 });
@@ -72,6 +93,14 @@ function open(documents: LibraryDocumentRef[]) {
     cullRequest: { source: 'library', projectId: 'project', initialIndex: 0 },
   });
   return render(<CullMode />);
+}
+
+function openStrict(documents: LibraryDocumentRef[]) {
+  useLibraryStore.setState({
+    projects: [project(documents)],
+    cullRequest: { source: 'library', projectId: 'project', initialIndex: 0 },
+  });
+  return render(<StrictMode><CullMode /></StrictMode>);
 }
 
 describe('CullMode preview cache wiring', () => {
@@ -131,5 +160,29 @@ describe('CullMode preview cache wiring', () => {
 
     const finalImage = putImageData.mock.calls.at(-1)?.[0] as TestImageData;
     expect(finalImage.data[0]).toBe(22);
+  });
+
+  it('rearms a fresh cache under StrictMode and still serves a prefetched snapshot from it', async () => {
+    loadComposite.mockResolvedValue(pixels());
+    openStrict([snapshot('first', 'same-tile'), snapshot('second', 'same-tile')]);
+
+    // StrictMode creates two lifetimes; within each, current and prefetch share
+    // one request. Navigation must use the second lifetime's cached value.
+    await waitFor(() => expect(loadComposite).toHaveBeenCalledTimes(2));
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    await act(async () => undefined);
+
+    expect(loadComposite).toHaveBeenCalledTimes(2);
+  });
+
+  it('rearms mounted handle-preview completion under StrictMode', async () => {
+    ensureReadPermission.mockResolvedValue(true);
+    vi.stubGlobal('createImageBitmap', vi.fn(async () => ({ width: 1, height: 1, close: vi.fn() })));
+    openStrict([handleDocument('handle')]);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Load full preview' }));
+
+    await waitFor(() => expect(ensureReadPermission).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(putImageData).toHaveBeenCalled());
   });
 });

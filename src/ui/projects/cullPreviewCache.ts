@@ -11,6 +11,11 @@ type CacheEntry = {
   readonly retainedBytes: number;
 };
 
+type PendingLoad = {
+  promise: Promise<PixelBuffer | null>;
+  active: boolean;
+};
+
 /**
  * Byte-bounded LRU shared by snapshot composites and handle previews. It also
  * coalesces concurrent reads for the same key, including current-load versus
@@ -19,8 +24,7 @@ type CacheEntry = {
  */
 export class CullPreviewCache {
   private readonly entries = new Map<string, CacheEntry>();
-  private readonly inFlight = new Map<string, Promise<PixelBuffer | null>>();
-  private readonly invalidations = new Map<string, number>();
+  private readonly inFlight = new Map<string, PendingLoad>();
   private retainedBytes = 0;
   private disposed = false;
 
@@ -44,24 +48,25 @@ export class CullPreviewCache {
     }
     const pending = this.inFlight.get(key);
     if (pending) {
-      return pending;
+      return pending.promise;
     }
 
-    const invalidation = this.invalidations.get(key) ?? 0;
-    const request = loader().then((pixels) => {
-      if (pixels && !this.disposed && (this.invalidations.get(key) ?? 0) === invalidation) {
+    const request = { active: true } as PendingLoad;
+    const promise = loader().then((pixels) => {
+      if (pixels && !this.disposed && request.active && this.inFlight.get(key) === request) {
         this.set(key, pixels);
       }
       return pixels;
     });
+    request.promise = promise;
     this.inFlight.set(key, request);
     const finish = () => {
       if (this.inFlight.get(key) === request) {
         this.inFlight.delete(key);
       }
     };
-    void request.then(finish, finish);
-    return request;
+    void promise.then(finish, finish);
+    return promise;
   }
 
   /** Retire previews and pending results for documents no longer in Cull. */
@@ -76,8 +81,10 @@ export class CullPreviewCache {
   dispose(): void {
     this.disposed = true;
     this.entries.clear();
+    for (const request of this.inFlight.values()) {
+      request.active = false;
+    }
     this.inFlight.clear();
-    this.invalidations.clear();
     this.retainedBytes = 0;
   }
 
@@ -87,13 +94,12 @@ export class CullPreviewCache {
   }
 
   private invalidate(key: string): void {
-    this.invalidations.set(key, (this.invalidations.get(key) ?? 0) + 1);
-    const entry = this.entries.get(key);
-    if (entry) {
-      this.entries.delete(key);
-      this.retainedBytes -= entry.retainedBytes;
+    this.removeEntry(key);
+    const pending = this.inFlight.get(key);
+    if (pending) {
+      pending.active = false;
+      this.inFlight.delete(key);
     }
-    this.inFlight.delete(key);
   }
 
   private set(key: string, pixels: PixelBuffer): void {
@@ -103,15 +109,23 @@ export class CullPreviewCache {
     if (retainedBytes > this.maxBytes) {
       return;
     }
-    this.invalidate(key);
+    this.removeEntry(key);
     while (this.retainedBytes + retainedBytes > this.maxBytes) {
       const oldest = this.entries.keys().next().value as string | undefined;
       if (!oldest) {
         break;
       }
-      this.invalidate(oldest);
+      this.removeEntry(oldest);
     }
     this.entries.set(key, { pixels, retainedBytes });
     this.retainedBytes += retainedBytes;
+  }
+
+  private removeEntry(key: string): void {
+    const entry = this.entries.get(key);
+    if (entry) {
+      this.entries.delete(key);
+      this.retainedBytes -= entry.retainedBytes;
+    }
   }
 }

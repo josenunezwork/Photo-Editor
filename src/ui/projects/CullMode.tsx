@@ -161,7 +161,7 @@ export function CullMode() {
   // Rehydrated snapshot composites and decoded handle previews share one
   // byte-bounded LRU. Preview state separately owns the visible buffer, so an
   // eviction never blanks the current image.
-  const previewCache = useRef(new CullPreviewCache());
+  const previewCache = useRef<CullPreviewCache | null>(null);
   const currentIdRef = useRef<string | null>(current?.id ?? null);
   currentIdRef.current = current?.id ?? null;
   const mountedRef = useRef(true);
@@ -174,17 +174,29 @@ export function CullMode() {
   const flag = current ? documentFlag(current) : null;
 
   useEffect(() => {
-    const validKeys = new Set(documents.map(previewCacheKey).filter((key): key is string => key !== null));
-    previewCache.current.prune(validKeys);
-  }, [documents]);
-
-  useEffect(() => {
-    const cache = previewCache.current;
+    // React StrictMode intentionally runs setup → cleanup → setup in development.
+    // Each mounted lifetime gets a fresh cache; old async work keeps its captured
+    // instance and cannot publish into the replacement lifetime.
+    const cache = new CullPreviewCache();
+    previewCache.current = cache;
+    mountedRef.current = true;
     return () => {
-      mountedRef.current = false;
+      if (previewCache.current === cache) {
+        previewCache.current = null;
+        mountedRef.current = false;
+      }
       cache.dispose();
     };
   }, []);
+
+  useEffect(() => {
+    const cache = previewCache.current;
+    if (!cache) {
+      return;
+    }
+    const validKeys = new Set(documents.map(previewCacheKey).filter((key): key is string => key !== null));
+    cache.prune(validKeys);
+  }, [documents]);
 
   const navigate = useCallback(
     (delta: number) => {
@@ -201,6 +213,10 @@ export function CullMode() {
 
   // --- Preview pipeline: load the current document, prefetch the next few ---
   useEffect(() => {
+    const cache = previewCache.current;
+    if (!cache) {
+      return;
+    }
     if (!current) {
       setPreviewPixels(null);
       return;
@@ -211,7 +227,7 @@ export function CullMode() {
     // an explicit permission re-grant ("Load full preview"), placeholder refs
     // have no bytes on this device. Both fall back to the stored thumbnail.
     if (current.source.kind !== 'snapshot') {
-      const cached = previewCache.current.get(previewCacheKey(current) ?? '');
+      const cached = cache.get(previewCacheKey(current) ?? '');
       setPreviewPixels(cached);
       setPreviewLoading(false);
       return;
@@ -222,7 +238,7 @@ export function CullMode() {
     if (!cacheKey) {
       return;
     }
-    const cached = previewCache.current.get(cacheKey);
+    const cached = cache.get(cacheKey);
     if (cached) {
       setPreviewPixels(cached);
       setPreviewLoading(false);
@@ -232,7 +248,7 @@ export function CullMode() {
     }
 
     let cancelled = false;
-    void previewCache.current.load(cacheKey, () => loadProjectDocumentComposite(tileId)).then((pixels) => {
+    void cache.load(cacheKey, () => loadProjectDocumentComposite(tileId)).then((pixels) => {
       if (!cancelled) {
         setPreviewPixels(pixels);
         setPreviewLoading(false);
@@ -246,7 +262,7 @@ export function CullMode() {
         continue;
       }
       const nextId = next.source.tileDocumentId;
-      void previewCache.current.load(`snapshot:${nextId}`, () => loadProjectDocumentComposite(nextId));
+      void cache.load(`snapshot:${nextId}`, () => loadProjectDocumentComposite(nextId));
     }
 
     return () => {
@@ -268,7 +284,11 @@ export function CullMode() {
     if (!cacheKey) {
       return;
     }
-    const cached = previewCache.current.get(cacheKey);
+    const cache = previewCache.current;
+    if (!cache) {
+      return;
+    }
+    const cached = cache.get(cacheKey);
     if (cached) {
       setPreviewPixels(cached);
       return;
@@ -277,7 +297,7 @@ export function CullMode() {
     setPreviewLoading(true);
     let failure: string | null = null;
     try {
-      const pixels = await previewCache.current.load(cacheKey, async () => {
+      const pixels = await cache.load(cacheKey, async () => {
         const granted = await ensureReadPermission(handle);
         if (!granted) {
           failure = 'Permission to read the file was denied.';
@@ -290,7 +310,7 @@ export function CullMode() {
         }
         return decoded;
       });
-      if (!mountedRef.current || currentIdRef.current !== documentId) {
+      if (!mountedRef.current || previewCache.current !== cache || currentIdRef.current !== documentId) {
         return;
       }
       if (!pixels) {
@@ -299,11 +319,11 @@ export function CullMode() {
       }
       setPreviewPixels(pixels);
     } catch {
-      if (mountedRef.current && currentIdRef.current === documentId) {
+      if (mountedRef.current && previewCache.current === cache && currentIdRef.current === documentId) {
         setHandleError('Could not load the file.');
       }
     } finally {
-      if (mountedRef.current && currentIdRef.current === documentId) {
+      if (mountedRef.current && previewCache.current === cache && currentIdRef.current === documentId) {
         setPreviewLoading(false);
       }
     }
