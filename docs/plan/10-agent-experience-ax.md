@@ -1,29 +1,31 @@
 # Agent-experience (AX) program
 
-> Archived from `PLAN.md` on 2026-09-02. Entries are verbatim, oldest first; status markers
-> are as of the archive date and a few carry a dated *Status note* where the old marker had
-> gone stale. The live plan is [`PLAN.md`](../../PLAN.md); the archive index is there too.
+> Historical plan archive, editorially revised 2026-09-12 from the original at `ecf9920c`.
+> Archived from `PLAN.md` on 2026-09-02, oldest first. Status markers describe the archive date;
+> dated *Status notes* correct later-discovered drift. For active work and the archive index, see
+> [`PLAN.md`](../../PLAN.md).
 
-Thirty-three lanes, 2026-08-27 to 2026-08-30: the runway, the run loop, briefing and restore, repair and provenance, the budget decision, and the AX13 recovery.
+This archive records thirty-three lanes completed from 2026-08-27 to 2026-08-30: runway work, the
+run loop, briefing and restore, repair and provenance, the budget decision, and AX13 recovery.
 
 ---
 
 ## Agent-experience (AX) program — Round 0a: the runway (2026-08-27)  ✅
 
-*Status note (2026-09-02): the AX program's 33 lanes were resolved on 2026-08-28 (see 'AX28 and AX31 land'); this round's text stands as written.*
+*Status note (2026-09-02): The AX program's 33 lanes were resolved on 2026-08-28 (see “AX28 and AX31 land”). This historical text is retained with editorial revisions.*
 
-**Program spec:** `.codex/north-star-agent-experience.md`. Owner-directed: make *giving the agent a
-project* work. The diagnosis is that **the run is the wrong unit for delegation** — a run binds one
-document, lives in component state, dies with the panel, and cross-document work is a separate
-frozen-recipe system the interactive agent never touches. Thirty-three lane specs
-(`.codex/ax1..ax33-*.md`, ~22k lines) were authored in the IMP61F template and then audited; this
-entry records the four Round-0a lanes that landed. Implementation was by Fable subagents, one git
-worktree per lane, verified and merged by the orchestrator.
+**Program spec:** `.codex/north-star-agent-experience.md`. The owner-directed objective was to make
+*giving the agent a project* usable. The diagnosis was that **a run was the wrong delegation unit**:
+it bound one document, lived in component state, ended with the panel, and left cross-document work
+to a separate frozen-recipe system unavailable to the interactive agent. Thirty-three lane specs
+(`.codex/ax1..ax33-*.md`, ~22k lines) used the IMP61F template and were audited. This entry records
+the four Round-0a lanes that landed. Fable subagents implemented them in separate worktrees; the
+orchestrator verified and merged them.
 
-**Round 0 is not optional and it splits.** The conflict audit found AX0 and AX2 both claiming
-`AgentRunWorkspace.tsx` — the file that may have only one owner per round. Round 0a is AX0 alone on
-the workspace plus AX1/AX3/AX4 (disjoint files); **Round 0b is AX2**, rebased, and AX2 alone decides
-whether Rounds 2–6 run parallel or serial.
+**Round 0 required two stages.** The conflict audit found AX0 and AX2 both claiming
+`AgentRunWorkspace.tsx`, which may have only one owner per round. Round 0a assigned the workspace to
+AX0 and gave AX1, AX3, and AX4 disjoint files. **Round 0b was AX2**, rebased; AX2 alone determined
+whether Rounds 2–6 could run in parallel.
 
 ### Lanes
 
@@ -94,14 +96,13 @@ Run `281.38`/300 (**18.62 kB of program runway left, down from 19.60**), non-Age
 `ui:contract:check` all clean. Four lanes merged with **zero conflicts** — the file-ownership
 discipline held.
 
-**Not claimed.** No AX *feature* shipped in Round 0a — this round bought seams, roots, and doctrine,
-nothing a user can see. AX1's parity is proven over its 132 enumerated scenarios, not over all inputs
-and emphatically not over all goal text. AX3 bought attribution, not headroom: four empty rooms under
-one 300 kB ceiling still leave ~18.6 kB for ~29 remaining lanes. **No ADR is owner-accepted** — all
-seven are provisional in prose, and if the owner declines one, exactly one lane stalls. Parallel-safety
-is improved, not proven: two lanes adding dispatch keys still touch one file, and the merge is now
-line-local rather than hunk-overlapping. No Playwright config beyond `test:e2e:agent-run` was run, and
-the billed live config was never run.
+**Limits of this round.** Round 0a shipped no user-visible AX feature; it established seams, roots,
+and doctrine. AX1 parity covers 132 enumerated scenarios, not all inputs or goal text. AX3 added
+attribution rather than headroom: four empty roots under one 300 kB ceiling left about 18.6 kB for
+about 29 remaining lanes. **No ADR was owner-accepted**; all seven remained provisional, and an owner
+rejection would stall one lane. Parallel safety improved but was not proven: two lanes adding dispatch
+keys still modify one file, although their merge is now line-local instead of hunk-overlapping. No
+Playwright configuration beyond `test:e2e:agent-run` ran, and the billed live configuration did not run.
 
 ## Agent-experience (AX) — Round 0b and Round 1 substrate (2026-08-27)  ✅
 
@@ -448,7 +449,7 @@ both were accepted as measured; four separate offers to trim honest copy were re
   **≈0.94 s** on a 2000×1500 four-layer noise document. M8 (making the field required on decode) turned
   **26 of 43** store tests red, including a pre-AX21 seven-name row — the additive-optional contract is
   real. +2.20 kB, escalated and accepted. **Orchestrator note:** it shipped dormant behind three
-  optional props; the activation patch it specified verbatim is applied in this round (see below).
+  optional props; this round applies the exact activation patch it specified (see below).
 - ✅ **AX33 — touch review, and a live shipped defect.** The lane's first finding was a **desktop** bug:
   the Keep Edit / Undo Edit consent pair used `sm:grid-cols-2`, a *viewport* query that is always true
   beside the canvas, so consent buttons rendered ~154 px wide inside the 380 px column at every desktop

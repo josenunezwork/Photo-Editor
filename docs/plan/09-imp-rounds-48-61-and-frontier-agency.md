@@ -1,8 +1,9 @@
 # IMP rounds 48–61 and Frontier-agency M1
 
-> Archived from `PLAN.md` on 2026-09-02. Entries are verbatim, oldest first; status markers
-> are as of the archive date and a few carry a dated *Status note* where the old marker had
-> gone stale. The live plan is [`PLAN.md`](../../PLAN.md); the archive index is there too.
+> Historical plan archive, editorially revised 2026-09-12 from the original at `ecf9920c`.
+> Archived from `PLAN.md` on 2026-09-02, oldest first. Status markers describe the archive date;
+> dated *Status notes* correct later-discovered drift. For active work and the archive index, see
+> [`PLAN.md`](../../PLAN.md).
 
 Photoshop-parity rounds (Blend If, PSD effects, Channels, Smart Objects), the enforcement and quality-debt rounds, BYO-key providers, and the agentic-weakness and carry-forward rounds.
 
@@ -10,24 +11,24 @@ Photoshop-parity rounds (Blend If, PSD effects, Channels, Smart Objects), the en
 
 ## IMP48 — Blend If (2026-08-19) ✅
 
-First milestone of the **Photoshop-parity program**, opened after a capability review named the three
-absences a compositing retoucher feels on day one: no Channels panel, no Smart Objects, no Blend If.
-Spec: `.codex/imp48-blend-if.md`. Planned order: IMP48 Blend If → IMP49 PSD layer-effects import →
-IMP50 PSD layer-effects export → IMP51 channels view/paint → IMP52 Smart Objects.
+First milestone of the **Photoshop-parity program**. A capability review identified three immediate
+gaps for compositing retouching: no Channels panel, Smart Objects, or Blend If. Spec:
+`.codex/imp48-blend-if.md`. The planned sequence was IMP48 Blend If → IMP49 PSD layer-effects import
+→ IMP50 PSD layer-effects export → IMP51 channels view/paint → IMP52 Smart Objects.
 
 **What shipped.** A per-layer `blendIf` property — This Layer / Underlying Layer bands, four stops
 each in 0-255 display values, split halves for a feathered cut, over Gray or one RGB channel —
 editable from a new **Inspector ▸ Blend If** disclosure, persisted, undoable, and round-tripping
 through PSD in both directions.
 
-**Why it was small.** The composite fragment shader already samples `uBase` and `uLayer` in one
-fragment and already funnels every coverage input through one term,
+**Implementation basis.** The composite fragment shader already samples `uBase` and `uLayer` in one
+fragment and funnels every coverage input through one term,
 `clamp(uOpacity * mask * clipBase, 0, 1)`. Adding one factor there means all 61 blend modes honour
 Blend If for free, including the five structural modes that return early inside `blend_rgba` — each
 computes `layer.a * opacity` before returning. `linear_to_srgb` was already injected, so the
 sRGB-encoded comparison space Photoshop uses needed no new helper.
 
-**The four traps, all found by adversarial recon before they shipped.**
+**Four implementation risks identified during reconnaissance.**
 
 | Trap | Why it bites | Fix |
 | --- | --- | --- |
@@ -53,8 +54,8 @@ the property while silently changing how the document composites. `normalizeLaye
 into `createDocument`/`replaceLayers` for the IndexedDB surfaces that carry a `Document` with no
 manifest and no version to gate on.
 
-**Fidelity, stated rather than hidden** (`GIMP_ALGORITHMS.md` §1.6, renumbering the dispatcher to
-§1.7 and blend-mode caveats to §1.8):
+**Fidelity constraints** (`GIMP_ALGORITHMS.md` §1.6, renumbering the dispatcher to §1.7 and
+blend-mode caveats to §1.8):
 
 1. Gray is Rec.709 LUMA on encoded values — what `histogram.ts` plots — not Photoshop's ~0.30/0.59/0.11
    composite gray. Stops round-trip byte-exactly; a saturated-colour *result* can differ.
@@ -70,24 +71,24 @@ programs compiled, a black→white ramp with This Layer `0→160` faded to trans
 feather, a pointer drag produced **one** history entry, undo restored the exact pre-drag stops in one
 step, Reset returned to open and self-disabled, and the console stayed clean.
 
-**Deliberately not shipped:** independent per-channel ranges rendering simultaneously, Knockout, and
+**Outside this milestone:** independent per-channel ranges rendering simultaneously, Knockout, and
 "Blend Interior/Clipped Effects as Group".
 
 ## IMP49 — PSD layer-effects import (2026-08-19) ✅
 
-Second of the Photoshop-parity program. Spec: `.codex/imp49-psd-layer-effects-import.md`.
+Second Photoshop-parity milestone. Spec: `.codex/imp49-psd-layer-effects-import.md`.
 
 **What shipped.** Photoshop effects stop being discarded. Drop shadow, inner shadow, outer/inner
 glow, bevel, stroke, colour overlay, and gradient overlay rebuild as ordinary editable layer styles
 on raster layers, in Photoshop's paint order, with multiple instances of one effect becoming
 multiple styles. The capability row moves `import: 'none'` → `'partial'`.
 
-**Why it was a mapping, not a feature.** `LayerStyleRenderer` already draws all eight styles and
+**Implementation basis.** `LayerStyleRenderer` already draws all eight styles and
 `render()` already iterates every enabled one, splitting into a below-layer pass (drop-shadow,
 outer-glow) and an above-layer pass. ag-psd already parsed `layer.effects`; the adapter just warned
 and threw it away. Nothing new is drawn — the risk was entirely in the units.
 
-**The angle is three different conversions, and two lanes of recon disagreed about it.**
+**Angle conversion required three distinct mappings.** Two reconnaissance lanes initially disagreed.
 
 One recon lane asserted "the angle is already correct — copy `effect.angle` straight through". That
 is wrong, and it was settled by rendering rather than by argument:
@@ -102,7 +103,7 @@ The app is internally inconsistent by 180° between its own shadow and bevel con
 pre-existing and deliberately **not** changed here: altering it would silently move the shadows in
 every existing document. The importer absorbs the difference instead.
 
-**Other traps recon caught.**
+**Other implementation risks found during reconnaissance.**
 
 - **Group effects render nothing.** `Compositor.hasActiveStyles` requires `layer.type === 'raster'`,
   so styles attached to a group inspect correctly, save correctly, and draw nothing. Groups keep a
@@ -220,8 +221,8 @@ restoring the composite eyeballs returns the canvas to colour with Red still the
 Fifth and last of the Photoshop-parity program. Owner authorized "build it all, raise the budget".
 ADR: [0045](../adr/0045-smart-objects.md). Spec staging follows the ADR's three stages.
 
-**The scoping finding, which changes the milestone.** The obvious reading of "no Smart Objects" is
-"this editor transforms destructively". That is false here, and checking it first was worth more than
+**Scoping finding.** “No Smart Objects” could suggest that the editor transforms destructively. That
+was false here, and verifying the existing behavior before implementation was more valuable than
 any amount of implementation planning:
 
 | Photoshop reaches for a Smart Object to get… | Already true here? |
@@ -231,7 +232,7 @@ any amount of implementation planning:
 | Warp / perspective without baking | **Yes.** `Layer.quad`, ADR 0012 |
 | Knowing where placed art came from | **Partly.** `RasterSourceProvenance` already records name, type, byte size, modified time, and a fingerprint |
 
-So the genuinely missing capabilities are **Replace Contents**, **Edit Contents** (a source that is a
+The missing capabilities were **Replace Contents**, **Edit Contents** (a source that is a
 whole layer stack — the only part that makes the model recursive), and a **destructive-edit guard**.
 Two of the four stages originally planned turned out to be redundant with what already ships.
 
@@ -285,7 +286,7 @@ typecheck and the suite but has not been exercised against a real chosen file.
 on a raster layer; while set, every destructive pixel tool refuses the layer and says why. Both
 commands are model-only single undo steps that never touch a pixel.
 
-**A marker, not a container — and that is the honest shape.** ADR 0045 established that this editor
+**A marker rather than a container.** ADR 0045 established that this editor
 already transforms, warps, adjusts, and filters every raster layer non-destructively, so a Smart
 Object here cannot sell non-destructive editing; that would be selling something the user already
 has. What it sells is the **contract**: the placed pixels stay the placed pixels.
@@ -384,7 +385,7 @@ label, paint-chip label, shortcut-help copy, shortcut binding, toolbar group, an
 untouched), and nine consumers now read the registry instead of keeping a copy. Net −214 lines across
 the consumers.
 
-**The duplication was not theoretical. It had already shipped three defects, all fixed here.**
+**The duplication had already caused three defects, all fixed in this milestone.**
 
 1. **Drift.** `TOOL_LABELS` existed twice — `keymap.ts` and `statusBar.ts` — and disagreed: `bucket`
    was `'Bucket Fill'` in one and `'Bucket'` in the other. Both compiled, both were exhaustive
@@ -398,7 +399,7 @@ the consumers.
    shipped, but `toolForKey()` had no `'a'` branch. Now wired — and verified with a real key event in
    a browser, not a synthetic dispatch.
 
-**Two decisions worth keeping.**
+**Two design decisions.**
 
 1. **Type exhaustiveness cannot catch this class of bug, so the guard reads source.**
    `Record<ToolId, …>` forces a copy to stay *complete*; it never notices the copy *exists* — which
@@ -437,12 +438,12 @@ missing Direct Selection row.
 
 ## IMP54 — God-component decomposition, and what the render-cost claim actually is (2026-08-19) ✅
 
-Spec: `.codex/imp54-god-component-decomposition.md`. Structural debt, not a feature. An audit named
-the three biggest `src/ui` files and claimed MenuBar's whole-`document`/`history` subscriptions made
-every mutation expensive. Two of those claims survived measurement; one did not, and this entry says
-so rather than shipping churn to satisfy it.
+Spec: `.codex/imp54-god-component-decomposition.md`. This was structural-debt work, not a feature.
+An audit identified the three largest `src/ui` files and claimed MenuBar's whole-`document`/`history`
+subscriptions made every mutation expensive. Measurement supported two claims and refuted one; this
+record preserves that distinction.
 
-**Measured first, in a real browser, before anything was changed.** MenuBar was instrumented with a
+**Measured in a real browser before changes.** MenuBar was instrumented with a
 render counter and a synchronous timer around the menu memo:
 
 | scenario | renders | menu-tree rebuilds | ms per rebuild |
@@ -462,7 +463,7 @@ or more of them. Zero `React.memo` in all of `src/ui` was exactly true.
 pointermove tick** of an effect or opacity drag, so every whole-`document` subscriber re-renders per
 frame: MenuBar, `PanelDock`, and through it eight unmemoized panel bodies.
 
-**Three decisions worth keeping.**
+**Three design decisions.**
 
 1. **A pin was built before a single line was moved.** `commandCatalogPin` covers command *ids* and
    side-effect class — the automation fingerprint — and is blind to everything an operator sees.
@@ -1723,7 +1724,7 @@ afterwards. `PLAN.md` was written by the orchestrator alone, per `docs/agents/sp
 
 - **The 50 % mask-coverage cap stays.** It measures the *stored subject* mask, so a close-up portrait
   whose subject fills >50 % still cannot have its *background* blurred even though the treated region is
-  under 50 %. Real defect, but fixing it changes a capability-mint invariant stated verbatim in
+  under 50 %. Real defect, but fixing it changes a capability-mint invariant stated explicitly in
   ADR 0008:71 — new-authority territory needing its own ADR and lane. Raising the pixel bound was
   necessary but **not sufficient** for that user; both bounds bite and only one was in scope.
 - **No cost-budget raise.** ADR 0025 permits tuning cost budgets to *verified* provider capacity without
