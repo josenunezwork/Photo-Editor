@@ -42,10 +42,6 @@ function* ensureLinearEncodeBytesSteps(): Generator<void, void, void> {
   linearEncodeBytes = table;
 }
 
-function* noResampleSetupSteps(): Generator<void, void, void> {
-  return;
-}
-
 /**
  * Seam carving — content-aware image resizing.
  *
@@ -844,7 +840,7 @@ function* resampleBilinearCoreSteps(
   targetWidth: number,
   targetHeight: number,
   encodeByte: LinearToSrgbByte,
-  setupSteps: Generator<void, void, void>,
+  setupSteps: Iterable<void>,
 ): Generator<void, CarveImage, void> {
   const tw = Math.max(1, Math.round(targetWidth));
   const th = Math.max(1, Math.round(targetHeight));
@@ -925,6 +921,6 @@ export function resampleBilinearUncached(img: CarveImage, targetWidth: number, t
     targetWidth,
     targetHeight,
     linearToSrgbByteUncached,
-    noResampleSetupSteps(),
+    [],
   ));
 }

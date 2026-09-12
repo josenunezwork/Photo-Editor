@@ -20,7 +20,7 @@ describe('Content-Aware Scale cancellation accessibility contract', () => {
   it('cancels only an unhandled Escape and restores focus to the stable workspace', () => {
     expect(canvasView).toContain('isEditableTarget(event.target)');
     expect(canvasView).toContain('target.closest(OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR)');
-    expect(canvasView).toContain("[data-notification-center-open=\"true\"]");
+    expect(canvasView).toContain('[data-notification-center-open="true"]');
     expect(canvasView).toContain('event.stopImmediatePropagation();');
     expect(canvasView).toContain("globalThis.document.getElementById('canvas-workspace')?.focus({ preventScroll: true })");
     expect(notificationCenter).toContain('data-notification-center-open="true"');

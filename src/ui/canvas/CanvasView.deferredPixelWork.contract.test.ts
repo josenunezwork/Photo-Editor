@@ -173,7 +173,7 @@ describe('the content-aware scale working-resolution plan in CanvasView', () => 
     expect(outerBusy, 'an outer busy entry must cover the cooperative interval').toBeGreaterThan(controller);
     expect(iterator, 'the iterator must run while the outer busy entry is retained').toBeGreaterThan(outerBusy);
     expect(cleanup, 'the outer busy entry must retire only in owner cleanup').toBeGreaterThan(iterator);
-    expect(source).toContain("contentAwareScaleOperationRef.current?.abort();");
+    expect(source).toContain('contentAwareScaleOperationRef.current?.abort();');
     expect(source).toContain('if (contentAwareScaleOperationRef.current) {');
     expect(body).toContain('deferHeavyWorkRef.current.size > 0');
     expect(source).toContain('contentAwareScaleCancelLabel');

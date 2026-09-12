@@ -609,7 +609,7 @@ describe('resampleBilinear', () => {
     const source = readFileSync(new URL('./seamCarving.ts', import.meta.url), 'utf8');
     expect(source).toContain('encodeByte: LinearToSrgbByte,');
     expect(source).toContain('interpolateRgbaLinearPremultiplied(\n        data,\n        out,\n        dst,\n        encodeByte,');
-    expect(source).toContain('linearToSrgbByteUncached,\n    noResampleSetupSteps(),');
+    expect(source).toContain('linearToSrgbByteUncached,\n    [],');
   });
 
   it('keeps full x offsets beyond Uint16 range byte-identical to the frozen oracle', () => {
