@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { LAYER_EFFECT_CACHE_BUDGET_BYTES } from '@/engine/ops/layerEffectCacheBudget';
 import { createBlankDocument, type Document } from '@/model/Document';
 import { createAdjustmentLayer, createGroupLayer, createRasterLayer, type Layer } from '@/model/Layer';
 import { estimateAgentCanvasCapability, estimateAgentDocumentGeometryCapability } from './agentCanvasCapability';
@@ -61,6 +62,76 @@ describe('estimateAgentCanvasCapability', () => {
     // A previously visible effect can remain in OpExecutor.layerCache after
     // the layer is hidden, so admission cannot credit invisibility as memory.
     expect(withHiddenEffect.estimatedBytes).toBe((withRasterEffect.estimatedBytes ?? 0) + 32 * 32 * 4);
+  });
+
+  it('charges an effected raster layer at its own native source pixels, not the canvas it is scaled onto', () => {
+    // 'Import a big photo, scale it down on a small canvas' — Canvas Size and
+    // crop are non-physical in documentGeometry, so sourceSize is untouched by
+    // the very action being admitted here. OpExecutor allocates that layer's
+    // cached effected framebuffer from its own texture, never from the canvas.
+    const base = createRasterLayer({ id: 'base', name: 'Base', width: 200, height: 200 });
+    const photo = createRasterLayer({ id: 'photo', name: 'Photo', width: 200, height: 200, sourceSize: { w: 8_000, h: 6_000 } });
+    photo.effects = [{ id: 'fx', type: 'vibrance', enabled: true, params: {} }];
+    const result = estimate(document(200, 200, [base, photo]), { kind: 'resize-canvas', width: 200, height: 200 }, 'float16', 8_192);
+
+    // Two accumulators + one leaf peak + ten pool targets + one action-sized
+    // cache unit, plus the cache shortfall the canvas-sized unit cannot see.
+    // 8000*6000-200*200 = 47,960,000 px * 8 B clamps to the executor's ceiling.
+    expect(result).toEqual({ allowed: true, reason: 'allowed', estimatedBytes: 200 * 200 * 14 * 8 + LAYER_EFFECT_CACHE_BUDGET_BYTES });
+  });
+
+  it('refuses a resize whose retained oversized effect cache crosses the 1 GiB working set', () => {
+    const photo = createRasterLayer({ id: 'photo', name: 'Photo', width: 3_000, height: 2_400, sourceSize: { w: 8_000, h: 6_000 } });
+    photo.effects = [{ id: 'fx', type: 'vibrance', enabled: true, params: {} }];
+    const current = document(3_000, 2_400, [photo]);
+    const action = { kind: 'resize-canvas', width: 3_000, height: 2_400 } as const;
+    const result = estimate(current, action, 'float16', 8_192);
+
+    // The canvas-sized charge alone is 806,400,000 B and fits; the layer's real
+    // retained cache entry is what carries it over the budget.
+    expect(3_000 * 2_400 * 14 * 8).toBeLessThan(1024 * 1024 * 1024);
+    expect(result).toMatchObject({ allowed: false, reason: 'resource-limit' });
+    expect(result.estimatedBytes).toBe(3_000 * 2_400 * 14 * 8 + LAYER_EFFECT_CACHE_BUDGET_BYTES);
+    // The same charge reaches every agent document-geometry operation.
+    expect(estimateAgentDocumentGeometryCapability({
+      contextLost: false, document: current, maxTextureSize: 8_192, precision: 'float16', stagedBytes: 0,
+    })).toMatchObject({ allowed: false, reason: 'resource-limit' });
+  });
+
+  it('never charges more than the executor-enforced cache ceiling, however many oversized layers there are', () => {
+    const layers = Array.from({ length: 40 }, (_, index) => {
+      const layer = createRasterLayer({ id: `photo-${index}`, name: `Photo ${index}`, width: 64, height: 64, sourceSize: { w: 4_096, h: 4_096 } });
+      layer.effects = [{ id: `fx-${index}`, type: 'vibrance', enabled: true, params: {} }];
+      return layer;
+    });
+    const result = estimate(document(64, 64, layers), { kind: 'resize-canvas', width: 64, height: 64 }, 'float16', 8_192);
+
+    expect(result).toEqual({ allowed: true, reason: 'allowed', estimatedBytes: 64 * 64 * (2 + 1 + 10 + 40) * 8 + LAYER_EFFECT_CACHE_BUDGET_BYTES });
+  });
+
+  it('leaves canvas-sized, effect-free, and non-raster layers charged exactly as before', () => {
+    const canvasSized = createRasterLayer({ id: 'same', name: 'Same', width: 128, height: 96 });
+    canvasSized.effects = [{ id: 'fx-same', type: 'vibrance', enabled: true, params: {} }];
+    // Bigger than the canvas, but with no enabled effect it retains no cache entry.
+    const quiet = createRasterLayer({ id: 'quiet', name: 'Quiet', width: 128, height: 96, sourceSize: { w: 4_096, h: 4_096 } });
+    quiet.effects = [{ id: 'fx-quiet', type: 'vibrance', enabled: false, params: {} }];
+    // A group's entry really is document-sized, so it stays on the canvas charge.
+    const group = createGroupLayer({ id: 'group', name: 'Group', width: 4_096, height: 4_096 });
+    group.effects = [{ id: 'fx-group', type: 'vibrance', enabled: true, params: {} }];
+    const child = createRasterLayer({ id: 'child', name: 'Child', width: 128, height: 96, parentId: group.id });
+    const result = estimate(document(128, 96, [canvasSized, quiet, group, child]), { kind: 'resize-canvas', width: 128, height: 96 }, 'float16', 8_192);
+
+    // 2 accumulators + peak(leaf 1, group 2 + leaf 1 = 3) + 10 pool + 2 cache units.
+    expect(result).toEqual({ allowed: true, reason: 'allowed', estimatedBytes: 128 * 96 * 17 * 8 });
+  });
+
+  it('charges a raster layer with unreadable dimensions exactly as the canvas-sized estimate did', () => {
+    const layer = createRasterLayer({ id: 'odd', name: 'Odd', width: 64, height: 64 });
+    layer.effects = [{ id: 'fx', type: 'vibrance', enabled: true, params: {} }];
+    const stripped = { ...layer, sourceSize: { w: Number.NaN, h: Number.NaN }, size: { w: Number.NaN, h: Number.NaN } };
+    const result = estimate(document(64, 64, [stripped]), { kind: 'resize-canvas', width: 64, height: 64 }, 'float16');
+
+    expect(result).toEqual({ allowed: true, reason: 'allowed', estimatedBytes: 64 * 64 * 14 * 8 });
   });
 
   it('includes all ten retained same-size pool targets', () => {
