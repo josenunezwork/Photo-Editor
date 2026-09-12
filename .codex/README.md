@@ -371,3 +371,9 @@ Single investigations and repairs that did not belong to a numbered series.
 | Spec | Title |
 |---|---|
 | [`hunt2-confirmed-defects.md`](hunt2-confirmed-defects.md) | HUNT2 — Confirmed defects and mutation-proven regressions |
+
+## PERF — application performance (1)
+
+| Spec | Title |
+|---|---|
+| [`perf3-application-performance.md`](perf3-application-performance.md) | PERF3 — Measured application performance |
