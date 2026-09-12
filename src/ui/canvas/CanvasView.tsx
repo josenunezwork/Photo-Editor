@@ -1,4 +1,6 @@
 import { installTransientResources, releaseTransientResources, type InstalledTransientResource } from './transientResourceLifecycle';
+import { contentAwareScaleDocumentChangedMessage, contentAwareScalePublicationFailedMessage } from './contentAwareScaleCopy';
+import { contentAwareScaleCommitMatches, contentAwareScaleWorkIsCurrent } from './pixelOps/contentAwareScalePublication';
 import { discardRecoverySessionCheckpoints } from './recoverySessionDiscard';
 import {
   recoveryDiscardFailureMessage,
@@ -8147,6 +8149,21 @@ export function CanvasView() {
       }
 
       deferHeavyWork('Content-aware scale', () => {
+        // The busy yield intentionally permits a paint, tab, or document
+        // gesture to run before the synchronous carve begins. A same-revision
+        // document replacement or live raster stroke makes this flattening
+        // snapshot stale, so reject it before the GPU readback.
+        if (!contentAwareScaleWorkIsCurrent(
+          { compositor, document: currentDocument },
+          {
+            compositor: compositorRef.current,
+            document: useEditorStore.getState().document,
+            rasterEditActive: sourceDocumentEditIsActive(),
+          },
+        )) {
+          showToast(contentAwareScaleDocumentChangedMessage, 'error');
+          return;
+        }
         compositor.invalidate();
         const composite = readPixelOnlyDocumentOutput(
           'editor-composite-readback',
@@ -8177,17 +8194,31 @@ export function CanvasView() {
         const pixels = new Uint8Array(finalImage.data.buffer, finalImage.data.byteOffset, finalImage.data.byteLength);
         compositor.uploadPixelsToLayer(layer.id, safeWidth, safeHeight, pixels);
 
-        commitCompletedDocumentResourceCommand(
+        const witness = commitCompletedDocumentResourceCommand(
           'Content-aware scale',
           currentDocument,
           after,
           () => compositorRef.current?.uploadPixelsToLayer(layer.id, safeWidth, safeHeight, pixels),
           () => compositorRef.current?.invalidate(),
         );
+        if (!witness) {
+          // The upload is provisional until History publishes it. No command
+          // owns this layer when the exact-predecessor store fence refuses, so
+          // retire the texture instead of leaking it under a success toast.
+          compositor.disposeLayerResource(layer.id);
+          showToast(contentAwareScalePublicationFailedMessage, 'error');
+          return;
+        }
+        if (!contentAwareScaleCommitMatches(witness, currentDocument)) {
+          // A non-null witness means History owns the retained resource even
+          // though it is not the expected publication; do not dispose it here.
+          showToast(contentAwareScalePublicationFailedMessage, 'error');
+          return;
+        }
         showToast(`Content-aware scaled to ${safeWidth} x ${safeHeight}px`, 'success');
       });
     },
-    [commitCompletedDocumentResourceCommand, deferHeavyWork, showToast],
+    [commitCompletedDocumentResourceCommand, deferHeavyWork, showToast, sourceDocumentEditIsActive],
   );
 
   const extractImagePalette = useCallback(async (): Promise<CanvasActionOutcome> => {

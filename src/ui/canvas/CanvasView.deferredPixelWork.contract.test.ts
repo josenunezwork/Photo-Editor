@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 
 import { describe, expect, it } from 'vitest';
 
+import { contentAwareScaleDocumentChangedMessage, contentAwareScalePublicationFailedMessage } from './contentAwareScaleCopy';
 /**
  * Source-level contracts for the two `deferHeavyWork` callers that read pixels.
  *
@@ -94,6 +95,39 @@ describe('the selection-fill heavy-work boundary in CanvasView', () => {
 });
 
 describe('the content-aware scale working-resolution plan in CanvasView', () => {
+  it('re-establishes its exact document and raster-gesture fence after the busy yield', () => {
+    // The scale dialog captures its document before `deferHeavyWork` gives the
+    // browser two frames to paint. A layer stroke can begin in that interval
+    // without changing the document revision, and a document command can
+    // replace the object outright. Either one makes the captured composite an
+    // unsafe predecessor for a flattening operation.
+    const body = contentAwareScaleBody();
+    const defer = body.indexOf("deferHeavyWork('Content-aware scale'");
+    const fence = body.indexOf('contentAwareScaleWorkIsCurrent(');
+    const readback = body.indexOf('readCompositePixelsSrgb(');
+
+    expect(fence, 'the deferred callback must fence its captured document').toBeGreaterThan(defer);
+    expect(readback, 'the composite readback must follow that fence').toBeGreaterThan(fence);
+    expect(body).toContain('rasterEditActive: sourceDocumentEditIsActive()');
+    expect(contentAwareScaleDocumentChangedMessage).toBeTruthy();
+    expect(body).toContain("showToast(contentAwareScaleDocumentChangedMessage, 'error')");
+  });
+
+  it('does not report success or retain an uploaded layer when publication has no witness', () => {
+    const body = contentAwareScaleBody();
+    const commit = body.indexOf('const witness = commitCompletedDocumentResourceCommand(');
+    const noWitness = body.indexOf('if (!witness) {');
+    const retire = body.indexOf('compositor.disposeLayerResource(layer.id);');
+    const success = body.indexOf('showToast(`Content-aware scaled');
+
+    expect(commit, 'the store publication must be observed').toBeGreaterThan(-1);
+    expect(noWitness, 'a missing publication witness must be handled').toBeGreaterThan(commit);
+    expect(retire, 'the provisional uploaded resource must be retired').toBeGreaterThan(noWitness);
+    expect(success, 'the success toast must remain after publication handling').toBeGreaterThan(noWitness);
+    expect(contentAwareScalePublicationFailedMessage).toBeTruthy();
+    expect(body).toContain("showToast(contentAwareScalePublicationFailedMessage, 'error')");
+  });
+
   it('derives the carve plan from the target as well as the source', () => {
     // F2. `planCarveWorking` is unit-tested in `src/lib/seamCarving.test.ts`, but nothing pinned
     // that this caller actually reaches it: reverting these three lines to the old inline cap
