@@ -1,3 +1,5 @@
+import { useRef } from 'react';
+
 import { DialogButtons, Dialog } from '@/ui/primitives';
 import { duplicateLayerSetupSummary } from '@/lib/layer/layerMeta';
 import type { Layer } from '@/model/Layer';
@@ -17,11 +19,12 @@ export function DuplicateLayerDialog({
   open: boolean;
   sourceLayer: Layer | null;
 }) {
+  const nameInputRef = useRef<HTMLInputElement>(null);
   const canDuplicate = sourceLayer !== null && name.trim().length > 0;
   const setupSummary = duplicateLayerSetupSummary(sourceLayer, name);
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} title="Duplicate Layer">
+    <Dialog initialFocusRef={nameInputRef} open={open} onOpenChange={onOpenChange} title="Duplicate Layer">
       <form
         className="space-y-4"
         onSubmit={(event) => {
@@ -33,10 +36,12 @@ export function DuplicateLayerDialog({
         }}
       >
         <div className="grid grid-cols-[72px_1fr] items-center gap-2">
-          <span className="text-[11px] text-muted">Name</span>
+          <label className="text-[11px] text-muted" htmlFor="duplicate-layer-name">Name</label>
           <input
             className="focus-ring h-8 rounded border border-border bg-input px-2 text-[12px] text-primary"
+            id="duplicate-layer-name"
             onChange={(event) => onNameChange(event.currentTarget.value)}
+            ref={nameInputRef}
             value={name}
           />
         </div>

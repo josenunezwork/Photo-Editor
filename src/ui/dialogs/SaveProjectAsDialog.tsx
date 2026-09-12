@@ -1,3 +1,5 @@
+import { useRef } from 'react';
+
 import { projectFileNamePreview } from '@/lib/project/gimpshop';
 import { Dialog, DialogButtons } from '@/ui/primitives';
 
@@ -14,10 +16,11 @@ export function SaveProjectAsDialog({
   onSubmit: () => void;
   open: boolean;
 }) {
+  const fileNameInputRef = useRef<HTMLInputElement>(null);
   const fileNamePreview = projectFileNamePreview(fileName);
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} title="Save Project As">
+    <Dialog initialFocusRef={fileNameInputRef} open={open} onOpenChange={onOpenChange} title="Save Project As">
       <form
         className="space-y-4"
         onSubmit={(event) => {
@@ -26,12 +29,14 @@ export function SaveProjectAsDialog({
         }}
       >
         <div className="grid grid-cols-[88px_1fr] items-center gap-2">
-          <span className="text-[11px] text-muted">File name</span>
+          <label className="text-[11px] text-muted" htmlFor="save-project-file-name">File name</label>
           <div className="min-w-0">
             <input
               aria-describedby="save-project-file-name-preview"
               className="focus-ring h-8 w-full rounded border border-border bg-input px-2 text-[12px] text-primary"
+              id="save-project-file-name"
               onChange={(event) => onFileNameChange(event.currentTarget.value)}
+              ref={fileNameInputRef}
               value={fileName}
             />
             <div className="mt-1 min-w-0 text-[11px] text-muted" id="save-project-file-name-preview">

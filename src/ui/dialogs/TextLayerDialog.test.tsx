@@ -38,6 +38,7 @@ vi.mock('@/ui/primitives', async (importOriginal) => {
 });
 
 import { TextLayerDialog } from './TextLayerDialog';
+import { TEXT_LAYER_DIALOG_COPY } from './TextLayerDialog.copy';
 import { TooltipProvider } from '@/ui/primitives';
 
 type TextLayerDialogProps = ComponentProps<typeof TextLayerDialog>;
@@ -157,7 +158,9 @@ describe('TextLayerDialog', () => {
     await user.click(screen.getByRole('button', { name: 'Turn italic text off' }));
     await user.click(screen.getByRole('radio', { name: 'Center text' }));
 
-    const [size, lineHeight, tracking] = screen.getAllByRole('spinbutton') as HTMLInputElement[];
+    const size = screen.getByRole('spinbutton', { name: TEXT_LAYER_DIALOG_COPY.fontSizeInputLabel }) as HTMLInputElement;
+    const lineHeight = screen.getByRole('spinbutton', { name: TEXT_LAYER_DIALOG_COPY.lineHeightInputLabel }) as HTMLInputElement;
+    const tracking = screen.getByRole('spinbutton', { name: TEXT_LAYER_DIALOG_COPY.letterSpacingInputLabel }) as HTMLInputElement;
     expect({ min: size?.min, max: size?.max, step: size?.step }).toEqual({ min: '6', max: '400', step: '1' });
     expect({ min: lineHeight?.min, max: lineHeight?.max, step: lineHeight?.step }).toEqual({ min: '0.5', max: '3', step: '0.05' });
     expect({ min: tracking?.min, max: tracking?.max, step: tracking?.step }).toEqual({ min: '-20', max: '80', step: '0.5' });

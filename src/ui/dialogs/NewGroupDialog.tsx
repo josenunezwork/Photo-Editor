@@ -1,3 +1,5 @@
+import { useRef } from 'react';
+
 import { DialogButtons, Dialog } from '@/ui/primitives';
 import { newGroupSetupSummary } from '@/lib/layer/layerMeta';
 
@@ -18,11 +20,12 @@ export function NewGroupDialog({
   onSubmit: () => void;
   open: boolean;
 }) {
+  const nameInputRef = useRef<HTMLInputElement>(null);
   const canCreate = name.trim().length > 0;
   const setupSummary = newGroupSetupSummary(name, documentWidth, documentHeight);
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} title="New Group">
+    <Dialog initialFocusRef={nameInputRef} open={open} onOpenChange={onOpenChange} title="New Group">
       <form
         className="space-y-4"
         onSubmit={(event) => {
@@ -34,10 +37,12 @@ export function NewGroupDialog({
         }}
       >
         <div className="grid grid-cols-[72px_1fr] items-center gap-2">
-          <span className="text-[11px] text-muted">Name</span>
+          <label className="text-[11px] text-muted" htmlFor="new-group-name">Name</label>
           <input
             className="focus-ring h-8 rounded border border-border bg-input px-2 text-[12px] text-primary"
+            id="new-group-name"
             onChange={(event) => onNameChange(event.currentTarget.value)}
+            ref={nameInputRef}
             value={name}
           />
         </div>

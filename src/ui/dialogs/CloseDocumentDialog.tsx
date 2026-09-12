@@ -34,9 +34,9 @@ export function CloseDocumentDialog({ request }: { request: CloseDocumentRequest
       showCloseButton={CONFIRM_DIALOG_ACCESSIBILITY.showCloseButton}
       title="Close Document"
     >
-      <div className={DIALOG_FOOTER_CLASS + ' mt-4'}>
+      <div className={DIALOG_FOOTER_CLASS + ' mt-4 flex-wrap'}>
         <button
-          className="focus-ring h-8 rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+          className="focus-ring min-h-8 shrink-0 whitespace-nowrap rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
           onClick={() => request?.resolve('cancel')}
           ref={cancelButtonRef}
           type="button"
@@ -45,7 +45,7 @@ export function CloseDocumentDialog({ request }: { request: CloseDocumentRequest
         </button>
         {request?.canSave ? (
           <button
-            className="focus-ring h-8 rounded border border-action-border bg-action px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-action-hover"
+            className="focus-ring min-h-8 shrink-0 whitespace-nowrap rounded border border-action-border bg-action px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-action-hover"
             onClick={() => request.resolve('save')}
             type="button"
           >
@@ -54,7 +54,7 @@ export function CloseDocumentDialog({ request }: { request: CloseDocumentRequest
         ) : null}
         <button
           aria-label={CLOSE_WITHOUT_SAVING_LABEL}
-          className="focus-ring-danger h-8 rounded border border-danger bg-danger-action ring-1 ring-inset ring-danger px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-danger-action-hover"
+          className="focus-ring-danger min-h-8 shrink-0 whitespace-nowrap rounded border border-danger bg-danger-action ring-1 ring-inset ring-danger px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-danger-action-hover"
           onClick={() => request?.resolve('discard')}
           type="button"
         >

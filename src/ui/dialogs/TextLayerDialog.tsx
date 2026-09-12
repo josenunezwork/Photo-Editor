@@ -1,9 +1,12 @@
+import { useRef } from 'react';
 import { AlignCenter, AlignLeft, AlignRight, Bold, Italic } from 'lucide-react';
 
 import { DialogButtons, Dialog, NumberInput, Select, ToggleGroup, Tooltip } from '@/ui/primitives';
 import { TEXT_FONT_OPTIONS, textLayerSetupSummary } from '@/lib/text/textOptions';
 import { textAlignToggleItems, textStyleToggleMeta } from '@/lib/shell/toolStatus';
 import type { TextContent } from '@/model/Layer';
+
+import { TEXT_LAYER_DIALOG_COPY } from './TextLayerDialog.copy';
 
 export function TextLayerDialog({
   align,
@@ -54,6 +57,7 @@ export function TextLayerDialog({
   onSubmit: () => void;
   open: boolean;
 }) {
+  const nameInputRef = useRef<HTMLInputElement>(null);
   const canCreate = name.trim().length > 0 && content.trim().length > 0;
   const boldMeta = textStyleToggleMeta('bold', bold);
   const italicMeta = textStyleToggleMeta('italic', italic);
@@ -71,7 +75,7 @@ export function TextLayerDialog({
   });
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} title="Add Text Layer">
+    <Dialog initialFocusRef={nameInputRef} open={open} onOpenChange={onOpenChange} title="Add Text Layer">
       <form
         className="space-y-4"
         onSubmit={(event) => {
@@ -83,10 +87,12 @@ export function TextLayerDialog({
         }}
       >
         <div className="grid grid-cols-[72px_1fr] items-center gap-2">
-          <span className="text-[11px] text-muted">Name</span>
+          <label className="text-[11px] text-muted" htmlFor="text-layer-name">Name</label>
           <input
             className="focus-ring h-8 rounded border border-border bg-input px-2 text-[12px] text-primary"
+            id="text-layer-name"
             onChange={(event) => onNameChange(event.currentTarget.value)}
+            ref={nameInputRef}
             value={name}
           />
         </div>
@@ -148,6 +154,7 @@ export function TextLayerDialog({
         <div className="grid grid-cols-[72px_1fr] items-center gap-2">
           <span className="text-[11px] text-muted">Size</span>
           <NumberInput
+            aria-label={TEXT_LAYER_DIALOG_COPY.fontSizeInputLabel}
             label="Px"
             max={400}
             min={6}
@@ -165,6 +172,7 @@ export function TextLayerDialog({
         <div className="grid grid-cols-[72px_1fr] items-center gap-2">
           <span className="text-[11px] text-muted">Line</span>
           <NumberInput
+            aria-label={TEXT_LAYER_DIALOG_COPY.lineHeightInputLabel}
             label="Ht"
             max={3}
             min={0.5}
@@ -182,6 +190,7 @@ export function TextLayerDialog({
         <div className="grid grid-cols-[72px_1fr] items-center gap-2">
           <span className="text-[11px] text-muted">Track</span>
           <NumberInput
+            aria-label={TEXT_LAYER_DIALOG_COPY.letterSpacingInputLabel}
             label="Px"
             max={80}
             min={-20}

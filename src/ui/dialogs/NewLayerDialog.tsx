@@ -1,3 +1,5 @@
+import { useRef } from 'react';
+
 import { DialogButtons, Dialog, Select } from '@/ui/primitives';
 import { newLayerSetupSummary } from '@/lib/layer/layerMeta';
 import type { LayerFill } from '@/model/EditorValueTypes';
@@ -23,10 +25,11 @@ export function NewLayerDialog({
   onSubmit: () => void;
   open: boolean;
 }) {
+  const nameInputRef = useRef<HTMLInputElement>(null);
   const setupSummary = newLayerSetupSummary(name, fill, documentWidth, documentHeight);
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} title="New Layer">
+    <Dialog initialFocusRef={nameInputRef} open={open} onOpenChange={onOpenChange} title="New Layer">
       <form
         className="space-y-4"
         onSubmit={(event) => {
@@ -35,10 +38,12 @@ export function NewLayerDialog({
         }}
       >
         <div className="grid grid-cols-[72px_1fr] items-center gap-2">
-          <span className="text-[11px] text-muted">Name</span>
+          <label className="text-[11px] text-muted" htmlFor="new-layer-name">Name</label>
           <input
             className="focus-ring h-8 rounded border border-border bg-input px-2 text-[12px] text-primary"
+            id="new-layer-name"
             onChange={(event) => onNameChange(event.currentTarget.value)}
+            ref={nameInputRef}
             value={name}
           />
         </div>

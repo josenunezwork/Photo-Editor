@@ -1,0 +1,100 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { DraftNumberInput } from './DraftNumberInput';
+import { TooltipProvider } from './Tooltip';
+
+afterEach(() => {
+  cleanup();
+});
+
+describe('DraftNumberInput', () => {
+  it('does not overwrite an external value after an untouched focus and blur', () => {
+    const onCommit = vi.fn();
+    const view = render(<DraftNumberInput label="Width" onCommit={onCommit} value={10} />);
+    const input = screen.getByRole('spinbutton', { name: 'Width' });
+
+    fireEvent.focus(input);
+    view.rerender(<DraftNumberInput label="Width" onCommit={onCommit} value={5} />);
+    fireEvent.blur(input);
+
+    expect((input as HTMLInputElement).value).toBe('5');
+    expect(onCommit).not.toHaveBeenCalled();
+  });
+
+  it('keeps a genuine edit through an external update and commits it with Enter', async () => {
+    const user = userEvent.setup();
+    const onCommit = vi.fn();
+    const view = render(<DraftNumberInput label="Width" onCommit={onCommit} value={10} />);
+    const input = screen.getByRole('spinbutton', { name: 'Width' });
+
+    await user.click(input);
+    fireEvent.change(input, { target: { value: '12' } });
+    view.rerender(<DraftNumberInput label="Width" onCommit={onCommit} value={5} />);
+    await user.keyboard('{Enter}');
+
+    expect(onCommit).toHaveBeenCalledTimes(1);
+    expect(onCommit).toHaveBeenCalledWith(12);
+  });
+
+  it('commits a genuine edit exactly once with an ordinary blur', async () => {
+    const user = userEvent.setup();
+    const onCommit = vi.fn();
+    render(<DraftNumberInput label="Width" onCommit={onCommit} value={10} />);
+    const input = screen.getByRole('spinbutton', { name: 'Width' });
+
+    await user.click(input);
+    fireEvent.change(input, { target: { value: '12' } });
+    fireEvent.blur(input);
+    fireEvent.blur(input);
+
+    expect(onCommit).toHaveBeenCalledTimes(1);
+    expect(onCommit).toHaveBeenCalledWith(12);
+  });
+
+  it('discards a genuine edit with Escape and returns to the current external value', async () => {
+    const user = userEvent.setup();
+    const onCommit = vi.fn();
+    const view = render(<DraftNumberInput label="Width" onCommit={onCommit} value={10} />);
+    const input = screen.getByRole('spinbutton', { name: 'Width' });
+
+    await user.click(input);
+    fireEvent.change(input, { target: { value: '12' } });
+    view.rerender(<DraftNumberInput label="Width" onCommit={onCommit} value={5} />);
+    await user.keyboard('{Escape}');
+
+    expect((input as HTMLInputElement).value).toBe('5');
+    expect(onCommit).not.toHaveBeenCalled();
+  });
+
+  it('drops an active draft when disabled so re-enabling uses the external value', async () => {
+    const user = userEvent.setup();
+    const onCommit = vi.fn();
+    const view = render(
+      <TooltipProvider>
+        <DraftNumberInput label="Width" onCommit={onCommit} tooltip="Edit the width" value={10} />
+      </TooltipProvider>,
+    );
+    const input = screen.getByRole('spinbutton', { name: 'Width' });
+
+    await user.click(input);
+    fireEvent.change(input, { target: { value: '12' } });
+    view.rerender(
+      <TooltipProvider>
+        <DraftNumberInput disabled label="Width" onCommit={onCommit} tooltip="Edit the width" value={5} />
+      </TooltipProvider>,
+    );
+    view.rerender(
+      <TooltipProvider>
+        <DraftNumberInput label="Width" onCommit={onCommit} tooltip="Edit the width" value={5} />
+      </TooltipProvider>,
+    );
+
+    const enabledInput = screen.getByRole('spinbutton', { name: 'Width' }) as HTMLInputElement;
+    expect(enabledInput.value).toBe('5');
+    fireEvent.blur(enabledInput);
+    expect(onCommit).not.toHaveBeenCalled();
+  });
+});
