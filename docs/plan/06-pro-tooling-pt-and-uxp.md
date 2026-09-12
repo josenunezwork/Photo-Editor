@@ -1,5 +1,7 @@
 # Pro tooling (PT) and UX polish (UXP)
 
+> Originally archived from `PLAN.md` on 2026-09-02.
+>
 > Historical record, editorially revised on 2026-09-12 from the `PLAN.md` content at
 > `ecf9920c7af20e19a1ec2885aa25741a86d1c656`. The entries remain oldest first and retain their
 > original milestone headings, dates, evidence, acceptance criteria, status markers, and unresolved

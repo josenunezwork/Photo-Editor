@@ -1,8 +1,8 @@
 # `.codex/` — milestone specs
 
-Every milestone is specified here before it is implemented (see `CLAUDE.md`). This index lists
-the specifications and implementation records by series; `npm run docs:check` fails if a spec is missing from it, so add a row
-when you add a spec. Deviations from a spec are recorded inside the spec file itself
+Every milestone is specified here before it is implemented (see `CLAUDE.md`). This index groups
+specifications and implementation records by series. `npm run docs:check` fails
+if a spec is missing, so add a row when you add a spec. Deviations from a spec are recorded inside the spec file itself
 ([spec-authoring playbook](../docs/agents/spec-authoring.md)). Outcomes live in
 [PLAN.md](../PLAN.md) and its [dated archives](../docs/plan/). This index describes
 subjects, not whether an assignment is currently active or complete.

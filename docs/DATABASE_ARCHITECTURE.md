@@ -4,7 +4,7 @@
 
 GIMPshop Web is still a client-side image editor. The optional hosted database
 is a compact **identity, admission, billing, and operations control plane**. It
-answers five questions:
+answers these questions:
 
 1. Who is signed in?
 2. Is one of the 10 free concurrent seats available?

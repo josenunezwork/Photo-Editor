@@ -787,4 +787,3 @@ for their fixtures; repaired with the dual latch and proved non-vacuous by bypas
 `runExclusive` (five specs red, byte-identical restore). Orchestrator mutation audits confirmed the
 forget guard, the thumbnail fail-safe, and the affine/premultiplied shader guards independently.
 Landed by fast-forward.
-

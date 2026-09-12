@@ -307,4 +307,4 @@ errors. Redacted durable evidence is
 (report SHA-256 `04d111694288bc306feb4ef94e5092a9252d8a6ca06d4f64991e5d5a6b86f579`).
 These proofs do not establish broad text quality, cost, availability, deployment,
 or spatial-removal behavior.
-See [Automation and LLM Tooling](../AUTOMATION.md#bounded-local-agent-runs).
+See [Automation and LLM Tooling](../AUTOMATION.md#bounded-local-agent-runs-v2-surface).

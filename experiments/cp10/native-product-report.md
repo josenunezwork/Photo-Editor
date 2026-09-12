@@ -1,9 +1,9 @@
 # CP10 product resource qualification handoff
 
 > **Read the measured sections first.** Everything above
-> [S1 tier one — 12 MP](#s1-tier-one-12-mp) is the 2026-09-06 pre-run handoff checkpoint, kept for
-> its history. The harness has since run: see [S1 tier one — 12 MP](#s1-tier-one-12-mp),
-> [S1 tier two — 24 MP](#s1-tier-two-24-mp) and, for the current state of the tree,
+> [S1 tier one — 12 MP](#s1-tier-one--12-mp) is the 2026-09-06 pre-run handoff checkpoint, kept for
+> its history. The harness has since run: see [S1 tier one — 12 MP](#s1-tier-one--12-mp),
+> [S1 tier two — 24 MP](#s1-tier-two--24-mp) and, for the current state of the tree,
 > [Live on the unpatched tree](#live-on-the-unpatched-tree) (2026-09-07), which supersedes the
 > checkpoint's "no receipts" and "exact remaining dependencies" statements.
 
@@ -60,7 +60,7 @@ The separate two-Keep History sequence follows those cycles.
 
 > **Dated 2026-09-06; superseded.** This list is the state at the handoff and is kept as history.
 > Every item below has since been answered, in
-> [S1 tier one — 12 MP](#s1-tier-one-12-mp), [S1 tier two — 24 MP](#s1-tier-two-24-mp) and
+> [S1 tier one — 12 MP](#s1-tier-one--12-mp), [S1 tier two — 24 MP](#s1-tier-two--24-mp) and
 > [Live on the unpatched tree](#live-on-the-unpatched-tree):
 >
 > - **1 and 2** — streamed source/candidate integration landed. The 12 MP and 24 MP cells return
@@ -131,8 +131,8 @@ CP10_LIFECYCLE_20=1 CP10_REQUIRE_SCALE=1 CP10_REQUIRE_STREAMING=1 CP10_REQUIRE_P
 `/private/tmp/cp10-evidence/product/`; the size/backend/cycle count is in each name.
 
 At the 2026-09-06 handoff no receipts existed for this harness. That is history: it has run since,
-and the receipts and their limits are in [S1 tier one — 12 MP](#s1-tier-one-12-mp),
-[S1 tier two — 24 MP](#s1-tier-two-24-mp) and [Live on the unpatched tree](#live-on-the-unpatched-tree),
+and the receipts and their limits are in [S1 tier one — 12 MP](#s1-tier-one--12-mp),
+[S1 tier two — 24 MP](#s1-tier-two--24-mp) and [Live on the unpatched tree](#live-on-the-unpatched-tree),
 whose runs also record the port and receipt directory they actually used.
 
 ## Verification and accounting limits

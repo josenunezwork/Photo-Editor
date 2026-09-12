@@ -38,25 +38,37 @@ are separate numbering schemes.
   lane an explicit file-ownership boundary.
 - Do not symlink `node_modules` between worktrees that may run a dev server. Vite's shared
   dependency cache can load two React instances. Copy dependencies into the worktree instead;
-  [AGENTS.md](AGENTS.md#session-hygiene) has the required command and rationale.
-- Treat a lane's report as evidence to review, not as a substitute for the checks its change
-  requires. Preserve unrelated work, diagnose failures before attributing them, and keep any
-  mutation-based test check reversible.
-- Keep milestone specifications in `.codex/` and update their index when adding one. Follow the
-  source-controlled plan and changelog rules in [AGENTS.md](AGENTS.md).
+  [AGENTS.md](AGENTS.md#session-hygiene-binding-for-every-coding-agent--codex-claude-or-other) has the required command and rationale.
+- Review a lane's report against the implementation and its receipts. Audit new guards by
+  mutation: deliberately break the relevant behavior, require the regression test to fail,
+  then restore the source byte-identically. If the lane already supplied those mutation
+  receipts, do not repeat them solely for acceptance. Refactor reviews also compare hook
+  ordering, strings, roles, labels, and test IDs where they carry behavior.
+- Run one milestone at a time. Independent lanes may work in separate worktrees within a
+  milestone; integrate their commits serially, with no source edits during a gate run.
+- Write the milestone specification before implementation and index it in `.codex/README.md`.
+  The integration owner updates PLAN and the changelog after reviewing the combined work.
 
 ## Verify a completed slice
 
-Run the proportionate checks for the files changed. The normal static/build gate is:
+Lanes run their focused checks. The integration owner runs the final gate once on
+the combined, frozen tree, after checking that no competing heavy jobs are running:
 
 ```bash
 npm run verify
+npx vitest run --no-file-parallelism
+npm run test:e2e
+npm run test:e2e:agent-run
 ```
 
-It runs type checks, lint and import checks, documentation and UI contracts, automation and
-hosted-readiness checks, then the production build. The unit and browser suites are separate;
-see the [README verification table](README.md#useful-scripts) and the applicable playbook before
-running them. Do not delete an `eslint-disable` comment to make lint pass: some contain required
+`verify` runs type checks, lint and import checks, documentation and UI contracts,
+automation and hosted-readiness checks, then the production build. The unit and browser
+commands are separate; run the two browser suites sequentially. Complete coverage may
+satisfy the unit gate under [AGENTS.md](AGENTS.md); do not repeat an equivalent ordinary
+pass solely for acceptance. Confirm that `npm run dev` boots. Reproduce any failure
+alone and against the appropriate baseline before attributing it. See the
+[README verification table](README.md#useful-scripts) and the applicable playbook.
+Do not delete an `eslint-disable` comment to make lint pass: some contain required
 reasoning. The binding completion and safety requirements remain in [AGENTS.md](AGENTS.md).
 
 ## Product boundaries

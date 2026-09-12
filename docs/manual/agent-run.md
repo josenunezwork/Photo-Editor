@@ -130,9 +130,9 @@ Above the regions sit three things that belong to the whole surface:
   tightened", or "No classes tightened" when none are, or "Unreadable · reviewing everything".
 - A status pill: **Hosted Gemini Ready** when the hosted source is eligible,
   **Gemini Ready** / **Checking…** / **Gemini Offline** where a companion is configured, and
-  **On-device** otherwise. The pill is a readiness summary, not a transfer record. For a BYO-key
-  run, use the **Run source** disclosure and the recipient-labelled consent card to identify the
-  provider.
+  **On-device** otherwise. Direct BYO-key sources currently also show this fallback, so
+  it can be misleading. Check the **Run source** and recipient-labelled consent card; see
+  [the current copy limitation](#google-gemini-transfer-details).
 
 ### The two mode tabs
 
@@ -681,9 +681,11 @@ plain statement:
 > Local planner is deterministic and on-device. It makes no network request, needs no account, and
 > every proposed edit still goes through the same review and native Undo.
 
-For a BYO-key run, the **Run source** value is authoritative. The **Provider keys** arming control
-and recipient-labelled preview consent identify the destination and the exact data proposed for
-sharing. Do not infer a provider destination from the workspace's general readiness pill.
+**Current copy limitation:** the local-planner paragraph above and the **On-device** pill
+can also appear when **OpenAI (your API key)** or **Gemini (your API key)** is selected.
+Those labels do not make a provider run local-only. Check **Run source**, the **Provider keys**
+arming control, and recipient-labelled preview consent for the actual destination and the
+exact data proposed for sharing.
 
 ---
 

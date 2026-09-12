@@ -16,7 +16,7 @@ was made: 0019 was only a placeholder in an IMP21 specification; the IMP61 archi
 AX14 found 0063 unnecessary; and AX10 left 0064 (goal composition) unminted. A gap is an
 intentional historical or scheduling outcome, not a lost file. Do not reuse its number.
 
-## Records (73)
+## Records
 
 | # | Decision |
 |---|---|
