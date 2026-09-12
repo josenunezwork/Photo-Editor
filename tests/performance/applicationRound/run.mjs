@@ -143,6 +143,32 @@ async function clickHistoryItem(kind) {
   await page.getByRole('button', { name: 'Edit', exact: true }).click();
   await page.getByRole('menuitem', { name: kind === 'undo' ? /^Undo(?:\s|$)/ : /^Redo(?:\s|$)/ }).click();
 }
+async function runCorrectedResamplerProbe() {
+  return page.evaluate(async () => {
+    const module = await import('/src/lib/seamCarving.ts?perf3-resampler-probe');
+    const width = 1000;
+    const height = 1000;
+    const source = new Uint8ClampedArray(width * height * 4);
+    for (let i = 0; i < source.length; i += 1) source[i] = (i * 29 + (i >>> 7) * 13) & 255;
+    const longTasks = [];
+    let observer = null;
+    if ('PerformanceObserver' in window) {
+      try {
+        observer = new PerformanceObserver((list) => { for (const entry of list.getEntries()) longTasks.push({ start: entry.startTime, duration: entry.duration }); });
+        observer.observe({ type: 'longtask', buffered: true });
+      } catch { observer = null; }
+    }
+    const runs = [];
+    for (let repeat = 0; repeat < 3; repeat += 1) {
+      const started = performance.now();
+      const output = module.resampleBilinear({ width, height, data: source }, 2048, 2048);
+      const digest = await crypto.subtle.digest('SHA-256', output.data);
+      runs.push({ repeat: repeat + 1, elapsedMs: performance.now() - started, outputSha256: [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join(''), outputBytes: output.data.byteLength });
+    }
+    observer?.disconnect();
+    return { helperOnly: true, source: { width, height }, target: { width: 2048, height: 2048 }, runs, longTasks };
+  });
+}
 function processSample(pid) {
   try {
     const rows = execFileSync('ps', ['-axo', 'pid=,ppid=,rss=,%cpu='], { encoding: 'utf8' }).trim().split('\n').map((line) => line.trim().split(/\s+/).map(Number));
@@ -212,7 +238,7 @@ async function runCas() {
     await page.evaluate((delay) => {
       setTimeout(() => {
         window.__perf3Data.cancelRequestedAt = performance.now();
-        const cancel = [...document.querySelectorAll('button')].find((node) => /cancel|stop/i.test(node.textContent?.trim() ?? '') && !(node.textContent?.trim() ?? '').includes('Scale'));
+        const cancel = [...document.querySelectorAll('button')].find((node) => node.textContent?.trim() === 'Cancel Content-Aware Scale' || node.getAttribute('aria-label') === 'Cancel Content-Aware Scale');
         if (cancel instanceof HTMLElement) {
           cancel.click();
           window.__perf3Data.cancelClickedAt = performance.now();
@@ -353,10 +379,11 @@ try {
     }
     results.push({ iteration: index + 1, ...await (mode === 'cas' ? runCas() : runCas()) });
   }
-  const receipt = { runner: 'perf3-application-round-v1', mode, tag, repeat, repeatSamePage, root, ref: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim(), sourceSha256, environment, results };
+  const resamplerProbe = process.env.PERF3_RESAMPLER_PROBE === '1' ? await runCorrectedResamplerProbe() : null;
+  const receipt = { runner: 'perf3-application-round-v1', mode, tag, repeat, repeatSamePage, root, ref: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim(), sourceSha256, environment, results, resamplerProbe };
   const path = `${evidence}/${tag}.json`;
   await writeFile(path, JSON.stringify(receipt, null, 2));
-  console.log(JSON.stringify({ path, ref: receipt.ref, repeat, cases: results.map((result) => ({ case: result.case, elapsedMs: result.elapsedMs, historyPublished: result.historyPublished, visibleSuccess: result.visibleSuccess, publicationFeedback: result.publicationFeedback, peakRssKb: result.memory.peakRssKb, maxFrameMs: result.responsiveness.maxFrameMs })) }));
+  console.log(JSON.stringify({ path, ref: receipt.ref, repeat, cases: results.map((result) => ({ case: result.case, elapsedMs: result.elapsedMs, historyPublished: result.historyPublished, visibleSuccess: result.visibleSuccess, publicationFeedback: result.publicationFeedback, peakRssKb: result.memory.peakRssKb, maxFrameMs: result.responsiveness.maxFrameMs })), resamplerRuns: resamplerProbe?.runs ?? null }));
 } finally {
   await page.close().catch(() => {});
   await browser.close().catch(() => {});
