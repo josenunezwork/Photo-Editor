@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
-import { cleanup, render, screen } from '@testing-library/react';
+import { useState } from 'react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -44,9 +45,56 @@ function TestDropdown({ items, trigger }: { items: TestDropdownItem[]; trigger: 
   return <div>{trigger}{renderItems(items)}</div>;
 }
 
+function TestConfirmDialog({
+  confirmLabel,
+  onConfirm,
+  onOpenChange,
+  open,
+  title,
+}: {
+  confirmLabel: string;
+  onConfirm: () => void | Promise<void>;
+  onOpenChange: (open: boolean) => void;
+  open: boolean;
+  title: string;
+}) {
+  const [error, setError] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState(false);
+
+  if (!open) return null;
+
+  return (
+    <div role="alertdialog">
+      <h2>{title}</h2>
+      {error ? <p role="alert">{error}</p> : null}
+      <button onClick={() => onOpenChange(false)} type="button">Cancel</button>
+      <button
+        disabled={confirming}
+        onClick={() => {
+          void (async () => {
+            setConfirming(true);
+            setError(null);
+            try {
+              await onConfirm();
+              onOpenChange(false);
+            } catch (confirmationError) {
+              setError(confirmationError instanceof Error ? confirmationError.message : 'Could not complete this action. Try again.');
+            } finally {
+              setConfirming(false);
+            }
+          })();
+        }}
+        type="button"
+      >
+        {confirmLabel}
+      </button>
+    </div>
+  );
+}
+
 vi.mock('@/ui/primitives', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/ui/primitives')>()),
-  ConfirmDialog: () => null,
+  ConfirmDialog: TestConfirmDialog,
   Dialog: () => null,
   DialogButtons: ({ children }: { children: React.ReactNode }) => <>{children}</>,
   Dropdown: TestDropdown,
@@ -80,7 +128,11 @@ vi.mock('@/ui/dialogs/RenameLayerDialog', () => ({ RenameLayerDialog: () => null
 vi.mock('@/ui/dialogs/TextLayerDialog', () => ({ TextLayerDialog: () => null }));
 vi.mock('@/ui/dialogs/SizeOnlyDialog', () => ({ SizeOnlyDialog: () => null }));
 vi.mock('@/ui/dialogs/NewGuideDialog', () => ({ NewGuideDialog: () => null }));
-vi.mock('@/ui/dialogs/RecentFilesDialog', () => ({ RecentFilesDialog: () => null }));
+vi.mock('@/ui/dialogs/RecentFilesDialog', () => ({
+  RecentFilesDialog: ({ onClear, open }: { onClear: () => void; open: boolean }) => (
+    open ? <button onClick={onClear} type="button">Clear recent files</button> : null
+  ),
+}));
 vi.mock('@/ui/dialogs/SelectionAdjustDialog', () => ({ SelectionAdjustDialog: () => null }));
 vi.mock('@/ui/dialogs/ColorRangeDialog', () => ({ ColorRangeDialog: () => null }));
 
@@ -92,6 +144,7 @@ import { useCreativeStudioLayoutStore } from '@/lib/automation/studio/creativeSt
 import { createBlankDocument, createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
+import { RECENT_FILES_COPY } from './menuBar/recentFilesCopy';
 
 afterEach(() => {
   canvasActionsMock.current = null;
@@ -311,5 +364,68 @@ describe('Agent Run topbar shortcut', () => {
     render(<MenuBar />);
 
     expect(screen.queryByRole('button', { name: ASK_ENTRY_COPY.open })).toBeNull();
+  });
+});
+
+describe('recent file clearing', () => {
+  it('keeps the confirmation open and preserves the retry path when durable recent assets cannot be erased', async () => {
+    const originalClearRecentFiles = useEditorStore.getState().clearRecentFiles;
+    const clearRecentFiles = vi.fn(async () => false);
+    useEditorStore.setState({
+      clearRecentFiles,
+      hubOpen: false,
+      recentFiles: [{ id: 'image:private.png', kind: 'image', name: 'private.png', timestamp: 1 }],
+    });
+    const user = userEvent.setup();
+
+    try {
+      render(<MenuBar />);
+      await user.click(screen.getByRole('button', { name: 'Open Recent…' }));
+      await user.click(screen.getByRole('button', { name: 'Clear recent files' }));
+      expect(screen.getByRole('alertdialog').textContent).toContain('Clear Recent Files');
+
+      await user.click(screen.getByRole('button', { name: 'Clear Recent' }));
+      expect((await screen.findByRole('alert')).textContent).toBe(RECENT_FILES_COPY.clearFailure);
+      expect(screen.getByRole('alertdialog').textContent).toContain('Clear Recent Files');
+      expect(clearRecentFiles).toHaveBeenCalledTimes(1);
+
+      await user.click(screen.getByRole('button', { name: 'Clear Recent' }));
+      await screen.findByRole('alert');
+      expect(clearRecentFiles).toHaveBeenCalledTimes(2);
+    } finally {
+      useEditorStore.setState({ clearRecentFiles: originalClearRecentFiles, recentFiles: [] });
+    }
+  });
+
+  it('does not submit a second erase while the first is pending, then closes only after a confirmed erase', async () => {
+    const originalClearRecentFiles = useEditorStore.getState().clearRecentFiles;
+    const pendingClear: { resolve: ((value: boolean) => void) | null } = { resolve: null };
+    const clearRecentFiles = vi.fn(() => new Promise<boolean>((resolve) => { pendingClear.resolve = resolve; }));
+    useEditorStore.setState({
+      clearRecentFiles,
+      hubOpen: false,
+      recentFiles: [{ id: 'image:pending.png', kind: 'image', name: 'pending.png', timestamp: 1 }],
+    });
+    const user = userEvent.setup();
+
+    try {
+      render(<MenuBar />);
+      await user.click(screen.getByRole('button', { name: 'Open Recent…' }));
+      await user.click(screen.getByRole('button', { name: 'Clear recent files' }));
+      const clearButton = screen.getByRole('button', { name: 'Clear Recent' });
+
+      await user.click(clearButton);
+      expect(clearRecentFiles).toHaveBeenCalledTimes(1);
+      expect(clearButton).toHaveProperty('disabled', true);
+      await user.click(clearButton);
+      expect(clearRecentFiles).toHaveBeenCalledTimes(1);
+
+      pendingClear.resolve?.(true);
+      await waitFor(() => {
+        expect(screen.queryByRole('alertdialog')).toBeNull();
+      });
+    } finally {
+      useEditorStore.setState({ clearRecentFiles: originalClearRecentFiles, recentFiles: [] });
+    }
   });
 });

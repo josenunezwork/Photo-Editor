@@ -10,7 +10,7 @@ export interface RecentFilesSliceState {
 export interface RecentFilesSlice {
   recentFiles: RecentFileEntry[];
   rememberRecentFile: (name: string, kind: RecentFileKind) => void;
-  clearRecentFiles: () => void;
+  clearRecentFiles: () => Promise<boolean>;
 }
 
 export interface RecentFilesSlicePorts {
@@ -23,15 +23,21 @@ export function createRecentFilesSlice(ports: RecentFilesSlicePorts): RecentFile
   return {
     recentFiles: loadRecentFiles(),
     rememberRecentFile: (name, kind) => set({ recentFiles: rememberRecentFile({ name, kind }) }),
-    clearRecentFiles: () => {
+    clearRecentFiles: async () => {
       // The localStorage MRU and the `recentAssets` side table are two halves of
       // one list: clearing only the former leaves each entry's thumbnail and its
       // re-grantable FileSystemFileHandle behind, so "Clear Recent Files" would
-      // silently keep a pointer to every file the user had opened. Fire and
-      // forget — the side table is a cache keyed by MRU id, never the source of
-      // truth, so the command stays synchronous.
-      void clearRecentAssets();
+      // silently keep a pointer to every file the user had opened. Clear that
+      // durable half first: if IndexedDB cannot confirm the erase, retain the
+      // visible MRU so the user can retry instead of reporting a false success.
+      const clearedAssets = await clearRecentAssets();
+
+      if (!clearedAssets) {
+        return false;
+      }
+
       set({ recentFiles: clearStoredRecentFiles() });
+      return true;
     },
   };
 }

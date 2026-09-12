@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 
+const recentAssetsMock = vi.hoisted(() => vi.fn(async () => true));
+
+vi.mock('@/lib/library/libraryDb', () => ({ clearRecentAssets: recentAssetsMock }));
+
 import { createBlankDocument } from '@/model/Document';
 import { createAdjustmentNode } from '@/engine/ops/registry';
 import { createLayerStyle, createTextContent } from '@/model/Layer';
@@ -104,7 +108,7 @@ describe('color sampler slice', () => {
 });
 
 describe('recent files slice', () => {
-  it('remembers the newest entry at the head and clears the stored list', () => {
+  it('remembers the newest entry at the head and clears both stored halves', async () => {
     let state = {} as RecentFilesSliceState;
     const set = (partial: Partial<RecentFilesSliceState>) => { state = { ...state, ...partial }; };
     const slice = createRecentFilesSlice({ set });
@@ -114,8 +118,22 @@ describe('recent files slice', () => {
     slice.rememberRecentFile('portrait.gimpshop', 'project');
     expect(state.recentFiles[0]).toMatchObject({ name: 'portrait.gimpshop', kind: 'project' });
 
-    slice.clearRecentFiles();
+    await expect(slice.clearRecentFiles()).resolves.toBe(true);
+    expect(recentAssetsMock).toHaveBeenCalledTimes(1);
     expect(state.recentFiles).toEqual([]);
+  });
+
+  it('retains the visible MRU when its durable thumbnail and handle erase fails', async () => {
+    let state = {} as RecentFilesSliceState;
+    const set = (partial: Partial<RecentFilesSliceState>) => { state = { ...state, ...partial }; };
+    const slice = createRecentFilesSlice({ set });
+    state = { ...state, ...slice };
+    slice.rememberRecentFile('retain-on-failure.png', 'image');
+    const beforeClear = state.recentFiles;
+    recentAssetsMock.mockResolvedValueOnce(false);
+
+    await expect(slice.clearRecentFiles()).resolves.toBe(false);
+    expect(state.recentFiles).toBe(beforeClear);
   });
 });
 

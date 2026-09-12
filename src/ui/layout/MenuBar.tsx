@@ -82,6 +82,7 @@ import {
 import { hubPaletteCommandAvailability, isHubFileMenuCommandTitle, menuItemRequiresInput, stripMenuCommandTitle } from '@/lib/shell/menuCommands';
 import { layerStylePresetPaletteCommandMeta, lookPresetPaletteCommandMeta, textStylePresetPaletteCommandMeta } from '@/lib/shell/presetPaletteCommands';
 import { recentFilesClearSummary } from '@/lib/recent/recent';
+import { RECENT_FILES_COPY } from '@/ui/layout/menuBar/recentFilesCopy';
 import { savedPaletteCssTokensText } from '@/lib/shell/savedColors';
 import { type SelectionAdjustKind } from '@/lib/selection/selectionAdjust';
 import type { ColorRangeSettings } from '@/lib/color/colorRange';
@@ -1217,9 +1218,12 @@ export function MenuBar() {
     setCropToSelectionDialogOpen(false);
   };
 
-  const confirmClearRecent = () => {
-    clearRecentFiles();
-    setClearRecentDialogOpen(false);
+  const confirmClearRecent = async () => {
+    const cleared = await clearRecentFiles();
+
+    if (!cleared) {
+      throw new Error(RECENT_FILES_COPY.clearFailure);
+    }
   };
 
   const confirmResetWorkspace = () => {
