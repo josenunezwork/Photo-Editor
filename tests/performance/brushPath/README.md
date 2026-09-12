@@ -1,12 +1,12 @@
 # Brush path measurement and semantic qualification
 
-This is an explicit native Chrome/CDP fixture, not part of the ordinary Vitest
-corpus. It runs the real `useCanvasInteraction` pointer handlers, brush helpers,
-resource bridge, WebGL compositor, and history. It does not import Playwright.
-The small React host omits editor chrome and physical input dispatch; timings
-describe the named paint path, not complete application presentation latency.
+This is an explicit native Chrome/CDP fixture outside the ordinary Vitest corpus. It runs the real
+`useCanvasInteraction` pointer handlers, brush helpers, resource bridge, WebGL compositor, and
+history without importing Playwright. Its small React host omits editor chrome and physical input
+dispatch, so its timings describe the named paint path rather than complete application latency.
 
-Run on quiet ground, serially, with Node 24 and an installed macOS Chrome:
+Run serially on quiet ground with Node 24 and an installed macOS Chrome. Keep the same baseline
+reference, browser build, renderer, and case matrix for both comparison arms:
 
 ```sh
 export BRUSH_PROFILE_OUTPUT=/private/tmp/gr3-brush-evidence

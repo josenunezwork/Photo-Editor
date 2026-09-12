@@ -1,9 +1,10 @@
 # Documentation Screenshots
 
-These are the canonical product captures used by the task-shaped manual, root README, User Guide, and Architecture
-guide. They are an evidence atlas of real, deterministic product states—not a gallery of isolated marketing crops.
-Refresh them with `npm run docs:screenshots`; validate references, dimensions, alt text, and file budgets with
-`npm run docs:check`.
+These are the canonical product captures used by the task-shaped manual, root README, User Guide,
+and Architecture guide. They document deterministic product states rather than isolated marketing
+crops. `scripts/docs-screenshot-manifest.ts` is the source of truth for the canonical file set and
+its manual homes. Refresh the set with `npm run docs:screenshots`; validate references,
+dimensions, alt text, and file budgets with `npm run docs:check`.
 
 ## Capture Contract
 
@@ -23,8 +24,8 @@ Refresh them with `npm run docs:screenshots`; validate references, dimensions, a
   and requires zero requests to non-app origins. Neither fixture uses credentials, user files, or hosted state.
 - No transient toast, tooltip, busy state, browser error, or horizontal viewport overflow.
 - Lowercase kebab-case filenames and a 500 KB maximum per image.
-- Every state is captured to Playwright's output directory first. The canonical files are promoted only after all thirteen
-  states and browser-error assertions pass. Promotion snapshots the previous files and restores them after a reported
+- Every state is captured to Playwright's output directory first. The canonical files are promoted only after every
+  manifest state and browser-error assertion passes. Promotion snapshots the previous files and restores them after a reported
   copy failure, so a late scenario never touches the canonical set and a handled promotion failure does not leave a subset.
 - A frame is written only after two consecutive whole-window captures are byte-identical. This complements DOM/font
   settling by proving that the current WebGL frame reached the page compositor.
@@ -81,9 +82,10 @@ native mutation witness, and Ledger receipt. See the
 Do not replace a deterministic atlas image with a live-provider observation. A model-backed frame can document one
 dated evaluation result; it cannot become a reproducible product-state contract.
 
-Refresh the set whenever the Project Hub, command center, Preferences, workspace toggle, Focus Dock, Pro dock,
-sample document, adjustment Inspector, canvas action strip, Export for Web, provenance, Ask, Agent Run review, History, or Project Detail layout
-changes materially. After capture, inspect all thirteen images at full resolution and run:
+Refresh the set whenever the Project Hub, command center, Preferences, workspace toggle, Focus Dock,
+Pro dock, sample document, adjustment Inspector, canvas action strip, Export for Web, provenance,
+Ask, Agent Run review, History, or Project Detail layout changes materially. After capture, inspect
+every manifest image at full resolution and run:
 
 ```bash
 npm run docs:check

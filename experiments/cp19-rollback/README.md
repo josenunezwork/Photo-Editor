@@ -1,6 +1,11 @@
-# CP19 native browser upgrade and compatible rollback
+# CP19 native browser upgrade and compatible rollback experiment
 
-This experiment builds the unmodified standalone application at a candidate revision and at the compatible rollback `24a74ead`. The candidate defaults to the tree the script runs in (override with `CP19_CANDIDATE_SHA`); the 2026-09-06 run below used `389e96d8`, the 2026-09-07 run used the tree under review. The rollback is schema-five compatible; a schema-four binary must fail with `VersionError`. The separately bundled `fixtureProbe.ts` is test-only and is never included in either application artifact.
+This experiment builds the unmodified standalone application at a candidate revision and at the
+compatible rollback `24a74ead`. The candidate defaults to the tree the script runs in (override
+with `CP19_CANDIDATE_SHA`). The observations below are tied to their recorded revisions; they do
+not establish current compatibility. The rollback is schema-five compatible; a schema-four binary
+must fail with `VersionError`. The separately bundled `fixtureProbe.ts` is test-only and is never
+included in either application artifact.
 
 Run `node experiments/cp19-rollback/build-fixtures.mjs`, then `npx playwright test --config experiments/cp19-rollback/playwright.cp19-rollback.config.ts --list` and the same command without `--list`. `CP19_SKIP_APP_BUILD=1` rebuilds only the probe bundles. The artifact matrix is a separate pair: `node experiments/cp19-rollback/build-final-artifacts.mjs`, then `npx playwright test --config experiments/cp19-rollback/playwright.cp19-artifacts.config.ts`. Strict TypeScript for the whole experiment is `npx tsc -p experiments/cp19-rollback`; lint is `npx eslint experiments/cp19-rollback`. Both application artifacts are served serially at one origin, with Chromium service workers blocked solely to force the selected artifact rather than a previously installed cache. Each build's actual SHA is recorded in the evidence. Coordinate the browser slot with the other native verification lanes.
 

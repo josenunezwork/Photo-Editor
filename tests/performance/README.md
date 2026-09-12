@@ -1,6 +1,10 @@
 # Application performance probes
 
-These bounded probes drive real editor file inputs, menus, downloads, canvas presentation and History. They are manual performance investigations, not CI timing tests or a general benchmark framework. See [PERF3](../../.codex/perf3-application-performance.md) for accepted measurements, limits and correctness evidence.
+These bounded probes drive real editor file inputs, menus, downloads, canvas presentation, and
+History. They support manual, controlled performance investigations; they are neither CI timing
+tests nor a general benchmark framework. See
+[PERF3](../../.codex/perf3-application-performance.md) for accepted measurements, limits, and
+correctness evidence.
 
 Run **one process at a time**, with no concurrent builds/tests or other performance probes. Keep production source frozen. Use an isolated baseline checkout with its own dependencies. Both probes verify Vite-served raw source hashes against the selected checkout before measuring. They use the production callers in a Vite development session; these times are not shipped-bundle startup measurements.
 
@@ -13,7 +17,10 @@ PERF3_TAG=candidate-io PERF3_PNG_WIDTH=4031 PERF3_PNG_HEIGHT=3023 \
   PERF3_REPEATS=3 node tests/performance/documentRound/run.mjs
 ```
 
-The default output directory is `/private/tmp/photo-perf3-evidence`; override with `PERF3_OUTPUT`. `PERF3_CHROME` selects native Chrome. The application probe uses Metal; the IO probe records the selected renderer and accepts `PERF3_ANGLE=metal`. Baseline and candidate must use matching settings.
+The default output directory is `/private/tmp/photo-perf3-evidence`; override it with
+`PERF3_OUTPUT`. `PERF3_CHROME` selects native Chrome. The application probe requests Metal; the
+IO probe records the selected renderer and accepts `PERF3_ANGLE=metal`. Baseline and candidate
+must use matching settings.
 
 - Application cases support generated mixed-alpha PNGs or the bundled seven-layer masked sample. Measurements include Scale click, History publication, terminal feedback, stable canvas capture, `gl.finish`, rAF gaps, long tasks and GPU-transfer calls. Exports before/after/Undo/Redo verify exact complete-action output. Baseline false publication-failure feedback is recorded explicitly.
 - `PERF3_RESAMPLER_PROBE=1` adds a separate corrected resampling helper probe after the application actions. Never substitute it for complete-action evidence.

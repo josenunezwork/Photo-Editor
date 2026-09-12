@@ -1,8 +1,8 @@
 # Playbook: before you move, rename, or restructure a source file
 
 Use this for any source move, including a directory rename. A TypeScript import graph is only one
-kind of dependency in this repository: chunk routing, SHA attestations, boundary scripts, and tests
-that read source as text can all name the old path without importing it.
+dependency in this repository: chunk routing, SHA attestations, boundary scripts, and source-text
+tests can all name the old path without importing it.
 
 ## 1. Inventory the path before editing
 

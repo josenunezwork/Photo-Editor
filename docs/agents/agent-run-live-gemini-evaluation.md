@@ -4,9 +4,9 @@ Use this playbook only when the question requires current, billed evidence from 
 It does not replace the provider-free Agent Run suites, the shipped-artifact suite, or the deterministic manual atlas.
 Read [e2e-discipline.md](e2e-discipline.md) first.
 
-## Current status — flip-horizontal and opacity billed-validated 2026-08-31; Gaussian Blur repaired 2026-09-01 (LIVE1) and awaiting its billed run
+## Current evaluator contract and dated evidence
 
-As of 2026-08-31, the strict wrapper performs provider-free exact-title discovery with one inherited
+The strict wrapper performs provider-free exact-title discovery with one inherited
 admission descriptor, creates a fresh descriptor for the selected run, and passes it as fd 3. The
 Playwright parent consumes that descriptor once, serializes the exact title through top-level config
 metadata, and collects zero tests without admission. After creating the execution descriptor, the
@@ -16,10 +16,10 @@ snapshots it at startup: absence preserves general companion behavior and emits 
 headers. This wrapper-scoped legacy bridge is not admission and cannot make a bare Playwright config
 collect a test; the fd descriptor remains the only test admission. Focused offline tests prove the
 admitted bridge produces dispatch-count headers and preserves the one-use closed scenario set.
-IMP31RC made no live provider call. On 2026-08-31 an owner-authorized billed run reconfirmed the
-flip-horizontal scenario end-to-end against current Gemini (see the ledger's dated entry); the
-other scenarios remain provider-free verified only. The dated 2026-08-12 archive remains valid historical evidence;
-it does not prove today's wiring live.
+The evidence ledger records historical provider runs and their limits. It is not current provider
+availability, model-quality, pricing, or deployment proof. Re-read the allowlist in
+`scripts/agent-run-live-browser-eval.ts` before an authorized billed run; the dated 2026-08-12
+archive proves only the configuration and observations it names.
 
 ## Evidence boundary
 
@@ -87,13 +87,12 @@ The three admitted selectors are deliberately copyable and exhaustive:
 | Flip horizontal | `~/.config/ai-keys/run.zsh npm run automation:agent-gemini-browser-eval -- --live --allow-remote-content --grep "live Gemini flips the active raster layer horizontally with one checked revision"` |
 | Gaussian Blur (registry defaults) | `~/.config/ai-keys/run.zsh npm run automation:agent-gemini-browser-eval -- --live --allow-remote-content --grep "live Gemini adds a non-destructive Gaussian Blur effect with registry defaults in one reviewed local mutation"` |
 
-## Opt-in screenshot evidence — publication wiring pending
+## Optional screenshot evidence — integration required
 
-The default live suite must remain artifact-free. The hardened publisher is provider-free tested, but the current
-live scenario does not invoke it; setting a run label today does not authorize or create evidence. A future owned
-integration must collect all four frames, pass the admitted exact title into the allowlisted summary, and publish only
-after the semantic assertions pass. After that integration, the operator command
-form is:
+The default live suite must remain artifact-free. The publisher is provider-free tested, but a run
+label alone neither authorizes nor creates evidence. An owned integration must collect all four
+frames, pass the admitted exact title into the allowlisted summary, and publish only after the
+semantic assertions pass. Once that integration exists, the operator command form is:
 
 ```bash
 GIMPSHOP_AGENT_LIVE_EVIDENCE_RUN=2026-08-12-gaussian-blur-01 \

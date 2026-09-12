@@ -1,7 +1,8 @@
 # Benchmarks
 
 These documents define deterministic task-success measurements and their claim boundaries. They
-describe an evaluation instrument, not a release gate or a general model-quality score.
+describe an evaluation instrument, not a release gate, acceptance threshold, or general
+model-quality score.
 
 | File | What it is |
 | --- | --- |

@@ -1,11 +1,9 @@
 # Playbook: authoring `.codex/` handoff specs
 
 For the planning agent writing an implementation spec, and for the implementing agent deciding how
-much to trust one. Specs live as committed files in `.codex/<id>-<slug>.md` (milestones
-`m0-scaffold.md`…, improvement lanes `imp13-a-….md`…). Every spec is listed by series in
-`.codex/README.md`; `npm run docs:check` fails when one is missing. Handoffs are **serial** —
-verify lane N before handing off N+1; never run two agents against one checkout (AGENTS.md session
-hygiene).
+much to trust one. Specs are committed `.codex/<id>-<slug>.md` records and are indexed by series in
+`.codex/README.md`; `npm run docs:check` enforces the index. State the checkout, ownership, and
+verification sequence explicitly, then verify one lane before handing off the next.
 
 ## 1. Anatomy of a spec that works
 

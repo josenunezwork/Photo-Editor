@@ -15,10 +15,13 @@ recording create their own temporary corpus.
 ## Recording
 
 Recording needs a live `GEMINI_API_KEY` or `GOOGLE_API_KEY` and bills a real
-request. Add `--record` to any canary's normal command:
+request. Use the Keychain wrapper and a canary's exact closed live arguments; `--record` alone
+does not satisfy those grammars. For example:
 
 ```bash
-npm run automation:agent-gemini-canary -- --record
+~/.config/ai-keys/run.zsh \
+  npm run automation:agent-gemini-canary -- \
+  --live --allow-remote-content --max-provider-dispatches=2 --record
 ```
 
 A canary flushes cassettes only when it passes. A failed run writes nothing,

@@ -1,8 +1,8 @@
 # Playbook: bundle measurement & budget work
 
-For any agent measuring, attributing, or budgeting the production bundle. The enforcement lives in
-[`scripts/check-bundle-budget.ts`](../../scripts/check-bundle-budget.ts); this playbook is the
-method behind it.
+For any agent measuring, attributing, or budgeting the production bundle. The executable limits
+and shape guards live in [`scripts/check-bundle-budget.ts`](../../scripts/check-bundle-budget.ts);
+this playbook explains how to measure and report them without inventing a causal byte claim.
 
 ## 0. Units and quoting
 

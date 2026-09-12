@@ -1,9 +1,10 @@
 # Agent playbooks
 
-These shared, tool-neutral playbooks keep recurring implementation and verification work
-consistent across coding agents, contributors, and reviewers.
+These maintained, tool-neutral playbooks explain repository-specific checks that recur in
+implementation and review work. Read the relevant playbook before changing its boundary; source
+and ADRs remain the contract.
 
-See [AGENTS.md § Agent playbooks](../../AGENTS.md#agent-playbooks) for how they fit into lane work.
+See [AGENTS.md § Agent playbooks](../../AGENTS.md#agent-playbooks-shared-method-written-once) for how they fit into lane work.
 
 | File | What it is | Who reads it | When to read it |
 | --- | --- | --- | --- |

@@ -1,10 +1,9 @@
 # Playbook: automation-subsystem contracts (change recipes + review checklist)
 
-For any agent touching `src/lib/automation/**`, the MenuBar command surface, or generated
-automation artifacts — and for reviewing someone else's diff that does. `AGENTS.md` §Automation
-boundaries states the rules; this playbook is the procedures. The danger profile here is unique:
-most violations **break silently** (a duplicate list drifts, a rename drops a confirmation gate)
-and only surface when an agent run does something it shouldn't.
+For anyone changing `src/lib/automation/**`, the MenuBar command surface, or generated automation
+artifacts—and for reviewers of those changes. `AGENTS.md` §Automation boundaries states the rules;
+this playbook gives the implementation procedure. A duplicate list or a renamed command can weaken
+a gate without a visible UI error, so follow the manifest and verification steps exactly.
 
 ## 1. Adding or changing a command: the manifest is the only door
 

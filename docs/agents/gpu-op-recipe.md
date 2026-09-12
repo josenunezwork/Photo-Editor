@@ -1,14 +1,14 @@
 # Playbook: adding a GPU adjustment/filter op
 
 For any agent adding (or materially altering) a non-destructive op. This is the most-repeated
-implementation task in the project's history; the trail below was re-verified against `main` on
-2026-08-04 by tracing `radial-blur` end-to-end. If a step here contradicts the code, the code has
-moved — fix this playbook in the same change.
+implementation task in the project's history. The trail was verified by tracing `radial-blur`
+end-to-end on 2026-08-04. Re-check the named registry, executor, and catalog pin before editing;
+if they no longer match this procedure, update the playbook with the implementation change.
 
 ## Step 0: prove the op is truly absent
 
-The app ships 50+ ops and this codebase is complete enough that "add X" requests are frequently
-already shipped under a GIMP/GEGL name. Before writing anything:
+The registry already contains many operations, and a requested feature may already ship under a
+GIMP, GEGL, or Photoshop synonym. Before writing anything:
 
 ```
 grep -n "<name-ish>" src/engine/ops/registry.ts src/lib/shell/opSearch.ts GIMP_ALGORITHMS.md

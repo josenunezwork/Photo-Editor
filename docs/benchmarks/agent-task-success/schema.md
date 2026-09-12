@@ -1,8 +1,8 @@
 # Task-Success Scoreboard Schema V1
 
 The V1 scoreboard is a canonical, Git-diffable record of task results for one or more named receipt
-model identifiers. Stage A defines and tests this grammar but commits no scoreboard JSON. A parsed
-scoreboard with an empty `rows` array is therefore the honest Stage A state.
+model identifiers. `scoreboard.v1.json` currently contains the deterministic baseline row. An empty
+`rows` array remains a valid state for a fresh Stage A-style suite before it records a measurement.
 
 ## Top-level fields
 

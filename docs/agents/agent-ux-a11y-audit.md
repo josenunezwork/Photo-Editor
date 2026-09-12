@@ -1,13 +1,12 @@
-# Agent surface — accessibility audit
+# Agent surface — historical accessibility audit
 
-**Scope.** The ~60 components under `src/ui/automation`, including `agentRun/workspace/`, measured at
-commit `04a3716` (the IMP30 foundation baseline). Excluded, because IMP30 lane G owns and has
-already fixed them: `agentRun/hooks/useAgentRunKeyboard.ts`, `agentRun/workspace/focusHandoff.ts`,
-`agentRun/run/AgentRunShortcutsDialog.tsx`.
+This is a point-in-time audit of the Agent Run surface at commit `04a3716` (the IMP30 foundation
+baseline). It preserves the mechanisms, measurements, and remediation ideas observed then; it is
+not a statement about the current tree or a substitute for a fresh accessibility review. Confirm
+each cited path, token, and behavior against the current source before acting on it.
 
-**How to read this.** Five lanes restructured these components in parallel with the audit, so a line
-number is a pointer, not an address — by the time you act on a finding the code will have moved, and
-some of it will have been rewritten wholesale. Every finding therefore leads with the *durable*
+**How to read this.** The implementation was being restructured while this audit was written, so a
+line number is a pointer, not an address. Every finding therefore leads with the *durable*
 problem — "this state is distinguished by hue alone", "this region announces on every tick" — and
 cites file:line only as evidence. Fix the problem, not the line.
 
@@ -18,7 +17,7 @@ is closed when the *property* is gone from the surface, not when the cited line 
 
 Severity:
 
-- **P1** — a person cannot perceive or operate a high-stakes decision point. Fix before IMP30 ships.
+- **P1** — a person cannot perceive or operate a high-stakes decision point. Treat it as release-blocking if a fresh review reproduces it.
 - **P2** — a specific WCAG 2.2 AA failure on state-bearing content.
 - **P3** — robustness and consistency; degrades under change rather than failing today.
 

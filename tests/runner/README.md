@@ -26,11 +26,24 @@ The accepted experiment threshold is at least 60 seconds of full serial command 
 
 ## Explicit qualified source-worker mode
 
-`npm run test:parallel` runs the `qualifiedSourceWorkers` count of fresh source workers at a time, followed by the `independent-browsers` project at the `qualifiedBrowserForks` count declared in `dependency-qualification.json`, then one fresh process-boundary worker at a time. Each module-browser server owns a unique worktree-local optimizer cache under `node_modules/.cache/module-browser`, removed after Vite closes. `npm run test:parallel -- --coverage` can collect the same reports, source coverage and floors as the canonical coverage command. The new command is additive; existing commands keep their behavior. This mode trades additional memory and some CPU for elapsed time.
+`npm run test:parallel` reads `qualifiedSourceWorkers` and `qualifiedBrowserForks` from
+`dependency-qualification.json`: it runs that many fresh source workers, then the
+`independent-browsers` project at its declared fork count, then one fresh process-boundary worker
+at a time. Each module-browser server owns a unique worktree-local optimizer cache under
+`node_modules/.cache/module-browser`, removed after Vite closes. `npm run test:parallel -- --coverage`
+can collect the same reports, source coverage, and floors as the canonical coverage command. The
+command is additive; existing commands keep their behavior. This mode trades additional memory and
+some CPU for elapsed time.
 
 Vitest 3 uses root fork capacity and propagates the required CLI `--file-parallelism` into every project. A project-level `fileParallelism: false` therefore cannot protect an exclusive group. Each non-browser process-boundary file gets its own exact-path project and distinct later `groupOrder`, discovered from the same process patterns and exclusions on the admitted Node runtime. Only the browser group has several eligible forks; scripts, process/native boundaries and the two retained `AutomationPanel` mounts stay exclusive. No `singleFork` or `singleThread` reuse is enabled.
 
-TSP5 qualifies six source workers and three browser forks on this machine. Matched complete source-worker trials at 4/6/8 took 208.26/190.70/176.06 seconds; six is the smallest count whose next measured step saves under 15 seconds (14.64 seconds). All trials retain 1,337 files, 16,824 passed cases and 33 unchanged skips. The browser fork count passed three independent complete-cohort repeats. Detailed CPU, memory, matched controls and final acceptance receipts are in `.codex/tsp5-source-worker-scaling-and-browser-hardware.md`. These measurements do not qualify new runtimes or dependency locks automatically.
+The TSP5 qualification record selected six source workers and three browser forks for its measured
+Darwin runtime. Its matched source-worker trials at 4/6/8 took 208.26/190.70/176.06 seconds; six
+was the smallest count whose next measured step saved under 15 seconds (14.64 seconds). Those
+historical trials retained 1,337 files, 16,824 passed cases, and 33 unchanged skips. The browser
+fork count passed three independent complete-cohort repeats. Detailed CPU, memory, matched
+controls, and final acceptance receipts are in `.codex/tsp5-source-worker-scaling-and-browser-hardware.md`.
+These measurements do not qualify a new runtime, lockfile, or current corpus automatically.
 
 The alternate configuration requires its explicit `--file-parallelism` option and refuses unsupported runtimes, dependency locks, launch options and worker overrides. It also refuses the three source-pin regeneration modes. Use the canonical serial command on an unqualified platform. Filters, output reporters and coverage options remain available; arbitrary concurrency overrides do not.
 

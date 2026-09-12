@@ -1,8 +1,9 @@
-# CP10 W0 resource and latency evidence
+# CP10 W0 historical resource and latency evidence
 
 Baseline: `3e291cfec22fbade743ac64ef8afd61fd05b942c` (2026-09-06).
-This isolated experiment does not edit product code or widen current admission.
-Canonical implementation ownership and contracts remain CP01/CP02/CP19.
+This isolated experiment did not edit product code or widen admission at its recorded baseline.
+Its measurements and ownership references are historical; verify current code and contracts before
+using them to choose an implementation.
 
 ## Reproduction
 

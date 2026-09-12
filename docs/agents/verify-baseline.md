@@ -1,12 +1,11 @@
 # Playbook: failure triage & baseline reproduction
 
-For any coding agent (Codex, Claude, or other) confronted with a failing test, a "known flake"
-claim, or a regression of unclear origin. The one rule everything below serves:
+For any contributor confronted with a failing test, a "known flake" claim, or a regression of
+unclear origin. The one rule everything below serves:
 
 > **Never attribute a failure — to yourself, to `main`, or to "flakiness" — without reproducing
-> it at a known baseline.** A flake claim without a baseline repro is an opinion.
-> (IMP12 proved both directions: one lane's "known flake" was unreproducible at its own commit;
-> another lane's report was genuine and reproducible at baseline.)
+> it at a known baseline.** A flake claim without a baseline reproduction is an unverified
+> hypothesis.
 
 ## 1. Baseline procedure
 

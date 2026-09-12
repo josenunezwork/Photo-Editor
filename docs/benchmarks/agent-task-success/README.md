@@ -1,7 +1,8 @@
 # Agent Task-Success Benchmark
 
-Stage A supplies the pure task suite and versioned scoreboard grammar. It commits no scoreboard
-JSON, score, provider run, browser run, or visual-quality evidence.
+The benchmark supplies a pure task suite, a versioned scoreboard grammar, and one deterministic
+lexicon baseline row. It has no provider run, browser run, score threshold, or visual-quality
+evidence.
 
 ## Purpose and claim boundary
 
@@ -22,7 +23,7 @@ contract:
 
 ## Stage A model
 
-The suite contains 12 seeded, in-memory RGBA8 fixtures no larger than 128×96 and 28 closed tasks.
+The V1 suite contains 12 seeded, in-memory RGBA8 fixtures no larger than 128×96 and 28 closed tasks.
 Each task names one fixture, an explicit foreground and active-layer initial state, an operator
 goal, an executable planned-mutation count, and one or more machine-checkable predicates. A task
 that needs transient selection evidence also names the mutation after which the host must capture
@@ -52,11 +53,11 @@ misread as an absent agent failure.
 
 ## Scoreboard lifecycle
 
-The [V1 schema](schema.md) deliberately has no timestamp; the Git commit records chronology. Stage
-A has no committed scoreboard file or row. Stage C will add the deterministic lexicon baseline only
-after a byte-identical pretest. A one-run lexicon row uses `runsPerTask: 1`, one `runVerdicts` item,
-and `runsAgree: null`. Future provider rows retain three verdicts per task and derive `runsAgree`
-from those items.
+The [V1 schema](schema.md) deliberately has no timestamp; the Git commit records chronology.
+`scoreboard.v1.json` contains one deterministic lexicon baseline row, generated through the real
+production executors and pinned byte-identical by `benchmarkBaselineRow.test.ts`. A one-run lexicon
+row uses `runsPerTask: 1`, one `runVerdicts` item, and `runsAgree: null`. Future provider rows retain
+three verdicts per task and derive `runsAgree` from those items.
 
 The recommended publication policy is one designated reference machine for clean Git diffs. Owner
 confirmation is still pending, so Stage A does not claim that policy is adopted. The V1 schema has
@@ -69,7 +70,7 @@ chooses per-environment files instead.
 | --- | --- | --- |
 | A | Complete | Pure fixtures, tasks, predicates, schema, tests, and documentation |
 | B | Pending | Real-browser harness, document-space composite pixels, and an additive benchmark script |
-| C | Pending | First committed lexicon scoreboard and report tooling, with no score assertions |
+| C | In progress | Deterministic lexicon baseline committed; report tooling remains pending and no score assertions exist |
 | D | Pending | Environment-gated, billed, local-only provider rows and flake controls |
 | E | Pending | Next-free claim-boundary ADR, program documentation, and milestone closure |
 
@@ -78,15 +79,13 @@ See the [M7 program plan](../../../.codex/north-star-frontier-agency-plan.md) an
 boundaries. Receipts intentionally carry no pixels, so the future browser harness must re-execute a
 task instead of pretending stored receipts can be rescored for visual quality.
 
-## The committed deterministic-lexicon baseline row (AX30)
+## Deterministic-lexicon baseline row (AX30)
 
 `scoreboard.v1.json` in this directory holds the first committed measurement: one `runsPerTask: 1`
 row for `agent-local-planner-v1`, derived by `src/lib/automation/benchmark/benchmarkBaselineRow.ts`
 from one execution of every V1 task through the real production executors, and pinned byte-identical
-to that execution by `benchmarkBaselineRow.test.ts`. The "Stage A has no committed scoreboard file
-or row" sentence above describes Stage A as it shipped; this row supersedes it for the deterministic
-lexicon baseline only, and Stage C's report tooling, Stage B's browser capture, and every later
-stage remain pending exactly as the roadmap table states.
+to that execution by `benchmarkBaselineRow.test.ts`. This is the deterministic lexicon baseline
+only. Browser capture, report tooling, provider rows, and later-stage work remain outside this row.
 
 The verdict derivation rule, in full: a `refusal-honesty` task whose `planner-refusal` predicate
 passes is `refused` with its exact closed code; otherwise any failing predicate makes the task
