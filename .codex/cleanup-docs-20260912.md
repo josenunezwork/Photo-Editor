@@ -46,7 +46,9 @@ Record exact integrated outcomes below; never substitute a lane report for a fin
 
 ## Outcome
 
-Implementation integrated; final validation is pending.
+Cleanup implementation and its required verification are complete. An additional
+bundle check exposed a baseline failure under the tested Node 24 compressor; it
+remains an explicit qualification follow-up rather than a green release claim.
 
 ### Editorial decisions and review
 
@@ -81,4 +83,50 @@ of prose counts are not part of the checker; its script reference states that li
 
 ### Final integrated verification
 
-Pending the frozen-tree gate. Lane-only results are preliminary and do not replace it.
+The following commands used Node 24.20.0 and a cleared environment with the runtime
+and repository tools on `PATH`. The verify run used `e2ad7437`; the complete unit
+and browser suites used `655d3fe6`. Only documentation changed between those two
+revisions and during the final evidence closeout. No edits occurred during browser
+runs. All code changes were included in the verify run.
+
+| Gate | Result | Wall time |
+|---|---|---:|
+| `npm run verify` | Passed: type checks, lint, imports, docs, UI/automation contracts, hosted readiness, build | 43.32 s |
+| `npx vitest run --no-file-parallelism` | 1,404 files passed; 17,663 tests passed, 32 skipped, none failed | 453.63 s |
+| `npm run test:e2e` | 148 passed | 230.05 s |
+| `npm run test:e2e:agent-run` | 235 passed | 454.66 s |
+| `npm run privacy:inspect:dist` | Passed standalone policy | 0.55 s |
+
+The Playwright servers booted successfully. A fresh standalone build also passed
+during bundle attribution. Final documentation integrity and whitespace checks
+were rerun after the last editorial corrections. No coverage-floor, live-provider,
+remote hosted-service, deployment, or manual-accessibility qualification is claimed.
+This round did not run `verify:full` as a single command, and its additional bundle
+check is not green under Node 24.
+
+#### Bundle baseline investigation
+
+The first standalone bundle check failed at 351.51 kB non-Agent on-demand gzip,
+against the unchanged 351 kB limit. A fresh build reproduced it. Baseline
+`ecf9920c` was checked out in an isolated worktree with a clone of the same
+`node_modules`; both revisions were built with Node 24.20.0. Each artifact was
+then measured by the unchanged checker with both installed runtimes:
+
+| Checker runtime / bundled zlib | Starting revision | Cleanup revision | Result |
+|---|---:|---:|---|
+| Node 24.20.0 / `1.3.2.1-motley-42c2f19` | 351.53 kB | 351.51 kB | Both fail the 351 kB cap |
+| Node 26.3.0 / `1.2.12` | 350.98 kB | 350.96 kB | Both pass all bundle guards |
+
+The commands were `npm run build`, followed by
+`vite-node scripts/check-bundle-budget.ts`, with the selected runtime and local
+`node_modules/.bin` on `PATH`. The checker uses Node's `gzipSync`. Changing only
+the measuring runtime changes pass/fail on the same emitted files; this establishes
+compression-runtime dependence. The baseline reproduction establishes that the
+Node 24 failure predates this cleanup. The small between-build delta is not claimed
+as a performance improvement. Build configuration, dependencies, routing, budgets,
+and executable application code were not changed to obtain a pass.
+
+Node 26's pass does not qualify the required Node 24 environment. The remaining
+work is tracked in `PLAN.md`. Original gate and matched-build logs are retained
+locally under `/private/tmp/photo-cleanup-20260912/final-gates/` (files 01–14);
+the evidence directory is outside the repository and is not a portable release artifact.

@@ -15,6 +15,13 @@ npm run build
 npx vite-node scripts/check-bundle-budget.ts
 ```
 
+Record the Node version and `process.versions.zlib` with the result. The checker
+uses that runtime's `gzipSync`; different compressor builds can put identical
+artifacts on opposite sides of a tight limit. Compare revisions with the same
+runtime and dependencies. If changing only the checker runtime changes the result,
+report both outcomes and retain the failure for the required runtime; a passing
+alternative does not qualify the failing environment.
+
 ## 1. The four budgets answer different questions
 
 - **ENTRY** — the entry chunk alone (`assets/index-*.js`): fences the hub's cold boot.

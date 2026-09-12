@@ -485,8 +485,8 @@ Run static checks and unit tests:
 npx -y deno@2.5.6 task --config supabase/functions/deno.json verify
 ```
 
-The verifier must finish formatting, lint, type checks, and all **67 Edge
-Function tests** before deployment continues.
+The verifier must finish formatting, lint, type checks, and all Edge Function
+tests before deployment continues.
 
 Deploy authenticated functions normally; each independently verifies the
 Bearer token and current user:

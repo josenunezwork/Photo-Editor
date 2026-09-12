@@ -59,9 +59,12 @@ This list separates active work from historical proposals and unqualified checks
 A completed round may retain explicitly deferred work; its completion marker applies
 only to its accepted scope. Recheck a dated candidate before scheduling it.
 
-- 🔵 **Code and documentation cleanup (2026-09-12)** — editorial rewrite, status
-  reconciliation, documentation integrity, and bounded source cleanup.
-  [Scope and evidence](.codex/cleanup-docs-20260912.md).
+- ⬜ **Node 24 bundle qualification** — the cleanup round reproduced the non-Agent
+  aggregate failure on its starting revision: 351.53 kB gzip against 351 kB,
+  compared with 351.51 kB after cleanup. Both artifacts pass when measured with
+  the installed Node 26 compressor. Resolve the required-runtime failure without
+  treating that alternative pass as qualification.
+  [Matched measurements](.codex/cleanup-docs-20260912.md#bundle-baseline-investigation).
 - ⬜ **Agent selection-mask resources** — TSP2 recorded selection metadata without
   readable selection-derived pixels. Its product repair was excluded from the
   test-performance round; no closure is recorded here.
@@ -402,3 +405,33 @@ latency and the 512 MiB retained-byte ceiling were not newly qualified. Earlier
 failed attempts, corrected mutation-test gaps and surviving exploratory mutants
 are retained in the performance record. No final executed gate remains red.
 All delivery is local on `main`; no push or deployment was requested or performed.
+
+## Code and documentation cleanup (2026-09-12) ✅
+
+Revised maintained guides, all 28 manual files, and all 14 existing plan archives
+for clearer wording and source-backed status. Historical headings, detailed manual
+workflows, algorithm formulas, decisions, and evidence remain intact. Archive 15
+now holds the completed September 8–10 rounds, leaving recent work and explicit
+follow-ups in this live plan. Provider sharing and opt-in Cloud backup are described
+separately; stale counts, status contradictions, and broken heading links are corrected.
+
+The documentation checker now includes maintained root guides and every configured
+index, and requires this plan to index all archives. Its 34 focused tests include
+regressions that fail when root-guide coverage or archive-index coverage is removed.
+Source cleanup also corrects a stale Content-Aware Scale cap comment; executable
+editor behavior, algorithms, dependencies, and bundle limits are unchanged.
+
+Integrated validation passed `npm run verify`, the complete serial unit suite
+(**17,663 passed, 32 skipped, 1,404 files**), default Playwright (**148 passed**),
+Agent Run Playwright (**235 passed**), and standalone privacy inspection. The
+development servers booted for both browser suites. Final documentation checks pass.
+
+The additional bundle check remains red under the tested Node 24 runtime and
+reproduces on the starting revision; the matched-runtime results are recorded in
+the open follow-up above. This is completion of the cleanup scope, not a passing
+`verify:full` or release qualification. Coverage floors, live providers, hosted
+services, and manual accessibility were not newly qualified. Work is committed
+locally on `main`; no push or deployment was requested or performed.
+
+Full decisions and validation evidence:
+[cleanup record](.codex/cleanup-docs-20260912.md).
