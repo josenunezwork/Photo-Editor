@@ -1,3 +1,4 @@
+import { LAYER_EFFECT_CACHE_BUDGET_BYTES } from '@/engine/ops/layerEffectCacheBudget';
 import type { Document } from '@/model/Document';
 
 const GIB = 1024 * 1024 * 1024;
@@ -56,12 +57,58 @@ interface SafeLayer {
   readonly visible: boolean;
   readonly clipToBelow: boolean;
   readonly hasEnabledEffect: boolean;
+  /**
+   * A raster layer's own native texture pixel count, which is what its cached
+   * effected framebuffer is actually allocated at. `null` for every other layer
+   * type, and for a raster layer whose dimensions cannot be read safely — those
+   * fall back to the action-sized charge rather than rejecting the document.
+   */
+  readonly sourcePixels: number | null;
 }
 
 function ownData(value: object, key: string): unknown {
   const descriptor = Object.getOwnPropertyDescriptor(value, key);
   if (!descriptor || !('value' in descriptor)) throw new Error('unsafe-property');
   return descriptor.value;
+}
+
+/** `ownData` for a property that is legitimately absent on hand-authored layers. */
+function optionalOwnData(value: object, key: string): unknown {
+  const descriptor = Object.getOwnPropertyDescriptor(value, key);
+  return descriptor && 'value' in descriptor ? descriptor.value : undefined;
+}
+
+function finiteEdge(record: unknown, key: 'w' | 'h'): number | null {
+  if (record === null || typeof record !== 'object' || Array.isArray(record)) return null;
+  const value = optionalOwnData(record, key);
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+/** Mirrors `layerSourceSize`: a finite `sourceSize` edge wins, `size` is the fallback. */
+function sourceEdge(sourceSize: unknown, size: unknown, key: 'w' | 'h'): number | null {
+  const preferred = finiteEdge(sourceSize, key);
+  const value = preferred === null ? finiteEdge(size, key) : preferred;
+  if (value === null) return null;
+  const rounded = Math.ceil(value);
+  return Number.isSafeInteger(rounded) && rounded >= 0 ? rounded : null;
+}
+
+/**
+ * Native texture pixels of one raster layer, read without invoking accessors.
+ * A layer whose dimensions are absent or unusable returns `null`, which charges
+ * it exactly as before rather than turning a survivable document into
+ * `invalid-document`.
+ */
+function rasterSourcePixels(raw: object): number | null {
+  try {
+    const sourceSize = optionalOwnData(raw, 'sourceSize');
+    const size = optionalOwnData(raw, 'size');
+    const width = sourceEdge(sourceSize, size, 'w');
+    const height = sourceEdge(sourceSize, size, 'h');
+    return width === null || height === null ? null : safeMultiply(width, height);
+  } catch {
+    return null;
+  }
 }
 
 function isSafePositiveInteger(value: unknown): value is number {
@@ -130,7 +177,15 @@ function parseDocument(document: unknown): { readonly width: number; readonly he
         || !(type === 'raster' || type === 'group' || type === 'adjustment')
         || typeof visible !== 'boolean' || typeof clipToBelow !== 'boolean') return null;
       ids.add(id);
-      layers.push({ id, parentId, type, visible, clipToBelow, hasEnabledEffect: readEnabledEffects(ownData(raw, 'effects')) });
+      layers.push({
+        id,
+        parentId,
+        type,
+        visible,
+        clipToBelow,
+        hasEnabledEffect: readEnabledEffects(ownData(raw, 'effects')),
+        sourcePixels: type === 'raster' ? rasterSourcePixels(raw) : null,
+      });
     }
 
     const byId = new Map(layers.map((layer) => [layer.id, layer]));
@@ -212,6 +267,48 @@ function structuralUnits(layers: readonly SafeLayer[]): number | null {
   return peakForSiblings(children.get(null) ?? []);
 }
 
+/**
+ * Bytes the effected-layer cache retains *beyond* the action-sized charge that
+ * `cacheUnits` already folds into `totalGpuUnits`.
+ *
+ * An action-sized charge is the right one for a group's cache entry — the
+ * compositor applies group effects to a document-aligned pool target
+ * (`Compositor.drawGroup`) — but a raster layer's entry is allocated from its
+ * OWN texture (`OpExecutor.applyLayerEffects` sizes it from `source.width /
+ * source.height`), and that size is independent of the canvas: `resize-canvas`
+ * and `crop` are non-physical in `documentGeometry`, so `layer.sourceSize` is
+ * carried through untouched. A photo imported at 8000x6000 and scaled down onto
+ * a 1200x900 canvas therefore retains a 384 MB entry that the action-sized
+ * charge prices at 8 MB.
+ *
+ * Charged as the shortfall only, and clamped to the cache's own enforced
+ * ceiling exactly as `estimateLayerEffectCacheBytes` clamps — `OpExecutor`
+ * evicts down to `LAYER_EFFECT_CACHE_BUDGET_BYTES` before every insert, so the
+ * uncapped sum would refuse work the executor would never actually hold.
+ * (The one residency this still under-states is a single entry larger than the
+ * whole cache budget, which eviction cannot free; that is the executor's gap,
+ * not this estimate's, and the retained-session estimator makes the same
+ * trade.)
+ */
+function oversizedEffectCacheBytes(
+  layers: readonly SafeLayer[],
+  actionPixels: number,
+  bytesPerGpuTexel: number,
+): number {
+  let bytes = 0;
+  for (const layer of layers) {
+    if (layer.type !== 'raster' || !layer.hasEnabledEffect || layer.sourcePixels === null) continue;
+    const extraPixels = layer.sourcePixels - actionPixels;
+    if (extraPixels <= 0) continue;
+    const extraBytes = safeMultiply(extraPixels, bytesPerGpuTexel);
+    if (extraBytes === null || bytes + extraBytes >= LAYER_EFFECT_CACHE_BUDGET_BYTES) {
+      return LAYER_EFFECT_CACHE_BUDGET_BYTES;
+    }
+    bytes += extraBytes;
+  }
+  return bytes;
+}
+
 export function estimateAgentCanvasCapability(input: AgentCanvasCapabilityInput): AgentCanvasCapabilityEstimate {
   if (input.contextLost) return { allowed: false, reason: 'context-lost', estimatedBytes: null };
   if (!isSafePositiveInteger(input.maxTextureSize) || !(input.precision === 'float16' || input.precision === 'uint8')) {
@@ -235,7 +332,10 @@ export function estimateAgentCanvasCapability(input: AgentCanvasCapabilityInput)
   // enabled-effect layer, not only groups or visible layers. The pool can
   // retain ten action-sized targets per bucket; adding it to the active peak
   // intentionally overestimates reuse. This is an action-size admission
-  // estimate, not a claim about unknowable multi-size global VRAM residency.
+  // estimate, not a claim about unknowable multi-size global VRAM residency —
+  // with one exception that is NOT unknowable: a raster layer's cache entry is
+  // allocated at the layer's own native size, which the canvas never bounds.
+  // `oversizedEffectCacheBytes` charges that shortfall separately below.
   const cacheUnits = document.layers.filter((layer) => layer.hasEnabledEffect).length;
   const totalGpuUnits = structure === null ? null : safeAdd(2, structure, FULL_DOCUMENT_POOL_RETENTION_UNITS, cacheUnits);
   const bytesPerGpuTexel = input.precision === 'float16' ? 8 : 4;
@@ -250,7 +350,8 @@ export function estimateAgentCanvasCapability(input: AgentCanvasCapabilityInput)
   const extraTextBytes = action.kind === 'add-text-layer'
     ? safeMultiply(pixels, bytesPerGpuTexel * 2 + 4 + TEXT_CPU_RGBA8_BUFFERS * 4)
     : 0;
-  const estimatedBytes = extraTextBytes === null ? null : safeAdd(gpuBytes, extraTextBytes);
+  const oversizedCacheBytes = oversizedEffectCacheBytes(document.layers, pixels, bytesPerGpuTexel);
+  const estimatedBytes = extraTextBytes === null ? null : safeAdd(gpuBytes, extraTextBytes, oversizedCacheBytes);
   if (estimatedBytes === null) return { allowed: false, reason: 'resource-limit', estimatedBytes: null };
   const budget = action.kind === 'resize-canvas' ? GIB : MIB_512;
   return estimatedBytes <= budget
