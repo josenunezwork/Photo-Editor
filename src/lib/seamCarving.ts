@@ -13,15 +13,13 @@ const LINEAR_ENCODE_BUCKETS = 65_536;
 let linearEncodeBytes: Uint8Array | undefined;
 
 function linearToSrgbByte(value: number): number {
-  if (!Number.isFinite(value)) return Math.round(linearToSrgbChannel(value) * 255);
-
-  const clamped = Math.min(1, Math.max(0, value));
-  if (!linearEncodeBytes) return Math.round(linearToSrgbChannel(clamped) * 255);
-
-  const bucket = Math.min(LINEAR_ENCODE_BUCKETS - 1, Math.floor(clamped * LINEAR_ENCODE_BUCKETS));
-  const lower = linearEncodeBytes[bucket];
-  if (lower === linearEncodeBytes[bucket + 1]) return lower;
-  return Math.round(linearToSrgbChannel(clamped) * 255);
+  if (linearEncodeBytes && Number.isFinite(value)) {
+    const clamped = Math.min(1, Math.max(0, value));
+    const bucket = Math.min(LINEAR_ENCODE_BUCKETS - 1, Math.floor(clamped * LINEAR_ENCODE_BUCKETS));
+    const lower = linearEncodeBytes[bucket];
+    if (lower === linearEncodeBytes[bucket + 1]) return lower;
+  }
+  return Math.round(linearToSrgbChannel(value) * 255);
 }
 
 function* ensureLinearEncodeBytesSteps(): Generator<void, void, void> {
@@ -663,13 +661,15 @@ export function* transposeImageSteps(img: CarveImage): Generator<void, CarveImag
   return { width: height, height: width, data: out };
 }
 
-function transposeScalar(field: Float32Array, width: number, height: number): Float32Array {
+function* transposeScalarSteps(field: Float32Array, width: number, height: number): Generator<void, Float32Array, void> {
   const out = new Float32Array(width * height);
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
       out[x * height + y] = field[y * width + x];
     }
+    if ((y + 1) % 16 === 0) yield;
   }
+  yield;
   return out;
 }
 
@@ -705,7 +705,7 @@ export function carveHeight(img: CarveImage, targetHeight: number, weights?: Flo
 }
 
 export function* carveHeightSteps(img: CarveImage, targetHeight: number, weights?: Float32Array): Generator<void, CarveImage, void> {
-  const transposedWeights = weights ? transposeScalar(weights, img.width, img.height) : undefined;
+  const transposedWeights = weights ? yield* transposeScalarSteps(weights, img.width, img.height) : undefined;
   const transposed = yield* transposeImageSteps(img);
   const carved = yield* carveWidthSteps(transposed, targetHeight, transposedWeights);
   return yield* transposeImageSteps(carved);
@@ -727,7 +727,7 @@ export function seamCarve(
 }
 
 /**
- * Cooperative content-aware shrink path. It publishes only a completed image;
+ * Cooperative content-aware resize path. It publishes only a completed image;
  * callers may abandon the iterator before that point without observing buffers.
  */
 export function* seamCarveSteps(
@@ -737,8 +737,7 @@ export function* seamCarveSteps(
   options: SeamCarveOptions = {},
 ): Generator<void, CarveImage, void> {
   const widthCarved = yield* carveWidthSteps(img, targetWidth, options.weights);
-  // Height carving uses the same vertical iterator after transpose. The two
-  // transpose copies remain synchronous bounded allocation/copy phases.
+  // Height carving uses the same vertical iterator after stepped transposes.
   return yield* carveHeightSteps(widthCarved, targetHeight);
 }
 

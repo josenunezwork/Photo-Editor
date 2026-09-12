@@ -7,19 +7,24 @@ import * as color from '@/lib/color/color';
 import {
   CARVE_WORKING_CAP,
   carveHeight,
+  carveHeightSteps,
   carveWidth,
   computeEnergy,
   findLowestVerticalSeams,
+  findLowestVerticalSeamsSteps,
   findVerticalSeam,
   insertVerticalSeams,
+  insertVerticalSeamsSteps,
   planCarveWorking,
   removeVerticalSeam,
   removeVerticalSeamsBatch,
+  removeVerticalSeamsBatchSteps,
   resampleBilinear,
   resampleBilinearSteps,
   seamCarveSteps,
   seamCarve,
   transposeImage,
+  transposeImageSteps,
   type CarveImage,
 } from './seamCarving';
 
@@ -724,5 +729,77 @@ describe('planCarveWorking', () => {
     const finalImage = resampleBilinear(carved, 120, 40);
     expect(finalImage.width).toBe(120);
     expect(finalImage.height).toBe(40);
+  });
+});
+
+
+describe('cooperative phase boundaries', () => {
+  it('yields before map setup reaches energy calculation', () => {
+    const energy = vi.spyOn(Math, 'sqrt');
+    const steps = findLowestVerticalSeamsSteps(patterned(16_385, 1), 1);
+    try {
+      expect(steps.next().done).toBe(false);
+      expect(energy).not.toHaveBeenCalled();
+    } finally { steps.return([]); energy.mockRestore(); }
+  });
+
+  it('adds insertion scheduling checkpoints independently of seam-search checkpoints', () => {
+    const image = patterned(513, 33);
+    resampleBilinear(patterned(2, 2), 3, 3); // Warm only the fixed encode table.
+    const search = drainSteps(findLowestVerticalSeamsSteps(image, 512));
+    const insertion = drainSteps(insertVerticalSeamsSteps(image, 512));
+    expect(insertion.yields - search.yields).toBe(Math.floor(512 * 33 / 16_384) + Math.floor(33 / 16) + 1);
+  });
+
+  it.each([7, 33])('checkpoints every seam phase at height %i', (height) => {
+    const steps = drainSteps(findLowestVerticalSeamsSteps(patterned(19, height), 2));
+    // One energy phase, two DP phases, one compaction and one local refresh.
+    expect(steps.yields).toBe(5 * (Math.floor(height / 16) + 1));
+  });
+
+  it('matches independent synchronous component paths including odd transparent pixels and weights', () => {
+    for (const [width, height] of [[7, 5], [5, 33], [1, 19]]) {
+      const image = patterned(width, height);
+      const weights = Float32Array.from({ length: width * height }, (_, i) => (i % 9 - 4) / 3);
+      const seams = findLowestVerticalSeams(image, 3, weights);
+      expect(drainSteps(insertVerticalSeamsSteps(image, 3, weights)).value).toEqual(insertVerticalSeams(image, 3, weights));
+      expect(drainSteps(removeVerticalSeamsBatchSteps(image, seams)).value).toEqual(removeVerticalSeamsBatch(image, seams));
+      expect(drainSteps(transposeImageSteps(image)).value).toEqual(transposeImage(image));
+    }
+  });
+
+  it('checkpoints weighted transpose and preserves independently transposed weights', () => {
+    const image = patterned(7, 33);
+    const weights = Float32Array.from({ length: 7 * 33 }, (_, i) => (i % 9 - 4) / 3);
+    const transposedWeights = new Float32Array(weights.length);
+    for (let y = 0; y < image.height; y += 1) for (let x = 0; x < image.width; x += 1) transposedWeights[x * image.height + y] = weights[y * image.width + x];
+    const expected = transposeImage(carveWidth(transposeImage(image), 29, transposedWeights));
+    const steps = drainSteps(carveHeightSteps(image, 29, weights));
+    expect(steps.value).toEqual(expected);
+    const unweighted = drainSteps(carveHeightSteps(image, 29));
+    expect(steps.yields - unweighted.yields).toBe(Math.floor(image.height / 16) + 1);
+  });
+
+  it('retires a partial cold table and publishes only a completed encode table', async () => {
+    vi.resetModules();
+    const freshColor = await import('@/lib/color/color');
+    const fresh = await import('./seamCarving');
+    const encoder = vi.spyOn(freshColor, 'linearToSrgbChannel');
+    const image = patterned(3, 3);
+    try {
+      const cancelled = fresh.resampleBilinearSteps(image, 5, 5);
+      expect(cancelled.next().done).toBe(false);
+      expect(encoder).toHaveBeenCalledTimes(512);
+      cancelled.return(image);
+      encoder.mockClear();
+      const next = fresh.resampleBilinearSteps(image, 5, 5);
+      expect(next.next().done).toBe(false);
+      expect(encoder).toHaveBeenCalledTimes(512); // Partial table cannot be reused.
+      const completed = drainSteps(next).value;
+      expect(completed).toEqual(baselineResample(image, 5, 5));
+      const warmed = drainSteps(fresh.resampleBilinearSteps(image, 5, 5));
+      expect(warmed.yields).toBe(0);
+      expect(warmed.value).toEqual(completed);
+    } finally { encoder.mockRestore(); }
   });
 });
