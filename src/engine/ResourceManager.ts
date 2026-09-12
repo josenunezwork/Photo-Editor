@@ -98,6 +98,16 @@ export class ResourceManager {
   private resources = new Map<string, LayerResources>();
   private selection: Texture | null = null;
   private nextMaskGeneration = 0;
+  /**
+   * Per-layer stamp taken from the global nextMaskGeneration counter by every
+   * mask lifecycle event, destruction included. Entries are deliberately kept
+   * after dispose()/disposeAll(): getMaskGeneration() answers 0 for an unknown
+   * id, so pruning a disposed layer's stamp would make a mask that lived and
+   * died indistinguishable from one that never existed, and would render the
+   * dispose bump that residency witnesses read unobservable. One string ->
+   * number per layer id that ever owned a mask is the price of that exactness;
+   * repeat mask edits overwrite one key rather than adding entries.
+   */
   private maskGenerations = new Map<string, number>();
   private agentDocumentGeometryResourceCodec: AgentDocumentGeometryResourceCodec | null;
 
@@ -683,6 +693,9 @@ export class ResourceManager {
     }
 
     resource.texture.destroy();
+    // The stamp outlives the resource on purpose: it is what proves to an
+    // already-issued residency witness that this layer's mask was destroyed.
+    // See the maskGenerations field for why it is not pruned here.
     if (resource.mask) this.bumpMaskGeneration(layerId);
     resource.mask?.destroy();
     this.resources.delete(layerId);
