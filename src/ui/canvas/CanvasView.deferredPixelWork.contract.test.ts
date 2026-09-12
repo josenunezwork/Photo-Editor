@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 
 import { describe, expect, it } from 'vitest';
 
-import { contentAwareScaleDocumentChangedMessage, contentAwareScalePublicationFailedMessage } from './contentAwareScaleCopy';
+import { contentAwareScaleBusyLabel, contentAwareScaleDocumentChangedMessage, contentAwareScalePublicationFailedMessage, contentAwareScaleSuccessMessage } from './contentAwareScaleCopy';
 /**
  * Source-level contracts for the two `deferHeavyWork` callers that read pixels.
  *
@@ -95,63 +95,80 @@ describe('the selection-fill heavy-work boundary in CanvasView', () => {
 });
 
 describe('the content-aware scale working-resolution plan in CanvasView', () => {
-  it('re-establishes its exact document and raster-gesture fence after the busy yield', () => {
+  it('reserves cancellation before the busy yield and re-establishes its exact document, epoch, resource, and raster fence', () => {
     // The scale dialog captures its document before `deferHeavyWork` gives the
     // browser two frames to paint. A layer stroke can begin in that interval
     // without changing the document revision, and a document command can
     // replace the object outright. Either one makes the captured composite an
     // unsafe predecessor for a flattening operation.
     const body = contentAwareScaleBody();
-    const defer = body.indexOf("deferHeavyWork('Content-aware scale'");
-    const fence = body.indexOf('contentAwareScaleWorkIsCurrent(');
+    const controller = body.indexOf('const controller = new AbortController();');
+    const reserve = body.indexOf('contentAwareScaleOperationRef.current = controller;');
+    const defer = body.indexOf('await deferHeavyWork(contentAwareScaleBusyLabel');
+    const fence = body.indexOf('if (controller.signal.aborted || !workIsCurrent())');
     const readback = body.indexOf('readCompositePixelsSrgb(');
 
+    expect(controller, 'the operation controller must be minted').toBeGreaterThan(-1);
+    expect(reserve, 'the operation token must be reserved before work').toBeGreaterThan(controller);
+    expect(defer, 'the busy yield must exist').toBeGreaterThan(reserve);
     expect(fence, 'the deferred callback must fence its captured document').toBeGreaterThan(defer);
     expect(readback, 'the composite readback must follow that fence').toBeGreaterThan(fence);
     expect(body).toContain('rasterEditActive: sourceDocumentEditIsActive()');
+    expect(body).toContain('documentReplacementEpoch: live.documentReplacementEpoch');
+    expect(body).toContain('resourceBridge: live.resourceBridge');
+    expect(body).toContain('compositorHealthy: !compositor.isContextLost()');
+    expect(body).toContain('compositor.captureDocumentResourceWitness(currentDocument)');
+    expect(body).toContain('compositor.documentResourceWitnessMatches(sourceResourceWitness');
     expect(contentAwareScaleDocumentChangedMessage).toBeTruthy();
-    expect(body).toContain("showToast(contentAwareScaleDocumentChangedMessage, 'error')");
+    expect(body).toContain("showToast(contentAwareScaleDocumentChangedMessage, 'info')");
   });
 
-  it('does not report success or retain an uploaded layer when publication has no witness', () => {
+  it('preallocates redo history, publishes only after the final synchronous fence, and does not retain an unpublished layer', () => {
     const body = contentAwareScaleBody();
     const commit = body.indexOf('const witness = commitCompletedDocumentResourceCommand(');
     const noWitness = body.indexOf('if (!witness) {');
     const retire = body.indexOf('compositor.disposeLayerResource(layer.id);');
-    const success = body.indexOf('showToast(`Content-aware scaled');
+    const success = body.indexOf('showToast(contentAwareScaleSuccessMessage');
 
     expect(commit, 'the store publication must be observed').toBeGreaterThan(-1);
     expect(noWitness, 'a missing publication witness must be handled').toBeGreaterThan(commit);
     expect(retire, 'the provisional uploaded resource must be retired').toBeGreaterThan(noWitness);
     expect(success, 'the success toast must remain after publication handling').toBeGreaterThan(noWitness);
+    expect(body).toContain('additionalCommandHistoryBytes: finalOutputBytes');
+    expect(body).toContain('pixels.byteLength,');
+    const finalFence = body.lastIndexOf('assertDocumentMutationAuthority();');
+    expect(finalFence, 'the final mutation authority fence must exist').toBeGreaterThan(-1);
+    expect(body.indexOf('compositor.uploadPixelsToLayer(layer.id', finalFence)).toBeGreaterThan(finalFence);
     expect(contentAwareScalePublicationFailedMessage).toBeTruthy();
     expect(body).toContain("showToast(contentAwareScalePublicationFailedMessage, 'error')");
   });
 
-  it('derives the carve plan from the target as well as the source', () => {
-    // F2. `planCarveWorking` is unit-tested in `src/lib/seamCarving.test.ts`, but nothing pinned
-    // that this caller actually reaches it: reverting these three lines to the old inline cap
-    // left every test in the corpus green. Both ends must flow into the plan, and both the
-    // working source and the carve target must come back out of it — scaling only one end just
-    // relocates the blow-up.
+  it('routes the source through the cooperative iterator and retains owner-checked cancellation cleanup', () => {
     const body = contentAwareScaleBody();
-    expect(body).toContain('const plan = planCarveWorking(source.width, source.height, safeWidth, safeHeight);');
-    expect(body).toContain('resampleBilinear(source, Math.round(source.width * plan.scale), Math.round(source.height * plan.scale))');
-    expect(body).toContain('const carved = seamCarve(working, plan.width, plan.height);');
-    expect(source).toMatch(/import \{[^}]*\bplanCarveWorking\b[^}]*\} from '@\/lib\/seamCarving'/);
+    expect(body).toContain('contentAwareScaleWorkSteps(source, safeWidth, safeHeight)');
+    expect(body).toContain('drainCooperatively(');
+    expect(body).toContain('cancel: () => controller.abort()');
+    expect(body).toContain('contentAwareScaleOperationRef.current === controller');
+    expect(body).toContain('current?.owner === controller ? null : current');
+    expect(body).not.toContain('seamCarve(');
+    expect(body).not.toContain('resampleBilinear(');
+    expect(contentAwareScaleBusyLabel).toBeTruthy();
+    expect(contentAwareScaleSuccessMessage(4, 5)).toBe('Content-aware scaled to 4 x 5px.');
   });
 
-  it('keeps no source-only cap of its own', () => {
-    // The pre-F2 shape, verbatim: a local 1000px constant, the SOURCE long edge, and a scale
-    // derived from that edge alone. A 1000x1000 source grown to 4096x1000 sat under it and
-    // carved at the full 4096px target — ~2.9e9 pixel visits, ~40 s inside one synchronous,
-    // uncancellable `deferHeavyWork` callback.
+  it('keeps the full cooperative interval busy, tears it down on document lifecycle changes, and blocks reciprocal filter overlap', () => {
     const body = contentAwareScaleBody();
-    expect(body).not.toContain('Math.max(source.width, source.height)');
-    expect(body).not.toMatch(/CARVE_CAP/);
-    expect(body).not.toMatch(/workingScale/);
-    // `seamCarve` is reached only through the plan; a target the caller scaled by hand is the
-    // old shape wearing a new variable name.
-    expect(body).not.toMatch(/seamCarve\(\s*working,\s*Math\./);
+    const controller = body.indexOf('const controller = new AbortController();');
+    const outerBusy = body.indexOf('deferHeavyWorkRef.current.add(busyEntry);');
+    const iterator = body.indexOf('await drainCooperatively(');
+    const cleanup = body.indexOf('deferHeavyWorkRef.current.delete(busyEntry);');
+
+    expect(outerBusy, 'an outer busy entry must cover the cooperative interval').toBeGreaterThan(controller);
+    expect(iterator, 'the iterator must run while the outer busy entry is retained').toBeGreaterThan(outerBusy);
+    expect(cleanup, 'the outer busy entry must retire only in owner cleanup').toBeGreaterThan(iterator);
+    expect(source).toContain("contentAwareScaleOperationRef.current?.abort();");
+    expect(source).toContain('if (contentAwareScaleOperationRef.current) {');
+    expect(source).toContain('contentAwareScaleCancelLabel');
+    expect(source).toContain('pointer-events-auto h-8 rounded');
   });
 });
