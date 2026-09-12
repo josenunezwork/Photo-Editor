@@ -3,6 +3,33 @@ import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 const SRGB8_TO_LINEAR = Float64Array.from({ length: 256 }, (_, value) => srgbToLinearChannel(value / 255));
 
 /**
+ * An exact encoded-byte cache. A bucket is only used when its two endpoint
+ * bytes agree; the rounded sRGB byte map is monotonic, including across the
+ * transfer curve's tiny real-valued transition discontinuity, so every value
+ * in that bucket has the same byte. Boundary buckets retain the authoritative
+ * encoder, avoiding exponentiation without approximating a threshold.
+ */
+const LINEAR_ENCODE_BUCKETS = 65_536;
+let linearEncodeBytes: Uint8Array | undefined;
+
+function linearToSrgbByte(value: number): number {
+  if (!Number.isFinite(value)) return Math.round(linearToSrgbChannel(value) * 255);
+
+  const clamped = Math.min(1, Math.max(0, value));
+  if (!linearEncodeBytes) {
+    linearEncodeBytes = new Uint8Array(LINEAR_ENCODE_BUCKETS + 1);
+    for (let index = 0; index <= LINEAR_ENCODE_BUCKETS; index += 1) {
+      linearEncodeBytes[index] = Math.round(linearToSrgbChannel(index / LINEAR_ENCODE_BUCKETS) * 255);
+    }
+  }
+
+  const bucket = Math.min(LINEAR_ENCODE_BUCKETS - 1, Math.floor(clamped * LINEAR_ENCODE_BUCKETS));
+  const lower = linearEncodeBytes[bucket];
+  if (lower === linearEncodeBytes[bucket + 1]) return lower;
+  return Math.round(linearToSrgbChannel(clamped) * 255);
+}
+
+/**
  * Seam carving — content-aware image resizing.
  *
  * This is the algorithm behind GIMP's "Liquid Rescale" plugin and Photoshop's
@@ -92,7 +119,7 @@ function interpolateRgbaLinearPremultiplied(
         + SRGB8_TO_LINEAR[source[secondOffset + channel]] * secondWeight
         + SRGB8_TO_LINEAR[source[thirdOffset + channel]] * thirdWeight
         + SRGB8_TO_LINEAR[source[fourthOffset + channel]] * fourthWeight;
-      destination[destinationOffset + channel] = Math.round(linearToSrgbChannel(straightLinear) * 255);
+      destination[destinationOffset + channel] = linearToSrgbByte(straightLinear);
     }
     return;
   }
@@ -106,7 +133,7 @@ function interpolateRgbaLinearPremultiplied(
         * (source[thirdOffset + 3] / 255) * thirdWeight
       + SRGB8_TO_LINEAR[source[fourthOffset + channel]]
         * (source[fourthOffset + 3] / 255) * fourthWeight;
-    destination[destinationOffset + channel] = Math.round(linearToSrgbChannel(premultipliedLinear / alpha) * 255);
+    destination[destinationOffset + channel] = linearToSrgbByte(premultipliedLinear / alpha);
   }
 }
 
@@ -249,9 +276,10 @@ export function removeVerticalSeam(img: CarveImage, seam: Int32Array): CarveImag
  * space. Works by carving a scratch copy one seam at a time while keeping an
  * index map back to original columns, so the returned seams (one x per row each)
  * reference distinct original columns and can be removed or inserted in a single
- * pass over the untouched image. Energy is recomputed on the shrinking scratch
- * before every seam, so the result is identical to iterative one-at-a-time
- * carving — just without reallocating the full image each step.
+ * pass over the untouched image. The initial energy map is complete; after
+ * each removal, unchanged entries are compacted byte-for-byte and only the
+ * dependency-affected seam neighbourhood is recomputed. This preserves the
+ * iterative one-at-a-time result without reallocating the full image each step.
  */
 export function findLowestVerticalSeams(img: CarveImage, count: number, weights?: Float32Array): Int32Array[] {
   const { width, height } = img;
@@ -268,8 +296,10 @@ export function findLowestVerticalSeams(img: CarveImage, count: number, weights?
   let srcW: Float32Array | undefined = weights ? new Float32Array(weights) : undefined;
   let dstW: Float32Array | undefined = weights ? new Float32Array(width * height) : undefined;
 
-  const energy = new Float32Array(width * height);
-  const cost = new Float32Array(width * height);
+  let srcEnergy = new Float32Array(width * height);
+  let dstEnergy = new Float32Array(width * height);
+  let previousCost = new Float32Array(width);
+  let currentCost = new Float32Array(width);
   const back = new Int8Array(width * height);
   const seam = new Int32Array(height);
 
@@ -277,56 +307,59 @@ export function findLowestVerticalSeams(img: CarveImage, count: number, weights?
   let curWidth = width;
 
   for (let s = 0; s < count && curWidth > 1; s += 1) {
-    // --- dual-gradient energy (replicate borders) ---
-    for (let y = 0; y < height; y += 1) {
-      const yUp = y > 0 ? y - 1 : 0;
-      const yDown = y < height - 1 ? y + 1 : height - 1;
-      const row = y * curWidth;
-      for (let x = 0; x < curWidth; x += 1) {
-        const xL = x > 0 ? x - 1 : 0;
-        const xR = x < curWidth - 1 ? x + 1 : curWidth - 1;
-        const li = (row + xL) * 4;
-        const ri = (row + xR) * 4;
-        const ui = (yUp * curWidth + x) * 4;
-        const di = (yDown * curWidth + x) * 4;
-        let g = 0;
-        for (let c = 0; c < 3; c += 1) {
-          const dx = srcData[ri + c] - srcData[li + c];
-          const dy = srcData[di + c] - srcData[ui + c];
-          g += dx * dx + dy * dy;
+    if (s === 0) {
+      // --- dual-gradient energy (replicate borders) ---
+      for (let y = 0; y < height; y += 1) {
+        const yUp = y > 0 ? y - 1 : 0;
+        const yDown = y < height - 1 ? y + 1 : height - 1;
+        const row = y * curWidth;
+        for (let x = 0; x < curWidth; x += 1) {
+          const xL = x > 0 ? x - 1 : 0;
+          const xR = x < curWidth - 1 ? x + 1 : curWidth - 1;
+          const li = (row + xL) * 4;
+          const ri = (row + xR) * 4;
+          const ui = (yUp * curWidth + x) * 4;
+          const di = (yDown * curWidth + x) * 4;
+          let g = 0;
+          for (let c = 0; c < 3; c += 1) {
+            const dx = srcData[ri + c] - srcData[li + c];
+            const dy = srcData[di + c] - srcData[ui + c];
+            g += dx * dx + dy * dy;
+          }
+          srcEnergy[row + x] = Math.sqrt(g) + (srcW ? srcW[row + x] * WEIGHT_SCALE : 0);
         }
-        energy[row + x] = Math.sqrt(g) + (srcW ? srcW[row + x] * WEIGHT_SCALE : 0);
       }
     }
 
     // --- cumulative-cost dynamic program ---
-    for (let x = 0; x < curWidth; x += 1) cost[x] = energy[x];
+    previousCost.set(srcEnergy.subarray(0, curWidth));
     for (let y = 1; y < height; y += 1) {
       const row = y * curWidth;
-      const prev = (y - 1) * curWidth;
       for (let x = 0; x < curWidth; x += 1) {
-        let best = cost[prev + x];
+        let best = previousCost[x];
         let dir = 0;
-        if (x > 0 && cost[prev + x - 1] < best) {
-          best = cost[prev + x - 1];
+        if (x > 0 && previousCost[x - 1] < best) {
+          best = previousCost[x - 1];
           dir = -1;
         }
-        if (x < curWidth - 1 && cost[prev + x + 1] < best) {
-          best = cost[prev + x + 1];
+        if (x < curWidth - 1 && previousCost[x + 1] < best) {
+          best = previousCost[x + 1];
           dir = 1;
         }
-        cost[row + x] = energy[row + x] + best;
+        currentCost[x] = srcEnergy[row + x] + best;
         back[row + x] = dir;
       }
+      const previous = previousCost;
+      previousCost = currentCost;
+      currentCost = previous;
     }
 
     // --- backtrack the cheapest seam ---
-    const lastRow = (height - 1) * curWidth;
     let endX = 0;
-    let endCost = cost[lastRow];
+    let endCost = previousCost[0];
     for (let x = 1; x < curWidth; x += 1) {
-      if (cost[lastRow + x] < endCost) {
-        endCost = cost[lastRow + x];
+      if (previousCost[x] < endCost) {
+        endCost = previousCost[x];
         endX = x;
       }
     }
@@ -341,24 +374,58 @@ export function findLowestVerticalSeams(img: CarveImage, count: number, weights?
     }
     seams.push(originalSeam);
 
-    // --- compact src → dst (colour + index map + weights), removing the seam ---
+    // The final seam is returned in original coordinates; no caller observes
+    // the scratch image after it, so its compaction and energy refresh are dead
+    // work. A width of two also cannot supply a subsequent distinct seam.
+    if (s + 1 >= count || curWidth <= 2) break;
+
+    // --- compact src → dst (colour + index map + weights + cached energy) ---
     const nextWidth = curWidth - 1;
     for (let y = 0; y < height; y += 1) {
       const remove = seam[y];
       const srcRow = y * curWidth;
       const dstRow = y * nextWidth;
-      let writeX = 0;
-      for (let x = 0; x < curWidth; x += 1) {
-        if (x === remove) continue;
-        const si = (srcRow + x) * 4;
-        const di = (dstRow + writeX) * 4;
-        dstData[di] = srcData[si];
-        dstData[di + 1] = srcData[si + 1];
-        dstData[di + 2] = srcData[si + 2];
-        dstData[di + 3] = srcData[si + 3];
-        dstMap[dstRow + writeX] = srcMap[srcRow + x];
-        if (srcW && dstW) dstW[dstRow + writeX] = srcW[srcRow + x];
-        writeX += 1;
+      const leftBytes = remove * 4;
+      const srcByte = srcRow * 4;
+      const dstByte = dstRow * 4;
+      dstData.set(srcData.subarray(srcByte, srcByte + leftBytes), dstByte);
+      dstData.set(srcData.subarray(srcByte + leftBytes + 4, srcByte + curWidth * 4), dstByte + leftBytes);
+      dstMap.set(srcMap.subarray(srcRow, srcRow + remove), dstRow);
+      dstMap.set(srcMap.subarray(srcRow + remove + 1, srcRow + curWidth), dstRow + remove);
+      dstEnergy.set(srcEnergy.subarray(srcRow, srcRow + remove), dstRow);
+      dstEnergy.set(srcEnergy.subarray(srcRow + remove + 1, srcRow + curWidth), dstRow + remove);
+      if (srcW && dstW) {
+        dstW.set(srcW.subarray(srcRow, srcRow + remove), dstRow);
+        dstW.set(srcW.subarray(srcRow + remove + 1, srcRow + curWidth), dstRow + remove);
+      }
+    }
+
+    // Removing a connected seam only changes dual-gradient neighbours in the
+    // three rows it touches. All other compacted energy entries describe the
+    // same surviving texels and can be reused byte-for-byte.
+    for (let y = 0; y < height; y += 1) {
+      const seamAbove = seam[y > 0 ? y - 1 : y];
+      const seamHere = seam[y];
+      const seamBelow = seam[y < height - 1 ? y + 1 : y];
+      const first = Math.max(0, Math.min(seamAbove, seamHere, seamBelow) - 1);
+      const last = Math.min(nextWidth - 1, Math.max(seamAbove, seamHere, seamBelow) + 1);
+      const yUp = y > 0 ? y - 1 : 0;
+      const yDown = y < height - 1 ? y + 1 : height - 1;
+      const row = y * nextWidth;
+      for (let x = first; x <= last; x += 1) {
+        const xL = x > 0 ? x - 1 : 0;
+        const xR = x < nextWidth - 1 ? x + 1 : nextWidth - 1;
+        const li = (row + xL) * 4;
+        const ri = (row + xR) * 4;
+        const ui = (yUp * nextWidth + x) * 4;
+        const di = (yDown * nextWidth + x) * 4;
+        let g = 0;
+        for (let c = 0; c < 3; c += 1) {
+          const dx = dstData[ri + c] - dstData[li + c];
+          const dy = dstData[di + c] - dstData[ui + c];
+          g += dx * dx + dy * dy;
+        }
+        dstEnergy[row + x] = Math.sqrt(g) + (dstW ? dstW[row + x] * WEIGHT_SCALE : 0);
       }
     }
 
@@ -369,6 +436,9 @@ export function findLowestVerticalSeams(img: CarveImage, count: number, weights?
     const tm = srcMap;
     srcMap = dstMap;
     dstMap = tm;
+    const te = srcEnergy;
+    srcEnergy = dstEnergy;
+    dstEnergy = te;
     if (srcW && dstW) {
       const tw = srcW;
       srcW = dstW;
@@ -612,6 +682,17 @@ export function resampleBilinear(img: CarveImage, targetWidth: number, targetHei
   const out = new Uint8ClampedArray(tw * th * 4);
   const scaleX = width / tw;
   const scaleY = height / th;
+  const x0Offsets = new Int32Array(tw);
+  const x1Offsets = new Int32Array(tw);
+  const xFractions = new Float64Array(tw);
+
+  for (let x = 0; x < tw; x += 1) {
+    const sx = Math.min(width - 1, Math.max(0, (x + 0.5) * scaleX - 0.5));
+    const x0 = Math.floor(sx);
+    x0Offsets[x] = x0 * 4;
+    x1Offsets[x] = Math.min(width - 1, x0 + 1) * 4;
+    xFractions[x] = sx - x0;
+  }
 
   for (let y = 0; y < th; y += 1) {
     const sy = Math.min(height - 1, Math.max(0, (y + 0.5) * scaleY - 0.5));
@@ -620,15 +701,11 @@ export function resampleBilinear(img: CarveImage, targetWidth: number, targetHei
     const fy = sy - y0;
 
     for (let x = 0; x < tw; x += 1) {
-      const sx = Math.min(width - 1, Math.max(0, (x + 0.5) * scaleX - 0.5));
-      const x0 = Math.floor(sx);
-      const x1 = Math.min(width - 1, x0 + 1);
-      const fx = sx - x0;
-
-      const i00 = (y0 * width + x0) * 4;
-      const i01 = (y0 * width + x1) * 4;
-      const i10 = (y1 * width + x0) * 4;
-      const i11 = (y1 * width + x1) * 4;
+      const fx = xFractions[x];
+      const i00 = y0 * width * 4 + x0Offsets[x];
+      const i01 = y0 * width * 4 + x1Offsets[x];
+      const i10 = y1 * width * 4 + x0Offsets[x];
+      const i11 = y1 * width * 4 + x1Offsets[x];
       const dst = (y * tw + x) * 4;
 
       interpolateRgbaLinearPremultiplied(

@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+
+import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 
 import {
   CARVE_WORKING_CAP,
@@ -38,6 +40,60 @@ function paintColumn(img: CarveImage, x: number, r: number, g: number, b: number
     img.data[i + 2] = b;
     img.data[i + 3] = 255;
   }
+}
+
+/** Frozen pre-PERF3 oracle: keep byte association and channel semantics explicit. */
+function baselineResample(img: CarveImage, targetWidth: number, targetHeight: number): CarveImage {
+  const tw = Math.max(1, Math.round(targetWidth));
+  const th = Math.max(1, Math.round(targetHeight));
+  const { width, height, data } = img;
+  if (tw === width && th === height) return { width, height, data: new Uint8ClampedArray(data) };
+
+  const out = new Uint8ClampedArray(tw * th * 4);
+  const scaleX = width / tw;
+  const scaleY = height / th;
+  for (let y = 0; y < th; y += 1) {
+    const sy = Math.min(height - 1, Math.max(0, (y + 0.5) * scaleY - 0.5));
+    const y0 = Math.floor(sy);
+    const y1 = Math.min(height - 1, y0 + 1);
+    const fy = sy - y0;
+    for (let x = 0; x < tw; x += 1) {
+      const sx = Math.min(width - 1, Math.max(0, (x + 0.5) * scaleX - 0.5));
+      const x0 = Math.floor(sx);
+      const x1 = Math.min(width - 1, x0 + 1);
+      const fx = sx - x0;
+      const offsets = [
+        (y0 * width + x0) * 4,
+        (y0 * width + x1) * 4,
+        (y1 * width + x0) * 4,
+        (y1 * width + x1) * 4,
+      ];
+      const weights = [(1 - fx) * (1 - fy), fx * (1 - fy), (1 - fx) * fy, fx * fy];
+      const dst = (y * tw + x) * 4;
+      const alpha = offsets.reduce((sum, offset, index) => sum + data[offset + 3] * weights[index], 0) / 255;
+      out[dst + 3] = Math.round(alpha * 255);
+      for (let channel = 0; channel < 3; channel += 1) {
+        const linear = offsets.reduce((sum, offset, index) => {
+          const straight = srgbToLinearChannel(data[offset + channel] / 255);
+          return sum + (alpha === 0
+            ? straight * weights[index]
+            : straight * (data[offset + 3] / 255) * weights[index]);
+        }, 0);
+        out[dst + channel] = Math.round(linearToSrgbChannel(alpha === 0 ? linear : linear / alpha) * 255);
+      }
+    }
+  }
+  return { width: tw, height: th, data: out };
+}
+
+function patterned(width: number, height: number): CarveImage {
+  const data = new Uint8ClampedArray(width * height * 4);
+  let state = 0x6d2b79f5;
+  for (let index = 0; index < data.length; index += 1) {
+    state = (state * 1664525 + 1013904223) >>> 0;
+    data[index] = state >>> 24;
+  }
+  return { width, height, data };
 }
 
 describe('computeEnergy', () => {
@@ -315,6 +371,103 @@ describe('findLowestVerticalSeams + removeVerticalSeamsBatch', () => {
     expect(ref.width).toBe(10);
     expect(Array.from(batched.data)).toEqual(Array.from(ref.data));
   });
+
+  it('matches iterative carving seam-for-seam across odd, degenerate, weighted, and tie-heavy inputs', () => {
+    const cases = [
+      patterned(7, 5),
+      solid(9, 7, 80, 80, 80),
+      patterned(11, 3),
+      patterned(7, 2),
+      patterned(2, 5),
+      patterned(5, 1),
+    ];
+    for (const [caseIndex, image] of cases.entries()) {
+      const weights = new Float32Array(image.width * image.height);
+      for (let y = 0; y < image.height; y += 1) {
+        weights[y * image.width + (caseIndex % image.width)] = -0.75;
+        weights[y * image.width + image.width - 1] = 0.125;
+      }
+      const removals = image.width - 1;
+      const seams = findLowestVerticalSeams(image, removals, weights);
+      const batched = removeVerticalSeamsBatch(image, seams);
+      let reference: CarveImage = { ...image, data: new Uint8ClampedArray(image.data) };
+      let referenceWeights = new Float32Array(weights);
+      let originalColumns = new Int32Array(image.width * image.height);
+      for (let index = 0; index < originalColumns.length; index += 1) originalColumns[index] = index % image.width;
+      const referenceSeams: Int32Array[] = [];
+      for (let removal = 0; removal < removals; removal += 1) {
+        const seam = findVerticalSeam(computeEnergy(reference.data, reference.width, reference.height, referenceWeights), reference.width, reference.height);
+        const originalSeam = new Int32Array(reference.height);
+        const nextWeights = new Float32Array((reference.width - 1) * reference.height);
+        const nextColumns = new Int32Array((reference.width - 1) * reference.height);
+        for (let y = 0; y < reference.height; y += 1) {
+          const removed = seam[y];
+          originalSeam[y] = originalColumns[y * reference.width + removed];
+          nextWeights.set(referenceWeights.subarray(y * reference.width, y * reference.width + removed), y * (reference.width - 1));
+          nextWeights.set(referenceWeights.subarray(y * reference.width + removed + 1, (y + 1) * reference.width), y * (reference.width - 1) + removed);
+          nextColumns.set(originalColumns.subarray(y * reference.width, y * reference.width + removed), y * (reference.width - 1));
+          nextColumns.set(originalColumns.subarray(y * reference.width + removed + 1, (y + 1) * reference.width), y * (reference.width - 1) + removed);
+        }
+        referenceSeams.push(originalSeam);
+        reference = removeVerticalSeam(reference, seam);
+        referenceWeights = nextWeights;
+        originalColumns = nextColumns;
+      }
+      expect(seams.map((seam) => Array.from(seam))).toEqual(referenceSeams.map((seam) => Array.from(seam)));
+      expect(Array.from(batched.data)).toEqual(Array.from(reference.data));
+    }
+  });
+
+  it('recomputes only the connected seam neighbourhood after the initial energy pass', () => {
+    const image = patterned(17, 9);
+    const weights = new Float32Array(image.width * image.height);
+    for (let y = 0; y < image.height; y += 1) {
+      // Force a connected zigzag through two adjacent columns, so the guard
+      // covers the three-row dependency band rather than a straight seam.
+      weights[y * image.width + (y % 2 === 0 ? 6 : 7)] = -1;
+    }
+    const sqrt = vi.spyOn(Math, 'sqrt');
+    const seams = findLowestVerticalSeams(image, 4, weights);
+    const energyEvaluations = sqrt.mock.calls.length;
+    sqrt.mockRestore();
+    expect(seams).toHaveLength(4);
+    expect(new Set(Array.from(seams[0])).size).toBeGreaterThan(1);
+    // One full initial map, then at most five affected positions per row for
+    // every non-final removal. A full scan mutant deterministically exceeds it.
+    expect(energyEvaluations).toBeLessThanOrEqual(image.width * image.height + 5 * image.height * (seams.length - 1));
+  });
+
+  it('matches the iterative reference through a forced jagged weighted seam', () => {
+    const image = patterned(9, 7);
+    const weights = new Float32Array(image.width * image.height);
+    for (let y = 0; y < image.height; y += 1) weights[y * image.width + (y % 2 === 0 ? 3 : 4)] = -1;
+    const actual = findLowestVerticalSeams(image, 3, weights);
+
+    let reference: CarveImage = { ...image, data: new Uint8ClampedArray(image.data) };
+    let referenceWeights = new Float32Array(weights);
+    let columns = new Int32Array(image.width * image.height);
+    for (let index = 0; index < columns.length; index += 1) columns[index] = index % image.width;
+    const expected: Int32Array[] = [];
+    for (let removal = 0; removal < 3; removal += 1) {
+      const seam = findVerticalSeam(computeEnergy(reference.data, reference.width, reference.height, referenceWeights), reference.width, reference.height);
+      const nextWeights = new Float32Array((reference.width - 1) * reference.height);
+      const nextColumns = new Int32Array((reference.width - 1) * reference.height);
+      const originalSeam = new Int32Array(reference.height);
+      for (let y = 0; y < reference.height; y += 1) {
+        const removed = seam[y];
+        originalSeam[y] = columns[y * reference.width + removed];
+        nextWeights.set(referenceWeights.subarray(y * reference.width, y * reference.width + removed), y * (reference.width - 1));
+        nextWeights.set(referenceWeights.subarray(y * reference.width + removed + 1, (y + 1) * reference.width), y * (reference.width - 1) + removed);
+        nextColumns.set(columns.subarray(y * reference.width, y * reference.width + removed), y * (reference.width - 1));
+        nextColumns.set(columns.subarray(y * reference.width + removed + 1, (y + 1) * reference.width), y * (reference.width - 1) + removed);
+      }
+      expected.push(originalSeam);
+      reference = removeVerticalSeam(reference, seam);
+      referenceWeights = nextWeights;
+      columns = nextColumns;
+    }
+    expect(actual.map((seam) => Array.from(seam))).toEqual(expected.map((seam) => Array.from(seam)));
+  });
 });
 
 describe('resampleBilinear', () => {
@@ -386,6 +539,29 @@ describe('resampleBilinear', () => {
 
     expect(Array.from(resampleBilinear(img, 1, 1).data)).toEqual([255, 0, 0, 0]);
   });
+
+  it('is byte-identical to the frozen corrected oracle for odd, masked, and one-axis scales', () => {
+    const source = patterned(7, 5);
+    const alphaClasses = [0, 1, 2, 127, 254, 255];
+    for (let pixel = 0; pixel < source.width * source.height; pixel += 1) {
+      source.data[pixel * 4 + 3] = alphaClasses[pixel % alphaClasses.length];
+    }
+    for (const [width, height] of [
+      [13, 9], [3, 2], [7, 11], [1, 5], [17, 1], [8, 4],
+    ]) {
+      const expected = baselineResample(source, width, height);
+      const actual = resampleBilinear(source, width, height);
+      expect(Array.from(actual.data)).toEqual(Array.from(expected.data));
+    }
+  });
+
+  it('keeps full x offsets beyond Uint16 range byte-identical to the frozen oracle', () => {
+    const source = patterned(32_767, 1);
+    const expected = baselineResample(source, 32_766, 1);
+    const actual = resampleBilinear(source, 32_766, 1);
+    expect(Array.from(actual.data)).toEqual(Array.from(expected.data));
+  });
+
 });
 
 describe('seamCarve', () => {
