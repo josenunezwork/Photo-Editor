@@ -103,7 +103,10 @@ function paeth(left: number, up: number, upLeft: number): number {
 function filterScanlines(pixels: Uint8Array, width: number, height: number): Uint8Array {
   const stride = width * BYTES_PER_PIXEL;
   const out = new Uint8Array((stride + 1) * height);
-  const candidate = new Uint8Array(stride);
+  // Keep the leading candidate while scoring the next one. This replaces a
+  // full-row slice for every new winner with two bounded reusable row buffers.
+  let bestCandidate = new Uint8Array(stride);
+  let candidate = new Uint8Array(stride);
   let outOffset = 0;
 
   for (let y = 0; y < height; y += 1) {
@@ -111,9 +114,14 @@ function filterScanlines(pixels: Uint8Array, width: number, height: number): Uin
     const previous = row - stride;
     let bestFilter = 0;
     let bestScore = Number.POSITIVE_INFINITY;
-    let bestBytes = new Uint8Array(0);
 
     for (let filter = 0; filter <= 4; filter += 1) {
+      // On the first row, Up is identical to None and Paeth is identical to
+      // Sub. Their earlier equivalents win ties, so neither can change output.
+      if (y === 0 && (filter === 2 || filter === 4)) {
+        continue;
+      }
+
       let score = 0;
 
       for (let index = 0; index < stride; index += 1) {
@@ -134,18 +142,27 @@ function filterScanlines(pixels: Uint8Array, width: number, height: number): Uin
         candidate[index] = byte;
         // Signed magnitude: the heuristic scores how close the residual is to zero.
         score += byte < 128 ? byte : 256 - byte;
+
+        // Scores are non-negative and only grow. A tie retains the earlier
+        // filter, so this candidate can no longer affect the chosen scanline.
+        if (score >= bestScore) {
+          break;
+        }
       }
 
       if (score < bestScore) {
         bestScore = score;
         bestFilter = filter;
-        bestBytes = candidate.slice(0);
+        const previousBest = bestCandidate;
+
+        bestCandidate = candidate;
+        candidate = previousBest;
       }
     }
 
     out[outOffset] = bestFilter;
     outOffset += 1;
-    out.set(bestBytes, outOffset);
+    out.set(bestCandidate, outOffset);
     outOffset += stride;
   }
 

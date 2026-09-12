@@ -1,4 +1,6 @@
-import { unzlibSync } from 'fflate';
+import { readFileSync } from 'node:fs';
+
+import { unzlibSync, zlibSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 
 import { encodeRgba8Png } from './pngWriter';
@@ -145,6 +147,161 @@ function throughPremultipliedStorage(pixels: { width: number; height: number; da
   return out;
 }
 
+/** The prior adaptive heuristic, retained here as an independent byte-level reference. */
+function referenceAdaptiveScanlines(pixels: Uint8Array, width: number, height: number): Uint8Array {
+  const stride = width * 4;
+  const out = new Uint8Array((stride + 1) * height);
+  const candidate = new Uint8Array(stride);
+  let outOffset = 0;
+
+  for (let y = 0; y < height; y += 1) {
+    const row = y * stride;
+    const previous = row - stride;
+    let bestFilter = 0;
+    let bestScore = Number.POSITIVE_INFINITY;
+    let bestBytes = new Uint8Array(0);
+
+    for (let filter = 0; filter <= 4; filter += 1) {
+      let score = 0;
+
+      for (let index = 0; index < stride; index += 1) {
+        const raw = pixels[row + index] ?? 0;
+        const left = index >= 4 ? pixels[row + index - 4] ?? 0 : 0;
+        const up = y > 0 ? pixels[previous + index] ?? 0 : 0;
+        const upLeft = y > 0 && index >= 4 ? pixels[previous + index - 4] ?? 0 : 0;
+        let value: number;
+
+        if (filter === 0) value = raw;
+        else if (filter === 1) value = raw - left;
+        else if (filter === 2) value = raw - up;
+        else if (filter === 3) value = raw - ((left + up) >> 1);
+        else {
+          const estimate = left + up - upLeft;
+          const dLeft = Math.abs(estimate - left);
+          const dUp = Math.abs(estimate - up);
+          const dUpLeft = Math.abs(estimate - upLeft);
+          const predictor = dLeft <= dUp && dLeft <= dUpLeft ? left : dUp <= dUpLeft ? up : upLeft;
+
+          value = raw - predictor;
+        }
+
+        const byte = value & 0xff;
+
+        candidate[index] = byte;
+        score += byte < 128 ? byte : 256 - byte;
+      }
+
+      if (score < bestScore) {
+        bestScore = score;
+        bestFilter = filter;
+        bestBytes = candidate.slice(0);
+      }
+    }
+
+    out[outOffset] = bestFilter;
+    outOffset += 1;
+    out.set(bestBytes, outOffset);
+    outOffset += stride;
+  }
+
+  return out;
+}
+
+function filteredScanlinesFromPng(bytes: Uint8Array): Uint8Array {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const idat: Uint8Array[] = [];
+  let offset = 8;
+
+  while (offset + 12 <= bytes.length) {
+    const length = view.getUint32(offset, false);
+    const type = String.fromCharCode(...bytes.subarray(offset + 4, offset + 8));
+    const start = offset + 8;
+
+    if (type === 'IDAT') {
+      idat.push(bytes.subarray(start, start + length));
+    }
+
+    if (type === 'IEND') {
+      break;
+    }
+
+    offset = start + length + 4;
+  }
+
+  const merged = new Uint8Array(idat.reduce((total, part) => total + part.length, 0));
+  let mergedOffset = 0;
+
+  for (const part of idat) {
+    merged.set(part, mergedOffset);
+    mergedOffset += part.length;
+  }
+
+  return unzlibSync(merged);
+}
+
+function seededPixels(width: number, height: number): Uint8Array {
+  const data = new Uint8Array(width * height * 4);
+  let state = 0x4d595df4;
+
+  for (let index = 0; index < data.length; index += 1) {
+    state = Math.imul(state, 1664525) + 1013904223;
+    data[index] = state >>> 24;
+  }
+
+  return data;
+}
+
+function referenceChunk(type: string, payload: Uint8Array): Uint8Array {
+  const out = new Uint8Array(payload.length + 12);
+  const view = new DataView(out.buffer);
+
+  view.setUint32(0, payload.length, false);
+  out.set(Array.from(type, (character) => character.charCodeAt(0)), 4);
+  out.set(payload, 8);
+
+  let crc = 0xffffffff;
+
+  for (const byte of out.subarray(4, -4)) {
+    crc ^= byte;
+
+    for (let bit = 0; bit < 8; bit += 1) {
+      crc = crc & 1 ? (crc >>> 1) ^ 0xedb88320 : crc >>> 1;
+    }
+  }
+
+  view.setUint32(out.length - 4, (crc ^ 0xffffffff) >>> 0, false);
+
+  return out;
+}
+
+function referenceEncodeRgba8Png(
+  pixels: { width: number; height: number; data: Uint8Array },
+  level: 0 | 6 | 9,
+): Uint8Array {
+  const header = new Uint8Array(13);
+  const headerView = new DataView(header.buffer);
+
+  headerView.setUint32(0, pixels.width, false);
+  headerView.setUint32(4, pixels.height, false);
+  header[8] = 8;
+  header[9] = 6;
+  const parts = [
+    Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    referenceChunk('IHDR', header),
+    referenceChunk('IDAT', zlibSync(referenceAdaptiveScanlines(pixels.data, pixels.width, pixels.height), { level })),
+    referenceChunk('IEND', new Uint8Array(0)),
+  ];
+  const out = new Uint8Array(parts.reduce((total, part) => total + part.length, 0));
+  let offset = 0;
+
+  for (const part of parts) {
+    out.set(part, offset);
+    offset += part.length;
+  }
+
+  return out;
+}
+
 describe('encodeRgba8Png', () => {
   it('round-trips straight-alpha pixels byte for byte', () => {
     const source = alphaSweep();
@@ -206,6 +363,78 @@ describe('encodeRgba8Png', () => {
 
     // Filtering plus deflate; a filter-0-only writer would land far above this.
     expect(encoded.length).toBeLessThan(data.length / 20);
+  });
+
+  it('emits the same adaptive filtered stream as the original heuristic on odd transparent pixels', () => {
+    const width = 7;
+    const height = 5;
+    const data = seededPixels(width, height);
+
+    for (let index = 3; index < data.length; index += 4) {
+      data[index] = index % 12 === 3 ? 0 : data[index] ?? 0;
+    }
+
+    expect([...filteredScanlinesFromPng(encodeRgba8Png({ data, height, width }))]).toEqual([
+      ...referenceAdaptiveScanlines(data, width, height),
+    ]);
+  });
+
+  it.each([0, 6, 9] as const)('keeps complete PNG bytes identical to the frozen reference at level %i', (level) => {
+    const random = seededPixels(7, 5);
+    const paethTie = Uint8Array.from([
+      52, 38, 42, 88, 53, 141, 125, 124,
+      50, 170, 43, 227, 115, 229, 130, 1,
+    ]);
+
+    for (let index = 3; index < random.length; index += 4) {
+      random[index] = index % 12 === 3 ? 0 : random[index] ?? 0;
+    }
+
+    for (const source of [
+      { data: random, height: 5, width: 7 },
+      { data: paethTie, height: 2, width: 2 },
+      { data: new Uint8Array(3 * 3 * 4).fill(200), height: 3, width: 3 },
+    ]) {
+      expect([...encodeRgba8Png(source, { level })]).toEqual([...referenceEncodeRgba8Png(source, level)]);
+    }
+  });
+
+  it('stops scoring candidates once they cannot beat the retained filter', () => {
+    const width = 9;
+    const height = 4;
+    const data = new Uint8Array(width * height * 4);
+    const stride = width * 4;
+    let indexedReads = 0;
+    const observedData = new Proxy(data, {
+      get(target, property) {
+        if (typeof property === 'string' && /^\d+$/.test(property)) {
+          indexedReads += 1;
+        }
+
+        // Typed-array getters reject a Proxy receiver, so use the backing
+        // array as their receiver while observing numeric filter reads.
+        return Reflect.get(target, property, target);
+      },
+    });
+    const encoded = encodeRgba8Png({ data: observedData, height, width });
+
+    // None scores each row fully because its initial best score is infinity.
+    // The generic loop reads applicable neighbors before choosing its filter:
+    // row zero therefore reads raw plus left, then one raw byte each for Sub
+    // and Average. Later rows read all four applicable neighbors for None,
+    // then raw plus up for each pruned candidate. This observes production
+    // work deterministically, rather than elapsed time.
+    expect(indexedReads).toBe(2 * stride - 2 + (height - 1) * 4 * stride);
+    expect(indexedReads).toBeLessThan(5 * (2 * stride - 4) + (height - 1) * 5 * (4 * stride - 8));
+    expect([...filteredScanlinesFromPng(encoded)]).toEqual([...referenceAdaptiveScanlines(data, width, height)]);
+  });
+
+  it('retains row candidates without allocating a winner snapshot for each filter', () => {
+    const writerSource = readFileSync(new URL('./pngWriter.ts', import.meta.url), 'utf8');
+
+    expect(writerSource).toContain('let bestCandidate = new Uint8Array(stride);');
+    expect(writerSource).toContain('bestCandidate = candidate;');
+    expect(writerSource).not.toContain('candidate.slice');
   });
 
   it('rejects a buffer that does not match its dimensions', () => {
