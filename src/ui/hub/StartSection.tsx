@@ -110,7 +110,7 @@ export function StartSection({
     <div className="min-h-0 flex-1 overflow-y-auto p-4">
       <div className="mx-auto w-full max-w-[720px]">
         <header className="mb-4">
-          <h1 className="text-[18px] font-semibold tracking-tight text-primary">{START_SECTION_COPY.heading}</h1>
+          <h2 className="text-[18px] font-semibold tracking-tight text-primary">{START_SECTION_COPY.heading}</h2>
           <p className="mt-1 text-[12px] text-secondary">{START_SECTION_COPY.body}</p>
         </header>
 
@@ -153,19 +153,19 @@ export function StartSection({
           </Tooltip>
         </div>
 
-        <div className="mt-3 grid grid-cols-3 gap-2">
+        <div className="mt-3 grid grid-cols-1 gap-2 min-[420px]:grid-cols-3">
             <button
               aria-label={pasteMeta.ariaLabel}
-              className="focus-ring flex min-w-0 items-center gap-2 rounded border border-border bg-input px-2.5 py-2 text-left text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+              className="focus-ring flex min-h-10 min-w-0 items-center gap-2 rounded border border-border bg-input px-2.5 py-2 text-left text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
               onClick={onPasteImage}
               type="button"
             >
               <ClipboardPaste aria-hidden="true" className="h-4 w-4 shrink-0 text-accent" />
-              <span className="leading-tight">Paste image</span>
+              <span className="leading-tight">{START_SECTION_COPY.pasteImage}</span>
             </button>
             <button
               aria-label={sampleMeta.ariaLabel}
-              className="focus-ring flex min-w-0 items-center gap-2 rounded border border-border bg-input px-2.5 py-2 text-left text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+              className="focus-ring flex min-h-10 min-w-0 items-center gap-2 rounded border border-border bg-input px-2.5 py-2 text-left text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
               onClick={onCreateSample}
               type="button"
             >
@@ -174,14 +174,14 @@ export function StartSection({
             </button>
             <button
               aria-label="Create a quick 1600 by 1000 pixel transparent canvas"
-              className="focus-ring flex min-w-0 items-center gap-2 rounded border border-border bg-input px-2.5 py-2 text-left text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+              className="focus-ring flex min-h-10 min-w-0 items-center gap-2 rounded border border-border bg-input px-2.5 py-2 text-left text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
               onClick={() => onCreateNewDocument(quickCanvasRequest)}
               type="button"
             >
               <FilePlus2 aria-hidden="true" className="h-4 w-4 shrink-0 text-accent" />
-              <span className="min-w-0">
-                <span className="block truncate">{START_SECTION_COPY.quickCanvas}</span>
-                <span className="numeric block truncate text-[9px] text-muted">{START_SECTION_COPY.quickCanvasSummary}</span>
+              <span>
+                <span className="block">{START_SECTION_COPY.quickCanvas}</span>
+                <span className="numeric block text-[9px] text-muted">{START_SECTION_COPY.quickCanvasSummary}</span>
               </span>
             </button>
         </div>

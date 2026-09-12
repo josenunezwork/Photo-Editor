@@ -53,7 +53,7 @@ describe('folderImportMeta', () => {
 describe('StartSection', () => {
   it('makes Open File the first, sole primary action while retaining New Canvas and import wiring', async () => {
     const { container, input } = renderStart();
-    expect(screen.getByRole('heading', { name: START_SECTION_COPY.heading })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 2, name: START_SECTION_COPY.heading })).toBeTruthy();
     expect(screen.getByText(START_SECTION_COPY.body)).toBeTruthy();
     const buttons = [...container.querySelectorAll('button')];
     expect(buttons.slice(0, 3).map((button) => button.getAttribute('aria-label'))).toEqual([
@@ -83,6 +83,18 @@ describe('StartSection', () => {
     expect(input.onPasteImage).toHaveBeenCalledTimes(1);
     expect(input.onCreateSample).toHaveBeenCalledTimes(1);
     expect(input.onCreateNewDocument).toHaveBeenCalledExactlyOnceWith(input.quickCanvasRequest);
+  });
+
+  it('stacks secondary actions below 420 pixels so their visible names and touch targets stay complete', () => {
+    const { container } = renderStart();
+    const quickCanvas = screen.getByRole('button', { name: 'Create a quick 1600 by 1000 pixel transparent canvas' });
+    const secondaryRow = quickCanvas.parentElement;
+    expect(secondaryRow?.className).toContain('grid-cols-1');
+    expect(secondaryRow?.className).toContain('min-[420px]:grid-cols-3');
+    expect(quickCanvas.className).toContain('min-h-10');
+    expect(quickCanvas.textContent).toContain(START_SECTION_COPY.quickCanvas);
+    expect(quickCanvas.textContent).toContain(START_SECTION_COPY.quickCanvasSummary);
+    expect(container.querySelector('[aria-label="Paste an image from the clipboard"]')?.textContent).toContain(START_SECTION_COPY.pasteImage);
   });
 
   it('keeps Essentials disclosure closed until requested and leaves Pro tours and presets available', async () => {
