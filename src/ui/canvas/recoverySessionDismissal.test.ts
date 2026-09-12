@@ -14,10 +14,6 @@ function sourceSlice(source: string, label: string, startAnchor: string, endAnch
   return source.slice(start, end);
 }
 
-function compactSource(source: string): string {
-  return source.replace(/\s+/g, ' ').trim();
-}
-
 describe('recovery-session dismissal boundary', () => {
   it('dismisses the prompt without deleting uniquely held checkpoints', () => {
     const recoveryDialog = sourceSlice(
@@ -32,21 +28,24 @@ describe('recovery-session dismissal boundary', () => {
       'onOpenChange={(next) => {',
       'open',
     );
-    expect(compactSource(dismissWiring)).toBe(
-      'onOpenChange={(next) => { if (!next) { setRecoverySessions([]); } }}',
-    );
+    expect(dismissWiring).toContain('!recoveryDiscardPendingRef.current');
+    expect(dismissWiring).toContain('setRecoverySessions([]);');
+    expect(dismissWiring).not.toContain('clearRecoverySession');
   });
 
-  it('keeps checkpoint deletion behind the explicit discard action', () => {
+  it('awaits explicit discard outcomes, retains failed checkpoints, and fences restore while deletion is pending', () => {
     const discardCallback = sourceSlice(
       CANVAS_VIEW,
       'discard recovery sessions callback',
       'const discardRecoverySessions = useCallback',
       '// Re-arm the debounced snapshot',
     );
-    expect(compactSource(discardCallback)).toBe(
-      "const discardRecoverySessions = useCallback(() => { const sessions = recoverySessions; setRecoverySessions([]); for (const session of sessions) void clearRecoverySession(session.tabId ?? 'current'); }, [recoverySessions]);",
-    );
+    expect(discardCallback).toContain('async () =>');
+    expect(discardCallback).toContain('recoveryDiscardPendingRef.current = true;');
+    expect(discardCallback).toContain('await discardRecoverySessionCheckpoints(recoverySessions, clearRecoverySession)');
+    expect(discardCallback).toContain('setRecoverySessions(result.retained);');
+    expect(discardCallback).toContain('setRecoveryDiscardError(');
+    expect(discardCallback).toContain('recoveryDiscardPendingRef.current = false;');
 
     const recoveryDialog = sourceSlice(
       CANVAS_VIEW,
@@ -58,8 +57,11 @@ describe('recovery-session dismissal boundary', () => {
       recoveryDialog,
       'recovery dialog destructive action',
       '<div className={DIALOG_FOOTER_CLASS}>',
-      'onClick={() => void restoreSessions(recoverySessions)}',
+      '</div>\n          </div>\n        </Dialog>',
     );
-    expect(destructiveAction).toContain('onClick={discardRecoverySessions}');
+    expect(destructiveAction).toContain('disabled={recoveryDiscardPending}');
+    expect(destructiveAction).toContain('onClick={() => void discardRecoverySessions()}');
+    expect(destructiveAction).toContain('if (!recoveryDiscardPendingRef.current) void restoreSessions(recoverySessions);');
+    expect(destructiveAction).toContain('role="alert"');
   });
 });

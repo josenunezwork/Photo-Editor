@@ -1,4 +1,6 @@
 import { installTransientResources, releaseTransientResources, type InstalledTransientResource } from './transientResourceLifecycle';
+import { discardRecoverySessionCheckpoints } from './recoverySessionDiscard';
+import { recoveryDiscardFailureMessage } from './recoverySessionCopy';
 import { viewportForPinch } from '@/lib/shell/touchGesture';
 import type { RegionReviewControllerV1 } from '@/lib/automation/agent/creativePartner/regions/regionReviewController';
 import type { RegionNavigationGestureV1 } from '@/ui/automation/agentRun/creative/partner/regions/RegionMaskOverlay';
@@ -1771,6 +1773,9 @@ export function CanvasView() {
   // eslint-disable-next-line react-hooks/exhaustive-deps -- Mount this capture fence once; the per-render facade reads live busy state but would churn every global capture listener if added.
   }, []);
   const [recoverySessions, setRecoverySessions] = useState<StoredSession[]>([]);
+  const [recoveryDiscardError, setRecoveryDiscardError] = useState<string | null>(null);
+  const [recoveryDiscardPending, setRecoveryDiscardPending] = useState(false);
+  const recoveryDiscardPendingRef = useRef(false);
   const [showMoreStartOptions, setShowMoreStartOptions] = useState(false);
   const [archiveImportResult, setArchiveImportResult] = useState<{
     added: number;
@@ -5208,10 +5213,25 @@ export function CanvasView() {
     );
   }, [openProject, restoreTiledSession, runAsNewDocumentTab, showToast]);
 
-  const discardRecoverySessions = useCallback(() => {
-    const sessions = recoverySessions;
-    setRecoverySessions([]);
-    for (const session of sessions) void clearRecoverySession(session.tabId ?? 'current');
+  const discardRecoverySessions = useCallback(async () => {
+    if (recoveryDiscardPendingRef.current || recoverySessions.length === 0) {
+      return;
+    }
+
+    recoveryDiscardPendingRef.current = true;
+    setRecoveryDiscardPending(true);
+    setRecoveryDiscardError(null);
+
+    try {
+      const result = await discardRecoverySessionCheckpoints(recoverySessions, clearRecoverySession);
+      setRecoverySessions(result.retained);
+      if (result.retained.length > 0) {
+        setRecoveryDiscardError(recoveryDiscardFailureMessage(result.retained.length));
+      }
+    } finally {
+      recoveryDiscardPendingRef.current = false;
+      setRecoveryDiscardPending(false);
+    }
   }, [recoverySessions]);
 
   // Re-arm the debounced snapshot on every document revision. IndexedDB writes
@@ -10127,7 +10147,7 @@ export function CanvasView() {
       {recoverySessions.length > 0 && recoverySessions[0] && !document ? (
         <Dialog
           onOpenChange={(next) => {
-            if (!next) {
+            if (!next && !recoveryDiscardPendingRef.current) {
               setRecoverySessions([]);
             }
           }}
@@ -10141,16 +10161,23 @@ export function CanvasView() {
               <div className="mt-0.5 text-[11px] text-muted">Newest autosave {recoveryAgeLabel(recoverySessions[0].savedAt, Date.now())}</div>
             </div>
             <div className={DIALOG_FOOTER_CLASS}>
+              {recoveryDiscardError ? (
+                <p className="mr-auto text-[12px] text-secondary" role="alert">{recoveryDiscardError}</p>
+              ) : null}
               <button
                 className="focus-ring h-8 rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-                onClick={discardRecoverySessions}
+                disabled={recoveryDiscardPending}
+                onClick={() => void discardRecoverySessions()}
                 type="button"
               >
-                Discard
+                {recoveryDiscardPending ? 'Discarding…' : recoveryDiscardError ? 'Retry Discard' : 'Discard'}
               </button>
               <button
                 className="focus-ring h-8 rounded border border-action-border bg-action ring-1 ring-inset ring-action-border px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-action-hover"
-                onClick={() => void restoreSessions(recoverySessions)}
+                disabled={recoveryDiscardPending}
+                onClick={() => {
+                  if (!recoveryDiscardPendingRef.current) void restoreSessions(recoverySessions);
+                }}
                 type="button"
               >
                 Restore {recoverySessions.length === 1 ? 'Tab' : 'All Tabs'}
