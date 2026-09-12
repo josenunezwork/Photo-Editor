@@ -42,7 +42,8 @@ function profileTransform() {
   return {
     name: 'perf3-document-io',
     transform(code, id) {
-      const cleanId = id.split('?')[0];
+      if (id.includes('?')) return undefined;
+      const cleanId = id;
       if (cleanId === resolve(root, 'src/lib/export/pngWriter.ts')) {
         code = code.replace(/import\s*\{\s*zlibSync(?:\s+as\s+\w+)?\s*\}\s*from\s*['"]fflate['"];?/u, "import { zlibSync as __perf3NativeZlibSync } from 'fflate';");
         code = code.replace('function filterScanlines(', 'function __perf3FilterScanlines(');
@@ -136,29 +137,6 @@ export function encodeRgba8Png(pixels, options = {}) {
         return { code, map: null };
       }
       return undefined;
-    },
-  };
-}
-
-function rawSourcePlugin() {
-  return {
-    name: 'perf3-raw-source-hash',
-    configureServer(server) {
-      server.middlewares.use((request, response, next) => {
-        if (!request.url?.startsWith('/__perf3-raw-source?')) {
-          next();
-          return;
-        }
-        const requested = new URL(request.url, 'http://127.0.0.1').searchParams.get('path');
-        if (!requested || !sourceFiles.includes(requested)) {
-          response.statusCode = 404;
-          response.end('unknown source');
-          return;
-        }
-        response.statusCode = 200;
-        response.setHeader('Content-Type', 'text/plain; charset=utf-8');
-        response.end(readFileSync(resolve(root, requested)));
-      });
     },
   };
 }
@@ -337,9 +315,8 @@ async function status(page) { return page.evaluate(() => window.gimpshopAutomati
 async function verifyRuntimeSourceHashes(page) {
   const observed = await page.evaluate(async (paths) => {
     const entries = await Promise.all(paths.map(async (path) => {
-      const response = await fetch(`/__perf3-raw-source?path=${encodeURIComponent(path)}`);
-      if (!response.ok) throw new Error(`Raw source request failed for ${path}: ${response.status.toString()}`);
-      const bytes = new TextEncoder().encode(await response.text());
+      const { default: source } = await import(`/${path}?raw`);
+      const bytes = new TextEncoder().encode(source);
       const digest = await crypto.subtle.digest('SHA-256', bytes);
       return [path, [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('')];
     }));
@@ -398,6 +375,46 @@ async function openSample(page) {
     return Boolean(value?.document && value.structure.layerCount >= 3 && value.structure.maskCount >= 1);
   });
   await settleCanvas(page);
+}
+
+async function profileEditingAndNavigation(page) {
+  const original = await status(page);
+  const edits = [];
+  for (let index = 0; index < 3; index += 1) {
+    await page.getByRole('button', { name: 'Layer', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Rename Layer…', exact: true }).click();
+    const renameDialog = page.getByRole('dialog', { name: 'Rename Layer', exact: true });
+    const input = renameDialog.getByRole('textbox');
+    await input.fill(`Performance rename ${index + 1}`);
+    await page.evaluate(() => window.__perf3Begin());
+    const started = performance.now();
+    await renameDialog.getByRole('button', { name: 'Rename', exact: true }).click();
+    await page.waitForFunction((count) => window.gimpshopAutomation.getStatus().history.undoCount === count + 1, original.history.undoCount);
+    await settleCanvas(page);
+    const elapsedMs = performance.now() - started;
+    await page.evaluate(() => window.__perf3End());
+    const telemetry = await page.evaluate(() => window.__perf3Data);
+    edits.push({ elapsedMs, totalBlockingTimeMs: totalBlockingTime(telemetry.longTasks), maxFrameMs: Math.max(0, ...telemetry.raf), gl: telemetry.gl, records: telemetry.records });
+    await page.getByRole('button', { name: 'Edit', exact: true }).click();
+    await page.getByRole('menuitem', { name: /^Undo(?:\s|$)/u }).click();
+    await page.waitForFunction((count) => window.gimpshopAutomation.getStatus().history.undoCount === count, original.history.undoCount);
+  }
+  await openFixture(page, fixtures[0]);
+  const second = await status(page);
+  if (second.document.id === original.document.id) throw new Error('Navigation fixture did not open a second document');
+  const navigation = [];
+  for (const target of [original, second, original, second, original, second]) {
+    await page.evaluate(() => window.__perf3Begin());
+    const started = performance.now();
+    await page.locator(`[role="tablist"][aria-label="Open document tabs"] [role="tab"]`).filter({ hasText: target.document.name }).click();
+    await page.waitForFunction((id) => window.gimpshopAutomation.getStatus().document?.id === id, target.document.id);
+    await settleCanvas(page);
+    const elapsedMs = performance.now() - started;
+    await page.evaluate(() => window.__perf3End());
+    const telemetry = await page.evaluate(() => window.__perf3Data);
+    navigation.push({ width: target.document.width, height: target.document.height, elapsedMs, totalBlockingTimeMs: totalBlockingTime(telemetry.longTasks), maxFrameMs: Math.max(0, ...telemetry.raf), gl: telemetry.gl, records: telemetry.records });
+  }
+  return { edits, navigation, historyRoundTrip: true };
 }
 
 async function runDownloadAction(page, label, noticePattern, outputPath) {
@@ -512,9 +529,11 @@ async function runCase(context, browserPid, fixture, kind) {
       });
     }
     const after = await status(page);
+    const editing = process.env.PERF3_EDITING === '1' && kind === 'large-odd' ? await profileEditingAndNavigation(page) : null;
     const peakSamples = samples;
     return {
       case: kind,
+      editing,
       input: kind === 'sample' ? { source: 'bundled-layered-sample' } : { file: fixture.path, width: fixture.width, height: fixture.height, inputSha256: sha256(fixture.inputPixels) },
       runtimeSourceHashes,
       structure: before.structure,
@@ -543,7 +562,7 @@ const server = await createServer({
   configFile: resolve(root, 'vite.config.ts'),
   cacheDir: resolve(evidence, `vite-cache-${tag}`),
   logLevel: 'error',
-  plugins: [rawSourcePlugin(), profileTransform()],
+  plugins: [profileTransform()],
   server: { host: '127.0.0.1', port: 0, watch: null, fs: { allow: [root, evidence] } },
 });
 await server.listen();

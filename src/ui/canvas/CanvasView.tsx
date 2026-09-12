@@ -10355,11 +10355,10 @@ export function CanvasView() {
               <span>{busyLabel + '…'}</span>
             </span>
             {/*
-              Cancel appears ONLY for work that can actually stop (today: the whole-layer CPU
-              filter Worker). Every other `deferHeavyWork` caller runs its kernel on this thread
-              inside one synchronous callback, so a button would render and then be unclickable
-              until the work it offered to cancel had already finished. The container stays
-              `pointer-events-none`; the button opts itself back in.
+              Cancel is offered for worker filters and cooperative Content-Aware Scale.
+              Other `deferHeavyWork` callers still run one synchronous callback and cannot
+              stop mid-kernel. The container stays `pointer-events-none`; the button opts
+              itself back in.
             */}
             {cancellableBusyWork && cancellableBusyWork.label === busyLabel ? (
               <button

@@ -11,6 +11,7 @@ import { PNG } from 'pngjs';
 const root = resolve(process.env.PERF3_ROOT || fileURLToPath(new URL('../../../', import.meta.url)));
 const evidence = resolve(process.env.PERF3_OUTPUT || '/private/tmp/photo-perf3-evidence');
 const mode = process.env.PERF3_MODE || 'cas';
+const qaMode = process.env.PERF3_QA || null;
 const tag = process.env.PERF3_TAG || `${mode}-${root.split('/').at(-1)}`;
 const fixtureCase = JSON.parse(process.env.PERF3_CASE || '{"kind":"sample","shrinkPercent":8}');
 const chromePath = process.env.PERF3_CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
@@ -18,7 +19,7 @@ const cacheDir = `${evidence}/cache-${tag}`;
 const completionTimeout = Number(process.env.PERF3_COMPLETION_TIMEOUT || 120000);
 await mkdir(cacheDir, { recursive: true });
 
-const sourceFiles = ['src/lib/seamCarving.ts', 'src/ui/canvas/CanvasView.tsx', 'src/engine/Compositor.ts'];
+const sourceFiles = ['src/lib/seamCarving.ts', 'src/ui/canvas/CanvasView.tsx', 'src/engine/Compositor.ts', 'src/lib/export/pngWriter.ts', 'src/state/editorStore.ts'];
 const sourceSha256 = Object.fromEntries(await Promise.all(sourceFiles.map(async (path) => [
   path,
   createHash('sha256').update(await readFile(resolve(root, path))).digest('hex'),
@@ -28,7 +29,7 @@ function profileTransform() {
   return {
     name: 'perf3-transform-only-seam-metrics',
     transform(code, id) {
-      if (id.split('?')[0] !== resolve(root, 'src/lib/seamCarving.ts')) return undefined;
+      if (id.includes('?') || id !== resolve(root, 'src/lib/seamCarving.ts')) return undefined;
       const rename = (name) => {
         code = code.replace(`export function ${name}(`, `function __perf3_${name}(`);
       };
@@ -90,7 +91,7 @@ await page.addInitScript(() => {
   let previous = 0;
   const frame = (now) => {
     if (data.active && previous) data.raf.push(now - previous);
-    if (data.cancelDispatchAt !== null && data.cancelTerminalNoticeAt === null && data.notices.some((text) => text === 'Content-Aware Scale was cancelled.')) data.cancelTerminalNoticeAt = now;
+    if (data.cancelDispatchAt !== null && data.cancelTerminalNoticeAt === null && data.notices.some((text) => text.includes('Content-Aware Scale was cancelled.'))) data.cancelTerminalNoticeAt = now;
     if (data.cancelTerminalNoticeAt !== null && data.cancelBusyGoneAt === null && ![...document.querySelectorAll('[role="status"]')].some((node) => node.textContent?.trim() === 'Content-Aware Scale…')) data.cancelBusyGoneAt = now;
     previous = now; requestAnimationFrame(frame);
   };
@@ -134,13 +135,14 @@ async function stableCanvas() {
   }
   throw new Error('canvas did not stabilize');
 }
+let exportSequence = 0;
 async function exportPngHash() {
   const downloadPromise = page.waitForEvent('download', { timeout: 30000 });
   await page.getByRole('button', { name: 'File', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Quick Export PNG', exact: true }).click();
   const download = await downloadPromise;
-  const path = await download.path();
-  if (!path) throw new Error('Quick Export PNG did not expose a completed download path');
+  const path = `${evidence}/${tag}-export-${exportSequence++}.png`;
+  await download.saveAs(path);
   const bytes = await readFile(path);
   return { sha256: createHash('sha256').update(bytes).digest('hex'), bytes: bytes.byteLength };
 }
@@ -232,7 +234,7 @@ async function runCas() {
   const pid = browserServer.process().pid;
   const samples = [];
   const sampler = setInterval(() => { const sample = processSample(pid); if (sample) samples.push({ t: Date.now(), ...sample }); }, 100);
-  const cancelAfterMs = process.env.PERF3_CANCEL_AFTER_MS === undefined ? null : Math.max(0, Number(process.env.PERF3_CANCEL_AFTER_MS));
+  const cancelAfterMs = qaMode || process.env.PERF3_CANCEL_AFTER_MS === undefined ? null : Math.max(0, Number(process.env.PERF3_CANCEL_AFTER_MS));
   await page.evaluate((delay) => {
     window.__perf3Begin();
     window.__perf3ObserveLive();
@@ -252,7 +254,46 @@ async function runCas() {
     }, { once: true, capture: true });
   }, cancelAfterMs);
   await dialog.getByRole('button', { name: 'Scale', exact: true }).click();
-  const cancellationRequested = cancelAfterMs !== null && Number.isFinite(cancelAfterMs);
+  let qa = null;
+  if (qaMode) {
+    await dialog.waitFor({ state: 'hidden', timeout: 10000 });
+    await page.waitForFunction(() => !document.querySelector('[data-gimpshop-focus-layer="true"][data-state="open"]'), null, { timeout: 10000 });
+    const cancel = page.getByRole('button', { name: 'Cancel Content-Aware Scale', exact: true });
+    await cancel.waitFor({ state: 'visible', timeout: 10000 });
+    qa = { mode: qaMode };
+    if (qaMode === 'narrow') {
+      await page.setViewportSize({ width: 320, height: 720 });
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      const busy = page.locator('[role="status"][aria-atomic="true"]').filter({ hasText: 'Content-Aware Scale…' });
+      const animation = await busy.locator('[aria-hidden="true"]').first().evaluate((el) => getComputedStyle(el).animationName);
+      const statusBox = await busy.boundingBox();
+      const cancelBox = await cancel.boundingBox();
+      if (animation !== 'none' || !statusBox || !cancelBox || statusBox.x < 0 || cancelBox.x + cancelBox.width > 320 || statusBox.x + statusBox.width > cancelBox.x) throw new Error('CAS narrow/reduced-motion QA failed');
+      qa = { ...qa, animation, statusBox, cancelBox };
+      await page.screenshot({ path: `${evidence}/${tag}-narrow.png` });
+    }
+    if (qaMode === 'notifications') {
+      const bell = page.getByRole('button', { name: /^Recent notifications, \d+ total(?:, \d+ errors)?$/u });
+      await bell.focus();
+      await page.keyboard.press('Enter');
+      const notices = page.getByRole('region', { name: 'Recent notifications', exact: true });
+      await notices.waitFor({ state: 'visible', timeout: 5000 });
+      await page.keyboard.press('Escape');
+      await notices.waitFor({ state: 'hidden' });
+      await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      await cancel.waitFor({ state: 'visible' });
+      qa.firstEscapePreservedOperation = true;
+    }
+    await page.evaluate(() => { const now = performance.now(); window.__perf3Data.cancelIntendedAt = now; window.__perf3Data.cancelDispatchAt = now; window.__perf3Data.cancelClickedAt = now; });
+    if (qaMode === 'escape' || qaMode === 'notifications') {
+      await page.locator('#canvas-workspace').focus();
+      await page.keyboard.press('Escape');
+    } else await cancel.click();
+    await cancel.waitFor({ state: 'hidden', timeout: 10000 });
+    await page.waitForFunction(() => document.activeElement?.id === 'canvas-workspace', null, { timeout: 10000 });
+    qa.canvasFocusRestored = true;
+  }
+  const cancellationRequested = Boolean(qaMode) || cancelAfterMs !== null && Number.isFinite(cancelAfterMs);
   try {
     await waitFor((expected) => {
       const current = window.gimpshopAutomation?.getStatus?.();
@@ -294,7 +335,7 @@ async function runCas() {
   const telemetry = await page.evaluate(() => window.__perf3Data);
   const submitStart = telemetry.submitStart;
   const historyPublished = after.document.revision > before.document.revision && after.history.undoCount === before.history.undoCount + 1;
-  const visibleSuccess = telemetry.notices.some((text) => text === `Content-Aware Scale resized the image to ${width} × ${height} px.` || text === `Content-aware scaled to ${width} x ${height}px`);
+  const visibleSuccess = telemetry.notices.some((text) => text.includes(`Content-Aware Scale resized the image to ${width} × ${height} px.`) || text.includes(`Content-aware scaled to ${width} x ${height}px`));
   const publicationFailure = telemetry.notices.some((text) => text.includes('Could not confirm Content-Aware Scale.'));
   const cancellationUnchanged = cancellationRequested
     && after.document.width === before.document.width
@@ -302,7 +343,10 @@ async function runCas() {
     && after.history.undoCount === before.history.undoCount;
   if (submitStart === null) throw new Error('Scale click was not observed by the in-page submit fence');
   if (!historyPublished && !cancellationUnchanged) throw new Error('Content-Aware Scale did not publish the expected document revision and History entry');
-  if (!visibleSuccess && !publicationFailure && !cancellationUnchanged) throw new Error('Content-Aware Scale did not publish a terminal success or publication-failure notice');
+  if (!visibleSuccess && !publicationFailure && !cancellationUnchanged) {
+    await writeFile(`${evidence}/${tag}.feedback-failure.json`, JSON.stringify({ before, after, telemetry }, null, 2));
+    throw new Error('Content-Aware Scale did not publish a terminal success or publication-failure notice');
+  }
   const sortedFrames = [...telemetry.raf].sort((a, b) => a - b);
   const frameP95 = sortedFrames.length ? sortedFrames[Math.min(sortedFrames.length - 1, Math.floor(sortedFrames.length * 0.95))] : 0;
   const longTaskTotalMs = telemetry.longTasks.reduce((total, entry) => total + entry.duration, 0);
@@ -333,6 +377,7 @@ async function runCas() {
     if (!historyVerification.undoReturnedToSource || !historyVerification.redoReturnedToResult) throw new Error('Content-Aware Scale Undo/Redo export hashes did not round-trip exactly');
   }
   return {
+    qa,
     case: `cas-${fixtureCase.kind}-${before.document.width}x${before.document.height}-to-${width}x${height}`,
     target: { width, height },
     before: { document: before.document, history: before.history },
@@ -350,7 +395,7 @@ async function runCas() {
     records: telemetry.records,
     liveNotices: telemetry.notices,
     gl: telemetry.gl,
-    responsiveness: { longTasks: telemetry.longTasks, longTaskTotalMs, longTaskOver50Ms, raf: telemetry.raf, maxFrameMs: Math.max(0, ...telemetry.raf), frameP95Ms: frameP95 },
+    responsiveness: { totalBlockingTimeMs: telemetry.longTasks.reduce((sum, entry) => sum + Math.max(0, entry.duration - 50), 0), longTasks: telemetry.longTasks, longTaskTotalMs, longTaskOver50Ms, raf: telemetry.raf, maxFrameMs: Math.max(0, ...telemetry.raf), frameP95Ms: frameP95 },
     memory: { samples, peakRssKb: Math.max(0, ...samples.map((sample) => sample.rssKb)), peakCpuPercent: Math.max(0, ...samples.map((sample) => sample.cpuPercent)), sampleScope: 'Chrome parent plus all descendant renderer/GPU/utility/worker processes' },
     cancellation: cancellationRequested ? {
       requested: true,
@@ -387,6 +432,14 @@ try {
       }, 30000, { width: source.width, height: source.height, undoCount: results[0].before.history.undoCount });
     }
     if (!environment) {
+      const servedSourceSha256 = await page.evaluate(async (paths) => Object.fromEntries(await Promise.all(paths.map(async (path) => {
+        const { default: source } = await import(`/${path}?raw`);
+        const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(source));
+        return [path, [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('')];
+      }))), sourceFiles);
+      for (const path of sourceFiles) {
+        if (servedSourceSha256[path] !== sourceSha256[path]) throw new Error(`Served source mismatch: ${path}`);
+      }
       environment = await page.evaluate(() => {
         const canvas = document.querySelector('#canvas-workspace canvas');
         const gl = canvas?.getContext('webgl2');
@@ -401,6 +454,9 @@ try {
   const path = `${evidence}/${tag}.json`;
   await writeFile(path, JSON.stringify(receipt, null, 2));
   console.log(JSON.stringify({ path, ref: receipt.ref, repeat, cases: results.map((result) => ({ case: result.case, elapsedMs: result.elapsedMs, historyPublished: result.historyPublished, visibleSuccess: result.visibleSuccess, publicationFeedback: result.publicationFeedback, peakRssKb: result.memory.peakRssKb, maxFrameMs: result.responsiveness.maxFrameMs })), resamplerRuns: resamplerProbe?.runs ?? null }));
+} catch (error) {
+  await writeFile(`${evidence}/${tag}.error.json`, JSON.stringify({ error: String(error), telemetry: await page.evaluate(() => window.__perf3Data).catch(() => null), status: await status().catch(() => null), body: await page.locator('body').innerText().catch(() => null), focus: await page.evaluate(() => document.activeElement?.outerHTML).catch(() => null) }, null, 2));
+  throw error;
 } finally {
   await page.close().catch(() => {});
   await browser.close().catch(() => {});
