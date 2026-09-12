@@ -13,6 +13,23 @@ export interface DropdownItem {
   children?: DropdownItem[];
   shortcut?: string;
   checked?: boolean;
+  /**
+   * Marks a `checked` item as an independent on/off switch rather than one
+   * option out of a mutually exclusive set.
+   *
+   * `checked` on its own cannot tell those apart, and the role it picks is what
+   * assistive technology narrates: `menuitemradio` announces "one of several
+   * linked alternatives — arrow between them to swap", `menuitemcheckbox`
+   * announces "a switch you can turn on or off". Nearly every checked item in
+   * this app is a genuine group (tool selection, adjustment scope, workspace
+   * mode), so the radio role stays the default and a standalone toggle — today
+   * only Select ▸ Toggle Quick Mask — opts out here.
+   *
+   * Both roles are already listed in `LOCAL_SHORTCUT_BOUNDARY_SELECTOR`
+   * (`src/lib/shell/keymap.ts`), so this moves the announcement and nothing
+   * else: no keymap boundary, focus model, or styling hook reads either value.
+   */
+  standaloneToggle?: boolean;
   commandAliasTitle?: string;
   commandId?: string;
   /** Visible to the operator and command palette, never registered for agent automation. */
@@ -51,6 +68,19 @@ export interface DropdownItem {
 
 const MENU_CONTENT_CLASS = 'z-50 max-h-[calc(100vh-24px)] max-w-[min(420px,calc(100vw-24px))] min-w-[230px] origin-[var(--radix-dropdown-menu-content-transform-origin)] overflow-y-auto rounded border border-border bg-panel-raised p-1 text-[12px] text-primary shadow-xl shadow-black/30 data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out';
 const MENU_ITEM_CLASS = 'focus-ring flex min-h-7 cursor-default select-none items-center justify-between gap-4 rounded px-2 py-1 text-secondary outline-none transition-colors duration-150 ease-pro data-[disabled]:cursor-not-allowed data-[disabled]:opacity-55 data-[highlighted]:bg-hover data-[highlighted]:text-primary';
+
+/**
+ * The leaf item's ARIA role. `aria-checked` is only meaningful on the two
+ * checkable roles, so it and this are decided from the same input — a checked
+ * item is a radio option unless it declares itself a standalone toggle.
+ */
+function dropdownItemRole(item: DropdownItem): 'menuitem' | 'menuitemcheckbox' | 'menuitemradio' {
+  if (typeof item.checked !== 'boolean') {
+    return 'menuitem';
+  }
+
+  return item.standaloneToggle ? 'menuitemcheckbox' : 'menuitemradio';
+}
 
 function DropdownItemContent({ item }: { item: DropdownItem }) {
   const disabledMeta = dropdownItemDisabledMeta(item.label, item.disabled, item.disabledReason);
@@ -130,7 +160,7 @@ function DropdownItems({ items, onManagedFocusSelect }: DropdownItemsProps) {
               return item.onSelect?.();
             }
           : item.onSelect}
-        role={typeof item.checked === 'boolean' ? 'menuitemradio' : 'menuitem'}
+        role={dropdownItemRole(item)}
       >
         <DropdownItemContent item={item} />
       </DropdownMenu.Item>

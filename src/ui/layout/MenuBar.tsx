@@ -3096,6 +3096,10 @@ export function MenuBar() {
             commandId: 'editor.select.toggle-quick-mask',
             shortcut: SHORTCUTS.quickMask,
             checked: quickMaskActive,
+            // An independent on/off switch, not one option of a group: nothing
+            // in this menu is mutually exclusive with it. Without this the item
+            // would be announced as a radio option of a set that does not exist.
+            standaloneToggle: true,
             disabled: !hasDocument,
             disabledReason: 'Open or create a document before toggling the quick mask',
             onSelect: () => useEditorStore.getState().toggleQuickMask(),
