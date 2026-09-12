@@ -1,5 +1,9 @@
-import type { DocumentTabSummary } from '@/lib/document/documentTabs';
+import { useEffect, useRef, useState } from 'react';
 
+import type { DocumentTabSummary } from '@/lib/document/documentTabs';
+import { ChevronRight } from 'lucide-react';
+
+import { CONTINUE_STRIP_COPY } from './continueStripCopy';
 import { continueStripCards } from './hubModel';
 
 export interface ContinueStripProps {
@@ -18,6 +22,30 @@ export interface ContinueStripProps {
  */
 export function ContinueStrip({ tabs, onContinue }: ContinueStripProps) {
   const cards = continueStripCards(tabs);
+  const scrollerRef = useRef<HTMLDivElement | null>(null);
+  const [hasRightOverflow, setHasRightOverflow] = useState(false);
+
+  useEffect(() => {
+    const scroller = scrollerRef.current;
+    if (!scroller) {
+      return;
+    }
+
+    const updateOverflowCue = () => {
+      const remainingScroll = scroller.scrollWidth - scroller.clientWidth - scroller.scrollLeft;
+      setHasRightOverflow(remainingScroll > 1);
+    };
+
+    updateOverflowCue();
+    scroller.addEventListener('scroll', updateOverflowCue, { passive: true });
+    const resizeObserver = new ResizeObserver(updateOverflowCue);
+    resizeObserver.observe(scroller);
+
+    return () => {
+      scroller.removeEventListener('scroll', updateOverflowCue);
+      resizeObserver.disconnect();
+    };
+  }, [tabs]);
 
   if (cards.length === 0) {
     return null;
@@ -30,23 +58,38 @@ export function ContinueStrip({ tabs, onContinue }: ContinueStripProps) {
       data-hub-continue="true"
     >
       <div className="mb-2 text-[11px] font-medium uppercase tracking-normal text-muted">Continue editing</div>
-      <div className="flex flex-wrap gap-2">
-        {cards.map((card) => (
-          <button
-            aria-label={card.dirty ? `Continue editing ${card.title} (unsaved changes)` : `Continue editing ${card.title}`}
-            className="group focus-ring flex min-w-0 max-w-[220px] items-center gap-2 rounded border border-border bg-input px-3 py-2 text-left transition-colors duration-150 ease-pro hover:border-accent-muted hover:bg-hover active:bg-active"
-            data-hub-tab-card={card.tabId}
-            key={card.tabId}
-            onClick={() => onContinue(card.tabId)}
-            type="button"
-          >
-            {/* Dirty dot matches DocumentTabStrip: h-1.5 w-1.5, accent when unsaved. */}
-            {card.dirty ? (
-              <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent" data-hub-tab-dirty="true" />
-            ) : null}
-            <span className="truncate text-[12px] font-medium text-primary">{card.title}</span>
-          </button>
-        ))}
+      {hasRightOverflow ? <p className="sr-only" id="hub-continue-scroll-hint">{CONTINUE_STRIP_COPY.scrollHint}</p> : null}
+      <div className="relative">
+        <div
+          aria-describedby={hasRightOverflow ? 'hub-continue-scroll-hint' : undefined}
+          className="-mx-4 overflow-x-auto overscroll-x-contain px-4 pr-12"
+          data-hub-continue-scroll
+          ref={scrollerRef}
+        >
+          <div className="flex w-max min-w-full gap-2">
+            {cards.map((card) => (
+              <button
+                aria-label={card.dirty ? `Continue editing ${card.title} (unsaved changes)` : `Continue editing ${card.title}`}
+                className="group focus-ring flex max-w-[220px] shrink-0 snap-start items-center gap-2 rounded border border-border bg-input px-3 py-2 text-left transition-colors duration-150 ease-pro hover:border-accent-muted hover:bg-hover active:bg-active"
+                data-hub-tab-card={card.tabId}
+                key={card.tabId}
+                onClick={() => onContinue(card.tabId)}
+                type="button"
+              >
+                {/* Dirty dot matches DocumentTabStrip: h-1.5 w-1.5, accent when unsaved. */}
+                {card.dirty ? (
+                  <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent" data-hub-tab-dirty="true" />
+                ) : null}
+                <span className="truncate text-[12px] font-medium text-primary">{card.title}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+        {hasRightOverflow ? (
+          <div aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-0 flex w-10 items-center justify-end bg-gradient-to-l from-panel via-panel to-transparent text-muted" data-hub-continue-overflow-cue>
+            <ChevronRight className="h-4 w-4" />
+          </div>
+        ) : null}
       </div>
     </section>
   );

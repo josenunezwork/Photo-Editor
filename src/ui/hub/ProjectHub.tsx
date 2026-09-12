@@ -480,7 +480,7 @@ export function ProjectHub(props: ProjectHubProps) {
               aria-expanded={searchActive}
               aria-label="Search projects and documents"
               autoComplete="off"
-              className="focus-ring h-7 w-[168px] rounded border border-border bg-input pl-7 pr-7 text-[12px] text-primary placeholder:text-muted max-sm:w-[calc(100vw-1rem)] sm:w-[200px]"
+              className="focus-ring h-7 w-[168px] rounded border border-border bg-input pl-7 pr-7 text-[12px] text-primary placeholder:text-muted max-sm:w-[calc(100vw-1rem)] sm:w-[200px] [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:pr-12"
               data-hub-search
               onChange={(event) => setQuery(event.target.value)}
               onKeyDown={handleSearchKeyDown}
@@ -493,7 +493,7 @@ export function ProjectHub(props: ProjectHubProps) {
             {query ? (
               <button
                 aria-label="Clear search"
-                className="focus-ring absolute right-1.5 inline-flex h-4 w-4 items-center justify-center rounded text-muted hover:text-primary"
+                className="focus-ring absolute right-1 top-1/2 inline-flex h-4 w-4 -translate-y-1/2 items-center justify-center rounded text-muted hover:text-primary [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10"
                 onMouseDown={(event) => {
                   event.preventDefault();
                   setQuery('');
@@ -558,7 +558,7 @@ export function ProjectHub(props: ProjectHubProps) {
           <Tooltip content="Open New Document setup" side="bottom">
             <button
               aria-label="Open New Document setup to choose canvas size, DPI, and fill"
-              className="focus-ring inline-flex h-7 items-center gap-1.5 rounded border border-border bg-input px-2.5 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+              className="focus-ring inline-flex h-7 items-center gap-1.5 rounded border border-border bg-input px-2.5 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:min-w-10"
               onClick={onOpenNewDocumentSetup}
               type="button"
             >
@@ -569,7 +569,7 @@ export function ProjectHub(props: ProjectHubProps) {
           <Tooltip content="Open an image or GIMPshop project from disk" side="bottom">
             <button
               aria-label="Open image"
-              className="focus-ring inline-flex h-7 items-center gap-1.5 rounded border border-border bg-input px-2.5 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+              className="focus-ring inline-flex h-7 items-center gap-1.5 rounded border border-border bg-input px-2.5 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:min-w-10"
               onClick={onOpenFilePicker}
               type="button"
             >
@@ -580,7 +580,7 @@ export function ProjectHub(props: ProjectHubProps) {
           <Tooltip content="Open every supported image in a folder as its own tab" side="bottom">
             <button
               aria-label="Import folder"
-              className="focus-ring inline-flex h-7 items-center gap-1.5 rounded border border-border bg-input px-2.5 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+              className="focus-ring inline-flex h-7 items-center gap-1.5 rounded border border-border bg-input px-2.5 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:min-w-10"
               onClick={onImportFolder}
               type="button"
             >

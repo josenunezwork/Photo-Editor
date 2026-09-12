@@ -106,10 +106,19 @@ test('populated Project Hub and culling stay reachable at phone widths', async (
       await expect(results).toContainText('Responsive phone project');
       const clearSearch = page.getByRole('button', { name: 'Clear search' });
       await expectInViewport(page, clearSearch, 'clear project search');
+      await expectTouchTarget(clearSearch, 'clear project search');
       await clearSearch.click();
       await expect(search).toHaveValue('');
       await search.press('Escape');
       await expect(search).toBeHidden();
+
+      // These compact header controls retain their familiar dense desktop shape,
+      // but every coarse-pointer target reaches the 40px floor.
+      await expectTouchTarget(page.getByRole('button', {
+        name: 'Open New Document setup to choose canvas size, DPI, and fill',
+      }), 'new document action');
+      await expectTouchTarget(page.getByRole('button', { name: 'Open image' }), 'open image action');
+      await expectTouchTarget(page.getByRole('button', { name: 'Import folder' }), 'import folder action');
 
       // Reopen the detail view and exercise its action bar plus the coarse
       // pointer rating/flag controls on an actual document tile.
@@ -186,6 +195,47 @@ test('populated Project Hub and culling stay reachable at phone widths', async (
       await expect(card).toBeVisible();
     });
   }
+
+  browserErrors.assertClean();
+});
+
+test('Continue editing keeps many long document tabs in one reachable phone row', async ({ page }) => {
+  const browserErrors = collectBrowserErrors(page);
+  const firstTitle = 'Long mobile document title for horizontal scrolling';
+  const tabCount = 12;
+
+  await openFreshEditor(page);
+  await page.evaluate(async (name) => {
+    const api = window.gimpshopAutomation;
+    if (!api) throw new Error('Automation bridge unavailable.');
+    await api.createBlankDocument({ height: 32, name, width: 32 });
+  }, firstTitle);
+  await page.getByRole('button', { name: `Continue editing ${firstTitle} (unsaved changes)` }).click();
+  for (let index = 1; index < tabCount; index += 1) {
+    await page.getByRole('button', { name: 'Create a new blank document tab' }).click();
+  }
+  await page.getByRole('button', { name: 'Open the Project Hub' }).click();
+  await expectProjectHub(page);
+  await page.setViewportSize({ width: 320, height: 900 });
+
+  const strip = page.locator('[data-hub-continue]');
+  const scroller = page.locator('[data-hub-continue-scroll]');
+  const cards = strip.locator('[data-hub-tab-card]');
+  await expect(cards).toHaveCount(tabCount);
+  await expect(strip).toHaveAttribute('aria-label', 'Continue editing');
+  await assertNoViewportOverflow(page);
+  await expect.poll(() => scroller.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
+  await expect(strip.locator('[data-hub-continue-overflow-cue]')).toBeVisible();
+
+  const lastCard = cards.last();
+  await lastCard.focus();
+  await expect(lastCard).toBeFocused();
+  await expect.poll(() => scroller.evaluate((element) => element.scrollLeft > 0)).toBe(true);
+  await expect(strip.locator('[data-hub-continue-overflow-cue]')).toBeHidden();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#project-hub')).toBeHidden();
+  await expect.poll(async () => (await page.evaluate(() => window.gimpshopAutomation?.getStatus().document?.name ?? null)))
+    .toBe('Untitled');
 
   browserErrors.assertClean();
 });
