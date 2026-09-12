@@ -1,22 +1,22 @@
 # Architecture decision records
 
-One file per accepted decision, numbered in the order the number was **assigned**, not the order
-the file was written. `npm run docs:check` fails if an ADR is missing from this index, so add a row
-when you add a record. `AGENTS.md` (Session hygiene) says how a number is chosen: it is taken from
-the program's ADR schedule and restated in the record's Status section, never picked by scanning
-this directory.
+One file per numbered decision record, ordered by when its number was **assigned**, not when its
+file was written. This index is a navigation aid; each record remains the authority for its own
+status, scope, and acceptance history. `npm run docs:check` fails if an ADR is missing from this
+index, so add a row when you add a record. `AGENTS.md` (Session hygiene) says how a number is
+chosen: it comes from the program's ADR schedule and is recorded with the decision, never chosen
+by scanning this directory.
 
 ## Why there are gaps in the numbering
 
-Missing numbers (0019, 0047–0055, 0059, 0063–0064) were **reserved on a program's ADR schedule and then deliberately not
-minted**, because the lane found the decision was already covered or not needed. The lane's
-verdict is recorded where it was made; for example ADR 0047 was declined in favour of ADR 0026
-(IMP61, `docs/plan/09-…`), ADR 0059 was declined by AX8 (cost disclosure counts, never currency),
-ADR 0063 was found unnecessary by AX14, and ADR 0064 (goal composition) was left unminted by AX10.
-ADR 0019 was only ever a placeholder offered in an IMP21 spec. A gap is therefore a closed question,
-not a lost file — do not reuse the number.
+Missing numbers (0019, 0047–0055, 0059, 0063–0064) were reserved or proposed in program
+schedules, but no corresponding record was minted. The decision or deferral is recorded where it
+was made: 0019 was only a placeholder in an IMP21 specification; the IMP61 archive records why
+0047 was not minted beside ADR 0026; AX8 declined 0059 (cost disclosure counts, never currency);
+AX14 found 0063 unnecessary; and AX10 left 0064 (goal composition) unminted. A gap is an
+intentional historical or scheduling outcome, not a lost file. Do not reuse its number.
 
-## Records (61)
+## Records (73)
 
 | # | Decision |
 |---|---|

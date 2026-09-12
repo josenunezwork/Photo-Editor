@@ -9,6 +9,11 @@
 | **Verdict** | GIMP-class tool, best-documented editor I've read, one genuinely original idea. Not deployable to my team as a Photoshop replacement — three of the reasons are small enough to fix. |
 | **Status** | Answered. See [`.codex/j1-response-plan.md`](../../.codex/j1-response-plan.md) and the verification pass below. |
 
+> **Historical scope.** This is a documentation-only persona review dated 2026-08-12. Its first-person
+> observations and its verification notes describe the source and documentation examined for that review;
+> they are not current product, deployment, or accessibility claims. Check the current manual, capability
+> matrix, and source before relying on a statement below for a present decision.
+
 > **Verification pass — 2026-08-12.** Every complaint below was checked against the source by a
 > six-lane design workflow, each lane adversarially reviewed. **One premise was wrong** (print, see
 > the note in §Print), **one number needed reconciling** (photo actions, see §Photo actions), and the
