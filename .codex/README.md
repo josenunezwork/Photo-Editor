@@ -377,3 +377,9 @@ Single investigations and repairs that did not belong to a numbered series.
 | Spec | Title |
 |---|---|
 | [`perf3-application-performance.md`](perf3-application-performance.md) | PERF3 — Measured application performance |
+
+## CLEANUP — code and documentation
+
+| Spec | Title |
+|---|---|
+| [`cleanup-docs-20260912.md`](cleanup-docs-20260912.md) | Code and documentation cleanup (2026-09-12) |
