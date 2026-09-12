@@ -15,8 +15,8 @@ tracked files, including 14 plan archives and 278 entries beneath `.codex/`. The
 latter includes nested records and non-Markdown receipts; it is not a count of
 top-level specifications. Generated documentation, licenses, and raw evidence
 are included in the inventory.
-The live plan contradicts its RF1 closure note, and the specification index contains
-stale fixed counts. These are confirmed documentation defects, not product failures.
+At the baseline, the live plan contradicted its RF1 closure note, and the
+specification index contained stale fixed counts. These are confirmed documentation defects, not product failures.
 
 ## Scope and constraints
 
@@ -39,12 +39,46 @@ stale fixed counts. These are confirmed documentation defects, not product failu
 ## Verification and handoff
 
 Run focused checks for changed code, the documentation integrity checks, `npm run verify`,
-and the complete serial Vitest corpus on the integrated tree under Node 24. Confirm
-the development server boots. Add runtime checks if source behavior changes require
-them. Preserve external-service, deployment, and manual evidence boundaries.
+and the complete serial Vitest corpus on the integrated tree under Node 24. Run the
+default and Agent Run Playwright suites sequentially as the shared landing gate.
+Confirm the development server boots. Preserve external-service, deployment, and manual evidence boundaries.
 Record exact integrated outcomes below; never substitute a lane report for a final gate.
 
 ## Outcome
 
-In progress. Ownership, implementation decisions, and final validation will be
-recorded before closeout.
+Implementation integrated; final validation is pending.
+
+### Editorial decisions and review
+
+- Reconciled RF1's owner-reported manual closure and corrected stale current-looking
+  counts, deployment descriptions, provider/Cloud-backup boundaries, and model/account
+  instructions. No historical observation is promoted to current execution evidence.
+- Revised all 14 existing plan archives and retained every heading. Added archive 15
+  for completed September 8–10 rounds; the live plan now starts on September 11.
+  A comparison against `ecf9920c` preserves every moved heading, and all 15 archive
+  section counts match their index rows.
+- Kept algorithm code blocks byte-identical. ADRs and historical specifications retain
+  their decisions, requirements, and evidence; indexes and dated clarification notes
+  provide current navigation. Generated files, licenses, and pinned evidence are untouched.
+- Review rejected an over-condensed manual draft and required restoration of detailed
+  workflows and original section anchors. It also restored the still-current warning
+  about BYO-key sources displaying local-planner copy and preserved the full landing gate.
+- Source cleanup corrects the stale `CARVE_CAP` comment. Distinct byte-format helpers,
+  large coordinators, and retained Vite pins were reviewed but not changed without a
+  concrete behavior or maintenance benefit.
+
+### Documentation integrity
+
+`docs:check` now covers maintained root guides and all configured documentation
+indexes, with deduplication. `PLAN.md` is the required index for every plan archive.
+The checker retains its exact-path, case, repository-boundary, and symlink checks.
+
+The lane passed 34 focused tests. Removing root guides from the actual checker
+inventory fails the inventory test; removing the PLAN index fails both archive
+regressions. Both mutations were restored before the final lane checks. Known broken
+heading links were repaired editorially. Fragment parsing and automatic validation
+of prose counts are not part of the checker; its script reference states that limit.
+
+### Final integrated verification
+
+Pending the frozen-tree gate. Lane-only results are preliminary and do not replace it.
