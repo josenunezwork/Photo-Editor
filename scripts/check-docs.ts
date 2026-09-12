@@ -155,7 +155,8 @@ export const MAINTAINED_ROOT_GUIDES = [
   'README.md',
 ] as const;
 
-const markdownFiles: readonly string[] = [
+/** The exact deduplicated Markdown inventory consumed by the link checker. */
+export const markdownFiles: readonly string[] = [
   ...new Set([
     ...MAINTAINED_ROOT_GUIDES,
     ...(await docsMarkdownFiles()),

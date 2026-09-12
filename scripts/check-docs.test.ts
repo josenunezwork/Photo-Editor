@@ -10,6 +10,7 @@ import {
   GUIDE_OPERATION_COUNT,
   MAINTAINED_ROOT_GUIDES,
   checkMarkdownReferences,
+  markdownFiles,
   assertSourceDirectoryLayout,
   guideOperationCountClaims,
   registryOperationGroupings,
@@ -153,7 +154,7 @@ describe('the catalog pattern', () => {
 });
 
 describe('Markdown link-check inventory', () => {
-  it('includes every maintained root guide and derives index coverage from the index catalog', async () => {
+  it('includes every maintained root guide and derives index coverage from the index catalog', () => {
     expect(MAINTAINED_ROOT_GUIDES).toEqual([
       'AGENTS.md',
       'CLAUDE.md',
@@ -161,7 +162,12 @@ describe('Markdown link-check inventory', () => {
       'PLAN.md',
       'README.md',
     ]);
-    expect(DOCUMENTATION_INDEXES.map(({ index }) => index)).toContain('PLAN.md');
+    for (const file of [
+      ...MAINTAINED_ROOT_GUIDES,
+      ...DOCUMENTATION_INDEXES.map(({ index }) => index),
+    ]) {
+      expect(markdownFiles.filter((candidate) => candidate === file)).toHaveLength(1);
+    }
   });
 
   it('rejects a broken link in a maintained root guide', async () => {

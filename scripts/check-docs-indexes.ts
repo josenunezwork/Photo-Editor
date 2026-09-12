@@ -64,7 +64,7 @@ export const DOCUMENTATION_INDEXES: readonly DocumentationIndex[] = [
   },
 ];
 
-/** Repository-relative target an index must use when linking an entry. */
+/** Index-relative target an index must use when linking an entry. */
 export function indexEntryTarget(spec: DocumentationIndex, entry: string): string {
   const target = relative(dirname(spec.index), join(spec.directory, entry)).split(sep).join('/');
   return entry.endsWith('/') ? `${target}/` : target;
