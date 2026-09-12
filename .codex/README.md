@@ -396,3 +396,9 @@ Single investigations and repairs that did not belong to a numbered series.
 | Spec | Title |
 |---|---|
 | [`cleanup-docs-20260912.md`](cleanup-docs-20260912.md) | Code and documentation cleanup (2026-09-12) |
+
+## UX — interface and interaction improvements
+
+| Spec | Title |
+|---|---|
+| [`ux-20260912-editor-experience.md`](ux-20260912-editor-experience.md) | Home, editor navigation, panels, and shared controls (2026-09-12) |
