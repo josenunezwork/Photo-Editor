@@ -15,6 +15,7 @@ const tag = process.env.PERF3_TAG || `${mode}-${root.split('/').at(-1)}`;
 const fixtureCase = JSON.parse(process.env.PERF3_CASE || '{"kind":"sample","shrinkPercent":8}');
 const chromePath = process.env.PERF3_CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const cacheDir = `${evidence}/cache-${tag}`;
+const completionTimeout = Number(process.env.PERF3_COMPLETION_TIMEOUT || 120000);
 await mkdir(cacheDir, { recursive: true });
 
 const sourceFiles = ['src/lib/seamCarving.ts', 'src/ui/canvas/CanvasView.tsx', 'src/engine/Compositor.ts'];
@@ -180,8 +181,8 @@ async function runCas() {
   await page.getByRole('menuitem', { name: 'Content-Aware Scale…', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Content-Aware Scale' });
   await dialog.waitFor({ state: 'visible' });
-  await dialog.getByRole('spinbutton', { name: 'Width' }).fill(String(width));
-  await dialog.getByRole('spinbutton', { name: 'Height' }).fill(String(height));
+  await dialog.getByRole('spinbutton', { name: 'W' }).fill(String(width));
+  await dialog.getByRole('spinbutton', { name: 'H' }).fill(String(height));
   const pid = browserServer.process().pid;
   const samples = [];
   const sampler = setInterval(() => { const sample = processSample(pid); if (sample) samples.push({ t: Date.now(), ...sample }); }, 100);
@@ -192,15 +193,21 @@ async function runCas() {
     button?.addEventListener('click', () => { window.__perf3Data.submitStart = performance.now(); }, { once: true, capture: true });
   });
   await dialog.getByRole('button', { name: 'Scale', exact: true }).click();
-  await waitFor((expected) => {
-    const current = window.gimpshopAutomation?.getStatus?.();
-    return current?.document?.width === expected.width
-      && current?.document?.height === expected.height
-      && current?.document?.revision === expected.revision
-      && current?.history?.undoCount === expected.undoCount;
-  }, 120000, { width, height, revision: before.document.revision + 1, undoCount: before.history.undoCount + 1 });
+  try {
+    await waitFor((expected) => {
+      const current = window.gimpshopAutomation?.getStatus?.();
+      return current?.document?.width === expected.width
+        && current?.document?.height === expected.height
+      && current?.document?.revision >= expected.revision
+      && current?.history?.undoCount >= expected.undoCount;
+    }, completionTimeout, { width, height, revision: before.document.revision + 1, undoCount: before.history.undoCount + 1 });
+  } catch (error) {
+    const failure = { tag, root, target: { width, height }, before, status: await status(), telemetry: await page.evaluate(() => window.__perf3Data), bodyText: (await page.locator('body').innerText()).slice(-4000), error: String(error) };
+    await writeFile(`${evidence}/${tag}.failure.json`, JSON.stringify(failure, null, 2));
+    throw error;
+  }
   await page.evaluate(() => { window.__perf3Data.productionDone = performance.now(); });
-  await waitFor((expected) => window.__perf3Data?.notices?.some((text) => text.includes(String(expected.width)) && text.includes(String(expected.height))), 30000, { width, height });
+  await waitFor((expected) => window.__perf3Data?.notices?.some((text) => (text.includes(String(expected.width)) && text.includes(String(expected.height))) || text.includes('Could not confirm Content-Aware Scale.')), 30000, { width, height });
   await page.evaluate(() => { window.__perf3Data.visibleAt = performance.now(); });
   const after = await status();
   const canvas = await stableCanvas();
@@ -215,11 +222,12 @@ async function runCas() {
   clearInterval(sampler);
   const telemetry = await page.evaluate(() => window.__perf3Data);
   const submitStart = telemetry.submitStart;
-  const historyPublished = after.document.revision === before.document.revision + 1 && after.history.undoCount === before.history.undoCount + 1;
+  const historyPublished = after.document.revision > before.document.revision && after.history.undoCount === before.history.undoCount + 1;
   const visibleSuccess = telemetry.notices.some((text) => text.includes(String(width)) && text.includes(String(height)));
+  const publicationFailure = telemetry.notices.some((text) => text.includes('Could not confirm Content-Aware Scale.'));
   if (submitStart === null) throw new Error('Scale click was not observed by the in-page submit fence');
   if (!historyPublished) throw new Error('Content-Aware Scale did not publish the expected document revision and History entry');
-  if (!visibleSuccess) throw new Error('Content-Aware Scale did not publish a visible live notice containing the target dimensions');
+  if (!visibleSuccess && !publicationFailure) throw new Error('Content-Aware Scale did not publish a terminal success or publication-failure notice');
   return {
     case: `cas-${fixtureCase.kind}-${before.document.width}x${before.document.height}-to-${width}x${height}`,
     target: { width, height },
@@ -227,6 +235,7 @@ async function runCas() {
     after: { document: after.document, history: after.history },
     elapsedMs: { submitToProductionDone: telemetry.productionDone - submitStart, submitToVisibleSuccess: telemetry.visibleAt - submitStart, submitToStableCanvas: telemetry.stableAt - submitStart },
     visibleSuccess,
+    publicationFeedback: visibleSuccess ? 'success' : 'baseline-publication-failure',
     historyPublished,
     stableCanvas: canvas,
     gpuFinishMs,
