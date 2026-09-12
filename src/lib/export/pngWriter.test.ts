@@ -418,13 +418,12 @@ describe('encodeRgba8Png', () => {
     });
     const encoded = encodeRgba8Png({ data: observedData, height, width });
 
-    // None scores each row fully because its initial best score is infinity.
-    // The generic loop reads applicable neighbors before choosing its filter:
-    // row zero therefore reads raw plus left, then one raw byte each for Sub
-    // and Average. Later rows read all four applicable neighbors for None,
-    // then raw plus up for each pruned candidate. This observes production
-    // work deterministically, rather than elapsed time.
-    expect(indexedReads).toBe(2 * stride - 2 + (height - 1) * 4 * stride);
+    // None is scored directly from raw bytes. Row zero then reads one raw byte
+    // each for Sub and Average; later rows read raw plus up for every remaining
+    // pruned candidate because their generic loop still loads the up neighbour.
+    // This observes production work deterministically,
+    // rather than elapsed time.
+    expect(indexedReads).toBe(stride + 2 + (height - 1) * (stride + 8));
     expect(indexedReads).toBeLessThan(5 * (2 * stride - 4) + (height - 1) * 5 * (4 * stride - 8));
     expect([...filteredScanlinesFromPng(encoded)]).toEqual([...referenceAdaptiveScanlines(data, width, height)]);
   });
@@ -435,6 +434,9 @@ describe('encodeRgba8Png', () => {
     expect(writerSource).toContain('let bestCandidate = new Uint8Array(stride);');
     expect(writerSource).toContain('bestCandidate = candidate;');
     expect(writerSource).not.toContain('candidate.slice');
+    expect(writerSource).toContain('let bestScore = 0;');
+    expect(writerSource).toContain('for (let filter = 1; filter <= 4; filter += 1)');
+    expect(writerSource).not.toContain('for (let filter = 0; filter <= 4; filter += 1)');
   });
 
   it('rejects a buffer that does not match its dimensions', () => {

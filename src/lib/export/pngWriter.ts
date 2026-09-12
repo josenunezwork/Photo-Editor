@@ -113,9 +113,18 @@ function filterScanlines(pixels: Uint8Array, width: number, height: number): Uin
     const row = y * stride;
     const previous = row - stride;
     let bestFilter = 0;
-    let bestScore = Number.POSITIVE_INFINITY;
+    let bestScore = 0;
 
-    for (let filter = 0; filter <= 4; filter += 1) {
+    // None is always the initial winner. Score and retain it directly so the
+    // common baseline does not pay for a filter switch or unused neighbours.
+    for (let index = 0; index < stride; index += 1) {
+      const byte = pixels[row + index] ?? 0;
+
+      bestCandidate[index] = byte;
+      bestScore += byte < 128 ? byte : 256 - byte;
+    }
+
+    for (let filter = 1; filter <= 4; filter += 1) {
       // On the first row, Up is identical to None and Paeth is identical to
       // Sub. Their earlier equivalents win ties, so neither can change output.
       if (y === 0 && (filter === 2 || filter === 4)) {
