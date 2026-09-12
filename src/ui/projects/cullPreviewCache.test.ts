@@ -1,0 +1,88 @@
+import { describe, expect, it, vi } from 'vitest';
+
+import type { PixelBuffer } from '@/lib/export/encode';
+
+import { CullPreviewCache } from './cullPreviewCache';
+
+function pixels(bytes: number): PixelBuffer {
+  return { width: 1, height: bytes / 4, data: new Uint8Array(bytes) };
+}
+
+function deferred<T>() {
+  let resolve: (value: T) => void = () => undefined;
+  const promise = new Promise<T>((settle) => {
+    resolve = settle;
+  });
+  return { promise, resolve };
+}
+
+describe('CullPreviewCache', () => {
+  it('uses backing-buffer bytes, evicts least-recent previews, and never retains an over-cap view', async () => {
+    const cache = new CullPreviewCache(8);
+    const first = pixels(4);
+    const second = pixels(4);
+    const third = pixels(4);
+
+    await cache.load('first', async () => first);
+    await cache.load('second', async () => second);
+    expect(cache.get('first')).toBe(first); // first is now most-recent.
+    await cache.load('third', async () => third);
+
+    expect(cache.get('second')).toBeNull();
+    expect(cache.get('first')).toBe(first);
+    expect(cache.get('third')).toBe(third);
+    expect(cache.retainedByteLength).toBe(8);
+
+    const largeBacking = new Uint8Array(16);
+    const smallView: PixelBuffer = { width: 1, height: 1, data: largeBacking.subarray(0, 4) };
+    await cache.load('small-view', async () => smallView);
+    expect(cache.get('small-view')).toBeNull();
+    expect(cache.retainedByteLength).toBe(8);
+  });
+
+  it('returns a cached preview and coalesces a current load with its prefetch', async () => {
+    const cache = new CullPreviewCache();
+    const value = pixels(4);
+    const cachedLoader = vi.fn(async () => value);
+    await cache.load('snapshot:one', cachedLoader);
+    expect(await cache.load('snapshot:one', cachedLoader)).toBe(value);
+    expect(cachedLoader).toHaveBeenCalledTimes(1);
+
+    const pending = deferred<PixelBuffer | null>();
+    const loader = vi.fn(() => pending.promise);
+    const current = cache.load('snapshot:two', loader);
+    const prefetch = cache.load('snapshot:two', loader);
+    expect(loader).toHaveBeenCalledTimes(1);
+    pending.resolve(value);
+    await expect(current).resolves.toBe(value);
+    await expect(prefetch).resolves.toBe(value);
+  });
+
+  it('retires a removed document and ignores its late load completion', async () => {
+    const cache = new CullPreviewCache();
+    const pending = deferred<PixelBuffer | null>();
+    const request = cache.load('snapshot:removed', () => pending.promise);
+
+    cache.prune(new Set());
+    pending.resolve(pixels(4));
+    await request;
+
+    expect(cache.get('snapshot:removed')).toBeNull();
+    expect(cache.retainedByteLength).toBe(0);
+  });
+
+  it('retires every cached value on dispose and ignores later completions', async () => {
+    const cache = new CullPreviewCache();
+    await cache.load('snapshot:shown', async () => pixels(4));
+    const pending = deferred<PixelBuffer | null>();
+    const request = cache.load('snapshot:closing', () => pending.promise);
+
+    cache.dispose();
+    pending.resolve(pixels(4));
+    await request;
+
+    expect(cache.retainedByteLength).toBe(0);
+    expect(cache.get('snapshot:shown')).toBeNull();
+    expect(cache.get('snapshot:closing')).toBeNull();
+  });
+});

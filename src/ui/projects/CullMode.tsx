@@ -12,6 +12,7 @@ import type { LibraryDocumentRef } from '@/lib/library/types';
 import { useLibraryStore } from '@/state/libraryStore';
 
 import { documentFlag, documentRating } from './browserModel';
+import { CullPreviewCache } from './cullPreviewCache';
 import { documentSourceBadge } from './detailModel';
 
 /** How many upcoming snapshot composites to warm in the background per move. */
@@ -19,6 +20,16 @@ const PREFETCH_AHEAD = 2;
 
 /** Stable empty ref list so an absent project never churns the preview effect. */
 const EMPTY_DOCUMENTS: readonly LibraryDocumentRef[] = [];
+
+function previewCacheKey(document: LibraryDocumentRef): string | null {
+  if (document.source.kind === 'snapshot') {
+    return `snapshot:${document.source.tileDocumentId}`;
+  }
+  if (document.source.kind === 'handle') {
+    return `handle:${document.id}`;
+  }
+  return null;
+}
 
 /** Decodes an image {@link File} to packed RGBA via an offscreen 2D canvas. */
 async function decodeFileToPixels(file: File): Promise<PixelBuffer | null> {
@@ -147,12 +158,13 @@ export function CullMode() {
   const safeIndex = count === 0 ? 0 : Math.min(index, count - 1);
   const current: LibraryDocumentRef | null = count === 0 ? null : documents[safeIndex];
 
-  // Rehydrated snapshot composites keyed by tileDocumentId, and decoded handle
-  // previews keyed by ref id, both cached so back-and-forth navigation and the
-  // prefetch never re-hit IndexedDB / re-decode. Refs (not state) — a cache hit
-  // is read synchronously in the load effect.
-  const compositeCache = useRef(new Map<string, PixelBuffer>());
-  const handleCache = useRef(new Map<string, PixelBuffer>());
+  // Rehydrated snapshot composites and decoded handle previews share one
+  // byte-bounded LRU. Preview state separately owns the visible buffer, so an
+  // eviction never blanks the current image.
+  const previewCache = useRef(new CullPreviewCache());
+  const currentIdRef = useRef<string | null>(current?.id ?? null);
+  currentIdRef.current = current?.id ?? null;
+  const mountedRef = useRef(true);
 
   const [previewPixels, setPreviewPixels] = useState<PixelBuffer | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
@@ -160,6 +172,19 @@ export function CullMode() {
 
   const rating = current ? documentRating(current) : null;
   const flag = current ? documentFlag(current) : null;
+
+  useEffect(() => {
+    const validKeys = new Set(documents.map(previewCacheKey).filter((key): key is string => key !== null));
+    previewCache.current.prune(validKeys);
+  }, [documents]);
+
+  useEffect(() => {
+    const cache = previewCache.current;
+    return () => {
+      mountedRef.current = false;
+      cache.dispose();
+    };
+  }, []);
 
   const navigate = useCallback(
     (delta: number) => {
@@ -186,14 +211,18 @@ export function CullMode() {
     // an explicit permission re-grant ("Load full preview"), placeholder refs
     // have no bytes on this device. Both fall back to the stored thumbnail.
     if (current.source.kind !== 'snapshot') {
-      const cached = handleCache.current.get(current.id) ?? null;
+      const cached = previewCache.current.get(previewCacheKey(current) ?? '');
       setPreviewPixels(cached);
       setPreviewLoading(false);
       return;
     }
 
     const tileId = current.source.tileDocumentId;
-    const cached = compositeCache.current.get(tileId);
+    const cacheKey = previewCacheKey(current);
+    if (!cacheKey) {
+      return;
+    }
+    const cached = previewCache.current.get(cacheKey);
     if (cached) {
       setPreviewPixels(cached);
       setPreviewLoading(false);
@@ -203,10 +232,7 @@ export function CullMode() {
     }
 
     let cancelled = false;
-    void loadProjectDocumentComposite(tileId).then((pixels) => {
-      if (pixels) {
-        compositeCache.current.set(tileId, pixels);
-      }
+    void previewCache.current.load(cacheKey, () => loadProjectDocumentComposite(tileId)).then((pixels) => {
       if (!cancelled) {
         setPreviewPixels(pixels);
         setPreviewLoading(false);
@@ -220,14 +246,7 @@ export function CullMode() {
         continue;
       }
       const nextId = next.source.tileDocumentId;
-      if (compositeCache.current.has(nextId)) {
-        continue;
-      }
-      void loadProjectDocumentComposite(nextId).then((pixels) => {
-        if (pixels) {
-          compositeCache.current.set(nextId, pixels);
-        }
-      });
+      void previewCache.current.load(`snapshot:${nextId}`, () => loadProjectDocumentComposite(nextId));
     }
 
     return () => {
@@ -243,26 +262,50 @@ export function CullMode() {
     if (!current || current.source.kind !== 'handle') {
       return;
     }
+    const documentId = current.id;
+    const handle = current.source.handle;
+    const cacheKey = previewCacheKey(current);
+    if (!cacheKey) {
+      return;
+    }
+    const cached = previewCache.current.get(cacheKey);
+    if (cached) {
+      setPreviewPixels(cached);
+      return;
+    }
     setHandleError(null);
     setPreviewLoading(true);
+    let failure: string | null = null;
     try {
-      const granted = await ensureReadPermission(current.source.handle);
-      if (!granted) {
-        setHandleError('Permission to read the file was denied.');
+      const pixels = await previewCache.current.load(cacheKey, async () => {
+        const granted = await ensureReadPermission(handle);
+        if (!granted) {
+          failure = 'Permission to read the file was denied.';
+          return null;
+        }
+        const file = await handle.getFile();
+        const decoded = await decodeFileToPixels(file);
+        if (!decoded) {
+          failure = 'Could not decode this file.';
+        }
+        return decoded;
+      });
+      if (!mountedRef.current || currentIdRef.current !== documentId) {
         return;
       }
-      const file = await current.source.handle.getFile();
-      const pixels = await decodeFileToPixels(file);
       if (!pixels) {
-        setHandleError('Could not decode this file.');
+        setHandleError(failure ?? 'Could not decode this file.');
         return;
       }
-      handleCache.current.set(current.id, pixels);
       setPreviewPixels(pixels);
     } catch {
-      setHandleError('Could not load the file.');
+      if (mountedRef.current && currentIdRef.current === documentId) {
+        setHandleError('Could not load the file.');
+      }
     } finally {
-      setPreviewLoading(false);
+      if (mountedRef.current && currentIdRef.current === documentId) {
+        setPreviewLoading(false);
+      }
     }
   }, [current]);
 
