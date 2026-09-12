@@ -1,6 +1,8 @@
+import { readFileSync } from 'node:fs';
+
 import { describe, expect, it, vi } from 'vitest';
 
-import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
+import * as color from '@/lib/color/color';
 
 import {
   CARVE_WORKING_CAP,
@@ -74,12 +76,12 @@ function baselineResample(img: CarveImage, targetWidth: number, targetHeight: nu
       out[dst + 3] = Math.round(alpha * 255);
       for (let channel = 0; channel < 3; channel += 1) {
         const linear = offsets.reduce((sum, offset, index) => {
-          const straight = srgbToLinearChannel(data[offset + channel] / 255);
+          const straight = color.srgbToLinearChannel(data[offset + channel] / 255);
           return sum + (alpha === 0
             ? straight * weights[index]
             : straight * (data[offset + 3] / 255) * weights[index]);
         }, 0);
-        out[dst + channel] = Math.round(linearToSrgbChannel(alpha === 0 ? linear : linear / alpha) * 255);
+        out[dst + channel] = Math.round(color.linearToSrgbChannel(alpha === 0 ? linear : linear / alpha) * 255);
       }
     }
   }
@@ -468,6 +470,13 @@ describe('findLowestVerticalSeams + removeVerticalSeamsBatch', () => {
     }
     expect(actual.map((seam) => Array.from(seam))).toEqual(expected.map((seam) => Array.from(seam)));
   });
+
+  it('keeps the center-first cumulative-cost tie order during batched seam selection', () => {
+    const image = solid(3, 2, 80, 80, 80);
+    const weights = new Float32Array(6);
+    weights[5] = -1;
+    expect(Array.from(findLowestVerticalSeams(image, 1, weights)[0])).toEqual([2, 2]);
+  });
 });
 
 describe('resampleBilinear', () => {
@@ -562,6 +571,38 @@ describe('resampleBilinear', () => {
     expect(Array.from(actual.data)).toEqual(Array.from(expected.data));
   });
 
+  it('retains Float64 pixel-center fractions at rounding-sensitive scale ratios', () => {
+    const source = patterned(13, 11);
+    for (let pixel = 0; pixel < source.width * source.height; pixel += 1) source.data[pixel * 4 + 3] = pixel % 3 === 0 ? 1 : 255;
+    for (let width = 2; width <= 41; width += 1) {
+      for (let height = 2; height <= 23; height += 1) {
+        expect(Array.from(resampleBilinear(source, width, height).data)).toEqual(Array.from(baselineResample(source, width, height).data));
+      }
+    }
+  });
+
+  it('uses the authoritative encoder only for ambiguous lookup buckets after warm-up', () => {
+    // The first call builds the fixed 65,537-entry endpoint cache. Count only
+    // the representative caller below, so initialization cannot disguise a
+    // removed fast return as useful work avoidance.
+    resampleBilinear(patterned(2, 2), 3, 3);
+    const encoder = vi.spyOn(color, 'linearToSrgbChannel');
+    const width = 127;
+    const height = 113;
+    resampleBilinear(patterned(31, 29), width, height);
+    const directCalls = encoder.mock.calls.length;
+    encoder.mockRestore();
+    expect(directCalls).toBeGreaterThan(0);
+    expect(directCalls).toBeLessThan((width * height * 3) / 20);
+  });
+
+});
+
+describe('seam work avoidance structure', () => {
+  it('stops before compacting scratch state after the final returned seam', () => {
+    const source = readFileSync(new URL('./seamCarving.ts', import.meta.url), 'utf8');
+    expect(source).toContain('if (s + 1 >= count || curWidth <= 2) break;');
+  });
 });
 
 describe('seamCarve', () => {
