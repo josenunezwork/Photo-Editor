@@ -75,7 +75,8 @@ describe('IndexedDB guards (no IDB in node test env)', () => {
   it('save/clear no-op and load returns null when IndexedDB is unavailable', async () => {
     await expect(saveRecoverySession(new Uint8Array([1, 2, 3]), { name: 'x', width: 1, height: 1, layerCount: 1, savedAt: 0 })).resolves.toBeUndefined();
     await expect(loadRecoverySession()).resolves.toBeNull();
-    await expect(clearRecoverySession()).resolves.toBeUndefined();
+    // No IndexedDB means nothing was ever stored, so the discard is complete.
+    await expect(clearRecoverySession()).resolves.toBe(true);
   });
 });
 
@@ -303,10 +304,14 @@ describe('IndexedDB recovery persistence', () => {
     });
     const stored = await loadRecoverySession('tab-lut');
     if (!stored || !isTiledRecoverySession(stored)) throw new Error('Expected tiled recovery session.');
-    expect(Object.getPrototypeOf(stored.document.lutAssets)).toBeNull();
-    const leaked = stored.document.lutAssets['lut-recovery']!.data;
+    // `lutAssets` is optional on a stored record (a checkpoint older than LUT
+    // assets has none), so assert the load path produced one before reading it.
+    const { lutAssets } = stored.document;
+    if (!lutAssets) throw new Error('Expected a normalized LUT map on the stored recovery document.');
+    expect(Object.getPrototypeOf(lutAssets)).toBeNull();
+    const leaked = lutAssets['lut-recovery']!.data;
     leaked[0] = 0;
-    expect(stored.document.lutAssets['lut-recovery']!.data[0]).toBeCloseTo(0.4, 6);
+    expect(lutAssets['lut-recovery']!.data[0]).toBeCloseTo(0.4, 6);
   });
 
   it('skips GPU readback for an unchanged document revision and fingerprints unchanged tiles after a new revision', async () => {

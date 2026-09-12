@@ -45,11 +45,51 @@ export interface RecoverySelectionMetadata {
   width: number;
 }
 
-export type RecoveryDocumentMetadata = Omit<Document, 'selection' | 'layoutFrames'> & {
-  /** Absent on literal tiled-v2 records created before layout frames shipped. */
-  layoutFrames?: Document['layoutFrames'];
+/**
+ * Every `Document` field a stored record is allowed to be missing.
+ *
+ * A tiled-v2 record is a structured clone of `Document` with no manifest and no
+ * version to gate on (ADR 0039, ADR 0044), and `isStoredTiledSession` admits one
+ * on identity, geometry and colour handling alone. So a checkpoint written by an
+ * older build is admitted verbatim and every `Document` field added after the
+ * format shipped arrives `undefined`. `annotations` is what that cost: the
+ * writer learned it as a one-line change and this reader never did, so a
+ * checkpoint older than that change restored a document whose `annotations` was
+ * `undefined`, and Save Project, Image Size, Canvas Size, Rotate, Flip, Crop,
+ * the annotation popover and the tab's own next checkpoint all read it
+ * unguarded and threw — the user recovered their work and then could not keep it.
+ *
+ * The list is deliberately wider than "fields added since the format shipped":
+ * defaulting a field that is always present costs nothing, and the next additive
+ * field is only safe if it is listed here too. `recoveryDocumentMigration.test.ts`
+ * fails when a `Document` field is neither defaulted here nor required by
+ * `isStoredTiledSession`.
+ */
+type RecoveryDefaultedField =
+  | 'activeLayerId'
+  | 'annotations'
+  | 'dpi'
+  | 'embeddedColorProfile'
+  | 'guides'
+  | 'layoutFrames'
+  | 'lutAssets'
+  | 'name'
+  | 'revision';
+
+export type RecoveryDocumentMetadata =
+  Omit<Document, 'selection' | RecoveryDefaultedField>
+  & Partial<Pick<Document, RecoveryDefaultedField>>
+  & { selection?: RecoverySelectionMetadata | null };
+
+/** A stored recovery document with every `Document` field present, ready to restore. */
+export type MigratedRecoveryDocumentMetadata = Omit<Document, 'selection'> & {
   selection: RecoverySelectionMetadata | null;
 };
+
+/** `createDocument`'s own default; a record without one predates per-document DPI. */
+const RECOVERY_DEFAULT_DPI = 72;
+/** Matches `recoverySummary`'s fallback, so a nameless record restores as it was listed. */
+const RECOVERY_DEFAULT_NAME = 'Untitled';
 
 /**
  * Additive recovery-field migration. A literal tiled-v2 checkpoint written
@@ -60,12 +100,28 @@ export function recoveryLayoutFrames(document: Pick<Document, 'height' | 'width'
   return normalizeLayoutFrames(document.layoutFrames ?? [], { w: document.width, h: document.height });
 }
 
-/** One pure migration path for literal pre-layout tiled-v2 payloads. */
-export function migrateRecoveryDocumentMetadata(document: RecoveryDocumentMetadata): RecoveryDocumentMetadata & { layoutFrames: Document['layoutFrames'] } {
+/**
+ * The one place a stored recovery document becomes a complete `Document`.
+ * `restoreTiledSession` spreads this result straight into the editor and never
+ * calls `createDocument`, so none of that constructor's defaults ever apply:
+ * every field an older record can omit has to be filled in here.
+ */
+export function migrateRecoveryDocumentMetadata(document: RecoveryDocumentMetadata): MigratedRecoveryDocumentMetadata {
   return {
     ...document,
+    activeLayerId: document.activeLayerId ?? null,
+    annotations: document.annotations ?? [],
+    dpi: document.dpi ?? RECOVERY_DEFAULT_DPI,
+    embeddedColorProfile: document.embeddedColorProfile ?? null,
+    guides: document.guides ?? [],
     layers: normalizeLayerTextStyles(document.layers),
     layoutFrames: recoveryLayoutFrames(document),
+    // Present assets are already admitted by `normalizeStoredLutDocument` on the
+    // load path; this only covers a record written before LUT assets existed.
+    lutAssets: document.lutAssets ?? cloneLutAssets(null),
+    name: document.name ?? RECOVERY_DEFAULT_NAME,
+    revision: document.revision ?? 1,
+    selection: document.selection ?? null,
   };
 }
 
@@ -447,25 +503,62 @@ export async function loadTiledRecoveryPixels(
   }
 }
 
-export async function clearRecoverySession(tabId = KEY): Promise<void> {
+/**
+ * One attempt, then one retry. A discard is the user asking for their own pixels
+ * to be gone and nothing in the app ever revisits one — this is the single
+ * deletion path and every caller fires it as `void` — so a single aborted
+ * IndexedDB transaction used to be final. An abort raised by a concurrent
+ * transaction is the common transient and clears on the next try; a second
+ * failure is reported rather than retried further, because the queue this runs
+ * on is shared with every other tab's checkpoint.
+ */
+async function deleteWithOneRetry(work: () => Promise<unknown>): Promise<boolean> {
+  try {
+    await work();
+    return true;
+  } catch {
+    try {
+      await work();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+}
+
+/**
+ * Deletes a tab's crash checkpoint — both the legacy archive record and the
+ * tiled document with every layer's source pixels.
+ *
+ * Returns `false` when stored checkpoint data may still exist. `Promise.allSettled`
+ * used to drop both rejections on the floor under an empty catch, so a failed
+ * tile-store delete left a complete checkpoint on disk while the caller — and the
+ * recovery list the user had just discarded from — reported it gone. Callers may
+ * still ignore the result (recovery must never block the editing flow), but the
+ * outcome is no longer unknowable.
+ */
+export async function clearRecoverySession(tabId = KEY): Promise<boolean> {
   // A clean or closed tab has nothing left to protect, so its last checkpoint
   // outcome stops describing anything the user needs to see.
   forgetAutosaveTab(tabId);
 
   if (!idbAvailable()) {
-    return;
+    // No IndexedDB means nothing was ever stored, so nothing survives.
+    return true;
   }
 
   try {
-    await enqueueRecoveryMutation(async () => {
+    return await enqueueRecoveryMutation(async () => {
       lastSavedDocumentByTab.delete(tabId);
-      await Promise.allSettled([
-        runStore('readwrite', (store) => store.delete(tabId)),
-        tileStore.deleteDocument(recoveryTileDocumentId(tabId)),
+      const [legacyCleared, tilesCleared] = await Promise.all([
+        deleteWithOneRetry(() => runStore('readwrite', (store) => store.delete(tabId))),
+        deleteWithOneRetry(() => tileStore.deleteDocument(recoveryTileDocumentId(tabId))),
       ]);
+      return legacyCleared && tilesCleared;
     });
   } catch {
-    /* ignore best-effort cleanup failures */
+    /* best-effort cleanup: never surface storage errors to the editing flow */
+    return false;
   }
 }
 
@@ -690,7 +783,8 @@ function estimateTiledSessionBytes(session: StoredTiledSession): number {
 
   pixelBytes += tileReferenceBytes(session.selectionResource);
   const embeddedProfileBytes = session.document.embeddedColorProfile?.byteLength ?? 0;
-  const lutBytes = documentLutAssetBytes(session.document.lutAssets);
+  // A record written before LUT assets existed carries no map and no LUT bytes.
+  const lutBytes = session.document.lutAssets ? documentLutAssetBytes(session.document.lutAssets) : 0;
   const jsonDocument = { ...session.document, embeddedColorProfile: null };
   const metadataBytes = new TextEncoder().encode(JSON.stringify(
     { ...session, document: jsonDocument },
@@ -775,10 +869,27 @@ function isStoredTiledSession(value: unknown): value is StoredTiledSession {
     && validDimension(document?.width)
     && validDimension(document?.height)
     && Array.isArray(document?.layers)
+    && isRecoveryColorSettings(document?.colorSettings)
     && Array.isArray(record.layerResources)
     && validViewport(record.viewport)
     && record.layerResources.every(isLayerReferences)
     && (record.selectionResource === null || isTileReference(record.selectionResource));
+}
+
+/**
+ * `colorSettings` predates the tiled-v2 format, so no build has ever written a
+ * record without one: its absence means a corrupt clone, and admitting that
+ * record would restore a document with undefined colour handling whose own next
+ * checkpoint (`cloneDocumentMetadata` spreads `colorSettings.sourceProfile`)
+ * throws. Requiring it is only correct *because* it predates the format —
+ * a field added after the format shipped must be defaulted by
+ * `migrateRecoveryDocumentMetadata` instead, since rejecting one of those would
+ * silently destroy every checkpoint written before it existed.
+ */
+function isRecoveryColorSettings(value: unknown): value is Document['colorSettings'] {
+  if (!value || typeof value !== 'object') return false;
+  const settings = value as Partial<Document['colorSettings']>;
+  return Boolean(settings.sourceProfile) && typeof settings.sourceProfile === 'object';
 }
 
 function isLayerReferences(value: unknown): value is RecoveryLayerTileReferences {
