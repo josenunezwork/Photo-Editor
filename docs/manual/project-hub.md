@@ -1,25 +1,752 @@
 # The Project Hub
 
-Use the Project Hub to open files, create projects, organize local document references, and return to editor tabs. Open it with **Window ▸ Project Hub** (`Cmd/Ctrl+Shift+P`).
+**Quick start:** create or open a project, add local documents, use ratings and flags to review them, and archive the project only after confirming the archive at its destination.
+
+The Project Hub is where GIMPshop Web starts. It is a full-screen home for your projects,
+your recent files, and the ways to begin something new. The editor is a place you *enter*
+by opening a document and *leave* again — your open tabs, their pixels, layers, history,
+and view are preserved the whole time, so returning to the hub never closes or discards
+work.
+
+Everything described here is stored in your browser on this device. The one exception is
+**Cloud backup**, which exists only in hosted builds and only for projects you personally
+opt in; it is called out explicitly in its own section.
 
 [![Project Hub Start section with New Canvas, Open File, folder import, and sample actions](../screenshots/project-hub.jpg)](../screenshots/project-hub.jpg)
 
-## Start or open work
+<sub>Clean-profile Start section in Essentials · primary ways to begin plus local sample and quick-canvas actions · click for full resolution</sub>
 
-Use **New Canvas**, **Open File**, or the folder action in the Start area. Recents return to prior file entries. A project is a local library container; it does not replace saving the editable `.gimpshop` document you are currently editing.
+## Getting to the hub, and back to the editor
 
-## Organize a project
+Every boot lands on the hub. The section you land on depends on what you have: with at
+least one project you land on **Projects**; with no projects yet you land on **Start**.
+That choice is made once, when the library cache first loads, and only if you have not
+already clicked a section yourself.
 
-Create a project, then add files, folders, or the current document. The detail view holds document tiles, notes, search, culling metadata, versions, and project actions. Star ratings and pick/reject flags help sort a review set without changing source pixels.
+If the previous session left unsaved tabs, a **Restore previous tabs?** dialog appears over
+the hub. It reports how many dirty tabs were recovered and warns that recovery checkpoints
+"preserve visible 8-bit pixels, masks, and selection, but not undo history or full float
+precision." **Restore Tab** / **Restore All Tabs** brings them back **and** takes you straight
+into the editor; **Discard** throws the checkpoints away and leaves you on the hub. (On a
+first-run profile the layered sample stays one click away on **Start**.)
+
+Four ways to return to the hub from the editor, all of which keep every open tab:
+
+- The **wordmark button** at the far left of the menu bar (accessible name **Open the
+  Project Hub**). It is inert while the hub is already showing.
+- **Window ▸ Project Hub**, or press **Cmd/Ctrl+Shift+P**.
+- The **Home button** at the left of the document tab strip (**Back to the Project Hub**).
+- Close the last open document — with nothing left open, the hub returns automatically and
+  cannot be dismissed.
+
+**Esc inside the hub** does one of three things, in this order: if a project's detail view
+is open it returns to the project grid; otherwise, if a document is open it returns you to
+the editor; otherwise it does nothing, because there is nowhere to go back to. A dialog
+layered over the hub consumes Esc first and closes itself.
+
+**The menu bar while the hub is open.** Only **File** and **Help** are shown, and File is
+trimmed to its four library-relevant items — **New…**, **Open…**, **Open Recent…**, and
+**Open Folder…**. Every other command stays registered, so `Cmd/Ctrl+K` still finds them, but
+the document/editor shortcuts are suspended while the hub is open so hub typing and navigation
+stay predictable — only the always-safe global keys still fire: **Cmd/Ctrl+K**, **Cmd/Ctrl+N**,
+**Shift+Cmd/Ctrl+P**, and **?** / **F1**. An editor command that would target a hidden document
+is disabled with the reason *"Continue editing before using this command."*
+
+## The hub layout
+
+**Navigation rail.** On screens 640 px and wider a left rail lists four sections in
+fixed order: **Projects**, **Recents**, **Start**, **Review**. Below that width the rail collapses into
+a horizontal segmented row. Either way the rail is one Tab stop: arrow keys move between
+sections and carry focus with them, **Home** / **End** jump to the first / last section,
+and movement wraps at the ends. When the hub opens, focus lands on the active rail item.
+
+**Header quick actions.** On **Projects**, **Recents**, and **Review** the header carries three buttons:
+
+| Button | What it does |
+|---|---|
+| **New** | Opens the New Document setup (canvas size, DPI, and fill) |
+| **Open** | Opens an image or GIMPshop project from disk |
+| **Import** | Opens every supported image in a folder, each as its own tab |
+
+They are hidden on **Start**, whose large tiles are the same three actions.
+
+**Search.** A search box sits in the header and appears only once your library has content
+— at least one project or one recent file. Below 640 px it collapses to a magnifier icon
+that expands the field when tapped. See *Searching your library* below.
+
+**Continue editing.** Whenever at least one document tab is open, a **Continue editing**
+strip appears above the active section with one card per open document — its title and, if
+unsaved, a dot. Clicking a card activates that tab and returns you to the editor. The strip
+is deliberately text-only, not a gallery.
+
+Your current section is remembered while you move in and out of the editor during a
+session. It is not persisted across reloads, and neither is the project grid's sort order
+or colour filter.
+
+### Review: a read-only waiting list
+
+**Review** opens **Waiting on You**, a navigation-only projection of parked assignments and
+Automation Jobs that need attention. Each row states what is waiting, how long it has waited, and
+what remains unchanged until you act. **Open in Agent Run** and **Open in Jobs** take you to the
+existing decision surface; opening a row does not approve, apply, resume, or alter it.
+
+This is intentionally not a complete inbox. Its empty state says **No waiting items are currently
+available here** and explains that deferred Agent Run decisions and repair offers are not included
+yet. The list shows at most 50 rows and reports any additional waiting count separately.
+
+## Recents
+
+The **Recents** section shows your twelve most-recent files as thumbnail cards. Each card
+shows a thumbnail when one was captured, the file name, its kind (**Image**, **Project**,
+or **Export**), and how long ago you last touched it. The section header reads *"Recent
+activity — Reopen a recent file, or pick a new one,"* with a **Pick File…** button beside
+it. With nothing to show, the empty state reads *"No recent files yet"* and offers **Start
+a document**, which jumps to the Start section.
+
+Clicking a card reopens the file, and the card's own accessible name tells you which
+behaviour to expect:
+
+- **Chromium browsers (Chrome, Edge, and other Chromium-based browsers)** capture a
+  re-openable file handle the first time you open a file, so the card reads **Reopen
+  *name*** and opens the exact file. The browser may ask you to confirm read access the
+  first time in a new session.
+- **Safari and Firefox** cannot persist file handles, so the card reads **Pick *name*
+  again** and reopens the file picker. Nothing is disabled; the browser's security model
+  requires you to re-select the file.
+
+Recents, their thumbnails, captured file handles, undo history, and crash-recovery data are
+never uploaded, in any build.
+
+## Opening files and folders
+
+**Supported formats.** Direct open, place, and folder ingest accept PNG, JPEG, WebP, plus
+the layered formats `.gimpshop`, `.ora` (OpenRaster), and `.psd` / `.psb`. A `.gimpshoproj`
+file is recognised too, but it is a *project* archive and is routed into the Library rather
+than a document tab (see *Portable project archives*).
+
+Camera RAW containers such as CR2, NEF, ARW, and DNG are **not** supported. A decoder
+candidate was technically qualified, but it is not included until its modified LibRaw
+binary has a distribution-cleared corresponding-source build. Project pickers and folder
+scans do not admit RAW files, and the app never opens an embedded preview while claiming
+the RAW itself was decoded.
+
+**Open** accepts more than one file at once; each supported image opens in its own tab,
+bounded by the 24-tab live-document limit. When a batch exceeds it you get an
+informational toast: *"N files skipped — document tab limit."*
+
+**Open Folder…** (File menu, command id `editor.file.open-folder`) opens every supported
+image in a folder. On Chromium it uses the native directory picker and descends into
+immediate sub-folders — bounded to a depth of 2 and 200 files, so a very large tree cannot
+flood the editor. On Safari and Firefox, where no directory picker exists, it falls back to
+the multi-file picker so you can select the images yourself. If a chosen folder holds
+nothing openable you get *"No supported images found in that folder."*
+
+**Drag and drop** any supported files onto the window to open them; on Chromium the drop
+also captures a re-openable handle.
+
+**Close Document** (File menu, `editor.file.close-document`) closes the active document.
+Closing the last one returns the hub.
+
+## Projects: the grid
+
+The **Projects** section is a full-content view of every project and every document inside
+it. It is available in both the Essentials and Pro workspaces — creating, renaming,
+deleting, notes, colour tags, ratings, analytics, culling, archives, and opening documents
+need no workspace switch. The Pro-only extras are the dockable **Project** panel described at
+the end of this chapter, its **Export all documents** batch, and the Automation panel's
+project-batch tooling (see [Automation recipes](automation-recipes.md#project-batch-automation-queue-to-jobs)).
+
+When you have no projects yet, **Start** also shows a one-line footer card — *"Projects keep
+your work organized on this device"* — with a **Create a project** button that brings you here,
+where the empty-state card carries the full pitch and the create flow; there is no second way to
+make a project and no duplicated copy.
+
+Reach it by choosing **Projects** in the rail, or from the Pro **Project** panel's **Open in
+the Projects browser** button, which opens the hub directly on that project.
+
+**The toolbar** sits above the grid, and only over the grid — never over a project's detail
+view, and never over the empty state. It carries the project count (*"1 project"* /
+*"N projects"*), the colour-tag filter chips, a **Sort projects** control, **New project**,
+and, in a hosted build with a signed-in account, a **Refresh cloud projects** button.
+
+**Sorting** offers **Updated** (the default), **Name**, **Created**, and **Size**. Updated
+and Created sort newest first; Name is case-insensitive A→Z; Size sorts largest-first on
+the project's stored metadata size, not on its on-device snapshot bytes.
+
+**Colour filter chips** render only the colours actually in use across your projects, with
+an **All** chip appearing once at least one tag is in use. Picking colours narrows the grid
+to projects carrying those tags, ANDed with whatever the header search matches; **All** clears
+the colour filter. When a filter matches nothing you get *"No projects match the red color
+tag."* (or the multi-tag / generic variant). On a narrow window the toolbar wraps gracefully:
+the count stays on one line, the colour chips wrap first, and **New Project** never truncates.
+
+**Each card** shows a cover thumbnail — the most-recently-added document that has one, or a
+folder glyph when none do — the colour dot, the project name, an "N documents" count, and
+"Updated *relative time*". In a hosted, signed-in build a backup-enabled project also shows
+its cloud state badge here.
+
+**Card menu.** The "…" button in the card's top corner opens a menu with **Duplicate
+project**. The copy is named *"&lt;name&gt; copy"*, shares its documents' stored pixels
+rather than re-storing them, and carries no cloud-backup state — a duplicate is always
+local, so it can never double-count against a hosted project cap.
+
+**Creating a project.** **New project** (or **Create your first project** in the empty
+state) opens the **New Project** dialog with one **Name** field, placeholder *"Untitled
+project"*. **Create** makes the project and opens its detail view straight away.
+
+**States you may see instead of the grid.** While the library loads: *"Loading projects…"*.
+If storage cannot be read: *"Projects could not be loaded — Check your browser storage,
+then try again,"* with a **Try Again** button. With nothing at all: *"No projects yet —
+Projects are durable, named collections of your documents — saved on this device."*
+
+**In cloud.** In a hosted, signed-in build, projects backed up from another device but not
+yet present here appear in a separate **In cloud** group of dimmed, dashed cards with
+**Download** and delete actions.
+
+## Inside a project
 
 [![Scene Study project with three local sample documents, notes, rating, pick, and reject metadata](../screenshots/project-detail.jpg)](../screenshots/project-detail.jpg)
 
-Use the detail view to open a document, add a saved version, or remove a reference. Removing a document from a project is different from deleting its underlying source; read the confirmation text before choosing a destructive action.
+<sub>Three bundled local samples · blue project tag and review notes · Standing Project Brief not set · one four-star image, one pick, and one reject · click for full resolution</sub>
 
-## Move a project
+Click a card to open the detail view. **Esc**, or the **All projects** button, returns to
+the grid — and returns keyboard focus to the card you came from. The detail view is laid
+out top to bottom as: header, documents, the on-device analytics strip, Cloud backup
+(hosted and signed-in only), **Standing Project Brief**, and Notes. Documents lead, so the photos
+are the subject.
 
-Create a `.gimpshoproj` archive when you need to move a Project Hub project. This is a project-library archive and should be checked after import on the destination device. Cloud backup is an explicit hosted-build option with its own account and consent requirements; it is not part of the default local Project Hub. See [Hosted access](hosted-access.md) and [Performance and privacy](performance-and-privacy.md).
+**Standing Project Brief.** The disclosure is always present in Project Detail and summarizes
+itself as **Brief set**, **Decisions only**, or **Not set**. Open it to maintain an **Objective** and
+one-item-per-line lists for **Keep**, positively phrased **Constraints**, and **Success Checks**.
+Valid content autosaves to the device-local Library project. Content that exceeds its bounds or
+fails the closed safety/normalization checks — unsafe, over-cap, path-like, credential-like, or
+negatively phrased text — stays visible with an error but is not saved or handed off.
 
-## Common problems
+**Brief the Agent** compiles the screened brief and recent kept decisions into visible, editable
+Agent Run goal text. It starts no run, prepares no preview, and grants no edit, file, network,
+project-batch, or provider authority; that text leaves the device only after you approve a run's
+exact preview under the ordinary Agent Run consent. When Agent Run is busy, or an older brief is
+already waiting, the draft joins a local FIFO brief inbox instead of replacing or overtaking it.
+Project Detail reveals the goal directly only when the currently linked document belongs to this
+exact project; otherwise the hub stays visible and asks you to open a document from the project
+rather than guessing ownership by title — there is no automatic inheritance. **Settled Decisions**
+retains up to 24 local **Kept** or **Undone** records, newest first. They do not teach, re-rank, or
+silently change a proposal.
 
-If an item cannot open, its underlying local file or stored content may be unavailable. If search or culling shows no results, clear the active filters. Keep source files and saved projects until you have confirmed an archive or export at its destination.
+**Header.** The **All projects** back button, the project **title** as an editable field
+(type and press Enter or click away to rename; Esc reverts), a row of eight colour swatches
+plus a **Set project color none** swatch, and a trash button (**Delete project**).
+
+**Deleting a project.** The **Delete Project** dialog spells out what goes: *"Delete the
+project "*name*"? Its N document references will be removed. The original files stay on
+your device."* The project's local snapshots are deleted with it. In a hosted, signed-in build, for a project that is or has been backed up, a
+checkbox appears — *"Also delete the cloud backup. Leave unchecked to keep an 'In cloud'
+copy in your account"* — checked by default. If the cloud delete fails, the error is shown
+and the local delete is not performed, so you are never left with an orphaned cloud copy.
+
+**The Documents header row** carries the actions that operate on the whole project:
+
+| Action | Notes |
+|---|---|
+| **AI & Automation** | Opens the project-first automation workspace. Disabled while files are still being added, with the reason *"Finish adding files before automating this project."* Shown only when the project has documents. |
+| **Cull** | Opens the full-screen review lightbox. Shown only when the project has documents. |
+| **Add files…** | File picker; adds without opening tabs. |
+| **Add folder…** | Chromium only. Elsewhere it is present but non-operable, with the tooltip *"Folder import needs a Chromium browser."* |
+| **Export project…** | Writes a portable `.gimpshoproj` archive. Disabled with no documents (*"Add a document before exporting this project"*) and while an export is running. |
+| **Add current document** | Captures the document open in the editor into this project. Disabled when nothing is open: *"Open or create a document before adding it."* |
+
+**An empty project** shows *"Add Files, Add Folder, or drop supported images here."* with
+the second line *"You can also use Add Current Document."*
+
+## Adding files to a project
+
+Adding files to a project **never opens a document tab**. Every file lands as a project
+document, the editor stays where it is, and the GPU compositor is not touched. Three ways
+in:
+
+- **Add files…** — the file picker; select one or many supported images.
+- **Add folder…** — every supported image in a folder, bounded to depth 2 and 200 files.
+  Chromium only.
+- **Drag and drop** files — or, on Chromium, a whole folder — onto a project card in the
+  grid or anywhere in a project's detail pane. A dashed accent affordance appears while you
+  hover, reading *"Drop to add to &lt;project&gt;"* over the detail pane.
+
+Ingest runs one file at a time, so one unreadable file never aborts the rest. A progress
+line reads **"Adding K of N…"** (a card shows the same as a small progress bar), and the
+whole batch is reported in a single toast: **"Added N"**, or **"Added N · Skipped M"**
+followed by up to two distinct skip reasons in parentheses — for example *"unsupported file
+type"* or *"storage budget"*. Dropping something the app cannot read at all gives
+*"This file type is not supported. Drop an image, .gimpshop, .ora, or .psd/.psb file."*
+
+**How a document is stored** depends on whether a re-openable handle is available:
+
+- **File** (Chromium picks and drops): a cheap reference to your file on disk plus a small
+  thumbnail. Adding hundreds of photos does not copy their pixels onto the device. These
+  tiles carry a **File** badge.
+- **Snapshot** (Safari/Firefox picks and drops, and portable-archive import): a durable
+  copy in the library's tile database. Layered `.gimpshop`, OpenRaster, and PSD files keep
+  real per-layer pixels here; flat rasters store their composite.
+
+For flat photo files (PNG/JPEG/WebP) the app also reads EXIF capture facts locally at
+ingest — the capture date, camera make/model, and orientation. Layered project containers
+are not probed. These values stay on this device and drive the tile's *Captured* line and
+the **Captured** sort.
+
+**Add current document** captures whatever you are editing. The normal capture is
+*editable* — layer sources and declared masks as well as the composite. If that will not
+fit the library budget but a rendered capture will, a **Save Flattened Snapshot?**
+confirmation appears: *"This will save one rendered layer. The original layers, masks, and
+effects will not remain separately editable in this Library snapshot."* It never downgrades
+on its own. If storage is unavailable or the document exceeds the budget outright, the
+capture is refused with an explanation instead.
+
+## Document tiles
+
+Each document is a tile showing its thumbnail, title, `width×height · N layers`, and — when
+known — a *Captured* date, the camera, *"Opened *relative time*"*, and *"N edits since
+added"*. Badges appear only where they carry information:
+
+- Top-left: **File** or **On another device**. Ordinary snapshot documents carry no source
+  badge.
+- Bottom-right, on snapshot documents: **Editable**, **Flattened**, or **Legacy snapshot**.
+- Top-right: **Pick** or **Reject** when flagged.
+- Bottom-left: the star rating when rated.
+
+The tile's action row offers:
+
+- **Open** — opens the document in a new tab and leaves the hub. Snapshot documents reopen
+  from their stored snapshot; File documents reopen the original after a read-permission
+  re-grant. Opening bumps the open counters. A document that lives **On another device**
+  cannot be opened here.
+- **Download** — hosted builds only, and only on an *On another device* tile: pulls that
+  document's cloud copy onto this device.
+- **Export** — downloads this one document. A File-backed document exports its original
+  bytes; a snapshot rebuilds and encodes a PNG.
+- **Versions (N)** — snapshot documents only; see *Version history*.
+- **Remove** — asks first. For a snapshot: *"Its stored snapshot will be deleted."* For a
+  File document: *"The reference is removed; your file stays on your device."*
+
+Document actions are mutually exclusive: while a snapshot capture, reopen, or export is in
+flight, the other buttons on every tile are disabled.
+
+## Culling: star ratings and pick/reject flags
+
+Every project document can carry a **star rating** (1–5) and a **pick** or **reject** flag
+— the editorial pass a photographer makes before editing.
+
+**On a tile.** Hover or move keyboard focus into an unrated tile and its star row fades in;
+a tile that already carries a rating keeps its stars visible. Click a star to set that
+rating; clicking the star that is already set clears the rating. The flag button beside the
+stars cycles **none → pick → reject → none**.
+
+**Filter and sort.** Above the grid, a chip row filters the visible set: **All**,
+**Picks**, **Rejects**, then **★1**–**★5**. The star chips are "at least" filters — **★3**
+keeps 3-, 4-, and 5-star documents. Beside it, **Sort documents** orders by:
+
+| Sort | Order |
+|---|---|
+| **Added** | Most recently added first (the default) |
+| **Captured** | EXIF capture time, **oldest first** — walk the shoot in order. Documents with no capture time sort last |
+| **Rating** | Highest first; unrated documents last |
+| **Title** | Case-insensitive A→Z |
+
+An empty result explains itself: *"No picks yet."*, *"No rejects yet."*, or *"No documents
+rated ★3 or higher."*
+
+**Batch actions.** While a filter is narrowing the grid, a bar appears showing *"N
+documents shown"* plus two actions:
+
+- **Export picks** (with the Picks filter on) / **Export shown** (any other filter) —
+  downloads exactly the filtered set, one PNG each. Colliding names get ` (2)`, ` (3)`
+  suffixes, and the result is summarised: *"Exported all N documents."*, or *"Exported 3 of
+  5 documents. 2 could not be exported."*
+- **Remove rejects** — the one action that is *not* scoped to the filter: it targets every
+  reject-flagged document in the project, whether or not the current filter shows it, and
+  the confirmation names that count. It confirms first (*"Snapshot documents have their
+  stored pixels deleted; linked files stay on your device"*), then removes them one at a
+  time. The outcome is reported in a **Rejects Removed** dialog, or **Reject
+  Removal Needs Attention** when some failed — which lists each one and tells you the rest
+  stayed put so you can select **Remove rejects** again to retry only those.
+
+Ratings and flags are editorial metadata. Like notes and colour tags they **do** travel
+with a portable `.gimpshoproj` archive and with Cloud backup.
+
+## Cull mode
+
+The **Cull** button opens a full-screen review surface — an opaque, edge-to-edge place, not
+a translucent overlay you can see the editor through. It is laid out in three rows.
+
+**Control bar** (top): a project title and an "N of M" position counter, the current
+document's title, a live rating/flag readout, five click-to-set rating stars, **Pick** and
+**Reject** buttons, previous/next arrows, a **Close** button, and — on wider windows — the
+key legend: *"← → navigate · Space next · 1–5 rate · P pick · X reject · Esc close."*
+
+**Preview** (middle): the document letterboxed against a neutral canvas backdrop. Snapshot
+documents load their stored composite, and the next two are warmed in the background so
+moving forward feels instant. A **File** document shows its thumbnail plus a **Load full
+preview** button, which re-requests read permission and decodes the original. A document
+that lives elsewhere shows its thumbnail with an **On another device** note. When a
+snapshot's pixels cannot be rebuilt you get *"Preview unavailable."* Cull mode never
+fabricates a preview it does not have.
+
+**Filmstrip** (bottom): a horizontally scrolling strip of thumbnails, with flag and rating
+badges, marking the current document. It is a single Tab stop; the current thumbnail is the
+tabbable one, and it scrolls itself into view as you advance. Clicking a thumbnail jumps
+straight to it.
+
+Keys:
+
+| Key | Action |
+|---|---|
+| **←** / **→** | Previous / next document |
+| **Space** | Next document |
+| **1**–**5** | Set that star rating, then advance |
+| **0** | Clear the rating (stay here) |
+| **P** | Flag as pick, then advance |
+| **X** | Flag as reject, then advance |
+| **U** | Clear the flag (stay here) |
+| **Esc** | Close cull mode |
+
+Rating and flagging from the keyboard **auto-advance** so you can keep judging without
+reaching for the mouse; clearing deliberately stays put so you can re-judge. Clicking the
+stars or flag buttons with the mouse never advances, so you can keep adjusting the same
+photo. The digits **6**–**9** are deliberately swallowed while culling so the global
+opacity shortcuts cannot change a layer underneath you. Keys typed into a text field are
+never intercepted, and Esc yields to any dialog stacked above cull. Closing returns focus
+to the **Cull** button you opened it from.
+
+## Version history
+
+While a project document is open in the editor, the **Project** panel (Pro dock) shows a
+**Save version** button on the row of the project the document was opened from. It archives
+the document's current state as a point-in-time version. The button appears only for a
+snapshot-backed document you opened from that project — a File-backed open records no such
+link, so Save version stays scoped to durable snapshot heads.
+
+The capture is *editable* by default. If it will not fit the transient or durable Library
+budget but a rendered capture will, the same **Save Flattened Snapshot?** confirmation appears
+(it never downgrades automatically); confirming saves one
+rendered layer, and its layers, masks, and effects are no longer separately editable in
+that version. After a successful save a toast reports how many versions survived pruning:
+*"Version saved · 3 kept."*
+
+Each document keeps **up to five** versions; saving a sixth evicts the oldest.
+
+On a snapshot document's tile, the **Versions (N)** button opens a popover listing each
+saved version newest-first by relative age, stored size, and fidelity (**Editable**,
+**Flattened**, or **Legacy snapshot**), with two actions each:
+
+- **Open a copy** — opens that version in a new tab as an independent document. The
+  project's current document is untouched: no head swap, no open counter bump.
+- **Restore** — makes that version the document's current head. A confirmation spells it
+  out: *"Restore the *time* version of "*title*"? Current version becomes a saved
+  version."* Because the outgoing head is archived rather than deleted, a restore is
+  reversible and discards nothing.
+
+With no versions yet the popover reads *"No saved versions yet. Use 'Save version' in the
+Project panel while this document is open."* The popover's footer is the honest boundary:
+**"Versions are stored on this device only."** Versions are history-class data and are
+never uploaded, even for a Cloud-backed project, and they are deliberately excluded from
+portable `.gimpshoproj` archives.
+
+## One kept look, across the rest of the project
+
+On the on-device planner seat only, a look you kept on one photo can be offered to the rest of
+its project. The offer appears in Agent Run's terminal row, in place of the usual **Apply This
+Result to More Images** bridge, and only when every one of these is true at once:
+
+- the run used the **on-device planner**, not a provider;
+- you pressed a labelled **Keep** on the result, and have not undone, rewound, or rolled it back
+  since — keeping is what the offer is made of, so an undo withdraws it;
+- the run was started from an **Assignment** whose scope is a project, and that Assignment is
+  still open and still names the same project;
+- every goal clause was completed — an unfinished clause is named instead, above the ordinary
+  bridge;
+- every committed edit replays as a whole-image adjustment or effect from a small closed list;
+  a look that cannot be replayed whole is never offered in part; and
+- at least one other photo in that project can actually run.
+
+The offer is headed **Do This to the Rest** and says how many photos it covers, followed by the
+promise that makes the count safe to agree to: *"Each runnable photo gets a Library version
+before it changes."* Photos that cannot take part are listed with the reason — already open in
+an editor tab, not a saved Library snapshot, already holding five saved versions, or not enough
+room on the device — and a project with Cloud backup enabled is refused outright, because a
+changed head is not proven to upload.
+
+**Do this to the other N** is the whole permission, and it is deliberately small:
+
+- it covers **exactly** the photos listed, in the order listed, and at most **23** of them — the
+  canary you kept counts inside the reviewed ceiling of 24;
+- it lives in this browser tab only. Reloading, closing the tab, or leaving it for half an hour
+  ends it, and any queued work simply stops where it is rather than resuming later;
+- it is spent one photo at a time. A photo that is skipped does not free its count for a
+  different photo; and
+- keeping a result again does not top it up. A second run is a second decision.
+
+Before a photo is changed, its current state is archived as an ordinary Library **version** —
+the same versions described above, reachable from **Versions (N)** on its tile. A photo that
+cannot be given one, for any reason, is skipped and left exactly as it was. Everything runs
+locally in this tab: nothing is uploaded, nothing is downloaded, and the work pauses if the tab
+reloads or the device sleeps.
+
+Provider seats are unchanged. So is every run without a project Assignment, with an unfinished
+goal clause, or with a look that cannot be replayed whole: those keep the existing **Apply This
+Result to More Images** bridge, which saves a recipe to this device and opens Automate Project
+without queueing anything.
+
+## On this device: the analytics strip
+
+Below the documents grid, a compact strip headed **On this device** shows **Documents**,
+**Layers**, **Megapixels**, **Size here**, then **Created**, **Updated**, **Last opened**,
+and **Times opened**. The three timestamps show a relative label; hover or focus one to see
+the absolute date. **Times opened** reads *"Never"* until the project has been opened.
+**Size here** shows an em dash rather than a misleading zero when the tile database cannot
+be read.
+
+Where the browser exposes a storage estimate, a **Device storage** meter follows, showing
+used against quota; its bar changes colour as it passes 70% and again at 90%.
+
+Every number here is computed on your device from data the app already stores — the
+project's document list, each snapshot's stored byte estimate, and the document revision
+captured when each document was added. None of it is telemetry, and the analytics counters
+are never uploaded, even for a project opted into Cloud backup.
+
+## Notes
+
+At the bottom of the detail view, **Notes** is a collapsible plain-text area. It starts
+collapsed on a project with no notes and expanded when the project already has notes, so an
+empty field never pushes the documents down. Typing autosaves about six-tenths of a second
+after you stop, and also on blur and when you switch projects. The cap is 10,000
+characters; a counter appears once you are within 500 characters of it.
+
+## Searching your library
+
+The hub header's search box is the single search surface for the whole library. It appears
+once you have any project or recent file, is available from every section, and searches
+**project names**, **project notes**, and **document titles** at once.
+
+Results appear as you type, grouped under **Projects** and **Documents** headings and
+ranked in tiers: project-name matches first, then document titles, then notes matches, with
+ties broken by the owning project's most recent update. Up to 20 results are shown. Matched
+characters are highlighted; a notes match shows a short excerpt around the first hit, and a
+document row shows *"in &lt;project name&gt;"* underneath.
+
+Keys inside the search field:
+
+| Key | Action |
+|---|---|
+| **↑** / **↓** | Move through results |
+| **Enter** | Open the highlighted result |
+| **Esc** | First press clears the query; a second press leaves the field |
+
+Opening a project result switches to Projects and opens that project. Opening a document
+result opens its project, scrolls the document's tile into view, and briefly highlights it.
+Either way, focus lands on the project's title field so the destination is announced. A
+query with no hits reads *"No matches for "…""*, and the result count is announced to
+assistive technology as you type. Search is entirely in-memory and is not saved between
+sessions.
+
+## Portable project archives (.gimpshoproj)
+
+**Export project…** in the detail header writes a single portable `.gimpshoproj` file you
+can move between devices or browsers with no account and no cloud. It contains:
+
+- the project's metadata — name, notes, colour tag, timestamps;
+- per-document metadata **including each document's rating and flag**;
+- a full-fidelity `.gimpshop` archive for each readable snapshot document;
+- the original bytes for each readable File-backed document.
+
+Deliberately excluded: per-document **version history** (history-class data that stays
+local), device-local analytics such as stored bytes and open counts, the Standing Project
+Brief and Settled Decisions, and documents whose bytes are not on this device.
+
+This is a portable transfer, not an unconditional complete-backup guarantee. If any
+document has to be skipped — a denied or missing file, a document that lives on another
+device — the archive is not downloaded silently. A **Partial Archive** dialog says how many
+documents the archive includes and how many it excludes, lists every skipped document under
+**Skipped** with its reason, and asks you to choose **Download Partial Archive** or cancel. If nothing could be included at all, the dialog is titled **Archive
+Not Downloaded** and explains: *"No documents could be included in this archive. Re-grant
+access to the original files, add a saved snapshot, or download the cloud source, then try
+again."*
+
+Archive reading and writing are bounded: at most 512 project documents, 512 MiB compressed,
+4,096 entries, 512 MiB per expanded entry, and 1 GiB total expanded data. A readable
+document that would breach a limit fails the export rather than being silently omitted.
+
+**To import**, open or drag-and-drop a `.gimpshoproj` file the same way you open an image.
+It is brought in as a **fresh Local project** — never a document tab — with fresh ids for
+the project and every document, so re-importing is safe. If the name already exists it is
+de-collided with a ` (2)`, ` (3)`… suffix. The hub then jumps to the imported project.
+
+The result is reported honestly:
+
+- **Import Complete** (or **Import Completed With Skips**) lists what was added and what was
+  skipped, with **Open Local Project** to dismiss.
+- **Import Added No Documents** appears when nothing could be materialised. The empty Local
+  project is preserved so you can inspect its metadata or recover the sources; you can
+  **Open Empty Project** or **Delete Empty Project** (which asks to confirm).
+
+A `.gimpshoproj` archive and Cloud backup cover different material, and neither is a strict
+superset of the other: a portable archive can carry readable File-backed originals that
+Cloud backup never uploads, while it can skip unreadable or remote-only documents that a
+cloud copy may already hold.
+
+Snapshot documents restored from an archive arrive without a stored thumbnail, so their
+tiles show the generic image glyph. Nothing back-fills it later — opening the document does
+not regenerate a stored thumbnail.
+
+## Cloud backup (hosted builds only)
+
+**Cloud backup** lets a signed-in user of a hosted deployment back a project up and restore
+it on another device. It exists **only in hosted builds**: the standard offline build shows
+no Cloud backup controls at all and loads none of the sync code. It is not workspace-gated
+— any signed-in hosted user can use it in either Essentials or Pro. The word is
+deliberately "backup", not "sync": conflicts resolve last-write-wins at project
+granularity, so the honest promise is a restorable copy, not live multi-device merging.
+
+**Turning it on.** In a project's detail view, the **Cloud backup** section carries a
+switch labelled *"Back up this project to your account."* While it is off, the section
+reads *"Off — this project stays on this device only. Turn on backup to keep a copy in your
+account and restore it on any device."* Turning it on runs a backup immediately.
+
+**State badges** appear on the card and in the detail view:
+
+| Badge | Meaning |
+|---|---|
+| **Local only** | Never backed up (the default) |
+| **Backing up N of M…** | An upload is in progress |
+| **Backed up · *relative time*** | The last backup succeeded |
+| **Backup error** | The last attempt failed. Hover the badge for the recorded reason; the button beside it becomes **Retry** |
+| **Cloud copy replaced** | Informational: your newer local copy overwrote a cloud copy that had advanced elsewhere. **Dismiss** clears it |
+| **Cloud backup removed** | The cloud copy disappeared (deleted from another device or from a remote card); the local project keeps everything |
+
+**When backups happen.** When you press **Back up now**, when you first enable backup, and
+automatically about three seconds after you change a backup-enabled project. The sync
+engine pulls the remote list once when it connects (that is, when you sign in), again when
+you open the hub's **Projects** section, and the
+header **Refresh cloud projects** button pulls it on demand. While the engine is
+still connecting, the cloud controls stay visible but non-operable with the tooltip *"Cloud
+backup unavailable."*
+
+**What uploads, per opted-in project:** the project's metadata (name, notes, colour tag,
+timestamps, and each document's metadata including its small thumbnail), plus one lossless
+`.gimpshop` archive per **snapshot** document. Each document archive is capped at **50
+MiB**; a document over that is skipped rather than uploaded, and the badge flips to
+**Backup error** with *"1 document too large to back up"* as the reason you get by hovering
+it.
+
+**What never uploads:** documents backed by an on-disk **File** handle — those are your own
+files and stay on the device that holds them. When a project has any, the section says so:
+*"N documents are files on this device and aren't uploaded — snapshot them to include them
+in the backup."* Analytics counters, sync bookkeeping, version history, recents, undo
+history, crash-recovery data, file handles, the Standing Project Brief, and Settled Decisions
+never leave the device under any circumstances; a brief can leave only as approved Agent Run
+goal text under the separate consent described above. Each uploaded snapshot archive is a
+lossless `.gimpshop` (layers, masks, ICC, and selection intact, plus a flattened composite).
+
+**Remote-only projects** — backed up elsewhere and not yet on this device — appear in the
+**In cloud** group with **Download** and a delete button.
+
+**Deleting.**
+
+- Turning the switch off opens **Turn off cloud backup**: *"Keep the cloud copy of "*name*",
+  or delete it? Turning off backup stops future uploads either way; your local project stays
+  on this device."* Choose **Keep cloud copy** or **Delete cloud copy**.
+- Deleting a local project offers the **Also delete the cloud backup** checkbox described
+  above.
+- **Delete from cloud** on a remote card is a real deletion, confirmed by a dialog that
+  states it "removes the stored copy and its files from your account. Copies already on
+  other devices are untouched."
+
+A cloud deletion never destroys local data: if the cloud copy disappears, the local project
+simply flips to **Cloud backup removed** and keeps everything. Deleting your hosted account
+removes all of your backed-up projects and their stored files (see
+[Hosted access](hosted-access.md)).
+
+## The Project panel (Pro dock)
+
+The Pro workspace adds a dockable **Project** panel for working with projects without
+leaving the editor. Switch to Pro from the top-bar mode control, the View menu, or
+Preferences. This is a presentation choice: Essentials and Pro are a free, local device
+preference.
+
+Per project row the panel offers **Open in the Projects browser** (which opens the hub on
+that project), **Add current document**, **Save version** (only when the active document
+was opened from that project's snapshot), **Export all documents (PNG)**, **Rename
+project**, and **Delete project**. Individual documents can be opened or removed from the
+rows below. **New Project** sits in the panel header.
+
+Local projects have no fixed document-count quota, but they are bounded by the library's
+per-project metadata budget (4 MiB), per-snapshot and aggregate storage checks, the
+browser's own quota, the 24-live-document limit (the panel tells you when it is reached so
+you can close a tab first), and the 512-document ceiling on portable archives.
+
+## What can go wrong
+
+**"Document tab limit reached — close a tab before opening another."** Twenty-four documents
+can be live at once. Close a tab and try again. A bulk open reports the remainder separately:
+*"N files skipped — document tab limit."*
+
+**"Permission to read the file was denied."** A File-backed document needs a fresh
+read-permission grant from the browser each session. Approve the prompt, or use **Load full
+preview** in cull mode to re-request it. Denying it means that document is skipped from a
+portable export rather than failing the whole archive.
+
+**"This document's pixels are no longer available."** The original file behind a
+File-backed reference has moved or been deleted. Re-add it, or remove the reference.
+
+**"This Library snapshot is unavailable on this device."** / **"The Library snapshot is
+corrupt."** Opening stops with an error instead of pretending the document is editable or
+silently flattening it. Snapshot headers are checked before any large raster allocation, so
+a damaged record fails safely.
+
+**"This Library snapshot exceeds the GPU texture limit."** The stored document is larger
+than this machine's WebGL can hold.
+
+**"This document is too large to save as an editable Library snapshot."** The app offers
+**Save Flattened Snapshot** — one rendered layer — and never takes that step on its own. If
+neither fits, you get *"This document exceeds the available Library snapshot storage
+budget. Free Library space or reduce the document size and try again."* If the browser has
+no storage available: *"Library storage is unavailable. Enable browser storage and try
+again."*
+
+**"The active document changed before the flattened snapshot was confirmed."** A flattened
+capture is bound to the exact document revision it was assessed against. Review the
+document and try again.
+
+**"Projects could not be loaded — Check your browser storage, then try again."** The
+library database could not be read. **Try Again** retries. Browser storage can be cleared or
+disabled outside the app, and survival of browser-managed IndexedDB is not guaranteed; a
+portable `.gimpshoproj` export is the local answer to that.
+
+**"Added N · Skipped M (…)."** Ingest never aborts on one bad file. The parenthetical names
+up to two distinct reasons, such as *unsupported file type* or *storage budget*.
+
+**Reject Removal Needs Attention.** Some rejected documents could not be removed. The rest
+stayed in the project; run **Remove rejects** again to retry only those.
+
+**"Cloud backup unavailable."** The hosted sync engine has not finished connecting. The
+controls stay focusable and explain themselves rather than disappearing.
+
+**Backup error.** The badge keeps the terse label; hover it to read the transport's
+recorded reason. **Retry** re-runs the backup.
+
+**A browser download is a request, not a receipt.** Exporting a document, a filtered batch,
+or a portable archive issues browser download requests. The app cannot prove the operating
+system wrote the files; confirm them yourself.
+
+## Boundaries
+
+- Project data — metadata, thumbnails, snapshots, versions, ratings, notes, analytics, and
+  captured file handles — stays in this browser on this device. The only thing that can
+  leave is a project you opt into **Cloud backup** in a hosted build, and even then only its
+  metadata and snapshot documents.
+- **Cloud backup is absent from standalone builds** and off by default in hosted builds. It
+  is backup, not conflict-free sync: last-write-wins, no live merging, and multi-user
+  collaboration is not offered.
+- A portable archive is **not guaranteed** to contain remote-only, unreadable,
+  permission-denied, or intentionally excluded documents. Inspect the result dialog before
+  treating the file as a complete backup.
+- Camera RAW is unsupported until a distribution-cleared decoder ships.
+- Survival of browser-managed IndexedDB is not guaranteed if the browser clears site data or
+  disables storage.

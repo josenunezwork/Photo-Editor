@@ -1,21 +1,560 @@
 # Transform, crop, and image operations
 
-Transform commands move or reshape a layer; canvas and image commands change document geometry. Decide which one you need before committing.
+**Quick start:** use Move or Free Transform for a layer, Crop for the visible canvas, and Image Size only when you intend to resample the document.
 
-## Move and transform a layer
+This chapter covers everything that changes *where pixels are* rather than *what colour they are*:
+moving and nudging layers, Free Transform (scale, rotate, skew, perspective), cropping the canvas,
+Canvas Size, Image Size, Content-Aware Scale, whole-document flips and quarter turns, and the
+per-layer fit / fill / crop / reset commands.
 
-Select the target layer, choose **Move** (`V`) or **Free Transform** (`Cmd/Ctrl+T`), then use the on-canvas controls. Confirm the temporary transform to record it, or press `Escape` to cancel it. Free Transform supports the gestures and numeric geometry exposed for the selected eligible layer.
+Everything described here is available in both the **Essentials** and **Pro** workspaces. The Move,
+Free Transform, and Crop tools are all in the Essentials toolbar, and every menu command below lives
+in the shared menu bar and the shared command palette. Nothing in this chapter requires a hosted
+build, an account, or a network connection.
 
-Use **Layer** commands for align, centering, fit, fill, crop-to-canvas, and crop-to-selection operations. A selection changes what “to selection” means, so check its boundary first.
+---
 
-## Crop the canvas
+## The one idea that explains the rest
 
-Choose **Crop** (`C`), draw or adjust the crop, and commit when the visible canvas is right. **Select ▸ Crop to Selection** uses the current selection. Cropping changes document bounds and can remove content outside them; keep a saved project if you might need the original extent.
+A raster layer carries two separate geometries:
 
-## Change document size
+- **Source size** — the canonical pixel grid actually stored in the GPU texture.
+- **Display geometry** — an offset, a display size, a rotation, and (optionally) a four-corner
+  perspective quad, describing where that grid lands in the document.
 
-Use **Image ▸ Canvas Size** to change the visible canvas without resampling layer pixels. Use **Image ▸ Image Size** when you intend to resample the document. Whole-document flips and rotations are Image operations. Review guides, annotations, masks, and layer placement after geometry changes.
+Most geometry commands change only the display geometry. The stored pixels are untouched, so the
+change costs nothing in quality and can be reversed exactly. A small number of commands resample or
+discard stored pixels; those are called out explicitly below.
 
-## Limits
+| Changes display geometry only (source pixels untouched) | Rewrites or discards stored pixels |
+| --- | --- |
+| Move / nudge, Free Transform (scale, rotate, skew, perspective), Reset Layer Transform, Fit Layer, Fill Layer, canvas Crop, Crop to Selection, Canvas Size | Image Size, Content-Aware Scale, Crop Layer to Canvas / Selection, Image ▸ Flip Horizontal / Flip Vertical, Image ▸ Rotate 90° CW / CCW, Flip Layer Horizontal / Vertical |
 
-Not every layer type supports every transform. Groups and adjustment layers have their own structural rules, and some operations need a raster-family layer. Disabled commands state the precondition. Use History to compare before and after, then save the working project before exporting.
+Both kinds go on the undo stack as a single named command. "Rewrites stored pixels" means the change
+is undoable while it remains in history, not that it is un-undoable.
+
+The optional perspective quad is defined in
+[ADR 0012](../adr/0012-layer-quad-transform.md); the layer-model contract that admits it is in
+`AGENTS.md`. Quads exist only on raster-family layers (which includes text layers). Group and
+adjustment layers cannot carry one.
+
+---
+
+## Where the commands live
+
+| Command | Menu path | Shortcut | Palette search |
+| --- | --- | --- | --- |
+| Move tool | — | `V` | `Move` |
+| Free Transform tool | Edit ▸ Free Transform | `Cmd/Ctrl+T` | `free transform`, or `scale`, `rotate`, `skew`, `distort`, `warp` |
+| Crop tool | — | `C` | `Crop`, or `trim`, `reframe`, `straighten`, `composition` |
+| Image Size… | Image ▸ Image Size… | — | `Image Size`, or `resize`, `resample`, `dimensions`, `shrink`, `enlarge` |
+| Content-Aware Scale… | Image ▸ Content-Aware Scale… | — | `Content-Aware Scale` |
+| Canvas Size… | Image ▸ Canvas Size… | — | `Canvas Size`, or `resize`, `extend`, `border`, `padding` |
+| Flip Horizontal / Vertical (document) | Image ▸ Flip Horizontal / Flip Vertical | — | `Flip`, or `mirror`, `reflect` |
+| Rotate 90° CW / CCW (document) | Image ▸ Rotate 90° CW / Rotate 90° CCW | — | `Rotate 90`, or `turn`, `orientation` |
+| Crop to Selection | Image ▸ Crop to Selection | — | `Crop to Selection`, or `trim`, `frame`, `selected area` |
+| Fit / Fill / Crop Layer, Reset Layer Transform, layer flips and quarter turns | Layer ▸ Transform ▸ … | — | `Fit Layer to Canvas`, `Fill Layer to Selection`, `Crop Layer to Canvas`, `Reset Layer Transform`, `Rotate Layer 90° CW`, `Flip Layer Horizontal`, … |
+| Center / Align / Snap layer | Layer ▸ Align & Snap ▸ … | — | `Center Layer in Canvas`, `Align Layer Left`, `Align Layer to Selection Bottom`, `Snap Layer to Canvas Top Left`, `Snap Layer to Selection Center Right`, … |
+
+The command palette is `Cmd/Ctrl+K` in both workspaces. Every entry above is also reachable from
+there by its exact title, and the synonyms listed in the last column are curated aliases that resolve
+to the same command.
+
+Many of these commands also carry a stable semantic id used by the automation bridge — for example
+`editor.image.image-size`, `editor.image.canvas-size`, `editor.image.content-aware-scale`,
+`editor.image.crop-to-selection`, `editor.edit.free-transform`, `editor.layer.fit-layer-to-canvas`,
+`editor.layer.crop-layer-to-selection`, `editor.layer.reset-layer-transform`. Commands classified
+`destructive` or `external` require an explicit confirmation flag from an automation caller; in the
+user interface they behave as described below.
+
+---
+
+## Moving a layer
+
+**Tool:** Move (`V`).
+
+Drag on the canvas to move the layer. The move is previewed live and committed on release as a single
+history command labelled **Move layer** (or **Move group** when the target is a group).
+
+**Tool options bar (Move):**
+
+- **Move auto-select** — `Off` / `Layer` / `Group`.
+  - `Off` — the drag always moves the currently active layer, regardless of what is under the pointer.
+  - `Layer` — the topmost visible, unlocked raster layer under the pointer becomes active and moves.
+  - `Group` — the same hit test, but the drag moves the hit layer's nearest enclosing group as a unit.
+- **X / Y** numeric fields for the active layer's offset. These are shared with the Free Transform tool.
+
+**Modifiers and keys:**
+
+- **Shift+drag** constrains the move to the dominant axis (whichever of the horizontal or vertical
+  travel is larger at that moment).
+- **Alt** during the drag bypasses guide snapping.
+- **Arrow keys** nudge by 1 px; **Shift+Arrow** nudges by 10 px. These are committed as
+  **Nudge layer** / **Nudge group**. Arrow-key nudge only works while the Move tool is active, and it
+  refuses on a locked layer or an adjustment layer.
+- **Right-click** on the canvas lists the visible raster layers under the cursor, topmost first, so
+  you can pick one directly.
+- **Double-click** with Move over a text layer starts inline text editing instead of a move.
+
+**Guide snapping.** When **View ▸ Show Guides** (`Cmd/Ctrl+;`) is on and **View ▸ Enable Snap to
+Guides** is on, a raster layer's displayed edges and centre snap to guides within 6 screen pixels.
+Snapping honours the
+rotated shape of a rotated layer. Hold **Alt** to bypass it for one drag. If Shift has locked an
+axis, the locked axis is never snapped.
+
+**A layer with a perspective quad still moves.** Translating a warped layer translates all four
+corners by the same amount, so Move, nudge, align, centre, anchor, fit, and fill all reposition it as
+expected. Only *resizing* is superseded by the quad.
+
+---
+
+## Free Transform: scale, rotate, skew, perspective
+
+**Tool:** Free Transform (`Cmd/Ctrl+T`, or Edit ▸ Free Transform).
+
+Free Transform targets the **active raster layer** and requires it to be unlocked. Text layers count
+as raster layers here. With no eligible layer, the tool hint reads *"Select an unlocked raster layer
+to transform."*
+
+With the tool active, the layer's four document-space corners are outlined, with:
+
+- **4 corner handles** (squares),
+- **4 edge-midpoint handles** (diamonds),
+- **4 rotate handles** (circles) sitting just outside the corners,
+- a live **`W x H px`** measurement badge beside the box.
+
+Because the overlay is built from the layer's four corners rather than an axis-aligned rectangle, a
+plain box, a rotated layer, and a perspective-warped layer all present the same handles.
+
+### The gestures
+
+| Gesture | Result | Committed history label |
+| --- | --- | --- |
+| Drag a **corner** handle | Moves that one corner. The layer warps in perspective. | **Perspective transform** |
+| Drag an **edge midpoint** | Slides that edge's two corners *along* the edge, so the opposite edge stays put and the layer shears. | **Skew transform** |
+| Drag a **rotate** handle, or drag near a corner from outside the box | Rotates about the shape's centre. | **Free transform** |
+| Drag **inside** a layer that already has a perspective | Translates all four corners. | **Free transform** |
+| Drag anywhere on a layer with **no** perspective | Rubber-bands the layer's box: the layer's top-left corner stays anchored and the pointer defines the opposite corner. | **Free transform** |
+
+**Modifiers:**
+
+- **Shift** while rotating snaps to 15° steps.
+- **Shift** during the plain box drag makes the box square. It does *not* preserve the layer's
+  original aspect ratio.
+
+**Committing and cancelling:**
+
+- **Enter** commits the current transform.
+- **Esc** cancels and restores the exact pre-drag state.
+- Releasing the pointer also commits. A drag that ends where it started commits nothing.
+
+Every one of these edits is non-destructive: the stored pixels are never resampled, and the preview
+you see while dragging is the real compositor output, not an approximation.
+
+### Perspective specifics
+
+Once a layer carries a perspective quad:
+
+- The quad **supersedes** the layer's offset, display size, and rotation for rendering, hit testing,
+  selection mapping, and paint targeting. The underlying offset/size/rotation values are still kept on
+  the layer, so a layer that loses its quad — for example a malformed quad dropped when a file is
+  opened — falls back to that retained transform instead of failing to render. No command clears the
+  quad on its own, though: see the Reset paragraph below.
+- Masks, layer styles, clipping runs, and selection clipping follow the warp automatically.
+- The Inspector's **Position & transform** section shows a **Perspective active — drag the corners on
+  canvas to adjust** row with a **Reset** button. There are no per-corner numeric fields.
+- **Fit Layer** and **Fill Layer** will *reposition* a warped layer without resizing it, because the
+  quad supersedes size. Use the corner handles to resize a warped layer, or Reset first.
+- A drag that would fold the layer onto itself, flatten it to a line, or otherwise make the warp
+  unsolvable is **refused rather than clamped**: the handle simply stops moving and the last valid
+  shape stays on screen.
+
+To clear a perspective, use **Layer ▸ Transform ▸ Reset Layer Transform**, the Inspector's **Reset**
+button, or **Reset layer transform** in the Layers-panel row context menu. All three clear the quad
+*and* reset offset, rotation, and display size back to the source size.
+
+---
+
+## Numeric geometry
+
+Two surfaces expose exact numbers.
+
+**Tool options bar** — with Move or Free Transform selected you get **X** and **Y** fields; Free
+Transform adds a rotation control. A guide pill next to them reports the current target, for example
+`Transform raster · Sky · x 120, y 64 · 1600 x 1000 px · Angle 12 deg`. When the target cannot take
+numeric geometry, the pill says so instead: `Transform · No active layer`,
+`Transform · Locked raster layer · Sky`, or `Move · Group layer · numeric controls unavailable`.
+
+**Inspector ▸ Position & transform** (Focus Dock in Essentials, right dock in Pro). Its collapsed
+summary shows `x, y · w×h`. Expanded, it offers:
+
+- **X**, **Y**, and **Deg** fields for the active layer.
+- A **nudge step** toggle (`1` / `10`) with four arrow buttons.
+- **-90** / **Reset** / **+90** buttons.
+- **Flip H** / **Flip V**.
+- **Fit Canvas** / **Fit Selection**, **Fill Canvas** / **Fill Selection**, **Crop Canvas** /
+  **Crop Selection**.
+- Centre buttons, a 3×3 canvas anchor pad and a 3×3 selection anchor pad, and alignment rows for
+  canvas and selection.
+- A **Handoff** preview that shows the CSS, HTML, or HTML+CSS snippet for the layer's geometry
+  before you copy it — the same output as **Layer ▸ Handoff ▸ Copy Layer Position CSS / HTML /
+  HTML and CSS**.
+
+Disabled controls explain themselves on hover: *"Select a layer first"*, *"Select a raster or text
+layer first"*, *"Unlock the layer to move it"*, *"Make a selection first"*, *"Select a pixel layer
+first"*, *"Use the Text fit controls for editable text"*.
+
+---
+
+## Centre, align, and snap a layer
+
+**Menu:** Layer ▸ Transform (centre) and Layer ▸ Align & Snap. Also in the Inspector's
+**Position & transform** section and the Layers-panel row context menu under **Align & Snap**.
+
+- **Center Layer in Canvas** and **Center Layer in Selection** centre an unlocked raster or text
+  layer on both axes; the Text section's *Center text in canvas* does the same for editable type
+  without rasterizing it.
+- **Align Layer** commands snap the layer to a canvas edge or centre line (left, horizontal centre,
+  right, top, vertical centre, bottom); the matching **Align Layer to Selection** commands use the
+  active selection bounds instead.
+- **Snap Layer to Canvas** and **Snap Layer to Selection** place the layer on one of a 3×3 grid of
+  anchors — top left, top centre, top right, centre left, centre, centre right, bottom left, bottom
+  centre, bottom right — in one undoable step.
+
+All of these move the layer's offset only; nothing is resampled or cropped. They read the layer's
+raw offset/size box rather than its rotated outline, and the `…to Selection` variants require an
+active selection.
+
+---
+
+## Fit, Fill, and Crop a layer to the canvas or a selection
+
+**Menu:** Layer ▸ Transform. Also in the Inspector and in the Layers-panel row context menu.
+
+| Command | What it does |
+| --- | --- |
+| **Fit Layer to Canvas** / **Fit Layer to Selection** | Scales the layer's display box by a single factor so it fits *inside* the target bounds, then centres it. Nothing is cropped. |
+| **Fill Layer to Canvas** / **Fill Layer to Selection** | Scales by a single factor so the layer *covers* the target bounds, then centres it. Overhang stays in the layer, outside the canvas. |
+| **Crop Layer to Canvas** / **Crop Layer to Selection** | Trims the layer's own stored pixels — and its mask — to the intersection of the layer and the target bounds. This is the one pair in this group that rewrites stored pixels. |
+
+Fit, Fill, and Crop require an **unlocked pixel layer**, and editable text layers are excluded. The
+two surfaces word the refusal differently. In the Inspector, Fit reports *"Use the Text fit controls
+for editable text"* and Fill/Crop report *"Select a pixel layer first"*; a locked layer reports
+*"Unlock the layer to fit it"* / *"fill it"* / *"crop it"*. In the Layer menu, Fit reports *"Use Fit
+Text commands for editable text"*, Fill reports *"Use pixel layers for fill commands"*, Crop reports
+*"Use pixel layers for crop commands"*, and a locked layer reports *"Unlock the active pixel layer
+first"*. The `…to Selection` variants additionally require an active selection.
+
+Fit/Fill/Crop use the target's bounding box, and — consistent with alignment — read the layer's raw
+offset/size box rather than its rotated outline.
+
+**Reset Layer Transform** returns the layer to offset `0,0`, rotation `0`, display size equal to
+source size, and no perspective quad. It is a no-op when the layer is already in that state.
+
+**Rotate Layer 90° CW / CCW** and **Flip Layer Horizontal / Vertical** are different from each other
+in an important way:
+
+- The layer **rotations** add ±90° to the layer's rotation *metadata*. They do not swap the layer's
+  width and height, so a non-square layer will visibly stick out past its former box. Undo restores
+  the previous angle.
+- The layer **flips** mirror the layer's stored texture *and* its mask on the GPU. Undo re-applies the
+  same flip, which restores the original pixels exactly.
+
+Both require an unlocked raster layer.
+
+---
+
+## Cropping the canvas with the Crop tool
+
+**Tool:** Crop (`C`).
+
+1. Drag on the canvas to draw a crop box. The area outside is dimmed, a rule-of-thirds grid is drawn
+   inside, and a `W x H px` badge follows the box.
+2. Refine it. Drag the box to move it; drag any of the eight edge/corner handles to resize it. The box
+   is always clamped inside the document.
+3. Apply.
+
+**Tool options bar (Crop):** a **Crop aspect ratio** select with `Free`, `Square`, `4:3`, `3:2`,
+`16:9`, plus a guide pill reading e.g. `Draw crop · Free ratio · Resize handles/fields · Enter apply ·
+Esc cancel`.
+
+**Modifiers and keys:**
+
+- **Shift** while drawing, or while dragging a handle, forces a square box — it overrides the aspect
+  preset for that gesture.
+- **Alt** while drawing draws from the centre outward.
+- **Arrow keys** move the box by 1 px, **Shift+Arrow** by 10 px, clamped to the document.
+- **Enter** applies the crop. **Esc** cancels it.
+
+**The floating crop bar.** As soon as the crop box has area — during the first drag, not only after
+you release the pointer — a small bar appears beside the box with **X**, **Y**, **W**, and **H**
+number fields plus two buttons: **Apply crop** (tooltip *"Apply crop
+(Enter)"*) and **Cancel crop** (tooltip *"Cancel crop (Esc)"*). Typing into the fields updates the
+live preview.
+
+**What applying a crop actually does** (history label **Crop**):
+
+- The document width and height become the crop box, rounded to whole pixels.
+- Every layer's offset shifts by the crop origin, so content keeps its position relative to the image.
+- **Layer pixels are not discarded.** Content that falls outside the new canvas stays in its layer and
+  reappears if you enlarge the canvas again or move the layer.
+- Guides are re-mapped into the new canvas.
+- The active selection is cleared.
+
+A crop box that exactly matches the current document is treated as a no-op unless there is an active
+selection to clear.
+
+---
+
+## Crop to Selection
+
+**Menu:** Image ▸ Crop to Selection. Requires an active selection.
+
+This crops the canvas to the selection's **bounding box** — not to its shape. A confirmation dialog
+titled **Crop to Selection** appears first, stating the before and after dimensions, the crop origin,
+how many raster layers and raster masks are affected, and that the operation *"resets layer offsets to
+the new canvas origin, and clears the active selection. This can be undone from History."* The confirm
+button is labelled **Crop to Selection**.
+
+On success a toast reads **Cropped to selection**. If the command is somehow invoked with no
+selection, it reports **No active selection to crop.** and does nothing.
+
+Crop to Selection is classified `destructive` in the command catalog and, like the Crop tool, goes
+through the same commit path — layer pixels outside the new canvas are preserved, not deleted.
+
+---
+
+## Canvas Size
+
+**Menu:** Image ▸ Canvas Size… Action button: **Apply**.
+
+Canvas Size changes the document's frame without resampling anything.
+
+- **W** and **H** fields, minimum 1, maximum 16384.
+- A 3×3 **Anchor** pad (Top left, Top, Top right, Left, Center, Right, Bottom left, Bottom, Bottom
+  right). The default is **Center**. The anchor decides where the existing content sits inside the new
+  frame.
+- A **Canvas change** summary line, for example
+  `1600 x 1000 px -> 1920 x 1080 px · +320 W, +80 H · Anchor Center`.
+
+On apply (history label **Canvas size**), a toast reads `Canvas resized to <W> x <H>px`. Ordinary
+layers keep their pixels and shift by the anchor offset; group and adjustment layers are re-fitted to
+the new document size. Guides shift with the content. An active selection is dropped if its dimensions
+no longer match the document.
+
+Growing the canvas never resamples, so shrinking and re-growing is lossless as far as layer pixels are
+concerned.
+
+---
+
+## Image Size
+
+**Menu:** Image ▸ Image Size… Action button: **Scale**.
+
+Image Size is the explicit resampling boundary. It scales the whole document and **resamples every
+raster layer's source texture and mask** to match.
+
+- **W** and **H** fields, minimum 1, maximum 16384.
+- **Constrain proportions** — on by default. With it on, editing one field updates the other from the
+  ratio captured when the dialog opened.
+- A **Scale output** summary line, for example
+  `1600 x 1000 px -> 800 x 500 px · 50% x 50% · Locked ratio`.
+
+On apply (history label **Scale image**) a toast reads `Image scaled to <W> x <H>px`. Layer offsets,
+display sizes, and source sizes are all scaled; guides are scaled; the active selection is cleared.
+Setting the target to the current size does nothing.
+
+Because this rewrites source pixels, repeated round trips lose detail. Prefer Free Transform (which is
+metadata only) when you just need a layer to *appear* at a different size.
+
+---
+
+## Content-Aware Scale
+
+**Menu:** Image ▸ Content-Aware Scale… Action button: **Scale**.
+
+This is seam carving — a dual-gradient energy map plus a dynamic program that repeatedly removes or
+inserts the lowest-energy connected seam — so a photo can be re-proportioned while its subject keeps
+its shape and flat regions absorb the change. Either axis can grow or shrink.
+
+- **W** and **H** fields.
+- **Constrain proportions** — **off** by default here, since the point of the command is usually to
+  change the proportions.
+- A **Carved output** summary line in the same format as Image Size.
+
+Three things about this command are important and easy to be surprised by:
+
+1. **It flattens the document.** The carved result replaces the entire layer stack with a single new
+   raster layer named **Background**, at the requested size. Layers, groups, masks, effect stacks, and
+   layer styles do not survive it. Undo restores them.
+2. **It carves at a bounded working resolution.** If the composite's long edge exceeds 1000 px, it is
+   downscaled to that cap, carved, then resampled to the exact requested dimensions. Small images stay
+   pixel-exact; large ones are resampled.
+3. **There is no protect/remove brush.** The carve runs on the image's own energy map only; there is
+   no user interface for biasing regions.
+
+While it runs, the canvas shows a busy indicator labelled **Content-aware scale**. On success the
+toast reads `Content-aware scaled to <W> x <H>px` and the history entry is **Content-aware scale**.
+
+---
+
+## Whole-document flips and quarter turns
+
+**Menu:** Image ▸ Flip Horizontal, Flip Vertical, Rotate 90° CW, Rotate 90° CCW. No confirmation
+dialog; each is a single undoable command with a matching history label.
+
+- **Flip Horizontal / Flip Vertical** mirror every non-group layer's texture *and* mask on the GPU,
+  mirror each layer's offset within the document, negate each layer's rotation, and mirror the guides.
+  Document dimensions are unchanged.
+- **Rotate 90° CW / CCW** rotate every non-group layer's texture and mask, swap the document's width
+  and height, swap each layer's source and display dimensions, re-place each layer's offset, and rotate
+  the guides.
+
+Undo re-applies the inverse operation, so both are exactly reversible.
+
+There is no arbitrary-angle *document* rotation and no straighten tool. Arbitrary rotation exists at
+the layer level, through Free Transform or the Inspector's **Deg** field.
+
+**Flatten Image** is the other whole-document operation on this menu family; it bakes every visible
+layer into one raster layer as a single undoable step and is described under
+[Saving, exporting, and delivery](saving-and-export.md#flattened-snapshots).
+
+---
+
+## What travels with a geometry change
+
+| | Crop / Crop to Selection | Canvas Size | Image Size | Content-Aware Scale | Document flip | Document rotate 90° |
+| --- | --- | --- | --- | --- | --- | --- |
+| Layer pixels | preserved (offsets shift) | preserved (offsets shift) | resampled | replaced by one flattened layer | mirrored | rotated |
+| Layer masks | preserved | preserved | resampled | replaced | mirrored | rotated |
+| Guides | re-mapped | shifted | scaled | scaled | mirrored | rotated |
+| Active selection | cleared | dropped if it no longer fits | cleared | cleared | kept | kept |
+| Canvas annotations | not re-mapped | not re-mapped | not re-mapped | not re-mapped | not re-mapped | not re-mapped |
+
+**Canvas annotations** are notes pinned to document coordinates and are never rendered into exported
+pixels. They are also not moved by the geometry commands above, so after a crop or a rotate an
+annotation will still be at the same document coordinate — which may no longer be the same picture
+content. Reposition affected notes by hand.
+
+---
+
+## Undo, history, and checking a past state
+
+Every command in this chapter is a single entry in the History panel with the labels quoted above
+(**Move layer**, **Nudge group**, **Free transform**, **Skew transform**, **Perspective transform**,
+**Crop**, **Canvas size**, **Scale image**, **Content-aware scale**, **Flip Horizontal**,
+**Rotate 90° CW**, **Crop layer to canvas**, **Reset layer transform**, and so on).
+
+History rows carry composite thumbnails. Hovering a row — or moving keyboard focus to it — previews
+that past state on the canvas without committing anything; leaving the row restores the current state.
+This is the fastest way to compare "before the crop" against "after the crop" without stepping the
+timeline.
+
+The **pixel provenance inspector** explains the stages that produced a single pixel: source sample,
+each adjustment node, each layer style, the layer mask, opacity, and the blend with the backdrop. It
+does **not** include a geometry stage, so it will not tell you which transform put a pixel where.
+
+---
+
+## What survives saving and interchange
+
+- **`.gimpshop`** round-trips everything in this chapter, including the perspective quad, source size
+  versus display size, rotation, and guides.
+- **OpenRaster export** preserves integer x/y offsets only. A rotated layer produces the lossy warning
+  *"Layer "…" has a …° transform; OpenRaster baseline only preserves integer x/y offsets."* A warped
+  layer produces *"Layer "…" has a perspective transform; OpenRaster baseline only preserves integer
+  x/y offsets, so mergedimage.png stays correct but the warp is no longer editable."*
+- **PSD export** warns *"Non-destructive scale or rotation has no common raster-layer PSD
+  representation; source pixels and position were exported without that transform."* and, for a warped
+  layer, *"A non-destructive perspective transform has no raster-layer PSD representation; the
+  flattened composite stays correct but the warp is no longer editable."*
+
+In every lossy case the *flattened picture* still looks right. What is lost is the ability to keep
+editing the transform in another application. Full Photoshop PSD compatibility is not promised.
+
+No source format carries a perspective quad, so nothing imports one.
+
+---
+
+## Not available
+
+These are stated so you do not go looking:
+
+- **No destructive "bake perspective into pixels" command.** A quad stays editable metadata forever,
+  or you Reset it.
+- **No per-corner numeric fields.** The Inspector shows that a perspective is active and offers Reset.
+- **No perspective, skew, or quad on group or adjustment layers.** A quad found on such a layer in a
+  file is dropped and the layer renders by its retained offset/size/rotation.
+- **No arbitrary-angle document rotation, and no straighten tool.**
+- **No protect/remove masking for Content-Aware Scale.**
+- **No agent authority to create or edit a perspective.** The local Agent Run surface's
+  `transform_layer` covers non-destructive active-layer rotation, alignment, positioning, centering,
+  the eight non-centre anchor snaps, fit, and fill; `resize_canvas` additionally admits only exact
+  whole-document flips and 90° turns.
+  Agent Run refuses `rotate`, `center`, `align`, `anchor`, `fit`, and `fill` on a layer that already
+  has a perspective quad, rather than silently discarding it; `set-position` is allowed because translating
+  the quad and translating the offset describe the same result. Whole-layer **Flip Horizontal** and
+  **Flip Vertical** are a separate, narrower checked-local action: they apply to the whole active
+  unlocked raster layer, need no active selection, take exact source-and-mask snapshots under fixed
+  64 MiB per-snapshot / 128 MiB retained-memory caps, add one history command, restore Undo/Redo
+  byte-exactly on the current renderer, and each flip then requires a fresh visual review. Crop,
+  destructive raster rotation, merging, mask editing, and painting are outside Agent Run entirely
+  (reviewed-local or manual), and lossy Image Size resampling stays a human decision.
+  Agent Run ships in every build (opt-*out*: `GIMPSHOP_AGENT_RUNS !== '0'`), so a static or hosted
+  build has the workspace and its keyless on-device planner. The Gemini companion needs a local
+  Vite `serve`; the separate `agentic` artifact may offer explicitly selected BYO-key sources.
+
+---
+
+## What can go wrong
+
+**"Canvas size exceeds this GPU's *N*px texture limit." / "Image size exceeds this GPU's *N*px texture
+limit."**
+The requested width or height is larger than the maximum texture size this GPU reports. Nothing is
+changed. Pick a smaller target; the limit is hardware, not a setting.
+
+**"This change would grow the document to about *X*, above the *Y* in-session safety limit. Reduce the
+target size, or remove layers, masks, or history first."**
+Canvas Size, Image Size, and Content-Aware Scale each estimate the memory the result would retain
+*before* allocating anything, and refuse if it would break the session budget. The refusal happens
+before any GPU work, so the document is untouched. Shrinking is always admitted, so an over-budget
+document can always be made smaller.
+
+**"No active selection to crop."**
+Crop to Selection was invoked with nothing selected.
+
+**A corner handle stops following the pointer.**
+The candidate shape would be degenerate — collinear, self-intersecting, or otherwise unsolvable. The
+app refuses rather than clamping, and keeps the last valid shape. There is no message; back the
+pointer off and the handle resumes.
+
+**A second finger cancels an in-progress drag.**
+On touch, putting a second finger down starts a pinch pan/zoom and cancels the active move or
+transform drag, restoring the pre-drag state. Complete the drag before starting a two-finger gesture.
+
+**Fit or Fill moved the layer but did not resize it.**
+The layer has a perspective quad, which supersedes size. Resize it with the corner handles, or Reset
+the transform first.
+
+**Rotate Layer 90° made the layer overhang its box.**
+The layer rotation commands change rotation metadata and do not swap the layer's width and height.
+That is intended. Use Image ▸ Rotate 90° for a true document quarter turn, or Fit Layer afterwards.
+
+**Content-Aware Scale removed my layers.**
+It replaces the stack with one flattened **Background** layer by design. Undo restores the stack.
+
+**Content-Aware Scale looks softer than expected on a large image.**
+The carve runs at a working resolution capped at 1000 px on the long edge and is then resampled to the
+exact target size.
+
+**A menu item or Inspector button is greyed out.**
+Hover it. The disabled reason is always specific. The Inspector's geometry controls say *"Select a
+layer first"*, *"Select a raster or text layer first"*, *"Select a pixel layer first"*, *"Unlock the
+layer to move it"* (or *fit it*, *fill it*, *crop it*), *"Make a selection first"*, *"Use the Text fit
+controls for editable text"*. The Layer-menu equivalents are worded for the menu — for example
+*"Select a raster or text layer before aligning it"*, *"Make a selection before aligning a layer to
+it"*, *"Unlock the active pixel layer first"*, and *"Use Fit Text commands for editable text"* — so
+expect the wording to differ between the two surfaces.
+
+**A crop applied and nothing changed.**
+A crop box identical to the current canvas commits nothing, unless there was a selection to clear.
