@@ -1,5 +1,5 @@
 import { readdir, realpath, stat } from 'node:fs/promises';
-import { isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 /**
  * Hand-written indexes exist so a reader never has to list a directory to find
@@ -55,12 +55,32 @@ export const DOCUMENTATION_INDEXES: readonly DocumentationIndex[] = [
     include: (name) => name.endsWith('.md') && name !== 'README.md',
     recursive: true,
   },
+  {
+    // PLAN.md is the current-plan front door; its archive links are rooted at
+    // docs/plan/ rather than beside the index itself.
+    index: 'PLAN.md',
+    directory: 'docs/plan',
+    include: (name) => name.endsWith('.md') && name !== 'README.md',
+  },
 ];
 
+/** Repository-relative target an index must use when linking an entry. */
+export function indexEntryTarget(spec: DocumentationIndex, entry: string): string {
+  const target = relative(dirname(spec.index), join(spec.directory, entry)).split(sep).join('/');
+  return entry.endsWith('/') ? `${target}/` : target;
+}
+
 /** Entries that the directory holds but the index never names. */
-export function unindexedEntries(indexSource: string, entries: readonly string[]): string[] {
+export function unindexedEntries(
+  indexSource: string,
+  entries: readonly string[],
+  entryTargets: Readonly<Record<string, string>> = {},
+): string[] {
   return entries.filter(
-    (name) => !indexSource.includes('`' + name + '`') && !indexSource.includes('](' + name + ')'),
+    (name) => {
+      const target = entryTargets[name] ?? name;
+      return !indexSource.includes('`' + name + '`') && !indexSource.includes('](' + target + ')');
+    },
   );
 }
 
@@ -131,7 +151,10 @@ export async function indexedDirectoryEntries(
 }
 
 export function assertIndexComplete(spec: DocumentationIndex, indexSource: string, entries: readonly string[]): void {
-  const missing = unindexedEntries(indexSource, entries);
+  const entryTargets = Object.fromEntries(
+    entries.map((entry) => [entry, indexEntryTarget(spec, entry)]),
+  );
+  const missing = unindexedEntries(indexSource, entries, entryTargets);
   if (missing.length > 0) {
     const entryKind = spec.includeDirectory ? 'entry' : 'file';
     throw new Error(

@@ -130,13 +130,14 @@ export function assertSourceDirectoryLayout(
 }
 
 /**
- * Every Markdown file under docs/, plus the front-door README, is link-checked.
+ * Every Markdown file under docs/, the maintained root guides, and every
+ * documentation index is link-checked.
  *
  * This used to be a hand-maintained list of 15 paths, which silently excluded
- * whatever nobody remembered to add — AUTOMATION.md, CAPABILITY_MATRIX.md, and
- * ADRs 0002-0012 among them (ADR 0011 had zero inbound links and nothing
- * noticed). A directory walk cannot forget: a new doc is covered the moment it
- * lands.
+ * whatever nobody remembered to add — AUTOMATION.md, CAPABILITY_MATRIX.md,
+ * ADRs 0002-0012, root contracts, and indexes outside docs/ among them. The
+ * docs walk and index-derived inventory cannot forget: a maintained document
+ * is covered as soon as it lands.
  */
 async function docsMarkdownFiles(): Promise<string[]> {
   const entries = await readdir(resolve(root, 'docs'), { encoding: 'utf8', recursive: true });
@@ -146,7 +147,21 @@ async function docsMarkdownFiles(): Promise<string[]> {
     .sort();
 }
 
-const markdownFiles: readonly string[] = ['README.md', ...(await docsMarkdownFiles())];
+export const MAINTAINED_ROOT_GUIDES = [
+  'AGENTS.md',
+  'CLAUDE.md',
+  'GIMP_ALGORITHMS.md',
+  'PLAN.md',
+  'README.md',
+] as const;
+
+const markdownFiles: readonly string[] = [
+  ...new Set([
+    ...MAINTAINED_ROOT_GUIDES,
+    ...(await docsMarkdownFiles()),
+    ...DOCUMENTATION_INDEXES.map(({ index }) => index),
+  ]),
+].sort();
 
 type ExpectedEntryType = 'directory' | 'file';
 
@@ -271,14 +286,14 @@ function localTarget(rawTarget: string): string | null {
   return withoutFragment ? decodeURIComponent(withoutFragment) : null;
 }
 
-async function assertExactPath(absolutePath: string): Promise<void> {
-  const relativePath = relative(root, absolutePath);
+async function assertExactPath(absolutePath: string, repositoryRoot = root): Promise<void> {
+  const relativePath = relative(repositoryRoot, absolutePath);
 
   if (relativePath.startsWith('..' + sep) || relativePath === '..') {
     throw new Error('Documentation target escapes the repository: ' + absolutePath);
   }
 
-  let current = root;
+  let current = repositoryRoot;
 
   for (const part of relativePath.split(sep).filter(Boolean)) {
     const entries = await readdir(current);
@@ -298,6 +313,31 @@ async function assertExactPath(absolutePath: string): Promise<void> {
   }
 
   await stat(absolutePath);
+}
+
+/** Checks local links in one Markdown file and returns its resolved image targets. */
+export async function checkMarkdownReferences(
+  repositoryRoot: string,
+  file: string,
+  markdown: string,
+): Promise<Set<string>> {
+  const absoluteFile = resolve(repositoryRoot, file);
+  const imageTargets = new Set<string>();
+
+  for (const reference of markdownReferences(markdown)) {
+    if (reference.alt !== null && !reference.alt.trim()) {
+      throw new Error(`${file} contains an image without useful alt text: ${reference.target}`);
+    }
+
+    const target = localTarget(reference.target);
+    if (!target) continue;
+
+    const absoluteTarget = resolve(dirname(absoluteFile), target);
+    await assertExactPath(absoluteTarget, repositoryRoot);
+    if (reference.alt !== null) imageTargets.add(absoluteTarget);
+  }
+
+  return imageTargets;
 }
 
 async function assertDirectoryShape(
@@ -417,22 +457,7 @@ for (const file of markdownFiles) {
   const absoluteFile = resolve(root, file);
   const markdown = await readFile(absoluteFile, 'utf8');
   markdownByFile.set(file, markdown);
-  const imageTargets = new Set<string>();
-  markdownImageTargetsByFile.set(file, imageTargets);
-
-  for (const reference of markdownReferences(markdown)) {
-    if (reference.alt !== null && !reference.alt.trim()) {
-      throw new Error(`${file} contains an image without useful alt text: ${reference.target}`);
-    }
-
-    const target = localTarget(reference.target);
-
-    if (target) {
-      const absoluteTarget = resolve(dirname(absoluteFile), target);
-      await assertExactPath(absoluteTarget);
-      if (reference.alt !== null) imageTargets.add(absoluteTarget);
-    }
-  }
+  markdownImageTargetsByFile.set(file, await checkMarkdownReferences(root, file, markdown));
 }
 
 const screenshotDirectory = resolve(root, 'docs/screenshots');

@@ -10,6 +10,7 @@ import {
   assertPackageScriptAliasesIndexed,
   documentedPackageScriptAliases,
   glossaryReferencePaths,
+  indexEntryTarget,
   indexedDirectoryEntries,
   missingGlossaryPaths,
   unindexedEntries,
@@ -35,6 +36,24 @@ describe('documentation indexes', () => {
     expect(() =>
       assertIndexComplete(DOCUMENTATION_INDEXES[0]!, '`x.md`', ['x.md', 'y.md', 'z.md']),
     ).toThrow(/y\.md[\s\S]*z\.md/);
+  });
+
+  it('accepts PLAN.md links to plan archives with their full repository prefix', () => {
+    const spec = DOCUMENTATION_INDEXES.find((entry) => entry.index === 'PLAN.md')!;
+    const archive = '01-foundation-m0-m7.md';
+    const target = indexEntryTarget(spec, archive);
+
+    expect(target).toBe('docs/plan/01-foundation-m0-m7.md');
+    expect(() => assertIndexComplete(spec, `[Foundation](${target})`, [archive])).not.toThrow();
+  });
+
+  it('rejects an archive omitted from the PLAN.md index', () => {
+    const spec = DOCUMENTATION_INDEXES.find((entry) => entry.index === 'PLAN.md')!;
+
+    expect(() => assertIndexComplete(spec, '[Foundation](docs/plan/01-foundation-m0-m7.md)', [
+      '01-foundation-m0-m7.md',
+      '02-improvement-i1-i30.md',
+    ])).toThrow(/02-improvement-i1-i30\.md/);
   });
 
   it('scripts index excludes colocated tests and itself', () => {
@@ -167,7 +186,7 @@ describe('documentation indexes', () => {
         indexedDirectoryEntries(repoRoot, spec),
       ]);
       expect(entries.length).toBeGreaterThan(0);
-      expect(unindexedEntries(source, entries)).toEqual([]);
+      expect(() => assertIndexComplete(spec, source, entries)).not.toThrow();
     },
   );
 

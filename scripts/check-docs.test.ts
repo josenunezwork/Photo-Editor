@@ -1,4 +1,6 @@
-import { readFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -6,12 +8,15 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import {
   GUIDE_CATALOG_COUNT,
   GUIDE_OPERATION_COUNT,
+  MAINTAINED_ROOT_GUIDES,
+  checkMarkdownReferences,
   assertSourceDirectoryLayout,
   guideOperationCountClaims,
   registryOperationGroupings,
   sourceDirectories,
   sourceDirectoryLayoutDiff,
 } from './check-docs';
+import { DOCUMENTATION_INDEXES } from './check-docs-indexes';
 
 const repoRoot = fileURLToPath(new URL('../', import.meta.url));
 
@@ -144,5 +149,30 @@ describe('the catalog pattern', () => {
     expect(guideOperationCountClaims('docs/manual/README.md', source, GUIDE_CATALOG_COUNT)).toEqual([
       { claimed: 60, file: 'docs/manual/README.md', line: 1, text: '60-operation catalog' },
     ]);
+  });
+});
+
+describe('Markdown link-check inventory', () => {
+  it('includes every maintained root guide and derives index coverage from the index catalog', async () => {
+    expect(MAINTAINED_ROOT_GUIDES).toEqual([
+      'AGENTS.md',
+      'CLAUDE.md',
+      'GIMP_ALGORITHMS.md',
+      'PLAN.md',
+      'README.md',
+    ]);
+    expect(DOCUMENTATION_INDEXES.map(({ index }) => index)).toContain('PLAN.md');
+  });
+
+  it('rejects a broken link in a maintained root guide', async () => {
+    const fixtureRoot = await mkdtemp(join(tmpdir(), 'gimpshop-doc-link-'));
+    try {
+      await writeFile(join(fixtureRoot, 'AGENTS.md'), '# Fixture\n');
+      await expect(
+        checkMarkdownReferences(fixtureRoot, 'AGENTS.md', '[missing](retired-guide.md)'),
+      ).rejects.toThrow(/Missing documentation target/);
+    } finally {
+      await rm(fixtureRoot, { force: true, recursive: true });
+    }
   });
 });
