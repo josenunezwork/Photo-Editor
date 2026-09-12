@@ -1,10 +1,15 @@
 # IMP rounds 1–47, the Project Hub, and Agent Run
 
-> Archived from `PLAN.md` on 2026-09-02. Entries are verbatim, oldest first; status markers
-> are as of the archive date and a few carry a dated *Status note* where the old marker had
-> gone stale. The live plan is [`PLAN.md`](../../PLAN.md); the archive index is there too.
+> Historical record, editorially revised on 2026-09-12 from the `PLAN.md` content at
+> `ecf9920c7af20e19a1ec2885aa25741a86d1c656`. The entries remain oldest first and retain their
+> original milestone headings, dates, measured evidence, acceptance criteria, status markers, and
+> explicit deferred work. Relative terms such as “now”, “today”, and “next” describe the period
+> recorded by the entry; they are not present-day product claims. The live plan is
+> [`PLAN.md`](../../PLAN.md), which also indexes these archives.
 
-Breadth rounds, the PM-first shell, deployment, and the Agent Run harness from its first legible run through the Outcome Editor and Sighted Agent programs. Opens with the Procedure M automation milestone, which sat near the top of the old file.
+Breadth rounds, the PM-first shell, deployment, and the Agent Run harness, from its first legible
+run through the Outcome Editor and Sighted Agent programs. This historical sequence opens with the
+Procedure M automation milestone, which appeared near the top of the source plan.
 
 ---
 
@@ -425,9 +430,9 @@ re-affirmed: 8-tab cap, zustand persist.
 ## IMP8 — PM-first shell: the Project Hub (2026-07-17)  ✅
 
 Seventh autonomous fleet round, run on the owner's direction that project management was getting
-embedded in the editor when it should be the FRONT DOOR. The shell inverted: the app now opens into a
-full-screen **Project Hub** (Figma-file-browser / Lightroom Library→Develop model) and the editor is a
-space you enter per-document and leave again with tabs preserved. 13 items / 7 lanes / 3 waves; one
+embedded in the editor when it should be the primary entry point. The shell inverted: the app opened into a
+full-screen **Project Hub** (Figma-file-browser / Lightroom Library→Develop model), and the editor was a
+space entered per document and left again with tabs preserved. 13 items / 7 lanes / 3 waves; one
 predicted merge conflict (MenuBar, resolved as pre-planned by the flagging agent) — the first in seven
 rounds.
 
@@ -490,8 +495,8 @@ status banner.
 ---
 ## IMP9 — PM as the moat: ingest, culling, versions, search, portability (2026-07-18)  ✅
 
-Eighth fleet round, on the owner's direction that project management should be THE selling point over
-Photoshop (needs Bridge/Lightroom) and GIMP (has nothing). Six pillars, one workflow: drop a shoot on
+Eighth fleet round, on the owner's direction that project management should be a central product
+strength. Six pillars support one workflow: drop a shoot on
 a project → cull it keyboard-first → edit the picks. 18 items / 11 lanes / 3 waves. The discovery pass
 **overturned IMP7's bulk-import rejection** with evidence: `openImageFile()` is pure decode and the
 PSD/.ora/.gimpshop parsers are GL-free, so ingest never needs a tab or the compositor.
@@ -547,8 +552,8 @@ keyboard cull overlay, Duplicate project via card menu, versions button on snaps
 onMouseDown/Enter, not synthetic .click(); synthetic DataTransfer + DragEvent drops DO exercise React
 onDrop handlers end-to-end (incl. the real ingest pipeline) in Chromium.
 
-**Post-round polish (owner UX direction, 2026-07-18):** in hub mode the menu bar now renders only
-File + Help (plus wordmark/search/account/palette) and hides the document-status chip — the seven
+**Post-round polish (owner UX direction, 2026-07-18):** in hub mode the menu bar rendered only
+File + Help (plus wordmark/search/account/palette) and hid the document-status chip — the seven
 document-scoped menus re-asserted editor framing on the landing surface. Render-only filter:
 paletteCommands still registers every command, so palette/shortcuts/bridge work unchanged in hub mode
 (all 29 Playwright green).
@@ -565,14 +570,14 @@ decision); re-affirmed: 8-tab cap, 720 kB budget raise (owner call).
 ---
 ## IMP10 — Whole-app UX polish: coherence pass (2026-07-18)  ✅
 
-Ninth fleet round, on the owner's ask to "look through the entire project and put a lot of thought
-into the UI and UX". New round shape: the ORCHESTRATOR did a personal visual tour first (screenshots
+Ninth fleet round, on the owner's ask to “look through the entire project and put a lot of thought
+into the UI and UX”. The orchestration began with a visual tour (screenshots
 of every major surface on a fresh profile) and injected its findings as ground truth into the
 designer-judge alongside 9 code-level surveys (tokens, a11y, states, copy, responsive, overlay
 layering, hub IA, keyboard, first-run). 16 items / 12 lanes / 3 waves; zero lane conflicts (slate
 linted for cross-lane file overlaps before baking — the IMP9 learning, now automated).
 
-- **Cull lightbox rebuild (headline, wave 1):** CullMode left ProjectDetail's scroll pane (where
+- **Cull lightbox rebuild (wave 1):** CullMode left ProjectDetail's scroll pane (where
   detail content bled around a floating preview) and became a propless full-bleed sibling of
   ProjectHub under #canvas-workspace (opaque bg-app, z-40; `cullRequest`/openCull/closeCull on
   libraryStore): h-12 control bar (Close, title, counter, rating/flag readout, key legend), flex-1
@@ -616,7 +621,7 @@ Playwright **29/29**. Orchestrator before/after visual passes confirmed every to
 (cull lightbox opaque full-bleed with legend + filmstrip badges; toolbar scoped + pruned; detail
 documents-first with collapsible notes; Start deduped/balanced; keymap gated).
 
-**Verify learnings:** a self-focused overlay that IS a dialog/listbox must NOT reuse
+**Verification learning:** a self-focused overlay that is a dialog or listbox must not reuse
 isEditableTarget for its own key guard (role-based boundary selectors match the overlay itself) —
 use isTextEntryTarget; real-keyboard e2e caught this where synthetic window-dispatch could not
 (third instance of the synthetic-input blind spot: pointer capture, drop bubble-through, now

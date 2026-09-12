@@ -1,16 +1,20 @@
 # Pro tooling (PT) and UX polish (UXP)
 
-> Archived from `PLAN.md` on 2026-09-02. Entries are verbatim, oldest first; status markers
-> are as of the archive date and a few carry a dated *Status note* where the old marker had
-> gone stale. The live plan is [`PLAN.md`](../../PLAN.md); the archive index is there too.
+> Historical record, editorially revised on 2026-09-12 from the `PLAN.md` content at
+> `ecf9920c7af20e19a1ec2885aa25741a86d1c656`. The entries remain oldest first and retain their
+> original milestone headings, dates, evidence, acceptance criteria, status markers, and unresolved
+> work. Relative terms such as “now” and “next” describe the period recorded by the entry; they are
+> not present-day product claims. The live plan is [`PLAN.md`](../../PLAN.md), which also indexes
+> these archives.
 
-Scopes, liquify, pixel ops and the other resume-grade signature features, plus the three UXP sweeps.
+Scopes, Liquify, pixel operations, and the other signature features, followed by three UX-polish
+sweeps.
 
 ---
 
 **Phase — Pro tooling phase (PT) — resume-grade signature features**
 
-Three genuinely new capabilities beyond the I-phase polish: broadcast scopes, a GPU
+Three capabilities beyond the I-phase polish: broadcast scopes, a GPU
 performance profiler/benchmark, and a Liquify warp tool. Each is verified in-browser and
 backed by unit tests for its pure-function core. Implemented directly by Claude.
 
@@ -32,7 +36,7 @@ badge metadata, and workspace reset. Verified in-browser on the layered sample: 
 and vectorscope all render correctly with a clean console; 912 tests green.
 
 ## PT2 — GPU performance profiler + benchmark  ✅
-Turned the "real-time" claim into a measurable, in-app fact.
+Added an in-app measurement for compositor throughput.
 - **Compositor instrumentation.** `render()` records its CPU-submit time into a rolling
   ring-buffer accumulator; `getPerfStats()` exposes last/avg/min/max frame ms and the implied FPS.
 - **True throughput benchmark.** `Compositor.runBenchmark(document, iterations)` forces a full
@@ -48,7 +52,7 @@ Measured in-browser on the 7-layer 1600×1000 sample (adjustment layer, group, m
 production build.
 
 ## PT3 — Liquify warp tool (GPU forward-warp brush)  ✅
-The signature interactive feature: a Photoshop-style Liquify tool with four modes —
+A Photoshop-style Liquify tool with four modes —
 **Push** (shove pixels along the drag), **Grow** (bulge outward), **Shrink** (pinch inward),
 and **Twirl** (swirl around the brush). A stroke accumulates a coarse displacement field
 (grid capped at 512 px on the long edge) that the GPU resamples the layer through.
@@ -107,7 +111,7 @@ minimap's bottom-right recentered the main view onto the document's bottom-right
 unavailable. 939 tests green; clean production build.
 
 ## PT7 — Content-Aware Scale (seam carving / "Liquid Rescale")  ✅
-The famous **seam-carving** algorithm (Avidan & Shamir, SIGGRAPH 2007) — GIMP's *Liquid Rescale*
+The **seam-carving** algorithm (Avidan & Shamir, SIGGRAPH 2007) — GIMP's *Liquid Rescale*
 plugin / Photoshop's *Content-Aware Scale* — implemented from scratch and 100% client-side. Instead
 of squashing the frame uniformly, it removes (or inserts) the lowest-energy connected path of pixels
 so important content keeps its proportions while flat regions absorb the resize.
@@ -127,7 +131,7 @@ so important content keeps its proportions while flat regions absorb the resize.
   clean. Build clean; 975 tests green.
 
 ## PT8 — Content-Aware Fill (PatchMatch inpainting / "Heal selection")  ✅
-The headline: **PatchMatch** (Barnes et al., SIGGRAPH 2009) — GIMP's *Resynthesizer* / *Heal
+**PatchMatch** (Barnes et al., SIGGRAPH 2009) — GIMP's *Resynthesizer* / *Heal
 selection* and Photoshop's *Content-Aware Fill* — implemented from scratch, on-device. It synthesizes
 a plausible fill for a selection by copying small overlapping patches from the surrounding image,
 using a randomized approximate-nearest-neighbour search (propagation + exponential random search) in
@@ -283,7 +287,7 @@ byte validity, determinism). Integrated as Image ▸ Surface Blur via the shared
 undoable. Verified in-browser (commits, clean console). Build clean; **1008 tests green**.
 
 ## PT15 — Pixel Sort (glitch art)  ✅
-The trendy glitch-art technique (Kim Asendorf): each row/column is scanned for contiguous spans whose
+Pixel sorting, a glitch-art technique associated with Kim Asendorf: each row/column is scanned for contiguous spans whose
 luma falls inside a threshold band, and the pixels in each span are sorted by luma — mid-tones "melt"
 into smooth luminance streaks while out-of-band pixels anchor the structure. Whole RGBA pixels move,
 so colour + alpha travel with their luma. `src/lib/pixelSort.ts` + 6 unit tests (span sort asc/desc,
@@ -325,7 +329,7 @@ pixels keep their RGB and never inject diffusion error. Added a regression test 
 is independent of a transparent pixel's RGB. **1024 tests green.**
 
 ## PT18 — SLIC superpixels (Superpixel Mosaic)  ✅
-A famous segmentation algorithm (Achanta et al., IEEE PAMI 2012) — a localised k-means in 5-D
+SLIC superpixels (Achanta et al., IEEE PAMI 2012) — a localised k-means in 5-D
 colour+xy space: grid-seeded cluster centres claim pixels in a 2S×2S window by `D = √(dc² + (ds·m/S)²)`
 (colour vs spatial compactness), iterate to perceptually uniform regions, recolour each pixel with its
 region's average → a clean abstract / stained-glass mosaic. `src/lib/slic.ts` + 5 unit tests (uniform
@@ -334,7 +338,7 @@ determinism). Image ▸ Superpixel Mosaic via the shared `runWholeLayerPixelOp`,
 in-browser — the gradient facets into superpixel regions; clean console. Build clean; **1029 tests green**.
 
 ## PT19 — Low Poly (Delaunay triangulation)  ✅
-The trendy low-poly art look, built on a from-scratch **Bowyer–Watson Delaunay triangulation**. Points
+A low-poly art treatment built on a from-scratch **Bowyer–Watson Delaunay triangulation**. Points
 are scattered over the image (a seeded-jittered grid + border anchors + extra points placed at the
 strongest local gradients), Delaunay-triangulated, and each triangle is flat-filled with the colour at
 its centroid → faceted geometric art. `src/lib/lowPoly.ts` (`delaunay()` + super-triangle setup +
@@ -344,7 +348,7 @@ determinism). Image ▸ Low Poly via the shared `runWholeLayerPixelOp`, undoable
 the gradient + text render as clean faceted triangles; clean console. Build clean; **1036 tests green**.
 
 ## PT20 — Ink Sketch (XDoG — eXtended Difference-of-Gaussians)  ✅
-A thirteenth from-scratch algorithm and a genuinely better stylizer than the existing single-Sobel
+A thirteenth from-scratch algorithm and a more flexible stylizer than the existing single-Sobel
 Sketch/Edge-Detect: Winnemöller, Kyprianidis & Olsen, "XDoG: An eXtended difference-of-Gaussians
 compendium" (Computers & Graphics 2012; building on Winnemöller's 2006 *Real-Time Video Abstraction*).
 The difference of two Gaussians of the luminance approximates the Laplacian — firing on edges/fine
@@ -364,7 +368,7 @@ binary edge map.
   gradient**, console clean throughout. Build clean; **1041 tests green**.
 
 ## PT21 — Denoise (Non-Local Means)  ✅
-A fourteenth from-scratch algorithm — the famous denoiser, Buades, Coll & Morel, "A non-local
+A fourteenth from-scratch algorithm — the denoiser described by Buades, Coll & Morel in “A non-local
 algorithm for image denoising" (CVPR 2005). Where the bilateral filter (PT14) weights neighbours by a
 *single* pixel's similarity, NLM weights every neighbour by the similarity of the whole **patch** around
 it, so averaging many self-similar patches cancels noise while preserving texture and edges (patches
@@ -431,7 +435,7 @@ touched.
 5-agent audit workflow (5 dimensions × adversarial verification) over the four new cores (xdog, nlm,
 retinex, anisotropic) and their CanvasView/Context/MenuBar integration: **algorithm correctness & numerical
 safety, edge/degenerate inputs, alpha & colour-space, memory/performance feasibility, and integration
-completeness**. Result: **0 candidate findings → clean bill of health.** Independently re-verified the
+completeness**. Result: **0 candidate findings.** Independently re-verified the
 high-risk spots by hand: NLM's integral-image sums stay exact in Float64 (max ≈3.1e11 ≪ 2⁵³, no overflow,
 box-query indices in range); the anisotropic conductance LUT is bounds-clamped (`(Δ²)|0` ≤ 65025 = maxD2);
 Retinex's `simplestColorBalance` guards `max>min`/`hiVal>loVal` and passes flat channels through; all four
@@ -440,7 +444,7 @@ preserve alpha and guard their log/exp/divide domains. A second, deliberately ag
 result.
 
 ## PT25 — Stipple (Weighted Voronoi / Lloyd's CVT)  ✅
-A seventeenth from-scratch algorithm and a striking NPR showpiece — Secord, "Weighted Voronoi Stippling"
+A seventeenth from-scratch algorithm for non-photorealistic rendering — Secord, “Weighted Voronoi Stippling”
 (NPAR 2002), built on Lloyd's algorithm for Centroidal Voronoi Tessellations (1957). Stipple points are
 scattered with a density proportional to image darkness, then relaxed: each point repeatedly moves to the
 **density-weighted centroid** of its Voronoi cell, so after a few iterations the dots are evenly spaced
@@ -602,7 +606,7 @@ smoothers.
 
 ### PT33 — Adversarial audit of PT31/PT32  ✅
 3-prober + 2-skeptic audit workflow over normalMap + totalVariation (the delicate Chambolle dual
-projection) + integration → 9 concerns, **0 confirmed / 9 rejected** — clean bill of health. The verifiers
+projection) + integration → 9 concerns, **0 confirmed / 9 rejected**. The verifiers
 correctly refuted: "TV adjoint depends on an unenforced px[lastcol]/py[lastrow]=0 invariant" (the invariant
 *is* maintained — those dual components have a zero gradient term every iteration so they decay to/stay 0),
 the normal-map green-channel DirectX-vs-OpenGL convention (a consistent choice, not a bug), strength=2
@@ -712,12 +716,12 @@ div-by-zero-safe. The one confirmed (LOW):
 - **equalize no-op'd on 1×N / N×1 layers.** The shared `width<2 || height<2` guard (required for the
   grid/neighbourhood ops) is over-broad for *global* histogram equalization, which needs no 2-D
   neighbourhood — so a 1px line/strip (reachable via crop-to-selection / seam carving) got a no-op Equalize
-  that still pushed an undo step. Fixed: relax equalize's guard to the genuinely-empty case (`n === 0`); the
+  that still pushed an undo step. Fixed: relax equalize's guard to the empty case (`n === 0`); the
   `denom<=0` identity branch already covers single-value channels independently of dimensions. Regression
   test (a 1×64 strip now equalizes to the full range) added. **1119 tests green.**
 
 ## PT41 — Text type-style presets  ✅
-Editable text layers now have six built-in Type Styles in the Properties panel: Hero, Poster, Editorial,
+This round added six built-in Type Styles for editable text layers in the Properties panel: Hero, Poster, Editorial,
 Caption, Annotation, and Mono Label. Each preset updates typography only (font family, size, line height,
 alignment, weight/style, and color) while preserving the user's copy and placement, so sample/portfolio text
 can be restyled quickly without destructive edits. Store action is undoable as one command. Verified by focused
@@ -725,14 +729,14 @@ store/preset tests, full suite (**1124 tests green**), production build, and in-
 sample (Poster changed Display/96px/#f8fafc, console clean).
 
 ## PT42 — Custom Type Styles  ✅
-Type Styles now match the rest of the preset system: save the active text layer's current typography as a
+Type Styles were aligned with the rest of the preset system: save the active text layer's current typography as a
 local custom preset, apply it to other text layers, and delete it from the Type Styles chip row. Persistence is
 validated defensively so malformed localStorage data is skipped. Verified by parser/store lifecycle tests,
 full suite (**1129 tests green**), production build, and in-browser smoke: saved "Portfolio Type" from the
 sample text layer, custom chip appeared with delete affordance, dialog closed, console clean.
 
 ## PT43 — Text-tool Type Style insertion presets  ✅
-The Text tool options bar now exposes the same built-in/custom Type Styles before placement. Choosing a preset
+The Text tool options bar exposes the same built-in/custom Type Styles before placement. Choosing a preset
 updates the insertion defaults (font family, size, line height, weight/style, alignment) and foreground color,
 so the next click creates a text layer already styled instead of requiring after-the-fact Properties edits.
 Verified by focused preset/store tests, full suite (**1131 tests green**), production build, and in-browser smoke:
@@ -741,7 +745,7 @@ Display/96px/0.95/center + foreground #f8fafc, clicked the canvas, and the new T
 settings with console clean.
 
 ## PT44 — Text tracking / letter spacing  ✅
-Editable text layers now carry tracking as first-class text metadata. The renderer measures tracked line width for
+Editable text layers gained tracking as first-class text metadata. The renderer measures tracked line width for
 left/center/right alignment, the Text tool options bar and Layer ▸ Add Text Layer dialog expose Track before
 placement, Properties edits Track after creation, Type Styles preserve it, and .gimpshop import/export round-trips
 it with a safe zero default for older projects. Verified by focused text/store/preset/project tests, full suite
@@ -749,7 +753,7 @@ it with a safe zero default for older projects. Verified by focused text/store/p
 confirmed the new text layer and Properties panel both showed Track 4.5, console clean.
 
 ## PT45 — Rasterize editable text layers  ✅
-Editable type now has a familiar commit-to-pixels escape hatch. Layer ▸ Rasterize Text Layer and the Layers panel
+Editable type gained a commit-to-pixels path. Layer ▸ Rasterize Text Layer and the Layers panel
 context menu's Rasterize text item remove the selected text layer's editable metadata while preserving its existing
 raster pixels, layer styles, masks, opacity, blend mode, label, and stack position; undo/redo restores or removes the
 type metadata as one history command. The command is enabled only for unlocked text layers, is also available through
@@ -759,7 +763,7 @@ History showed Rasterize text layer, Cmd+Z restored the text editor and Track -0
 said Select an editable text layer first, the Layers context menu path rasterized the headline, console clean.
 
 ## PT46 — Text to Selection  ✅
-Editable type can now become a live selection without rasterizing the layer. A new text-selection helper converts the
+Editable type can become a live selection without rasterizing the layer. A text-selection helper converts the
 rendered text layer's alpha channel into a float selection mask, preserving antialiased glyph edges as partial
 coverage. Layer ▸ Text to Selection, the command palette, and the Layers panel context menu all create an undoable
 selection from the selected text layer while leaving the type editable. Verified by focused alpha/store tests, full
@@ -767,7 +771,7 @@ suite (**1138 tests green**), production build, and in-browser smoke: running Te
 headline produced a 436 x 111 px selection, Cmd+Z cleared it, the Layers context-menu path recreated it, console clean.
 
 ## PT47 — Text selection boolean commands  ✅
-Text-derived selections now participate in the same boolean workflow as marquee/lasso/wand tools. Layer menu and
+Text-derived selections participate in the same boolean workflow as marquee/lasso/wand tools. Layer menu and
 command-palette commands expose Add Text to Selection, Subtract Text from Selection, and Intersect Text with Selection;
 subtract/intersect explain that an active selection is required, while all variants reuse the same rendered-alpha text
 mask and remain undoable as named history commands. Verified by focused store combine-mode tests, full suite (**1139
@@ -775,7 +779,7 @@ tests green**), production build, and in-browser smoke: with the sample headline
 selection, Subtract Text from Selection was enabled and cleared that same mask, and console stayed clean.
 
 ## PT48 — Center editable text from rendered bounds  ✅
-Editable text layers can now be centered from their actual rendered glyph bounds without rasterizing. The shared
+Editable text layers can be centered from their actual rendered glyph bounds without rasterizing. The shared
 text-selection helper reports alpha bounds, then Center Text in Canvas / Center Text Horizontally / Center Text
 Vertically offset the text anchor so the visible type lands on the document center while keeping the layer editable.
 The command is undoable, re-renders the text texture, respects locked text layers, and is available from the Layer menu
@@ -784,7 +788,7 @@ in-browser smoke on the sample headline: Center Text in Canvas moved Properties 
 restored 226/220, the context-menu item was visible, console clean.
 
 ## PT49 — Fit editable text to canvas/selection width  ✅
-Editable text layers now have width-fitting commands that scale the rendered glyph bounds without rasterizing. The
+Editable text layers have width-fitting commands that scale the rendered glyph bounds without rasterizing. The
 shared text-selection helper measures the current alpha bounds, computes a clamped font-size scale, and repositions the
 text anchor so Layer ▸ Fit Text to Canvas Width fills the document width while Layer ▸ Fit Text to Selection Width fits
 inside the active selection's width. The commands are undoable, locked-layer safe, exposed through the command palette,
@@ -794,7 +798,7 @@ Text to Canvas Width, Fit Text to Selection Width explained Make a selection fir
 Fit text to canvas width, Undo moved history back to 0/1 with Redo available, console clean.
 
 ## PT50 — Fit editable text into canvas/selection bounds  ✅
-Editable text can now be box-fit, not only width-fit. Layer ▸ Fit Text to Canvas and Layer ▸ Fit Text to Selection
+Editable text can be box-fit as well as width-fit. Layer ▸ Fit Text to Canvas and Layer ▸ Fit Text to Selection
 scale by the tighter of target width or height, then recenter the rendered glyph bounds in that target rectangle while
 preserving editable type metadata. The canvas box-fit path is also available from the Layers panel context menu, and
 the command palette now exposes both box-fit and width-fit variants with disabled-state guidance for selection-only
@@ -802,7 +806,7 @@ commands. Verified by helper/store tests, full suite (**1152 tests green**), pro
 command-palette smoke on the layered sample: 197 commands, Fit Text to Canvas executed, console clean.
 
 ## PT51 — Copy editable text CSS  ✅
-Editable type now has a design-handoff escape hatch that keeps metadata useful outside the editor. The Properties text
+Editable type includes a design-handoff path that keeps metadata useful outside the editor. The Properties text
 header includes a Copy CSS action that formats the selected text layer as an absolute-positioned CSS rule using a
 selector slugged from the layer name, with color, font family, size, line-height, tracking, weight/style, alignment,
 and pre-wrapped line breaks, then writes it through the shared text clipboard helper with toast feedback. Verified by
@@ -810,38 +814,38 @@ focused formatter/clipboard tests, production build, and in-browser smoke on the
 control appears on the editable headline and the console stays clean.
 
 ## PT52 — Properties text quick actions  ✅
-The most useful editable-type commands are now visible at the point of editing instead of living only in menus.
+The most frequently used editable-type commands are available at the point of editing, rather than only in menus.
 Selecting a text layer shows compact icon actions in the Properties text section for Center in Canvas, Fit to Canvas,
 Fit to Canvas Width, Text to Selection, and Rasterize Text Layer. Locked text disables destructive/repositioning actions
 with honest tooltips, while Text to Selection remains available because it does not mutate the layer. Verified by
 production build; the commands reuse the already-tested store paths from PT45-PT50.
 
 ## PT53 — Copy editable text HTML  ✅
-The text design-handoff path now exports markup as well as CSS. The Properties text header includes Copy HTML beside
+The text design-handoff path exports markup as well as CSS. The Properties text header includes Copy HTML beside
 Copy CSS, generating a safe escaped div with the same layer-name-derived class used by the CSS snippet, so the two
 clipboard actions paste together cleanly into web prototypes. Verified by focused text handoff tests, production build,
 and docs updated to describe the matching HTML/CSS workflow.
 
 ## PT54 — Copy combined text handoff snippet  ✅
-Text-layer handoff now has a one-click bundle for prototypes. The Properties text header includes Copy HTML and CSS,
+Text-layer handoff includes a one-click bundle for prototypes. The Properties text header includes Copy HTML and CSS,
 which emits a paste-ready snippet containing a style block plus escaped markup that share the same layer-name-derived
 class. Users can still copy HTML or CSS separately, but the combined action removes the stitching step for quick web
 handoff. Verified by focused text handoff tests and production build.
 
 ## PT55 — Copy editable text SVG  ✅
-Editable text now has a vector handoff path. The Properties text header includes Copy SVG, generating an escaped SVG
+Editable text includes a vector handoff path. The Properties text header includes Copy SVG, generating an escaped SVG
 document with the layer-sized viewport, typography attributes, text anchor, tracking, and multiline tspans that share
 the layer-name-derived class. This complements the HTML/CSS handoff for design tools and vector-friendly prototypes.
 Verified by focused SVG formatter tests and production build.
 
 ## PT56 — Palette and menu text handoff commands  ✅
-Text handoff is now discoverable outside the Properties panel. The Layer menu and command palette include Copy Text
+Text handoff is available outside the Properties panel. The Layer menu and command palette include Copy Text
 CSS, Copy Text HTML, Copy Text HTML and CSS, and Copy Text SVG, all sharing the same tested clipboard payload helper
 and toast messaging as the Properties header. Hidden command aliases surface the actions for web, markup, snippet,
 vector, and handoff searches. Verified by focused text formatter/alias/clipboard tests, production build, and docs.
 
 ## PT57 — Layers-panel text handoff context menu  ✅
-Text-layer handoff is now reachable directly from the layer stack. Right-clicking a text layer in the Layers panel
+Text-layer handoff is available directly from the layer stack. Right-clicking a text layer in the Layers panel
 shows Copy text CSS, Copy text HTML, Copy text HTML and CSS, and Copy text SVG beside the existing center, fit,
 selection, and rasterize actions. These context entries share the same clipboard payload helper and toast feedback as
 Properties, Layer menu, and command palette actions, and remain enabled for locked text because copying is

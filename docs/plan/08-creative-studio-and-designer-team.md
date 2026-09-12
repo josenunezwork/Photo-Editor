@@ -1,8 +1,11 @@
 # Creative Studio and the Designer Team
 
-> Archived from `PLAN.md` on 2026-09-02. Entries are verbatim, oldest first; status markers
-> are as of the archive date and a few carry a dated *Status note* where the old marker had
-> gone stale. The live plan is [`PLAN.md`](../../PLAN.md); the archive index is there too.
+> Historical record, editorially revised on 2026-09-12 from the `PLAN.md` content at
+> `ecf9920c7af20e19a1ec2885aa25741a86d1c656`. The entries remain oldest first and retain their
+> original milestone headings, dates, evidence, acceptance criteria, status markers, and open work.
+> Relative terms such as “now”, “today”, and “next” describe the period recorded by the entry; they
+> are not present-day product claims. The live plan is [`PLAN.md`](../../PLAN.md), which also indexes
+> these archives.
 
 The zero-authority design surface and the DT0–DT8 program that turned it into a measured design team.
 
@@ -16,8 +19,8 @@ Spec: **`.codex/north-star-creative-studio.md`** (written retroactively — the 
 without one, contrary to `CLAUDE.md`; that is recorded as a process failure, not excused).
 
 A separate local workspace that supplies what Agent Run structurally lacks — a brief, several
-genuine directions, visible verification, explicit human selection — while Agent Run stays the
-protected transaction kernel underneath. The load-bearing rule (**ADR 0035**): the model may author
+distinct directions, visible verification, and explicit human selection — while Agent Run remains
+the protected transaction kernel underneath. The governing rule (**ADR 0035**): the model may author
 exact design values, but only inside zero-authority candidate specifications that cannot mutate a
 document. Specs are compiled and rendered locally into disposable artifacts; the person sees the
 exact preview and its evidence; only then may a one-use activation reach the checked executor.
@@ -50,7 +53,7 @@ contracts-lane copy is canonical; the duplicated cover crop resolves to the stac
 lane's copy did not; and `ui/creativeStudio/CreativeStudioRoot.tsx` is the front door, with the
 `codex/studio-ui` alternate dropped.
 
-**Why this is 🔵 and not ✅:**
+**Why this remains 🔵 rather than ✅:**
 
 1. **Nothing calls the publication chain.** Wiring it is the step that grants new authority, so it
    needs ADR 0037 review before, not after.
@@ -69,7 +72,7 @@ lane's copy did not; and `ui/creativeStudio/CreativeStudioRoot.tsx` is the front
 reviewed-local · 83 manual-only**); `hosted:check` (19 artifacts); production build clean. Two
 suites red since the hardening landed were repaired (`bab6445`).
 
-**Bundle gate red, and it is the program's own debt — not the reconciliation's.** `main` is green
+**The bundle gate was red because of the program, not the reconciliation.** `main` is green
 (install-precached 1104.05/1115.00). The stack is over on two classes, and the numbers are the same
 before and after the reconciliation: install-precached 1115.04 → **1115.06** kB, and non-Agent
 on-demand **340.63 / 320.00** kB, unchanged. The whole publication merge costs **0.02 kB gzip**. The
@@ -85,7 +88,7 @@ threaded runtimes and retunes this class to a 192.12 kB baseline, which fixes it
 `npm run test:e2e:agent-run` fails on `main`. **21 failures were reproduced and attributed**; an
 earlier entry here said 23 with no cause, and both the count and the attribution below supersede it.
 
-**This entry has been wrong twice; both corrections are recorded rather than overwritten.**
+**This entry records two earlier errors; both corrections are retained rather than overwritten.**
 (1) It first claimed PLAN's last recorded agent-suite state (IMP47, **81/0 on 2026-08-13**) was
 "stale". Wrong — that record was *true when written*, and later work simply was never re-run against
 this suite. (2) It then blamed `92f6bf2`, from a `git bisect`. Also wrong, and bisect is why: it
@@ -101,7 +104,7 @@ reads `agentWorkspaceActive && AgentWorkspaceShell ?`, so the shell was **alread
 `92f6bf2`. This is **not** Studio debt, **not** the reconciliation's, and **not** `2c180c4` /
 `0d902b9`.
 
-**The drawer is intentional, designed, and documented — it is not a regression.** Four independent
+**The drawer is intentional and documented; it is not a regression.** Four independent
 sources, checked directly: `AgentRunRegion.tsx:1-23` names the surface as three stacked regions
 "plus a full-width ledger drawer" and documents the portal and its rationale at length;
 `.codex/imp30-agent-ux-foundation.md:46` carries it as a named lane in the layout diagram;
@@ -124,8 +127,8 @@ workspace-scoped locator cannot cross a portal's DOM boundary. This single mecha
 three symptom shapes: `toContainText` mismatches on timeline detail copy, element-not-found on
 `list "Full bounded Agent Run journal"` and `button "Copy Run Receipt"`, and the 120 s timeout on
 `getByTestId("agent-run-history")`. The elements exist on the page under their exact accessible
-names — this is the **role/DOM-boundary** synthetic-input blind spot, a spec bug, not a product
-defect.
+names. This is a **role/DOM-boundary** synthetic-input blind spot: a spec defect rather than a
+product defect.
 
 **Cluster B — 1 failure** (`runs Color Range, selection mask, then a whole-image effect across
 reviewed goals`). The shared helper `approvePendingAgentProposal`
@@ -193,21 +196,21 @@ Canvas / `CreativeStudioRoot` / `AppShell` wiring, landed by the peer session as
 complete call graph from a human gesture to a synchronous mutation tail under a cross-tab Web Lock,
 with rollback, quarantine, and postcondition audits.
 
-**Deleted: the reviewed-publication chain, 13 files.** It was not merely unwired — it was
+**Deleted: the reviewed-publication chain, 13 files.** It was not merely unwired; it was
 *unreachable by construction*. `mintStudioCanvasPostconditionCapabilityV1` was
 `void reservation; return null;`, its `postconditions` WeakMap was declared and read but never
 written anywhere in the tree, and `publicationAuthority.test.ts` asserted that `null` twice. The
 receipt capability, the persistence ledger, and `completeReservedStudioPublicationV1` could
 therefore never execute. The parallel activation chain had zero callers and zero tests, and
 `studioCandidateMaterializer.ts` was a two-line re-export whose only referent was the file it
-re-exported. **Rule applied: the caller is canonical; a chain with no caller is not a design, it is
-a draft.**
+re-exported. **Applied rule:** a reachable caller establishes the implementation path; an uncalled
+chain remains a draft.
 
 Nothing was ported. `preparePublication.ts` went because `prepareCandidate.ts` already enforces five
 limit fields against its looser three; `documentFileHandleRegistry` went because its only importer
 was itself being deleted and the winner uses Canvas-owned handle maps.
 
-**Surviving and deliberately unwired — inert by design, not mystery dead code:**
+**Surviving and deliberately unwired — inert by design:**
 `storage/creativeStudioDatabase.ts`, `storage/studioStorageIntegrity.ts`, `intake/localIntake.ts`.
 They import only contracts/evidence/idb/exactData, never the authority lattice. Note that `5824152`
 claimed durable rows "carry an HMAC tag"; `studioStorageIntegrity` has no importers, so none do.
@@ -326,7 +329,7 @@ the Resource Timing buffer caps at 250 entries and a dev boot blows past it.)
 `docs:check` · `ui:contract:check` · `agent:parity:check` (416 decisions) ·
 `automation:check` · Playwright **chromium-desktop 103/103**.
 
-**Open, and the owner should see it:** precache is green by **0.48 kB**. Boot now carries
+**Open item for the owner:** precache is green by **0.48 kB**. Boot carries
 11.97 kB of real headroom, but the install fence does not, and CS3a-2 / CS4b / CS5 will each hit
 it on the day they land. Nothing at the 3 kB scale remains that is not a product decision the
 codebase has already flagged as ADR-gated — the Automation panel's precached lazy graph
@@ -338,11 +341,10 @@ promise for kilobytes. That trade wants an ADR, not another eviction.
 
 *Status note (2026-09-02): all 12 open defects were closed and re-verified — see the end of this entry.*
 
-North star: **`.codex/north-star-designer-team.md`**. The program that turns the harness from a
-superb pair of hands plus a fixed-skeleton poster generator into something that can do a designer's
-job: a brief in, several genuinely independent model-authored directions out, each **measured**
-rather than eyeballed, critiqued on those measurements, chosen by the person, delivered as editable
-artboards and a production package, and remembered so the next brief starts better.
+North star: **`.codex/north-star-designer-team.md`**. The program aims to move the harness beyond a
+fixed-skeleton poster generator: a brief produces several independent model-authored directions;
+those directions are measured, critiqued from those measurements, chosen by a person, delivered as
+editable artboards and a production package, and retained as input to the next brief.
 
 Grounded in three code-level audits (2026-08-18) of the Agent Run harness, the Creative Studio and
 the editor substrate. The five walls the program exists to remove:
@@ -363,7 +365,7 @@ the editor substrate. The five walls the program exists to remove:
 5. **It remembers nothing, and it is single-model.** No brand, references or taste persist or reach
    a model; Agent Run is Gemini-only.
 
-**Capability ladder:** L0 skeleton generator (today) → L1 authored directions (DT1, DT2) → L2
+**Capability ladder at the time of this plan:** L0 skeleton generator → L1 authored directions (DT1, DT2) → L2
 measured critique (DT3) → L3 personal designer (DT4, DT5) → L4 production studio (DT6, DT7) → L5
 team with a track record (DT8).
 
@@ -554,8 +556,8 @@ store or the Anthropic transport. Wiring is DT2 (council), DT6 (substrate), DT7 
 
 ### DT2, DT6a, DT6b, DT7, DT8 — wave two 🔵 (2026-08-18)
 
-Five lanes built in parallel worktrees. **The process failed twice and the recovery is the
-story**: the orchestrating workflow lost all five agents to transient API errors after ~55
+Five lanes were built in parallel worktrees. **The process failed twice, and the recovery is
+recorded here:** the orchestrating workflow lost all five agents to transient API errors after ~55
 minutes, and a later fleet crashed the host machine twice. In both cases the worktrees survived
 with their work intact, so each lane was RESUMED from disk rather than restarted — recorded in
 `memory/workflow-agent-crash-recovery.md` because re-running would have orphaned the work and paid
@@ -589,8 +591,8 @@ eager editor path must measure before assuming room.
 #### Adversarial verification — 17 defects found, 5 fixed, 12 OPEN
 
 Four lanes were put through independent falsification. **The findings are recorded here as open
-work rather than quietly carried**, because every one of them is the shape this program exists to
-delete: a number that reports success about something visibly broken.
+work rather than carried forward silently**, because each describes a result that reports success
+for something that remains visibly broken.
 
 **DT6b — verifier reproduced every gate number exactly and confirmed the core claims by mutation**
 (it recomputed both asserted gradient pixel rows by hand, reverted the linear conversion to prove
@@ -634,8 +636,8 @@ of the lab's coverage-bar rasterizer rather than of the designs, left DT3 untouc
 scorecard print the method caveat beside the number.
 
 **Standing state:** every wave-two lane is inert — nothing in the UI imports the council, the
-delivery matrix, the lab, or the V2 compiler. The program still does not claim designer quality,
-and DT8 ships the apparatus that could one day earn it, not the claim.
+delivery matrix, the lab, or the V2 compiler. The program does not claim designer quality; DT8
+ships apparatus that could support such a claim only after further evidence.
 
 #### Defect repair pass — 9 of 12 closed (2026-08-18)
 
