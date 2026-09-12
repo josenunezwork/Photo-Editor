@@ -6736,10 +6736,24 @@ export function CanvasView() {
       }
       assertCanvasMutationActive(options);
       useEditorStore.getState().assertDocumentMutationAuthority(options?.mutationAuthority?.isolationToken);
-      const sourcePixels = compositor.readLayerPixelsSrgb(layer);
-      if (!sourcePixels) {
-        const reason = 'Could not read the active layer.';
-        showToast(reason, 'error');
+
+      /**
+       * True while a pointer-driven paint, clone or liquify gesture owns this layer's GPU pixels.
+       *
+       * Those tools write coverage on every pointer event and publish to history only when the
+       * gesture ends, so `document.revision` can be unchanged while the layer's pixels are not.
+       * Same predicate, and the same reason, as `runWholeLayerPixelOp` and the reviewed
+       * Content-Aware Fill / Regional Blur paths above.
+       */
+      const hasActiveRasterEditSession = (layerId: string): boolean => strokeRef.current?.layerId === layerId
+        || cloneRef.current?.layerId === layerId
+        || liquifyRef.current?.layerId === layerId;
+
+      if (hasActiveRasterEditSession(layer.id)) {
+        // 'info', not 'error': an unfinished gesture is a "not yet", not a failure. Refusing here
+        // rather than inside the callback also saves the two-frame yield and the GPU readback.
+        const reason = 'Finish the active brush, clone or liquify stroke before filling.';
+        showToast(reason, 'info');
         return canvasActionNoOp(reason, revisionBefore);
       }
 
@@ -6748,16 +6762,30 @@ export function CanvasView() {
       await deferHeavyWork(label, () => {
         assertCanvasMutationActive(options);
         useEditorStore.getState().assertDocumentMutationAuthority(options?.mutationAuthority?.isolationToken);
-        // The source readback happened before the yield. Refuse if any tab,
-        // revision, active layer, or bridge changed before a scoped upload or
-        // History publication can begin.
+        // Refuse if any tab, revision, active layer, bridge, or live raster gesture changed
+        // before a scoped upload or History publication can begin. `hasActiveRasterEditSession`
+        // is not redundant with the revision check: a stroke writes GPU coverage on every pointer
+        // move and publishes to history only when it ends, so the revision can be unchanged while
+        // the layer's pixels are not.
         const live = useEditorStore.getState();
         const liveLayer = activeRasterLayer(live.document);
-        if (live.document !== currentDocument || live.document.revision !== currentDocument.revision || live.resourceBridge !== resourceBridge || !liveLayer || liveLayer.id !== layer.id || liveLayer.locked) {
+        if (live.document !== currentDocument || live.document.revision !== currentDocument.revision || live.resourceBridge !== resourceBridge || !liveLayer || liveLayer.id !== layer.id || liveLayer.locked || hasActiveRasterEditSession(liveLayer.id)) {
           noOpReason = 'The active document changed before the operation could begin.';
           return;
         }
-        const result = fillSelectionRegion(layer, sourcePixels, selection, config, fill);
+        // Read only after the fence has established the live document, layer and bridge and the
+        // absence of a concurrent raster edit session. A pre-yield readback would both stall the
+        // frame the busy overlay needs to paint and let the ~250ms yield strand the snapshot: the
+        // full-layer fallback below rewrites EVERY texel from it, so a stroke painted during the
+        // yield would be silently discarded under a success toast and a clean history entry.
+        const sourcePixels = compositor.readLayerPixelsSrgb(liveLayer);
+        if (!sourcePixels) {
+          const reason = 'Could not read the active layer.';
+          showToast(reason, 'error');
+          noOpReason = reason;
+          return;
+        }
+        const result = fillSelectionRegion(liveLayer, sourcePixels, selection, config, fill);
         if ('skip' in result) {
           showToast(result.skip.message, result.skip.tone);
           noOpReason = result.skip.message;
@@ -6816,7 +6844,7 @@ export function CanvasView() {
         ? canvasActionNoOp(noOpReason, revisionBefore)
         : canvasActionApplied(label, revisionBefore);
     },
-    [commitCompletedResourceCommand, commitLayerTileCommand, deferHeavyWork, planLayerTileHistory, showToast],
+    [cloneRef, commitCompletedResourceCommand, commitLayerTileCommand, deferHeavyWork, liquifyRef, planLayerTileHistory, showToast, strokeRef],
   );
 
   const contentAwareFill = useCallback((options?: CanvasMutationOptions) => {
