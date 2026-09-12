@@ -156,6 +156,10 @@ describe('TextLayerDialog', () => {
     await user.selectOptions(screen.getByRole('combobox', { name: 'Text font' }), 'Georgia, "Times New Roman", serif');
     await user.click(screen.getByRole('button', { name: 'Turn bold text on' }));
     await user.click(screen.getByRole('button', { name: 'Turn italic text off' }));
+    expect(screen.getByRole('radio', { name: 'Align text left' })).toBeTruthy();
+    expect(screen.getByRole('radio', { name: 'Center text' })).toBeTruthy();
+    expect(screen.getByRole('radio', { name: 'Align text right' })).toBeTruthy();
+    expect(screen.getByRole('radio', { name: 'Justify text' })).toBeTruthy();
     await user.click(screen.getByRole('radio', { name: 'Center text' }));
 
     const size = screen.getByRole('spinbutton', { name: TEXT_LAYER_DIALOG_COPY.fontSizeInputLabel }) as HTMLInputElement;

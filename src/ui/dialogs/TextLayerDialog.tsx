@@ -113,42 +113,44 @@ export function TextLayerDialog({
             value={fontFamily}
           />
         </div>
-        <div className="grid grid-cols-[72px_1fr] items-center gap-2">
-          <span className="text-[11px] text-muted">Style</span>
-          <div className="flex items-center gap-2">
-            <div className="flex overflow-hidden rounded border border-border bg-input">
-              <Tooltip content={boldMeta.tooltip} side="bottom">
-                <button
-                  aria-label={boldMeta.ariaLabel}
-                  aria-pressed={bold}
-                  className={textDialogStyleButtonClass(bold)}
-                  onClick={() => onBoldChange(!bold)}
-                  type="button"
-                >
-                  <Bold aria-hidden="true" className="h-3.5 w-3.5" />
-                </button>
-              </Tooltip>
-              <Tooltip content={italicMeta.tooltip} side="bottom">
-                <button
-                  aria-label={italicMeta.ariaLabel}
-                  aria-pressed={italic}
-                  className={textDialogStyleButtonClass(italic)}
-                  onClick={() => onItalicChange(!italic)}
-                  type="button"
-                >
-                  <Italic aria-hidden="true" className="h-3.5 w-3.5" />
-                </button>
-              </Tooltip>
+        <div className="flex flex-wrap items-center gap-2 md:grid md:grid-cols-[72px_auto_1fr]">
+          <span className="w-[72px] shrink-0 text-[11px] text-muted md:w-auto">Style</span>
+          <div className="flex overflow-hidden rounded border border-border bg-input">
+            <Tooltip content={boldMeta.tooltip} side="bottom">
+              <button
+                aria-label={boldMeta.ariaLabel}
+                aria-pressed={bold}
+                className={textDialogStyleButtonClass(bold)}
+                onClick={() => onBoldChange(!bold)}
+                type="button"
+              >
+                <Bold aria-hidden="true" className="h-3.5 w-3.5" />
+              </button>
+            </Tooltip>
+            <Tooltip content={italicMeta.tooltip} side="bottom">
+              <button
+                aria-label={italicMeta.ariaLabel}
+                aria-pressed={italic}
+                className={textDialogStyleButtonClass(italic)}
+                onClick={() => onItalicChange(!italic)}
+                type="button"
+              >
+                <Italic aria-hidden="true" className="h-3.5 w-3.5" />
+              </button>
+            </Tooltip>
+          </div>
+          <div className="basis-full md:basis-auto md:min-w-0">
+            <div className="[&_[role=radio]]:px-1">
+              <ToggleGroup
+                items={textAlignToggleItems().map((item) => ({
+                  ...item,
+                  icon: textAlignIcon(item.value as TextContent['align']),
+                }))}
+                label="Text alignment"
+                onValueChange={(value) => onAlignChange(value as TextContent['align'])}
+                value={align}
+              />
             </div>
-            <ToggleGroup
-              items={textAlignToggleItems().map((item) => ({
-                ...item,
-                icon: textAlignIcon(item.value as TextContent['align']),
-              }))}
-              label="Text alignment"
-              onValueChange={(value) => onAlignChange(value as TextContent['align'])}
-              value={align}
-            />
           </div>
         </div>
         <div className="grid grid-cols-[72px_1fr] items-center gap-2">
