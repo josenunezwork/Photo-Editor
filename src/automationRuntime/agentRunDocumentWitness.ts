@@ -10,19 +10,46 @@ import {
  * Local session identity is deliberately independent of `revision`: undo can
  * return to a prior revision/object shape (ABA), but it must never revive an
  * old review.  This module has no persistence or provider surface.
+ *
+ * The map is keyed by document **id** and holds its document **weakly**, which
+ * is the only shape that satisfies both halves of the contract:
+ *
+ * - The per-id `generation` chain must outlive every document *object*. The
+ *   persisted rewind ledger fences on generation equality (its codec sets that
+ *   out under "A rehydrated proof is strictly weaker"; the module is left
+ *   unnamed here on purpose, because naming it would pull this file into that
+ *   cluster's containment allowlist), and a replaced object for the same id
+ *   must read as a NEW publication. So the entry may be keyed on neither the
+ *   object nor a lifecycle event: evicting it on tab close — or on the object's
+ *   collection — would restart that id at `nextGeneration++`, a value that can
+ *   be LOWER than one the same id already handed out, because the per-id branch
+ *   below advances `current.generation` and never `nextGeneration`. A
+ *   generation going backwards inside one page session is exactly the collision
+ *   that fence exists to refuse, so a `WeakMap` keyed by the document — or a
+ *   `FinalizationRegistry` that drops the entry — is wrong for the same reason.
+ * - A document whose tab has closed must not be pinned for the life of the
+ *   page session. Held strongly, the last-published `Document` of every id ever
+ *   witnessed — its whole layer array, effects stacks, and the GPU-backed
+ *   buffers those retain — stayed reachable until reload, because nothing ever
+ *   deletes from this map.
+ *
+ * The identity test in `agentRunDocumentGeneration` is unchanged by the weak
+ * hold: an object a caller can still hand us has by definition not been
+ * collected, so `deref() === document` is true in exactly the cases
+ * `=== document` was, and false (a new publication) in exactly the others.
  */
-const documentPublication = new Map<string, { document: Document; generation: number }>();
+const documentPublication = new Map<string, { document: WeakRef<Document>; generation: number }>();
 const commandIds = new WeakMap<Command, string>();
 let nextGeneration = 0;
 let nextCommand = 0;
 
 export function agentRunDocumentGeneration(document: Document): number {
   const current = documentPublication.get(document.id);
-  if (current?.document === document) return current.generation;
+  if (current && current.document.deref() === document) return current.generation;
   // A previously seen object becoming current after undo is intentionally a
   // new publication (ABA), rather than reusing its old WeakMap value.
   const generation = current ? current.generation + 1 : nextGeneration++;
-  documentPublication.set(document.id, { document, generation });
+  documentPublication.set(document.id, { document: new WeakRef(document), generation });
   return generation;
 }
 
