@@ -1017,6 +1017,9 @@ export default defineConfig(({ command }) => {
   worker: {
     rollupOptions: {
       output: {
+        // Worker builds use a separate Rollup pass, so they must independently
+        // exclude application source from their hidden sourcemaps.
+        sourcemapExcludeSources: true,
         entryFileNames: workerOutputFileName('entry'),
         chunkFileNames: workerOutputFileName('chunk'),
         assetFileNames: workerOutputFileName('asset'),
