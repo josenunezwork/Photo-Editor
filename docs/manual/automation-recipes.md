@@ -6,10 +6,10 @@ documents describing a designer loop), the **Automation panel** that runs them, 
 reports** that record what happened, and **project batch automation** with its durable **Jobs**
 ledger, pause, cancel, and recovery.
 
-Everything here runs in your browser. Recipes are validated locally, executed against the same
-editor actions you drive by hand, and exported through the ordinary browser download path. No
-recipe step contacts a model provider, and this recipe surface accepts no provider key. Agent Run's
-separate `agentic` artifact boundary is described in its own chapter.
+Recipes are validated locally and execute the same editor actions you can drive by hand. Their
+exports use the ordinary browser download path. No recipe step contacts a model provider, and this
+recipe surface accepts no provider key. A recipe cannot enable Cloud backup or use its project
+upload authority. Agent Run's separate `agentic` artifact boundary is described in its own chapter.
 
 Two neighbouring surfaces are deliberately *not* covered here:
 

@@ -20,6 +20,9 @@ dial, the Ledger drawer or Reviewed Procedures, that is the chapter you want.
 - Local by default. The **On This Device** route needs no network. The **Use a Model** route exists
   only in the separately built `agentic` artifact, is chosen explicitly, and cannot send anything
   until you approve an exact **Review Model Sharing** card.
+- Separate from Cloud backup. A model request shares only the text and images named in its review
+  card with the provider you selected. It does not enable, create, or change a Library project's
+  Cloud-backup setting.
 - Non-destructive and reversible. One Keep is one editable change with one entry in History.
   Drafts you never keep add nothing to History, and nothing is flattened.
 - Honest about what it could not do. Parts of a request Ask cannot make stay listed as
@@ -106,11 +109,11 @@ and a full-height sheet over the canvas on a narrow one. It always has the same 
 
 ### Getting back to the editor without losing anything
 
-**Show Editor Panels** and **Close Ask** both hand the screen back to the editor's own panels.
-Neither ends your assignment: the draft, the exchange and your unsent words are all still there —
-the very same text field comes back, caret included. While the editor panels are showing, a short
-strip stays over the canvas with the current stage text, an **Open Ask** button to come back, and
-**Stop** when stopping is available.
+**Show Editor Panels** and **Close Ask** only return you to the editor panels. Neither discards or
+keeps a draft, ends the assignment, or changes your document. Your draft, exchange, unsent words,
+and caret position remain available when you reopen Ask. While the editor panels are showing, a
+short strip stays over the canvas with the current stage text, an **Open Ask** button to come back,
+and **Stop** when stopping is available.
 
 **View Photo** asks for that same uncovered view of the photo: the sheet steps back to the strip.
 It appears only where a surface is actually covering the canvas — beside the column the photo is
@@ -355,7 +358,8 @@ on) and leaves your edit exactly where it is.
 
 The model route is off by default, and in most builds it is not there at all: **Model requests are
 unavailable in this build.** Direct browser provider sources exist only in the separately built
-`agentic` artifact, with a key you supply.
+`agentic` artifact, with a key you supply. Saving a key makes that source selectable; it does not
+approve a request or share a photo.
 
 Where it does exist, open **Advanced Details** in the conversation to find **Editing Method**:
 
@@ -389,6 +393,11 @@ This review does not renew them.*
 **Send Reviewed Request** sends it; **Cancel** does not. If the agreement changes or lapses while
 you are reading it, the card refuses rather than sending something else: *This review changed or
 expired. Prepare a fresh sharing review.*
+
+This is provider sharing, not Cloud backup. The key stays in this browser's `gimpshop-library`
+storage and is not written into a project, recipe, receipt, export, or Cloud backup. Cloud backup,
+where a signed-in hosted user has enabled it for one project, has its own project-level review and
+uploads only the bounded project data described in [The Project Hub](project-hub.md#cloud-backup).
 
 A model can prepare and check drafts. It cannot keep them — *The model can prepare and check
 editable drafts within this agreement. Keep applies a draft.*

@@ -10,10 +10,8 @@ dedicated Agent workspace, the **Ledger** drawer, consent, the trust dial, the d
 what the agent may *spend* and what it may *change*, keyless on-device planning versus provider
 runs, and the keyboard path through a run.
 
-Agent Run moved in the IMP30 round. It used to be a panel inside the Pro dock's Automation
-accordion, and opening it silently switched the whole application to the Pro workspace. It now has
-its own full-height workspace, and **opening it no longer changes your workspace mode, your panel
-visibility, or your dock layout**.
+Agent Run has its own full-height workspace. Opening it keeps your current workspace mode, panel
+visibility, and dock layout unchanged.
 
 ---
 
@@ -132,9 +130,9 @@ Above the regions sit three things that belong to the whole surface:
   tightened", or "No classes tightened" when none are, or "Unreadable · reviewing everything".
 - A status pill: **Hosted Gemini Ready** when the hosted source is eligible,
   **Gemini Ready** / **Checking…** / **Gemini Offline** where a companion is configured, and
-  **On-device** otherwise. That final fallback currently also covers direct BYO-key sources, so it
-  is not an independent transport indicator; see
-  [the current copy defect](#google-gemini-transfer-details).
+  **On-device** otherwise. The pill is a readiness summary, not a transfer record. For a BYO-key
+  run, use the **Run source** disclosure and the recipient-labelled consent card to identify the
+  provider.
 
 ### The two mode tabs
 
@@ -683,12 +681,9 @@ plain statement:
 > Local planner is deterministic and on-device. It makes no network request, needs no account, and
 > every proposed edit still goes through the same review and native Undo.
 
-**Current copy defect:** the direct BYO-key sources also have no companion/hosted `providerVariant`,
-so this local-planner paragraph can currently appear beneath **OpenAI (your API key)** or **Gemini
-(your API key)**. The header also falls back to **On-device** for those sources. Do not use either
-piece of copy to determine the selected transport. The **Run source** value is authoritative; the
-**Provider keys** arming control and recipient-labelled preview consent provide additional
-destination disclosure.
+For a BYO-key run, the **Run source** value is authoritative. The **Provider keys** arming control
+and recipient-labelled preview consent identify the destination and the exact data proposed for
+sharing. Do not infer a provider destination from the workspace's general readiness pill.
 
 ---
 

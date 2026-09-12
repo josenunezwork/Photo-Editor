@@ -13,9 +13,10 @@ does the editor mount. This chapter walks every screen that gate can show you, w
 does, how free seats and Pro subscriptions differ, and — stated precisely — what extra
 information leaves your device compared with the static build.
 
-What the gate does **not** change is the editing model. Your images are still opened, processed
-on your GPU, and stored by your browser on your machine. The loading screen says so in the app's
-own words:
+What the gate does **not** change is the local editing model. Your images are still opened,
+processed on your GPU, and stored by your browser on your machine. Cloud backup is the separate
+exception: it is off by default and requires a signed-in user to enable it for one Library project.
+The loading screen says so in the app's own words:
 
 > Your images stay in this browser. We only check sign-in, capacity, and subscription status.
 
@@ -308,8 +309,8 @@ described as *"Permanently delete the hosted identity and billing link for this 
 > **This cannot be undone.** Active billing is cleaned up before the hosted account is removed.
 > If provider cleanup fails, your account stays signed in so you can retry or contact support.
 
-> Your pixels and documents were never uploaded. Deleting the hosted account does **not** erase
-> open documents, exports, or crash-recovery data in this browser.
+> Deleting the hosted account does **not** erase open documents, exports, or crash-recovery data
+> in this browser. If you enabled Cloud backup, the account deletion also removes that backup.
 
 The confirmation button stays disabled until **both** of these are satisfied:
 

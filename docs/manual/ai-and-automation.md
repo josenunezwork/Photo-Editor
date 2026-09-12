@@ -69,7 +69,8 @@ treatment before previewing.** Every assistive path in this lane is explicitly n
 
 ### Do not send sensitive imagery to the planner
 
-Every consent control in this workspace shows the same disclosure before the checkbox:
+Every provider-planning consent control in this workspace shows the same disclosure before the
+checkbox:
 
 > GIMPshop Web does not persist raw provider material locally. Google project logging, retention,
 > account terms, and abuse monitoring remain outside app control. On unpaid quota, content may be
@@ -77,7 +78,8 @@ Every consent control in this workspace shows the same disclosure before the che
 
 The Optional Region Suggestions consent adds the specifics: the only user content sent is *"exactly
 the displayed low-resolution PNG and exact query"*, and *"The browser never receives the API key;
-the local companion authenticates separately."*
+the local companion authenticates separately."* This provider disclosure is separate from Cloud
+backup: consenting to planning neither enables backup nor uploads the project archive.
 
 ### Cancelling does not un-send
 
@@ -154,9 +156,9 @@ The composer is gated on `import.meta.env.DEV`, so what you see depends on the b
 Both builds run the canary and the approval locally, and both keep **Mark Regions Locally**, **Use a
 Recipe Instead**, and **Full Project Request** available as links at the foot of the screen.
 
-The planner is never in the browser. Where it is available, the connection card explains the setup:
-run `npm run automation:ai-companion` *"in a local terminal, then use Check Connection. Keep provider
-credentials outside the browser."*
+The development planner runs through a same-device companion rather than the browser. Where it is
+available, the connection card explains the setup: run `npm run automation:ai-companion` *"in a
+local terminal, then use Check Connection. Keep provider credentials outside the browser."*
 
 ### Batch Treatment: the guided path
 

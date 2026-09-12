@@ -4,11 +4,10 @@ A reviewed procedure is a saved list of already-typed local editor operations th
 you import as JSON, audit before it runs, bind to layers you pick yourself, and
 then step through one edit at a time with an exact preview in front of you.
 
-It is not a script. Nothing in an imported procedure can name a file, a path, a
-URL, a credential, a layer ID, or an editor handle. The procedure describes what
-it wants; the editor decides whether that description is admissible, and you
-decide which layer each part of it applies to and whether each committed edit is
-kept.
+It is not a script. An imported procedure cannot name a file, path, URL,
+credential, layer ID, or editor handle. It describes the intended operation; the
+editor decides whether that operation is admissible, and you choose each layer
+and review each committed edit.
 
 Three formats exist — `agent-procedure-v1`, `agent-procedure-v2`, and
 `agent-procedure-v3`. They are separate languages with separate parsers. The app
@@ -442,15 +441,11 @@ metric's fields — `contrast` has `p01ToP99`, `luminance-percentiles` has `p01`
 `adjacentRgbDelta`, and `alpha-coverage` has `meanOpacity` and `nonTransparent`.
 The right side is typically `{ "kind": "basis-points", "value": N }`.
 
-The compiler expands the whole program before anything runs, and it is the
-expansion — not the source's intent — that the workspace admits and bounds. What
-the live V3 surface *shows* you of it is deliberately small: the policy and
-source-digest line described in [Read the audit](#2-read-the-audit), and, once a
-step commits, a receipt line per operation. The V3 workspace does not print the
-compiled instruction list. (A fuller static projection, with headings such as
-*Expanded Instructions and Branches* and *Compiled Primitives and Canonical
-Args*, exists in the source as a legacy component but is not mounted by any
-current code path — do not expect to see it.)
+The compiler expands the whole program before anything runs, and the expanded
+program — not the source's intent — is what the workspace admits and bounds. The
+V3 workspace keeps that review compact: it shows the policy and source-digest
+line described in [Read the audit](#2-read-the-audit), then one receipt line per
+committed operation. It does not display the compiled instruction list.
 
 ## How do I record a procedure from a run?
 

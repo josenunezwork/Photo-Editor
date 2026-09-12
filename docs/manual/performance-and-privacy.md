@@ -36,15 +36,9 @@ zoom and pan.
 - **The whole-frame composite cache.** One finished composite is held, keyed by document id,
   document revision, variant, width, and height. If nothing changed, nothing is redrawn.
 - **The per-layer effect cache.** Each layer's effect-stack output is cached in VRAM and reused
-  while that layer's source revision is unchanged. It is byte-budgeted with a hard ceiling of
-  **256 MiB** across all cached layers. Past that ceiling the cache gives up its *most* recently used
-  entry, not its oldest: the compositor re-walks the layer list in the same order on every composite,
-  so the entry it just finished with is the one wanted furthest in the future, while dropping the
-  oldest would be the one choice that guarantees a miss on the very next layer — three full-size
-  effected layers against this budget used to miss on every layer of every composite forever. Room is
-  made before the effect stack runs rather than after it is stored, and the framebuffer a displaced
-  entry gives up is handed straight to the layer that displaced it whenever the two are the same
-  size, so holding the line costs no reallocation.
+  while that layer's source revision is unchanged. The cache is capped at **256 MiB** across all
+  cached layers. When it needs room, the compositor drops the entry least useful to its next
+  bottom-to-top pass and can reuse its framebuffer for a same-sized replacement.
 - **The framebuffer pool.** Intermediate render targets are acquired from and released back to a
   pool rather than allocated per pass.
 
@@ -460,7 +454,7 @@ A hosted build adds `https://*.supabase.co`, `wss://*.supabase.co`, and
 - Stripe Checkout / Customer Portal redirects for billing.
 
 Plus exactly one **project-file and Library-project-content** path, **off by default and per
-project**:
+project**. It is distinct from every provider-sharing route:
 
 **Cloud backup.** In the Project Hub's project detail view, a **Cloud backup** section offers the
 toggle **Back up this project to your account**, and once enabled, a **Back up now** button (or
@@ -496,8 +490,9 @@ identities, layer names, local IDs, and undo-history counts stay local.
 The separate `agentic` artifact is the purposeful browser-key exception (ADR 0046). It can store an
 operator-supplied OpenAI or Gemini key in the client-only Library database and send a reviewed turn
 directly to the selected provider. A stored key does not authorize a request: the operator must
-select the source, arm that run, and consent to the exact preview. The key is never written to a
-project, recipe, receipt, export, or Cloud backup; its only purposeful egress is to the provider.
+select the source, arm that run, and consent to the exact preview. This does not enable Cloud
+backup. The key is never written to a project, recipe, receipt, export, or Cloud backup; its only
+purposeful egress is to the provider.
 Standalone and hosted artifacts compile these direct browser transports out.
 
 Outside the browser entirely, the external Node CLI does its own live provider planning, and only

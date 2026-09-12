@@ -26,7 +26,7 @@ canvas produce the numbers in the table.
 the on-screen composite contains at one coordinate, broken down by stage. If you want a colour to
 paint with, use the eyedropper; if you want statistics for the whole image, use the Scopes panel.
 
-**It is not** an automation surface. The command is marked human-only in the menu model, which means
+**It is not** an automation surface. It is available only through the editor UI, which means
 it stays searchable in the command palette for you but is withheld from the agent command registry.
 Agent Run cannot open it or read its values.
 
