@@ -12,13 +12,23 @@ const SRGB8_TO_LINEAR = Float64Array.from({ length: 256 }, (_, value) => srgbToL
 const LINEAR_ENCODE_BUCKETS = 65_536;
 let linearEncodeBytes: Uint8Array | undefined;
 
-function linearToSrgbByte(value: number): number {
+type LinearToSrgbByte = (value: number) => number;
+
+function linearToSrgbByteFast(value: number): number {
   if (linearEncodeBytes && value >= 0 && value < 1) {
     // In this range unsigned truncation is exactly floor, and both endpoints exist.
     const bucket = (value * LINEAR_ENCODE_BUCKETS) >>> 0;
     const lower = linearEncodeBytes[bucket];
     if (lower === linearEncodeBytes[bucket + 1]) return lower;
   }
+  return Math.round(linearToSrgbChannel(value) * 255);
+}
+
+/**
+ * The transfer-function reference path. Keep this separate from the bounded
+ * lookup fast path so first-use worker chunks do not retain the LUT setup.
+ */
+function linearToSrgbByteUncached(value: number): number {
   return Math.round(linearToSrgbChannel(value) * 255);
 }
 
@@ -30,6 +40,10 @@ function* ensureLinearEncodeBytesSteps(): Generator<void, void, void> {
     if ((index + 1) % 512 === 0) yield;
   }
   linearEncodeBytes = table;
+}
+
+function* noResampleSetupSteps(): Generator<void, void, void> {
+  return;
 }
 
 /**
@@ -106,14 +120,15 @@ function interpolateRgbaLinearPremultiplied(
   source: Uint8ClampedArray,
   destination: Uint8ClampedArray,
   destinationOffset: number,
+  encodeByte: LinearToSrgbByte,
   firstOffset: number,
   firstWeight: number,
   secondOffset: number,
   secondWeight: number,
-  thirdOffset = firstOffset,
-  thirdWeight = 0,
-  fourthOffset = firstOffset,
-  fourthWeight = 0,
+  thirdOffset: number,
+  thirdWeight: number,
+  fourthOffset: number,
+  fourthWeight: number,
 ): void {
   const alpha = (source[firstOffset + 3] * firstWeight
     + source[secondOffset + 3] * secondWeight
@@ -128,7 +143,7 @@ function interpolateRgbaLinearPremultiplied(
         + SRGB8_TO_LINEAR[source[secondOffset + channel]] * secondWeight
         + SRGB8_TO_LINEAR[source[thirdOffset + channel]] * thirdWeight
         + SRGB8_TO_LINEAR[source[fourthOffset + channel]] * fourthWeight;
-      destination[destinationOffset + channel] = linearToSrgbByte(straightLinear);
+      destination[destinationOffset + channel] = encodeByte(straightLinear);
     }
     return;
   }
@@ -142,7 +157,7 @@ function interpolateRgbaLinearPremultiplied(
         * (source[thirdOffset + 3] / 255) * thirdWeight
       + SRGB8_TO_LINEAR[source[fourthOffset + channel]]
         * (source[fourthOffset + 3] / 255) * fourthWeight;
-    destination[destinationOffset + channel] = linearToSrgbByte(premultipliedLinear / alpha);
+    destination[destinationOffset + channel] = encodeByte(premultipliedLinear / alpha);
   }
 }
 
@@ -523,7 +538,20 @@ export function insertVerticalSeams(img: CarveImage, count: number, weights?: Fl
         const rightX = clampIndex(x + 1, width - 1);
         const right = (y * width + rightX) * 4;
         const ins = (y * newWidth + writeX) * 4;
-        interpolateRgbaLinearPremultiplied(data, out, ins, src, 0.5, right, 0.5);
+        interpolateRgbaLinearPremultiplied(
+          data,
+          out,
+          ins,
+          linearToSrgbByteFast,
+          src,
+          0.5,
+          right,
+          0.5,
+          src,
+          0,
+          src,
+          0,
+        );
         writeX += 1;
         ci += 1;
       }
@@ -561,7 +589,20 @@ export function* insertVerticalSeamsSteps(img: CarveImage, count: number, weight
       out[destination + 2] = data[source + 2]; out[destination + 3] = data[source + 3]; writeX += 1;
       while (ci < columns.length && columns[ci] === x) {
         const right = (y * width + clampIndex(x + 1, width - 1)) * 4;
-        interpolateRgbaLinearPremultiplied(data, out, (y * newWidth + writeX) * 4, source, 0.5, right, 0.5);
+        interpolateRgbaLinearPremultiplied(
+          data,
+          out,
+          (y * newWidth + writeX) * 4,
+          linearToSrgbByteFast,
+          source,
+          0.5,
+          right,
+          0.5,
+          source,
+          0,
+          source,
+          0,
+        );
         writeX += 1; ci += 1;
       }
     }
@@ -798,14 +839,20 @@ export function planCarveWorking(
  * Yielding exact bilinear resampling core. It never yields within a pixel, so
  * all arithmetic association and output bytes match the synchronous wrapper.
  */
-export function* resampleBilinearSteps(img: CarveImage, targetWidth: number, targetHeight: number): Generator<void, CarveImage, void> {
+function* resampleBilinearCoreSteps(
+  img: CarveImage,
+  targetWidth: number,
+  targetHeight: number,
+  encodeByte: LinearToSrgbByte,
+  setupSteps: Generator<void, void, void>,
+): Generator<void, CarveImage, void> {
   const tw = Math.max(1, Math.round(targetWidth));
   const th = Math.max(1, Math.round(targetHeight));
   const { width, height, data } = img;
   if (tw === width && th === height) return cloneImage(img);
 
   const out = new Uint8ClampedArray(tw * th * 4);
-  yield* ensureLinearEncodeBytesSteps();
+  yield* setupSteps;
   const scaleX = width / tw;
   const scaleY = height / th;
   let pixelsSinceYield = 0;
@@ -830,6 +877,7 @@ export function* resampleBilinearSteps(img: CarveImage, targetWidth: number, tar
         data,
         out,
         dst,
+        encodeByte,
         i00,
         (1 - fx) * (1 - fy),
         i01,
@@ -850,7 +898,33 @@ export function* resampleBilinearSteps(img: CarveImage, targetWidth: number, tar
   return { width: tw, height: th, data: out };
 }
 
+/** Yielding optimized bilinear resampling with the bounded exact encode LUT. */
+export function* resampleBilinearSteps(img: CarveImage, targetWidth: number, targetHeight: number): Generator<void, CarveImage, void> {
+  return yield* resampleBilinearCoreSteps(
+    img,
+    targetWidth,
+    targetHeight,
+    linearToSrgbByteFast,
+    ensureLinearEncodeBytesSteps(),
+  );
+}
+
 /** Synchronous compatibility wrapper over {@link resampleBilinearSteps}. */
 export function resampleBilinear(img: CarveImage, targetWidth: number, targetHeight: number): CarveImage {
   return drainSync(resampleBilinearSteps(img, targetWidth, targetHeight));
+}
+
+/**
+ * Synchronous reference resampling for lazy worker callers. It shares the
+ * exact arithmetic iterator with the optimized path, but deliberately avoids
+ * the main-thread LUT and its first-use setup.
+ */
+export function resampleBilinearUncached(img: CarveImage, targetWidth: number, targetHeight: number): CarveImage {
+  return drainSync(resampleBilinearCoreSteps(
+    img,
+    targetWidth,
+    targetHeight,
+    linearToSrgbByteUncached,
+    noResampleSetupSteps(),
+  ));
 }

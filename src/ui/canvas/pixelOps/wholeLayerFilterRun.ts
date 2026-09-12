@@ -1,4 +1,4 @@
-import { resampleBilinear, type CarveImage } from '@/lib/seamCarving';
+import { resampleBilinearUncached, type CarveImage } from '@/lib/seamCarving';
 
 import type { EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
 
@@ -47,12 +47,12 @@ export function applyWholeLayerFilter(
   const scale = cap / longEdge;
   const workWidth = Math.max(1, Math.round(image.width * scale));
   const workHeight = Math.max(1, Math.round(image.height * scale));
-  const processed = spec.process(resampleBilinear(image, workWidth, workHeight), params);
+  const processed = spec.process(resampleBilinearUncached(image, workWidth, workHeight), params);
   if (processed.width !== workWidth || processed.height !== workHeight) {
     return processed;
   }
 
-  const restored = resampleBilinear(processed, image.width, image.height);
+  const restored = resampleBilinearUncached(processed, image.width, image.height);
   for (let a = 3; a < restored.data.length; a += 4) {
     restored.data[a] = image.data[a];
   }

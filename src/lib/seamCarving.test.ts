@@ -21,6 +21,7 @@ import {
   removeVerticalSeamsBatchSteps,
   resampleBilinear,
   resampleBilinearSteps,
+  resampleBilinearUncached,
   seamCarveSteps,
   seamCarve,
   transposeImage,
@@ -579,9 +580,36 @@ describe('resampleBilinear', () => {
       [13, 9], [3, 2], [7, 11], [1, 5], [17, 1], [8, 4],
     ]) {
       const expected = baselineResample(source, width, height);
-      const actual = resampleBilinear(source, width, height);
-      expect(Array.from(actual.data)).toEqual(Array.from(expected.data));
+      expect(Array.from(resampleBilinear(source, width, height).data)).toEqual(Array.from(expected.data));
+      expect(Array.from(resampleBilinearUncached(source, width, height).data)).toEqual(Array.from(expected.data));
     }
+  });
+
+  it('keeps cached and uncached paths byte-identical for hidden RGB through shrinking and enlarging', () => {
+    const source: CarveImage = {
+      width: 5,
+      height: 3,
+      data: new Uint8ClampedArray([
+        255, 0, 0, 0, 1, 2, 3, 1, 4, 5, 6, 127, 7, 8, 9, 254, 10, 11, 12, 255,
+        0, 255, 0, 0, 13, 14, 15, 2, 16, 17, 18, 128, 19, 20, 21, 253, 22, 23, 24, 255,
+        0, 0, 255, 0, 25, 26, 27, 1, 28, 29, 30, 129, 31, 32, 33, 254, 34, 35, 36, 255,
+      ]),
+    };
+
+    for (const [width, height] of [[3, 2], [11, 7]]) {
+      const expected = baselineResample(source, width, height);
+      const cached = resampleBilinear(source, width, height);
+      const uncached = resampleBilinearUncached(source, width, height);
+      expect(Array.from(cached.data)).toEqual(Array.from(expected.data));
+      expect(Array.from(uncached.data)).toEqual(Array.from(expected.data));
+    }
+  });
+
+  it('keeps the shared arithmetic core callback explicit and required', () => {
+    const source = readFileSync(new URL('./seamCarving.ts', import.meta.url), 'utf8');
+    expect(source).toContain('encodeByte: LinearToSrgbByte,');
+    expect(source).toContain('interpolateRgbaLinearPremultiplied(\n        data,\n        out,\n        dst,\n        encodeByte,');
+    expect(source).toContain('linearToSrgbByteUncached,\n    noResampleSetupSteps(),');
   });
 
   it('keeps full x offsets beyond Uint16 range byte-identical to the frozen oracle', () => {

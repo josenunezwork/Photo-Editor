@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+
 import { describe, expect, it } from 'vitest';
 
 import type { CarveImage } from '@/lib/seamCarving';
@@ -28,6 +30,14 @@ function specWith(process: WholeLayerFilterSpec['process'], workingEdge?: number
 }
 
 describe('applyWholeLayerFilter', () => {
+  it('keeps the worker-resident filter runner on the uncached resampling boundary', () => {
+    const source = readFileSync(new URL('./wholeLayerFilterRun.ts', import.meta.url), 'utf8');
+    expect(source).toContain("import { resampleBilinearUncached, type CarveImage } from '@/lib/seamCarving';");
+    expect(source).toContain('resampleBilinearUncached(image, workWidth, workHeight)');
+    expect(source).toContain('resampleBilinearUncached(processed, image.width, image.height)');
+    expect(source).not.toMatch(/\bresampleBilinear\(/);
+  });
+
   it('runs an uncapped filter on the full image, untouched', () => {
     const image = makeImage(64, 32, (x, y) => [x, y, 7, 255]);
     const seen: CarveImage[] = [];
