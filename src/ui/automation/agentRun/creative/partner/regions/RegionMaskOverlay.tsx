@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import { regionGridIsAdmittedV1 } from '@/lib/automation/agent/creativePartner/regions/regionMaskAlgebra';
 import type { RegionReviewControllerV1 } from '@/lib/automation/agent/creativePartner/regions/regionReviewController';
@@ -10,6 +10,16 @@ export interface RegionNavigationGestureV1 {
 }
 const noSubscribe = () => () => {};
 const noView = () => null;
+/** One tint formula for both the whole-plane repaint and the stroke's dirty rect. */
+function paintMaskTint(data: Uint8ClampedArray, mask: Uint8Array, width: number, rect: Readonly<{ x: number; y: number; w: number; h: number }>) {
+  for (let y = rect.y; y < rect.y + rect.h; y += 1) {
+    for (let x = rect.x; x < rect.x + rect.w; x += 1) {
+      const index = y * width + x; const offset = index * 4;
+      data[offset] = 255; data[offset + 1] = 255; data[offset + 2] = 255;
+      data[offset + 3] = Math.round(mask[index]! * 0.35);
+    }
+  }
+}
 
 /** Incidental mask UI only. CP19 places this plane in the document viewport transform. */
 export function RegionMaskOverlay({ alpha8, width, height, controller, viewport, onNavigationGesture }: {
@@ -22,9 +32,13 @@ export function RegionMaskOverlay({ alpha8, width, height, controller, viewport,
   readonly onNavigationGesture?: (gesture: RegionNavigationGestureV1) => void;
 }) {
   const view = useSyncExternalStore(controller?.subscribe ?? noSubscribe, controller?.getView ?? noView, controller?.getView ?? noView);
-  const mask = useMemo(() => controller && view ? controller.getPreviewMask() : alpha8, [alpha8, controller, view]);
   const refining = view?.phase === 'refining';
   const canvas = useRef<HTMLCanvasElement>(null);
+  /** The frame already on the canvas, so a live stroke repaints only what it dirtied. */
+  const painted = useRef<{
+    canvas: HTMLCanvasElement; width: number; height: number;
+    image: ImageData; plane: Uint8Array | null; strokeSerial: number | null;
+  } | null>(null);
   const pointers = useRef(new Map<number, { pointerId: number; clientX: number; clientY: number }>());
   const navigating = useRef(false);
   const navigationCallback = useRef(onNavigationGesture);
@@ -45,6 +59,7 @@ export function RegionMaskOverlay({ alpha8, width, height, controller, viewport,
     return () => {
       const wasNavigating = navigating.current;
       navigating.current = false; keyboardDown.current = false; activePointers.clear();
+      painted.current = null;
       controller?.cancelStroke();
       if (wasNavigating) navigationCallback.current?.({ phase: 'end', pointers: [] });
     };
@@ -60,17 +75,39 @@ export function RegionMaskOverlay({ alpha8, width, height, controller, viewport,
     if (!element) return;
     const context = element.getContext('2d');
     if (!context) return;
-    context.clearRect(0, 0, element.width, element.height);
-    if (!mask || !regionGridIsAdmittedV1(width, height) || mask.length !== width * height) return;
-    element.width = width; element.height = height;
-    const image = context.createImageData(width, height);
-    for (let pixel = 0; pixel < mask.length; pixel += 1) {
-      const offset = pixel * 4;
-      image.data[offset] = 255; image.data[offset + 1] = 255; image.data[offset + 2] = 255;
-      image.data[offset + 3] = Math.round(mask[pixel]! * 0.35);
+    const refinement = view?.refinement ?? null;
+    // Assigning width/height resets the bitmap even when the value is unchanged, so the retained
+    // frame only survives while the canvas already carries this grid.
+    const retained = painted.current && painted.current.canvas === element
+      && painted.current.width === width && painted.current.height === height
+      && element.width === width && element.height === height ? painted.current : null;
+    const dirty = refinement?.activeStroke ? refinement.strokeBounds : null;
+    // Cumulative stroke bounds, never the newest dab: a stroke cannot change the committed plane,
+    // so every pixel the gesture has touched since it began — and nothing else — may differ from
+    // the frame already painted for the same stroke.
+    if (retained && controller && dirty && retained.strokeSerial !== null && retained.strokeSerial === refinement?.strokeSerial) {
+      const plane = retained.plane ?? new Uint8Array(width * height);
+      retained.plane = plane;
+      if (controller.readPreviewRegion(plane, dirty)) {
+        paintMaskTint(retained.image.data, plane, width, dirty);
+        context.putImageData(retained.image, 0, 0, dirty.x, dirty.y, dirty.w, dirty.h);
+        return;
+      }
     }
+    const mask = controller && view ? controller.getPreviewMask() : alpha8;
+    if (!mask || !regionGridIsAdmittedV1(width, height) || mask.length !== width * height) {
+      context.clearRect(0, 0, element.width, element.height);
+      painted.current = null;
+      return;
+    }
+    if (element.width !== width) element.width = width;
+    if (element.height !== height) element.height = height;
+    const image = retained?.image ?? context.createImageData(width, height);
+    paintMaskTint(image.data, mask, width, { x: 0, y: 0, w: width, h: height });
     context.putImageData(image, 0, 0);
-  }, [mask, width, height]);
+    painted.current = { canvas: element, width, height, image, plane: retained?.plane ?? null,
+      strokeSerial: refinement?.activeStroke ? refinement.strokeSerial : null };
+  }, [alpha8, controller, view, width, height]);
   return <div className={`absolute inset-0 ${refining ? 'pointer-events-auto touch-none focus-ring' : 'pointer-events-none'}`}
     data-automation-workspace-host="true"
     role={refining ? 'application' : undefined} tabIndex={refining ? 0 : undefined} aria-label={refining ? COPY.keyboardRefinement : undefined}
