@@ -909,3 +909,65 @@ its 21 kernels, but the main build no longer emits that chunk — the pins are i
 retire them. `wholeLayerFilterActions.ts` carries a stale comment claiming the chunk is
 install-precached. Parameterised photo actions still return `invoked` rather than `completed` through
 `runEditorCommand`, which is why only `editor.image.equalize` could be measured end-to-end headlessly.
+
+## PERF2 — the performance re-grade's findings, verified then implemented (2026-09-11) ✅
+
+A single-dimension Performance re-grade of `e3eca540` held the grade at **B+** and returned ten findings.
+All ten were independently verified and adversarially reviewed before any code was written (45 agents:
+one reader per finding, then three refuting lenses each — is the defect real, would the fix break
+correctness, is it worth doing at all). Nine survived; implementation ran as four waves of Opus lanes in
+isolated worktrees under verified file-ownership lists.
+
+**Why the verification pass mattered.** It killed one finding on merit and corrected two others. Autosave
+(F3) is real but was measured at ~40 ms on a typical document and ~0.3–0.6 s only on the largest document
+the recovery budget admits, fired at most once per 2.5 s after editing stops — and the fix is impossible as
+specified, because **no sound "these pixels are unchanged" predicate exists in the document model**:
+`bumpRevision` replaces only the wrapper, so a brush stroke leaves every `Layer` object identical while a
+rename does the reverse. The authors already elide the readback everywhere they can prove it sound, and a
+test pins their refusal to trust `revision`. The pass also found the grade had *overstated* the wand's
+computation rate (omitting the rAF/dedupe/in-flight bounding that exists) while *undercounting* its bytes
+(156 MiB claimed, ~252 MiB real).
+
+**Measured outcomes.**
+
+| Finding | Before | After |
+|---|---|---|
+| Content-aware scale enlargement (`1000²→4096×1000`) | 2.89e9 pixel visits, **40.4 s** | 4.26e7 visits, **0.53 s** |
+| Idle overlay, editor untouched | 40 full-canvas clears / 40 frames | **1**, settling to 0 |
+| Obsolete idle FBO set after size churn | **2,198 MiB retained indefinitely** | 255 MiB, trimmed 15 s after last use |
+| Whole-layer filter Cancel clicked pre-admission | silently ignored, full cost paid | honoured; 1 readback, ~96 MB, 12 M pixel visits avoided |
+| Match Color scratch at 4096×3072 | 480 MiB (ceiling 4 GiB) | **0 MiB**, at +32 % wall time |
+
+The content-aware-scale item was a correctness-adjacent bug, not a tuning miss: the working cap derived
+from source dimensions only, so an enlargement past the source's long edge reached carving at full target.
+Shrinks and in-cap cases are byte-identical (13,424,000 bytes compared, 0 diffs). Match Color is recorded
+honestly as a **memory fix that costs time**, chosen because an unbounded main-thread 4 GiB transient is a
+crash hazard; its budget constant is isolated if the owner prefers the old trade.
+
+**Also shipped.** Clone bounded to the stroke's cumulative dirty rect with a preview-only wand readback
+cache; both one-pixel inspections bounded (the eyedropper now follows the bounded-rectangle pattern that
+already existed in the sibling merged branch of the same function); scan-resistant effect-cache admission;
+stroke staging released and the mask backup billed at its real format; the duplicated image-dimension probe
+removed; a startup-residency inventory added to the bundle gate.
+
+**Deliberately not built, each with a stated reason.** PNG/archive encode offload (the win is ~20 % of a
+minority of a `zlibSync`-dominated save, against a byte-exact encoder the project format depends on);
+sparse brush coverage (changes the paint model's data structure, and constant-opacity accumulation and undo
+semantics could not be preserved); autosave incrementality (above).
+
+**Verification.** `npm run verify` exit 0 · full serial Vitest **17,494 passed / 0 failed** · Playwright
+default **148**, agent-run **235**, agentic **24**. The corpus first went 1 red: the idle-FBO retirement
+deadline gave the render callback a `nowMs` parameter, breaking a source-text delimiter in a test no lane
+owned that searched for the literal `const render = () => {`. Re-pinned by declaration rather than by
+signature, and proved still non-vacuous. One lane disclosed three of its own mutants as **equivalent and
+therefore vacuous** rather than hiding them, and documented in the source which single arm is load-bearing;
+another disclosed a surviving mutant (nothing pins that `CanvasView` uses `planCarveWorking`) and named the
+contract test that would close it. The overlay lane established that a naive probe measures 0.002 ms and
+would have said "do nothing" — Skia discard-coalesces consecutive full clears, and only a per-iteration
+flush reveals the real 0.3042 ms/frame.
+
+**Open follow-ups.** A `.contract` pin for the `CanvasView`↔`planCarveWorking` wiring; a `CHANGELOG` entry
+for the user-visible content-aware-scale trade; `pngWriter.ts`'s header claims archives store entries
+uncompressed while three callers pass `{ level: 6 }`, so archives re-deflate already-deflated PNG bytes;
+`wholeLayerFilterRegistry.ts:70` cites `CARVE_CAP`, now renamed `CARVE_WORKING_CAP`. Non-Agent on-demand
+sits at **350.51 / 351.00 kB** — 0.49 kB of headroom for whatever lands next in that root.
