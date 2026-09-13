@@ -106,4 +106,112 @@ requested.
 
 ## Outcome
 
-Audit and baseline measurement are in progress.
+The five selected lanes are implemented and independently reviewed. Changes were
+integrated serially from five isolated worktrees, which were removed after clean
+handoffs. Pre-existing performance worktrees remain untouched. The final executable
+source is `bb65e6b9`; `89ea728f` changes only an existing browser test to exercise the
+new export-input commit behavior. Final closeout changes are documentation-only.
+
+### Delivered behavior
+
+- Library search includes recent filenames and types through the existing reopen
+  callback, with stable result IDs and distinct same-name contexts. Stale project
+  color filters reconcile, empty matches offer Show All Projects, and project cards
+  expose processed-file progress with accessible busy and progress metadata.
+- Command search preserves specific prerequisites and explains document-dependent
+  Hub availability accurately. Unavailable Favorite and Recent controls remain
+  keyboard-accessible for their explanations, with guarded activation that neither
+  executes nor records a command.
+- Document tabs follow the committed active document after asynchronous switches
+  and closes, including refused operations and real dirty-document discard. They
+  preserve focus deliberately moved elsewhere and keep externally activated tabs
+  visible without stealing focus. Overflow controls, busy feedback, reduced motion
+  and title-width observation improve narrow layouts. The tab cap remains 24.
+- Explicit Focus Panel commands move keyboard focus to Pro panel headers or
+  Essentials tabs and open a closed narrow drawer even when that panel is already
+  selected. Generation-matched requests cancel stale waits. Ordinary Show/Toggle
+  behavior remains. Automation keeps its existing Agent Run workspace route and
+  availability; opt-out builds retain their legacy reveal behavior.
+- Save Project As waits for success, blocks duplicate submission and dismissal
+  while pending, and retains the attempted filename on false or rejected results.
+  Pending status and retry controls receive focus at the appropriate time. Export
+  Scale, Width and Height preserve partial drafts, commit on Enter or blur, and
+  revert on Escape without disturbing the linked dimensions while typing.
+
+### Integration corrections
+
+> **DEVIATION (implementation, 2026-09-12):** Automation is a distinct
+> Focus Panel route: `MenuBar` already opens the Agent Run workspace in the
+> default build. It retains that route and its existing availability; only
+> ordinary dock panels use the new request/acknowledgment focus mechanism.
+> The legacy opt-out route keeps reveal behavior and normal menu focus return.
+
+Real browser inspection found that palette dismissal could overwrite a requested
+panel's focus with the launcher. Explicit, one-close focus ownership now prevents
+that race while ordinary Escape and unmarked dialog commands retain their existing
+return behavior. Opening a dialog does not itself grant focus ownership.
+
+Save As pointer verification found that disabling every control could leave focus
+on the page body. The final local blocked-interaction callback restores the pending
+status only while saving and only when the body owns focus. An intermediate shared
+recapture approach caused a nested recovery-dialog focus loop and was removed;
+the nested Stay Blocked focus path is now covered by an integration test.
+
+The first full unit run exposed the expected menu-tree pin drift from repeatable
+Focus commands: 17,730 passed, 32 skipped and one failed. Root regenerated and
+reviewed exactly 21 removals of disabled metadata, preserving labels, command IDs,
+ordering and Automation behavior; both menu/catalog pin suites then passed all
+eight tests. The final complete corpus below includes that correction.
+
+The initial full default browser run passed 149 cases and failed one PSD export
+assertion that expected Width typing to commit immediately. The corrected test
+first checks that linked Height and queue dimensions retain their committed values,
+then presses Enter before checking the new dimensions. No codec or application
+source changed for that correction; the initial failure artifacts are preserved.
+
+### Verification evidence
+
+Evidence is retained under `/private/tmp/photo-ux2-evidence-20260912/`.
+
+| Check | Source and outcome | Evidence |
+| --- | --- | --- |
+| Node 24.20.0 `npm run verify` | `bb65e6b9`, exit 0; typechecks, lint, contracts, docs and production build passed | `verify-qualified.log` |
+| Complete serial unit corpus | `bb65e6b9`, 17,731 passed, 32 skipped across 1,413 files; 520.49 seconds, exit 0 | `vitest-final.log` |
+| Full default Playwright, two workers | `89ea728f`, 150 passed; 4.1 minutes, exit 0 | `default-qualified.log` |
+| Full Agent Run Playwright, two workers, after default | `89ea728f`, 235 passed; 9.6 minutes, exit 0 | `agent-qualified.log` |
+| Standalone built-client privacy | Passed | `privacy-qualified.log` |
+| Matched Node 24 bundle comparison | Baseline `452ae409` and final `bb65e6b9` both report 351.52 kB across 17 non-Agent on-demand chunks versus 351.00 kB; gate remains red | `baseline-bundle.log`, `bundle-qualified.log` |
+| Browser-test correction | `89ea728f`, scoped ESLint and scripts typecheck passed | Root command results |
+| Final documentation and whitespace checks | `npm run docs:check` and `git diff --check` passed | Root command results |
+
+Root browser checks confirmed Pro menu/palette focus, Essentials palette focus,
+the already-selected panel in a closed narrow drawer, ordinary palette Escape,
+Save As initial filename focus, and a recent-only Hub search result. See
+`integrated-browser-observations.md`.
+
+An independent fixture using the actual Save As component, Radix Dialog and
+production Tailwind CSS passed real outside-pointer, Tab, Shift+Tab and Escape
+checks at 320×568, 375×812 and 1280×720. False/rejected outcomes retained the name
+and retry focus; a successful retry closed the dialog. A matched earlier-module
+negative control reproduced body focus with the same overlay and CSS. Fixture
+setup errors were corrected before that comparison. See
+`save-dialog-focus-final.md` and its machine-readable results and screenshots.
+
+Both full browser suites passed sequentially against quiet source. Lane-focused
+behavioral tests and independent reviews also passed. The manuals and Unreleased changelog
+describe the new behavior, including Automation's distinct focus route.
+
+### Limits and delivery
+
+This completes the selected UI/UX scope. The existing Node 24 bundle-budget failure
+remains an open qualification gate; budgets and routing were not changed. Native
+VoiceOver, Safari, physical touch, OS-level 200% zoom, coverage floors,
+shipped-artifact browser suites, the opt-out Agent Run artifact, and live provider
+or hosted services were not newly qualified. The Save As fixture used controlled
+Promise outcomes; it did not exercise a native OS picker, real filesystem download
+or downloaded archive bytes. Further Inspector picker announcements
+remain outside this round's selected scope.
+
+Delivery is committed locally on `main`; no push or deployment was requested or
+performed. Algorithms, command IDs, provider authority, persistence schemas and
+dependency versions are unchanged.

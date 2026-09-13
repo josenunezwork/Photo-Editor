@@ -68,6 +68,9 @@ only to its accepted scope. Recheck a dated candidate before scheduling it.
   The subsequent UI round measured 351.50 kB before its changes and 351.53 kB
   afterward on Node 24.20.0 with unchanged budgets; the aggregate still fails.
   [UI-round measurements](.codex/ux-20260912-editor-experience.md#fresh-baseline-evidence).
+  UI round 2 measured 351.52 kB on both its baseline and final executable source
+  at the reported precision; the same 351.00 kB gate remains open.
+  [Round 2 measurements](.codex/ux2-20260912-workflow-clarity.md#verification-evidence).
 - ⬜ **Agent selection-mask resources** — TSP2 recorded selection metadata without
   readable selection-derived pixels. Its product repair was excluded from the
   test-performance round; no closure is recorded here.
@@ -472,3 +475,48 @@ All delivery is local on `main`; no push or deployment was requested or performe
 
 Full scope, decisions and evidence:
 [UI improvement record](.codex/ux-20260912-editor-experience.md).
+
+## UI and UX workflow clarity, round 2 (2026-09-12) ✅
+
+Five isolated implementation lanes improved Library discovery, command explanations,
+document-tab navigation, panel focus and save/export behavior, with separate audits,
+integration review and browser verification. Library search now includes recent
+files, stale project filters recover, and import progress is announced accurately.
+Unavailable command shortcuts explain their prerequisites to keyboard users.
+Document tabs retain coherent focus after asynchronous switches and closes, and
+expose overflow and busy state on narrow screens. Explicit Focus Panel commands
+reach Pro headers or Essentials tabs, including closed narrow drawers. Save Project
+As retains the filename after failure and manages pending/retry focus; export
+dimensions preserve drafts until Enter or blur and revert on Escape.
+
+Browser review also corrected palette dismissal overriding panel focus and a
+pending Save As outside-click focus loss. The latter uses a local opt-in callback;
+the rejected shared recapture approach and its nested-dialog regression are
+recorded in the full report. Automation keeps its distinct workspace route and
+existing availability. The document-tab cap remains 24.
+
+Final executable source `bb65e6b9` passed Node 24 `npm run verify` and the complete
+serial unit corpus: **17,731 passed, 32 skipped across 1,413 files**, in 520.49
+seconds. `89ea728f` changes only the browser test for export-draft commitment;
+scoped lint and scripts typecheck passed. Final default Playwright **150 passed in 4.1 minutes** and
+Agent Run Playwright **235 passed in 9.6 minutes** ran sequentially with two workers,
+both exiting 0. The initial
+unit menu-pin drift and default-browser stale draft assertion were corrected and
+their failed-run evidence retained. Standalone privacy inspection passed.
+
+Real browser observations cover both workspaces, narrow drawer focus, command
+search return behavior and recent-only search. The actual Save As component and
+Radix Dialog also passed pointer, keyboard, pending and retry checks at 320, 375
+and 1280px, with a matched negative control reproducing the prior focus loss.
+Final documentation and whitespace checks passed.
+
+The additional Node 24 bundle gate remains red at **351.52/351.00 kB**, matching
+this round's baseline at the reported precision; budgets and routing are unchanged.
+Native VoiceOver, Safari, physical touch, OS-level 200% zoom, coverage floors,
+shipped-artifact and opt-out Agent Run browser suites, and live services were not
+newly qualified. Work is committed locally on `main`; no push or deployment was
+requested or performed. All five turn-owned worktrees were removed cleanly, with
+pre-existing performance worktrees preserved.
+
+Full scope, corrections and evidence:
+[workflow clarity record](.codex/ux2-20260912-workflow-clarity.md).
