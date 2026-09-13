@@ -1,14 +1,19 @@
 # Agent Run
 
-Agent Run is the bounded automation surface in GIMPshop Web. You describe an outcome in plain
-words; it proposes **one validated operation at a time**; you review each proposal and each result.
-Nothing it proposes touches your document until you approve that specific step, and every change it
-makes is an ordinary editor command you can undo.
+Agent Run is the bounded automation surface in GIMPshop Web. In its reviewed workflow, you describe
+an outcome in plain words; it proposes **one validated operation at a time**; you review each
+proposal and each result. Nothing it proposes touches your document until you approve that specific
+step, and every change it makes is an ordinary editor command you can undo.
+
+**Autopilot** is the separate, explicitly selected one-prompt workflow. Its single **Make It**
+gesture starts a bounded task on a new editable output and lets the agent continue through supported
+steps without routine approval prompts. It does not change the reviewed workflow described in the
+rest of this chapter.
 
 This chapter is the reference for the whole surface: the **Ask / Watch / Decide** regions of the
 dedicated Agent workspace, the **Ledger** drawer, consent, the trust dial, the difference between
 what the agent may *spend* and what it may *change*, keyless on-device planning versus provider
-runs, and the keyboard path through a run.
+runs, the keyboard path through a run, and [Autopilot](#autopilot-one-prompt-to-an-editable-result).
 
 Agent Run has its own full-height workspace. Opening it keeps your current workspace mode, panel
 visibility, and dock layout unchanged.
@@ -55,10 +60,11 @@ There are three entry points, and all three do exactly one thing — open **Ask*
 Ask is a surface in its own right, and it has its own chapter — [Ask](ask.md). Read that one
 unless you specifically need what is below.
 
-This specialized workspace is one explicit step further in: from Ask, open **Advanced Details** and
-choose **End Ask & Open Agent Run**. Ask's session is disposed and its draft is not carried across,
-which is why the button refuses while a Keep is still settling ("Wait for this Keep to settle before
-ending Ask").
+This specialized workspace is one explicit step further in. From Ask, open **Advanced Details** and
+choose **End Ask & Open Agent Run** for the ordinary reviewed workflow, or **End Ask & Open
+Autopilot** for the one-prompt workflow below. Either choice disposes the Ask session and does not
+carry its draft across, which is why the buttons refuse while a Keep is still settling ("Wait for
+this Keep to settle before ending Ask").
 
 There is a fourth, indirect route into Ask: the **Automation** panel keeps an **Open Ask** button
 ("Describe a change, then review the draft on your photo") so the surface stays findable from the
@@ -94,7 +100,103 @@ The workspace is not shown while the **Project Hub** is open or while you are in
 top-bar **Ask** button is likewise hidden behind the Project Hub. Leaving either brings the
 workspace back if it was open.
 
-### The Ledger drawer toggle
+---
+
+## Autopilot: one prompt to an editable result
+
+Use Autopilot when you want the app to carry a bounded, supported editing task from one initial
+request to an editable result. It is useful for an outcome such as “Make this feel like a warm
+evening portrait” when you are comfortable with the selected model choosing conservative,
+schema-valid values and compatible observed targets. It is not a way to grant unrestricted access
+to the editor or your device.
+
+### Start one task
+
+1. Open **Ask**, open **Advanced Details**, and choose **End Ask & Open Autopilot**.
+2. Enter the complete task in the Autopilot prompt. This is the only task wording it uses; it does
+   not pause for routine clarification questions.
+3. Read the inline disclosure, then choose **Make It**.
+
+Before **Make It**, the disclosure names the source document or new canvas, selected route,
+provider and exact model. For a provider route, it also says that the submitted prompt,
+provider-safe document metadata, and bounded current/result previews are shared with that named
+recipient, and that provider charges may apply. The disclosure is part of the action: choosing a
+provider, entering a key, or opening Autopilot does not start a task.
+
+After **Make It**, Autopilot creates the output first. With an open document, that output is a new,
+unsaved editable tab with its own model, native raster and mask resources, and Undo history. The
+original stays open and is never the execution target. With no open document, the output is the
+ordinary 1600 × 1000 transparent canvas. The output has no source file handle, save destination,
+Library link, project link, or Cloud backup destination.
+
+There is no **Prepare Exact Preview**, proposal approval, review-continuation, or final **Keep**
+step in this posture. The visible **Stop** control remains available throughout. Autopilot runs its
+own fresh checks between supported steps and leaves the output available for ordinary manual edits
+and Undo when it settles.
+
+### What the task can do
+
+Autopilot uses the existing typed, locally validated editor tools. It can choose conservative
+schema-valid effect, look, layer, geometry, text, selection, and layer-mask operations when they
+are supported and their exact operation pins admit them. A selection or mask still has to pass its
+typed parser, current target, resource, checkpoint, and commit checks; Autopilot does not infer an
+arbitrary region, mask content, pixel value, or coordinate from a vague request.
+
+The task cannot open, save, export, download, copy to the clipboard, access another document, use
+Cloud backup, change an account or payment setting, discover credentials, start a job, or control a
+browser, shell, or filesystem. A request that includes one of those outcomes can finish as a
+truthful partial or unsupported result; it does not turn into a new permission question or silently
+switch to another provider.
+
+### Fixed limits and copy admission
+
+The allowance begins with the initial submit, including the time needed to admit and create the
+output. Its counters are independent and only move forward:
+
+| Limit | Allowance | How it is counted |
+| --- | ---: | --- |
+| Runtime | 6 minutes | Starts with **Make It**, including copy admission and creation. |
+| Model turns | 24 | A task cannot start another turn after this allowance is spent. |
+| Provider requests | At most 2 per turn, 48 total | A request spends its slot before it is sent. |
+| Mutation attempts | 8 | Failed attempts and a checked same-run revert both spend an attempt; none are refunded. |
+| Visual observations | 12 | Fresh visual checks are separately counted from numeric inspection. |
+
+Creating a copy also has a dedicated exact-witness admission budget of **128 MiB**. It covers the
+original tab’s model and history together with the new output model; it is separate from the
+editor’s usual tab and document capacity. A very large selection can therefore make Autopilot
+refuse *before* it allocates GPU copy resources even though the editor can otherwise keep editing
+that document. The refusal leaves the original alone. Choose a smaller source or clear an unneeded
+large selection, then submit a new task if you want to try again.
+
+### Stop and result states
+
+**Stop** revokes the task before it cancels waiting work. It blocks later provider dispatch and
+later commits; material already sent to a provider cannot be recalled. An atomic native commit that
+had already entered its synchronous final step can still settle, and the result reports that fact
+instead of hiding it.
+
+Autopilot reports one factual outcome:
+
+| Outcome | What it means |
+| --- | --- |
+| Result created | The editable output was created and the completed supported work has local evidence. This is not a claim that the result is aesthetically good. |
+| Partial | Supported work was retained, while the remaining request could not be completed under this task. |
+| Unsupported | The requested work is outside the typed task boundary or the selected route cannot perform it. |
+| Stopped | You stopped the task. An output remains only if it had already been safely created or committed. |
+| Budget reached | A fixed allowance was spent; Autopilot does not continue, reset counters, or ask for a second approval. |
+| Uncertain | The app cannot prove a publication or cleanup outcome. It retains and quarantines possible output rather than retrying or deleting it. |
+| Failed | A local or configured-route failure ended the task. It does not fall back to another provider or request credentials mid-run. |
+
+### What Autopilot does not promise
+
+The selected provider may be useful for broad language and creative intent, but a finished task is
+not a quality verdict and does not prove that a model understands every ambiguous request. Local
+checks report what they actually observed, not whether an image is “better.” Mocked orchestration
+can prove the one-prompt control flow; it is not evidence of broad live-model quality. Full
+integration, browser, artifact, and accessibility qualification remains pending at the time of this
+manual update.
+
+## The Ledger drawer toggle
 
 The workspace header carries one other control: **Ledger**. It expands a full-width drawer beneath
 the workspace and the canvas holding this run's receipts and your stored run history. Its tooltip
