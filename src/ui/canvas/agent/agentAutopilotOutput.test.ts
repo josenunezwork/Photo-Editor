@@ -34,55 +34,36 @@ describe('agentAutopilotOutput', () => {
     expect(source.layers[0]!.effects[0]!.params.brightness).toBe(3);
   });
 
-  it('rewrites captured native resource identities without a flattened pixel conversion', () => {
+  it('keeps source and target layer identity pairs for native resource cloning', () => {
     const source = sourceDocument();
-    const captureLayerResourceSnapshot = vi.fn(() => ({
-      id: 'base',
-      source: { version: 1, role: 'resource-color', origin: 'webgl-lower-left', width: 2, height: 1, storage: 'rgba16f-float32', data: new Float32Array(8) },
-      mask: { version: 1, role: 'resource-mask', origin: 'webgl-lower-left', width: 2, height: 1, storage: 'rgba8', data: new Uint8Array(8) },
-    }));
-    const prepared = prepareAgentAutopilotOutputV1(source, { captureLayerResourceSnapshot } as never);
+    const prepared = prepareAgentAutopilotOutputV1(source);
 
-    expect(prepared?.resources).toHaveLength(1);
-    expect(prepared?.resources[0]!.id).toBe(prepared?.document.layers[0]!.id);
-    expect(prepared?.resources[0]!.id).not.toBe('base');
-    expect(prepared?.resources[0]!.source.data).toBeInstanceOf(Float32Array);
-    expect(prepared?.resources[0]!.mask?.data).toBeInstanceOf(Uint8Array);
+    expect(prepared?.sourceLayers).toHaveLength(1);
+    expect(prepared?.document.layers[0]!.id).not.toBe(prepared?.sourceLayers[0]!.id);
   });
 
   it('uses the editor default output canvas when no source exists', () => {
-    const prepared = prepareAgentAutopilotOutputV1(null, { captureLayerResourceSnapshot: vi.fn() } as never);
+    const prepared = prepareAgentAutopilotOutputV1(null);
 
     expect(prepared?.sourceDocumentId).toBeNull();
     expect(prepared?.document.width).toBe(1600);
     expect(prepared?.document.height).toBe(1000);
-    expect(prepared?.resources).toEqual([]);
-  });
-
-  it('refuses a source whose required raster or mask resource cannot be captured', () => {
-    const source = sourceDocument();
-    expect(prepareAgentAutopilotOutputV1(source, { captureLayerResourceSnapshot: vi.fn(() => null) } as never)).toBeNull();
-    expect(prepareAgentAutopilotOutputV1(source, {
-      captureLayerResourceSnapshot: vi.fn(() => ({
-        id: 'base',
-        source: { version: 1, role: 'resource-color', origin: 'webgl-lower-left', width: 2, height: 1, storage: 'rgba16f-float32', data: new Float32Array(8) },
-        mask: null,
-      })),
-    } as never)).toBeNull();
+    expect(prepared?.sourceLayers).toEqual([]);
   });
 
   it('disposes already-owned resources in reverse when a later native restore fails', () => {
     const disposeLayerResource = vi.fn();
-    const restoreLayerResourceSnapshotChecked = vi.fn((resource: { id: string }) => {
-      if (resource.id === 'second') throw new Error('allocation failed');
+    const duplicateLayerResourceChecked = vi.fn((source: { id: string }) => {
+      if (source.id === 'second') throw new Error('allocation failed');
+      return Object.freeze({}) as never;
     });
     const prepared = {
-      document: sourceDocument(), sourceDocumentId: 'source',
-      resources: [{ id: 'first' }, { id: 'second' }],
+      document: createDocument({ id: 'output', name: 'Output', width: 1, height: 1, layers: [createRasterLayer({ id: 'target-first', name: 'First', width: 1, height: 1 }), createRasterLayer({ id: 'target-second', name: 'Second', width: 1, height: 1 })] }), sourceDocumentId: 'source',
+      sourceLayers: [createRasterLayer({ id: 'first', name: 'First', width: 1, height: 1 }), createRasterLayer({ id: 'second', name: 'Second', width: 1, height: 1 })],
     } as never;
 
-    expect(installPreparedAgentAutopilotOutputV1(prepared, { restoreLayerResourceSnapshotChecked, disposeLayerResource } as never)).toBe(false);
+    expect(installPreparedAgentAutopilotOutputV1(prepared, { duplicateLayerResourceChecked, disposeLayerResource, layerResourceAbsent: vi.fn(() => true) } as never)).toBeNull();
     expect(disposeLayerResource).toHaveBeenCalledTimes(1);
-    expect(disposeLayerResource).toHaveBeenCalledWith('first');
+    expect(disposeLayerResource).toHaveBeenCalledWith('target-first');
   });
 });

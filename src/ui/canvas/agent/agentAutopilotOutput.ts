@@ -8,8 +8,7 @@
  * precision and independently editable layer structure.
  */
 import type { Compositor } from '@/engine/Compositor';
-import { MAX_RAW_TEXTURE_SNAPSHOT_BYTES } from '@/engine/gl/rawTextureSnapshot';
-import { assertValidLayerResourceSnapshot, layerResourceSnapshotByteLength, type LayerResourceSnapshot } from '@/engine/ResourceManager';
+import type { LayerResourceResidencyWitnessV1 } from '@/engine/Compositor';
 import { createDocument, createBlankDocument, type Document } from '@/model/Document';
 import { createId, type Layer } from '@/model/Layer';
 import type { DocumentLutAssets } from '@/model/LutAsset';
@@ -27,7 +26,7 @@ export type AgentAutopilotOutputResultV1 =
 
 export interface PreparedAgentAutopilotOutputV1 {
   readonly document: Document;
-  readonly resources: readonly LayerResourceSnapshot[];
+  readonly sourceLayers: readonly Layer[];
   readonly sourceDocumentId: string | null;
 }
 
@@ -97,52 +96,37 @@ export function cloneAgentAutopilotOutputDocumentV1(source: Document): { readonl
  */
 export function prepareAgentAutopilotOutputV1(
   source: Document | null,
-  compositor: Pick<Compositor, 'captureLayerResourceSnapshot'>,
 ): PreparedAgentAutopilotOutputV1 | null {
   if (!source) {
-    return frozen({ document: createBlankDocument(1600, 1000, 'Autopilot output'), resources: [], sourceDocumentId: null });
+    return frozen({ document: createBlankDocument(1600, 1000, 'Autopilot output'), sourceLayers: [], sourceDocumentId: null });
   }
-  const { document, layerIds } = cloneAgentAutopilotOutputDocumentV1(source);
-  const resources: LayerResourceSnapshot[] = [];
-  let totalSnapshotBytes = 0;
-  for (const layer of source.layers) {
-    const snapshot = compositor.captureLayerResourceSnapshot(layer.id, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
-    // Raster sources are always native resources; group/adjustment layers own
-    // one when they carry a mask. A missing source would turn this into a
-    // partially flattened/incorrect output, so fail before publishing any tab.
-    if (!snapshot) {
-      if (layer.type === 'raster' || layer.hasMask) return null;
-      continue;
-    }
-    if (layer.hasMask !== (snapshot.mask !== null)) return null;
-    try {
-      assertValidLayerResourceSnapshot(snapshot, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
-      totalSnapshotBytes += layerResourceSnapshotByteLength(snapshot, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
-      if (!Number.isSafeInteger(totalSnapshotBytes) || totalSnapshotBytes > MAX_RAW_TEXTURE_SNAPSHOT_BYTES) return null;
-    } catch { return null; }
-    const id = layerIds.get(layer.id);
-    if (!id) return null;
-    resources.push({ ...snapshot, id });
-  }
-  return frozen({ document, resources: Object.freeze(resources), sourceDocumentId: source.id });
+  const { document } = cloneAgentAutopilotOutputDocumentV1(source);
+  return frozen({ document, sourceLayers: Object.freeze([...source.layers]), sourceDocumentId: source.id });
 }
 
 /** Installs prepared resources in order and removes every owned allocation in reverse on failure. */
 export function installPreparedAgentAutopilotOutputV1(
   prepared: PreparedAgentAutopilotOutputV1,
-  compositor: Pick<Compositor, 'restoreLayerResourceSnapshotChecked' | 'disposeLayerResource'>,
-): boolean {
+  compositor: Pick<Compositor, 'duplicateLayerResourceChecked' | 'disposeLayerResource' | 'layerResourceAbsent'>,
+): readonly LayerResourceResidencyWitnessV1[] | null | false {
   const installed: string[] = [];
+  const witnesses: LayerResourceResidencyWitnessV1[] = [];
   try {
-    for (const resource of prepared.resources) {
-      compositor.restoreLayerResourceSnapshotChecked(resource, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
-      installed.push(resource.id);
+    for (let index = 0; index < prepared.document.layers.length; index += 1) {
+      const source = prepared.sourceLayers[index];
+      const target = prepared.document.layers[index];
+      if (!source || !target) throw new Error('layer-map');
+      if (source.type !== 'raster' && !source.hasMask) continue;
+      const witness = compositor.duplicateLayerResourceChecked(source, target);
+      if (!witness) throw new Error('native-duplicate');
+      installed.push(target.id);
+      witnesses.push(witness);
     }
-    return true;
+    return Object.freeze(witnesses);
   } catch {
     for (let index = installed.length - 1; index >= 0; index -= 1) {
       try { compositor.disposeLayerResource(installed[index]!); } catch { /* caller quarantines uncertain publication */ }
     }
-    return false;
+    return installed.every((id) => compositor.layerResourceAbsent(id)) ? null : false;
   }
 }

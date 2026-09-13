@@ -1899,6 +1899,50 @@ export class Compositor {
     this.invalidate();
   }
 
+  /**
+   * Strict same-context duplicate for an independently editable document.
+   * Unlike the legacy duplicate helper, it never invents blank pixels or a
+   * white mask when source residency is incomplete. The copy shader preserves
+   * the existing texture storage format; no CPU readback or colour conversion
+   * crosses this boundary.
+   */
+  duplicateLayerResourceChecked(source: Layer, target: Layer): LayerResourceResidencyWitnessV1 | null {
+    const size = layerSourceSize(source);
+    const targetSize = layerSourceSize(target);
+    if (this.gl.isContextLost() || source.id === target.id || size.w !== targetSize.w || size.h !== targetSize.h
+      || this.resources.getTexture(target.id) !== null || (source.type !== 'raster' && !source.hasMask)
+      || (target.type !== 'raster' && !target.hasMask)) return null;
+    const sourceWitness = this.captureLayerResourceWitness(source.id, size.w, size.h);
+    const sourceTexture = this.resources.getTexture(source.id);
+    const sourceMask = this.resources.getMask(source.id);
+    if (!sourceWitness || (source.type === 'raster' && sourceTexture === null) || (source.hasMask && sourceMask === null)
+      || source.hasMask !== target.hasMask) return null;
+    try {
+      if (target.type === 'raster') {
+        if (!sourceTexture) return null;
+        const destination = this.resources.createLayerSourceTexture(target);
+        if (destination.width !== size.w || destination.height !== size.h) throw new Error('target-size');
+        this.copyTexture(sourceTexture, destination);
+        this.bumpLayerSourceRevision(target.id);
+      } else {
+        this.resources.createLayerSourceTexture(target);
+      }
+      if (target.hasMask) {
+        if (!sourceMask) throw new Error('source-mask');
+        const mask = this.resources.createMaskTexture(target.id, size.w, size.h);
+        if (mask.width !== size.w || mask.height !== size.h) throw new Error('mask-size');
+        this.copyTexture(sourceMask, mask);
+      }
+      const witness = this.captureLayerResourceWitness(target.id, size.w, size.h);
+      if (!witness || !this.layerResourceWitnessMatches(sourceWitness) || !this.layerResourceWitnessMatches(witness) || this.gl.getError() !== this.gl.NO_ERROR) throw new Error('witness');
+      this.invalidate();
+      return witness;
+    } catch {
+      this.disposeLayerResource(target.id);
+      return null;
+    }
+  }
+
   createMask(layer: Layer, fill: number): void {
     const resourceLayer = this.resources.ensureLayerSourceTexture(layer);
     const mask = this.resources.createMaskTexture(layer.id, resourceLayer.width, resourceLayer.height);

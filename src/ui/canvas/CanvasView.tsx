@@ -18,7 +18,7 @@ import { Component, Suspense, lazy, useCallback, useEffect, useId, useMemo, useR
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { Blend, Check, Columns2, Copy, Grid3X3, GripVertical, Maximize2, Ruler, Scan, Sparkles, X, ZoomIn, ZoomOut } from 'lucide-react';
 
-import { Compositor, type LayerResourceResidencyWitnessV1, type ReadbackPixels } from '@/engine/Compositor';
+import { Compositor, type DocumentResourceResidencyWitnessV1, type LayerResourceResidencyWitnessV1, type ReadbackPixels } from '@/engine/Compositor';
 import { retainLayerThumbnails, type RetainedLayerThumbnail } from '@/engine/CompositorReadback';
 import type { PixelProvenanceAgentStepBindingV1, PixelProvenanceResult } from '@/lib/pixelOps/pixelProvenance';
 import type { LayerResourceSnapshot, ResourceManagerSnapshot } from '@/engine/ResourceManager';
@@ -9284,13 +9284,20 @@ export function CanvasView() {
       if (input.signal.aborted) return Object.freeze({ code: 'cancelled' as const });
       let publishedDocument: import('@/model/Document').Document | null = null;
       let prepared: ReturnType<typeof output.prepareAgentAutopilotOutputV1> | null = null;
+      let sourceResources: DocumentResourceResidencyWitnessV1 | null = null;
       const opened = await runAsNewDocumentTab('Autopilot output', async (transitionToken) => {
         if (input.signal.aborted) throw new Error('autopilot-output-cancelled');
         if (!prepared) throw new Error('autopilot-output-preparation-failed');
         const installed = output.installPreparedAgentAutopilotOutputV1(prepared, compositor);
         if (!installed) throw new Error('autopilot-output-resource-install-failed');
+        if ((sourceResources !== null && !compositor.documentResourceWitnessMatches(sourceResources))
+          || installed.some((witness) => !compositor.layerResourceWitnessMatches(witness))) {
+          throw new Error('autopilot-output-source-resource-stale');
+        }
         if (input.signal.aborted) {
-          for (const resource of prepared.resources) compositor.disposeLayerResource(resource.id);
+          for (const layer of prepared.document.layers) {
+            if (layer.type === 'raster' || layer.hasMask) compositor.disposeLayerResource(layer.id);
+          }
           throw new Error('autopilot-output-cancelled');
         }
         if (prepared.sourceDocumentId === null) {
@@ -9306,6 +9313,9 @@ export function CanvasView() {
           || published.savedProjectName !== null || published.savedProjectDestination !== null) {
           throw new Error('autopilot-output-postcondition-failed');
         }
+        const outputResources = compositor.captureDocumentResourceWitness(prepared.document);
+        if (!outputResources || !compositor.documentResourceWitnessMatches(outputResources)
+          || (sourceResources !== null && !compositor.documentResourceWitnessMatches(sourceResources))) throw new Error('autopilot-output-resource-witness-failed');
       }, {
         beforePending: (_transitionToken, source) => {
           if (input.signal.aborted) throw new Error('autopilot-output-cancelled');
@@ -9314,9 +9324,11 @@ export function CanvasView() {
             throw new Error('autopilot-output-source-stale');
           }
           if (input.sourceDocument === null && source.document !== null) throw new Error('autopilot-output-source-stale');
+          sourceResources = input.sourceDocument ? compositor.captureDocumentResourceWitness(input.sourceDocument) : null;
+          if (input.sourceDocument && !sourceResources) throw new Error('autopilot-output-source-resource-unavailable');
           // This is after the exclusive lock and transition acquire, before a
           // pending tab changes active-document identity.
-          prepared = output.prepareAgentAutopilotOutputV1(input.sourceDocument, compositor);
+          prepared = output.prepareAgentAutopilotOutputV1(input.sourceDocument);
           if (!prepared) throw new Error('autopilot-output-preparation-failed');
         },
       });
