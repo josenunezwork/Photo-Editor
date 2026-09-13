@@ -1185,15 +1185,25 @@ describe('agent provider turn v1 — ADR 0013 plan declaration', () => {
       'Never invent a numeric parameter the goal does not state.',
     ]) expect(autopilotPolicy).not.toContain(reviewedOnlyClause);
     expect(autopilotPolicy).toContain('choose conservative schema-valid add_adjustment parameters');
-    expect(autopilotPolicy).toContain('bounded whole-layer transform');
+    expect(autopilotPolicy).toContain('bounded whole-layer x, y, or rotation values');
     expect(autopilotPolicy).toContain('schema-valid resize_canvas operation, portable look, or add_text_layer treatment');
     expect(autopilotPolicy).toContain('schema-valid operations and current-observation-compatible properties');
     expect(autopilotPolicy).toContain('Never provide confirmation, UI authority, credentials, paths, URLs');
     expect(autopilotPolicy).toContain('It never accepts a coordinate, region, explicit color value, or mask');
-    expect(autopilotPolicy).toContain('Use request_export only when the goal explicitly asks');
+    expect(autopilotPolicy).not.toContain('Use request_export only when the goal explicitly asks');
+    expect(autopilotPolicy).toContain('Export is outside Autopilot');
+    expect(autopilotPolicy).toContain('local-region review is outside Autopilot');
+    const autopilotTools = new Map((seen[1]?.tools ?? []).map((definition) => [definition.name, definition.description]));
+    expect(autopilotTools.get('gimpshop_add_adjustment')).toContain('schema-valid parameters selected for the bounded Autopilot task');
+    expect(autopilotTools.get('gimpshop_transform_layer')).toContain('may choose x, y, or absolute milliDegrees values from observed document and layer geometry');
+    expect(autopilotTools.get('gimpshop_resize_canvas')).toContain('may choose a schema-valid operation from the observed document');
+    expect(autopilotTools.get('gimpshop_add_text_layer')).toContain('may author prompt-relevant content');
+    expect(autopilotTools.get('gimpshop_manage_effect')).toContain('may choose conservative schema-valid operations and parameters');
+    expect(autopilotTools.get('gimpshop_request_export')).toContain('Outside the Autopilot task grant');
+    expect(autopilotTools.get('gimpshop_request_agent_review')).toContain('Request only a fresh local visual check');
   });
 
-  it('admits a schema-valid Autopilot creative choice and uses the Autopilot plan policy for an ambiguous goal', async () => {
+  it('admits a schema-valid Autopilot creative choice and never declares the reviewed Plan Mode approval surface', async () => {
     const seen: OpenAiResponsesRequest[] = [];
     await run(call('gimpshop_add_adjustment', {
       action: 'add', op: 'brightness-contrast', params: { brightness: 0.12 }, target: 'document',
@@ -1207,8 +1217,10 @@ describe('agent provider turn v1 — ADR 0013 plan declaration', () => {
     expect(seen[0]?.instructions).toBe(agentProviderSystemInstructionsV1('autopilot'));
     const providerText = JSON.stringify(seen[0]?.input ?? '');
     expect(providerText).toContain('Autopilot posture');
-    expect(providerText).toContain('Do not ask routine clarification questions or wait for a plan approval');
-    expect(providerText).not.toContain('do not invent parameters: add a shipped presetId');
+    expect(providerText).toContain('Autopilot consumes visual-check results automatically');
+    expect(providerText).not.toContain('propose_plan');
+    const plan = (seen[0]?.tools ?? []).find((definition) => definition.name === PLAN_FUNCTION);
+    expect(plan).toBeUndefined();
   });
 
   it('declares nothing after turn one, even while Plan Mode stays armed', async () => {
