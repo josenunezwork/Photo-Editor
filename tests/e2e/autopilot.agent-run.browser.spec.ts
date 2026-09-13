@@ -81,7 +81,7 @@ async function installAutopilotModel(
 ): Promise<AutopilotModel> {
   const providerRequestCounts: number[] = [];
   const requests: AutopilotTurnRequest[] = [];
-  let releaseHeldTurn = () => undefined;
+  let releaseHeldTurn: () => void = () => undefined;
   let turnRequests = 0;
   let releasePromise: Promise<void> | null = null;
   let releaseResolve: (() => void) | null = null;
@@ -620,6 +620,9 @@ test('Autopilot Stop during native publication records the retained output once 
     const unsubscribe = useEditorStore.subscribe(state => {
       if (!state.document || state.document === original) return;
       unsubscribe();
+      // The header's synchronous store fence keeps Stop on screen even if
+      // a mode-switch click races before React paints the disabled control.
+      document.querySelector<HTMLButtonElement>('[data-agent-workspace-column] header button')?.click();
       const stop = [...document.querySelectorAll<HTMLButtonElement>('[data-autopilot-panel] button')]
         .find(button => button.textContent?.trim() === stopLabel);
       if (!stop) throw new Error('Stop was absent during publication.');
@@ -662,4 +665,39 @@ test('Autopilot Make Another starts a new task with independent counters and a f
   expect(model.requests.map(request => request.turn)).toEqual([1, 2, 1, 2]);
   expect(model.requests[0]?.runId).not.toBe(model.requests[2]?.runId);
   await expect.poll(async () => (await autopilotHistory(page)).length).toBe(2);
+});
+
+
+test('Autopilot upgrades a stopped late publication recovery to uncertain in UI and history', async ({ page }) => {
+  const model = await installAutopilotModel(page, [{ kind: 'finish', outcomeCode: 'completed' }]);
+  await openFreshEditor(page);
+  const panel = await openAutopilot(page);
+  await panel.getByRole('textbox', { name: AUTOPILOT_COPY.promptLabel }).fill('Make a poster.');
+  await page.evaluate(async stopLabel => {
+    const { useEditorStore } = await import('/src/state/editorStore.ts');
+    const original = useEditorStore.getState().document;
+    const unsubscribe = useEditorStore.subscribe(state => {
+      if (!state.document || state.document === original) return;
+      unsubscribe();
+      const stop = [...document.querySelectorAll<HTMLButtonElement>('[data-autopilot-panel] button')]
+        .find(button => button.textContent?.trim() === stopLabel);
+      if (!stop) throw new Error('Stop was absent during publication.');
+      stop.click();
+      // A foreign synchronous subscriber changes publication metadata. The
+      // native publisher must quarantine it; this never writes a real file.
+      useEditorStore.setState({ savedProjectName: 'unexpected-publication-state' });
+    });
+  }, AUTOPILOT_COPY.stop);
+  await panel.getByRole('button', { name: AUTOPILOT_COPY.makeIt, exact: true }).click();
+  await terminalPanel(page, 'uncertain');
+  const output = await editorSnapshot(page);
+  expect(output.documentId).not.toBeNull();
+  expect(output.history.undo).toBe(0);
+  await expect(panel.getByRole('status')).toHaveText(AUTOPILOT_COPY.uncertain);
+  await expect.poll(async () => (await autopilotHistory(page)).length).toBe(1);
+  expect((await autopilotHistory(page))[0]?.autopilot).toMatchObject({
+    outcome: 'uncertain', outputDocumentId: output.documentId,
+    finalEvidence: 'none', counts: { providerRequestsObserved: 0, provenMutationSuccesses: 0 },
+  });
+  expect(model.requestCount()).toBe(0);
 });

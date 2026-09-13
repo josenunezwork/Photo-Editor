@@ -320,7 +320,7 @@ import {
   setAgentWorkspaceComposerOccupied,
   useAgentWorkspaceGoalDraftStore,
 } from '@/lib/shell/agentWorkspaceGoalDraft';
-import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
+import { acquireAgentAutopilotPreparationV1, useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import {
   defaultAgentRunHistoryStore,
   type AgentRunHistoryStore,
@@ -1054,21 +1054,8 @@ export function AgentRunWorkspace({
    */
   const autopilotAdmissionControllerRef = useRef<AbortController | null>(null);
   const autopilotOutputRef = useRef<EditorDocument | null>(null);
-  // Resource activity outlives revoked authority. A new task waits for the
-  // old native publisher/capture to release its ordinary editor lease.
-  const autopilotPreparationCountRef = useRef(0);
-  const [autopilotPreparationCount, setAutopilotPreparationCount] = useState(0);
-  const acquireAutopilotPreparation = useCallback(() => {
-    autopilotPreparationCountRef.current += 1;
-    setAutopilotPreparationCount(autopilotPreparationCountRef.current);
-    let released = false;
-    return () => {
-      if (released) return;
-      released = true;
-      autopilotPreparationCountRef.current -= 1;
-      setAutopilotPreparationCount(autopilotPreparationCountRef.current);
-    };
-  }, []);
+  // Shared across workspace mounts; this lease contains no execution authority.
+  const autopilotPreparationCount = useAgentWorkspaceStore(state => state.autopilotPreparationCount);
   const autopilotDeadlineRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** Mode is a task posture, never inferred from a prepared ordinary preview. */
   const autopilotTaskRef = useRef<{
@@ -1114,17 +1101,18 @@ export function AgentRunWorkspace({
       const elapsedMs = Math.min(AGENT_AUTOPILOT_MAX_ACTIVE_MS_V1, Math.max(0, Math.floor(now() - facts.startedAt)));
       const mutationAttempts = budget ? AGENT_AUTOPILOT_MAX_MUTATION_ATTEMPTS_V1 - budget.remainingMutations : 0;
       const endedAt = now();
-      facts.settlement.settle((outputDocumentId) => {
+      facts.settlement.settle((outputDocumentId, publicationUncertain) => {
+      const terminalOutcome = publicationUncertain ? 'uncertain' : outcome;
       const autopilot = projectAgentAutopilotSettlementV1({
         version: AGENT_AUTOPILOT_SETTLEMENT_VERSION_V1, authorizationBasis: AGENT_AUTOPILOT_AUTHORIZATION_BASIS_V1,
-        outcome, outputDocumentId,
-        finalEvidence: outcome === 'uncertain' ? 'none' : outcome === 'created' ? 'completed-verified' : metrics.effectiveMutations > 0 ? 'edit-checkpoint' : 'none',
+        outcome: terminalOutcome, outputDocumentId,
+        finalEvidence: terminalOutcome === 'uncertain' ? 'none' : terminalOutcome === 'created' ? 'completed-verified' : metrics.effectiveMutations > 0 ? 'edit-checkpoint' : 'none',
         counts: { elapsedMs, mutationAttempts, provenMutationSuccesses: metrics.successes,
           providerRequestsObserved: metrics.pendingProvider ? null : metrics.providerObserved,
           providerRequestsUpperBound: metrics.providerUpper, turns: metrics.turns, visualObservations: metrics.visuals },
       });
       if (autopilot) {
-        const status = 'autopilot-' + outcome;
+        const status = 'autopilot-' + terminalOutcome;
         const telemetry = createAgentRunTelemetry({ now, budget: AGENT_AUTOPILOT_OPERATIONAL_BUDGET }).summary();
         const entry = {
           id: facts.runId, endedAt, terminalStatus: status, goalText: '', autopilot,
@@ -2037,14 +2025,15 @@ export function AgentRunWorkspace({
   // in History). Publish that stake to the layout store so the shell's Close
   // control can confirm first — the same cost-stating honesty "Clear Run &
   // Receipts" has. Presentation state only: the flag grants nothing.
+  const workspaceHasLiveRun = agentRunStageNeedsCloseGuard(stage) || autopilotRun.kind === 'working' || autopilotPreparationCount > 0;
   useEffect(() => {
     useAgentWorkspaceStore
       .getState()
-      .setLiveRunGuard(agentRunStageNeedsCloseGuard(stage));
+      .setLiveRunGuard(workspaceHasLiveRun);
     return () => {
       useAgentWorkspaceStore.getState().setLiveRunGuard(false);
     };
-  }, [stage]);
+  }, [workspaceHasLiveRun]);
 
   // AX9. The tab-close/reload door for the same stake the panel-close guard
   // above states: the app's only other unload prompt is the document's
@@ -2055,14 +2044,14 @@ export function AgentRunWorkspace({
   // might exist is worse than none — the safe-boundary auto-save has already
   // written every boundary; this prompt buys the seconds to press Park).
   useEffect(() => {
-    if (!agentRunStageNeedsCloseGuard(stage)) return;
+    if (!workspaceHasLiveRun) return;
     const warnBeforeUnload = (event: BeforeUnloadEvent) => {
       event.preventDefault();
       event.returnValue = '';
     };
     window.addEventListener('beforeunload', warnBeforeUnload);
     return () => window.removeEventListener('beforeunload', warnBeforeUnload);
-  }, [stage]);
+  }, [workspaceHasLiveRun]);
 
   // AX5 handoff. Arm the queued-brief pump once per workspace mount so a
   // brief queued in a previous page session drains without a new enqueue.
@@ -3455,7 +3444,7 @@ export function AgentRunWorkspace({
       }
       setStage('preparing-preview');
       setStatusCode('preparing-exact-preview');
-      const releaseAutopilotPreparation = captureTask ? acquireAutopilotPreparation() : null;
+      const releaseAutopilotPreparation = captureTask ? acquireAgentAutopilotPreparationV1() : null;
       try {
         const previewIsCurrent = () => {
           const after = api.getStatus();
@@ -3582,7 +3571,6 @@ export function AgentRunWorkspace({
       }
     },
     [
-      acquireAutopilotPreparation,
       actions,
       addTimeline,
       now,
@@ -12594,7 +12582,7 @@ export function AgentRunWorkspace({
       !executionAvailable ||
       operationPolicy.status !== 'ready' ||
       !sourceReady ||
-      autopilotPreparationCountRef.current > 0 ||
+      useAgentWorkspaceStore.getState().autopilotPreparationCount > 0 ||
       autopilotAdmissionControllerRef.current !== null ||
       controllerRef.current !== null ||
       executionOwnerRef.current !== null
@@ -12644,7 +12632,7 @@ export function AgentRunWorkspace({
     const operationPolicySnapshot = Object.freeze({ policy: Object.freeze({ ...livePolicy, policy: Object.freeze({ ...livePolicy.policy, classes: Object.freeze({ ...livePolicy.policy.classes }) }) }) });
     const providerRecipient = effectivePreviewBindingKey;
     const initialHostedTransport = source === 'gemini' && providerTransportKind === 'hosted' ? hostedTransportRef.current : null;
-    const releaseOutputPreparation = acquireAutopilotPreparation();
+    const releaseOutputPreparation = acquireAgentAutopilotPreparationV1();
     try {
       const { consumeAgentAutopilotOutputReceiptV1 } = await import('@/ui/canvas/agent/agentAutopilotOutputPublication');
       if (controller.signal.aborted || autopilotExecutionEpochRef.current !== taskEpoch) return;
@@ -12653,31 +12641,23 @@ export function AgentRunWorkspace({
         sourceDocument,
         sourceTabId,
       });
-      settlement.resolveOutput(output.code === 'prepared' ? output.document.id : output.code === 'recovery-required' ? output.outputDocument?.id ?? null : null);
-      if (output.code === 'prepared' && (output.stopped || autopilotAdmissionControllerRef.current !== controller)) {
-        const published = consumeAgentAutopilotOutputReceiptV1(output.receipt, {
-          document: output.document,
-          sourceDocument,
-          sourceTabId,
-          tabId: output.tabId,
-        });
-        if (!published) {
-          if (autopilotAdmissionControllerRef.current === controller)
-            settleAutopilot('uncertain');
-          return;
-        }
-        // Publication can win a Stop/timeout race. It remains a factual
-        // output, but never restarts the task or mints a grant.
-        if (autopilotAdmissionControllerRef.current !== controller || output.stopped) {
-          if (autopilotSettledEpochRef.current === taskEpoch && autopilotExecutionEpochRef.current === taskEpoch + 1)
-            setAutopilotRun((current) => current.kind === 'terminal' ? { ...current, outputAvailable: true } : current);
-          return;
-        }
+      const outputDocumentId = output.code === 'prepared' ? output.document.id
+        : output.code === 'recovery-required' ? output.outputDocument?.id ?? null : null;
+      const published = output.code === 'prepared' && consumeAgentAutopilotOutputReceiptV1(output.receipt, {
+        document: output.document, sourceDocument, sourceTabId, tabId: output.tabId,
+      });
+      const publicationUncertain = output.code === 'recovery-required' || (output.code === 'prepared' && !published);
+      settlement.resolveOutput(outputDocumentId, publicationUncertain);
+      // A completed publication can outlive Stop or unmount. Correct only this
+      // epoch's terminal facts; its revoked authority never restarts.
+      if (autopilotAdmissionControllerRef.current !== controller) {
+        if (mountedRef.current && autopilotSettledEpochRef.current === taskEpoch && autopilotExecutionEpochRef.current === taskEpoch + 1)
+          setAutopilotRun(current => {
+            if (current.kind !== 'terminal' || current.outcome === 'created' || current.outcome === 'partial') return current;
+            return { kind: 'terminal', outcome: publicationUncertain ? 'uncertain' : current.outcome, outputAvailable: outputDocumentId !== null };
+          });
+        return;
       }
-      // A Stop/deadline may have settled while the native publication was in
-      // flight. Its terminal outcome is authoritative and must not be
-      // overwritten by this late completion.
-      if (autopilotAdmissionControllerRef.current !== controller) return;
       if (controller.signal.aborted || output.code !== 'prepared') {
         if (output.code === 'recovery-required' && output.outputDocument !== null)
           autopilotOutputRef.current = output.outputDocument;
@@ -12690,9 +12670,8 @@ export function AgentRunWorkspace({
       autopilotOutputRef.current = output.document;
       // Consume and mint synchronously at the publisher's returned state,
       // before React starts preview/layout work on the fresh output.
-      if (!consumeAgentAutopilotOutputReceiptV1(output.receipt, {
-        document: output.document, sourceDocument, sourceTabId, tabId: output.tabId,
-      })) { settleAutopilot('uncertain', taskEpoch); return; }
+      if (!published) { settleAutopilot('uncertain', taskEpoch); return; }
+      if (output.stopped) { settleAutopilot('stopped', taskEpoch); return; }
       const fence = (document: EditorDocument) => ({ generation: agentRunDocumentGeneration(document), id: document.id, revision: document.revision });
       const grant = createAgentAutopilotTaskGrantV1({
         executionEpoch: taskEpoch, initialGoal: prompt, nowMs: startedAt, resolvedRoute: route,
