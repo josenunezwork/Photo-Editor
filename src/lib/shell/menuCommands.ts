@@ -2,6 +2,8 @@
 // the node-environment vitest suite can cover the command-title, hub-scope, and
 // requires-input rules directly.
 
+import { menuCommandsCopy } from './menuCommandsCopy';
+
 /**
  * Strip the optional checkmark prefix and a trailing ellipsis (Unicode '…' or the
  * legacy ASCII '...') from a menu-item label, recovering the canonical command
@@ -27,9 +29,6 @@ export function isHubFileMenuCommandTitle(title: string): boolean {
   return HUB_FILE_MENU_COMMAND_TITLES.includes(title);
 }
 
-/** The explanatory copy used when the Project Hub intentionally holds editor commands. */
-export const HUB_COMMAND_DISABLED_REASON = 'Continue editing before using this command';
-
 export interface HubPaletteCommandAvailabilityInput {
   readonly disabledReason?: string;
   readonly enabled: boolean;
@@ -52,13 +51,14 @@ export interface HubPaletteCommandAvailability {
 export function hubPaletteCommandAvailability(
   command: HubPaletteCommandAvailabilityInput,
   hubOpen: boolean,
+  hasDocument = true,
 ): HubPaletteCommandAvailability {
   const isHubSafe = command.group === 'Help'
     || (command.group === 'File' && isHubFileMenuCommandTitle(command.title))
     || (command.group === 'View' && HUB_VIEW_MENU_COMMAND_TITLES.includes(command.title))
     || (command.group === 'Window' && HUB_WINDOW_MENU_COMMAND_TITLES.includes(command.title));
 
-  if (!hubOpen || isHubSafe) {
+  if (!hubOpen || isHubSafe || !command.enabled) {
     return {
       enabled: command.enabled,
       ...(command.disabledReason ? { disabledReason: command.disabledReason } : {}),
@@ -67,7 +67,7 @@ export function hubPaletteCommandAvailability(
 
   return {
     enabled: false,
-    disabledReason: HUB_COMMAND_DISABLED_REASON,
+    disabledReason: hasDocument ? menuCommandsCopy.returnToEditor : menuCommandsCopy.openOrCreateDocument,
   };
 }
 

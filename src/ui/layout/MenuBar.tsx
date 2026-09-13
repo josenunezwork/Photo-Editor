@@ -3491,14 +3491,14 @@ export function MenuBar() {
 
   const hubScopedPaletteCommands = useMemo(() => (hubOpen
     ? paletteCommands.map((command) => {
-        const availability = hubPaletteCommandAvailability(command, true);
+        const availability = hubPaletteCommandAvailability(command, true, hasDocument);
 
         return availability.enabled === command.enabled
           && availability.disabledReason === command.disabledReason
           ? command
           : { ...command, ...availability };
       })
-    : paletteCommands), [hubOpen, paletteCommands]);
+    : paletteCommands), [hasDocument, hubOpen, paletteCommands]);
   // Annotation placement and visibility deliberately stay out of the
   // agent-facing catalog. They remain in this palette list for the operator.
   const agentSafePaletteCommands = useMemo(

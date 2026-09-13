@@ -5,6 +5,7 @@ import { clsx } from 'clsx';
 import { ArrowRight, CircleX, CornerDownLeft, Search, Sparkles, Star, X } from 'lucide-react';
 
 import { publishAskWorkspaceDraft } from '@/lib/shell/askWorkspaceDraft';
+import { commandPaletteFavoriteCommandAriaLabel } from '@/lib/command/commandPaletteCopy';
 import { ASK_ENTRY_COPY, askDraftOfferAriaLabel, commandSearchDescription } from '@/lib/shell/askEntryCopy';
 import {
   COMMAND_PALETTE_AGENT_OFFER_ROW_ID,
@@ -429,7 +430,8 @@ export function CommandPalette({
               </span>
               {favoriteQuickActions.map((command) => (
                 <button
-                  aria-label={'Run favorite command ' + command.title}
+                  aria-disabled={!command.enabled}
+                  aria-label={commandPaletteFavoriteCommandAriaLabel(command)}
                   className={clsx(
                     'focus-ring inline-flex max-w-full items-center gap-1.5 rounded border px-2 py-1 text-[11px] transition-colors duration-150 ease-pro',
                     command.enabled
@@ -437,11 +439,10 @@ export function CommandPalette({
                       : 'cursor-not-allowed border-border bg-input text-muted opacity-50',
                   )}
                   data-command-palette-favorite-command={command.id}
-                  disabled={!command.enabled}
                   key={command.id}
                   onClick={() => runCommand(command)}
                   onKeyDown={(event) => event.stopPropagation()}
-                  title={command.group}
+                  title={commandPaletteDisabledReasonLabel(command) ?? command.group}
                   type="button"
                 >
                   <span className="max-w-[180px] truncate">{command.title}</span>
@@ -461,6 +462,7 @@ export function CommandPalette({
               <span className="mr-1 text-[10px] uppercase tracking-normal text-muted">Recent</span>
               {recentQuickActions.map((item) => (
                 <button
+                  aria-disabled={!item.command.enabled}
                   aria-label={item.ariaLabel}
                   className={clsx(
                     'focus-ring inline-flex max-w-full items-center gap-1.5 rounded border px-2 py-1 text-[11px] transition-colors duration-150 ease-pro',
@@ -469,7 +471,6 @@ export function CommandPalette({
                       : 'cursor-not-allowed border-border bg-input text-muted opacity-50',
                   )}
                   data-command-palette-recent-command={item.command.id}
-                  disabled={!item.command.enabled}
                   key={item.command.id}
                   onClick={() => runCommand(item.command)}
                   onKeyDown={(event) => event.stopPropagation()}

@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 
 import {
   HUB_FILE_MENU_COMMAND_TITLES,
-  HUB_COMMAND_DISABLED_REASON,
   HUB_VIEW_MENU_COMMAND_TITLES,
   HUB_WINDOW_MENU_COMMAND_TITLES,
   hubPaletteCommandAvailability,
@@ -10,6 +9,7 @@ import {
   menuItemRequiresInput,
   stripMenuCommandTitle,
 } from './menuCommands';
+import { menuCommandsCopy } from './menuCommandsCopy';
 
 describe('stripMenuCommandTitle', () => {
   it('drops the checkmark prefix', () => {
@@ -74,7 +74,7 @@ describe('hubPaletteCommandAvailability', () => {
     }, true)).toEqual({ disabledReason: 'No recent files', enabled: false });
   });
 
-  it('holds editor commands without changing their stable identity or silently running them', () => {
+  it('holds otherwise runnable editor commands with context-aware guidance', () => {
     for (const command of [
       { enabled: true, group: 'Edit', title: 'Undo' },
       { enabled: true, group: 'Window', title: 'Focus Layers Panel' },
@@ -83,11 +83,33 @@ describe('hubPaletteCommandAvailability', () => {
       { enabled: true, group: 'Presets', title: 'Vivid' },
       { enabled: true, group: 'File', title: 'Close Document' },
     ]) {
-      expect(hubPaletteCommandAvailability(command, true)).toEqual({
-        disabledReason: HUB_COMMAND_DISABLED_REASON,
+      expect(hubPaletteCommandAvailability(command, true, true)).toEqual({
+        disabledReason: menuCommandsCopy.returnToEditor,
+        enabled: false,
+      });
+      expect(hubPaletteCommandAvailability(command, true, false)).toEqual({
+        disabledReason: menuCommandsCopy.openOrCreateDocument,
         enabled: false,
       });
     }
+  });
+
+  it('keeps intrinsic unavailable reasons while the Hub is open', () => {
+    const unavailable = {
+      disabledReason: 'Select an unlocked raster layer first',
+      enabled: false,
+      group: 'Layer',
+      title: 'Delete Layer',
+    };
+
+    expect(hubPaletteCommandAvailability(unavailable, true, true)).toEqual({
+      disabledReason: unavailable.disabledReason,
+      enabled: false,
+    });
+    expect(hubPaletteCommandAvailability(unavailable, true, false)).toEqual({
+      disabledReason: unavailable.disabledReason,
+      enabled: false,
+    });
   });
 
   it('leaves every command unchanged when the editor is visible', () => {
