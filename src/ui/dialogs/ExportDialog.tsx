@@ -40,7 +40,7 @@ import {
   type ExportSizeTarget,
   type ExportWorkspacePreset,
 } from '@/lib/export/workspace';
-import { IconButton, NumberInput, Select, Slider, ToggleGroup, Tooltip } from '@/ui/primitives';
+import { DraftNumberInput, IconButton, Select, Slider, ToggleGroup, Tooltip } from '@/ui/primitives';
 import { DIALOG_HEADER_CLASS, DIALOG_TITLE_CLASS } from '@/ui/primitives/dialogLayout';
 import { useCanvasActions, type CompositeSnapshot, type ExportScope } from '@/ui/canvas/CanvasActionsContext';
 
@@ -1018,33 +1018,33 @@ export function ExportDialog({
                     <span className="numeric text-[10px] text-secondary">{sizeTargets.length}/{MAX_EXPORT_QUEUE_ITEMS}</span>
                   </div>
                   <div className="grid grid-cols-3 gap-1">
-                    <NumberInput
+                    <DraftNumberInput
                       disabled={deepColor}
                       disabledTooltip="16-bit TIFF exports at the native document size"
                       label="Scale %"
                       max={800}
                       min={1}
-                      onChange={(event) => updateActiveScale(event.currentTarget.valueAsNumber / 100)}
+                      onCommit={(value) => updateActiveScale(value / 100)}
                       step={1}
                       value={Math.round(activeTarget.scale * 10_000) / 100}
                     />
-                    <NumberInput
+                    <DraftNumberInput
                       disabled={deepColor}
                       disabledTooltip="16-bit TIFF exports at the native document size"
                       label="Width"
                       max={MAX_IMAGE_DATA_DIMENSION}
                       min={1}
-                      onChange={(event) => updateActiveScale(exportScaleFromWidth(scopedSourceWidth, event.currentTarget.valueAsNumber))}
+                      onCommit={(value) => updateActiveScale(exportScaleFromWidth(scopedSourceWidth, value))}
                       step={1}
                       value={activeDimensions.width ?? 1}
                     />
-                    <NumberInput
+                    <DraftNumberInput
                       disabled={deepColor}
                       disabledTooltip="16-bit TIFF exports at the native document size"
                       label="Height"
                       max={MAX_IMAGE_DATA_DIMENSION}
                       min={1}
-                      onChange={(event) => updateActiveScale(exportScaleFromHeight(scopedSourceHeight, event.currentTarget.valueAsNumber))}
+                      onCommit={(value) => updateActiveScale(exportScaleFromHeight(scopedSourceHeight, value))}
                       step={1}
                       value={activeDimensions.height ?? 1}
                     />

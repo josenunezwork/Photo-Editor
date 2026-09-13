@@ -9315,7 +9315,7 @@ export function CanvasView() {
       openPhotoshopFile: openPhotoshopInDocumentTab,
       createNewDocument: createNewDocumentInTab,
       createSample: createSampleInTab,
-      saveProject: async (fileName) => { await saveProject(fileName); },
+      saveProject: (fileName) => saveProject(fileName),
       exportOpenRaster,
       exportFlattenedOpenRaster,
       exportPhotoshop,

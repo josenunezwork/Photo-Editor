@@ -1,7 +1,11 @@
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 
+import { errorMessage } from '@/lib/platform/errors';
 import { projectFileNamePreview } from '@/lib/project/gimpshop';
-import { Dialog, DialogButtons } from '@/ui/primitives';
+import { Dialog } from '@/ui/primitives';
+import { DIALOG_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
+
+import { SAVE_PROJECT_AS_DIALOG_COPY } from './SaveProjectAsDialog.copy';
 
 export function SaveProjectAsDialog({
   fileName,
@@ -13,19 +17,57 @@ export function SaveProjectAsDialog({
   fileName: string;
   onFileNameChange: (name: string) => void;
   onOpenChange: (open: boolean) => void;
-  onSubmit: () => void;
+  onSubmit: () => Promise<boolean>;
   open: boolean;
 }) {
   const fileNameInputRef = useRef<HTMLInputElement>(null);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const fileNamePreview = projectFileNamePreview(fileName);
 
+  const handleOpenChange = (nextOpen: boolean) => {
+    if (!nextOpen) {
+      setSaveError(null);
+      onOpenChange(false);
+    }
+  };
+
+  const submit = async () => {
+    if (saving) {
+      return;
+    }
+
+    setSaving(true);
+    setSaveError(null);
+
+    try {
+      if (await onSubmit()) {
+        onOpenChange(false);
+      } else {
+        setSaveError(SAVE_PROJECT_AS_DIALOG_COPY.unsuccessfulSave);
+      }
+    } catch (error) {
+      setSaveError(errorMessage(error, SAVE_PROJECT_AS_DIALOG_COPY.unsuccessfulSave));
+    } finally {
+      setSaving(false);
+    }
+  };
+
   return (
-    <Dialog initialFocusRef={fileNameInputRef} open={open} onOpenChange={onOpenChange} title="Save Project As">
+    <Dialog
+      dismissable={!saving}
+      initialFocusRef={fileNameInputRef}
+      open={open}
+      onOpenChange={handleOpenChange}
+      showCloseButton={!saving}
+      title="Save Project As"
+    >
       <form
+        aria-busy={saving}
         className="space-y-4"
         onSubmit={(event) => {
           event.preventDefault();
-          onSubmit();
+          void submit();
         }}
       >
         <div className="grid grid-cols-[88px_1fr] items-center gap-2">
@@ -34,6 +76,7 @@ export function SaveProjectAsDialog({
             <input
               aria-describedby="save-project-file-name-preview"
               className="focus-ring h-8 w-full rounded border border-border bg-input px-2 text-[12px] text-primary"
+              disabled={saving}
               id="save-project-file-name"
               onChange={(event) => onFileNameChange(event.currentTarget.value)}
               ref={fileNameInputRef}
@@ -47,7 +90,33 @@ export function SaveProjectAsDialog({
         <div className="rounded border border-border bg-input px-3 py-2 text-[11px] leading-5 text-secondary">
           Project archives keep layers, masks, selections, and document state for offline editing.
         </div>
-        <DialogButtons actionLabel="Save" onCancel={() => onOpenChange(false)} />
+        {saveError ? (
+          <div className="rounded border border-danger bg-danger-surface px-3 py-2 text-[12px] text-primary" role="alert">
+            {saveError}
+          </div>
+        ) : null}
+        {saving ? (
+          <div className="rounded border border-border bg-input px-3 py-2 text-[12px] text-secondary" role="status">
+            {SAVE_PROJECT_AS_DIALOG_COPY.savingStatus}
+          </div>
+        ) : null}
+        <div className={DIALOG_FOOTER_CLASS + ' mt-4 flex-wrap'}>
+          <button
+            className="focus-ring h-8 rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+            disabled={saving}
+            onClick={() => handleOpenChange(false)}
+            type="button"
+          >
+            {SAVE_PROJECT_AS_DIALOG_COPY.cancelAction}
+          </button>
+          <button
+            className="focus-ring h-8 rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+            disabled={saving}
+            type="submit"
+          >
+            {saving ? SAVE_PROJECT_AS_DIALOG_COPY.savingAction : SAVE_PROJECT_AS_DIALOG_COPY.saveAction}
+          </button>
+        </div>
       </form>
     </Dialog>
   );

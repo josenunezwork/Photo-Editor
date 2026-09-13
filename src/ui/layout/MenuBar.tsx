@@ -4049,10 +4049,7 @@ export function MenuBar() {
             fileName={saveAsName}
             onFileNameChange={setSaveAsName}
             onOpenChange={setSaveAsDialogOpen}
-            onSubmit={() => {
-              void actions?.saveProject(saveAsName);
-              setSaveAsDialogOpen(false);
-            }}
+            onSubmit={async () => actions ? actions.saveProject(saveAsName) : false}
             open={saveAsDialogOpen}
           />
           <PreferencesDialog

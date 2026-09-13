@@ -20,7 +20,7 @@ export type ShortcutPlatform = 'mac' | 'other';
 export interface GlobalKeymapActions {
   previewEffectSolo: (target: EffectSoloTarget | null) => boolean;
   openFilePicker: () => Promise<void>;
-  saveProject: () => Promise<void>;
+  saveProject: () => Promise<boolean>;
   copyCompositeToClipboard: () => Promise<void>;
   cutPixelsToClipboard: () => Promise<void>;
   fitToWindow: () => void;

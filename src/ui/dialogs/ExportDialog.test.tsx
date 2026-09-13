@@ -321,6 +321,7 @@ describe('ExportDialog', () => {
     );
 
     fireEvent.change(screen.getByRole('spinbutton', { name: 'Width' }), { target: { value: '600' } });
+    fireEvent.blur(screen.getByRole('spinbutton', { name: 'Width' }));
 
     await waitFor(() => expect(
       (screen.getByRole('spinbutton', { name: 'Height' }) as HTMLInputElement).value,
@@ -330,6 +331,55 @@ describe('ExportDialog', () => {
     await waitFor(() => expect(encodeMocks.encodePixelsToBlob).toHaveBeenLastCalledWith(
       expect.anything(),
       expect.objectContaining({ scale: 0.5 }),
+    ));
+  });
+
+  it('keeps a blank size draft from resetting the queue and reverts it on Escape', async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn(async () => undefined);
+    renderExportDialog({ onSubmit });
+    const width = screen.getByRole('spinbutton', { name: 'Width' }) as HTMLInputElement;
+
+    await user.click(width);
+    fireEvent.change(width, { target: { value: '' } });
+    expect(width.value).toBe('');
+    await user.keyboard('{Escape}');
+
+    expect(width.value).toBe('1200');
+    expect(screen.getByRole('button', { name: 'Edit export size 1, 1200 by 800' })).toBeTruthy();
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it('commits a valid size draft with Enter without submitting the export form', async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn(async () => undefined);
+    renderExportDialog({ onSubmit });
+    const width = screen.getByRole('spinbutton', { name: 'Width' }) as HTMLInputElement;
+
+    await user.click(width);
+    fireEvent.change(width, { target: { value: '600' } });
+    await user.keyboard('{Enter}');
+
+    await waitFor(() => expect((screen.getByRole('spinbutton', { name: 'Height' }) as HTMLInputElement).value).toBe('400'));
+    expect(screen.getByRole('button', { name: 'Edit export size 1, 600 by 400' })).toBeTruthy();
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it('commits a width draft before submitting the canonical export target', async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn(async () => undefined);
+    renderExportDialog({ onSubmit });
+    const width = screen.getByRole('spinbutton', { name: 'Width' });
+
+    await user.click(width);
+    fireEvent.change(width, { target: { value: '600' } });
+    await clickWhenEnabled(user, screen.getByRole('button', { name: 'Export file' }));
+
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledWith(
+      [{ fileName: 'campaign.png', height: 400, scale: 0.5, suffix: '', width: 600 }],
+      'document',
+      undefined,
+      8,
     ));
   });
 
@@ -423,6 +473,7 @@ describe('ExportDialog', () => {
     await user.click(screen.getByRole('button', { name: '50%' }));
     expect(screen.getByRole('button', { name: 'Edit export size 2, 600 by 400' })).toBeTruthy();
     fireEvent.change(screen.getByRole('spinbutton', { name: 'Width' }), { target: { value: '1200' } });
+    fireEvent.blur(screen.getByRole('spinbutton', { name: 'Width' }));
 
     expect(screen.getByRole('alert').textContent).toBe('Each queued export must use a different scale.');
     const exportButton = screen.getByRole('button', { name: 'Export file' }) as HTMLButtonElement;

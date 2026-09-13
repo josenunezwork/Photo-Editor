@@ -1,0 +1,120 @@
+// @vitest-environment jsdom
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { TooltipProvider } from '@/ui/primitives';
+
+import { SaveProjectAsDialog } from './SaveProjectAsDialog';
+import { SAVE_PROJECT_AS_DIALOG_COPY } from './SaveProjectAsDialog.copy';
+
+afterEach(() => {
+  cleanup();
+});
+
+function renderDialog({
+  fileName = 'Untitled',
+  onFileNameChange = vi.fn(),
+  onOpenChange = vi.fn(),
+  onSubmit = vi.fn(async () => true),
+}: Partial<Parameters<typeof SaveProjectAsDialog>[0]> = {}) {
+  render(
+    <TooltipProvider>
+      <SaveProjectAsDialog
+        fileName={fileName}
+        onFileNameChange={onFileNameChange}
+        onOpenChange={onOpenChange}
+        onSubmit={onSubmit}
+        open
+      />
+    </TooltipProvider>,
+  );
+
+  return { onFileNameChange, onOpenChange, onSubmit };
+}
+
+describe('SaveProjectAsDialog', () => {
+  it('closes only after a successful save outcome', async () => {
+    const user = userEvent.setup();
+    let resolveSave: ((value: boolean) => void) | null = null;
+    const save = new Promise<boolean>((resolve) => {
+      resolveSave = resolve;
+    });
+    const onSubmit = vi.fn(() => save);
+    const onOpenChange = vi.fn();
+    renderDialog({ onOpenChange, onSubmit });
+
+    await user.click(screen.getByRole('button', { name: SAVE_PROJECT_AS_DIALOG_COPY.saveAction }));
+    expect((await screen.findByRole('status')).textContent).toBe(SAVE_PROJECT_AS_DIALOG_COPY.savingStatus);
+    expect(onOpenChange).not.toHaveBeenCalled();
+
+    await act(async () => {
+      resolveSave?.(true);
+      await save;
+    });
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+  });
+
+  it('keeps the name and dialog open when saving returns false', async () => {
+    const user = userEvent.setup();
+    const onOpenChange = vi.fn();
+    renderDialog({ fileName: 'Campaign', onOpenChange, onSubmit: vi.fn(async () => false) });
+
+    await user.click(screen.getByRole('button', { name: SAVE_PROJECT_AS_DIALOG_COPY.saveAction }));
+
+    expect((await screen.findByRole('alert')).textContent).toBe(SAVE_PROJECT_AS_DIALOG_COPY.unsuccessfulSave);
+    expect((screen.getByRole('textbox', { name: 'File name' }) as HTMLInputElement).value).toBe('Campaign');
+    expect(onOpenChange).not.toHaveBeenCalled();
+  });
+
+  it('keeps the dialog open and reports a rejected save', async () => {
+    const user = userEvent.setup();
+    const onOpenChange = vi.fn();
+    renderDialog({ onOpenChange, onSubmit: vi.fn(async () => { throw new Error('Storage quota exceeded.'); }) });
+
+    await user.click(screen.getByRole('button', { name: SAVE_PROJECT_AS_DIALOG_COPY.saveAction }));
+
+    expect((await screen.findByRole('alert')).textContent).toBe('Storage quota exceeded.');
+    expect(onOpenChange).not.toHaveBeenCalled();
+  });
+
+  it('prevents duplicate saves and dismissal while saving', async () => {
+    const user = userEvent.setup();
+    let resolveSave: ((value: boolean) => void) | null = null;
+    const save = new Promise<boolean>((resolve) => {
+      resolveSave = resolve;
+    });
+    const onSubmit = vi.fn(() => save);
+    const onOpenChange = vi.fn();
+    renderDialog({ onOpenChange, onSubmit });
+
+    await user.click(screen.getByRole('button', { name: SAVE_PROJECT_AS_DIALOG_COPY.saveAction }));
+    const saving = await screen.findByRole('button', { name: SAVE_PROJECT_AS_DIALOG_COPY.savingAction }) as HTMLButtonElement;
+    expect(saving.disabled).toBe(true);
+    expect((screen.getByRole('button', { name: SAVE_PROJECT_AS_DIALOG_COPY.cancelAction }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('textbox', { name: 'File name' }) as HTMLInputElement).disabled).toBe(true);
+
+    await user.click(saving);
+    await user.keyboard('{Escape}');
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(onOpenChange).not.toHaveBeenCalled();
+
+    await act(async () => {
+      resolveSave?.(false);
+      await save;
+    });
+    expect(await screen.findByRole('alert')).toBeTruthy();
+  });
+
+  it('allows ordinary cancellation before submitting', async () => {
+    const user = userEvent.setup();
+    const onOpenChange = vi.fn();
+    const onSubmit = vi.fn(async () => true);
+    renderDialog({ onOpenChange, onSubmit });
+
+    await user.click(screen.getByRole('button', { name: SAVE_PROJECT_AS_DIALOG_COPY.cancelAction }));
+
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+});

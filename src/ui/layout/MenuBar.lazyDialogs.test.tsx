@@ -44,6 +44,13 @@ type TestDropdownItem = {
   onSelect?: () => unknown;
 };
 
+const canvasActionsMock = vi.hoisted(() => ({
+  current: null as null | {
+    previewSelectionOverlay: (selection: unknown) => void;
+    saveProject: (fileName?: string) => Promise<boolean>;
+  },
+}));
+
 function TestDropdown({ items, trigger }: { items: TestDropdownItem[]; trigger: React.ReactNode }) {
   const renderItems = (entries: TestDropdownItem[]): React.ReactNode => entries.map((item, index) => (
     item.label === '-' ? null : (
@@ -68,7 +75,7 @@ vi.mock('@/ui/primitives', async (importOriginal) => ({
   Dropdown: TestDropdown,
   Tooltip: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
-vi.mock('@/ui/canvas/CanvasActionsContext', () => ({ useCanvasActions: () => null }));
+vi.mock('@/ui/canvas/CanvasActionsContext', () => ({ useCanvasActions: () => canvasActionsMock.current }));
 vi.mock('@/ui/automation/shared/EditorCommandRegistry', () => ({
   useEditorCommandRegistry: () => ({
     clearCommands: vi.fn(),
@@ -97,6 +104,7 @@ import { TooltipProvider } from '@/ui/primitives';
 
 afterEach(() => {
   cleanup();
+  canvasActionsMock.current = null;
   vi.clearAllMocks();
   useEditorStore.getState().openSavedSelectionDialog(null);
   useEditorStore.setState({ document: null, hubOpen: true });
@@ -112,6 +120,30 @@ function renderEditorMenuBar() {
 }
 
 describe('MenuBar lazy dialog group', () => {
+  it('retains the attempted Save As name after refusal and closes after a successful retry', async () => {
+    const saveProject = vi.fn<(fileName?: string) => Promise<boolean>>()
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(true);
+    canvasActionsMock.current = { previewSelectionOverlay: vi.fn(), saveProject };
+    const user = renderEditorMenuBar();
+
+    await user.click(screen.getByRole('button', { name: 'Save Project As…' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Save Project As' });
+    const fileName = screen.getByRole('textbox', { name: 'File name' });
+    await user.clear(fileName);
+    await user.type(fileName, 'Retained draft');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(saveProject).toHaveBeenCalledWith('Retained draft'));
+    expect(screen.getByRole('dialog', { name: 'Save Project As' })).toBe(dialog);
+    expect((fileName as HTMLInputElement).value).toBe('Retained draft');
+
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Save Project As' })).toBeNull());
+    expect(saveProject).toHaveBeenCalledTimes(2);
+    expect(saveProject).toHaveBeenLastCalledWith('Retained draft');
+  });
+
   it('keeps every dialog out of the DOM until one opens, then latches the group mounted after close', async () => {
     const user = renderEditorMenuBar();
 

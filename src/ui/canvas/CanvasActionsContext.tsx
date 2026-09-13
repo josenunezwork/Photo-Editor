@@ -282,7 +282,7 @@ export interface CanvasActions extends AutomationCanvasActions {
   openPhotoshopFile: (file: File) => Promise<void>;
   createNewDocument: (request: NewDocumentRequest) => Promise<void>;
   createSample: () => Promise<boolean>;
-  saveProject: (fileName?: string) => Promise<void>;
+  saveProject: (fileName?: string) => Promise<boolean>;
   exportOpenRaster: (fileName?: string) => Promise<void>;
   exportFlattenedOpenRaster: (fileName?: string) => Promise<void>;
   exportPhotoshop: (fileName?: string) => Promise<void>;
