@@ -107,6 +107,9 @@ const MUTATING_TOOLS = new Set([...AUTOPILOT_TOOL_NAMES].filter((tool) => ![
 function validText(value: unknown, max = 256): value is string {
   return typeof value === 'string' && value.length > 0 && value.length <= max;
 }
+function validNow(value: unknown, startMs: number): value is number {
+  return Number.isSafeInteger(value) && value >= startMs;
+}
 function sameFence(a: AgentAutopilotDocumentFenceV1, b: AgentAutopilotDocumentFenceV1): boolean {
   return a.id === b.id && a.generation === b.generation && a.revision === b.revision;
 }
@@ -140,7 +143,7 @@ function sortJson(value: unknown): unknown {
   return value;
 }
 function grantUsable(state: GrantState, input: AgentAutopilotCallProofInputV1): boolean {
-  return !state.revoked && input.nowMs <= state.expiresAtMs
+  return !state.revoked && validNow(input.nowMs, state.input.nowMs) && input.nowMs <= state.expiresAtMs
     && input.runId === state.input.runId && input.executionEpoch === state.input.executionEpoch
     && input.initialGoal === state.input.initialGoal && input.runSource === state.input.runSource && input.providerRecipient === state.input.providerRecipient
     && input.operationPolicySnapshot === state.input.operationPolicySnapshot
@@ -157,8 +160,9 @@ export function createAgentAutopilotTaskGrantV1(input: AgentAutopilotTaskGrantIn
     || !validFence(input.sourceDocument) || !validFence(input.outputDocument)
     || !Number.isSafeInteger(input.executionEpoch) || input.executionEpoch < 0
     || !Number.isSafeInteger(input.nowMs) || input.nowMs < 0
-    || (input.providerRecipient !== null && !validText(input.providerRecipient)) || input.operationPolicySnapshot === null
+    || (input.providerRecipient !== null && !validText(input.providerRecipient)) || input.operationPolicySnapshot === null || !Object.isFrozen(input.operationPolicySnapshot)
     || input.outputDocumentObject === null || (input.sourceDocument === null) !== (input.sourceDocumentObject === null)) return null;
+  if (input.sourceDocumentObject !== null && (input.sourceDocumentObject === input.outputDocumentObject || input.sourceDocument?.id === input.outputDocument.id)) return null;
   const grant = Object.freeze({}) as AgentAutopilotTaskGrantV1;
   grants.set(grant, Object.freeze({ input: Object.freeze({ ...input, sourceDocument: input.sourceDocument === null ? null : cloneFence(input.sourceDocument), outputDocument: cloneFence(input.outputDocument) }), expiresAtMs: input.nowMs + AGENT_AUTOPILOT_MAX_ACTIVE_MS_V1, revoked: false, remainingMutations: AGENT_AUTOPILOT_MAX_MUTATION_ATTEMPTS_V1, remainingVisualObservations: AGENT_AUTOPILOT_MAX_VISUAL_OBSERVATIONS_V1, providerRequests: new Set<string>() }));
   return grant;
@@ -209,7 +213,7 @@ export function advanceAgentAutopilotCommittedSuccessorV1(grant: unknown, input:
   const name = proof ? (JSON.parse(proof.canonicalCall) as { name: string }).name : null;
   const direction = name === 'gimpshop.revert_last_agent_change' ? 'revert' as const : 'forward' as const;
   const reject = (): boolean => { if (state && proof?.grant === grant && proof.consumed) grants.set(grant, Object.freeze({ ...state, revoked: true })); return false; };
-  if (!state || !proof || state.revoked || input.nowMs > state.expiresAtMs || input.runId !== state.input.runId || input.executionEpoch !== state.input.executionEpoch
+  if (!state || !proof || state.revoked || !validNow(input.nowMs, state.input.nowMs) || input.nowMs > state.expiresAtMs || input.runId !== state.input.runId || input.executionEpoch !== state.input.executionEpoch
     || !MUTATING_TOOLS.has(name ?? '') || state.input.outputDocumentObject !== input.predecessorObject || input.predecessorObject.id !== state.input.outputDocument.id || input.predecessorObject.revision !== state.input.outputDocument.revision
     || proof.grant !== grant || !proof.consumed || proof.advanced) return reject();
   try {
@@ -223,7 +227,7 @@ export function advanceAgentAutopilotCommittedSuccessorV1(grant: unknown, input:
 export function reserveAgentAutopilotProviderRequestV1(grant: unknown, input: Readonly<{ runId: string; executionEpoch: number; runSource: string; providerRecipient: string | null; operationPolicySnapshot: object; turn: number; request: number; nowMs: number }>): boolean {
   if (typeof grant !== 'object' || grant === null) return false;
   const state = grants.get(grant);
-  if (!state || state.revoked || input.nowMs > state.expiresAtMs || input.runId !== state.input.runId || input.executionEpoch !== state.input.executionEpoch
+  if (!state || state.revoked || !validNow(input.nowMs, state.input.nowMs) || input.nowMs > state.expiresAtMs || input.runId !== state.input.runId || input.executionEpoch !== state.input.executionEpoch
     || input.runSource !== state.input.runSource || input.providerRecipient !== state.input.providerRecipient || input.operationPolicySnapshot !== state.input.operationPolicySnapshot
     || !Number.isSafeInteger(input.turn) || input.turn < 1 || input.turn > AGENT_AUTOPILOT_MAX_TURNS_V1
     || !Number.isSafeInteger(input.request) || input.request < 1 || input.request > AGENT_AUTOPILOT_MAX_PROVIDER_REQUESTS_PER_TURN_V1) return false;
@@ -236,7 +240,7 @@ export function reserveAgentAutopilotProviderRequestV1(grant: unknown, input: Re
 export function consumeAgentAutopilotVisualObservationV1(grant: unknown, input: Readonly<{ runId: string; executionEpoch: number; outputDocument: AgentAutopilotDocumentFenceV1; outputDocumentObject: object; nowMs: number }>): boolean {
   if (typeof grant !== 'object' || grant === null) return false;
   const state = grants.get(grant);
-  if (!state || state.revoked || input.nowMs > state.expiresAtMs || input.runId !== state.input.runId || input.executionEpoch !== state.input.executionEpoch
+  if (!state || state.revoked || !validNow(input.nowMs, state.input.nowMs) || input.nowMs > state.expiresAtMs || input.runId !== state.input.runId || input.executionEpoch !== state.input.executionEpoch
     || input.outputDocumentObject !== state.input.outputDocumentObject || !sameFence(input.outputDocument, state.input.outputDocument) || state.remainingVisualObservations <= 0) return false;
   grants.set(grant, Object.freeze({ ...state, remainingVisualObservations: state.remainingVisualObservations - 1 }));
   return true;
@@ -245,7 +249,7 @@ export function consumeAgentAutopilotVisualObservationV1(grant: unknown, input: 
 export function agentAutopilotTaskGrantBudgetV1(grant: unknown, nowMs: number): Readonly<{ active: boolean; remainingMutations: number; remainingVisualObservations: number }> | null {
   if (typeof grant !== 'object' || grant === null) return null;
   const state = grants.get(grant); if (!state) return null;
-  return Object.freeze({ active: !state.revoked && nowMs <= state.expiresAtMs, remainingMutations: state.remainingMutations, remainingVisualObservations: state.remainingVisualObservations });
+  return Object.freeze({ active: !state.revoked && validNow(nowMs, state.input.nowMs) && nowMs <= state.expiresAtMs, remainingMutations: state.remainingMutations, remainingVisualObservations: state.remainingVisualObservations });
 }
 
 /** Exposed only to make the exact proof boundary testable without leaking grant state. */

@@ -15,8 +15,9 @@ const source = { generation: 1, id: 'source', revision: 4 };
 const output = { generation: 1, id: 'output', revision: 0 };
 const sourceObject = {};
 const outputObject = {};
+const policySnapshot = Object.freeze({});
 const base = {
-  executionEpoch: 3, initialGoal: 'Make this feel cinematic.', nowMs: 100, operationPolicySnapshot: {},
+  executionEpoch: 3, initialGoal: 'Make this feel cinematic.', nowMs: 100, operationPolicySnapshot: policySnapshot,
   outputDocument: output, outputDocumentObject: outputObject, providerRecipient: 'configured-provider', runId: 'run-a', runSource: 'gemini', sourceDocument: source, sourceDocumentObject: sourceObject,
 };
 const call = { arguments: { action: 'add', layer: 'layer-1', op: 'gaussian-blur', params: { stdDevX: 2, stdDevY: 2 }, target: 'layer' }, name: 'gimpshop.manage_effect' };
@@ -42,6 +43,14 @@ describe('Agent Autopilot task grants', () => {
     expect(deriveAgentAutopilotCallProofV1(grant, { ...proofInput, toolCall: { name: 'gimpshop.request_export', arguments: {} } })).toBeNull();
     revokeAgentAutopilotTaskGrantV1(grant);
     expect(deriveAgentAutopilotCallProofV1(grant, proofInput)).toBeNull();
+  });
+
+  it('rejects backward clocks, mutable policy, and aliased source output', () => {
+    expect(createAgentAutopilotTaskGrantV1({ ...base, operationPolicySnapshot: {} })).toBeNull();
+    expect(createAgentAutopilotTaskGrantV1({ ...base, outputDocumentObject: sourceObject })).toBeNull();
+    const grant = createAgentAutopilotTaskGrantV1(base)!;
+    expect(deriveAgentAutopilotCallProofV1(grant, { ...proofInput, nowMs: 99 })).toBeNull();
+    expect(agentAutopilotTaskGrantBudgetV1(grant, 99)?.active).toBe(false);
   });
 
   it('spends failed mutation attempts even without a successor', () => {
