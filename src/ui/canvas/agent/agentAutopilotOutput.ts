@@ -38,9 +38,9 @@ function frozen<T extends object>(value: T): Readonly<T> {
 }
 
 function cloneLayer(layer: Layer, ids: ReadonlyMap<string, string>, lutIds: ReadonlyMap<string, string>): Layer {
-  // Layer values are data-only. structuredClone deliberately preserves typed
-  // arrays in text/vector metadata while giving the output no shared mutable
-  // arrays or nested effect/style parameter records.
+  // Layer values are data-only. Clone each layer exactly once: its text,
+  // vector and effect/style metadata can contain nested mutable records, but
+  // a second clone of every parameter used to duplicate those trees again.
   const cloned = structuredClone(layer) as Layer;
   const vector = cloned.vector
     ? { ...cloned.vector, shapes: cloned.vector.shapes.map((shape) => ({ ...shape, id: createId('vector-shape') })) }
@@ -53,10 +53,10 @@ function cloneLayer(layer: Layer, ids: ReadonlyMap<string, string>, lutIds: Read
       ...effect,
       id: createId('effect'),
       params: effect.type === '3d-lut' && typeof effect.params.assetId === 'string'
-        ? { ...structuredClone(effect.params), assetId: lutIds.get(effect.params.assetId) ?? effect.params.assetId }
-        : structuredClone(effect.params),
+        ? { ...effect.params, assetId: lutIds.get(effect.params.assetId) ?? effect.params.assetId }
+        : effect.params,
     })),
-    styles: cloned.styles.map((style) => ({ ...style, id: createId('style'), params: structuredClone(style.params) })),
+    styles: cloned.styles.map((style) => ({ ...style, id: createId('style'), params: style.params })),
     ...(vector ? { vector } : {}),
   };
 }
@@ -67,20 +67,28 @@ export function cloneAgentAutopilotOutputDocumentV1(source: Document): { readonl
   const lutIds = new Map(Object.keys(source.lutAssets).map((id) => [id, createId('lut')]));
   const lutAssets = Object.freeze(Object.fromEntries(Object.entries(source.lutAssets).map(([id, asset]) => {
     const nextId = lutIds.get(id) ?? createId('lut');
-    return [nextId, { ...asset, id: nextId, data: asset.data.slice() }];
+    // `createDocument` admits and owns the final immutable LUT bytes. Reading
+    // the getter once avoids materializing a third full cube before that path
+    // takes its defensive copy.
+    return [nextId, { ...asset, id: nextId, data: asset.data }];
   }))) as DocumentLutAssets;
-  const cloned = structuredClone(source) as Document;
   const layers = source.layers.map((layer) => cloneLayer(layer, layerIds, lutIds));
   const document = createDocument({
-    ...cloned,
     id: createId('doc'),
     name: `${source.name} — Autopilot`,
+    width: source.width,
+    height: source.height,
+    dpi: source.dpi,
+    colorSettings: source.colorSettings,
+    embeddedColorProfile: source.embeddedColorProfile,
     layers,
     activeLayerId: source.activeLayerId ? layerIds.get(source.activeLayerId) ?? null : null,
     lutAssets,
     guides: source.guides.map((guide) => ({ ...guide, id: createId('guide') })),
     annotations: source.annotations.map((annotation) => ({ ...annotation, id: createId('annotation') })),
-    layoutFrames: source.layoutFrames.map((frame) => ({ ...structuredClone(frame), id: createId('layout-frame') })),
+    // `createDocument` normalizes into fresh margin and safe-area records, so
+    // only the identity needs changing at this boundary.
+    layoutFrames: source.layoutFrames.map((frame) => ({ ...frame, id: createId('layout-frame') })),
   });
   return {
     document: {
