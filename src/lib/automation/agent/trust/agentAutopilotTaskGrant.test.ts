@@ -17,7 +17,7 @@ const base = {
   outputDocument: output, providerRecipient: 'configured-provider', runId: 'run-a', runSource: 'gemini', sourceDocument: source,
 };
 const call = { arguments: { action: 'add', layer: 'layer-1', op: 'gaussian-blur', params: { stdDevX: 2, stdDevY: 2 }, target: 'layer' }, name: 'gimpshop.manage_effect' };
-const proofInput = { executionEpoch: 3, nowMs: 101, outputDocument: output, runId: 'run-a', toolCall: call };
+const proofInput = { executionEpoch: 3, nowMs: 101, operationPolicySnapshot: base.operationPolicySnapshot, outputDocument: output, providerRecipient: 'configured-provider', runId: 'run-a', runSource: 'gemini', toolCall: call };
 
 describe('Agent Autopilot task grants', () => {
   it('mints opaque exact-call proofs and previews never consume them', () => {
@@ -34,6 +34,7 @@ describe('Agent Autopilot task grants', () => {
     const grant = createAgentAutopilotTaskGrantV1(base)!;
     expect(deriveAgentAutopilotCallProofV1({ ...grant }, proofInput)).toBeNull();
     expect(deriveAgentAutopilotCallProofV1(grant, { ...proofInput, executionEpoch: 4 })).toBeNull();
+    expect(deriveAgentAutopilotCallProofV1(grant, { ...proofInput, providerRecipient: 'other-provider' })).toBeNull();
     expect(deriveAgentAutopilotCallProofV1(grant, { ...proofInput, nowMs: 100 + 6 * 60 * 1000 + 1 })).toBeNull();
     expect(deriveAgentAutopilotCallProofV1(grant, { ...proofInput, toolCall: { name: 'gimpshop.request_export', arguments: {} } })).toBeNull();
     revokeAgentAutopilotTaskGrantV1(grant);

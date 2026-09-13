@@ -37,6 +37,9 @@ export interface AgentAutopilotCallProofInputV1 {
   readonly runId: string;
   readonly executionEpoch: number;
   readonly outputDocument: AgentAutopilotDocumentFenceV1;
+  readonly runSource: string;
+  readonly providerRecipient: string | null;
+  readonly operationPolicySnapshot: object;
   readonly nowMs: number;
   readonly toolCall: unknown;
 }
@@ -121,6 +124,8 @@ function sortJson(value: unknown): unknown {
 function grantUsable(state: GrantState, input: AgentAutopilotCallProofInputV1): boolean {
   return !state.revoked && input.nowMs <= state.expiresAtMs
     && input.runId === state.input.runId && input.executionEpoch === state.input.executionEpoch
+    && input.runSource === state.input.runSource && input.providerRecipient === state.input.providerRecipient
+    && input.operationPolicySnapshot === state.input.operationPolicySnapshot
     && sameFence(input.outputDocument, state.input.outputDocument);
 }
 
