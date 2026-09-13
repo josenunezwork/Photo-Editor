@@ -94,6 +94,7 @@ describe('Agent Autopilot task grants', () => {
     const turn = reserveAgentAutopilotProviderTurnV1(grant, { executionEpoch: 3, nowMs: 101, route, runId: 'run-a', turn: 1 });
     expect(turn).not.toBeNull();
     expect(reserveAgentAutopilotProviderTurnV1(grant, { executionEpoch: 3, nowMs: 101, route, runId: 'run-a', turn: 1 })).toBeNull();
+    expect(reserveAgentAutopilotProviderTurnV1(grant, { executionEpoch: 3, nowMs: 101, route, runId: 'run-a', turn: 2 })).toBeNull();
     expect(settleAgentAutopilotProviderTurnV1(turn, 2)).toEqual({ chargedRequests: 2, observedRequests: 2, terminal: false });
     expect(settleAgentAutopilotProviderTurnV1(turn, 2)).toBeNull();
     const next = reserveAgentAutopilotProviderTurnV1(grant, { executionEpoch: 3, nowMs: 101, route, runId: 'run-a', turn: 2 })!;

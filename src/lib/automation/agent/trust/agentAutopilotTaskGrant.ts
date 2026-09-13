@@ -91,6 +91,7 @@ type GrantState = Readonly<{
   remainingVisualObservations: number;
   providerRequests: ReadonlySet<string>;
   providerTurns: ReadonlySet<number>;
+  pendingProviderTurn: object | null;
   reservedProofs: ReadonlySet<string>;
 }>;
 type ProviderTurnState = Readonly<{ grant: AgentAutopilotTaskGrantV1; turn: number; settled: boolean }>;
@@ -152,7 +153,7 @@ export function createAgentAutopilotTaskGrantV1(input: AgentAutopilotTaskGrantIn
   if (input.sourceDocumentObject !== null && (input.sourceDocumentObject === input.outputDocumentObject || input.sourceDocument?.id === input.outputDocument.id)) return null;
   const grant = Object.freeze({}) as AgentAutopilotTaskGrantV1;
   if (input.resolvedRoute !== undefined && !validRoute(input.resolvedRoute)) return null;
-  grants.set(grant, Object.freeze({ input: Object.freeze({ ...input, sourceDocument: input.sourceDocument === null ? null : cloneFence(input.sourceDocument), outputDocument: cloneFence(input.outputDocument) }), expiresAtMs: input.nowMs + AGENT_AUTOPILOT_MAX_ACTIVE_MS_V1, revoked: false, remainingMutations: AGENT_AUTOPILOT_MAX_MUTATION_ATTEMPTS_V1, remainingVisualObservations: AGENT_AUTOPILOT_MAX_VISUAL_OBSERVATIONS_V1, providerRequests: new Set<string>(), providerTurns: new Set<number>(), reservedProofs: new Set<string>() }));
+  grants.set(grant, Object.freeze({ input: Object.freeze({ ...input, sourceDocument: input.sourceDocument === null ? null : cloneFence(input.sourceDocument), outputDocument: cloneFence(input.outputDocument) }), expiresAtMs: input.nowMs + AGENT_AUTOPILOT_MAX_ACTIVE_MS_V1, revoked: false, remainingMutations: AGENT_AUTOPILOT_MAX_MUTATION_ATTEMPTS_V1, remainingVisualObservations: AGENT_AUTOPILOT_MAX_VISUAL_OBSERVATIONS_V1, providerRequests: new Set<string>(), providerTurns: new Set<number>(), pendingProviderTurn: null, reservedProofs: new Set<string>() }));
   return grant;
 }
 
@@ -235,10 +236,10 @@ export function reserveAgentAutopilotProviderTurnV1(grant: unknown, input: Reado
     || state.input.resolvedRoute === undefined || JSON.stringify(input.route) !== JSON.stringify(state.input.resolvedRoute)
     || input.runId !== state.input.runId || input.executionEpoch !== state.input.executionEpoch
     || !Number.isSafeInteger(input.turn) || input.turn < 1 || input.turn > AGENT_AUTOPILOT_MAX_TURNS_V1
-    || state.providerTurns.has(input.turn) || input.turn !== state.providerTurns.size + 1) return null;
+    || state.pendingProviderTurn !== null || state.providerTurns.has(input.turn) || input.turn !== state.providerTurns.size + 1) return null;
   const reservation = Object.freeze({}) as AgentAutopilotProviderTurnReservationV1;
   providerTurns.set(reservation, Object.freeze({ grant: grant as AgentAutopilotTaskGrantV1, turn: input.turn, settled: false }));
-  grants.set(grant, Object.freeze({ ...state, providerTurns: new Set([...state.providerTurns, input.turn]) }));
+  grants.set(grant, Object.freeze({ ...state, providerTurns: new Set([...state.providerTurns, input.turn]), pendingProviderTurn: reservation }));
   return reservation;
 }
 
@@ -246,10 +247,10 @@ export function reserveAgentAutopilotProviderTurnV1(grant: unknown, input: Reado
 export function settleAgentAutopilotProviderTurnV1(reservation: unknown, actualRequests: 0 | 1 | 2 | 'unknown'): Readonly<{ observedRequests: number | null; chargedRequests: number; terminal: boolean }> | null {
   if (typeof reservation !== 'object' || reservation === null) return null;
   const turn = providerTurns.get(reservation); if (!turn || turn.settled) return null;
-  const state = grants.get(turn.grant); if (!state) return null;
+  const state = grants.get(turn.grant); if (!state || state.pendingProviderTurn !== reservation) return null;
   const terminal = actualRequests === 'unknown';
   providerTurns.set(reservation, Object.freeze({ ...turn, settled: true }));
-  if (terminal) grants.set(turn.grant, Object.freeze({ ...state, revoked: true }));
+  grants.set(turn.grant, Object.freeze({ ...state, pendingProviderTurn: null, revoked: terminal || state.revoked }));
   return Object.freeze({ observedRequests: terminal ? null : actualRequests, chargedRequests: terminal ? AGENT_AUTOPILOT_MAX_PROVIDER_REQUESTS_PER_TURN_V1 : actualRequests, terminal });
 }
 
