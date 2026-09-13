@@ -1155,7 +1155,7 @@ describe('agent provider turn v1 — ADR 0013 plan declaration', () => {
     expect(JSON.stringify(seen[2]?.input ?? '')).toContain('Reduce the highlights safely.');
   });
 
-  it('teaches Autopilot only through its parsed request field without changing the reviewed request', async () => {
+  it('selects a coherent fixed Autopilot system policy while preserving the reviewed bytes', async () => {
     const seen: OpenAiResponsesRequest[] = [];
     await run(call('gimpshop_get_status'), {
       responder: async (providerRequest) => { seen.push(structuredClone(providerRequest)); return call('gimpshop_get_status'); },
@@ -1170,10 +1170,29 @@ describe('agent provider turn v1 — ADR 0013 plan declaration', () => {
     expect(ordinary).not.toContain('interactionMode');
     expect(autopilot).toContain('Autopilot posture');
     expect(autopilot).toContain('\\"interactionMode\\":\\"autopilot\\"');
-    expect(seen.map((providerRequest) => providerRequest.instructions)).toEqual([
-      AGENT_PROVIDER_SYSTEM_INSTRUCTIONS,
-      AGENT_PROVIDER_SYSTEM_INSTRUCTIONS,
-    ]);
+    expect(seen[0]?.instructions).toBe(AGENT_PROVIDER_SYSTEM_INSTRUCTIONS);
+    expect(seen[1]?.instructions).toBe(agentProviderSystemInstructionsV1('autopilot'));
+    expect(seen[1]?.instructions).not.toContain('Use add_adjustment only for explicit goal parameters');
+    expect(seen[1]?.instructions).toContain('choose conservative schema-valid add_adjustment parameters');
+    expect(seen[1]?.instructions).toContain('Never provide confirmation, UI authority, credentials, paths, URLs');
+  });
+
+  it('admits a schema-valid Autopilot creative choice and uses the Autopilot plan policy for an ambiguous goal', async () => {
+    const seen: OpenAiResponsesRequest[] = [];
+    await run(call('gimpshop_add_adjustment', {
+      action: 'add', op: 'brightness-contrast', params: { brightness: 0.12 }, target: 'document',
+    }), {
+      planArmed: true,
+      request: { ...request, goal: 'Make it pop', interactionMode: 'autopilot' },
+      responder: async (providerRequest) => { seen.push(structuredClone(providerRequest)); return call('gimpshop_add_adjustment', {
+        action: 'add', op: 'brightness-contrast', params: { brightness: 0.12 }, target: 'document',
+      }); },
+    });
+    expect(seen[0]?.instructions).toBe(agentProviderSystemInstructionsV1('autopilot'));
+    const providerText = JSON.stringify(seen[0]?.input ?? '');
+    expect(providerText).toContain('Autopilot posture');
+    expect(providerText).toContain('Do not ask routine clarification questions or wait for a plan approval');
+    expect(providerText).not.toContain('do not invent parameters: add a shipped presetId');
   });
 
   it('declares nothing after turn one, even while Plan Mode stays armed', async () => {

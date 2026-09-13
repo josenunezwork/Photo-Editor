@@ -552,7 +552,7 @@ export async function requestAgentCompanionTurn(requestValue: unknown | AgentTur
     fingerprint = await fingerprintAgentResponseCorrelationV2(parsed.proposal, parsed.reviewProposalV2, {
       expectation: parsed.expectation ?? null,
       intent: parsed.intent ?? null,
-    });
+    }, request.interactionMode);
   } catch {
     throw new AgentCompanionFailureError('invalid-response');
   }

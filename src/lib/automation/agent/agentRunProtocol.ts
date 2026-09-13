@@ -1096,6 +1096,7 @@ export async function fingerprintAgentProposalV1(proposal: AgentProposalV1): Pro
 
 const AGENT_RESPONSE_REVIEW_ADVISORY_DIGEST_VERSION_V1 = 'agent-response-review-advisory-v1' as const;
 const AGENT_RESPONSE_NARRATION_DIGEST_VERSION_V1 = 'agent-response-narration-v1' as const;
+const AGENT_RESPONSE_AUTOPILOT_DIGEST_VERSION_V1 = 'agent-response-autopilot-v1' as const;
 
 /** ADR 0009 display/advisory narration correlated into the response digest. */
 export interface AgentResponseNarrationV1 {
@@ -1116,12 +1117,20 @@ export async function fingerprintAgentResponseCorrelationV2(
   proposal: AgentProposalV1,
   reviewProposalV2?: AgentSelectRectProposalV2 | null,
   narration?: AgentResponseNarrationV1,
+  interactionMode?: AgentInteractionModeV1,
 ): Promise<Readonly<{ actionDigest: string }>> {
   const intent = narration?.intent ?? null;
   const expectation = narration?.expectation ?? null;
-  if (intent === null && expectation === null && !reviewProposalV2) return fingerprintAgentProposalV1(proposal);
-  const payload = intent === null && expectation === null
-    ? { proposal, reviewProposalV2, version: AGENT_RESPONSE_REVIEW_ADVISORY_DIGEST_VERSION_V1 }
-    : { expectation, intent, proposal, reviewProposalV2: reviewProposalV2 ?? null, version: AGENT_RESPONSE_NARRATION_DIGEST_VERSION_V1 };
+  // Absence is the reviewed posture and must retain all historical response
+  // digest domains byte-for-byte. An admitted Autopilot request gets its own
+  // digest domain, preventing a valid result from crossing postures.
+  if (interactionMode === undefined) {
+    if (intent === null && expectation === null && !reviewProposalV2) return fingerprintAgentProposalV1(proposal);
+    const payload = intent === null && expectation === null
+      ? { proposal, reviewProposalV2, version: AGENT_RESPONSE_REVIEW_ADVISORY_DIGEST_VERSION_V1 }
+      : { expectation, intent, proposal, reviewProposalV2: reviewProposalV2 ?? null, version: AGENT_RESPONSE_NARRATION_DIGEST_VERSION_V1 };
+    return freeze(Object.assign(Object.create(null), { actionDigest: await sha256Json(payload) }));
+  }
+  const payload = { expectation, intent, interactionMode, proposal, reviewProposalV2: reviewProposalV2 ?? null, version: AGENT_RESPONSE_AUTOPILOT_DIGEST_VERSION_V1 };
   return freeze(Object.assign(Object.create(null), { actionDigest: await sha256Json(payload) }));
 }

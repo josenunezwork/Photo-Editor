@@ -404,6 +404,8 @@ describe('agent run protocol', () => {
     expect((await fingerprintAgentResponseCorrelationV2(finish, undefined, narration)).actionDigest).toBe('10e3eb382187ac0e0639436b931562f7d8a6ad55f557ba0fcbcf1409037b8378');
     expect((await fingerprintAgentResponseCorrelationV2(review, rect)).actionDigest).toBe('27177e8189adbc6317e89a87d3699535aa4a6353145aa6b66bed7a50809f798d');
     expect((await fingerprintAgentResponseCorrelationV2(review, rect, narration)).actionDigest).toBe('29c60168ef8177aad8c5acedc4d12b0bfa79c680213c7919c3893d943730bfe2');
+    expect((await fingerprintAgentResponseCorrelationV2(finish, undefined, undefined, 'autopilot')).actionDigest)
+      .not.toBe((await fingerprintAgentResponseCorrelationV2(finish)).actionDigest);
   });
   it('rejects narration keys inside executable tool-call arguments', () => {
     expect(parseAgentProposalV1({ kind: 'tool-call', tool: 'gimpshop.manage_selection', args: { operation: 'select-all', intent: 'select everything' } })).toBeNull();

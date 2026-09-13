@@ -85,7 +85,8 @@ function highEntropyMultipartTurnRequest(): Record<string, unknown> {
 
 async function proposalEnvelope(request: Record<string, unknown>): Promise<Record<string, unknown>> {
   const proposal: AgentProposalV1 = { kind: 'finish', outcomeCode: 'completed' };
-  const { actionDigest } = await fingerprintAgentResponseCorrelationV2(proposal);
+  const interactionMode = request.interactionMode === 'autopilot' ? 'autopilot' : undefined;
+  const { actionDigest } = await fingerprintAgentResponseCorrelationV2(proposal, undefined, undefined, interactionMode);
   return {
     actionDigest,
     actionId: 'action-1',

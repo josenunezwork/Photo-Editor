@@ -290,7 +290,10 @@ describe('Agent Run local companion browser boundary', () => {
 
   it('carries the parsed inert Autopilot teaching field without a second transport gesture', async () => {
     const autopilotRequest = { ...request, interactionMode: 'autopilot' as const };
-    const fetcher = vi.fn(async () => new Response(JSON.stringify({ proposal: response() })));
+    const actionDigest = (await fingerprintAgentResponseCorrelationV2(
+      { kind: 'finish', outcomeCode: 'completed' }, undefined, undefined, 'autopilot',
+    )).actionDigest;
+    const fetcher = vi.fn(async () => new Response(JSON.stringify({ proposal: response({ actionDigest }) })));
     await expect(requestAgentCompanionTurn(autopilotRequest, { documentRef, fetcher, locationRef })).resolves.toMatchObject({ actionId: 'action-local' });
     const [, init] = fetcher.mock.calls[0] as unknown as [URL, RequestInit];
     expect(JSON.parse(String(init.body)).interactionMode).toBe('autopilot');
