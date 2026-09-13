@@ -402,3 +402,4 @@ Single investigations and repairs that did not belong to a numbered series.
 | Spec | Title |
 |---|---|
 | [`ux-20260912-editor-experience.md`](ux-20260912-editor-experience.md) | Home, editor navigation, panels, and shared controls (2026-09-12) |
+| [`ux2-20260912-workflow-clarity.md`](ux2-20260912-workflow-clarity.md) | UI round 2 — workflow clarity (2026-09-12) |
