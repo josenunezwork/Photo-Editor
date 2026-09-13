@@ -124,7 +124,8 @@ Implementation packages use these non-overlapping owners:
 6. Browser verification and documentation follow the integrated contracts.
 
 The fixed V1 allowance is 24 turns, at most two provider requests per turn,
-8 mutation attempts, 12 visual observations and 6 minutes of active runtime.
+8 mutation attempts, 12 visual observations and 6 minutes from initial submission,
+including output preparation.
 These are independent ceilings within the existing wire caps. Failed attempts
 remain spent; the mode grants no mutation-attempt refunds. Revert of the last
 same-run change is an allowed checked tool and spends an attempt. A terminal
@@ -185,9 +186,118 @@ the initial intent to avoid dependency changes: it removes actual download cost
 rather than widening a gate or removing capability. Rollback is the atomic
 config/dev-dependency/lockfile change; there is no user-data migration.
 
-Final build-mode, browser, privacy and byte evidence is recorded below once
-qualification completes.
+### Verification evidence
+
+The final executable snapshot is `99a2d3a0`. All commands use Node 24.20.0.
+Evidence is retained under `/private/tmp/photo-autopilot-evidence-20260912/`
+unless a different path is named. Documentation closeout follows that executable
+snapshot and does not change runtime code.
+
+| Check | Observed outcome | Revision and retained log |
+| --- | --- | --- |
+| Complete serial unit corpus | 1,425 files passed; 17,839 tests passed, 32 skipped; 488.15 s | `f295d402`; `full-unit-f295d402.log` |
+| Corrected chunk policy and provider unit checks | 98 tests passed | Integrated into `25d8d539`; `final-chunk-provider-unit.log` |
+| Final modal frame, workspace shell and responsive Ask frame unit checks | 45 tests passed across 3 files | `99a2d3a0`; `final-focus-unit-99a2d3a0.log` and `final-ask-frame-unit-99a2d3a0.log` |
+| `npm run verify` | Passed all type, lint, documentation, UI, automation, hosted-readiness and production-build stages | `99a2d3a0`; `final-verify-99a2d3a0.log` |
+| Cold first Agent Run open | 1 browser case passed; 9.2 s | `99a2d3a0`; `cold-focus-99a2d3a0.log` |
+| Complete default browser corpus, 2 workers | 150 passed; 4.7 min | `99a2d3a0`; `full-default-e2e-99a2d3a0.log` |
+| Complete Agent browser corpus, 2 workers | 253 passed; 10.5 min, including all 18 Autopilot cases | `99a2d3a0`; `full-agent-e2e-99a2d3a0.log` |
+| Shipped standalone artifact browser corpus, 1 worker | 21 passed; 3.5 min | `99a2d3a0`; `final99a2-shipped-browser.log` |
+| Agentic artifact browser corpus, 1 worker | 24 passed; 1.8 min | `99a2d3a0`; `final99a2-agentic-browser.log` |
+| Standalone privacy, byte, shape, WASM and precache gates | Passed | `99a2d3a0`; `final99a2-shipped-privacy.log`, `final99a2-shipped-bundle.log` and `final99a2-shipped-staticgraph.json` |
+| Agentic privacy, byte, shape, WASM and precache gates | Passed | `99a2d3a0`; `final99a2-agentic-privacy.log`, `final99a2-agentic-bundle.log` and `final99a2-agentic-staticgraph.json` |
+
+The complete unit corpus ran on the integrated native loop before the final
+provider-loading, settlement, responsive and focus corrections. Affected suites
+were checked after those changes; the full-corpus count is not presented as a
+fresh run at the final snapshot. The final browser corpus is a separate gate.
+
+The native GPU copy oracle passed in native Chromium at verifier commit
+`2229d02b`, using exact readback of RGBA16F pixels, low alpha, negative and
+above-one linear values, RGBA8 masks, independent selection buffers, distinct
+resources and cleanup after an injected partial allocation failure. Its evidence
+is `/private/tmp/autopilot-gpu-verifier-20260912.log`; this is scoped copy proof,
+not a separate qualification of the renderer's RGBA8 fallback.
+
+At the final snapshot the unchanged build-mode gzip budgets measure:
+
+| Bucket | Standalone actual / limit kB | Agentic actual / limit kB |
+| --- | ---: | ---: |
+| Entry | 202.42 / 340.00 | 202.43 / 340.00 |
+| Boot | 522.45 / 700.00 | 522.48 / 700.00 |
+| Install precache | 1093.71 / 1126.00 | 1093.87 / 1126.00 |
+| Agent on demand | 628.75 / 642.00 | 663.06 / 668.00 |
+| Non-Agent on demand | 346.03 / 351.00 | 349.84 / 357.00 |
+
+All 113 emitted maps parse and omit embedded source contents. The standalone
+artifact contains no `agentProviderTurn.ts` source entry. All 93 precache entries
+and 566 reachable static edges remain within their allowed residency; there are
+no precache-to-optional-family edges. The preserved artifact is
+`final99a2-standalone-dist/`.
+
+The agentic artifact has the same valid-map and precache counts and contains
+`agentProviderTurn.ts` exactly once within its optional Agent family. Its copied
+artifact is `final99a2-agentic-dist/`. The privacy inspector used the explicit
+`dist-agentic` environment path. Since the official byte checker reads `dist`,
+the isolated verifier temporarily swapped the built agentic artifact into that
+path under an EXIT restore trap and ran the checker with agentic mode enabled;
+the original paths were restored afterward.
+
+The standalone and default browser commands initially overlapped because root
+scheduled the isolated production lane too early. Both passed with no retries;
+this is recorded as a scheduling deviation, not quiet-host timing evidence.
+Subsequent browser commands are serialized.
+
+### Corrections found during integration
+
+The initial complete browser run at `59164e82` recorded 149/150 default cases
+and 250/252 Agent cases. The additional Autopilot header row exposed an Ask
+overflow window at 801 px height, and cold loading could strand automatic focus
+on a temporary shell button. The shared compaction threshold now includes 820 px;
+the modal frame promotes only an untouched automatic fallback when the prompt
+arrives. Deliberate keyboard or pointer focus remains authoritative.
+
+The third failure was a series fixture that checked Keep visibility before its
+peek presentation had settled and skipped the action. It now awaits the actual
+peek state and performs the same Keep action before checking the unchanged
+series assertions. The complete six-case rollout file passed at `25d8d539`.
+Original failing logs are retained alongside the corrected runs.
+
+The 18-case Autopilot acceptance file passed at `25d8d539`, including real
+native document changes and source pixel/model/history preservation behind
+mocked provider responses. It covers direct and ambiguous tasks, no-source
+creation, Stop during copy and provider work, malformed/unsupported requests,
+unknown dispatch accounting, fixed limits, consecutive tasks, narrow keyboard
+use and View Output. Late copy recovery remains uncertain after Stop; a model
+finish arriving after the absolute deadline cannot report success merely
+because its microtask ran before the overdue timer callback.
+
+Final image review at 1440×1000 and 390×844 found no clipping or overlapping
+controls in intake, terminal result or View Output. The five captures are in
+`ui-final/autopilot-99a2d3a0/`; the desktop intake capture includes the brief
+disabled-button readiness frame before the test waits for Make It. Static image
+review is separate from the browser's real keyboard and focus assertions. The
+shared Ask geometry canary also passed its short-height, narrow and 200% browser
+zoom layouts; those captures are retained in `ui-final/default-99a2d3a0/`.
+
+### Qualification limits
+
+These results establish the supported one-prompt workflow and its failure
+boundaries. They do not establish broad live-model understanding or aesthetic
+quality: provider responses in the browser cases are mocked, and no billed live
+provider call was made. Native VoiceOver/OS IME, deployed hosted-provider service
+behavior and a fresh full coverage-floor run are not part of this closeout.
+The native copy oracle's RGBA16F proof does not newly qualify the renderer's
+RGBA8 fallback. No `verify:full`, release or deployment claim is made.
 
 ## Outcome
 
-Implementation is integrated; final artifact and browser qualification is in progress.
+The scoped implementation and planned qualification are complete. Autopilot is
+available through the public Ask exit and reviewed Agent Run header, accepts one
+initial task, and leaves an unsaved editable output without intermediate review
+or Keep. Supported edits and checks use the existing native executor under the
+new task grant; terminal results and retained partial work remain factual.
+
+Final executable code is `99a2d3a0`; the subsequent documentation closeout records
+the results above. The original source remains preserved, ordinary Ask/reviewed
+flows retain their own consent behavior, and no push or deployment was performed.

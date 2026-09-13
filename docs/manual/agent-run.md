@@ -150,9 +150,9 @@ and Undo when it settles.
 
 Autopilot uses the existing typed, locally validated editor tools. It can choose conservative
 schema-valid effect, look, layer, geometry, text, selection, and layer-mask operations when they
-are supported and their exact operation pins admit them. A selection or mask still has to pass its
-typed parser, current target, resource, checkpoint, and commit checks; Autopilot does not infer an
-arbitrary region, mask content, pixel value, or coordinate from a vague request.
+are supported and their exact operation pins admit them. The model must propose concrete
+parameters for those choices. A selection or mask still has to pass its typed parser, current
+target, resource, checkpoint, and commit checks before the editor applies it.
 
 The task cannot open, save, export, download, copy to the clipboard, access another document, use
 Cloud backup, change an account or payment setting, discover credentials, start a job, or control a
@@ -212,13 +212,13 @@ before deciding what to do manually.
 The selected provider may be useful for broad language and creative intent, but a finished task is
 not a quality verdict and does not prove that a model understands every ambiguous request. Local
 checks report what they actually observed, not whether an image is “better.” Mocked orchestration
-can prove the one-prompt control flow; it is not evidence of broad live-model quality. Full
-integration, browser, artifact, and accessibility qualification remains pending at the time of this
-manual update.
+can prove the one-prompt control flow; it is not evidence of broad live-model quality. The
+[implementation record](../../.codex/autopilot1-one-prompt-mode.md) records the completed checks
+and their limits, and identifies the unrun live-provider and native-accessibility checks.
 
 ## The Ledger drawer toggle
 
-The workspace header carries one other control: **Ledger**. It expands a full-width drawer beneath
+The reviewed Agent Run workspace header also carries **Ledger**. It expands a full-width drawer beneath
 the workspace and the canvas holding this run's receipts and your stored run history. Its tooltip
 is "Show past runs and receipts" when closed and "Hide the run ledger" when open. The drawer starts
 **closed** — it is history, not the run — and remembers your choice on this device.

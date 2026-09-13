@@ -59,17 +59,22 @@ This list separates active work from historical proposals and unqualified checks
 A completed round may retain explicitly deferred work; its completion marker applies
 only to its accepted scope. Recheck a dated candidate before scheduling it.
 
-- ⬜ **Node 24 bundle qualification** — the cleanup round reproduced the non-Agent
+- ✅ **Node 24 bundle qualification** — resolved on 2026-09-12 by AUTOPILOT1's
+  production minification and dependency-routing work. The final standalone
+  artifact at `99a2d3a0` measures 346.03/351.00 kB for non-Agent on demand, with
+  every other byte, shape and precache gate also passing on Node 24.20.0.
+  [Final evidence](.codex/autopilot1-one-prompt-mode.md#verification-evidence).
+  The cleanup round originally reproduced the non-Agent
   aggregate failure on its starting revision: 351.53 kB gzip against 351 kB,
-  compared with 351.51 kB after cleanup. Both artifacts pass when measured with
-  the installed Node 26 compressor. Resolve the required-runtime failure without
-  treating that alternative pass as qualification.
+  compared with 351.51 kB after cleanup. Both artifacts passed when measured with
+  the installed Node 26 compressor, which did not qualify the required Node 24
+  gate.
   [Matched measurements](.codex/cleanup-docs-20260912.md#bundle-baseline-investigation).
   The subsequent UI round measured 351.50 kB before its changes and 351.53 kB
-  afterward on Node 24.20.0 with unchanged budgets; the aggregate still fails.
+  afterward on Node 24.20.0 with unchanged budgets; the aggregate still failed then.
   [UI-round measurements](.codex/ux-20260912-editor-experience.md#fresh-baseline-evidence).
   UI round 2 measured 351.52 kB on both its baseline and final executable source
-  at the reported precision; the same 351.00 kB gate remains open.
+  at the reported precision; that dated result preceded the resolution above.
   [Round 2 measurements](.codex/ux2-20260912-workflow-clarity.md#verification-evidence).
 - ⬜ **Agent selection-mask resources** — TSP2 recorded selection metadata without
   readable selection-derived pixels. Its product repair was excluded from the
@@ -92,10 +97,10 @@ owner on 2026-09-10; they are recorded in [archive 15](docs/plan/15-september-08
 Other dated follow-ups remain with their owning records until reviewed; this list
 is not an assertion that every historical proposal has been implemented.
 
-Autopilot implementation is active under
+Autopilot implementation and planned qualification are complete under
 [the one-prompt mode specification](.codex/autopilot1-one-prompt-mode.md) and
-[ADR 0087](docs/adr/0087-agent-autopilot-task.md). Its implementation and
-qualification are tracked in the latest round below.
+[ADR 0087](docs/adr/0087-agent-autopilot-task.md). Delivery evidence and its
+qualification limits are recorded in the latest round below.
 
 ---
 
@@ -526,7 +531,7 @@ pre-existing performance worktrees preserved.
 Full scope, corrections and evidence:
 [workflow clarity record](.codex/ux2-20260912-workflow-clarity.md).
 
-## Autopilot — one prompt to an editable output (2026-09-12) 🔵
+## Autopilot — one prompt to an editable output (2026-09-12) ✅
 
 The owner requested a hands-off AI mode that accepts a direct or ambiguous task
 and returns an output without intermediate questions. Autopilot uses the existing
@@ -535,16 +540,26 @@ new unsaved editable output tab. The original document remains intact. Creative
 parameter choices and automatic continuation are bounded by the native executor,
 operation policy, fixed attempt and preview limits, and a task-wide Stop control.
 
-Independent implementation lanes own the task grant and policy, provider teaching,
-native GPU copy and publication, runtime, and public entry. Separate reviewers and
-test authors cover authority, resource fidelity, usability, and browser behavior.
-These packages are still being integrated; authored tests and individual compile
-checks are not evidence that the complete public workflow works yet.
+Parallel implementation and independent reviews are integrated. The compact
+surface carries one initial prompt through model choices, native edits and fresh
+visual checks without Prepare, per-step approval, review continuation or Keep.
+Missing-model setup is explicit before starting; View Output reveals retained
+work, and eligible retries preserve the unsuccessful prompt. Stop includes output
+preparation and late publication without reviving a stopped task.
 
-The fresh Node 24 standalone baseline at `368c0da6` builds and passes privacy
-inspection. Its existing non-Agent bundle gate remains **351.52/351.00 kB**.
-Integrated native-copy, one-prompt execution, cancellation, regression, and artifact
-qualification remain pending. No deployment is part of this request.
+At final executable snapshot `99a2d3a0`, Node 24 `npm run verify`, all 150 default
+browser cases, all 253 Agent cases, 21 standalone artifact cases and 24 agentic
+artifact cases pass. The integrated full unit corpus at `f295d402` passed 17,839
+tests with 32 skips; subsequent changes have affected-suite evidence recorded in
+the implementation record. Both production modes pass privacy, shape, precache,
+WASM and unchanged byte budgets. Production minification also resolves the older
+Node 24 non-Agent budget failure: standalone is now **346.03/351.00 kB**.
+
+Desktop/narrow visual and keyboard checks are complete. Live model quality,
+native VoiceOver/OS IME, a fresh full coverage-floor run and deployed hosted
+service qualification remain separately unrun. The scheduling deviation and
+native GPU proof limits are recorded with the evidence. No push or deployment
+was performed for this round.
 
 Scope and acceptance requirements:
 [Autopilot implementation record](.codex/autopilot1-one-prompt-mode.md).
