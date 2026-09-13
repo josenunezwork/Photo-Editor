@@ -40,8 +40,49 @@ checkout with another writer; no dev servers share symlinked `node_modules`.
 
 ## Selected implementation
 
-Pending bounded audit results. Each accepted slice will record its user scenario,
-source evidence, file ownership and focused acceptance before implementation.
+1. **Library search and recovery.** `ProjectHub` exposes search for recent-only
+   profiles but `hubSearch` returns only project/document results. Add local recent
+   results through the existing `onOpenRecent` callback. `ProjectsSection` can
+   retain color filters after the last matching tag disappears, hiding the reset
+   controls; reconcile stale selections and give filtered-empty states an explicit
+   recovery action. Expose truthful processed-file progress in `ProjectCard`.
+   Owner: Hub builder; `hubSearch` and tests, `ProjectHub`, `ProjectsSection`,
+   `ProjectCard`, supporting copy/metadata and focused Hub tests. Preserve Library
+   persistence, opening authority and the preceding Home layout.
+2. **Command explanations.** `hubPaletteCommandAvailability` overwrites intrinsic
+   prerequisites with “Continue editing…” even without a document. Preserve
+   specific reasons and use context-aware fallback copy with unchanged availability.
+   Unavailable Favorite/Recent chips lose keyboard access to their explanation;
+   expose focusable `aria-disabled` controls while retaining the guarded execution
+   path. Owner: palette builder; `menuCommands`, `CommandPalette`, command metadata
+   and their tests/copy. Root alone wires document presence in `MenuBar`.
+3. **Document-tab focus and visibility.** `DocumentTabStrip` moves focus before an
+   asynchronous switch settles; after refusal, focus and active document disagree.
+   Closing a focused tab has no surviving focus target. Follow the committed active
+   tab after strip-initiated operations, and keep newly active tabs visible without
+   stealing focus for external changes. Give overflow and busy state an observable
+   indication. Owner: tabs builder; `DocumentTabStrip`, copy and focused unit/browser
+   tests. Preserve lifecycle APIs and the actual 24-tab cap; the prior 12-tab browser
+   setup was a fixture, not a limit.
+4. **Panel focus.** Window Focus Panel commands reveal state but do not transfer
+   DOM focus. Add a bounded explicit focus request consumed after panel render;
+   preserve ordinary Show/Toggle behavior and existing drawer focus boundaries.
+   Owner: dock builder; `PanelDock`, focused workspace focus plumbing and tests.
+   Root alone owns necessary `MenuBar` wiring. Verify both workspaces and the Radix
+   close/focus ordering in the real browser.
+5. **Save and export drafts.** Save Project As closes before asynchronous save
+   success and loses the typed name after a failure. Preserve the existing boolean
+   outcome through the canvas action and retain the dialog/name on false; expose
+   pending state and prevent duplicate submission. Export Scale/Width/Height commit
+   partial keystrokes and reset blank input to full size; use the existing draft
+   number input with the current scale helpers. Owner: export builder; save/export
+   dialogs, the narrow `CanvasActionsContext`/`CanvasView` result plumbing and their
+   tests/copy. Root alone owns `MenuBar` submit wiring. No codec or IO policy change.
+
+All builders use separate `/private/tmp/photo-ux2-<lane>-20260912` worktrees.
+`MenuBar.tsx` has one writer, root, despite three lanes needing small integrations.
+Each lane must test its refusal/disabled path as well as successful interaction.
+Further Inspector picker announcements remain an unselected proposal this round.
 
 ## Verification
 
