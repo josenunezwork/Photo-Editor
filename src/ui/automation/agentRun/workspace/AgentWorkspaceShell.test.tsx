@@ -220,6 +220,7 @@ describe('AgentWorkspaceShell close guard', () => {
     expect(safeAskExit).toHaveBeenCalledOnce();
     expect(useAgentWorkspaceStore.getState().surface).toBe('legacy');
     expect(useAgentWorkspaceStore.getState().agentRunPosture).toBe('autopilot');
+    expect(screen.queryByTestId('agent-workspace-ledger-toggle')).toBeNull();
     expect(screen.getByRole('textbox', { name: 'Mock Agent Run goal' })).not.toBeNull();
   });
 

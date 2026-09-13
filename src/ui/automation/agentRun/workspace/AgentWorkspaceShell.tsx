@@ -601,7 +601,7 @@ export function AgentWorkspaceShell({
             disabled={liveRunGuard} onClick={() => {
               if (!useAgentWorkspaceStore.getState().liveRunGuard) openAutopilotWorkspace();
             }}>{AUTOPILOT_COPY.title}</button> : null}
-          {ledgerToggle}
+          {agentRunPosture === 'reviewed' ? ledgerToggle : null}
           <Tooltip content="Close the Agent workspace" side="bottom">
             <IconButton
               label="Close the Agent workspace"
@@ -645,7 +645,7 @@ export function AgentWorkspaceShell({
     <section
       aria-label="Run ledger"
       className={
-        peekActive || manualPresentation || surface === 'ask'
+        peekActive || manualPresentation || surface === 'ask' || agentRunPosture === 'autopilot'
           ? 'hidden'
           : presentation === 'sheet'
             ? 'shrink-0 border-t border-strong bg-panel'
