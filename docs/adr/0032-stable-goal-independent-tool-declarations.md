@@ -96,3 +96,11 @@ refusal achieves the same contract with today's API.
 - `agentProviderTurn.test.ts` pins: fixed set equals taught set, cap
   respected, the three consolidated tools absent from declarations while
   their parsers still accept recorded-run wire shapes.
+
+## Amendments
+
+> **Amendment — ADR 0087 Autopilot system variant (2026-09-12).**
+>
+> ADR 0087 may select a fixed, goal-independent Autopilot system-instruction
+> variant. Ordinary reviewed instruction bytes remain unchanged when the mode is
+> absent. Neither variant grants tools or authority; admission remains local.

@@ -149,3 +149,12 @@ gate's "the gate reads the code" property would no longer describe one surface.
   widened sets, making the widening a deliberate, visible edit — this is the
   mechanism the original comment demanded ("requires a new ADR, not a code
   change"); this ADR is that ADR.
+
+## Amendments
+
+> **Amendment — ADR 0087 Autopilot task grant (2026-09-12).**
+>
+> An Autopilot task grant is not a plan approval, cannot mint a matching plan,
+> and does not add to this ADR's deferrable set. It may replace only ADR 0087's
+> exact-call goal/value proof; this ADR's ordered approved-step and drift rules
+> remain unchanged for ordinary plans.

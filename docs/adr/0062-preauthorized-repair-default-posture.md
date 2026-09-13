@@ -203,6 +203,15 @@ Remove the opt-in control and the pre-authorized branch; the offer path at
 No persisted state exists to clean up (decision 5, "never sticky"). Restore the original wording of
 the `:5135-5144` comment from history if the citation rewrite has landed.
 
+## Amendments
+
+> **Amendment — ADR 0087 Autopilot task grant (2026-09-12).**
+>
+> Autopilot does not use a pre-authorized repair grant, automatic repair refund,
+> or retry after an uncertain commit. Its bounded same-run revert spends a
+> mutation attempt, and uncertainty terminates the task. This ADR's ordinary
+> proposal opt-in and review behavior remain unchanged.
+
 ## References
 
 - [ADR 0010: Session Operation Allowlists](0010-session-operation-allowlists.md)

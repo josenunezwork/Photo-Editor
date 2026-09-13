@@ -124,3 +124,12 @@ gesture in between.
 - ADR 0020 remains the governing decision for how much *committed* editing may
   happen unreviewed. This ADR changes only whether a proven-reverted attempt
   counts against that number.
+
+## Amendments
+
+> **Amendment — ADR 0087 Autopilot task grant (2026-09-12).**
+>
+> Autopilot does not use this ADR's refund path. Its mutation attempts are
+> monotone, including a same-run checked revert; an uncertain commit terminates
+> the task and cannot trigger a retry. Ordinary repair and refund behavior is
+> unchanged.

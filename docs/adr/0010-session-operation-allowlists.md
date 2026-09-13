@@ -154,3 +154,11 @@ runtime execution evidence.
 > **ADR 0010 — session operation allowlists.** Narrow its per-operation pause only for an admitted Instant child to the same five closed classes later established by ADR 0021. Count the exception to four unresolved mutations and one exact plan/child/document fence. Revoke it through decision 6. Do not modify or extend the ordinary 30-minute allowlist record.
 >
 > Source: `.codex/cr4-undo-is-the-consent.md` § 2; program: `.codex/north-star-canvas-reply.md` § 5, § 11.9.
+
+> **Amendment — ADR 0087 Autopilot task grant (2026-09-12).**
+>
+> Autopilot's initial-submit grant is separate from this session-operation
+> allowlist. It does not mint an allowlist record, alter its closed classes, or
+> treat a model plan as an approved schedule. The grant may replace only the
+> exact call's goal/value proof under ADR 0087; ordinary allowlist and review
+> behavior is unchanged.

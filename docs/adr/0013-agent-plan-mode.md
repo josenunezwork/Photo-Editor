@@ -534,3 +534,10 @@ is an argument recorded for owner review, not a settled ruling.
 > **ADR 0013 — Agent Plan Mode.** Narrow the requirement to pause before each admissible local step only when the operator has explicitly chosen Instant for the accepted plan and durable admission has succeeded. Count authorization by exact child run, plan digest, action id, operation class, and remaining window slot. Revoke on any mismatch, refusal, foreign change, or exit; plan edits require a new admission.
 >
 > Source: `.codex/cr4-undo-is-the-consent.md` § 2; program: `.codex/north-star-canvas-reply.md` § 5, § 11.9.
+
+> **Amendment — ADR 0087 Autopilot task grant (2026-09-12).**
+>
+> An Autopilot task is not an armed plan and may not fabricate plan approval or
+> a deferrable step. Its live exact-call grant may replace only the goal/value
+> proof specified by ADR 0087. Plan Mode's explicit arming, plan grammar and
+> ordinary review behavior remain unchanged.

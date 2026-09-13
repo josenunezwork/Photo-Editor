@@ -327,3 +327,11 @@ export checksum is explicitly not an authenticity or tamper-resistance claim.
 > **ADR 0014 — tighten-only agent policy.** Persisted Block remains a permanent tightening. **A persisted `ask` also remains absolute for Instant: it makes Instant unavailable for that plan and admission refuses with `persisted-ask-not-overridable`.** The Instant gesture creates no policy row, shadows none, and cannot survive the session; the evaluator's four-member return type is unchanged and gains no "defer" member. An unreadable policy fails closed. This amendment adds no loosening to ADR 0014 — it only records that a session posture cannot reach past a stored `ask`.
 >
 > Source: `.codex/cr4-undo-is-the-consent.md` § 2; program: `.codex/north-star-canvas-reply.md` § 5, § 11.9.
+
+> **Amendment — ADR 0087 Autopilot task grant (2026-09-12).**
+>
+> Only a live opaque ADR 0087 grant may satisfy a stored `ask` for its bound
+> exact Autopilot call. Persisted `block` and unreadable policy remain absolute;
+> no policy row is written, loosened, shadowed or reinterpreted, and
+> `no-policy-opinion` keeps its existing meaning. Ordinary Ask and every other
+> posture retain this ADR's current policy behavior.

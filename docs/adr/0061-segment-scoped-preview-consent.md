@@ -181,6 +181,14 @@ exists to clean up, by decision 3.
 >
 > Source: the reading built and measured in `.codex/cr4-undo-is-the-consent.md` § "CR4-window implementation deviations (2026-09-04)"; recorded here by cr4-restore per north-star § 11.25.
 
+> **Amendment — ADR 0087 Autopilot task preview grant (2026-09-12).**
+>
+> ADR 0087 adds a distinct `autopilot-task` preview grant: at most 12 visual
+> observations and a derived maximum of 48 provider requests (24 turns × two).
+> It binds one exact recipient, provider, model and task, spends before each
+> asynchronous boundary, and revokes on Stop or task/recipient/source drift.
+> It must not reuse or toggle ordinary plan or segment consent references.
+
 ## References
 
 - [ADR 0010: Session Operation Allowlists](0010-session-operation-allowlists.md)

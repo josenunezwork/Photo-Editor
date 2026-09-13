@@ -121,3 +121,10 @@ browser interaction, a provider, or the concurrent adjustment-layer lane.
 > **ADR 0020 and ADR 0025 — mutation economics and authority budgets.** Keep maxMutations = 4 for every run. Permit a parent Instant session to start another fresh child only after settling the previous child and completing another durable restore/checkpoint admission. Count every child independently in its journal/receipt; wire and cost ceilings do not roll over. Revoke at the fifth unresolved mutation until a new child is admitted.
 >
 > Source: `.codex/cr4-undo-is-the-consent.md` § 2; program: `.codex/north-star-canvas-reply.md` § 5, § 11.9.
+
+> **Amendment — ADR 0087 Autopilot task grant (2026-09-12).**
+>
+> Ordinary Agent Run remains at four mutations. ADR 0087 separately permits
+> eight monotone mutation attempts within the existing wire cap; every attempted
+> mutation, including a failed or same-run revert attempt, spends one and cannot
+> reset or refund.

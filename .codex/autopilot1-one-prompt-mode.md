@@ -125,7 +125,7 @@ Implementation packages use these non-overlapping owners:
 
 The fixed V1 allowance is 24 turns, at most two provider requests per turn,
 8 mutation attempts, 12 visual observations and 6 minutes of active runtime.
-These are independent ceilings below the existing wire caps. Failed attempts
+These are independent ceilings within the existing wire caps. Failed attempts
 remain spent; the mode grants no mutation-attempt refunds. Revert of the last
 same-run change is an allowed checked tool and spends an attempt. A terminal
 local preview does not grant another provider request. Provider source changes

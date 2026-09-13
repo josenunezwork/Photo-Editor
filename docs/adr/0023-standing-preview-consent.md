@@ -87,3 +87,11 @@ post-mutation reviews are where the clicks accumulate (ADR 0022's
 > The 2026-09-03 amendment above says both "count it to one child window and at most four mutations" and "revoke it on any fresh visual-preview requirement". Every one of those four mutations prepares a fresh post-commit exact preview, so on a literal reading of the second clause the count is dead text and the window is one edit — which is the defect north-star § 11.23 exists to fix. **The count governs.** A "fresh visual-preview requirement" means one the window did not itself arm: a requirement raised by anything other than the window's own next admitted step revokes the consent, and the window preparing the preview for its own next step does not. The consent is still bounded by the window's remaining slots and still dies with the window — exit, revocation, teardown, or exhaustion — and every provider, hosted-proxy, BYO-key, companion and Ask path keeps its checkbox and its sentence byte-for-byte.
 >
 > Source: the reading built and measured in `.codex/cr4-undo-is-the-consent.md` § "CR4-window implementation deviations (2026-09-04)"; recorded here by cr4-restore per north-star § 11.25.
+
+> **Amendment — ADR 0087 Autopilot task preview grant (2026-09-12).**
+>
+> ADR 0087 adds a distinct `autopilot-task` preview grant: at most 12 visual
+> observations and a derived maximum of 48 provider requests (24 turns × two).
+> It binds one exact recipient, provider, model and task, spends before each
+> asynchronous boundary, and revokes on Stop or task/recipient/source drift.
+> It does not alter ordinary plan or segment consent.

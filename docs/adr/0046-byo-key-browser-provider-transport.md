@@ -155,3 +155,12 @@ artifact — which is unchanged, and remains the default build.
 - No provider-quality claim is made. Whether a frontier model produces good
   photo edits is unmeasured; the program's benchmark milestone exists precisely
   because at higher authority that question stops being academic.
+
+## Amendments
+
+> **Amendment — ADR 0087 Autopilot provider binding (2026-09-12).**
+>
+> An Autopilot task binds the selected BYO route, provider, model, recipient and
+> task before dispatch. A key or mode selection alone grants nothing, and an
+> unavailable or drifting route terminates the task without fallback. This ADR's
+> agentic-only and shipped-key restrictions remain unchanged.
