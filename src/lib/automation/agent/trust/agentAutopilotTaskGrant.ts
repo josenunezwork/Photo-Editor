@@ -91,6 +91,7 @@ type GrantState = Readonly<{
   remainingVisualObservations: number;
   providerRequests: ReadonlySet<string>;
   providerTurns: ReadonlySet<number>;
+  reservedProofs: ReadonlySet<string>;
 }>;
 type ProviderTurnState = Readonly<{ grant: AgentAutopilotTaskGrantV1; turn: number; settled: boolean }>;
 type ProofState = Readonly<{
@@ -116,7 +117,7 @@ function validNow(value: unknown, startMs: number): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= startMs;
 }
 function validRoute(value: AgentAutopilotResolvedRouteV1 | undefined): value is AgentAutopilotResolvedRouteV1 {
-  return value !== undefined && validText(value.source) && validText(value.provider) && validText(value.model) && validText(value.profile) && validText(value.recipient);
+  return value !== undefined && Object.isFrozen(value) && validText(value.source) && validText(value.provider) && validText(value.model) && validText(value.profile) && validText(value.recipient);
 }
 function sameFence(a: AgentAutopilotDocumentFenceV1, b: AgentAutopilotDocumentFenceV1): boolean {
   return a.id === b.id && a.generation === b.generation && a.revision === b.revision;
@@ -151,7 +152,7 @@ export function createAgentAutopilotTaskGrantV1(input: AgentAutopilotTaskGrantIn
   if (input.sourceDocumentObject !== null && (input.sourceDocumentObject === input.outputDocumentObject || input.sourceDocument?.id === input.outputDocument.id)) return null;
   const grant = Object.freeze({}) as AgentAutopilotTaskGrantV1;
   if (input.resolvedRoute !== undefined && !validRoute(input.resolvedRoute)) return null;
-  grants.set(grant, Object.freeze({ input: Object.freeze({ ...input, sourceDocument: input.sourceDocument === null ? null : cloneFence(input.sourceDocument), outputDocument: cloneFence(input.outputDocument) }), expiresAtMs: input.nowMs + AGENT_AUTOPILOT_MAX_ACTIVE_MS_V1, revoked: false, remainingMutations: AGENT_AUTOPILOT_MAX_MUTATION_ATTEMPTS_V1, remainingVisualObservations: AGENT_AUTOPILOT_MAX_VISUAL_OBSERVATIONS_V1, providerRequests: new Set<string>(), providerTurns: new Set<number>() }));
+  grants.set(grant, Object.freeze({ input: Object.freeze({ ...input, sourceDocument: input.sourceDocument === null ? null : cloneFence(input.sourceDocument), outputDocument: cloneFence(input.outputDocument) }), expiresAtMs: input.nowMs + AGENT_AUTOPILOT_MAX_ACTIVE_MS_V1, revoked: false, remainingMutations: AGENT_AUTOPILOT_MAX_MUTATION_ATTEMPTS_V1, remainingVisualObservations: AGENT_AUTOPILOT_MAX_VISUAL_OBSERVATIONS_V1, providerRequests: new Set<string>(), providerTurns: new Set<number>(), reservedProofs: new Set<string>() }));
   return grant;
 }
 
@@ -166,9 +167,12 @@ export function deriveAgentAutopilotCallProofV1(grant: unknown, input: AgentAuto
   const state = grants.get(grant); const domain = classifyAgentAutopilotCallDomainV1(input.toolCall);
   if (!state || !domain || !validProofIdentity(input) || !grantUsable(state, input)) return null;
   const canonical = domain.canonicalCall;
+  const reservation = `${input.actionId}:${input.actionDigest}:${input.basedOnObservationDigest}:${canonical}`;
+  if (state.reservedProofs.has(reservation)) return null;
   if (domain.mutating && state.remainingMutations <= 0) return null;
   const proof = Object.freeze({}) as AgentAutopilotCallProofV1;
   proofs.set(proof, Object.freeze({ grant: grant as AgentAutopilotTaskGrantV1, canonicalCall: canonical, name: JSON.parse(canonical).name as string, mutating: domain.mutating, actionId: input.actionId, actionDigest: input.actionDigest, basedOnObservationDigest: input.basedOnObservationDigest, consumed: false, advanced: false }));
+  grants.set(grant, Object.freeze({ ...state, reservedProofs: new Set([...state.reservedProofs, reservation]) }));
   return proof;
 }
 

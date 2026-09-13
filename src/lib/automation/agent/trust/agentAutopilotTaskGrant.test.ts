@@ -36,6 +36,12 @@ describe('Agent Autopilot task grants', () => {
     expect(consumeAgentAutopilotCallProofV1(proof, proofInput)).toBe(false);
   });
 
+  it('reserves one exact response action even across preview attempts', () => {
+    const grant = createAgentAutopilotTaskGrantV1(base)!;
+    expect(deriveAgentAutopilotCallProofV1(grant, proofInput)).not.toBeNull();
+    expect(deriveAgentAutopilotCallProofV1(grant, proofInput)).toBeNull();
+  });
+
   it('refuses copied, stale, expired, stopped, and widened grants', () => {
     const grant = createAgentAutopilotTaskGrantV1(base)!;
     expect(deriveAgentAutopilotCallProofV1({ ...grant }, proofInput)).toBeNull();
@@ -83,7 +89,7 @@ describe('Agent Autopilot task grants', () => {
   });
 
   it('reserves and settles one exact routed provider turn', () => {
-    const route = { model: 'model', profile: 'autopilot', provider: 'provider', recipient: 'recipient', source: 'gemini' };
+    const route = Object.freeze({ model: 'model', profile: 'autopilot', provider: 'provider', recipient: 'recipient', source: 'gemini' });
     const grant = createAgentAutopilotTaskGrantV1({ ...base, resolvedRoute: route })!;
     const turn = reserveAgentAutopilotProviderTurnV1(grant, { executionEpoch: 3, nowMs: 101, route, runId: 'run-a', turn: 1 });
     expect(turn).not.toBeNull();
