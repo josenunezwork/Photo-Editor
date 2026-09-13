@@ -46,7 +46,7 @@ describe('searchLibrary', () => {
 
     const results = searchLibrary(projects, 'beach');
 
-    expect(results.map((r) => ({ kind: r.kind, projectId: r.projectId }))).toEqual([
+    expect(results.map((r) => ({ kind: r.kind, projectId: r.kind === 'recent' ? null : r.projectId }))).toEqual([
       { kind: 'project', projectId: 'p-name' },
       { kind: 'document', projectId: 'p-doc' },
       { kind: 'project', projectId: 'p-notes' },
@@ -92,7 +92,7 @@ describe('searchLibrary', () => {
 
     const results = searchLibrary(projects, 'Sunset');
 
-    expect(results.map((r) => r.projectId)).toEqual(['newer', 'older']);
+    expect(results.map((r) => r.kind === 'recent' ? null : r.projectId)).toEqual(['newer', 'older']);
   });
 
   it('caps results at 20', () => {
@@ -108,7 +108,7 @@ describe('searchLibrary', () => {
       project({ id: 'p1', name: 'CAFÉ Münchën', documents: [doc({ title: 'Ölgemälde' })] }),
     ];
 
-    expect(searchLibrary(projects, 'café').map((r) => r.projectId)).toContain('p1');
+    expect(searchLibrary(projects, 'café').map((r) => r.kind === 'recent' ? null : r.projectId)).toContain('p1');
     expect(searchLibrary(projects, 'CAFÉ')).toHaveLength(1);
     expect(searchLibrary(projects, 'ölgemälde').some((r) => r.kind === 'document')).toBe(true);
   });
@@ -119,7 +119,7 @@ describe('searchLibrary', () => {
     ];
 
     const [result] = searchLibrary(projects, 'palm');
-    expect(result.kind).toBe('document');
+    if (result?.kind !== 'document') throw new Error('Expected document result');
     expect(result.refId).toBe('ref-palm tree');
     expect(result.projectName).toBe('Holiday');
   });
@@ -128,9 +128,9 @@ describe('searchLibrary', () => {
     const entries = [recent('Beach.psd', 'image', 3_000), recent('Beach.psd', 'project', 2_000)];
     const results = searchLibrary([], 'beach', entries);
     expect(results.map((result) => result.kind)).toEqual(['recent', 'recent']);
-    expect(results.map((result) => result.recentKind)).toEqual(['image', 'project']);
-    expect(results.map((result) => result.recentEntry?.id)).toEqual(['image:Beach.psd', 'project:Beach.psd']);
-    expect(searchLibrary([], 'project', entries).map((result) => result.recentEntry?.id)).toEqual(['project:Beach.psd']);
+    expect(results.map((result) => result.kind === 'recent' ? result.recentKind : null)).toEqual(['image', 'project']);
+    expect(results.map((result) => result.kind === 'recent' ? result.recentEntry.id : null)).toEqual(['image:Beach.psd', 'project:Beach.psd']);
+    expect(searchLibrary([], 'project', entries).map((result) => result.kind === 'recent' ? result.recentEntry.id : null)).toEqual(['project:Beach.psd']);
   });
 
   it('ranks recents below project and document title hits and applies the shared cap deterministically', () => {

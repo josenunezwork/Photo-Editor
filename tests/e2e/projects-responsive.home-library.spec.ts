@@ -1,5 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
+import { PROJECT_HUB_SEARCH_COPY } from '@/ui/hub/projectHubSearchCopy';
+
 import {
   assertNoViewportOverflow,
   collectBrowserErrors,
@@ -94,7 +96,7 @@ test('populated Project Hub and culling stay reachable at phone widths', async (
 
       // Search starts as an icon at phone widths; activating it expands a real
       // combobox and keeps the result list inside the viewport.
-      const searchButton = page.getByRole('button', { name: 'Search projects and documents' });
+      const searchButton = page.getByRole('button', { name: PROJECT_HUB_SEARCH_COPY.ariaLabel });
       await expectInViewport(page, searchButton, 'collapsed project search button');
       await expectTouchTarget(searchButton, 'collapsed project search button');
       await searchButton.click();

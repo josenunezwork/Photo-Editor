@@ -18,7 +18,7 @@ import { Tooltip } from '@/ui/primitives';
 import { ProjectCleanupNotice } from '@/ui/projects/ProjectCleanupNotice';
 import type { DocumentTabSummary } from '@/lib/document/documentTabs';
 import type { MatchRange } from '@/lib/command/commandPaletteCore';
-import { searchLibrary, type HubSearchResult } from '@/lib/library/hubSearch';
+import { hubSearchResultId, searchLibrary, type HubSearchResult } from '@/lib/library/hubSearch';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { openAskEntry } from '@/lib/shell/askEntryRouting';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
@@ -179,7 +179,7 @@ export function ProjectHub(props: ProjectHubProps) {
   // flash the target tile via the ephemeral store field (data-doc-search-hit),
   // cleared after a beat so the highlight is momentary. Both dismiss the dropdown.
   const activateSearchResult = (result: HubSearchResult) => {
-    if (result.kind === 'recent' && result.recentEntry) {
+    if (result.kind === 'recent') {
       props.onOpenRecent(result.recentEntry);
       setQuery('');
       setMobileSearchOpen(false);
@@ -276,7 +276,7 @@ export function ProjectHub(props: ProjectHubProps) {
         )}
         data-hub-search-result
         id={`${HUB_SEARCH_LIST_ID}-option-${index}`}
-        key={`${result.kind}-${result.projectId}-${result.refId ?? ''}`}
+        key={hubSearchResultId(result)}
         onMouseDown={(event) => {
           if (event.button !== 0) {
             return;

@@ -52,14 +52,18 @@ describe('Project Hub Ask entry', () => {
 });
 
 describe('Project Hub search', () => {
-  it('shows a matching recent in its own group and activates its existing reopen callback by keyboard', () => {
+  it('keeps same-name recents as distinct rows and activates the roving selection through the existing reopen callback', () => {
     const entry: RecentFileEntry = { id: 'image:Beach.psd', name: 'Beach.psd', kind: 'image', timestamp: 1_000 };
-    const input = { ...props(), recentPreview: [entry] };
+    const secondEntry: RecentFileEntry = { id: 'project:Beach.psd', name: 'Beach.psd', kind: 'project', timestamp: 2_000 };
+    const input = { ...props(), recentPreview: [entry, secondEntry] };
     render(<TooltipProvider><ProjectHub {...input} /></TooltipProvider>);
     const search = screen.getByRole('combobox', { name: PROJECT_HUB_SEARCH_COPY.ariaLabel });
     fireEvent.change(search, { target: { value: 'beach' } });
     expect(screen.getByRole('group', { name: PROJECT_HUB_SEARCH_COPY.recentsGroup })).toBeTruthy();
     expect(screen.getByText(PROJECT_HUB_SEARCH_COPY.recentContext('image'))).toBeTruthy();
+    expect(screen.getByText(PROJECT_HUB_SEARCH_COPY.recentContext('project'))).toBeTruthy();
+    expect(screen.getAllByRole('option')).toHaveLength(2);
+    fireEvent.keyDown(search, { key: 'ArrowDown' });
     fireEvent.keyDown(search, { key: 'Enter' });
     expect(input.onOpenRecent).toHaveBeenCalledExactlyOnceWith(entry);
   });

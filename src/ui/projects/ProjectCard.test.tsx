@@ -31,4 +31,15 @@ describe('ProjectCard ingest progress', () => {
     expect(progress.textContent).toContain('Processed 2 of 5 files');
     expect(progress.textContent).not.toContain('Added');
   });
+
+  it('uses singular grammar for one processed file', () => {
+    render(
+      <CanvasActionsProvider>
+        <HostedAccessGate>
+          <ProjectCard ingestProgress={{ done: 1, total: 1 }} onOpen={() => undefined} project={project} />
+        </HostedAccessGate>
+      </CanvasActionsProvider>,
+    );
+    expect(screen.getByRole('progressbar').getAttribute('aria-valuetext')).toBe('Processed 1 of 1 file');
+  });
 });

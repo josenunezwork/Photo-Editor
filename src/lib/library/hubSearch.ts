@@ -12,29 +12,52 @@ import type { LibraryProject } from './types';
  * or store dependencies; it is unit-tested in isolation.
  */
 
-export interface HubSearchResult {
-  /** Whether this row points at a project (name/notes) or a single document. */
-  kind: 'project' | 'document' | 'recent';
-  /** Owning project id — the jump target for both kinds. */
-  projectId: string;
-  /** Document ref id when `kind === 'document'`, so the hub can flash the tile. */
-  refId?: string;
+interface HubSearchResultBase {
   /** Primary label to render (project name, or document title). */
   title: string;
   /** Highlight ranges within `title` (empty when matched via notes only). */
   titleRanges: readonly MatchRange[];
-  /** Owning project name, surfaced on document rows for context. */
-  projectName?: string;
   /** ±40-char excerpt of `project.notes` around the first match. */
   snippet?: string;
   /** Highlight ranges within `snippet`, rebased to the snippet offset. */
   snippetRanges?: readonly MatchRange[];
   /** Composite ranking score (tier base + fuzzy score); higher sorts first. */
   score: number;
-  /** Original recent entry; retained so activation uses the existing reopen path. */
-  recentEntry?: RecentFileEntry;
+}
+
+export interface HubSearchProjectResult extends HubSearchResultBase {
+  kind: 'project';
+  /** Owning project id — the detail-view jump target. */
+  projectId: string;
+}
+
+export interface HubSearchDocumentResult extends HubSearchResultBase {
+  kind: 'document';
+  /** Owning project id and document ref for the detail-view jump and tile flash. */
+  projectId: string;
+  refId: string;
+  /** Owning project name, surfaced on document rows for context. */
+  projectName: string;
+}
+
+export interface HubSearchRecentResult extends HubSearchResultBase {
+  kind: 'recent';
+  /** Original recent entry; activation stays on the existing reopen path. */
+  recentEntry: RecentFileEntry;
   /** Recent file kind, rendered as context for same-name entries. */
-  recentKind?: RecentFileEntry['kind'];
+  recentKind: RecentFileEntry['kind'];
+}
+
+export type HubSearchResult = HubSearchProjectResult | HubSearchDocumentResult | HubSearchRecentResult;
+
+/** Stable row identity, including distinct same-named file contexts in Recents. */
+export function hubSearchResultId(result: HubSearchResult): string {
+  if (result.kind === 'recent') {
+    return `recent-${result.recentEntry.id}`;
+  }
+  return result.kind === 'document'
+    ? `document-${result.projectId}-${result.refId}`
+    : `project-${result.projectId}`;
 }
 
 /**
@@ -179,7 +202,6 @@ export function searchLibrary(
       scored.push({
         result: {
           kind: 'recent',
-          projectId: '',
           title: entry.name,
           titleRanges: nameMatch ? nameMatch.ranges : [],
           recentEntry: entry,
