@@ -1681,6 +1681,9 @@ test('PSD opens as a layered document tab and exports the truthful common subset
   await expect(scopedWidth).toHaveValue('2');
   await expect(scopedHeight).toHaveValue('1');
   await scopedWidth.fill('4');
+  await expect(scopedHeight).toHaveValue('1');
+  await expect(exportDialog.getByRole('list', { name: 'Queued export sizes' })).toContainText('2 × 1');
+  await scopedWidth.press('Enter');
   await expect(scopedHeight).toHaveValue('2');
   await expect(exportDialog.getByRole('list', { name: 'Queued export sizes' })).toContainText('4 × 2');
   await exportDialog.getByRole('radio', { name: 'Black', exact: true }).click();
