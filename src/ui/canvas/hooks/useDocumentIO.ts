@@ -186,6 +186,8 @@ export interface DocumentIOPorts {
       transitionToken?: DocumentTransitionToken;
       /** Runs under the acquired Web Lock/transition before the pending tab is published. */
       beforePending?: (transitionToken: DocumentTransitionToken, source: Readonly<{ document: EditorDocument | null; tabId: string }>) => Promise<void> | void;
+      /** A checked publisher retains an uncertain publication for quarantine instead of ordinary rollback. */
+      preserveFailedPublication?: () => boolean;
     },
   ) => Promise<boolean>;
   /**
@@ -1120,8 +1122,10 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       transitionToken?: DocumentTransitionToken;
       /** Runs under the acquired Web Lock/transition before the pending tab is published. */
       beforePending?: (transitionToken: DocumentTransitionToken, source: Readonly<{ document: EditorDocument | null; tabId: string }>) => Promise<void> | void;
+      preserveFailedPublication?: () => boolean;
     } = {},
   ): Promise<boolean> => {
+    if (options.preserveFailedPublication && !options.transitionToken) return false;
     if (tabOperationBusyRef.current) {
       showToast('Another document tab is still loading.', 'info');
       return false;
@@ -1210,6 +1214,12 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       operationSucceeded = true;
       return true;
     } catch (error) {
+      try {
+        if (options.preserveFailedPublication?.()) return false;
+      } catch {
+        // An unreadable rollback decision must not dispose a possible output.
+        return false;
+      }
       if (addedTab) {
         const failedSession = useEditorStore.getState().captureDocumentSession();
         const previousLiveTab = documentTabsRef.current.find((tab) => tab.id === previousTabId);
@@ -1227,15 +1237,13 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         if (previousLiveTab) {
           restoreLiveDocumentTab(previousLiveTab, transitionToken);
         }
-      } else if (!documentBefore && documentTabsRef.current.length === 1) {
-        compositorRef.current?.resources.disposeAll();
-        setDocument(null, { transitionToken });
-        commitDocumentTabState([createEmptyDocumentTab(previousTabId)], previousTabId);
       } else if (!documentBefore) {
-        // An empty active tab can coexist with inactive documents. Never use
-        // global resource disposal for a failed replacement in that state.
+        // Dispose only the failed replacement. Other tabs share the renderer.
+        const failedSession = useEditorStore.getState().captureDocumentSession();
+        if (failedSession.document) useEditorStore.getState().disposeDocumentSession(failedSession, transitionToken);
+        setDocument(null, { transitionToken });
         commitDocumentTabState(
-          documentTabsRef.current.map((tab) => tab.id === previousTabId ? createEmptyDocumentTab(previousTabId) : tab),
+          documentTabsRef.current.map((tab) => tab.id === previousTabId ? previousTab : tab),
           previousTabId,
         );
       }

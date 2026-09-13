@@ -18,7 +18,7 @@ import { Component, Suspense, lazy, useCallback, useEffect, useId, useMemo, useR
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { Blend, Check, Columns2, Copy, Grid3X3, GripVertical, Maximize2, Ruler, Scan, Sparkles, X, ZoomIn, ZoomOut } from 'lucide-react';
 
-import { Compositor, type DocumentResourceResidencyWitnessV1, type LayerResourceResidencyWitnessV1, type ReadbackPixels } from '@/engine/Compositor';
+import { Compositor, type LayerResourceResidencyWitnessV1, type ReadbackPixels } from '@/engine/Compositor';
 import { retainLayerThumbnails, type RetainedLayerThumbnail } from '@/engine/CompositorReadback';
 import type { PixelProvenanceAgentStepBindingV1, PixelProvenanceResult } from '@/lib/pixelOps/pixelProvenance';
 import type { LayerResourceSnapshot, ResourceManagerSnapshot } from '@/engine/ResourceManager';
@@ -95,7 +95,6 @@ import { readPixelOnlyDocumentOutput, type PixelOutputPurpose } from '@/lib/pixe
 import { navigatorFitRectViewport } from '@/lib/shell/navigator';
 import {
   createEmptyDocumentTab,
-  documentTabSessionCapacityError,
   documentTabTitle,
   estimateDocumentRetainedBytes,
   estimateDocumentSessionBytes,
@@ -559,8 +558,8 @@ const NotificationCenterLazy = lazy(() => import('./overlay/NotificationCenter')
 const EditorGuardSurfaceLazy = lazy(() => import('./editor-coach-lazy/EditorGuardSurface').then((module) => ({ default: module.EditorGuardSurface })));
 const loadCreativeStudioCanvasArtifacts = () => import('./creativeStudio/creativeStudioCanvasArtifacts');
 // Autopilot output preparation is reached only after its explicit lazy Agent
-// workspace has started, so keep its native clone/readback logic off boot.
-const loadAgentAutopilotOutput = () => import('./agent/agentAutopilotOutput');
+// workspace has started, so keep its native clone and publication logic off boot.
+const loadAgentAutopilotOutput = () => import('./agent/agentAutopilotOutputPublication');
 
 const NEW_DOCUMENT_COMMAND_ID = 'editor.file.new';
 const QUICK_CANVAS_REQUEST: NewDocumentRequest = {
@@ -9277,92 +9276,18 @@ export function CanvasView() {
     }
   }, [readCreativeStudioEnvironment]);
   const prepareAgentAutopilotOutputV1: AgentCanvasGatewayCommands['prepareAgentAutopilotOutputV1'] = useCallback(async (input) => {
-    if (input.signal.aborted) return Object.freeze({ code: 'cancelled' as const });
+    if (input.signal.aborted) return { code: 'cancelled' as const };
     const compositor = compositorRef.current;
-    if (!compositor || compositor.isContextLost()) return Object.freeze({ code: 'publication-failed' as const });
-    let heldTransition: DocumentTransitionToken | null = null;
+    if (!compositor || compositor.isContextLost()) return { code: 'publication-failed' as const };
     try {
       const output = await loadAgentAutopilotOutput();
-      if (input.signal.aborted) return Object.freeze({ code: 'cancelled' as const });
-      let publishedDocument: import('@/model/Document').Document | null = null;
-      let prepared: ReturnType<typeof output.prepareAgentAutopilotOutputV1> | null = null;
-      let sourceResources: DocumentResourceResidencyWitnessV1 | null = null;
-      heldTransition = useEditorStore.getState().acquireDocumentTransition();
-      const opened = await runAsNewDocumentTab('Autopilot output', async (transitionToken) => {
-        if (input.signal.aborted) throw new Error('autopilot-output-cancelled');
-        if (!prepared) throw new Error('autopilot-output-preparation-failed');
-        const installed = output.installPreparedAgentAutopilotOutputV1(prepared, compositor);
-        if (!installed) throw new Error('autopilot-output-resource-install-failed');
-        if ((sourceResources !== null && !compositor.documentResourceWitnessMatches(sourceResources))
-          || installed.some((witness) => !compositor.layerResourceWitnessMatches(witness))) {
-          throw new Error('autopilot-output-source-resource-stale');
-        }
-        if (input.signal.aborted) {
-          for (const layer of prepared.document.layers) {
-            if (layer.type === 'raster' || layer.hasMask) compositor.disposeLayerResource(layer.id);
-          }
-          throw new Error('autopilot-output-cancelled');
-        }
-        if (prepared.sourceDocumentId === null) {
-          const layer = prepared.document.layers[0];
-          if (!layer || layer.type !== 'raster') throw new Error('autopilot-default-canvas-invalid');
-          compositor.createLayerTexture(layer, [0, 0, 0, 0]);
-        }
-        setLoadedDocument(prepared.document, { dirty: true, savedProjectName: null, transitionToken });
-        publishedDocument = prepared.document;
-        const published = useEditorStore.getState();
-        if (published.document !== prepared.document || published.document.revision !== 1
-          || published.history.undoStack.length !== 0 || published.history.redoStack.length !== 0
-          || published.savedProjectName !== null || published.savedProjectDestination !== null) {
-          throw new Error('autopilot-output-postcondition-failed');
-        }
-        const outputResources = compositor.captureDocumentResourceWitness(prepared.document);
-        if (!outputResources || !compositor.documentResourceWitnessMatches(outputResources)
-          || (sourceResources !== null && !compositor.documentResourceWitnessMatches(sourceResources))) throw new Error('autopilot-output-resource-witness-failed');
-      }, {
-        transitionToken: heldTransition,
-        beforePending: (_transitionToken, source) => {
-          if (input.signal.aborted) throw new Error('autopilot-output-cancelled');
-          if (input.sourceDocument !== null && (source.document !== input.sourceDocument || source.tabId !== input.sourceTabId
-            || source.document.id !== input.sourceDocument.id || source.document.revision !== input.sourceDocument.revision)) {
-            throw new Error('autopilot-output-source-stale');
-          }
-          if (input.sourceDocument === null && source.document !== null) throw new Error('autopilot-output-source-stale');
-          sourceResources = input.sourceDocument ? compositor.captureDocumentResourceWitness(input.sourceDocument) : null;
-          if (input.sourceDocument && !sourceResources) throw new Error('autopilot-output-source-resource-unavailable');
-          // This is after the exclusive lock and transition acquire, before a
-          // pending tab changes active-document identity.
-          prepared = output.prepareAgentAutopilotOutputV1(input.sourceDocument);
-          if (!prepared) throw new Error('autopilot-output-preparation-failed');
-          if (documentTabSessionCapacityError(useDocumentTabsStore.getState().tabs, estimateDocumentRetainedBytes(prepared.document), '') !== null) {
-            throw new Error('autopilot-output-memory-capacity-exceeded');
-          }
-        },
+      return await output.publishAgentAutopilotOutputV1(input, {
+        compositor,
+        isCurrentCompositor: () => compositorRef.current === compositor,
+        runAsNewDocumentTab,
+        setLoadedDocument,
       });
-      const state = useEditorStore.getState();
-      const tabId = useDocumentTabsStore.getState().activeTabId;
-      if (!opened || !publishedDocument || state.document !== publishedDocument || !tabId) {
-        const restored = state.document === input.sourceDocument
-          && (sourceResources === null || compositor.documentResourceWitnessMatches(sourceResources));
-        if (restored) {
-          useEditorStore.getState().releaseDocumentTransition(heldTransition);
-          heldTransition = null;
-        } else {
-          useEditorStore.getState().quarantineStudioPublicationTransition(heldTransition, 'restoring', 'restore-integrity-failed');
-          heldTransition = null;
-          return Object.freeze({ code: 'recovery-required' as const });
-        }
-        return Object.freeze({ code: input.signal.aborted ? 'cancelled' as const : 'publication-failed' as const });
-      }
-      useEditorStore.getState().releaseDocumentTransition(heldTransition);
-      heldTransition = null;
-      return Object.freeze({ code: 'prepared' as const, tabId, document: publishedDocument, sourceDocumentId: input.sourceDocument?.id ?? null, receipt: output.createAgentAutopilotOutputReceiptV1() });
-    } catch {
-      if (heldTransition) {
-        try { useEditorStore.getState().quarantineStudioPublicationTransition(heldTransition, 'restoring', 'restore-integrity-failed'); } catch { /* held transition remains fail-closed */ }
-      }
-      return Object.freeze({ code: input.signal.aborted ? 'cancelled' as const : 'publication-failed' as const });
-    }
+    } catch { return { code: 'publication-failed' as const }; }
   }, [runAsNewDocumentTab, setLoadedDocument]);
   const releaseCreativeStudioReview: AgentCanvasGatewayCommands['releaseCreativeStudioReview'] = useCallback(async (handle) => {
     try { return (await loadCreativeStudioCanvasArtifacts()).releaseCreativeStudioCanvasReviewV1(handle); } catch { return false; }

@@ -5,8 +5,6 @@ import { createRasterLayer } from '@/model/Layer';
 
 import {
   cloneAgentAutopilotOutputDocumentV1,
-  consumeAgentAutopilotOutputReceiptV1,
-  createAgentAutopilotOutputReceiptV1,
   installPreparedAgentAutopilotOutputV1,
   prepareAgentAutopilotOutputV1,
 } from './agentAutopilotOutput';
@@ -20,12 +18,6 @@ function sourceDocument() {
 }
 
 describe('agentAutopilotOutput', () => {
-  it('accepts its opaque publication receipt only once', () => {
-    const receipt = createAgentAutopilotOutputReceiptV1();
-    expect(consumeAgentAutopilotOutputReceiptV1(receipt)).toBe(true);
-    expect(consumeAgentAutopilotOutputReceiptV1(receipt)).toBe(false);
-    expect(consumeAgentAutopilotOutputReceiptV1({} as never)).toBe(false);
-  });
   it('creates an independent revision-one model with fresh document and layer identities', () => {
     const source = sourceDocument();
     source.selection = { id: 'selection', width: 2, height: 1, data: new Float32Array([1, 0]), bounds: { x: 0, y: 0, w: 1, h: 1 }, feather: 0 };

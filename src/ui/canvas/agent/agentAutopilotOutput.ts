@@ -21,11 +21,11 @@ export interface AgentAutopilotOutputInputV1 {
 }
 declare const AUTOPILOT_OUTPUT_RECEIPT: unique symbol;
 export interface AgentAutopilotOutputReceiptV1 { readonly [AUTOPILOT_OUTPUT_RECEIPT]: true; }
-const liveReceipts = new WeakSet<object>();
 
 export type AgentAutopilotOutputResultV1 =
-  | Readonly<{ readonly code: 'prepared'; readonly tabId: string; readonly document: Document; readonly sourceDocumentId: string | null; readonly receipt: AgentAutopilotOutputReceiptV1 }>
-  | Readonly<{ readonly code: 'cancelled' | 'source-stale' | 'tab-capacity-exceeded' | 'memory-capacity-exceeded' | 'publication-failed' | 'recovery-required' }>;
+  | Readonly<{ readonly code: 'prepared'; readonly tabId: string; readonly document: Document; readonly sourceDocumentId: string | null; readonly receipt: AgentAutopilotOutputReceiptV1; readonly stopped: boolean }>
+  | Readonly<{ readonly code: 'recovery-required'; readonly outputDocument: Document | null; readonly tabId: string | null }>
+  | Readonly<{ readonly code: 'cancelled' | 'source-stale' | 'tab-capacity-exceeded' | 'memory-capacity-exceeded' | 'publication-failed' }>;
 
 export interface PreparedAgentAutopilotOutputV1 {
   readonly document: Document;
@@ -35,19 +35,6 @@ export interface PreparedAgentAutopilotOutputV1 {
 
 function frozen<T extends object>(value: T): Readonly<T> {
   return Object.freeze(Object.assign(Object.create(null), value)) as Readonly<T>;
-}
-
-export function createAgentAutopilotOutputReceiptV1(): AgentAutopilotOutputReceiptV1 {
-  const receipt = Object.freeze(Object.create(null));
-  liveReceipts.add(receipt);
-  return receipt as AgentAutopilotOutputReceiptV1;
-}
-
-/** One-use local proof; copied, serialized and replayed records are refused. */
-export function consumeAgentAutopilotOutputReceiptV1(receipt: AgentAutopilotOutputReceiptV1): boolean {
-  if (!liveReceipts.has(receipt as object)) return false;
-  liveReceipts.delete(receipt as object);
-  return true;
 }
 
 function cloneLayer(layer: Layer, ids: ReadonlyMap<string, string>, lutIds: ReadonlyMap<string, string>): Layer {
