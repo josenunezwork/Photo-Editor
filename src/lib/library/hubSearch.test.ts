@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { searchLibrary } from './hubSearch';
+import type { RecentFileEntry } from '@/lib/recent/recent';
 import type { LibraryDocumentRef, LibraryProject } from './types';
 
 function doc(overrides: Partial<LibraryDocumentRef> & { title: string }): LibraryDocumentRef {
@@ -23,6 +24,10 @@ function project(overrides: Partial<LibraryProject> & { id: string; name: string
     documents: [],
     ...overrides,
   };
+}
+
+function recent(name: string, kind: RecentFileEntry['kind'], timestamp: number): RecentFileEntry {
+  return { id: `${kind}:${name}`, name, kind, timestamp };
 }
 
 describe('searchLibrary', () => {
@@ -117,5 +122,25 @@ describe('searchLibrary', () => {
     expect(result.kind).toBe('document');
     expect(result.refId).toBe('ref-palm tree');
     expect(result.projectName).toBe('Holiday');
+  });
+
+  it('finds recent entries by name or file type without collapsing same-name contexts', () => {
+    const entries = [recent('Beach.psd', 'image', 3_000), recent('Beach.psd', 'project', 2_000)];
+    const results = searchLibrary([], 'beach', entries);
+    expect(results.map((result) => result.kind)).toEqual(['recent', 'recent']);
+    expect(results.map((result) => result.recentKind)).toEqual(['image', 'project']);
+    expect(results.map((result) => result.recentEntry?.id)).toEqual(['image:Beach.psd', 'project:Beach.psd']);
+    expect(searchLibrary([], 'project', entries).map((result) => result.recentEntry?.id)).toEqual(['project:Beach.psd']);
+  });
+
+  it('ranks recents below project and document title hits and applies the shared cap deterministically', () => {
+    const projects = [project({ id: 'project', name: 'Sunset', documents: [doc({ title: 'Sunset edit' })] })];
+    const entries = Array.from({ length: 24 }, (_, index) => recent(`Sunset ${index}`, 'image', index));
+    const results = searchLibrary(projects, 'sunset', entries);
+    expect(results).toHaveLength(20);
+    expect(results.slice(0, 2).map((result) => result.kind)).toEqual(['project', 'document']);
+    expect(results.slice(2).every((result) => result.kind === 'recent')).toBe(true);
+    expect(results[2]?.score).toBeGreaterThanOrEqual(results[3]?.score ?? 0);
+    expect(searchLibrary(projects, 'sunset', entries).map((result) => result.title)).toEqual(results.map((result) => result.title));
   });
 });

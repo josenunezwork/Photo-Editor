@@ -24,6 +24,7 @@ import { openAskEntry } from '@/lib/shell/askEntryRouting';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 
 import { ContinueStrip } from './ContinueStrip';
+import { PROJECT_HUB_SEARCH_COPY } from './projectHubSearchCopy';
 import { RecentsSection, type RecentsSectionProps } from './RecentsSection';
 import { StartSection, type StartSectionProps } from './StartSection';
 import {
@@ -151,14 +152,15 @@ export function ProjectHub(props: ProjectHubProps) {
   const trimmedQuery = query.trim();
   // Group for display (Projects above Documents) but keep one flat, display-ordered
   // list so the roving index and the rendered rows share a coordinate space.
-  const [projectResults, documentResults] = useMemo(() => {
-    const results = searchLibrary(projects, query);
+  const [projectResults, documentResults, recentResults] = useMemo(() => {
+    const results = searchLibrary(projects, query, props.recentPreview);
     return [
       results.filter((result) => result.kind === 'project'),
       results.filter((result) => result.kind === 'document'),
+      results.filter((result) => result.kind === 'recent'),
     ] as const;
-  }, [projects, query]);
-  const orderedResults = [...projectResults, ...documentResults];
+  }, [projects, props.recentPreview, query]);
+  const orderedResults = [...projectResults, ...documentResults, ...recentResults];
   const searchActive = !!trimmedQuery;
 
   // Clamp/reset the roving selection whenever the result set changes so the
@@ -177,6 +179,13 @@ export function ProjectHub(props: ProjectHubProps) {
   // flash the target tile via the ephemeral store field (data-doc-search-hit),
   // cleared after a beat so the highlight is momentary. Both dismiss the dropdown.
   const activateSearchResult = (result: HubSearchResult) => {
+    if (result.kind === 'recent' && result.recentEntry) {
+      props.onOpenRecent(result.recentEntry);
+      setQuery('');
+      setMobileSearchOpen(false);
+      searchInputRef.current?.blur();
+      return;
+    }
     setHubSection('projects');
     selectHubProject(result.projectId);
     if (result.kind === 'document' && result.refId) {
@@ -281,6 +290,11 @@ export function ProjectHub(props: ProjectHubProps) {
         <span className="block min-w-0 truncate text-[13px]">{highlightRanges(result.title, result.titleRanges)}</span>
         {result.kind === 'document' && result.projectName ? (
           <span className="block min-w-0 truncate text-[11px] text-muted">in {result.projectName}</span>
+        ) : null}
+        {result.kind === 'recent' && result.recentKind ? (
+          <span className="block min-w-0 truncate text-[11px] text-muted">
+            {PROJECT_HUB_SEARCH_COPY.recentContext(result.recentKind)}
+          </span>
         ) : null}
         {result.snippet ? (
           <span className="block min-w-0 truncate text-[11px] text-muted">
@@ -450,7 +464,7 @@ export function ProjectHub(props: ProjectHubProps) {
         <div className={clsx('relative ml-auto flex shrink-0 items-center', mobileSearchOpen && 'max-sm:flex-1')}>
           <button
             aria-expanded={mobileSearchOpen}
-            aria-label="Search projects and documents"
+            aria-label={PROJECT_HUB_SEARCH_COPY.ariaLabel}
             className={clsx(
               'focus-ring inline-flex h-10 w-10 items-center justify-center rounded border border-border bg-input text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary sm:hidden',
               mobileSearchOpen && 'hidden',
@@ -478,13 +492,13 @@ export function ProjectHub(props: ProjectHubProps) {
               aria-autocomplete="list"
               aria-controls={HUB_SEARCH_LIST_ID}
               aria-expanded={searchActive}
-              aria-label="Search projects and documents"
+              aria-label={PROJECT_HUB_SEARCH_COPY.ariaLabel}
               autoComplete="off"
               className="focus-ring h-7 w-[168px] rounded border border-border bg-input pl-7 pr-7 text-[12px] text-primary placeholder:text-muted max-sm:w-[calc(100vw-1rem)] sm:w-[200px] [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:pr-12"
               data-hub-search
               onChange={(event) => setQuery(event.target.value)}
               onKeyDown={handleSearchKeyDown}
-              placeholder="Search projects…"
+              placeholder={PROJECT_HUB_SEARCH_COPY.placeholder}
               ref={searchInputRef}
               role="combobox"
               type="search"
@@ -533,6 +547,14 @@ export function ProjectHub(props: ProjectHubProps) {
                           Documents
                         </div>
                         {documentResults.map(renderSearchRow)}
+                      </div>
+                    ) : null}
+                    {recentResults.length ? (
+                      <div aria-label={PROJECT_HUB_SEARCH_COPY.recentsGroup} role="group">
+                        <div className="px-3 pb-1 pt-1.5 text-[10px] font-semibold uppercase tracking-wide text-secondary">
+                          {PROJECT_HUB_SEARCH_COPY.recentsGroup}
+                        </div>
+                        {recentResults.map(renderSearchRow)}
                       </div>
                     ) : null}
                   </>

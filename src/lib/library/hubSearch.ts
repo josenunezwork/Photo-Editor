@@ -1,4 +1,5 @@
 import { fuzzyMatch, type MatchRange } from '@/lib/command/commandPaletteCore';
+import type { RecentFileEntry } from '@/lib/recent/recent';
 import type { LibraryProject } from './types';
 
 /**
@@ -13,7 +14,7 @@ import type { LibraryProject } from './types';
 
 export interface HubSearchResult {
   /** Whether this row points at a project (name/notes) or a single document. */
-  kind: 'project' | 'document';
+  kind: 'project' | 'document' | 'recent';
   /** Owning project id — the jump target for both kinds. */
   projectId: string;
   /** Document ref id when `kind === 'document'`, so the hub can flash the tile. */
@@ -30,16 +31,21 @@ export interface HubSearchResult {
   snippetRanges?: readonly MatchRange[];
   /** Composite ranking score (tier base + fuzzy score); higher sorts first. */
   score: number;
+  /** Original recent entry; retained so activation uses the existing reopen path. */
+  recentEntry?: RecentFileEntry;
+  /** Recent file kind, rendered as context for same-name entries. */
+  recentKind?: RecentFileEntry['kind'];
 }
 
 /**
  * Tier bases. Each exceeds any realistic fuzzy score, so the tier strictly
- * dominates ranking (all project-name hits above all document-title hits above
- * all notes hits) exactly like `rankPaletteCommands`'s priority tiers.
+ * dominates ranking (project names, document titles, notes, then recents) exactly
+ * like `rankPaletteCommands`'s priority tiers.
  */
 const TIER_PROJECT_NAME = 3_000;
 const TIER_DOCUMENT_TITLE = 2_000;
 const TIER_PROJECT_NOTES = 1_000;
+const TIER_RECENT = 500;
 
 /** Characters of context to keep on either side of the first notes match. */
 const NOTES_SNIPPET_RADIUS = 40;
@@ -89,6 +95,7 @@ function notesSnippet(
 export function searchLibrary(
   projects: readonly LibraryProject[],
   query: string,
+  recentEntries: readonly RecentFileEntry[] = [],
 ): HubSearchResult[] {
   const trimmed = query.trim();
 
@@ -155,6 +162,33 @@ export function searchLibrary(
           index: index++,
         });
       }
+    }
+  }
+
+  // Recent names and their explicit file types are both searchable. Entries are
+  // intentionally not deduped against project/document rows: a local recent and
+  // a Library document with the same name have different opening destinations.
+  for (const entry of recentEntries) {
+    const nameMatch = fuzzyMatch(trimmed, entry.name);
+    const kindMatch = fuzzyMatch(trimmed, entry.kind);
+    const match = nameMatch && kindMatch
+      ? nameMatch.score >= kindMatch.score ? nameMatch : kindMatch
+      : nameMatch ?? kindMatch;
+
+    if (match) {
+      scored.push({
+        result: {
+          kind: 'recent',
+          projectId: '',
+          title: entry.name,
+          titleRanges: nameMatch ? nameMatch.ranges : [],
+          recentEntry: entry,
+          recentKind: entry.kind,
+          score: TIER_RECENT + match.score,
+        },
+        updatedAt: entry.timestamp,
+        index: index++,
+      });
     }
   }
 

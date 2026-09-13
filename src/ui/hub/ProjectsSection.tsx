@@ -13,6 +13,17 @@ import { usedProjectColorTags } from '@/ui/projects/projectColor';
 import { BrowserRefreshButton, RemoteProjectActions } from '@/ui/projects/SyncControls';
 import { CLOUD_PROJECT_CONTENT_UNAVAILABLE_LABEL } from '@/ui/projects/syncCopy';
 import { filterProjectsByColor, sortProjects, type ProjectSortOrder } from '@/ui/projects/browserModel';
+import { PROJECTS_SECTION_COPY } from './projectsSectionCopy';
+
+/** Drop color selections whose tags no longer exist in the current Library. */
+export function reconcileProjectColorFilter(
+  selected: ReadonlySet<ProjectColorTag>,
+  available: readonly ProjectColorTag[],
+): ReadonlySet<ProjectColorTag> {
+  const valid = new Set(available);
+  const next = new Set([...selected].filter((tag) => valid.has(tag)));
+  return next.size === selected.size ? selected : next;
+}
 
 /**
  * The hub sort Select options (`data-project-sort`). Order and labels mirror the
@@ -287,13 +298,16 @@ export function ProjectsSection() {
     }
   }, [hydrated, hydrationStatus, hydrateLibrary]);
 
+  // The color-filter row renders only tags actually in use (plus "All" only when
+  // ≥1 tag is used) — no dead swatches for colors no project carries.
+  const usedColorTags = usedProjectColorTags(projects);
+  useEffect(() => {
+    setColorFilter((current) => reconcileProjectColorFilter(current, usedColorTags));
+  }, [usedColorTags]);
   // Color-tag membership filter over the sorted list. An empty color set means
   // "no color filter" (see {@link filterProjectsByColor}).
   const visibleProjects = filterProjectsByColor(sortProjects(projects, sortOrder), colorFilter);
   const colorFilterActive = colorFilter.size > 0;
-  // The color-filter row renders only tags actually in use (plus "All" only when
-  // ≥1 tag is used) — no dead swatches for colors no project carries.
-  const usedColorTags = usedProjectColorTags(projects);
   const selectedProject = hubProjectId
     ? projects.find((project) => project.id === hubProjectId) ?? null
     : null;
@@ -500,18 +514,19 @@ export function ProjectsSection() {
                   ))}
                 </div>
               ) : projects.length > 0 ? (
-                <p className="text-[12px] text-muted" data-project-filter-empty="true">
-                  {(() => {
-                    if (colorFilterActive) {
-                      const tags = usedColorTags.filter((tag) => colorFilter.has(tag));
-                      const clause = tags.length === 1
-                        ? `the ${tags[0]} color tag`
-                        : `the ${tags.join(', ')} color tags`;
-                      return `No projects match ${clause}.`;
-                    }
-                    return 'No projects match the current filters.';
-                  })()}
-                </p>
+                <div className="rounded border border-border bg-panel-raised p-4 text-[12px] text-secondary" data-project-filter-empty="true">
+                  <p>{colorFilterActive
+                    ? PROJECTS_SECTION_COPY.filteredEmpty(usedColorTags.filter((tag) => colorFilter.has(tag)))
+                    : 'No projects match the current filters.'}</p>
+                  <button
+                    className="focus-ring mt-3 inline-flex h-8 items-center rounded border border-border bg-input px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover"
+                    data-project-filter-reset="true"
+                    onClick={() => setColorFilter(new Set())}
+                    type="button"
+                  >
+                    {PROJECTS_SECTION_COPY.showAll}
+                  </button>
+                </div>
               ) : null}
 
               {remoteProjects.length > 0 ? (

@@ -6,8 +6,10 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { emptyCanvasActionMeta } from '@/lib/shell/emptyCanvas';
+import type { RecentFileEntry } from '@/lib/recent/recent';
 import { TooltipProvider } from '@/ui/primitives';
 import { ProjectHub, type ProjectHubProps } from './ProjectHub';
+import { PROJECT_HUB_SEARCH_COPY } from './projectHubSearchCopy';
 
 function props(): ProjectHubProps {
   return { projectsSlot: null, continueTabs: [], onActivateTab: vi.fn(), hasLiveDocument: false,
@@ -46,5 +48,19 @@ describe('Project Hub Ask entry', () => {
     fireEvent.click(entry);
     expect(useEditorStore.getState().hubOpen).toBe(true);
     expect(useAgentWorkspaceStore.getState().surface).toBe('legacy');
+  });
+});
+
+describe('Project Hub search', () => {
+  it('shows a matching recent in its own group and activates its existing reopen callback by keyboard', () => {
+    const entry: RecentFileEntry = { id: 'image:Beach.psd', name: 'Beach.psd', kind: 'image', timestamp: 1_000 };
+    const input = { ...props(), recentPreview: [entry] };
+    render(<TooltipProvider><ProjectHub {...input} /></TooltipProvider>);
+    const search = screen.getByRole('combobox', { name: PROJECT_HUB_SEARCH_COPY.ariaLabel });
+    fireEvent.change(search, { target: { value: 'beach' } });
+    expect(screen.getByRole('group', { name: PROJECT_HUB_SEARCH_COPY.recentsGroup })).toBeTruthy();
+    expect(screen.getByText(PROJECT_HUB_SEARCH_COPY.recentContext('image'))).toBeTruthy();
+    fireEvent.keyDown(search, { key: 'Enter' });
+    expect(input.onOpenRecent).toHaveBeenCalledExactlyOnceWith(entry);
   });
 });

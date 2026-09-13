@@ -11,6 +11,7 @@ import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { pickCoverThumbnail } from './browserModel';
 import { PROJECT_COLOR_HEX } from './projectColor';
 import { ProjectCardSyncBadge } from './SyncControls';
+import { projectCardProgressCopy } from './projectCardCopy';
 
 // Re-exported so pre-existing importers (`ProjectDetail`, hub `ProjectsSection`)
 // keep resolving the swatch map from here; the canonical copy lives in
@@ -83,6 +84,9 @@ export function ProjectCard({
       ? Math.round((ingestProgress.done / ingestProgress.total) * 100)
       : 0
     : 0;
+  const progressCopy = ingestProgress
+    ? projectCardProgressCopy(project.name, ingestProgress.done, ingestProgress.total)
+    : null;
 
   return (
     <div
@@ -180,7 +184,16 @@ export function ProjectCard({
 
       {/* Ingest progress bar while bulkIngest streams files onto this project. */}
       {ingestProgress ? (
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 rounded-b bg-panel-raised p-2">
+        <div
+          aria-busy="true"
+          aria-label={progressCopy?.label}
+          aria-valuemax={ingestProgress.total}
+          aria-valuemin={0}
+          aria-valuenow={ingestProgress.done}
+          aria-valuetext={progressCopy?.text}
+          className="pointer-events-none absolute inset-x-0 bottom-0 z-20 rounded-b bg-panel-raised p-2"
+          role="progressbar"
+        >
           <div className="h-1 w-full overflow-hidden rounded-full bg-input">
             <div
               className="h-full rounded-full bg-accent transition-[width] duration-150 ease-pro"
@@ -188,7 +201,7 @@ export function ProjectCard({
             />
           </div>
           <p className="numeric mt-1 text-[10px] text-secondary">
-            Adding {ingestProgress.done}/{ingestProgress.total}…
+            {progressCopy?.text}…
           </p>
         </div>
       ) : null}
