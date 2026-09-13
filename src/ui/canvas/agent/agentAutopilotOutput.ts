@@ -12,6 +12,7 @@ import { MAX_RAW_TEXTURE_SNAPSHOT_BYTES } from '@/engine/gl/rawTextureSnapshot';
 import { assertValidLayerResourceSnapshot, layerResourceSnapshotByteLength, type LayerResourceSnapshot } from '@/engine/ResourceManager';
 import { createDocument, createBlankDocument, type Document } from '@/model/Document';
 import { createId, type Layer } from '@/model/Layer';
+import type { DocumentLutAssets } from '@/model/LutAsset';
 import { cloneSelection } from '@/model/Selection';
 
 export interface AgentAutopilotOutputInputV1 {
@@ -34,7 +35,7 @@ function frozen<T extends object>(value: T): Readonly<T> {
   return Object.freeze(Object.assign(Object.create(null), value)) as Readonly<T>;
 }
 
-function cloneLayer(layer: Layer, ids: ReadonlyMap<string, string>): Layer {
+function cloneLayer(layer: Layer, ids: ReadonlyMap<string, string>, lutIds: ReadonlyMap<string, string>): Layer {
   // Layer values are data-only. structuredClone deliberately preserves typed
   // arrays in text/vector metadata while giving the output no shared mutable
   // arrays or nested effect/style parameter records.
@@ -46,7 +47,13 @@ function cloneLayer(layer: Layer, ids: ReadonlyMap<string, string>): Layer {
     ...cloned,
     id: ids.get(layer.id) ?? createId('layer'),
     parentId: layer.parentId ? ids.get(layer.parentId) ?? null : null,
-    effects: cloned.effects.map((effect) => ({ ...effect, id: createId('effect'), params: structuredClone(effect.params) })),
+    effects: cloned.effects.map((effect) => ({
+      ...effect,
+      id: createId('effect'),
+      params: effect.type === '3d-lut' && typeof effect.params.assetId === 'string'
+        ? { ...structuredClone(effect.params), assetId: lutIds.get(effect.params.assetId) ?? effect.params.assetId }
+        : structuredClone(effect.params),
+    })),
     styles: cloned.styles.map((style) => ({ ...style, id: createId('style'), params: structuredClone(style.params) })),
     ...(vector ? { vector } : {}),
   };
@@ -55,14 +62,20 @@ function cloneLayer(layer: Layer, ids: ReadonlyMap<string, string>): Layer {
 /** Produces an independent revision-1 editable model, retaining every native feature. */
 export function cloneAgentAutopilotOutputDocumentV1(source: Document): { readonly document: Document; readonly layerIds: ReadonlyMap<string, string> } {
   const layerIds = new Map(source.layers.map((layer) => [layer.id, createId('layer')]));
+  const lutIds = new Map(Object.keys(source.lutAssets).map((id) => [id, createId('lut')]));
+  const lutAssets = Object.freeze(Object.fromEntries(Object.entries(source.lutAssets).map(([id, asset]) => {
+    const nextId = lutIds.get(id) ?? createId('lut');
+    return [nextId, { ...asset, id: nextId, data: asset.data.slice() }];
+  }))) as DocumentLutAssets;
   const cloned = structuredClone(source) as Document;
-  const layers = source.layers.map((layer) => cloneLayer(layer, layerIds));
+  const layers = source.layers.map((layer) => cloneLayer(layer, layerIds, lutIds));
   const document = createDocument({
     ...cloned,
     id: createId('doc'),
     name: `${source.name} — Autopilot`,
     layers,
     activeLayerId: source.activeLayerId ? layerIds.get(source.activeLayerId) ?? null : null,
+    lutAssets,
     guides: source.guides.map((guide) => ({ ...guide, id: createId('guide') })),
     annotations: source.annotations.map((annotation) => ({ ...annotation, id: createId('annotation') })),
     layoutFrames: source.layoutFrames.map((frame) => ({ ...structuredClone(frame), id: createId('layout-frame') })),
