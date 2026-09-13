@@ -56,7 +56,8 @@ export interface AskHeaderProps extends Pick<AskExperienceProps, 'view' | 'activ
  * the shell keeps the column and none of the compaction applied, so the band was asked
  * to hold the whole 248 px header out of what the column had left and could not until
  * 775: at 1440 × 660 the band measured 133/248 and Show Editor Panels was `covered by
- * other chrome`. The rules here now key to `ASK_SHORT_CHROME_MAX_HEIGHT` (800), which
+ * other chrome`. The rules here now key to `ASK_SHORT_CHROME_MAX_HEIGHT` (820 after
+ * CP18's public Ask entry-row measurement), which
  * carries the compaction across that mid-band; the sheet threshold deliberately did not
  * move, because making 1440 × 700 a modal sheet is a far larger product change than
  * this defect asks for.

@@ -108,11 +108,10 @@ describe('Ask short-chrome threshold', () => {
   });
 
   it('compacts above the height at which the workspace becomes a sheet, and says which number is which', () => {
-    // Pinned to the measurement in `AskWorkspaceFrame.tsx`: the uncompacted
-    // header first fits a 1440 px-wide column at 775, and 800 carries the
-    // margin for the tallest decision card this experience measures. Moving it
-    // means measuring again.
-    expect(ASK_SHORT_CHROME_MAX_HEIGHT).toBe(800);
+    // CP18 re-measured after the public Ask shell added its 44 px Autopilot
+    // row: 1440 × 801 now has a 229/248 scrolling header band, while 820
+    // restores it to 248/248. Moving this threshold means measuring again.
+    expect(ASK_SHORT_CHROME_MAX_HEIGHT).toBe(820);
     // The two thresholds are separate on purpose (ledger decision 1, 2026-09-07):
     // the sheet threshold did not move, so between them the workspace keeps its
     // column AND compacts its chrome.

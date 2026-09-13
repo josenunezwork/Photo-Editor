@@ -24,18 +24,15 @@ import type { AskPresentation } from './askPresentationTypes';
  * measured `covered by other chrome`, i.e. a real press at its own centre landed
  * on something else.
  *
- * 800 rather than that 775 cliff, for the reason `AGENT_WORKSPACE_SHORT_MAX_HEIGHT`
- * is not its own cliff either: 775 is the cliff for today's 101 px Keep card, and
- * the tallest decision this experience has measured is the 133 px partial-result
- * card — R72's figure, taken on the phone rows, not re-measured here — whose cliff
- * is 807 by the same arithmetic. 800 carries most of that margin and still leaves the common
- * 812 px phone sheet uncompacted — compaction there would spend the composer label
- * and the shortcut hint on a sheet with 114 px of room for them. The residue is a
- * 801–806 window where a partial-result card can cost the header a few pixels of
- * band; every control stays reachable there, which is the failure this threshold
- * is actually about.
+ * CP18 re-measured this after the public Ask shell gained its 44 px Autopilot
+ * entry row: at 1440 × 801 the header band is now 229/248 and scrolls, while
+ * 1440 × 820 restores the full 248/248 band. Extending compaction through 820
+ * keeps the full header out of that new 19 px overflow window without changing
+ * its controls, targets, or mount identity. It also leaves the common 812 px
+ * phone sheet on compact chrome, where spending a secondary meaning line would
+ * otherwise reduce room for the composer.
  */
-export const ASK_SHORT_CHROME_MAX_HEIGHT = 800;
+export const ASK_SHORT_CHROME_MAX_HEIGHT = 820;
 
 /**
  * The compaction rules themselves, in one place.
@@ -50,25 +47,25 @@ export const ASK_SHORT_CHROME_MAX_HEIGHT = 800;
  */
 export const ASK_SHORT_CHROME = {
   /** Header: the wrapping basis the manual-panels escape claims. */
-  escapeBasis: '[@media(max-height:800px)]:basis-40',
+  escapeBasis: '[@media(max-height:820px)]:basis-40',
   /** Header: the involvement control, last because CP1 §3 calls it secondary. */
-  involvementBasis: '[@media(max-height:800px)]:basis-52',
+  involvementBasis: '[@media(max-height:820px)]:basis-52',
   /** Header: the shared Context/Activity switcher. */
-  switcherBasis: '[@media(max-height:800px)]:basis-44',
+  switcherBasis: '[@media(max-height:820px)]:basis-44',
   /** Frame: the body gives its readable floor back before anything else does. */
-  bodyFloor: '[@media(max-height:800px)]:min-h-8',
+  bodyFloor: '[@media(max-height:820px)]:min-h-8',
   /** Frame: one decision may not become the column. */
-  decisionCap: '[@media(max-height:800px)]:max-h-[40%]',
+  decisionCap: '[@media(max-height:820px)]:max-h-[40%]',
   /** Composer: the textarea keeps a usable field, just a shorter one. */
-  inputFloor: '[@media(max-height:800px)]:min-h-14',
-  inputPadding: '[@media(max-height:800px)]:p-2',
+  inputFloor: '[@media(max-height:820px)]:min-h-14',
+  inputPadding: '[@media(max-height:820px)]:p-2',
   /** Kept in the accessibility tree, off the visible line. */
-  hideLine: '[@media(max-height:800px)]:sr-only',
-  hideMeaningLine: '[@media(max-height:800px)]:[&_p]:sr-only',
-  padTop: '[@media(max-height:800px)]:pt-2',
-  padY: '[@media(max-height:800px)]:py-2',
-  stackGap: '[@media(max-height:800px)]:gap-1',
-  truncateSource: '[@media(max-height:800px)]:truncate',
+  hideLine: '[@media(max-height:820px)]:sr-only',
+  hideMeaningLine: '[@media(max-height:820px)]:[&_p]:sr-only',
+  padTop: '[@media(max-height:820px)]:pt-2',
+  padY: '[@media(max-height:820px)]:py-2',
+  stackGap: '[@media(max-height:820px)]:gap-1',
+  truncateSource: '[@media(max-height:820px)]:truncate',
 } as const;
 
 export interface AskWorkspaceFrameProps {
