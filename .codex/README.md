@@ -403,3 +403,9 @@ Single investigations and repairs that did not belong to a numbered series.
 |---|---|
 | [`ux-20260912-editor-experience.md`](ux-20260912-editor-experience.md) | Home, editor navigation, panels, and shared controls (2026-09-12) |
 | [`ux2-20260912-workflow-clarity.md`](ux2-20260912-workflow-clarity.md) | UI round 2 — workflow clarity (2026-09-12) |
+
+## AUTOPILOT — one-prompt AI workflows
+
+| Spec | Title |
+|---|---|
+| [`autopilot1-one-prompt-mode.md`](autopilot1-one-prompt-mode.md) | AUTOPILOT1 — one prompt to an editable result |
