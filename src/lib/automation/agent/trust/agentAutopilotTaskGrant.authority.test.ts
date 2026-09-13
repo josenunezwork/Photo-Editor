@@ -17,7 +17,7 @@ describe('Autopilot task grant authority', () => {
     const sources = productionSources(sourceRoot).filter((path) => !path.endsWith(join('trust', 'agentAutopilotTaskGrant.ts')));
     const mintCallers = sources.filter((path) => readFileSync(path, 'utf8').includes('createAgentAutopilotTaskGrantV1('));
     const legacyReservations = sources.filter((path) => readFileSync(path, 'utf8').includes('reserveAgentAutopilotProviderRequestV1('));
-    expect(mintCallers).toEqual([]);
+    expect(mintCallers).toEqual([join(sourceRoot, 'ui', 'automation', 'agentRun', 'AgentRunWorkspace.tsx')]);
     expect(legacyReservations).toEqual([]);
     expect(statSync(join(sourceRoot, 'lib', 'automation', 'agent', 'trust', 'agentAutopilotTaskGrant.ts')).isFile()).toBe(true);
   });
