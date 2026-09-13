@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { errorMessage } from '@/lib/platform/errors';
 import { projectFileNamePreview } from '@/lib/project/gimpshop';
@@ -21,9 +21,19 @@ export function SaveProjectAsDialog({
   open: boolean;
 }) {
   const fileNameInputRef = useRef<HTMLInputElement>(null);
+  const saveButtonRef = useRef<HTMLButtonElement>(null);
+  const savingStatusRef = useRef<HTMLDivElement>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const fileNamePreview = projectFileNamePreview(fileName);
+
+  useEffect(() => {
+    if (saving) {
+      savingStatusRef.current?.focus();
+    } else if (saveError) {
+      saveButtonRef.current?.focus();
+    }
+  }, [saveError, saving]);
 
   const handleOpenChange = (nextOpen: boolean) => {
     if (!nextOpen) {
@@ -96,7 +106,12 @@ export function SaveProjectAsDialog({
           </div>
         ) : null}
         {saving ? (
-          <div className="rounded border border-border bg-input px-3 py-2 text-[12px] text-secondary" role="status">
+          <div
+            className="rounded border border-border bg-input px-3 py-2 text-[12px] text-secondary"
+            ref={savingStatusRef}
+            role="status"
+            tabIndex={-1}
+          >
             {SAVE_PROJECT_AS_DIALOG_COPY.savingStatus}
           </div>
         ) : null}
@@ -112,6 +127,7 @@ export function SaveProjectAsDialog({
           <button
             className="focus-ring h-8 rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
             disabled={saving}
+            ref={saveButtonRef}
             type="submit"
           >
             {saving ? SAVE_PROJECT_AS_DIALOG_COPY.savingAction : SAVE_PROJECT_AS_DIALOG_COPY.saveAction}

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -64,6 +64,7 @@ describe('SaveProjectAsDialog', () => {
 
     expect((await screen.findByRole('alert')).textContent).toBe(SAVE_PROJECT_AS_DIALOG_COPY.unsuccessfulSave);
     expect((screen.getByRole('textbox', { name: 'File name' }) as HTMLInputElement).value).toBe('Campaign');
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: SAVE_PROJECT_AS_DIALOG_COPY.saveAction }));
     expect(onOpenChange).not.toHaveBeenCalled();
   });
 
@@ -75,6 +76,7 @@ describe('SaveProjectAsDialog', () => {
     await user.click(screen.getByRole('button', { name: SAVE_PROJECT_AS_DIALOG_COPY.saveAction }));
 
     expect((await screen.findByRole('alert')).textContent).toBe('Storage quota exceeded.');
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: SAVE_PROJECT_AS_DIALOG_COPY.saveAction }));
     expect(onOpenChange).not.toHaveBeenCalled();
   });
 
@@ -89,6 +91,8 @@ describe('SaveProjectAsDialog', () => {
     renderDialog({ onOpenChange, onSubmit });
 
     await user.click(screen.getByRole('button', { name: SAVE_PROJECT_AS_DIALOG_COPY.saveAction }));
+    const savingStatus = await screen.findByRole('status');
+    expect(document.activeElement).toBe(savingStatus);
     const saving = await screen.findByRole('button', { name: SAVE_PROJECT_AS_DIALOG_COPY.savingAction }) as HTMLButtonElement;
     expect(saving.disabled).toBe(true);
     expect((screen.getByRole('button', { name: SAVE_PROJECT_AS_DIALOG_COPY.cancelAction }) as HTMLButtonElement).disabled).toBe(true);
@@ -104,6 +108,20 @@ describe('SaveProjectAsDialog', () => {
       await save;
     });
     expect(await screen.findByRole('alert')).toBeTruthy();
+  });
+
+  it('keeps focus in the dialog after an outside click while saving', async () => {
+    const user = userEvent.setup();
+    const save = new Promise<boolean>(() => {});
+    renderDialog({ onSubmit: vi.fn(() => save) });
+
+    await user.click(screen.getByRole('button', { name: SAVE_PROJECT_AS_DIALOG_COPY.saveAction }));
+    const savingStatus = await screen.findByRole('status');
+    expect(document.activeElement).toBe(savingStatus);
+    fireEvent.pointerDown(document.body);
+    fireEvent.click(document.body);
+
+    await waitFor(() => expect(document.activeElement).toBe(savingStatus));
   });
 
   it('allows ordinary cancellation before submitting', async () => {

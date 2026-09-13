@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import type { CSSProperties, ReactNode, RefObject } from 'react';
 
 import * as DialogPrimitive from '@radix-ui/react-dialog';
@@ -61,6 +62,7 @@ export function Dialog({
   title,
 }: DialogProps) {
   const closeMeta = dialogCloseMeta(title);
+  const contentRef = useRef<HTMLDivElement>(null);
 
   return (
     <DialogPrimitive.Root onOpenChange={onOpenChange} open={open}>
@@ -83,6 +85,9 @@ export function Dialog({
           data-gimpshop-focus-layer="true"
           onInteractOutside={(event) => {
             preventDialogDismissal(dismissable, event);
+            if (!dismissable && !contentRef.current?.contains(contentRef.current.ownerDocument.activeElement)) {
+              contentRef.current?.focus();
+            }
           }}
           onEscapeKeyDown={(event) => {
             preventDialogDismissal(dismissable, event);
@@ -94,7 +99,9 @@ export function Dialog({
             }
           }}
           role={role}
+          ref={contentRef}
           style={surfaceStyle}
+          tabIndex={-1}
         >
           <div className={DIALOG_HEADER_CLASS}>
             <DialogPrimitive.Title className={DIALOG_TITLE_CLASS}>
