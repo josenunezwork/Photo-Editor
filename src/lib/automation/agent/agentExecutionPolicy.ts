@@ -1625,7 +1625,6 @@ function classifyManageEffectCall(tool: AgentToolNameV1, call: AutomationToolCal
   if (hasProviderAuthority(call.arguments)) return result('rejected', 'provider_authority_forbidden', call);
   const effect = parseAgentManageEffectV1(call.arguments);
   if (!effect) return result('rejected', 'malformed_call', call);
-  if (options.status.selection?.active) return result('rejected', 'effect_goal_unproven', call);
   // ADR 0021 §Decision 3: a matched approved plan step IS the operator's
   // explicit local treatment choice, so the goal-derived spatial guard does
   // not re-fire for it. The plan's own selection/mask steps are the local
@@ -1637,13 +1636,15 @@ function classifyManageEffectCall(tool: AgentToolNameV1, call: AutomationToolCal
     effect.op,
     effect.target === 'layer' ? 'active-layer' : 'document',
   );
+  const autopilotProof = autopilotProvesGoalTerm(options, call);
+  if (autopilotProof && options.status.selection?.active) return result('rejected', 'effect_goal_unproven', call);
   if (!planProvesEffect && visualTreatmentRequiresLocalRegionReview(options)) return result('local-region-review-required', 'local_region_review_required', call);
   const fence = checkDocumentFence(options, call);
   if (fence) return fence;
   if (effect.target === 'layer' && (!options.status.activeLayer || options.status.activeLayer.locked || effect.layer !== options.activeLayerHandle)) {
     return result('capability-gap', 'effect_target_unavailable', call);
   }
-  if (effect.action === 'toggle' && !options.observedEffectStates?.some((observed) => observed.documentId === options.status.document?.id
+  if (autopilotProof && effect.action === 'toggle' && !options.observedEffectStates?.some((observed) => observed.documentId === options.status.document?.id
     && observed.revision === options.status.document?.revision && observed.layer === effect.layer && observed.effectIndex === effect.effectIndex
     && observed.op === effect.op && observed.enabled !== effect.enabled)) return result('rejected', 'effect_goal_unproven', call);
   if (effect.target === 'layer' && !planProvesEffect && goalRequestsVisualTreatmentReview(options.goal, effect.op.replace(/-/gu, ' '), ['add', 'apply', 'use', 'set', 'change', 'adjust', 'remove', 'delete', 'turn', 'enable', 'disable'])) return result('local-region-review-required', 'local_region_review_required', call);
@@ -1657,7 +1658,7 @@ function classifyManageEffectCall(tool: AgentToolNameV1, call: AutomationToolCal
     // the target-availability gap and the document fence above all ran first
     // and are untouched by a release.
     operatorReleasedProposalProvesMagnitudeV1(options, 'manage-effect', call),
-  ) && !autopilotProvesGoalTerm(options, call)) {
+  ) && !autopilotProof) {
     if (effect.target === 'layer' && goalRequestsVisualTreatmentReview(options.goal, effect.op.replace(/-/gu, ' '), ['add', 'apply', 'use', 'set', 'change', 'adjust', 'remove', 'delete', 'turn', 'enable', 'disable'])) return result('local-region-review-required', 'local_region_review_required', call);
     return result('rejected', 'effect_goal_unproven', call);
   }
@@ -1856,12 +1857,13 @@ function classifyResizeCanvasCall(_tool: AgentToolNameV1, call: AutomationToolCa
   if (goalRequiresLocalRegionReview(options)) return result('local-region-review-required', 'local_region_review_required', call);
   const action = parseAgentResizeCanvasV1(call.arguments);
   if (!action) return result('rejected', 'malformed_call', call);
-  if (options.status.selection?.active && autopilotProvesGoalTerm(options, call)) return result('rejected', 'recipe_action_goal_unproven', call);
   const fence = checkDocumentFence(options, call);
   if (fence) return fence;
-  return ('operation' in action
+  const ordinary = 'operation' in action
     ? goalExplicitlyAllowsDocumentGeometry(options.goal, action.operation)
-    : goalExplicitlyAllowsResize(options.goal, action, options.status.selection !== null)) || autopilotProvesGoalTerm(options, call)
+    : goalExplicitlyAllowsResize(options.goal, action, options.status.selection !== null);
+  const autopilot = autopilotProvesGoalTerm(options, call) && ('operation' in action || options.status.selection === null);
+  return (ordinary || autopilot)
     ? result('reversible-recipe-auto-executable', 'allowed_recipe_action', call)
     : result('rejected', 'recipe_action_goal_unproven', call);
 }
