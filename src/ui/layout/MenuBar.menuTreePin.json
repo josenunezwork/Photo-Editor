@@ -2111,23 +2111,18 @@
             "children": [
               {
                 "label": "Focus Layers Panel",
-                "disabled": true,
-                "disabledReason": "Layers is already focused",
                 "commandId": "editor.window.focus-layers-panel"
               },
               {
                 "label": "Focus Inspector Panel",
-                "disabled": false,
                 "commandId": "editor.window.focus-properties-panel"
               },
               {
                 "label": "Focus History Panel",
-                "disabled": false,
                 "commandId": "editor.window.focus-history-panel"
               },
               {
                 "label": "Focus Color Panel",
-                "disabled": false,
                 "commandId": "editor.window.focus-color-panel"
               },
               {
@@ -4304,42 +4299,34 @@
             "children": [
               {
                 "label": "Focus Layers Panel",
-                "disabled": false,
                 "commandId": "editor.window.focus-layers-panel"
               },
               {
                 "label": "Focus Inspector Panel",
-                "disabled": false,
                 "commandId": "editor.window.focus-properties-panel"
               },
               {
                 "label": "Focus History Panel",
-                "disabled": false,
                 "commandId": "editor.window.focus-history-panel"
               },
               {
                 "label": "Focus Color Panel",
-                "disabled": false,
                 "commandId": "editor.window.focus-color-panel"
               },
               {
                 "label": "Focus Scopes Panel",
-                "disabled": false,
                 "commandId": "editor.window.focus-scopes-panel"
               },
               {
                 "label": "Focus Navigator Panel",
-                "disabled": false,
                 "commandId": "editor.window.focus-navigator-panel"
               },
               {
                 "label": "Focus Channels Panel",
-                "disabled": false,
                 "commandId": "editor.window.focus-channels-panel"
               },
               {
                 "label": "Focus Project Panel",
-                "disabled": false,
                 "commandId": "editor.window.focus-project-panel"
               },
               {
@@ -6456,42 +6443,34 @@
             "children": [
               {
                 "label": "Focus Layers Panel",
-                "disabled": false,
                 "commandId": "editor.window.focus-layers-panel"
               },
               {
                 "label": "Focus Inspector Panel",
-                "disabled": false,
                 "commandId": "editor.window.focus-properties-panel"
               },
               {
                 "label": "Focus History Panel",
-                "disabled": false,
                 "commandId": "editor.window.focus-history-panel"
               },
               {
                 "label": "Focus Color Panel",
-                "disabled": false,
                 "commandId": "editor.window.focus-color-panel"
               },
               {
                 "label": "Focus Scopes Panel",
-                "disabled": false,
                 "commandId": "editor.window.focus-scopes-panel"
               },
               {
                 "label": "Focus Navigator Panel",
-                "disabled": false,
                 "commandId": "editor.window.focus-navigator-panel"
               },
               {
                 "label": "Focus Channels Panel",
-                "disabled": false,
                 "commandId": "editor.window.focus-channels-panel"
               },
               {
                 "label": "Focus Project Panel",
-                "disabled": false,
                 "commandId": "editor.window.focus-project-panel"
               },
               {
