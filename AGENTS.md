@@ -300,6 +300,12 @@ top-level architecture when directories move.
   deliberately unminted (cost disclosure ships figure-free and inverts no guard
   test), and 0063/0064 were released unused. A lane implementing one of these ADRs
   records its deviations in its own `.codex/` spec, never by editing the ADR.
+- **Autopilot (ADR 0087)** is a separate initial-submit task grant over a new
+  editable output. It permits bounded model-chosen local edits and automatic
+  checks; ordinary Ask, Instant and reviewed-run consent remain unchanged.
+  Persisted Block, exact native execution fences, provider-recipient binding,
+  Stop revocation and fixed budgets remain mandatory. No generic execution,
+  file/export, Cloud backup or unrelated external authority is implied.
 
 ## Design system (the "amazing UI" — adhere to these tokens)
 Dark pro theme. Define as CSS variables in `src/theme/tokens.css` and map into Tailwind.
