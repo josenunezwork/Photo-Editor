@@ -24,6 +24,7 @@ import {
   runAgentProviderTurnV1,
 } from './agentProviderTurn';
 import { AGENT_PLAN_ELIGIBLE_TOOLS_V1 } from './run/agentRunPlan';
+import { AGENT_PROVIDER_FIXED_DECLARATION_NAMES_V1 } from './agentProviderDeclarationBudget';
 import { AGENT_OUTCOME_METRIC_IDS, parseAgentOutcomeExpectationV1 } from './agentOutcomeAssertion';
 import { AGENT_POLICY_FEEDBACK_HINT_TEXT_V1 } from './run/agentPolicyFeedbackCopy';
 import { parseAgentManageEffectV1 } from './agentEffect';
@@ -373,6 +374,7 @@ describe('agent provider turn v1', () => {
       expect(agentProviderTurnToolDefinitionsForGoalV1(goal, priorTools)).toEqual(fixed);
     }
     const names = fixed.map((definition) => definition.name);
+    expect(names).toEqual(AGENT_PROVIDER_FIXED_DECLARATION_NAMES_V1);
     expect(names).toContain('gimpshop_revert_last_agent_change');
     expect(names).toContain('gimpshop_apply_photo_action');
     expect(names).toContain('gimpshop_apply_portable_look');

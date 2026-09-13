@@ -37,6 +37,11 @@ import {
 import { automationApiSafeToolName, automationCanonicalToolName } from '@/lib/automation/recipe/llmToolManifest';
 import { parseAgentSelectRectProposalV2, type AgentSelectRectProposalV2 } from './agentObservationContractV2';
 import { AGENT_TOOL_SURFACE_V1, type AgentToolNameV1 } from './agentToolSurface';
+import {
+  MAX_AGENT_PROVIDER_TOOL_DECLARATIONS_V1,
+  agentProviderTurnPlanDeclarationFitsV1,
+} from './agentProviderDeclarationBudget';
+export { MAX_AGENT_PROVIDER_TOOL_DECLARATIONS_V1, agentProviderTurnPlanDeclarationFitsV1 } from './agentProviderDeclarationBudget';
 
 /** ADR 0009 narration split from a provider call; alias of the shared protocol shape. */
 type AgentTurnNarrationV1 = AgentResponseNarrationV1;
@@ -641,7 +646,6 @@ export function agentProviderTurnToolDefinitionsV1(): readonly OpenAiAutomationF
  * proxy verification; the old "14-declaration complexity boundary" belonged
  * to a larger, union-heavy schema surface since flattened.)
  */
-export const MAX_AGENT_PROVIDER_TOOL_DECLARATIONS_V1 = 20;
 
 /**
  * True only while the fixed ADR 0032 declaration set leaves room for the
@@ -649,12 +653,6 @@ export const MAX_AGENT_PROVIDER_TOOL_DECLARATIONS_V1 = 20;
  * from the real catalog and cap: callers can surface the guard, and CI can
  * fail before a tool addition silently withdraws Plan Mode from a build.
  */
-export function agentProviderTurnPlanDeclarationFitsV1(): boolean {
-  return (
-    agentProviderTurnToolDefinitionsV1().length + 1 <=
-    MAX_AGENT_PROVIDER_TOOL_DECLARATIONS_V1
-  );
-}
 
 /**
  * One initial provider response plus at most one taught corrective response.
