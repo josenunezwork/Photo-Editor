@@ -92,6 +92,11 @@ owner on 2026-09-10; they are recorded in [archive 15](docs/plan/15-september-08
 Other dated follow-ups remain with their owning records until reviewed; this list
 is not an assertion that every historical proposal has been implemented.
 
+Autopilot implementation is active under
+[the one-prompt mode specification](.codex/autopilot1-one-prompt-mode.md) and
+[ADR 0087](docs/adr/0087-agent-autopilot-task.md). Its implementation and
+qualification are tracked in the latest round below.
+
 ---
 
 # Recent rounds (since 2026-09-11, oldest first)
@@ -520,3 +525,26 @@ pre-existing performance worktrees preserved.
 
 Full scope, corrections and evidence:
 [workflow clarity record](.codex/ux2-20260912-workflow-clarity.md).
+
+## Autopilot — one prompt to an editable output (2026-09-12) 🔵
+
+The owner requested a hands-off AI mode that accepts a direct or ambiguous task
+and returns an output without intermediate questions. Autopilot uses the existing
+Agent Run tools and configured model, with a separate initial task grant and a
+new unsaved editable output tab. The original document remains intact. Creative
+parameter choices and automatic continuation are bounded by the native executor,
+operation policy, fixed attempt and preview limits, and a task-wide Stop control.
+
+Independent implementation lanes own the task grant and policy, provider teaching,
+native GPU copy and publication, runtime, and public entry. Separate reviewers and
+test authors cover authority, resource fidelity, usability, and browser behavior.
+These packages are still being integrated; authored tests and individual compile
+checks are not evidence that the complete public workflow works yet.
+
+The fresh Node 24 standalone baseline at `368c0da6` builds and passes privacy
+inspection. Its existing non-Agent bundle gate remains **351.52/351.00 kB**.
+Integrated native-copy, one-prompt execution, cancellation, regression, and artifact
+qualification remain pending. No deployment is part of this request.
+
+Scope and acceptance requirements:
+[Autopilot implementation record](.codex/autopilot1-one-prompt-mode.md).
