@@ -1,6 +1,7 @@
 import type { Document } from '@/model/Document';
 import type { Command, HistoryState } from '@/state/history';
 import { automationExecutionGate, type AutomationExecutionGate } from '@/lib/automation/recipe/executionGate';
+import { commandPublishedForDocument, useEditorStore } from '@/state/editorStore';
 
 /**
  * In-memory proof that the immediately preceding agent mutation can still be
@@ -90,6 +91,30 @@ interface CheckpointProof {
 }
 
 const checkpointProof = new WeakMap<AgentMutationCheckpoint, CheckpointProof>();
+const consumedSuccessorDirections = new WeakMap<AgentMutationCheckpoint, ReadonlySet<'forward' | 'revert'>>();
+const publicationBoundCheckpoints = new WeakSet<AgentMutationCheckpoint>();
+
+/**
+ * Consumes the native checkpoint's private proof for one Autopilot settlement.
+ * The caller supplies document identities only; live store and command proof
+ * remain local to this module.
+ */
+export function consumeAgentMutationCheckpointSuccessorV1(
+  checkpoint: AgentMutationCheckpoint | null,
+  input: Readonly<{ beforeDocument: Document; afterDocument: Document; direction: 'forward' | 'revert'; expectedActionDigest?: string }>,
+): boolean {
+  if (!checkpoint || !publicationBoundCheckpoints.has(checkpoint) || consumedSuccessorDirections.get(checkpoint)?.has(input.direction)) return false;
+  const proof = checkpointProof.get(checkpoint);
+  const live = useEditorStore.getState();
+  if (!proof || live.document !== input.afterDocument || input.direction === 'forward' && input.expectedActionDigest !== proof.actionDigest) return false;
+  if (input.direction === 'forward') {
+    if (checkpointStatus.get(checkpoint) !== 'active' || input.beforeDocument !== proof.beforeDocument || input.afterDocument !== proof.afterDocument
+      || !isCheckpointHistoryCurrent(live.history, proof) || commandPublishedForDocument(input.afterDocument) !== proof.command) return false;
+  } else if (checkpointStatus.get(checkpoint) !== 'reverted' || input.beforeDocument !== proof.afterDocument
+    || !isUndoDocumentProven(input.afterDocument, proof) || !isExactUndoPostcondition(live.history, proof)) return false;
+  consumedSuccessorDirections.set(checkpoint, new Set([...(consumedSuccessorDirections.get(checkpoint) ?? []), input.direction]));
+  return true;
+}
 
 /**
  * Narrow local-only successor proof for another in-process safety primitive.
@@ -174,6 +199,14 @@ export function captureAgentMutationCheckpoint(input: {
   checkpointStatus.set(checkpoint, 'active');
   checkpointProof.set(checkpoint, proof);
   return { ok: true, checkpoint };
+}
+
+/** Captures the same proof only after the editor's private publication map binds it to its command. */
+export function capturePublishedAgentMutationCheckpointV1(input: Parameters<typeof captureAgentMutationCheckpoint>[0]): AgentMutationCheckpointCapture {
+  if (commandPublishedForDocument(input.afterDocument) !== input.expectedCommand) return { ok: false, reason: 'expected-command-mismatch' };
+  const captured = captureAgentMutationCheckpoint(input);
+  if (captured.ok) publicationBoundCheckpoints.add(captured.checkpoint);
+  return captured;
 }
 
 /**

@@ -7,7 +7,7 @@ import { executeAgentSetLayerPropertiesV1 } from '@/lib/automation/agent/layer/a
 import { buildAgentLayerStackPlanV1 } from '@/lib/automation/agent/layer/agentLayerStack';
 import { executeAgentLayerTransformV1 } from '@/lib/automation/agent/layer/agentLayerTransformExecution';
 import {
-  captureAgentMutationCheckpoint,
+  capturePublishedAgentMutationCheckpointV1,
   revertAgentMutationCheckpoint,
   type AgentMutationCheckpoint,
 } from '@/lib/automation/agent/run/agentMutationCheckpoint';
@@ -693,7 +693,7 @@ export async function executeAgentLocalToolV1(
         undoStack[undoStack.length - 1] !== expectedCommand
       )
         return classifyFailure(input, 'mutation-checkpoint-command-missing');
-      const captured = captureAgentMutationCheckpoint({
+      const captured = capturePublishedAgentMutationCheckpointV1({
         actionDigest: input.actionDigest,
         afterDocument: after,
         beforeDocument: input.observedDocument,

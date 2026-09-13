@@ -7,6 +7,8 @@
  */
 import { automationCanonicalToolName } from '@/lib/automation/recipe/llmToolManifest';
 import { automationToolCallFromUnknown, type AutomationToolCall } from '@/lib/automation/recipe/toolCalls';
+import { consumeAgentMutationCheckpointSuccessorV1, type AgentMutationCheckpoint } from '@/lib/automation/agent/run/agentMutationCheckpoint';
+import type { Document } from '@/model/Document';
 import {
   AGENT_AUTOPILOT_MAX_ACTIVE_MS_V1,
   AGENT_AUTOPILOT_MAX_MUTATION_ATTEMPTS_V1,
@@ -65,11 +67,9 @@ export interface AgentAutopilotCommittedSuccessorInputV1 {
   readonly executionEpoch: number;
   readonly nowMs: number;
   readonly proof: unknown;
-  readonly predecessor: AgentAutopilotDocumentFenceV1;
-  readonly successor: AgentAutopilotDocumentFenceV1;
-  readonly successorObject: object;
-  /** Opaque local receipt marker minted by `mint…WitnessV1` below. */
-  readonly nativeCommitWitness: unknown;
+  readonly predecessorObject: Document;
+  readonly successorObject: Document;
+  readonly checkpoint: AgentMutationCheckpoint | null;
 }
 
 type GrantState = Readonly<{
@@ -89,11 +89,9 @@ type ProofState = Readonly<{
   consumed: boolean;
   advanced: boolean;
 }>;
-type CommitWitnessState = Readonly<{ grant: AgentAutopilotTaskGrantV1; proof: AgentAutopilotCallProofV1; successor: AgentAutopilotDocumentFenceV1; successorObject: object }>;
 
 const grants = new WeakMap<object, GrantState>();
 const proofs = new WeakMap<object, ProofState>();
-const commitWitnesses = new WeakMap<object, CommitWitnessState>();
 
 const AUTOPILOT_TOOL_NAMES = new Set([
   'gimpshop.get_status', 'gimpshop.inspect_image', 'gimpshop.inspect_rect',
@@ -205,32 +203,20 @@ export function consumeAgentAutopilotCallProofV1(proof: unknown, input: AgentAut
   return true;
 }
 
-/** Advances only from the exact consumed mutation and its local native receipt. */
-export function mintAgentAutopilotCommittedSuccessorWitnessV1(grant: unknown, input: Omit<AgentAutopilotCommittedSuccessorInputV1, 'nativeCommitWitness'>): object | null {
-  if (typeof grant !== 'object' || grant === null || typeof input.proof !== 'object' || input.proof === null) return null;
-  const state = grants.get(grant); const proof = proofs.get(input.proof);
-  if (!state || !proof || proof.grant !== grant || !proof.consumed || proof.advanced || !sameFence(state.input.outputDocument, input.predecessor)
-    || !validFence(input.successor) || input.successor.id !== input.predecessor.id || input.successor.generation !== input.predecessor.generation || input.successor.revision <= input.predecessor.revision
-    || !validText(input.runId) || input.runId !== state.input.runId || input.executionEpoch !== state.input.executionEpoch
-    || input.nowMs > state.expiresAtMs || state.revoked || input.successorObject === null) return null;
-  const name = (JSON.parse(proof.canonicalCall) as { name: string }).name;
-  if (!MUTATING_TOOLS.has(name)) return null;
-  const witness = Object.freeze({});
-  commitWitnesses.set(witness, Object.freeze({ grant: grant as AgentAutopilotTaskGrantV1, proof: input.proof as AgentAutopilotCallProofV1, successor: cloneFence(input.successor), successorObject: input.successorObject }));
-  return witness;
-}
-
 export function advanceAgentAutopilotCommittedSuccessorV1(grant: unknown, input: AgentAutopilotCommittedSuccessorInputV1): boolean {
-  if (typeof grant !== 'object' || grant === null || typeof input.nativeCommitWitness !== 'object' || input.nativeCommitWitness === null || typeof input.proof !== 'object' || input.proof === null) return false;
-  const state = grants.get(grant); const proof = proofs.get(input.proof); const witness = commitWitnesses.get(input.nativeCommitWitness);
-  if (!state || !proof || !witness || state.revoked || input.nowMs > state.expiresAtMs
-    || input.runId !== state.input.runId || input.executionEpoch !== state.input.executionEpoch
-    || !sameFence(state.input.outputDocument, input.predecessor)
-    || input.successor.id !== input.predecessor.id || input.successor.generation !== input.predecessor.generation
-    || input.successor.revision <= input.predecessor.revision || witness.grant !== grant || witness.proof !== input.proof || proof.advanced
-    || !sameFence(witness.successor, input.successor) || witness.successorObject !== input.successorObject) return false;
+  if (typeof grant !== 'object' || grant === null || typeof input.proof !== 'object' || input.proof === null) return false;
+  const state = grants.get(grant); const proof = proofs.get(input.proof);
+  const name = proof ? (JSON.parse(proof.canonicalCall) as { name: string }).name : null;
+  const direction = name === 'gimpshop.revert_last_agent_change' ? 'revert' as const : 'forward' as const;
+  const reject = (): boolean => { if (state && proof?.grant === grant && proof.consumed) grants.set(grant, Object.freeze({ ...state, revoked: true })); return false; };
+  if (!state || !proof || state.revoked || input.nowMs > state.expiresAtMs || input.runId !== state.input.runId || input.executionEpoch !== state.input.executionEpoch
+    || !MUTATING_TOOLS.has(name ?? '') || state.input.outputDocumentObject !== input.predecessorObject || input.predecessorObject.id !== state.input.outputDocument.id || input.predecessorObject.revision !== state.input.outputDocument.revision
+    || proof.grant !== grant || !proof.consumed || proof.advanced) return reject();
+  try {
+    if (!consumeAgentMutationCheckpointSuccessorV1(input.checkpoint, { afterDocument: input.successorObject, beforeDocument: input.predecessorObject, direction, expectedActionDigest: direction === 'forward' ? proof.actionDigest : undefined })) return reject();
+  } catch { return reject(); }
   proofs.set(input.proof, Object.freeze({ ...proof, advanced: true }));
-  grants.set(grant, Object.freeze({ ...state, input: Object.freeze({ ...state.input, outputDocument: cloneFence(input.successor), outputDocumentObject: input.successorObject }) }));
+  grants.set(grant, Object.freeze({ ...state, input: Object.freeze({ ...state.input, outputDocument: Object.freeze({ id: input.successorObject.id, generation: state.input.outputDocument.generation, revision: input.successorObject.revision }), outputDocumentObject: input.successorObject }) }));
   return true;
 }
 

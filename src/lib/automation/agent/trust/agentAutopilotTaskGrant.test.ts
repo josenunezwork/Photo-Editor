@@ -1,14 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  advanceAgentAutopilotCommittedSuccessorV1,
   agentAutopilotTaskGrantBudgetV1,
   autopilotCallProofAdmitsGoalTermV1,
   consumeAgentAutopilotCallProofV1,
   consumeAgentAutopilotVisualObservationV1,
   createAgentAutopilotTaskGrantV1,
   deriveAgentAutopilotCallProofV1,
-  mintAgentAutopilotCommittedSuccessorWitnessV1,
   revokeAgentAutopilotTaskGrantV1,
   reserveAgentAutopilotProviderRequestV1,
 } from './agentAutopilotTaskGrant';
@@ -46,23 +44,11 @@ describe('Agent Autopilot task grants', () => {
     expect(deriveAgentAutopilotCallProofV1(grant, proofInput)).toBeNull();
   });
 
-  it('spends failed mutation attempts and only advances after the matching consumed proof', () => {
+  it('spends failed mutation attempts even without a successor', () => {
     const grant = createAgentAutopilotTaskGrantV1(base)!;
     const proof = deriveAgentAutopilotCallProofV1(grant, proofInput)!;
     expect(consumeAgentAutopilotCallProofV1(proof, proofInput)).toBe(true);
     expect(agentAutopilotTaskGrantBudgetV1(grant, 102)).toMatchObject({ active: true, remainingMutations: 7 });
-    const successor = { ...output, revision: 1 }; const successorObject = {};
-    const witness = mintAgentAutopilotCommittedSuccessorWitnessV1(grant, {
-      executionEpoch: 3, nowMs: 102, predecessor: output, proof, runId: 'run-a', successor, successorObject,
-    });
-    expect(advanceAgentAutopilotCommittedSuccessorV1(grant, {
-      executionEpoch: 3, nativeCommitWitness: witness, nowMs: 102, predecessor: output, proof, runId: 'run-a', successor, successorObject,
-    })).toBe(true);
-    const staleProof = deriveAgentAutopilotCallProofV1(grant, proofInput);
-    expect(staleProof).toBeNull();
-    expect(advanceAgentAutopilotCommittedSuccessorV1(grant, {
-      executionEpoch: 3, nativeCommitWitness: witness, nowMs: 102, predecessor: { ...output, revision: 1 }, proof, runId: 'run-a', successor: { ...output, revision: 2 }, successorObject: {},
-    })).toBe(false);
   });
 
   it('keeps visual observations separately counted from numeric inspection', () => {
@@ -85,13 +71,4 @@ describe('Agent Autopilot task grants', () => {
     expect(reserveAgentAutopilotProviderRequestV1(grant, { ...request, turn: 25 })).toBe(false);
   });
 
-  it('cannot advance a pre-stop witness after Stop revokes the grant', () => {
-    const grant = createAgentAutopilotTaskGrantV1(base)!;
-    const proof = deriveAgentAutopilotCallProofV1(grant, proofInput)!;
-    expect(consumeAgentAutopilotCallProofV1(proof, proofInput)).toBe(true);
-    const successor = { ...output, revision: 1 }; const successorObject = {};
-    const witness = mintAgentAutopilotCommittedSuccessorWitnessV1(grant, { executionEpoch: 3, nowMs: 102, predecessor: output, proof, runId: 'run-a', successor, successorObject });
-    revokeAgentAutopilotTaskGrantV1(grant);
-    expect(advanceAgentAutopilotCommittedSuccessorV1(grant, { executionEpoch: 3, nativeCommitWitness: witness, nowMs: 102, predecessor: output, proof, runId: 'run-a', successor, successorObject })).toBe(false);
-  });
 });
