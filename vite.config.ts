@@ -749,6 +749,15 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // reached only through agent-lazy consumers and would otherwise splinter
   // back out into a precached chunk of its own.
   { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/execution/agentExactStoreCommand.ts' },
+  // Autopilot's task grant, call-domain classifier, settlement receipt, and
+  // native output publication are reached only from the Agent Run graph. Keep
+  // them together so Rollup cannot strand their shared parsers in an
+  // install-precached assets chunk.
+  { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/trust/agentAutopilotTaskGrant.ts' },
+  { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/trust/agentAutopilotCallDomain.ts' },
+  { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/run/agentAutopilotSettlement.ts' },
+  { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/agentAutopilotOutput.ts' },
+  { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/agentAutopilotOutputPublication.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/execution/agentCanonicalDocumentAfter.ts' },
   // AX5: the whole `agentBrief*` sibling family (record, inbox, pump, copy —
   // and any later Round-3 sibling) binds to the `agent-brief` root AX3
