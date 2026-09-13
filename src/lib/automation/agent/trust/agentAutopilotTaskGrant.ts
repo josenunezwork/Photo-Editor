@@ -7,6 +7,7 @@
  */
 import { automationCanonicalToolName } from '@/lib/automation/recipe/llmToolManifest';
 import { automationToolCallFromUnknown, type AutomationToolCall } from '@/lib/automation/recipe/toolCalls';
+import { classifyAgentAutopilotCallDomainV1 } from './agentAutopilotCallDomain';
 import { consumeAgentMutationCheckpointSuccessorV1, type AgentMutationCheckpoint } from '@/lib/automation/agent/run/agentMutationCheckpoint';
 import type { Document } from '@/model/Document';
 import {
@@ -70,6 +71,8 @@ export interface AgentAutopilotCommittedSuccessorInputV1 {
   readonly predecessorObject: Document;
   readonly successorObject: Document;
   readonly checkpoint: AgentMutationCheckpoint | null;
+  /** Runtime-observed generation for the checkpoint-proven successor object. */
+  readonly successorGeneration: number;
 }
 
 type GrantState = Readonly<{
@@ -108,7 +111,7 @@ function validText(value: unknown, max = 256): value is string {
   return typeof value === 'string' && value.length > 0 && value.length <= max;
 }
 function validNow(value: unknown, startMs: number): value is number {
-  return Number.isSafeInteger(value) && value >= startMs;
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= startMs;
 }
 function sameFence(a: AgentAutopilotDocumentFenceV1, b: AgentAutopilotDocumentFenceV1): boolean {
   return a.id === b.id && a.generation === b.generation && a.revision === b.revision;
@@ -176,10 +179,10 @@ export function revokeAgentAutopilotTaskGrantV1(grant: unknown): void {
 
 export function deriveAgentAutopilotCallProofV1(grant: unknown, input: AgentAutopilotCallProofInputV1): AgentAutopilotCallProofV1 | null {
   if (typeof grant !== 'object' || grant === null) return null;
-  const state = grants.get(grant); const canonical = canonicalCall(input.toolCall);
-  if (!state || !canonical || !validProofIdentity(input) || !grantUsable(state, input)) return null;
-  const parsed = JSON.parse(canonical) as { name: string };
-  if (MUTATING_TOOLS.has(parsed.name) && state.remainingMutations <= 0) return null;
+  const state = grants.get(grant); const domain = classifyAgentAutopilotCallDomainV1(input.toolCall);
+  if (!state || !domain || !validProofIdentity(input) || !grantUsable(state, input)) return null;
+  const canonical = domain.canonicalCall;
+  if (domain.mutating && state.remainingMutations <= 0) return null;
   const proof = Object.freeze({}) as AgentAutopilotCallProofV1;
   proofs.set(proof, Object.freeze({ grant: grant as AgentAutopilotTaskGrantV1, canonicalCall: canonical, actionId: input.actionId, actionDigest: input.actionDigest, basedOnObservationDigest: input.basedOnObservationDigest, consumed: false, advanced: false }));
   return proof;
@@ -188,7 +191,7 @@ export function deriveAgentAutopilotCallProofV1(grant: unknown, input: AgentAuto
 /** Pure classifier hook. It cannot spend a proof, so previews remain repeatable. */
 export function autopilotCallProofAdmitsGoalTermV1(proof: unknown, input: AgentAutopilotCallProofInputV1): boolean {
   if (typeof proof !== 'object' || proof === null) return false;
-  const proofState = proofs.get(proof); const canonical = canonicalCall(input.toolCall);
+  const proofState = proofs.get(proof); const domain = classifyAgentAutopilotCallDomainV1(input.toolCall); const canonical = domain?.canonicalCall ?? null;
   if (!proofState || proofState.consumed || proofState.canonicalCall !== canonical || !validProofIdentity(input)
     || proofState.actionId !== input.actionId || proofState.actionDigest !== input.actionDigest || proofState.basedOnObservationDigest !== input.basedOnObservationDigest) return false;
   const state = grants.get(proofState.grant);
@@ -199,9 +202,9 @@ export function autopilotCallProofAdmitsGoalTermV1(proof: unknown, input: AgentA
 export function consumeAgentAutopilotCallProofV1(proof: unknown, input: AgentAutopilotCallProofInputV1): boolean {
   if (!autopilotCallProofAdmitsGoalTermV1(proof, input) || typeof proof !== 'object' || proof === null) return false;
   const proofState = proofs.get(proof)!; const state = grants.get(proofState.grant)!;
-  const name = (JSON.parse(proofState.canonicalCall) as { name: string }).name;
-  if (MUTATING_TOOLS.has(name) && state.remainingMutations <= 0) return false;
-  const mutations = MUTATING_TOOLS.has(name) ? state.remainingMutations - 1 : state.remainingMutations;
+  const domain = classifyAgentAutopilotCallDomainV1(input.toolCall);
+  if (!domain || domain.mutating && state.remainingMutations <= 0) return false;
+  const mutations = domain.mutating ? state.remainingMutations - 1 : state.remainingMutations;
   proofs.set(proof, Object.freeze({ ...proofState, consumed: true }));
   grants.set(proofState.grant, Object.freeze({ ...state, remainingMutations: mutations }));
   return true;
@@ -214,13 +217,13 @@ export function advanceAgentAutopilotCommittedSuccessorV1(grant: unknown, input:
   const direction = name === 'gimpshop.revert_last_agent_change' ? 'revert' as const : 'forward' as const;
   const reject = (): boolean => { if (state && proof?.grant === grant && proof.consumed) grants.set(grant, Object.freeze({ ...state, revoked: true })); return false; };
   if (!state || !proof || state.revoked || !validNow(input.nowMs, state.input.nowMs) || input.nowMs > state.expiresAtMs || input.runId !== state.input.runId || input.executionEpoch !== state.input.executionEpoch
-    || !MUTATING_TOOLS.has(name ?? '') || state.input.outputDocumentObject !== input.predecessorObject || input.predecessorObject.id !== state.input.outputDocument.id || input.predecessorObject.revision !== state.input.outputDocument.revision
+    || !MUTATING_TOOLS.has(name ?? '') || !Number.isSafeInteger(input.successorGeneration) || input.successorGeneration < 0 || state.input.outputDocumentObject !== input.predecessorObject || input.predecessorObject.id !== state.input.outputDocument.id || input.predecessorObject.revision !== state.input.outputDocument.revision
     || proof.grant !== grant || !proof.consumed || proof.advanced) return reject();
   try {
     if (!consumeAgentMutationCheckpointSuccessorV1(input.checkpoint, { afterDocument: input.successorObject, beforeDocument: input.predecessorObject, direction, expectedActionDigest: direction === 'forward' ? proof.actionDigest : undefined })) return reject();
   } catch { return reject(); }
   proofs.set(input.proof, Object.freeze({ ...proof, advanced: true }));
-  grants.set(grant, Object.freeze({ ...state, input: Object.freeze({ ...state.input, outputDocument: Object.freeze({ id: input.successorObject.id, generation: state.input.outputDocument.generation, revision: input.successorObject.revision }), outputDocumentObject: input.successorObject }) }));
+  grants.set(grant, Object.freeze({ ...state, input: Object.freeze({ ...state.input, outputDocument: Object.freeze({ id: input.successorObject.id, generation: input.successorGeneration, revision: input.successorObject.revision }), outputDocumentObject: input.successorObject }) }));
   return true;
 }
 
