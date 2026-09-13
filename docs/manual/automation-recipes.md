@@ -34,8 +34,11 @@ Two neighbouring surfaces are deliberately *not* covered here:
 
 - **Window ▸ Panels ▸ Show Automation Panel** (the item reads **Hide Automation Panel** when the
   panel is already expanded).
-- **Window ▸ Focus Panel ▸ Focus Automation Panel** gives it the whole dock height. The item is
-  disabled with the reason *Automation is already focused* when it already has focus.
+- **Window ▸ Focus Panel ▸ Focus Automation Panel** opens and focuses the dedicated Agent workspace
+  in the default build. In builds with Agent Run disabled, it only reveals the Automation panel.
+  The retained *Automation is already focused* availability check refers to Automation being the
+  sole expanded dock panel, rather than its keyboard focus. **Open Ask** provides direct access to
+  the Agent workspace when that menu item is unavailable.
 - In the command palette (**Cmd/Ctrl+K**) the two items are aliased as **Toggle Automation Panel**
   and **Focus Automation Panel**.
 
