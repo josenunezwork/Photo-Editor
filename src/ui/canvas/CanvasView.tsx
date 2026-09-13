@@ -557,6 +557,9 @@ const NotificationCenterLazy = lazy(() => import('./overlay/NotificationCenter')
  */
 const EditorGuardSurfaceLazy = lazy(() => import('./editor-coach-lazy/EditorGuardSurface').then((module) => ({ default: module.EditorGuardSurface })));
 const loadCreativeStudioCanvasArtifacts = () => import('./creativeStudio/creativeStudioCanvasArtifacts');
+// Autopilot output preparation is reached only after its explicit lazy Agent
+// workspace has started, so keep its native clone/readback logic off boot.
+const loadAgentAutopilotOutput = () => import('./agent/agentAutopilotOutput');
 
 const NEW_DOCUMENT_COMMAND_ID = 'editor.file.new';
 const QUICK_CANVAS_REQUEST: NewDocumentRequest = {
@@ -9272,6 +9275,47 @@ export function CanvasView() {
       return Object.freeze(Object.assign(Object.create(null), { code: 'publication-failed' as const, intentRetained: false as const }));
     }
   }, [readCreativeStudioEnvironment]);
+  const prepareAgentAutopilotOutputV1: AgentCanvasGatewayCommands['prepareAgentAutopilotOutputV1'] = useCallback(async (input) => {
+    if (input.signal.aborted) return Object.freeze({ code: 'cancelled' as const });
+    const current = useEditorStore.getState().document;
+    const currentTabId = activeDocumentTabIdRef.current;
+    if (input.sourceDocument !== null && (current !== input.sourceDocument || currentTabId !== input.sourceTabId
+      || current.id !== input.sourceDocument.id || current.revision !== input.sourceDocument.revision)) {
+      return Object.freeze({ code: 'source-stale' as const });
+    }
+    if (input.sourceDocument === null && current !== null) return Object.freeze({ code: 'source-stale' as const });
+    const compositor = compositorRef.current;
+    if (!compositor || compositor.isContextLost()) return Object.freeze({ code: 'publication-failed' as const });
+    try {
+      const output = await loadAgentAutopilotOutput();
+      const prepared = output.prepareAgentAutopilotOutputV1(input.sourceDocument, compositor);
+      if (!prepared || input.signal.aborted) return Object.freeze({ code: input.signal.aborted ? 'cancelled' as const : 'publication-failed' as const });
+      let installed = false;
+      const opened = await runAsNewDocumentTab(prepared.document.name, async (transitionToken) => {
+        if (input.signal.aborted) throw new Error('autopilot-output-cancelled');
+        installed = output.installPreparedAgentAutopilotOutputV1(prepared, compositor);
+        if (!installed) throw new Error('autopilot-output-resource-install-failed');
+        if (input.signal.aborted) {
+          for (const resource of prepared.resources) compositor.disposeLayerResource(resource.id);
+          installed = false;
+          throw new Error('autopilot-output-cancelled');
+        }
+        if (prepared.sourceDocumentId === null) {
+          const layer = prepared.document.layers[0];
+          if (!layer || layer.type !== 'raster') throw new Error('autopilot-default-canvas-invalid');
+          compositor.createLayerTexture(layer, [0, 0, 0, 0]);
+        }
+        setLoadedDocument(prepared.document, { dirty: true, savedProjectName: null, transitionToken });
+      });
+      if (!opened) return Object.freeze({ code: input.signal.aborted ? 'cancelled' as const : 'publication-failed' as const });
+      const tabId = activeDocumentTabIdRef.current;
+      const document = useEditorStore.getState().document;
+      if (!document || document !== prepared.document || !tabId) return Object.freeze({ code: 'recovery-required' as const });
+      return Object.freeze({ code: 'prepared' as const, tabId, document, sourceDocumentId: prepared.sourceDocumentId });
+    } catch {
+      return Object.freeze({ code: input.signal.aborted ? 'cancelled' as const : 'publication-failed' as const });
+    }
+  }, [activeDocumentTabIdRef, runAsNewDocumentTab, setLoadedDocument]);
   const releaseCreativeStudioReview: AgentCanvasGatewayCommands['releaseCreativeStudioReview'] = useCallback(async (handle) => {
     try { return (await loadCreativeStudioCanvasArtifacts()).releaseCreativeStudioCanvasReviewV1(handle); } catch { return false; }
   }, []);
@@ -9291,6 +9335,7 @@ export function CanvasView() {
       markCreativeStudioEvidencePresented,
       approveCreativeStudioReview,
       publishCreativeStudioSelection,
+      prepareAgentAutopilotOutputV1,
       releaseCreativeStudioReview,
       switchDocumentTab,
       closeDocumentTab,
