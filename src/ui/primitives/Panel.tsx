@@ -1,4 +1,4 @@
-import { useId, type MouseEvent, type ReactNode } from 'react';
+import { useId, type MouseEvent, type ReactNode, type Ref } from 'react';
 
 import { ChevronDown, ChevronRight } from 'lucide-react';
 
@@ -9,10 +9,11 @@ interface PanelProps {
   badge?: PanelHeaderBadge;
   collapsed: boolean;
   onToggle: (event: MouseEvent<HTMLButtonElement>) => void;
+  headerButtonRef?: Ref<HTMLButtonElement>;
   children: ReactNode;
 }
 
-export function Panel({ title, badge, collapsed, onToggle, children }: PanelProps) {
+export function Panel({ title, badge, collapsed, onToggle, headerButtonRef, children }: PanelProps) {
   const contentId = useId();
 
   return (
@@ -21,6 +22,7 @@ export function Panel({ title, badge, collapsed, onToggle, children }: PanelProp
         badge={badge}
         collapsed={collapsed}
         contentId={contentId}
+        headerButtonRef={headerButtonRef}
         onToggle={onToggle}
         title={title}
       />
@@ -51,9 +53,10 @@ interface PanelHeaderProps {
   collapsed: boolean;
   contentId: string;
   onToggle: (event: MouseEvent<HTMLButtonElement>) => void;
+  headerButtonRef?: Ref<HTMLButtonElement>;
 }
 
-export function PanelHeader({ title, badge, collapsed, contentId, onToggle }: PanelHeaderProps) {
+export function PanelHeader({ title, badge, collapsed, contentId, onToggle, headerButtonRef }: PanelHeaderProps) {
   const Chevron = collapsed ? ChevronRight : ChevronDown;
   const toggleMeta = panelHeaderToggleMeta(title, collapsed, badge);
   const button = (
@@ -63,6 +66,7 @@ export function PanelHeader({ title, badge, collapsed, contentId, onToggle }: Pa
       aria-label={toggleMeta.ariaLabel}
       className="focus-ring flex min-w-0 flex-1 items-center gap-1.5 rounded px-1 text-left text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover"
       onClick={onToggle}
+      ref={headerButtonRef}
       type="button"
     >
       <Chevron aria-hidden="true" className="h-3.5 w-3.5 text-muted" />

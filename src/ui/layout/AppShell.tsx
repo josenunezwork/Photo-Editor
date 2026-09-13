@@ -372,6 +372,9 @@ export function AppShell() {
     (state) => state.activeEssentialPanel,
   );
   const collapsedPanels = useEditorStore((state) => state.collapsedPanels);
+  const panelDockFocusRequestGeneration = useEditorStore(
+    (state) => state.panelDockFocusRequest?.generation ?? null,
+  );
   const narrowWorkspace = useNarrowPanelDockWorkspace();
   // IMP30 Lane A — the agent's own home, independent of Essentials/Pro.
   const agentWorkspaceOpen = useAgentWorkspaceStore((state) => state.open);
@@ -505,6 +508,21 @@ export function AppShell() {
       setNarrowPanelSheetOpen(true);
     }
   }, [collapsedPanels, narrowWorkspace, showPanels]);
+
+  // A focus request can name the panel that is already selected (Essentials)
+  // or isolated (Pro), so it must open the narrow Inspector sheet without
+  // relying on layout state changing. The dock consumes and acknowledges the
+  // request only after this sheet is no longer inert.
+  useEffect(() => {
+    if (
+      panelDockFocusRequestGeneration !== null
+      && narrowWorkspace
+      && showPanels
+    ) {
+      setNarrowPanelSheetContext('inspector');
+      setNarrowPanelSheetOpen(true);
+    }
+  }, [narrowWorkspace, panelDockFocusRequestGeneration, showPanels]);
 
   // At narrow widths the dock stays mounted behind its temporary sheet, so the
   // command listener can stay subscribed and the panels retain their state

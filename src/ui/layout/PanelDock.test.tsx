@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/ui/panels/ColorPanel', () => ({
   ColorPanel: () => <div>Color content</div>,
@@ -32,9 +32,26 @@ import { AUTOMATION_PANEL_COMMAND_EVENT } from '@/lib/shell/panelDock';
 import { useEditorStore } from '@/state/editorStore';
 import { TooltipProvider } from '@/ui/primitives';
 
+class ResizeObserverMock {
+  disconnect() {}
+
+  observe() {}
+
+  unobserve() {}
+}
+
+beforeEach(() => {
+  vi.stubGlobal('ResizeObserver', ResizeObserverMock);
+  useEditorStore.setState({
+    panelDockFocusGeneration: 0,
+    panelDockFocusRequest: null,
+  });
+});
+
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe('PanelDock automation focus routing', () => {
@@ -98,5 +115,133 @@ describe('PanelDock automation focus routing', () => {
         .getByRole('button', { name: /^Collapse Automation panel\./ })
         .getAttribute('aria-expanded'),
     ).toBe('true');
+  });
+});
+
+describe('PanelDock explicit focus requests', () => {
+  it('focuses the requested expanded Pro header after the panel state is rendered', async () => {
+    useEditorStore.setState({ experienceMode: 'pro' });
+    render(
+      <TooltipProvider>
+        <PanelDock />
+      </TooltipProvider>,
+    );
+
+    act(() => {
+      const state = useEditorStore.getState();
+      state.focusPanel('navigator');
+      state.requestPanelDockFocus('navigator');
+    });
+
+    const header = screen.getByRole('button', { name: /^Collapse Navigator panel\./ });
+    await waitFor(() => expect(document.activeElement).toBe(header));
+    expect(useEditorStore.getState().panelDockFocusRequest).toBeNull();
+  });
+
+  it('focuses the selected Essentials tab without mutating the stored Pro accordion', async () => {
+    useEditorStore.setState({ experienceMode: 'essentials' });
+    render(
+      <TooltipProvider>
+        <PanelDock />
+      </TooltipProvider>,
+    );
+
+    act(() => {
+      const state = useEditorStore.getState();
+      state.focusPanel('history');
+      state.requestPanelDockFocus('history');
+    });
+
+    const tab = screen.getByRole('tab', { name: /^History panel\./ });
+    await waitFor(() => expect(document.activeElement).toBe(tab));
+    expect(useEditorStore.getState().panelDockFocusRequest).toBeNull();
+  });
+
+  it('waits for a formerly inert dock before focusing and acknowledging its request', async () => {
+    useEditorStore.setState({ experienceMode: 'pro' });
+    const { rerender } = render(
+      <div aria-hidden="true">
+        <TooltipProvider>
+          <PanelDock />
+        </TooltipProvider>
+      </div>,
+    );
+
+    act(() => {
+      const state = useEditorStore.getState();
+      state.focusPanel('navigator');
+      state.requestPanelDockFocus('navigator');
+    });
+
+    const header = screen.getByRole('button', { name: /^Collapse Navigator panel\./, hidden: true });
+    await waitFor(() => expect(useEditorStore.getState().panelDockFocusRequest).not.toBeNull());
+    expect(document.activeElement).not.toBe(header);
+
+    rerender(
+      <div>
+        <TooltipProvider>
+          <PanelDock />
+        </TooltipProvider>
+      </div>,
+    );
+
+    await waitFor(() => expect(document.activeElement).toBe(header));
+    expect(useEditorStore.getState().panelDockFocusRequest).toBeNull();
+  });
+
+  it('cancels a focus request that becomes unavailable after a mode switch', async () => {
+    useEditorStore.setState({ experienceMode: 'pro' });
+    render(
+      <TooltipProvider>
+        <PanelDock />
+      </TooltipProvider>,
+    );
+
+    act(() => {
+      useEditorStore.getState().focusPanel('navigator');
+      useEditorStore.getState().requestPanelDockFocus('navigator');
+      useEditorStore.getState().setExperienceMode('essentials');
+    });
+
+    await waitFor(() => expect(useEditorStore.getState().panelDockFocusRequest).toBeNull());
+  });
+
+  it('cancels a focus request that a later accordion change supersedes', async () => {
+    useEditorStore.setState({ experienceMode: 'pro' });
+    render(
+      <TooltipProvider>
+        <PanelDock />
+      </TooltipProvider>,
+    );
+
+    act(() => {
+      useEditorStore.getState().focusPanel('history');
+      useEditorStore.getState().requestPanelDockFocus('history');
+      useEditorStore.getState().togglePanel('history');
+    });
+
+    await waitFor(() => expect(useEditorStore.getState().panelDockFocusRequest).toBeNull());
+  });
+
+  it('does not let an older acknowledgement consume a replacement request', async () => {
+    useEditorStore.setState({ experienceMode: 'pro' });
+    render(
+      <TooltipProvider>
+        <PanelDock />
+      </TooltipProvider>,
+    );
+
+    act(() => {
+      useEditorStore.getState().focusPanel('layers');
+      useEditorStore.getState().requestPanelDockFocus('layers');
+      const first = useEditorStore.getState().panelDockFocusRequest;
+      useEditorStore.getState().focusPanel('history');
+      useEditorStore.getState().requestPanelDockFocus('history');
+      useEditorStore.getState().acknowledgePanelDockFocus(first!.generation);
+    });
+
+    const header = screen.getByRole('button', { name: /^Collapse History panel\./ });
+    await waitFor(() => expect(document.activeElement).toBe(header));
+    expect(useEditorStore.getState().panelDockFocusRequest).toBeNull();
   });
 });

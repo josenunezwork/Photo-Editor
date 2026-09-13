@@ -19,6 +19,7 @@ type TestDropdownItem = {
   disabled?: boolean;
   disabledReason?: string;
   label: string;
+  managesFocusOnClose?: boolean;
   onSelect?: () => unknown;
   shortcut?: string;
 };
@@ -30,6 +31,7 @@ function TestDropdown({ items, trigger }: { items: TestDropdownItem[]; trigger: 
         <button
           aria-label={item.disabledReason ? `${item.label}. ${item.disabledReason}` : item.label}
           data-command-id={item.commandId}
+          data-manages-focus-on-close={item.managesFocusOnClose}
           data-shortcut={item.shortcut}
           disabled={item.disabled}
           onClick={() => item.onSelect?.()}
@@ -181,6 +183,44 @@ describe('image clipboard scale commands', () => {
       [],
       [0.25],
     ]);
+  });
+});
+
+describe('explicit panel focus commands', () => {
+  it.each(['pro', 'essentials'] as const)('can refocus an already-selected Inspector in %s', async (experienceMode) => {
+    const previous = useEditorStore.getState();
+    useEditorStore.setState({
+      document: createBlankDocument(16, 8, 'Panel focus'),
+      experienceMode,
+      hubOpen: false,
+      panelDockFocusRequest: null,
+      showPanels: true,
+    });
+    useEditorStore.getState().focusPanel('properties');
+    const user = userEvent.setup();
+    render(<MenuBar />);
+
+    try {
+      const command = screen.getByRole('button', { name: 'Focus Inspector Panel' });
+      expect((command as HTMLButtonElement).disabled).toBe(false);
+      expect(command.getAttribute('data-manages-focus-on-close')).toBe('true');
+      await user.click(command);
+      const firstRequest = useEditorStore.getState().panelDockFocusRequest;
+      expect(firstRequest?.panel).toBe('properties');
+      await user.click(command);
+      expect(useEditorStore.getState().panelDockFocusRequest?.generation).toBeGreaterThan(firstRequest?.generation ?? 0);
+    } finally {
+      cleanup();
+      useEditorStore.setState({
+        activeEssentialPanel: previous.activeEssentialPanel,
+        collapsedPanels: previous.collapsedPanels,
+        document: previous.document,
+        experienceMode: previous.experienceMode,
+        hubOpen: previous.hubOpen,
+        panelDockFocusRequest: null,
+        showPanels: previous.showPanels,
+      });
+    }
   });
 });
 

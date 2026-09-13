@@ -26,6 +26,10 @@ export interface WorkspaceSliceState {
   toolOptions: ToolOptionsState;
   activeEssentialPanel: EssentialPanelDockPanelId;
   collapsedPanels: Record<PanelDockPanelId, boolean>;
+  /** Runtime-only DOM-focus handoff; it is deliberately absent from dock preferences. */
+  panelDockFocusRequest: PanelDockFocusRequest | null;
+  /** Monotonic only for this tab lifetime, so stale consumers cannot acknowledge a newer request. */
+  panelDockFocusGeneration: number;
   panelWidth: number;
   showRulers: boolean;
   showGuides: boolean;
@@ -63,6 +67,8 @@ export interface WorkspaceSliceActions {
   setActiveEssentialPanel(panel: EssentialPanelDockPanelId): void;
   setAllPanelsCollapsed(collapsed: boolean): void;
   focusPanel(panel: PanelDockPanelId): void;
+  requestPanelDockFocus(panel: PanelDockPanelId): void;
+  acknowledgePanelDockFocus(generation: number): void;
   setPanelWidth(width: number): void;
   togglePanel(panel: PanelDockPanelId): void;
   toggleRulers(): void;
@@ -82,6 +88,11 @@ export interface WorkspaceSliceActions {
   setCompareEffectsPeek(peek: boolean): void;
   setEffectSoloTarget(target: EffectSoloTarget | null): void;
   resetWorkspace(): void;
+}
+
+export interface PanelDockFocusRequest {
+  generation: number;
+  panel: PanelDockPanelId;
 }
 
 export type WorkspaceSlice = Omit<WorkspaceSliceState, 'document' | 'selectedEffectId'> & WorkspaceSliceActions;
@@ -119,7 +130,7 @@ export function createWorkspaceSlice<State extends WorkspaceSliceState>(ports: W
   const panelsCollapsedState = (current: Record<PanelDockPanelId, boolean>, mode: ExperienceMode, collapsed: boolean) => Object.fromEntries(visiblePanelDockPanelIds(mode).map((panel) => [panel, collapsed])) as Record<PanelDockPanelId, boolean> & typeof current;
 
   return {
-    activeTool: 'move', appearance: loadAppearance(), experienceMode: loadExperienceMode(), foregroundColor: DEFAULT_FOREGROUND_COLOR, backgroundColor: DEFAULT_BACKGROUND_COLOR, recentColors: [], savedColors: loadSavedColors(), toolOptions: DEFAULT_TOOL_OPTIONS, activeEssentialPanel: panelDockLayout.activeEssentialPanel, collapsedPanels: { ...panelDockLayout.collapsedPanels }, panelWidth: loadPanelDockWidth(), showRulers: true, showGuides: true, showAnnotations: true, snapToGuides: true, showPixelGrid: false, showPanels: panelDockLayout.showPanels, showPerfHud: false, zenMode: false, hubOpen: true, compareEffectsEnabled: false, compareEffectsSplit: 0.5, compareEffectsPeek: false, effectSoloTarget: null,
+    activeTool: 'move', appearance: loadAppearance(), experienceMode: loadExperienceMode(), foregroundColor: DEFAULT_FOREGROUND_COLOR, backgroundColor: DEFAULT_BACKGROUND_COLOR, recentColors: [], savedColors: loadSavedColors(), toolOptions: DEFAULT_TOOL_OPTIONS, activeEssentialPanel: panelDockLayout.activeEssentialPanel, collapsedPanels: { ...panelDockLayout.collapsedPanels }, panelDockFocusRequest: null, panelDockFocusGeneration: 0, panelWidth: loadPanelDockWidth(), showRulers: true, showGuides: true, showAnnotations: true, snapToGuides: true, showPixelGrid: false, showPanels: panelDockLayout.showPanels, showPerfHud: false, zenMode: false, hubOpen: true, compareEffectsEnabled: false, compareEffectsSplit: 0.5, compareEffectsPeek: false, effectSoloTarget: null,
     setActiveTool: (activeTool) => set({ activeTool }),
     setAppearanceTheme: (theme) => set((state) => { if (state.appearance.theme === theme) return {}; const appearance = { ...state.appearance, theme }; saveAppearance(appearance); applyAppearance(appearance); return { appearance }; }),
     toggleAppearanceTheme: () => set((state) => { const appearance = { ...state.appearance, theme: resolveThemeMode(state.appearance.theme) === 'light' ? 'dark' : 'light' } as AppearanceState; saveAppearance(appearance); applyAppearance(appearance); return { appearance }; }),
@@ -140,6 +151,19 @@ export function createWorkspaceSlice<State extends WorkspaceSliceState>(ports: W
     setActiveEssentialPanel: (activeEssentialPanel) => set((state) => { if (activeEssentialPanel === state.activeEssentialPanel) return {}; persistPanelLayout(activeEssentialPanel, state.collapsedPanels, state.showPanels); return { activeEssentialPanel }; }),
     setAllPanelsCollapsed: (collapsed) => set((state) => { if (state.experienceMode === 'essentials') return {}; const collapsedPanels = { ...state.collapsedPanels, ...panelsCollapsedState(state.collapsedPanels, state.experienceMode, collapsed) }; persistPanelLayout(state.activeEssentialPanel, collapsedPanels, state.showPanels); return { collapsedPanels }; }),
     focusPanel: (panel) => set((state) => { if (state.experienceMode === 'essentials') { if (!isEssentialPanelDockPanelId(panel) || panel === state.activeEssentialPanel) return {}; persistPanelLayout(panel, state.collapsedPanels, state.showPanels); return { activeEssentialPanel: panel }; } const visible = visiblePanelDockPanelIds(state.experienceMode); if (!visible.includes(panel)) return {}; const collapsedPanels = { ...state.collapsedPanels }; for (const id of visible) collapsedPanels[id] = id !== panel; persistPanelLayout(state.activeEssentialPanel, collapsedPanels, state.showPanels); return { collapsedPanels }; }),
+    requestPanelDockFocus: (panel) => set((state) => {
+      if (!visiblePanelDockPanelIds(state.experienceMode).includes(panel)) return {};
+      const generation = state.panelDockFocusGeneration + 1;
+      return {
+        panelDockFocusGeneration: generation,
+        panelDockFocusRequest: { generation, panel },
+      };
+    }),
+    acknowledgePanelDockFocus: (generation) => set((state) => (
+      state.panelDockFocusRequest?.generation === generation
+        ? { panelDockFocusRequest: null }
+        : {}
+    )),
     setPanelWidth: (width) => set((state) => { const panelWidth = clampPanelDockWidth(width); if (panelWidth === state.panelWidth) return {}; persistPanelDockWidth(panelWidth); return { panelWidth }; }),
     togglePanel: (panel) => set((state) => { if (!visiblePanelDockPanelIds(state.experienceMode).includes(panel)) return {}; if (state.experienceMode === 'essentials') { if (!isEssentialPanelDockPanelId(panel) || panel === state.activeEssentialPanel) return {}; persistPanelLayout(panel, state.collapsedPanels, state.showPanels); return { activeEssentialPanel: panel }; } const collapsedPanels = { ...state.collapsedPanels, [panel]: !state.collapsedPanels[panel] }; persistPanelLayout(state.activeEssentialPanel, collapsedPanels, state.showPanels); return { collapsedPanels }; }),
     toggleRulers: () => set((state) => ({ showRulers: !state.showRulers })), toggleGuides: () => set((state) => ({ showGuides: !state.showGuides })), toggleAnnotations: () => set((state) => ({ showAnnotations: !state.showAnnotations })), toggleGuideSnapping: () => set((state) => ({ snapToGuides: !state.snapToGuides })), togglePixelGrid: () => set((state) => ({ showPixelGrid: !state.showPixelGrid })),

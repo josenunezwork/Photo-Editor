@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -166,6 +167,8 @@ afterEach(() => {
     studioPublicationTransitionQuarantine: null,
     hubOpen: false,
     zenMode: false,
+    panelDockFocusGeneration: 0,
+    panelDockFocusRequest: null,
   });
   useAgentWorkspaceStore.setState({
     focusRequest: 0,
@@ -448,6 +451,25 @@ describe('AppShell narrow inspector drawer', () => {
       ).toBe(true),
     );
     await waitFor(() => expect(document.activeElement).toBe(trigger));
+  });
+
+  it('opens the Inspector drawer for a focus request when the target is already selected', async () => {
+    setViewportWidth(600);
+    useEditorStore.setState({
+      activeEssentialPanel: 'properties',
+      experienceMode: 'essentials',
+      hubOpen: false,
+      showPanels: true,
+      zenMode: false,
+    });
+    render(<AppShell />);
+
+    expect(document.querySelector('[data-narrow-panel-sheet="closed"]')).not.toBeNull();
+    act(() => useEditorStore.getState().requestPanelDockFocus('properties'));
+
+    expect(
+      await screen.findByRole('dialog', { name: 'Inspector' }),
+    ).toBeTruthy();
   });
 
   it('opens the dedicated Agent sheet for focus without racing the Inspector drawer', async () => {

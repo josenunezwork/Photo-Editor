@@ -17,6 +17,7 @@ import {
   type KeyboardEvent,
   type MouseEvent,
   type PointerEvent,
+  type Ref,
   type ReactNode,
 } from 'react';
 
@@ -48,9 +49,11 @@ import {
   panelDockBadgeMeta,
   persistAutomationPanelCollapsed,
   persistProPanelDockSplitPercent,
+  visiblePanelDockPanelIds,
   type EssentialPanelDockPanelId,
   type PanelDockBadgeInput,
   type PanelDockBadgeMeta,
+  type PanelDockPanelId,
 } from '@/lib/shell/panelDock';
 import { ColorPanel } from '@/ui/panels/ColorPanel';
 import { HistoryPanel } from '@/ui/panels/HistoryPanel';
@@ -149,6 +152,14 @@ const PRO_DOCK_STACK_FLOOR_PX =
 const PRO_DOCK_INSPECTOR_RESERVE_PX = 240;
 const PRO_DOCK_STACK_MIN_TRACK = `max(0px, min(${PRO_DOCK_STACK_FLOOR_PX}px, 100% - ${PRO_DOCK_INSPECTOR_RESERVE_PX}px))`;
 
+function canFocusPanelDockTarget(target: HTMLButtonElement | null | undefined): target is HTMLButtonElement {
+  return Boolean(
+    target
+    && target.isConnected
+    && !target.closest('[aria-hidden="true"], [hidden], [inert]'),
+  );
+}
+
 export function PanelDock() {
   const experienceMode = useEditorStore((state) => state.experienceMode);
   // The dock renders badges out of a handful of scalars, so it subscribes to those
@@ -216,6 +227,7 @@ export function PanelDock() {
   );
   const collapsedPanels = useEditorStore((state) => state.collapsedPanels);
   const focusPanel = useEditorStore((state) => state.focusPanel);
+  const panelDockFocusRequest = useEditorStore((state) => state.panelDockFocusRequest);
   const togglePanel = useEditorStore((state) => state.togglePanel);
   const projectCount = useLibraryStore((state) => state.projects.length);
   const [automationCollapsed, setAutomationCollapsed] = useState(
@@ -229,6 +241,8 @@ export function PanelDock() {
     loadProPanelDockSplitPercent,
   );
   const proDockRef = useRef<HTMLElement | null>(null);
+  const panelHeaderRefs = useRef<Partial<Record<PanelDockPanelId, HTMLButtonElement | null>>>({});
+  const essentialPanelTabRefs = useRef<Partial<Record<EssentialPanelDockPanelId, HTMLButtonElement | null>>>({});
   const proSplitDragRef = useRef<{
     height: number;
     pointerId: number;
@@ -354,6 +368,84 @@ export function PanelDock() {
   }, []);
 
   useEffect(() => {
+    if (!panelDockFocusRequest) {
+      return;
+    }
+
+    const requestGeneration = panelDockFocusRequest.generation;
+    const focusRequestedPanel = () => {
+      const state = useEditorStore.getState();
+      const request = state.panelDockFocusRequest;
+
+      if (!request || request.generation !== requestGeneration) {
+        return true;
+      }
+
+      if (!visiblePanelDockPanelIds(state.experienceMode).includes(request.panel)) {
+        state.acknowledgePanelDockFocus(requestGeneration);
+        return true;
+      }
+
+      const target = state.experienceMode === 'essentials'
+        ? isEssentialPanelDockPanelId(request.panel)
+          && state.activeEssentialPanel === request.panel
+          ? essentialPanelTabRefs.current[request.panel]
+          : null
+        : !state.collapsedPanels[request.panel]
+          ? panelHeaderRefs.current[request.panel]
+          : null;
+
+      // `focusPanel` has already revealed the requested panel before this
+      // request is published. A later layout or mode change supersedes it;
+      // only an otherwise-valid target hidden by the narrow drawer should wait.
+      if (!target && (
+        state.experienceMode === 'essentials'
+          ? !isEssentialPanelDockPanelId(request.panel)
+            || state.activeEssentialPanel !== request.panel
+          : state.collapsedPanels[request.panel]
+      )) {
+        state.acknowledgePanelDockFocus(requestGeneration);
+        return true;
+      }
+
+      if (!canFocusPanelDockTarget(target)) {
+        return false;
+      }
+
+      target.focus({ preventScroll: true });
+      target.scrollIntoView?.({ block: 'nearest' });
+      state.acknowledgePanelDockFocus(requestGeneration);
+      return true;
+    };
+
+    if (focusRequestedPanel()) {
+      return;
+    }
+
+    // A narrow dock remains mounted inside its closed drawer. Observe only while
+    // this request is outstanding so it can wait for that drawer to become
+    // accessible, never focus its inert background, and never poll indefinitely.
+    const observer = new MutationObserver(() => {
+      if (focusRequestedPanel()) {
+        observer.disconnect();
+      }
+    });
+    observer.observe(document.body, {
+      attributes: true,
+      childList: true,
+      subtree: true,
+    });
+    return () => observer.disconnect();
+  }, [panelDockFocusRequest]);
+
+  const panelHeaderRef = (panel: PanelDockPanelId) => (element: HTMLButtonElement | null) => {
+    panelHeaderRefs.current[panel] = element;
+  };
+  const essentialPanelTabRef = (panel: EssentialPanelDockPanelId) => (element: HTMLButtonElement | null) => {
+    essentialPanelTabRefs.current[panel] = element;
+  };
+
+  useEffect(() => {
     const refreshAutomationRecipeCount = () => {
       setAutomationRecipeCount(
         BUILT_IN_AUTOMATION_RECIPES.length +
@@ -422,6 +514,7 @@ export function PanelDock() {
       <EssentialsFocusDock
         activePanel={activeEssentialPanel}
         badgeInput={badgeInput}
+        panelTabRef={essentialPanelTabRef}
         onPanelChange={(panel) => focusPanel(panel)}
       />
     );
@@ -450,6 +543,7 @@ export function PanelDock() {
         <Panel
           badge={panelDockBadgeMeta('layers', badgeInput)}
           collapsed={collapsedPanels.layers}
+          headerButtonRef={panelHeaderRef('layers')}
           onToggle={togglePanelHeader('layers')}
           title="Layers"
         >
@@ -458,6 +552,7 @@ export function PanelDock() {
         <Panel
           badge={panelDockBadgeMeta('history', badgeInput)}
           collapsed={collapsedPanels.history}
+          headerButtonRef={panelHeaderRef('history')}
           onToggle={togglePanelHeader('history')}
           title="History"
         >
@@ -466,6 +561,7 @@ export function PanelDock() {
         <Panel
           badge={panelDockBadgeMeta('color', badgeInput)}
           collapsed={collapsedPanels.color}
+          headerButtonRef={panelHeaderRef('color')}
           onToggle={togglePanelHeader('color')}
           title="Color"
         >
@@ -516,6 +612,7 @@ export function PanelDock() {
         <Panel
           badge={panelDockBadgeMeta('properties', badgeInput)}
           collapsed={collapsedPanels.properties}
+          headerButtonRef={panelHeaderRef('properties')}
           onToggle={togglePanelHeader('properties')}
           title="Inspector"
         >
@@ -546,6 +643,7 @@ export function PanelDock() {
         <Panel
           badge={panelDockBadgeMeta('scopes', badgeInput)}
           collapsed={collapsedPanels.scopes}
+          headerButtonRef={panelHeaderRef('scopes')}
           onToggle={togglePanelHeader('scopes')}
           title="Scopes"
         >
@@ -554,6 +652,7 @@ export function PanelDock() {
         <Panel
           badge={panelDockBadgeMeta('navigator', badgeInput)}
           collapsed={collapsedPanels.navigator}
+          headerButtonRef={panelHeaderRef('navigator')}
           onToggle={togglePanelHeader('navigator')}
           title="Navigator"
         >
@@ -562,6 +661,7 @@ export function PanelDock() {
         <Panel
           badge={panelDockBadgeMeta('channels', badgeInput)}
           collapsed={collapsedPanels.channels}
+          headerButtonRef={panelHeaderRef('channels')}
           onToggle={togglePanelHeader('channels')}
           title="Channels"
         >
@@ -582,6 +682,7 @@ export function PanelDock() {
               ' — durable, named collections of documents',
           }}
           collapsed={collapsedPanels.project}
+          headerButtonRef={panelHeaderRef('project')}
           onToggle={togglePanelHeader('project')}
           title="Project"
         >
@@ -656,12 +757,14 @@ interface EssentialsFocusDockProps {
   activePanel: EssentialPanelDockPanelId;
   badgeInput: PanelDockBadgeInput;
   onPanelChange: (panel: EssentialPanelDockPanelId) => void;
+  panelTabRef: (panel: EssentialPanelDockPanelId) => Ref<HTMLButtonElement>;
 }
 
 function EssentialsFocusDock({
   activePanel,
   badgeInput,
   onPanelChange,
+  panelTabRef,
 }: EssentialsFocusDockProps) {
   const activeBadge = panelDockBadgeMeta(activePanel, badgeInput);
 
@@ -700,6 +803,7 @@ function EssentialsFocusDock({
                 badge={panelDockBadgeMeta(panel, badgeInput)}
                 key={panel}
                 panel={panel}
+                panelTabRef={panelTabRef(panel)}
               />
             ))}
           </Tabs.List>
@@ -756,9 +860,11 @@ function EssentialsFocusDock({
 function EssentialPanelTab({
   badge,
   panel,
+  panelTabRef,
 }: {
   badge: PanelDockBadgeMeta;
   panel: EssentialPanelDockPanelId;
+  panelTabRef: Ref<HTMLButtonElement>;
 }) {
   const Icon = ESSENTIAL_PANEL_ICONS[panel];
   const label = essentialPanelDockPanelLabel(panel);
@@ -776,6 +882,7 @@ function EssentialPanelTab({
           'data-[state=active]:border-accent-muted data-[state=active]:bg-accent-surface-strong data-[state=active]:text-primary',
         )}
         data-essential-panel-tab={panel}
+        ref={panelTabRef}
         value={panel}
       >
         <Icon aria-hidden="true" className="h-4 w-4" />

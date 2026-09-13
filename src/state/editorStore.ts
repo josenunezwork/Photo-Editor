@@ -101,6 +101,7 @@ import { createAdjustmentNode, getOpDefinition } from '@/engine/ops/registry';
 import type { EffectSoloTarget } from '@/lib/effect/effectSoloPreview';
 import { LAYER_STYLE_LABELS } from '@/lib/layer/layerStyleMeta';
 import type { EssentialPanelDockPanelId, PanelDockPanelId } from '@/lib/shell/panelDock';
+import type { PanelDockFocusRequest } from './slices/workspaceSlice';
 import type { AdjustmentNode, AdjustmentOpType, AdjustmentParamValue } from '@/model/AdjustmentNode';
 import { normalizeLayoutFrames, type LayoutFrame } from '@/model/LayoutFrame';
 import {
@@ -802,6 +803,8 @@ interface EditorState extends AlphaSelectionSlice, AnnotationSlice, BrushTipLibr
   toolOptions: ToolOptionsState;
   activeEssentialPanel: EssentialPanelDockPanelId;
   collapsedPanels: Record<PanelId, boolean>;
+  panelDockFocusRequest: PanelDockFocusRequest | null;
+  panelDockFocusGeneration: number;
   panelWidth: number;
   showRulers: boolean;
   showGuides: boolean;
@@ -864,6 +867,8 @@ interface EditorState extends AlphaSelectionSlice, AnnotationSlice, BrushTipLibr
   setActiveEssentialPanel: (panel: EssentialPanelDockPanelId) => void;
   setAllPanelsCollapsed: (collapsed: boolean) => void;
   focusPanel: (panel: PanelId) => void;
+  requestPanelDockFocus: (panel: PanelId) => void;
+  acknowledgePanelDockFocus: (generation: number) => void;
   setPanelWidth: (width: number) => void;
   togglePanel: (panel: PanelId) => void;
   toggleRulers: () => void;

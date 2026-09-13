@@ -2117,12 +2117,13 @@ export function MenuBar() {
       if (focus) {
         dispatchAutomationPanelCommand('hide');
         state.focusPanel(panel);
+        state.requestPanelDockFocus(panel);
       } else if (state.collapsedPanels[panel]) {
         state.togglePanel(panel);
       }
     };
 
-    const focusDockPanel = (panel: PanelId): void => {
+    const focusDockPanel = (panel: PanelId, moveDomFocus = false): void => {
       const state = useEditorStore.getState();
 
       if (!state.showPanels) {
@@ -2133,6 +2134,9 @@ export function MenuBar() {
         dispatchAutomationPanelCommand('hide');
       }
       state.focusPanel(panel);
+      if (moveDomFocus) {
+        state.requestPanelDockFocus(panel);
+      }
     };
 
     const automationPanelItem = (): DropdownItem => {
@@ -2225,21 +2229,6 @@ export function MenuBar() {
       };
     };
 
-    const panelIsFocused = (panel: PanelId): boolean => {
-      if (experienceMode === 'essentials' && proOnlyPanelIds.has(panel)) {
-        return false;
-      }
-
-      if (experienceMode === 'essentials' && isEssentialPanelDockPanelId(panel)) {
-        return showPanels && activeEssentialPanel === panel;
-      }
-
-      return showPanels
-        && !collapsedPanels[panel]
-        && automationPanelCollapsed
-        && visiblePanelIds.every((candidate) => candidate === panel || collapsedPanels[candidate]);
-    };
-
     const setAllProPanelsCollapsed = (collapsed: boolean): void => {
       setAllPanelsCollapsed(collapsed);
       dispatchAutomationPanelCommand(collapsed ? 'hide' : 'show');
@@ -2251,6 +2240,7 @@ export function MenuBar() {
           commandAliasTitle: 'Focus ' + panelLabels[panel] + ' Panel',
           commandId: 'editor.window.focus-' + panel + '-panel',
           label: 'Focus ' + panelLabels[panel] + ' Panel in Pro Workspace',
+          managesFocusOnClose: true,
           onSelect: () => openProPanel(panel, true),
         };
       }
@@ -2263,11 +2253,8 @@ export function MenuBar() {
         commandAliasTitle: 'Focus ' + panelLabels[panel] + ' Panel',
         commandId: 'editor.window.focus-' + panel + '-panel',
         label: 'Focus ' + label + ' Panel',
-        disabled: panelIsFocused(panel),
-        disabledReason: panelIsFocused(panel)
-          ? label + ' is already focused'
-          : undefined,
-        onSelect: () => focusDockPanel(panel),
+        managesFocusOnClose: true,
+        onSelect: () => focusDockPanel(panel, true),
       };
     };
 
@@ -3364,7 +3351,7 @@ export function MenuBar() {
     showAnnotations, showGuides, showPanels, showPerfHud, showPixelGrid, showRulers, snapLayerToAnchor, snapToGuides,
     sortSavedPalette, stampVisibleMeta, textLayerToSelection, toggleCompareEffects, toggleGuideSnapping,
     toggleAnnotations, toggleGuides, toggleLayerMaskEnabled, togglePanel, togglePanels, togglePerfHud, togglePixelGrid,
-    toggleRulers, undo, undoLabel, ungroupLayer, vectorLayerToSelection, visiblePanelIds, windowMenuTriggerRef, zenMode,
+    toggleRulers, undo, undoLabel, ungroupLayer, vectorLayerToSelection, windowMenuTriggerRef, zenMode,
   ]);
 
   // In hub mode only File and Help stay visible — the other menus are

@@ -56,6 +56,28 @@ describe('workspace slice', () => {
   });
 });
 
+describe('workspace panel dock focus requests', () => {
+  it('keeps focus handoffs transient and rejects stale acknowledgements', () => {
+    const { get, slice } = workspaceHarness();
+    const storedLayout = localStorage.getItem('gimpshop:panelDockLayout');
+
+    slice.requestPanelDockFocus('history');
+    const first = get().panelDockFocusRequest;
+    expect(first).toEqual({ generation: 1, panel: 'history' });
+    expect(get().panelDockFocusGeneration).toBe(1);
+
+    slice.requestPanelDockFocus('color');
+    const second = get().panelDockFocusRequest;
+    expect(second).toEqual({ generation: 2, panel: 'color' });
+    slice.acknowledgePanelDockFocus(first!.generation);
+    expect(get().panelDockFocusRequest).toBe(second);
+
+    slice.acknowledgePanelDockFocus(second!.generation);
+    expect(get().panelDockFocusRequest).toBeNull();
+    expect(localStorage.getItem('gimpshop:panelDockLayout')).toBe(storedLayout);
+  });
+});
+
 function colorSamplerHarness() {
   let state = { document: null } as ColorSamplerSliceState;
   const set = (partial: Partial<ColorSamplerSliceState> | ((current: ColorSamplerSliceState) => Partial<ColorSamplerSliceState>)) => {
