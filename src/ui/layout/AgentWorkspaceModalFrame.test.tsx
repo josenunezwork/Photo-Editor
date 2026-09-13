@@ -50,6 +50,91 @@ describe('AgentWorkspaceModalFrame', () => {
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Ready goal' })));
   });
 
+  it('promotes an untouched loading fallback to a composer that arrives after the shell', async () => {
+    const view = render(<Frame><button type="button">Cancel loading</button></Frame>);
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Cancel loading' })));
+
+    view.rerender(<Frame><button type="button">Open Autopilot</button></Frame>);
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Open Autopilot' })));
+
+    view.rerender(
+      <Frame>
+        <button type="button">Open Autopilot</button>
+        <textarea aria-label="Autopilot task" data-creative-session-composer="true" />
+      </Frame>,
+    );
+
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Autopilot task' })));
+  });
+
+  it('does not promote a later composer after the user operates the automatic fallback', async () => {
+    const view = render(<Frame><button type="button">Cancel loading</button></Frame>);
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Cancel loading' })));
+
+    view.rerender(
+      <Frame>
+        <button type="button">Cancel loading</button>
+        <button type="button">Open Autopilot</button>
+      </Frame>,
+    );
+    const fallback = screen.getByRole('button', { name: 'Cancel loading' });
+    fallback.focus();
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    fireEvent.pointerDown(fallback);
+
+    view.rerender(
+      <Frame>
+        <button type="button">Cancel loading</button>
+        <button type="button">Open Autopilot</button>
+        <textarea aria-label="Autopilot task" data-creative-session-composer="true" />
+      </Frame>,
+    );
+
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    expect(document.activeElement).toBe(fallback);
+  });
+
+  it('keeps another in-sheet control focused when the composer arrives', async () => {
+    const view = render(
+      <Frame>
+        <button type="button">Cancel loading</button>
+        <button type="button">Keep working</button>
+      </Frame>,
+    );
+    const otherControl = screen.getByRole('button', { name: 'Keep working' });
+    otherControl.focus();
+
+    view.rerender(
+      <Frame>
+        <button type="button">Cancel loading</button>
+        <button type="button">Keep working</button>
+        <textarea aria-label="Autopilot task" data-creative-session-composer="true" />
+      </Frame>,
+    );
+
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    expect(document.activeElement).toBe(otherControl);
+  });
+
+  it('allows explicit navigation to the composer after fallback interaction', async () => {
+    const view = render(<Frame><button type="button">Cancel loading</button></Frame>);
+    const fallback = screen.getByRole('button', { name: 'Cancel loading' });
+    await waitFor(() => expect(document.activeElement).toBe(fallback));
+    fireEvent.keyDown(fallback, { key: 'Enter' });
+
+    view.rerender(
+      <Frame>
+        <button type="button">Cancel loading</button>
+        <textarea aria-label="Autopilot task" data-creative-session-composer="true" />
+      </Frame>,
+    );
+    const composer = screen.getByRole('textbox', { name: 'Autopilot task' });
+    composer.focus();
+
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    expect(document.activeElement).toBe(composer);
+  });
+
   it('prefers the ready sheet decision over a generic goal', async () => {
     render(
       <Frame>

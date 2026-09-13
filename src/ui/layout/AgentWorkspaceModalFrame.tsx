@@ -62,12 +62,30 @@ export function AgentWorkspaceModalFrame({
     const active = document.activeElement;
     if (carried?.isConnected && !root.contains(carried)) openerRef.current = carried;
     else if (active instanceof HTMLElement && active !== document.body && !root.contains(active) && !isInsideOpenGimpshopFocusLayer(active)) openerRef.current = active;
+    let automaticFallback: HTMLElement | null = null;
 
     const focusDefault = () => {
       if (root.closest('[inert]')) return;
-      const target = preferredFocus(root) ?? focusables(root)[0] ?? root;
+      const preferred = preferredFocus(root);
+      const target = preferred ?? focusables(root)[0] ?? root;
+      automaticFallback = preferred ? null : target;
       target.focus({ preventScroll: true });
       target.scrollIntoView?.({ block: 'nearest' });
+    };
+    const promoteAutomaticFallback = () => {
+      const fallback = automaticFallback;
+      if (!fallback) return;
+      const active = document.activeElement;
+      const focusMayMove = active === fallback || active === document.body || active === null;
+      if (!focusMayMove) {
+        automaticFallback = null;
+        return;
+      }
+      const preferred = preferredFocus(root);
+      if (!preferred) return;
+      automaticFallback = null;
+      preferred.focus({ preventScroll: true });
+      preferred.scrollIntoView?.({ block: 'nearest' });
     };
     const ownsFocus = (target: Element | null) =>
       target !== null &&
@@ -94,19 +112,30 @@ export function AgentWorkspaceModalFrame({
       if (!(target instanceof Element)) return;
       if (root.contains(target)) {
         if (target instanceof HTMLElement) lastFocusRef.current = target;
+        if (target !== automaticFallback) automaticFallback = null;
         return;
       }
-      if (isInsideOpenGimpshopFocusLayer(target) || isActiveRadixFocusGuard(target)) return;
+      if (isInsideOpenGimpshopFocusLayer(target) || isActiveRadixFocusGuard(target)) {
+        automaticFallback = null;
+        return;
+      }
       reclaimFocus();
     };
     let recoveryFrame = 0;
-    const onFocusOut = () => {
+    const scheduleRecovery = (promoteFallback = false) => {
       window.cancelAnimationFrame(recoveryFrame);
-      recoveryFrame = window.requestAnimationFrame(reclaimFocus);
+      recoveryFrame = window.requestAnimationFrame(() => {
+        if (promoteFallback) promoteAutomaticFallback();
+        reclaimFocus();
+      });
     };
-    const observer = new MutationObserver(onFocusOut);
+    const onFocusOut = () => scheduleRecovery();
+    const observer = new MutationObserver(() => scheduleRecovery(true));
     observer.observe(root, { childList: true, subtree: true });
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.target instanceof Node && root.contains(event.target)) {
+        automaticFallback = null;
+      }
       if (event.defaultPrevented || event.key !== 'Tab' || !(event.target instanceof Node) || !root.contains(event.target)) return;
       const controls = focusables(root);
       if (!controls.length) { event.preventDefault(); root.focus({ preventScroll: true }); return; }
@@ -119,7 +148,22 @@ export function AgentWorkspaceModalFrame({
     document.addEventListener('focusin', onFocus);
     document.addEventListener('focusout', onFocusOut);
     root.addEventListener('keydown', onKeyDown, true);
-    return () => { window.cancelAnimationFrame(frame); window.cancelAnimationFrame(recoveryFrame); observer.disconnect(); document.removeEventListener('focusin', onFocus); document.removeEventListener('focusout', onFocusOut); root.removeEventListener('keydown', onKeyDown, true); };
+    const onPointerDown = (event: PointerEvent) => {
+      if (event.target instanceof Node && root.contains(event.target)) {
+        automaticFallback = null;
+      }
+    };
+    root.addEventListener('pointerdown', onPointerDown, true);
+    return () => {
+      automaticFallback = null;
+      window.cancelAnimationFrame(frame);
+      window.cancelAnimationFrame(recoveryFrame);
+      observer.disconnect();
+      document.removeEventListener('focusin', onFocus);
+      document.removeEventListener('focusout', onFocusOut);
+      root.removeEventListener('keydown', onKeyDown, true);
+      root.removeEventListener('pointerdown', onPointerDown, true);
+    };
   }, [frameRef, modalActive, returnFocusRef]);
 
   useEffect(() => () => {
