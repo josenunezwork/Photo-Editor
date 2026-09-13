@@ -9,6 +9,8 @@ import {
   parseAgentTurnRequestV1,
   parseAgentTurnResponseV1,
   parseAgentTurnStreamEventV1,
+  parseAutopilotProviderRequestCountV1,
+  type AutopilotProviderRequestCountV1,
   type AgentTurnRequestV1,
   type AgentTurnResponseV1,
   type AgentTurnStreamStageV1,
@@ -84,12 +86,21 @@ export type AgentCompanionFailureCode = typeof AGENT_COMPANION_FAILURE_CODES[num
 /** A closed UI result; no provider text, credentials, or response IDs escape. */
 export class AgentCompanionFailureError extends Error {
   readonly code: AgentCompanionFailureCode;
+  /** Present only when an Autopilot responder returned a strict count. */
+  readonly providerRequestCount: AutopilotProviderRequestCountV1 | undefined;
 
-  constructor(code: AgentCompanionFailureCode) {
+  constructor(code: AgentCompanionFailureCode, providerRequestCount?: AutopilotProviderRequestCountV1) {
     super(agentCompanionFailureMessage(code));
     this.code = code;
     this.name = 'AgentCompanionFailureError';
+    this.providerRequestCount = providerRequestCount;
   }
+}
+
+/** Autopilot's responder-accounted success payload. */
+export interface AutopilotAgentTurnResultV1 {
+  readonly proposal: AgentTurnResponseV1;
+  readonly providerRequestCount: AutopilotProviderRequestCountV1;
 }
 
 export function isAgentCompanionFailureCode(value: unknown): value is AgentCompanionFailureCode {
@@ -562,4 +573,52 @@ export async function requestAgentCompanionTurn(requestValue: unknown | AgentTur
   // fails closed rather than leaving substituted “Agent says” text on screen.
   if (intentFromDeltas !== null && parsed.intent !== intentFromDeltas) throw new AgentCompanionFailureError('invalid-response');
   return agentCompanionWire(parsed) as unknown as AgentTurnResponseV1;
+}
+
+/**
+ * Autopilot's JSON-only companion route. The count is read from the responder
+ * envelope itself, rather than inferred from a browser fetch, because one
+ * provider turn can make a bounded corrective request after a bad proposal.
+ * Ordinary companion calls keep their existing JSON/NDJSON surface untouched.
+ */
+export async function requestAutopilotAgentCompanionTurn(
+  requestValue: unknown | AgentTurnRequestV1,
+  options: Omit<NonNullable<Parameters<typeof requestAgentCompanionTurn>[1]>, 'onStreamEvent'> = {},
+): Promise<AutopilotAgentTurnResultV1> {
+  let request: AgentTurnRequestV1 | null;
+  try {
+    request = parseAgentTurnRequestV1(requestValue, requestAllowsPreview(requestValue));
+  } catch {
+    request = null;
+  }
+  if (!request || request.interactionMode !== 'autopilot') throw new AgentCompanionFailureError('invalid-request');
+
+  let reportedCount: AutopilotProviderRequestCountV1 | undefined;
+  const sourceFetcher = options.fetcher ?? fetch;
+  const countedFetcher: typeof fetch = async (input, init) => {
+    const response = await sourceFetcher(input, init);
+    try {
+      const text = await response.clone().text();
+      const value: unknown = JSON.parse(text);
+      const candidate = isExactDataRecord(value)
+        ? parseAutopilotProviderRequestCountV1(value.providerRequestCount)
+        : null;
+      if (candidate !== null) reportedCount = candidate;
+    } catch {
+      // The ordinary parser remains the authority for response validity. An
+      // unreadable accounting field simply stays unknown and is fail-closed
+      // below after that parser has classified the response.
+    }
+    return response;
+  };
+  try {
+    const proposal = await requestAgentCompanionTurn(request, { ...options, fetcher: countedFetcher });
+    if (reportedCount === undefined) throw new AgentCompanionFailureError('invalid-response');
+    return Object.freeze({ proposal, providerRequestCount: reportedCount });
+  } catch (error) {
+    if (error instanceof AgentCompanionFailureError && reportedCount !== undefined) {
+      throw new AgentCompanionFailureError(error.code, reportedCount);
+    }
+    throw error;
+  }
 }

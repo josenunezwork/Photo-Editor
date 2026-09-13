@@ -56,6 +56,7 @@ Deno.serve(async (request) => {
     // header grants nothing; the browser re-checks the gesture locally.
     const planArmed =
       currentRequest.headers.get(LOCAL_AGENT_PLAN_ARMED_HEADER) === "1";
+    const autopilotTurn = body.interactionMode === "autopilot";
 
     const result = await runHostedAgentTurnV1({
       apiKey,
@@ -72,11 +73,24 @@ Deno.serve(async (request) => {
 
     if (!result.ok) {
       return {
-        body: { code: result.code, ready: true },
+        body: autopilotTurn
+          ? {
+            code: result.code,
+            providerRequestCount: result.providerRequestCount,
+            ready: true,
+          }
+          : { code: result.code, ready: true },
         status: agentTurnFailureStatus(result.code),
       };
     }
-    return { body: { proposal: result.proposal } };
+    return {
+      body: autopilotTurn
+        ? {
+          proposal: result.proposal,
+          providerRequestCount: result.providerRequestCount,
+        }
+        : { proposal: result.proposal },
+    };
   });
 
   // The shared CORS preset allows only the Supabase SDK headers; the ADR 0013

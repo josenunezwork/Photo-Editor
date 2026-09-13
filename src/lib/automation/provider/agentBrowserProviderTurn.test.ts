@@ -16,6 +16,7 @@ import {
   AGENT_BROWSER_PROVIDER_MODELS_V1,
   agentBrowserProviderTurnAvailable,
   createAgentBrowserProviderResponderV1,
+  runAutopilotBrowserProviderTurnV1,
   runAgentBrowserProviderTurnV1,
   type AgentBrowserProviderTurnResultV1,
   type AgentBrowserProviderV1,
@@ -217,6 +218,16 @@ describe('agent browser provider turn', () => {
     expect(result.proposal.model).toBe(AGENT_BROWSER_PROVIDER_MODELS_V1[provider]);
     expect(result.proposal.profile).toBe('agentic-reasoning-v1');
     expect(result.proposal.runId).toBe('run-browser-1');
+  });
+
+  it('returns the actual bounded responder count only for an Autopilot browser turn', async () => {
+    const result = await runAutopilotBrowserProviderTurnV1({
+      apiKey: API_KEY,
+      fetcher: capturingFetcher([], () => finishResponse('gemini')),
+      provider: 'gemini',
+      request: { ...turnRequest(), interactionMode: 'autopilot' },
+    });
+    expect(result).toMatchObject({ ok: true, providerRequestCount: 1 });
   });
 
   it.each(['gemini', 'openai'] as const)('lets the %s key reach the auth header and nothing else', async (provider) => {

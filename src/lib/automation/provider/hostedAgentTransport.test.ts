@@ -14,6 +14,7 @@ import {
 import {
   getHostedAgentTransportStatus,
   hostedAgentTransportAvailable,
+  requestAutopilotHostedAgentTurn,
   requestHostedAgentTurn,
   type HostedAgentTransportConfig,
 } from './hostedAgentTransport';
@@ -154,6 +155,36 @@ describe('requestHostedAgentTurn', () => {
     await requestHostedAgentTurn(request, { auth: AUTH, config: CONFIG, fetcher: fetcher as unknown as typeof fetch });
     const [, init] = fetcher.mock.calls[0] as unknown as [string, RequestInit];
     expect(JSON.parse(init.body as string).interactionMode).toBe('autopilot');
+  });
+
+  it('requires an actual responder-reported closed request count for Autopilot', async () => {
+    const request = { ...turnRequest(), interactionMode: 'autopilot' as const };
+    const envelope = await proposalEnvelope(request);
+    const result = await requestAutopilotHostedAgentTurn(request, {
+      auth: AUTH,
+      config: CONFIG,
+      fetcher: (async () => jsonResponse({ proposal: envelope, providerRequestCount: 1 })) as typeof fetch,
+    });
+    expect(result).toMatchObject({ providerRequestCount: 1, proposal: { proposal: { kind: 'finish' } } });
+  });
+
+  it('keeps an Autopilot count unknown when the hosted failure omits it', async () => {
+    const request = { ...turnRequest(), interactionMode: 'autopilot' as const };
+    await expect(requestAutopilotHostedAgentTurn(request, {
+      auth: AUTH,
+      config: CONFIG,
+      fetcher: (async () => jsonResponse({ code: 'timeout', ready: true }, 504)) as typeof fetch,
+    })).rejects.toMatchObject({ code: 'timeout', providerRequestCount: undefined });
+  });
+
+  it('rejects an out-of-domain Autopilot count even when the proposal is valid', async () => {
+    const request = { ...turnRequest(), interactionMode: 'autopilot' as const };
+    const envelope = await proposalEnvelope(request);
+    await expect(requestAutopilotHostedAgentTurn(request, {
+      auth: AUTH,
+      config: CONFIG,
+      fetcher: (async () => jsonResponse({ proposal: envelope, providerRequestCount: 3 })) as typeof fetch,
+    })).rejects.toMatchObject({ code: 'invalid-response' });
   });
 
   it('sends the session JWT and anon key headers, never any provider key material', async () => {

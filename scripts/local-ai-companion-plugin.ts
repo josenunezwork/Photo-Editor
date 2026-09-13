@@ -2118,6 +2118,12 @@ export function localAiCompanionPlugin(
               return;
             }
             const agentModules = await agentRunModules(server);
+            // Autopilot has a separate JSON-only counted surface. This raw
+            // marker only selects transport framing; runTurn remains the
+            // strict request parser and refuses malformed values before any
+            // responder is constructed.
+            const autopilotTurn =
+              isRecord(body) && body.interactionMode === 'autopilot';
             if (!planningGate.canStart(Date.now())) {
               json(response, 429, {
                 code: planningGate.isInFlight() ? 'busy' : 'rate-limited',
@@ -2134,7 +2140,7 @@ export function localAiCompanionPlugin(
             // headers. Event grammar: {kind, seq} with seq contiguous from 1,
             // at most 64 events, and exactly one final terminal event.
             const wantsAgentStream =
-              liveEvalScenario === null &&
+              liveEvalScenario === null && !autopilotTurn &&
               /(?:^|,)\s*application\/x-ndjson(?:\s*;|\s*$)/i.test(
                 String(request.headers.accept ?? ''),
               );
@@ -2152,6 +2158,7 @@ export function localAiCompanionPlugin(
             }
             let responder: ((request: unknown) => Promise<unknown>) | null =
               null;
+            let autopilotProviderRequestCount = 0;
             try {
               let geminiDispatches = 0;
               const proposal = await planningGate.run(
@@ -2203,6 +2210,17 @@ export function localAiCompanionPlugin(
                     });
                     return providerResponse;
                   };
+                  const countedAutopilotResponder = async (
+                    providerRequest: unknown,
+                  ): Promise<unknown> => {
+                    if (autopilotProviderRequestCount >= 2) {
+                      throw new Error(
+                        'Autopilot provider dispatch limit exceeded.',
+                      );
+                    }
+                    autopilotProviderRequestCount += 1;
+                    return responder!(providerRequest);
+                  };
                   return agentModules.runTurn({
                     // ADR 0013. The operator's Plan Mode arming gesture, read
                     // from the request header and never from the body. It only
@@ -2216,9 +2234,11 @@ export function localAiCompanionPlugin(
                     request: body,
                     responder:
                       liveEvalScenario === null
-                        ? wantsAgentStream
-                          ? streamedResponder
-                          : responder
+                        ? autopilotTurn
+                          ? countedAutopilotResponder
+                          : wantsAgentStream
+                            ? streamedResponder
+                            : responder
                         : countedResponder,
                     route: {
                       model: LOCAL_AGENT_RUN_MODEL,
@@ -2263,7 +2283,12 @@ export function localAiCompanionPlugin(
                 json(
                   response,
                   200,
-                  { proposal },
+                  autopilotTurn
+                    ? {
+                        proposal,
+                        providerRequestCount: autopilotProviderRequestCount,
+                      }
+                    : { proposal },
                   liveEvalScenario === null
                     ? undefined
                     : {
@@ -2311,7 +2336,13 @@ export function localAiCompanionPlugin(
                         : code === 'timeout'
                           ? 504
                           : 502,
-                  { code, ready: true },
+                  autopilotTurn
+                    ? {
+                        code,
+                        providerRequestCount: autopilotProviderRequestCount,
+                        ready: true,
+                      }
+                    : { code, ready: true },
                 );
               }
             } finally {

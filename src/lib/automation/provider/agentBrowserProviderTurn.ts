@@ -44,6 +44,8 @@ import { isPlainRecord } from '@/lib/automation/guards';
 import {
   AGENT_RUN_PROFILE,
   parseAgentTurnRequestV1,
+  parseAutopilotProviderRequestCountV1,
+  type AutopilotProviderRequestCountV1,
   type AgentTurnResponseV1,
 } from '@/lib/automation/agent/agentRunProtocol';
 import {
@@ -143,6 +145,10 @@ export interface AgentBrowserProviderTurnFailureV1 {
 export type AgentBrowserProviderTurnResultV1 =
   | AgentBrowserProviderTurnSuccessV1
   | AgentBrowserProviderTurnFailureV1;
+
+export type AutopilotBrowserProviderTurnResultV1 =
+  | Readonly<{ ok: true; proposal: AgentTurnResponseV1; providerRequestCount: AutopilotProviderRequestCountV1 }>
+  | Readonly<{ code: AgentBrowserProviderTurnFailureCode; ok: false; providerRequestCount: AutopilotProviderRequestCountV1 }>;
 
 /**
  * What crossed the `fetch` seam on the most recent dispatch.
@@ -486,6 +492,37 @@ export async function runAgentBrowserProviderTurnV1(
     // A page outlives a turn; the vault must not.
     handle?.dispose();
   }
+}
+
+/**
+ * Counted Autopilot facade over the actual browser responder boundary. The
+ * ordinary browser method deliberately retains its historical broad result
+ * type; this one accepts only the parsed Autopilot posture and exposes the
+ * hard two-request counter to the task runtime.
+ */
+export async function runAutopilotBrowserProviderTurnV1(
+  options: AgentBrowserProviderTurnOptionsV1,
+): Promise<AutopilotBrowserProviderTurnResultV1> {
+  let request: ReturnType<typeof parseAgentTurnRequestV1>;
+  try {
+    request = parseAgentTurnRequestV1(options.request, requestAllowsPreview(options.request));
+  } catch {
+    request = null;
+  }
+  if (!request || request.interactionMode !== 'autopilot') {
+    return Object.freeze({ code: 'invalid-request', ok: false, providerRequestCount: 0 });
+  }
+  const result = await runAgentBrowserProviderTurnV1(options);
+  const providerRequestCount = parseAutopilotProviderRequestCountV1(result.providerRequestCount);
+  // The wrapped responder has the same hard two-request cap. Retain a
+  // fail-closed result if that invariant ever drifts instead of handing the
+  // runtime an unbounded number.
+  if (providerRequestCount === null) {
+    return Object.freeze({ code: 'provider-request-failed', ok: false, providerRequestCount: 2 });
+  }
+  return result.ok
+    ? Object.freeze({ ok: true, proposal: result.proposal, providerRequestCount })
+    : Object.freeze({ code: result.code, ok: false, providerRequestCount });
 }
 
 function resolveBrowserProviderKey(key: AgentBrowserProviderKeyV1): string {

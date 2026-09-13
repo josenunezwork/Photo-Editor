@@ -25,11 +25,14 @@ import {
   MAX_AGENT_JSON_BYTES,
   parseAgentTurnRequestV1,
   parseAgentTurnResponseV1,
+  parseAutopilotProviderRequestCountV1,
+  type AutopilotProviderRequestCountV1,
   type AgentTurnRequestV1,
   type AgentTurnResponseV1,
 } from '@/lib/automation/agent/agentRunProtocol';
 import {
   AgentCompanionFailureError,
+  type AutopilotAgentTurnResultV1,
   isAgentCompanionFailureCode,
   LOCAL_AGENT_PLAN_ARMED_HEADER,
   type AgentCompanionStatus,
@@ -299,4 +302,50 @@ export async function requestHostedAgentTurn(
   }
   if (fingerprint.actionDigest !== parsed.actionDigest) throw new AgentCompanionFailureError('invalid-response');
   return inertWire(parsed) as unknown as AgentTurnResponseV1;
+}
+
+/**
+ * Autopilot's counted hosted JSON route. The Edge Function reports the count
+ * at the responder boundary; the browser validates that closed scalar rather
+ * than guessing from its one HTTP request.
+ */
+export async function requestAutopilotHostedAgentTurn(
+  requestValue: unknown | AgentTurnRequestV1,
+  options: HostedAgentTurnRequestOptions,
+): Promise<AutopilotAgentTurnResultV1> {
+  let request: AgentTurnRequestV1 | null;
+  try {
+    request = parseAgentTurnRequestV1(requestValue, requestAllowsPreview(requestValue));
+  } catch {
+    request = null;
+  }
+  if (!request || request.interactionMode !== 'autopilot') throw new AgentCompanionFailureError('invalid-request');
+
+  let reportedCount: AutopilotProviderRequestCountV1 | undefined;
+  const sourceFetcher = options.fetcher ?? fetch;
+  const countedFetcher: typeof fetch = async (input, init) => {
+    const response = await sourceFetcher(input, init);
+    try {
+      const text = await response.clone().text();
+      const value: unknown = JSON.parse(text);
+      const candidate = isExactDataRecord(value)
+        ? parseAutopilotProviderRequestCountV1(value.providerRequestCount)
+        : null;
+      if (candidate !== null) reportedCount = candidate;
+    } catch {
+      // `requestHostedAgentTurn` owns response validation; missing accounting
+      // remains unknown until it has safely classified the wire reply.
+    }
+    return response;
+  };
+  try {
+    const proposal = await requestHostedAgentTurn(request, { ...options, fetcher: countedFetcher });
+    if (reportedCount === undefined) throw new AgentCompanionFailureError('invalid-response');
+    return Object.freeze({ proposal, providerRequestCount: reportedCount });
+  } catch (error) {
+    if (error instanceof AgentCompanionFailureError && reportedCount !== undefined) {
+      throw new AgentCompanionFailureError(error.code, reportedCount);
+    }
+    throw error;
+  }
 }

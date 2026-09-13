@@ -12,6 +12,7 @@ import {
   LOCAL_AGENT_COMPANION_STATUS_PATH,
   LOCAL_AGENT_COMPANION_TURN_PATH,
   LOCAL_AGENT_PLAN_ARMED_HEADER,
+  requestAutopilotAgentCompanionTurn,
   requestAgentCompanionTurn,
   type AgentCompanionStreamEvent,
 } from './agentCompanion';
@@ -131,6 +132,36 @@ describe('Agent Run local companion browser boundary', () => {
     expect((calls[0]?.init?.headers as Record<string, string>)[LOCAL_AI_COMPANION_NONCE_HEADER]).toBe('nonce-local');
     expect(JSON.parse(String(calls[0]?.init?.body))).toMatchObject({ runId: 'run-local', observation: { observationDigest: hash('b') } });
     expect(LOCAL_AGENT_COMPANION_STATUS_PATH).toBe('/__gimpshop/local-ai/agent/status');
+  });
+
+  it('uses JSON and requires the local responder count for an Autopilot turn', async () => {
+    const autopilotRequest = { ...request, interactionMode: 'autopilot' as const };
+    const { actionDigest } = await fingerprintAgentResponseCorrelationV2(
+      { kind: 'finish', outcomeCode: 'completed' },
+      undefined,
+      undefined,
+      'autopilot',
+    );
+    const fetcher = vi.fn(async () => new Response(JSON.stringify({
+      proposal: response({ actionDigest }),
+      providerRequestCount: 1,
+    }), { headers: { 'Content-Type': 'application/json' } }));
+    await expect(requestAutopilotAgentCompanionTurn(autopilotRequest, { documentRef, fetcher: fetcher as unknown as typeof fetch, locationRef }))
+      .resolves.toMatchObject({ providerRequestCount: 1, proposal: { actionId: 'action-local' } });
+    const [, init] = fetcher.mock.calls[0] as unknown as [RequestInfo | URL, RequestInit];
+    expect((init.headers as Record<string, string>).Accept).toBe('application/json');
+  });
+
+  it('does not invent a local Autopilot count when the response omits it', async () => {
+    const autopilotRequest = { ...request, interactionMode: 'autopilot' as const };
+    const { actionDigest } = await fingerprintAgentResponseCorrelationV2(
+      { kind: 'finish', outcomeCode: 'completed' }, undefined, undefined, 'autopilot',
+    );
+    await expect(requestAutopilotAgentCompanionTurn(autopilotRequest, {
+      documentRef,
+      fetcher: (async () => new Response(JSON.stringify({ proposal: response({ actionDigest }) }), { headers: { 'Content-Type': 'application/json' } })) as typeof fetch,
+      locationRef,
+    })).rejects.toMatchObject({ code: 'invalid-response', providerRequestCount: undefined });
   });
 
   it('keeps the high-entropy multipart verify turn below the exact loopback body ceiling before fetch', async () => {

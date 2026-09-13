@@ -98,6 +98,12 @@ export { canonicalStableJson } from './agentProtocolJson';
 
 export const AGENT_RUN_PROTOCOL_VERSION = 'agent-run-v1' as const;
 export const AGENT_RUN_PROFILE = 'agentic-reasoning-v1' as const;
+/** Closed responder-round accounting attached only to Autopilot transport results. */
+export type AutopilotProviderRequestCountV1 = 0 | 1 | 2;
+
+export function parseAutopilotProviderRequestCountV1(value: unknown): AutopilotProviderRequestCountV1 | null {
+  return value === 0 || value === 1 || value === 2 ? value : null;
+}
 /**
  * Wire ceilings. A live run receives its actual budget separately.
  *
