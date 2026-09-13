@@ -86,9 +86,50 @@ are allowed. No agent creates new user-owned tasks or publishes work.
 
 ## Architecture and ADR schedule
 
-Discovery is in progress. No authority implementation has started. Root will
-record the selected runtime, initial grant, output boundary, assigned ADR and
-non-overlapping implementation packages here before dispatching writers.
+The selected runtime is the existing `AgentRunWorkspace` model/tool loop. Creative
+Partner remains a distinct finite draft workflow. No loop extraction or second
+executor is planned. A native editable copy becomes the active output tab before
+the run starts; existing exact active-document fences remain in force. A
+long-lived strict isolation token would require changing every native executor,
+so it is not claimed here. A foreign edit, document switch or replacement ends
+the grant. The copy-creation transaction itself retains transition, rollback and
+uncertainty protection and duplicates GPU resources without an 8-bit round trip.
+
+The program's allocation schedule is established here on 2026-09-12. Root
+reconciled the ADR registry through NS1's assigned 0086, the AX and Canvas Reply
+reservations, CP-A through CP-F's 0080–0085 assignments, declined gaps, and current
+sibling ownership. No competing 0087 assignment was found. The owner's request
+accepts the new product consent model; each actual product run still requires
+its explicit initial submit. This schedule, not a directory's next filename,
+assigns the number.
+
+| Symbol | Assigned ADR | Decision | Must precede |
+| --- | --- | --- | --- |
+| AP-A | 0087 | Autopilot task grants, model-authored choices and automatic editable-copy output | All Autopilot authority implementation |
+
+Implementation packages use these non-overlapping owners:
+
+1. Trust/policy: `agentAutopilotTaskGrant` and tests; local execution-policy proof
+   integration. Model JSON never carries a live grant.
+2. Output: new native copy helper/hook, its Canvas action, and copy/resource
+   tests. Clone publication completes before ordinary Agent Run execution.
+3. Protocol/provider: optional `interactionMode: 'autopilot'` teaching field and
+   model instructions. Absence preserves reviewed semantics; this field carries
+   no execution authority. Existing transports carry the parsed request.
+4. Run integration: sole ownership of `AgentRunWorkspace` and its focused tests;
+   explicit start, source lock, proposal proofs, automatic fresh visual checks,
+   Stop revocation, bounded settlement and compact presentation composition.
+5. Presentation: new compact intake/progress/result components and copy, plus
+   discoverable shell entry. The run owner alone wires these into its closure.
+6. Browser verification and documentation follow the integrated contracts.
+
+The fixed V1 allowance is 24 turns, at most two provider requests per turn,
+8 mutation attempts, 12 visual observations and 6 minutes of active runtime.
+These are independent ceilings below the existing wire caps. Failed attempts
+remain spent; the mode grants no mutation-attempt refunds. Revert of the last
+same-run change is an allowed checked tool and spends an attempt. A terminal
+local preview does not grant another provider request. Provider source changes
+terminate rather than silently falling back.
 
 ## Acceptance
 
