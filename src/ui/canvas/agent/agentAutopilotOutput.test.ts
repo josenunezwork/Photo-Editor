@@ -20,6 +20,7 @@ function sourceDocument() {
 describe('agentAutopilotOutput', () => {
   it('creates an independent revision-one model with fresh document and layer identities', () => {
     const source = sourceDocument();
+    source.selection = { id: 'selection', width: 2, height: 1, data: new Float32Array([1, 0]), bounds: { x: 0, y: 0, w: 1, h: 1 }, feather: 0 };
     source.layers[0]!.effects.push({ id: 'effect', type: 'brightness-contrast', enabled: true, params: { brightness: 3, contrast: 0 } });
     const { document } = cloneAgentAutopilotOutputDocumentV1(source);
 
@@ -30,6 +31,9 @@ describe('agentAutopilotOutput', () => {
     expect(document.layers[0]!.id).not.toBe(source.layers[0]!.id);
     expect(document.layers[0]!.effects[0]!.id).not.toBe(source.layers[0]!.effects[0]!.id);
     expect(document.layoutFrames[0]!.id).not.toBe(source.layoutFrames[0]!.id);
+    expect(document.selection?.bounds).not.toBe(source.selection?.bounds);
+    document.selection!.bounds!.x = 1;
+    expect(source.selection?.bounds?.x).toBe(0);
     document.layers[0]!.effects[0]!.params.brightness = 99;
     expect(source.layers[0]!.effects[0]!.params.brightness).toBe(3);
   });

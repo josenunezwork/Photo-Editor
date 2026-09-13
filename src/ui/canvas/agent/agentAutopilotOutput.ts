@@ -88,7 +88,7 @@ export function cloneAgentAutopilotOutputDocumentV1(source: Document): { readonl
   return {
     document: {
       ...document,
-      selection: source.selection ? cloneSelection(source.selection) : null,
+      selection: source.selection ? { ...cloneSelection(source.selection), bounds: source.selection.bounds ? { ...source.selection.bounds } : null } : null,
       revision: 1,
     },
     layerIds,
@@ -96,9 +96,8 @@ export function cloneAgentAutopilotOutputDocumentV1(source: Document): { readonl
 }
 
 /**
- * Captures exact native source/mask snapshots and rewrites only their resource
- * identity. ResourceManager's checked restore verifies the upload byte-for-byte
- * at the renderer's actual texture precision.
+ * Pairs cloned model layers with their original native resources. The compositor
+ * duplicates same-context storage without a CPU or 8-bit conversion boundary.
  */
 export function prepareAgentAutopilotOutputV1(
   source: Document | null,
