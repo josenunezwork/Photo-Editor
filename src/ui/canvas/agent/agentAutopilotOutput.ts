@@ -9,7 +9,7 @@
  */
 import type { Compositor } from '@/engine/Compositor';
 import { MAX_RAW_TEXTURE_SNAPSHOT_BYTES } from '@/engine/gl/rawTextureSnapshot';
-import type { LayerResourceSnapshot } from '@/engine/ResourceManager';
+import { assertValidLayerResourceSnapshot, layerResourceSnapshotByteLength, type LayerResourceSnapshot } from '@/engine/ResourceManager';
 import { createDocument, createBlankDocument, type Document } from '@/model/Document';
 import { createId, type Layer } from '@/model/Layer';
 import { cloneSelection } from '@/model/Selection';
@@ -86,9 +86,22 @@ export function prepareAgentAutopilotOutputV1(
   }
   const { document, layerIds } = cloneAgentAutopilotOutputDocumentV1(source);
   const resources: LayerResourceSnapshot[] = [];
+  let totalSnapshotBytes = 0;
   for (const layer of source.layers) {
     const snapshot = compositor.captureLayerResourceSnapshot(layer.id, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
-    if (!snapshot) continue;
+    // Raster sources are always native resources; group/adjustment layers own
+    // one when they carry a mask. A missing source would turn this into a
+    // partially flattened/incorrect output, so fail before publishing any tab.
+    if (!snapshot) {
+      if (layer.type === 'raster' || layer.hasMask) return null;
+      continue;
+    }
+    if (layer.hasMask !== (snapshot.mask !== null)) return null;
+    try {
+      assertValidLayerResourceSnapshot(snapshot, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
+      totalSnapshotBytes += layerResourceSnapshotByteLength(snapshot, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
+      if (!Number.isSafeInteger(totalSnapshotBytes) || totalSnapshotBytes > MAX_RAW_TEXTURE_SNAPSHOT_BYTES) return null;
+    } catch { return null; }
     const id = layerIds.get(layer.id);
     if (!id) return null;
     resources.push({ ...snapshot, id });

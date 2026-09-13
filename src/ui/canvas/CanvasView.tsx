@@ -9277,27 +9277,20 @@ export function CanvasView() {
   }, [readCreativeStudioEnvironment]);
   const prepareAgentAutopilotOutputV1: AgentCanvasGatewayCommands['prepareAgentAutopilotOutputV1'] = useCallback(async (input) => {
     if (input.signal.aborted) return Object.freeze({ code: 'cancelled' as const });
-    const current = useEditorStore.getState().document;
-    const currentTabId = activeDocumentTabIdRef.current;
-    if (input.sourceDocument !== null && (current !== input.sourceDocument || currentTabId !== input.sourceTabId
-      || current.id !== input.sourceDocument.id || current.revision !== input.sourceDocument.revision)) {
-      return Object.freeze({ code: 'source-stale' as const });
-    }
-    if (input.sourceDocument === null && current !== null) return Object.freeze({ code: 'source-stale' as const });
     const compositor = compositorRef.current;
     if (!compositor || compositor.isContextLost()) return Object.freeze({ code: 'publication-failed' as const });
     try {
       const output = await loadAgentAutopilotOutput();
-      const prepared = output.prepareAgentAutopilotOutputV1(input.sourceDocument, compositor);
-      if (!prepared || input.signal.aborted) return Object.freeze({ code: input.signal.aborted ? 'cancelled' as const : 'publication-failed' as const });
-      let installed = false;
-      const opened = await runAsNewDocumentTab(prepared.document.name, async (transitionToken) => {
+      if (input.signal.aborted) return Object.freeze({ code: 'cancelled' as const });
+      let publishedDocument: import('@/model/Document').Document | null = null;
+      let prepared: ReturnType<typeof output.prepareAgentAutopilotOutputV1> | null = null;
+      const opened = await runAsNewDocumentTab('Autopilot output', async (transitionToken) => {
         if (input.signal.aborted) throw new Error('autopilot-output-cancelled');
-        installed = output.installPreparedAgentAutopilotOutputV1(prepared, compositor);
+        if (!prepared) throw new Error('autopilot-output-preparation-failed');
+        const installed = output.installPreparedAgentAutopilotOutputV1(prepared, compositor);
         if (!installed) throw new Error('autopilot-output-resource-install-failed');
         if (input.signal.aborted) {
           for (const resource of prepared.resources) compositor.disposeLayerResource(resource.id);
-          installed = false;
           throw new Error('autopilot-output-cancelled');
         }
         if (prepared.sourceDocumentId === null) {
@@ -9306,16 +9299,37 @@ export function CanvasView() {
           compositor.createLayerTexture(layer, [0, 0, 0, 0]);
         }
         setLoadedDocument(prepared.document, { dirty: true, savedProjectName: null, transitionToken });
+        publishedDocument = prepared.document;
+        const published = useEditorStore.getState();
+        if (published.document !== prepared.document || published.document.revision !== 1
+          || published.history.undoStack.length !== 0 || published.history.redoStack.length !== 0
+          || published.savedProjectName !== null || published.savedProjectDestination !== null) {
+          throw new Error('autopilot-output-postcondition-failed');
+        }
+      }, {
+        beforePending: (_transitionToken, source) => {
+          if (input.signal.aborted) throw new Error('autopilot-output-cancelled');
+          if (input.sourceDocument !== null && (source.document !== input.sourceDocument || source.tabId !== input.sourceTabId
+            || source.document.id !== input.sourceDocument.id || source.document.revision !== input.sourceDocument.revision)) {
+            throw new Error('autopilot-output-source-stale');
+          }
+          if (input.sourceDocument === null && source.document !== null) throw new Error('autopilot-output-source-stale');
+          // This is after the exclusive lock and transition acquire, before a
+          // pending tab changes active-document identity.
+          prepared = output.prepareAgentAutopilotOutputV1(input.sourceDocument, compositor);
+          if (!prepared) throw new Error('autopilot-output-preparation-failed');
+        },
       });
-      if (!opened) return Object.freeze({ code: input.signal.aborted ? 'cancelled' as const : 'publication-failed' as const });
-      const tabId = activeDocumentTabIdRef.current;
-      const document = useEditorStore.getState().document;
-      if (!document || document !== prepared.document || !tabId) return Object.freeze({ code: 'recovery-required' as const });
-      return Object.freeze({ code: 'prepared' as const, tabId, document, sourceDocumentId: prepared.sourceDocumentId });
+      const state = useEditorStore.getState();
+      const tabId = useDocumentTabsStore.getState().activeTabId;
+      if (!opened || !publishedDocument || state.document !== publishedDocument || !tabId) {
+        return Object.freeze({ code: input.signal.aborted ? 'cancelled' as const : 'publication-failed' as const });
+      }
+      return Object.freeze({ code: 'prepared' as const, tabId, document: publishedDocument, sourceDocumentId: input.sourceDocument?.id ?? null });
     } catch {
       return Object.freeze({ code: input.signal.aborted ? 'cancelled' as const : 'publication-failed' as const });
     }
-  }, [activeDocumentTabIdRef, runAsNewDocumentTab, setLoadedDocument]);
+  }, [runAsNewDocumentTab, setLoadedDocument]);
   const releaseCreativeStudioReview: AgentCanvasGatewayCommands['releaseCreativeStudioReview'] = useCallback(async (handle) => {
     try { return (await loadCreativeStudioCanvasArtifacts()).releaseCreativeStudioCanvasReviewV1(handle); } catch { return false; }
   }, []);

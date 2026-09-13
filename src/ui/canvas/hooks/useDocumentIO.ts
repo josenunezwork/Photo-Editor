@@ -184,6 +184,8 @@ export interface DocumentIOPorts {
       retainBusyOnSuccess?: boolean;
       executionGateAlreadyOwned?: boolean;
       transitionToken?: DocumentTransitionToken;
+      /** Runs under the acquired Web Lock/transition before the pending tab is published. */
+      beforePending?: (transitionToken: DocumentTransitionToken, source: Readonly<{ document: EditorDocument | null; tabId: string }>) => Promise<void> | void;
     },
   ) => Promise<boolean>;
   /**
@@ -1116,6 +1118,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       executionGateAlreadyOwned?: boolean;
       /** A transient automation lease keeps this token through isolation setup. */
       transitionToken?: DocumentTransitionToken;
+      /** Runs under the acquired Web Lock/transition before the pending tab is published. */
+      beforePending?: (transitionToken: DocumentTransitionToken, source: Readonly<{ document: EditorDocument | null; tabId: string }>) => Promise<void> | void;
     } = {},
   ): Promise<boolean> => {
     if (tabOperationBusyRef.current) {
@@ -1163,6 +1167,10 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       let operationSucceeded = false;
 
       try {
+      await options.beforePending?.(transitionToken, Object.freeze({ document: documentBefore, tabId: previousTabId }));
+      if (useEditorStore.getState().document !== documentBefore || activeDocumentTabIdRef.current !== previousTabId) {
+        throw new Error('The source document changed before the new tab could be prepared.');
+      }
       // Acquire inside the unwind boundary: a throwing Zustand subscriber must
       // still release the transition token and every partially projected flag.
       acquireTabBusy();

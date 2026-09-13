@@ -34,8 +34,8 @@ describe('agentAutopilotOutput', () => {
     const source = sourceDocument();
     const captureLayerResourceSnapshot = vi.fn(() => ({
       id: 'base',
-      source: { width: 2, height: 1, internalFormat: 0x881a, format: 0x1908, type: 0x1406, data: new Float32Array(8) },
-      mask: { width: 2, height: 1, internalFormat: 0x8058, format: 0x1908, type: 0x1401, data: new Uint8Array(8) },
+      source: { version: 1, role: 'resource-color', origin: 'webgl-lower-left', width: 2, height: 1, storage: 'rgba16f-float32', data: new Float32Array(8) },
+      mask: { version: 1, role: 'resource-mask', origin: 'webgl-lower-left', width: 2, height: 1, storage: 'rgba8', data: new Uint8Array(8) },
     }));
     const prepared = prepareAgentAutopilotOutputV1(source, { captureLayerResourceSnapshot } as never);
 
@@ -53,6 +53,18 @@ describe('agentAutopilotOutput', () => {
     expect(prepared?.document.width).toBe(1600);
     expect(prepared?.document.height).toBe(1000);
     expect(prepared?.resources).toEqual([]);
+  });
+
+  it('refuses a source whose required raster or mask resource cannot be captured', () => {
+    const source = sourceDocument();
+    expect(prepareAgentAutopilotOutputV1(source, { captureLayerResourceSnapshot: vi.fn(() => null) } as never)).toBeNull();
+    expect(prepareAgentAutopilotOutputV1(source, {
+      captureLayerResourceSnapshot: vi.fn(() => ({
+        id: 'base',
+        source: { version: 1, role: 'resource-color', origin: 'webgl-lower-left', width: 2, height: 1, storage: 'rgba16f-float32', data: new Float32Array(8) },
+        mask: null,
+      })),
+    } as never)).toBeNull();
   });
 
   it('disposes already-owned resources in reverse when a later native restore fails', () => {
