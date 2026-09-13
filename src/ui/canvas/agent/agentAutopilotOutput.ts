@@ -19,9 +19,11 @@ export interface AgentAutopilotOutputInputV1 {
   readonly sourceTabId: string | null;
   readonly signal: AbortSignal;
 }
+declare const AUTOPILOT_OUTPUT_RECEIPT: unique symbol;
+export interface AgentAutopilotOutputReceiptV1 { readonly [AUTOPILOT_OUTPUT_RECEIPT]: true; }
 
 export type AgentAutopilotOutputResultV1 =
-  | Readonly<{ readonly code: 'prepared'; readonly tabId: string; readonly document: Document; readonly sourceDocumentId: string | null }>
+  | Readonly<{ readonly code: 'prepared'; readonly tabId: string; readonly document: Document; readonly sourceDocumentId: string | null; readonly receipt: AgentAutopilotOutputReceiptV1 }>
   | Readonly<{ readonly code: 'cancelled' | 'source-stale' | 'tab-capacity-exceeded' | 'memory-capacity-exceeded' | 'publication-failed' | 'recovery-required' }>;
 
 export interface PreparedAgentAutopilotOutputV1 {
@@ -32,6 +34,10 @@ export interface PreparedAgentAutopilotOutputV1 {
 
 function frozen<T extends object>(value: T): Readonly<T> {
   return Object.freeze(Object.assign(Object.create(null), value)) as Readonly<T>;
+}
+
+export function createAgentAutopilotOutputReceiptV1(): AgentAutopilotOutputReceiptV1 {
+  return Object.freeze(Object.create(null)) as AgentAutopilotOutputReceiptV1;
 }
 
 function cloneLayer(layer: Layer, ids: ReadonlyMap<string, string>, lutIds: ReadonlyMap<string, string>): Layer {

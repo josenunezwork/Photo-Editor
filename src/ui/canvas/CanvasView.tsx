@@ -95,6 +95,7 @@ import { readPixelOnlyDocumentOutput, type PixelOutputPurpose } from '@/lib/pixe
 import { navigatorFitRectViewport } from '@/lib/shell/navigator';
 import {
   createEmptyDocumentTab,
+  documentTabSessionCapacityError,
   documentTabTitle,
   estimateDocumentRetainedBytes,
   estimateDocumentSessionBytes,
@@ -9279,12 +9280,14 @@ export function CanvasView() {
     if (input.signal.aborted) return Object.freeze({ code: 'cancelled' as const });
     const compositor = compositorRef.current;
     if (!compositor || compositor.isContextLost()) return Object.freeze({ code: 'publication-failed' as const });
+    let heldTransition: DocumentTransitionToken | null = null;
     try {
       const output = await loadAgentAutopilotOutput();
       if (input.signal.aborted) return Object.freeze({ code: 'cancelled' as const });
       let publishedDocument: import('@/model/Document').Document | null = null;
       let prepared: ReturnType<typeof output.prepareAgentAutopilotOutputV1> | null = null;
       let sourceResources: DocumentResourceResidencyWitnessV1 | null = null;
+      heldTransition = useEditorStore.getState().acquireDocumentTransition();
       const opened = await runAsNewDocumentTab('Autopilot output', async (transitionToken) => {
         if (input.signal.aborted) throw new Error('autopilot-output-cancelled');
         if (!prepared) throw new Error('autopilot-output-preparation-failed');
@@ -9317,6 +9320,7 @@ export function CanvasView() {
         if (!outputResources || !compositor.documentResourceWitnessMatches(outputResources)
           || (sourceResources !== null && !compositor.documentResourceWitnessMatches(sourceResources))) throw new Error('autopilot-output-resource-witness-failed');
       }, {
+        transitionToken: heldTransition,
         beforePending: (_transitionToken, source) => {
           if (input.signal.aborted) throw new Error('autopilot-output-cancelled');
           if (input.sourceDocument !== null && (source.document !== input.sourceDocument || source.tabId !== input.sourceTabId
@@ -9330,15 +9334,33 @@ export function CanvasView() {
           // pending tab changes active-document identity.
           prepared = output.prepareAgentAutopilotOutputV1(input.sourceDocument);
           if (!prepared) throw new Error('autopilot-output-preparation-failed');
+          if (documentTabSessionCapacityError(useDocumentTabsStore.getState().tabs, estimateDocumentRetainedBytes(prepared.document), '') !== null) {
+            throw new Error('autopilot-output-memory-capacity-exceeded');
+          }
         },
       });
       const state = useEditorStore.getState();
       const tabId = useDocumentTabsStore.getState().activeTabId;
       if (!opened || !publishedDocument || state.document !== publishedDocument || !tabId) {
+        const restored = state.document === input.sourceDocument
+          && (sourceResources === null || compositor.documentResourceWitnessMatches(sourceResources));
+        if (restored) {
+          useEditorStore.getState().releaseDocumentTransition(heldTransition);
+          heldTransition = null;
+        } else {
+          useEditorStore.getState().quarantineStudioPublicationTransition(heldTransition, 'restoring', 'restore-integrity-failed');
+          heldTransition = null;
+          return Object.freeze({ code: 'recovery-required' as const });
+        }
         return Object.freeze({ code: input.signal.aborted ? 'cancelled' as const : 'publication-failed' as const });
       }
-      return Object.freeze({ code: 'prepared' as const, tabId, document: publishedDocument, sourceDocumentId: input.sourceDocument?.id ?? null });
+      useEditorStore.getState().releaseDocumentTransition(heldTransition);
+      heldTransition = null;
+      return Object.freeze({ code: 'prepared' as const, tabId, document: publishedDocument, sourceDocumentId: input.sourceDocument?.id ?? null, receipt: output.createAgentAutopilotOutputReceiptV1() });
     } catch {
+      if (heldTransition) {
+        try { useEditorStore.getState().quarantineStudioPublicationTransition(heldTransition, 'restoring', 'restore-integrity-failed'); } catch { /* held transition remains fail-closed */ }
+      }
       return Object.freeze({ code: input.signal.aborted ? 'cancelled' as const : 'publication-failed' as const });
     }
   }, [runAsNewDocumentTab, setLoadedDocument]);
