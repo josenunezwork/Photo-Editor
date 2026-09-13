@@ -39,12 +39,16 @@ function cloneLayer(layer: Layer, ids: ReadonlyMap<string, string>): Layer {
   // arrays in text/vector metadata while giving the output no shared mutable
   // arrays or nested effect/style parameter records.
   const cloned = structuredClone(layer) as Layer;
+  const vector = cloned.vector
+    ? { ...cloned.vector, shapes: cloned.vector.shapes.map((shape) => ({ ...shape, id: createId('vector-shape') })) }
+    : undefined;
   return {
     ...cloned,
     id: ids.get(layer.id) ?? createId('layer'),
     parentId: layer.parentId ? ids.get(layer.parentId) ?? null : null,
     effects: cloned.effects.map((effect) => ({ ...effect, id: createId('effect'), params: structuredClone(effect.params) })),
     styles: cloned.styles.map((style) => ({ ...style, id: createId('style'), params: structuredClone(style.params) })),
+    ...(vector ? { vector } : {}),
   };
 }
 
@@ -61,6 +65,7 @@ export function cloneAgentAutopilotOutputDocumentV1(source: Document): { readonl
     activeLayerId: source.activeLayerId ? layerIds.get(source.activeLayerId) ?? null : null,
     guides: source.guides.map((guide) => ({ ...guide, id: createId('guide') })),
     annotations: source.annotations.map((annotation) => ({ ...annotation, id: createId('annotation') })),
+    layoutFrames: source.layoutFrames.map((frame) => ({ ...structuredClone(frame), id: createId('layout-frame') })),
   });
   return {
     document: {

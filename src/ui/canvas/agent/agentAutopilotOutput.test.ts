@@ -11,7 +11,10 @@ import {
 
 function sourceDocument() {
   const base = createRasterLayer({ id: 'base', name: 'Base', width: 2, height: 1, hasMask: true });
-  return createDocument({ id: 'source', name: 'Source', width: 2, height: 1, layers: [base], activeLayerId: base.id });
+  return createDocument({
+    id: 'source', name: 'Source', width: 2, height: 1, layers: [base], activeLayerId: base.id,
+    layoutFrames: [{ id: 'frame', name: 'Frame', x: 0, y: 0, width: 2, height: 1, columns: 1, gutter: 0, margin: { top: 0, right: 0, bottom: 0, left: 0 }, safeArea: { top: 0, right: 0, bottom: 0, left: 0 }, visible: true }],
+  });
 }
 
 describe('agentAutopilotOutput', () => {
@@ -26,6 +29,7 @@ describe('agentAutopilotOutput', () => {
     expect(document.layers[0]).not.toBe(source.layers[0]);
     expect(document.layers[0]!.id).not.toBe(source.layers[0]!.id);
     expect(document.layers[0]!.effects[0]!.id).not.toBe(source.layers[0]!.effects[0]!.id);
+    expect(document.layoutFrames[0]!.id).not.toBe(source.layoutFrames[0]!.id);
     document.layers[0]!.effects[0]!.params.brightness = 99;
     expect(source.layers[0]!.effects[0]!.params.brightness).toBe(3);
   });
