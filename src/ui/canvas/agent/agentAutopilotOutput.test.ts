@@ -49,6 +49,9 @@ describe('agentAutopilotOutput', () => {
     expect(prepared?.document.width).toBe(1600);
     expect(prepared?.document.height).toBe(1000);
     expect(prepared?.sourceLayers).toEqual([]);
+    expect(installPreparedAgentAutopilotOutputV1(prepared!, {
+      duplicateLayerResourceChecked: vi.fn(), disposeLayerResource: vi.fn(), layerResourceAbsent: vi.fn(() => true),
+    } as never)).toEqual([]);
   });
 
   it('disposes already-owned resources in reverse when a later native restore fails', () => {

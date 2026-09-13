@@ -1906,7 +1906,7 @@ export class Compositor {
    * the existing texture storage format; no CPU readback or colour conversion
    * crosses this boundary.
    */
-  duplicateLayerResourceChecked(source: Layer, target: Layer): LayerResourceResidencyWitnessV1 | null {
+  duplicateLayerResourceChecked(source: Layer, target: Layer): LayerResourceResidencyWitnessV1 | null | false {
     const size = layerSourceSize(source);
     const targetSize = layerSourceSize(target);
     if (this.gl.isContextLost() || source.id === target.id || size.w !== targetSize.w || size.h !== targetSize.h
@@ -1939,7 +1939,7 @@ export class Compositor {
       return witness;
     } catch {
       this.disposeLayerResource(target.id);
-      return null;
+      return this.layerResourceAbsent(target.id) ? null : false;
     }
   }
 

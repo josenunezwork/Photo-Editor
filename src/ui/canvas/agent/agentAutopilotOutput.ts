@@ -109,6 +109,9 @@ export function installPreparedAgentAutopilotOutputV1(
   prepared: PreparedAgentAutopilotOutputV1,
   compositor: Pick<Compositor, 'duplicateLayerResourceChecked' | 'disposeLayerResource' | 'layerResourceAbsent'>,
 ): readonly LayerResourceResidencyWitnessV1[] | null | false {
+  // The ordinary blank canvas has no source resource pair. CanvasView creates
+  // its transparent native target after this no-op succeeds.
+  if (prepared.sourceLayers.length === 0) return Object.freeze([]);
   const installed: string[] = [];
   const witnesses: LayerResourceResidencyWitnessV1[] = [];
   try {
