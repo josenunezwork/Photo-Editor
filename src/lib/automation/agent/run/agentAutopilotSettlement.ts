@@ -24,7 +24,8 @@ export interface AgentAutopilotSettlementCountsV1 {
   readonly elapsedMs: number;
   readonly mutationAttempts: number;
   readonly provenMutationSuccesses: number;
-  readonly providerRequestsObserved: number;
+  /** Null means dispatch observation itself became unavailable during teardown. */
+  readonly providerRequestsObserved: number | null;
   /** Null means the transport could not establish a tighter observed bound. */
   readonly providerRequestsUpperBound: number | null;
   readonly turns: number;
@@ -94,13 +95,14 @@ export function projectAgentAutopilotSettlementV1(value_: unknown): AgentAutopil
     const elapsedMs = integer(value(counts, 'elapsedMs'), AGENT_AUTOPILOT_SETTLEMENT_LIMITS_V1.maxElapsedMs);
     const mutationAttempts = integer(value(counts, 'mutationAttempts'), AGENT_AUTOPILOT_SETTLEMENT_LIMITS_V1.maxMutationAttempts);
     const provenMutationSuccesses = integer(value(counts, 'provenMutationSuccesses'), AGENT_AUTOPILOT_SETTLEMENT_LIMITS_V1.maxMutationAttempts);
-    const providerRequestsObserved = integer(value(counts, 'providerRequestsObserved'), AGENT_AUTOPILOT_SETTLEMENT_LIMITS_V1.maxProviderRequests);
+    const observedRaw = value(counts, 'providerRequestsObserved');
+    const providerRequestsObserved = observedRaw === null ? null : integer(observedRaw, AGENT_AUTOPILOT_SETTLEMENT_LIMITS_V1.maxProviderRequests);
     const upperRaw = value(counts, 'providerRequestsUpperBound');
     const providerRequestsUpperBound = upperRaw === null ? null : integer(upperRaw, AGENT_AUTOPILOT_SETTLEMENT_LIMITS_V1.maxProviderRequests);
     const turns = integer(value(counts, 'turns'), AGENT_AUTOPILOT_SETTLEMENT_LIMITS_V1.maxTurns);
     const visualObservations = integer(value(counts, 'visualObservations'), AGENT_AUTOPILOT_SETTLEMENT_LIMITS_V1.maxVisualObservations);
-    if (elapsedMs === null || mutationAttempts === null || provenMutationSuccesses === null || providerRequestsObserved === null || providerRequestsUpperBound === null && upperRaw !== null || turns === null || visualObservations === null) return null;
-    if (provenMutationSuccesses > mutationAttempts || providerRequestsUpperBound !== null && providerRequestsObserved > providerRequestsUpperBound) return null;
+    if (elapsedMs === null || mutationAttempts === null || provenMutationSuccesses === null || providerRequestsObserved === null && observedRaw !== null || providerRequestsUpperBound === null && upperRaw !== null || turns === null || visualObservations === null) return null;
+    if (provenMutationSuccesses > mutationAttempts || providerRequestsUpperBound !== null && providerRequestsObserved !== null && providerRequestsObserved > providerRequestsUpperBound) return null;
     return frozen({
       version: AGENT_AUTOPILOT_SETTLEMENT_VERSION_V1,
       authorizationBasis: AGENT_AUTOPILOT_AUTHORIZATION_BASIS_V1,

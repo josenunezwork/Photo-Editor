@@ -27,7 +27,7 @@ describe('Autopilot settlement V1', () => {
 
   it('allows a pre-output stopped result and unknown tighter request bound', () => {
     const input = { ...valid(), outputDocumentId: null, outcome: 'stopped' as const, counts: { ...valid().counts, providerRequestsUpperBound: null } };
-    expect(projectAgentAutopilotSettlementV1(input)).toMatchObject({ outcome: 'stopped', outputDocumentId: null });
+    expect(projectAgentAutopilotSettlementV1({ ...input, counts: { ...input.counts, providerRequestsObserved: null } })).toMatchObject({ outcome: 'stopped', outputDocumentId: null, counts: { providerRequestsObserved: null } });
   });
 
   it('rejects hidden prompt, provider, grant, and pixel-shaped receipt fields', () => {
