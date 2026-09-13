@@ -1,0 +1,66 @@
+import { describe, expect, it } from 'vitest';
+
+import {
+  advanceAgentAutopilotCommittedSuccessorV1,
+  agentAutopilotTaskGrantBudgetV1,
+  autopilotCallProofAdmitsGoalTermV1,
+  consumeAgentAutopilotCallProofV1,
+  createAgentAutopilotTaskGrantV1,
+  deriveAgentAutopilotCallProofV1,
+  revokeAgentAutopilotTaskGrantV1,
+} from './agentAutopilotTaskGrant';
+
+const source = { generation: 1, id: 'source', revision: 4 };
+const output = { generation: 1, id: 'output', revision: 0 };
+const base = {
+  executionEpoch: 3, initialGoal: 'Make this feel cinematic.', nowMs: 100, operationPolicySnapshot: {},
+  outputDocument: output, providerRecipient: 'configured-provider', runId: 'run-a', runSource: 'gemini', sourceDocument: source,
+};
+const call = { arguments: { action: 'add', layer: 'layer-1', op: 'gaussian-blur', params: { stdDevX: 2, stdDevY: 2 }, target: 'layer' }, name: 'gimpshop.manage_effect' };
+const proofInput = { executionEpoch: 3, nowMs: 101, outputDocument: output, runId: 'run-a', toolCall: call };
+
+describe('Agent Autopilot task grants', () => {
+  it('mints opaque exact-call proofs and previews never consume them', () => {
+    const grant = createAgentAutopilotTaskGrantV1(base); expect(grant).not.toBeNull();
+    const proof = deriveAgentAutopilotCallProofV1(grant, proofInput); expect(proof).not.toBeNull();
+    expect(autopilotCallProofAdmitsGoalTermV1(proof, proofInput)).toBe(true);
+    expect(autopilotCallProofAdmitsGoalTermV1(proof, proofInput)).toBe(true);
+    expect(autopilotCallProofAdmitsGoalTermV1(proof, { ...proofInput, toolCall: { ...call, arguments: { ...call.arguments, target: 'document' } } })).toBe(false);
+    expect(consumeAgentAutopilotCallProofV1(proof, proofInput)).toBe(true);
+    expect(consumeAgentAutopilotCallProofV1(proof, proofInput)).toBe(false);
+  });
+
+  it('refuses copied, stale, expired, stopped, and widened grants', () => {
+    const grant = createAgentAutopilotTaskGrantV1(base)!;
+    expect(deriveAgentAutopilotCallProofV1({ ...grant }, proofInput)).toBeNull();
+    expect(deriveAgentAutopilotCallProofV1(grant, { ...proofInput, executionEpoch: 4 })).toBeNull();
+    expect(deriveAgentAutopilotCallProofV1(grant, { ...proofInput, nowMs: 100 + 6 * 60 * 1000 + 1 })).toBeNull();
+    expect(deriveAgentAutopilotCallProofV1(grant, { ...proofInput, toolCall: { name: 'gimpshop.request_export', arguments: {} } })).toBeNull();
+    revokeAgentAutopilotTaskGrantV1(grant);
+    expect(deriveAgentAutopilotCallProofV1(grant, proofInput)).toBeNull();
+  });
+
+  it('spends failed mutation attempts and only advances after the matching consumed proof', () => {
+    const grant = createAgentAutopilotTaskGrantV1(base)!;
+    const proof = deriveAgentAutopilotCallProofV1(grant, proofInput)!;
+    expect(consumeAgentAutopilotCallProofV1(proof, proofInput)).toBe(true);
+    expect(agentAutopilotTaskGrantBudgetV1(grant, 102)).toMatchObject({ active: true, remainingMutations: 7 });
+    expect(advanceAgentAutopilotCommittedSuccessorV1(grant, {
+      executionEpoch: 3, nativeCommitWitness: {}, nowMs: 102, predecessor: output, proof, runId: 'run-a', successor: { ...output, revision: 1 },
+    })).toBe(true);
+    const staleProof = deriveAgentAutopilotCallProofV1(grant, proofInput);
+    expect(staleProof).toBeNull();
+    expect(advanceAgentAutopilotCommittedSuccessorV1(grant, {
+      executionEpoch: 3, nativeCommitWitness: {}, nowMs: 102, predecessor: { ...output, revision: 1 }, proof, runId: 'run-a', successor: { ...output, revision: 2 },
+    })).toBe(false);
+  });
+
+  it('keeps visual observations separately counted', () => {
+    const grant = createAgentAutopilotTaskGrantV1(base)!;
+    const visual = { arguments: { metrics: ['contrast'], scope: 'document' }, name: 'gimpshop.inspect_image' };
+    const input = { ...proofInput, toolCall: visual };
+    const proof = deriveAgentAutopilotCallProofV1(grant, input)!;
+    expect(consumeAgentAutopilotCallProofV1(proof, input)).toBe(true);
+    expect(agentAutopilotTaskGrantBudgetV1(grant, 102)).toMatchObject({ remainingMutations: 8, remainingVisualObservations: 11 });
+  });
+});
