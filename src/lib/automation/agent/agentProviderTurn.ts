@@ -39,9 +39,10 @@ import { parseAgentSelectRectProposalV2, type AgentSelectRectProposalV2 } from '
 import { AGENT_TOOL_SURFACE_V1, type AgentToolNameV1 } from './agentToolSurface';
 import {
   MAX_AGENT_PROVIDER_TOOL_DECLARATIONS_V1,
+  MAX_AGENT_PROVIDER_REQUESTS_PER_TURN_V1,
   agentProviderTurnPlanDeclarationFitsV1,
 } from './agentProviderDeclarationBudget';
-export { MAX_AGENT_PROVIDER_TOOL_DECLARATIONS_V1, agentProviderTurnPlanDeclarationFitsV1 } from './agentProviderDeclarationBudget';
+export { MAX_AGENT_PROVIDER_TOOL_DECLARATIONS_V1, MAX_AGENT_PROVIDER_REQUESTS_PER_TURN_V1, agentProviderTurnPlanDeclarationFitsV1 } from './agentProviderDeclarationBudget';
 
 /** ADR 0009 narration split from a provider call; alias of the shared protocol shape. */
 type AgentTurnNarrationV1 = AgentResponseNarrationV1;
@@ -659,7 +660,6 @@ export function agentProviderTurnToolDefinitionsV1(): readonly OpenAiAutomationF
  * This is the actual dispatch ceiling passed to the shared provider runner;
  * UI transfer copy and generated capability artifacts derive from it.
  */
-export const MAX_AGENT_PROVIDER_REQUESTS_PER_TURN_V1 = 2;
 
 /**
  * D8c: the provider-facing journal names the function the model actually

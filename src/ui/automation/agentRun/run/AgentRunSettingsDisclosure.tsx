@@ -1,5 +1,5 @@
 import { AGENT_RUN_OPERATIONAL_BUDGET } from '@/lib/automation/agent/agentRunBudget';
-import { MAX_AGENT_PROVIDER_REQUESTS_PER_TURN_V1 } from '@/lib/automation/agent/agentProviderTurn';
+import { MAX_AGENT_PROVIDER_REQUESTS_PER_TURN_V1 } from '@/lib/automation/agent/agentProviderDeclarationBudget';
 import type { AgentAuthorityProfileId } from '@/lib/automation/agent/trust/agentAuthorityProfile';
 import type { AgentRunBudgetV1 } from '@/lib/automation/agent/agentRunProtocol';
 import type { AgentOperationAllowlistStateV1 } from '@/lib/automation/agent/operation/agentOperationAllowlist';

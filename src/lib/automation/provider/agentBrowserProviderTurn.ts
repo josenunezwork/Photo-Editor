@@ -64,6 +64,10 @@ import { GEMINI_AGENT_RUN_MODEL } from './providerDefaults';
 import type { AutomationProvider } from './providerModelSelection';
 import type { OpenAiResponsesRequest } from './responsesProtocol';
 
+const loadAgentProviderTurn = typeof __AGENTIC_PROVIDERS__ !== 'undefined' && __AGENTIC_PROVIDERS__
+  ? () => import('@/lib/automation/agent/agentProviderTurn')
+  : null;
+
 /**
  * The vendors a browser turn may dispatch to. Narrowed from the closed vendor
  * union rather than restated, so removing or renaming an arm over there is a
@@ -464,7 +468,8 @@ export async function runAgentBrowserProviderTurnV1(
     // Keep the full provider grammar out of standalone/hosted artifacts. This
     // branch is compile-false there, while the agentic artifact loads it only
     // after all local admission gates have passed.
-    const providerTurn = await import('@/lib/automation/agent/agentProviderTurn');
+    if (loadAgentProviderTurn === null) throw new Error('Agentic provider turn is unavailable.');
+    const providerTurn = await loadAgentProviderTurn();
     providerTurnError = providerTurn.AgentProviderTurnError;
     const turn = providerTurn.runAgentProviderTurnV1({
       planArmed: options.planArmed === true,

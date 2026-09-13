@@ -1,4 +1,4 @@
-import { MAX_AGENT_PROVIDER_REQUESTS_PER_TURN_V1 } from '@/lib/automation/agent/agentProviderTurn';
+import { MAX_AGENT_PROVIDER_REQUESTS_PER_TURN_V1 } from '@/lib/automation/agent/agentProviderDeclarationBudget';
 import type { AgentRunBudgetV1 } from '@/lib/automation/agent/agentRunProtocol';
 
 /**
