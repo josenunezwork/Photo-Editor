@@ -1172,9 +1172,25 @@ describe('agent provider turn v1 — ADR 0013 plan declaration', () => {
     expect(autopilot).toContain('\\"interactionMode\\":\\"autopilot\\"');
     expect(seen[0]?.instructions).toBe(AGENT_PROVIDER_SYSTEM_INSTRUCTIONS);
     expect(seen[1]?.instructions).toBe(agentProviderSystemInstructionsV1('autopilot'));
-    expect(seen[1]?.instructions).not.toContain('Use add_adjustment only for explicit goal parameters');
-    expect(seen[1]?.instructions).toContain('choose conservative schema-valid add_adjustment parameters');
-    expect(seen[1]?.instructions).toContain('Never provide confirmation, UI authority, credentials, paths, URLs');
+    const autopilotPolicy = seen[1]?.instructions ?? '';
+    for (const reviewedOnlyClause of [
+      'Use add_adjustment only for explicit goal parameters',
+      'exact requested geometry; never infer coordinates',
+      'apply_portable_look, and add_text_layer only for explicit user requests',
+      'Use each only for an explicit requested operation and property',
+      'Never infer an effect parameter or add an unrequested parameter',
+      'If any modifier is ambiguous, multiple, comparative, outside this list, or if placement is non-default, finish with needs-user-input.',
+      'at least one requested property only. Do not infer or add visible, opacityBps, or blendMode',
+      'Otherwise finish with needs-user-input.',
+      'Never invent a numeric parameter the goal does not state.',
+    ]) expect(autopilotPolicy).not.toContain(reviewedOnlyClause);
+    expect(autopilotPolicy).toContain('choose conservative schema-valid add_adjustment parameters');
+    expect(autopilotPolicy).toContain('bounded whole-layer transform');
+    expect(autopilotPolicy).toContain('schema-valid resize_canvas operation, portable look, or add_text_layer treatment');
+    expect(autopilotPolicy).toContain('schema-valid operations and current-observation-compatible properties');
+    expect(autopilotPolicy).toContain('Never provide confirmation, UI authority, credentials, paths, URLs');
+    expect(autopilotPolicy).toContain('It never accepts a coordinate, region, explicit color value, or mask');
+    expect(autopilotPolicy).toContain('Use request_export only when the goal explicitly asks');
   });
 
   it('admits a schema-valid Autopilot creative choice and uses the Autopilot plan policy for an ambiguous goal', async () => {
