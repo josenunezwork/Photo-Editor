@@ -26,7 +26,11 @@ const OTHER_ACTION_DIGEST = 'b'.repeat(64);
 const POLICY_SNAPSHOT = Object.freeze({ mode: 'autopilot-test' });
 const SOURCE_CALL = {
   name: 'gimpshop.manage_effect',
-  arguments: { action: 'add', layer: 'layer-1', op: 'gaussian-blur', params: { stdDevX: 2, stdDevY: 2 }, target: 'layer' },
+  arguments: { action: 'add', layer: 'layer-1', op: 'gaussian-blur', target: 'layer' },
+};
+const RECIPE_CALL = {
+  name: 'gimpshop.apply_recipe',
+  arguments: { recipe: { steps: [{ action: 'denoise', type: 'apply-photo-action' }] } },
 };
 const REVERT_CALL = { name: 'gimpshop.revert_last_agent_change', arguments: {} };
 
@@ -79,6 +83,35 @@ function fixture(): Fixture {
   return { source, before, beforeHistory, after, checkpoint: captured.checkpoint, command };
 }
 
+function nextFixture(source: Document): Fixture {
+  const before = useEditorStore.getState().document;
+  const beforeHistory = useEditorStore.getState().history;
+  if (!before) throw new Error('Expected an active output document.');
+  const afterDraft = { ...before, name: before.name + ' next' };
+  const witness = useEditorStore.getState().commitCompletedDocumentResourceCommand(
+    'Autopilot second adjustment',
+    before,
+    afterDraft,
+    () => undefined,
+    () => undefined,
+  );
+  const state = useEditorStore.getState();
+  const after = state.document;
+  const command = state.history.undoStack[state.history.undoStack.length - 1];
+  if (!witness || !after || !command) throw new Error('Expected a second published resource command.');
+  expect(commandPublishedForDocument(after)).toBe(command);
+  const captured = capturePublishedAgentMutationCheckpointV1({
+    beforeDocument: before,
+    afterDocument: after,
+    beforeHistory,
+    state,
+    expectedCommand: command,
+    actionDigest: ACTION_DIGEST,
+  });
+  if (!captured.ok) throw new Error('Expected a second publication-bound checkpoint: ' + captured.reason);
+  return { source, before, beforeHistory, after, checkpoint: captured.checkpoint, command };
+}
+
 function grantFor(fixtureValue: Fixture) {
   const grant = createAgentAutopilotTaskGrantV1({
     executionEpoch: 7,
@@ -103,6 +136,7 @@ function proofInput(
   call: unknown,
   actionDigest = ACTION_DIGEST,
   nowMs = 101,
+  generation = 1,
 ): AgentAutopilotCallProofInputV1 {
   return {
     actionDigest,
@@ -112,7 +146,7 @@ function proofInput(
     initialGoal: 'Make the output feel cinematic.',
     nowMs,
     operationPolicySnapshot: POLICY_SNAPSHOT,
-    outputDocument: fence(document),
+    outputDocument: fence(document, generation),
     outputDocumentObject: document,
     providerRecipient: 'test-provider',
     runId: 'autopilot-settlement-run',
@@ -138,36 +172,52 @@ async function revertFixture(value: Fixture): Promise<void> {
 }
 
 describe('Autopilot settlement checkpoint integration', () => {
-  it('accepts a real published forward successor, then the same run can settle by exact revert', async () => {
+  it('accepts two real published successors with fresh generations, admits apply_recipe, then reverts once', async () => {
     const previous = useEditorStore.getState();
     try {
-      const value = fixture();
-      const grant = grantFor(value);
-      const forwardProof = consumeProof(grant, proofInput(value, value.before, SOURCE_CALL));
+      const first = fixture();
+      const grant = grantFor(first);
+      const firstProof = consumeProof(grant, proofInput(first, first.before, RECIPE_CALL, ACTION_DIGEST, 101, 1));
       expect(advanceAgentAutopilotCommittedSuccessorV1(grant, {
         executionEpoch: 7,
         nowMs: 102,
-        predecessorObject: value.before,
-        proof: forwardProof,
+        predecessorObject: first.before,
+        proof: firstProof,
         runId: 'autopilot-settlement-run',
-        successorObject: value.after,
-        checkpoint: value.checkpoint,
+        successorObject: first.after,
+        checkpoint: first.checkpoint,
+        successorGeneration: 2,
       })).toBe(true);
       expect(agentAutopilotTaskGrantBudgetV1(grant, 102)).toMatchObject({ active: true, remainingMutations: 7 });
 
-      const revertProof = consumeProof(grant, proofInput(value, value.after, REVERT_CALL));
-      await revertFixture(value);
+      const second = nextFixture(first.source);
+      const secondProof = consumeProof(grant, proofInput(second, second.before, SOURCE_CALL, ACTION_DIGEST, 103, 2));
       expect(advanceAgentAutopilotCommittedSuccessorV1(grant, {
         executionEpoch: 7,
-        nowMs: 103,
-        predecessorObject: value.after,
+        nowMs: 104,
+        predecessorObject: second.before,
+        proof: secondProof,
+        runId: 'autopilot-settlement-run',
+        successorObject: second.after,
+        checkpoint: second.checkpoint,
+        successorGeneration: 3,
+      })).toBe(true);
+      expect(agentAutopilotTaskGrantBudgetV1(grant, 104)).toMatchObject({ active: true, remainingMutations: 6 });
+
+      const revertProof = consumeProof(grant, proofInput(second, second.after, REVERT_CALL, ACTION_DIGEST, 105, 3));
+      await revertFixture(second);
+      expect(advanceAgentAutopilotCommittedSuccessorV1(grant, {
+        executionEpoch: 7,
+        nowMs: 106,
+        predecessorObject: second.after,
         proof: revertProof,
         runId: 'autopilot-settlement-run',
-        successorObject: value.before,
-        checkpoint: value.checkpoint,
+        successorObject: second.before,
+        checkpoint: second.checkpoint,
+        successorGeneration: 4,
       })).toBe(true);
-      expect(agentAutopilotTaskGrantBudgetV1(grant, 103)).toMatchObject({ active: true, remainingMutations: 6 });
-      expect(useEditorStore.getState().document).toBe(value.before);
+      expect(agentAutopilotTaskGrantBudgetV1(grant, 106)).toMatchObject({ active: true, remainingMutations: 5 });
+      expect(useEditorStore.getState().document).toBe(second.before);
     } finally {
       useEditorStore.setState({ document: previous.document, history: previous.history, dirty: previous.dirty });
     }
@@ -196,6 +246,7 @@ describe('Autopilot settlement checkpoint integration', () => {
         runId: 'autopilot-settlement-run',
         successorObject: value.after,
         checkpoint: generic.checkpoint,
+        successorGeneration: 2,
       })).toBe(false);
       expect(agentAutopilotTaskGrantBudgetV1(grant, 102)?.active).toBe(false);
 
@@ -209,6 +260,7 @@ describe('Autopilot settlement checkpoint integration', () => {
         runId: 'autopilot-settlement-run',
         successorObject: value.after,
         checkpoint: { ...value.checkpoint },
+        successorGeneration: 2,
       })).toBe(false);
       expect(agentAutopilotTaskGrantBudgetV1(copiedGrant, 102)?.active).toBe(false);
     } finally {
@@ -230,6 +282,7 @@ describe('Autopilot settlement checkpoint integration', () => {
         runId: 'autopilot-settlement-run',
         successorObject: value.after,
         checkpoint: value.checkpoint,
+        successorGeneration: 2,
       })).toBe(false);
       expect(useEditorStore.getState().history.undoStack).toEqual([value.command]);
 
@@ -246,6 +299,7 @@ describe('Autopilot settlement checkpoint integration', () => {
         runId: 'autopilot-settlement-run',
         successorObject: second.after,
         checkpoint: second.checkpoint,
+        successorGeneration: 2,
       })).toBe(false);
       expect(useEditorStore.getState().document).toBe(second.after);
     } finally {
@@ -336,6 +390,7 @@ describe('Autopilot settlement checkpoint integration', () => {
         runId: 'autopilot-settlement-run',
         successorObject: revoked.after,
         checkpoint: revoked.checkpoint,
+        successorGeneration: 2,
       })).toBe(false);
 
       const expired = fixture();
@@ -349,6 +404,7 @@ describe('Autopilot settlement checkpoint integration', () => {
         runId: 'autopilot-settlement-run',
         successorObject: expired.after,
         checkpoint: expired.checkpoint,
+        successorGeneration: 2,
       })).toBe(false);
       expect(agentAutopilotTaskGrantBudgetV1(expiredGrant, 100 + 6 * 60 * 1000 + 1)?.active).toBe(false);
     } finally {
