@@ -5,7 +5,7 @@ import { layerSourceSize } from '@/model/Layer';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { editorDocumentSessionsEqual, useEditorStore, type DocumentTransitionToken } from '@/state/editorStore';
 import type { DocumentIOPorts } from '@/ui/canvas/hooks/useDocumentIO';
-import { captureExactDataWitness, createExactDataWitnessBudget, exactDataWitnessMatches, type ExactDataWitness } from '@/ui/canvas/creativeStudio/creativeStudioCanvasExactWitness';
+import type { ExactDataWitness } from '@/ui/canvas/creativeStudio/creativeStudioCanvasExactWitness';
 import { installPreparedAgentAutopilotOutputV1, prepareAgentAutopilotOutputV1, type AgentAutopilotOutputInputV1, type AgentAutopilotOutputReceiptV1, type AgentAutopilotOutputResultV1, type PreparedAgentAutopilotOutputV1 } from './agentAutopilotOutput';
 
 type ReceiptBinding = Readonly<{
@@ -25,6 +25,7 @@ type ReceiptProof = ReceiptBinding & Readonly<{
   originalDataWitness: ExactDataWitness;
   outputDataWitness: ExactDataWitness;
   outputSessionWitness: ExactDataWitness;
+  exactDataWitnessMatches: (value: unknown, witness: ExactDataWitness) => boolean;
 }>;
 const receipts = new WeakMap<object, ReceiptProof>();
 
@@ -56,9 +57,9 @@ export function consumeAgentAutopilotOutputReceiptV1(receipt: unknown, binding: 
       && useDocumentTabsStore.getState().tabs.length === proof.tabs.length
       && proof.tabs.every((tab, index) => tabMatches(tab, useDocumentTabsStore.getState().tabs[index]))
       && savedDocumentsMatch(proof.savedDocuments)
-      && exactDataWitnessMatches(proof.originalData, proof.originalDataWitness)
-      && exactDataWitnessMatches(proof.document, proof.outputDataWitness)
-      && exactDataWitnessMatches({ ...useEditorStore.getState().captureDocumentSession(), document: null }, proof.outputSessionWitness)
+      && proof.exactDataWitnessMatches(proof.originalData, proof.originalDataWitness)
+      && proof.exactDataWitnessMatches(proof.document, proof.outputDataWitness)
+      && proof.exactDataWitnessMatches({ ...useEditorStore.getState().captureDocumentSession(), document: null }, proof.outputSessionWitness)
       && proof.compositor.documentResourceWitnessMatches(proof.outputResources)
       && proof.originalResources.every((witness) => proof.compositor.documentResourceWitnessMatches(witness));
   } catch { return false; }
@@ -71,6 +72,7 @@ type PublicationPorts = Pick<DocumentIOPorts, 'runAsNewDocumentTab' | 'setLoaded
 
 /** Same-tab failures may be rolled back only while no output publication was attempted. */
 export async function publishAgentAutopilotOutputV1(input: AgentAutopilotOutputInputV1, ports: PublicationPorts): Promise<AgentAutopilotOutputResultV1> {
+  const { captureExactDataWitness, createExactDataWitnessBudget, exactDataWitnessMatches } = await import('@/ui/canvas/creativeStudio/creativeStudioCanvasExactWitness');
   if (input.signal.aborted) return { code: 'cancelled' };
   const compositor = ports.compositor;
   const initialTabs = useDocumentTabsStore.getState();
@@ -226,7 +228,7 @@ export async function publishAgentAutopilotOutputV1(input: AgentAutopilotOutputI
     if (tx.token) useEditorStore.getState().releaseDocumentTransition(tx.token);
     tx.token = null;
     const receipt = Object.freeze(Object.create(null)) as AgentAutopilotOutputReceiptV1;
-    receipts.set(receipt, Object.freeze({ sourceDocument: input.sourceDocument, sourceTabId: input.sourceTabId, document: prepared.document, tabId: active.id, compositor, outputResources: tx.outputResources, originalResources: Object.freeze([...originalResources]), tabs: Object.freeze(tabs.tabs.map((tab) => Object.freeze({ ...tab, session: tab.session ? { ...tab.session } : null }))), savedDocuments: new Map(tabs.savedDocumentByTabId), isCurrentCompositor: ports.isCurrentCompositor, originalData, originalDataWitness, outputDataWitness: tx.outputDataWitness, outputSessionWitness }));
+    receipts.set(receipt, Object.freeze({ sourceDocument: input.sourceDocument, sourceTabId: input.sourceTabId, document: prepared.document, tabId: active.id, compositor, outputResources: tx.outputResources, originalResources: Object.freeze([...originalResources]), tabs: Object.freeze(tabs.tabs.map((tab) => Object.freeze({ ...tab, session: tab.session ? { ...tab.session } : null }))), savedDocuments: new Map(tabs.savedDocumentByTabId), isCurrentCompositor: ports.isCurrentCompositor, originalData, originalDataWitness, outputDataWitness: tx.outputDataWitness, outputSessionWitness, exactDataWitnessMatches }));
     return { code: 'prepared', tabId: active.id, document: prepared.document, sourceDocumentId: input.sourceDocument?.id ?? null, receipt, stopped: input.signal.aborted };
   } catch {
     try { return settleRefusal(); } catch { return quarantine(); }
