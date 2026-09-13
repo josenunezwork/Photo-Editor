@@ -1909,7 +1909,7 @@ export class Compositor {
   duplicateLayerResourceChecked(source: Layer, target: Layer): LayerResourceResidencyWitnessV1 | null | false {
     const size = layerSourceSize(source);
     const targetSize = layerSourceSize(target);
-    if (this.gl.isContextLost() || source.id === target.id || size.w !== targetSize.w || size.h !== targetSize.h
+    if (this.gl.isContextLost() || source.id === target.id || source.type !== target.type || size.w !== targetSize.w || size.h !== targetSize.h
       || this.resources.getTexture(target.id) !== null || (source.type !== 'raster' && !source.hasMask)
       || (target.type !== 'raster' && !target.hasMask)) return null;
     const sourceWitness = this.captureLayerResourceWitness(source.id, size.w, size.h);
@@ -1938,7 +1938,7 @@ export class Compositor {
       this.invalidate();
       return witness;
     } catch {
-      this.disposeLayerResource(target.id);
+      try { this.disposeLayerResource(target.id); } catch { return false; }
       return this.layerResourceAbsent(target.id) ? null : false;
     }
   }

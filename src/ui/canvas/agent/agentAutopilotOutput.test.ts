@@ -66,7 +66,8 @@ describe('agentAutopilotOutput', () => {
     } as never;
 
     expect(installPreparedAgentAutopilotOutputV1(prepared, { duplicateLayerResourceChecked, disposeLayerResource, layerResourceAbsent: vi.fn(() => true) } as never)).toBeNull();
-    expect(disposeLayerResource).toHaveBeenCalledTimes(1);
-    expect(disposeLayerResource).toHaveBeenCalledWith('target-first');
+    expect(disposeLayerResource).toHaveBeenCalledTimes(2);
+    expect(disposeLayerResource).toHaveBeenNthCalledWith(1, 'target-second');
+    expect(disposeLayerResource).toHaveBeenNthCalledWith(2, 'target-first');
   });
 });

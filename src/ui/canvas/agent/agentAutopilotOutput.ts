@@ -120,9 +120,12 @@ export function installPreparedAgentAutopilotOutputV1(
       const target = prepared.document.layers[index];
       if (!source || !target) throw new Error('layer-map');
       if (source.type !== 'raster' && !source.hasMask) continue;
+      // Record before the fallible native allocation. A false result can mean
+      // the compositor could not prove its own cleanup, so this target remains
+      // owned until absence is audited below.
+      installed.push(target.id);
       const witness = compositor.duplicateLayerResourceChecked(source, target);
       if (!witness) throw new Error('native-duplicate');
-      installed.push(target.id);
       witnesses.push(witness);
     }
     return Object.freeze(witnesses);
