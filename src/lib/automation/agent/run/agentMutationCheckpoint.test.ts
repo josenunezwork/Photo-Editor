@@ -6,6 +6,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { AutomationExecutionGate } from '@/lib/automation/recipe/executionGate';
 import {
   captureAgentMutationCheckpoint,
+  consumeAgentMutationCheckpointSuccessorV1,
   revertAgentMutationCheckpoint,
   type AgentMutationCheckpointState,
 } from './agentMutationCheckpoint';
@@ -68,6 +69,14 @@ function immediateGate() {
 }
 
 describe('agent mutation checkpoint', () => {
+  it('refuses generic and copied checkpoints at the publication-bound successor gate', () => {
+    const { before, after } = documents();
+    const cmd = command();
+    const runtime = runtimeFor(before, after, pushCommand(createHistoryState(), cmd));
+    const checkpoint = checkpointFor(runtime, before, after);
+    expect(consumeAgentMutationCheckpointSuccessorV1(checkpoint, { afterDocument: after, beforeDocument: before, direction: 'forward', expectedActionDigest: DIGEST })).toBe(false);
+    expect(consumeAgentMutationCheckpointSuccessorV1({ ...checkpoint }, { afterDocument: after, beforeDocument: before, direction: 'forward', expectedActionDigest: DIGEST })).toBe(false);
+  });
   it('reverts only the exact current mutation and returns a provider-safe receipt', async () => {
     const { before, after } = documents();
     const cmd = command();
