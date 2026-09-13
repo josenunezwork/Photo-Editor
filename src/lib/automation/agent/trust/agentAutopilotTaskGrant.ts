@@ -34,10 +34,19 @@ export interface AgentAutopilotTaskGrantInputV1 {
   readonly outputDocumentObject: object;
   readonly runSource: string;
   readonly providerRecipient: string | null;
+  readonly resolvedRoute?: AgentAutopilotResolvedRouteV1;
   /** An immutable local snapshot identity, never provider data. */
   readonly operationPolicySnapshot: object;
   readonly nowMs: number;
 }
+export interface AgentAutopilotResolvedRouteV1 {
+  readonly source: string;
+  readonly provider: string;
+  readonly model: string;
+  readonly profile: string;
+  readonly recipient: string;
+}
+export interface AgentAutopilotProviderTurnReservationV1 { readonly __autopilotProviderTurnReservationV1: unique symbol; }
 
 export interface AgentAutopilotCallProofInputV1 {
   readonly runId: string;
@@ -81,7 +90,9 @@ type GrantState = Readonly<{
   remainingMutations: number;
   remainingVisualObservations: number;
   providerRequests: ReadonlySet<string>;
+  providerTurns: ReadonlySet<number>;
 }>;
+type ProviderTurnState = Readonly<{ grant: AgentAutopilotTaskGrantV1; turn: number; settled: boolean }>;
 type ProofState = Readonly<{
   grant: AgentAutopilotTaskGrantV1;
   canonicalCall: string;
@@ -96,12 +107,16 @@ type ProofState = Readonly<{
 
 const grants = new WeakMap<object, GrantState>();
 const proofs = new WeakMap<object, ProofState>();
+const providerTurns = new WeakMap<object, ProviderTurnState>();
 
 function validText(value: unknown, max = 256): value is string {
   return typeof value === 'string' && value.length > 0 && value.length <= max;
 }
 function validNow(value: unknown, startMs: number): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= startMs;
+}
+function validRoute(value: AgentAutopilotResolvedRouteV1 | undefined): value is AgentAutopilotResolvedRouteV1 {
+  return value !== undefined && validText(value.source) && validText(value.provider) && validText(value.model) && validText(value.profile) && validText(value.recipient);
 }
 function sameFence(a: AgentAutopilotDocumentFenceV1, b: AgentAutopilotDocumentFenceV1): boolean {
   return a.id === b.id && a.generation === b.generation && a.revision === b.revision;
@@ -135,7 +150,8 @@ export function createAgentAutopilotTaskGrantV1(input: AgentAutopilotTaskGrantIn
     || input.outputDocumentObject === null || (input.sourceDocument === null) !== (input.sourceDocumentObject === null)) return null;
   if (input.sourceDocumentObject !== null && (input.sourceDocumentObject === input.outputDocumentObject || input.sourceDocument?.id === input.outputDocument.id)) return null;
   const grant = Object.freeze({}) as AgentAutopilotTaskGrantV1;
-  grants.set(grant, Object.freeze({ input: Object.freeze({ ...input, sourceDocument: input.sourceDocument === null ? null : cloneFence(input.sourceDocument), outputDocument: cloneFence(input.outputDocument) }), expiresAtMs: input.nowMs + AGENT_AUTOPILOT_MAX_ACTIVE_MS_V1, revoked: false, remainingMutations: AGENT_AUTOPILOT_MAX_MUTATION_ATTEMPTS_V1, remainingVisualObservations: AGENT_AUTOPILOT_MAX_VISUAL_OBSERVATIONS_V1, providerRequests: new Set<string>() }));
+  if (input.resolvedRoute !== undefined && !validRoute(input.resolvedRoute)) return null;
+  grants.set(grant, Object.freeze({ input: Object.freeze({ ...input, sourceDocument: input.sourceDocument === null ? null : cloneFence(input.sourceDocument), outputDocument: cloneFence(input.outputDocument) }), expiresAtMs: input.nowMs + AGENT_AUTOPILOT_MAX_ACTIVE_MS_V1, revoked: false, remainingMutations: AGENT_AUTOPILOT_MAX_MUTATION_ATTEMPTS_V1, remainingVisualObservations: AGENT_AUTOPILOT_MAX_VISUAL_OBSERVATIONS_V1, providerRequests: new Set<string>(), providerTurns: new Set<number>() }));
   return grant;
 }
 
@@ -205,6 +221,32 @@ export function reserveAgentAutopilotProviderRequestV1(grant: unknown, input: Re
   if (state.providerRequests.has(key)) return false;
   grants.set(grant, Object.freeze({ ...state, providerRequests: new Set([...state.providerRequests, key]) }));
   return true;
+}
+
+/** Reserves a whole provider turn (at most two attempts) before transport. */
+export function reserveAgentAutopilotProviderTurnV1(grant: unknown, input: Readonly<{ runId: string; executionEpoch: number; route: AgentAutopilotResolvedRouteV1; turn: number; nowMs: number }>): AgentAutopilotProviderTurnReservationV1 | null {
+  if (typeof grant !== 'object' || grant === null) return null;
+  const state = grants.get(grant);
+  if (!state || state.revoked || !validNow(input.nowMs, state.input.nowMs) || input.nowMs > state.expiresAtMs || !validRoute(input.route)
+    || state.input.resolvedRoute === undefined || JSON.stringify(input.route) !== JSON.stringify(state.input.resolvedRoute)
+    || input.runId !== state.input.runId || input.executionEpoch !== state.input.executionEpoch
+    || !Number.isSafeInteger(input.turn) || input.turn < 1 || input.turn > AGENT_AUTOPILOT_MAX_TURNS_V1
+    || state.providerTurns.has(input.turn) || input.turn !== state.providerTurns.size + 1) return null;
+  const reservation = Object.freeze({}) as AgentAutopilotProviderTurnReservationV1;
+  providerTurns.set(reservation, Object.freeze({ grant: grant as AgentAutopilotTaskGrantV1, turn: input.turn, settled: false }));
+  grants.set(grant, Object.freeze({ ...state, providerTurns: new Set([...state.providerTurns, input.turn]) }));
+  return reservation;
+}
+
+/** Settles once. Unknown count spends the conservative upper bound and revokes the task. */
+export function settleAgentAutopilotProviderTurnV1(reservation: unknown, actualRequests: 0 | 1 | 2 | 'unknown'): Readonly<{ observedRequests: number | null; chargedRequests: number; terminal: boolean }> | null {
+  if (typeof reservation !== 'object' || reservation === null) return null;
+  const turn = providerTurns.get(reservation); if (!turn || turn.settled) return null;
+  const state = grants.get(turn.grant); if (!state) return null;
+  const terminal = actualRequests === 'unknown';
+  providerTurns.set(reservation, Object.freeze({ ...turn, settled: true }));
+  if (terminal) grants.set(turn.grant, Object.freeze({ ...state, revoked: true }));
+  return Object.freeze({ observedRequests: terminal ? null : actualRequests, chargedRequests: terminal ? AGENT_AUTOPILOT_MAX_PROVIDER_REQUESTS_PER_TURN_V1 : actualRequests, terminal });
 }
 
 export function consumeAgentAutopilotVisualObservationV1(grant: unknown, input: Readonly<{ runId: string; executionEpoch: number; outputDocument: AgentAutopilotDocumentFenceV1; outputDocumentObject: object; nowMs: number }>): boolean {

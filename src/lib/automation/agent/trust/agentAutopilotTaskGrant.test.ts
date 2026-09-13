@@ -9,6 +9,8 @@ import {
   deriveAgentAutopilotCallProofV1,
   revokeAgentAutopilotTaskGrantV1,
   reserveAgentAutopilotProviderRequestV1,
+  reserveAgentAutopilotProviderTurnV1,
+  settleAgentAutopilotProviderTurnV1,
 } from './agentAutopilotTaskGrant';
 
 const source = { generation: 1, id: 'source', revision: 4 };
@@ -78,6 +80,19 @@ describe('Agent Autopilot task grants', () => {
     expect(reserveAgentAutopilotProviderRequestV1(grant, request)).toBe(false);
     expect(reserveAgentAutopilotProviderRequestV1(grant, { ...request, request: 3 })).toBe(false);
     expect(reserveAgentAutopilotProviderRequestV1(grant, { ...request, turn: 25 })).toBe(false);
+  });
+
+  it('reserves and settles one exact routed provider turn', () => {
+    const route = { model: 'model', profile: 'autopilot', provider: 'provider', recipient: 'recipient', source: 'gemini' };
+    const grant = createAgentAutopilotTaskGrantV1({ ...base, resolvedRoute: route })!;
+    const turn = reserveAgentAutopilotProviderTurnV1(grant, { executionEpoch: 3, nowMs: 101, route, runId: 'run-a', turn: 1 });
+    expect(turn).not.toBeNull();
+    expect(reserveAgentAutopilotProviderTurnV1(grant, { executionEpoch: 3, nowMs: 101, route, runId: 'run-a', turn: 1 })).toBeNull();
+    expect(settleAgentAutopilotProviderTurnV1(turn, 2)).toEqual({ chargedRequests: 2, observedRequests: 2, terminal: false });
+    expect(settleAgentAutopilotProviderTurnV1(turn, 2)).toBeNull();
+    const next = reserveAgentAutopilotProviderTurnV1(grant, { executionEpoch: 3, nowMs: 101, route, runId: 'run-a', turn: 2 })!;
+    expect(settleAgentAutopilotProviderTurnV1(next, 'unknown')).toEqual({ chargedRequests: 2, observedRequests: null, terminal: true });
+    expect(reserveAgentAutopilotProviderTurnV1(grant, { executionEpoch: 3, nowMs: 101, route, runId: 'run-a', turn: 3 })).toBeNull();
   });
 
 });
