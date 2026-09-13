@@ -58,7 +58,7 @@ export const useDocumentTabsStore = create<DocumentTabsState>((set, get) => ({
     const liveIds = new Set(tabs.map((tab) => tab.id));
     const retainedSaved = new Map([...saved].filter(([tabId]) => liveIds.has(tabId)));
     set({
-      tabs: tabs.map((tab) => saved.get(tab.id) === tab.session?.document
+      tabs: tabs.map((tab) => tab.session !== null && saved.get(tab.id) === tab.session.document
         ? { ...tab, dirty: false, session: { ...tab.session, dirty: false } as NonNullable<typeof tab.session> }
         : tab),
       activeTabId,

@@ -24,6 +24,16 @@ function tab(id: string, revision = 0): DocumentTabSession {
 beforeEach(() => useDocumentTabsStore.setState({ tabs: [], activeTabId: null, busy: false, transitioning: false, automationLease: null, automationIsolation: null, savedDocumentByTabId: new Map() }));
 
 describe('documentTabsStore', () => {
+  it('preserves an empty session when no saved document exists', () => {
+    const empty = createEmptyDocumentTab('empty');
+    const inactive = tab('inactive');
+    useDocumentTabsStore.getState().publish([empty, inactive], empty.id);
+    expect(useDocumentTabsStore.getState().tabs[0]).toBe(empty);
+    expect(useDocumentTabsStore.getState().tabs[0].session).toBeNull();
+    expect(useDocumentTabsStore.getState().tabs[1]).toBe(inactive);
+    expect(useDocumentTabsStore.getState().savedDocumentByTabId.size).toBe(0);
+  });
+
   it('clears only the exact inactive tab document saved by an async export', () => {
     const first = tab('first', 4); const second = tab('second', 8);
     useDocumentTabsStore.getState().publish([first, second], 'second');

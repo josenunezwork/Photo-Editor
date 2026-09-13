@@ -70,7 +70,8 @@ export function cloneAgentAutopilotOutputDocumentV1(source: Document): { readonl
     // `createDocument` admits and owns the final immutable LUT bytes. Reading
     // the getter once avoids materializing a third full cube before that path
     // takes its defensive copy.
-    return [nextId, { ...asset, id: nextId, data: asset.data }];
+    return [nextId, { id: nextId, digest: asset.digest, title: asset.title, size: asset.size,
+      domainMin: asset.domainMin, domainMax: asset.domainMax, data: asset.data }];
   }))) as DocumentLutAssets;
   const layers = source.layers.map((layer) => cloneLayer(layer, layerIds, lutIds));
   const document = createDocument({
