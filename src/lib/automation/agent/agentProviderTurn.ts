@@ -158,7 +158,11 @@ function replaceReviewedPolicyForAutopilot(policy: string, reviewed: string, aut
   return policy.replace(reviewed, autopilot);
 }
 
-const AGENT_PROVIDER_AUTOPILOT_SYSTEM_INSTRUCTIONS = [
+let memoizedAutopilotSystemInstructions: string | undefined;
+
+function agentProviderAutopilotSystemInstructionsV1(): string {
+  if (memoizedAutopilotSystemInstructions !== undefined) return memoizedAutopilotSystemInstructions;
+  memoizedAutopilotSystemInstructions = [
   [
     'Use add_adjustment only for explicit goal parameters and only with an opaque current graph handle when targeting a layer. Never invent a parameter, selection, mask, or spatial extent.',
     'For a qualitative creative goal, choose conservative schema-valid add_adjustment parameters when the current observation supports the adjustment. For a layer adjustment use an opaque current graph handle; never invent a selection, mask, spatial extent, coordinate, or file target.',
@@ -214,10 +218,12 @@ const AGENT_PROVIDER_AUTOPILOT_SYSTEM_INSTRUCTIONS = [
     'Use request_export only when the goal explicitly asks for one final local raster export. It proposes one bounded declaration for human review only: it cannot encode, mint a grant, request a browser download, choose a destination, or prove disk persistence. Never request files, projects, batches, browser automation, coordinates, spatial selections, mask content, pixels, or destructive operations. Omit the optional export bounds and naming fields to accept their documented defaults. The only selection capabilities are those supplied by manage_selection.',
     'Export is outside Autopilot. Do not call request_export even when the task asks for it; complete only supported local edits and finish with a truthful partial or unsupported outcome. Never request files, projects, batches, browser automation, coordinates, spatial selections, mask content, pixels, or destructive operations.',
   ],
-].reduce(
-  (policy, [reviewed, autopilot]) => replaceReviewedPolicyForAutopilot(policy, reviewed, autopilot),
-  AGENT_PROVIDER_SYSTEM_INSTRUCTIONS,
-);
+  ].reduce(
+    (policy, [reviewed, autopilot]) => replaceReviewedPolicyForAutopilot(policy, reviewed, autopilot),
+    AGENT_PROVIDER_SYSTEM_INSTRUCTIONS,
+  );
+  return memoizedAutopilotSystemInstructions;
+}
 
 /**
  * ADR 0013 plan-mode teaching sentences. These are appended **only** when the
@@ -256,7 +262,7 @@ const AGENT_PROVIDER_AUTOPILOT_INSTRUCTIONS_V1 = [
  */
 export function agentProviderSystemInstructionsV1(interactionMode?: AgentTurnRequestV1['interactionMode']): string {
   return interactionMode === 'autopilot'
-    ? AGENT_PROVIDER_AUTOPILOT_SYSTEM_INSTRUCTIONS
+    ? agentProviderAutopilotSystemInstructionsV1()
     : AGENT_PROVIDER_SYSTEM_INSTRUCTIONS;
 }
 
