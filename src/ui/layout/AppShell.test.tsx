@@ -761,6 +761,11 @@ describe('AppShell accessibility helpers', () => {
     const confirmation = screen.getByRole('alertdialog', {
       name: 'Reload GIMPshop Web?',
     });
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole('button', { name: 'Stay Blocked' }),
+      ),
+    );
     expect(confirmation.textContent).toContain(
       'Reloading may discard unsaved work in this browser session.',
     );
