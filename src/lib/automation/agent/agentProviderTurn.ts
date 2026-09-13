@@ -422,6 +422,29 @@ export const AGENT_MANAGE_EFFECT_SCHEMA = AGENT_TOOL_SURFACE_V1['gimpshop.manage
 export const AGENT_MANAGE_SELECTION_SCHEMA = AGENT_TOOL_SURFACE_V1['gimpshop.manage_selection'].providerSchema!;
 export const AGENT_MANAGE_LAYER_MASK_SCHEMA = AGENT_TOOL_SURFACE_V1['gimpshop.manage_layer_mask'].providerSchema!;
 export const AGENT_MANAGE_LAYER_STACK_SCHEMA = AGENT_TOOL_SURFACE_V1['gimpshop.manage_layer_stack'].providerSchema!;
+/**
+ * The ordinary declaration stays pinned to its historical flat grammar.
+ * Autopilot alone exposes the two already-supported authoring shapes without
+ * falsely requiring a layer handle. The local action-discriminated parser is
+ * still the final authority for every combination.
+ */
+const AUTOPILOT_MANAGE_LAYER_STACK_SCHEMA = (() => {
+  const base = AGENT_MANAGE_LAYER_STACK_SCHEMA as unknown as { readonly properties: Record<string, Record<string, unknown>> } & Record<string, unknown>;
+  return {
+    ...base,
+    properties: {
+      ...base.properties,
+      action: {
+        ...base.properties.action,
+        description: 'Closed action. Existing-layer actions require layer. add-layer omits layer and accepts optional name. add-adjustment-layer omits layer and requires op.',
+      },
+      layer: { ...base.properties.layer, description: 'Required for existing-layer actions; omit for add-layer and add-adjustment-layer.' },
+      name: { ...base.properties.name, description: 'Optional bounded name for add-layer; existing-layer actions retain their local parser rules.' },
+      op: { ...base.properties.op, description: 'Required for add-adjustment-layer; existing-layer actions retain their local parser rules.' },
+    },
+    required: ['action'],
+  };
+})();
 export const AGENT_EXPORT_REQUEST_SCHEMA = AGENT_TOOL_SURFACE_V1['gimpshop.request_export'].providerSchema!;
 
 export interface AgentProviderRouteV1 {
@@ -555,7 +578,10 @@ const AUTOPILOT_TOOL_DESCRIPTIONS_V1: Readonly<Record<string, string>> = Object.
 function autopilotToolDefinitionsV1(definitions: readonly OpenAiAutomationFunctionTool[]): readonly OpenAiAutomationFunctionTool[] {
   return definitions.map((definition) => {
     const description = AUTOPILOT_TOOL_DESCRIPTIONS_V1[definition.name];
-    return description ? { ...definition, description } : definition;
+    const parameters = definition.name === 'gimpshop_manage_layer_stack'
+      ? AUTOPILOT_MANAGE_LAYER_STACK_SCHEMA
+      : definition.parameters;
+    return description || parameters !== definition.parameters ? { ...definition, ...(description ? { description } : {}), parameters } : definition;
   });
 }
 

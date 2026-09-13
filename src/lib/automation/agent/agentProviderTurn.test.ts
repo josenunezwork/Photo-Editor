@@ -27,6 +27,7 @@ import { AGENT_PLAN_ELIGIBLE_TOOLS_V1 } from './run/agentRunPlan';
 import { AGENT_OUTCOME_METRIC_IDS, parseAgentOutcomeExpectationV1 } from './agentOutcomeAssertion';
 import { AGENT_POLICY_FEEDBACK_HINT_TEXT_V1 } from './run/agentPolicyFeedbackCopy';
 import { parseAgentManageEffectV1 } from './agentEffect';
+import { parseAgentManageLayerStackV1 } from './layer/agentLayerStack';
 import type { OpenAiResponsesRequest } from '@/lib/automation/provider/responsesProtocol';
 
 const hash = 'a'.repeat(64);
@@ -1201,6 +1202,15 @@ describe('agent provider turn v1 — ADR 0013 plan declaration', () => {
     expect(autopilotTools.get('gimpshop_manage_effect')).toContain('may choose conservative schema-valid operations and parameters');
     expect(autopilotTools.get('gimpshop_request_export')).toContain('Outside the Autopilot task grant');
     expect(autopilotTools.get('gimpshop_request_agent_review')).toContain('Request only a fresh local visual check');
+    const ordinaryLayerStack = agentProviderTurnToolDefinitionsV1().find((definition) => definition.name === 'gimpshop_manage_layer_stack');
+    const autopilotLayerStack = (seen[1]?.tools ?? []).find((definition) => definition.name === 'gimpshop_manage_layer_stack');
+    expect((ordinaryLayerStack?.parameters as { required: readonly string[] }).required).toEqual(['layer', 'action']);
+    const schema = autopilotLayerStack?.parameters as { properties: Record<string, { description?: string }>; required: readonly string[] };
+    expect(schema.required).toEqual(['action']);
+    expect(schema.properties.action?.description).toContain('add-layer omits layer');
+    expect(parseAgentManageLayerStackV1({ action: 'add-layer', name: 'Poster copy' })).toEqual({ action: 'add-layer', name: 'Poster copy' });
+    expect(parseAgentManageLayerStackV1({ action: 'add-adjustment-layer', op: 'exposure' })).toEqual({ action: 'add-adjustment-layer', op: 'exposure' });
+    expect(parseAgentManageLayerStackV1({ action: 'rename', name: 'Missing handle' })).toBeNull();
   });
 
   it('admits a schema-valid Autopilot creative choice and never declares the reviewed Plan Mode approval surface', async () => {
