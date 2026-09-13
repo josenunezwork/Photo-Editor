@@ -1227,10 +1227,17 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         if (previousLiveTab) {
           restoreLiveDocumentTab(previousLiveTab, transitionToken);
         }
-      } else if (!documentBefore) {
+      } else if (!documentBefore && documentTabsRef.current.length === 1) {
         compositorRef.current?.resources.disposeAll();
         setDocument(null, { transitionToken });
         commitDocumentTabState([createEmptyDocumentTab(previousTabId)], previousTabId);
+      } else if (!documentBefore) {
+        // An empty active tab can coexist with inactive documents. Never use
+        // global resource disposal for a failed replacement in that state.
+        commitDocumentTabState(
+          documentTabsRef.current.map((tab) => tab.id === previousTabId ? createEmptyDocumentTab(previousTabId) : tab),
+          previousTabId,
+        );
       }
 
       showToast(errorMessage(error, 'The document tab could not be opened.'), 'error');
