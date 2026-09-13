@@ -1597,6 +1597,7 @@ function classifySetLayerPropertiesCall(tool: AgentToolNameV1, call: AutomationT
       ) && !autopilotProvesGoalTerm(options, call))) {
     return result('rejected', properties ? 'layer_goal_unproven' : 'malformed_call', call);
   }
+  if (!options.activeLayerHandle || properties.layer !== options.activeLayerHandle) return result('rejected', 'layer_goal_unproven', call);
   const fence = checkDocumentFence(options, call);
   if (fence) return fence;
   return result('reversible-recipe-auto-executable', 'allowed_reversible_recipe', call);
@@ -1624,6 +1625,7 @@ function classifyManageEffectCall(tool: AgentToolNameV1, call: AutomationToolCal
   if (hasProviderAuthority(call.arguments)) return result('rejected', 'provider_authority_forbidden', call);
   const effect = parseAgentManageEffectV1(call.arguments);
   if (!effect) return result('rejected', 'malformed_call', call);
+  if (options.status.selection?.active) return result('rejected', 'effect_goal_unproven', call);
   // ADR 0021 §Decision 3: a matched approved plan step IS the operator's
   // explicit local treatment choice, so the goal-derived spatial guard does
   // not re-fire for it. The plan's own selection/mask steps are the local
@@ -1641,6 +1643,9 @@ function classifyManageEffectCall(tool: AgentToolNameV1, call: AutomationToolCal
   if (effect.target === 'layer' && (!options.status.activeLayer || options.status.activeLayer.locked || effect.layer !== options.activeLayerHandle)) {
     return result('capability-gap', 'effect_target_unavailable', call);
   }
+  if (effect.action === 'toggle' && !options.observedEffectStates?.some((observed) => observed.documentId === options.status.document?.id
+    && observed.revision === options.status.document?.revision && observed.layer === effect.layer && observed.effectIndex === effect.effectIndex
+    && observed.op === effect.op && observed.enabled !== effect.enabled)) return result('rejected', 'effect_goal_unproven', call);
   if (effect.target === 'layer' && !planProvesEffect && goalRequestsVisualTreatmentReview(options.goal, effect.op.replace(/-/gu, ' '), ['add', 'apply', 'use', 'set', 'change', 'adjust', 'remove', 'delete', 'turn', 'enable', 'disable'])) return result('local-region-review-required', 'local_region_review_required', call);
   if (!planProvesEffect && !goalExplicitlyAllowsEffect(
     options.goal,
@@ -1771,6 +1776,7 @@ function classifyAddAdjustmentCall(tool: AgentToolNameV1, call: AutomationToolCa
   const reviewedRegion = reviewedRegionAdjustmentAdmittedV1(options, adjustment);
   if (!reviewedRegion && goalRequiresLocalRegionReview(options)) return result('local-region-review-required', 'local_region_review_required', call);
   if (!adjustment) return result('rejected', 'malformed_call', call);
+  if (autopilotProvesGoalTerm(options, call) && (options.status.selection?.active || adjustment.target === 'layer' && adjustment.layer !== options.activeLayerHandle)) return result('rejected', 'adjustment_goal_unproven', call);
   const fence = checkDocumentFence(options, call);
   if (fence) return fence;
   if (!reviewedRegion && adjustment.target === 'layer' && goalRequestsVisualTreatmentReview(options.goal, adjustment.op.replace(/-/gu, ' '), ['add', 'apply', 'use'])) return result('local-region-review-required', 'local_region_review_required', call);
@@ -1804,6 +1810,7 @@ function classifyTransformRasterLayerCall(_tool: AgentToolNameV1, call: Automati
   if (goalRequiresLocalRegionReview(options)) return result('local-region-review-required', 'local_region_review_required', call);
   const transform = parseAgentRasterTransformV1(call.arguments);
   if (!transform) return result('rejected', 'malformed_call', call);
+  if (options.status.selection?.active) return result('rejected', 'raster_transform_goal_unproven', call);
   const fence = checkDocumentFence(options, call);
   if (fence) return fence;
   if (!options.status.activeLayer || options.status.activeLayer.type !== 'raster' || options.status.activeLayer.locked || transform.layer !== options.activeLayerHandle) {
@@ -1819,6 +1826,8 @@ function classifyTransformLayerCall(_tool: AgentToolNameV1, call: AutomationTool
   if (goalRequiresLocalRegionReview(options)) return result('local-region-review-required', 'local_region_review_required', call);
   const transform = parseAgentLayerTransformV1(call.arguments);
   if (!transform) return result('rejected', 'malformed_call', call);
+  if ('layer' in transform && (!options.activeLayerHandle || transform.layer !== options.activeLayerHandle
+    || !options.status.activeLayer || options.status.activeLayer.type !== 'raster' || options.status.activeLayer.locked)) return result('capability-gap', 'transform_target_unavailable', call);
   const fence = checkDocumentFence(options, call);
   if (fence) return fence;
   if ('target' in transform && transform.target === 'selection' && !options.status.selection) {
@@ -1847,6 +1856,7 @@ function classifyResizeCanvasCall(_tool: AgentToolNameV1, call: AutomationToolCa
   if (goalRequiresLocalRegionReview(options)) return result('local-region-review-required', 'local_region_review_required', call);
   const action = parseAgentResizeCanvasV1(call.arguments);
   if (!action) return result('rejected', 'malformed_call', call);
+  if (options.status.selection?.active && autopilotProvesGoalTerm(options, call)) return result('rejected', 'recipe_action_goal_unproven', call);
   const fence = checkDocumentFence(options, call);
   if (fence) return fence;
   return ('operation' in action
@@ -1861,6 +1871,7 @@ function classifyApplyPortableLookCall(_tool: AgentToolNameV1, call: AutomationT
   if (visualTreatmentRequiresLocalRegionReview(options)) return result('local-region-review-required', 'local_region_review_required', call);
   const action = parseAgentApplyPortableLookV1(call.arguments);
   if (!action) return result('rejected', 'malformed_call', call);
+  if (options.status.selection?.active || action.layer !== options.activeLayerHandle) return result('rejected', 'recipe_action_goal_unproven', call);
   const fence = checkDocumentFence(options, call);
   if (fence) return fence;
   if (!hasCompatibleActiveRaster(options.status, options.activeLayerHandle)) return result('capability-gap', 'recipe_action_target_unavailable', call);
