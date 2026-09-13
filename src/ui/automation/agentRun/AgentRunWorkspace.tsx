@@ -22,6 +22,32 @@ import {
   useState,
 } from 'react';
 import { createPortal } from 'react-dom';
+import {
+  AutopilotPanel,
+  type AutopilotRunStateV1,
+  type AutopilotAvailabilityV1,
+} from '@/ui/automation/agentRun/autopilot/AutopilotPanel';
+import {
+  advanceAgentAutopilotCommittedSuccessorV1,
+  consumeAgentAutopilotCallProofV1,
+  consumeAgentAutopilotVisualObservationV1,
+  createAgentAutopilotTaskGrantV1,
+  deriveAgentAutopilotCallProofV1,
+  reserveAgentAutopilotProviderTurnV1,
+  settleAgentAutopilotProviderTurnV1,
+  agentAutopilotTaskGrantBudgetV1,
+  revokeAgentAutopilotTaskGrantV1,
+  type AgentAutopilotCallProofInputV1,
+  type AgentAutopilotTaskGrantV1,
+  type AgentAutopilotResolvedRouteV1,
+  AGENT_AUTOPILOT_MAX_ACTIVE_MS_V1,
+} from '@/lib/automation/agent/trust/agentAutopilotTaskGrant';
+import { classifyAgentAutopilotCallDomainV1 } from '@/lib/automation/agent/trust/agentAutopilotCallDomain';
+import { AGENT_BROWSER_PROVIDER_MODELS_V1 } from '@/lib/automation/provider/agentBrowserProviderTurn';
+import { GEMINI_AGENT_RUN_MODEL } from '@/lib/automation/provider/providerDefaults';
+import { AGENT_AUTOPILOT_SETTLEMENT_VERSION_V1, AGENT_AUTOPILOT_AUTHORIZATION_BASIS_V1, projectAgentAutopilotSettlementV1 } from '@/lib/automation/agent/run/agentAutopilotSettlement';
+import { createAgentAutopilotSettlementLatchV1 } from '@/lib/automation/agent/run/agentAutopilotSettlementPublication';
+import { AUTOPILOT_COPY } from '@/ui/automation/agentRun/autopilot/autopilotCopy';
 
 /** Supplied by the IMP24 build flag split (lane A). */
 declare const __LOCAL_AI_COMPANION__: boolean;
@@ -32,6 +58,15 @@ const CreativePlannerWorkspace = typeof __AGENTIC_PROVIDERS__ !== 'undefined' &&
 // so its existing dev-workspace fixtures retain the companion presentation.
 const localAiCompanionEnabled =
   typeof __LOCAL_AI_COMPANION__ === 'undefined' || __LOCAL_AI_COMPANION__;
+
+type AutopilotTaskMetrics = { turns: number; providerObserved: number | null; providerUpper: number; pendingProvider: boolean; visuals: number; successes: number; effectiveMutations: number };
+type AutopilotTaskFacts = { readonly epoch: number; readonly startedAt: number; readonly runId: string; readonly route: AgentAutopilotResolvedRouteV1; readonly metrics: AutopilotTaskMetrics; readonly settlement: ReturnType<typeof createAgentAutopilotSettlementLatchV1> };
+
+const AGENT_AUTOPILOT_OPERATIONAL_BUDGET: AgentRunBudgetV1 = Object.freeze({
+  maxMutations: AGENT_AUTOPILOT_MAX_MUTATION_ATTEMPTS_V1,
+  maxTurns: AGENT_AUTOPILOT_MAX_TURNS_V1,
+  maxVisualObservations: AGENT_AUTOPILOT_MAX_VISUAL_OBSERVATIONS_V1,
+});
 
 // The value import is already in this chunk's graph via `agentRun/workspace/copy.ts`;
 // only the route-bearing companion CLIENT stays behind the compile-time flag.
@@ -186,6 +221,7 @@ import {
   type AgentProposalV1,
   type AgentTurnResponseV1,
   type AgentTurnStreamStageV1,
+  type AgentRunBudgetV1,
 } from '@/lib/automation/agent/agentRunProtocol';
 import {
   agentRunContinuationOutcomeFromStatusV1,
@@ -203,6 +239,11 @@ import {
   agentRunBudgetForProposalV1,
   waitForAgentRunDispatchSlot,
 } from '@/lib/automation/agent/agentRunBudget';
+import {
+  AGENT_AUTOPILOT_MAX_MUTATION_ATTEMPTS_V1,
+  AGENT_AUTOPILOT_MAX_TURNS_V1,
+  AGENT_AUTOPILOT_MAX_VISUAL_OBSERVATIONS_V1,
+} from '@/lib/automation/agent/run/agentAutopilotLimits';
 import { denseList, sha256Blob } from '@/lib/automation/core/index';
 import type { AgentAuthorityProfileId } from '@/lib/automation/agent/trust/agentAuthorityProfile';
 import {
@@ -914,6 +955,7 @@ export function AgentRunWorkspace({
   outcomeMemory,
   presentation = 'boxed',
   recipientActive = true,
+  initialPosture = 'reviewed',
 }: {
   executionAvailable: boolean;
   /** A hidden legacy recipient retains its pending draft without taking composer focus. */
@@ -937,6 +979,8 @@ export function AgentRunWorkspace({
    * reads this prop.
    */
   presentation?: 'boxed' | 'workspace';
+  /** Shell routing only. A posture selection carries no task authority. */
+  initialPosture?: 'reviewed' | 'autopilot';
 }) {
   const procedureRunPresentation = useReviewedProcedureV3RunPresentation();
   const procedureRecoveryBlocksAcquisition =
@@ -1002,6 +1046,128 @@ export function AgentRunWorkspace({
    */
   const hostedAccess = useContext(HostedAccessContext);
   const [goal, setGoal] = useState('');
+  const autopilotPosture = initialPosture === 'autopilot';
+  /**
+   * ADR 0087 admission is deliberately separate from the runner controller.
+   * The controller exists before native-output preparation begins, so Stop can
+   * cancel the lazy copy operation as well as a later provider request.
+   */
+  const autopilotAdmissionControllerRef = useRef<AbortController | null>(null);
+  const autopilotOutputRef = useRef<EditorDocument | null>(null);
+  // Resource activity outlives revoked authority. A new task waits for the
+  // old native publisher/capture to release its ordinary editor lease.
+  const autopilotPreparationCountRef = useRef(0);
+  const [autopilotPreparationCount, setAutopilotPreparationCount] = useState(0);
+  const acquireAutopilotPreparation = useCallback(() => {
+    autopilotPreparationCountRef.current += 1;
+    setAutopilotPreparationCount(autopilotPreparationCountRef.current);
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      autopilotPreparationCountRef.current -= 1;
+      setAutopilotPreparationCount(autopilotPreparationCountRef.current);
+    };
+  }, []);
+  const autopilotDeadlineRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** Mode is a task posture, never inferred from a prepared ordinary preview. */
+  const autopilotTaskRef = useRef<{
+    readonly epoch: number;
+    readonly startedAt: number;
+    readonly runId: string;
+    readonly route: AgentAutopilotResolvedRouteV1;
+    readonly providerKind: typeof providerTransportKind;
+    readonly hostedTransport: typeof hostedTransportRef.current;
+    readonly metrics: AutopilotTaskMetrics;
+    readonly goal: string;
+    readonly source: EditorDocument | null;
+    readonly output: EditorDocument;
+    readonly runSource: AgentRunSourceV1;
+    readonly providerRecipient: string | null;
+    readonly operationPolicySnapshot: Readonly<{ policy: NonNullable<typeof operationPolicyRef.current> }>;
+    readonly outputReceipt: unknown;
+    readonly outputTabId: string;
+    readonly sourceTabId: string | null;
+    grant: AgentAutopilotTaskGrantV1 | null;
+    initialPreviewStarted: boolean;
+  } | null>(null);
+  const autopilotExecutionEpochRef = useRef(0);
+  const autopilotSettledEpochRef = useRef<number | null>(null);
+  const autopilotFactsRef = useRef<AutopilotTaskFacts | null>(null);
+  const [autopilotDispatchPending, setAutopilotDispatchPending] = useState(false);
+  const [autopilotRun, setAutopilotRun] = useState<AutopilotRunStateV1>({ kind: 'idle' });
+  const [autopilotDisclosure, setAutopilotDisclosure] = useState<AutopilotAvailabilityV1 | null>(null);
+  /** Ends every task lease before presenting a terminal result. */
+  const settleAutopilot = useCallback((outcome: Extract<AutopilotRunStateV1, { kind: 'terminal' }>['outcome'], expectedEpoch = autopilotExecutionEpochRef.current) => {
+    const epoch = expectedEpoch;
+    if (epoch !== autopilotExecutionEpochRef.current) return;
+    if (autopilotSettledEpochRef.current === epoch) return;
+    if (autopilotTaskRef.current === null && autopilotAdmissionControllerRef.current === null) return;
+    autopilotSettledEpochRef.current = epoch;
+    const outputAvailable = autopilotOutputRef.current !== null;
+    const facts = autopilotFactsRef.current;
+    const task = autopilotTaskRef.current;
+    if ((outcome === 'created' || outcome === 'partial') && (!outputAvailable || !facts || facts.metrics.effectiveMutations === 0)) outcome = 'unsupported';
+    if (facts?.epoch === epoch) {
+      const budget = agentAutopilotTaskGrantBudgetV1(task?.grant, now());
+      const metrics = { ...facts.metrics };
+      const elapsedMs = Math.min(AGENT_AUTOPILOT_MAX_ACTIVE_MS_V1, Math.max(0, Math.floor(now() - facts.startedAt)));
+      const mutationAttempts = budget ? AGENT_AUTOPILOT_MAX_MUTATION_ATTEMPTS_V1 - budget.remainingMutations : 0;
+      const endedAt = now();
+      facts.settlement.settle((outputDocumentId) => {
+      const autopilot = projectAgentAutopilotSettlementV1({
+        version: AGENT_AUTOPILOT_SETTLEMENT_VERSION_V1, authorizationBasis: AGENT_AUTOPILOT_AUTHORIZATION_BASIS_V1,
+        outcome, outputDocumentId,
+        finalEvidence: outcome === 'uncertain' ? 'none' : outcome === 'created' ? 'completed-verified' : metrics.effectiveMutations > 0 ? 'edit-checkpoint' : 'none',
+        counts: { elapsedMs, mutationAttempts, provenMutationSuccesses: metrics.successes,
+          providerRequestsObserved: metrics.pendingProvider ? null : metrics.providerObserved,
+          providerRequestsUpperBound: metrics.providerUpper, turns: metrics.turns, visualObservations: metrics.visuals },
+      });
+      if (autopilot) {
+        const status = 'autopilot-' + outcome;
+        const telemetry = createAgentRunTelemetry({ now, budget: AGENT_AUTOPILOT_OPERATIONAL_BUDGET }).summary();
+        const entry = {
+          id: facts.runId, endedAt, terminalStatus: status, goalText: '', autopilot,
+          receipt: {
+            version: 'agent-run-receipt-v1' as const, model: facts.route.model, profile: AGENT_RUN_PROFILE,
+            budget: AGENT_AUTOPILOT_OPERATIONAL_BUDGET,
+            counts: { turns: metrics.turns, provenMutations: 0, mutationAuthorityConsumed: mutationAttempts, visualObservations: metrics.visuals, attemptsReverted: 0, mutationAuthorityRefunded: 0 },
+            terminal: { stage: 'finished' as const, status }, journal: [], inspections: [],
+          },
+          telemetry: { ...telemetry, elapsedMs, turns: { used: metrics.turns, cap: 24 }, mutationAuthority: { used: mutationAttempts, cap: 8 }, provenMutations: metrics.successes, visualObservations: { used: metrics.visuals, cap: 12 } },
+        };
+        try { void (historyStore ?? defaultAgentRunHistoryStore()).append(entry).catch(() => undefined); } catch { /* Best effort local history never changes the output. */ }
+      }
+      });
+    }
+    historyPersistRef.current.persisted = true;
+    autopilotFactsRef.current = null;
+    revokeAgentAutopilotTaskGrantV1(autopilotTaskRef.current?.grant);
+    revokeAgentBrowserProviderGrantV1(runBrowserGrantRef.current);
+    runBrowserGrantRef.current = null;
+    runBrowserTransportRef.current = null;
+    runHostedTransportRef.current = null;
+    runProviderTransportKindRef.current = null;
+    controllerRef.current?.abort();
+    autopilotExecutionEpochRef.current += 1;
+    autopilotAdmissionControllerRef.current?.abort();
+    autopilotAdmissionControllerRef.current = null;
+    if (autopilotDeadlineRef.current !== null) clearTimeout(autopilotDeadlineRef.current);
+    autopilotDeadlineRef.current = null;
+    autopilotTaskRef.current = null;
+    autopilotOutputRef.current = null;
+    runIdRef.current = null;
+    runGoalRef.current = null;
+    runDocumentRef.current = null;
+    runBindingsRef.current = null;
+    activeRunBudgetRef.current = AGENT_AUTOPILOT_OPERATIONAL_BUDGET;
+    setActiveRunBudget(AGENT_AUTOPILOT_OPERATIONAL_BUDGET);
+    setVisuals(0);
+    setAutopilotDispatchPending(false);
+    setAutopilotRun(outputAvailable && (outcome === 'created' || outcome === 'partial')
+      ? { kind: 'terminal', outcome, outputAvailable: true }
+      : { kind: 'terminal', outcome: outcome === 'created' || outcome === 'partial' ? 'unsupported' : outcome, outputAvailable });
+  }, [historyStore, now]);
   useEffect(() => {
     setAgentWorkspaceComposerOccupied(goal.trim().length > 0);
   }, [goal]);
@@ -1608,6 +1774,8 @@ export function AgentRunWorkspace({
   const effectiveRunSourceRef = useRef(effectiveRunSource);
   effectiveRunSourceRef.current = effectiveRunSource;
   const currentPreviewSourceBinding = useCallback(() => {
+    const task = autopilotTaskRef.current;
+    if (task) return Object.freeze({ runSource: task.runSource, providerTransportKind: task.providerKind });
     const source =
       runIdRef.current !== null
         ? runSourceRef.current
@@ -2454,6 +2622,7 @@ export function AgentRunWorkspace({
   // source's copy can never be spent under the other's. A live run is
   // unaffected — it keeps the source captured at its start.
   useEffect(() => {
+    if (autopilotTaskRef.current !== null || autopilotAdmissionControllerRef.current !== null) return;
     if (runSourceInvalidationRef.current === effectivePreviewBindingKey) return;
     runSourceInvalidationRef.current = effectivePreviewBindingKey;
     if (controllerRef.current || runIdRef.current !== null) return;
@@ -2483,6 +2652,7 @@ export function AgentRunWorkspace({
     effectivePreviewBindingKey,
     invalidatePreviewAuthority,
     revokePreviewConsentGrants,
+    settleAutopilot,
     setStage,
   ]);
 
@@ -2983,6 +3153,8 @@ export function AgentRunWorkspace({
   }, [hotspotMarksOwnerToken]);
 
   const clearRunForDocumentChange = useCallback(() => {
+    if (autopilotTaskRef.current !== null)
+      settleAutopilot('uncertain');
     revokePreviewConsentGrants();
     // A same-id/revision replacement is still a different authority object.
     // Detach every live-run witness before the new document can prepare or
@@ -3059,6 +3231,7 @@ export function AgentRunWorkspace({
     resetRepairState,
     resolvePendingProposalReview,
     revokePreviewConsentGrants,
+    settleAutopilot,
     setStage,
   ]);
 
@@ -3173,6 +3346,7 @@ export function AgentRunWorkspace({
 
   useEffect(
     () => () => {
+      settleAutopilot('stopped');
       mountedRef.current = false;
       previewGenerationRef.current += 1;
       consentGenerationRef.current = null;
@@ -3181,6 +3355,14 @@ export function AgentRunWorkspace({
       selectRectReviewProposalRef.current = null;
       selectRectReviewLiveRef.current = null;
       controllerRef.current?.abort();
+      revokeAgentAutopilotTaskGrantV1(autopilotTaskRef.current?.grant);
+      autopilotExecutionEpochRef.current += 1;
+      autopilotAdmissionControllerRef.current?.abort();
+      autopilotAdmissionControllerRef.current = null;
+      if (autopilotDeadlineRef.current !== null) clearTimeout(autopilotDeadlineRef.current);
+      autopilotDeadlineRef.current = null;
+      autopilotTaskRef.current = null;
+      autopilotOutputRef.current = null;
       providerExecutionGenerationRef.current += 1;
       candidateGenerationRef.current += 1;
       procedureExecutionGenerationRef.current += 1;
@@ -3204,7 +3386,7 @@ export function AgentRunWorkspace({
       // tokens, so a stale one can never erase a newer presentation.
       clearHotspotMarks();
     },
-    [clearHotspotMarks, discardPlanStrengthRelease],
+    [clearHotspotMarks, discardPlanStrengthRelease, settleAutopilot],
   );
 
   // ── 4. Exact preview preparation ──
@@ -3228,6 +3410,7 @@ export function AgentRunWorkspace({
       previewPreparationPurposeRef.current = purpose;
       const api = window.gimpshopAutomation;
       const expectedDocument = useEditorStore.getState().document;
+      const captureTask = autopilotTaskRef.current;
       const previewSourceBinding = currentPreviewSourceBinding();
       let before: AutomationEditorStatus | undefined;
       try {
@@ -3272,6 +3455,7 @@ export function AgentRunWorkspace({
       }
       setStage('preparing-preview');
       setStatusCode('preparing-exact-preview');
+      const releaseAutopilotPreparation = captureTask ? acquireAutopilotPreparation() : null;
       try {
         const previewIsCurrent = () => {
           const after = api.getStatus();
@@ -3287,8 +3471,21 @@ export function AgentRunWorkspace({
           );
         };
         const adaptiveCapture = await captureAdaptiveAgentPreview({
-          capture: async () =>
-            actions.snapshotComposite({
+          capture: async () => {
+            if (captureTask) {
+              if (captureTask.epoch !== autopilotExecutionEpochRef.current || autopilotAdmissionControllerRef.current?.signal.aborted
+                || !expectedDocument || !consumeAgentAutopilotVisualObservationV1(captureTask.grant, {
+                  runId: captureTask.runId, executionEpoch: captureTask.epoch, nowMs: now(),
+                  outputDocument: { id: expectedDocument.id, revision: expectedDocument.revision, generation: agentRunDocumentGeneration(expectedDocument) },
+                  outputDocumentObject: expectedDocument,
+                })) {
+                settleAutopilot('budget', captureTask.epoch);
+                throw new Error('autopilot-visual-allowance-unavailable');
+              }
+              captureTask.metrics.visuals += 1;
+              setVisuals(captureTask.metrics.visuals);
+            }
+            return actions.snapshotComposite({
               documentId: beforeDocument.id,
               expectedDocument,
               expectedRevision: beforeDocument.revision,
@@ -3297,7 +3494,8 @@ export function AgentRunWorkspace({
               // ADR 0033 fidelity raise: capture at the 1024 protocol ceiling.
               maxEdge: AGENT_PREVIEW_INITIAL_EDGE,
               minEdge: AGENT_PREVIEW_MIN_EDGE,
-            }),
+            });
+          },
           isCurrent: previewIsCurrent,
         });
         if (
@@ -3351,7 +3549,7 @@ export function AgentRunWorkspace({
           : null;
         if (segmentAutoConsented) segmentObservationsSpentRef.current += 1;
         setConsented(autoConsented);
-        setVisuals((count) => (options.resetVisualBudget ? 1 : count + 1));
+        if (!captureTask) setVisuals((count) => (options.resetVisualBudget ? 1 : count + 1));
         if (localOnly) {
           setStage('stopped');
           addTimeline('final-preview-prepared-locally', 'ok');
@@ -3380,11 +3578,15 @@ export function AgentRunWorkspace({
         }
         previewPreparationRef.current = false;
         previewPreparationPurposeRef.current = null;
+        releaseAutopilotPreparation?.();
       }
     },
     [
+      acquireAutopilotPreparation,
       actions,
       addTimeline,
+      now,
+      settleAutopilot,
       currentPreviewSourceBinding,
       invalidatePreviewAuthority,
       planPreviewConsentIsLive,
@@ -3403,6 +3605,7 @@ export function AgentRunWorkspace({
       proposal: AgentProposalV1,
       actionId: string,
       actionDigest: string,
+      basedOnObservationDigest: string,
       turn: number,
       runGoal: string,
       observedStatus: AutomationEditorStatus,
@@ -3502,10 +3705,22 @@ export function AgentRunWorkspace({
           setStage('finished');
           return 'finish';
         }
+        if (autopilotTaskRef.current !== null) {
+          if (!prepared) {
+            settleAutopilot('uncertain');
+            return 'finish';
+          }
+          setAutopilotRun({ kind: 'working', operation: 'inspect-document', stage: 'checking-output' });
+          setAutopilotDispatchPending(true);
+        }
         return 'pause';
       };
 
       if (agentGoalRequiresLocalRegionReview(runGoal)) {
+        if (autopilotTaskRef.current !== null) {
+          settleAutopilot('unsupported');
+          return 'finish';
+        }
         journalRef.current = appendJournal(
           journalRef.current,
           turn,
@@ -3563,6 +3778,10 @@ export function AgentRunWorkspace({
         return requireVisualReview('none');
       }
       if (proposal.kind === 'local-region-review') {
+        if (autopilotTaskRef.current !== null) {
+          settleAutopilot('unsupported');
+          return 'finish';
+        }
         journalRef.current = appendJournal(
           journalRef.current,
           turn,
@@ -3592,6 +3811,17 @@ export function AgentRunWorkspace({
           return requireVisualReview('none');
         // IMP15 lane E — local finishes get local status copy; the Gemini
         // wording would misattribute a provider that was never involved.
+        if (autopilotTaskRef.current !== null) {
+          const hasProvenMutation = agentJournalHasPostMutationVisualEvidenceV1(
+            combinedRawJournal(cumulativeRawJournalRef.current, journalRef.current),
+          );
+          settleAutopilot(
+            proposal.outcomeCode === 'completed' && hasProvenMutation && mutationsRef.current > 0 ? 'created'
+              : proposal.outcomeCode === 'completed' ? 'unsupported'
+              : proposal.outcomeCode === 'budget-exhausted' ? 'budget'
+                : hasProvenMutation ? 'partial' : 'unsupported',
+          );
+        }
         addTimeline(
           (runSourceRef.current === 'local-planner' ? 'local-agent-' : 'agent-') +
             proposal.outcomeCode,
@@ -3611,6 +3841,9 @@ export function AgentRunWorkspace({
           )
         )
           return requireVisualReview('none');
+        if (autopilotTaskRef.current !== null) {
+          settleAutopilot('partial');
+        }
         addTimeline('capability-gap-' + proposal.reasonCode, 'rejected', turn);
         setStage('finished');
         return 'finish';
@@ -3670,7 +3903,50 @@ export function AgentRunWorkspace({
           : {
               arguments: inspectionArguments ?? proposal.args,
               name: proposal.tool,
-            };
+          };
+      const task = autopilotTaskRef.current;
+      // Export is intentionally outside the Autopilot domain. Refuse before
+      // deriving a call proof so it reports the truthful unsupported clause.
+      if (task !== null && proposal.tool === 'gimpshop.request_export') {
+        settleAutopilot('unsupported');
+        return 'finish';
+      }
+      const autopilotProofInput: AgentAutopilotCallProofInputV1 | null =
+        task?.grant && task.output === observedDocument && runIdRef.current
+          ? {
+              actionDigest,
+              actionId,
+              basedOnObservationDigest,
+              executionEpoch: autopilotExecutionEpochRef.current,
+              initialGoal: task.goal,
+              nowMs: now(),
+              operationPolicySnapshot: task.operationPolicySnapshot,
+              outputDocument: {
+                generation: agentRunDocumentGeneration(observedDocument),
+                id: observedDocument.id,
+                revision: observedDocument.revision,
+              },
+              outputDocumentObject: observedDocument,
+              providerRecipient: task.providerRecipient,
+              runId: runIdRef.current,
+              runSource: task.runSource,
+              sourceDocument: task.source ? {
+                generation: agentRunDocumentGeneration(task.source),
+                id: task.source.id,
+                revision: task.source.revision,
+              } : null,
+              sourceDocumentObject: task.source,
+              toolCall: call,
+            }
+          : null;
+      const autopilotProof = autopilotProofInput
+        ? deriveAgentAutopilotCallProofV1(task?.grant, autopilotProofInput)
+        : null;
+      if (autopilotTaskRef.current !== null && (!autopilotProofInput || !autopilotProof)) {
+        settleAutopilot('uncertain');
+        setStage('stopped');
+        return 'stop';
+      }
       let policy: ReturnType<typeof classifyAgentExecutionCall>;
       try {
         // This is derived again at the final local execution fence, not from
@@ -3698,6 +3974,12 @@ export function AgentRunWorkspace({
           */
           runSource: runSourceRef.current,
           operatorReleasedProposal,
+          ...(autopilotProof && autopilotProofInput
+            ? { autopilotCallProof: autopilotProof, autopilotCallProofContext: (() => {
+              const { toolCall: _toolCall, ...context } = autopilotProofInput;
+              return context;
+            })() }
+            : {}),
           status: currentStatus,
         });
       } catch {
@@ -3706,6 +3988,10 @@ export function AgentRunWorkspace({
         return 'stop';
       }
       if (policy.disposition === 'local-region-review-required') {
+        if (autopilotTaskRef.current !== null) {
+          settleAutopilot('unsupported');
+          return 'finish';
+        }
         journalRef.current = appendJournal(
           journalRef.current,
           turn,
@@ -3774,6 +4060,10 @@ export function AgentRunWorkspace({
       }
 
       if (proposal.tool === 'gimpshop.request_export') {
+        if (autopilotTaskRef.current !== null) {
+          settleAutopilot('unsupported');
+          return 'finish';
+        }
         setAgentExportRequest(proposal.args as unknown as AgentExportRequestV1);
         journalRef.current = appendJournal(journalRef.current, turn, actionId, 'execution', proposal.tool, 'ok', 'none', revisionBefore, revisionBefore, 'review-required', null);
         addTimeline('agent-export-review-requested', 'ok', turn);
@@ -3783,6 +4073,17 @@ export function AgentRunWorkspace({
 
       if (stoppedBeforeExecution()) return 'stop';
       setStage('executing');
+      if (task) {
+        const operationClass = classifyAgentAutopilotCallDomainV1(call)?.operationClass;
+        setAutopilotRun({ kind: 'working', stage: 'applying-edit',
+          operation: operationClass === 'text-creation' ? 'create-text'
+            : operationClass === 'portable-looks' ? 'apply-look'
+            : operationClass === 'non-destructive-effects' ? 'apply-adjustment'
+            : operationClass === 'canvas-size' ? 'resize-canvas'
+            : operationClass === 'selection-algebra' ? 'update-selection'
+            : operationClass === 'layer-transform' || operationClass === 'raster-layer-flip' ? 'transform-layer'
+            : operationClass === 'inspect-document' ? 'inspect-document' : 'edit-layer' });
+      }
       let mutationCounted = false;
       const stopForUncertainCommit = async (
         tool: string,
@@ -3843,9 +4144,11 @@ export function AgentRunWorkspace({
         setConsented(false);
         addTimeline('final-preview-prepared-locally', 'ok', turn);
       };
+      let takenCheckpoint: AgentMutationCheckpoint | null = null;
       const takePriorCheckpoint = (): AgentMutationCheckpoint | null => {
         const checkpoint = mutationCheckpointRef.current;
         mutationCheckpointRef.current = null;
+        takenCheckpoint = checkpoint;
         return checkpoint;
       };
       const acceptedSuccessorRef: {
@@ -3885,6 +4188,12 @@ export function AgentRunWorkspace({
       // supplied across its call boundary (and the capture simply fails if a
       // reentrant history change occurred before publication).
       const stateBeforeExecution = useEditorStore.getState();
+      if (proposalConsumesMutationV1(proposal) && autopilotProof && autopilotProofInput && !consumeAgentAutopilotCallProofV1(autopilotProof, autopilotProofInput)) {
+        revokeAgentAutopilotTaskGrantV1(task?.grant);
+        settleAutopilot('uncertain');
+        setStage('stopped');
+        return 'stop';
+      }
       const result = await executeAgentLocalToolV1({
         actionDigest,
         actions,
@@ -3920,6 +4229,35 @@ export function AgentRunWorkspace({
       ) {
         clearRunForDocumentChange();
         return 'stop';
+      }
+      if (result.kind === 'committed' && proposalConsumesMutationV1(proposal) && autopilotProof && task?.grant && acceptedSuccessor) {
+        const checkpoint = result.priorCheckpointConsumed ? takenCheckpoint : result.checkpoint;
+        if (!advanceAgentAutopilotCommittedSuccessorV1(task.grant, {
+          checkpoint,
+          executionEpoch: autopilotExecutionEpochRef.current,
+          nowMs: now(),
+          predecessorObject: observedDocument,
+          proof: autopilotProof,
+          runId: runIdRef.current ?? '',
+          successorGeneration: agentRunDocumentGeneration(acceptedSuccessor),
+          successorObject: acceptedSuccessor,
+        })) {
+          revokeAgentAutopilotTaskGrantV1(task.grant);
+          clearRunForDocumentChange();
+          return 'stop';
+        }
+        // The grant itself advances its exact output fence. Keep the task's
+        // public identity in lockstep so the next preview/request/proof binds
+        // to that successor rather than the initial clone.
+        if (autopilotTaskRef.current === task) {
+          task.metrics.successes += 1;
+          task.metrics.effectiveMutations += proposal.tool === 'gimpshop.revert_last_agent_change' ? -1 : 1;
+          autopilotTaskRef.current = { ...task, output: acceptedSuccessor };
+          autopilotOutputRef.current = acceptedSuccessor;
+        } else {
+          revokeAgentAutopilotTaskGrantV1(task.grant);
+          return 'stop';
+        }
       }
       if (
         (result.kind === 'uncertain' || result.kind === 'attention-required') &&
@@ -3985,6 +4323,9 @@ export function AgentRunWorkspace({
       }
       if (result.kind === 'committed') {
         if (!result.priorCheckpointConsumed) {
+          if (autopilotProof) {
+            mutationCheckpointRef.current = result.checkpoint;
+          } else {
           const committedState = useEditorStore.getState();
           const expectedCommand =
             committedState.history.undoStack[
@@ -4012,6 +4353,7 @@ export function AgentRunWorkspace({
                   )
                 ? result.checkpoint
                 : null;
+          }
         }
         // ADR 0031 (D6a): a committed edit invalidates old reads as CURRENT
         // facts, but preserves them as the pre-mutation baseline half of a
@@ -4204,10 +4546,12 @@ export function AgentRunWorkspace({
       clearModelFeedbackState,
       clearRunForDocumentChange,
       consumeRemainingMutationAuthority,
+      now,
       prepareExactPreview,
       recordOneMutation,
       runtime,
       setStage,
+      settleAutopilot,
     ],
   );
 
@@ -4217,13 +4561,17 @@ export function AgentRunWorkspace({
     const api = window.gimpshopAutomation;
     const reviewedPreview = preview;
     const needsConsent = previewPendingRef.current;
+    const autopilotTask = autopilotTaskRef.current;
+    const settleThisAutopilot = (outcome: Extract<AutopilotRunStateV1, { kind: 'terminal' }>['outcome']) => settleAutopilot(outcome, autopilotTask?.epoch ?? -1);
+    const autopilotActive =
+      autopilotTask !== null && reviewedPreview?.document === autopilotTask.output;
     // IMP15 lane E — a continuing run keeps its locked source; a fresh run
     // resolves the selector. Only the Gemini source needs a ready companion.
-    const sourceForRun =
-      runIdRef.current !== null ? runSourceRef.current : effectiveRunSource;
+    const sourceForRun = autopilotTask?.runSource ??
+      (runIdRef.current !== null ? runSourceRef.current : effectiveRunSource);
     const providerVariantForRun =
       sourceForRun === 'gemini'
-        ? runIdRef.current !== null
+        ? autopilotTask ? autopilotTask.providerKind : runIdRef.current !== null
           ? runProviderTransportKindRef.current
           : providerTransportKindRef.current
         : null;
@@ -4235,26 +4583,35 @@ export function AgentRunWorkspace({
       ? AGENT_BROWSER_PROVIDER_FOR_SOURCE_V1[sourceForRun]
       : null;
     const sourceForRunReady =
-      sourceForRun === 'local-planner' ||
+      autopilotTask !== null || sourceForRun === 'local-planner' ||
       (isAgentBrowserProviderSourceV1(sourceForRun)
         ? runIdRef.current !== null
           ? runBrowserTransportRef.current !== null
-          : browserProviderArmedRef.current &&
+          : (autopilotTask !== null || browserProviderArmedRef.current) &&
             storedBrowserProvidersRef.current.includes(sourceForRun)
         : companionState === 'ready' &&
           providerVariantForRun !== null &&
           providerTransportKindRef.current === providerVariantForRun);
+    const autopilotPreviewAuthority = autopilotActive &&
+      (autopilotTask?.grant !== null || runIdRef.current === null) &&
+      currentDocument === autopilotTask.output &&
+      reviewedPreview?.runSource === autopilotTask.runSource &&
+      reviewedPreview.providerTransportKind === autopilotTask.providerKind &&
+      !autopilotAdmissionControllerRef.current?.signal.aborted;
+    if (controllerRef.current || executionOwnerRef.current !== null) return;
     if (
       !api ||
       !sourceForRunReady ||
       !executionAvailable ||
-      !goal.trim() ||
+      !(autopilotTask?.goal ?? goal).trim() ||
       !reviewedPreview ||
       controllerRef.current ||
       executionOwnerRef.current !== null ||
-      !previewAuthorityMatches(reviewedPreview, needsConsent)
-    )
+      !(autopilotTask ? autopilotPreviewAuthority && previewAuthorityMatches(reviewedPreview, false) : previewAuthorityMatches(reviewedPreview, needsConsent))
+    ) {
+      if (autopilotTask) settleThisAutopilot('unsupported');
       return;
+    }
     const continuingRun = runIdRef.current !== null;
     // AX19 — a continued segment must not change recipient without a noticed
     // gesture. When a handoff is live and the composed provider identity no
@@ -4263,7 +4620,7 @@ export function AgentRunWorkspace({
     // ordinary fresh run on the source now selected. This guard is part of
     // the carry itself — it applies whether or not any consent is standing.
     if (
-      !continuingRun &&
+      !autopilotTask && !continuingRun &&
       segmentHandoff !== null &&
       effectivePreviewBindingKey !== segmentHandoff.previewBindingKey
     ) {
@@ -4279,13 +4636,13 @@ export function AgentRunWorkspace({
     if (!continuingRun) {
       // AX19 — freeze this run's composed provider identity beside the
       // source lock; the continuation handoff reads it at terminal time.
-      runPreviewBindingKeyRef.current = effectivePreviewBindingKey;
+      runPreviewBindingKeyRef.current = autopilotTask?.providerRecipient ?? effectivePreviewBindingKey;
       planDeclarationCappedReportedRef.current = false;
-      runProviderTransportKindRef.current =
-        sourceForRun === 'gemini' ? providerTransportKindRef.current : null;
+      runProviderTransportKindRef.current = autopilotTask?.providerKind ??
+        (sourceForRun === 'gemini' ? providerTransportKindRef.current : null);
       runHostedTransportRef.current =
         runProviderTransportKindRef.current === 'hosted'
-          ? hostedTransportRef.current
+          ? autopilotTask?.hostedTransport ?? hostedTransportRef.current
           : null;
       // ADR 0046: any previous run's key authorization dies with its run. The
       // new grant is minted further down, once this run's identity is final.
@@ -4298,9 +4655,10 @@ export function AgentRunWorkspace({
     if (continuingRun && runDocumentRef.current !== reviewedPreview.document) {
       invalidatePreviewAuthority();
       setStatusCode('document-changed-during-action');
+      if (autopilotTask) settleThisAutopilot('uncertain');
       return;
     }
-    const runGoal = continuingRun ? runGoalRef.current : goal.trim();
+    const runGoal = autopilotTask?.goal ?? (continuingRun ? runGoalRef.current : goal.trim());
     if (!runGoal) return;
     // ADR 0020: a continuation supplies closed prior-segment context to the
     // first fresh observation only. It is neither a budget debit nor a waiver
@@ -4367,13 +4725,13 @@ export function AgentRunWorkspace({
     if (!continuingRun) {
       runDocumentRef.current = reviewedPreview.document;
       if (!resumingHydrated) {
-        runIdRef.current = nowRunId();
+        runIdRef.current = autopilotTask?.runId ?? nowRunId();
         runGoalRef.current = runGoal;
       }
       // These bindings are fixed for a run.  They are local integrity
       // metadata, not a replayable goal or provider payload.
-      if (!resumingHydrated)
-        runBindingsRef.current = {
+      if (!resumingHydrated) {
+        const pendingBindings = {
           goal: await digestCanonicalJson(
             { goal: runGoal },
             {
@@ -4406,6 +4764,9 @@ export function AgentRunWorkspace({
             { domain: 'gimpshop/interactive-run-engine/v1' },
           ),
         };
+        if (autopilotTask && (autopilotTask.epoch !== autopilotExecutionEpochRef.current || autopilotAdmissionControllerRef.current?.signal.aborted)) return;
+        runBindingsRef.current = pendingBindings;
+      }
       if (!resumingHydrated) {
         interactiveCheckpointRef.current = null;
         checkpointEpochRef.current += 1;
@@ -4429,11 +4790,17 @@ export function AgentRunWorkspace({
       rendererRecoveryRequiredRef.current = false;
       setRendererRecoveryRequired(false);
       if (!resumingHydrated) {
-        activeRunBudgetRef.current = AGENT_RUN_OPERATIONAL_BUDGET;
-        setActiveRunBudget(AGENT_RUN_OPERATIONAL_BUDGET);
+        activeRunBudgetRef.current = autopilotActive
+          ? AGENT_AUTOPILOT_OPERATIONAL_BUDGET
+          : AGENT_RUN_OPERATIONAL_BUDGET;
+        setActiveRunBudget(activeRunBudgetRef.current);
         mutationsRef.current = 0;
         setTurns(0);
         setMutations(0);
+      }
+      if (autopilotActive && (!autopilotTask.grant || autopilotTask.runId !== runIdRef.current)) {
+        settleThisAutopilot('uncertain');
+        return;
       }
       // IMP15 lane F: a new run identity starts an empty accepted-mutation
       // ledger. A hydrated resume also starts empty: its pre-reload mutations
@@ -4519,12 +4886,17 @@ export function AgentRunWorkspace({
                 provider: browserProviderForRun,
                 runId: descriptor.runId,
               });
+        if (autopilotTask && (autopilotTask.epoch !== autopilotExecutionEpochRef.current || autopilotAdmissionControllerRef.current?.signal.aborted)) {
+          revokeAgentBrowserProviderGrantV1(grant);
+          return;
+        }
         if (transport === null) {
           // Fail closed and visibly. An arming gesture that cannot produce a
           // binding must stop the run, never fall through to another route.
           revokeAgentBrowserProviderGrantV1(grant);
           runIdRef.current = null;
           setStatusCode('companion-unavailable');
+          if (autopilotTask) settleThisAutopilot('unsupported');
           return;
         }
         runBrowserGrantRef.current = grant;
@@ -4535,7 +4907,7 @@ export function AgentRunWorkspace({
     if (
       runDocumentRef.current !== reviewedPreview.document ||
       useEditorStore.getState().document !== reviewedPreview.document ||
-      !previewAuthorityMatches(reviewedPreview, needsConsent)
+      !(autopilotPreviewAuthority || previewAuthorityMatches(reviewedPreview, needsConsent))
     ) {
       runIdRef.current = null;
       runGoalRef.current = null;
@@ -4547,6 +4919,7 @@ export function AgentRunWorkspace({
       invalidatePreviewAuthority();
       setStatusCode('document-changed-during-action');
       setStage('stopped');
+      if (autopilotTask) settleThisAutopilot('uncertain');
       return;
     }
     pauseRequestedRef.current = false;
@@ -4556,6 +4929,10 @@ export function AgentRunWorkspace({
     // Route it before provider dispatch so no terminal response or alternative
     // provider proposal can bypass the region and treatment authority boundary.
     if (agentGoalRequiresLocalRegionReview(runGoal)) {
+      if (autopilotActive) {
+        settleThisAutopilot('unsupported');
+        return;
+      }
       previewPendingRef.current = false;
       setPreviewTransferState('local-only');
       setConsented(false);
@@ -4766,7 +5143,7 @@ export function AgentRunWorkspace({
           throw new Error('agent-document-graph-unavailable');
         const includePreview = previewPendingRef.current;
         if (
-          !previewAuthorityMatches(reviewedPreview, includePreview) ||
+          !previewAuthorityMatches(reviewedPreview, autopilotActive ? false : includePreview) ||
           (includePreview && reviewedPreview.document !== observedDocument)
         ) {
           throw new Error('agent-preview-document-object-mismatch');
@@ -4965,6 +5342,7 @@ export function AgentRunWorkspace({
             ...(verifyAssembly && verifyAssembly.previewParts.length > 0
               ? { previewParts: verifyAssembly.previewParts }
               : {}),
+            ...(autopilotActive ? { interactionMode: 'autopilot' as const } : {}),
           };
           runPhase = 'request-preflight';
           parsedOutgoingRequest = parseAgentTurnRequestV1(
@@ -4998,7 +5376,11 @@ export function AgentRunWorkspace({
         if (controller.signal.aborted || stopRequestedRef.current) return;
         // Pacing is asynchronous: a goal edit, Clear, Stop, or recapture may
         // have synchronously revoked this generation while we were waiting.
-        if (!previewAuthorityMatches(reviewedPreview, includePreview)) {
+        if (!(autopilotActive
+          ? autopilotTaskRef.current?.output === observedDocument &&
+            autopilotTaskRef.current.grant !== null &&
+            !autopilotAdmissionControllerRef.current?.signal.aborted
+          : previewAuthorityMatches(reviewedPreview, includePreview))) {
           throw new Error('agent-preview-authority-lost');
         }
         // Consent is consumed only at the transport boundary. Any failure
@@ -5018,11 +5400,53 @@ export function AgentRunWorkspace({
         }
         // Keep a second fence directly beside the side effect. This covers a
         // stale document/generation even for later no-preview turns.
-        if (!previewAuthorityMatches(reviewedPreview, false)) {
+        if (!(autopilotActive
+          ? autopilotTaskRef.current?.output === observedDocument &&
+            autopilotTaskRef.current.grant !== null &&
+            !autopilotAdmissionControllerRef.current?.signal.aborted
+          : previewAuthorityMatches(reviewedPreview, false))) {
           throw new Error('agent-preview-authority-lost');
         }
         runPhase = 'provider-turn';
         let response: AgentTurnResponseV1;
+        const requestAutopilot = async (dispatch: () => Promise<import('@/lib/automation/provider/agentCompanion').AutopilotAgentTurnResultV1>): Promise<AgentTurnResponseV1> => {
+          const task = autopilotTaskRef.current;
+          if (!task?.grant || task.epoch !== autopilotTask?.epoch || task.output !== observedDocument
+            || task.epoch !== autopilotExecutionEpochRef.current || task.runId !== runIdRef.current
+            || useEditorStore.getState().document !== observedDocument || runDocumentRef.current !== observedDocument
+            || !previewAuthorityMatches(reviewedPreview, false)
+            || task.route.source !== runSourceRef.current || operationPolicyRef.current.status !== 'ready')
+            throw new AgentCompanionFailureError('cancelled', 0);
+          const reservation = reserveAgentAutopilotProviderTurnV1(task.grant, {
+            runId: task.runId, executionEpoch: task.epoch, route: task.route, turn, nowMs: now(),
+          });
+          if (!reservation) { settleThisAutopilot('budget'); throw new AgentCompanionFailureError('cancelled', 0); }
+          task.metrics.turns = turn;
+          task.metrics.providerUpper += 2;
+          task.metrics.pendingProvider = true;
+          let resolved = false;
+          const record = (count: 0 | 1 | 2 | 'unknown') => {
+            if (resolved) return;
+            resolved = true;
+            task.metrics.pendingProvider = false;
+            const result = settleAgentAutopilotProviderTurnV1(reservation, count);
+            if (!result) throw new Error('autopilot-provider-reservation-stale');
+            task.metrics.providerUpper += result.chargedRequests - 2;
+            task.metrics.providerObserved = task.metrics.providerObserved === null || result.observedRequests === null
+              ? null : task.metrics.providerObserved + result.observedRequests;
+            if (result.terminal) settleThisAutopilot('uncertain');
+          };
+          setAutopilotRun({ kind: 'working', stage: 'requesting-model', operation: null });
+          try {
+            const result = await dispatch();
+            record(result.providerRequestCount);
+            return result.proposal;
+          } catch (error) {
+            const count = error instanceof AgentCompanionFailureError ? error.providerRequestCount : undefined;
+            record(count === 0 || count === 1 || count === 2 ? count : 'unknown');
+            throw error;
+          }
+        };
         // Bound to this one parsed local turn and discarded immediately after
         // its plan card is built. Unlike preset resolutions, storyboard copy
         // has no act-time pinning role and must never survive into a later
@@ -5047,7 +5471,7 @@ export function AgentRunWorkspace({
               journalRef.current,
             ),
             readResults: readResultsRef.current,
-            planArmed: planModeArmedRef.current === true,
+            planArmed: !autopilotActive && planModeArmedRef.current === true,
           });
           if (controller.signal.aborted || stopRequestedRef.current) return;
           if (planned.kind === 'refusal') {
@@ -5140,8 +5564,11 @@ export function AgentRunWorkspace({
           // how long it took; it never sees request or response content.
           telemetryRef.current?.providerRequestStarted();
           try {
-            response = await browser.requestTurn(parsedOutgoingRequest, {
-              planArmed: planModeArmedRef.current === true,
+            response = autopilotActive ? await requestAutopilot(() => {
+              if (!browser.requestAutopilotTurn) throw new AgentCompanionFailureError('companion-unavailable', 0);
+              return browser.requestAutopilotTurn(parsedOutgoingRequest, { signal: controller.signal });
+            }) : await browser.requestTurn(parsedOutgoingRequest, {
+              planArmed: !autopilotActive && planModeArmedRef.current === true,
               signal: controller.signal,
             });
             telemetryRef.current?.providerRequestSettled();
@@ -5169,8 +5596,11 @@ export function AgentRunWorkspace({
           // how long it took; it never sees request or response content.
           telemetryRef.current?.providerRequestStarted();
           try {
-            response = await hosted.requestTurn(parsedOutgoingRequest, {
-              planArmed: planModeArmedRef.current === true,
+            response = autopilotActive ? await requestAutopilot(() => {
+              if (!hosted.requestAutopilotTurn) throw new AgentCompanionFailureError('companion-unavailable', 0);
+              return hosted.requestAutopilotTurn(parsedOutgoingRequest, { signal: controller.signal });
+            }) : await hosted.requestTurn(parsedOutgoingRequest, {
+              planArmed: !autopilotActive && planModeArmedRef.current === true,
               signal: controller.signal,
             });
             telemetryRef.current?.providerRequestSettled();
@@ -5189,7 +5619,7 @@ export function AgentRunWorkspace({
           // how long it took; it never sees request or response content.
           telemetryRef.current?.providerRequestStarted();
           try {
-            response = await companion.requestAgentCompanionTurn(parsedOutgoingRequest, {
+            response = autopilotActive ? await requestAutopilot(() => companion.requestAutopilotAgentCompanionTurn(parsedOutgoingRequest, { signal: controller.signal })) : await companion.requestAgentCompanionTurn(parsedOutgoingRequest, {
               signal: controller.signal,
               // ADR 0013 Plan Mode arming. The operator's toggle is the only
               // thing that can set this, it rides a local header rather than
@@ -5197,7 +5627,7 @@ export function AgentRunWorkspace({
               // only whether turn one is OFFERED the plan function. Admission
               // below re-checks the same gesture, the first turn, and the
               // zero-mutation precondition before any review card exists.
-              planArmed: planModeArmedRef.current === true,
+              planArmed: !autopilotActive && planModeArmedRef.current === true,
               // ADR 0009 stream subscription. Stages map to closed local
               // copy; intent deltas are model-authored display text that
               // renders only in the labeled "Agent says" block. A malformed
@@ -5270,6 +5700,13 @@ export function AgentRunWorkspace({
         // EXISTING closed vocabulary — a new summary or error code would be
         // new provider-visible vocabulary.
         if (response.proposal.kind === 'plan-proposal') {
+          if (autopilotActive) {
+            // Autopilot requests disable plan declaration. A provider that
+            // nevertheless emits one cannot mint an ordinary approval card.
+            settleThisAutopilot('unsupported');
+            setStage('finished');
+            return;
+          }
           const planDocumentId = observedDocument.id;
           const planRunId = runIdRef.current ?? '';
           const previouslyProposed =
@@ -5532,8 +5969,10 @@ export function AgentRunWorkspace({
           )
             return;
           planStateRef.current = budgetPlanEvaluation.state;
-          activeRunBudgetRef.current = AGENT_RUN_OPERATIONAL_BUDGET;
-          setActiveRunBudget(AGENT_RUN_OPERATIONAL_BUDGET);
+          if (!autopilotActive) {
+            activeRunBudgetRef.current = AGENT_RUN_OPERATIONAL_BUDGET;
+            setActiveRunBudget(AGENT_RUN_OPERATIONAL_BUDGET);
+          }
           revokePreviewConsentGrants();
           addTimeline(
             'agent-' + budgetPlanEvaluation.teardownCode,
@@ -5548,6 +5987,11 @@ export function AgentRunWorkspace({
             turn >= proposalBudget.maxTurns ||
             visuals >= proposalBudget.maxVisualObservations)
         ) {
+          if (autopilotActive) {
+            settleThisAutopilot('budget');
+            setStage('finished');
+            return;
+          }
           if (!proposalUsesPlanAllowance) {
             activeRunBudgetRef.current = AGENT_RUN_OPERATIONAL_BUDGET;
             setActiveRunBudget(AGENT_RUN_OPERATIONAL_BUDGET);
@@ -5712,14 +6156,15 @@ export function AgentRunWorkspace({
         // a Block the operator can see must never be a silent no-op for
         // inspect-document, photo-actions, or raster-layer-flip. Native undo
         // still maps to `null`, so it keeps its no-policy-opinion baseline.
-        const policyOperationClass =
-          response.proposal.kind === 'tool-call'
-            ? AGENT_STEP_TOOL_CLASS_V1[response.proposal.tool]
-            : null;
-        const policyDecision = evaluateAgentOperationPolicyV1(
-          operationPolicyRef.current,
-          policyOperationClass,
-        );
+        const autopilotDomain = autopilotActive && response.proposal.kind === 'tool-call'
+          ? classifyAgentAutopilotCallDomainV1({ name: response.proposal.tool, arguments: response.proposal.tool === 'gimpshop.apply_recipe' ? { recipe: response.proposal.args } : response.proposal.args }) : null;
+        if (autopilotActive && response.proposal.kind === 'tool-call' && autopilotDomain === null) { settleThisAutopilot('unsupported'); return; }
+        const policyOperationClass = autopilotDomain?.operationClass ?? (response.proposal.kind === 'tool-call'
+          ? AGENT_STEP_TOOL_CLASS_V1[response.proposal.tool] : null);
+        const livePolicyDecision = evaluateAgentOperationPolicyV1(operationPolicyRef.current, policyOperationClass);
+        if (autopilotActive && operationPolicyRef.current.status !== 'ready') { settleThisAutopilot('unsupported'); return; }
+        const frozenPolicyDecision = autopilotTask ? evaluateAgentOperationPolicyV1(autopilotTask.operationPolicySnapshot.policy, policyOperationClass) : 'no-policy-opinion';
+        const policyDecision = frozenPolicyDecision === 'policy-blocked' ? frozenPolicyDecision : livePolicyDecision;
         if (policyDecision === 'policy-blocked') {
           // A block is not a mutation: no budget spend, no checkpoint, no
           // consent claim, no card, no Approve. It refuses here, before
@@ -5750,6 +6195,7 @@ export function AgentRunWorkspace({
               : { count: 1, signature: blockedSignature };
           if (rejectedProposalRef.current.count >= 2) {
             addTimeline('repeated-policy-blocked-proposal', 'rejected', turn);
+            if (autopilotActive) settleThisAutopilot('partial');
             setStage('finished');
             return;
           }
@@ -5887,8 +6333,10 @@ export function AgentRunWorkspace({
           if (!planPreviewConsentIsLive()) revokePreviewConsentGrants();
         }
         if (planEvaluation.teardownCode) {
-          activeRunBudgetRef.current = AGENT_RUN_OPERATIONAL_BUDGET;
-          setActiveRunBudget(AGENT_RUN_OPERATIONAL_BUDGET);
+          if (!autopilotActive) {
+            activeRunBudgetRef.current = AGENT_RUN_OPERATIONAL_BUDGET;
+            setActiveRunBudget(AGENT_RUN_OPERATIONAL_BUDGET);
+          }
           // Local timeline only. Drift is a review-timing fact about this
           // browser; journalling it would be new provider-visible content.
           if (!preflightPlanTeardownCommitted)
@@ -5901,8 +6349,10 @@ export function AgentRunWorkspace({
           // A completed plan cannot lend its remaining expanded allowance to
           // an extra ordinary edit. Keep its receipt state, but return active
           // enforcement and Settings copy to the normal profile immediately.
-          activeRunBudgetRef.current = AGENT_RUN_OPERATIONAL_BUDGET;
-          setActiveRunBudget(AGENT_RUN_OPERATIONAL_BUDGET);
+          if (!autopilotActive) {
+            activeRunBudgetRef.current = AGENT_RUN_OPERATIONAL_BUDGET;
+            setActiveRunBudget(AGENT_RUN_OPERATIONAL_BUDGET);
+          }
         }
         // CR3c — promote the plan card's released strength into the ONE
         // handoff channel a release is consumed from, now that the plan proof
@@ -6031,6 +6481,7 @@ export function AgentRunWorkspace({
             approvedPlanStep,
           );
         if (
+          !autopilotActive &&
           !deferredToMilestone &&
           !instantReadAutoApproved &&
           !visualCheckCoveredByPlanConsent &&
@@ -6525,6 +6976,7 @@ export function AgentRunWorkspace({
           approvedProposal,
           response.actionId,
           response.actionDigest,
+          response.basedOnObservationDigest,
           turn,
           runGoal,
           status,
@@ -6540,6 +6992,7 @@ export function AgentRunWorkspace({
           useEditorStore.getState().document,
         );
         if (next === 'stop') {
+          if (autopilotTaskRef.current !== null) settleThisAutopilot('uncertain');
           await prepareLocalFinalReviewAfterConfirmedMutation();
           setStage('stopped');
           return;
@@ -6548,6 +7001,23 @@ export function AgentRunWorkspace({
         // asynchronous React state update or on the provider's tool label.
         const mutationApplied =
           api.getStatus().document?.revision !== status.document?.revision;
+        if (autopilotActive && mutationApplied) {
+          const prepared = await prepareExactPreview({ purpose: 'post-commit-review' });
+          if (!prepared || controller.signal.aborted || autopilotOutputRef.current !== useEditorStore.getState().document) {
+            settleThisAutopilot('uncertain');
+            setStage('stopped');
+            return;
+          }
+          const revision = useEditorStore.getState().document?.revision ?? 0;
+          journalRef.current = appendJournal(
+            journalRef.current, turn, 'autopilot-visual-' + turn.toString(),
+            'validation', 'none', 'ok', 'visual-observation', revision, revision,
+            'review-required', null,
+          );
+          setAutopilotRun({ kind: 'working', operation: 'inspect-document', stage: 'checking-output' });
+          setAutopilotDispatchPending(true);
+          return;
+        }
         // No committed transition — the retained pre-mutation preview has no
         // `after` to pair with; drop the one-slot retention.
         if (!mutationApplied) beforePreviewPartRef.current = null;
@@ -7396,7 +7866,19 @@ export function AgentRunWorkspace({
           } else if (stopRequestedRef.current) setStage('stopped');
           return;
         }
-        if (next === 'pause' || next === 'finish') return;
+        if (next === 'finish') {
+          if (autopilotTaskRef.current !== null)
+            settleThisAutopilot(turn >= activeRunBudgetRef.current.maxTurns ? 'budget' : 'partial');
+          return;
+        }
+        if (next === 'pause') {
+          // The sole Autopilot pause is the fresh-preview effect above, which
+          // has armed its dispatch flag. Every legacy review pause is terminal
+          // in the one-prompt posture.
+          if (autopilotTaskRef.current !== null && !autopilotDispatchPending)
+            settleThisAutopilot('partial');
+          return;
+        }
       }
       if (pauseRequestedRef.current) {
         addTimeline('paused-after-bounded-action', 'ok', turn);
@@ -7437,6 +7919,9 @@ export function AgentRunWorkspace({
           }
         }
         setStage('finished');
+        if (autopilotActive) {
+          settleThisAutopilot('budget');
+        }
       }
     } catch (error) {
       if (!controller.signal.aborted) {
@@ -7457,6 +7942,9 @@ export function AgentRunWorkspace({
           'failed',
           turn,
         );
+        if (autopilotActive) {
+          settleThisAutopilot('failed');
+        }
         setStage('stopped');
       }
     } finally {
@@ -7465,6 +7953,7 @@ export function AgentRunWorkspace({
         if (stopRequestedRef.current) {
           addTimeline('run-stopped', 'ok', turn);
           setStage('stopped');
+          if (autopilotActive) settleThisAutopilot('stopped');
         }
       }
       releaseProviderExecution();
@@ -7493,6 +7982,7 @@ export function AgentRunWorkspace({
     publishAgentSaysLive,
     recordProvenRepairRevert,
     restoreRepairPlanCursor,
+    settleAutopilot,
     turns,
     visuals,
   ]);
@@ -9255,7 +9745,7 @@ export function AgentRunWorkspace({
       : browserProviderNeedsArming && renderedPreview
         ? `Approve sending this run to ${providerRecipientLabel} with your stored key — tick the box under Provider keys.`
       : !executionAvailable
-        ? 'Local automation is not ready yet.'
+        ? AUTOPILOT_COPY.executionUnavailable
         : !hasGoal
           ? 'Describe the outcome you want to continue.'
           : !currentDocument || !actions
@@ -11459,6 +11949,7 @@ export function AgentRunWorkspace({
   // A history-store failure is swallowed entirely — it can NEVER affect the
   // run outcome; the history panel itself reads as "History unavailable".
   useEffect(() => {
+    if (autopilotPosture || autopilotTaskRef.current) return;
     if (stage !== 'finished' && stage !== 'stopped') return;
     const pending = historyPersistRef.current;
     const telemetry = telemetryRef.current;
@@ -11543,6 +12034,7 @@ export function AgentRunWorkspace({
       }
     }
   }, [
+    autopilotPosture,
     goal,
     historyStore,
     mutations,
@@ -12083,6 +12575,208 @@ export function AgentRunWorkspace({
     [executeRunRewind],
   );
 
+  /**
+   * The initial Autopilot gesture prepares its own editable destination before
+   * any preview, request, or native editor command. It deliberately does not
+   * reuse the reviewed-run controller: that controller is created at dispatch,
+   * while this admission controller must let Stop win during output setup.
+   */
+  const startAutopilot = async (prompt: string) => {
+    const source = effectiveRunSource;
+    const sourceReady =
+      source === 'gemini'
+        ? companionState === 'ready' && providerTransportKind !== null
+        : isAgentBrowserProviderSourceV1(source)
+          ? storedBrowserProvidersRef.current.includes(source)
+          : false;
+    if (
+      !actions?.prepareAgentAutopilotOutputV1 ||
+      !executionAvailable ||
+      operationPolicy.status !== 'ready' ||
+      !sourceReady ||
+      autopilotPreparationCountRef.current > 0 ||
+      autopilotAdmissionControllerRef.current !== null ||
+      controllerRef.current !== null ||
+      executionOwnerRef.current !== null
+    )
+      return;
+    const livePolicy = operationPolicyRef.current;
+    if (livePolicy.status !== 'ready') return;
+    const startedAt = now();
+    const taskRunId = nowRunId();
+    const route: AgentAutopilotResolvedRouteV1 = Object.freeze({
+      source, provider: isAgentBrowserProviderSourceV1(source) ? AGENT_BROWSER_PROVIDER_FOR_SOURCE_V1[source] : 'gemini',
+      model: isAgentBrowserProviderSourceV1(source) ? AGENT_BROWSER_PROVIDER_MODELS_V1[AGENT_BROWSER_PROVIDER_FOR_SOURCE_V1[source]] : GEMINI_AGENT_RUN_MODEL,
+      profile: AGENT_RUN_PROFILE, recipient: effectivePreviewBindingKey,
+    });
+    const controller = new AbortController();
+    const taskEpoch = autopilotExecutionEpochRef.current + 1;
+    autopilotExecutionEpochRef.current = taskEpoch;
+    autopilotAdmissionControllerRef.current = controller;
+    const metrics: AutopilotTaskMetrics = { turns: 0, providerObserved: 0, providerUpper: 0, pendingProvider: false, visuals: 0, successes: 0, effectiveMutations: 0 };
+    const settlement = createAgentAutopilotSettlementLatchV1();
+    autopilotFactsRef.current = { epoch: taskEpoch, startedAt, runId: taskRunId, route, metrics, settlement };
+    setAutopilotDisclosure({ sourceDocumentName: currentDocument?.name ?? null,
+      providerLabel: route.model + ' · ' + (source === 'gemini' ? providerTransportKind : source), unavailableReason: null });
+    // The fixed active-time budget begins with the submit itself, not once a
+    // provider is eventually contacted. It therefore covers native copy,
+    // preview preparation, and every following asynchronous continuation.
+    if (autopilotDeadlineRef.current !== null)
+      clearTimeout(autopilotDeadlineRef.current);
+    autopilotDeadlineRef.current = setTimeout(() => {
+      if (autopilotExecutionEpochRef.current !== taskEpoch) return;
+      settleAutopilot('budget', taskEpoch);
+      // The regular runner owns its own transport controller. The task limit
+      // covers both phases, so expire both even if the handoff has completed.
+      controllerRef.current?.abort();
+    }, AGENT_AUTOPILOT_MAX_ACTIVE_MS_V1);
+    autopilotOutputRef.current = null;
+    setAutopilotDispatchPending(false);
+    setAutopilotRun({
+      kind: 'working',
+      operation: null,
+      stage: 'preparing-output',
+    });
+    const sourceDocument = currentDocument;
+    const sourceTabId = sourceDocument === null ? null : actions.activeDocumentTabId;
+    // Freeze every authority-relevant route fact before the asynchronous copy.
+    // A new task can use a newly selected provider; this one cannot drift to it.
+    const operationPolicySnapshot = Object.freeze({ policy: Object.freeze({ ...livePolicy, policy: Object.freeze({ ...livePolicy.policy, classes: Object.freeze({ ...livePolicy.policy.classes }) }) }) });
+    const providerRecipient = effectivePreviewBindingKey;
+    const initialHostedTransport = source === 'gemini' && providerTransportKind === 'hosted' ? hostedTransportRef.current : null;
+    const releaseOutputPreparation = acquireAutopilotPreparation();
+    try {
+      const { consumeAgentAutopilotOutputReceiptV1 } = await import('@/ui/canvas/agent/agentAutopilotOutputPublication');
+      if (controller.signal.aborted || autopilotExecutionEpochRef.current !== taskEpoch) return;
+      const output = await actions.prepareAgentAutopilotOutputV1({
+        signal: controller.signal,
+        sourceDocument,
+        sourceTabId,
+      });
+      settlement.resolveOutput(output.code === 'prepared' ? output.document.id : output.code === 'recovery-required' ? output.outputDocument?.id ?? null : null);
+      if (output.code === 'prepared' && (output.stopped || autopilotAdmissionControllerRef.current !== controller)) {
+        const published = consumeAgentAutopilotOutputReceiptV1(output.receipt, {
+          document: output.document,
+          sourceDocument,
+          sourceTabId,
+          tabId: output.tabId,
+        });
+        if (!published) {
+          if (autopilotAdmissionControllerRef.current === controller)
+            settleAutopilot('uncertain');
+          return;
+        }
+        // Publication can win a Stop/timeout race. It remains a factual
+        // output, but never restarts the task or mints a grant.
+        if (autopilotAdmissionControllerRef.current !== controller || output.stopped) {
+          if (autopilotSettledEpochRef.current === taskEpoch && autopilotExecutionEpochRef.current === taskEpoch + 1)
+            setAutopilotRun((current) => current.kind === 'terminal' ? { ...current, outputAvailable: true } : current);
+          return;
+        }
+      }
+      // A Stop/deadline may have settled while the native publication was in
+      // flight. Its terminal outcome is authoritative and must not be
+      // overwritten by this late completion.
+      if (autopilotAdmissionControllerRef.current !== controller) return;
+      if (controller.signal.aborted || output.code !== 'prepared') {
+        if (output.code === 'recovery-required' && output.outputDocument !== null)
+          autopilotOutputRef.current = output.outputDocument;
+        settleAutopilot(output.code === 'recovery-required' ? 'uncertain' : controller.signal.aborted || output.code === 'cancelled' ? 'stopped' : 'failed', taskEpoch);
+        return;
+      }
+      // The canvas action already made this exact independently editable tab
+      // active. The effect below waits for React/store publication before it
+      // obtains the normal exact preview and enters the existing run loop.
+      autopilotOutputRef.current = output.document;
+      // Consume and mint synchronously at the publisher's returned state,
+      // before React starts preview/layout work on the fresh output.
+      if (!consumeAgentAutopilotOutputReceiptV1(output.receipt, {
+        document: output.document, sourceDocument, sourceTabId, tabId: output.tabId,
+      })) { settleAutopilot('uncertain', taskEpoch); return; }
+      const fence = (document: EditorDocument) => ({ generation: agentRunDocumentGeneration(document), id: document.id, revision: document.revision });
+      const grant = createAgentAutopilotTaskGrantV1({
+        executionEpoch: taskEpoch, initialGoal: prompt, nowMs: startedAt, resolvedRoute: route,
+        operationPolicySnapshot, outputDocument: fence(output.document), outputDocumentObject: output.document,
+        providerRecipient, runId: taskRunId, runSource: source,
+        sourceDocument: sourceDocument ? fence(sourceDocument) : null, sourceDocumentObject: sourceDocument,
+      });
+      if (!grant) { settleAutopilot('uncertain', taskEpoch); return; }
+      autopilotTaskRef.current = {
+        epoch: taskEpoch, startedAt, runId: taskRunId, route, providerKind: source === 'gemini' ? providerTransportKind : null,
+        hostedTransport: initialHostedTransport,
+        metrics,
+        goal: prompt,
+        output: output.document,
+        source: sourceDocument,
+        runSource: source,
+        providerRecipient,
+        operationPolicySnapshot,
+        grant, initialPreviewStarted: false,
+        outputReceipt: output.receipt,
+        outputTabId: output.tabId,
+        sourceTabId,
+      };
+      updateGoal(prompt);
+      setAutopilotRun({
+        kind: 'working',
+        operation: 'verify-output',
+        stage: 'checking-output',
+      });
+    } catch {
+      if (autopilotAdmissionControllerRef.current !== controller) return;
+      settleAutopilot('failed');
+    } finally {
+      settlement.resolveOutput(null);
+      releaseOutputPreparation();
+      if (
+        autopilotAdmissionControllerRef.current === controller &&
+        autopilotOutputRef.current === null
+      )
+        autopilotAdmissionControllerRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    const output = autopilotOutputRef.current;
+    const taskController = autopilotAdmissionControllerRef.current;
+    if (autopilotTaskRef.current && runIdRef.current === null && useEditorStore.getState().document !== autopilotTaskRef.current.output) {
+      settleAutopilot('uncertain', autopilotTaskRef.current.epoch);
+      return;
+    }
+    if (!output || !taskController || taskController.signal.aborted || currentDocument !== output || autopilotDispatchPending) return;
+    void (async () => {
+      const task = autopilotTaskRef.current;
+      if (!task || task.output !== output || !task.grant || task.initialPreviewStarted) return;
+      task.initialPreviewStarted = true;
+      activeRunBudgetRef.current = AGENT_AUTOPILOT_OPERATIONAL_BUDGET;
+      setActiveRunBudget(AGENT_AUTOPILOT_OPERATIONAL_BUDGET);
+      setVisuals(0);
+      const prepared = await prepareExactPreview({ resetVisualBudget: true });
+      if (taskController.signal.aborted || autopilotTaskRef.current !== task || autopilotOutputRef.current !== output) return;
+      if (!prepared || prepared.document !== output) {
+        settleAutopilot('failed', task.epoch);
+        return;
+      }
+      // Autopilot has its own task grant. Do not mutate ordinary preview/plan
+      // consent here: the initial image transfer is consumed only at the real
+      // provider dispatch boundary in the mode branch below.
+      setAutopilotDispatchPending(true);
+      setAutopilotRun({ kind: 'working', operation: 'inspect-document', stage: 'interpreting-task' });
+    })();
+  }, [autopilotDispatchPending, currentDocument, prepareExactPreview, settleAutopilot]);
+
+  useEffect(() => {
+    const output = autopilotOutputRef.current;
+    if (!autopilotDispatchPending || !output || preview?.document !== output || executionOwner !== null || controllerRef.current !== null) return;
+    setAutopilotDispatchPending(false);
+    void run();
+  }, [autopilotDispatchPending, executionOwner, preview, run]);
+
+  const stopAutopilot = () => {
+    settleAutopilot('stopped');
+    stopOrClear();
+  };
+
   // ── 12. Keyboard routing, run-core context, and region mounts ──
 
   // IMP15 lane H — surface keymap. Every flag below mirrors the enabled
@@ -12190,7 +12884,7 @@ export function AgentRunWorkspace({
       */
       onKeyUp={keyboard.onKeyUp}
     >
-      <AgentRunWorkspaceHeader
+      {!autopilotPosture && <AgentRunWorkspaceHeader
         capabilityBrowserButtonRef={focus.bind('capabilityBrowserButton')}
         capabilityBrowserOpen={capabilityBrowserOpen}
         companionState={companionState}
@@ -12216,7 +12910,37 @@ export function AgentRunWorkspace({
         providerSourceOffered={providerSourceOffered}
         providerTransportKind={providerTransportKind}
         startersOpen={startersOpen}
-      />
+      />}
+      {autopilotPosture ? <AutopilotPanel
+        availability={autopilotDisclosure ?? {
+          sourceDocumentName: currentDocument?.name ?? null,
+          providerLabel:
+            effectiveRunSource === 'gemini'
+              ? GEMINI_AGENT_RUN_MODEL + ' · ' + (providerTransportKind ?? 'unavailable')
+              : isAgentBrowserProviderSourceV1(effectiveRunSource)
+                ? AGENT_BROWSER_PROVIDER_MODELS_V1[AGENT_BROWSER_PROVIDER_FOR_SOURCE_V1[effectiveRunSource]] + ' · ' + effectiveRunSource
+                : null,
+          unavailableReason:
+            executionOwner !== null || autopilotPreparationCount > 0
+              ? AUTOPILOT_COPY.finishingPrevious
+              : !executionAvailable
+              ? AUTOPILOT_COPY.executionUnavailable
+              : operationPolicy.status !== 'ready'
+                ? AUTOPILOT_COPY.policyUnavailable
+              : !actions?.prepareAgentAutopilotOutputV1
+                ? AUTOPILOT_COPY.outputUnavailable
+                : effectiveRunSource === 'local-planner'
+                  ? AUTOPILOT_COPY.providerUnavailable
+                  : effectiveRunSource === 'gemini' &&
+                      (companionState !== 'ready' || providerTransportKind === null)
+                    ? AUTOPILOT_COPY.providerUnavailable
+                    : null,
+        }}
+        onStop={stopAutopilot}
+        onStartAnother={() => { stopOrClear(); setAutopilotDisclosure(null); setAutopilotRun({ kind: 'idle' }); }}
+        onSubmit={startAutopilot}
+        run={autopilotRun}
+      /> : <>
       {/* Pre-run chrome: recovery notices, the authority profile, the
           Gemini/Procedure mode tabs, and the procedure mount. In the
           dedicated workspace the regions below supply their own 16 px
@@ -12684,6 +13408,7 @@ export function AgentRunWorkspace({
         stage={stage}
         telemetryLive={telemetryLive}
       />
+      </>}
     </section>
   );
 }

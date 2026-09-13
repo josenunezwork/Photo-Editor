@@ -37,7 +37,8 @@ import {
 } from 'react';
 
 import { automationExecutionGate } from '@/lib/automation/recipe/executionGate';
-import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
+import { openAutopilotWorkspace, useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
+import { AUTOPILOT_COPY } from '@/ui/automation/agentRun/autopilot/autopilotCopy';
 import {
   isActiveRadixFocusGuard,
   isInsideOpenGimpshopFocusLayer,
@@ -70,7 +71,9 @@ import { DIALOG_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
  * one place now that there is one agent home.
  */
 const AGENT_RUN_FOCUS_SELECTOR =
+  '[data-autopilot-prompt="true"]:not([readonly]), ' +
   '[data-creative-session-composer="true"], ' +
+  '#autopilot-prompt:not([readonly]), ' +
   '#agent-run-goal:not([readonly]), ' +
   '[data-agent-run-primary-action]:not(:disabled), ' +
   '#agent-run-goal';
@@ -347,10 +350,13 @@ export function AgentWorkspaceShell({
   const parkable = useAgentWorkspaceStore((state) => state.parkable);
   const parkRun = useAgentWorkspaceStore((state) => state.parkRun);
   const surface = useAgentWorkspaceStore((state) => state.surface);
+  const agentRunPosture = useAgentWorkspaceStore((state) => state.agentRunPosture);
   const showEditorPanels = useAgentWorkspaceStore((state) => state.showEditorPanels);
   const setSurface = useAgentWorkspaceStore((state) => state.setSurface);
   const [askMounted, setAskMounted] = useState(surface === 'ask');
+  const [askExitNotice, setAskExitNotice] = useState<string | null>(null);
   useEffect(() => { if (surface === 'ask') setAskMounted(true); }, [surface]);
+  useEffect(() => { if (surface !== 'ask') setAskExitNotice(null); }, [surface]);
   const [confirmingClose, setConfirmingClose] = useState(false);
   const bodyRef = useRef<HTMLDivElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -577,29 +583,37 @@ export function AgentWorkspaceShell({
         carry their own 44 px targets, and at 390 × 720 every pixel above the
         goal field competes with the primary action for the first screen.
       */}
-      <header className={surface === 'ask' ? 'hidden' : 'flex min-h-11 shrink-0 items-center justify-end gap-2 border-b border-strong bg-app px-4'}>
+      <header className="flex min-h-11 shrink-0 items-center justify-end gap-2 border-b border-strong bg-app px-4">
         <button type="button" className="focus-ring mr-auto min-h-11 rounded border border-border px-3 text-[12px] text-primary hover:bg-hover"
           disabled={liveRunGuard} title={liveRunGuard ? CREATIVE_PARTNER_HOST_COPY.pilotUnavailable : undefined}
-          onClick={() => { if (!useAgentWorkspaceStore.getState().liveRunGuard) setSurface('ask'); }}>
-          {CREATIVE_PARTNER_HOST_COPY.openPilot}
+          onClick={() => {
+            if (useAgentWorkspaceStore.getState().liveRunGuard) return;
+            if (surface === 'ask') {
+              if (!openAutopilotWorkspace()) setAskExitNotice(AUTOPILOT_COPY.askExitUnavailable);
+            } else setSurface('ask');
+          }}>
+          {surface === 'ask' ? AUTOPILOT_COPY.openWorkspace : CREATIVE_PARTNER_HOST_COPY.openPilot}
         </button>
-        {ledgerToggle}
-        <Tooltip content="Close the Agent workspace" side="bottom">
-          <IconButton
-            label="Close the Agent workspace"
-            onClick={requestClose}
-            size="lg"
-          >
-            <X aria-hidden="true" className="h-4 w-4" />
-          </IconButton>
-        </Tooltip>
-        <CloseWorkspaceConfirmDialog
-          onClose={onClose}
-          onOpenChange={setConfirmingClose}
-          open={confirmingClose}
-          parkAndClose={parkAndClose}
-          parkOffered={parkRun !== null && parkable}
-        />
+        {surface === 'ask' && askExitNotice ? <p className="max-w-60 text-right text-[11px] leading-4 text-secondary" role="status">{askExitNotice}</p> : null}
+        {surface === 'legacy' ? <>
+          {ledgerToggle}
+          <Tooltip content="Close the Agent workspace" side="bottom">
+            <IconButton
+              label="Close the Agent workspace"
+              onClick={requestClose}
+              size="lg"
+            >
+              <X aria-hidden="true" className="h-4 w-4" />
+            </IconButton>
+          </Tooltip>
+          <CloseWorkspaceConfirmDialog
+            onClose={onClose}
+            onOpenChange={setConfirmingClose}
+            open={confirmingClose}
+            parkAndClose={parkAndClose}
+            parkOffered={parkRun !== null && parkable}
+          />
+        </> : null}
       </header>
       <div
         className={surface === 'ask' ? 'min-h-0 min-w-0 flex-1 overflow-hidden' : 'min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden'}
@@ -608,6 +622,7 @@ export function AgentWorkspaceShell({
       >
         <div hidden={surface === 'ask'} className={surface === 'ask' ? 'hidden' : 'contents'}>
         <AgentRunWorkspace
+          initialPosture={agentRunPosture}
           recipientActive={surface === 'legacy'}
           executionAvailable={executionAvailable}
           presentation="workspace"

@@ -77,6 +77,10 @@ vi.mock('@/ui/automation/agentRun/AgentRunWorkspace', () => ({
   },
 }));
 
+vi.mock('@/ui/automation/agentRun/creative/partner/host/CreativePartnerWorkspaceHost', () => ({
+  CreativePartnerWorkspaceHost: () => <div data-testid="creative-partner-workspace" />,
+}));
+
 /** Flipped by a test before rendering to simulate "a proposal wants the canvas". */
 const peekOwnerActive = { value: false };
 /**
@@ -109,6 +113,7 @@ import { AgentWorkspaceShell, type AgentWorkspaceShellProps } from './AgentWorks
 import { useAgentWorkspacePeek } from './AgentWorkspacePeekContext';
 import { AGENT_CANVAS_REPLY_PEEK_REGION_LABEL_COPY } from './copy';
 import { CREATIVE_PARTNER_HOST_COPY } from '@/ui/automation/agentRun/creative/partner/host/creativePartnerHostCopy';
+import { AUTOPILOT_COPY } from '@/ui/automation/agentRun/autopilot/autopilotCopy';
 
 vi.stubGlobal(
   'ResizeObserver',
@@ -136,6 +141,7 @@ afterEach(() => {
     liveRunGuard: false,
     open: false,
     surface: 'legacy',
+    agentRunPosture: 'reviewed',
     editorPanelsVisible: false,
     parkable: false,
     parkRun: null,
@@ -202,6 +208,32 @@ function ModalHarness() {
 }
 
 describe('AgentWorkspaceShell close guard', () => {
+  it('routes the public Ask surface through its safe exit into the Autopilot workspace', async () => {
+    const user = userEvent.setup();
+    const safeAskExit = vi.fn(() => true);
+    useAgentWorkspaceStore.setState({ askLegacyNavigation: safeAskExit, open: true, surface: 'ask' });
+    renderShell();
+    expect(screen.getByTestId('creative-partner-workspace')).not.toBeNull();
+    expect(screen.queryByTestId('agent-workspace-ledger-toggle')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Close the Agent workspace' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: AUTOPILOT_COPY.openWorkspace }));
+    expect(safeAskExit).toHaveBeenCalledOnce();
+    expect(useAgentWorkspaceStore.getState().surface).toBe('legacy');
+    expect(useAgentWorkspaceStore.getState().agentRunPosture).toBe('autopilot');
+    expect(screen.getByRole('textbox', { name: 'Mock Agent Run goal' })).not.toBeNull();
+  });
+
+  it('keeps Ask open and explains a refused Autopilot exit', async () => {
+    const user = userEvent.setup();
+    const refusedAskExit = vi.fn(() => false);
+    useAgentWorkspaceStore.setState({ askLegacyNavigation: refusedAskExit, open: true, surface: 'ask' });
+    renderShell();
+    await user.click(screen.getByRole('button', { name: AUTOPILOT_COPY.openWorkspace }));
+    expect(refusedAskExit).toHaveBeenCalledOnce();
+    expect(useAgentWorkspaceStore.getState().surface).toBe('ask');
+    expect(screen.getByRole('status').textContent).toContain(AUTOPILOT_COPY.askExitUnavailable);
+  });
+
   it('preserves the same live run subtree across column and sheet presentations', async () => {
     const user = userEvent.setup();
     const view = render(

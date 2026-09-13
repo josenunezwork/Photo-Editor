@@ -174,6 +174,8 @@ interface AgentWorkspaceLayoutState {
   open: boolean;
   /** Ask and the legacy workspace share one shell; this preference grants no work. */
   surface: 'legacy' | 'ask';
+  /** Presentation preference only; Agent Run decides whether a live task may change it. */
+  agentRunPosture: 'reviewed' | 'autopilot';
   /** Restores the manual dock without unmounting the live Ask assignment. */
   editorPanelsVisible: boolean;
   /** Persisted column width in CSS px, always within the clamp. */
@@ -224,6 +226,7 @@ interface AgentWorkspaceLayoutState {
 
 interface AgentWorkspaceLayoutActions {
   openWorkspace: () => void;
+  setAgentRunPosture: (posture: 'reviewed' | 'autopilot') => void;
   closeWorkspace: () => void;
   setSurface: (surface: 'legacy' | 'ask') => void;
   showEditorPanels: () => void;
@@ -244,6 +247,7 @@ export type AgentWorkspaceLayoutStore =
 export const useAgentWorkspaceStore = create<AgentWorkspaceLayoutStore>((set) => ({
   open: false,
   surface: 'legacy',
+  agentRunPosture: 'reviewed',
   editorPanelsVisible: false,
   width: loadAgentWorkspaceWidth(),
   ledgerOpen: loadAgentWorkspaceLedgerOpen(),
@@ -256,6 +260,7 @@ export const useAgentWorkspaceStore = create<AgentWorkspaceLayoutStore>((set) =>
   openWorkspace: () =>
     set((state) => ({ open: true, editorPanelsVisible: false, focusRequest: state.focusRequest + 1 })),
   closeWorkspace: () => set({ open: false, editorPanelsVisible: false }),
+  setAgentRunPosture: (agentRunPosture) => set({ agentRunPosture }),
   setSurface: (surface) => set((state) => ({ surface, editorPanelsVisible: false, focusRequest: state.focusRequest + 1 })),
   showEditorPanels: () => set((state) => state.open && state.surface === 'ask' ? { editorPanelsVisible: true } : {}),
   returnToWorkspace: () => set((state) => ({ editorPanelsVisible: false, focusRequest: state.focusRequest + 1 })),
@@ -293,8 +298,21 @@ export const useAgentWorkspaceStore = create<AgentWorkspaceLayoutStore>((set) =>
 export function openAgentWorkspace(): void {
   const state = useAgentWorkspaceStore.getState();
   if (state.surface === 'ask' && state.askLegacyNavigation && !state.askLegacyNavigation()) return;
-  if (useAgentWorkspaceStore.getState().surface !== 'legacy') useAgentWorkspaceStore.getState().setSurface('legacy');
-  useAgentWorkspaceStore.getState().openWorkspace();
+  const next = useAgentWorkspaceStore.getState();
+  next.setAgentRunPosture('reviewed');
+  if (next.surface !== 'legacy') next.setSurface('legacy');
+  next.openWorkspace();
+}
+
+/** Routes from Ask to the dedicated Autopilot composer; it grants no task. */
+export function openAutopilotWorkspace(): boolean {
+  const state = useAgentWorkspaceStore.getState();
+  if (state.surface === 'ask' && state.askLegacyNavigation && !state.askLegacyNavigation()) return false;
+  const next = useAgentWorkspaceStore.getState();
+  next.setAgentRunPosture('autopilot');
+  if (next.surface !== 'legacy') next.setSurface('legacy');
+  next.openWorkspace();
+  return true;
 }
 
 export function closeAgentWorkspace(): void {
