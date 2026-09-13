@@ -124,6 +124,12 @@ provider-safe document metadata, and bounded current/result previews are shared 
 recipient, and that provider charges may apply. The disclosure is part of the action: choosing a
 provider, entering a key, or opening Autopilot does not start a task.
 
+If no Autopilot provider is available, the intake says **None configured**. **Configure Model**
+opens the ordinary reviewed Agent Run settings; it does not start or continue an Autopilot task.
+Use the Autopilot header button to return to the one-prompt setup after configuring a route. When a
+human-selected provider route is available, its route label keeps the exact model visible rather
+than reducing it to a generic provider name.
+
 The configured route and original source selected at **Make It** stay fixed until the task reaches
 its terminal result. Autopilot never adopts a later route setting, model, recipient, or source tab
 mid-task. **Make Another** starts a fresh setup, with a new prompt, source and route disclosure;
@@ -185,17 +191,21 @@ Autopilot reports one factual outcome:
 
 | Outcome | What it means |
 | --- | --- |
-| Result created | The editable output was created and the completed supported work has local evidence. This is not a claim that the result is aesthetically good. |
-| Partial | Supported work was retained, while the remaining request could not be completed under this task. |
-| Unsupported | The requested work is outside the typed task boundary or the selected route cannot perform it. |
-| Stopped | You stopped the task. An output remains only if it had already been safely created or committed. |
-| Budget reached | A fixed allowance was spent; Autopilot does not continue, reset counters, or ask for a second approval. |
+| Result created | The editable output was created and the completed supported work has local evidence. This is not a claim that the result is aesthetically good. **Make Another** clears the prior prompt and opens fresh setup. |
+| Partial | Supported work was retained, while the remaining request could not be completed under this task. **Make Another** clears the prior prompt and opens fresh setup. |
+| Unsupported | The requested work is outside the typed task boundary or the selected route cannot perform it. **Edit Request** retains the original prompt so you can revise it. |
+| Stopped | You stopped the task. An output remains only if it had already been safely created or committed. **Edit Request** retains the original prompt. |
+| Budget reached | A fixed allowance was spent; Autopilot does not continue, reset counters, or ask for a second approval. **Edit Request** retains the original prompt. |
 | Uncertain | The app cannot prove a publication or cleanup outcome. It retains and quarantines possible output rather than retrying or deleting it. |
-| Failed | A local or configured-route failure ended the task. It does not fall back to another provider or request credentials mid-run. |
+| Failed | A local or configured-route failure ended the task. It does not fall back to another provider or request credentials mid-run. **Edit Request** retains the original prompt. |
 
 If a task settles while native output publication is still resolving, its counts-only history waits
 for that publication to settle instead of guessing whether an output exists. That history records
 terminal facts only; it cannot restore an executable grant or resume Autopilot.
+
+Any terminal state that retains an output offers **View Output**, which closes the workspace and
+puts that output tab in view. **Uncertain** never offers a retry: inspect the quarantined state
+before deciding what to do manually.
 
 ### What Autopilot does not promise
 
