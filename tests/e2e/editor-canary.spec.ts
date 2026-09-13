@@ -1325,6 +1325,7 @@ test('document tabs preserve layered pixels and require confirmation before clos
   await expect(secondCloseDialog).toBeHidden();
   await expect(tabs).toHaveCount(1);
   await expect.poll(async () => (await getStatus(page)).document?.name, { timeout: 30_000 }).toBe('Layered sample project');
+  await expect(tabs.first()).toBeFocused();
   browserErrors.assertClean();
 });
 

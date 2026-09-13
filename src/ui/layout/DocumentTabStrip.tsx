@@ -1,24 +1,165 @@
-import { FilePlus2, Home, X } from 'lucide-react';
-import { useCallback, useRef } from 'react';
+import { ChevronLeft, ChevronRight, FilePlus2, Home, X } from 'lucide-react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { documentTabStripKeyboardAction } from '@/lib/document/documentTabs';
 import { useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 
+import { DOCUMENT_TAB_STRIP_COPY } from './documentTabStripCopy';
+
 // A missing Canvas host has one stable empty tab inventory; keeping the
 // fallback at module scope prevents needless keyboard callback churn.
 const EMPTY_DOCUMENT_TABS = [] as const;
+
+type TabOverflow = Readonly<{ atEnd: boolean; atStart: boolean; present: boolean }>;
+const NO_TAB_OVERFLOW: TabOverflow = { atEnd: true, atStart: true, present: false };
+
+function scrollBehavior(): ScrollBehavior {
+  return globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
+}
 
 export function DocumentTabStrip() {
   const actions = useCanvasActions();
   const tabs = actions?.documentTabs ?? EMPTY_DOCUMENT_TABS;
   const activeTabId = actions?.activeDocumentTabId ?? '';
   const busy = actions?.documentTabsBusy ?? true;
+  // Gateway reads deliberately materialize a fresh summary array. Membership
+  // changes matter to viewport observation; unrelated summary refreshes do not.
+  const tabOrderKey = tabs.map((tab) => tab.id).join('\u0001');
+  const [operationPending, setOperationPending] = useState(false);
+  const [operationRevision, setOperationRevision] = useState(0);
+  const [overflow, setOverflow] = useState<TabOverflow>(NO_TAB_OVERFLOW);
   const tabRefs = useRef(new Map<string, HTMLButtonElement>());
+  const tabViewportRef = useRef<HTMLDivElement | null>(null);
+  const activeTabIdRef = useRef(activeTabId);
+  const tabsRef = useRef(tabs);
+  const operationInFlightRef = useRef(false);
+  const focusAfterOperationRef = useRef(false);
+  const operationFocusOriginRef = useRef<HTMLElement | null>(null);
+  const mountedRef = useRef(true);
+  const transitionBusy = busy || operationPending;
+
+  activeTabIdRef.current = activeTabId;
+  tabsRef.current = tabs;
+
+  useEffect(() => {
+    // Strict Mode replays effects during development. Re-arm the guard on every
+    // setup so a legitimate later operation is not mistaken for an unmount.
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    const viewport = tabViewportRef.current;
+
+    if (!viewport) {
+      return;
+    }
+
+    const refreshOverflow = () => {
+      const maxScrollLeft = Math.max(0, viewport.scrollWidth - viewport.clientWidth);
+      const next = {
+        atEnd: viewport.scrollLeft >= maxScrollLeft - 1,
+        atStart: viewport.scrollLeft <= 1,
+        present: maxScrollLeft > 1,
+      };
+
+      setOverflow((current) => (
+        current.atEnd === next.atEnd && current.atStart === next.atStart && current.present === next.present
+          ? current
+          : next
+      ));
+    };
+
+    refreshOverflow();
+    viewport.addEventListener('scroll', refreshOverflow, { passive: true });
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(refreshOverflow);
+    observer?.observe(viewport);
+    const tabContent = viewport.firstElementChild;
+    if (tabContent) {
+      observer?.observe(tabContent);
+    }
+
+    return () => {
+      viewport.removeEventListener('scroll', refreshOverflow);
+      observer?.disconnect();
+    };
+  }, [tabOrderKey]);
+
+  // A committed tab should stay reachable when another surface changes it, but
+  // that external change must not take keyboard focus away from its initiator.
+  useLayoutEffect(() => {
+    tabRefs.current.get(activeTabId)?.scrollIntoView({ behavior: scrollBehavior(), block: 'nearest', inline: 'nearest' });
+  }, [activeTabId]);
+
+  // Strip commands can be refused (for example, a dirty-close cancel). Focus
+  // only after their promise has settled, using the current published active id
+  // and the surviving DOM tab instead of the requested target.
+  useLayoutEffect(() => {
+    if (!focusAfterOperationRef.current || operationPending) {
+      return;
+    }
+
+    const focusOrigin = operationFocusOriginRef.current;
+    const focusedElement = globalThis.document.activeElement;
+    const focusIsInClosingDialog = focusedElement instanceof HTMLElement
+      && Boolean(focusedElement.closest('[role="alertdialog"], [role="dialog"]'));
+    const mayRestoreFocus = focusedElement === focusOrigin
+      || (focusedElement === globalThis.document.body && !focusOrigin?.isConnected)
+      // Radix moves focus into a close-confirmation dialog, then removes the
+      // opener on discard. Its exit animation must not strand focus on body.
+      || (!focusOrigin?.isConnected && focusIsInClosingDialog);
+    const committedActive = activeTabIdRef.current;
+    const target = tabsRef.current.some((tab) => tab.id === committedActive)
+      ? tabRefs.current.get(committedActive)
+      : undefined;
+
+    if (mayRestoreFocus && target) {
+      target.focus();
+      target.scrollIntoView({ behavior: scrollBehavior(), block: 'nearest', inline: 'nearest' });
+    }
+    focusAfterOperationRef.current = false;
+    operationFocusOriginRef.current = null;
+  }, [activeTabId, operationPending, operationRevision, tabOrderKey]);
+
+  const runStripOperation = useCallback(async (operation: () => Promise<void>, focusOrigin?: HTMLElement | null) => {
+    if (operationInFlightRef.current) {
+      return;
+    }
+
+    operationInFlightRef.current = true;
+    operationFocusOriginRef.current = focusOrigin ?? (
+      globalThis.document.activeElement instanceof HTMLElement ? globalThis.document.activeElement : null
+    );
+    setOperationPending(true);
+    try {
+      await operation();
+    } finally {
+      operationInFlightRef.current = false;
+      if (mountedRef.current) {
+        focusAfterOperationRef.current = true;
+        setOperationPending(false);
+        setOperationRevision((revision) => revision + 1);
+      }
+    }
+  }, []);
+
+  const moveDocumentTabs = useCallback((direction: 'next' | 'previous') => {
+    const viewport = tabViewportRef.current;
+    if (!viewport) {
+      return;
+    }
+    viewport.scrollBy({
+      behavior: scrollBehavior(),
+      left: (direction === 'next' ? 1 : -1) * Math.max(120, Math.floor(viewport.clientWidth * 0.75)),
+    });
+  }, []);
 
   const handleKeyDown = useCallback(
     (event: React.KeyboardEvent<HTMLDivElement>) => {
-      if (busy || !actions) {
+      if (transitionBusy || !actions) {
         return;
       }
 
@@ -35,20 +176,24 @@ export function DocumentTabStrip() {
       event.preventDefault();
 
       if (action.type === 'activate') {
-        void actions.switchDocumentTab(action.tabId);
-        tabRefs.current.get(action.tabId)?.focus();
+        void runStripOperation(() => actions.switchDocumentTab(action.tabId));
       } else {
-        void actions.closeDocumentTab(action.tabId);
+        void runStripOperation(() => actions.closeDocumentTab(action.tabId));
       }
     },
-    [actions, activeTabId, busy, tabs],
+    [actions, activeTabId, runStripOperation, tabs, transitionBusy],
   );
+
+  const memoryStatus = DOCUMENT_TAB_STRIP_COPY.status(
+    actions?.documentTabsMemoryLabel ?? DOCUMENT_TAB_STRIP_COPY.loadingStatus,
+  );
+  const status = transitionBusy ? DOCUMENT_TAB_STRIP_COPY.busyStatus : memoryStatus;
 
   return (
     <nav
       aria-label="Open documents"
       className="flex h-8 min-h-8 min-w-0 items-stretch border-b border-strong bg-app"
-      data-document-tabs-busy={busy ? 'true' : 'false'}
+      data-document-tabs-busy={transitionBusy ? 'true' : 'false'}
     >
       <div className="flex shrink-0 items-center border-r border-strong px-1">
         <button
@@ -61,14 +206,20 @@ export function DocumentTabStrip() {
           <Home aria-hidden="true" className="h-3.5 w-3.5" />
         </button>
       </div>
-      <div
-        aria-label="Open document tabs"
-        aria-orientation="horizontal"
-        className="flex min-w-0 flex-1 items-stretch overflow-x-auto"
-        onKeyDown={handleKeyDown}
-        role="tablist"
-      >
-        {tabs.map((tab) => {
+      <div className="relative min-w-0 flex-1">
+        {overflow.present ? <p className="sr-only" id="document-tab-overflow-hint">{DOCUMENT_TAB_STRIP_COPY.overflowHint}</p> : null}
+        <div
+          aria-busy={transitionBusy}
+          aria-describedby={overflow.present ? 'document-tab-overflow-hint' : undefined}
+          aria-label="Open document tabs"
+          aria-orientation="horizontal"
+          className="flex h-full min-w-0 items-stretch overflow-x-auto overscroll-x-contain"
+          onKeyDown={handleKeyDown}
+          ref={tabViewportRef}
+          role="tablist"
+        >
+          <div className="flex h-full min-w-max">
+            {tabs.map((tab) => {
           const active = tab.id === activeTabId;
           const label = tab.title + (tab.dirty ? ', unsaved changes' : '');
 
@@ -85,15 +236,17 @@ export function DocumentTabStrip() {
                 aria-label={label}
                 aria-selected={active}
                 className="focus-ring flex h-full min-w-0 flex-1 items-center gap-1.5 px-2 text-left text-[11px]"
-                disabled={busy}
+                disabled={transitionBusy}
                 id={`document-tab-${tab.id}`}
                 onAuxClick={(event) => {
                   if (event.button === 1) {
                     event.preventDefault();
-                    void actions?.closeDocumentTab(tab.id);
+                    if (actions) void runStripOperation(() => actions.closeDocumentTab(tab.id), event.currentTarget);
                   }
                 }}
-                onClick={() => void actions?.switchDocumentTab(tab.id)}
+                onClick={(event) => {
+                  if (actions) void runStripOperation(() => actions.switchDocumentTab(tab.id), event.currentTarget);
+                }}
                 ref={(node) => {
                   if (node) {
                     tabRefs.current.set(tab.id, node);
@@ -115,8 +268,10 @@ export function DocumentTabStrip() {
               <button
                 aria-label={`Close ${tab.title}${tab.dirty ? ', unsaved changes' : ''}`}
                 className="focus-ring mr-1 grid h-6 w-6 shrink-0 place-items-center rounded text-muted opacity-70 transition-colors duration-150 ease-pro hover:bg-active hover:text-primary group-hover:opacity-100 focus:opacity-100"
-                disabled={busy}
-                onClick={() => void actions?.closeDocumentTab(tab.id)}
+                disabled={transitionBusy}
+                onClick={(event) => {
+                  if (actions) void runStripOperation(() => actions.closeDocumentTab(tab.id), event.currentTarget);
+                }}
                 tabIndex={-1}
                 title={tab.dirty ? 'Close tab (confirmation required)' : 'Close tab'}
                 type="button"
@@ -125,21 +280,46 @@ export function DocumentTabStrip() {
               </button>
             </div>
           );
-        })}
+            })}
+          </div>
+        </div>
+        {overflow.present && !overflow.atStart ? (
+          <button
+            aria-label={DOCUMENT_TAB_STRIP_COPY.previous}
+            className="focus-ring absolute inset-y-0 left-0 z-10 grid w-7 place-items-center border-r border-strong bg-panel-raised text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+            onClick={() => moveDocumentTabs('previous')}
+            type="button"
+          >
+            <ChevronLeft aria-hidden="true" className="h-3.5 w-3.5" />
+          </button>
+        ) : null}
+        {overflow.present && !overflow.atEnd ? (
+          <button
+            aria-label={DOCUMENT_TAB_STRIP_COPY.next}
+            className="focus-ring absolute inset-y-0 right-0 z-10 grid w-7 place-items-center border-l border-strong bg-panel-raised text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+            onClick={() => moveDocumentTabs('next')}
+            type="button"
+          >
+            <ChevronRight aria-hidden="true" className="h-3.5 w-3.5" />
+          </button>
+        ) : null}
       </div>
       <div className="flex shrink-0 items-center border-l border-strong px-1">
         <button
           aria-label="Create a new blank document tab"
           className="focus-ring grid h-6 w-7 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
-          disabled={!actions || busy || !actions.canAddDocumentTab}
+          disabled={!actions || transitionBusy || !actions.canAddDocumentTab}
           onClick={() => void actions?.createNewDocument({ width: 1600, height: 1000, dpi: 72, fill: 'transparent' })}
           title={actions?.canAddDocumentTab === false ? 'Document tab limit reached' : 'New blank document tab'}
           type="button"
         >
           <FilePlus2 aria-hidden="true" className="h-3.5 w-3.5" />
         </button>
-        <span className="sr-only" role="status">
-          {actions?.documentTabsMemoryLabel ?? 'Document tabs are loading'}
+        <span className="sr-only" data-document-tabs-memory>
+          {memoryStatus}
+        </span>
+        <span aria-atomic="true" aria-live="polite" className="sr-only" role="status">
+          {status}
         </span>
       </div>
     </nav>

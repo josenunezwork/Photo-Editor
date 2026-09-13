@@ -5,6 +5,7 @@ import {
   createRef,
   forwardRef,
   memo,
+  StrictMode,
   useEffect,
   useImperativeHandle,
   useState,
@@ -23,15 +24,23 @@ import {
   type AgentCanvasGatewayCommands,
 } from '@/ui/canvas/hooks/useAgentCanvasGateway';
 import { DocumentTabStrip } from './DocumentTabStrip';
+import { DOCUMENT_TAB_STRIP_COPY } from './documentTabStripCopy';
+
+Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+  configurable: true,
+  value: vi.fn(),
+});
 
 function makeActions(
   overrides: Partial<Pick<
     CanvasActions,
     | 'activeDocumentTabId'
     | 'canAddDocumentTab'
+    | 'closeDocumentTab'
     | 'documentTabs'
     | 'documentTabsBusy'
     | 'documentTabsMemoryLabel'
+    | 'switchDocumentTab'
   >> = {},
 ) {
   return {
@@ -67,6 +76,24 @@ function renderStrip(actions: CanvasActions) {
       <ActionsBridge actions={actions} />
     </CanvasActionsProvider>,
   );
+}
+
+function renderStrictStrip(actions: CanvasActions) {
+  return render(
+    <StrictMode>
+      <CanvasActionsProvider>
+        <ActionsBridge actions={actions} />
+      </CanvasActionsProvider>
+    </StrictMode>,
+  );
+}
+
+function deferred(): { promise: Promise<void>; resolve: () => void } {
+  let resolve: () => void = () => undefined;
+  const promise = new Promise<void>((finish) => {
+    resolve = finish;
+  });
+  return { promise, resolve };
 }
 
 interface GatewayState {
@@ -138,7 +165,8 @@ describe('DocumentTabStrip', () => {
     expect((pendingTab as HTMLButtonElement).disabled).toBe(true);
     expect(pendingTab.getAttribute('aria-selected')).toBe('true');
     expect((screen.getByRole('button', { name: 'Create a new blank document tab' }) as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.getByRole('status').textContent).toBe('0 KB retained');
+    expect(screen.getByRole('status').textContent).toBe(DOCUMENT_TAB_STRIP_COPY.busyStatus);
+    expect(screen.getByText('0 KB retained').getAttribute('data-document-tabs-memory')).toBe('true');
 
     const nextState: GatewayState = {
       activeDocumentTabId: 'tab-b',
@@ -194,8 +222,9 @@ describe('DocumentTabStrip', () => {
     expect(useEditorStore.getState().hubOpen).toBe(true);
   });
 
-  it('supports roving keyboard activation and closes the newly active tab', async () => {
-    const first = makeActions();
+  it('follows the committed active tab after a strip-initiated keyboard switch', async () => {
+    const switchCompletion = deferred();
+    const first = makeActions({ switchDocumentTab: vi.fn(() => switchCompletion.promise) });
     const view = renderStrip(first);
     const active = await screen.findByRole('tab', { name: 'First draft' });
     active.focus();
@@ -203,7 +232,7 @@ describe('DocumentTabStrip', () => {
     fireEvent.keyDown(active, { key: 'ArrowRight' });
 
     expect(first.switchDocumentTab).toHaveBeenCalledWith('tab-b');
-    expect(globalThis.document.activeElement).toBe(screen.getByRole('tab', { name: 'Second draft, unsaved changes' }));
+    expect(screen.getByRole('tablist', { name: 'Open document tabs' }).getAttribute('aria-busy')).toBe('true');
 
     const second = makeActions({ activeDocumentTabId: 'tab-b' });
     view.rerender(
@@ -213,10 +242,235 @@ describe('DocumentTabStrip', () => {
     );
     const newlyActive = await screen.findByRole('tab', { name: 'Second draft, unsaved changes' });
     await waitFor(() => expect(newlyActive.getAttribute('aria-selected')).toBe('true'));
-    newlyActive.focus();
-    fireEvent.keyDown(newlyActive, { key: 'Delete' });
+    act(() => switchCompletion.resolve());
+    await waitFor(() => expect(globalThis.document.activeElement).toBe(newlyActive));
+  });
 
-    expect(second.closeDocumentTab).toHaveBeenCalledWith('tab-b');
+  it('keeps focus on the committed active tab when a requested switch is refused', async () => {
+    const completion = deferred();
+    const actions = makeActions({ switchDocumentTab: vi.fn(() => completion.promise) });
+    renderStrip(actions);
+    const first = await screen.findByRole('tab', { name: 'First draft' });
+    first.focus();
+
+    fireEvent.keyDown(first, { key: 'ArrowRight' });
+    act(() => completion.resolve());
+
+    await waitFor(() => expect(globalThis.document.activeElement).toBe(first));
+    expect(screen.getByRole('tab', { name: 'Second draft, unsaved changes' }).getAttribute('aria-selected')).toBe('false');
+  });
+
+  it('focuses the surviving committed tab after a clean close and leaves a dirty-cancel focusable', async () => {
+    const cleanCompletion = deferred();
+    const closeClean = vi.fn(() => cleanCompletion.promise);
+    const cleanTabs = makeActions().documentTabs.map((tab) => (
+      tab.id === 'tab-b' ? { ...tab, dirty: false } : tab
+    ));
+    const cleanActions = makeActions({ activeDocumentTabId: 'tab-b', closeDocumentTab: closeClean, documentTabs: cleanTabs });
+    const view = renderStrip(cleanActions);
+    const cleanClose = await screen.findByRole('button', { name: 'Close Second draft' });
+    cleanClose.focus();
+    await userEvent.setup().click(cleanClose);
+    expect(closeClean).toHaveBeenCalledWith('tab-b');
+
+    const afterCleanClose = makeActions({
+      closeDocumentTab: closeClean,
+      documentTabs: [makeActions().documentTabs[0]!],
+    });
+    view.rerender(
+      <CanvasActionsProvider>
+        <ActionsBridge actions={afterCleanClose} />
+      </CanvasActionsProvider>,
+    );
+    act(() => cleanCompletion.resolve());
+    const first = await screen.findByRole('tab', { name: 'First draft' });
+    await waitFor(() => expect(globalThis.document.activeElement).toBe(first));
+
+    const dirtyCompletion = deferred();
+    const closeDirty = vi.fn(() => dirtyCompletion.promise);
+    const dirtyActions = makeActions({ activeDocumentTabId: 'tab-b', closeDocumentTab: closeDirty });
+    view.rerender(
+      <CanvasActionsProvider>
+        <ActionsBridge actions={dirtyActions} />
+      </CanvasActionsProvider>,
+    );
+    const dirtyClose = await screen.findByRole('button', { name: 'Close Second draft, unsaved changes' });
+    dirtyClose.focus();
+    await userEvent.setup().click(dirtyClose);
+    act(() => dirtyCompletion.resolve());
+    const dirtyTab = await screen.findByRole('tab', { name: 'Second draft, unsaved changes' });
+    await waitFor(() => expect(globalThis.document.activeElement).toBe(dirtyTab));
+  });
+
+  it('does not update focus after an operation settles post-unmount', async () => {
+    const completion = deferred();
+    const actions = makeActions({ closeDocumentTab: vi.fn(() => completion.promise) });
+    const view = renderStrip(actions);
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Close First draft' }));
+    view.unmount();
+    await act(async () => completion.resolve());
+    expect(actions.closeDocumentTab).toHaveBeenCalledWith('tab-a');
+  });
+
+  it('does not steal focus back when a user moves away during a pending strip operation', async () => {
+    const completion = deferred();
+    const actions = makeActions({ switchDocumentTab: vi.fn(() => completion.promise) });
+    renderStrip(actions);
+    const second = await screen.findByRole('tab', { name: 'Second draft, unsaved changes' });
+    await userEvent.setup().click(second);
+    const home = screen.getByRole('button', { name: 'Back to the Project Hub' });
+    home.focus();
+
+    act(() => completion.resolve());
+    await waitFor(() => expect(screen.getByRole('tablist', { name: 'Open document tabs' }).getAttribute('aria-busy')).toBe('false'));
+    expect(globalThis.document.activeElement).toBe(home);
+  });
+
+  it('settles strip operations under Strict Mode effect replay', async () => {
+    const completion = deferred();
+    const actions = makeActions({ switchDocumentTab: vi.fn(() => completion.promise) });
+    renderStrictStrip(actions);
+    const first = await screen.findByRole('tab', { name: 'First draft' });
+    fireEvent.keyDown(first, { key: 'ArrowRight' });
+    act(() => completion.resolve());
+
+    await waitFor(() => expect(screen.getByRole('tablist', { name: 'Open document tabs' }).getAttribute('aria-busy')).toBe('false'));
+    expect(globalThis.document.activeElement).toBe(first);
+  });
+
+  it('keeps an externally activated tab in view without stealing current focus', async () => {
+    const scrollIntoView = HTMLElement.prototype.scrollIntoView as unknown as ReturnType<typeof vi.fn>;
+    const first = makeActions();
+    const view = renderStrip(first);
+    const home = await screen.findByRole('button', { name: 'Back to the Project Hub' });
+    home.focus();
+    scrollIntoView.mockClear();
+
+    view.rerender(
+      <CanvasActionsProvider>
+        <ActionsBridge actions={makeActions({ activeDocumentTabId: 'tab-b' })} />
+      </CanvasActionsProvider>,
+    );
+
+    const second = await screen.findByRole('tab', { name: 'Second draft, unsaved changes' });
+    expect(globalThis.document.activeElement).toBe(home);
+    expect(scrollIntoView).toHaveBeenCalledWith({ behavior: 'smooth', block: 'nearest', inline: 'nearest' });
+    expect(second.getAttribute('aria-selected')).toBe('true');
+
+    scrollIntoView.mockClear();
+    view.rerender(
+      <CanvasActionsProvider>
+        <ActionsBridge actions={makeActions({ activeDocumentTabId: 'tab-b' })} />
+      </CanvasActionsProvider>,
+    );
+    expect(scrollIntoView).not.toHaveBeenCalled();
+  });
+
+  it('uses instant active-tab visibility updates for reduced motion', async () => {
+    vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: true })));
+    const scrollIntoView = HTMLElement.prototype.scrollIntoView as unknown as ReturnType<typeof vi.fn>;
+    const view = renderStrip(makeActions());
+    scrollIntoView.mockClear();
+
+    view.rerender(
+      <CanvasActionsProvider>
+        <ActionsBridge actions={makeActions({ activeDocumentTabId: 'tab-b' })} />
+      </CanvasActionsProvider>,
+    );
+
+    expect(scrollIntoView).toHaveBeenCalledWith({ behavior: 'auto', block: 'nearest', inline: 'nearest' });
+    vi.unstubAllGlobals();
+  });
+
+  it('keeps overflow observation stable across fresh gateway summary arrays', async () => {
+    const observe = vi.fn();
+    const disconnect = vi.fn();
+    class ResizeObserverMock {
+      static callbacks = new Set<ResizeObserverCallback>();
+
+      constructor(callback: ResizeObserverCallback) {
+        ResizeObserverMock.callbacks.add(callback);
+      }
+
+      disconnect = () => {
+        disconnect();
+        ResizeObserverMock.callbacks.clear();
+      };
+      observe = observe;
+
+      static notify(): void {
+        for (const callback of ResizeObserverMock.callbacks) {
+          callback([], {} as ResizeObserver);
+        }
+      }
+    }
+    vi.stubGlobal('ResizeObserver', ResizeObserverMock);
+    const commands = makeActions() as unknown as AgentCanvasGatewayCommands;
+    const publisherRef = createRef<GatewayPublisherHandle>();
+    const initialState: GatewayState = {
+      activeDocumentTabId: 'tab-a',
+      creativeStudioRendererGeneration: 1,
+      documentTabs: [
+        gatewayTab({ id: 'tab-a', title: 'First draft', kind: 'document', dirty: false, memoryBytes: 0 }),
+        gatewayTab({ id: 'tab-b', title: 'Second draft', kind: 'document', dirty: true, memoryBytes: 0 }),
+      ],
+      documentTabsBusy: false,
+      renderPrecision: 'uint8',
+    };
+    const view = render(
+      <CanvasActionsProvider>
+        <GatewayPublisher commands={commands} initialState={initialState} ref={publisherRef} />
+        <MemoizedDocumentTabStrip />
+      </CanvasActionsProvider>,
+    );
+    await screen.findByRole('tab', { name: 'First draft' });
+    const viewport = screen.getByRole('tablist', { name: 'Open document tabs' });
+    Object.defineProperties(viewport, {
+      clientWidth: { configurable: true, value: 160 },
+      scrollLeft: { configurable: true, value: 0, writable: true },
+      scrollWidth: { configurable: true, value: 160 },
+    });
+    observe.mockClear();
+    disconnect.mockClear();
+
+    act(() => publisherRef.current?.publish({
+      ...initialState,
+      documentTabs: initialState.documentTabs.map((tab) => (
+        tab.id === 'tab-b' ? { ...tab, title: 'A renamed document that now needs much more tab width' } : { ...tab }
+      )),
+    }));
+    expect(disconnect).not.toHaveBeenCalled();
+    expect(observe).not.toHaveBeenCalled();
+
+    Object.defineProperty(viewport, 'scrollWidth', { configurable: true, value: 480 });
+    act(() => ResizeObserverMock.notify());
+    expect(await screen.findByRole('button', { name: DOCUMENT_TAB_STRIP_COPY.next })).not.toBeNull();
+    view.unmount();
+    expect(disconnect).toHaveBeenCalledTimes(1);
+    vi.unstubAllGlobals();
+  });
+
+  it('exposes bounded overflow navigation and an observable busy status', async () => {
+    const actions = makeActions();
+    renderStrip(actions);
+    const viewport = screen.getByRole('tablist', { name: 'Open document tabs' });
+    const scrollBy = vi.fn();
+    Object.defineProperties(viewport, {
+      clientWidth: { configurable: true, value: 160 },
+      scrollBy: { configurable: true, value: scrollBy },
+      scrollLeft: { configurable: true, value: 0, writable: true },
+      scrollWidth: { configurable: true, value: 480 },
+    });
+    fireEvent.scroll(viewport);
+
+    const next = await screen.findByRole('button', { name: DOCUMENT_TAB_STRIP_COPY.next });
+    expect(screen.getByText(DOCUMENT_TAB_STRIP_COPY.overflowHint)).not.toBeNull();
+    await userEvent.setup().click(next);
+    expect(scrollBy).toHaveBeenCalledWith({ behavior: 'smooth', left: 120 });
+
+    Object.defineProperty(viewport, 'scrollLeft', { configurable: true, value: 320, writable: true });
+    fireEvent.scroll(viewport);
+    expect(await screen.findByRole('button', { name: DOCUMENT_TAB_STRIP_COPY.previous })).not.toBeNull();
   });
 
   it('blocks tab actions and keyboard dispatch while a transition is busy', async () => {
