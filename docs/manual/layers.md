@@ -31,8 +31,8 @@ To reach the panel from the keyboard or the menus:
   Focus Dock" when Layers is the active tab. In Pro the same entry reads **Window ▸ Show Layers Panel** or
   **Hide Layers Panel**. (The "… in Pro Workspace" wording belongs to the Pro-only panels — Scopes,
   Navigator, and Project — never to Layers.)
-- **Window ▸ Focus Layers Panel**. If it is already focused the item is disabled with the reason
-  "Layers is already focused".
+- **Window ▸ Focus Layers Panel** selects Layers and moves keyboard focus to its Pro header or
+  Essentials tab, including when Layers is already selected. On narrow screens it opens the drawer.
 - Command palette (**Cmd/Ctrl+K**): search `layers panel`.
 
 Layers composite bottom to top. The panel draws the stack top-down, so the row at the top of the

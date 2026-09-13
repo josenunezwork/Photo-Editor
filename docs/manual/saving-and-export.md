@@ -47,6 +47,10 @@ with a **File name** field, a live preview line
 ("Downloads as …"), and the note: *"Project archives keep layers, masks, selections, and document
 state for offline editing."* Its action button is **Save**.
 
+After submission, **Saving project…** appears and the dialog waits for the save outcome. Its controls
+prevent duplicate submission and dismissal while saving. Success closes it; failure or refusal keeps
+your file name and shows an error for retry. Before submission, **Cancel** closes without saving.
+
 Without a writable opened-project handle, saving the same document twice produces two download
 requests; your browser will normally add `(1)`, `(2)` to the second file name. Use **Save Project
 As…** for a named download copy. That action deliberately detaches any existing in-place handle
@@ -222,6 +226,9 @@ You can queue up to **8** output sizes, each producing its own file in one actio
 
 - **Scale %**, **Width**, and **Height** edit the currently selected queue row; width and height stay
   linked to the selected export scope, and editing one recomputes the scale.
+- These fields keep a draft while you type. **Enter** or leaving the field commits the value;
+  **Escape** restores the previous value. Clearing a field temporarily keeps the current queue and
+  preview intact. Pressing Enter in a size field commits that field without starting an export.
 - Scale is clamped to 1%–800%.
 - Quick-add buttons offer **50%**, **100%**, **200%**, **300%**.
 - Each row shows its pixel dimensions, its scale, and its resolved file name, plus an editable

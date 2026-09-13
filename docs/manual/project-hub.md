@@ -177,7 +177,9 @@ the project's stored metadata size, not on its on-device snapshot bytes.
 an **All** chip appearing once at least one tag is in use. Picking colours narrows the grid
 to projects carrying those tags, ANDed with whatever the header search matches; **All** clears
 the colour filter. When a filter matches nothing you get *"No projects match the red color
-tag."* (or the multi-tag / generic variant). On a narrow window the toolbar wraps gracefully:
+tag."* (or the multi-tag / generic variant), with **Show All Projects** to clear the filter.
+If a selected colour is no longer used by any project, it is removed from the filter; any remaining
+valid colours stay selected. On a narrow window the toolbar wraps gracefully:
 the count stays on one line, the colour chips wrap first, and **New Project** never truncates.
 
 **Each card** shows a cover thumbnail — the most-recently-added document that has one, or a
@@ -272,7 +274,8 @@ in:
   hover, reading *"Drop to add to &lt;project&gt;"* over the detail pane.
 
 Ingest runs one file at a time, so one unreadable file never aborts the rest. A progress
-line reads **"Adding K of N…"** (a card shows the same as a small progress bar), and the
+line reads **"Adding K of N…"**. A project card exposes a named progress bar and
+**Processed K of N files**, counting processed files whether added or skipped. The
 whole batch is reported in a single toast: **"Added N"**, or **"Added N · Skipped M"**
 followed by up to two distinct skip reasons in parentheses — for example *"unsupported file
 type"* or *"storage budget"*. Dropping something the app cannot read at all gives
@@ -523,11 +526,12 @@ characters; a counter appears once you are within 500 characters of it.
 
 The hub header's search box is the single search surface for the whole library. It appears
 once you have any project or recent file, is available from every section, and searches
-**project names**, **project notes**, and **document titles** at once.
+**project names**, **project notes**, **document titles**, and recent-file names and types at once.
+Its accessible label is **Search projects, documents, and recents**.
 
-Results appear as you type, grouped under **Projects** and **Documents** headings and
-ranked in tiers: project-name matches first, then document titles, then notes matches, with
-ties broken by the owning project's most recent update. Up to 20 results are shown. Matched
+Results appear as you type, grouped under **Projects**, **Documents**, and **Recents** headings and
+ranked in tiers: project-name matches first, then document titles, then notes matches, then recents.
+Ties use the project's update or recent file's timestamp. Up to 20 results are shown in total. Matched
 characters are highlighted; a notes match shows a short excerpt around the first hit, and a
 document row shows *"in &lt;project name&gt;"* underneath.
 
@@ -541,8 +545,10 @@ Keys inside the search field:
 
 Opening a project result switches to Projects and opens that project. Opening a document
 result opens its project, scrolls the document's tile into view, and briefly highlights it.
-Either way, focus lands on the project's title field so the destination is announced. A
-query with no hits reads *"No matches for "…""*, and the result count is announced to
+For these Library results, focus lands on the project's title field so the destination is announced.
+A recent result follows the same reopening path as its Recents card. A same-named Library document
+and recent file remain distinct results with their context shown. A
+query with no hits reads *No matches for “…”*, and the result count is announced to
 assistive technology as you type. Search is entirely in-memory and is not saved between
 sessions.
 

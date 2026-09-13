@@ -169,6 +169,12 @@ active layer before aligning it*. A command with no stated reason reads **Unavai
 You can still arrow onto a disabled row, and the footer explains it: *<title> unavailable - <reason>*.
 Enter does nothing there. A disabled command is not a queued command; nothing happens later.
 
+Unavailable Favorites and Recents also remain reachable with Tab so you can read their reason,
+shortcut, and group. Clicking or pressing Enter or Space on these chips keeps the palette open
+without running or recording the command. While the Project Hub is open, specific prerequisites
+remain visible; a general editor-only command explains whether you need a document or need to
+return to the editor.
+
 ### Favorites (pinning)
 
 Pinning is the palette's persistent shortlist.

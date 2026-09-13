@@ -203,7 +203,9 @@ With the hub closed and a document open, the window is laid out top to bottom:
   History, or Color** selects that tab and restores the dock if it was hidden. In Pro the accordion
   lists Automation (collapsed by default), Scopes, and Navigator after the four core panels;
   **Window ▸ Focus** commands expand one panel while collapsing the other visible ones, and
-  Option-clicking a panel header does the same. **Collapse All Panels** and **Expand All Panels**
+  Option-clicking a panel header does the same. Focus commands also move keyboard focus to the
+  panel header (or selected Essentials tab), and open a closed drawer on narrow screens.
+  **Collapse All Panels** and **Expand All Panels**
   fold or open the whole Pro accordion; in Essentials they stay registered for command
   compatibility but explain that one focused panel always stays open.
 - **Status bar** — zoom, document name and dirty marker, save state, active tool, and the Hint line

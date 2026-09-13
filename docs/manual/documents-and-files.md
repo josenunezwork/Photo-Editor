@@ -197,6 +197,10 @@ Each tab shows a dot and the document title. The dot turns accent-coloured when 
 unsaved changes. Hovering a tab shows its live-session size, for example `Untitled · 12.3 MB live
 session`.
 
+When tabs extend beyond the available width, previous/next controls reveal more of the row.
+The active tab stays visible when another editor action selects it without taking keyboard focus
+away from that action. Reduced-motion preferences apply to tab scrolling.
+
 ### Limits
 
 - **24 documents** open at once. At the limit the **+** button disables with the tooltip
@@ -215,6 +219,11 @@ pixels.
 Click a tab, or use the keyboard inside the tab list: **Left/Right arrow** move between tabs,
 **Home** and **End** jump to the first and last, **Delete** or **Backspace** closes the active tab.
 A switch confirms with `Switched to <title>`.
+
+The strip announces when an operation is busy. After a switch or close started from the strip,
+focus follows the document that actually remains active once the operation settles. A refused
+switch or cancelled close keeps the original active tab; moving focus elsewhere while waiting
+preserves that choice. Retained-memory information remains a separate readout.
 
 Each tab keeps its own complete session: document, layers, GPU pixels, undo and redo history,
 viewport, active layer, selection, saved selections, and dirty state. Switching never round-trips
@@ -279,7 +288,9 @@ Transient documents also refuse to start while other work owns the canvas, with 
 - **File ▸ Save Project As…** opens the **Save Project As** dialog: a **File name** field with a
   live preview (`Downloads as My Photo.gimpshop`, or `Blank names download as Untitled.gimpshop`),
   the note *"Project archives keep layers, masks, selections, and document state for offline
-  editing."*, and a **Save** button.
+  editing."*, and a **Save** button. While saving, the dialog shows progress and prevents duplicate
+  submission or dismissal. It closes after success; a failed or refused save keeps the typed name
+  visible with an error so you can retry. **Cancel** remains available before submission.
 
 **Save Project As…** and saves without a writable opened-project handle produce a browser download.
 An ordinary **Save Project** with a retained writable handle requests permission and writes that

@@ -147,9 +147,10 @@ dock width handle moved the active layer up by a pixel. That was a live defect a
 visible hint reading *Arrow keys switch panels*. One panel is shown at a time.
 
 **Both workspaces.** The Window menu carries **Focus <panel> Panel** items (also reachable from the
-command palette). These are *visual* focus, not keyboard focus: the named panel is expanded and every
-other dock panel is collapsed. When the panel is already the focused one the command is disabled with
-the reason *<Panel> is already focused*.
+command palette). They move keyboard focus to the named panel's header in Pro or its selected tab
+in Essentials. Pro expands the requested panel and collapses the other dock panels. The command
+still works when that panel is already selected, and opens the Inspector drawer on narrow screens
+if it is closed. Ordinary Show/Open commands retain their existing reveal behavior.
 
 ### The Layers panel is a treegrid
 
