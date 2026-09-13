@@ -37,6 +37,7 @@ function commands() {
     enabled: false,
     group: 'Layer',
     id: 'layer.delete',
+    managesFocusOnClose: true,
     run: unavailableRun,
     shortcut: 'Cmd+Backspace',
     title: 'Delete Layer',

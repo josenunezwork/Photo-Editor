@@ -9,7 +9,7 @@ export function commandPaletteAskDraftGoal(candidate: string | null): string | n
 }
 
 /** Preserve the existing synthetic command ID and ranking; change only its recipient copy. */
-export function commandPaletteAskDraftMatch(text: string, run: () => void) {
-  const match = commandPaletteAgentOfferMatch(text, run);
+export function commandPaletteAskDraftMatch(text: string, run: () => void, managesFocusOnClose = false) {
+  const match = commandPaletteAgentOfferMatch(text, run, managesFocusOnClose);
   return { ...match, command: { ...match.command, title: ASK_ENTRY_COPY.offer, group: ASK_ENTRY_COPY.label } };
 }

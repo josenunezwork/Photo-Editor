@@ -21,4 +21,9 @@ describe('Ask draft offer', () => {
     expect(open).toHaveBeenCalledOnce();
     expect(askDraftOfferAriaLabel('less warmth')).toContain('“less warmth”');
   });
+
+  it('keeps close-focus ownership only when its Agent Run source has it', () => {
+    expect(commandPaletteAskDraftMatch('less warmth', () => {}).command.managesFocusOnClose).toBeUndefined();
+    expect(commandPaletteAskDraftMatch('less warmth', () => {}, true).command.managesFocusOnClose).toBe(true);
+  });
 });

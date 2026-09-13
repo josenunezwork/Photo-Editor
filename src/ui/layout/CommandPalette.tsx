@@ -100,6 +100,7 @@ export function CommandPalette({
   const [favoriteCommandIds, setFavoriteCommandIds] = useState<string[]>(() => loadFavoriteCommands());
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
+  const managedFocusOnCloseRef = useRef(false);
 
   const unscopedMatches = useMemo(() => rankPaletteCommands(commands, query, 60, recentCommandIds), [commands, query, recentCommandIds]);
   const groupFilterItems = commandPaletteGroupFilterItems(unscopedMatches, groupFilter);
@@ -126,7 +127,7 @@ export function CommandPalette({
     // Mailbox conflicts are checked before closing the palette, preserving its query.
     return commandPaletteAskDraftMatch(agentOfferGoal, () => {
       void agentOpenCommand.run();
-    });
+    }, agentOpenCommand.managesFocusOnClose);
   }, [agentOfferGoal, agentOpenCommand]);
   const displayMatches = useMemo(
     () => (agentOfferMatch ? [...matches, agentOfferMatch] : matches),
@@ -161,6 +162,7 @@ export function CommandPalette({
 
   useEffect(() => {
     if (open) {
+      managedFocusOnCloseRef.current = false;
       setQuery('');
       setGroupFilter(null);
       setRecentCommandIds(loadRecentCommands());
@@ -203,6 +205,7 @@ export function CommandPalette({
       persistRecentCommands(nextRecentCommandIds);
     }
 
+    managedFocusOnCloseRef.current = Boolean(command.managesFocusOnClose);
     onOpenChange(false);
     // Defer so the palette unmounts before a command that opens another dialog
     // mounts (avoids Radix focus-scope / scroll-lock conflicts between two modals).
@@ -280,6 +283,14 @@ export function CommandPalette({
           className="fixed left-1/2 top-[12vh] z-50 flex max-h-[70vh] w-[min(640px,92vw)] -translate-x-1/2 flex-col overflow-hidden rounded-lg border border-border bg-panel text-primary shadow-2xl shadow-black/50 data-[state=open]:animate-palette-in data-[state=closed]:animate-palette-out"
           data-gimpshop-focus-layer="true"
           onCloseAutoFocus={(event) => {
+            const managesFocusOnClose = managedFocusOnCloseRef.current;
+            managedFocusOnCloseRef.current = false;
+
+            if (managesFocusOnClose) {
+              event.preventDefault();
+              return;
+            }
+
             if (!onReturnFocus) {
               return;
             }

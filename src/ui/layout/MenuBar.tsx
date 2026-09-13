@@ -2160,6 +2160,7 @@ export function MenuBar() {
     const focusAutomationPanelItem = (): DropdownItem => ({
       commandAliasTitle: 'Focus Automation Panel',
       commandId: 'editor.window.focus-automation-panel',
+      managesFocusOnClose: __AGENT_RUNS__,
       disabled: automationPanelFocused,
       disabledReason: automationPanelFocused ? 'Automation is already focused' : undefined,
       label: experienceMode === 'essentials'
@@ -3400,6 +3401,7 @@ export function MenuBar() {
         paletteCommands.push({
           ...(automation ? { automation } : {}),
           ...(item.humanOnly ? { humanOnly: true } : {}),
+          ...(item.managesFocusOnClose ? { managesFocusOnClose: true } : {}),
           id: automation?.id ?? item.commandId ?? `human:${menu.label}:${title}`,
           title,
           group: menu.label,

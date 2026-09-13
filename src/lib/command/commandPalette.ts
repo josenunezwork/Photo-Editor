@@ -744,6 +744,7 @@ export function commandPaletteAgentOfferAriaLabel(goalText: string): string {
 export function commandPaletteAgentOfferMatch(
   goalText: string,
   run: () => void,
+  managesFocusOnClose = false,
 ): PaletteCommandMatch {
   return {
     command: {
@@ -752,6 +753,7 @@ export function commandPaletteAgentOfferMatch(
       group: COMMAND_PALETTE_AGENT_OFFER_GROUP,
       enabled: true,
       humanOnly: true,
+      ...(managesFocusOnClose ? { managesFocusOnClose: true } : {}),
       run,
     },
     recent: false,

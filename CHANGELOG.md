@@ -16,7 +16,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - Library search includes recent files, colour filters recover when their tags disappear, and project cards announce processed-file progress.
 - Unavailable command Favorites and Recents remain keyboard reachable with their explanations; Home preserves specific command prerequisites.
 - Document tabs follow the committed active document after switching or closing, preserve focus moved elsewhere while waiting, and expose overflow navigation and busy feedback.
-- Focus Panel commands move keyboard focus into the selected panel and open its drawer on narrow screens, including when the panel is already selected.
+- Focus Panel commands move keyboard focus into the selected panel and open its drawer on narrow screens, including when the panel is already selected. Commands that manage their destination's focus retain it after the command palette closes.
 - Save Project As retains the typed name after a failed or refused save and prevents duplicate submissions while saving. Export size fields keep partial drafts until commit, with Escape to revert.
 - Home gives Open File clear priority, adds a short introduction, and keeps Paste, the sample, and Quick canvas in a compact group with readable phone layouts. Open-document cards use one scrollable row, and Home header controls have larger touch targets.
 - Tool Options identifies the active tool's controls for assistive technology and shows scroll controls when settings extend beyond the available width.

@@ -881,6 +881,12 @@ describe('commandPaletteAgentOfferMatch', () => {
     expect(ran).toBe(1);
   });
 
+  it('retains a focus-owning source command’s close behavior', () => {
+    const match = commandPaletteAgentOfferMatch('brighten the photo a little', () => {}, true);
+
+    expect(match.command.managesFocusOnClose).toBe(true);
+  });
+
   it('names the goal verbatim in the subtitle and the aria label', () => {
     const goal = 'brighten the photo a little';
     expect(commandPaletteAgentOfferSubtitle(goal)).toBe('“brighten the photo a little”');

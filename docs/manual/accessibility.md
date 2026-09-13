@@ -150,7 +150,9 @@ visible hint reading *Arrow keys switch panels*. One panel is shown at a time.
 command palette). They move keyboard focus to the named panel's header in Pro or its selected tab
 in Essentials. Pro expands the requested panel and collapses the other dock panels. The command
 still works when that panel is already selected, and opens the Inspector drawer on narrow screens
-if it is closed. Ordinary Show/Open commands retain their existing reveal behavior.
+if it is closed. Ordinary Show/Open commands retain their existing reveal behavior. **Focus
+Automation Panel** keeps its separate route to the dedicated Agent workspace; in builds with
+Agent Run disabled, it only reveals Automation and keeps the normal menu focus return.
 
 ### The Layers panel is a treegrid
 

@@ -15,6 +15,8 @@ export interface PaletteCommand {
   keywords?: string;
   enabled: boolean;
   disabledReason?: string;
+  /** The command deliberately transfers focus after the palette closes. */
+  managesFocusOnClose?: boolean;
   run: () => unknown | Promise<unknown>;
   automation?: EditorCommandAutomationMeta;
   humanOnly?: boolean;
