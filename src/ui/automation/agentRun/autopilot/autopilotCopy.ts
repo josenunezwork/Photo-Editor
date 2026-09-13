@@ -10,6 +10,34 @@ import {
   AGENT_AUTOPILOT_MAX_VISUAL_OBSERVATIONS_V1,
 } from '@/lib/automation/agent/run/agentAutopilotLimits';
 
+export type AutopilotProviderRouteV1 =
+  | 'companion'
+  | 'hosted'
+  | 'gemini-browser'
+  | 'openai-browser'
+  | 'unavailable';
+
+export const AUTOPILOT_PROVIDER_ROUTE_LABEL: Readonly<Record<AutopilotProviderRouteV1, string>> = Object.freeze({
+  companion: 'Local companion',
+  hosted: 'Hosted model',
+  'gemini-browser': 'Google Gemini',
+  'openai-browser': 'OpenAI',
+  unavailable: 'None configured',
+});
+
+/** A closed route label for disclosure; the selected model remains exact. */
+export function autopilotProviderLabel(
+  route: AutopilotProviderRouteV1,
+  model: string | null,
+): string {
+  const routeLabel = AUTOPILOT_PROVIDER_ROUTE_LABEL[route];
+  return route === 'unavailable' || !model?.trim()
+    ? routeLabel
+    : `${routeLabel}: ${model.trim()}`;
+}
+
+const AUTOPILOT_CONFIGURE_MODEL_BEFORE_STARTING = 'Choose a configured model before starting Autopilot.';
+
 export const AUTOPILOT_COPY = Object.freeze({
   title: 'Autopilot',
   promptLabel: 'What should I make?',
@@ -25,16 +53,16 @@ export const AUTOPILOT_COPY = Object.freeze({
   sharingPrefix: 'Shares:',
   limitPrefix: 'Limit:',
   providerSharing: 'Your prompt, document details, and bounded current and result previews are shared with this configured recipient. Provider charges may apply.',
-  localSource: 'Local support',
-  localCapability: 'Local support can apply supported editor operations. It does not understand arbitrary requests on its own.',
+  noConfiguredModel: 'None configured',
+  configureModelBeforeStarting: AUTOPILOT_CONFIGURE_MODEL_BEFORE_STARTING,
+  configureModel: 'Configure Model',
   finishingPrevious: 'Finishing the previous task…',
   executionUnavailable: 'Local automation is not ready yet.',
   policyUnavailable: 'Operation policy is unavailable. Reopen Agent Run and try again.',
   outputUnavailable: 'The editable-output service is not ready yet.',
-  providerUnavailable: 'Choose a configured model before starting Autopilot.',
+  providerUnavailable: AUTOPILOT_CONFIGURE_MODEL_BEFORE_STARTING,
   capabilityExamples: 'It can work with supported adjustments, looks, layers, selections, transforms, text, and canvas geometry.',
   providerLimits: `Up to ${AGENT_AUTOPILOT_MAX_TURNS_V1} planning steps, ${AGENT_AUTOPILOT_MAX_PROVIDER_REQUESTS_V1} provider requests, ${AGENT_AUTOPILOT_MAX_MUTATION_ATTEMPTS_V1} edit attempts, ${AGENT_AUTOPILOT_MAX_VISUAL_OBSERVATIONS_V1} visual checks, and ${AGENT_AUTOPILOT_MAX_ACTIVE_MS_V1 / 60_000} minutes, whichever comes first.`,
-  localLimits: `Up to ${AGENT_AUTOPILOT_MAX_TURNS_V1} planning steps, ${AGENT_AUTOPILOT_MAX_MUTATION_ATTEMPTS_V1} edit attempts, ${AGENT_AUTOPILOT_MAX_VISUAL_OBSERVATIONS_V1} visual checks, and ${AGENT_AUTOPILOT_MAX_ACTIVE_MS_V1 / 60_000} minutes, whichever comes first. Local support makes no provider requests.`,
   outputFromDocument: (name: string) => `A new editable copy of “${name}” will be created. Your original stays protected.`,
   outputNewCanvas: 'A new editable canvas will be created for this task.',
   preparing: 'Preparing an editable output…',
@@ -52,6 +80,7 @@ export const AUTOPILOT_COPY = Object.freeze({
   admissionFailed: 'Autopilot could not start. No editable output was created.',
   makeAnother: 'Make Another',
   editRequest: 'Edit Request',
+  viewOutput: 'View Output',
   boundary: 'It cannot open or save files, export or download, publish or use Cloud backup, change accounts or payments, set up a provider, schedule jobs, fan out to projects, or act on another document or task.',
   characterCount: (count: number, limit: number) => `${count}/${limit}`,
 });

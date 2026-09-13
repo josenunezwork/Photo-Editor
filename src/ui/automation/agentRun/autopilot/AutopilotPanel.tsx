@@ -56,6 +56,10 @@ export interface AutopilotPanelProps {
   readonly onSubmit: (prompt: string) => void | Promise<void>;
   readonly onStop: () => void;
   readonly onStartAnother: () => void;
+  /** Opens the active editable result; omitted when the host has no output route. */
+  readonly onViewOutput?: () => void;
+  /** Opens reviewed model setup only when preflight has found it unavailable. */
+  readonly onConfigureModel?: () => void;
 }
 
 function terminalMessage(run: Extract<AutopilotRunStateV1, { kind: 'terminal' }>): string {
@@ -75,7 +79,15 @@ function terminalMessage(run: Extract<AutopilotRunStateV1, { kind: 'terminal' }>
  * stop/revocation, and settlement; this component never infers readiness or
  * mints execution authority from a button press.
  */
-export function AutopilotPanel({ availability, onStartAnother, onStop, onSubmit, run }: AutopilotPanelProps) {
+export function AutopilotPanel({
+  availability,
+  onConfigureModel,
+  onStartAnother,
+  onStop,
+  onSubmit,
+  onViewOutput,
+  run,
+}: AutopilotPanelProps) {
   const [prompt, setPrompt] = useState('');
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -154,6 +166,11 @@ export function AutopilotPanel({ availability, onStartAnother, onStop, onSubmit,
     setSubmitting(false);
     onStop();
   };
+  const recoveryAction = terminal?.outcome === 'created' || terminal?.outcome === 'partial'
+    ? { clearPrompt: true, label: AUTOPILOT_COPY.makeAnother }
+    : terminal && terminal.outcome !== 'uncertain'
+    ? { clearPrompt: false, label: AUTOPILOT_COPY.editRequest }
+    : null;
 
   return (
     <section
@@ -170,9 +187,14 @@ export function AutopilotPanel({ availability, onStartAnother, onStop, onSubmit,
       <p className="mt-1 text-[12px] leading-4 text-secondary">{AUTOPILOT_COPY.detailsSummary}</p>
       {status ? <p aria-live="polite" className="mt-3 rounded border border-border bg-input p-2 text-[12px] leading-4 text-secondary" id={statusId} role="status">{status}</p> : null}
       {terminal ? (
-        terminal.outcome === 'uncertain' ? null : <button className="focus-ring mt-3 min-h-11 rounded border border-border bg-panel-raised px-3 text-[12px] font-medium text-primary hover:bg-hover" onClick={() => editTerminalRequest(terminal.outputAvailable, runTerminalKey ?? '')} type="button">
-          {terminal.outputAvailable ? AUTOPILOT_COPY.makeAnother : AUTOPILOT_COPY.editRequest}
-        </button>
+        <div className="mt-3 flex flex-wrap gap-2">
+          {terminal.outputAvailable && onViewOutput ? <button className="focus-ring min-h-11 rounded border border-action-border bg-action px-3 text-[12px] font-medium text-white hover:bg-action-hover" onClick={onViewOutput} type="button">
+            {AUTOPILOT_COPY.viewOutput}
+          </button> : null}
+          {recoveryAction ? <button className="focus-ring min-h-11 rounded border border-border bg-panel-raised px-3 text-[12px] font-medium text-primary hover:bg-hover" onClick={() => editTerminalRequest(recoveryAction.clearPrompt, runTerminalKey ?? '')} type="button">
+            {recoveryAction.label}
+          </button> : null}
+        </div>
       ) : <form className="mt-3" onSubmit={submit}>
         <label className="block text-[12px] font-medium text-primary" htmlFor={promptId}>
           {AUTOPILOT_COPY.promptLabel}
@@ -192,11 +214,14 @@ export function AutopilotPanel({ availability, onStartAnother, onStop, onSubmit,
           value={prompt}
         />
         {prompt.length > 0 ? <p className="mt-1 text-right text-[11px] tabular-nums text-muted">{AUTOPILOT_COPY.characterCount(prompt.length, AGENT_GOAL_PREFLIGHT_GOAL_CHAR_CAP)}</p> : null}
-        {unavailable ? <p className="mt-2 rounded border border-warn-border bg-warn-surface p-2 text-[12px] leading-4 text-primary" role="status">{availability.unavailableReason}</p> : null}
+        {unavailable ? <div className="mt-2 rounded border border-warn-border bg-warn-surface p-2 text-[12px] leading-4 text-primary" role="status">
+          <p>{availability.unavailableReason}</p>
+          {onConfigureModel ? <button className="focus-ring mt-2 min-h-11 rounded border border-border bg-panel-raised px-3 text-[12px] font-medium text-primary hover:bg-hover" onClick={onConfigureModel} type="button">{AUTOPILOT_COPY.configureModel}</button> : null}
+        </div> : null}
         <div className="mt-2 space-y-1 rounded border border-border bg-input p-2 text-[12px] leading-4 text-secondary">
           <p className="break-words"><span className="font-medium text-primary">{AUTOPILOT_COPY.sourcePrefix}</span> {sourceText}</p>
-          {availability.providerLabel ? <><p className="break-words"><span className="font-medium text-primary">{AUTOPILOT_COPY.providerPrefix}</span> {availability.providerLabel}.</p><p className="break-words"><span className="font-medium text-primary">{AUTOPILOT_COPY.sharingPrefix}</span> {AUTOPILOT_COPY.providerSharing}</p></> : <p><span className="font-medium text-primary">{AUTOPILOT_COPY.providerPrefix}</span> {AUTOPILOT_COPY.localSource}. {AUTOPILOT_COPY.localCapability}</p>}
-          <p><span className="font-medium text-primary">{AUTOPILOT_COPY.limitPrefix}</span> {availability.providerLabel ? AUTOPILOT_COPY.providerLimits : AUTOPILOT_COPY.localLimits}</p>
+          <p className="break-words"><span className="font-medium text-primary">{AUTOPILOT_COPY.providerPrefix}</span> {availability.providerLabel ?? AUTOPILOT_COPY.noConfiguredModel}.</p>
+          {availability.providerLabel ? <><p className="break-words"><span className="font-medium text-primary">{AUTOPILOT_COPY.sharingPrefix}</span> {AUTOPILOT_COPY.providerSharing}</p><p><span className="font-medium text-primary">{AUTOPILOT_COPY.limitPrefix}</span> {AUTOPILOT_COPY.providerLimits}</p></> : null}
         </div>
         <div className="mt-2 flex flex-wrap gap-2">
           {working ? (

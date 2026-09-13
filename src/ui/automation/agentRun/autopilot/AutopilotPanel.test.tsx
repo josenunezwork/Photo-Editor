@@ -5,7 +5,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useState } from 'react';
 
 import { AutopilotPanel, type AutopilotRunStateV1 } from './AutopilotPanel';
-import { AUTOPILOT_COPY, AUTOPILOT_OPERATION_COPY, AUTOPILOT_STAGE_COPY } from './autopilotCopy';
+import {
+  AUTOPILOT_COPY,
+  AUTOPILOT_OPERATION_COPY,
+  AUTOPILOT_PROVIDER_ROUTE_LABEL,
+  AUTOPILOT_STAGE_COPY,
+  autopilotProviderLabel,
+} from './autopilotCopy';
 
 const available = { providerLabel: 'Configured model', sourceDocumentName: 'Portrait', unavailableReason: null };
 
@@ -55,11 +61,18 @@ describe('AutopilotPanel', () => {
     expect(stop).toHaveBeenCalledOnce();
   });
 
-  it('keeps unavailable setup truthful before the task starts', () => {
-    render(<AutopilotPanel availability={{ ...available, unavailableReason: AUTOPILOT_COPY.providerUnavailable }} onStartAnother={vi.fn()} onStop={vi.fn()} onSubmit={vi.fn()} run={{ kind: 'idle' }} />);
+  it('keeps unavailable model setup truthful before the task starts', async () => {
+    const user = userEvent.setup();
+    const configureModel = vi.fn();
+    render(<AutopilotPanel availability={{ ...available, providerLabel: null, unavailableReason: AUTOPILOT_COPY.providerUnavailable }} onConfigureModel={configureModel} onStartAnother={vi.fn()} onStop={vi.fn()} onSubmit={vi.fn()} run={{ kind: 'idle' }} />);
     const unavailable = AUTOPILOT_COPY.providerUnavailable;
     expect(screen.getByRole('status').textContent).toContain(unavailable);
     expect((screen.getByRole('button', { name: AUTOPILOT_COPY.makeIt }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText((_, element) => element?.textContent === `${AUTOPILOT_COPY.providerPrefix} ${AUTOPILOT_COPY.noConfiguredModel}.`)).toBeTruthy();
+    expect(screen.getByText(AUTOPILOT_COPY.configureModelBeforeStarting)).toBeTruthy();
+    expect(screen.queryByText(AUTOPILOT_COPY.providerLimits)).toBeNull();
+    await user.click(screen.getByRole('button', { name: AUTOPILOT_COPY.configureModel }));
+    expect(configureModel).toHaveBeenCalledOnce();
   });
 
   it('latches a pending initial submit, handles its rejection, and keeps Stop available', async () => {
@@ -83,13 +96,11 @@ describe('AutopilotPanel', () => {
   });
 
   it('places a settled result before any new task action and never offers an uncertain retry', async () => {
-    const user = userEvent.setup();
     const { rerender } = render(<AutopilotPanel availability={available} onStartAnother={vi.fn()} onStop={vi.fn()} onSubmit={vi.fn()} run={{ kind: 'terminal', outcome: 'failed', outputAvailable: true }} />);
     expect(screen.getByRole('status').textContent).toContain(AUTOPILOT_COPY.failedWithOutput);
     expect(screen.getByRole('region', { name: AUTOPILOT_COPY.title }).dataset['autopilotStage']).toBe('terminal');
     expect(screen.getByRole('region', { name: AUTOPILOT_COPY.title }).dataset['autopilotOutcome']).toBe('failed');
-    await user.click(screen.getByRole('button', { name: AUTOPILOT_COPY.makeAnother }));
-    expect(screen.getByRole('textbox', { name: AUTOPILOT_COPY.promptLabel })).toHaveProperty('value', '');
+    expect(screen.getByRole('button', { name: AUTOPILOT_COPY.editRequest })).toBeTruthy();
     rerender(<AutopilotPanel availability={available} onStartAnother={vi.fn()} onStop={vi.fn()} onSubmit={vi.fn()} run={{ kind: 'working', operation: null, stage: 'interpreting-task' }} />);
     rerender(<AutopilotPanel availability={available} onStartAnother={vi.fn()} onStop={vi.fn()} onSubmit={vi.fn()} run={{ kind: 'terminal', outcome: 'uncertain', outputAvailable: true }} />);
     await waitFor(() => expect(screen.getByRole('status').textContent).toContain(AUTOPILOT_COPY.uncertain));
@@ -137,5 +148,22 @@ describe('AutopilotPanel', () => {
     await user.type(screen.getByRole('textbox', { name: AUTOPILOT_COPY.promptLabel }), 'A second task');
     await user.click(screen.getByRole('button', { name: AUTOPILOT_COPY.makeIt }));
     expect(screen.getByTestId('submission-count').textContent).toBe('1');
+  });
+
+  it('offers View Output only when the parent supplies an output route, including uncertain results', async () => {
+    const user = userEvent.setup();
+    const viewOutput = vi.fn();
+    render(<AutopilotPanel availability={available} onStartAnother={vi.fn()} onStop={vi.fn()} onSubmit={vi.fn()} onViewOutput={viewOutput} run={{ kind: 'terminal', outcome: 'uncertain', outputAvailable: true }} />);
+    await user.click(screen.getByRole('button', { name: AUTOPILOT_COPY.viewOutput }));
+    expect(viewOutput).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('button', { name: AUTOPILOT_COPY.editRequest })).toBeNull();
+  });
+
+  it('labels only its closed provider routes while retaining the exact selected model', () => {
+    const geminiModel = 'gemini-2.5-pro';
+    const companionModel = 'qwen-local';
+    expect(autopilotProviderLabel('gemini-browser', geminiModel)).toBe(`${AUTOPILOT_PROVIDER_ROUTE_LABEL['gemini-browser']}: ${geminiModel}`);
+    expect(autopilotProviderLabel('companion', companionModel)).toBe(`${AUTOPILOT_PROVIDER_ROUTE_LABEL.companion}: ${companionModel}`);
+    expect(autopilotProviderLabel('unavailable', 'ignored')).toBe(AUTOPILOT_COPY.noConfiguredModel);
   });
 });
