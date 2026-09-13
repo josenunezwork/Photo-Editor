@@ -17,6 +17,10 @@ import {
   selectionScopedAdjustmentPlanAdmitsCallV1,
 } from './local/agentSelectionScopedAdjustmentPlan';
 import { agentProposalStrengthReleaseAdmitsCallV1 } from './trust/agentProposalStrengthRelease';
+import {
+  autopilotCallProofAdmitsGoalTermV1,
+  type AgentAutopilotCallProofInputV1,
+} from './trust/agentAutopilotTaskGrant';
 import type { AgentRunSourceV1 } from './local/agentLocalPlanner';
 
 /**
@@ -235,6 +239,14 @@ export interface AgentExecutionPolicyOptions {
    * in hand, because the release is never consulted for those terms.
    */
   operatorReleasedProposal?: unknown;
+  /**
+   * ADR 0087's opaque exact-call proof. It replaces only a rejected
+   * goal-language/value term after this classifier has retained every parser,
+   * provider, region, target, and current-document fence.
+   */
+  autopilotCallProof?: unknown;
+  /** Live local bindings for the opaque proof; provider payloads cannot supply these. */
+  autopilotCallProofContext?: Omit<AgentAutopilotCallProofInputV1, 'toolCall'>;
 }
 
 export interface AgentObservedEffectStateV1 {
@@ -352,6 +364,11 @@ function checkDocumentFence(options: AgentExecutionPolicyOptions, call: Automati
   if (basedOnDocument.id !== document.id) return result('rejected', 'stale_document', call);
   if (basedOnDocument.revision !== document.revision) return result('rejected', 'stale_revision', call);
   return null;
+}
+
+function autopilotProvesGoalTerm(options: AgentExecutionPolicyOptions, call: AutomationToolCall): boolean {
+  const context = options.autopilotCallProofContext;
+  return context !== undefined && autopilotCallProofAdmitsGoalTermV1(options.autopilotCallProof, { ...context, toolCall: call });
 }
 
 /**
@@ -1577,7 +1594,7 @@ function classifySetLayerPropertiesCall(tool: AgentToolNameV1, call: AutomationT
         // here rather than inside the helper so this branch reads as what it
         // is: one alternative proof of one term, on one seat.
         operatorReleasedProposalProvesMagnitudeV1(options, 'set-layer-properties', call),
-      ))) {
+      ) && !autopilotProvesGoalTerm(options, call))) {
     return result('rejected', properties ? 'layer_goal_unproven' : 'malformed_call', call);
   }
   const fence = checkDocumentFence(options, call);
@@ -1635,7 +1652,7 @@ function classifyManageEffectCall(tool: AgentToolNameV1, call: AutomationToolCal
     // the target-availability gap and the document fence above all ran first
     // and are untouched by a release.
     operatorReleasedProposalProvesMagnitudeV1(options, 'manage-effect', call),
-  )) {
+  ) && !autopilotProvesGoalTerm(options, call)) {
     if (effect.target === 'layer' && goalRequestsVisualTreatmentReview(options.goal, effect.op.replace(/-/gu, ' '), ['add', 'apply', 'use', 'set', 'change', 'adjust', 'remove', 'delete', 'turn', 'enable', 'disable'])) return result('local-region-review-required', 'local_region_review_required', call);
     return result('rejected', 'effect_goal_unproven', call);
   }
@@ -1667,7 +1684,8 @@ function classifyManageSelectionCall(tool: AgentToolNameV1, call: AutomationTool
     return result('capability-gap', 'selection_target_unavailable', call);
   }
   return (approvedPlanStepMatches(options, tool, selection.operation, 'document')
-    || goalExplicitlyAllowsSelection(options.goal, selection))
+    || goalExplicitlyAllowsSelection(options.goal, selection)
+    || autopilotProvesGoalTerm(options, call))
     ? result('reversible-recipe-auto-executable', 'allowed_selection', call)
     : result('rejected', 'selection_goal_unproven', call);
 }
@@ -1681,11 +1699,11 @@ function classifyManageLayerStackCall(_tool: AgentToolNameV1, call: AutomationTo
   if (fence) return fence;
   const liveDocument = useEditorStore.getState().document;
   if ((layerAction.action === 'add-layer' || layerAction.action === 'add-adjustment-layer') && (!liveDocument || !agentLayerAuthoringByteAdmittedV1(liveDocument, useEditorStore.getState().history.estimatedMemoryBytes, layerAction))) return result('capability-gap', 'layer_stack_target_unavailable', call);
-  if (layerAction.action === 'add-layer' || layerAction.action === 'add-adjustment-layer') return goalExplicitlyAllowsLayerAuthoring(options.goal, layerAction) ? result('reversible-recipe-auto-executable', 'allowed_layer_stack', call) : result('rejected', 'layer_stack_goal_unproven', call);
+  if (layerAction.action === 'add-layer' || layerAction.action === 'add-adjustment-layer') return (goalExplicitlyAllowsLayerAuthoring(options.goal, layerAction) || autopilotProvesGoalTerm(options, call)) ? result('reversible-recipe-auto-executable', 'allowed_layer_stack', call) : result('rejected', 'layer_stack_goal_unproven', call);
   if (!options.status.activeLayer || layerAction.layer !== options.activeLayerHandle || (options.status.activeLayer.locked && layerAction.action !== 'set-lock')) {
     return result('capability-gap', 'layer_stack_target_unavailable', call);
   }
-  if (goalExplicitlyAllowsLayerStack(options.goal, layerAction, options.activeLayerHandle, options.status)) return result('reversible-recipe-auto-executable', 'allowed_layer_stack', call);
+  if (goalExplicitlyAllowsLayerStack(options.goal, layerAction, options.activeLayerHandle, options.status) || autopilotProvesGoalTerm(options, call)) return result('reversible-recipe-auto-executable', 'allowed_layer_stack', call);
   if (layerAction.action === 'apply-style-preset' && goalRequestsVisualTreatmentReview(options.goal, layerAction.presetId.replace(/-/gu, ' '), ['apply'])) return result('local-region-review-required', 'local_region_review_required', call);
   return result('rejected', 'layer_stack_goal_unproven', call);
 }
@@ -1704,7 +1722,7 @@ function classifyManageLayerMaskCall(tool: AgentToolNameV1, call: AutomationTool
     || (action.operation === 'add-mask-from-selection' && (!options.status.selection?.active || !options.status.selection.bounds))
     || (action.operation === 'set-mask-enabled' && !layer.hasMask)) return result('capability-gap', 'layer_mask_target_unavailable', call);
   const planProvesMask = approvedPlanStepMatches(options, tool, action.operation, 'active-layer');
-  if (!planProvesMask && !goalExplicitlyAllowsLayerMask(options.goal, action, options.activeLayerHandle, options.status)) {
+  if (!planProvesMask && !goalExplicitlyAllowsLayerMask(options.goal, action, options.activeLayerHandle, options.status) && !autopilotProvesGoalTerm(options, call)) {
     return result('rejected', 'layer_mask_goal_unproven', call);
   }
   return result('reversible-recipe-auto-executable', 'allowed_layer_mask', call);
@@ -1770,7 +1788,7 @@ function classifyAddAdjustmentCall(tool: AgentToolNameV1, call: AutomationToolCa
     // CR3d / ADR 0069 — one term, one seat. The reviewed-region divert, the
     // document fence and the target-availability gap are all unchanged.
     operatorReleasedProposalProvesMagnitudeV1(options, 'add-adjustment', call),
-  )) {
+  ) && !autopilotProvesGoalTerm(options, call)) {
     if (!reviewedRegion && adjustment.target === 'layer' && goalRequestsVisualTreatmentReview(options.goal, adjustment.op.replace(/-/gu, ' '), ['add', 'apply', 'use'])) return result('local-region-review-required', 'local_region_review_required', call);
     return result('rejected', 'adjustment_goal_unproven', call);
   }
@@ -1791,7 +1809,7 @@ function classifyTransformRasterLayerCall(_tool: AgentToolNameV1, call: Automati
   if (!options.status.activeLayer || options.status.activeLayer.type !== 'raster' || options.status.activeLayer.locked || transform.layer !== options.activeLayerHandle) {
     return result('capability-gap', 'raster_transform_target_unavailable', call);
   }
-  if (goalExplicitlyAllowsRasterFlip(options.goal, transform, options.activeLayerHandle, options.status)) return result('reversible-recipe-auto-executable', 'allowed_raster_transform', call);
+  if (goalExplicitlyAllowsRasterFlip(options.goal, transform, options.activeLayerHandle, options.status) || autopilotProvesGoalTerm(options, call)) return result('reversible-recipe-auto-executable', 'allowed_raster_transform', call);
   if (goalRequestsVisualTreatmentReview(options.goal, transform.operation === 'flip-horizontal' ? 'horizontal' : 'vertical', ['flip', 'mirror'])) return result('local-region-review-required', 'local_region_review_required', call);
   return result('rejected', 'raster_transform_goal_unproven', call);
 }
@@ -1806,7 +1824,7 @@ function classifyTransformLayerCall(_tool: AgentToolNameV1, call: AutomationTool
   if ('target' in transform && transform.target === 'selection' && !options.status.selection) {
     return result('capability-gap', 'transform_target_unavailable', call);
   }
-  if (!goalExplicitlyAllowsTransform(options.goal, transform, options.activeLayerHandle, options.status)) {
+  if (!goalExplicitlyAllowsTransform(options.goal, transform, options.activeLayerHandle, options.status) && !autopilotProvesGoalTerm(options, call)) {
     return result('rejected', 'transform_goal_unproven', call);
   }
   return result('reversible-recipe-auto-executable', 'allowed_layer_transform', call);
@@ -1819,7 +1837,7 @@ function classifyRevertLastAgentChangeCall(_tool: AgentToolNameV1, call: Automat
   if (keys.length !== 0) return result('rejected', 'malformed_call', call);
   const fence = checkDocumentFence(options, call);
   if (fence) return fence;
-  return goalExplicitlyAllowsRevertLastAgentChange(options.goal)
+  return (goalExplicitlyAllowsRevertLastAgentChange(options.goal) || autopilotProvesGoalTerm(options, call))
     ? result('reversible-recipe-auto-executable', 'allowed_revert_last_agent_change', call)
     : result('rejected', 'revert_goal_unproven', call);
 }
@@ -1833,7 +1851,7 @@ function classifyResizeCanvasCall(_tool: AgentToolNameV1, call: AutomationToolCa
   if (fence) return fence;
   return ('operation' in action
     ? goalExplicitlyAllowsDocumentGeometry(options.goal, action.operation)
-    : goalExplicitlyAllowsResize(options.goal, action, options.status.selection !== null))
+    : goalExplicitlyAllowsResize(options.goal, action, options.status.selection !== null)) || autopilotProvesGoalTerm(options, call)
     ? result('reversible-recipe-auto-executable', 'allowed_recipe_action', call)
     : result('rejected', 'recipe_action_goal_unproven', call);
 }
@@ -1846,7 +1864,7 @@ function classifyApplyPortableLookCall(_tool: AgentToolNameV1, call: AutomationT
   const fence = checkDocumentFence(options, call);
   if (fence) return fence;
   if (!hasCompatibleActiveRaster(options.status, options.activeLayerHandle)) return result('capability-gap', 'recipe_action_target_unavailable', call);
-  if (goalExplicitlyAllowsPortableLook(options.goal, action, options.activeLayerHandle, options.status)) return result('reversible-recipe-auto-executable', 'allowed_recipe_action', call);
+  if (goalExplicitlyAllowsPortableLook(options.goal, action, options.activeLayerHandle, options.status) || autopilotProvesGoalTerm(options, call)) return result('reversible-recipe-auto-executable', 'allowed_recipe_action', call);
   if (goalRequestsVisualTreatmentReview(options.goal, action.presetId.replace(/-/gu, ' '), ['apply', 'use', 'add'])) return result('local-region-review-required', 'local_region_review_required', call);
   return result('rejected', 'recipe_action_goal_unproven', call);
 }
@@ -1860,7 +1878,8 @@ function classifyAddTextLayerCall(tool: AgentToolNameV1, call: AutomationToolCal
   if (fence) return fence;
   if (!hasCompatibleActiveRaster(options.status, options.activeLayerHandle)) return result('capability-gap', 'recipe_action_target_unavailable', call);
   return (approvedPlanStepMatches(options, tool, undefined, 'document')
-    || goalExplicitlyAllowsText(options.goal, action, options.activeLayerHandle, options.status))
+    || goalExplicitlyAllowsText(options.goal, action, options.activeLayerHandle, options.status)
+    || autopilotProvesGoalTerm(options, call))
     ? result('reversible-recipe-auto-executable', 'allowed_recipe_action', call)
     : result('rejected', 'recipe_action_goal_unproven', call);
 }
@@ -1888,7 +1907,7 @@ function classifyApplyRecipeCall(_tool: AgentToolNameV1, call: AutomationToolCal
   const disposition = recipeDisposition(photoAction.recipe, call);
   if (disposition) return disposition;
   if (!provesWholeImagePhotoActionScope(options.status)) return result('capability-gap', 'whole_image_scope_unavailable', call);
-  if (!goalExplicitlyAllowsGlobalPhotoAction(options.goal, photoAction.recipe)) return result('rejected', 'recipe_goal_unproven', call);
+  if (!goalExplicitlyAllowsGlobalPhotoAction(options.goal, photoAction.recipe) && !autopilotProvesGoalTerm(options, call)) return result('rejected', 'recipe_goal_unproven', call);
   return result('reversible-recipe-auto-executable', 'allowed_reversible_recipe', call, photoAction);
 }
 

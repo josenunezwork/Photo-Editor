@@ -31,6 +31,10 @@ import { createDocument, type Document } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { createFullSelection } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
+import {
+  createAgentAutopilotTaskGrantV1,
+  deriveAgentAutopilotCallProofV1,
+} from './trust/agentAutopilotTaskGrant';
 
 const recipe = {
   steps: [{ action: 'denoise', type: 'apply-photo-action' }],
@@ -58,6 +62,18 @@ function recipeFor(action: string) {
 }
 
 describe('agent execution policy', () => {
+  it('uses an opaque Autopilot proof only for a valid call\'s goal term', () => {
+    const outputObject = {};
+    const output = { generation: 1, id: 'document-1', revision: 4 };
+    const policy = {};
+    const grant = createAgentAutopilotTaskGrantV1({ executionEpoch: 1, initialGoal: 'Make it cinematic.', nowMs: 10, operationPolicySnapshot: policy, outputDocument: output, outputDocumentObject: outputObject, providerRecipient: 'provider', runId: 'autopilot', runSource: 'gemini', sourceDocument: null, sourceDocumentObject: null });
+    const call = { name: 'gimpshop.manage_effect', arguments: { action: 'add', layer: 'layer-1', op: 'gaussian-blur', params: { stdDevX: 2, stdDevY: 2 }, target: 'layer' } };
+    const context = { actionDigest: 'digest', actionId: 'action', basedOnObservationDigest: 'observation', executionEpoch: 1, initialGoal: 'Make it cinematic.', nowMs: 11, operationPolicySnapshot: policy, outputDocument: output, outputDocumentObject: outputObject, providerRecipient: 'provider', runId: 'autopilot', runSource: 'gemini', sourceDocument: null, sourceDocumentObject: null };
+    const proof = deriveAgentAutopilotCallProofV1(grant, { ...context, toolCall: call });
+    expect(classifyAgentExecutionCall(call, options({ activeLayerHandle: 'layer-1', autopilotCallProof: proof, autopilotCallProofContext: context, goal: 'Make it cinematic.' }))).toMatchObject({ code: 'allowed_effect' });
+    expect(classifyAgentExecutionCall({ ...call, arguments: { ...call.arguments, unknown: true } }, options({ activeLayerHandle: 'layer-1', autopilotCallProof: proof, autopilotCallProofContext: context, goal: 'Make it cinematic.' }))).toMatchObject({ code: 'malformed_call' });
+    expect(classifyAgentExecutionCall(call, options({ activeLayerHandle: 'layer-1', autopilotCallProof: { ...proof }, autopilotCallProofContext: context, goal: 'Make it cinematic.' }))).toMatchObject({ code: 'effect_goal_unproven' });
+  });
   it('keeps V1 on Interactive S and cannot downgrade its after-every-mutation review', () => {
     expect(AGENT_RUN_EXECUTION_PROFILE_V1).toMatchObject({ id: 'interactive-s', maxTurns: 20, maxMutations: 4, maxVisualObservations: 12, proofRule: 'each-mutation' });
     expect(agentProfileRequiresReviewAfterEveryMutationV1('interactive-s')).toBe(true);
