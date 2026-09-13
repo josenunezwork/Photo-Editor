@@ -122,6 +122,12 @@ export const MAX_AGENT_EXPECTATION_BYTES = 1024;
 export const MAX_AGENT_OPERATOR_FEEDBACK_CHARS = 500;
 
 export interface AgentRunBudgetV1 { maxTurns: number; maxMutations: number; maxVisualObservations: number; }
+/**
+ * Teaching posture for one provider request. This is descriptive wire data
+ * only: parsing it never grants local execution or changes the closed tool
+ * grammar. Omitting it preserves the reviewed Agent Run request exactly.
+ */
+export type AgentInteractionModeV1 = 'autopilot';
 /** ADR 0022 and ADR 0025: flat runs retain an explicit cost/authority grant. */
 export const AGENT_RUN_DEFAULT_BUDGET_V1: Readonly<AgentRunBudgetV1> = Object.freeze({
   maxTurns: 20,
@@ -231,7 +237,7 @@ export interface AgentPolicyFeedbackV1 {
   readonly code: AgentExecutionPolicyCode;
   readonly hint: AgentPolicyFeedbackHintIdV1;
 }
-export interface AgentTurnRequestV1 { version: typeof AGENT_RUN_PROTOCOL_VERSION; runId: string; turn: number; goal: string; budget: AgentRunBudgetV1; observation: AgentObservationV1; journal: readonly AgentJournalEntryV1[]; /** Latest first, capped local inspection receipts. */ readResults: readonly AgentReadResultV1[]; /** Latest first, local-only numerical checkpoint receipts. */ checkpointDiffResults?: readonly AgentCheckpointDiffReceiptV1[]; /** ADR 0020 closed context for a new continuation segment's first observation only. */ continuation?: AgentRunContinuationContextV1; /** Optional consented mid-run steering text; never stored in receipts. */ operatorFeedback?: AgentOperatorFeedbackV1; /** ADR 0031: harness-computed expectation outcome of the previous mutation. */ outcomeFeedback?: AgentOutcomeFeedbackV1; /** ADR 0031: harness-computed closed reason for the previous policy rejection. */ policyFeedback?: AgentPolicyFeedbackV1; /** ADR 0031: preserved pre-mutation inspections — the baseline half of before/after. */ baselineReadResults?: readonly AgentReadResultV1[]; /** ADR 0033: the extra labeled image parts the observation's manifest states (before/diff/crop). Consent-gated exactly like the preview. */ previewParts?: readonly AgentPreviewPartImageV1[]; allowRemoteContent: true; }
+export interface AgentTurnRequestV1 { version: typeof AGENT_RUN_PROTOCOL_VERSION; runId: string; turn: number; goal: string; budget: AgentRunBudgetV1; observation: AgentObservationV1; journal: readonly AgentJournalEntryV1[]; /** Optional model-teaching posture; never execution authority. */ interactionMode?: AgentInteractionModeV1; /** Latest first, capped local inspection receipts. */ readResults: readonly AgentReadResultV1[]; /** Latest first, local-only numerical checkpoint receipts. */ checkpointDiffResults?: readonly AgentCheckpointDiffReceiptV1[]; /** ADR 0020 closed context for a new continuation segment's first observation only. */ continuation?: AgentRunContinuationContextV1; /** Optional consented mid-run steering text; never stored in receipts. */ operatorFeedback?: AgentOperatorFeedbackV1; /** ADR 0031: harness-computed expectation outcome of the previous mutation. */ outcomeFeedback?: AgentOutcomeFeedbackV1; /** ADR 0031: harness-computed closed reason for the previous policy rejection. */ policyFeedback?: AgentPolicyFeedbackV1; /** ADR 0031: preserved pre-mutation inspections — the baseline half of before/after. */ baselineReadResults?: readonly AgentReadResultV1[]; /** ADR 0033: the extra labeled image parts the observation's manifest states (before/diff/crop). Consent-gated exactly like the preview. */ previewParts?: readonly AgentPreviewPartImageV1[]; allowRemoteContent: true; }
 
 /**
  * ADR 0013 plan-mode bounds and step vocabulary.
@@ -991,11 +997,12 @@ export function parseAgentTurnRequestV1(value: unknown, allowPreview = false): A
   // are optional additive keys, admitted here (the single wire parser every
   // transport delegates to) with no protocol version bump. ADR 0033 adds
   // `previewParts` under the same discipline.
-  const allowed = ['version','runId','turn','goal','budget','observation','journal','allowRemoteContent','readResults','checkpointDiffResults','continuation','operatorFeedback','outcomeFeedback','policyFeedback','baselineReadResults','previewParts'];
+  const allowed = ['version','runId','turn','goal','budget','observation','journal','allowRemoteContent','interactionMode','readResults','checkpointDiffResults','continuation','operatorFeedback','outcomeFeedback','policyFeedback','baselineReadResults','previewParts'];
   if (!hasRequiredAndOnlyKeys(candidate, required, allowed)) return null;
   const r = candidate; if (r.version !== AGENT_RUN_PROTOCOL_VERSION || r.allowRemoteContent !== true) return null;
   const runId = id(r.runId), turn = int(r.turn, 1, MAX_AGENT_TURNS), goal = safeGoalText(r.goal, 1, 2000), budget = parseAgentRunBudgetV1(r.budget), observation = parseAgentObservationV1(r.observation, allowPreview), journal = parseJournal(r.journal), readResults = parseReadResults(r.readResults), checkpointDiffResults = parseCheckpointDiffResults(r.checkpointDiffResults);
   const continuation = r.continuation === undefined ? undefined : parseAgentRunContinuationContextV1(r.continuation);
+  const interactionMode = r.interactionMode === undefined ? undefined : (r.interactionMode === 'autopilot' ? r.interactionMode : null);
   const operatorFeedback = r.operatorFeedback === undefined ? undefined : parseAgentOperatorFeedbackV1(r.operatorFeedback);
   const outcomeFeedback = r.outcomeFeedback === undefined ? undefined : parseAgentOutcomeFeedbackV1(r.outcomeFeedback);
   const policyFeedback = r.policyFeedback === undefined ? undefined : parseAgentPolicyFeedbackV1(r.policyFeedback);
@@ -1005,6 +1012,7 @@ export function parseAgentTurnRequestV1(value: unknown, allowPreview = false): A
   // preview, and only beside a manifest that states them.
   const previewParts = r.previewParts === undefined ? undefined : (allowPreview && observation ? parsePreviewParts(r.previewParts, observation) : null);
   if (r.continuation !== undefined && !continuation) return null;
+  if (r.interactionMode !== undefined && !interactionMode) return null;
   if (r.operatorFeedback !== undefined && !operatorFeedback) return null;
   if (r.outcomeFeedback !== undefined && !outcomeFeedback) return null;
   if (r.policyFeedback !== undefined && !policyFeedback) return null;
@@ -1022,7 +1030,7 @@ export function parseAgentTurnRequestV1(value: unknown, allowPreview = false): A
     if (!entry || entry.turn >= turn) return null;
     if (entry.sideEffect === 'visual-observation' && entry.outcome === 'ok') visuals += 1;
   }
-  return mutationAccounting.mutationAuthorityCurrent > budget.maxMutations || mutationAccounting.mutationAuthorityPeak > budget.maxMutations || visuals > budget.maxVisualObservations ? null : freeze({ version: AGENT_RUN_PROTOCOL_VERSION, runId, turn, goal, budget, observation, journal, readResults, checkpointDiffResults, ...(continuation ? { continuation } : {}), ...(operatorFeedback ? { operatorFeedback } : {}), ...(outcomeFeedback ? { outcomeFeedback } : {}), ...(policyFeedback ? { policyFeedback } : {}), ...(baselineReadResults ? { baselineReadResults } : {}), ...(previewParts ? { previewParts } : {}), allowRemoteContent: true });
+  return mutationAccounting.mutationAuthorityCurrent > budget.maxMutations || mutationAccounting.mutationAuthorityPeak > budget.maxMutations || visuals > budget.maxVisualObservations ? null : freeze({ version: AGENT_RUN_PROTOCOL_VERSION, runId, turn, goal, budget, observation, journal, ...(interactionMode ? { interactionMode } : {}), readResults, checkpointDiffResults, ...(continuation ? { continuation } : {}), ...(operatorFeedback ? { operatorFeedback } : {}), ...(outcomeFeedback ? { outcomeFeedback } : {}), ...(policyFeedback ? { policyFeedback } : {}), ...(baselineReadResults ? { baselineReadResults } : {}), ...(previewParts ? { previewParts } : {}), allowRemoteContent: true });
 }
 export function parseAgentTurnResponseV1(value: unknown, localDocumentId?: string, bounds?: { width: number; height: number }): AgentTurnResponseV1 | null {
   const r = ownRecord(value); if (!r || !hasRequiredAndOnlyKeys(r, ['version','runId','turn','model','profile','proposal','actionId','actionDigest','basedOnObservationDigest'], ['version','runId','turn','model','profile','proposal','actionId','actionDigest','basedOnObservationDigest','intent','expectation','reviewProposalV2']) || r.version !== AGENT_RUN_PROTOCOL_VERSION || r.profile !== AGENT_RUN_PROFILE) return null;

@@ -1155,6 +1155,27 @@ describe('agent provider turn v1 — ADR 0013 plan declaration', () => {
     expect(JSON.stringify(seen[2]?.input ?? '')).toContain('Reduce the highlights safely.');
   });
 
+  it('teaches Autopilot only through its parsed request field without changing the reviewed request', async () => {
+    const seen: OpenAiResponsesRequest[] = [];
+    await run(call('gimpshop_get_status'), {
+      responder: async (providerRequest) => { seen.push(structuredClone(providerRequest)); return call('gimpshop_get_status'); },
+    });
+    await run(call('gimpshop_get_status'), {
+      request: { ...request, interactionMode: 'autopilot' },
+      responder: async (providerRequest) => { seen.push(structuredClone(providerRequest)); return call('gimpshop_get_status'); },
+    });
+    const ordinary = JSON.stringify(seen[0]?.input ?? '');
+    const autopilot = JSON.stringify(seen[1]?.input ?? '');
+    expect(ordinary).not.toContain('Autopilot posture');
+    expect(ordinary).not.toContain('interactionMode');
+    expect(autopilot).toContain('Autopilot posture');
+    expect(autopilot).toContain('\\"interactionMode\\":\\"autopilot\\"');
+    expect(seen.map((providerRequest) => providerRequest.instructions)).toEqual([
+      AGENT_PROVIDER_SYSTEM_INSTRUCTIONS,
+      AGENT_PROVIDER_SYSTEM_INSTRUCTIONS,
+    ]);
+  });
+
   it('declares nothing after turn one, even while Plan Mode stays armed', async () => {
     const cases = [
       { priorTools: ['none'] as readonly string[], request: { ...request, turn: 2, journal: [journalEntry] } },

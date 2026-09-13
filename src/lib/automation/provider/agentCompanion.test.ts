@@ -288,6 +288,15 @@ describe('Agent Run local companion browser boundary', () => {
     expect(JSON.parse(String(init.body)).operatorFeedback).toEqual({ consentAcknowledged: true, text: 'Prefer the milder of the two corrections.' });
   });
 
+  it('carries the parsed inert Autopilot teaching field without a second transport gesture', async () => {
+    const autopilotRequest = { ...request, interactionMode: 'autopilot' as const };
+    const fetcher = vi.fn(async () => new Response(JSON.stringify({ proposal: response() })));
+    await expect(requestAgentCompanionTurn(autopilotRequest, { documentRef, fetcher, locationRef })).resolves.toMatchObject({ actionId: 'action-local' });
+    const [, init] = fetcher.mock.calls[0] as unknown as [URL, RequestInit];
+    expect(JSON.parse(String(init.body)).interactionMode).toBe('autopilot');
+    expect((init.headers as Record<string, string>)[LOCAL_AGENT_PLAN_ARMED_HEADER]).toBeUndefined();
+  });
+
   it('rejects operator feedback without acknowledged consent locally before any dispatch', async () => {
     const fetcher = vi.fn();
     for (const operatorFeedback of [

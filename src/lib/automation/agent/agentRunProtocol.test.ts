@@ -29,6 +29,13 @@ describe('agent run protocol', () => {
     expect(parsed).not.toBeNull();
     expect(parseAgentTurnRequestV1(JSON.parse(JSON.stringify(parsed)))).toEqual(parsed);
   });
+  it('admits only the explicit inert Autopilot teaching field and preserves its absence', () => {
+    expect(parseAgentTurnRequestV1(request)?.interactionMode).toBeUndefined();
+    expect(parseAgentTurnRequestV1({ ...request, interactionMode: 'autopilot' })?.interactionMode).toBe('autopilot');
+    for (const interactionMode of ['reviewed', 'AUTOPILOT', true, null]) {
+      expect(parseAgentTurnRequestV1({ ...request, interactionMode })).toBeNull();
+    }
+  });
   it('admits only the exact inert turn-zero marker for an approved plan segment', () => {
     const marker = {
       turn: 0,

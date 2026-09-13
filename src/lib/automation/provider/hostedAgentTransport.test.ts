@@ -146,6 +146,15 @@ describe('requestHostedAgentTurn', () => {
     expect(parseAgentTurnRequestV1(JSON.parse(init.body as string))).not.toBeNull();
   });
 
+  it('forwards the parsed inert Autopilot teaching field through the hosted DTO', async () => {
+    const request = { ...turnRequest(), interactionMode: 'autopilot' as const };
+    const envelope = await proposalEnvelope(request);
+    const fetcher = vi.fn(async () => jsonResponse({ proposal: envelope }));
+    await requestHostedAgentTurn(request, { auth: AUTH, config: CONFIG, fetcher: fetcher as unknown as typeof fetch });
+    const [, init] = fetcher.mock.calls[0] as unknown as [string, RequestInit];
+    expect(JSON.parse(init.body as string).interactionMode).toBe('autopilot');
+  });
+
   it('sends the session JWT and anon key headers, never any provider key material', async () => {
     const request = turnRequest();
     const envelope = await proposalEnvelope(request);
