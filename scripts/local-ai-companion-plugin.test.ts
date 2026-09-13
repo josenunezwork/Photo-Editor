@@ -3206,6 +3206,29 @@ describe('local Project Intent route', () => {
     },
   });
 
+  it('returns counted blocking JSON for an Autopilot provider turn even when NDJSON is requested', async () => {
+    const state = agentTurnState();
+    await agentTurnRoute({
+      providerResponses: [agentProviderCall('gimpshop_finish_agent_run', { outcomeCode: 'completed' })],
+    })(
+      agentRouteRequest(
+        { ...agentTurnBody, interactionMode: 'autopilot' },
+        'nonce',
+        undefined,
+        'application/x-ndjson',
+      ),
+      state.response(),
+    );
+    expect(state.write).not.toHaveBeenCalled();
+    expect(state.head).toHaveBeenCalledWith(200, expect.objectContaining({
+      'Content-Type': 'application/json; charset=utf-8',
+    }));
+    expect(JSON.parse(state.end.mock.calls[0]?.[0] as string)).toMatchObject({
+      proposal: { proposal: { kind: 'finish', outcomeCode: 'completed' } },
+      providerRequestCount: 1,
+    });
+  });
+
   it('advertises narration fields with their caps to Gemini and returns an emitted intent and expectation', async () => {
     const providerRequests: unknown[] = [];
     const state = agentTurnState();

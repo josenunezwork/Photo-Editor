@@ -164,6 +164,43 @@ describe('Agent Run local companion browser boundary', () => {
     })).rejects.toMatchObject({ code: 'invalid-response', providerRequestCount: undefined });
   });
 
+  it('does not report an impossible successful local Autopilot zero count', async () => {
+    const autopilotRequest = { ...request, interactionMode: 'autopilot' as const };
+    const { actionDigest } = await fingerprintAgentResponseCorrelationV2(
+      { kind: 'finish', outcomeCode: 'completed' }, undefined, undefined, 'autopilot',
+    );
+    await expect(requestAutopilotAgentCompanionTurn(autopilotRequest, {
+      documentRef,
+      fetcher: (async () => new Response(JSON.stringify({
+        proposal: response({ actionDigest }), providerRequestCount: 0,
+      }), { headers: { 'Content-Type': 'application/json' } })) as typeof fetch,
+      locationRef,
+    })).rejects.toMatchObject({ code: 'invalid-response', providerRequestCount: undefined });
+  });
+
+  it('uses the existing bounded local response reader for counted Autopilot replies', async () => {
+    const autopilotRequest = { ...request, interactionMode: 'autopilot' as const };
+    await expect(requestAutopilotAgentCompanionTurn(autopilotRequest, {
+      documentRef,
+      fetcher: (async () => new Response('{"proposal":null}', {
+        headers: { 'content-length': String(MAX_AGENT_JSON_BYTES + 1) },
+      })) as typeof fetch,
+      locationRef,
+    })).rejects.toMatchObject({ code: 'invalid-response', providerRequestCount: undefined });
+  });
+
+  it('settles a non-cooperative counted Autopilot fetch through the turn timeout', async () => {
+    vi.useFakeTimers();
+    const autopilotRequest = { ...request, interactionMode: 'autopilot' as const };
+    const never: typeof fetch = async () => new Promise<Response>(() => undefined);
+    const pending = requestAutopilotAgentCompanionTurn(autopilotRequest, {
+      documentRef, fetcher: never, locationRef, timeoutMs: 10,
+    });
+    const timeout = expect(pending).rejects.toMatchObject({ code: 'timeout', providerRequestCount: undefined });
+    await vi.advanceTimersByTimeAsync(10);
+    await timeout;
+  });
+
   it('keeps the high-entropy multipart verify turn below the exact loopback body ceiling before fetch', async () => {
     const dataUrl = (chars: number) => `data:image/png;base64,iVBORw0KGgo${'A'.repeat(chars - 11)}`;
     const preview = (chars: number) => ({ byteLength: chars * 3 / 4, dataUrl: dataUrl(chars), height: 1024, sha256: hash('c'), width: 1024 });

@@ -12,6 +12,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const transport = vi.hoisted(() => ({
   available: vi.fn(),
+  requestAutopilotTurn: vi.fn(),
   requestTurn: vi.fn(),
   status: vi.fn(),
 }));
@@ -23,6 +24,7 @@ vi.mock('@/lib/automation/provider/hostedAgentTransport', async (importOriginal)
   getHostedAgentTransportStatus: transport.status,
   hostedAgentTransportAvailable: transport.available,
   requestHostedAgentTurn: transport.requestTurn,
+  requestAutopilotHostedAgentTurn: transport.requestAutopilotTurn,
 }));
 
 import { resolveHostedAgentRunTransportV1 } from './hostedProviderTransport';
@@ -50,6 +52,7 @@ function accessWithToken(token: string | null) {
 beforeEach(() => {
   transport.available.mockReset();
   transport.requestTurn.mockReset();
+  transport.requestAutopilotTurn.mockReset();
   transport.status.mockReset();
   transport.available.mockImplementation(
     (gate: { auth: { accessToken: string } | null; config: unknown }) =>
@@ -57,6 +60,7 @@ beforeEach(() => {
   );
   transport.status.mockReturnValue({ model: 'gemini-3.6-flash', profile: 'agentic-reasoning-v1', ready: true });
   transport.requestTurn.mockResolvedValue({ envelope: 'sentinel' });
+  transport.requestAutopilotTurn.mockResolvedValue({ proposal: { envelope: 'autopilot' }, providerRequestCount: 1 });
 });
 
 describe('resolveHostedAgentRunTransportV1 (ADR 0029 double gate)', () => {
@@ -128,6 +132,27 @@ describe('resolveHostedAgentRunTransportV1 (ADR 0029 double gate)', () => {
       'planArmed',
       'signal',
     ]);
+  });
+
+  it('re-reads the fresh hosted gate for a counted Autopilot turn', async () => {
+    const binding = await resolveHostedAgentRunTransportV1(accessWithToken('token-1'));
+    const controller = new AbortController();
+    await expect(binding!.requestAutopilotTurn?.({ interactionMode: 'autopilot' }, { signal: controller.signal }))
+      .resolves.toEqual({ proposal: { envelope: 'autopilot' }, providerRequestCount: 1 });
+    expect(transport.requestAutopilotTurn).toHaveBeenCalledWith(
+      { interactionMode: 'autopilot' },
+      expect.objectContaining({ auth: { accessToken: 'token-1' }, config: CONFIG, signal: controller.signal }),
+    );
+    expect(transport.requestTurn).not.toHaveBeenCalled();
+  });
+
+  it('preserves a known counted Autopilot transport failure', async () => {
+    const binding = await resolveHostedAgentRunTransportV1(accessWithToken('token-1'));
+    transport.requestAutopilotTurn.mockRejectedValue(
+      Object.assign(new Error('closed'), { code: 'timeout', providerRequestCount: 2 }),
+    );
+    await expect(binding!.requestAutopilotTurn?.({ interactionMode: 'autopilot' }, {}))
+      .rejects.toMatchObject({ code: 'timeout', providerRequestCount: 2 });
   });
 
   it('re-reads the session token per turn instead of pinning the resolve-time one', async () => {

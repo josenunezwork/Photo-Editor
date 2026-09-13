@@ -207,9 +207,10 @@ export interface HostedAgentTurnRequestOptions {
  * blocking JSON reply, which every workspace caller already handles as the
  * automatic non-streaming fallback.
  */
-export async function requestHostedAgentTurn(
+async function requestHostedAgentTurnInternal(
   requestValue: unknown | AgentTurnRequestV1,
   options: HostedAgentTurnRequestOptions,
+  onJsonWireValue?: (value: unknown) => void,
 ): Promise<AgentTurnResponseV1> {
   let request: AgentTurnRequestV1 | null;
   try {
@@ -276,6 +277,7 @@ export async function requestHostedAgentTurn(
   // frame (same pollution defense as the local companion transport).
   let value: unknown = null;
   try { value = text === null ? null : JSON.parse(text); } catch { /* closed below */ }
+  onJsonWireValue?.(value);
   if (!ok) throw failureFromHostedWire(value, status);
   const proposal = isExactDataRecord(value) ? value.proposal : null;
 
@@ -304,6 +306,13 @@ export async function requestHostedAgentTurn(
   return inertWire(parsed) as unknown as AgentTurnResponseV1;
 }
 
+export async function requestHostedAgentTurn(
+  requestValue: unknown | AgentTurnRequestV1,
+  options: HostedAgentTurnRequestOptions,
+): Promise<AgentTurnResponseV1> {
+  return requestHostedAgentTurnInternal(requestValue, options);
+}
+
 /**
  * Autopilot's counted hosted JSON route. The Edge Function reports the count
  * at the responder boundary; the browser validates that closed scalar rather
@@ -322,25 +331,20 @@ export async function requestAutopilotHostedAgentTurn(
   if (!request || request.interactionMode !== 'autopilot') throw new AgentCompanionFailureError('invalid-request');
 
   let reportedCount: AutopilotProviderRequestCountV1 | undefined;
-  const sourceFetcher = options.fetcher ?? fetch;
-  const countedFetcher: typeof fetch = async (input, init) => {
-    const response = await sourceFetcher(input, init);
-    try {
-      const text = await response.clone().text();
-      const value: unknown = JSON.parse(text);
-      const candidate = isExactDataRecord(value)
-        ? parseAutopilotProviderRequestCountV1(value.providerRequestCount)
-        : null;
-      if (candidate !== null) reportedCount = candidate;
-    } catch {
-      // `requestHostedAgentTurn` owns response validation; missing accounting
-      // remains unknown until it has safely classified the wire reply.
-    }
-    return response;
+  const readReportedCount = (value: unknown): void => {
+    const candidate = isExactDataRecord(value)
+      ? parseAutopilotProviderRequestCountV1(value.providerRequestCount)
+      : null;
+    if (candidate !== null) reportedCount = candidate;
   };
   try {
-    const proposal = await requestHostedAgentTurn(request, { ...options, fetcher: countedFetcher });
-    if (reportedCount === undefined) throw new AgentCompanionFailureError('invalid-response');
+    const proposal = await requestHostedAgentTurnInternal(request, options, readReportedCount);
+    if (reportedCount !== 1 && reportedCount !== 2) {
+      // A successful turn necessarily reached its responder. Zero is only a
+      // known pre-dispatch failure count, never a success count.
+      reportedCount = undefined;
+      throw new AgentCompanionFailureError('invalid-response');
+    }
     return Object.freeze({ proposal, providerRequestCount: reportedCount });
   } catch (error) {
     if (error instanceof AgentCompanionFailureError && reportedCount !== undefined) {

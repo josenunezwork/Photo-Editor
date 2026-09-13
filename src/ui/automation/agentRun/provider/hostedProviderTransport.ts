@@ -29,10 +29,11 @@
  * Tests mock this module exactly like they mock `agentCompanion`.
  */
 import type { AgentTurnResponseV1 } from '@/lib/automation/agent/agentRunProtocol';
-import type { AgentCompanionStatus } from '@/lib/automation/provider/agentCompanion';
+import type { AgentCompanionStatus, AutopilotAgentTurnResultV1 } from '@/lib/automation/provider/agentCompanion';
 import {
   getHostedAgentTransportStatus,
   hostedAgentTransportAvailable,
+  requestAutopilotHostedAgentTurn,
   requestHostedAgentTurn,
   type HostedAgentTransportConfig,
   type HostedAgentTransportGate,
@@ -59,6 +60,11 @@ export interface HostedAgentRunTransportV1 {
     request: unknown,
     options: { readonly planArmed?: boolean; readonly signal?: AbortSignal },
   ): Promise<AgentTurnResponseV1>;
+  /** Optional for legacy provider test doubles; callers must fail closed when absent. */
+  requestAutopilotTurn?: (
+    request: unknown,
+    options: { readonly signal?: AbortSignal },
+  ) => Promise<AutopilotAgentTurnResultV1>;
 }
 
 /**
@@ -140,6 +146,17 @@ export async function resolveHostedAgentRunTransportV1(
         auth: turnGate.auth,
         config: turnGate.config,
         planArmed: options.planArmed,
+        signal: options.signal,
+      });
+    },
+    requestAutopilotTurn: async (
+      request: unknown,
+      options: { readonly signal?: AbortSignal },
+    ): Promise<AutopilotAgentTurnResultV1> => {
+      const turnGate = await readGate(access);
+      return requestAutopilotHostedAgentTurn(request, {
+        auth: turnGate.auth,
+        config: turnGate.config,
         signal: options.signal,
       });
     },

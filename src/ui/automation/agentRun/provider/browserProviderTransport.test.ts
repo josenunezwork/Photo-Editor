@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const getProviderKey = vi.fn<(provider: string) => Promise<string | null>>();
 const runTurn = vi.fn();
+const runAutopilotTurn = vi.fn();
 const turnAvailable = vi.fn<() => boolean>();
 
 vi.mock('@/lib/library/providerKeyStore', () => ({
@@ -14,6 +15,7 @@ vi.mock('@/lib/automation/provider/agentBrowserProviderTurn', async (importOrigi
   return {
     ...actual,
     agentBrowserProviderTurnAvailable: () => turnAvailable(),
+    runAutopilotBrowserProviderTurnV1: (options: unknown) => runAutopilotTurn(options),
     runAgentBrowserProviderTurnV1: (options: unknown) => runTurn(options),
   };
 });
@@ -75,6 +77,7 @@ beforeEach(() => {
   turnAvailable.mockReturnValue(true);
   getProviderKey.mockResolvedValue(STORED_KEY);
   runTurn.mockResolvedValue({ ok: true, proposal: { turn: 1 }, providerRequestCount: 1 });
+  runAutopilotTurn.mockResolvedValue({ ok: true, proposal: { turn: 1 }, providerRequestCount: 1 });
 });
 
 afterEach(() => {
@@ -133,6 +136,34 @@ describe('ADR 0046 browser provider seam dispatch', () => {
       request: { turn: 1 },
       signal,
     });
+  });
+
+  it('routes an Autopilot turn through the counted responder and preserves its count', async () => {
+    const resolved = await resolveAgentBrowserProviderTransportV1(binding(await armGrant()));
+    const result = await resolved?.requestAutopilotTurn?.({ interactionMode: 'autopilot', turn: 1 }, {});
+    expect(result).toEqual({ proposal: { turn: 1 }, providerRequestCount: 1 });
+    expect(runAutopilotTurn).toHaveBeenCalledWith({
+      apiKey: STORED_KEY,
+      provider: 'openai',
+      request: { interactionMode: 'autopilot', turn: 1 },
+      signal: undefined,
+    });
+    expect(runTurn).not.toHaveBeenCalled();
+  });
+
+  it('preserves a known counted Autopilot failure', async () => {
+    const resolved = await resolveAgentBrowserProviderTransportV1(binding(await armGrant()));
+    runAutopilotTurn.mockResolvedValue({ code: 'rate-limited', ok: false, providerRequestCount: 2 });
+    await expect(resolved?.requestAutopilotTurn?.({ interactionMode: 'autopilot' }, {}))
+      .rejects.toMatchObject({ code: 'rate-limited', providerRequestCount: 2 });
+  });
+
+  it('reports zero only for a known pre-dispatch Autopilot key failure', async () => {
+    const resolved = await resolveAgentBrowserProviderTransportV1(binding(await armGrant()));
+    getProviderKey.mockResolvedValue(null);
+    await expect(resolved?.requestAutopilotTurn?.({ interactionMode: 'autopilot' }, {}))
+      .rejects.toMatchObject({ code: 'companion-unavailable', providerRequestCount: 0 });
+    expect(runAutopilotTurn).not.toHaveBeenCalled();
   });
 
   it('re-reads the key every turn so a forgotten key stops the next one', async () => {

@@ -187,6 +187,16 @@ describe('requestHostedAgentTurn', () => {
     })).rejects.toMatchObject({ code: 'invalid-response' });
   });
 
+  it('treats an impossible successful Autopilot zero count as unknown', async () => {
+    const request = { ...turnRequest(), interactionMode: 'autopilot' as const };
+    const envelope = await proposalEnvelope(request);
+    await expect(requestAutopilotHostedAgentTurn(request, {
+      auth: AUTH,
+      config: CONFIG,
+      fetcher: (async () => jsonResponse({ proposal: envelope, providerRequestCount: 0 })) as typeof fetch,
+    })).rejects.toMatchObject({ code: 'invalid-response', providerRequestCount: undefined });
+  });
+
   it('sends the session JWT and anon key headers, never any provider key material', async () => {
     const request = turnRequest();
     const envelope = await proposalEnvelope(request);

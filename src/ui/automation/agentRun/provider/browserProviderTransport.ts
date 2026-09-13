@@ -35,6 +35,7 @@ import {
 import {
   AGENT_BROWSER_PROVIDER_MODELS_V1,
   agentBrowserProviderTurnAvailable,
+  runAutopilotBrowserProviderTurnV1,
   runAgentBrowserProviderTurnV1,
   type AgentBrowserProviderV1,
 } from '@/lib/automation/provider/agentBrowserProviderTurn';
@@ -44,6 +45,7 @@ import {
 } from '@/lib/automation/agent/trust/agentBrowserProviderConsent';
 import type { AgentBrowserProviderSourceV1 } from '@/lib/automation/agent/local/agentLocalPlanner';
 import type { AgentTurnResponseV1 } from '@/lib/automation/agent/agentRunProtocol';
+import type { AutopilotAgentTurnResultV1 } from '@/lib/automation/provider/agentCompanion';
 import { getProviderKey } from '@/lib/library/providerKeyStore';
 
 /**
@@ -79,6 +81,11 @@ export interface AgentBrowserProviderTransportV1 {
     request: unknown,
     options: { readonly planArmed?: boolean; readonly signal?: AbortSignal },
   ): Promise<AgentTurnResponseV1>;
+  /** Optional for legacy provider test doubles; callers must fail closed when absent. */
+  requestAutopilotTurn?: (
+    request: unknown,
+    options: { readonly signal?: AbortSignal },
+  ) => Promise<AutopilotAgentTurnResultV1>;
 }
 
 /**
@@ -138,6 +145,30 @@ export async function resolveAgentBrowserProviderTransportV1(
       });
       if (!result.ok) throw new AgentCompanionFailureError(result.code);
       return result.proposal;
+    },
+    requestAutopilotTurn: async (
+      request: unknown,
+      options: { readonly signal?: AbortSignal },
+    ): Promise<AutopilotAgentTurnResultV1> => {
+      const apiKey = await getProviderKey(input.provider);
+      if (apiKey === null) throw new AgentCompanionFailureError('companion-unavailable', 0);
+      const consumed = consumeAgentBrowserProviderGrantV1(input.grant, {
+        documentId: input.documentId,
+        provider: input.provider,
+        runId: input.runId,
+      });
+      if (!consumed.ok) throw new AgentCompanionFailureError('companion-unavailable', 0);
+      const result = await runAutopilotBrowserProviderTurnV1({
+        apiKey,
+        provider: input.provider,
+        request,
+        signal: options.signal,
+      });
+      if (!result.ok) throw new AgentCompanionFailureError(result.code, result.providerRequestCount);
+      if (result.providerRequestCount !== 1 && result.providerRequestCount !== 2) {
+        throw new AgentCompanionFailureError('invalid-response');
+      }
+      return Object.freeze({ proposal: result.proposal, providerRequestCount: result.providerRequestCount });
     },
   });
 }

@@ -100,7 +100,7 @@ export class AgentCompanionFailureError extends Error {
 /** Autopilot's responder-accounted success payload. */
 export interface AutopilotAgentTurnResultV1 {
   readonly proposal: AgentTurnResponseV1;
-  readonly providerRequestCount: AutopilotProviderRequestCountV1;
+  readonly providerRequestCount: Exclude<AutopilotProviderRequestCountV1, 0>;
 }
 
 export function isAgentCompanionFailureCode(value: unknown): value is AgentCompanionFailureCode {
@@ -460,7 +460,7 @@ type AgentTurnWire =
  * the local companion supports it; the blocking JSON reply remains the
  * default and the automatic fallback when the companion does not stream.
  */
-export async function requestAgentCompanionTurn(requestValue: unknown | AgentTurnRequestV1, options: {
+type AgentCompanionTurnOptions = {
   documentRef?: Pick<Document, 'querySelector'>;
   fetcher?: typeof fetch;
   locationRef?: Pick<Location, 'origin'>;
@@ -469,7 +469,13 @@ export async function requestAgentCompanionTurn(requestValue: unknown | AgentTur
   planArmed?: boolean;
   signal?: AbortSignal;
   timeoutMs?: number;
-} = {}): Promise<AgentTurnResponseV1> {
+};
+
+async function requestAgentCompanionTurnInternal(
+  requestValue: unknown | AgentTurnRequestV1,
+  options: AgentCompanionTurnOptions = {},
+  onJsonWireValue?: (value: unknown) => void,
+): Promise<AgentTurnResponseV1> {
   let request: AgentTurnRequestV1 | null;
   try {
     request = parseAgentTurnRequestV1(requestValue, requestAllowsPreview(requestValue));
@@ -543,6 +549,7 @@ export async function requestAgentCompanionTurn(requestValue: unknown | AgentTur
     const text = response.text;
     let value: unknown = null;
     try { value = text === null ? null : JSON.parse(text); } catch { /* closed below */ }
+    onJsonWireValue?.(value);
     if (!response.ok) throw new AgentCompanionFailureError(failureFromWire(value) ?? 'companion-unavailable');
     proposal = isExactDataRecord(value) ? value.proposal : null;
   }
@@ -575,6 +582,13 @@ export async function requestAgentCompanionTurn(requestValue: unknown | AgentTur
   return agentCompanionWire(parsed) as unknown as AgentTurnResponseV1;
 }
 
+export async function requestAgentCompanionTurn(
+  requestValue: unknown | AgentTurnRequestV1,
+  options: AgentCompanionTurnOptions = {},
+): Promise<AgentTurnResponseV1> {
+  return requestAgentCompanionTurnInternal(requestValue, options);
+}
+
 /**
  * Autopilot's JSON-only companion route. The count is read from the responder
  * envelope itself, rather than inferred from a browser fetch, because one
@@ -583,7 +597,7 @@ export async function requestAgentCompanionTurn(requestValue: unknown | AgentTur
  */
 export async function requestAutopilotAgentCompanionTurn(
   requestValue: unknown | AgentTurnRequestV1,
-  options: Omit<NonNullable<Parameters<typeof requestAgentCompanionTurn>[1]>, 'onStreamEvent'> = {},
+  options: Omit<AgentCompanionTurnOptions, 'onStreamEvent'> = {},
 ): Promise<AutopilotAgentTurnResultV1> {
   let request: AgentTurnRequestV1 | null;
   try {
@@ -594,26 +608,21 @@ export async function requestAutopilotAgentCompanionTurn(
   if (!request || request.interactionMode !== 'autopilot') throw new AgentCompanionFailureError('invalid-request');
 
   let reportedCount: AutopilotProviderRequestCountV1 | undefined;
-  const sourceFetcher = options.fetcher ?? fetch;
-  const countedFetcher: typeof fetch = async (input, init) => {
-    const response = await sourceFetcher(input, init);
-    try {
-      const text = await response.clone().text();
-      const value: unknown = JSON.parse(text);
-      const candidate = isExactDataRecord(value)
-        ? parseAutopilotProviderRequestCountV1(value.providerRequestCount)
-        : null;
-      if (candidate !== null) reportedCount = candidate;
-    } catch {
-      // The ordinary parser remains the authority for response validity. An
-      // unreadable accounting field simply stays unknown and is fail-closed
-      // below after that parser has classified the response.
-    }
-    return response;
+  const readReportedCount = (value: unknown): void => {
+    const candidate = isExactDataRecord(value)
+      ? parseAutopilotProviderRequestCountV1(value.providerRequestCount)
+      : null;
+    if (candidate !== null) reportedCount = candidate;
   };
   try {
-    const proposal = await requestAgentCompanionTurn(request, { ...options, fetcher: countedFetcher });
-    if (reportedCount === undefined) throw new AgentCompanionFailureError('invalid-response');
+    const proposal = await requestAgentCompanionTurnInternal(request, options, readReportedCount);
+    if (reportedCount !== 1 && reportedCount !== 2) {
+      // A zero response count is valid only on a failure that the responder
+      // proved happened before dispatch. A successful zero is untrusted and
+      // must remain unknown so the runtime settles pessimistically.
+      reportedCount = undefined;
+      throw new AgentCompanionFailureError('invalid-response');
+    }
     return Object.freeze({ proposal, providerRequestCount: reportedCount });
   } catch (error) {
     if (error instanceof AgentCompanionFailureError && reportedCount !== undefined) {
