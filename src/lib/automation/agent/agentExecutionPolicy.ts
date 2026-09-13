@@ -1727,6 +1727,7 @@ function classifyManageLayerMaskCall(tool: AgentToolNameV1, call: AutomationTool
   if (!layer || layer.locked || (action.operation !== 'set-mask-enabled' && layer.hasMask)
     || (action.operation === 'add-mask-from-selection' && (!options.status.selection?.active || !options.status.selection.bounds))
     || (action.operation === 'set-mask-enabled' && !layer.hasMask)) return result('capability-gap', 'layer_mask_target_unavailable', call);
+  if (autopilotProvesGoalTerm(options, call) && !options.activeLayerHandle) return result('rejected', 'layer_mask_goal_unproven', call);
   const planProvesMask = approvedPlanStepMatches(options, tool, action.operation, 'active-layer');
   if (!planProvesMask && !goalExplicitlyAllowsLayerMask(options.goal, action, options.activeLayerHandle, options.status) && !autopilotProvesGoalTerm(options, call)) {
     return result('rejected', 'layer_mask_goal_unproven', call);
