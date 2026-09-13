@@ -49,24 +49,25 @@ separate, explicitly selected routes with their own transfer consent. See
 
 ## Opening and closing the workspace
 
-There are three entry points, and all three do exactly one thing — open **Ask**:
+There are four direct entry points, and all four do exactly one thing — open **Ask**:
 
 | Where | What you click or type |
 | --- | --- |
-| Top bar | The **Ask** button (accessible name **Open Ask**; tooltip "Open Ask — Describe a change, then review the draft on your photo"). It is hidden while the Project Hub is open. |
+| Editor top bar | **Open Ask** (tooltip "Open Ask — Describe a change, then review the draft on your photo"). It is hidden while the Project Hub is open. |
+| Project Hub with no source document | **Open Ask**. Autopilot can start from this no-source entry and create its ordinary blank output canvas. |
 | Menu | **Window ▸ Panels ▸ Ask…** |
 | Command palette | `Cmd+K` (`Ctrl+K`), then search for **Ask** — *agent run* still matches it as a keyword. The command id is `editor.window.agent-run`. |
 
 Ask is a surface in its own right, and it has its own chapter — [Ask](ask.md). Read that one
 unless you specifically need what is below.
 
-This specialized workspace is one explicit step further in. From Ask, open **Advanced Details** and
-choose **End Ask & Open Agent Run** for the ordinary reviewed workflow, or **End Ask & Open
-Autopilot** for the one-prompt workflow below. Either choice disposes the Ask session and does not
-carry its draft across, which is why the buttons refuse while a Keep is still settling ("Wait for
-this Keep to settle before ending Ask").
+This specialized workspace is one explicit step further in. The Ask shell header carries **End Ask
+& Open Agent Run** for the ordinary reviewed workflow and **End Ask & Open Autopilot** for the
+one-prompt workflow below. Either choice disposes the Ask session and does not carry its draft
+across, which is why the buttons refuse while a Keep is still settling ("Wait for this Keep to
+settle before ending Ask").
 
-There is a fourth, indirect route into Ask: the **Automation** panel keeps an **Open Ask** button
+There is a fifth, indirect route into Ask: the **Automation** panel keeps an **Open Ask** button
 ("Describe a change, then review the draft on your photo") so the surface stays findable from the
 dock it used to live in. That panel is itself Pro-workspace only — the Ask entry points above are
 not.
@@ -112,7 +113,7 @@ to the editor or your device.
 
 ### Start one task
 
-1. Open **Ask**, open **Advanced Details**, and choose **End Ask & Open Autopilot**.
+1. Open **Ask** and choose **End Ask & Open Autopilot** in the Ask shell header.
 2. Enter the complete task in the Autopilot prompt. This is the only task wording it uses; it does
    not pause for routine clarification questions.
 3. Read the inline disclosure, then choose **Make It**.
@@ -122,6 +123,11 @@ provider and exact model. For a provider route, it also says that the submitted 
 provider-safe document metadata, and bounded current/result previews are shared with that named
 recipient, and that provider charges may apply. The disclosure is part of the action: choosing a
 provider, entering a key, or opening Autopilot does not start a task.
+
+The configured route and original source selected at **Make It** stay fixed until the task reaches
+its terminal result. Autopilot never adopts a later route setting, model, recipient, or source tab
+mid-task. **Make Another** starts a fresh setup, with a new prompt, source and route disclosure;
+it does not resume the earlier task's authority.
 
 After **Make It**, Autopilot creates the output first. With an open document, that output is a new,
 unsaved editable tab with its own model, native raster and mask resources, and Undo history. The
@@ -170,10 +176,10 @@ large selection, then submit a new task if you want to try again.
 
 ### Stop and result states
 
-**Stop** revokes the task before it cancels waiting work. It blocks later provider dispatch and
-later commits; material already sent to a provider cannot be recalled. An atomic native commit that
-had already entered its synchronous final step can still settle, and the result reports that fact
-instead of hiding it.
+**Stop** revokes the task synchronously before it cancels waiting work. It blocks later provider
+dispatch and later commits; material already sent to a provider cannot be recalled. An atomic native
+commit that had already entered its synchronous final step can still settle, and the result reports
+that fact instead of hiding it.
 
 Autopilot reports one factual outcome:
 
@@ -186,6 +192,10 @@ Autopilot reports one factual outcome:
 | Budget reached | A fixed allowance was spent; Autopilot does not continue, reset counters, or ask for a second approval. |
 | Uncertain | The app cannot prove a publication or cleanup outcome. It retains and quarantines possible output rather than retrying or deleting it. |
 | Failed | A local or configured-route failure ended the task. It does not fall back to another provider or request credentials mid-run. |
+
+If a task settles while native output publication is still resolving, its counts-only history waits
+for that publication to settle instead of guessing whether an output exists. That history records
+terminal facts only; it cannot restore an executable grant or resume Autopilot.
 
 ### What Autopilot does not promise
 
