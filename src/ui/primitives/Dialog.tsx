@@ -20,6 +20,8 @@ interface DialogProps {
   descriptionClassName?: string;
   dismissable?: boolean;
   initialFocusRef?: RefObject<HTMLElement>;
+  /** Called after an outside interaction is blocked for a nondismissable dialog. */
+  onBlockedInteractOutside?: () => void;
   onOpenChange: (open: boolean) => void;
   open: boolean;
   overlayClassName?: string;
@@ -50,6 +52,7 @@ export function Dialog({
   descriptionClassName,
   dismissable = true,
   initialFocusRef,
+  onBlockedInteractOutside,
   onOpenChange,
   open,
   overlayClassName,
@@ -83,6 +86,9 @@ export function Dialog({
           data-gimpshop-focus-layer="true"
           onInteractOutside={(event) => {
             preventDialogDismissal(dismissable, event);
+            if (!dismissable) {
+              onBlockedInteractOutside?.();
+            }
           }}
           onEscapeKeyDown={(event) => {
             preventDialogDismissal(dismissable, event);

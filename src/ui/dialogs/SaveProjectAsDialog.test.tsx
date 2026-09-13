@@ -118,8 +118,11 @@ describe('SaveProjectAsDialog', () => {
     await user.click(screen.getByRole('button', { name: SAVE_PROJECT_AS_DIALOG_COPY.saveAction }));
     const savingStatus = await screen.findByRole('status');
     expect(document.activeElement).toBe(savingStatus);
-    fireEvent.pointerDown(document.body);
-    fireEvent.click(document.body);
+    savingStatus.blur();
+    expect(document.activeElement).toBe(document.body);
+    const overlay = screen.getByRole('dialog').previousElementSibling as HTMLElement;
+    fireEvent.pointerDown(overlay);
+    fireEvent.click(overlay);
 
     await waitFor(() => expect(document.activeElement).toBe(savingStatus));
   });

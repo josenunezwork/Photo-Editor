@@ -42,6 +42,15 @@ export function SaveProjectAsDialog({
     }
   };
 
+  const restorePendingFocusAfterOutsideInteraction = () => {
+    const status = savingStatusRef.current;
+    const ownerDocument = status?.ownerDocument;
+
+    if (saving && status && ownerDocument && ownerDocument.activeElement === ownerDocument.body) {
+      status.focus();
+    }
+  };
+
   const submit = async () => {
     if (saving) {
       return;
@@ -67,6 +76,7 @@ export function SaveProjectAsDialog({
     <Dialog
       dismissable={!saving}
       initialFocusRef={fileNameInputRef}
+      onBlockedInteractOutside={restorePendingFocusAfterOutsideInteraction}
       open={open}
       onOpenChange={handleOpenChange}
       showCloseButton={!saving}
