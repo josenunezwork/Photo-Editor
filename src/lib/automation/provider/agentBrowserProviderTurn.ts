@@ -49,10 +49,6 @@ import {
   type AgentTurnResponseV1,
 } from '@/lib/automation/agent/agentRunProtocol';
 import {
-  AgentProviderTurnError,
-  runAgentProviderTurnV1,
-} from '@/lib/automation/agent/agentProviderTurn';
-import {
   disposeGeminiNodeResponder,
   geminiNodeResponder,
 } from './geminiNodeTransport';
@@ -300,7 +296,6 @@ function browserProviderFailureCode(
   error: unknown,
   probe: BrowserProviderWireProbe,
 ): AgentBrowserProviderTurnFailureCode {
-  if (error instanceof AgentProviderTurnError) return 'invalid-plan';
   if (error instanceof BrowserProviderRequestCapError) return 'provider-request-failed';
   if (probe.cancelled || isCancellationError(error)) return 'timeout';
   if (probe.status !== undefined) return failureCodeForStatus(probe.status);
@@ -441,6 +436,7 @@ export async function runAgentBrowserProviderTurnV1(
   if (apiKey === '') return { code: 'provider-unavailable', ok: false, providerRequestCount: 0 };
 
   let providerRequestCount = 0;
+  let providerTurnError: typeof import('@/lib/automation/agent/agentProviderTurn').AgentProviderTurnError | null = null;
   const deadline = turnDeadlineSignal(
     options.signal,
     options.timeoutMs ?? AGENT_BROWSER_PROVIDER_TURN_TIMEOUT_MS,
@@ -465,7 +461,12 @@ export async function runAgentBrowserProviderTurnV1(
       providerRequestCount += 1;
       return activeHandle.respond(providerRequest);
     };
-    const turn = runAgentProviderTurnV1({
+    // Keep the full provider grammar out of standalone/hosted artifacts. This
+    // branch is compile-false there, while the agentic artifact loads it only
+    // after all local admission gates have passed.
+    const providerTurn = await import('@/lib/automation/agent/agentProviderTurn');
+    providerTurnError = providerTurn.AgentProviderTurnError;
+    const turn = providerTurn.runAgentProviderTurnV1({
       planArmed: options.planArmed === true,
       request: options.request,
       responder: cappedResponder,
@@ -483,7 +484,9 @@ export async function runAgentBrowserProviderTurnV1(
     return { ok: true, proposal: outcome.proposal, providerRequestCount };
   } catch (error) {
     return {
-      code: handle?.failureCode(error) ?? (isCancellationError(error) ? 'timeout' : 'provider-request-failed'),
+      code: providerTurnError !== null && error instanceof providerTurnError
+        ? 'invalid-plan'
+        : handle?.failureCode(error) ?? (isCancellationError(error) ? 'timeout' : 'provider-request-failed'),
       ok: false,
       providerRequestCount,
     };
