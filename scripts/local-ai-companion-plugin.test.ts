@@ -3992,6 +3992,24 @@ describe('local Project Intent route', () => {
     });
     expect(runTurn).toHaveBeenCalledTimes(1);
 
+    const autopilotRejectedEnd = vi.fn();
+    const autopilotRejectedHead = vi.fn();
+    await middleware(agentRouteRequest({ version: 'agent-run-v1', interactionMode: 'autopilot' }), {
+      destroyed: false,
+      end: autopilotRejectedEnd,
+      writableEnded: false,
+      writeHead: autopilotRejectedHead,
+      on: vi.fn(),
+      off: vi.fn(),
+    });
+    expect(autopilotRejectedHead).toHaveBeenCalledWith(429, expect.any(Object));
+    expect(JSON.parse(autopilotRejectedEnd.mock.calls[0]?.[0] as string)).toEqual({
+      code: 'busy',
+      providerDispatch: 'not-started',
+      providerRequestCount: 0,
+      ready: true,
+    });
+
     releaseProvider?.();
     await first;
     expect(firstEnd).toHaveBeenCalledTimes(1);

@@ -2129,6 +2129,7 @@ export function localAiCompanionPlugin(
                 code: planningGate.isInFlight() ? 'busy' : 'rate-limited',
                 providerDispatch: 'not-started',
                 ready: true,
+                ...(autopilotTurn ? { providerRequestCount: 0 } : {}),
               });
               return;
             }
