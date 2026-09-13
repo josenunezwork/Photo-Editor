@@ -12,7 +12,7 @@ describe('Autopilot settlement publication latch', () => {
     latch.resolveOutput('output-after-stop');
 
     expect(publish).toHaveBeenCalledOnce();
-    expect(publish).toHaveBeenCalledWith('output-after-stop');
+    expect(publish).toHaveBeenCalledWith('output-after-stop', false);
   });
 
   it('publishes when terminal settlement follows an already resolved output', () => {
@@ -24,7 +24,7 @@ describe('Autopilot settlement publication latch', () => {
     latch.settle(publish);
 
     expect(publish).toHaveBeenCalledOnce();
-    expect(publish).toHaveBeenCalledWith('output-before-terminal');
+    expect(publish).toHaveBeenCalledWith('output-before-terminal', false);
   });
 
   it('distinguishes resolved no-output from publication still pending', () => {
@@ -36,7 +36,7 @@ describe('Autopilot settlement publication latch', () => {
     latch.resolveOutput(null);
 
     expect(publish).toHaveBeenCalledOnce();
-    expect(publish).toHaveBeenCalledWith(null);
+    expect(publish).toHaveBeenCalledWith(null, false);
   });
 
   it('uses only the first settlement and output signals, even through reentrancy', () => {
@@ -54,7 +54,7 @@ describe('Autopilot settlement publication latch', () => {
     latch.resolveOutput('second-output');
 
     expect(publish).toHaveBeenCalledOnce();
-    expect(publish).toHaveBeenCalledWith('first-output');
+    expect(publish).toHaveBeenCalledWith('first-output', false);
     expect(duplicatePublish).not.toHaveBeenCalled();
   });
 
@@ -70,8 +70,42 @@ describe('Autopilot settlement publication latch', () => {
     older.resolveOutput('older-output');
 
     expect(newerPublish).toHaveBeenCalledOnce();
-    expect(newerPublish).toHaveBeenCalledWith('newer-output');
+    expect(newerPublish).toHaveBeenCalledWith('newer-output', false);
     expect(olderPublish).toHaveBeenCalledOnce();
-    expect(olderPublish).toHaveBeenCalledWith('older-output');
+    expect(olderPublish).toHaveBeenCalledWith('older-output', false);
+  });
+
+  it('carries late publication uncertainty with the factual output id', () => {
+    const latch = createAgentAutopilotSettlementLatchV1();
+    const publish = vi.fn();
+
+    latch.settle(publish);
+    latch.resolveOutput('possibly-published-output', true);
+
+    expect(publish).toHaveBeenCalledOnce();
+    expect(publish).toHaveBeenCalledWith('possibly-published-output', true);
+  });
+
+  it('carries late publication uncertainty when no output id was recoverable', () => {
+    const latch = createAgentAutopilotSettlementLatchV1();
+    const publish = vi.fn();
+
+    latch.settle(publish);
+    latch.resolveOutput(null, true);
+
+    expect(publish).toHaveBeenCalledOnce();
+    expect(publish).toHaveBeenCalledWith(null, true);
+  });
+
+  it('retains uncertainty when publication resolves before terminal settlement', () => {
+    const latch = createAgentAutopilotSettlementLatchV1();
+    const publish = vi.fn();
+
+    latch.resolveOutput('early-uncertain-output', true);
+    latch.resolveOutput('duplicate-certain-output', false);
+    latch.settle(publish);
+
+    expect(publish).toHaveBeenCalledOnce();
+    expect(publish).toHaveBeenCalledWith('early-uncertain-output', true);
   });
 });
