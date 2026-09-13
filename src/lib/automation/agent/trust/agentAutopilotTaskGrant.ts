@@ -5,7 +5,6 @@
  * a grant/proof reference, but copied JSON and structurally similar objects
  * cannot acquire the private WeakMap state that makes it usable.
  */
-import { automationCanonicalToolName } from '@/lib/automation/recipe/llmToolManifest';
 import { automationToolCallFromUnknown, type AutomationToolCall } from '@/lib/automation/recipe/toolCalls';
 import { classifyAgentAutopilotCallDomainV1 } from './agentAutopilotCallDomain';
 import { consumeAgentMutationCheckpointSuccessorV1, type AgentMutationCheckpoint } from '@/lib/automation/agent/run/agentMutationCheckpoint';
@@ -98,17 +97,6 @@ type ProofState = Readonly<{
 const grants = new WeakMap<object, GrantState>();
 const proofs = new WeakMap<object, ProofState>();
 
-const AUTOPILOT_TOOL_NAMES = new Set([
-  'gimpshop.get_status', 'gimpshop.inspect_image', 'gimpshop.inspect_rect',
-  'gimpshop.set_layer_properties', 'gimpshop.add_adjustment', 'gimpshop.transform_layer',
-  'gimpshop.revert_last_agent_change', 'gimpshop.resize_canvas', 'gimpshop.apply_portable_look',
-  'gimpshop.add_text_layer', 'gimpshop.manage_effect', 'gimpshop.manage_selection',
-  'gimpshop.manage_layer_stack', 'gimpshop.manage_layer_mask', 'gimpshop.transform_raster_layer',
-]);
-const MUTATING_TOOLS = new Set([...AUTOPILOT_TOOL_NAMES].filter((tool) => ![
-  'gimpshop.get_status', 'gimpshop.inspect_image', 'gimpshop.inspect_rect',
-].includes(tool)));
-
 function validText(value: unknown, max = 256): value is string {
   return typeof value === 'string' && value.length > 0 && value.length <= max;
 }
@@ -124,28 +112,6 @@ function cloneFence(value: AgentAutopilotDocumentFenceV1): AgentAutopilotDocumen
 function validFence(value: AgentAutopilotDocumentFenceV1 | null): boolean {
   return value === null || (validText(value.id) && Number.isSafeInteger(value.generation) && value.generation >= 0
     && Number.isSafeInteger(value.revision) && value.revision >= 0);
-}
-function canonicalCall(value: unknown): string | null {
-  const parsed = automationToolCallFromUnknown(value).toolCall;
-  if (!parsed) return null;
-  const name = automationCanonicalToolName(parsed.name);
-  if (!AUTOPILOT_TOOL_NAMES.has(name)) return null;
-  try {
-    return JSON.stringify({ arguments: sortJson(parsed.arguments), name });
-  } catch {
-    return null;
-  }
-}
-function sortJson(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(sortJson);
-  if (value !== null && typeof value === 'object') {
-    const record = value as Record<string, unknown>;
-    const sorted: Record<string, unknown> = {};
-    for (const key of Object.keys(record).sort()) sorted[key] = sortJson(record[key]);
-    return sorted;
-  }
-  if (typeof value === 'number' && !Number.isFinite(value)) throw new TypeError('Non-finite call argument.');
-  return value;
 }
 function grantUsable(state: GrantState, input: AgentAutopilotCallProofInputV1): boolean {
   return !state.revoked && validNow(input.nowMs, state.input.nowMs) && input.nowMs <= state.expiresAtMs
