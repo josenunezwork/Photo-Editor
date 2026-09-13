@@ -40,7 +40,6 @@ import { AGENT_TOOL_SURFACE_V1, type AgentToolNameV1 } from './agentToolSurface'
 import {
   MAX_AGENT_PROVIDER_TOOL_DECLARATIONS_V1,
   MAX_AGENT_PROVIDER_REQUESTS_PER_TURN_V1,
-  agentProviderTurnPlanDeclarationFitsV1,
 } from './agentProviderDeclarationBudget';
 export { MAX_AGENT_PROVIDER_TOOL_DECLARATIONS_V1, MAX_AGENT_PROVIDER_REQUESTS_PER_TURN_V1, agentProviderTurnPlanDeclarationFitsV1 } from './agentProviderDeclarationBudget';
 
@@ -635,31 +634,6 @@ export function agentProviderTurnToolDefinitionsV1(): readonly OpenAiAutomationF
     tool(TERMINAL_TOOL_NAMES.capabilityGap, 'Report one closed capability gap without execution.', { additionalProperties: false, properties: { reasonCode: { enum: ['unsupported-command', 'missing-observation', 'local-companion-unavailable'], type: 'string' } }, required: ['reasonCode'], type: 'object' }),
   ];
 }
-
-/**
- * ADR 0032 §3: cap raised 14 → 20. 14 was sized for keyword-filtered subsets
- * (five always-present declarations plus nine goal-routed actions) and would
- * force silent truncation of the fixed set above, which lands at 17 after
- * consolidation — 18 with the turn-one ADR 0013 plan declaration. 20 covers
- * that with two slots of slack and stays a hard guard: a future tool addition
- * that would exceed it must revisit ADR 0032 rather than trim the set ad hoc.
- * (The live provider accepted the full 17-declaration payload in IMP41's
- * proxy verification; the old "14-declaration complexity boundary" belonged
- * to a larger, union-heavy schema surface since flattened.)
- */
-
-/**
- * True only while the fixed ADR 0032 declaration set leaves room for the
- * conditional ADR 0013 Plan Mode declaration. This is deliberately derived
- * from the real catalog and cap: callers can surface the guard, and CI can
- * fail before a tool addition silently withdraws Plan Mode from a build.
- */
-
-/**
- * One initial provider response plus at most one taught corrective response.
- * This is the actual dispatch ceiling passed to the shared provider runner;
- * UI transfer copy and generated capability artifacts derive from it.
- */
 
 /**
  * D8c: the provider-facing journal names the function the model actually

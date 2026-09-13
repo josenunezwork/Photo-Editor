@@ -277,7 +277,10 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
 
   it('keeps CP native tile proof and provider definitions behind the Agent first-use boundary', () => {
     expect(manualChunkForPinnedSource('/project/src/engine/gl/creativePartnerTileReadback.ts')).toBe('agent-run');
-    expect(manualChunkForPinnedSource('/project/src/lib/automation/agent/agentProviderTurn.ts')).toBe('agent-run');
+    const providerCore = '/project/src/lib/automation/agent/agentProviderTurn.ts';
+    expect(manualChunkForPinnedSource(providerCore, 'agentic')).toBe('agent-run');
+    expect(manualChunkForPinnedSource(providerCore, 'standalone')).toBeUndefined();
+    expect(manualChunkForPinnedSource(providerCore, 'hosted')).toBeUndefined();
   });
 
   it('keeps Agent execution optional while precaching the shared manual geometry codec', () => {

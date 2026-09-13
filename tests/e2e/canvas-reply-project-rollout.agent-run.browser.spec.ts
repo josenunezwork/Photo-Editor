@@ -430,7 +430,11 @@ test(story === 'changed-anchor' ? 'refuses fresh remaining acceptance when the e
   }
   await page.setViewportSize({ width: 390, height: 844 });
   const marks = page.getByRole('region', { name: 'Agent Preview Controls' });
-  if (await marks.getByRole('button', { name: AGENT_CANVAS_REPLY_VERB_KEEP_COPY, exact: true }).isVisible()) await marks.getByRole('button', { name: AGENT_CANVAS_REPLY_VERB_KEEP_COPY, exact: true }).click();
+  // Resizing resolves before React publishes the narrow preview seat. An
+  // immediate isVisible() can miss Keep and leave the workspace hidden.
+  await expect(page.locator('[data-agent-workspace-sheet="peek"]')).toBeVisible();
+  await marks.getByRole('button', { name: AGENT_CANVAS_REPLY_VERB_KEEP_COPY, exact: true }).click();
+  await expect(workspace).toBeVisible();
   /*
    * R93 — Stop races a runner that is already committing targets, and on a
    * loaded machine it lost: all three accepted targets committed before the

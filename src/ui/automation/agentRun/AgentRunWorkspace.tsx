@@ -47,7 +47,7 @@ import { AGENT_BROWSER_PROVIDER_MODELS_V1 } from '@/lib/automation/provider/agen
 import { GEMINI_AGENT_RUN_MODEL } from '@/lib/automation/provider/providerDefaults';
 import { AGENT_AUTOPILOT_SETTLEMENT_VERSION_V1, AGENT_AUTOPILOT_AUTHORIZATION_BASIS_V1, projectAgentAutopilotSettlementV1 } from '@/lib/automation/agent/run/agentAutopilotSettlement';
 import { createAgentAutopilotSettlementLatchV1 } from '@/lib/automation/agent/run/agentAutopilotSettlementPublication';
-import { AUTOPILOT_COPY } from '@/ui/automation/agentRun/autopilot/autopilotCopy';
+import { AUTOPILOT_COPY, autopilotProviderLabel } from '@/ui/automation/agentRun/autopilot/autopilotCopy';
 
 /** Supplied by the IMP24 build flag split (lane A). */
 declare const __LOCAL_AI_COMPANION__: boolean;
@@ -154,7 +154,7 @@ import {
 } from '@/lib/automation/agent/run/agentRunPlan';
 import {
   agentProviderTurnPlanDeclarationFitsV1,
-} from '@/lib/automation/agent/agentProviderTurn';
+} from '@/lib/automation/agent/agentProviderDeclarationBudget';
 import {
   AGENT_SEGMENT_PREVIEW_CONSENT_MAX_OBSERVATIONS_V1,
   agentPlanPreviewConsentIsLiveV1,
@@ -956,6 +956,7 @@ export function AgentRunWorkspace({
   presentation = 'boxed',
   recipientActive = true,
   initialPosture = 'reviewed',
+  onViewAutopilotOutput,
 }: {
   executionAvailable: boolean;
   /** A hidden legacy recipient retains its pending draft without taking composer focus. */
@@ -981,6 +982,8 @@ export function AgentRunWorkspace({
   presentation?: 'boxed' | 'workspace';
   /** Shell routing only. A posture selection carries no task authority. */
   initialPosture?: 'reviewed' | 'autopilot';
+  /** Reveals the already active output through the host's ordinary close path. */
+  onViewAutopilotOutput?: () => void;
 }) {
   const procedureRunPresentation = useReviewedProcedureV3RunPresentation();
   const procedureRecoveryBlocksAcquisition =
@@ -1094,6 +1097,11 @@ export function AgentRunWorkspace({
     const outputAvailable = autopilotOutputRef.current !== null;
     const facts = autopilotFactsRef.current;
     const task = autopilotTaskRef.current;
+    // A provider completion microtask can beat an overdue timer. The absolute
+    // task ceiling still wins over a late finish; Stop and uncertain evidence
+    // keep their factual precedence.
+    if (outcome !== 'stopped' && outcome !== 'uncertain' && facts?.epoch === epoch &&
+      now() >= facts.startedAt + AGENT_AUTOPILOT_MAX_ACTIVE_MS_V1) outcome = 'budget';
     if ((outcome === 'created' || outcome === 'partial') && (!outputAvailable || !facts || facts.metrics.effectiveMutations === 0)) outcome = 'unsupported';
     if (facts?.epoch === epoch) {
       const budget = agentAutopilotTaskGrantBudgetV1(task?.grant, now());
@@ -12605,7 +12613,7 @@ export function AgentRunWorkspace({
     const settlement = createAgentAutopilotSettlementLatchV1();
     autopilotFactsRef.current = { epoch: taskEpoch, startedAt, runId: taskRunId, route, metrics, settlement };
     setAutopilotDisclosure({ sourceDocumentName: currentDocument?.name ?? null,
-      providerLabel: route.model + ' · ' + (source === 'gemini' ? providerTransportKind : source), unavailableReason: null });
+      providerLabel: autopilotProviderLabel(source === 'gemini' ? providerTransportKind ?? 'unavailable' : isAgentBrowserProviderSourceV1(source) ? source : 'unavailable', route.model), unavailableReason: null });
     // The fixed active-time budget begins with the submit itself, not once a
     // provider is eventually contacted. It therefore covers native copy,
     // preview preparation, and every following asynchronous continuation.
@@ -12895,9 +12903,9 @@ export function AgentRunWorkspace({
           sourceDocumentName: currentDocument?.name ?? null,
           providerLabel:
             effectiveRunSource === 'gemini'
-              ? GEMINI_AGENT_RUN_MODEL + ' · ' + (providerTransportKind ?? 'unavailable')
+              ? autopilotProviderLabel(providerTransportKind ?? 'unavailable', GEMINI_AGENT_RUN_MODEL)
               : isAgentBrowserProviderSourceV1(effectiveRunSource)
-                ? AGENT_BROWSER_PROVIDER_MODELS_V1[AGENT_BROWSER_PROVIDER_FOR_SOURCE_V1[effectiveRunSource]] + ' · ' + effectiveRunSource
+                ? autopilotProviderLabel(effectiveRunSource, AGENT_BROWSER_PROVIDER_MODELS_V1[AGENT_BROWSER_PROVIDER_FOR_SOURCE_V1[effectiveRunSource]])
                 : null,
           unavailableReason:
             executionOwner !== null || autopilotPreparationCount > 0
@@ -12915,6 +12923,13 @@ export function AgentRunWorkspace({
                     ? AUTOPILOT_COPY.providerUnavailable
                     : null,
         }}
+        onConfigureModel={() => {
+          const layout = useAgentWorkspaceStore.getState();
+          if (layout.liveRunGuard) return;
+          layout.setAgentRunPosture('reviewed');
+          layout.openWorkspace();
+        }}
+        onViewOutput={autopilotPreparationCount === 0 ? onViewAutopilotOutput : undefined}
         onStop={stopAutopilot}
         onStartAnother={() => { stopOrClear(); setAutopilotDisclosure(null); setAutopilotRun({ kind: 'idle' }); }}
         onSubmit={startAutopilot}

@@ -20,7 +20,8 @@ A pro-grade, *real-time* editor that feels like Photoshop/GIMP in the browser, w
 Non-destructive editing modeled on GIMP 2.10+/3.0's GEGL pipeline.
 
 ## Tech stack (do NOT change without updating this file)
-- **Build/dev:** Vite + React 18 + TypeScript (strict).
+- **Build/dev:** Vite + React 18 + TypeScript (strict). Production JavaScript uses pinned
+  Terser with two safe compression passes; property mangling and unsafe transforms stay disabled.
 - **State:** Zustand (with a custom undo/redo / command-history layer). Immer allowed.
 - **UI:** Tailwind CSS for layout/styling + Radix UI primitives (menus, dropdowns, sliders,
   dialogs, tooltips, context menus, tabs) for accessible, polished components.

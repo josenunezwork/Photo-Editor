@@ -680,7 +680,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'document-geometry-resources', match: 'exact', path: 'src/engine/agentDocumentGeometryResourceCodec.ts' },
   { chunk: 'document-geometry-resources', match: 'exact', path: 'src/engine/agentDocumentGeometryResources.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/engine/gl/creativePartnerTileReadback.ts' },
-  { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/agentProviderTurn.ts' },
+  { chunk: 'agent-run', match: 'exact', modes: ['agentic'], path: 'src/lib/automation/agent/agentProviderTurn.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/lib/library/creativeExampleDb.ts' },
   { chunk: 'agent-project', match: 'exact', path: 'src/lib/automation/agent/project/projectSeriesRehearsalBinding.ts' },
   { chunk: 'agent-project', match: 'exact', path: 'src/lib/automation/agent/project/projectSeriesReview.ts' },
@@ -756,6 +756,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/trust/agentAutopilotTaskGrant.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/trust/agentAutopilotCallDomain.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/run/agentAutopilotSettlement.ts' },
+  { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/run/agentAutopilotSettlementPublication.ts' },
+  { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/run/agentAutopilotLimits.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/agentAutopilotOutput.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/agentAutopilotOutputPublication.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/execution/agentCanonicalDocumentAfter.ts' },
@@ -929,6 +931,10 @@ export default defineConfig(({ command }) => {
     port: process.env.PORT ? Number(process.env.PORT) : 4173,
   },
   build: {
+    // Safe Terser compression recovers space for the reachable Autopilot flow
+    // without moving optional code into install or increasing byte budgets.
+    minify: 'terser',
+    terserOptions: { compress: { passes: 2 }, maxWorkers: 2 },
     outDir: buildOutDir,
     chunkSizeWarningLimit: 900,
     // Emit sourcemaps but keep them out of the shipped JS (no sourceMappingURL

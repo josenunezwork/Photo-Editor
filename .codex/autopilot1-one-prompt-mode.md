@@ -67,7 +67,7 @@ arbitrary tasks.
    exhausted budgets and uncertain outcomes are distinct terminal results, never
    disguised as success or forced into a request for another permission click.
 7. Reuse the existing typed model/tool loop and canvas executors where practical.
-   Keep optional code on demand, preserve algorithm fidelity and dependency
+   Keep optional code on demand, preserve algorithm fidelity and existing runtime dependency
    versions, and do not raise bundle budgets. The existing Node 24 non-Agent
    aggregate failure (351.52/351.00 kB) remains a separately attributed baseline.
 
@@ -151,6 +151,43 @@ terminate rather than silently falling back.
 - Update maintained manuals and Unreleased changelog. Finish with a clean local
   commit and evidence-backed handoff. A new push or deployment is not requested.
 
+## Final integration and qualification
+
+The native task loop, one-use output receipt, checked successor grant, counted
+provider adapters, counts-only terminal history, and compact Autopilot UI are
+integrated on local `main`. Stop also covers native output preparation, and a
+shared presentation lease survives workspace unmount/remount until old resource
+work finishes. Late publication can correct only that epoch's factual retained
+output and uncertainty; it cannot resume a revoked task.
+
+The final UX pass retains unsuccessful prompts for Edit Request, exposes View
+Output through the existing shell close path, and gives missing-model users an
+explicit configuration route. Exact model/recipient facts remain visible before
+submission; internal transport identifiers use human-readable labels.
+
+### Build-only adjustment
+
+The initial integrated esbuild artifact at `f295d402` measured 656.87/642.00 kB
+for the Agent family, 1126.27/1126.00 kB install-precache and 351.66/351.00 kB
+non-Agent on Node 24. The new feature cannot fit by relocating its exclusive
+code into the install graph. Provider declaration admission was split into a
+small test-locked contract, and browser-only provider loading is eliminated by
+a literal build-mode branch in standalone output.
+
+A measured safe Terser experiment recovered 18,569 gzip bytes in the main Agent
+chunk alone. The bounded build adjustment adds exact dev dependency Terser
+5.44.0, uses Vite's supported minifier option with two safe compression passes,
+and limits minifier concurrency to two workers. It changes no existing runtime
+dependency, model protocol, shader, byte budget, optional-family classification,
+unsafe optimization setting, or property spelling. Vite retains responsibility
+for ES-module options and hidden source maps. This is an explicit exception to
+the initial intent to avoid dependency changes: it removes actual download cost
+rather than widening a gate or removing capability. Rollback is the atomic
+config/dev-dependency/lockfile change; there is no user-data migration.
+
+Final build-mode, browser, privacy and byte evidence is recorded below once
+qualification completes.
+
 ## Outcome
 
-Discovery and design selection are in progress.
+Implementation is integrated; final artifact and browser qualification is in progress.

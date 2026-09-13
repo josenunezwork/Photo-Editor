@@ -583,7 +583,7 @@ export function AgentWorkspaceShell({
         carry their own 44 px targets, and at 390 × 720 every pixel above the
         goal field competes with the primary action for the first screen.
       */}
-      <header className="flex min-h-11 shrink-0 items-center justify-end gap-2 border-b border-strong bg-app px-4">
+      <header className="flex min-h-11 shrink-0 flex-wrap items-center justify-end gap-2 border-b border-strong bg-app px-4">
         <button type="button" className="focus-ring mr-auto min-h-11 rounded border border-border px-3 text-[12px] text-primary hover:bg-hover"
           disabled={liveRunGuard} title={liveRunGuard ? CREATIVE_PARTNER_HOST_COPY.pilotUnavailable : undefined}
           onClick={() => {
@@ -594,8 +594,13 @@ export function AgentWorkspaceShell({
           }}>
           {surface === 'ask' ? AUTOPILOT_COPY.openWorkspace : CREATIVE_PARTNER_HOST_COPY.openPilot}
         </button>
-        {surface === 'ask' && askExitNotice ? <p className="max-w-60 text-right text-[11px] leading-4 text-secondary" role="status">{askExitNotice}</p> : null}
+        {surface === 'ask' && askExitNotice ? <p className="w-full pb-2 text-[11px] leading-4 text-secondary" role="status">{askExitNotice}</p> : null}
         {surface === 'legacy' ? <>
+          {agentRunPosture === 'reviewed' ? <button type="button"
+            className="focus-ring min-h-11 rounded border border-border px-3 text-[12px] text-primary hover:bg-hover"
+            disabled={liveRunGuard} onClick={() => {
+              if (!useAgentWorkspaceStore.getState().liveRunGuard) openAutopilotWorkspace();
+            }}>{AUTOPILOT_COPY.title}</button> : null}
           {ledgerToggle}
           <Tooltip content="Close the Agent workspace" side="bottom">
             <IconButton
@@ -623,6 +628,7 @@ export function AgentWorkspaceShell({
         <div hidden={surface === 'ask'} className={surface === 'ask' ? 'hidden' : 'contents'}>
         <AgentRunWorkspace
           initialPosture={agentRunPosture}
+          onViewAutopilotOutput={requestClose}
           recipientActive={surface === 'legacy'}
           executionAvailable={executionAvailable}
           presentation="workspace"

@@ -286,9 +286,11 @@ test('Autopilot turns one initial prompt into a checked editable copy with no re
   const before = await canvasArtifact(page, testInfo, 'autopilot-source');
   const prompt = panel.getByRole('textbox', { name: AUTOPILOT_COPY.promptLabel });
   await prompt.fill('Give this photo a polished evening finish.');
+  await page.screenshot({ path: testInfo.outputPath('autopilot-desktop-ready.png') });
   await panel.getByRole('button', { name: AUTOPILOT_COPY.makeIt, exact: true }).click();
   await terminalPanel(page, 'created');
   await settleRender(page);
+  await page.screenshot({ path: testInfo.outputPath('autopilot-desktop-result.png') });
 
   const after = await editorSnapshot(page);
   expect(after.tabs).toHaveLength(source.tabs.length + 1);
@@ -546,9 +548,10 @@ test('Autopilot exposes budget exhaustion as a terminal result with no hidden co
   await panel.getByRole('textbox', { name: AUTOPILOT_COPY.promptLabel }).fill('Explore many possible treatments until the limit is reached.');
   await panel.getByRole('button', { name: AUTOPILOT_COPY.makeIt, exact: true }).click();
   await terminalPanel(page, 'budget');
-  await expect(panel.getByRole('button', { name: AUTOPILOT_COPY.makeAnother, exact: true })).toBeEnabled();
-  await panel.getByRole('button', { name: AUTOPILOT_COPY.makeAnother, exact: true }).click();
+  await expect(panel.getByRole('button', { name: AUTOPILOT_COPY.editRequest, exact: true })).toBeEnabled();
+  await panel.getByRole('button', { name: AUTOPILOT_COPY.editRequest, exact: true }).click();
   await expect(panel.getByRole('textbox', { name: AUTOPILOT_COPY.promptLabel })).toBeEnabled();
+  await expect(panel.getByRole('textbox', { name: AUTOPILOT_COPY.promptLabel })).toHaveValue('Explore many possible treatments until the limit is reached.');
   await expectNoReviewedControls(page);
   errors.assertClean();
 });
@@ -585,10 +588,15 @@ test('Autopilot reports unavailable providers without asking a follow-up questio
   await expect(panel.getByRole('button', { name: AUTOPILOT_COPY.makeIt, exact: true })).toBeDisabled();
   await expect(panel.getByRole('textbox', { name: AUTOPILOT_COPY.promptLabel })).toBeDisabled();
   await expectNoReviewedControls(page);
+  await panel.getByRole('button', { name: AUTOPILOT_COPY.configureModel, exact: true }).click();
+  await expect(panel).toHaveCount(0);
+  await expect(page.getByTestId('agent-run-source-disclosure')).toBeVisible();
+  await page.getByRole('button', { name: AUTOPILOT_COPY.title, exact: true }).click();
+  await expect(panel.getByRole('button', { name: AUTOPILOT_COPY.makeIt, exact: true })).toBeDisabled();
   errors.assertClean();
 });
 
-test('Autopilot keeps its progress and terminal result keyboard reachable on a narrow viewport', async ({ page }) => {
+test('Autopilot keeps its progress and terminal result keyboard reachable on a narrow viewport', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await installAutopilotModel(page, [
     { args: { content: 'HELLO', fontSize: 96, color: '#3b82f6' }, kind: 'tool-call', tool: 'gimpshop.add_text_layer' },
@@ -599,11 +607,18 @@ test('Autopilot keeps its progress and terminal result keyboard reachable on a n
   const prompt = panel.getByRole('textbox', { name: AUTOPILOT_COPY.promptLabel });
   await expect(prompt).toBeFocused();
   await prompt.fill('Make this ready for a social post.');
+  await page.screenshot({ path: testInfo.outputPath('autopilot-narrow-ready.png') });
   await panel.getByRole('button', { name: AUTOPILOT_COPY.makeIt, exact: true }).press('Enter');
   await terminalPanel(page, 'created');
   const box = await panel.boundingBox();
   expect(box?.width ?? 0).toBeLessThanOrEqual(390);
   await expect(panel.getByRole('status').last()).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('autopilot-narrow-result.png') });
+  const output = await editorSnapshot(page);
+  await panel.getByRole('button', { name: AUTOPILOT_COPY.viewOutput, exact: true }).press('Enter');
+  await expect(panel).toHaveCount(0);
+  expect((await editorSnapshot(page)).documentId).toBe(output.documentId);
+  await page.screenshot({ path: testInfo.outputPath('autopilot-narrow-output.png') });
 });
 
 
@@ -700,4 +715,31 @@ test('Autopilot upgrades a stopped late publication recovery to uncertain in UI 
     finalEvidence: 'none', counts: { providerRequestsObserved: 0, provenMutationSuccesses: 0 },
   });
   expect(model.requestCount()).toBe(0);
+});
+
+
+test('Autopilot enforces elapsed time before a late provider finish can beat its timer', async ({ page }) => {
+  const errors = collectBrowserErrors(page);
+  await page.clock.install();
+  const model = await installAutopilotModel(page, [
+    { args: { layer: '$active', presetId: 'vivid' }, kind: 'tool-call', tool: 'gimpshop.apply_portable_look' },
+    { kind: 'finish', outcomeCode: 'completed' },
+  ], { holdTurn: 2 });
+  await openFreshEditor(page);
+  await openLayeredSample(page);
+  await page.getByRole('row', { name: 'Base gradient plate', exact: true }).click();
+  const panel = await openAutopilot(page);
+  await panel.getByRole('textbox', { name: AUTOPILOT_COPY.promptLabel }).fill('Polish this photo and verify the result.');
+  await panel.getByRole('button', { name: AUTOPILOT_COPY.makeIt, exact: true }).click();
+  await expect.poll(model.requestCount).toBe(2);
+  // Wall-clock jump changes Date.now without delivering the six-minute
+  // timeout. This makes the overdue-provider-completion ordering deterministic.
+  await page.clock.setSystemTime(new Date(await page.evaluate(() => Date.now()) + 360_001));
+  model.release();
+  await terminalPanel(page, 'budget');
+  await expect.poll(async () => (await autopilotHistory(page)).length).toBe(1);
+  expect((await autopilotHistory(page))[0]).toMatchObject({ autopilot: { outcome: 'budget' } });
+  expect((await editorSnapshot(page)).history.undo).toBe(1);
+  expect(model.requestCount()).toBe(2);
+  errors.assertClean();
 });

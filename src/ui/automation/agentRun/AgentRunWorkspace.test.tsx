@@ -78,9 +78,9 @@ const browserProvider = vi.hoisted(() => ({
   resolve: vi.fn(),
 }));
 
-vi.mock('@/lib/automation/agent/agentProviderTurn', async (importOriginal) => ({
+vi.mock('@/lib/automation/agent/agentProviderDeclarationBudget', async (importOriginal) => ({
   ...(await importOriginal<
-    typeof import('@/lib/automation/agent/agentProviderTurn')
+    typeof import('@/lib/automation/agent/agentProviderDeclarationBudget')
   >()),
   agentProviderTurnPlanDeclarationFitsV1: providerTurn.planDeclarationFits,
 }));
