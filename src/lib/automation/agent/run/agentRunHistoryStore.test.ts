@@ -40,6 +40,7 @@ import {
   currentSixReceiptCorpus,
   legacyFourReceipt,
 } from './persistedAgentRunReceipt.testFixtures';
+import type { AgentAutopilotSettlementV1 } from './agentAutopilotSettlement';
 
 // `budget` and `counts` are part of the fixture because the store's guard now
 // proves them: every reader of a stored row dereferences them unguarded.
@@ -68,6 +69,76 @@ function makeTelemetry() {
   let tick = 0;
   const telemetry = createAgentRunTelemetry({ now: () => (tick += 10) });
   return telemetry.summary();
+}
+
+function makeAutopilotSettlement(
+  overrides: Partial<AgentAutopilotSettlementV1> = {},
+): AgentAutopilotSettlementV1 {
+  return {
+    version: 'agent-autopilot-settlement-v1',
+    authorizationBasis: 'autopilot-initial-submit',
+    outputDocumentId: 'autopilot-output-1',
+    outcome: 'created',
+    counts: {
+      elapsedMs: 4_000,
+      mutationAttempts: 2,
+      provenMutationSuccesses: 1,
+      providerRequestsObserved: 3,
+      providerRequestsUpperBound: 4,
+      turns: 2,
+      visualObservations: 2,
+    },
+    finalEvidence: 'completed-verified',
+    ...overrides,
+  };
+}
+
+function makeAutopilotReceipt(): AgentRunReceiptV1 {
+  return makeReceipt({
+    model: 'gemini-2.5-pro',
+    budget: { maxTurns: 24, maxMutations: 8, maxVisualObservations: 12 },
+    counts: {
+      turns: 2,
+      provenMutations: 0,
+      mutationAuthorityConsumed: 2,
+      visualObservations: 2,
+      attemptsReverted: 0,
+      mutationAuthorityRefunded: 0,
+    },
+    journal: [],
+    inspections: [],
+  });
+}
+
+function makeAutopilotTelemetry() {
+  return {
+    version: 'agent-run-telemetry-summary-v1',
+    elapsedMs: 4_100,
+    provider: {
+      requestCount: 3,
+      totalLatencyMs: 1_200,
+      maxLatencyMs: 500,
+      lastLatencyMs: 400,
+      recentLatenciesMs: [300, 500, 400],
+    },
+    turns: { used: 2, cap: 24 },
+    mutationAuthority: { used: 2, cap: 8 },
+    provenMutations: 1,
+    visualObservations: { used: 2, cap: 12 },
+  } as const;
+}
+
+function makeAutopilotInput(
+  ordinal: number,
+  overrides: Partial<AgentRunHistoryAppendInputV1> = {},
+): AgentRunHistoryAppendInputV1 {
+  return makeInput(ordinal, {
+    receipt: makeAutopilotReceipt(),
+    goalText: '',
+    telemetry: makeAutopilotTelemetry(),
+    autopilot: makeAutopilotSettlement(),
+    ...overrides,
+  });
 }
 
 function makeInput(
@@ -124,6 +195,124 @@ describe('agentRunHistoryStore', () => {
     expect(entry.goalText).toBe('Brighten the “sunset” shot');
     expect(entry.receipt).toEqual(makeReceipt());
     expect(entry.telemetry.version).toBe('agent-run-telemetry-summary-v1');
+  });
+
+  it('round-trips a strict counts-only Autopilot sibling without changing the database version', async () => {
+    expect(AGENT_RUN_HISTORY_DB_VERSION).toBe(1);
+    const appended = await store.append(makeAutopilotInput(1));
+    expect(appended.status).toBe('stored');
+    const listed = await store.list();
+    if (listed.status !== 'listed') throw new Error('expected listed');
+    expect(listed.corruptCount).toBe(0);
+    expect(listed.entries).toHaveLength(1);
+    expect(listed.entries[0]).toMatchObject({
+      goalText: '',
+      autopilot: {
+        version: 'agent-autopilot-settlement-v1',
+        authorizationBasis: 'autopilot-initial-submit',
+        outputDocumentId: 'autopilot-output-1',
+        outcome: 'created',
+      },
+    });
+    expect(Object.isFrozen(listed.entries[0]!.autopilot)).toBe(true);
+  });
+
+  it('rejects malformed or privacy-expanding Autopilot rows instead of storing partial data', async () => {
+    const malformed = {
+      ...makeAutopilotSettlement(),
+      counts: { ...makeAutopilotSettlement().counts, mutationAttempts: 9 },
+    } as AgentAutopilotSettlementV1;
+    expect(
+      (await store.append(makeAutopilotInput(1, { autopilot: malformed }))).status,
+    ).toBe('invalid');
+
+    const receiptWithPrompt = {
+      ...makeAutopilotReceipt(),
+      prompt: 'Retained task text',
+    } as unknown as AgentRunReceiptV1;
+    expect(
+      (
+        await store.append(
+          makeAutopilotInput(2, { receipt: receiptWithPrompt }),
+        )
+      ).status,
+    ).toBe('invalid');
+
+    const receiptWithTranscript = makeAutopilotReceipt();
+    (receiptWithTranscript as unknown as { journal: unknown[] }).journal = [
+      { providerResponse: 'hidden' },
+    ];
+    expect(
+      (
+        await store.append(
+          makeAutopilotInput(3, { receipt: receiptWithTranscript }),
+        )
+      ).status,
+    ).toBe('invalid');
+
+    expect(
+      (
+        await store.append(
+          makeAutopilotInput(4, {
+            receipt: makeReceipt({
+              ...makeAutopilotReceipt(),
+              counts: {
+                ...makeAutopilotReceipt().counts,
+                mutationAuthorityConsumed: 3,
+              },
+            }),
+          }),
+        )
+      ).status,
+    ).toBe('invalid');
+
+    expect(
+      (
+        await store.append(
+          makeAutopilotInput(5, {
+            telemetry: {
+              ...makeAutopilotTelemetry(),
+              provenMutations: 2,
+            },
+          }),
+        )
+      ).status,
+    ).toBe('invalid');
+
+    const ordinaryArtifacts: Partial<AgentRunHistoryAppendInputV1>[] = [
+      { goalText: 'Retained prompt' },
+      { rewind: {} as AgentRunHistoryAppendInputV1['rewind'] },
+      { outcome: {} as AgentRunHistoryAppendInputV1['outcome'] },
+      { restorePoint: {} as AgentRunHistoryAppendInputV1['restorePoint'] },
+      { planBoard: {} as AgentRunHistoryAppendInputV1['planBoard'] },
+    ];
+    for (const [index, artifact] of ordinaryArtifacts.entries()) {
+      expect(
+        (
+          await store.append(
+            makeAutopilotInput(index + 6, artifact),
+          )
+        ).status,
+      ).toBe('invalid');
+    }
+    const listed = await store.list();
+    if (listed.status !== 'listed') throw new Error('expected listed');
+    expect(listed.entries).toHaveLength(0);
+  });
+
+  it('reads an out-of-band malformed Autopilot sibling as corrupt', async () => {
+    expect((await store.append(makeAutopilotInput(1))).status).toBe('stored');
+    const stored = await store.list();
+    if (stored.status !== 'listed') throw new Error('expected listed');
+    const row = stored.entries[0]!;
+    await putRawRow(factory, {
+      ...row,
+      autopilot: { ...row.autopilot, providerKey: 'secret' },
+    });
+    const listed = await store.list();
+    if (listed.status !== 'listed') throw new Error('expected listed');
+    expect(listed.corruptCount).toBe(1);
+    expect(listed.entries).toHaveLength(0);
   });
 
   it('preserves every own key and canonical byte of the shared persisted receipt corpus', async () => {

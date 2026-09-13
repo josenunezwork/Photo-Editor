@@ -57,6 +57,15 @@
  * already-stored row decodes unchanged. A row whose `planBoard` field cannot
  * be proven reads as corrupt rather than being repaired by dropping it.
  *
+ * ## Optional Autopilot settlement (ADR 0087)
+ * An Autopilot row may carry the counts-only terminal settlement defined by
+ * `agentAutopilotSettlement.ts`. It is an optional sibling, so the database
+ * version stays at 1 and rows written before ADR 0087 retain their exact byte
+ * shape. Autopilot rows carry no retained prompt, rewind, outcome, restore
+ * point, or plan-board artifact. Their ordinary receipt slot is an exact,
+ * journal-free display shell for existing history readers; it cannot hide a
+ * provider response, grant, pixels, or other task material.
+ *
  * ## Fail-closed behavior
  * History being unavailable is never a run failure: open/upgrade errors,
  * blocked upgrades, and timeouts surface as `{ status: 'unavailable' }`
@@ -87,6 +96,11 @@ import {
   parseAgentPlanBoardRecordV1,
   type AgentPlanBoardRecordV1,
 } from '@/lib/automation/agent/plan/agentPlanBoardRecord';
+import {
+  AGENT_AUTOPILOT_SETTLEMENT_LIMITS_V1,
+  projectAgentAutopilotSettlementV1,
+  type AgentAutopilotSettlementV1,
+} from './agentAutopilotSettlement';
 import type { AgentRunReceiptV1 } from './agentRunReceipt';
 import {
   parseAgentRunRestorePointV1,
@@ -186,6 +200,12 @@ export interface AgentRunHistoryEntryV1 {
    * the field.
    */
   readonly planBoard?: AgentPlanBoardRecordV1;
+  /**
+   * OPTIONAL (ADR 0087) — counts-only terminal facts for an Autopilot task.
+   * It is never a grant, continuation seed, recovery record, or provider
+   * payload. See the module-level persistence contract.
+   */
+  readonly autopilot?: AgentAutopilotSettlementV1;
 }
 
 export interface AgentRunHistoryAppendInputV1 {
@@ -203,6 +223,8 @@ export interface AgentRunHistoryAppendInputV1 {
   readonly restorePoint?: AgentRunRestorePointV1;
   /** Optional; an unparseable plan-board tally is dropped rather than stored. */
   readonly planBoard?: AgentPlanBoardRecordV1;
+  /** Optional; a present but invalid Autopilot settlement rejects the append. */
+  readonly autopilot?: AgentAutopilotSettlementV1;
 }
 
 export type AgentRunHistoryAppendResult =
@@ -322,6 +344,111 @@ function looksLikeOpaqueReceipt(value: unknown): value is AgentRunReceiptV1 {
   );
 }
 
+const AUTOPILOT_RECEIPT_REQUIRED_NAMES = [
+  'version',
+  'model',
+  'profile',
+  'budget',
+  'counts',
+  'terminal',
+  'journal',
+  'inspections',
+] as const;
+
+/**
+ * Autopilot reuses the established receipt slot only as a small display shell
+ * for existing history readers. It must be exact and transcript-free: the
+ * strict settlement sibling owns the task's factual counters.
+ */
+function looksLikeSanitizedAutopilotReceipt(
+  value: unknown,
+  settlement: AgentAutopilotSettlementV1,
+): value is AgentRunReceiptV1 {
+  const receipt = readExactDataRecord(value, {
+    required: AUTOPILOT_RECEIPT_REQUIRED_NAMES,
+  });
+  if (!receipt || !looksLikeOpaqueReceipt(receipt)) return false;
+  const budget = readExactDataRecord(receipt.budget, {
+    required: ['maxTurns', 'maxMutations', 'maxVisualObservations'],
+  });
+  const counts = readExactDataRecord(receipt.counts, {
+    required: [
+      'turns',
+      'provenMutations',
+      'mutationAuthorityConsumed',
+      'visualObservations',
+      'attemptsReverted',
+      'mutationAuthorityRefunded',
+    ],
+  });
+  const terminal = readExactDataRecord(receipt.terminal, {
+    required: ['stage', 'status'],
+  });
+  return Boolean(
+    budget &&
+      counts &&
+      terminal &&
+      Array.isArray(receipt.journal) &&
+      receipt.journal.length === 0 &&
+      Array.isArray(receipt.inspections) &&
+      receipt.inspections.length === 0 &&
+      budget.maxTurns === AGENT_AUTOPILOT_SETTLEMENT_LIMITS_V1.maxTurns &&
+      budget.maxMutations ===
+        AGENT_AUTOPILOT_SETTLEMENT_LIMITS_V1.maxMutationAttempts &&
+      budget.maxVisualObservations ===
+        AGENT_AUTOPILOT_SETTLEMENT_LIMITS_V1.maxVisualObservations &&
+      counts.turns === settlement.counts.turns &&
+      counts.provenMutations === 0 &&
+      counts.mutationAuthorityConsumed ===
+        settlement.counts.mutationAttempts &&
+      counts.visualObservations === settlement.counts.visualObservations &&
+      counts.attemptsReverted === 0 &&
+      counts.mutationAuthorityRefunded === 0
+  );
+}
+
+function autopilotFieldsAreCoherent(
+  settlement: AgentAutopilotSettlementV1,
+  input: Readonly<{
+    goalText: string;
+    receipt: AgentRunReceiptV1;
+    telemetry: AgentRunTelemetrySummaryV1;
+    terminalStatus: string;
+    rewind?: AgentRunRewindLedgerV1;
+    outcome?: AgentOutcomeRecordV1;
+    restorePoint?: AgentRunRestorePointV1;
+    planBoard?: AgentPlanBoardRecordV1;
+  }>,
+): boolean {
+  if (
+    input.goalText !== '' ||
+    input.rewind !== undefined ||
+    input.outcome !== undefined ||
+    input.restorePoint !== undefined ||
+    input.planBoard !== undefined ||
+    !looksLikeSanitizedAutopilotReceipt(input.receipt, settlement) ||
+    input.receipt.terminal.status !== input.terminalStatus
+  )
+    return false;
+  const telemetry = input.telemetry;
+  const counts = settlement.counts;
+  const providerCeiling =
+    counts.providerRequestsObserved ?? counts.providerRequestsUpperBound;
+  return (
+    telemetry.turns.cap === AGENT_AUTOPILOT_SETTLEMENT_LIMITS_V1.maxTurns &&
+    telemetry.turns.used === counts.turns &&
+    telemetry.mutationAuthority.cap ===
+      AGENT_AUTOPILOT_SETTLEMENT_LIMITS_V1.maxMutationAttempts &&
+    telemetry.mutationAuthority.used === counts.mutationAttempts &&
+    telemetry.provenMutations === counts.provenMutationSuccesses &&
+    telemetry.visualObservations.cap ===
+      AGENT_AUTOPILOT_SETTLEMENT_LIMITS_V1.maxVisualObservations &&
+    telemetry.visualObservations.used === counts.visualObservations &&
+    telemetry.elapsedMs >= counts.elapsedMs &&
+    (providerCeiling === null || telemetry.provider.requestCount <= providerCeiling)
+  );
+}
+
 function validateScalarFields(
   input: Readonly<{
     id: unknown;
@@ -377,6 +504,25 @@ function buildEntry(input: AgentRunHistoryAppendInputV1): EntryBuildResult {
     input.restorePoint === undefined ? null : parseAgentRunRestorePointV1(input.restorePoint);
   const planBoard =
     input.planBoard === undefined ? null : parseAgentPlanBoardRecordV1(input.planBoard);
+  const hasAutopilot = input.autopilot !== undefined;
+  const autopilot = hasAutopilot
+    ? projectAgentAutopilotSettlementV1(input.autopilot)
+    : null;
+  if (hasAutopilot && !autopilot) {
+    return {
+      ok: false,
+      result: { status: 'invalid', reason: 'Autopilot settlement is invalid' },
+    };
+  }
+  if (autopilot && !autopilotFieldsAreCoherent(autopilot, input)) {
+    return {
+      ok: false,
+      result: {
+        status: 'invalid',
+        reason: 'Autopilot history fields are not a counts-only settlement',
+      },
+    };
+  }
   const entry: AgentRunHistoryEntryV1 = {
     schemaVersion: 1,
     id: input.id,
@@ -389,6 +535,7 @@ function buildEntry(input: AgentRunHistoryAppendInputV1): EntryBuildResult {
     ...(outcome ? { outcome } : {}),
     ...(restorePoint ? { restorePoint } : {}),
     ...(planBoard ? { planBoard } : {}),
+    ...(autopilot ? { autopilot } : {}),
   };
   try {
     canonicalStableJson(entry, AGENT_RUN_HISTORY_ENTRY_CANONICAL_BUDGET);
@@ -465,6 +612,29 @@ function decodeStoredEntry(value: unknown): AgentRunHistoryEntryV1 | null {
     const hasPlanBoard = Object.prototype.hasOwnProperty.call(record, 'planBoard');
     const planBoard = hasPlanBoard ? parseAgentPlanBoardRecordV1(record.planBoard) : null;
     if (hasPlanBoard && !planBoard) return null;
+    // ADR 0087: a present-but-invalid Autopilot settlement corrupts the whole
+    // row. A valid settlement additionally proves the row stayed prompt-free
+    // and did not acquire any ordinary rewind, outcome, restore, or plan
+    // artifacts after it was first written.
+    const hasAutopilot = Object.prototype.hasOwnProperty.call(record, 'autopilot');
+    const autopilot = hasAutopilot
+      ? projectAgentAutopilotSettlementV1(record.autopilot)
+      : null;
+    if (hasAutopilot && !autopilot) return null;
+    if (
+      autopilot &&
+      !autopilotFieldsAreCoherent(autopilot, {
+        goalText: record.goalText as string,
+        receipt: record.receipt,
+        telemetry,
+        terminalStatus: record.terminalStatus as string,
+        ...(rewind ? { rewind } : {}),
+        ...(outcome ? { outcome } : {}),
+        ...(restorePoint ? { restorePoint } : {}),
+        ...(planBoard ? { planBoard } : {}),
+      })
+    )
+      return null;
     const entry: AgentRunHistoryEntryV1 = {
       schemaVersion: 1,
       id: record.id as string,
@@ -477,6 +647,7 @@ function decodeStoredEntry(value: unknown): AgentRunHistoryEntryV1 | null {
       ...(outcome ? { outcome } : {}),
       ...(restorePoint ? { restorePoint } : {}),
       ...(planBoard ? { planBoard } : {}),
+      ...(autopilot ? { autopilot } : {}),
     };
     // Re-apply the byte bound on read so a row edited out-of-band cannot
     // smuggle unbounded data back into the UI.

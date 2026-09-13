@@ -141,6 +141,52 @@ function entryInput(
   };
 }
 
+function autopilotEntryInput(): AgentRunHistoryAppendInputV1 {
+  const base = entryInput('run-autopilot', 3_000, false);
+  return {
+    ...base,
+    goalText: '',
+    receipt: {
+      ...base.receipt,
+      model: 'gemini-2.5-pro',
+      budget: { maxTurns: 24, maxMutations: 8, maxVisualObservations: 12 },
+      counts: {
+        turns: 0,
+        provenMutations: 0,
+        mutationAuthorityConsumed: 0,
+        visualObservations: 0,
+        attemptsReverted: 0,
+        mutationAuthorityRefunded: 0,
+      },
+      journal: [],
+      inspections: [],
+    },
+    telemetry: {
+      ...base.telemetry,
+      turns: { used: 0, cap: 24 },
+      mutationAuthority: { used: 0, cap: 8 },
+      provenMutations: 0,
+      visualObservations: { used: 0, cap: 12 },
+    },
+    autopilot: {
+      version: 'agent-autopilot-settlement-v1',
+      authorizationBasis: 'autopilot-initial-submit',
+      outputDocumentId: null,
+      outcome: 'stopped',
+      counts: {
+        elapsedMs: 1_000,
+        mutationAttempts: 0,
+        provenMutationSuccesses: 0,
+        providerRequestsObserved: 0,
+        providerRequestsUpperBound: 0,
+        turns: 0,
+        visualObservations: 0,
+      },
+      finalEvidence: 'none',
+    },
+  };
+}
+
 interface EntryReaderSite {
   readonly line: number;
   readonly optionalInitializer: string;
@@ -255,11 +301,12 @@ async function storedEntries(): Promise<readonly AgentRunHistoryEntryV1[]> {
     .toBe('stored');
   expect((await store.append(entryInput('run-later', 2_000, true))).status)
     .toBe('stored');
+  expect((await store.append(autopilotEntryInput())).status).toBe('stored');
 
   const listed = await store.list();
   if (listed.status !== 'listed') throw new Error('expected stored rows');
   expect(listed.corruptCount).toBe(0);
-  expect(listed.entries).toHaveLength(2);
+  expect(listed.entries).toHaveLength(3);
   return listed.entries;
 }
 
@@ -270,6 +317,7 @@ describe('stored run-history entry optional-key parity', () => {
       'outcome',
       'restorePoint',
       'planBoard',
+      'autopilot',
     ]);
     expect(Object.isFrozen(AGENT_RUN_HISTORY_ENTRY_OPTIONAL_NAMES)).toBe(true);
   });
@@ -283,6 +331,23 @@ describe('stored run-history entry optional-key parity', () => {
     );
   });
 
+  it('round-trips the Autopilot sibling without ordinary authority artifacts', async () => {
+    const entries = await storedEntries();
+    const autopilot = entries.find((entry) => entry.id === 'run-autopilot');
+    expect(autopilot).toMatchObject({
+      goalText: '',
+      autopilot: {
+        version: 'agent-autopilot-settlement-v1',
+        authorizationBasis: 'autopilot-initial-submit',
+        outcome: 'stopped',
+      },
+    });
+    expect(autopilot).not.toHaveProperty('rewind');
+    expect(autopilot).not.toHaveProperty('outcome');
+    expect(autopilot).not.toHaveProperty('restorePoint');
+    expect(autopilot).not.toHaveProperty('planBoard');
+  });
+
   it('compares a rewind + restorePoint row instead of refusing it', async () => {
     const entries = await storedEntries();
     const later = entries.find((entry) => entry.id === 'run-later');
@@ -293,7 +358,7 @@ describe('stored run-history entry optional-key parity', () => {
 
   it('includes a rewind + restorePoint row in Insights', async () => {
     const insights = buildAgentRunInsightsV1(await storedEntries());
-    expect(insights.runsAnalyzed).toBe(2);
+    expect(insights.runsAnalyzed).toBe(3);
     expect(insights.excludedEntries).toBe(0);
   });
 
@@ -301,7 +366,7 @@ describe('stored run-history entry optional-key parity', () => {
     const delegation = buildAgentDelegationTrackRecordV1(
       await storedEntries(),
     );
-    expect(delegation.runsAnalyzed).toBe(2);
+    expect(delegation.runsAnalyzed).toBe(3);
     expect(delegation.excludedEntries).toBe(0);
   });
 

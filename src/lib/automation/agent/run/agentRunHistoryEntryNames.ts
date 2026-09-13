@@ -23,6 +23,7 @@ const AGENT_RUN_HISTORY_ENTRY_OPTIONAL_NAME_SET = {
   outcome: true,
   restorePoint: true,
   planBoard: true,
+  autopilot: true,
 } as const satisfies Readonly<
   Record<AgentRunHistoryEntryOptionalName, true>
 >;
