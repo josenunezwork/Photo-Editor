@@ -439,6 +439,24 @@ export function AppShell() {
     agentSheetPresentationActive && effectiveAgentSheetMode === 'review';
   const agentWorkspaceInColumn =
     agentWorkspaceActive && !agentManualPanelsActive && agentWorkspacePresentation === 'column';
+  /**
+   * The editor stage's own gutters, published so `fixed` chrome can take a seat
+   * inside the canvas instead of in the raw viewport corner. The right gutter
+   * MIRRORS the grid template below branch for branch — whatever right dock
+   * column that template draws, plus its 4 px handle — so a fixed overlay
+   * inset by it can never enter the dock or the Ask column. The bottom gutter
+   * is the status-bar row. Zen and Hub draw neither, so both are `0px` there.
+   */
+  const editorRightGutterPx =
+    zenMode || hubOpen
+      ? 0
+      : agentWorkspaceInColumn
+        ? agentWorkspaceWidth + 4
+        : narrowWorkspace || (agentWorkspaceActive && !agentManualPanelsActive)
+          ? 0
+          : showPanels || agentManualPanelsActive
+            ? panelWidth + 4
+            : 0;
   const [narrowPanelSheetOpen, setNarrowPanelSheetOpen] = useState(false);
   const [narrowPanelSheetContext, setNarrowPanelSheetContext] = useState<
     'automation' | 'inspector'
@@ -672,7 +690,11 @@ export function AppShell() {
                 // CR1 — the measured phone-peek strip height, published once
                 // for every canvas overlay that owns a bottom corner. `0px`
                 // outside peek, so nothing moves in the ordinary case.
-                ...({ '--agent-canvas-reply-peek-inset': `${agentPeekInsetPx}px` } as CSSProperties),
+                ...({
+                  '--agent-canvas-reply-peek-inset': `${agentPeekInsetPx}px`,
+                  '--editor-bottom-gutter': zenMode || hubOpen ? '0px' : 'var(--statusbar-h)',
+                  '--editor-right-gutter': `${editorRightGutterPx.toString()}px`,
+                } as CSSProperties),
                 // Hub takes precedence over zen: MenuBar stays as the one global header
                 // (topbar row), everything else collapses to the full-bleed workspace.
                 gridTemplateRows: hubOpen
