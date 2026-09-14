@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
 import { describe, expect, it } from 'vitest';
 
 import { TOOL_IDS } from '@/model/toolRegistry';
@@ -132,6 +135,26 @@ describe('toolHintText in quick mask', () => {
 
     expect(QUICK_MASK_REFUSED_TOOL_IDS.size).toBe(9);
     expect(QUICK_MASK_REFUSAL_HINT).toContain(SHORTCUTS.quickMask);
+  });
+
+  // This set is a copy: a pure hint module cannot import the canvas hook that
+  // enforces the refusal without dragging the whole interaction layer into the
+  // editor chrome. A copy the canvas can silently outgrow would hand a paused
+  // tool the ordinary hint and no explanation, so the copy is pinned to the
+  // source of truth rather than trusted.
+  it('lists exactly the tools the canvas refuses', () => {
+    const canvasSource = readFileSync(
+      fileURLToPath(new URL('../../ui/canvas/hooks/useCanvasInteraction.ts', import.meta.url)),
+      'utf8',
+    );
+    const literal = /const QUICK_MASK_REFUSED_TOOLS[^=]*=\s*new Set\(\[([^\]]*)\]\)/.exec(canvasSource);
+
+    expect(literal, 'QUICK_MASK_REFUSED_TOOLS was renamed or reshaped').not.toBeNull();
+
+    const refusedInCanvas = Array.from((literal?.[1] ?? '').matchAll(/'([^']+)'/g), (match) => match[1]);
+
+    expect(refusedInCanvas.length).toBeGreaterThan(0);
+    expect([...refusedInCanvas].sort()).toEqual([...QUICK_MASK_REFUSED_TOOL_IDS].sort());
   });
 
   it('leaves the tools quick mask does not touch alone', () => {
