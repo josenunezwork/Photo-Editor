@@ -1363,25 +1363,25 @@
               {
                 "label": "Convert to Smart Object",
                 "disabled": true,
-                "disabledReason": "Select a layer first.",
+                "disabledReason": "Select a layer first",
                 "sideEffect": "reversible-edit"
               },
               {
                 "label": "Edit Contents",
                 "disabled": true,
-                "disabledReason": "The selected layer is not a Smart Object.",
+                "disabledReason": "The selected layer is not a Smart Object",
                 "sideEffect": "external"
               },
               {
                 "label": "Commit Contents",
                 "disabled": true,
-                "disabledReason": "This tab is not editing Smart Object contents.",
+                "disabledReason": "This tab is not editing Smart Object contents",
                 "sideEffect": "reversible-edit"
               },
               {
                 "label": "Rasterize Smart Object",
                 "disabled": true,
-                "disabledReason": "The selected layer is not a Smart Object.",
+                "disabledReason": "The selected layer is not a Smart Object",
                 "sideEffect": "reversible-edit"
               }
             ]
@@ -1627,7 +1627,7 @@
           {
             "label": "Luminosity",
             "disabled": true,
-            "disabledReason": "Open or create a document first"
+            "disabledReason": "Open or create a document before selecting luminosity"
           },
           {
             "label": "Color Range…",
@@ -3611,25 +3611,25 @@
               {
                 "label": "Convert to Smart Object",
                 "disabled": true,
-                "disabledReason": "Select a layer first.",
+                "disabledReason": "Select a layer first",
                 "sideEffect": "reversible-edit"
               },
               {
                 "label": "Edit Contents",
                 "disabled": true,
-                "disabledReason": "The selected layer is not a Smart Object.",
+                "disabledReason": "The selected layer is not a Smart Object",
                 "sideEffect": "external"
               },
               {
                 "label": "Commit Contents",
                 "disabled": true,
-                "disabledReason": "This tab is not editing Smart Object contents.",
+                "disabledReason": "This tab is not editing Smart Object contents",
                 "sideEffect": "reversible-edit"
               },
               {
                 "label": "Rasterize Smart Object",
                 "disabled": true,
-                "disabledReason": "The selected layer is not a Smart Object.",
+                "disabledReason": "The selected layer is not a Smart Object",
                 "sideEffect": "reversible-edit"
               }
             ]
@@ -3875,7 +3875,7 @@
           {
             "label": "Luminosity",
             "disabled": true,
-            "disabledReason": "Open or create a document first"
+            "disabledReason": "Open or create a document before selecting luminosity"
           },
           {
             "label": "Color Range…",
@@ -5822,25 +5822,25 @@
               {
                 "label": "Convert to Smart Object",
                 "disabled": true,
-                "disabledReason": "Select a layer first.",
+                "disabledReason": "Select a layer first",
                 "sideEffect": "reversible-edit"
               },
               {
                 "label": "Edit Contents",
                 "disabled": true,
-                "disabledReason": "The selected layer is not a Smart Object.",
+                "disabledReason": "The selected layer is not a Smart Object",
                 "sideEffect": "external"
               },
               {
                 "label": "Commit Contents",
                 "disabled": true,
-                "disabledReason": "This tab is not editing Smart Object contents.",
+                "disabledReason": "This tab is not editing Smart Object contents",
                 "sideEffect": "reversible-edit"
               },
               {
                 "label": "Rasterize Smart Object",
                 "disabled": true,
-                "disabledReason": "The selected layer is not a Smart Object.",
+                "disabledReason": "The selected layer is not a Smart Object",
                 "sideEffect": "reversible-edit"
               }
             ]
@@ -6083,7 +6083,7 @@
           {
             "label": "Luminosity",
             "disabled": true,
-            "disabledReason": "Open or create a document first"
+            "disabledReason": "Select a pixel layer before selecting its luminosity"
           },
           {
             "label": "Color Range…",

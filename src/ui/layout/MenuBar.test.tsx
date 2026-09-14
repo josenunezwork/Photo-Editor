@@ -191,6 +191,7 @@ import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { useCreativeStudioLayoutStore } from '@/lib/automation/studio/creativeStudioLayout';
 import { createBlankDocument, createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
+import { layerMaskCreateOptions } from '@/lib/layer/layerMaskActions';
 import { useEditorStore } from '@/state/editorStore';
 import { RECENT_FILES_COPY } from './menuBar/recentFilesCopy';
 import { MENU_BAR_COPY } from './menuBarCopy';
@@ -812,5 +813,130 @@ describe('menu information architecture', () => {
       expect(wrapper.disabled).toBeUndefined();
       expect(wrapper.disabledReason).toBeUndefined();
     }
+  });
+});
+
+describe('disabled selection and mask commands name their own blocker', () => {
+  // The premise this round started from — that these rows say only
+  // "unavailable" — was false: the dispatcher at the bottom of the menus memo
+  // already hands every reasonless disabled row a `paletteDisabledReason(…)`.
+  // Two rows were answered wrongly by it, and those are what these cases pin.
+  function renderWith(layer: ReturnType<typeof createRasterLayer> | null): void {
+    const layers = layer ? [layer] : [];
+    const document = createDocument({
+      activeLayerId: layer?.id ?? null,
+      height: 12,
+      layers,
+      name: 'Reasons',
+      width: 16,
+    });
+
+    useEditorStore.setState({
+      activeLayerId: layer?.id ?? null,
+      document,
+      hubOpen: false,
+    });
+    render(<MenuBar />);
+  }
+
+  function menuRow(menu: string, path: readonly string[]): TestDropdownItem {
+    let items = capturedMenu(menu);
+    let row: TestDropdownItem | undefined;
+
+    for (const label of path) {
+      row = items.find((item) => item.label === label);
+
+      if (!row) {
+        throw new Error(`No row named "${label}" in ${menu}. Saw: ${items.map((item) => item.label).join(', ')}`);
+      }
+
+      items = row.children ?? [];
+    }
+
+    if (!row) {
+      throw new Error(`Empty path for ${menu}`);
+    }
+
+    return row;
+  }
+
+  it('tells Luminosity to pick a pixel layer instead of claiming no document is open', () => {
+    // The Select menu's catch-all answers every reasonless row with the
+    // document sentence, but Luminosity is gated on the ACTIVE LAYER's type —
+    // so with a document open the menu stated something false.
+    renderWith(null);
+
+    const row = menuRow('Select', ['Luminosity']);
+
+    expect(row.disabled).toBe(true);
+    expect(row.disabledReason).toBe('Select a pixel layer before selecting its luminosity');
+    expect(row.disabledReason).not.toContain('Open or create a document');
+  });
+
+  it('keeps the document sentence for Luminosity when there really is no document', () => {
+    useEditorStore.setState({ document: null, hubOpen: false });
+    render(<MenuBar />);
+
+    expect(menuRow('Select', ['Luminosity']).disabledReason).toBe('Open or create a document before selecting luminosity');
+  });
+
+  it('gives Mask to Selection the same sentence as the three rows beneath it', () => {
+    // 'Mask to Selection' is the one row in this submenu whose title says
+    // "Mask" without "Layer Mask", so it missed the dispatcher's mask branch
+    // and fell through to the Layer-menu generic.
+    renderWith(createRasterLayer({ height: 12, id: 'plain', name: 'Plain', width: 16 }));
+
+    const maskToSelection = menuRow('Layer', ['Masks', 'Mask to Selection']);
+    const deleteMask = menuRow('Layer', ['Masks', 'Delete Layer Mask']);
+
+    expect(maskToSelection.disabled).toBe(true);
+    expect(maskToSelection.disabledReason).toBe('Add a layer mask first');
+    expect(maskToSelection.disabledReason).toBe(deleteMask.disabledReason);
+    expect(maskToSelection.disabledReason).not.toBe('Unavailable in the current document state');
+  });
+
+  it('names the mask a layer already has rather than asking for a selection that would not help', () => {
+    // Read from `layerMaskCreateOptions`, the same function the Layers panel
+    // reads, so the menu and the panel cannot state different blockers.
+    const masked = createRasterLayer({ hasMask: true, height: 12, id: 'masked', name: 'Masked', width: 16 });
+    renderWith(masked);
+
+    const fromSelection = menuRow('Layer', ['Masks', 'Add Mask from Selection']);
+    const expected = layerMaskCreateOptions(masked, false).find((option) => option.fill === 'selection');
+
+    expect(fromSelection.disabled).toBe(true);
+    expect(fromSelection.disabledReason).toBe('Active layer already has a mask');
+    expect(fromSelection.disabledReason).toBe(expected?.disabledReason);
+  });
+
+  it('leaves every disabled command with a reason, and none of them ending in a period', () => {
+    // A class guard, not a citation list: `dropdownItemDisabledMeta` folds the
+    // reason into "label, unavailable: reason", where a trailing period reads
+    // as a second sentence that never arrives.
+    renderWith(createRasterLayer({ height: 12, id: 'guard', name: 'Guard', width: 16 }));
+
+    const offenders: string[] = [];
+    const walk = (items: readonly TestDropdownItem[]): void => {
+      for (const item of items) {
+        if (item.children) {
+          walk(item.children);
+          continue;
+        }
+
+        if (item.label !== '-' && item.disabled && item.onSelect) {
+          if (!item.disabledReason) {
+            offenders.push(`${item.label}: no reason`);
+          } else if (item.disabledReason.endsWith('.')) {
+            offenders.push(`${item.label}: "${item.disabledReason}"`);
+          }
+        }
+      }
+    };
+
+    for (const menu of capturedMenus.keys()) {
+      walk(capturedMenu(menu));
+    }
+
+    expect(offenders).toEqual([]);
   });
 });

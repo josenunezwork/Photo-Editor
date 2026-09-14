@@ -53,6 +53,7 @@ import { OP_PRESETS } from '@/engine/ops/presets';
 import { layerDeleteSummary, layerMaskApplySummary, layerMaskDeleteSummary } from '@/lib/layer/layerDelete';
 import { layerClipboardPayload, type LayerClipboardFormat } from '@/lib/layer/layerCss';
 import { canLayerClipToBelow } from '@/model/LayerClipping';
+import { layerMaskCreateOptions } from '@/lib/layer/layerMaskActions';
 import { layerMergeDownActionMeta, layerMergeDownSummary } from '@/lib/layer/layerMerge';
 import { layerStackSummaryPayload } from '@/lib/layer/layerStackSummary';
 import { duplicateLayerNameDraft } from '@/lib/layer/layerNames';
@@ -866,8 +867,6 @@ export function MenuBar() {
   const canAlignLayerToSelection = canAlignLayer && hasSelection;
   const canFitPixelLayerToSelection = canFitPixelLayer && hasSelection;
   const canFitTextToSelection = canFitText && hasSelection;
-  const canAddLayerMask = activeLayer !== null && !activeLayer.hasMask;
-  const canAddLayerMaskFromSelection = canAddLayerMask && hasSelection;
   const undoLabel = history.undoStack[history.undoStack.length - 1]?.label ?? null;
   const redoLabel = history.redoStack[history.redoStack.length - 1]?.label ?? null;
   // The menu tree needs three facts from `document` and `history`, not the objects.
@@ -2064,11 +2063,24 @@ export function MenuBar() {
       ));
     };
 
-    const maskItem = (label: string, fillMode: MaskFill): DropdownItem => ({
-      label,
-      disabled: fillMode === 'selection' ? !canAddLayerMaskFromSelection : !canAddLayerMask,
-      onSelect: () => addLayerMask(fillMode),
-    });
+    // The Layers panel already derives these three rows' availability AND their
+    // reason from `layerMaskCreateOptions`; the menu derived only the
+    // availability and left the reason to the generic dispatcher, which ordered
+    // its branches differently. Reading the same function keeps one answer: a
+    // layer that already has a mask says so, rather than asking for a selection
+    // that would not help. The menu keeps its own Title Case labels — the panel
+    // names a button, this names a menu command.
+    const maskCreateOptions = layerMaskCreateOptions(activeLayer, hasSelection);
+    const maskItem = (label: string, fillMode: MaskFill): DropdownItem => {
+      const option = maskCreateOptions.find((candidate) => candidate.fill === fillMode);
+
+      return {
+        label,
+        disabled: option?.disabled ?? true,
+        ...(option?.disabledReason ? { disabledReason: option.disabledReason } : {}),
+        onSelect: () => addLayerMask(fillMode),
+      };
+    };
 
     const layerColorItem = (colorLabel: LayerColorLabel, label: string): DropdownItem => ({
       label: (activeLayer?.colorLabel === colorLabel ? '✓ ' : '') + 'Label: ' + label,
@@ -2894,14 +2906,14 @@ export function MenuBar() {
                 disabled: !activeLayer || activeLayer.type !== 'raster' || activeLayer.locked
                   || Boolean(activeLayer.smartObject) || Boolean(activeLayer.text) || Boolean(activeLayer.vector),
                 disabledReason: !activeLayer
-                  ? 'Select a layer first.'
+                  ? 'Select a layer first'
                   : activeLayer.smartObject
-                    ? 'This layer is already a Smart Object.'
+                    ? 'This layer is already a Smart Object'
                     : activeLayer.text || activeLayer.vector
-                      ? 'Text and shape layers already re-draw from their own contents.'
+                      ? 'Text and shape layers already re-draw from their own contents'
                       : activeLayer.type !== 'raster'
-                        ? 'Only raster layers can become Smart Objects.'
-                        : activeLayer.locked ? 'This layer is locked.' : undefined,
+                        ? 'Only raster layers can become Smart Objects'
+                        : activeLayer.locked ? 'This layer is locked' : undefined,
                 onSelect: () => activeLayer && convertToSmartObject(activeLayer.id),
               },
               {
@@ -2909,8 +2921,8 @@ export function MenuBar() {
                 sideEffect: 'external',
                 disabled: !activeLayer?.smartObject || activeLayer.locked,
                 disabledReason: !activeLayer?.smartObject
-                  ? 'The selected layer is not a Smart Object.'
-                  : activeLayer.locked ? 'This layer is locked.' : undefined,
+                  ? 'The selected layer is not a Smart Object'
+                  : activeLayer.locked ? 'This layer is locked' : undefined,
                 onSelect: () => actions?.editSmartObjectContents(),
               },
               {
@@ -2919,7 +2931,7 @@ export function MenuBar() {
                 disabled: !editingSmartObjectContents,
                 disabledReason: editingSmartObjectContents
                   ? undefined
-                  : 'This tab is not editing Smart Object contents.',
+                  : 'This tab is not editing Smart Object contents',
                 onSelect: () => actions?.commitSmartObjectContents(),
               },
               {
@@ -2928,8 +2940,8 @@ export function MenuBar() {
                 sideEffect: 'reversible-edit',
                 disabled: !activeLayer?.smartObject || activeLayer.locked,
                 disabledReason: !activeLayer?.smartObject
-                  ? 'The selected layer is not a Smart Object.'
-                  : activeLayer.locked ? 'This layer is locked.' : undefined,
+                  ? 'The selected layer is not a Smart Object'
+                  : activeLayer.locked ? 'This layer is locked' : undefined,
                 onSelect: () => activeLayer && rasterizeSmartObject(activeLayer.id),
               },
             ],
@@ -3036,7 +3048,17 @@ export function MenuBar() {
               maskItem('Add Black Layer Mask', 'black'),
               maskItem('Add Mask from Selection', 'selection'),
               { label: '-' },
-              { label: 'Mask to Selection', disabled: !activeLayer?.hasMask, onSelect: selectFromActiveLayerMask },
+              {
+                label: 'Mask to Selection',
+                disabled: !activeLayer?.hasMask,
+                // 'Mask to Selection' matches neither of the mask branches in
+                // paletteDisabledReason (it is the one row in this submenu whose
+                // title says "Mask" without "Layer Mask"), so it fell through to
+                // the Layer-menu generic while the three rows below it said the
+                // true thing. Same predicate, same sentence.
+                disabledReason: !activeLayer ? 'Select a layer first' : 'Add a layer mask first',
+                onSelect: selectFromActiveLayerMask,
+              },
               { label: '-' },
               {
                 commandId: 'editor.layer.toggle-layer-mask',
@@ -3056,7 +3078,18 @@ export function MenuBar() {
           { label: 'All', shortcut: SHORTCUTS.selectAll, disabled: !hasDocument, onSelect: selectAll },
           { label: 'None', shortcut: SHORTCUTS.selectNone, disabled: !hasDocument, onSelect: selectNone },
           { label: 'Invert', shortcut: SHORTCUTS.selectInvert, disabled: !hasDocument, onSelect: invertSelection },
-          { label: 'Luminosity', disabled: activeLayer?.type !== 'raster', onSelect: selectLuminosity },
+          {
+            label: 'Luminosity',
+            disabled: activeLayer?.type !== 'raster',
+            // Without this the Select menu's catch-all answers "Open or create a
+            // document first" for a command whose blocker is the active layer's
+            // type — a sentence that is false with a document already open. The
+            // wording is Alpha to Selection's, three rows below.
+            disabledReason: !hasDocument
+              ? 'Open or create a document before selecting luminosity'
+              : 'Select a pixel layer before selecting its luminosity',
+            onSelect: selectLuminosity,
+          },
           {
             label: 'Color Range…',
             // Declared rather than inferred: the id keys this command's
@@ -3357,8 +3390,8 @@ export function MenuBar() {
     actions, activeEssentialPanel, activeGroup, activeLayer, activeLayerCanClip, activeLayerParentIsGroup,
     addAdjustmentLayer, addEffectToActiveLayer, addLayerMask, alignLayer, allPanelsCollapsed,
     allPanelsExpanded, appearance, applyAutoColor, applyAutoContrast, applyAutoLevels, applyAutoWhiteBalance,
-    automationPanelCollapsed, automationPanelFocused, legacyRunActive, canAddEffect, canAddLayerMask,
-    canAddLayerMaskFromSelection, canAlignLayer, canAlignLayerToSelection, canApplyMask, canCenterText,
+    automationPanelCollapsed, automationPanelFocused, legacyRunActive, canAddEffect,
+    canAlignLayer, canAlignLayerToSelection, canApplyMask, canCenterText,
     canCombineLayerBoundsWithSelection, canCombineTextWithSelection, canCopyText, canCutPixels,
     canFitPixelLayer, canFitPixelLayerToSelection, canFitText, canFitTextToSelection, canFitViewToActiveLayer,
     canFitViewToSelection, canLayerBoundsToSelection, canMatchColor, canMergeDown, canRasterizeText,
