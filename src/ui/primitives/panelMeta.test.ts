@@ -6,11 +6,11 @@ describe('panelHeaderToggleMeta', () => {
   it('labels collapsed and expanded panel headers as actions', () => {
     expect(panelHeaderToggleMeta('Layers', true)).toEqual({
       ariaLabel: 'Expand Layers panel',
-      tooltip: 'Expand Layers panel. Option-click to focus this panel',
+      tooltip: 'Expand Layers panel. Option-click to show only this panel',
     });
     expect(panelHeaderToggleMeta('Layers', false)).toEqual({
       ariaLabel: 'Collapse Layers panel',
-      tooltip: 'Collapse Layers panel. Option-click to focus this panel',
+      tooltip: 'Collapse Layers panel. Option-click to show only this panel',
     });
   });
 
@@ -22,7 +22,7 @@ describe('panelHeaderToggleMeta', () => {
       }),
     ).toEqual({
       ariaLabel: 'Collapse History panel. 3 undo states and 1 redo state',
-      tooltip: 'Collapse History panel. 3 undo states and 1 redo state. Option-click to focus this panel',
+      tooltip: 'Collapse History panel. 3 undo states and 1 redo state. Option-click to show only this panel',
     });
   });
 });

@@ -403,8 +403,23 @@ function groupChildCountTooltipPrefix(groupChildCount?: number): string {
   return 'Contains ' + count.toString() + ' direct ' + (count === 1 ? 'child' : 'children') + '. ';
 }
 
-export function layerRowMetaText(layer: LayerMeta, groupChildCount?: number): string {
+export interface LayerRowMetaTextOptions {
+  /**
+   * Drop the `100%` and `Normal` tokens an ordinary layer carries, so the one
+   * truncating line in a 288px row spends itself on what actually
+   * distinguishes the layer. The tooltip, the status bar and the copyable
+   * stack summary keep the full text.
+   */
+  omitDefaults?: boolean;
+}
+
+export function layerRowMetaText(
+  layer: LayerMeta,
+  groupChildCount?: number,
+  options?: LayerRowMetaTextOptions,
+): string {
   const parts: string[] = [];
+  const omitDefaults = options?.omitDefaults === true;
 
   if (layer.type === 'group') {
     parts.push('Group');
@@ -433,7 +448,19 @@ export function layerRowMetaText(layer: LayerMeta, groupChildCount?: number): st
       }
     }
 
-    parts.push(opacityPercent(layer.opacity), getBlendModeDefinition(layer.blendMode).label);
+    if (omitDefaults) {
+      // The group branch above already spends the row's one line only on what
+      // is unusual; do the same for every other layer type when the caller asks.
+      if (Math.round(layer.opacity * 100) !== 100) {
+        parts.push(opacityPercent(layer.opacity));
+      }
+
+      if (layer.blendMode !== 'normal') {
+        parts.push(getBlendModeDefinition(layer.blendMode).label);
+      }
+    } else {
+      parts.push(opacityPercent(layer.opacity), getBlendModeDefinition(layer.blendMode).label);
+    }
   }
 
   if (layer.clipToBelow && layer.type !== 'adjustment') {
@@ -456,6 +483,13 @@ export function layerRowMetaText(layer: LayerMeta, groupChildCount?: number): st
 
   if (layer.colorLabel !== 'none') {
     parts.push(layerColorLabelName(layer.colorLabel));
+  }
+
+  if (parts.length === 0) {
+    // Only reachable under `omitDefaults`, where an ordinary raster layer has
+    // nothing unusual left to say; name the blend mode rather than draw a
+    // blank 10px line.
+    parts.push(getBlendModeDefinition(layer.blendMode).label);
   }
 
   return parts.join(' · ');

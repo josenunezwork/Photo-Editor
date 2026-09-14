@@ -486,84 +486,6 @@ function ColorPanelBody() {
         </div>
       </div>
 
-      <ContrastReadout
-        backgroundColor={backgroundColor}
-        foregroundColor={foregroundColor}
-        onCopyContrast={() => void copyContrastSummary()}
-        onCopyCssTokens={() => void copyContrastCssTokens()}
-        onSavePair={saveContrastPair}
-        onSetReadableForeground={setForegroundColor}
-        rating={contrast.rating}
-        ratioText={contrast.ratioText}
-        readableForegroundSuggestion={readableForegroundSuggestion}
-      />
-
-      <PinnedColorReadouts
-        lastPickedColor={lastPickedColor}
-        onClear={() => setClearPinnedReadoutsOpen(true)}
-        onDelete={deletePinnedReadout}
-        onPin={pinLastPickerReadout}
-        onRefresh={refreshPinnedReadout}
-        onRename={renamePinnedColorSampler}
-        records={pinnedColorSamplers}
-      />
-
-      <ColorSwatchGrid
-        activeColor={activeColor}
-        colors={COLOR_SWATCHES}
-        label="Swatches"
-        onSelect={setActiveColor}
-        target={activeColorTarget}
-      />
-
-      <SavedColorGrid
-        activeColor={activeColor}
-        canExtract={hasDocument}
-        colors={savedColors}
-        onAdd={() => addSavedColor(activeColor)}
-        onClear={() => setClearSavedColorsOpen(true)}
-        onCopy={() => void copySavedPalette()}
-        onCopyCssTokens={() => void copySavedPaletteCssTokens()}
-        onDelete={deleteSavedColor}
-        onExtract={() => actions?.extractImagePalette()}
-        onPaste={() => void pasteSavedPalette()}
-        onSelect={setActiveColor}
-        onSort={sortSavedColorsByHue}
-        target={activeColorTarget}
-      />
-
-      <ColorHarmonyGrid
-        activeColor={activeColor}
-        onCopyAll={(colors) => void copyGeneratedPalette('harmony', colors)}
-        onCopyCssTokens={(colors) => void copyGeneratedPaletteCssTokens('harmony', colors)}
-        onSaveAll={(colors) => saveGeneratedPalette('harmony', colors)}
-        onSelect={setActiveColor}
-        swatches={harmonySwatches}
-        target={activeColorTarget}
-      />
-
-      <ColorToneGrid
-        activeColor={activeColor}
-        onCopyAll={(colors) => void copyGeneratedPalette('tone', colors)}
-        onCopyCssTokens={(colors) => void copyGeneratedPaletteCssTokens('tone', colors)}
-        onSaveAll={(colors) => saveGeneratedPalette('tone', colors)}
-        onSelect={setActiveColor}
-        swatches={toneSwatches}
-        target={activeColorTarget}
-      />
-
-      <RecentColorGrid
-        activeColor={activeColor}
-        colors={recentColors}
-        onClear={() => clearRecentPalette()}
-        onCopy={() => void copyRecentPalette()}
-        onCopyCssTokens={() => void copyRecentPaletteCssTokens()}
-        onSaveActive={() => addSavedColor(activeColor)}
-        onSaveAll={saveRecentPalette}
-        onSelect={setActiveColor}
-        target={activeColorTarget}
-      />
-
       <div className="text-[10px] uppercase tracking-normal text-muted">{activeColorName}</div>
       <div
         className={clsx(
@@ -677,6 +599,85 @@ function ColorPanelBody() {
           value={hsvValues.v}
         />
       </div>
+
+      <ContrastReadout
+        backgroundColor={backgroundColor}
+        foregroundColor={foregroundColor}
+        onCopyContrast={() => void copyContrastSummary()}
+        onCopyCssTokens={() => void copyContrastCssTokens()}
+        onSavePair={saveContrastPair}
+        onSetReadableForeground={setForegroundColor}
+        rating={contrast.rating}
+        ratioText={contrast.ratioText}
+        readableForegroundSuggestion={readableForegroundSuggestion}
+      />
+
+      <PinnedColorReadouts
+        lastPickedColor={lastPickedColor}
+        onClear={() => setClearPinnedReadoutsOpen(true)}
+        onDelete={deletePinnedReadout}
+        onPin={pinLastPickerReadout}
+        onRefresh={refreshPinnedReadout}
+        onRename={renamePinnedColorSampler}
+        records={pinnedColorSamplers}
+      />
+
+      <ColorSwatchGrid
+        activeColor={activeColor}
+        colors={COLOR_SWATCHES}
+        label="Swatches"
+        onSelect={setActiveColor}
+        target={activeColorTarget}
+      />
+
+      <SavedColorGrid
+        activeColor={activeColor}
+        canExtract={hasDocument}
+        colors={savedColors}
+        onAdd={() => addSavedColor(activeColor)}
+        onClear={() => setClearSavedColorsOpen(true)}
+        onCopy={() => void copySavedPalette()}
+        onCopyCssTokens={() => void copySavedPaletteCssTokens()}
+        onDelete={deleteSavedColor}
+        onExtract={() => actions?.extractImagePalette()}
+        onPaste={() => void pasteSavedPalette()}
+        onSelect={setActiveColor}
+        onSort={sortSavedColorsByHue}
+        target={activeColorTarget}
+      />
+
+      <ColorHarmonyGrid
+        activeColor={activeColor}
+        onCopyAll={(colors) => void copyGeneratedPalette('harmony', colors)}
+        onCopyCssTokens={(colors) => void copyGeneratedPaletteCssTokens('harmony', colors)}
+        onSaveAll={(colors) => saveGeneratedPalette('harmony', colors)}
+        onSelect={setActiveColor}
+        swatches={harmonySwatches}
+        target={activeColorTarget}
+      />
+
+      <ColorToneGrid
+        activeColor={activeColor}
+        onCopyAll={(colors) => void copyGeneratedPalette('tone', colors)}
+        onCopyCssTokens={(colors) => void copyGeneratedPaletteCssTokens('tone', colors)}
+        onSaveAll={(colors) => saveGeneratedPalette('tone', colors)}
+        onSelect={setActiveColor}
+        swatches={toneSwatches}
+        target={activeColorTarget}
+      />
+
+      <RecentColorGrid
+        activeColor={activeColor}
+        colors={recentColors}
+        onClear={() => clearRecentPalette()}
+        onCopy={() => void copyRecentPalette()}
+        onCopyCssTokens={() => void copyRecentPaletteCssTokens()}
+        onSaveActive={() => addSavedColor(activeColor)}
+        onSaveAll={saveRecentPalette}
+        onSelect={setActiveColor}
+        target={activeColorTarget}
+      />
+
       <ConfirmDialog
         body={
           savedColors.length === 1

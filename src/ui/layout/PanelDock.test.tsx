@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/ui/panels/ColorPanel', () => ({
@@ -28,7 +28,7 @@ vi.mock('@/ui/panels/ProjectPanel', () => ({
 }));
 
 import { PanelDock } from './PanelDock';
-import { AUTOMATION_PANEL_COMMAND_EVENT } from '@/lib/shell/panelDock';
+import { AUTOMATION_PANEL_COMMAND_EVENT, persistAutomationPanelCollapsed } from '@/lib/shell/panelDock';
 import { useEditorStore } from '@/state/editorStore';
 import { TooltipProvider } from '@/ui/primitives';
 
@@ -243,5 +243,144 @@ describe('PanelDock explicit focus requests', () => {
     const header = screen.getByRole('button', { name: /^Collapse History panel\./ });
     await waitFor(() => expect(document.activeElement).toBe(header));
     expect(useEditorStore.getState().panelDockFocusRequest).toBeNull();
+  });
+});
+
+describe('PanelDock panel header show-only gesture', () => {
+  function renderProDockWithEveryPanelOpen(): void {
+    useEditorStore.setState({ experienceMode: 'pro' });
+    act(() => {
+      useEditorStore.getState().setAllPanelsCollapsed(false);
+    });
+    persistAutomationPanelCollapsed(true);
+    render(
+      <TooltipProvider>
+        <PanelDock />
+      </TooltipProvider>,
+    );
+  }
+
+  const EVERY_PANEL_OPEN = {
+    layers: false,
+    properties: false,
+    history: false,
+    color: false,
+    scopes: false,
+    navigator: false,
+    channels: false,
+    project: false,
+  };
+
+  it('shows only the Automation panel when its header is Option-clicked', async () => {
+    renderProDockWithEveryPanelOpen();
+
+    fireEvent.click(screen.getByRole('button', { name: /^Expand Automation panel\./ }), { altKey: true });
+
+    // The shared header tooltip promises this on all eight headers; Automation
+    // is the one that used to ignore it.
+    expect(await screen.findByText('Automation content')).toBeTruthy();
+    expect(
+      screen.getByRole('button', { name: /^Collapse Automation panel\./ }).getAttribute('aria-expanded'),
+    ).toBe('true');
+    expect(useEditorStore.getState().collapsedPanels).toEqual({
+      layers: true,
+      properties: true,
+      history: true,
+      color: true,
+      scopes: true,
+      navigator: true,
+      channels: true,
+      project: true,
+    });
+  });
+
+  it('leaves every other panel alone on a plain Automation header click', async () => {
+    renderProDockWithEveryPanelOpen();
+
+    fireEvent.click(screen.getByRole('button', { name: /^Expand Automation panel\./ }));
+
+    expect(await screen.findByText('Automation content')).toBeTruthy();
+    expect(useEditorStore.getState().collapsedPanels).toEqual(EVERY_PANEL_OPEN);
+  });
+});
+
+describe('PanelDock group scrolling chrome', () => {
+  it('names all three panels the stack group actually contains', () => {
+    useEditorStore.setState({ experienceMode: 'pro' });
+    render(
+      <TooltipProvider>
+        <PanelDock />
+      </TooltipProvider>,
+    );
+
+    const header = document.querySelector('[data-pro-dock-group-header="stack"]');
+    // Layers, History and Color all live here, and Color ships expanded.
+    expect(header?.textContent).toContain('Stack, history & color');
+    expect(header?.textContent).toContain('Keep Layers visible while you tune the Inspector');
+  });
+
+  it('keeps every Pro panel header pinned to the top of its group viewport', () => {
+    useEditorStore.setState({ experienceMode: 'pro' });
+    render(
+      <TooltipProvider>
+        <PanelDock />
+      </TooltipProvider>,
+    );
+
+    const headers = Array.from(document.querySelectorAll<HTMLButtonElement>('button[aria-expanded]'))
+      .map((toggle) => toggle.closest('header'));
+    // Eight dock panels plus Automation.
+    expect(headers).toHaveLength(9);
+
+    for (const header of headers) {
+      if (!header) throw new Error('Expected every panel toggle to sit in a header');
+      // A header that scrolls away with its own body hides the collapsed
+      // panels stacked beneath it; the wash has to stay opaque under it.
+      expect(header.className).toContain('sticky');
+      expect(header.className).toContain('top-0');
+      expect(header.className).toContain('z-10');
+      expect(header.className).toContain('bg-panel-raised');
+      expect(header.className).toContain('border-b');
+    }
+  });
+});
+
+describe('Essentials focus dock chrome', () => {
+  it('names the active panel once and keeps the keyboard hint announced', () => {
+    useEditorStore.setState({ experienceMode: 'essentials', activeEssentialPanel: 'layers' });
+    render(
+      <TooltipProvider>
+        <PanelDock />
+      </TooltipProvider>,
+    );
+
+    const dock = document.querySelector('[data-essential-focus-dock="true"]');
+    expect(dock).toBeTruthy();
+    // The active tab already carries the label, the count badge, the tooltip
+    // and the accessible name; a header 40px below repeated all of it in a
+    // 288px column where layer names truncate at about ten characters.
+    expect(screen.getAllByText('Layers')).toHaveLength(1);
+    expect(dock?.querySelector('header')).toBeNull();
+    expect(screen.queryByText('Focus dock')).toBeNull();
+
+    const tabList = screen.getByRole('tablist', { name: 'Essentials panels' });
+    const hintId = tabList.getAttribute('aria-describedby') ?? '';
+    expect(document.getElementById(hintId)?.textContent).toBe('Arrow keys switch panels');
+    expect(screen.getByText('Arrow keys switch panels').className).toContain('sr-only');
+  });
+
+  it('keeps the data attributes the docs screenshots and e2e specs target', () => {
+    useEditorStore.setState({ experienceMode: 'essentials', activeEssentialPanel: 'layers' });
+    render(
+      <TooltipProvider>
+        <PanelDock />
+      </TooltipProvider>,
+    );
+
+    const dock = document.querySelector('[data-essential-focus-dock="true"]');
+    expect(dock?.getAttribute('data-essential-panel')).toBe('layers');
+    expect(dock?.getAttribute('data-experience-mode')).toBe('essentials');
+    expect(document.querySelectorAll('[data-essential-panel-tab]')).toHaveLength(4);
+    expect(document.querySelectorAll('[data-essential-panel-content]')).toHaveLength(4);
   });
 });

@@ -83,7 +83,14 @@ export function PanelHeader({ title, badge, collapsed, contentId, onToggle, head
   );
 
   return (
-    <header className="flex h-9 items-center justify-between border-b border-border bg-panel-raised px-2">
+    // Sticky inside the dock group's one scroll viewport (whose Radix inner
+    // wrapper is forced to `!block` for exactly this): a Pro group stacks
+    // several panels, and a header used to scroll away with its own body, so
+    // the five collapsed headers under an expanded Inspector were unreachable
+    // without scrolling all the way back up. `bg-panel-raised` is opaque, and
+    // each header sticks only inside its own section, so headers hand off
+    // rather than pile up.
+    <header className="sticky top-0 z-10 flex h-9 items-center justify-between border-b border-border bg-panel-raised px-2">
       <Tooltip content={toggleMeta.tooltip} side="left">
         {button}
       </Tooltip>
@@ -98,7 +105,9 @@ export function panelHeaderToggleMeta(
 ): PanelHeaderToggleMeta {
   const action = collapsed ? 'Expand' : 'Collapse';
   const base = action + ' ' + title + ' panel';
-  const gesture = 'Option-click to focus this panel';
+  // Not "focus": the gesture collapses every other visible panel and persists
+  // that layout (workspaceSlice `focusPanel`), which is "show only this panel".
+  const gesture = 'Option-click to show only this panel';
 
   if (!badge) {
     return {

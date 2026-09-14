@@ -338,6 +338,23 @@ describe('ColorPanel color editing', () => {
     fireEvent.change(screen.getByRole('spinbutton', { name: 'Foreground value' }), { target: { value: '101' } });
     expect(useEditorStore.getState().foregroundColor).toBe('#ffffff');
   });
+
+  it('renders every numeric entry field ahead of the palette grids', () => {
+    useEditorStore.setState({ foregroundColor: '#112233', recentColors: [] });
+    renderPanel();
+
+    const hexInput = document.querySelector<HTMLInputElement>('#color-panel-active-hex');
+    if (!hexInput) throw new Error('Expected the active HEX input to render');
+    const redInput = screen.getByRole('spinbutton', { name: 'Foreground red channel' });
+    const valueInput = screen.getByRole('spinbutton', { name: 'Foreground value' });
+    const swatchesLabel = screen.getByText('Swatches');
+
+    // The palettes are browse-and-click surfaces; everything that SETS the
+    // active color has to reach the first screen of a 288px dock column.
+    for (const entryField of [hexInput, redInput, valueInput]) {
+      expect(entryField.compareDocumentPosition(swatchesLabel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeGreaterThan(0);
+    }
+  });
 });
 
 describe('ColorPanel spectrum interaction', () => {
