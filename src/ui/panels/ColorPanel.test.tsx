@@ -556,8 +556,16 @@ describe('ColorPanel saved, recent, and generated palettes', () => {
     await user.click(screen.getByRole('button', { name: 'Save active color #336699' }));
     expect(useEditorStore.getState().savedColors[0]).toBe(DEFAULT_TEST_FOREGROUND);
 
+    // A saved swatch is a toggle in both states: an unselected one says so
+    // rather than presenting as a plain button until it happens to be active.
+    expect(
+      screen.getByRole('button', { name: 'Use saved color #FF0000 for foreground' }).getAttribute('aria-pressed'),
+    ).toBe('false');
     await user.click(screen.getByRole('button', { name: 'Use saved color #FF0000 for foreground' }));
     expect(useEditorStore.getState().foregroundColor).toBe('#ff0000');
+    expect(
+      screen.getByRole('button', { name: 'Use saved color #FF0000 for foreground' }).getAttribute('aria-pressed'),
+    ).toBe('true');
     await user.click(screen.getByRole('button', { name: 'Remove saved color #0000FF' }));
     expect(useEditorStore.getState().savedColors).not.toContain('#0000ff');
 

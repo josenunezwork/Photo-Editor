@@ -1,0 +1,75 @@
+// @vitest-environment jsdom
+//
+// When an icon button is a toggle, and when it is not.
+//
+// `aria-pressed={active || undefined}` stripped the attribute in the off state,
+// so a toggle built on these primitives was exposed as a plain button until it
+// happened to be the selected one: a screen-reader user arrowing the tool rail
+// heard "Eraser tool, shortcut E, button" for 23 tools and "button, pressed" for
+// one. They were never told the rail is a set of toggles, and activating a tool
+// changed the control's KIND rather than announcing a state change.
+//
+// The rule now has two halves, and both are pinned: a caller that declares
+// `active` gets the attribute in both states; a caller that does not stays a
+// plain button.
+import { cleanup, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it } from 'vitest';
+
+import { IconButton } from './IconButton';
+import { TooltipProvider } from './Tooltip';
+import { TooltipIconButton } from './TooltipIconButton';
+
+afterEach(cleanup);
+
+describe('IconButton toggle identity', () => {
+  it('exposes a declared toggle in both states', () => {
+    const { rerender } = render(
+      <IconButton active={false} label="Rulers">
+        <span aria-hidden="true">R</span>
+      </IconButton>,
+    );
+
+    expect(screen.getByRole('button', { name: 'Rulers' }).getAttribute('aria-pressed')).toBe('false');
+
+    rerender(
+      <IconButton active label="Rulers">
+        <span aria-hidden="true">R</span>
+      </IconButton>,
+    );
+
+    expect(screen.getByRole('button', { name: 'Rulers' }).getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('leaves an ordinary icon button a plain button', () => {
+    render(
+      <IconButton label="Close">
+        <span aria-hidden="true">X</span>
+      </IconButton>,
+    );
+
+    const button = screen.getByRole('button', { name: 'Close' });
+    expect(button.hasAttribute('aria-pressed')).toBe(false);
+  });
+
+  it('carries the same rule onto the disabled TooltipIconButton span', () => {
+    const { rerender } = render(
+      <TooltipProvider>
+        <TooltipIconButton active={false} disabled label="Pixel grid" tooltip="Show the pixel grid">
+          <span aria-hidden="true">#</span>
+        </TooltipIconButton>
+      </TooltipProvider>,
+    );
+
+    expect(screen.getByRole('button', { name: 'Pixel grid' }).getAttribute('aria-pressed')).toBe('false');
+
+    rerender(
+      <TooltipProvider>
+        <TooltipIconButton disabled label="Pixel grid" tooltip="Show the pixel grid">
+          <span aria-hidden="true">#</span>
+        </TooltipIconButton>
+      </TooltipProvider>,
+    );
+
+    expect(screen.getByRole('button', { name: 'Pixel grid' }).hasAttribute('aria-pressed')).toBe(false);
+  });
+});

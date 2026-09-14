@@ -155,6 +155,11 @@ describe('Toolbar', () => {
     render(<Toolbar />);
 
     const brush = screen.getByRole('button', { name: 'Brush tool, shortcut B' });
+    // The rail is a set of toggles, and it says so before one is pressed: an
+    // unselected tool reads `aria-pressed="false"` rather than carrying no
+    // attribute at all, so activating a tool announces a state change instead
+    // of changing what kind of control it is.
+    expect(screen.getByRole('button', { name: 'Pencil tool, shortcut N' }).getAttribute('aria-pressed')).toBe('false');
     await user.click(brush);
     expect(useEditorStore.getState().activeTool).toBe('brush');
     expect(brush.getAttribute('aria-pressed')).toBe('true');
