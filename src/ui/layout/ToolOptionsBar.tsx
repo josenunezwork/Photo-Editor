@@ -790,15 +790,22 @@ export function ToolOptionsBar() {
             value={options.brushSmoothing}
             onChange={(brushSmoothing) => updateToolOptions({ brushSmoothing })}
           /> : null}
+          {activeTool === 'clone' || activeTool === 'heal' ? (
+            <CloneSourceArmToggle
+              armed={options.cloneSourceArmed}
+              onToggle={() => updateToolOptions({ cloneSourceArmed: !options.cloneSourceArmed })}
+              tool={activeTool}
+            />
+          ) : null}
           {activeTool === 'clone' ? (
             <ToolGuidePill
-              content="Clone recipe: Alt-click sets the source; Fixed repeats from the original point, Aligned follows brush movement."
+              content={toolOptionsBarCopy.cloneRecipeTooltip}
               text={cloneToolGuideText(options)}
             />
           ) : null}
           {activeTool === 'heal' ? (
             <ToolGuidePill
-              content="Spot Heal finds a bounded local source from the click; Alt-click pins a source. The brush copies source texture but blends its tone into the surrounding pixels for a seamless repair."
+              content={toolOptionsBarCopy.healRecipeTooltip}
               text={healToolGuideText(options)}
             />
           ) : null}
@@ -2073,6 +2080,45 @@ function PickerLayerSampleWarningPill({
         </button>
       </Tooltip>
     </div>
+  );
+}
+
+/**
+ * The pointer route to a clone or healing source point.
+ *
+ * Alt-click on the canvas was the only assignment of `cloneSourceRef`, so on a
+ * device with no Alt key the Clone Stamp accepted every drag and painted
+ * nothing, and each refusal named a key the hardware cannot emit. Arming this
+ * toggle makes the next canvas press set the source; that press clears it.
+ * The shape is the one `pickerTarget` already ships for the colour picker's
+ * Alt behaviour — an Alt gesture with a control beside it.
+ *
+ * `h-10` on a coarse pointer is this repository's shipped touch floor and the
+ * tallest control `--optionsbar-h` (40 px) can hold without clipping.
+ */
+function CloneSourceArmToggle({
+  armed,
+  onToggle,
+  tool,
+}: {
+  armed: boolean;
+  onToggle: () => void;
+  tool: 'clone' | 'heal';
+}) {
+  return (
+    <Tooltip content={tool === 'heal' ? toolOptionsBarCopy.healSourceArmTooltip : toolOptionsBarCopy.cloneSourceArmTooltip}>
+      <button
+        aria-pressed={armed}
+        className={clsx(
+          'focus-ring h-7 shrink-0 rounded border border-border px-2 text-[11px] transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:min-w-10',
+          armed ? 'bg-active text-primary' : 'bg-input text-secondary',
+        )}
+        onClick={onToggle}
+        type="button"
+      >
+        {toolOptionsBarCopy.cloneSourceArm}
+      </button>
+    </Tooltip>
   );
 }
 

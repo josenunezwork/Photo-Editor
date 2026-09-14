@@ -54,6 +54,21 @@ describe('workspace slice', () => {
     slice.resetWorkspace();
     expect(get()).toMatchObject({ showPixelGrid: false, zenMode: false, showRulers: true, showPanels: true });
   });
+
+  it('ships the clone source disarmed, and round-trips the arming flag', () => {
+    const { get, slice } = workspaceHarness();
+    // Disarmed at boot: an armed default would turn the first Clone drag of
+    // every session into a source pick instead of a stroke.
+    expect(get().toolOptions.cloneSourceArmed).toBe(false);
+
+    slice.updateToolOptions({ cloneSourceArmed: true });
+    expect(get().toolOptions.cloneSourceArmed).toBe(true);
+    // And it is an ordinary tool option: arming it disturbs no neighbour.
+    expect(get().toolOptions.cloneSampleMerged).toBe(false);
+
+    slice.updateToolOptions({ cloneSourceArmed: false });
+    expect(get().toolOptions.cloneSourceArmed).toBe(false);
+  });
 });
 
 describe('workspace panel dock focus requests', () => {

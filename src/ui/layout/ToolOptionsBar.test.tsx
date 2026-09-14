@@ -1039,3 +1039,58 @@ describe('preset and specialist controls', () => {
     expect(zoom.value).toBe('125');
   });
 });
+
+describe('the clone and healing source have a control, not only a key', () => {
+  it('renders an armable Set source toggle for both tools and keeps it at the touch floor', async () => {
+    const user = userEvent.setup();
+    renderReadyBar('clone');
+
+    const toggle = screen.getByRole('button', { name: toolOptionsBarCopy.cloneSourceArm });
+    expect(toggle.getAttribute('aria-pressed')).toBe('false');
+    // The control a finger has to hit: 40 px on a coarse pointer, the tallest
+    // the 40 px options bar can hold. `h-7` alone is the 28 px defect.
+    expect(toggle.className).toContain('[@media(pointer:coarse)]:h-10');
+
+    await user.click(toggle);
+    expect(useEditorStore.getState().toolOptions.cloneSourceArmed).toBe(true);
+    expect(
+      screen.getByRole('button', { name: toolOptionsBarCopy.cloneSourceArm }).getAttribute('aria-pressed'),
+    ).toBe('true');
+
+    // Healing has the same missing key and the same source point, so it carries
+    // the same control.
+    setTool('heal');
+    expect(screen.getByRole('button', { name: toolOptionsBarCopy.cloneSourceArm })).not.toBeNull();
+
+    // And nowhere else: a brush press must never arm a clone source.
+    setTool('brush');
+    expect(screen.queryByRole('button', { name: toolOptionsBarCopy.cloneSourceArm })).toBeNull();
+  });
+
+  it('states both routes in one sentence everywhere it asks for a source', () => {
+    // Sentence case, no trailing period: single-sentence tooltips.
+    for (const tooltip of [toolOptionsBarCopy.cloneSourceArmTooltip, toolOptionsBarCopy.healSourceArmTooltip]) {
+      expect(tooltip.endsWith('.')).toBe(false);
+      expect(tooltip.slice(1)).toBe(tooltip.slice(1).toLowerCase());
+    }
+
+    const asksForASource = [
+      toolOptionsBarCopy.cloneSourceRefusal,
+      toolOptionsBarCopy.healCheckedSourceRefusal,
+      toolOptionsBarCopy.healBoundedSourceRefusal,
+      toolOptionsBarCopy.cloneRecipeTooltip,
+      toolOptionsBarCopy.healRecipeTooltip,
+    ];
+
+    for (const sentence of asksForASource) {
+      // The keyboard route and the pointer route, named together. A sentence
+      // that offers only Alt is a sentence a tablet cannot act on.
+      expect(sentence).toContain('Alt-click the canvas');
+      expect(sentence).toContain(toolOptionsBarCopy.cloneSourceArm);
+      expect(sentence).toContain('Tool Options');
+      // Curly quotes around the control's name, as every echoed name takes.
+      expect(sentence).toContain('“');
+      expect(sentence).not.toContain('"');
+    }
+  });
+});
