@@ -139,6 +139,54 @@ describe('SaveProjectAsDialog', () => {
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
+  it('shows the reason the save reported instead of the generic sentence', async () => {
+    const user = userEvent.setup();
+    const downloaded = 'Downloaded campaign.gimpshop, but the tab changed during save and remains unsaved.';
+    const onSubmit = vi.fn(async (onRefusal: (reason: string) => void) => {
+      onRefusal(downloaded);
+      return false;
+    });
+    renderDialog({ fileName: 'Campaign', onSubmit });
+
+    await user.click(screen.getByRole('button', { name: SAVE_PROJECT_AS_DIALOG_COPY.saveAction }));
+
+    // The save toast is z-30 and this dialog's overlay is z-50, so this alert is
+    // the only sentence the user can read — and "not saved" was false here: the
+    // bytes reached the browser's download.
+    expect((await screen.findByRole('alert')).textContent).toBe(downloaded);
+    expect((await screen.findByRole('alert')).textContent).not.toBe(SAVE_PROJECT_AS_DIALOG_COPY.unsuccessfulSave);
+  });
+
+  it('falls back to the generic sentence only when the save reported no reason', async () => {
+    const user = userEvent.setup();
+    renderDialog({ onSubmit: vi.fn(async () => false) });
+
+    await user.click(screen.getByRole('button', { name: SAVE_PROJECT_AS_DIALOG_COPY.saveAction }));
+
+    expect((await screen.findByRole('alert')).textContent).toBe(SAVE_PROJECT_AS_DIALOG_COPY.unsuccessfulSave);
+  });
+
+  it('never carries a previous attempt’s reason into the next one', async () => {
+    const user = userEvent.setup();
+    const first = 'Wait for the pending document operation before saving.';
+    let attempt = 0;
+    const onSubmit = vi.fn(async (onRefusal: (reason: string) => void) => {
+      attempt += 1;
+      if (attempt === 1) onRefusal(first);
+      return false;
+    });
+    renderDialog({ onSubmit });
+    const save = screen.getByRole('button', { name: SAVE_PROJECT_AS_DIALOG_COPY.saveAction });
+
+    await user.click(save);
+    expect((await screen.findByRole('alert')).textContent).toBe(first);
+
+    // The second refusal reports nothing, so the generic sentence must return —
+    // a stale reason from the first attempt would be a new lie.
+    await user.click(save);
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(SAVE_PROJECT_AS_DIALOG_COPY.unsuccessfulSave));
+  });
+
   it('gives its hand-rolled footer the same phone-sized targets as the shared one', () => {
     renderDialog();
 

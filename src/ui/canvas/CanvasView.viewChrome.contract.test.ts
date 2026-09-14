@@ -60,6 +60,44 @@ describe('canvas bottom-right view bar', () => {
   });
 });
 
+function cropActionStrip(): string {
+  const start = CANVAS_VIEW.indexOf('{cropPreview && cropActionPosition ? (');
+  expect(start).toBeGreaterThan(-1);
+  const end = CANVAS_VIEW.indexOf('accept=".gimpshoproj', start);
+  expect(end).toBeGreaterThan(start);
+
+  return CANVAS_VIEW.slice(start, end);
+}
+
+/**
+ * Enter commits a crop and Escape cancels it; on a tablet neither key exists, so
+ * this strip is the whole exit. Both of its controls were 28 px — a control the
+ * design has and the device does not. They take the product's own 44 px floor on
+ * a coarse pointer and keep fine-pointer density exactly where it shipped.
+ */
+describe('crop commit controls', () => {
+  it('raises both crop exits to the 44 px floor on a coarse pointer', () => {
+    const strip = cropActionStrip();
+
+    expect(strip).toContain('label="Apply crop"');
+    expect(strip).toContain('label="Cancel crop"');
+    // One per control, height and width, and nothing else in the strip grew.
+    expect(strip.match(/\[@media\(pointer:coarse\)\]:h-11(?![\w-])/gu) ?? []).toHaveLength(2);
+    expect(strip.match(/\[@media\(pointer:coarse\)\]:w-11(?![\w-])/gu) ?? []).toHaveLength(2);
+  });
+
+  it('leaves fine-pointer density and the overflow route unchanged', () => {
+    const strip = cropActionStrip();
+
+    // `sm` is the shipped 28 px step; the coarse-pointer classes override only
+    // inside the media query, so a mouse user sees the density round 3 set.
+    expect(strip.match(/size="sm"/gu) ?? []).toHaveLength(2);
+    // The wider pair must scroll rather than push the geometry fields off canvas.
+    expect(strip).toContain('max-w-[calc(100%-12px)]');
+    expect(strip).toContain('overflow-x-auto');
+  });
+});
+
 describe('canvas guide hit strip', () => {
   it('shows a focus ring instead of suppressing the outline', () => {
     const start = CANVAS_VIEW.indexOf('className={vertical\n              ?');

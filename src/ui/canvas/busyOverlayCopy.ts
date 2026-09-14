@@ -1,0 +1,16 @@
+/**
+ * The canvas busy overlay's own words. The visible pill and the assistive
+ * status region say the same sentence because they call the same function,
+ * and every cancellable job — not only Content-Aware Scale — gets a Cancel
+ * control that names the work it stops.
+ */
+
+/** What the overlay says while a named piece of work is in flight. */
+export function busyWorkAnnouncement(label: string): string {
+  return label + '…';
+}
+
+/** The accessible name of the overlay's Cancel control for that work. */
+export function cancelBusyWorkLabel(label: string): string {
+  return 'Cancel ' + label;
+}

@@ -18,6 +18,16 @@ export function textEditUpdatedMessage(layerName: string): string {
 }
 
 /**
+ * What the inline editor's strip says about leaving it. The commit handler is
+ * `Enter && (metaKey || ctrlKey)`, so Ctrl+Enter has always worked and the
+ * strip named only the Mac half of it. The chord is spelled the way the
+ * command palette footer and the Creative Partner composer already spell one,
+ * rather than through a platform probe: the platform-aware formatter lives in
+ * the on-demand automation chunk the editor must not pull in.
+ */
+export const inlineTextEditorKeyHint = 'Esc cancels · ⌘/Ctrl+Enter commits';
+
+/**
  * Why a canvas press on a text layer opened nothing. The second sentence is the
  * one the Layers context menu already gives for the same refusal, so the canvas
  * and the panel name the same remedy.

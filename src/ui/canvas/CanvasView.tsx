@@ -38,7 +38,8 @@ import { activeLayerOf, createId, createRasterLayer, findLayerById, layerSourceS
 import { applyTextDraftMutation, beginTextDraftComposition, createTextDraftSession, finishTextDraftComposition, redoTextDraft, setTextDraftSelection, undoTextDraft, type TextDraftSession } from '@/lib/text/textDraft';
 import type { TextInputCompositionChange, TextInputRejected } from '@/ui/hooks/useTextInputSplices';
 import type { TextInputMutation } from '@/lib/text/textInputSplice';
-import { textCommitRefusalMessage, textEditUpdatedMessage, textInputRefusalMessage } from './textEditCopy';
+import { inlineTextEditorKeyHint, textCommitRefusalMessage, textEditUpdatedMessage, textInputRefusalMessage } from './textEditCopy';
+import { busyWorkAnnouncement, cancelBusyWorkLabel } from './busyOverlayCopy';
 import {
   geometryEditBusyMessage,
   geometryEditCanvasLimitMessage,
@@ -8039,7 +8040,7 @@ export function CanvasView() {
           publicationStarted = witness !== null || published !== beforeDocument || useEditorStore.getState().history !== initial.history;
           if (!witness || !published || published.revision !== beforeDocument.revision + 1) throw new Error('Geometry publication could not be verified.');
           release(() => useEditorStore.getState().document === published);
-          showToast(geometryEditSuccessMessage, 'success');
+          showToast(geometryEditSuccessMessage(operation), 'success');
           return;
         }
         beforeBundle = runtime.captureAgentDocumentGeometryResources(work.beforePlan, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
@@ -8126,20 +8127,20 @@ export function CanvasView() {
         release(() => useEditorStore.getState().document === committedAfter && compositorRef.current === liveRuntime
           && useEditorStore.getState().resourceBridge === liveBridge && !liveRuntime.isContextLost()
           && captureEquals(liveRuntime, work.afterPlan, retainedAfter));
-        showToast(geometryEditSuccessMessage, 'success');
+        showToast(geometryEditSuccessMessage(operation), 'success');
       } catch {
         const state = useEditorStore.getState();
         if (publicationStarted || state.document !== beforeDocument || state.history !== initial.history) {
           quarantine();
-          showToast(geometryEditRecoveryRequiredMessage, 'error');
+          showToast(geometryEditRecoveryRequiredMessage(operation), 'error');
           return;
         }
         const restored = rollback();
         if (beforeBundle) bundleModule.disposeAgentDocumentGeometryResourceBundle(beforeBundle);
         if (afterBundle) bundleModule.disposeAgentDocumentGeometryResourceBundle(afterBundle);
-        if (!restored) { quarantine(); showToast(geometryEditRecoveryRequiredMessage, 'error'); return; }
+        if (!restored) { quarantine(); showToast(geometryEditRecoveryRequiredMessage(operation), 'error'); return; }
         try { if (!released) release(current); } catch { quarantine(); }
-        showToast(geometryEditFailedMessage, 'error');
+        showToast(geometryEditFailedMessage(operation), 'error');
       }
     })();
   }, [renderPrecision, showToast, sourceDocumentEditIsActive]);
@@ -9358,7 +9359,7 @@ export function CanvasView() {
       openPhotoshopFile: openPhotoshopInDocumentTab,
       createNewDocument: createNewDocumentInTab,
       createSample: createSampleInTab,
-      saveProject: (fileName) => saveProject(fileName),
+      saveProject: (fileName, onRefusal) => saveProject(fileName, undefined, onRefusal),
       exportOpenRaster,
       exportFlattenedOpenRaster,
       exportPhotoshop,
@@ -9730,6 +9731,7 @@ export function CanvasView() {
   const notificationCenterMounted = shouldMountNotificationCenter(toasts, notificationHistory);
   return (
     <section
+      aria-busy={busyLabel !== null}
       aria-describedby="canvas-guide-instructions"
       aria-label="Canvas workspace"
       className={`relative min-h-0 flex-1 touch-none overflow-hidden bg-canvas ${annotationPlacementActive || pixelProvenancePlacementActive ? 'cursor-crosshair' : cursorClass}`}
@@ -9923,7 +9925,7 @@ export function CanvasView() {
             />
           </Suspense>
           <div className="flex items-center justify-between gap-2 rounded-b border-x border-b border-accent-muted bg-panel px-2 py-1 shadow-xl shadow-black/40" style={{ left: inlineTextScreenOrigin.x, position: 'absolute', top: inlineTextScreenOrigin.y + ((inlineTextLayer.text.boxHeight ?? inlineTextEdit.bounds.h) * viewport.zoom) }}>
-            <span className="text-[10px] text-muted">Esc cancels · ⌘Enter commits</span>
+            <span className="text-[10px] text-muted">{inlineTextEditorKeyHint}</span>
             <span className="flex gap-1">
               <button
                 className="focus-ring h-6 rounded border border-border bg-input px-2 text-[10px] text-secondary hover:bg-hover hover:text-primary"
@@ -10206,13 +10208,28 @@ export function CanvasView() {
               value={Math.round(cropPreview.rect.h)}
             />
           </div>
+          {/*
+            Enter commits and Escape cancels; on a touch device neither key
+            exists, so these two are the whole exit from a crop. They take the
+            product's 44 px coarse-pointer floor and keep 28 px under a mouse.
+          */}
           <Tooltip content="Apply crop (Enter)" side="top">
-            <IconButton label="Apply crop" onClick={() => commitCrop(cropPreview.rect)} size="sm">
+            <IconButton
+              className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+              label="Apply crop"
+              onClick={() => commitCrop(cropPreview.rect)}
+              size="sm"
+            >
               <Check aria-hidden="true" className="h-3.5 w-3.5" />
             </IconButton>
           </Tooltip>
           <Tooltip content="Cancel crop (Esc)" side="top">
-            <IconButton label="Cancel crop" onClick={() => setInteraction(null)} size="sm">
+            <IconButton
+              className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+              label="Cancel crop"
+              onClick={() => setInteraction(null)}
+              size="sm"
+            >
               <X aria-hidden="true" className="h-3.5 w-3.5" />
             </IconButton>
           </Tooltip>
@@ -10412,9 +10429,16 @@ export function CanvasView() {
       {busyLabel ? (
         <div className="pointer-events-none absolute inset-0 z-40 grid place-items-center">
           <div className="flex items-center gap-2.5 rounded-lg border border-border bg-panel px-4 py-2.5 text-[12px] font-medium text-primary shadow-xl shadow-black/40 backdrop-blur-sm">
-            <span aria-atomic="true" aria-live="polite" className="flex min-w-0 items-center gap-2.5" role="status">
+            {/*
+              Plain visible text. The announcement is the always-mounted region
+              below, which is why this pill carries neither `role="status"` nor
+              `aria-live`: two live regions holding one sentence announce it
+              twice, and a region minted together with its text announces it
+              not at all.
+            */}
+            <span className="flex min-w-0 items-center gap-2.5">
               <span aria-hidden="true" className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-accent-muted border-t-accent motion-reduce:animate-none" />
-              <span>{busyLabel + '…'}</span>
+              <span>{busyWorkAnnouncement(busyLabel)}</span>
             </span>
             {/*
               Cancel is offered for worker filters and cooperative Content-Aware Scale.
@@ -10425,7 +10449,7 @@ export function CanvasView() {
             {cancellableBusyWork && cancellableBusyWork.label === busyLabel ? (
               <button
                 aria-keyshortcuts={cancellableBusyWork.label === contentAwareScaleBusyLabel ? 'Escape' : undefined}
-                aria-label={cancellableBusyWork.label === contentAwareScaleBusyLabel ? contentAwareScaleCancelLabel : undefined}
+                aria-label={cancellableBusyWork.label === contentAwareScaleBusyLabel ? contentAwareScaleCancelLabel : cancelBusyWorkLabel(cancellableBusyWork.label)}
                 className="focus-ring pointer-events-auto h-8 rounded border border-border px-2 text-[11px] font-medium text-secondary hover:bg-hover hover:text-primary"
                 onClick={cancellableBusyWork.cancel}
                 type="button"
@@ -10436,6 +10460,16 @@ export function CanvasView() {
           </div>
         </div>
       ) : null}
+      {/*
+        The canvas's busy channel, mounted whether or not the editor is working.
+        A live region created together with its text is announced by nothing, so
+        this one is present and empty at rest and the arrival of a label is the
+        content change a screen reader reads. `aria-busy` on the section above is
+        the machine-readable half of the same fact.
+      */}
+      <span aria-atomic="true" aria-live="polite" className="sr-only" role="status">
+        {busyLabel ? busyWorkAnnouncement(busyLabel) : ''}
+      </span>
       {/*
         Corner ownership (keep new widgets a deliberate choice):
         - bottom-right: the zoom/view bar lives at bottom-3; the notification bell

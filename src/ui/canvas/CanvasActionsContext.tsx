@@ -285,7 +285,14 @@ export interface CanvasActions extends AutomationCanvasActions {
   openPhotoshopFile: (file: File) => Promise<void>;
   createNewDocument: (request: NewDocumentRequest) => Promise<void>;
   createSample: () => Promise<boolean>;
-  saveProject: (fileName?: string) => Promise<boolean>;
+  /**
+   * `onRefusal` receives the sentence the save already computed for its toast.
+   * A caller that owns a modal surface — the toast stack is below the dialog
+   * overlay — can show that reason instead of a generic "not saved", which is
+   * sometimes false: a downloaded file whose tab moved during the save is on
+   * the user's disk. Optional, so the menu and the Cmd+S binding are unchanged.
+   */
+  saveProject: (fileName?: string, onRefusal?: (reason: string) => void) => Promise<boolean>;
   exportOpenRaster: (fileName?: string) => Promise<void>;
   exportFlattenedOpenRaster: (fileName?: string) => Promise<void>;
   exportPhotoshop: (fileName?: string) => Promise<void>;
