@@ -1,0 +1,137 @@
+// @vitest-environment jsdom
+//
+// The 44px dialog-action floor, proven on the dialogs that were still spelling
+// their own `h-8`.
+//
+// `src/ui/primitives/dialogLayout.tsx` has shipped `DIALOG_CANCEL_BUTTON_CLASS`
+// and `DIALOG_SUBMIT_BUTTON_CLASS` since the round that raised the floor, and
+// until now NOTHING outside their own unit test imported them: the round reached
+// only the four footers it edited by hand, and nineteen further actions stayed
+// byte-identical to the constants except for saying `h-8`. These cases render
+// the dialogs and read the class off the button, so a site that drifts back to a
+// hand-rolled height is caught at the DOM rather than at the constant.
+//
+// Every assertion checks all three halves of the rule. `min-h-8` alone is a
+// substring of `md:min-h-8`, and the viewport half alone was defeated by the
+// device it exists for: a tablet in landscape is a coarse pointer at desktop
+// width, so `[@media(pointer:coarse)]:min-h-11` is what keeps the target there.
+import { cleanup, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { HistoryRecipeRecorderDialog } from '@/ui/panels/HistoryRecipeRecorderDialog';
+import { TooltipProvider } from '@/ui/primitives';
+import { ProjectArchiveResultDialog } from '@/ui/projects/ProjectArchiveResultDialog';
+import { ProjectRejectRemovalResultDialog } from '@/ui/projects/ProjectRejectRemovalResultDialog';
+
+import { CloseDocumentDialog } from './CloseDocumentDialog';
+import { EditorHandoffFallbackDialog } from './EditorHandoffFallbackDialog';
+import { RecentFilesDialog } from './RecentFilesDialog';
+
+// Radix measures its own tooltip/scroll chrome; jsdom ships no ResizeObserver.
+class ResizeObserverMock {
+  disconnect() {}
+  observe() {}
+  unobserve() {}
+}
+
+vi.stubGlobal('ResizeObserver', ResizeObserverMock);
+
+afterEach(cleanup);
+
+function expectPressableByEveryHand(names: readonly string[]): void {
+  for (const name of names) {
+    const action = screen.getByRole('button', { name });
+
+    expect(action.className).toContain('min-h-11');
+    expect(action.className).toContain('md:min-h-8');
+    expect(action.className).toContain('[@media(pointer:coarse)]:min-h-11');
+    // A fixed height would win the cascade and clip the taller row back to 32px.
+    expect(action.className).not.toMatch(/(^| )h-8( |$)/u);
+  }
+}
+
+describe('dialog actions reach the 44px floor on every device', () => {
+  it('gives Open Recent its three actions at a pressable size', () => {
+    render(
+      <TooltipProvider>
+        <RecentFilesDialog
+          entries={[]}
+          onClear={vi.fn()}
+          onOpenChange={vi.fn()}
+          onOpenFile={vi.fn()}
+          onPickFile={vi.fn()}
+          open
+        />
+      </TooltipProvider>,
+    );
+
+    expectPressableByEveryHand(['Clear Recent', 'Close', 'Open...']);
+  });
+
+  it('gives the editor handoff pack its three actions at a pressable size', () => {
+    render(
+      <TooltipProvider>
+        <EditorHandoffFallbackDialog
+          onCopyAgain={vi.fn()}
+          onDownload={vi.fn()}
+          onOpenChange={vi.fn()}
+          open
+          text="A handoff pack."
+        />
+      </TooltipProvider>,
+    );
+
+    expectPressableByEveryHand(['Close', 'Save Text', 'Copy Again']);
+  });
+
+  it('gives the archive result dialog both actions at a pressable size', () => {
+    render(
+      <TooltipProvider>
+        <ProjectArchiveResultDialog
+          actionLabel="Archive Anyway"
+          excluded={[{ reason: 'Its original file is no longer readable.', title: 'Beach.jpg' }]}
+          includedCount={3}
+          onAction={vi.fn()}
+          onOpenChange={vi.fn()}
+          open
+          title="Archive Project"
+        />
+      </TooltipProvider>,
+    );
+
+    expectPressableByEveryHand(['Cancel', 'Archive Anyway']);
+  });
+
+  it('gives the reject-removal result dialog its only action at a pressable size', () => {
+    render(
+      <TooltipProvider>
+        <ProjectRejectRemovalResultDialog
+          onOpenChange={vi.fn()}
+          open
+          result={{ attempted: 2, failed: [], removed: 2 }}
+        />
+      </TooltipProvider>,
+    );
+
+    expectPressableByEveryHand(['Close']);
+  });
+
+  it('gives the history recipe recorder both actions at a pressable size', () => {
+    render(
+      <TooltipProvider>
+        <HistoryRecipeRecorderDialog commands={[]} onOpenChange={vi.fn()} onSaved={vi.fn()} open />
+      </TooltipProvider>,
+    );
+
+    expectPressableByEveryHand(['Cancel', 'Save Recipe']);
+  });
+
+  it('keeps Close Document on the floor the coarse pointer needs', () => {
+    // The three inline copies of the height pair here predate the shared
+    // constant; its own suite pins the viewport halves, so this case pins the
+    // half a tablet at desktop width depends on.
+    render(<CloseDocumentDialog request={{ canSave: true, resolve: vi.fn(), title: 'Untitled' }} />);
+
+    expectPressableByEveryHand(['Cancel', 'Save and Close', 'Close without saving']);
+  });
+});

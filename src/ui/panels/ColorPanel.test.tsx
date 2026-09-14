@@ -570,6 +570,36 @@ describe('ColorPanel saved, recent, and generated palettes', () => {
     await waitFor(() => expect(useEditorStore.getState().savedColors).toEqual([]));
   });
 
+  it('keeps the remove badge reachable on a device with no hover, without stealing the select tap', async () => {
+    useEditorStore.setState({
+      document: createBlankDocument(8, 8, 'Palette source'),
+      recentColors: [],
+      savedColors: ['#0000ff', '#ff0000'],
+    });
+    const user = userEvent.setup();
+    renderPanel();
+
+    const remove = screen.getByRole('button', { name: 'Remove saved color #0000FF' });
+
+    // `opacity-0` with a hover/self-focus reveal is invisible on touch, and the
+    // focus reveal lands only after the tap meant to hit it. The coarse-pointer
+    // clause is the only thing that makes the control exist on a tablet.
+    expect(remove.className).toContain('[@media(pointer:coarse)]:opacity-100');
+    // Keyboard arrival at the swatch reveals its remove action too, matching the
+    // Projects surfaces.
+    expect(remove.className).toContain('group-focus-within:opacity-100');
+    // The size bump those surfaces carry is deliberately absent: at a 240px dock
+    // a 40px badge would cover the swatch it belongs to and the next one along.
+    expect(remove.className).toContain('h-3.5');
+    expect(remove.className).not.toContain('[@media(pointer:coarse)]:h-10');
+
+    // An ordinary press on the swatch still selects; the always-visible badge
+    // sits beside the select target rather than in front of it.
+    await user.click(screen.getByRole('button', { name: 'Use saved color #0000FF for foreground' }));
+    expect(useEditorStore.getState().foregroundColor).toBe('#0000ff');
+    expect(useEditorStore.getState().savedColors).toContain('#0000ff');
+  });
+
   it('selects, copies, saves, clears, and restores recent colors through the store', async () => {
     useEditorStore.setState({
       foregroundColor: '#abcdef',

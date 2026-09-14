@@ -1,7 +1,7 @@
 import { useRef } from 'react';
 
 import { Dialog } from '@/ui/primitives';
-import { DIALOG_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
+import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
 
 import { archiveCountLabel, archiveResultSummary, type ArchiveResultItem } from './projectArchiveResultModel';
 
@@ -75,7 +75,7 @@ export function ProjectArchiveResultDialog({
       ) : null}
       <div className={DIALOG_FOOTER_CLASS + ' mt-4'}>
         <button
-          className="focus-ring h-8 rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+          className={DIALOG_CANCEL_BUTTON_CLASS}
           onClick={() => onOpenChange(false)}
           ref={cancelRef}
           type="button"
@@ -84,7 +84,7 @@ export function ProjectArchiveResultDialog({
         </button>
         {!isEmpty ? (
           <button
-            className="focus-ring h-8 rounded border border-action-border bg-action ring-1 ring-inset ring-action-border px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-action-hover"
+            className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-action-border bg-action ring-1 ring-inset ring-action-border px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-action-hover`}
             onClick={onAction}
             type="button"
           >

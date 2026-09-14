@@ -1,9 +1,31 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
-import { savedSelectionSummary, MAX_SAVED_SELECTIONS_PER_DOCUMENT, type SavedSelection } from '@/model/SavedSelection';
+import type { SavedSelection } from '@/model/SavedSelection';
 import type { SelectionCombineMode } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
 import { Dialog, DialogButtons, Select, ToggleGroup } from '@/ui/primitives';
+
+import {
+  LOAD_MESSAGES,
+  SAVE_MESSAGES,
+  SAVED_SELECTION_DELETE_FAILURE,
+  SAVED_SELECTION_LOAD_FAILURE,
+  SAVED_SELECTION_NONE_STORED,
+  SAVED_SELECTION_REPLACES_LABEL,
+  SAVED_SELECTION_REPLACE_WARNING,
+  SAVED_SELECTION_SAVE_FAILURE,
+  SAVED_SELECTION_SAVES_AS_LABEL,
+  SAVED_SELECTION_STORED_HEADING,
+  SAVED_SELECTION_STORED_LABEL,
+  savedSelectionAtCapacity,
+  savedSelectionCapacityLabel,
+  savedSelectionOptionLabel,
+  savedSelectionSaveActionLabel,
+  savedSelectionSaveOutcome,
+  savedSelectionSavesAsLine,
+  savedSelectionSlotAddressLine,
+  savedSelectionSlotLine,
+} from './savedSelectionDialogCopy';
 
 const EMPTY_SAVED_SELECTIONS: SavedSelection[] = [];
 
@@ -13,19 +35,6 @@ const COMBINE_ITEMS = [
   { ariaLabel: 'Subtract the stored selection from the selection', label: 'Subtract', value: 'subtract' },
   { ariaLabel: 'Intersect the stored selection with the selection', label: 'Intersect', value: 'intersect' },
 ];
-
-const SAVE_MESSAGES: Record<string, string> = {
-  full: `Only ${MAX_SAVED_SELECTIONS_PER_DOCUMENT.toString()} selections can be stored per document. Delete one before saving another.`,
-  'no-document': 'Open or create a document before saving a selection.',
-  'no-selection': 'Make a selection before saving it.',
-  'too-large': 'This selection is too large to store. Shrink it, or delete a stored selection first.',
-};
-
-const LOAD_MESSAGES: Record<string, string> = {
-  empty: 'That stored selection no longer covers any pixels in this document.',
-  'no-document': 'Open or create a document before loading a selection.',
-  'not-found': 'That stored selection is no longer available.',
-};
 
 /**
  * Select ▸ Save Selection… / Load Selection… / Delete Saved Selection…, as one
@@ -46,6 +55,7 @@ export function SavedSelectionDialog() {
   );
   const closeDialog = useEditorStore((state) => state.openSavedSelectionDialog);
 
+  const nameInputRef = useRef<HTMLInputElement>(null);
   const [name, setName] = useState('');
   const [selectedId, setSelectedId] = useState('');
   const [combineMode, setCombineMode] = useState<SelectionCombineMode>('replace');
@@ -78,11 +88,16 @@ export function SavedSelectionDialog() {
   // read off rather than guess, and it is always the current one: deleting an
   // earlier entry renumbers the list, and this label renumbers with it.
   const options = savedSelections.map((entry, index) => ({
-    label: 'Slot ' + (index + 1).toString() + ' · ' + entry.name + ' — ' + savedSelectionSummary(entry),
+    label: savedSelectionOptionLabel(entry, index + 1),
     value: entry.id,
   }));
   const selectedIndex = savedSelections.findIndex((entry) => entry.id === selectedId);
   const selected = selectedIndex === -1 ? null : savedSelections[selectedIndex];
+  // What Save would do with the name exactly as typed, derived through the same
+  // normalization the store compares on, so the form cannot promise a new slot
+  // while the store replaces an old one.
+  const saveOutcome = savedSelectionSaveOutcome(name, savedSelections);
+  const atCapacity = savedSelectionAtCapacity(saveOutcome, savedSelections.length);
   const title = mode === 'save'
     ? 'Save Selection'
     : mode === 'load' ? 'Load Selection' : 'Delete Saved Selection';
@@ -104,7 +119,7 @@ export function SavedSelectionDialog() {
         return;
       }
 
-      setMessage(SAVE_MESSAGES[result] ?? 'That selection could not be stored.');
+      setMessage(SAVE_MESSAGES[result] ?? SAVED_SELECTION_SAVE_FAILURE);
       return;
     }
 
@@ -120,7 +135,7 @@ export function SavedSelectionDialog() {
         return;
       }
 
-      setMessage(LOAD_MESSAGES[result] ?? 'That stored selection could not be deleted.');
+      setMessage(LOAD_MESSAGES[result] ?? SAVED_SELECTION_DELETE_FAILURE);
       return;
     }
 
@@ -131,12 +146,16 @@ export function SavedSelectionDialog() {
       return;
     }
 
-    setMessage(LOAD_MESSAGES[result] ?? 'That stored selection could not be loaded.');
+    setMessage(LOAD_MESSAGES[result] ?? SAVED_SELECTION_LOAD_FAILURE);
   };
 
   return (
     <Dialog
       description={description}
+      // Without this the header close IconButton is the first focusable node, so
+      // the one dialog whose job is to take a typed name opened on the button
+      // that throws the typing away.
+      initialFocusRef={mode === 'save' ? nameInputRef : undefined}
       onOpenChange={(open) => closeDialog(open ? mode : null)}
       open
       title={title}
@@ -152,18 +171,62 @@ export function SavedSelectionDialog() {
         }}
       >
         {mode === 'save' ? (
-          <div className="grid grid-cols-[88px_1fr] items-center gap-2">
-            <label className="text-[11px] text-muted" htmlFor="saved-selection-name">
-              Name
-            </label>
-            <input
-              className="focus-ring h-8 rounded border border-border bg-input px-2 text-[12px] text-primary"
-              id="saved-selection-name"
-              onChange={(event) => setName(event.currentTarget.value)}
-              placeholder="Selection name"
-              value={name}
-            />
-          </div>
+          <>
+            {/*
+              * The stored list, read-only, ABOVE the field that can overwrite
+              * one of its rows. Save mode used to gate this list out entirely,
+              * so the names already taken were invisible on the only surface
+              * that can take them.
+              */}
+            <section
+              aria-labelledby="saved-selection-stored-heading"
+              className="rounded border border-border bg-input px-3 py-2 text-[11px] leading-5 text-secondary"
+            >
+              <div className="flex items-baseline justify-between gap-2">
+                <span className="text-muted" id="saved-selection-stored-heading">{SAVED_SELECTION_STORED_HEADING}</span>
+                <span className="numeric text-muted">{savedSelectionCapacityLabel(savedSelections.length)}</span>
+              </div>
+              {options.length === 0 ? (
+                <p className="mt-1">{SAVED_SELECTION_NONE_STORED}</p>
+              ) : (
+                <ul className="mt-1 space-y-0.5">
+                  {options.map((option) => (
+                    <li className="numeric break-words text-primary" key={option.value}>{option.label}</li>
+                  ))}
+                </ul>
+              )}
+            </section>
+            <div className="grid grid-cols-[88px_1fr] items-center gap-2">
+              <label className="text-[11px] text-muted" htmlFor="saved-selection-name">
+                Name
+              </label>
+              <input
+                className="focus-ring h-8 rounded border border-border bg-input px-2 text-[12px] text-primary"
+                id="saved-selection-name"
+                onChange={(event) => setName(event.currentTarget.value)}
+                placeholder="Selection name"
+                ref={nameInputRef}
+                value={name}
+              />
+            </div>
+            {/*
+              * The outcome, stated before it happens. A same-name save replaces
+              * that entry permanently and stored selections sit outside History,
+              * so this line is the only warning there can be.
+              */}
+            <div className="rounded border border-border bg-input px-3 py-2 text-[11px] leading-5 text-secondary" role="status">
+              <div className="text-muted">
+                {saveOutcome.kind === 'replace' ? SAVED_SELECTION_REPLACES_LABEL : SAVED_SELECTION_SAVES_AS_LABEL}
+              </div>
+              <div className="numeric break-words text-primary">
+                {saveOutcome.kind === 'replace'
+                  ? savedSelectionSlotLine(saveOutcome.entry, saveOutcome.slot)
+                  : savedSelectionSavesAsLine(saveOutcome.name)}
+              </div>
+              {saveOutcome.kind === 'replace' ? <div className="mt-1 text-muted">{SAVED_SELECTION_REPLACE_WARNING}</div> : null}
+              {atCapacity ? <div className="mt-1 text-muted">{SAVE_MESSAGES.full}</div> : null}
+            </div>
+          </>
         ) : null}
         {mode === 'save' ? null : options.length === 0 ? (
           <div className="rounded border border-border bg-input px-3 py-2 text-[11px] leading-5 text-secondary">
@@ -209,20 +272,23 @@ export function SavedSelectionDialog() {
         ) : null}
         {mode === 'save' && !hasSelection ? (
           <div className="rounded border border-border bg-input px-3 py-2 text-[11px] leading-5 text-secondary">
-            Make a selection before saving it.
+            {SAVE_MESSAGES['no-selection']}
           </div>
         ) : null}
-        {selected ? (
+        {/*
+          * Save mode has no Source picker, so `selectedId` there is just the
+          * first stored entry the reset effect seeded — naming it "Stored
+          * selection" claimed the user was acting on a row they never chose.
+          * The save-mode readout above states the row the typed name touches.
+          */}
+        {mode !== 'save' && selected ? (
           <div className="rounded border border-border bg-input px-3 py-2 text-[11px] leading-5 text-secondary">
-            <div className="text-muted">Stored selection</div>
+            <div className="text-muted">{SAVED_SELECTION_STORED_LABEL}</div>
             <div className="numeric break-words text-primary">
-              {'Slot ' + (selectedIndex + 1).toString() + ' · “' + selected.name + '” · ' + savedSelectionSummary(selected)}
+              {savedSelectionSlotLine(selected, selectedIndex + 1)}
             </div>
             {mode === 'load' ? (
-              <div className="mt-1 text-muted">
-                {'Automation and Agent Run goals address this as slot ' + (selectedIndex + 1).toString()
-                  + '. Deleting an earlier stored selection renumbers the ones after it.'}
-              </div>
+              <div className="mt-1 text-muted">{savedSelectionSlotAddressLine(selectedIndex + 1)}</div>
             ) : null}
           </div>
         ) : null}
@@ -232,7 +298,9 @@ export function SavedSelectionDialog() {
           </div>
         ) : null}
         <DialogButtons
-          actionLabel={mode === 'save' ? 'Save' : mode === 'load' ? 'Load' : 'Delete'}
+          actionLabel={mode === 'save'
+            ? savedSelectionSaveActionLabel(saveOutcome)
+            : mode === 'load' ? 'Load' : 'Delete'}
           disabled={!canSubmit}
           onCancel={() => closeDialog(null)}
         />

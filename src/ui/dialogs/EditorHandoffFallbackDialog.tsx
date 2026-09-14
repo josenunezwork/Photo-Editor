@@ -2,7 +2,7 @@ import { ClipboardList, FileDown } from 'lucide-react';
 
 import { editorHandoffFallbackMeta } from '@/lib/shell/editorHandoff';
 import { Dialog } from '@/ui/primitives';
-import { DIALOG_SPLIT_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
+import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SPLIT_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
 
 export function EditorHandoffFallbackDialog({
   onCopyAgain,
@@ -36,14 +36,14 @@ export function EditorHandoffFallbackDialog({
         <span className="numeric self-center text-[11px] text-muted">{meta.statsLabel}</span>
         <div className="flex justify-end gap-2">
           <button
-            className="focus-ring h-8 rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+            className={DIALOG_CANCEL_BUTTON_CLASS}
             onClick={() => onOpenChange(false)}
             type="button"
           >
             Close
           </button>
           <button
-            className="focus-ring inline-flex h-8 items-center gap-1.5 rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+            className={`focus-ring inline-flex ${DIALOG_ACTION_HEIGHT_CLASS} items-center gap-1.5 rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary`}
             onClick={onDownload}
             type="button"
           >
@@ -51,7 +51,7 @@ export function EditorHandoffFallbackDialog({
             Save Text
           </button>
           <button
-            className="focus-ring inline-flex h-8 items-center gap-1.5 rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white"
+            className={`focus-ring inline-flex ${DIALOG_ACTION_HEIGHT_CLASS} items-center gap-1.5 rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white`}
             onClick={onCopyAgain}
             type="button"
           >

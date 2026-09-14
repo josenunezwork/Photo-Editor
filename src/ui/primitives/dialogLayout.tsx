@@ -40,7 +40,8 @@ export const DIALOG_SPLIT_FOOTER_CLASS =
   'sticky bottom-0 z-10 -mx-4 -mb-4 flex shrink-0 justify-between gap-2 border-t border-border bg-panel px-4 py-3';
 
 /*
- * Dialog action buttons are 44px below `md` and the shipped 32px above it.
+ * Dialog action buttons are 44px for the hand the device actually has, and the
+ * shipped 32px only on a wide viewport driven by a fine pointer.
  *
  * The same rounds that set 44px Home header targets and 44px ConfirmDialog
  * actions left the everyday Create / Apply / Scale / Select buttons at 32 — so
@@ -50,9 +51,20 @@ export const DIALOG_SPLIT_FOOTER_CLASS =
  * `md:min-h-8`, not `md:h-8`: CSS resolves `min-height` after `height`, so a
  * `min-h-11 md:h-8` pair would render 44px at every width and silently change
  * desktop density. The sticky footer keeps the taller row visible inside the
- * scrolling body.
+ * scrolling body. The coarse-pointer variant is spelled `min-h` for the same
+ * reason, and it must stay `min-h` however tempting the shorter token looks.
+ *
+ * The viewport half alone was a promise the device could defeat: a tablet in
+ * landscape is a coarse pointer at 1024–1366px, so every Cancel and primary
+ * action dropped back to 32px on exactly the hardware the floor exists for,
+ * while the hub, Cull, Projects and Layers surfaces already keyed their targets
+ * off `pointer: coarse`. Tailwind emits arbitrary variants after the breakpoint
+ * variants, so the coarse rule is the last `min-height` declaration and wins on
+ * a wide touch screen; on a fine-pointer desktop it never matches and `md:min-h-8`
+ * governs exactly as it did before.
  */
-export const DIALOG_ACTION_HEIGHT_CLASS = 'min-h-11 md:min-h-8';
+export const DIALOG_ACTION_HEIGHT_CLASS =
+  'min-h-11 md:min-h-8 [@media(pointer:coarse)]:min-h-11';
 
 export const DIALOG_CANCEL_BUTTON_CLASS =
   `focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary`;

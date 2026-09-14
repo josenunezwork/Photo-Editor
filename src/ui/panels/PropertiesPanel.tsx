@@ -140,7 +140,7 @@ import {
 } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { ConfirmDialog, Dialog, DraftNumberInput, IconButton, NumberInput, ScrubValue, SearchInput, Select, Slider, ToggleGroup, Tooltip, TooltipIconButton } from '@/ui/primitives';
-import { DIALOG_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
+import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { FontBrowser } from './FontBrowser';
 import { BlendIfWidget } from './properties/BlendIfWidget';
 import { ParamControl } from './properties/ParamControl';
@@ -1499,14 +1499,14 @@ function SaveLookDialog({
         </div>
         <div className={DIALOG_FOOTER_CLASS}>
           <button
-            className="focus-ring h-8 rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+            className={DIALOG_CANCEL_BUTTON_CLASS}
             onClick={() => onOpenChange(false)}
             type="button"
           >
             Cancel
           </button>
           <button
-            className="focus-ring h-8 rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+            className={DIALOG_SUBMIT_BUTTON_CLASS}
             disabled={!canSave}
             type="submit"
           >
@@ -1560,14 +1560,14 @@ function SaveLayerStylePresetDialog({
         </div>
         <div className={DIALOG_FOOTER_CLASS}>
           <button
-            className="focus-ring h-8 rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+            className={DIALOG_CANCEL_BUTTON_CLASS}
             onClick={() => onOpenChange(false)}
             type="button"
           >
             Cancel
           </button>
           <button
-            className="focus-ring h-8 rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+            className={DIALOG_SUBMIT_BUTTON_CLASS}
             disabled={!canSave}
             type="submit"
           >
@@ -1616,14 +1616,14 @@ function SaveTextStylePresetDialog({
         </label>
         <div className={DIALOG_FOOTER_CLASS}>
           <button
-            className="focus-ring h-8 rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+            className={DIALOG_CANCEL_BUTTON_CLASS}
             onClick={() => onOpenChange(false)}
             type="button"
           >
             Cancel
           </button>
           <button
-            className="focus-ring h-8 rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+            className={DIALOG_SUBMIT_BUTTON_CLASS}
             disabled={!canSave}
             type="submit"
           >
