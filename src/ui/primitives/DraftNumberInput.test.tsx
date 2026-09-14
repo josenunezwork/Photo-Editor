@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { createRef } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { DraftNumberInput } from './DraftNumberInput';
@@ -67,6 +68,20 @@ describe('DraftNumberInput', () => {
 
     expect((input as HTMLInputElement).value).toBe('5');
     expect(onCommit).not.toHaveBeenCalled();
+  });
+
+  it('resolves inputRef to the focusable input, never the label that wraps it', () => {
+    // The trap this exists to close: NumberInput's own forwardRef lands on the
+    // <label>, which is not focusable — so a dialog handed that ref would focus
+    // nothing and let focus escape the dialog entirely.
+    const inputRef = createRef<HTMLInputElement>();
+    render(<DraftNumberInput inputRef={inputRef} label="Width" onCommit={vi.fn()} value={10} />);
+
+    expect(inputRef.current).toBe(screen.getByRole('spinbutton', { name: 'Width' }));
+    expect(inputRef.current?.tagName).toBe('INPUT');
+
+    inputRef.current?.focus();
+    expect(document.activeElement).toBe(inputRef.current);
   });
 
   it('marks the field while a draft is held so the dialog can give it the first Escape', async () => {

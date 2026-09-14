@@ -22,9 +22,14 @@ function renderDialog(dialog: ReactElement) {
 }
 
 async function expectNamedInputToReceiveFocus(name: string) {
-  const input = screen.getByRole('textbox', { name });
+  const input = screen.getByRole('textbox', { name }) as HTMLInputElement;
 
   await waitFor(() => expect(document.activeElement).toBe(input));
+  // The dialog opens ready to type: a pre-filled name is selected, matching
+  // Radix's own `{ select: true }` autofocus, so the first keystroke replaces it
+  // instead of appending to it.
+  expect(input.value.length).toBeGreaterThan(0);
+  expect([input.selectionStart, input.selectionEnd]).toEqual([0, input.value.length]);
 }
 
 const sharedDialogProps = {

@@ -103,9 +103,16 @@ export function Dialog({
             }
           }}
           onOpenAutoFocus={(event) => {
-            if (initialFocusRef?.current) {
+            const target = initialFocusRef?.current;
+            if (target) {
               event.preventDefault();
-              initialFocusRef.current.focus();
+              target.focus();
+              // Radix autofocuses with `{ select: true }`; match it so a
+              // pre-filled name or dimension is replaced by typing rather than
+              // appended to.
+              if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) {
+                target.select();
+              }
             }
           }}
           role={role}
