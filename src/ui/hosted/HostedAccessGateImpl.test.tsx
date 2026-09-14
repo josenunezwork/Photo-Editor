@@ -55,6 +55,7 @@ vi.mock('./ProjectSyncController', () => ({
 }));
 
 import type { HostedAccessConfig } from '@/lib/hosted/config';
+import { billingReturnNotice } from '@/lib/hosted/sessionState';
 import { HostedApiError, type HostedAccessGrant, type HostedCapacityResponse } from '@/lib/hosted/types';
 import { dialogCloseMeta } from '@/lib/shell/dialogMeta';
 import { registerProjectSyncBackend, type ProjectSyncBackend } from '@/state/libraryStore';
@@ -474,6 +475,35 @@ describe('HostedAccessGateImpl admission states', () => {
     expect(screen.getByText('Support request ID: request-error-7')).toBeTruthy();
     expect(screen.queryByText('Editor workspace')).toBeNull();
     expect(hostedMocks.syncController).not.toHaveBeenCalled();
+  });
+
+  it('keeps the billing notice on the error screen when a checkout return fails its admission claim', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(Date.parse('2026-09-14T12:00:00.000Z'));
+    window.history.replaceState(null, '', '/?billing=success&checkout_session_id=cs_test_reconcile');
+    installClient({ data: { session: signedInSession }, error: null });
+    hostedMocks.accessSession.mockRejectedValue(new HostedApiError({
+      code: 'hosted_request_failed',
+      message: 'Admission could not be verified.',
+      requestId: 'request-billing-error',
+      status: 503,
+    }));
+
+    renderGate();
+
+    await act(async () => vi.advanceTimersByTimeAsync(0));
+    expect(screen.getByRole('heading', { name: 'Workspace access needs attention' })).toBeTruthy();
+    expect(screen.getByText(billingReturnNotice('success') as string)).toBeTruthy();
+
+    // Drive the reconcile loop past its deadline: the closing sentence names
+    // Try again, a button that exists on this screen and nowhere else.
+    await act(async () => vi.advanceTimersByTimeAsync(20_000));
+    expect(screen.getByRole('heading', { name: 'Workspace access needs attention' })).toBeTruthy();
+    expect(screen.getByText(
+      'Your payment is still processing. Use Try again shortly; access changes only after secure payment confirmation arrives.',
+    )).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
+    expect(screen.queryByText('Editor workspace')).toBeNull();
   });
 
   it('rejects an already-expired grant instead of briefly activating the workspace', async () => {
