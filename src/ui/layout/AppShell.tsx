@@ -335,6 +335,52 @@ export function AgentWorkspaceLoadingSurface({
 }
 
 /**
+ * E8-2 — the Creative Studio chunk can be just as cold, and by the time this
+ * renders the canvas stage and the automation host are already `inert`, the
+ * toolbar is unmounted and the stage is hidden. A bare sentence over that left
+ * the user with no cancel, no Escape and no way back to their document on a
+ * flaky network, so the fallback owns the same header, Escape handler and
+ * cancel control the Agent surface above already ships.
+ */
+export function CreativeStudioLoadingSurface({ onClose }: { onClose: () => void }) {
+  return (
+    <div
+      aria-busy="true"
+      className="fixed inset-0 z-50 flex flex-col bg-app"
+      data-creative-studio-loading="true"
+      onKeyDown={(event) => {
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          onClose();
+        }
+      }}
+      role="region"
+    >
+      <header className="flex min-h-11 shrink-0 items-center justify-between border-b border-strong bg-app pl-4">
+        <span className="text-[12px] font-medium text-primary">Creative Studio</span>
+        <Tooltip content="Cancel opening Creative Studio" side="bottom">
+          <IconButton
+            autoFocus
+            label="Cancel opening Creative Studio"
+            onClick={onClose}
+            size="lg"
+          >
+            <X aria-hidden="true" className="h-4 w-4" />
+          </IconButton>
+        </Tooltip>
+      </header>
+      <div
+        className="flex min-h-0 flex-1 items-center justify-center gap-2 px-4 text-[12px] text-secondary"
+        role="status"
+      >
+        <RefreshCw aria-hidden="true" className="h-4 w-4 animate-spin" />
+        Loading Creative Studio…
+      </div>
+    </div>
+  );
+}
+
+/**
  * The recovery alertdialog remains the active safety boundary when its nested
  * reload confirmation closes. Only restore focus after this particular
  * confirmation was opened, so initially mounting recovery does not steal
@@ -904,7 +950,7 @@ export function AppShell() {
               title="Creative Studio Recovery Required"
             />
             {creativeStudioMounted ? (
-              <Suspense fallback={creativeStudioOpen ? <div className="fixed inset-0 z-50 grid place-items-center bg-app text-secondary" role="status">Loading Creative Studio…</div> : null}>
+              <Suspense fallback={creativeStudioOpen ? <CreativeStudioLoadingSurface onClose={closeCreativeStudioAndRestoreFocus} /> : null}>
                 <CreativeStudioRoot
                   active={creativeStudioOpen}
                   focusRequest={creativeStudioFocusRequest}

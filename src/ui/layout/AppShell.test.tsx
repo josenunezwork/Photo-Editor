@@ -133,6 +133,7 @@ import { AgentWorkspaceModalFrame } from './AgentWorkspaceModalFrame';
 import {
   AgentWorkspaceLoadingSurface,
   AppShell,
+  CreativeStudioLoadingSurface,
   isolateAgentWorkspaceModalBackground,
   recoveryDialogSurfaceStyle,
   shouldBlockAutomationIsolationKey,
@@ -317,6 +318,33 @@ describe('AppShell Agent workspace lifetime', () => {
     view.unmount();
     await waitFor(() => expect(document.activeElement).toBe(opener));
     opener.remove();
+  });
+
+  it('offers a way out of a cold Creative Studio load rather than a dead full-screen sheet', async () => {
+    // E8-2 \u2014 the fallback was one div reading "Loading Creative Studio\u2026" over an
+    // app whose canvas stage and automation host are already inert and whose
+    // toolbar is unmounted: no cancel, no Escape, no way back to the document.
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+
+    render(
+      <TooltipProvider>
+        <CreativeStudioLoadingSurface onClose={onClose} />
+      </TooltipProvider>,
+    );
+
+    const surface = document.querySelector('[data-creative-studio-loading="true"]');
+    expect(surface?.getAttribute('aria-busy')).toBe('true');
+    expect(screen.getByRole('status').textContent).toContain('Loading Creative Studio\u2026');
+
+    const cancel = screen.getByRole('button', { name: 'Cancel opening Creative Studio' });
+    await waitFor(() => expect(document.activeElement).toBe(cancel));
+
+    await user.keyboard('{Escape}');
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    await user.click(cancel);
+    expect(onClose).toHaveBeenCalledTimes(2);
   });
 
   it('falls back to the real Ask entry when the cold loader\u2019s opener has left the DOM', async () => {
