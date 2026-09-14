@@ -173,6 +173,7 @@ import {
 } from '@/lib/platform/notifications';
 import { recordDiagnostic } from '@/lib/platform/errorLog';
 import { brushCursorMetrics } from '@/lib/shell/brushCursor';
+import { toolHasFamily } from '@/model/toolRegistry';
 import { formatZoomPercent, nextZoomPercent, parseZoomPercentInput, type ZoomStepDirection } from '@/lib/shell/viewportZoom';
 import { strokeDirtyRect } from '@/tools/paint/brush';
 import { rasterizeQuickMaskTint, refreshQuickMaskTintRegion, type QuickMaskTint } from './overlay/quickMaskOverlay';
@@ -4392,7 +4393,10 @@ export function CanvasView() {
         context.fillText(coordText, panelX + 35, panelY + 28);
       }
 
-      if ((activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser' || activeTool === 'clone' || activeTool === 'heal' || activeTool === 'liquify') && brushCursorRef.current && document) {
+      // The ring is a registry fact, not a list: `brush-cursor` is exactly the set
+      // of tools that draw it, and `brushCursorMetrics` already refuses every other
+      // tool, so this gate is only a data-availability check.
+      if (toolHasFamily(activeTool, 'brush-cursor') && brushCursorRef.current && document) {
         const cursor = brushCursorRef.current;
         const metrics = brushCursorMetrics(activeTool, toolOptions, viewport.zoom);
 
