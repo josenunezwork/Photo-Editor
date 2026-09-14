@@ -1398,7 +1398,7 @@ function RasterSourceDetails({ layer }: { layer: Layer }) {
 
   if (!provenance) {
     return (
-      <div aria-label="Raster source provenance" data-source-link-state="not-linked">
+      <div aria-label="Raster source provenance" data-source-link-state="not-linked" role="group">
         <div className="flex items-center gap-1.5 px-3 pt-2 text-[10px] uppercase tracking-normal text-muted">
           <FileImage aria-hidden="true" className="h-3.5 w-3.5" />
           No original-file metadata
@@ -1419,6 +1419,7 @@ function RasterSourceDetails({ layer }: { layer: Layer }) {
     <div
       aria-label="Raster source provenance"
       data-source-link-state={provenance.capabilities.linkedFile}
+      role="group"
     >
       <div className="flex items-center gap-1 px-3 pt-2">
         <span className="rounded border border-accent-muted bg-accent-muted px-1.5 py-0.5 text-[9px] uppercase tracking-normal text-primary">
@@ -2077,6 +2078,7 @@ function LayerPositionSection({
           <pre
             aria-label="Layer position handoff preview"
             className="max-h-28 overflow-auto whitespace-pre-wrap break-words border border-border bg-panel-raised p-2 font-mono text-[10px] leading-4 text-secondary"
+            role="group"
           >
             {handoffPayload.text}
           </pre>
@@ -2108,7 +2110,7 @@ function LayoutFramesSection({ document, onChange }: { document: Document; onCha
         <div><p className="text-[10px] uppercase tracking-normal text-muted">Digital layout</p><p className="text-[11px] text-secondary">{frame ? frame.name : 'No layout frame'}</p></div>
         {frame ? <div className="flex gap-1"><button className="focus-ring h-6 rounded border border-border px-2 text-[10px] text-secondary hover:bg-hover hover:text-primary" onClick={installFrame} type="button">Add</button><button className="focus-ring h-6 rounded border border-border px-2 text-[10px] text-secondary hover:bg-hover hover:text-primary" onClick={() => onChange(document.layoutFrames.filter((candidate) => candidate.id !== frame.id))} type="button">Remove</button></div> : <button className="focus-ring h-6 rounded border border-border px-2 text-[10px] text-secondary hover:bg-hover hover:text-primary" onClick={installFrame} type="button">Add frame</button>}
       </div>
-      {document.layoutFrames.length > 1 ? <div className="mt-2 flex flex-wrap gap-1" aria-label="Layout frames">{document.layoutFrames.map((candidate) => <button aria-pressed={candidate.id === frame?.id} className="focus-ring h-6 rounded border border-border px-2 text-[10px] text-secondary hover:bg-hover hover:text-primary aria-pressed:bg-active" key={candidate.id} onClick={() => setSelectedFrameId(candidate.id)} type="button">{candidate.name}</button>)}</div> : null}
+      {document.layoutFrames.length > 1 ? <div className="mt-2 flex flex-wrap gap-1" aria-label="Layout frames" role="group">{document.layoutFrames.map((candidate) => <button aria-pressed={candidate.id === frame?.id} className="focus-ring h-6 rounded border border-border px-2 text-[10px] text-secondary hover:bg-hover hover:text-primary aria-pressed:bg-active" key={candidate.id} onClick={() => setSelectedFrameId(candidate.id)} type="button">{candidate.name}</button>)}</div> : null}
       {frame ? <div className="mt-2 grid grid-cols-3 gap-1.5">
         <NumberInput label="Columns" max={24} min={1} onChange={(event) => update({ columns: event.currentTarget.valueAsNumber })} step={1} value={frame.columns} />
         <NumberInput label="Gutter" max={frame.width} min={0} onChange={(event) => update({ gutter: event.currentTarget.valueAsNumber })} step={1} value={frame.gutter} />
@@ -2761,6 +2763,7 @@ function TextEditorSection({
           <pre
             aria-label="Text handoff preview"
             className="max-h-28 overflow-auto whitespace-pre-wrap break-words border border-border bg-panel-raised p-2 font-mono text-[10px] leading-4 text-secondary"
+            role="group"
           >
             {handoffPayload.text}
           </pre>
