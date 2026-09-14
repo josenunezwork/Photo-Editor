@@ -58,6 +58,7 @@ vi.mock('@/lib/export/encode', async (importOriginal) => {
 });
 
 import { ExportDialog } from './ExportDialog';
+import { EXPORT_DEEP_COLOR_TOOLTIP } from './exportDeepColorCopy';
 import {
   EXPORT_BATCH_ENCODING_LABEL,
   EXPORT_BATCH_STOP_LABEL,
@@ -755,6 +756,33 @@ describe('ExportDialog', () => {
       resolveSubmit?.();
       await pendingSubmit;
     });
+  });
+
+  it('states the effective precision 16-bit TIFF actually carries, not 16 bits per channel', async () => {
+    // f7 — ADR 0017 §4: the float16 pipeline gives roughly 11–12 effective bits
+    // after sRGB encoding, "not 16 independent bits of scene information, and
+    // the feature is not described as such". The enabled tooltip described it
+    // as exactly that.
+    const user = userEvent.setup();
+    renderExportDialog({ actions: createCanvasActions(true), initialFormat: 'tiff' });
+
+    await user.hover(screen.getByRole('radio', { name: '16-bit' }));
+
+    const tooltip = await screen.findByRole('tooltip');
+
+    expect(tooltip.textContent).toContain(EXPORT_DEEP_COLOR_TOOLTIP);
+    expect(tooltip.textContent).not.toContain('16 bits per channel');
+  });
+
+  it('keeps the deep-color claim inside what ADR 0017 permits', () => {
+    // A property of the sentence itself, so a future rewrite cannot quietly
+    // re-promise the precision the pipeline does not hold.
+    expect(EXPORT_DEEP_COLOR_TOOLTIP).not.toMatch(/16 bits per channel/u);
+    expect(EXPORT_DEEP_COLOR_TOOLTIP).toContain('effective bits');
+    expect(EXPORT_DEEP_COLOR_TOOLTIP).toContain('not 16 independent bits');
+    // The label names the container, which really is 16-bit; only the quality
+    // claim moved.
+    expect(EXPORT_DEEP_COLOR_TOOLTIP.startsWith('Deep color: a 16-bit TIFF')).toBe(true);
   });
 
   it('draws the canonical dialog surface rather than a hand-copied one', () => {

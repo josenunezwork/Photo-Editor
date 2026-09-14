@@ -49,6 +49,10 @@ import {
   exportBatchOutcomeMessage,
   type ExportBatchControls,
 } from '@/ui/dialogs/exportBatchCopy';
+import {
+  EXPORT_DEEP_COLOR_TOOLTIP,
+  EXPORT_DEEP_COLOR_UNAVAILABLE_TOOLTIP,
+} from '@/ui/dialogs/exportDeepColorCopy';
 import { DraftNumberInput, IconButton, Select, Slider, ToggleGroup, Tooltip } from '@/ui/primitives';
 import { DIALOG_HEADER_CLASS, DIALOG_TITLE_CLASS, dialogSurfaceClass } from '@/ui/primitives/dialogLayout';
 import { escapeBelongsToActiveDraft } from '@/ui/primitives/draftInput';
@@ -982,8 +986,8 @@ export function ExportDialog({
                             value: '16',
                             label: '16-bit',
                             tooltip: deepColorAvailable
-                              ? 'Deep color: 16 bits per channel with the embedded sRGB profile, at native size'
-                              : "16-bit output needs the float compositing pipeline, which this device's WebGL2 lacks",
+                              ? EXPORT_DEEP_COLOR_TOOLTIP
+                              : EXPORT_DEEP_COLOR_UNAVAILABLE_TOOLTIP,
                           },
                         ]}
                         label="TIFF bit depth"
