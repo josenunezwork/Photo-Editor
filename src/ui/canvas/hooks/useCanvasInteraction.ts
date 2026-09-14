@@ -150,6 +150,7 @@ import {
   type DrawableTarget,
 } from '@/ui/canvas/pixelOps/coverage';
 import { pickerSampleWindow } from '@/ui/canvas/pixelOps/pickerSample';
+import { lockedTextLayerEditRefusalMessage } from '@/ui/canvas/textEditCopy';
 import {
   coverageBytesDirtyRect,
   createCompatibleRegionTileDiffCommandParts,
@@ -219,6 +220,14 @@ export function pointerPressure(
 export function liveContentPaintRefusalCopy(name: string): string {
   return `“${name}” has live text or shape content, so its pixels are re-rendered from its text or geometry on every edit. Rasterize the text or shape layer before painting on it.`;
 }
+
+/**
+ * Why a Clone drag painted nothing. The gesture is Alt-click on the CANVAS,
+ * which is where the source point lives; the tool button in the rail does
+ * nothing on Alt-click. The wording is the status-bar hint's, so the refusal
+ * and the hint send the user to the same place.
+ */
+export const cloneSourceRefusalCopy = 'Alt-click the canvas to set the clone source.';
 
 /**
  * Raster-mutating gestures that refuse (before any backup/copy side effect)
@@ -656,7 +665,7 @@ const cloneSessionMachine = createLayerSessionMachine<
 
     if (!compositor || !currentDocument || !target || target.kind !== 'layer') return null;
     if (!sourcePoint) {
-      ports.showToast('Alt-click the Clone tool to set a source point.', 'info');
+      ports.showToast(cloneSourceRefusalCopy, 'info');
       return null;
     }
 
@@ -1778,6 +1787,16 @@ function textLayerAtDocumentPoint(document: EditorDocument, point: LocalPoint): 
   return layersAtDocumentPoint(document, point).find((layer) => layer.text && !layer.locked) ?? null;
 }
 
+/**
+ * The mirror of `textLayerAtDocumentPoint`: the text layer a press landed on
+ * that no edit can open. It is consulted only when the editable lookup found
+ * nothing, so a locked headline over an editable caption still opens the
+ * caption exactly as before.
+ */
+function lockedTextLayerAtDocumentPoint(document: EditorDocument, point: LocalPoint): Layer | null {
+  return layersAtDocumentPoint(document, point).find((layer) => layer.text && layer.locked) ?? null;
+}
+
 function moveTargetLayer(document: EditorDocument, point: LocalPoint, mode: 'off' | 'layer' | 'group'): Layer | null {
   if (mode === 'off') return activeLayerOf(document);
   const hit = layersAtDocumentPoint(document, point).find((layer) => !layer.locked) ?? null;
@@ -2641,6 +2660,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     showToast('Quick mask is on: brush, pencil, and eraser paint the selection mask. Leave quick mask (Shift+Q) to use this tool.', 'info');
   }, [showToast]);
 
+  // Re-armed with the live-content flag below; see the effect beside it.
   const smartObjectToastShownRef = useRef(false);
   const refuseSmartObjectGesture = useCallback((name: string) => {
     if (smartObjectToastShownRef.current) {
@@ -2649,12 +2669,33 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
     smartObjectToastShownRef.current = true;
     showToast(
-      `"${name}" is a Smart Object, so its pixels are protected. Transform, adjust, mask, and style it freely, or use Layer ▸ Rasterize Smart Object to paint on it.`,
+      `“${name}” is a Smart Object, so its pixels are protected. Transform, adjust, mask, and style it freely, or use Layer ▸ Rasterize Smart Object to paint on it.`,
       'info',
     );
   }, [showToast]);
 
   const liveContentToastShownRef = useRef(false);
+  const protectedHintTargetRef = useRef<string | null>(null);
+
+  // One quiet refusal hint per protected TARGET, not one per mounted canvas.
+  // This hook outlives a document switch (the tool and document effects key on
+  // `document?.id` rather than remounting), so a flag that is only ever set
+  // would silence the sentence for the rest of the session: the second text
+  // layer, and the same layer in another document, would refuse the stroke with
+  // no explanation at all. Re-arm both flags whenever the refusal would name a
+  // different layer, which keeps 'one hint per target, not one per stroke'.
+  useEffect(() => {
+    const target = `${document?.id ?? ''}:${document?.activeLayerId ?? ''}`;
+
+    if (protectedHintTargetRef.current === target) {
+      return;
+    }
+
+    protectedHintTargetRef.current = target;
+    smartObjectToastShownRef.current = false;
+    liveContentToastShownRef.current = false;
+  }, [document]);
+
   const refuseLiveContentGesture = useCallback((name: string) => {
     if (liveContentToastShownRef.current) {
       return;
@@ -2665,6 +2706,20 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       liveContentPaintRefusalCopy(name),
       'info',
     );
+  }, [showToast]);
+
+  // The locked-text refusal names the layer under the POINTER, not the active
+  // layer, and a refused press changes neither — so this guard remembers the
+  // layer it last named instead of sharing the flag above, which nothing in a
+  // refused gesture could re-arm.
+  const lockedTextToastLayerIdRef = useRef<string | null>(null);
+  const refuseLockedTextGesture = useCallback((layer: Layer) => {
+    if (lockedTextToastLayerIdRef.current === layer.id) {
+      return;
+    }
+
+    lockedTextToastLayerIdRef.current = layer.id;
+    showToast(lockedTextLayerEditRefusalMessage(layer.name), 'info');
   }, [showToast]);
 
   const quickMaskPaintOptions = useCallback(
@@ -4291,6 +4346,20 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       moveRef.current = null;
       publishPreviewDocument(document);
       event.preventDefault();
+      return;
+    }
+
+    if (layer) {
+      return;
+    }
+
+    // Double-clicking text is how the editor is opened, so a double-click that
+    // opens nothing because the layer is locked must say so rather than read as
+    // a dead canvas.
+    const lockedTextLayer = lockedTextLayerAtDocumentPoint(document, docPoint);
+
+    if (lockedTextLayer) {
+      refuseLockedTextGesture(lockedTextLayer);
     }
   };
 
@@ -4559,6 +4628,17 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         // Consume an existing text target even if its edit cannot start, so
         // this press cannot create an accidental second layer beneath it.
         beginInlineTextEdit(existingTextLayer);
+        event.preventDefault();
+        return;
+      }
+
+      const lockedTextLayer = lockedTextLayerAtDocumentPoint(document, docPoint);
+
+      if (lockedTextLayer) {
+        // A locked text layer is still an existing text target: the press
+        // belongs to it, so it may not mint a second layer over the headline
+        // the user was aiming at. Nothing can open, so say why instead.
+        refuseLockedTextGesture(lockedTextLayer);
         event.preventDefault();
         return;
       }

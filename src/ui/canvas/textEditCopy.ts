@@ -16,3 +16,12 @@ export function textCommitRefusalMessage(status: Exclude<TextSpliceCommitStatus,
 export function textEditUpdatedMessage(layerName: string): string {
   return 'Updated “' + layerName + '”.';
 }
+
+/**
+ * Why a canvas press on a text layer opened nothing. The second sentence is the
+ * one the Layers context menu already gives for the same refusal, so the canvas
+ * and the panel name the same remedy.
+ */
+export function lockedTextLayerEditRefusalMessage(layerName: string): string {
+  return '“' + layerName + '” is locked. Unlock the text layer first.';
+}
