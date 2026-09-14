@@ -129,6 +129,45 @@ export function addExportSizeTarget(targets: ExportSizeTarget[], scale: number):
   return [...withRequiredSuffixes, { scale: safeScale, suffix: suggestedExportSuffix(safeScale) }];
 }
 
+/**
+ * The responsive ladder a queue is normally built from, smallest first.
+ *
+ * The four quick-scale buttons each disable themselves once their scale is
+ * queued, so before this existed a queue that advertised eight slots had only
+ * four ways to fill them: at four targets every add affordance was disabled and
+ * the Scale/Width/Height fields edit the SELECTED target rather than creating
+ * one. These rungs cover the usual 320/640/960/1280/1920 delivery set.
+ */
+const EXPORT_SCALE_LADDER = [0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4] as const;
+
+function exportScaleIsQueued(targets: readonly ExportSizeTarget[], scale: number): boolean {
+  // The same 0.0001 tolerance `addExportSizeTarget` refuses duplicates with, so
+  // this never proposes a scale the queue would silently drop.
+  return targets.some((target) => Math.abs(target.scale - scale) < 0.0001);
+}
+
+/**
+ * The next scale an "Add size" control can queue without colliding with one
+ * already in the queue. Walks the ladder, then halves the smallest queued scale
+ * until the result is free, so the answer is always a usable number.
+ */
+export function nextFreeExportScale(targets: readonly ExportSizeTarget[]): number {
+  for (const scale of EXPORT_SCALE_LADDER) {
+    if (!exportScaleIsQueued(targets, scale)) {
+      return clampExportScale(scale);
+    }
+  }
+
+  const smallest = targets.reduce((lowest, target) => Math.min(lowest, target.scale), Number.POSITIVE_INFINITY);
+  let candidate = clampExportScale(Number.isFinite(smallest) ? smallest / 2 : 0.5);
+
+  while (exportScaleIsQueued(targets, candidate) && candidate > MIN_EXPORT_SCALE) {
+    candidate = clampExportScale(candidate / 2);
+  }
+
+  return candidate;
+}
+
 export function removeExportSizeTarget(targets: ExportSizeTarget[], index: number): ExportSizeTarget[] {
   const safeTargets = normalizeExportSizes(targets);
 

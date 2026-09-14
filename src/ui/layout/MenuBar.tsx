@@ -3799,6 +3799,11 @@ export function MenuBar() {
               <span className="block max-w-[230px]">
                 <span className="block font-medium">{experienceToggle.label}</span>
                 <span className="mt-1 block leading-4 text-secondary">{experienceToggle.tooltip}</span>
+                {/* D9-4 — a fresh install lands in Essentials and this toggle is
+                    the only in-editor route to Pro, but it stated the action
+                    without ever saying what the other workspace adds. The
+                    sentence is Preferences' own, so the two cannot disagree. */}
+                <span className="mt-1 block leading-4 text-muted">{experienceToggle.nextDescription}</span>
               </span>
             )}
             side="bottom"
@@ -3869,8 +3874,10 @@ export function MenuBar() {
               Continue strip already communicates open tabs. */}
           {hubOpen ? null : (
             <Tooltip content={topbarStatus.tooltip} side="bottom">
+              {/* E9-1 — the aria-label on this roleless div named nothing: a
+                  generic element exposes no accessible name, and the sr-only
+                  sibling below is what actually narrates the chip. */}
               <div
-                aria-label={topbarStatus.ariaLabel}
                 className="numeric hidden h-full max-w-[220px] items-center truncate border-l border-border px-3 text-[11px] text-muted md:flex"
               >
                 <span aria-hidden="true" className="truncate">{topbarStatus.label}</span>

@@ -33,6 +33,16 @@ export interface ExperienceModeToggleMeta {
   ariaLabel: string;
   currentLabel: string;
   label: string;
+  /**
+   * What the other workspace adds, in its own words.
+   *
+   * D9-4 — a fresh install lands in Essentials and the only in-editor route to
+   * Pro is the top-bar toggle, whose tooltip said only 'Switch to Pro
+   * workspace'. The sentence that answers "what is Pro?" already shipped, but
+   * only in Preferences and in the toast shown AFTER the switch. This is the
+   * same string, so the toggle and Preferences can never state different things.
+   */
+  nextDescription: string;
   nextLabel: string;
   nextMode: ExperienceMode;
   tooltip: string;
@@ -198,6 +208,7 @@ export function experienceModeToggleMeta(mode: ExperienceMode): ExperienceModeTo
     ariaLabel: switchLabel + '. Current workspace: ' + current.label + '.',
     currentLabel: current.label,
     label: current.label + ' workspace',
+    nextDescription: next.description,
     nextLabel: next.label,
     nextMode,
     tooltip: switchLabel,

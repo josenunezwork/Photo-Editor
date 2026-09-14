@@ -29,6 +29,7 @@ import {
   formatExportBytes,
   loadExportWorkspacePresets,
   MAX_EXPORT_QUEUE_ITEMS,
+  nextFreeExportScale,
   persistExportWorkspacePresets,
   removeExportSizeTarget,
   removeExportWorkspacePreset,
@@ -791,54 +792,57 @@ export function ExportDialog({
               </section>
 
               <div className="min-w-0 space-y-3">
-                <section className="rounded border border-border bg-input p-3">
-                  <div className="mb-2 text-[10px] font-semibold uppercase tracking-normal text-muted">Saved preset</div>
-                  <div className="grid grid-cols-[minmax(0,1fr)_28px] gap-1">
-                    <Select
-                      disabled={presets.length === 0}
-                      disabledTooltip="Save a named export preset to reuse scope, format, quality, backdrop, and size queue settings."
-                      label="Saved export preset"
-                      onChange={applyPreset}
-                      options={presetOptions}
-                      value={selectedPresetName}
-                    />
-                    <Tooltip content={selectedPresetName === EXPORT_PRESET_NONE ? 'Choose a saved preset to delete' : 'Delete ' + selectedPresetName} side="bottom">
-                      <IconButton
-                        disabled={selectedPresetName === EXPORT_PRESET_NONE}
-                        label={selectedPresetName === EXPORT_PRESET_NONE ? 'Delete saved export preset' : 'Delete ' + selectedPresetName}
-                        onClick={deletePreset}
-                        size="sm"
-                      >
-                        <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
-                      </IconButton>
-                    </Tooltip>
-                  </div>
-                  <div className="mt-2 grid grid-cols-[minmax(0,1fr)_auto] gap-1">
-                    <input
-                      aria-label="Export preset name"
-                      className="focus-ring h-7 min-w-0 rounded border border-border bg-panel px-2 text-[11px] text-primary placeholder:text-muted"
-                      maxLength={40}
-                      onChange={(event) => setPresetName(event.currentTarget.value)}
-                      onKeyDown={(event) => {
-                        if (event.key === 'Enter') {
-                          event.preventDefault();
-                          savePreset();
-                        }
-                      }}
-                      placeholder="Name this setup"
-                      value={presetName}
-                    />
-                    <button
-                      className="focus-ring inline-flex h-7 items-center gap-1 rounded border border-border bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
-                      disabled={!presetName.trim() || Boolean(queueError)}
-                      onClick={savePreset}
-                      type="button"
+                {/* G2 — the right column reads top-to-bottom as the decision the
+                    operator is making: what region is being exported, in what
+                    format, at what sizes, with what metadata, and only then the
+                    preset picker that on a fresh install offers nothing. Export
+                    scope also feeds the Width and Height fields below it, so it
+                    used to sit two sections downstream of its own result. Whole
+                    sections move; nothing inside them is retyped. */}
+                <section className="space-y-2 rounded border border-border bg-input p-3">
+                  <div className="text-[10px] font-semibold uppercase tracking-normal text-muted">Export scope</div>
+                  {scopeFallbackNotice ? (
+                    <div
+                      className="flex items-start gap-1.5 rounded border border-accent-muted bg-accent-surface px-2 py-1.5 text-[10px] leading-4 text-secondary"
+                      role="status"
                     >
-                      <Save aria-hidden="true" className="h-3.5 w-3.5" />
-                      Save
-                    </button>
+                      <AlertCircle aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent-hover" />
+                      <span>{scopeFallbackNotice}</span>
+                    </div>
+                  ) : null}
+                  <ToggleGroup
+                    items={[
+                      { value: 'document', label: 'Document', tooltip: 'Export the current visible document composite' },
+                      {
+                        disabled: !hasSelection,
+                        value: 'selection',
+                        label: 'Selection',
+                        tooltip: hasSelection
+                          ? 'Export the visible composite clipped and cropped to the active selection'
+                          : 'Make a selection first.',
+                      },
+                      {
+                        disabled: !activeLayerExportable,
+                        value: 'active-layer',
+                        label: 'Layer',
+                        tooltip: activeLayerExportable && activeLayerName
+                          ? 'Export ' + activeLayerName + ' with its visible effects on transparency'
+                          : activeLayerName
+                            ? 'Adjustment layers need a backdrop and cannot be exported alone.'
+                            : 'Select a layer first.',
+                      },
+                    ]}
+                    label="Export scope"
+                    onValueChange={(value) => changeExportScope(value as ExportScope)}
+                    value={exportScope}
+                  />
+                  <div className="rounded border border-border bg-panel px-2 py-1.5 text-[10px] leading-4 text-muted">
+                    {exportScope === 'selection'
+                      ? 'Output is cropped to the selection bounds; feathered selection coverage becomes alpha.'
+                      : exportScope === 'active-layer'
+                        ? 'Output is cropped to the selected layer bounds on transparency.'
+                        : 'Output uses the full visible document composite.'}
                   </div>
-                  <div aria-live="polite" className="mt-1 min-h-4 text-[10px] text-muted">{presetStatus}</div>
                 </section>
 
                 <section className="space-y-2 rounded border border-border bg-input p-3">
@@ -945,6 +949,157 @@ export function ExportDialog({
                   ) : null}
                 </section>
 
+                <section className="space-y-2 rounded border border-border bg-input p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] font-semibold uppercase tracking-normal text-muted">Responsive size queue</span>
+                    <div className="flex items-center gap-2">
+                      <span className="numeric text-[10px] text-secondary">{sizeTargets.length}/{MAX_EXPORT_QUEUE_ITEMS}</span>
+                      {/* E4-3 — the counter promises eight slots, but the four
+                          quick-scale buttons each disable themselves once their
+                          scale is queued, so a 320/640/960/1280/1920 ladder dead
+                          ended at four with every add affordance greyed out. */}
+                      <Tooltip
+                        content={
+                          deepColor
+                            ? '16-bit TIFF locks the size queue'
+                            : sizeTargets.length >= MAX_EXPORT_QUEUE_ITEMS
+                              ? 'The export queue is full'
+                              : 'Queue another export size'
+                        }
+                        side="left"
+                      >
+                        <button
+                          className="focus-ring inline-flex h-6 items-center gap-1 rounded border border-border bg-panel px-2 text-[10px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+                          disabled={deepColor || sizeTargets.length >= MAX_EXPORT_QUEUE_ITEMS}
+                          onClick={() => addSizeTarget(nextFreeExportScale(sizeTargets))}
+                          type="button"
+                        >
+                          <Plus aria-hidden="true" className="h-3 w-3" />
+                          Add size
+                        </button>
+                      </Tooltip>
+                    </div>
+                  </div>
+                  {/* G1 — three columns inside the 330 px right track left each
+                      dimension field ~99 px, so a four-digit document width
+                      rendered as "160(" and the user could not read the size
+                      being exported. Scale % keeps its own full-width row (it is
+                      also the dialog's initial-focus field); Width and Height
+                      share a two-column row beneath it. */}
+                  <div className="space-y-1">
+                    <DraftNumberInput
+                      disabled={deepColor}
+                      disabledTooltip="16-bit TIFF exports at the native document size"
+                      inputRef={scaleInputRef}
+                      label="Scale %"
+                      max={800}
+                      min={1}
+                      onCommit={(value) => updateActiveScale(value / 100)}
+                      step={1}
+                      value={Math.round(activeTarget.scale * 10_000) / 100}
+                    />
+                    <div className="grid grid-cols-2 gap-1">
+                      <DraftNumberInput
+                        disabled={deepColor}
+                        disabledTooltip="16-bit TIFF exports at the native document size"
+                        label="Width"
+                        max={MAX_IMAGE_DATA_DIMENSION}
+                        min={1}
+                        onCommit={(value) => updateActiveScale(exportScaleFromWidth(scopedSourceWidth, value))}
+                        step={1}
+                        value={activeDimensions.width ?? 1}
+                      />
+                      <DraftNumberInput
+                        disabled={deepColor}
+                        disabledTooltip="16-bit TIFF exports at the native document size"
+                        label="Height"
+                        max={MAX_IMAGE_DATA_DIMENSION}
+                        min={1}
+                        onCommit={(value) => updateActiveScale(exportScaleFromHeight(scopedSourceHeight, value))}
+                        step={1}
+                        value={activeDimensions.height ?? 1}
+                      />
+                    </div>
+                  </div>
+                  <div className="text-[10px] leading-4 text-muted">
+                    {deepColor
+                      ? '16-bit TIFF locks the queue to one native-size file — the resampling path is 8-bit only.'
+                      : 'Width and height stay linked to the selected export scope.'}
+                  </div>
+                  <div className="flex flex-wrap gap-1">
+                    {EXPORT_QUICK_SCALES.map((scale) => {
+                      const exists = sizeTargets.some((target) => Math.abs(target.scale - scale) < 0.0001);
+
+                      return (
+                        <button
+                          className="focus-ring inline-flex h-6 items-center gap-1 rounded border border-border bg-panel px-2 text-[10px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+                          disabled={deepColor || exists || sizeTargets.length >= MAX_EXPORT_QUEUE_ITEMS}
+                          key={scale}
+                          onClick={() => addSizeTarget(scale)}
+                          type="button"
+                        >
+                          <Plus aria-hidden="true" className="h-3 w-3" />
+                          {exportScaleLabel(scale)}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div
+                    aria-label="Queued export sizes"
+                    className="max-h-48 space-y-1 overflow-y-auto pr-1"
+                    data-export-size-count={sizeTargets.length}
+                    role="list"
+                  >
+                    {downloadTargets.map((target, index) => (
+                      <div
+                        className={clsx(
+                          'grid grid-cols-[minmax(0,1fr)_82px_28px] items-center gap-1 rounded border px-1.5 py-1 transition-colors duration-150 ease-pro',
+                          index === activeSizeIndex ? 'border-accent-muted bg-active' : 'border-border bg-panel',
+                        )}
+                        key={index}
+                        role="listitem"
+                      >
+                        <button
+                          aria-label={'Edit export size ' + (index + 1).toString() + ', ' + target.width.toString() + ' by ' + target.height.toString()}
+                          aria-pressed={index === activeSizeIndex}
+                          className="focus-ring min-w-0 rounded px-1 py-0.5 text-left"
+                          onClick={() => selectSizeTarget(index)}
+                          type="button"
+                        >
+                          <span className="numeric block truncate text-[11px] text-primary">{target.width} × {target.height}</span>
+                          <span className="block truncate text-[9px] text-muted">{exportScaleLabel(target.scale)} · {target.fileName}</span>
+                        </button>
+                        <input
+                          aria-label={'File suffix for export size ' + (index + 1).toString()}
+                          className="focus-ring h-6 min-w-0 rounded border border-border bg-input px-1.5 font-mono text-[10px] text-secondary placeholder:text-muted disabled:cursor-not-allowed disabled:opacity-40"
+                          disabled={deepColor}
+                          maxLength={32}
+                          onChange={(event) => {
+                            const suffix = event.currentTarget.value.slice(0, 32);
+                            setActiveSizeIndex(index);
+                            setSizeTargets((current) => current.map((candidate, candidateIndex) => (
+                              candidateIndex === index ? { ...candidate, suffix } : candidate
+                            )));
+                          }}
+                          placeholder={suggestedExportSuffix(target.scale)}
+                          value={effectiveSizeTargets[index]?.suffix ?? ''}
+                        />
+                        <Tooltip content={deepColor ? '16-bit TIFF locks the size queue' : sizeTargets.length === 1 ? 'Keep at least one export size' : 'Remove this export size'} side="left">
+                          <IconButton
+                            disabled={deepColor || sizeTargets.length === 1}
+                            label={'Remove export size ' + (index + 1).toString()}
+                            onClick={() => deleteSizeTarget(index)}
+                            size="sm"
+                          >
+                            <Trash2 aria-hidden="true" className="h-3 w-3" />
+                          </IconButton>
+                        </Tooltip>
+                      </div>
+                    ))}
+                  </div>
+                  {queueError ? <div className="rounded border border-danger bg-danger-surface px-2 py-1.5 text-[10px] leading-4 text-primary" role="alert">{queueError}</div> : null}
+                </section>
+
                 <section
                   className="overflow-hidden rounded border border-border bg-input"
                   data-export-metadata-supported={metadataSupported ? 'true' : 'false'}
@@ -1037,167 +1192,54 @@ export function ExportDialog({
                   </div>
                 </section>
 
-                <section className="space-y-2 rounded border border-border bg-input p-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[10px] font-semibold uppercase tracking-normal text-muted">Responsive size queue</span>
-                    <span className="numeric text-[10px] text-secondary">{sizeTargets.length}/{MAX_EXPORT_QUEUE_ITEMS}</span>
-                  </div>
-                  <div className="grid grid-cols-3 gap-1">
-                    <DraftNumberInput
-                      disabled={deepColor}
-                      disabledTooltip="16-bit TIFF exports at the native document size"
-                      inputRef={scaleInputRef}
-                      label="Scale %"
-                      max={800}
-                      min={1}
-                      onCommit={(value) => updateActiveScale(value / 100)}
-                      step={1}
-                      value={Math.round(activeTarget.scale * 10_000) / 100}
+                <section className="rounded border border-border bg-input p-3">
+                  <div className="mb-2 text-[10px] font-semibold uppercase tracking-normal text-muted">Saved preset</div>
+                  <div className="grid grid-cols-[minmax(0,1fr)_28px] gap-1">
+                    <Select
+                      disabled={presets.length === 0}
+                      disabledTooltip="Save a named export preset to reuse scope, format, quality, backdrop, and size queue settings."
+                      label="Saved export preset"
+                      onChange={applyPreset}
+                      options={presetOptions}
+                      value={selectedPresetName}
                     />
-                    <DraftNumberInput
-                      disabled={deepColor}
-                      disabledTooltip="16-bit TIFF exports at the native document size"
-                      label="Width"
-                      max={MAX_IMAGE_DATA_DIMENSION}
-                      min={1}
-                      onCommit={(value) => updateActiveScale(exportScaleFromWidth(scopedSourceWidth, value))}
-                      step={1}
-                      value={activeDimensions.width ?? 1}
-                    />
-                    <DraftNumberInput
-                      disabled={deepColor}
-                      disabledTooltip="16-bit TIFF exports at the native document size"
-                      label="Height"
-                      max={MAX_IMAGE_DATA_DIMENSION}
-                      min={1}
-                      onCommit={(value) => updateActiveScale(exportScaleFromHeight(scopedSourceHeight, value))}
-                      step={1}
-                      value={activeDimensions.height ?? 1}
-                    />
-                  </div>
-                  <div className="text-[10px] leading-4 text-muted">
-                    {deepColor
-                      ? '16-bit TIFF locks the queue to one native-size file — the resampling path is 8-bit only.'
-                      : 'Width and height stay linked to the selected export scope.'}
-                  </div>
-                  <div className="flex flex-wrap gap-1">
-                    {EXPORT_QUICK_SCALES.map((scale) => {
-                      const exists = sizeTargets.some((target) => Math.abs(target.scale - scale) < 0.0001);
-
-                      return (
-                        <button
-                          className="focus-ring inline-flex h-6 items-center gap-1 rounded border border-border bg-panel px-2 text-[10px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
-                          disabled={deepColor || exists || sizeTargets.length >= MAX_EXPORT_QUEUE_ITEMS}
-                          key={scale}
-                          onClick={() => addSizeTarget(scale)}
-                          type="button"
-                        >
-                          <Plus aria-hidden="true" className="h-3 w-3" />
-                          {exportScaleLabel(scale)}
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <div
-                    aria-label="Queued export sizes"
-                    className="max-h-48 space-y-1 overflow-y-auto pr-1"
-                    data-export-size-count={sizeTargets.length}
-                    role="list"
-                  >
-                    {downloadTargets.map((target, index) => (
-                      <div
-                        className={clsx(
-                          'grid grid-cols-[minmax(0,1fr)_82px_28px] items-center gap-1 rounded border px-1.5 py-1 transition-colors duration-150 ease-pro',
-                          index === activeSizeIndex ? 'border-accent-muted bg-active' : 'border-border bg-panel',
-                        )}
-                        key={index}
-                        role="listitem"
+                    <Tooltip content={selectedPresetName === EXPORT_PRESET_NONE ? 'Choose a saved preset to delete' : 'Delete ' + selectedPresetName} side="bottom">
+                      <IconButton
+                        disabled={selectedPresetName === EXPORT_PRESET_NONE}
+                        label={selectedPresetName === EXPORT_PRESET_NONE ? 'Delete saved export preset' : 'Delete ' + selectedPresetName}
+                        onClick={deletePreset}
+                        size="sm"
                       >
-                        <button
-                          aria-label={'Edit export size ' + (index + 1).toString() + ', ' + target.width.toString() + ' by ' + target.height.toString()}
-                          aria-pressed={index === activeSizeIndex}
-                          className="focus-ring min-w-0 rounded px-1 py-0.5 text-left"
-                          onClick={() => selectSizeTarget(index)}
-                          type="button"
-                        >
-                          <span className="numeric block truncate text-[11px] text-primary">{target.width} × {target.height}</span>
-                          <span className="block truncate text-[9px] text-muted">{exportScaleLabel(target.scale)} · {target.fileName}</span>
-                        </button>
-                        <input
-                          aria-label={'File suffix for export size ' + (index + 1).toString()}
-                          className="focus-ring h-6 min-w-0 rounded border border-border bg-input px-1.5 font-mono text-[10px] text-secondary placeholder:text-muted disabled:cursor-not-allowed disabled:opacity-40"
-                          disabled={deepColor}
-                          maxLength={32}
-                          onChange={(event) => {
-                            const suffix = event.currentTarget.value.slice(0, 32);
-                            setActiveSizeIndex(index);
-                            setSizeTargets((current) => current.map((candidate, candidateIndex) => (
-                              candidateIndex === index ? { ...candidate, suffix } : candidate
-                            )));
-                          }}
-                          placeholder={suggestedExportSuffix(target.scale)}
-                          value={effectiveSizeTargets[index]?.suffix ?? ''}
-                        />
-                        <Tooltip content={deepColor ? '16-bit TIFF locks the size queue' : sizeTargets.length === 1 ? 'Keep at least one export size' : 'Remove this export size'} side="left">
-                          <IconButton
-                            disabled={deepColor || sizeTargets.length === 1}
-                            label={'Remove export size ' + (index + 1).toString()}
-                            onClick={() => deleteSizeTarget(index)}
-                            size="sm"
-                          >
-                            <Trash2 aria-hidden="true" className="h-3 w-3" />
-                          </IconButton>
-                        </Tooltip>
-                      </div>
-                    ))}
+                        <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
+                      </IconButton>
+                    </Tooltip>
                   </div>
-                  {queueError ? <div className="rounded border border-danger bg-danger-surface px-2 py-1.5 text-[10px] leading-4 text-primary" role="alert">{queueError}</div> : null}
-                </section>
-
-                <section className="space-y-2 rounded border border-border bg-input p-3">
-                  <div className="text-[10px] font-semibold uppercase tracking-normal text-muted">Export scope</div>
-                  {scopeFallbackNotice ? (
-                    <div
-                      className="flex items-start gap-1.5 rounded border border-accent-muted bg-accent-surface px-2 py-1.5 text-[10px] leading-4 text-secondary"
-                      role="status"
+                  <div className="mt-2 grid grid-cols-[minmax(0,1fr)_auto] gap-1">
+                    <input
+                      aria-label="Export preset name"
+                      className="focus-ring h-7 min-w-0 rounded border border-border bg-panel px-2 text-[11px] text-primary placeholder:text-muted"
+                      maxLength={40}
+                      onChange={(event) => setPresetName(event.currentTarget.value)}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter') {
+                          event.preventDefault();
+                          savePreset();
+                        }
+                      }}
+                      placeholder="Name this setup"
+                      value={presetName}
+                    />
+                    <button
+                      className="focus-ring inline-flex h-7 items-center gap-1 rounded border border-border bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+                      disabled={!presetName.trim() || Boolean(queueError)}
+                      onClick={savePreset}
+                      type="button"
                     >
-                      <AlertCircle aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent-hover" />
-                      <span>{scopeFallbackNotice}</span>
-                    </div>
-                  ) : null}
-                  <ToggleGroup
-                    items={[
-                      { value: 'document', label: 'Document', tooltip: 'Export the current visible document composite' },
-                      {
-                        disabled: !hasSelection,
-                        value: 'selection',
-                        label: 'Selection',
-                        tooltip: hasSelection
-                          ? 'Export the visible composite clipped and cropped to the active selection'
-                          : 'Make a selection first.',
-                      },
-                      {
-                        disabled: !activeLayerExportable,
-                        value: 'active-layer',
-                        label: 'Layer',
-                        tooltip: activeLayerExportable && activeLayerName
-                          ? 'Export ' + activeLayerName + ' with its visible effects on transparency'
-                          : activeLayerName
-                            ? 'Adjustment layers need a backdrop and cannot be exported alone.'
-                            : 'Select a layer first.',
-                      },
-                    ]}
-                    label="Export scope"
-                    onValueChange={(value) => changeExportScope(value as ExportScope)}
-                    value={exportScope}
-                  />
-                  <div className="rounded border border-border bg-panel px-2 py-1.5 text-[10px] leading-4 text-muted">
-                    {exportScope === 'selection'
-                      ? 'Output is cropped to the selection bounds; feathered selection coverage becomes alpha.'
-                      : exportScope === 'active-layer'
-                        ? 'Output is cropped to the selected layer bounds on transparency.'
-                        : 'Output uses the full visible document composite.'}
+                      <Save aria-hidden="true" className="h-3.5 w-3.5" />
+                      Save
+                    </button>
                   </div>
+                  <div aria-live="polite" className="mt-1 min-h-4 text-[10px] text-muted">{presetStatus}</div>
                 </section>
               </div>
             </div>
@@ -1209,7 +1251,11 @@ export function ExportDialog({
                     ? '1 file · ' + (downloadTargets[0]?.fileName ?? fileNamePreview.downloadName)
                     : downloadTargets.length.toString() + ' files with responsive suffixes'}
                 </div>
-                {exportError ? <div className="mt-0.5 truncate rounded border border-danger bg-danger-surface px-1.5 py-0.5 text-[10px] leading-4 text-primary" role="alert">{exportError}</div> : null}
+                {/* E4-5 — a refusal reason is the one string in this footer the
+                    user has to read in full; `truncate` cut it to a handful of
+                    characters at the dialog's phone width. The file-name preview
+                    above stays truncated — shortening a name is correct. */}
+                {exportError ? <div className="mt-0.5 line-clamp-3 rounded border border-danger bg-danger-surface px-1.5 py-0.5 text-[10px] leading-4 text-primary" role="alert">{exportError}</div> : null}
               </div>
               <div className="flex shrink-0 gap-2">
                 <button

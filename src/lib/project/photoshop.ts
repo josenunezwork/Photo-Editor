@@ -256,19 +256,37 @@ export function photoshopDownloadName(document: Pick<Document, 'name'>): string 
   return sanitizeBaseName(document.name || 'Untitled') + '.psd';
 }
 
+/**
+ * E4-6 — the toast used to reduce every warning to '2 fidelity warnings · 1
+ * compatibility warning', which tells the user what the warnings were counted
+ * as and never what any of them said. Lead with the most consequential
+ * warning's own sentence and keep the count as the tail; the full list is
+ * retained verbatim in Recent notifications, which is where a user goes to
+ * re-read it.
+ */
+const WARNING_SUMMARY_MAX_LENGTH = 160;
+
+function warningSummaryLine(lead: string, remaining: number): string {
+  const tail = remaining > 0 ? ` · +${remaining.toString()} more` : '';
+  const room = WARNING_SUMMARY_MAX_LENGTH - tail.length;
+  const head = lead.length > room ? `${lead.slice(0, Math.max(1, room - 1)).trimEnd()}…` : lead;
+
+  return head + tail;
+}
+
 export function photoshopWarningSummary(warnings: readonly PhotoshopWarning[]): string | null {
   if (warnings.length === 0) {
     return null;
   }
 
-  const lossy = warnings.filter((warning) => warning.severity === 'lossy').length;
-  const compatibility = warnings.length - lossy;
-  const parts = [
-    lossy > 0 ? `${lossy.toString()} fidelity ${lossy === 1 ? 'warning' : 'warnings'}` : null,
-    compatibility > 0 ? `${compatibility.toString()} compatibility ${compatibility === 1 ? 'warning' : 'warnings'}` : null,
-  ].filter((part): part is string => part !== null);
+  // A fidelity loss outranks a compatibility note: it is the one the user may
+  // want to undo the export over.
+  const lead = warnings.find((warning) => warning.severity === 'lossy') ?? warnings[0];
+  // PSD warning messages carry no layer name of their own — `layerName` is the
+  // discarded half of the record, and it is the thing being acted on.
+  const message = lead.layerName ? `“${lead.layerName}”: ${lead.message}` : lead.message;
 
-  return parts.join(' · ');
+  return warningSummaryLine(message, warnings.length - 1);
 }
 
 // ── 2. PSD Import Pipeline ────────────────────────────────────────────────────

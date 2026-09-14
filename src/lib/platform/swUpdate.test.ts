@@ -189,4 +189,25 @@ describe('useServiceWorkerUpdateStore', () => {
     reloadForServiceWorkerUpdate();
     expect(reload).toHaveBeenCalledTimes(1);
   });
+
+  it('lets the notice be put away for the session without a second update reviving it', () => {
+    // D3-6 — reloading is not neutral in a photo editor, so a banner whose only
+    // control was Reload had no exit. Dismissal is session state, and a later
+    // waiting worker must not undo it.
+    useServiceWorkerUpdateStore.setState({
+      noticeDismissed: false,
+      reload: () => {},
+      updateReady: false,
+    });
+
+    markServiceWorkerUpdateReady(vi.fn());
+    expect(useServiceWorkerUpdateStore.getState().noticeDismissed).toBe(false);
+
+    useServiceWorkerUpdateStore.getState().dismissUpdateNotice();
+    expect(useServiceWorkerUpdateStore.getState().noticeDismissed).toBe(true);
+    expect(useServiceWorkerUpdateStore.getState().updateReady).toBe(true);
+
+    markServiceWorkerUpdateReady(vi.fn());
+    expect(useServiceWorkerUpdateStore.getState().noticeDismissed).toBe(true);
+  });
 });

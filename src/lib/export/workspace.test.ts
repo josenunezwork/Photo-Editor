@@ -14,6 +14,7 @@ import {
   exportTargetValidationError,
   formatExportBytes,
   loadExportWorkspacePresets,
+  nextFreeExportScale,
   parseExportWorkspacePresets,
   persistExportWorkspacePresets,
   removeExportSizeTarget,
@@ -114,6 +115,29 @@ describe('multi-size export queue', () => {
       { scale: 1, suffix: '-1x' },
       { scale: 2, suffix: '-2x' },
     ], 1)).toEqual([{ scale: 1, suffix: '' }]);
+  });
+
+  it('proposes a free ladder scale so the queue can be filled past the four quick buttons', () => {
+    // E4-3 — the four quick-scale buttons each disable themselves once their
+    // scale is queued, so the counter promised eight slots and shipped four ways
+    // to fill them.
+    expect(nextFreeExportScale([])).toBe(0.25);
+    expect(nextFreeExportScale([{ scale: 1, suffix: '' }])).toBe(0.25);
+
+    const afterQuickScales = [0.5, 1, 2, 3].map((scale) => ({ scale, suffix: '' }));
+    expect(nextFreeExportScale(afterQuickScales)).toBe(0.25);
+    expect(nextFreeExportScale([{ scale: 0.25, suffix: '' }, ...afterQuickScales])).toBe(0.75);
+  });
+
+  it('never proposes a scale the queue would refuse as a duplicate', () => {
+    // `addExportSizeTarget` drops a scale within 0.0001 of a queued one, so a
+    // proposal inside that tolerance would silently do nothing.
+    expect(nextFreeExportScale([{ scale: 0.250_05, suffix: '' }])).toBe(0.5);
+    expect(nextFreeExportScale([{ scale: 0.2502, suffix: '' }])).toBe(0.25);
+
+    const fullLadder = [0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4].map((scale) => ({ scale, suffix: '' }));
+    expect(nextFreeExportScale(fullLadder)).toBe(0.125);
+    expect(nextFreeExportScale([...fullLadder, { scale: 0.125, suffix: '' }])).toBe(0.0625);
   });
 
   it('builds sanitized names and exact target dimensions for each queued download', () => {

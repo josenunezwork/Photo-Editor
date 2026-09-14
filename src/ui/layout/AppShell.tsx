@@ -335,6 +335,52 @@ export function AgentWorkspaceLoadingSurface({
 }
 
 /**
+ * E8-2 — the Creative Studio chunk can be just as cold, and by the time this
+ * renders the canvas stage and the automation host are already `inert`, the
+ * toolbar is unmounted and the stage is hidden. A bare sentence over that left
+ * the user with no cancel, no Escape and no way back to their document on a
+ * flaky network, so the fallback owns the same header, Escape handler and
+ * cancel control the Agent surface above already ships.
+ */
+export function CreativeStudioLoadingSurface({ onClose }: { onClose: () => void }) {
+  return (
+    <div
+      aria-busy="true"
+      className="fixed inset-0 z-50 flex flex-col bg-app"
+      data-creative-studio-loading="true"
+      onKeyDown={(event) => {
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          onClose();
+        }
+      }}
+      role="region"
+    >
+      <header className="flex min-h-11 shrink-0 items-center justify-between border-b border-strong bg-app pl-4">
+        <span className="text-[12px] font-medium text-primary">Creative Studio</span>
+        <Tooltip content="Cancel opening Creative Studio" side="bottom">
+          <IconButton
+            autoFocus
+            label="Cancel opening Creative Studio"
+            onClick={onClose}
+            size="lg"
+          >
+            <X aria-hidden="true" className="h-4 w-4" />
+          </IconButton>
+        </Tooltip>
+      </header>
+      <div
+        className="flex min-h-0 flex-1 items-center justify-center gap-2 px-4 text-[12px] text-secondary"
+        role="status"
+      >
+        <RefreshCw aria-hidden="true" className="h-4 w-4 animate-spin" />
+        Loading Creative Studio…
+      </div>
+    </div>
+  );
+}
+
+/**
  * The recovery alertdialog remains the active safety boundary when its nested
  * reload confirmation closes. Only restore focus after this particular
  * confirmation was opened, so initially mounting recovery does not steal
@@ -904,7 +950,7 @@ export function AppShell() {
               title="Creative Studio Recovery Required"
             />
             {creativeStudioMounted ? (
-              <Suspense fallback={creativeStudioOpen ? <div className="fixed inset-0 z-50 grid place-items-center bg-app text-secondary" role="status">Loading Creative Studio…</div> : null}>
+              <Suspense fallback={creativeStudioOpen ? <CreativeStudioLoadingSurface onClose={closeCreativeStudioAndRestoreFocus} /> : null}>
                 <CreativeStudioRoot
                   active={creativeStudioOpen}
                   focusRequest={creativeStudioFocusRequest}
@@ -1099,15 +1145,21 @@ function AutomationIsolationGuard({ active }: { active: boolean }) {
 
 function ServiceWorkerUpdateBanner() {
   const updateReady = useServiceWorkerUpdateStore((state) => state.updateReady);
+  const noticeDismissed = useServiceWorkerUpdateStore((state) => state.noticeDismissed);
+  const dismissUpdateNotice = useServiceWorkerUpdateStore((state) => state.dismissUpdateNotice);
 
-  if (!updateReady) {
+  if (!updateReady || noticeDismissed) {
     return null;
   }
 
   return (
     <div
       aria-live="polite"
-      className="pointer-events-none fixed bottom-3 left-1/2 z-50 flex -translate-x-1/2 justify-center"
+      // D3-6 — `bottom-3` put the banner's lower half across the status-bar row
+      // while outranking the Ask strip, the canvas floating controls and the
+      // isolation guard. The gutter round 3 published resolves to 0px in Zen and
+      // on the Hub, so neither gains a spurious gap.
+      className="pointer-events-none fixed bottom-[calc(var(--editor-bottom-gutter,0px)+0.75rem)] left-1/2 z-50 flex -translate-x-1/2 justify-center"
       role="status"
     >
       <div className="pointer-events-auto flex items-center gap-3 rounded border border-accent bg-panel-raised px-3 py-2 text-[12px] text-primary shadow-xl shadow-black/40 backdrop-blur-sm">
@@ -1124,6 +1176,14 @@ function ServiceWorkerUpdateBanner() {
           type="button"
         >
           Reload
+        </button>
+        <button
+          aria-label="Dismiss update notice"
+          className="focus-ring h-6 shrink-0 rounded border border-border bg-input px-2.5 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+          onClick={() => dismissUpdateNotice()}
+          type="button"
+        >
+          Later
         </button>
       </div>
     </div>

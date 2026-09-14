@@ -1005,21 +1005,40 @@ describe('OpenRaster file handoff helpers', () => {
     expect(openRasterDownloadName({ name: '  ' })).toBe('Untitled.ora');
   });
 
-  it('summarizes compatibility separately from fidelity warnings', () => {
+  it('leads a warning summary with the most consequential warning, not with a count', () => {
+    // E4-6 — the toast said what the warnings were counted as and never what
+    // any of them said. `path` is a layer id on export and an XML coordinate on
+    // import, so it never prefixes the sentence; the export messages already
+    // quote the layer by name.
     expect(openRasterWarningSummary([])).toBeNull();
     expect(openRasterWarningSummary([
-      { baselineViolation: false, code: 'text', message: 'Text rasterized', severity: 'lossy' },
-      { baselineViolation: false, code: 'guide', message: 'Guide omitted', severity: 'lossy' },
-      { baselineViolation: true, code: 'version', message: 'New version', severity: 'compatibility' },
-    ])).toBe('2 fidelity warnings · 1 compatibility warning');
+      { baselineViolation: true, code: 'version', message: 'New version.', severity: 'compatibility' },
+      { baselineViolation: false, code: 'text', message: 'Layer “Title” was rasterized.', path: 'title', severity: 'lossy' },
+      { baselineViolation: false, code: 'guide', message: 'Guide omitted.', severity: 'lossy' },
+    ])).toBe('Layer “Title” was rasterized. · +2 more');
 
     expect(openRasterWarningSummary([
-      { baselineViolation: false, code: 'text', message: 'Text rasterized', severity: 'lossy' },
-    ])).toBe('1 fidelity warning');
+      { baselineViolation: false, code: 'text', message: 'Text rasterized.', severity: 'lossy' },
+    ])).toBe('Text rasterized.');
     expect(openRasterWarningSummary([
-      { baselineViolation: true, code: 'a', message: 'A', severity: 'compatibility' },
-      { baselineViolation: true, code: 'b', message: 'B', severity: 'compatibility' },
-    ])).toBe('2 compatibility warnings');
+      { baselineViolation: true, code: 'a', message: 'A.', severity: 'compatibility' },
+      { baselineViolation: true, code: 'b', message: 'B.', severity: 'compatibility' },
+    ])).toBe('A. · +1 more');
+  });
+
+  it('caps a very long warning summary with a Unicode ellipsis and keeps the count', () => {
+    const long = 'Layer “Warped composite” uses a perspective transform that OpenRaster baseline '
+      + 'cannot preserve as an editable transform, so the layer was written as flattened pixels '
+      + 'at its current on-canvas position.';
+    const summary = openRasterWarningSummary([
+      { baselineViolation: false, code: 'a', message: long, path: 'warped', severity: 'lossy' },
+      { baselineViolation: true, code: 'b', message: 'B.', severity: 'compatibility' },
+    ]);
+
+    expect(summary?.length).toBeLessThanOrEqual(160);
+    expect(summary?.endsWith('… · +1 more')).toBe(true);
+    expect(summary?.includes('...')).toBe(false);
+    expect(summary?.includes('warped')).toBe(false);
   });
 
   it('loads files with untrusted size metadata and applies the default imported name', async () => {
