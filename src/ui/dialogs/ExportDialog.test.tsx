@@ -58,6 +58,15 @@ vi.mock('@/lib/export/encode', async (importOriginal) => {
 });
 
 import { ExportDialog } from './ExportDialog';
+import { EXPORT_DEEP_COLOR_TOOLTIP } from './exportDeepColorCopy';
+import {
+  EXPORT_BATCH_ENCODING_LABEL,
+  EXPORT_BATCH_STOP_LABEL,
+  exportBatchEncodingLabel,
+  exportBatchOutcomeMessage,
+  exportBatchSavedSummary,
+  type ExportBatchControls,
+} from './exportBatchCopy';
 import type { EncodeOptions, PixelBuffer } from '@/lib/export/encode';
 import type { ExportBackground } from '@/lib/export/summary';
 import {
@@ -238,6 +247,41 @@ async function clickWhenEnabled(user: ReturnType<typeof userEvent.setup>, elemen
   await user.click(element);
 }
 
+type ExportDownloadTargetList = readonly unknown[];
+
+/**
+ * Grows the responsive size queue to `count` targets through the same controls a
+ * user has: the quick scales first, then Add size.
+ */
+async function fillExportQueue(user: ReturnType<typeof userEvent.setup>, count: number) {
+  const queueCount = () =>
+    Number(screen.getByRole('list', { name: 'Queued export sizes' }).getAttribute('data-export-size-count'));
+
+  for (const quickScale of ['50%', '200%', '300%']) {
+    if (queueCount() >= count) {
+      break;
+    }
+
+    await user.click(screen.getByRole('button', { name: quickScale }));
+  }
+
+  while (queueCount() < count) {
+    await user.click(screen.getByRole('button', { name: 'Add size' }));
+  }
+}
+
+/**
+ * The fifth `onSubmit` argument is the run's control channel — progress
+ * reporting plus the file-boundary abort signal. Matched by shape so the
+ * argument assertions above stay about the export request itself.
+ */
+function submitControls() {
+  return expect.objectContaining({
+    onProgress: expect.any(Function),
+    signal: expect.objectContaining({ aborted: expect.any(Boolean) }),
+  });
+}
+
 beforeEach(() => {
   encodeMocks.isAvifExportSupported.mockReset().mockResolvedValue(false);
   encodeMocks.decodeBlobToImageData.mockReset().mockResolvedValue({
@@ -381,6 +425,7 @@ describe('ExportDialog', () => {
       'document',
       undefined,
       8,
+      submitControls(),
     ));
   });
 
@@ -400,6 +445,7 @@ describe('ExportDialog', () => {
       'document',
       undefined,
       8,
+      submitControls(),
     ));
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
@@ -428,6 +474,7 @@ describe('ExportDialog', () => {
       'document',
       { author: 'Jane Smith', description: 'Portfolio hero' },
       8,
+      submitControls(),
     );
   });
 
@@ -452,6 +499,7 @@ describe('ExportDialog', () => {
       'document',
       undefined,
       16,
+      submitControls(),
     ));
   });
 
@@ -535,6 +583,7 @@ describe('ExportDialog', () => {
       'selection',
       undefined,
       8,
+      submitControls(),
     ));
   });
 
@@ -596,6 +645,144 @@ describe('ExportDialog', () => {
     await waitFor(() => expect(
       (screen.getByRole('button', { name: 'Export file' }) as HTMLButtonElement).disabled,
     ).toBe(false));
+  });
+
+  it('names the file a queued export is on and stops it at the file boundary', async () => {
+    // f1 — a queue of up to eight composites reported a flat "Encoding…", closed
+    // every exit for its whole duration, and never said how many files it wrote.
+    const user = userEvent.setup();
+    const onOpenChange = vi.fn();
+    let releasePause: (() => void) | undefined;
+    const paused = new Promise<void>((resolve) => {
+      releasePause = resolve;
+    });
+
+    const onSubmit = vi.fn(async (
+      targets: ExportDownloadTargetList,
+      _scope: unknown,
+      _metadata: unknown,
+      _bitDepth: unknown,
+      controls: ExportBatchControls,
+    ) => {
+      let completed = 0;
+
+      for (const _target of targets) {
+        if (controls.signal.aborted) {
+          break;
+        }
+
+        controls.onProgress(completed, targets.length);
+
+        if (completed === 2) {
+          await paused;
+        }
+
+        completed += 1;
+      }
+
+      controls.onProgress(completed, targets.length);
+    });
+
+    renderExportDialog({ onOpenChange, onSubmit });
+    await fillExportQueue(user, 8);
+    await clickWhenEnabled(user, screen.getByRole('button', { name: 'Export 8 files' }));
+
+    // The count names the file in flight, not the flat label it replaced.
+    await screen.findByRole('button', { name: exportBatchEncodingLabel(2, 8) });
+    // The header close stays shut: a half-written batch must not vanish before
+    // it has reported what it wrote.
+    expect((screen.getByRole('button', { name: 'Close Export for Web' }) as HTMLButtonElement).disabled).toBe(true);
+
+    const stop = screen.getByRole('button', { name: EXPORT_BATCH_STOP_LABEL }) as HTMLButtonElement;
+    expect(stop.disabled).toBe(false);
+    await user.click(stop);
+
+    await act(async () => {
+      releasePause?.();
+      await paused;
+    });
+
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(exportBatchSavedSummary(3, 8)));
+    expect(onOpenChange).not.toHaveBeenCalled();
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    await waitFor(() => expect(
+      (screen.getByRole('button', { name: 'Export 8 files' }) as HTMLButtonElement).disabled,
+    ).toBe(false));
+  });
+
+  it('leads a part-way failed queue with the count it actually wrote', async () => {
+    const user = userEvent.setup();
+    const onOpenChange = vi.fn();
+    const onSubmit = vi.fn(async (
+      targets: ExportDownloadTargetList,
+      _scope: unknown,
+      _metadata: unknown,
+      _bitDepth: unknown,
+      controls: ExportBatchControls,
+    ) => {
+      controls.onProgress(0, targets.length);
+      controls.onProgress(1, targets.length);
+      controls.onProgress(2, targets.length);
+
+      throw new Error('Disk access was denied.');
+    });
+
+    renderExportDialog({ onOpenChange, onSubmit });
+    await fillExportQueue(user, 8);
+    await clickWhenEnabled(user, screen.getByRole('button', { name: 'Export 8 files' }));
+
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(
+      exportBatchOutcomeMessage(2, 8, 'Disk access was denied.'),
+    ));
+    expect(onOpenChange).not.toHaveBeenCalled();
+  });
+
+  it('offers no Stop for a single file, whose encode has no honest boundary to stop at', async () => {
+    const user = userEvent.setup();
+    let resolveSubmit: (() => void) | undefined;
+    const pendingSubmit = new Promise<void>((resolve) => {
+      resolveSubmit = resolve;
+    });
+    const onSubmit = vi.fn(() => pendingSubmit);
+    renderExportDialog({ onSubmit });
+
+    await clickWhenEnabled(user, screen.getByRole('button', { name: 'Export file' }));
+
+    await screen.findByRole('button', { name: EXPORT_BATCH_ENCODING_LABEL });
+    expect(screen.queryByRole('button', { name: EXPORT_BATCH_STOP_LABEL })).toBeNull();
+    expect((screen.getByRole('button', { name: 'Cancel' }) as HTMLButtonElement).disabled).toBe(true);
+
+    await act(async () => {
+      resolveSubmit?.();
+      await pendingSubmit;
+    });
+  });
+
+  it('states the effective precision 16-bit TIFF actually carries, not 16 bits per channel', async () => {
+    // f7 — ADR 0017 §4: the float16 pipeline gives roughly 11–12 effective bits
+    // after sRGB encoding, "not 16 independent bits of scene information, and
+    // the feature is not described as such". The enabled tooltip described it
+    // as exactly that.
+    const user = userEvent.setup();
+    renderExportDialog({ actions: createCanvasActions(true), initialFormat: 'tiff' });
+
+    await user.hover(screen.getByRole('radio', { name: '16-bit' }));
+
+    const tooltip = await screen.findByRole('tooltip');
+
+    expect(tooltip.textContent).toContain(EXPORT_DEEP_COLOR_TOOLTIP);
+    expect(tooltip.textContent).not.toContain('16 bits per channel');
+  });
+
+  it('keeps the deep-color claim inside what ADR 0017 permits', () => {
+    // A property of the sentence itself, so a future rewrite cannot quietly
+    // re-promise the precision the pipeline does not hold.
+    expect(EXPORT_DEEP_COLOR_TOOLTIP).not.toMatch(/16 bits per channel/u);
+    expect(EXPORT_DEEP_COLOR_TOOLTIP).toContain('effective bits');
+    expect(EXPORT_DEEP_COLOR_TOOLTIP).toContain('not 16 independent bits');
+    // The label names the container, which really is 16-bit; only the quality
+    // claim moved.
+    expect(EXPORT_DEEP_COLOR_TOOLTIP.startsWith('Deep color: a 16-bit TIFF')).toBe(true);
   });
 
   it('draws the canonical dialog surface rather than a hand-copied one', () => {

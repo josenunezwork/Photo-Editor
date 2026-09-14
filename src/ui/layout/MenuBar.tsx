@@ -16,6 +16,9 @@ import { editorHandoffDownloadFilename, editorHandoffLauncherMeta, editorHandoff
 import { exportExtension, saveTextFile, type ExportFormat } from '@/lib/export/encode';
 import type { ExportMetadata } from '@/lib/export/metadata';
 import { type ExportDownloadTarget } from '@/lib/export/workspace';
+// Type-only: erased at build time, so the lazy ExportDialog chunk boundary and
+// the entry-chunk budget are both untouched by naming its submit contract here.
+import type { ExportBatchControls } from '@/ui/dialogs/exportBatchCopy';
 import { flattenImageSummary } from '@/lib/flattenImage';
 import { effectComparisonControlMeta } from '@/lib/effect/effectComparison';
 import { groupCollapseActionMeta } from '@/lib/shell/groupCollapse';
@@ -23,6 +26,7 @@ import { historySummaryPayload } from '@/lib/history/historySummary';
 import { guidePositionInBounds } from '@/lib/shell/guides';
 import {
   SHORTCUTS,
+  shortcutDisplayLabel,
   TOOL_LABELS,
   TOOL_SHORTCUTS,
   useGlobalKeymap,
@@ -50,6 +54,7 @@ import { OP_PRESETS } from '@/engine/ops/presets';
 import { layerDeleteSummary, layerMaskApplySummary, layerMaskDeleteSummary } from '@/lib/layer/layerDelete';
 import { layerClipboardPayload, type LayerClipboardFormat } from '@/lib/layer/layerCss';
 import { canLayerClipToBelow } from '@/model/LayerClipping';
+import { layerMaskCreateOptions } from '@/lib/layer/layerMaskActions';
 import { layerMergeDownActionMeta, layerMergeDownSummary } from '@/lib/layer/layerMerge';
 import { layerStackSummaryPayload } from '@/lib/layer/layerStackSummary';
 import { duplicateLayerNameDraft } from '@/lib/layer/layerNames';
@@ -116,6 +121,7 @@ import { useEditorCommandRegistry } from '@/ui/automation/shared/EditorCommandRe
 import { ConfirmDialog, Dropdown, Tooltip, type DropdownItem } from '@/ui/primitives';
 import { paletteDisabledReason as resolvePaletteDisabledReason, type PaletteDisabledReasonContext } from '@/ui/layout/menuBar/paletteDisabledReason';
 import { MENU_BAR_COPY } from '@/ui/layout/menuBarCopy';
+import { MENU_BAR_SELECTION_COPY } from '@/ui/layout/menuBarSelectionCopy';
 import { useHorizontalOverflow } from '@/ui/layout/useHorizontalOverflow';
 import { normalizeLayerOperationIds, useEditorStore, type LayerAlignKind, type LayerAlignTarget, type LayerAnchor, type PanelId } from '@/state/editorStore';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
@@ -863,8 +869,6 @@ export function MenuBar() {
   const canAlignLayerToSelection = canAlignLayer && hasSelection;
   const canFitPixelLayerToSelection = canFitPixelLayer && hasSelection;
   const canFitTextToSelection = canFitText && hasSelection;
-  const canAddLayerMask = activeLayer !== null && !activeLayer.hasMask;
-  const canAddLayerMaskFromSelection = canAddLayerMask && hasSelection;
   const undoLabel = history.undoStack[history.undoStack.length - 1]?.label ?? null;
   const redoLabel = history.redoStack[history.redoStack.length - 1]?.label ?? null;
   // The menu tree needs three facts from `document` and `history`, not the objects.
@@ -2061,11 +2065,24 @@ export function MenuBar() {
       ));
     };
 
-    const maskItem = (label: string, fillMode: MaskFill): DropdownItem => ({
-      label,
-      disabled: fillMode === 'selection' ? !canAddLayerMaskFromSelection : !canAddLayerMask,
-      onSelect: () => addLayerMask(fillMode),
-    });
+    // The Layers panel already derives these three rows' availability AND their
+    // reason from `layerMaskCreateOptions`; the menu derived only the
+    // availability and left the reason to the generic dispatcher, which ordered
+    // its branches differently. Reading the same function keeps one answer: a
+    // layer that already has a mask says so, rather than asking for a selection
+    // that would not help. The menu keeps its own Title Case labels — the panel
+    // names a button, this names a menu command.
+    const maskCreateOptions = layerMaskCreateOptions(activeLayer, hasSelection);
+    const maskItem = (label: string, fillMode: MaskFill): DropdownItem => {
+      const option = maskCreateOptions.find((candidate) => candidate.fill === fillMode);
+
+      return {
+        label,
+        disabled: option?.disabled ?? true,
+        ...(option?.disabledReason ? { disabledReason: option.disabledReason } : {}),
+        onSelect: () => addLayerMask(fillMode),
+      };
+    };
 
     const layerColorItem = (colorLabel: LayerColorLabel, label: string): DropdownItem => ({
       label: (activeLayer?.colorLabel === colorLabel ? '✓ ' : '') + 'Label: ' + label,
@@ -2314,7 +2331,10 @@ export function MenuBar() {
             sideEffect: 'destructive',
             commandId: 'editor.file.close-document',
             disabled: !hasDocument,
-            disabledReason: 'Open a document first.',
+            // No literal here: the dispatcher below answers with
+            // paletteDisabledReason('File', 'Close Document'), which is the
+            // settled, period-free spelling. The literal was a fourth spelling
+            // of the same sentence AND rode on the row even when it was enabled.
             onSelect: () => actions?.closeDocumentTab(actions.activeDocumentTabId),
           },
           { label: '-' },
@@ -2417,7 +2437,14 @@ export function MenuBar() {
               };
             }),
           },
-          { label: 'Paste / Place Image', sideEffect: 'external', shortcut: 'Cmd+V', onSelect: () => actions?.pasteImageFromClipboard() },
+          // The one hard-coded Cmd chord left in src/ui and src/lib. On Windows
+          // and Linux it named a key the keyboard does not have — in the row,
+          // in the palette result, and in the palette option's own aria-label —
+          // while the cheat sheet's row for the same action already read Ctrl+V.
+          // No SHORTCUTS entry: keymap.test.ts requires every SHORTCUTS value to
+          // appear as a cheat-sheet row, this chord already has one, and paste
+          // is the browser's own event with no keymap branch.
+          { label: 'Paste / Place Image', sideEffect: 'external', shortcut: shortcutDisplayLabel('Cmd+V'), onSelect: () => actions?.pasteImageFromClipboard() },
           {
             label: 'Handoff & Status',
             children: [
@@ -2891,14 +2918,14 @@ export function MenuBar() {
                 disabled: !activeLayer || activeLayer.type !== 'raster' || activeLayer.locked
                   || Boolean(activeLayer.smartObject) || Boolean(activeLayer.text) || Boolean(activeLayer.vector),
                 disabledReason: !activeLayer
-                  ? 'Select a layer first.'
+                  ? 'Select a layer first'
                   : activeLayer.smartObject
-                    ? 'This layer is already a Smart Object.'
+                    ? 'This layer is already a Smart Object'
                     : activeLayer.text || activeLayer.vector
-                      ? 'Text and shape layers already re-draw from their own contents.'
+                      ? 'Text and shape layers already re-draw from their own contents'
                       : activeLayer.type !== 'raster'
-                        ? 'Only raster layers can become Smart Objects.'
-                        : activeLayer.locked ? 'This layer is locked.' : undefined,
+                        ? 'Only raster layers can become Smart Objects'
+                        : activeLayer.locked ? 'This layer is locked' : undefined,
                 onSelect: () => activeLayer && convertToSmartObject(activeLayer.id),
               },
               {
@@ -2906,8 +2933,8 @@ export function MenuBar() {
                 sideEffect: 'external',
                 disabled: !activeLayer?.smartObject || activeLayer.locked,
                 disabledReason: !activeLayer?.smartObject
-                  ? 'The selected layer is not a Smart Object.'
-                  : activeLayer.locked ? 'This layer is locked.' : undefined,
+                  ? 'The selected layer is not a Smart Object'
+                  : activeLayer.locked ? 'This layer is locked' : undefined,
                 onSelect: () => actions?.editSmartObjectContents(),
               },
               {
@@ -2916,7 +2943,7 @@ export function MenuBar() {
                 disabled: !editingSmartObjectContents,
                 disabledReason: editingSmartObjectContents
                   ? undefined
-                  : 'This tab is not editing Smart Object contents.',
+                  : 'This tab is not editing Smart Object contents',
                 onSelect: () => actions?.commitSmartObjectContents(),
               },
               {
@@ -2925,8 +2952,8 @@ export function MenuBar() {
                 sideEffect: 'reversible-edit',
                 disabled: !activeLayer?.smartObject || activeLayer.locked,
                 disabledReason: !activeLayer?.smartObject
-                  ? 'The selected layer is not a Smart Object.'
-                  : activeLayer.locked ? 'This layer is locked.' : undefined,
+                  ? 'The selected layer is not a Smart Object'
+                  : activeLayer.locked ? 'This layer is locked' : undefined,
                 onSelect: () => activeLayer && rasterizeSmartObject(activeLayer.id),
               },
             ],
@@ -3033,7 +3060,29 @@ export function MenuBar() {
               maskItem('Add Black Layer Mask', 'black'),
               maskItem('Add Mask from Selection', 'selection'),
               { label: '-' },
-              { label: 'Mask to Selection', disabled: !activeLayer?.hasMask, onSelect: selectFromActiveLayerMask },
+              {
+                label: 'Mask to Selection',
+                disabled: !activeLayer?.hasMask,
+                // 'Mask to Selection' matches neither of the mask branches in
+                // paletteDisabledReason (it is the one row in this submenu whose
+                // title says "Mask" without "Layer Mask"), so it fell through to
+                // the Layer-menu generic while the three rows below it said the
+                // true thing. Same predicate, same sentence.
+                disabledReason: !activeLayer ? 'Select a layer first' : 'Add a layer mask first',
+                // An all-black mask used to REPLACE the current selection with
+                // nothing — no HUD, a History entry, and not a word said. The
+                // store now refuses before committing; this reports the refusal,
+                // exactly as Alpha to Selection has always done.
+                onSelect: () => {
+                  const result = selectFromActiveLayerMask();
+
+                  if (result === 'empty') {
+                    actions?.showToast(MENU_BAR_SELECTION_COPY.maskEmpty, 'info');
+                  } else if (result !== 'applied') {
+                    actions?.showToast(MENU_BAR_SELECTION_COPY.maskUnavailable, 'error');
+                  }
+                },
+              },
               { label: '-' },
               {
                 commandId: 'editor.layer.toggle-layer-mask',
@@ -3053,7 +3102,28 @@ export function MenuBar() {
           { label: 'All', shortcut: SHORTCUTS.selectAll, disabled: !hasDocument, onSelect: selectAll },
           { label: 'None', shortcut: SHORTCUTS.selectNone, disabled: !hasDocument, onSelect: selectNone },
           { label: 'Invert', shortcut: SHORTCUTS.selectInvert, disabled: !hasDocument, onSelect: invertSelection },
-          { label: 'Luminosity', disabled: activeLayer?.type !== 'raster', onSelect: selectLuminosity },
+          {
+            label: 'Luminosity',
+            disabled: activeLayer?.type !== 'raster',
+            // Without this the Select menu's catch-all answers "Open or create a
+            // document first" for a command whose blocker is the active layer's
+            // type — a sentence that is false with a document already open. The
+            // wording is Alpha to Selection's, three rows below.
+            disabledReason: !hasDocument
+              ? 'Open or create a document before selecting luminosity'
+              : 'Select a pixel layer before selecting its luminosity',
+            // A fully dark or fully transparent layer yields no luma coverage;
+            // the store refuses it rather than committing an empty selection.
+            onSelect: () => {
+              const result = selectLuminosity();
+
+              if (result === 'empty') {
+                actions?.showToast(MENU_BAR_SELECTION_COPY.luminosityEmpty, 'info');
+              } else if (result !== 'applied') {
+                actions?.showToast(MENU_BAR_SELECTION_COPY.luminosityUnavailable, 'error');
+              }
+            },
+          },
           {
             label: 'Color Range…',
             // Declared rather than inferred: the id keys this command's
@@ -3113,9 +3183,9 @@ export function MenuBar() {
               const result = useEditorStore.getState().alphaToSelection();
 
               if (result === 'empty') {
-                actions?.showToast('The active layer has no opaque pixels to select.', 'info');
+                actions?.showToast(MENU_BAR_SELECTION_COPY.alphaEmpty, 'info');
               } else if (result !== 'applied') {
-                actions?.showToast('Alpha to Selection is unavailable for this layer.', 'error');
+                actions?.showToast(MENU_BAR_SELECTION_COPY.alphaUnavailable, 'error');
               }
             },
           },
@@ -3354,8 +3424,8 @@ export function MenuBar() {
     actions, activeEssentialPanel, activeGroup, activeLayer, activeLayerCanClip, activeLayerParentIsGroup,
     addAdjustmentLayer, addEffectToActiveLayer, addLayerMask, alignLayer, allPanelsCollapsed,
     allPanelsExpanded, appearance, applyAutoColor, applyAutoContrast, applyAutoLevels, applyAutoWhiteBalance,
-    automationPanelCollapsed, automationPanelFocused, legacyRunActive, canAddEffect, canAddLayerMask,
-    canAddLayerMaskFromSelection, canAlignLayer, canAlignLayerToSelection, canApplyMask, canCenterText,
+    automationPanelCollapsed, automationPanelFocused, legacyRunActive, canAddEffect,
+    canAlignLayer, canAlignLayerToSelection, canApplyMask, canCenterText,
     canCombineLayerBoundsWithSelection, canCombineTextWithSelection, canCopyText, canCutPixels,
     canFitPixelLayer, canFitPixelLayerToSelection, canFitText, canFitTextToSelection, canFitViewToActiveLayer,
     canFitViewToSelection, canLayerBoundsToSelection, canMatchColor, canMergeDown, canRasterizeText,
@@ -3593,6 +3663,7 @@ export function MenuBar() {
     scope: ExportScope,
     metadata: ExportMetadata | undefined,
     bitDepth: 8 | 16,
+    controls: ExportBatchControls,
   ) => {
     if (!actions) {
       throw new Error('The canvas export engine is still starting. Try again in a moment.');
@@ -3602,7 +3673,18 @@ export function MenuBar() {
       ? 'white'
       : exportBackground;
 
+    let completed = 0;
+
     for (const target of targets) {
+      // Stopping is checked here and nowhere deeper. A single composite render
+      // plus its encode is not interruptible, and `exportCompositeWithMetadata`
+      // is deliberately NOT given the signal: a Stop that could orphan a
+      // half-written file would make the count this reports a lie.
+      if (controls.signal.aborted) {
+        break;
+      }
+
+      controls.onProgress(completed, targets.length);
       await actions.exportCompositeWithMetadata({
         background,
         bitDepth,
@@ -3613,7 +3695,10 @@ export function MenuBar() {
         scale: target.scale,
         scope,
       });
+      completed += 1;
     }
+
+    controls.onProgress(completed, targets.length);
   };
 
   const changeExportFormat = (format: ExportFormat) => {

@@ -14,6 +14,7 @@ import {
   createAlphaSelectionSlice,
   createSavedSelectionSlice,
   type AlphaSelectionSlice,
+  type AlphaToSelectionResult,
   type SavedSelectionSlice,
 } from './slices/selectionSlices';
 import { CHANNELS_SLICE_RESET, createChannelsSlice, type ChannelsSlice } from './slices/channelsSlice';
@@ -1148,8 +1149,14 @@ interface EditorState extends AlphaSelectionSlice, AnnotationSlice, BrushTipLibr
   deleteLayerMask: (layerId: string) => void;
   toggleLayerMaskEnabled: (layerId: string) => void;
   applyLayerMask: (layerId: string) => void;
-  selectFromActiveLayerMask: () => void;
-  selectLuminosity: () => void;
+  /**
+   * Both report why nothing happened instead of committing an empty result.
+   * Widening from `void` is additive — the value is ignored by every caller
+   * that does not want it — and 'empty' is returned BEFORE any commit, so a
+   * mask with no coverage leaves the current selection and History alone.
+   */
+  selectFromActiveLayerMask: () => AlphaToSelectionResult;
+  selectLuminosity: () => AlphaToSelectionResult;
   groupActiveLayer: (includeSelection?: boolean) => void;
   ungroupLayer: (layerId: string) => void;
 }
@@ -6009,19 +6016,61 @@ export const useEditorStore = create<EditorState>((set, get) => {
     },
     selectFromActiveLayerMask: () => {
       const document = get().document;
+
+      if (!document) {
+        return 'no-document';
+      }
+
       const layer = activeLayerOf(document);
-      const readback = layer?.hasMask ? get().resourceBridge?.readMaskPixels?.(layer) : null;
-      if (!document || !layer || !readback) return;
+
+      if (!layer || !layer.hasMask) {
+        return 'no-layer';
+      }
+
+      const readback = get().resourceBridge?.readMaskPixels?.(layer);
+
+      if (!readback) {
+        return 'unavailable';
+      }
+
       const data = new Float32Array(readback.width * readback.height);
       for (let index = 0; index < data.length; index += 1) data[index] = (readback.data[index * 4] ?? 0) / 255;
       const sourceSelection = createSelectionFromMask(readback.width, readback.height, data);
-      get().setSelectionDirect(sourceSelectionToDocument(sourceSelection, layer, document), 'Mask to selection');
+      const selection = sourceSelectionToDocument(sourceSelection, layer, document);
+
+      // An all-black mask, and a layer that maps entirely off the canvas, both
+      // arrive here as a bounds-less selection. Committing it wiped the
+      // selection the user already had, dropped the HUD and left a History
+      // entry, all without a word — so the check happens BEFORE the commit.
+      // One check, not two: `sourceSelectionToDocument` already answers empty
+      // for an empty source, so an earlier guard would be an unprovable twin.
+      if (!selection.bounds) {
+        return 'empty';
+      }
+
+      get().setSelectionDirect(selection, 'Mask to selection');
+
+      return 'applied';
     },
     selectLuminosity: () => {
       const document = get().document;
+
+      if (!document) {
+        return 'no-document';
+      }
+
       const layer = activeLayerOf(document);
-      const readback = layer?.type === 'raster' ? get().resourceBridge?.readLayerPixels?.(layer) : null;
-      if (!document || !layer || !readback) return;
+
+      if (!layer || layer.type !== 'raster') {
+        return 'no-layer';
+      }
+
+      const readback = get().resourceBridge?.readLayerPixels?.(layer);
+
+      if (!readback) {
+        return 'unavailable';
+      }
+
       // A continuous luma ramp retains highlight/midtone/shadow coverage; this
       // is deliberately not a point threshold selection.
       const data = new Float32Array(readback.width * readback.height);
@@ -6034,7 +6083,18 @@ export const useEditorStore = create<EditorState>((set, get) => {
         data[index] = (red * 0.2126 + green * 0.7152 + blue * 0.0722) * alpha;
       }
       const sourceSelection = createSelectionFromMask(readback.width, readback.height, data);
-      get().setSelectionDirect(sourceSelectionToDocument(sourceSelection, layer, document), 'Select luminosity');
+      const selection = sourceSelectionToDocument(sourceSelection, layer, document);
+
+      // A fully dark or fully transparent layer has no luma coverage; the same
+      // rule as the mask above — refuse rather than replace a selection with
+      // nothing and say nothing.
+      if (!selection.bounds) {
+        return 'empty';
+      }
+
+      get().setSelectionDirect(selection, 'Select luminosity');
+
+      return 'applied';
     },
     groupActiveLayer: (includeSelection = true) => {
       const beforeState = get();

@@ -9,9 +9,10 @@ const CONTEXTUAL_ACTION_BAR_PORTAL_TEST_ID = vi.hoisted(() => 'test-contextual-a
 
 const canvasActionsMock = vi.hoisted(() => ({
   current: null as null | {
-    copyCompositeToClipboard: (scale?: number) => Promise<void>;
-    cutPixelsToClipboard: (scale?: number) => Promise<void>;
-    previewSelectionOverlay: (selection: unknown) => void;
+    copyCompositeToClipboard?: (scale?: number) => Promise<void>;
+    cutPixelsToClipboard?: (scale?: number) => Promise<void>;
+    previewSelectionOverlay?: (selection: unknown) => void;
+    showToast?: (message: string, tone?: string) => void;
   },
 }));
 
@@ -185,12 +186,14 @@ vi.mock('@/ui/dialogs/ColorRangeDialog', () => ({ ColorRangeDialog: () => null }
 
 import { CommandPaletteLoadFailureNotice, MenuBar } from './MenuBar';
 import { opDefinitionsByCategory, type OpCategory } from '@/engine/ops/registry';
-import { SHORTCUTS } from '@/lib/shell/keymap';
+import { SHORTCUTS, shortcutDisplayLabel } from '@/lib/shell/keymap';
 import { AUTOMATION_PANEL_COMMAND_EVENT } from '@/lib/shell/panelDock';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { useCreativeStudioLayoutStore } from '@/lib/automation/studio/creativeStudioLayout';
 import { createBlankDocument, createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
+import { layerMaskCreateOptions } from '@/lib/layer/layerMaskActions';
+import { MENU_BAR_SELECTION_COPY } from './menuBarSelectionCopy';
 import { useEditorStore } from '@/state/editorStore';
 import { RECENT_FILES_COPY } from './menuBar/recentFilesCopy';
 import { MENU_BAR_COPY } from './menuBarCopy';
@@ -812,5 +815,268 @@ describe('menu information architecture', () => {
       expect(wrapper.disabled).toBeUndefined();
       expect(wrapper.disabledReason).toBeUndefined();
     }
+  });
+});
+
+describe('disabled selection and mask commands name their own blocker', () => {
+  // The premise this round started from — that these rows say only
+  // "unavailable" — was false: the dispatcher at the bottom of the menus memo
+  // already hands every reasonless disabled row a `paletteDisabledReason(…)`.
+  // Two rows were answered wrongly by it, and those are what these cases pin.
+  function renderWith(layer: ReturnType<typeof createRasterLayer> | null): void {
+    const layers = layer ? [layer] : [];
+    const document = createDocument({
+      activeLayerId: layer?.id ?? null,
+      height: 12,
+      layers,
+      name: 'Reasons',
+      width: 16,
+    });
+
+    useEditorStore.setState({
+      activeLayerId: layer?.id ?? null,
+      document,
+      hubOpen: false,
+    });
+    render(<MenuBar />);
+  }
+
+  function menuRow(menu: string, path: readonly string[]): TestDropdownItem {
+    let items = capturedMenu(menu);
+    let row: TestDropdownItem | undefined;
+
+    for (const label of path) {
+      row = items.find((item) => item.label === label);
+
+      if (!row) {
+        throw new Error(`No row named "${label}" in ${menu}. Saw: ${items.map((item) => item.label).join(', ')}`);
+      }
+
+      items = row.children ?? [];
+    }
+
+    if (!row) {
+      throw new Error(`Empty path for ${menu}`);
+    }
+
+    return row;
+  }
+
+  it('tells Luminosity to pick a pixel layer instead of claiming no document is open', () => {
+    // The Select menu's catch-all answers every reasonless row with the
+    // document sentence, but Luminosity is gated on the ACTIVE LAYER's type —
+    // so with a document open the menu stated something false.
+    renderWith(null);
+
+    const row = menuRow('Select', ['Luminosity']);
+
+    expect(row.disabled).toBe(true);
+    expect(row.disabledReason).toBe('Select a pixel layer before selecting its luminosity');
+    expect(row.disabledReason).not.toContain('Open or create a document');
+  });
+
+  it('keeps the document sentence for Luminosity when there really is no document', () => {
+    useEditorStore.setState({ document: null, hubOpen: false });
+    render(<MenuBar />);
+
+    expect(menuRow('Select', ['Luminosity']).disabledReason).toBe('Open or create a document before selecting luminosity');
+  });
+
+  it('gives Mask to Selection the same sentence as the three rows beneath it', () => {
+    // 'Mask to Selection' is the one row in this submenu whose title says
+    // "Mask" without "Layer Mask", so it missed the dispatcher's mask branch
+    // and fell through to the Layer-menu generic.
+    renderWith(createRasterLayer({ height: 12, id: 'plain', name: 'Plain', width: 16 }));
+
+    const maskToSelection = menuRow('Layer', ['Masks', 'Mask to Selection']);
+    const deleteMask = menuRow('Layer', ['Masks', 'Delete Layer Mask']);
+
+    expect(maskToSelection.disabled).toBe(true);
+    expect(maskToSelection.disabledReason).toBe('Add a layer mask first');
+    expect(maskToSelection.disabledReason).toBe(deleteMask.disabledReason);
+    expect(maskToSelection.disabledReason).not.toBe('Unavailable in the current document state');
+  });
+
+  it('names the mask a layer already has rather than asking for a selection that would not help', () => {
+    // Read from `layerMaskCreateOptions`, the same function the Layers panel
+    // reads, so the menu and the panel cannot state different blockers.
+    const masked = createRasterLayer({ hasMask: true, height: 12, id: 'masked', name: 'Masked', width: 16 });
+    renderWith(masked);
+
+    const fromSelection = menuRow('Layer', ['Masks', 'Add Mask from Selection']);
+    const expected = layerMaskCreateOptions(masked, false).find((option) => option.fill === 'selection');
+
+    expect(fromSelection.disabled).toBe(true);
+    expect(fromSelection.disabledReason).toBe('Active layer already has a mask');
+    expect(fromSelection.disabledReason).toBe(expected?.disabledReason);
+  });
+
+  it.each([
+    ['with a document', () => renderWith(createRasterLayer({ height: 12, id: 'guard', name: 'Guard', width: 16 }))],
+    ['without a document', () => { useEditorStore.setState({ document: null, hubOpen: false }); render(<MenuBar />); }],
+  ])('leaves every disabled command %s with a reason, and none of them ending in a period', (_name, arrange) => {
+    // A class guard, not a citation list: `dropdownItemDisabledMeta` folds the
+    // reason into "label, unavailable: reason", where a trailing period reads
+    // as a second sentence that never arrives. Both surfaces are swept because
+    // the document-less one is where most of these rows are disabled at all.
+    arrange();
+
+    const offenders: string[] = [];
+    const walk = (items: readonly TestDropdownItem[]): void => {
+      for (const item of items) {
+        if (item.children) {
+          walk(item.children);
+          continue;
+        }
+
+        if (item.label !== '-' && item.disabled && item.onSelect) {
+          if (!item.disabledReason) {
+            offenders.push(`${item.label}: no reason`);
+          } else if (item.disabledReason.endsWith('.')) {
+            offenders.push(`${item.label}: "${item.disabledReason}"`);
+          }
+        }
+      }
+    };
+
+    for (const menu of capturedMenus.keys()) {
+      walk(capturedMenu(menu));
+    }
+
+    expect(offenders).toEqual([]);
+  });
+});
+
+describe('the Paste row names a key the device actually has', () => {
+  // f4 — `shortcut: 'Cmd+V'` was the only hard-coded Cmd chord in src/ui and
+  // src/lib. On Windows and Linux it named a key the keyboard does not have, in
+  // the menu row, in the palette result, and in the palette option's aria-label
+  // — while the cheat sheet's row for the same action already read Ctrl+V.
+  function pasteShortcut(): string | undefined {
+    useEditorStore.setState({
+      document: createBlankDocument(16, 12, 'Paste row'),
+      experienceMode: 'pro',
+      hubOpen: false,
+    });
+    render(<MenuBar />);
+
+    return capturedMenu('Edit').find((item) => item.label === 'Paste / Place Image')?.shortcut;
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('reads Ctrl+V on a Windows host', () => {
+    vi.stubGlobal('navigator', { platform: 'Win32', userAgent: 'Mozilla/5.0 (Windows NT 10.0)' });
+
+    expect(pasteShortcut()).toBe(shortcutDisplayLabel('Cmd+V', 'Win32'));
+    expect(pasteShortcut()).toBe('Ctrl+V');
+  });
+
+  it('still reads Cmd+V on a Mac host', () => {
+    vi.stubGlobal('navigator', { platform: 'MacIntel', userAgent: 'Mozilla/5.0 (Macintosh)' });
+
+    expect(pasteShortcut()).toBe(shortcutDisplayLabel('Cmd+V', 'MacIntel'));
+    expect(pasteShortcut()).toBe('Cmd+V');
+  });
+});
+
+describe('selection commands that can legitimately find nothing', () => {
+  // f8-2 — Mask to Selection and Luminosity used to commit an empty result:
+  // the existing selection vanished, the HUD went with it, a History entry
+  // appeared, and nothing was said. The store now refuses and says which
+  // precondition failed (pinned in editorStore.test.ts); what is pinned here is
+  // that the menu — the only surface that can speak, since the store never
+  // toasts — turns each of those answers into a sentence.
+  const original = {
+    selectFromActiveLayerMask: useEditorStore.getState().selectFromActiveLayerMask,
+    selectLuminosity: useEditorStore.getState().selectLuminosity,
+  };
+
+  afterEach(() => {
+    useEditorStore.setState(original);
+  });
+
+  function renderWithResult(
+    result: ReturnType<typeof useEditorStore.getState>['selectLuminosity'] extends () => infer R ? R : never,
+  ): ReturnType<typeof vi.fn> {
+    const showToast = vi.fn();
+    canvasActionsMock.current = { showToast };
+
+    const layer = createRasterLayer({ height: 1, id: 'masked', name: 'Masked', width: 2 });
+    useEditorStore.setState({
+      activeLayerId: layer.id,
+      document: createDocument({
+        activeLayerId: layer.id,
+        height: 1,
+        layers: [{ ...layer, hasMask: true }],
+        name: 'Refusals',
+        width: 2,
+      }),
+      experienceMode: 'pro',
+      hubOpen: false,
+      selectFromActiveLayerMask: () => result,
+      selectLuminosity: () => result,
+    });
+    render(<MenuBar />);
+
+    return showToast;
+  }
+
+  /**
+   * Both rows exist under labels that recur elsewhere in the tree ('Luminosity'
+   * is also a blend mode), so they are reached through the model handed to the
+   * primitive rather than by an accessible name.
+   */
+  function runSelectCommand(label: string): void {
+    const maskToSelection = capturedMenu('Layer')
+      .find((item) => item.label === 'Masks')?.children
+      ?.find((item) => item.label === label);
+    const selectRow = capturedMenu('Select').find((item) => item.label === label);
+    const row = maskToSelection ?? selectRow;
+
+    if (!row?.onSelect) {
+      throw new Error(`No selectable row named "${label}"`);
+    }
+
+    row.onSelect();
+  }
+
+  it('says an all-black mask has nothing to select rather than wiping the selection', () => {
+    const showToast = renderWithResult('empty');
+
+    runSelectCommand('Mask to Selection');
+
+    expect(showToast).toHaveBeenCalledWith(MENU_BAR_SELECTION_COPY.maskEmpty, 'info');
+  });
+
+  it('says a layer with no light pixels has nothing to select', () => {
+    const showToast = renderWithResult('empty');
+
+    runSelectCommand('Luminosity');
+
+    expect(showToast).toHaveBeenCalledWith(MENU_BAR_SELECTION_COPY.luminosityEmpty, 'info');
+  });
+
+  it('reports a refusal rather than a silent no-op when the compositor cannot be read', () => {
+    const showToast = renderWithResult('unavailable');
+
+    runSelectCommand('Mask to Selection');
+    runSelectCommand('Luminosity');
+
+    expect(showToast.mock.calls).toEqual([
+      [MENU_BAR_SELECTION_COPY.maskUnavailable, 'error'],
+      [MENU_BAR_SELECTION_COPY.luminosityUnavailable, 'error'],
+    ]);
+  });
+
+  it('says nothing at all when the selection was actually built', () => {
+    const showToast = renderWithResult('applied');
+
+    runSelectCommand('Mask to Selection');
+    runSelectCommand('Luminosity');
+
+    expect(showToast).not.toHaveBeenCalled();
   });
 });
