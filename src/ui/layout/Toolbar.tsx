@@ -127,7 +127,7 @@ export function Toolbar() {
   const activeLayer = activeLayerOf(document);
   const editingMask = Boolean(activeLayer && activeEditTarget?.layerId === activeLayer.id && activeEditTarget.kind === 'mask' && activeLayer.hasMask);
   const hintContext = {
-    activeLayer: activeLayer ? { locked: activeLayer.locked, type: activeLayer.type } : null,
+    activeLayer: activeLayer ? { locked: activeLayer.locked, type: activeLayer.type, vector: Boolean(activeLayer.vector) } : null,
     editingMask,
     hasDocument: document !== null,
     hasSelection: Boolean(document?.selection?.bounds),
