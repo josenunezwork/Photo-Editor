@@ -5226,6 +5226,7 @@ export function CanvasView() {
 
   const restoreSessions = useCallback(async (sessions: StoredSession[]) => {
     setRecoverySessions([]);
+    const failedSessions: StoredSession[] = [];
     let restored = 0;
 
     for (const session of sessions) {
@@ -5248,12 +5249,17 @@ export function CanvasView() {
       if (opened) {
         restored += 1;
         void clearRecoverySession(session.tabId ?? 'current');
+      } else {
+        failedSessions.push(session);
       }
     }
 
     // `clearRecoverySession` runs only inside `if (opened)`, so a tab that
-    // failed still has its checkpoint on disk — and the prompt arms once per
-    // load, so the summary is the only place that can say so.
+    // failed still has its checkpoint on disk. Put those rows back on the offer
+    // list — the render guard re-shows the prompt whenever no document is open,
+    // so the work is reachable in this session rather than after a relaunch.
+    // A restored tab is deliberately not re-offered: its bytes are already gone.
+    setRecoverySessions(failedSessions);
     const outcome = recoveryRestoreOutcome(restored, sessions.length);
     showToast(outcome.message, outcome.tone);
   }, [openProject, restoreTiledSession, runAsNewDocumentTab, showToast]);
@@ -10386,7 +10392,7 @@ export function CanvasView() {
           }}
           open
           showCloseButton={!recoveryDiscardPending}
-          title="Restore previous tabs?"
+          title="Restore Previous Tabs?"
         >
           <div className="space-y-4">
             <div className="rounded border border-border bg-input px-3 py-2.5 text-[12px] leading-5 text-secondary">
