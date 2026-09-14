@@ -97,7 +97,15 @@ function DropdownItemContent({ item }: { item: DropdownItem }) {
       </span>
       <span className="flex shrink-0 items-center gap-2">
         {disabledMeta.reasonLabel ? (
-          <span className="max-w-[168px] truncate rounded border border-border bg-input px-1.5 py-0.5 text-[10px] leading-none text-muted">
+          // The reason runs up to 75 characters and about 33 of them fit, so the
+          // sighted reader saw a fragment of the sentence assistive technology
+          // already gets in full from the item's aria-label. A native title is
+          // the reveal the command palette uses for the identical chip; a Radix
+          // tooltip inside an open menu fights the menu's own focus layer.
+          <span
+            className="max-w-[200px] truncate rounded border border-border bg-input px-1.5 py-0.5 text-[10px] leading-none text-muted"
+            title={disabledMeta.reasonLabel}
+          >
             {disabledMeta.reasonLabel}
           </span>
         ) : null}
