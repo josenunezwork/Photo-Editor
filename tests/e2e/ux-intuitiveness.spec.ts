@@ -1,5 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 
+import { MENU_BAR_COPY } from '@/ui/layout/menuBarCopy';
+
 import { collectBrowserErrors, getStatus, openFreshEditor, openLayeredSample } from './helpers';
 
 const NEW_DOCUMENT_SETUP_LABEL = 'Open New Document setup to choose canvas size, DPI, and fill';
@@ -222,6 +224,41 @@ test.describe('grouped editor menus at 1280 x 720', () => {
     await expect(cssTokens).toBeEnabled();
     await cssTokens.click();
     await expect(edit).toBeHidden();
+    browserErrors.assertClean();
+  });
+});
+
+test.describe('menu bar row at 375 x 812', () => {
+  test.use({ viewport: { height: 812, width: 375 } });
+
+  test('pages the menu row to the menus a phone cannot show', async ({ page }) => {
+    const browserErrors = collectBrowserErrors(page);
+    await openFreshEditor(page);
+    await createQuickCanvas(page);
+
+    const help = page.getByRole('button', { name: 'Help', exact: true });
+    const earlier = page.getByRole('button', { name: MENU_BAR_COPY.earlierMenus });
+    const later = page.getByRole('button', { name: MENU_BAR_COPY.laterMenus });
+
+    // Nine labels need well over 400 px; this row has roughly 150-190 px.
+    await expect(later).toBeVisible();
+    await expect(earlier).toBeDisabled();
+    await expect(help).not.toBeInViewport();
+
+    // Page to the far end. The control disarms itself when the row runs out,
+    // which is also the signal that there is nothing further to reach.
+    await expect.poll(async () => {
+      if (await later.isEnabled()) {
+        await later.click();
+      }
+
+      return later.isDisabled();
+    }).toBe(true);
+
+    await expect(help).toBeInViewport();
+    await expect(earlier).toBeEnabled();
+    await help.click();
+    await expect(page.getByRole('menu', { name: 'Help' })).toBeVisible();
     browserErrors.assertClean();
   });
 });

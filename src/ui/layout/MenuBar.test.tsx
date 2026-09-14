@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { useState } from 'react';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -178,6 +178,7 @@ import { createBlankDocument, createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { RECENT_FILES_COPY } from './menuBar/recentFilesCopy';
+import { MENU_BAR_COPY } from './menuBarCopy';
 
 afterEach(() => {
   capturedMenus.clear();
@@ -499,6 +500,51 @@ describe('recent file clearing', () => {
     } finally {
       useEditorStore.setState({ clearRecentFiles: originalClearRecentFiles, recentFiles: [] });
     }
+  });
+});
+
+describe('menu bar row overflow', () => {
+  /** jsdom has no layout, so the row's three measurements are installed by hand. */
+  function measureMenuRow(nav: HTMLElement, metrics: { clientWidth: number; scrollLeft: number; scrollWidth: number }) {
+    Object.defineProperty(nav, 'clientWidth', { configurable: true, get: () => metrics.clientWidth });
+    Object.defineProperty(nav, 'scrollWidth', { configurable: true, get: () => metrics.scrollWidth });
+    Object.defineProperty(nav, 'scrollLeft', { configurable: true, get: () => metrics.scrollLeft });
+    const scrollBy = vi.fn();
+    Object.defineProperty(nav, 'scrollBy', { configurable: true, value: scrollBy });
+
+    return { metrics, scrollBy };
+  }
+
+  it('shows the row navigation only when a menu is off-screen, and pages toward it', async () => {
+    useEditorStore.setState({
+      document: createBlankDocument(64, 48, 'Menu overflow'),
+      experienceMode: 'pro',
+      hubOpen: false,
+    });
+    const user = userEvent.setup();
+    render(<MenuBar />);
+
+    // A row that fits offers nothing: an affordance for an impossible move is
+    // its own small lie.
+    expect(screen.queryByRole('button', { name: MENU_BAR_COPY.earlierMenus })).toBeNull();
+    expect(screen.queryByRole('button', { name: MENU_BAR_COPY.laterMenus })).toBeNull();
+
+    const nav = screen.getByRole('navigation', { name: 'Application menus' });
+    const row = measureMenuRow(nav, { clientWidth: 190, scrollLeft: 0, scrollWidth: 460 });
+    fireEvent.scroll(nav);
+
+    const earlier = screen.getByRole('button', { name: MENU_BAR_COPY.earlierMenus });
+    const later = screen.getByRole('button', { name: MENU_BAR_COPY.laterMenus });
+    expect((earlier as HTMLButtonElement).disabled).toBe(true);
+    expect((later as HTMLButtonElement).disabled).toBe(false);
+
+    await user.click(later);
+    expect(row.scrollBy).toHaveBeenCalledWith({ behavior: 'smooth', left: 160 });
+
+    row.metrics.scrollLeft = 270;
+    fireEvent.scroll(nav);
+    expect((screen.getByRole('button', { name: MENU_BAR_COPY.earlierMenus }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole('button', { name: MENU_BAR_COPY.laterMenus }) as HTMLButtonElement).disabled).toBe(true);
   });
 });
 

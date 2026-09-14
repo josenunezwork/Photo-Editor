@@ -1,7 +1,7 @@
 import { Component, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 
-import { AlertCircle, Box, ClipboardList, Search, SlidersHorizontal, Sparkles } from 'lucide-react';
+import { AlertCircle, ArrowLeft, ArrowRight, Box, ClipboardList, Search, SlidersHorizontal, Sparkles } from 'lucide-react';
 import { clsx } from 'clsx';
 
 import { editorCommandAutomationMeta, isEditorCommandParameters, type EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
@@ -110,6 +110,8 @@ import { HostedAccountButton } from '@/ui/hosted/HostedAccessGate';
 import { useEditorCommandRegistry } from '@/ui/automation/shared/EditorCommandRegistry';
 import { ConfirmDialog, Dropdown, Tooltip, type DropdownItem } from '@/ui/primitives';
 import { paletteDisabledReason as resolvePaletteDisabledReason, type PaletteDisabledReasonContext } from '@/ui/layout/menuBar/paletteDisabledReason';
+import { MENU_BAR_COPY } from '@/ui/layout/menuBarCopy';
+import { useHorizontalOverflow } from '@/ui/layout/useHorizontalOverflow';
 import { normalizeLayerOperationIds, useEditorStore, type LayerAlignKind, type LayerAlignTarget, type LayerAnchor, type PanelId } from '@/state/editorStore';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import type { CanvasAnchor, LayerFill, MaskFill, NewDocumentFill, ToolId } from '@/model/EditorValueTypes';
@@ -684,6 +686,7 @@ export function MenuBar() {
   const compactCommandPaletteLauncherRef = useRef<HTMLButtonElement>(null);
   const wideCommandPaletteLauncherRef = useRef<HTMLButtonElement>(null);
   const windowMenuTriggerRef = useRef<HTMLButtonElement>(null);
+  const menuRowViewportRef = useRef<HTMLElement>(null);
 
   // IMP19 Lane F — mount gate for the lazy `menuBarDialogs` group. The union
   // covers every open path that never runs a MenuBar open callback (the
@@ -3665,6 +3668,12 @@ export function MenuBar() {
     setSelectionAdjustDialogOpen(false);
   };
 
+  // Nine triggers need well over 400 px of label; at 375 px the row has roughly
+  // 150-190 px between the hub button and the right cluster, which never yields
+  // width. The row already scrolled — with both scrollbar-hiding rules on — so
+  // Window, Help, View and Filter sat off-screen with nothing saying so.
+  const { overflow: menuRowOverflow, scrollByPage: scrollMenuRow } = useHorizontalOverflow(menuRowViewportRef);
+
   return (
     <>
       {commandPaletteOpen ? (
@@ -3718,26 +3727,53 @@ export function MenuBar() {
             <div className="truncate text-[13px] font-semibold tracking-normal text-primary">GIMPshop Web</div>
           </div>
         </button>
+        {menuRowOverflow.present ? (
+          <button
+            aria-label={MENU_BAR_COPY.earlierMenus}
+            className="focus-ring ml-1 grid h-6 w-6 shrink-0 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+            disabled={menuRowOverflow.atStart}
+            onClick={() => scrollMenuRow('previous')}
+            type="button"
+          >
+            <ArrowLeft aria-hidden="true" className="h-3.5 w-3.5" />
+          </button>
+        ) : null}
         <nav
           aria-label="Application menus"
           className="flex h-full min-w-0 flex-1 items-center overflow-x-auto px-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          ref={menuRowViewportRef}
         >
-          {visibleMenus.map((menu) => (
-            <Dropdown
-              items={menu.items}
-              key={menu.label}
-              trigger={
-                <button
-                  className="focus-ring h-7 rounded px-2.5 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary data-[state=open]:bg-active data-[state=open]:text-primary"
-                  ref={menu.label === 'Window' ? windowMenuTriggerRef : undefined}
-                  type="button"
-                >
-                  {menu.label}
-                </button>
-              }
-            />
-          ))}
+          {/* One measurable child, so the overflow observer sees the row's own
+              width change when a mode switch adds or removes a menu. */}
+          <div className="flex min-w-max items-center">
+            {visibleMenus.map((menu) => (
+              <Dropdown
+                items={menu.items}
+                key={menu.label}
+                trigger={
+                  <button
+                    className="focus-ring h-7 rounded px-2.5 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary data-[state=open]:bg-active data-[state=open]:text-primary"
+                    ref={menu.label === 'Window' ? windowMenuTriggerRef : undefined}
+                    type="button"
+                  >
+                    {menu.label}
+                  </button>
+                }
+              />
+            ))}
+          </div>
         </nav>
+        {menuRowOverflow.present ? (
+          <button
+            aria-label={MENU_BAR_COPY.laterMenus}
+            className="focus-ring mr-1 grid h-6 w-6 shrink-0 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+            disabled={menuRowOverflow.atEnd}
+            onClick={() => scrollMenuRow('next')}
+            type="button"
+          >
+            <ArrowRight aria-hidden="true" className="h-3.5 w-3.5" />
+          </button>
+        ) : null}
         <div className="ml-auto flex h-full shrink-0 items-center">
           {LocalAgentRunShortcut && !hubOpen ? (
             <Suspense fallback={null}>
