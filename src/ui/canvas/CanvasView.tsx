@@ -393,6 +393,7 @@ import {
   drawVectorEditAnchors,
   eraseCoverageForTarget,
   guideAccessibleLabel,
+  guideStrokeStyle,
   guidesWithDraft,
   pickerSampleSizeShortLabel,
   pickerSourceShortLabel,
@@ -3724,7 +3725,9 @@ export function CanvasView() {
           (guide.orientation === 'vertical' ? viewport.panX : viewport.panY) + guide.position * viewport.zoom,
         ) + 0.5;
 
-        context.strokeStyle = active ? '#7aa8ff' : '#3b82f6';
+        const stroke = guideStrokeStyle(active);
+        context.lineWidth = stroke.lineWidth;
+        context.strokeStyle = stroke.strokeStyle;
         context.beginPath();
 
         if (guide.orientation === 'vertical') {
@@ -3737,6 +3740,10 @@ export function CanvasView() {
 
         context.stroke();
       }
+
+      // A focused guide widened the shared stroke; the layout frames below draw
+      // their own dashes and colours but never their own width.
+      context.lineWidth = 1;
 
       for (const frame of document.layoutFrames) {
         if (!frame.visible) continue;
@@ -10002,9 +10009,13 @@ export function CanvasView() {
             aria-describedby="canvas-guide-instructions"
             aria-keyshortcuts={vertical ? 'ArrowLeft ArrowRight Shift+ArrowLeft Shift+ArrowRight Delete' : 'ArrowUp ArrowDown Shift+ArrowUp Shift+ArrowDown Delete'}
             aria-label={guideAccessibleLabel({ ...guide, position })}
+            // `focus-ring`, not `outline-none`: the strip is transparent and sized
+            // to the snap threshold, and once focused it owns Arrow, Shift+Arrow,
+            // Delete and Escape from any tool. Suppressing the outline left the
+            // only keyboard target on the canvas with nothing to show for focus.
             className={vertical
-              ? 'absolute z-[8] cursor-ew-resize border-0 bg-transparent p-0 outline-none'
-              : 'absolute z-[8] cursor-ns-resize border-0 bg-transparent p-0 outline-none'}
+              ? 'focus-ring absolute z-[8] cursor-ew-resize border-0 bg-transparent p-0'
+              : 'focus-ring absolute z-[8] cursor-ns-resize border-0 bg-transparent p-0'}
             data-canvas-guide-id={guide.id}
             key={guide.id}
             onBlur={() => setSelectedGuideId((current) => (current === guide.id ? null : current))}

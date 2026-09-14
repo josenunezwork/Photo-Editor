@@ -7,13 +7,16 @@ import { canvasHudZoomActionLabel } from '@/lib/shell/canvasHud';
 
 /**
  * Invariants about the canvas's own chrome, pinned on source: the controls live
- * inside CanvasView's render, which needs a live GL context, a measured canvas
- * and a pointer, so no jsdom render reaches them.
+ * inside CanvasView's render and its overlay rAF, which need a live GL context,
+ * a measured canvas and a pointer, so no jsdom render reaches them.
  *
- * One glyph, one meaning. `Scan` means "fit the selection in view" in the
- * selection HUD and in the Navigator's Selection button; wearing it on Actual
- * size made the same picture mean two opposite things a few pixels apart in one
- * viewport.
+ * 1. One glyph, one meaning. `Scan` means "fit the selection in view" in the
+ *    selection HUD and in the Navigator's Selection button; wearing it on
+ *    Actual size made the same picture mean two opposite things a few pixels
+ *    apart in one viewport.
+ * 2. A guide's hit strip is a transparent, keyboard-focusable button that owns
+ *    Arrow, Shift+Arrow, Delete and Escape once focused. It must show where
+ *    that focus went, and the guide it selects must be visibly thicker.
  */
 const CANVAS_VIEW = readFileSync(fileURLToPath(new URL('./CanvasView.tsx', import.meta.url)), 'utf8');
 
@@ -54,5 +57,37 @@ describe('canvas bottom-right view bar', () => {
     expect(new Set(glyphs).size).toBe(glyphs.length);
     // Scan is the selection-fit glyph. It must not reappear on a zoom action.
     expect(glyphs).not.toContain('Scan');
+  });
+});
+
+describe('canvas guide hit strip', () => {
+  it('shows a focus ring instead of suppressing the outline', () => {
+    const start = CANVAS_VIEW.indexOf('className={vertical\n              ?');
+    expect(start).toBeGreaterThan(-1);
+    const classNames = CANVAS_VIEW.slice(start, CANVAS_VIEW.indexOf('data-canvas-guide-id={guide.id}', start));
+
+    expect(classNames).toContain('cursor-ew-resize');
+    expect(classNames).toContain('cursor-ns-resize');
+    // Both className branches, not just one.
+    expect(classNames.match(/focus-ring/g)).toHaveLength(2);
+    expect(classNames).not.toContain('outline-none');
+  });
+
+  it('takes the guide stroke from the shared helper and hands the width back', () => {
+    const start = CANVAS_VIEW.indexOf('for (const guide of guidesWithDraft(document.guides, guideDraft)) {');
+    expect(start).toBeGreaterThan(-1);
+    const frames = CANVAS_VIEW.indexOf('for (const frame of document.layoutFrames) {', start);
+    expect(frames).toBeGreaterThan(start);
+    const region = CANVAS_VIEW.slice(start, frames);
+
+    expect(region).toContain('const stroke = guideStrokeStyle(active);');
+    expect(region).toContain('context.lineWidth = stroke.lineWidth;');
+    expect(region).toContain('context.strokeStyle = stroke.strokeStyle;');
+    expect(region).not.toContain("active ? '#7aa8ff' : '#3b82f6'");
+
+    // The layout frames that follow set their own dash and colour but never a
+    // width, so a focused guide must hand the shared stroke back before them.
+    const reset = region.lastIndexOf('context.lineWidth = 1;');
+    expect(reset).toBeGreaterThan(region.lastIndexOf('context.lineWidth = stroke.lineWidth;'));
   });
 });
