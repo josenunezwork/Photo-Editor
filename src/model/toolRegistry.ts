@@ -42,7 +42,24 @@ export type ToolFamily =
    * hint says why. Selection tools, move, crop, text, pen, shape, picker, zoom and hand are
    * untouched and are deliberately not members.
    */
-  | 'quick-mask-paused';
+  | 'quick-mask-paused'
+  /**
+   * The tools a Channels paint target actually restricts. The channel write mask exists on exactly
+   * one shader — the paint-coverage pass, whose `uChannelWrite` uniform `Compositor` sets from the
+   * current target — so a tool is restricted if and only if its pixels arrive through that pass.
+   * `paint-dab` is NOT the same set: Clone and Healing Brush stamp dabs but hand their result to
+   * the image-buffer path, and Bucket Fill paints no dab yet composites coverage.
+   */
+  | 'channel-restricted'
+  /**
+   * The raster tools a Channels paint target does **not** restrict: they write through a whole-
+   * image or region image buffer, or warp one, and no channel write mask reaches those paths — so
+   * they rewrite every colour channel they touch whatever the panel is targeting. Declared rather
+   * than inferred from the complement, because "every tool that is not `channel-restricted`" would
+   * also sweep in Move, Text and the selection tools, which write no raster pixels at all. The
+   * Channels panel names both sides from these two families so the guarantee cannot be over-claimed.
+   */
+  | 'channel-unrestricted';
 
 export type ToolShortcut =
   | {
@@ -146,21 +163,21 @@ export const TOOL_DEFINITIONS = [
     label: 'Brush',
     shortcut: { kind: 'key', key: 'b' },
     toolbarGroup: 'essentials',
-    families: ['paint-dab', 'brush-cursor', 'basic-paint'],
+    families: ['paint-dab', 'brush-cursor', 'basic-paint', 'channel-restricted'],
   },
   {
     id: 'pencil',
     label: 'Pencil',
     shortcut: { kind: 'key', key: 'n' },
     toolbarGroup: 'more',
-    families: ['paint-dab', 'brush-cursor', 'basic-paint'],
+    families: ['paint-dab', 'brush-cursor', 'basic-paint', 'channel-restricted'],
   },
   {
     id: 'eraser',
     label: 'Eraser',
     shortcut: { kind: 'key', key: 'e' },
     toolbarGroup: 'essentials',
-    families: ['paint-dab', 'brush-cursor', 'basic-paint'],
+    families: ['paint-dab', 'brush-cursor', 'basic-paint', 'channel-restricted'],
   },
   {
     id: 'bucket',
@@ -169,14 +186,14 @@ export const TOOL_DEFINITIONS = [
     shortcutHelpLabel: 'Bucket fill',
     shortcut: { kind: 'key', key: 'g', shift: true },
     toolbarGroup: 'essentials',
-    families: ['quick-mask-paused'],
+    families: ['quick-mask-paused', 'channel-restricted'],
   },
   {
     id: 'gradient',
     label: 'Gradient',
     shortcut: { kind: 'key', key: 'g' },
     toolbarGroup: 'essentials',
-    families: ['quick-mask-paused'],
+    families: ['quick-mask-paused', 'channel-unrestricted'],
   },
   {
     id: 'clone',
@@ -185,7 +202,7 @@ export const TOOL_DEFINITIONS = [
     // Written `key === 's' && !shiftKey` since M4: Shift+S is deliberately unbound.
     shortcut: { kind: 'key', key: 's', exactShift: true },
     toolbarGroup: 'more',
-    families: ['paint-dab', 'brush-cursor', 'quick-mask-paused'],
+    families: ['paint-dab', 'brush-cursor', 'quick-mask-paused', 'channel-unrestricted'],
   },
   {
     id: 'heal',
@@ -194,35 +211,37 @@ export const TOOL_DEFINITIONS = [
     shortcutHelpLabel: 'Healing brush',
     shortcut: { kind: 'key', key: 'j' },
     toolbarGroup: 'more',
-    families: ['paint-dab', 'brush-cursor', 'quick-mask-paused'],
+    families: ['paint-dab', 'brush-cursor', 'quick-mask-paused', 'channel-unrestricted'],
   },
   {
     id: 'dodgeBurn',
     label: 'Dodge / Burn',
     shortcut: { kind: 'key', key: 'o' },
     toolbarGroup: 'more',
-    families: ['paint-dab', 'brush-cursor', 'effect-brush', 'quick-mask-paused'],
+    families: ['paint-dab', 'brush-cursor', 'effect-brush', 'quick-mask-paused', 'channel-restricted'],
   },
   {
     id: 'sponge',
     label: 'Sponge',
     shortcut: { kind: 'key', key: 'o', shift: true },
     toolbarGroup: 'more',
-    families: ['paint-dab', 'brush-cursor', 'effect-brush', 'quick-mask-paused'],
+    families: ['paint-dab', 'brush-cursor', 'effect-brush', 'quick-mask-paused', 'channel-restricted'],
   },
   {
     id: 'blurSharpen',
     label: 'Blur / Sharpen',
     shortcut: { kind: 'key', key: 'u', shift: true },
     toolbarGroup: 'more',
-    families: ['paint-dab', 'brush-cursor', 'effect-brush', 'quick-mask-paused'],
+    // Dodge/Burn and Sponge modulate pixels inside the coverage pass and stay channel-restricted;
+    // these two read the drawable into an image buffer and write it back, which the mask misses.
+    families: ['paint-dab', 'brush-cursor', 'effect-brush', 'quick-mask-paused', 'channel-unrestricted'],
   },
   {
     id: 'smudge',
     label: 'Smudge',
     shortcut: { kind: 'key', key: 'u' },
     toolbarGroup: 'more',
-    families: ['paint-dab', 'brush-cursor', 'effect-brush', 'quick-mask-paused'],
+    families: ['paint-dab', 'brush-cursor', 'effect-brush', 'quick-mask-paused', 'channel-unrestricted'],
   },
   {
     id: 'liquify',
@@ -230,7 +249,7 @@ export const TOOL_DEFINITIONS = [
     shortcut: { kind: 'key', key: 'l', shift: true },
     toolbarGroup: 'more',
     // Draws a brush ring but does not lay down dabs: its own size, no hardness falloff.
-    families: ['brush-cursor', 'quick-mask-paused'],
+    families: ['brush-cursor', 'quick-mask-paused', 'channel-unrestricted'],
   },
   {
     id: 'text',
