@@ -545,3 +545,36 @@ describe('vector command aliases', () => {
     expect(commandAliasKeywords('Vector Path to Selection')).toContain('selection');
   });
 });
+
+/**
+ * Every command whose title joins two words with `&`, `/` or `-` is spoken with
+ * "and", and no ranking arm could ever hear it: the keyword arm drops a command
+ * the moment one query token matches nothing, and no token of "grayscale
+ * greyscale monochrome…" spells a…n…d.
+ *
+ * The assertion is on `mergeCommandKeywords`, not on the raw table: the palette
+ * is handed the JOINED value, and `joinCommandKeywords` de-duplicates by first
+ * occurrence — so a phrase appended after an existing `black` or `hue` token
+ * loses those words and leaves a bare "and" behind. Asserting the raw table
+ * would pass while the shipped palette still found nothing.
+ */
+describe('spelled-out joiner phrases', () => {
+  const JOINED_TITLES: ReadonlyArray<readonly [string, string]> = [
+    ['Black & White', 'black and white'],
+    ['Desaturate', 'black and white'],
+    ['Brightness-Contrast', 'brightness and contrast'],
+    ['Hue-Saturation', 'hue and saturation'],
+    ['Pinch / Bulge', 'pinch and bulge'],
+    ['Dodge / Burn', 'dodge and burn'],
+    ['Blur / Sharpen', 'blur and sharpen'],
+  ];
+
+  it.each(JOINED_TITLES)('curates the spoken name of %s', (title, phrase) => {
+    expect(commandAliasKeywords(title), title).toContain(phrase);
+  });
+
+  it.each(JOINED_TITLES)('keeps %s’s phrase contiguous after de-duplication', (title, phrase) => {
+    expect(mergeCommandKeywords(title), title).toContain(phrase);
+    expect(mergeCommandKeywords(title, 'tool select'), title).toContain(phrase);
+  });
+});

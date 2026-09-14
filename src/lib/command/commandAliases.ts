@@ -73,21 +73,23 @@ const COMMAND_ALIASES: Record<string, string> = {
   'flatten image': 'merge combine collapse single',
 
   // Tone / Color adjustments
-  'brightness-contrast': 'exposure brighten darken light tone',
+  'brightness-contrast': 'brightness and contrast exposure brighten darken light tone',
   levels: 'tone histogram input output black white point',
   curves: 'tone contrast adjustment',
   exposure: 'brightness stops light tone',
   threshold: 'black white cutoff binary',
   invert: 'negative reverse opposite',
   posterize: 'reduce levels banding poster',
-  'hue-saturation': 'hsl colorize vibrance hue saturation lightness color',
+  'hue-saturation': 'hue and saturation hsl colorize vibrance lightness color',
   'color balance': 'cast tint shadows midtones highlights color',
   vibrance: 'saturation vivid pop color',
   'color temperature': 'warm cool white balance kelvin tint',
-  'black & white': 'grayscale greyscale monochrome bw desaturate mono',
+  'black & white': 'black and white grayscale greyscale monochrome bw desaturate mono',
   'channel mixer': 'rgb channels mono',
   solarize: 'invert effect tone',
-  desaturate: 'grayscale greyscale black white monochrome bw gray mono',
+  // The joined phrase trails here and leads under `black & white`, so the command
+  // actually named "Black & White" wins the query that spells it out.
+  desaturate: 'grayscale greyscale monochrome bw gray mono black and white',
   'gradient map': 'duotone tone gradient colorize',
   'photo filter': 'warm cool tint color cast',
   'color fill': 'solid overlay flood',
@@ -224,7 +226,7 @@ const COMMAND_ALIASES: Record<string, string> = {
   // Distort
   twirl: 'swirl rotate distort spin',
   ripple: 'wave distort water',
-  'pinch / bulge': 'distort warp spherize punch',
+  'pinch / bulge': 'pinch and bulge distort warp spherize punch',
   'lens distortion': 'distort lens barrel pincushion fisheye geometry warp',
   'lens correction': 'fix correct barrel pincushion profile de-fringe defringe purple fringing chromatic aberration vignette fall-off optical centre photography lens',
   'polar coordinates': 'distort warp polar wrap',
@@ -308,6 +310,10 @@ const COMMAND_ALIASES: Record<string, string> = {
   gradient: 'blend ramp fade gradient',
   clone: 'stamp heal retouch duplicate clone',
   'healing brush': 'heal spot repair blemish fix retouch seamless poisson healing brush',
+  // Both labels are spoken with "and" and written with a slash, so the spelled-out
+  // phrase leads the value: it is the only route from what a user types to the tool.
+  'dodge / burn': 'dodge and burn lighten darken exposure range highlights midtones shadows',
+  'blur / sharpen': 'blur and sharpen soften crisp detail rate',
   text: 'type font label caption write',
   pen: 'pen path bezier vector shape rectangle ellipse polygon anchor curve outline draw',
   shape: 'pen path bezier vector shape rectangle ellipse polygon square circle line star primitive draw',
