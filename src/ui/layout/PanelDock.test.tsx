@@ -303,3 +303,30 @@ describe('PanelDock panel header show-only gesture', () => {
     expect(useEditorStore.getState().collapsedPanels).toEqual(EVERY_PANEL_OPEN);
   });
 });
+
+describe('PanelDock group scrolling chrome', () => {
+  it('keeps every Pro panel header pinned to the top of its group viewport', () => {
+    useEditorStore.setState({ experienceMode: 'pro' });
+    render(
+      <TooltipProvider>
+        <PanelDock />
+      </TooltipProvider>,
+    );
+
+    const headers = Array.from(document.querySelectorAll<HTMLButtonElement>('button[aria-expanded]'))
+      .map((toggle) => toggle.closest('header'));
+    // Eight dock panels plus Automation.
+    expect(headers).toHaveLength(9);
+
+    for (const header of headers) {
+      if (!header) throw new Error('Expected every panel toggle to sit in a header');
+      // A header that scrolls away with its own body hides the collapsed
+      // panels stacked beneath it; the wash has to stay opaque under it.
+      expect(header.className).toContain('sticky');
+      expect(header.className).toContain('top-0');
+      expect(header.className).toContain('z-10');
+      expect(header.className).toContain('bg-panel-raised');
+      expect(header.className).toContain('border-b');
+    }
+  });
+});
