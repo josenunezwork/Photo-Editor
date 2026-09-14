@@ -613,6 +613,40 @@ describe('ExportDialog', () => {
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
   });
 
+  it('gives Width and Height their own two-column row so a four-digit size still reads', () => {
+    // G1 measured Width as "160(" at 1280x720: three columns inside the fixed
+    // 330 px right track leave ~99 px each, minus the label span and padding.
+    renderExportDialog();
+
+    const width = screen.getByRole('spinbutton', { name: 'Width' });
+    const height = screen.getByRole('spinbutton', { name: 'Height' });
+    const scale = screen.getByRole('spinbutton', { name: 'Scale %' });
+
+    const dimensionRow = width.closest('label')?.parentElement;
+    expect(dimensionRow).toBeTruthy();
+    expect(dimensionRow?.className).toContain('grid-cols-2');
+    expect(dimensionRow?.contains(height)).toBe(true);
+    expect(dimensionRow?.contains(scale)).toBe(false);
+  });
+
+  it('lets a refused export state its whole reason instead of one clipped line', async () => {
+    // The footer's file-name preview is truncated on purpose; the refusal reason
+    // beside it is the one string the operator has to read in full.
+    const user = userEvent.setup();
+    const reason =
+      "16-bit export needs the float compositing pipeline, which this device's WebGL2 lacks.";
+    const onSubmit = vi.fn(async () => {
+      throw new Error(reason);
+    });
+    renderExportDialog({ onSubmit });
+
+    await clickWhenEnabled(user, screen.getByRole('button', { name: 'Export file' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toBe(reason);
+    expect(alert.className).not.toContain('truncate');
+  });
+
   it('opens on the scale field rather than on its own close button', async () => {
     // The focus scope takes the first tabbable candidate, and in this hand-rolled
     // surface that is the header's close button — so the first Enter after

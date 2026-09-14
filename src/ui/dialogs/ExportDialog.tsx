@@ -1042,7 +1042,13 @@ export function ExportDialog({
                     <span className="text-[10px] font-semibold uppercase tracking-normal text-muted">Responsive size queue</span>
                     <span className="numeric text-[10px] text-secondary">{sizeTargets.length}/{MAX_EXPORT_QUEUE_ITEMS}</span>
                   </div>
-                  <div className="grid grid-cols-3 gap-1">
+                  {/* G1 — three columns inside the 330 px right track left each
+                      dimension field ~99 px, so a four-digit document width
+                      rendered as "160(" and the user could not read the size
+                      being exported. Scale % keeps its own full-width row (it is
+                      also the dialog's initial-focus field); Width and Height
+                      share a two-column row beneath it. */}
+                  <div className="space-y-1">
                     <DraftNumberInput
                       disabled={deepColor}
                       disabledTooltip="16-bit TIFF exports at the native document size"
@@ -1054,26 +1060,28 @@ export function ExportDialog({
                       step={1}
                       value={Math.round(activeTarget.scale * 10_000) / 100}
                     />
-                    <DraftNumberInput
-                      disabled={deepColor}
-                      disabledTooltip="16-bit TIFF exports at the native document size"
-                      label="Width"
-                      max={MAX_IMAGE_DATA_DIMENSION}
-                      min={1}
-                      onCommit={(value) => updateActiveScale(exportScaleFromWidth(scopedSourceWidth, value))}
-                      step={1}
-                      value={activeDimensions.width ?? 1}
-                    />
-                    <DraftNumberInput
-                      disabled={deepColor}
-                      disabledTooltip="16-bit TIFF exports at the native document size"
-                      label="Height"
-                      max={MAX_IMAGE_DATA_DIMENSION}
-                      min={1}
-                      onCommit={(value) => updateActiveScale(exportScaleFromHeight(scopedSourceHeight, value))}
-                      step={1}
-                      value={activeDimensions.height ?? 1}
-                    />
+                    <div className="grid grid-cols-2 gap-1">
+                      <DraftNumberInput
+                        disabled={deepColor}
+                        disabledTooltip="16-bit TIFF exports at the native document size"
+                        label="Width"
+                        max={MAX_IMAGE_DATA_DIMENSION}
+                        min={1}
+                        onCommit={(value) => updateActiveScale(exportScaleFromWidth(scopedSourceWidth, value))}
+                        step={1}
+                        value={activeDimensions.width ?? 1}
+                      />
+                      <DraftNumberInput
+                        disabled={deepColor}
+                        disabledTooltip="16-bit TIFF exports at the native document size"
+                        label="Height"
+                        max={MAX_IMAGE_DATA_DIMENSION}
+                        min={1}
+                        onCommit={(value) => updateActiveScale(exportScaleFromHeight(scopedSourceHeight, value))}
+                        step={1}
+                        value={activeDimensions.height ?? 1}
+                      />
+                    </div>
                   </div>
                   <div className="text-[10px] leading-4 text-muted">
                     {deepColor
@@ -1209,7 +1217,11 @@ export function ExportDialog({
                     ? '1 file · ' + (downloadTargets[0]?.fileName ?? fileNamePreview.downloadName)
                     : downloadTargets.length.toString() + ' files with responsive suffixes'}
                 </div>
-                {exportError ? <div className="mt-0.5 truncate rounded border border-danger bg-danger-surface px-1.5 py-0.5 text-[10px] leading-4 text-primary" role="alert">{exportError}</div> : null}
+                {/* E4-5 — a refusal reason is the one string in this footer the
+                    user has to read in full; `truncate` cut it to a handful of
+                    characters at the dialog's phone width. The file-name preview
+                    above stays truncated — shortening a name is correct. */}
+                {exportError ? <div className="mt-0.5 line-clamp-3 rounded border border-danger bg-danger-surface px-1.5 py-0.5 text-[10px] leading-4 text-primary" role="alert">{exportError}</div> : null}
               </div>
               <div className="flex shrink-0 gap-2">
                 <button
