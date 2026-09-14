@@ -6,7 +6,7 @@
 // the mounted canvas, or a press that is swallowed in silence.
 
 import { act, renderHook } from '@testing-library/react';
-import { useRef, type PointerEvent } from 'react';
+import { useRef, type MouseEvent as ReactMouseEvent, type PointerEvent } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -22,6 +22,7 @@ import {
   createTextContent,
 } from '@/model/Layer';
 import { type LayerResourceBridge, useEditorStore } from '@/state/editorStore';
+import { lockedTextLayerEditRefusalMessage } from '@/ui/canvas/textEditCopy';
 import {
   liveContentPaintRefusalCopy,
   useCanvasInteraction,
@@ -37,6 +38,7 @@ function resourceBridge(): LayerResourceBridge {
     replaceMask: vi.fn(), uploadMask: vi.fn(), applyMask: vi.fn(),
     applyCoverage: vi.fn(), applyCoverageRegion: vi.fn<LayerResourceBridge['applyCoverageRegion']>(),
     applyImage: vi.fn(), applyDisplacementWarp: vi.fn(), resampleDrawable: vi.fn(),
+    installLayerPixelsChecked: vi.fn(() => true),
     invalidateEffectCache: vi.fn(), invalidateEffectCaches: vi.fn(), captureHistogram: vi.fn(() => null),
     captureCompositeSample: vi.fn(() => null), getPerfStats: vi.fn(() => null), runBenchmark: vi.fn(() => null),
   } satisfies LayerResourceBridge;
@@ -55,6 +57,16 @@ function pointerDown(x: number, y: number): PointerEvent<HTMLElement> {
     type: 'pointerdown', button: 0, buttons: 1, clientX: x, clientY: y, currentTarget: target,
     pointerId: 23, pointerType: 'mouse', pressure: 0.5, preventDefault: vi.fn(),
   } as unknown as PointerEvent<HTMLElement>;
+}
+
+function doubleClick(x: number, y: number): ReactMouseEvent<HTMLElement> {
+  const target = globalThis.document.createElement('div');
+  target.getBoundingClientRect = () => new DOMRect(0, 0, 64, 64);
+
+  return {
+    type: 'dblclick', button: 0, clientX: x, clientY: y, currentTarget: target,
+    preventDefault: vi.fn(),
+  } as unknown as ReactMouseEvent<HTMLElement>;
 }
 
 interface HarnessProps {
@@ -115,10 +127,15 @@ function useHarness(props: HarnessProps): ReturnType<typeof useCanvasInteraction
  * Built directly rather than through `addTextLayer`, whose command rasterizes
  * the glyphs through a real 2D context that jsdom does not provide.
  */
-function textLayerDocument(id: string, names: readonly string[]): EditorDocument {
+function textLayerDocument(
+  id: string,
+  names: readonly string[],
+  lockedNames: readonly string[] = [],
+): EditorDocument {
   const base = createBlankDocument(64, 64, id);
   const added = names.map((name) => {
     const layer = createRasterLayer({ name, width: base.width, height: base.height });
+    layer.locked = lockedNames.includes(name);
     layer.text = {
       ...createTextContent(base.width, base.height),
       boxHeight: 24,
@@ -199,6 +216,80 @@ describe('live content paint refusal re-arms for a new target', () => {
     expect(showToast).toHaveBeenCalledTimes(1);
     expect(showToast.mock.calls[0]?.[0]).toContain('“Poster.psd”');
     expect(showToast.mock.calls[0]?.[0]).not.toContain('"Poster.psd"');
+
+    unmount();
+  });
+});
+
+describe('a canvas press on a locked text layer names the lock', () => {
+  beforeEach(() => {
+    useEditorStore.getState().setDocument(null);
+    useEditorStore.setState({
+      resourceBridge: resourceBridge(),
+      viewport: { zoom: 1, panX: 0, panY: 0 },
+    });
+  });
+  afterEach(() => useEditorStore.getState().setResourceBridge(null));
+
+  it('refuses the press once per layer instead of stacking a second text layer on it', () => {
+    const showToast = vi.fn();
+    act(() => useEditorStore.getState().setDocument(
+      textLayerDocument('locked', ['Poster title'], ['Poster title']),
+    ));
+    const layerCount = useEditorStore.getState().document?.layers.length ?? 0;
+
+    const { result, unmount } = renderHook(useHarness, {
+      initialProps: { activeTool: 'text' as const, showToast },
+    });
+
+    const press = pointerDown(12, 12);
+    act(() => result.current.onPointerDown(press));
+    expect(showToast).toHaveBeenCalledTimes(1);
+    expect(showToast).toHaveBeenLastCalledWith(lockedTextLayerEditRefusalMessage('Poster title'), 'info');
+    // The press is still consumed, and it mints nothing: the layer the user
+    // aimed at stays the only text layer at that point.
+    expect(press.preventDefault).toHaveBeenCalled();
+    expect(useEditorStore.getState().document?.layers).toHaveLength(layerCount);
+
+    // One hint per target: pressing the same locked layer again stays quiet.
+    act(() => result.current.onPointerDown(pointerDown(12, 12)));
+    expect(showToast).toHaveBeenCalledTimes(1);
+    expect(useEditorStore.getState().document?.layers).toHaveLength(layerCount);
+
+    unmount();
+  });
+
+  it('says nothing when the press is refused for a reason other than the lock', () => {
+    const showToast = vi.fn();
+    // An editable text layer whose inline edit declines to open: the port
+    // returns false, but nothing here is locked, so there is no lock to name.
+    act(() => useEditorStore.getState().setDocument(textLayerDocument('open', ['Caption'])));
+
+    const { result, unmount } = renderHook(useHarness, {
+      initialProps: { activeTool: 'text' as const, showToast },
+    });
+
+    const press = pointerDown(12, 12);
+    act(() => result.current.onPointerDown(press));
+    expect(showToast).not.toHaveBeenCalled();
+    expect(press.preventDefault).toHaveBeenCalled();
+
+    unmount();
+  });
+
+  it('names the lock when a double-click opens no editor', () => {
+    const showToast = vi.fn();
+    act(() => useEditorStore.getState().setDocument(
+      textLayerDocument('locked-dbl', ['Poster title'], ['Poster title']),
+    ));
+
+    const { result, unmount } = renderHook(useHarness, {
+      initialProps: { activeTool: 'move' as const, showToast },
+    });
+
+    act(() => result.current.onCanvasDoubleClick(doubleClick(12, 12)));
+    expect(showToast).toHaveBeenCalledTimes(1);
+    expect(showToast).toHaveBeenLastCalledWith(lockedTextLayerEditRefusalMessage('Poster title'), 'info');
 
     unmount();
   });

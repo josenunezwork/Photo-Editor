@@ -150,6 +150,7 @@ import {
   type DrawableTarget,
 } from '@/ui/canvas/pixelOps/coverage';
 import { pickerSampleWindow } from '@/ui/canvas/pixelOps/pickerSample';
+import { lockedTextLayerEditRefusalMessage } from '@/ui/canvas/textEditCopy';
 import {
   coverageBytesDirtyRect,
   createCompatibleRegionTileDiffCommandParts,
@@ -1778,6 +1779,16 @@ function textLayerAtDocumentPoint(document: EditorDocument, point: LocalPoint): 
   return layersAtDocumentPoint(document, point).find((layer) => layer.text && !layer.locked) ?? null;
 }
 
+/**
+ * The mirror of `textLayerAtDocumentPoint`: the text layer a press landed on
+ * that no edit can open. It is consulted only when the editable lookup found
+ * nothing, so a locked headline over an editable caption still opens the
+ * caption exactly as before.
+ */
+function lockedTextLayerAtDocumentPoint(document: EditorDocument, point: LocalPoint): Layer | null {
+  return layersAtDocumentPoint(document, point).find((layer) => layer.text && layer.locked) ?? null;
+}
+
 function moveTargetLayer(document: EditorDocument, point: LocalPoint, mode: 'off' | 'layer' | 'group'): Layer | null {
   if (mode === 'off') return activeLayerOf(document);
   const hit = layersAtDocumentPoint(document, point).find((layer) => !layer.locked) ?? null;
@@ -2687,6 +2698,20 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       liveContentPaintRefusalCopy(name),
       'info',
     );
+  }, [showToast]);
+
+  // The locked-text refusal names the layer under the POINTER, not the active
+  // layer, and a refused press changes neither — so this guard remembers the
+  // layer it last named instead of sharing the flag above, which nothing in a
+  // refused gesture could re-arm.
+  const lockedTextToastLayerIdRef = useRef<string | null>(null);
+  const refuseLockedTextGesture = useCallback((layer: Layer) => {
+    if (lockedTextToastLayerIdRef.current === layer.id) {
+      return;
+    }
+
+    lockedTextToastLayerIdRef.current = layer.id;
+    showToast(lockedTextLayerEditRefusalMessage(layer.name), 'info');
   }, [showToast]);
 
   const quickMaskPaintOptions = useCallback(
@@ -4313,6 +4338,20 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       moveRef.current = null;
       publishPreviewDocument(document);
       event.preventDefault();
+      return;
+    }
+
+    if (layer) {
+      return;
+    }
+
+    // Double-clicking text is how the editor is opened, so a double-click that
+    // opens nothing because the layer is locked must say so rather than read as
+    // a dead canvas.
+    const lockedTextLayer = lockedTextLayerAtDocumentPoint(document, docPoint);
+
+    if (lockedTextLayer) {
+      refuseLockedTextGesture(lockedTextLayer);
     }
   };
 
@@ -4581,6 +4620,17 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         // Consume an existing text target even if its edit cannot start, so
         // this press cannot create an accidental second layer beneath it.
         beginInlineTextEdit(existingTextLayer);
+        event.preventDefault();
+        return;
+      }
+
+      const lockedTextLayer = lockedTextLayerAtDocumentPoint(document, docPoint);
+
+      if (lockedTextLayer) {
+        // A locked text layer is still an existing text target: the press
+        // belongs to it, so it may not mint a second layer over the headline
+        // the user was aiming at. Nothing can open, so say why instead.
+        refuseLockedTextGesture(lockedTextLayer);
         event.preventDefault();
         return;
       }
