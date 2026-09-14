@@ -76,12 +76,12 @@ export function PreferencesDialog({
           <div className="text-muted">Current preferences</div>
           <div className="numeric break-words text-primary">{summary}</div>
         </div>
-        <div className="space-y-2">
+        <section aria-labelledby="preferences-experience-heading" className="space-y-2">
           <div className="flex items-center justify-between gap-3">
-            <div className="text-[10px] uppercase tracking-normal text-muted">Workspace experience</div>
+            <div className="text-[10px] uppercase tracking-normal text-muted" id="preferences-experience-heading">Workspace experience</div>
             <div className="numeric truncate text-[10px] text-muted">{experienceModeSummary(experienceMode)}</div>
           </div>
-          <div className="grid grid-cols-2 gap-2" role="group" aria-label="Workspace experience">
+          <div className="grid grid-cols-2 gap-2">
             {EXPERIENCE_MODE_OPTIONS.map((option) => {
               const active = experienceMode === option.value;
               const ModeIcon = option.value === 'essentials' ? Sparkles : SlidersHorizontal;
@@ -113,10 +113,10 @@ export function PreferencesDialog({
           <p className="text-[10px] leading-4 text-muted">
             Both workspaces use the same document, history, shortcuts, and file format. Only direct controls change.
           </p>
-        </div>
-        <div className="space-y-2">
+        </section>
+        <section aria-labelledby="preferences-appearance-heading" className="space-y-2">
           <div className="flex items-center justify-between">
-            <div className="text-[10px] uppercase tracking-normal text-muted">Appearance</div>
+            <div className="text-[10px] uppercase tracking-normal text-muted" id="preferences-appearance-heading">Appearance</div>
             <div className="numeric text-[10px] text-muted">{appearanceSummary(appearance)}</div>
           </div>
           <div className="grid grid-cols-[88px_1fr] items-center gap-2 text-[12px] text-secondary">
@@ -176,9 +176,9 @@ export function PreferencesDialog({
               </label>
             </div>
           </div>
-        </div>
-        <div className="space-y-2 border-t border-border pt-3">
-          <div className="text-[10px] uppercase tracking-normal text-muted">Workspace</div>
+        </section>
+        <section aria-labelledby="preferences-workspace-heading" className="space-y-2 border-t border-border pt-3">
+          <div className="text-[10px] uppercase tracking-normal text-muted" id="preferences-workspace-heading">Workspace</div>
           <PreferenceCheck checked={showRulers} label="Show rulers" onChange={onToggleRulers} />
           <PreferenceCheck
             checked={showPixelGrid}
@@ -195,12 +195,12 @@ export function PreferencesDialog({
           >
             Reset Workspace
           </button>
-        </div>
-        <div className="space-y-2 border-t border-border pt-3">
-          <div className="text-[10px] uppercase tracking-normal text-muted">Colors</div>
+        </section>
+        <section aria-labelledby="preferences-colors-heading" className="space-y-2 border-t border-border pt-3">
+          <div className="text-[10px] uppercase tracking-normal text-muted" id="preferences-colors-heading">Colors</div>
           <ColorPreference label="Foreground" onChange={onForegroundChange} value={foregroundColor} />
           <ColorPreference label="Background" onChange={onBackgroundChange} value={backgroundColor} />
-        </div>
+        </section>
         <div className={DIALOG_SPLIT_FOOTER_CLASS}>
           <button
             className="focus-ring min-h-11 md:min-h-8 rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
