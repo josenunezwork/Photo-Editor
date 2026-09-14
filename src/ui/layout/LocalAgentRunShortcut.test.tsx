@@ -49,7 +49,11 @@ describe('LocalAgentRunShortcut', () => {
   it('keeps a live legacy run from being displaced', async () => {
     const onOpen = vi.fn();
     render(<LocalAgentRunShortcut onOpen={onOpen} disabled />);
-    await userEvent.click(screen.getByRole('button', { name: ASK_ENTRY_COPY.open }));
+    // Refused, so the name carries the reason — the tooltip that used to hold it sits on a
+    // disabled button no pointer and no keyboard can reach.
+    await userEvent.click(screen.getByRole('button', {
+      name: ASK_ENTRY_COPY.open + '. ' + ASK_ENTRY_COPY.legacyBusy,
+    }));
     expect(onOpen).not.toHaveBeenCalled();
   });
 });

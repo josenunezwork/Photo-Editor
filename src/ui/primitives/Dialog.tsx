@@ -84,6 +84,20 @@ export function Dialog({
     const target = restoreRef.current;
     restoreRef.current = null;
     window.requestAnimationFrame(() => {
+      /*
+       * Only rescue focus that fell on the floor. Some closing flows hand focus
+       * somewhere deliberately — Agent Run's capability browser closes and then
+       * focuses the goal field or the primary action it just configured — and a
+       * blanket restore one frame later would steal it back to the opener, which
+       * is worse than the `<body>` this exists to prevent. `<body>` and
+       * `<html>` are the two resting places that mean nobody claimed it.
+       */
+      const active = globalThis.document.activeElement;
+      const claimed = active !== null
+        && active !== globalThis.document.body
+        && active !== globalThis.document.documentElement;
+      if (claimed) return;
+
       if (target?.isConnected) {
         target.focus({ preventScroll: true });
         return;

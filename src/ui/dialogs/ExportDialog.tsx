@@ -41,15 +41,7 @@ import {
   type ExportSizeTarget,
   type ExportWorkspacePreset,
 } from '@/lib/export/workspace';
-import {
-  EXPORT_BATCH_CANCEL_TOOLTIP,
-  EXPORT_BATCH_SINGLE_FILE_REFUSAL,
-  EXPORT_BATCH_STOP_LABEL,
-  EXPORT_BATCH_STOP_TOOLTIP,
-  exportBatchEncodingLabel,
-  exportBatchOutcomeMessage,
-  type ExportBatchControls,
-} from '@/ui/dialogs/exportBatchCopy';
+import { EXPORT_BATCH_CANCEL_TOOLTIP, EXPORT_BATCH_SINGLE_FILE_REFUSAL, EXPORT_BATCH_STOP_LABEL, EXPORT_BATCH_STOP_TOOLTIP, exportBatchEncodingLabel, exportBatchOutcomeMessage, exportFooterActionMeta, type ExportBatchControls } from '@/ui/dialogs/exportBatchCopy';
 import {
   EXPORT_DEEP_COLOR_TOOLTIP,
   EXPORT_DEEP_COLOR_UNAVAILABLE_TOOLTIP,
@@ -699,6 +691,7 @@ export function ExportDialog({
   // Only a queue can be stopped: a single file is one uninterruptible encode, so
   // offering Stop there would name a boundary that does not exist.
   const canStopExportBatch = exporting && (exportProgress?.total ?? 0) > 1;
+  const exportFooterAction = exportFooterActionMeta(exporting, canStopExportBatch);
   // A refusal is an answer. Each sentence is written once and then reaches the
   // user twice: as the tooltip while the control is live, and inside the
   // accessible name once `disabled` has killed every route into that tooltip.
@@ -1336,19 +1329,11 @@ export function ExportDialog({
                     which is the only boundary at which it is honest: the encode
                     in flight always finishes, and the header close stays shut so
                     a half-written batch cannot vanish before it reports. */}
-                <Tooltip
-                  content={
-                    exporting && !canStopExportBatch
-                      ? EXPORT_BATCH_SINGLE_FILE_REFUSAL
-                      : canStopExportBatch
-                        ? EXPORT_BATCH_STOP_TOOLTIP
-                        : EXPORT_BATCH_CANCEL_TOOLTIP
-                  }
-                  side="top"
-                >
+                <Tooltip content={exportFooterAction.tooltip} side="top">
                   <button
+                    aria-label={exportFooterAction.ariaLabel}
                     className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40`}
-                    disabled={exporting && !canStopExportBatch}
+                    disabled={exportFooterAction.disabled}
                     onClick={() => {
                       if (canStopExportBatch) {
                         exportAbortRef.current?.abort();
@@ -1360,7 +1345,7 @@ export function ExportDialog({
                     }}
                     type="button"
                   >
-                    {canStopExportBatch ? EXPORT_BATCH_STOP_LABEL : 'Cancel'}
+                    {exportFooterAction.label}
                   </button>
                 </Tooltip>
                 <button

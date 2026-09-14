@@ -144,7 +144,7 @@ describe('StatusBar', () => {
     expectStatusField('Document save state: Unsaved changes. Saved to poster.gimpshop on disk', 'Unsaved changes');
     expectStatusField('Active tool: Move, shortcut V', 'Move (V)');
     expectStatusField('Tool hint: Drag the layer, or use Arrows to nudge and Shift+Arrows for 10 px.');
-    expectStatusField('Selection bounds: 10 x 5 px, footprint 25% of canvas at x 2, y 1');
+    expectStatusField('Selection bounds: 10 x 5 px, bounding box covers 25% of the canvas at x 2, y 1');
 
     act(() => {
       useEditorStore.setState({
@@ -197,7 +197,7 @@ describe('StatusBar', () => {
     expectStatusField('Editing pixels for Background', 'Pixels');
     expectStatusField('Layer geometry for Background: x 0, y 0 · 20 x 10 px');
     expectStatusField('Last picked color #12ABEF into the foreground swatch from the visible merged composite using a 3 by 3 average at x 4, y 5');
-    expectStatusField('Selection bounds: 4 x 2 px, footprint 4% of canvas at x 1, y 2');
+    expectStatusField('Selection bounds: 4 x 2 px, bounding box covers 4% of the canvas at x 1, y 2');
 
     const initialMemoryLabel = documentMemoryStatusMeta(document, history).ariaLabel;
     expectStatusField(initialMemoryLabel);
@@ -264,7 +264,7 @@ describe('StatusBar', () => {
     // And the sentences are actually present, as content.
     const spoken = Array.from(footer.querySelectorAll('.sr-only'), (node) => node.textContent);
     expect(spoken).toContain('Active tool: Color Picker, shortcut I');
-    expect(spoken).toContain('Selection bounds: 4 x 2 px, footprint 4% of canvas at x 1, y 2');
+    expect(spoken).toContain('Selection bounds: 4 x 2 px, bounding box covers 4% of the canvas at x 1, y 2');
     expect(spoken.length).toBeGreaterThan(6);
   });
 

@@ -133,7 +133,7 @@ describe('QR1a behavior-bearing hook dependencies', () => {
     );
 
     expect(effect).toContain(
-      '}, [currentIndex, document?.id, entries, requestThumbnail, thumbnailCache]);',
+      '}, [currentIndex, documentId, entries, requestThumbnail, thumbnailCache]);',
     );
     expect(panel).toContain(
       'const entries = useMemo(() => (hasDocument ? historyTimelineEntries(history) : []), [',
@@ -148,10 +148,10 @@ describe('QR1a behavior-bearing hook dependencies', () => {
     const panel = source('../../panels/HistoryPanel.tsx');
     const effect = sourceRegion(
       panel,
-      'const loaded = loadHistoryBookmarks(document.id);',
-      'if (!document || bookmarkState.documentId !== document.id) {',
+      'const loaded = loadHistoryBookmarks(documentId);',
+      'if (documentId === null || bookmarkState.documentId !== documentId) {',
     );
 
-    expect(effect).toContain('}, [document?.id]);');
+    expect(effect).toContain('}, [documentId]);');
   });
 });

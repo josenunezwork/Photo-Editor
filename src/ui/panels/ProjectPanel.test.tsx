@@ -1,5 +1,11 @@
 // @vitest-environment jsdom
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import {
+  PROJECT_BUSY_REFUSAL,
+  PROJECT_NO_ACTIVE_DOCUMENT_REFUSAL,
+  PROJECT_NO_DOCUMENTS_REFUSAL,
+  PROJECT_PLACEHOLDER_REFUSAL,
+} from '@/ui/projects/refusedProjectControlCopy';
 import userEvent from '@testing-library/user-event';
 import { useState, type ReactNode } from 'react';
 import { LIBRARY_STORAGE_COPY } from '@/lib/library/storageUsage';
@@ -296,8 +302,8 @@ describe('ProjectPanel', () => {
     expect(screen.getByText(LIBRARY_STORAGE_COPY.bestEffort)).not.toBeNull();
     expect(screen.getByText('0 documents')).not.toBeNull();
     expect(screen.getByText('No documents yet. Open a document, then use “Add current document”.')).not.toBeNull();
-    expect((screen.getByRole('button', { name: 'Add current document to Campaign' }) as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByRole('button', { name: 'Export all documents in Campaign' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Add current document to Campaign — ' + PROJECT_NO_ACTIVE_DOCUMENT_REFUSAL }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Export all documents in Campaign — ' + PROJECT_NO_DOCUMENTS_REFUSAL }) as HTMLButtonElement).disabled).toBe(true);
 
     await user.click(screen.getByRole('button', { name: 'New Project' }));
     const createDialog = screen.getByRole('dialog', { name: 'New Project' });
@@ -351,7 +357,7 @@ describe('ProjectPanel', () => {
     expect(screen.getByText('800×600')).not.toBeNull();
     expect(screen.getByText('640×480 · linked file')).not.toBeNull();
     expect(screen.getByText('On another device')).not.toBeNull();
-    expect((screen.getByRole('button', { name: 'Open Remote concept' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Open Remote concept — ' + PROJECT_PLACEHOLDER_REFUSAL }) as HTMLButtonElement).disabled).toBe(true);
 
     await user.click(screen.getByRole('button', { name: 'Remove Hero retouch.psd from Campaign' }));
     const removeSnapshot = screen.getByRole('alertdialog', { name: 'Remove Document' });
@@ -391,8 +397,8 @@ describe('ProjectPanel', () => {
       projectId: 'project-1',
     }));
     expect((add as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByRole('button', { name: 'Open Hero retouch.psd' }) as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByRole('button', { name: 'Export all documents in Campaign' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Open Hero retouch.psd — ' + PROJECT_BUSY_REFUSAL }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Export all documents in Campaign — ' + PROJECT_BUSY_REFUSAL }) as HTMLButtonElement).disabled).toBe(true);
 
     act(() => resolveAdd?.(snapshotRef({ id: 'new-ref', title: 'Current edit' })));
     await waitFor(() => expect((add as HTMLButtonElement).disabled).toBe(false));

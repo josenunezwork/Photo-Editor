@@ -81,3 +81,32 @@ export function exportBatchOutcomeMessage(saved: number, total: number, reason?:
 
   return reason ? summary + ' ' + reason : summary;
 }
+
+/**
+ * The export footer's left action, derived once for its tooltip AND its name.
+ *
+ * The button is three controls in one seat: **Stop** while a multi-file batch runs,
+ * **Cancel** at rest, and a refused **Cancel** while a single file encodes — the one state
+ * with nothing to stop and nothing safe to close. Its tooltip branched on both signals and
+ * its name did not, which is rule 12's shape: the refusal was computed and handed to a
+ * tooltip a disabled button can never open.
+ *
+ * Returning one object makes the two surfaces read the same value rather than two
+ * expressions that happen to agree today. The visible text and the enabled accessible name
+ * are byte-identical to what shipped before, so no existing locator moves; only the refused
+ * state gains a name that says why.
+ */
+export function exportFooterActionMeta(
+  exporting: boolean,
+  canStopExportBatch: boolean,
+): { ariaLabel: string; disabled: boolean; label: string; tooltip: string } {
+  if (canStopExportBatch) {
+    return { ariaLabel: EXPORT_BATCH_STOP_LABEL, disabled: false, label: EXPORT_BATCH_STOP_LABEL, tooltip: EXPORT_BATCH_STOP_TOOLTIP };
+  }
+
+  if (exporting) {
+    return { ariaLabel: 'Cancel — ' + EXPORT_BATCH_SINGLE_FILE_REFUSAL, disabled: true, label: 'Cancel', tooltip: EXPORT_BATCH_SINGLE_FILE_REFUSAL };
+  }
+
+  return { ariaLabel: 'Cancel', disabled: false, label: 'Cancel', tooltip: EXPORT_BATCH_CANCEL_TOOLTIP };
+}

@@ -1025,10 +1025,7 @@ const OWN_BACKGROUND_UTILITIES: ReadonlySet<string> = new Set([
  */
 const PROSE_ON_RAISED_BACKLOG: Readonly<Record<string, number>> = {
   'src/automationRuntime/AutomationWorkspaceHost.tsx': 1,
-  'src/ui/automation/agentRun/AgentConversationThread.tsx': 1,
-  'src/ui/automation/agentRun/plan/PlanReviewCard.tsx': 3,
   'src/ui/automation/agentRun/proposal/AgentCanvasReplyControls.tsx': 1,
-  'src/ui/automation/agentRun/repair/AgentRepairOfferCard.tsx': 3,
   'src/ui/automation/agentRun/workspace/DeferredMilestoneReview.tsx': 1,
   'src/ui/automation/aiTreatment/AiTreatmentRunOverlay.tsx': 3,
   'src/ui/automation/jobs/AutomationJobsDialog.tsx': 3,
@@ -1038,7 +1035,7 @@ const PROSE_ON_RAISED_BACKLOG: Readonly<Record<string, number>> = {
   'src/ui/hub/RecentsSection.tsx': 1,
   'src/ui/layout/CommandPalette.tsx': 1,
   'src/ui/layout/DocumentTabStrip.tsx': 2,
-  'src/ui/layout/ToolOptionsBar.tsx': 6,
+  'src/ui/layout/ToolOptionsBar.tsx': 2,
   'src/ui/panels/ColorPanel.tsx': 1,
   'src/ui/panels/ProjectPanel.tsx': 4,
   'src/ui/primitives/Select.tsx': 2,
@@ -1173,18 +1170,38 @@ export function elevatedProseViolations(
   return violations;
 }
 
+/**
+ * The AST rules, as data so the summary line cannot misreport them.
+ *
+ * It said "the three AST rules" while five ran — the count was written once and then two
+ * more rules were added beside it. That is this round's own defect class in this script's
+ * own output, so the number is now derived from the list that actually executes.
+ */
+const AST_RULE_COUNT = 5;
+
 export function collectUiContractViolations(
   rules: readonly Rule[],
   files: ReadonlyArray<{ file: string; source: string }>,
   configSource: string = readTailwindConfigSource(),
 ): Violation[] {
+  const astRules = [
+    semanticActionFillViolations(files),
+    deadColorUtilityViolations(files, configSource),
+    prohibitedNamingHostViolations(files),
+    tooltipOverDisabledViolations(files),
+    elevatedProseViolations(files),
+  ];
+
+  if (astRules.length !== AST_RULE_COUNT) {
+    throw new Error(
+      `check-ui-contract: ${astRules.length.toString()} AST rules run but AST_RULE_COUNT says `
+      + `${AST_RULE_COUNT.toString()}. Update the constant in the same commit that adds or removes one.`,
+    );
+  }
+
   const combined = [
     ...collectViolations(rules, files),
-    ...semanticActionFillViolations(files),
-    ...deadColorUtilityViolations(files, configSource),
-    ...prohibitedNamingHostViolations(files),
-    ...tooltipOverDisabledViolations(files),
-    ...elevatedProseViolations(files),
+    ...astRules.flat(),
   ];
   const seen = new Set<string>();
   return combined.filter((violation) => {
@@ -1246,8 +1263,8 @@ function run(): void {
   }
 
   console.log(
-    `check-ui-contract: clean (${rules.length} line rules plus the three AST rules `
-    + 'over src/**/*.{ts,tsx,css}, tests excluded)',
+    `check-ui-contract: clean (${rules.length.toString()} line rules plus `
+    + `${AST_RULE_COUNT.toString()} AST rules over src/**/*.{ts,tsx,css}, tests excluded)`,
   );
 }
 

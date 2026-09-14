@@ -59,14 +59,7 @@ vi.mock('@/lib/export/encode', async (importOriginal) => {
 
 import { ExportDialog } from './ExportDialog';
 import { EXPORT_DEEP_COLOR_TOOLTIP } from './exportDeepColorCopy';
-import {
-  EXPORT_BATCH_ENCODING_LABEL,
-  EXPORT_BATCH_STOP_LABEL,
-  exportBatchEncodingLabel,
-  exportBatchOutcomeMessage,
-  exportBatchSavedSummary,
-  type ExportBatchControls,
-} from './exportBatchCopy';
+import { EXPORT_BATCH_ENCODING_LABEL, EXPORT_BATCH_SINGLE_FILE_REFUSAL, EXPORT_BATCH_STOP_LABEL, exportBatchEncodingLabel, exportBatchOutcomeMessage, exportBatchSavedSummary, type ExportBatchControls } from './exportBatchCopy';
 import type { EncodeOptions, PixelBuffer } from '@/lib/export/encode';
 import type { ExportBackground } from '@/lib/export/summary';
 import {
@@ -616,7 +609,10 @@ describe('ExportDialog', () => {
 
     await clickWhenEnabled(user, screen.getByRole('button', { name: 'Export file' }));
     const encoding = await screen.findByRole('button', { name: 'Encoding…' }) as HTMLButtonElement;
-    const cancel = screen.getByRole('button', { name: 'Cancel' }) as HTMLButtonElement;
+    // Refused mid-encode, so its name carries the reason; the visible word is still Cancel.
+    const cancel = screen.getByRole('button', {
+      name: 'Cancel — ' + EXPORT_BATCH_SINGLE_FILE_REFUSAL,
+    }) as HTMLButtonElement;
     const close = screen.getByRole('button', { name: 'Close Export for Web' }) as HTMLButtonElement;
     expect(encoding.disabled).toBe(true);
     expect(cancel.disabled).toBe(true);
@@ -754,7 +750,14 @@ describe('ExportDialog', () => {
 
     await screen.findByRole('button', { name: EXPORT_BATCH_ENCODING_LABEL });
     expect(screen.queryByRole('button', { name: EXPORT_BATCH_STOP_LABEL })).toBeNull();
-    expect((screen.getByRole('button', { name: 'Cancel' }) as HTMLButtonElement).disabled).toBe(true);
+    // The name carries the refusal, which is the whole point: the tooltip that used to hold
+    // this sentence sat on a disabled button Radix can never open it from. Asserting the
+    // fuller name is strictly stronger than asserting the bare word it replaced.
+    const refusedCancel = screen.getByRole('button', {
+      name: 'Cancel — ' + EXPORT_BATCH_SINGLE_FILE_REFUSAL,
+    }) as HTMLButtonElement;
+    expect(refusedCancel.disabled).toBe(true);
+    expect(refusedCancel.textContent).toBe('Cancel');
 
     await act(async () => {
       resolveSubmit?.();

@@ -1,4 +1,5 @@
 import { Suspense, forwardRef, lazy, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { PROJECT_BUSY_REFUSAL, PROJECT_PLACEHOLDER_REFUSAL, refusedProjectControlName } from '@/ui/projects/refusedProjectControlCopy';
 
 import * as Popover from '@radix-ui/react-popover';
 import { ArrowLeft, ChevronDown, ChevronRight, Copy, Download, ExternalLink, Eye, FilePlus2, Flag, FolderPlus, HardDrive, History, ImageIcon, ImagePlus, Package, RotateCcw, Sparkles, Star, Trash2, Upload, X } from 'lucide-react';
@@ -1487,9 +1488,9 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
                         </button>
                       );
                     })}
-                    <Tooltip content="Flag as pick, reject, or none" side="top">
+                    <Tooltip content={working ? PROJECT_BUSY_REFUSAL : 'Flag as pick, reject, or none'} side="top">
                       <button
-                        aria-label={`Flag ${ref.title}: ${flag ?? 'none'}`}
+                        aria-label={refusedProjectControlName(`Flag ${ref.title}: ${flag ?? 'none'}`, working ? PROJECT_BUSY_REFUSAL : null)}
                         className={
                           'focus-ring ml-auto inline-flex h-5 w-5 shrink-0 items-center justify-center rounded transition-colors duration-150 ease-pro disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10 ' +
                           (flag === 'pick'
@@ -1513,7 +1514,7 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
                   <div className="mt-1.5 flex items-center gap-1">
                     <Tooltip content={isPlaceholder ? 'This file lives on another device' : 'Open in a new tab'} side="top">
                       <button
-                        aria-label={`Open ${ref.title}`}
+                        aria-label={refusedProjectControlName(`Open ${ref.title}`, working ? PROJECT_BUSY_REFUSAL : (isPlaceholder ? PROJECT_PLACEHOLDER_REFUSAL : null))}
                         className="focus-ring inline-flex h-6 w-6 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-border hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
                         data-project-doc-open={ref.id}
                         disabled={working || isPlaceholder}
@@ -1527,9 +1528,9 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
                       <PlaceholderDownloadButton documentId={ref.id} projectId={project.id} title={ref.title} />
                     ) : null}
                     {!isPlaceholder ? (
-                      <Tooltip content="Export this document" side="top">
+                      <Tooltip content={working ? PROJECT_BUSY_REFUSAL : 'Export this document'} side="top">
                         <button
-                          aria-label={`Export ${ref.title}`}
+                          aria-label={refusedProjectControlName(`Export ${ref.title}`, working ? PROJECT_BUSY_REFUSAL : null)}
                           className="focus-ring inline-flex h-6 w-6 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-border hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
                           data-project-doc-export={ref.id}
                           disabled={working}
@@ -1594,9 +1595,9 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
                                         {version.fidelity === 'editable' ? 'Editable' : version.fidelity === 'flattened' ? 'Flattened' : 'Legacy snapshot'}
                                       </span>
                                     </span>
-                                    <Tooltip content="Open a copy in a new tab" side="top">
+                                    <Tooltip content={working ? PROJECT_BUSY_REFUSAL : 'Open a copy in a new tab'} side="top">
                                       <button
-                                        aria-label={`Open a copy of the ${formatProjectRelativeTime(version.savedAt)} version`}
+                                        aria-label={refusedProjectControlName(`Open a copy of the ${formatProjectRelativeTime(version.savedAt)} version`, working ? PROJECT_BUSY_REFUSAL : null)}
                                         className="focus-ring inline-flex h-6 w-6 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-border hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
                                         data-doc-version-open={version.id}
                                         disabled={working}
@@ -1606,9 +1607,9 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
                                         <Copy aria-hidden="true" className="h-3 w-3" />
                                       </button>
                                     </Tooltip>
-                                    <Tooltip content="Restore this version" side="top">
+                                    <Tooltip content={working ? PROJECT_BUSY_REFUSAL : 'Restore this version'} side="top">
                                       <button
-                                        aria-label={`Restore the ${formatProjectRelativeTime(version.savedAt)} version`}
+                                        aria-label={refusedProjectControlName(`Restore the ${formatProjectRelativeTime(version.savedAt)} version`, working ? PROJECT_BUSY_REFUSAL : null)}
                                         className="focus-ring inline-flex h-6 w-6 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-border hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
                                         data-doc-version-restore={version.id}
                                         disabled={working}
@@ -1629,9 +1630,9 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
                         </Popover.Portal>
                       </Popover.Root>
                     ) : null}
-                    <Tooltip content="Remove from project" side="top">
+                    <Tooltip content={working ? PROJECT_BUSY_REFUSAL : 'Remove from project'} side="top">
                       <button
-                        aria-label={`Remove ${ref.title} from project`}
+                        aria-label={refusedProjectControlName(`Remove ${ref.title} from project`, working ? PROJECT_BUSY_REFUSAL : null)}
                         className="focus-ring ml-auto inline-flex h-6 w-6 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-danger hover:bg-danger-surface hover:text-danger disabled:cursor-not-allowed disabled:opacity-40"
                         data-project-doc-remove={ref.id}
                         disabled={working}

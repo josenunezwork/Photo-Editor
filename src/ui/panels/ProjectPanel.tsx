@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { PROJECT_BUSY_REFUSAL, PROJECT_NO_ACTIVE_DOCUMENT_REFUSAL, PROJECT_NO_DOCUMENTS_REFUSAL, PROJECT_PLACEHOLDER_REFUSAL, refusedProjectControlName } from '@/ui/projects/refusedProjectControlCopy';
 
 import { Download, ExternalLink, FolderKanban, FolderPlus, History, ImagePlus, Pencil, StickyNote, Trash2, X } from 'lucide-react';
 
@@ -449,7 +450,7 @@ export function ProjectPanel() {
                 </Tooltip>
                 <Tooltip content={canAddCurrent ? 'Add the current document' : 'Open a document to add it'} side="left">
                   <button
-                    aria-label={'Add current document to ' + project.name}
+                    aria-label={refusedProjectControlName('Add current document to ' + project.name, canAddCurrent ? null : (working ? PROJECT_BUSY_REFUSAL : PROJECT_NO_ACTIVE_DOCUMENT_REFUSAL))}
                     className="focus-ring inline-flex h-7 w-7 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-border hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
                     data-project-add-document={project.id}
                     disabled={!canAddCurrent}
@@ -460,9 +461,9 @@ export function ProjectPanel() {
                   </button>
                 </Tooltip>
                 {linkedRef ? (
-                  <Tooltip content="Save the current document as a new version" side="left">
+                  <Tooltip content={working ? PROJECT_BUSY_REFUSAL : 'Save the current document as a new version'} side="left">
                     <button
-                      aria-label={'Save a new version of ' + linkedRef.title}
+                      aria-label={refusedProjectControlName('Save a new version of ' + linkedRef.title, working ? PROJECT_BUSY_REFUSAL : null)}
                       className="focus-ring inline-flex h-7 w-7 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-border hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
                       data-project-save-version={project.id}
                       disabled={working}
@@ -473,9 +474,9 @@ export function ProjectPanel() {
                     </button>
                   </Tooltip>
                 ) : null}
-                <Tooltip content="Export all documents (PNG)" side="left">
+                <Tooltip content={working ? PROJECT_BUSY_REFUSAL : (project.documents.length === 0 ? PROJECT_NO_DOCUMENTS_REFUSAL : 'Export all documents (PNG)')} side="left">
                   <button
-                    aria-label={'Export all documents in ' + project.name}
+                    aria-label={refusedProjectControlName('Export all documents in ' + project.name, working ? PROJECT_BUSY_REFUSAL : (project.documents.length === 0 ? PROJECT_NO_DOCUMENTS_REFUSAL : null))}
                     className="focus-ring inline-flex h-7 w-7 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-border hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
                     data-project-export-all={project.id}
                     disabled={working || project.documents.length === 0}
@@ -563,7 +564,7 @@ export function ProjectPanel() {
                         side="left"
                       >
                         <button
-                          aria-label={'Open ' + ref.title}
+                          aria-label={refusedProjectControlName('Open ' + ref.title, working ? PROJECT_BUSY_REFUSAL : (isPlaceholder ? PROJECT_PLACEHOLDER_REFUSAL : null))}
                           className="focus-ring inline-flex h-6 w-6 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-border hover:bg-panel-raised hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
                           data-project-document-open={ref.id}
                           disabled={working || isPlaceholder}
@@ -573,9 +574,9 @@ export function ProjectPanel() {
                           <ExternalLink aria-hidden="true" className="h-3 w-3" />
                         </button>
                       </Tooltip>
-                      <Tooltip content="Remove from project" side="left">
+                      <Tooltip content={working ? PROJECT_BUSY_REFUSAL : 'Remove from project'} side="left">
                         <button
-                          aria-label={'Remove ' + ref.title + ' from ' + project.name}
+                          aria-label={refusedProjectControlName('Remove ' + ref.title + ' from ' + project.name, working ? PROJECT_BUSY_REFUSAL : null)}
                           className="focus-ring inline-flex h-6 w-6 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-danger hover:bg-danger-surface hover:text-danger disabled:cursor-not-allowed disabled:opacity-40"
                           data-project-document-remove={ref.id}
                           disabled={working}
