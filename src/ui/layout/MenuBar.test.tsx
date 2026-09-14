@@ -9,9 +9,10 @@ const CONTEXTUAL_ACTION_BAR_PORTAL_TEST_ID = vi.hoisted(() => 'test-contextual-a
 
 const canvasActionsMock = vi.hoisted(() => ({
   current: null as null | {
-    copyCompositeToClipboard: (scale?: number) => Promise<void>;
-    cutPixelsToClipboard: (scale?: number) => Promise<void>;
-    previewSelectionOverlay: (selection: unknown) => void;
+    copyCompositeToClipboard?: (scale?: number) => Promise<void>;
+    cutPixelsToClipboard?: (scale?: number) => Promise<void>;
+    previewSelectionOverlay?: (selection: unknown) => void;
+    showToast?: (message: string, tone?: string) => void;
   },
 }));
 
@@ -192,6 +193,7 @@ import { useCreativeStudioLayoutStore } from '@/lib/automation/studio/creativeSt
 import { createBlankDocument, createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { layerMaskCreateOptions } from '@/lib/layer/layerMaskActions';
+import { MENU_BAR_SELECTION_COPY } from './menuBarSelectionCopy';
 import { useEditorStore } from '@/state/editorStore';
 import { RECENT_FILES_COPY } from './menuBar/recentFilesCopy';
 import { MENU_BAR_COPY } from './menuBarCopy';
@@ -938,5 +940,104 @@ describe('disabled selection and mask commands name their own blocker', () => {
     }
 
     expect(offenders).toEqual([]);
+  });
+});
+
+describe('selection commands that can legitimately find nothing', () => {
+  // f8-2 — Mask to Selection and Luminosity used to commit an empty result:
+  // the existing selection vanished, the HUD went with it, a History entry
+  // appeared, and nothing was said. The store now refuses and says which
+  // precondition failed (pinned in editorStore.test.ts); what is pinned here is
+  // that the menu — the only surface that can speak, since the store never
+  // toasts — turns each of those answers into a sentence.
+  const original = {
+    selectFromActiveLayerMask: useEditorStore.getState().selectFromActiveLayerMask,
+    selectLuminosity: useEditorStore.getState().selectLuminosity,
+  };
+
+  afterEach(() => {
+    useEditorStore.setState(original);
+  });
+
+  function renderWithResult(
+    result: ReturnType<typeof useEditorStore.getState>['selectLuminosity'] extends () => infer R ? R : never,
+  ): ReturnType<typeof vi.fn> {
+    const showToast = vi.fn();
+    canvasActionsMock.current = { showToast };
+
+    const layer = createRasterLayer({ height: 1, id: 'masked', name: 'Masked', width: 2 });
+    useEditorStore.setState({
+      activeLayerId: layer.id,
+      document: createDocument({
+        activeLayerId: layer.id,
+        height: 1,
+        layers: [{ ...layer, hasMask: true }],
+        name: 'Refusals',
+        width: 2,
+      }),
+      experienceMode: 'pro',
+      hubOpen: false,
+      selectFromActiveLayerMask: () => result,
+      selectLuminosity: () => result,
+    });
+    render(<MenuBar />);
+
+    return showToast;
+  }
+
+  /**
+   * Both rows exist under labels that recur elsewhere in the tree ('Luminosity'
+   * is also a blend mode), so they are reached through the model handed to the
+   * primitive rather than by an accessible name.
+   */
+  function runSelectCommand(label: string): void {
+    const maskToSelection = capturedMenu('Layer')
+      .find((item) => item.label === 'Masks')?.children
+      ?.find((item) => item.label === label);
+    const selectRow = capturedMenu('Select').find((item) => item.label === label);
+    const row = maskToSelection ?? selectRow;
+
+    if (!row?.onSelect) {
+      throw new Error(`No selectable row named "${label}"`);
+    }
+
+    row.onSelect();
+  }
+
+  it('says an all-black mask has nothing to select rather than wiping the selection', () => {
+    const showToast = renderWithResult('empty');
+
+    runSelectCommand('Mask to Selection');
+
+    expect(showToast).toHaveBeenCalledWith(MENU_BAR_SELECTION_COPY.maskEmpty, 'info');
+  });
+
+  it('says a layer with no light pixels has nothing to select', () => {
+    const showToast = renderWithResult('empty');
+
+    runSelectCommand('Luminosity');
+
+    expect(showToast).toHaveBeenCalledWith(MENU_BAR_SELECTION_COPY.luminosityEmpty, 'info');
+  });
+
+  it('reports a refusal rather than a silent no-op when the compositor cannot be read', () => {
+    const showToast = renderWithResult('unavailable');
+
+    runSelectCommand('Mask to Selection');
+    runSelectCommand('Luminosity');
+
+    expect(showToast.mock.calls).toEqual([
+      [MENU_BAR_SELECTION_COPY.maskUnavailable, 'error'],
+      [MENU_BAR_SELECTION_COPY.luminosityUnavailable, 'error'],
+    ]);
+  });
+
+  it('says nothing at all when the selection was actually built', () => {
+    const showToast = renderWithResult('applied');
+
+    runSelectCommand('Mask to Selection');
+    runSelectCommand('Luminosity');
+
+    expect(showToast).not.toHaveBeenCalled();
   });
 });

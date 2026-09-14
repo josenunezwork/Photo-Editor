@@ -120,6 +120,7 @@ import { useEditorCommandRegistry } from '@/ui/automation/shared/EditorCommandRe
 import { ConfirmDialog, Dropdown, Tooltip, type DropdownItem } from '@/ui/primitives';
 import { paletteDisabledReason as resolvePaletteDisabledReason, type PaletteDisabledReasonContext } from '@/ui/layout/menuBar/paletteDisabledReason';
 import { MENU_BAR_COPY } from '@/ui/layout/menuBarCopy';
+import { MENU_BAR_SELECTION_COPY } from '@/ui/layout/menuBarSelectionCopy';
 import { useHorizontalOverflow } from '@/ui/layout/useHorizontalOverflow';
 import { normalizeLayerOperationIds, useEditorStore, type LayerAlignKind, type LayerAlignTarget, type LayerAnchor, type PanelId } from '@/state/editorStore';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
@@ -3057,7 +3058,19 @@ export function MenuBar() {
                 // the Layer-menu generic while the three rows below it said the
                 // true thing. Same predicate, same sentence.
                 disabledReason: !activeLayer ? 'Select a layer first' : 'Add a layer mask first',
-                onSelect: selectFromActiveLayerMask,
+                // An all-black mask used to REPLACE the current selection with
+                // nothing — no HUD, a History entry, and not a word said. The
+                // store now refuses before committing; this reports the refusal,
+                // exactly as Alpha to Selection has always done.
+                onSelect: () => {
+                  const result = selectFromActiveLayerMask();
+
+                  if (result === 'empty') {
+                    actions?.showToast(MENU_BAR_SELECTION_COPY.maskEmpty, 'info');
+                  } else if (result !== 'applied') {
+                    actions?.showToast(MENU_BAR_SELECTION_COPY.maskUnavailable, 'error');
+                  }
+                },
               },
               { label: '-' },
               {
@@ -3088,7 +3101,17 @@ export function MenuBar() {
             disabledReason: !hasDocument
               ? 'Open or create a document before selecting luminosity'
               : 'Select a pixel layer before selecting its luminosity',
-            onSelect: selectLuminosity,
+            // A fully dark or fully transparent layer yields no luma coverage;
+            // the store refuses it rather than committing an empty selection.
+            onSelect: () => {
+              const result = selectLuminosity();
+
+              if (result === 'empty') {
+                actions?.showToast(MENU_BAR_SELECTION_COPY.luminosityEmpty, 'info');
+              } else if (result !== 'applied') {
+                actions?.showToast(MENU_BAR_SELECTION_COPY.luminosityUnavailable, 'error');
+              }
+            },
           },
           {
             label: 'Color Range…',
@@ -3149,9 +3172,9 @@ export function MenuBar() {
               const result = useEditorStore.getState().alphaToSelection();
 
               if (result === 'empty') {
-                actions?.showToast('The active layer has no opaque pixels to select.', 'info');
+                actions?.showToast(MENU_BAR_SELECTION_COPY.alphaEmpty, 'info');
               } else if (result !== 'applied') {
-                actions?.showToast('Alpha to Selection is unavailable for this layer.', 'error');
+                actions?.showToast(MENU_BAR_SELECTION_COPY.alphaUnavailable, 'error');
               }
             },
           },

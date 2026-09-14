@@ -4632,6 +4632,134 @@ describe('editorStore layer properties', () => {
     expect(Array.from(useEditorStore.getState().document?.selection?.data ?? [])).toEqual([expect.closeTo(0.21586, 4), 0]);
   });
 
+  it('refuses an all-black layer mask instead of replacing the selection with nothing', () => {
+    // f8-2 — `sourceSelectionToDocument` yields a bounds-less selection for an
+    // all-zero mask, and committing it wiped the user's selection, dropped the
+    // HUD and left a History entry without a word.
+    const layer = createRasterLayer({ id: 'blank-mask', name: 'Blank mask', width: 2, height: 1 });
+    useEditorStore.getState().setDocument(createDocument({
+      activeLayerId: layer.id,
+      height: 1,
+      layers: [{ ...layer, hasMask: true }],
+      name: 'Blank mask',
+      width: 2,
+    }));
+    useEditorStore.getState().setResourceBridge(createResourceBridgeMock({
+      readMaskPixels: () => ({ width: 2, height: 1, data: new Uint8Array([0, 0, 0, 255, 0, 0, 0, 255]) }),
+    }));
+    useEditorStore.getState().setSelectionDirect(
+      createSelectionFromMask(2, 1, new Float32Array([1, 1])),
+      'Seed selection',
+    );
+
+    const kept = useEditorStore.getState().document?.selection;
+    const historyDepth = useEditorStore.getState().history.undoStack.length;
+
+    expect(useEditorStore.getState().selectFromActiveLayerMask()).toBe('empty');
+    expect(useEditorStore.getState().document?.selection).toBe(kept);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(historyDepth);
+  });
+
+  it('refuses a layer with no light pixels instead of committing an empty luminosity selection', () => {
+    const layer = createRasterLayer({ id: 'dark', name: 'Dark', width: 2, height: 1 });
+    useEditorStore.getState().setDocument(createDocument({
+      activeLayerId: layer.id,
+      height: 1,
+      layers: [layer],
+      name: 'Dark',
+      width: 2,
+    }));
+    useEditorStore.getState().setResourceBridge(createResourceBridgeMock({
+      readLayerPixels: () => ({ width: 2, height: 1, data: new Uint8Array([0, 0, 0, 255, 0, 0, 0, 0]) }),
+    }));
+    useEditorStore.getState().setSelectionDirect(
+      createSelectionFromMask(2, 1, new Float32Array([1, 1])),
+      'Seed selection',
+    );
+
+    const kept = useEditorStore.getState().document?.selection;
+    const historyDepth = useEditorStore.getState().history.undoStack.length;
+
+    expect(useEditorStore.getState().selectLuminosity()).toBe('empty');
+    expect(useEditorStore.getState().document?.selection).toBe(kept);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(historyDepth);
+  });
+
+  it('refuses a covered mask whose layer maps entirely outside the document', () => {
+    // The mask itself has coverage, so the early bounds check passes; the
+    // document-space mapping is what comes back empty. Committing that wiped
+    // the selection just as surely as an all-black mask did.
+    const layer = createRasterLayer({
+      hasMask: true,
+      height: 1,
+      id: 'offscreen',
+      name: 'Offscreen',
+      offset: { x: 500, y: 500 },
+      width: 2,
+    });
+    useEditorStore.getState().setDocument(createDocument({
+      activeLayerId: layer.id,
+      height: 1,
+      layers: [layer],
+      name: 'Offscreen',
+      width: 2,
+    }));
+    useEditorStore.getState().setResourceBridge(createResourceBridgeMock({
+      readLayerPixels: () => ({ width: 2, height: 1, data: new Uint8Array([255, 255, 255, 255, 255, 255, 255, 255]) }),
+      readMaskPixels: () => ({ width: 2, height: 1, data: new Uint8Array([255, 255, 255, 255, 255, 255, 255, 255]) }),
+    }));
+    useEditorStore.getState().setSelectionDirect(
+      createSelectionFromMask(2, 1, new Float32Array([1, 1])),
+      'Seed selection',
+    );
+
+    const kept = useEditorStore.getState().document?.selection;
+    const historyDepth = useEditorStore.getState().history.undoStack.length;
+
+    expect(useEditorStore.getState().selectFromActiveLayerMask()).toBe('empty');
+    expect(useEditorStore.getState().selectLuminosity()).toBe('empty');
+    expect(useEditorStore.getState().document?.selection).toBe(kept);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(historyDepth);
+  });
+
+  it('reports applied for a mask and a layer that do have coverage', () => {
+    const layer = createRasterLayer({ id: 'covered', name: 'Covered', width: 2, height: 1 });
+    useEditorStore.getState().setDocument(createDocument({
+      activeLayerId: layer.id,
+      height: 1,
+      layers: [{ ...layer, hasMask: true }],
+      name: 'Covered',
+      width: 2,
+    }));
+    useEditorStore.getState().setResourceBridge(createResourceBridgeMock({
+      readLayerPixels: () => ({ width: 2, height: 1, data: new Uint8Array([255, 255, 255, 255, 255, 255, 255, 255]) }),
+      readMaskPixels: () => ({ width: 2, height: 1, data: new Uint8Array([255, 255, 255, 255, 255, 255, 255, 255]) }),
+    }));
+
+    expect(useEditorStore.getState().selectFromActiveLayerMask()).toBe('applied');
+    expect(useEditorStore.getState().selectLuminosity()).toBe('applied');
+  });
+
+  it('names which precondition is missing rather than returning silently', () => {
+    useEditorStore.getState().setDocument(null);
+
+    expect(useEditorStore.getState().selectFromActiveLayerMask()).toBe('no-document');
+    expect(useEditorStore.getState().selectLuminosity()).toBe('no-document');
+
+    const layer = createRasterLayer({ id: 'unmasked', name: 'Unmasked', width: 2, height: 1 });
+    useEditorStore.getState().setDocument(createDocument({
+      activeLayerId: layer.id,
+      height: 1,
+      layers: [layer],
+      name: 'Unmasked',
+      width: 2,
+    }));
+
+    // No mask on the active layer, and no compositor behind either command.
+    expect(useEditorStore.getState().selectFromActiveLayerMask()).toBe('no-layer');
+    expect(useEditorStore.getState().selectLuminosity()).toBe('unavailable');
+  });
+
   it('selects a newly added mask target and restores the prior target on undo', () => {
     useEditorStore.getState().newDocument(100, 50, 'transparent');
     useEditorStore.getState().setResourceBridge(createResourceBridgeMock());
