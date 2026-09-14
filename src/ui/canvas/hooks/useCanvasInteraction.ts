@@ -4307,6 +4307,26 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     dirtyRef.current = true;
   };
 
+  /**
+   * The pointer that owns the live raster gesture, or null when none is running.
+   *
+   * Every one of these sessions has already written pixels into its drawable and
+   * holds a GPU backup that only its own pointer's up/cancel can settle —
+   * `matchesIdentity` keys on `pointerId`, so a session begun by one pointer can
+   * never be continued, committed, or rolled back by another. A second press that
+   * started a second session would therefore strand the first one's pixels past
+   * Undo and leak its backup, which is why `onPointerDown` refuses it outright.
+   */
+  const activeRasterSessionPointerId = (): number | null => (
+    strokeRef.current?.pointerId
+    ?? cloneRef.current?.pointerId
+    ?? convolveRef.current?.pointerId
+    ?? smudgeRef.current?.pointerId
+    ?? liquifyRef.current?.pointerId
+    ?? quickMaskStrokeRef.current?.pointerId
+    ?? null
+  );
+
   const onCanvasContextMenu = (event: ReactMouseEvent<HTMLElement>) => {
     if (!document) {
       return;
@@ -4421,6 +4441,23 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           return;
         }
       }
+    }
+
+    // A palm, a second finger, or a pen landing while a raster gesture is
+    // already running is a grip accident, not a new stroke: refuse it and let
+    // the live session finish.
+    //
+    // This placement is load-bearing and must stay BELOW the touch block above.
+    // A second TOUCH arms a pinch there and rolls the stroke back through
+    // `cancelActiveMutationForTouchGesture` first, so two-finger zoom keeps
+    // cancelling the stroke; only presses that block does not claim — a pen
+    // beside a finger, either order, which never enters `touchPointersRef` —
+    // reach here. It must also stay ABOVE every tool branch, because those are
+    // what would otherwise mint the orphan session.
+    const liveSessionPointerId = activeRasterSessionPointerId();
+    if (liveSessionPointerId !== null && liveSessionPointerId !== event.pointerId) {
+      event.preventDefault();
+      return;
     }
 
     if (event.button === 0 && !spacePressedRef.current) {
