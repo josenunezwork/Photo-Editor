@@ -284,6 +284,89 @@ describe('CreativeStudioRoot', () => {
     expect(document.getElementById('creative-studio-brand-error')).toBeNull();
   });
 
+  /*
+   * R6-H item 9. `briefBlockerDescriptionId` used to return undefined the
+   * moment the user left Brief, because both blocker paragraphs were rendered
+   * by the Brief body. One click on the always-enabled References rail button
+   * therefore left three greyed rail items — Directions, Review & Approve,
+   * Delivery — describing nothing at all. The paragraphs are now hoisted into
+   * the always-rendered shell, so the id resolves from every stage.
+   *
+   * Resolution is asserted through `document.getElementById`, never on the
+   * attribute string alone: naming an id that is not in the document is the
+   * defect, not the fix.
+   */
+  it('describes the later-stage rail refusals from the References stage too', async () => {
+    const user = userEvent.setup({ applyAccept: false });
+    render(<Harness><CreativeStudioRoot active focusRequest={1} onClose={vi.fn()} /></Harness>);
+    await user.click(screen.getAllByRole('button', { name: 'References' })[0] as HTMLElement);
+    expect(screen.getByRole('heading', { name: 'References' })).toBeTruthy();
+
+    for (const label of ['Directions', 'Review & Approve', 'Delivery']) {
+      for (const button of screen.getAllByRole('button', { name: label })) {
+        expect(button.hasAttribute('disabled'), label).toBe(true);
+        const id = button.getAttribute('aria-describedby');
+        expect(id, `${label} refused with no reason`).not.toBeNull();
+        expect(document.getElementById(id!)?.textContent).toBe(
+          'Complete all four required Brief fields to continue to local preview generation.',
+        );
+      }
+    }
+  });
+
+  it('names the brand draft from the References stage when that is what blocks the rail', async () => {
+    const user = userEvent.setup({ applyAccept: false });
+    render(<Harness><CreativeStudioRoot active focusRequest={1} onClose={vi.fn()} /></Harness>);
+    await fillBrief(user);
+    const brandColors = screen.getByPlaceholderText('#1a2b3c, #f0f0f2');
+    brandColors.focus();
+    await user.paste('#1a2b3c');
+    // References stays enabled by design; it is deliberately not a later stage.
+    await user.click(screen.getAllByRole('button', { name: 'References' })[0] as HTMLElement);
+    expect(screen.getByRole('heading', { name: 'References' })).toBeTruthy();
+
+    for (const button of screen.getAllByRole('button', { name: 'Directions' })) {
+      const id = button.getAttribute('aria-describedby');
+      expect(id).toBe('creative-studio-brand-error');
+      expect(document.getElementById(id!)?.textContent).toBe(
+        buildStudioBrandPolicy('#1a2b3c', '').error,
+      );
+    }
+  });
+
+  /*
+   * R6-H item 8. `canContinue` gated the References stage on
+   * `!referenceAdmissionPending` alone, never on `briefReady`, while the
+   * References rail button is deliberately always enabled. From a cold Studio
+   * the user could therefore click References, press Continue, and land on
+   * Directions — the stage the rail simultaneously rendered disabled, whose
+   * Generate button is disabled by `!briefReady` with nothing to read. The
+   * contradiction is resolved by tightening Continue, never by enabling
+   * Directions.
+   */
+  it('refuses Continue on References for the same reason the rail refuses, and names it', async () => {
+    const user = userEvent.setup({ applyAccept: false });
+    render(<Harness><CreativeStudioRoot active focusRequest={1} onClose={vi.fn()} /></Harness>);
+    await user.click(screen.getAllByRole('button', { name: 'References' })[0] as HTMLElement);
+
+    const blocked = screen.getByRole('button', { name: 'Continue' });
+    expect(blocked.hasAttribute('disabled')).toBe(true);
+    const id = blocked.getAttribute('aria-describedby');
+    expect(document.getElementById(id!)?.textContent).toBe(
+      'Complete all four required Brief fields to continue to local preview generation.',
+    );
+
+    // Back to Brief to supply what was missing, then forward again.
+    await user.click(screen.getAllByRole('button', { name: 'Brief' })[0] as HTMLElement);
+    await fillBrief(user);
+    await user.click(screen.getAllByRole('button', { name: 'References' })[0] as HTMLElement);
+    const ready = screen.getByRole('button', { name: 'Continue' });
+    expect(ready.hasAttribute('disabled')).toBe(false);
+    expect(ready.hasAttribute('aria-describedby')).toBe(false);
+    await user.click(ready);
+    expect(screen.getByRole('heading', { name: 'Directions' })).toBeTruthy();
+  });
+
   it('carries a brief through generated previews to one explicitly approved exact direction', async () => {
     const user = userEvent.setup({ applyAccept: false });
     const actions = makeStudioActions();
@@ -369,7 +452,16 @@ describe('CreativeStudioRoot', () => {
     const cancel = screen.getByRole('button', { name: 'Cancel Waiting' });
     expect(cancel.hasAttribute('disabled')).toBe(false);
     await waitFor(() => expect(document.activeElement).toBe(cancel));
-    for (const close of screen.getAllByRole('button', { name: 'Close Creative Studio' })) expect(close.hasAttribute('disabled')).toBe(true);
+    /*
+      R6-H item 10 extended these names with what pressing them would spend, so
+      the query matches the stable prefix rather than the whole string. The
+      guard is unchanged in substance: both close controls must still be
+      present and both must still be disabled while a publication is in
+      flight.
+    */
+    const closeControls = screen.getAllByRole('button', { name: /^Close Creative Studio/ });
+    expect(closeControls).toHaveLength(2);
+    for (const close of closeControls) expect(close.hasAttribute('disabled')).toBe(true);
     expect(onClose).not.toHaveBeenCalled();
     if (!finish) throw new Error('Expected pending publication');
     act(() => finish?.({ code: 'published', tabId: 'studio-tab', receipt: {}, session: {}, persistence: 'not-attempted', intentRetained: false } as never));
@@ -585,6 +677,102 @@ describe('CreativeStudioRoot', () => {
     expect(createObjectURL).toHaveBeenCalledOnce();
     await waitFor(() => expect(screen.getByRole('button', { name: 'Continue' }).hasAttribute('disabled')).toBe(false));
     for (const button of screen.getAllByRole('button', { name: 'Directions' })) expect(button.hasAttribute('disabled')).toBe(false);
+  });
+
+  /*
+   * R6-H item 9, the sharper half. The admission status paragraph lives inside
+   * the References child, which unmounts the moment the user presses Back —
+   * and Back is enabled during admission. Continue and both rail loops pointed
+   * at `creative-studio-reference-admission-status` with no stage guard, so
+   * pressing Back left three controls naming an id that was no longer in the
+   * document. A dangling reference is worse than the silence it replaced: it
+   * also suppressed the Brief's own four-field sentence.
+   */
+  it('leaves no control naming the admission status once that paragraph is gone', async () => {
+    Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: vi.fn((file: File) => `blob:${file.name}`) });
+    Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: vi.fn() });
+    stubReferenceImageDecoding();
+    const user = userEvent.setup({ applyAccept: false });
+    render(<Harness><CreativeStudioRoot active focusRequest={1} onClose={vi.fn()} /></Harness>);
+    await user.click(screen.getAllByRole('button', { name: 'References' })[0] as HTMLElement);
+
+    const input = referenceInput();
+    const bytes = new Uint8Array([82, 73, 70, 70, 0, 0, 0, 0, 87, 69, 66, 80, 1]);
+    const slow = new File([bytes], 'slow.webp', { type: 'image/webp' });
+    let resolveRead: ((value: ArrayBuffer) => void) | null = null;
+    Object.defineProperty(slow, 'arrayBuffer', { configurable: true, value: () => new Promise<ArrayBuffer>((resolve) => { resolveRead = resolve; }) });
+    act(() => {
+      Object.defineProperty(input, 'files', { configurable: true, value: [slow] });
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await waitFor(() => expect(document.getElementById('creative-studio-reference-admission-status')).not.toBeNull());
+
+    // Back is enabled during admission, and it takes the paragraph with it.
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    expect(screen.getByRole('heading', { name: 'Brief' })).toBeTruthy();
+    expect(document.getElementById('creative-studio-reference-admission-status')).toBeNull();
+
+    const referencing = [...document.querySelectorAll('[aria-describedby]')];
+    expect(referencing.length).toBeGreaterThan(0);
+    for (const node of referencing) {
+      for (const id of (node.getAttribute('aria-describedby') ?? '').split(' ')) {
+        expect(document.getElementById(id), `dangling aria-describedby: ${id}`).not.toBeNull();
+      }
+    }
+    if (!resolveRead) throw new Error('Expected the slow reference read to begin');
+    await act(async () => { resolveRead?.(bytes.slice().buffer as ArrayBuffer); await Promise.resolve(); });
+  });
+
+  /*
+   * R6-H item 10 (cf-f3). `close()` runs `cancelCurrentReview()`
+   * unconditionally: it retires the review handle, drops the generated
+   * previews and clears the approved digest and the selected intent. All four
+   * exits read as navigation and said none of it. The clause is APPENDED to
+   * each existing name — for the desktop button named by its visible text,
+   * that keeps WCAG 2.5.3 (label in name) satisfied.
+   */
+  it('names what each exit spends once there is work to spend, and not before', async () => {
+    const user = userEvent.setup({ applyAccept: false });
+    const actions = makeStudioActions();
+    const view = render(<Harness actions={actions}><CreativeStudioRoot active focusRequest={1} onClose={vi.fn()} /></Harness>);
+
+    // Cold: today's exact strings, and the visible-text exit carries no label.
+    expect(screen.getAllByRole('button', { name: 'Close Creative Studio' })).toHaveLength(2);
+    // Two of them: the mobile header arrow and the desktop rail button.
+    expect(screen.getAllByRole('button', { name: 'Back to canvas' })).toHaveLength(2);
+    const visibleTextExit = [...document.querySelectorAll('button')].find(
+      (node) => node.textContent?.trim() === 'Back to canvas',
+    );
+    expect(visibleTextExit?.hasAttribute('aria-label')).toBe(false);
+
+    // Previews generated, nothing approved yet.
+    await fillBrief(user);
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    await user.click(screen.getByRole('button', { name: 'Generate Three Local Previews' }));
+    await screen.findByRole('img', { name: 'Local candidate preview: Editorial Clarity' });
+    for (const exit of screen.getAllByRole('button', { name: /^Close Creative Studio/ })) {
+      expect(exit.getAttribute('aria-label')).toBe('Close Creative Studio. Discards the local previews.');
+    }
+    expect(visibleTextExit?.getAttribute('aria-label')).toBe('Back to canvas. Discards the local previews.');
+
+    // Approved: the sharper noun, and the label still opens with the visible text.
+    const preview = screen.getByRole('img', { name: 'Local candidate preview: Editorial Clarity' });
+    fireEvent.load(preview);
+    await user.click(screen.getByRole('radio', { name: /Editorial Clarity/ }));
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    await user.click(screen.getByRole('button', { name: 'Show Verification Details' }));
+    await user.click(screen.getByRole('button', { name: 'Approve Exact Direction' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Exact Direction Approved' })).toBeTruthy());
+    const approvedNote = ' Discards the approved direction and the local previews.';
+    for (const exit of screen.getAllByRole('button', { name: /^Close Creative Studio/ })) {
+      expect(exit.getAttribute('aria-label')).toBe('Close Creative Studio.' + approvedNote);
+    }
+    expect(visibleTextExit?.getAttribute('aria-label')).toBe('Back to canvas.' + approvedNote);
+    expect(visibleTextExit?.getAttribute('aria-label')?.startsWith('Back to canvas')).toBe(true);
+    // The mobile header's arrow, which is named by aria-label alone.
+    const mobileBack = view.container.querySelector('header button');
+    expect(mobileBack?.getAttribute('aria-label')).toBe('Back to canvas.' + approvedNote);
   });
 
   it('revokes removed URLs immediately and surviving URLs only when the workspace unmounts', async () => {
