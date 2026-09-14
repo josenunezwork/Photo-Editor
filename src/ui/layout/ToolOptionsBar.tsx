@@ -257,6 +257,7 @@ export function ToolOptionsBar() {
           aria-keyshortcuts={ariaKeyShortcut(activeToolMeta.shortcut)}
           aria-label={activeToolMeta.ariaLabel}
           className="flex min-w-0 shrink items-center gap-2 opacity-60"
+          role="group"
         >
           <SlidersHorizontal aria-hidden="true" className="h-4 w-4 shrink-0 text-muted" />
           <span className="truncate text-[12px] font-medium text-secondary">{activeToolMeta.label}</span>
@@ -392,10 +393,16 @@ export function ToolOptionsBar() {
             and the status bar already names. The alignment floor and the two
             decorations therefore keep the breakpoints the same bar's
             no-document branch has always used. */}
+        {/* ARIA 1.2 maps a roleless div to role=generic, where naming is
+            PROHIBITED: the browser discarded this cluster's name and exposed it
+            unnamed, so the sentence it states -- and the shortcut it advertises
+            -- reached nobody. A role that permits naming is what makes the two
+            attributes above mean anything. */}
         <div
           aria-keyshortcuts={ariaKeyShortcut(activeToolMeta.shortcut)}
           aria-label={activeToolMeta.ariaLabel}
           className="flex min-w-0 shrink-0 items-center gap-2 min-[640px]:min-w-[178px]"
+          role="group"
         >
           <SlidersHorizontal aria-hidden="true" className="h-4 w-4 shrink-0 text-accent" />
           <span className="truncate text-[12px] font-medium text-primary">{activeToolMeta.label}</span>

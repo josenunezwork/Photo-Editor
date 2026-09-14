@@ -66,6 +66,24 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
+/**
+ * A status field's sentence is read from its sr-only node, not from an
+ * aria-label: a bare span maps to role=generic, where ARIA prohibits naming,
+ * so a label there is discarded by the browser even though jsdom reports it.
+ * Asserting through the node is what makes these pins test what they claim.
+ */
+function expectStatusField(sentence: string | RegExp, visible?: string): HTMLElement {
+  const spoken = screen.getByText(sentence);
+
+  expect(spoken.className).toContain('sr-only');
+
+  if (visible !== undefined) {
+    expect(spoken.previousElementSibling?.textContent).toBe(visible);
+  }
+
+  return spoken;
+}
+
 describe('StatusBar', () => {
   it('shows the empty-workspace guidance and current tool without document-only readouts', () => {
     useEditorStore.setState({ activeTool: 'brush', experienceMode: 'essentials' });
@@ -76,7 +94,7 @@ describe('StatusBar', () => {
     expect(footer.getAttribute('data-experience-mode')).toBe('essentials');
     expect(footer.textContent).toContain('No document');
     expect(footer.textContent).toContain('Open, paste, or create a document to start editing.');
-    expect(screen.getByLabelText('Active tool: Brush, shortcut B').textContent).toBe('Brush (B)');
+    expectStatusField('Active tool: Brush, shortcut B', 'Brush (B)');
     expect(footer.textContent).not.toContain('Mem:');
   });
 
@@ -102,11 +120,11 @@ describe('StatusBar', () => {
     expect(footer.getAttribute('data-document-state')).toBe('ready');
     expect(footer.getAttribute('data-experience-mode')).toBe('essentials');
     expect(footer.textContent).toContain('Poster*');
-    expect(screen.getByLabelText(/^Viewport zoom 50%/)).not.toBeNull();
-    expect(screen.getByLabelText('Document save state: Unsaved changes. Saved to poster.gimpshop on disk').textContent).toBe('Unsaved changes');
-    expect(screen.getByLabelText('Active tool: Move, shortcut V').textContent).toBe('Move (V)');
-    expect(screen.getByLabelText('Tool hint: Drag the layer, or use Arrows to nudge and Shift+Arrows for 10 px.')).not.toBeNull();
-    expect(screen.getByLabelText('Selection bounds: 10 x 5 px, footprint 25% of canvas at x 2, y 1')).not.toBeNull();
+    expectStatusField(/^Viewport zoom 50%/);
+    expectStatusField('Document save state: Unsaved changes. Saved to poster.gimpshop on disk', 'Unsaved changes');
+    expectStatusField('Active tool: Move, shortcut V', 'Move (V)');
+    expectStatusField('Tool hint: Drag the layer, or use Arrows to nudge and Shift+Arrows for 10 px.');
+    expectStatusField('Selection bounds: 10 x 5 px, footprint 25% of canvas at x 2, y 1');
 
     act(() => {
       useEditorStore.setState({
@@ -116,8 +134,8 @@ describe('StatusBar', () => {
     });
 
     expect(footer.textContent).not.toContain('Poster*');
-    expect(screen.getByLabelText(/^Viewport zoom 125%/)).not.toBeNull();
-    expect(screen.getByLabelText('Document save state: Saved to disk. Saved to poster.gimpshop on disk').textContent).toBe('Saved to disk');
+    expectStatusField(/^Viewport zoom 125%/);
+    expectStatusField('Document save state: Saved to disk. Saved to poster.gimpshop on disk', 'Saved to disk');
   });
 
   it('renders Pro dimensions, precision, comparison, memory, layer, picker, cursor, and selection state live', () => {
@@ -153,16 +171,16 @@ describe('StatusBar', () => {
     expect(footer.textContent).toContain('20 x 10 px');
     expect(footer.textContent).toContain('300 dpi');
     expect(footer.textContent).toContain('x 7, y 8');
-    expect(screen.getByLabelText(/Color pipeline: .*8-bit GPU fallback/).textContent).toBe('RGB/Linear U8');
-    expect(screen.getByLabelText('Before and After effects comparison, split at 25%').textContent).toBe('Before 25% · After');
-    expect(screen.getByLabelText(/^Active layer: Background · Raster layer/)).not.toBeNull();
-    expect(screen.getByLabelText('Editing pixels for Background').textContent).toBe('Pixels');
-    expect(screen.getByLabelText('Layer geometry for Background: x 0, y 0 · 20 x 10 px')).not.toBeNull();
-    expect(screen.getByLabelText('Last picked color #12ABEF into the foreground swatch from the visible merged composite using a 3 by 3 average at x 4, y 5')).not.toBeNull();
-    expect(screen.getByLabelText('Selection bounds: 4 x 2 px, footprint 4% of canvas at x 1, y 2')).not.toBeNull();
+    expectStatusField(/Color pipeline: .*8-bit GPU fallback/, 'RGB/Linear U8');
+    expectStatusField('Before and After effects comparison, split at 25%', 'Before 25% · After');
+    expectStatusField(/^Active layer: Background · Raster layer/);
+    expectStatusField('Editing pixels for Background', 'Pixels');
+    expectStatusField('Layer geometry for Background: x 0, y 0 · 20 x 10 px');
+    expectStatusField('Last picked color #12ABEF into the foreground swatch from the visible merged composite using a 3 by 3 average at x 4, y 5');
+    expectStatusField('Selection bounds: 4 x 2 px, footprint 4% of canvas at x 1, y 2');
 
     const initialMemoryLabel = documentMemoryStatusMeta(document, history).ariaLabel;
-    expect(screen.getByLabelText(initialMemoryLabel)).not.toBeNull();
+    expectStatusField(initialMemoryLabel);
     const nextHistory = { ...history, estimatedMemoryBytes: 4096 };
 
     act(() => {
@@ -173,9 +191,9 @@ describe('StatusBar', () => {
       });
     });
 
-    expect(screen.queryByLabelText(initialMemoryLabel)).toBeNull();
-    expect(screen.getByLabelText(documentMemoryStatusMeta(document, nextHistory).ariaLabel)).not.toBeNull();
-    expect(screen.getByLabelText(/^Viewport zoom 200%/)).not.toBeNull();
+    expect(screen.queryByText(initialMemoryLabel)).toBeNull();
+    expectStatusField(documentMemoryStatusMeta(document, nextHistory).ariaLabel);
+    expectStatusField(/^Viewport zoom 200%/);
     expect(footer.textContent).toContain('x -, y -');
   });
 
@@ -204,6 +222,32 @@ describe('StatusBar', () => {
     expect(proHintKeyClass).not.toContain('accent');
   });
 
+  it('lands every readout sentence on a host that is allowed to carry it', () => {
+    const selection = rasterizeRectangle(
+      { x: 1, y: 2, w: 4, h: 2 },
+      { antialias: false, height: 10, width: 20 },
+    );
+    const document = { ...createBlankDocument(20, 10, 'Named readouts', 300), selection };
+    useEditorStore.setState({ activeTool: 'picker', document, experienceMode: 'pro' });
+    render(<StatusBar />);
+
+    const footer = screen.getByRole('contentinfo', { name: 'Editor status' });
+
+    // ARIA 1.2 maps a roleless span to role=generic, where naming is
+    // PROHIBITED: the browser discards the label and exposes the element
+    // unnamed. jsdom does not implement that, so the guard has to be
+    // structural -- a getByLabelText would pass on exactly the markup that
+    // fails in a browser.
+    expect(footer.querySelectorAll('span[aria-label]:not([role])')).toHaveLength(0);
+    expect(footer.querySelectorAll('[aria-label]:not([role])')).toHaveLength(0);
+
+    // And the sentences are actually present, as content.
+    const spoken = Array.from(footer.querySelectorAll('.sr-only'), (node) => node.textContent);
+    expect(spoken).toContain('Active tool: Color Picker, shortcut I');
+    expect(spoken).toContain('Selection bounds: 4 x 2 px, footprint 4% of canvas at x 1, y 2');
+    expect(spoken.length).toBeGreaterThan(6);
+  });
+
   it('shows Quick Mask as the live paint target ahead of the active layer target', () => {
     const document = createBlankDocument(20, 10, 'Mask study', 300);
     const layer = document.layers[0];
@@ -217,8 +261,8 @@ describe('StatusBar', () => {
     });
     render(<StatusBar />);
 
-    expect(screen.getByLabelText('Editing the selection mask in Quick Mask').textContent).toBe('Quick Mask');
-    expect(screen.queryByLabelText('Editing layer mask for Background')).toBeNull();
-    expect(screen.queryByLabelText('Editing pixels for Background')).toBeNull();
+    expectStatusField('Editing the selection mask in Quick Mask', 'Quick Mask');
+    expect(screen.queryByText('Editing layer mask for Background')).toBeNull();
+    expect(screen.queryByText('Editing pixels for Background')).toBeNull();
   });
 });

@@ -395,6 +395,34 @@ describe('ToolOptionsBar identity block density', () => {
   });
 });
 
+describe('ToolOptionsBar accessible names', () => {
+  // ARIA 1.2 maps a roleless div to role=generic, where naming is PROHIBITED:
+  // the browser discards the label and exposes the element unnamed. jsdom does
+  // not implement the prohibition, so a getByLabelText passes on exactly the
+  // markup that fails in a browser -- the guard has to be structural.
+  it('carries the tool identity name on a host a browser will honour', () => {
+    renderReadyBar('brush');
+
+    const identity = screen.getByLabelText(`Brush tool, shortcut ${TOOL_SHORTCUTS.brush}`);
+    expect(identity.getAttribute('role')).not.toBeNull();
+    expect(identity.getAttribute('aria-keyshortcuts')).not.toBeNull();
+
+    // Scoped to the cluster: the roleless names Radix's own slider and toggle
+    // spans carry are the wider sweep, and they are follow-up work.
+    expect(identity.querySelectorAll('[aria-label]:not([role])')).toHaveLength(0);
+  });
+
+  it('carries it on the no-document branch too', () => {
+    useEditorStore.getState().setActiveTool('brush');
+    renderBar();
+
+    const identity = screen.getByLabelText(`Brush tool, shortcut ${TOOL_SHORTCUTS.brush}`);
+    expect(identity.getAttribute('role')).not.toBeNull();
+
+    expect(identity.querySelectorAll('[aria-label]:not([role])')).toHaveLength(0);
+  });
+});
+
 describe('ToolOptionsBar branch routing', () => {
   it('explains why every tool option is unavailable until a document is open', () => {
     useEditorStore.getState().setActiveTool('brush');
