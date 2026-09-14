@@ -613,6 +613,30 @@ describe('ExportDialog', () => {
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
   });
 
+  it('orders the right column by the decision being made, not by the order it was written', () => {
+    // G2 — the column opened on a picker of presets a first-time user has never
+    // made, while Export scope sat last even though it feeds the Width and
+    // Height fields two sections above it and carries the role="status" notice
+    // that explains a remembered Selection export silently becoming a Document
+    // export. Scope first also puts that notice above the queue, not below it.
+    renderExportDialog();
+
+    const column = screen.getByText('Export scope').closest('section')?.parentElement;
+    expect(column).toBeTruthy();
+
+    const order = Array.from(column?.children ?? []).map(
+      (section) => section.querySelector('.uppercase')?.textContent,
+    );
+
+    expect(order).toEqual([
+      'Export scope',
+      'Output',
+      'Responsive size queue',
+      'Metadata',
+      'Saved preset',
+    ]);
+  });
+
   it('gives Width and Height their own two-column row so a four-digit size still reads', () => {
     // G1 measured Width as "160(" at 1280x720: three columns inside the fixed
     // 330 px right track leave ~99 px each, minus the label span and padding.

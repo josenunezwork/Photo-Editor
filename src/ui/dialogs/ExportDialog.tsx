@@ -791,54 +791,57 @@ export function ExportDialog({
               </section>
 
               <div className="min-w-0 space-y-3">
-                <section className="rounded border border-border bg-input p-3">
-                  <div className="mb-2 text-[10px] font-semibold uppercase tracking-normal text-muted">Saved preset</div>
-                  <div className="grid grid-cols-[minmax(0,1fr)_28px] gap-1">
-                    <Select
-                      disabled={presets.length === 0}
-                      disabledTooltip="Save a named export preset to reuse scope, format, quality, backdrop, and size queue settings."
-                      label="Saved export preset"
-                      onChange={applyPreset}
-                      options={presetOptions}
-                      value={selectedPresetName}
-                    />
-                    <Tooltip content={selectedPresetName === EXPORT_PRESET_NONE ? 'Choose a saved preset to delete' : 'Delete ' + selectedPresetName} side="bottom">
-                      <IconButton
-                        disabled={selectedPresetName === EXPORT_PRESET_NONE}
-                        label={selectedPresetName === EXPORT_PRESET_NONE ? 'Delete saved export preset' : 'Delete ' + selectedPresetName}
-                        onClick={deletePreset}
-                        size="sm"
-                      >
-                        <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
-                      </IconButton>
-                    </Tooltip>
-                  </div>
-                  <div className="mt-2 grid grid-cols-[minmax(0,1fr)_auto] gap-1">
-                    <input
-                      aria-label="Export preset name"
-                      className="focus-ring h-7 min-w-0 rounded border border-border bg-panel px-2 text-[11px] text-primary placeholder:text-muted"
-                      maxLength={40}
-                      onChange={(event) => setPresetName(event.currentTarget.value)}
-                      onKeyDown={(event) => {
-                        if (event.key === 'Enter') {
-                          event.preventDefault();
-                          savePreset();
-                        }
-                      }}
-                      placeholder="Name this setup"
-                      value={presetName}
-                    />
-                    <button
-                      className="focus-ring inline-flex h-7 items-center gap-1 rounded border border-border bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
-                      disabled={!presetName.trim() || Boolean(queueError)}
-                      onClick={savePreset}
-                      type="button"
+                {/* G2 — the right column reads top-to-bottom as the decision the
+                    operator is making: what region is being exported, in what
+                    format, at what sizes, with what metadata, and only then the
+                    preset picker that on a fresh install offers nothing. Export
+                    scope also feeds the Width and Height fields below it, so it
+                    used to sit two sections downstream of its own result. Whole
+                    sections move; nothing inside them is retyped. */}
+                <section className="space-y-2 rounded border border-border bg-input p-3">
+                  <div className="text-[10px] font-semibold uppercase tracking-normal text-muted">Export scope</div>
+                  {scopeFallbackNotice ? (
+                    <div
+                      className="flex items-start gap-1.5 rounded border border-accent-muted bg-accent-surface px-2 py-1.5 text-[10px] leading-4 text-secondary"
+                      role="status"
                     >
-                      <Save aria-hidden="true" className="h-3.5 w-3.5" />
-                      Save
-                    </button>
+                      <AlertCircle aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent-hover" />
+                      <span>{scopeFallbackNotice}</span>
+                    </div>
+                  ) : null}
+                  <ToggleGroup
+                    items={[
+                      { value: 'document', label: 'Document', tooltip: 'Export the current visible document composite' },
+                      {
+                        disabled: !hasSelection,
+                        value: 'selection',
+                        label: 'Selection',
+                        tooltip: hasSelection
+                          ? 'Export the visible composite clipped and cropped to the active selection'
+                          : 'Make a selection first.',
+                      },
+                      {
+                        disabled: !activeLayerExportable,
+                        value: 'active-layer',
+                        label: 'Layer',
+                        tooltip: activeLayerExportable && activeLayerName
+                          ? 'Export ' + activeLayerName + ' with its visible effects on transparency'
+                          : activeLayerName
+                            ? 'Adjustment layers need a backdrop and cannot be exported alone.'
+                            : 'Select a layer first.',
+                      },
+                    ]}
+                    label="Export scope"
+                    onValueChange={(value) => changeExportScope(value as ExportScope)}
+                    value={exportScope}
+                  />
+                  <div className="rounded border border-border bg-panel px-2 py-1.5 text-[10px] leading-4 text-muted">
+                    {exportScope === 'selection'
+                      ? 'Output is cropped to the selection bounds; feathered selection coverage becomes alpha.'
+                      : exportScope === 'active-layer'
+                        ? 'Output is cropped to the selected layer bounds on transparency.'
+                        : 'Output uses the full visible document composite.'}
                   </div>
-                  <div aria-live="polite" className="mt-1 min-h-4 text-[10px] text-muted">{presetStatus}</div>
                 </section>
 
                 <section className="space-y-2 rounded border border-border bg-input p-3">
@@ -943,98 +946,6 @@ export function ExportDialog({
                       <span className="numeric text-right text-[10px] text-secondary">{Math.round(exportQuality * 100)}%</span>
                     </div>
                   ) : null}
-                </section>
-
-                <section
-                  className="overflow-hidden rounded border border-border bg-input"
-                  data-export-metadata-supported={metadataSupported ? 'true' : 'false'}
-                >
-                  <button
-                    aria-controls="export-metadata-fields"
-                    aria-expanded={metadataOpen}
-                    className="focus-ring flex min-h-11 w-full items-center justify-between gap-3 px-3 py-2 text-left transition-colors duration-150 ease-pro hover:bg-hover"
-                    onClick={() => setMetadataOpen((current) => !current)}
-                    type="button"
-                  >
-                    <span className="min-w-0">
-                      <span className="flex items-center gap-2">
-                        <span className="text-[10px] font-semibold uppercase tracking-normal text-muted">Metadata</span>
-                        <span className="rounded border border-border bg-panel px-1.5 py-0.5 text-[9px] text-muted">Optional</span>
-                      </span>
-                      <span
-                        aria-live="polite"
-                        className={clsx('mt-0.5 block text-[10px]', metadataSupported ? 'text-secondary' : 'text-muted')}
-                        id="export-metadata-support"
-                      >
-                        {metadataSupportSummary}
-                      </span>
-                    </span>
-                    <ChevronDown
-                      aria-hidden="true"
-                      className={clsx('h-4 w-4 shrink-0 text-muted transition-transform duration-150 ease-pro', metadataOpen && 'rotate-180')}
-                    />
-                  </button>
-                  <div
-                    className="space-y-2 border-t border-border px-3 py-3"
-                    hidden={!metadataOpen}
-                    id="export-metadata-fields"
-                  >
-                      <div className="flex items-start justify-between gap-3">
-                        <p className="text-[10px] leading-4 text-muted">
-                          PNG, JPEG, TIFF, and PDF carry entries; WebP, AVIF, and BMP do not. Empty fields add nothing. No location, camera details, or timestamps are added.
-                        </p>
-                        <button
-                          aria-disabled={!hasMetadata}
-                          className="focus-ring min-h-7 shrink-0 rounded border border-border bg-panel px-2 text-[10px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-panel aria-disabled:hover:text-secondary"
-                          onClick={clearExportMetadata}
-                          type="button"
-                        >
-                          Clear metadata
-                        </button>
-                      </div>
-                      <span aria-live="polite" className="sr-only">{metadataStatusMessage}</span>
-                      <div className="rounded border border-border bg-panel px-2 py-1.5 text-[10px] leading-4 text-secondary">
-                        {metadataSupported
-                          ? 'Applied to every queued file.'
-                          : 'GIMPshop Web does not embed metadata in ' + metadataFormatLabel + ' exports. Entries stay available if you switch formats.'}
-                      </div>
-                      <fieldset className="space-y-2" disabled={!metadataSupported}>
-                        <legend className="sr-only">Copyright and authorship metadata</legend>
-                        <label className="block">
-                          <span className="mb-1 block text-[10px] text-muted">Author</span>
-                          <input
-                            aria-describedby="export-metadata-support"
-                            className="focus-ring h-8 w-full rounded border border-muted bg-panel px-2 text-[12px] text-primary placeholder:text-muted disabled:cursor-not-allowed disabled:text-muted disabled:opacity-100"
-                            maxLength={EXPORT_METADATA_CHARACTER_LIMITS.author}
-                            onChange={(event) => updateExportMetadata('author', event.currentTarget.value)}
-                            placeholder="Photographer or creator name"
-                            value={exportMetadata.author ?? ''}
-                          />
-                        </label>
-                        <label className="block">
-                          <span className="mb-1 block text-[10px] text-muted">Copyright</span>
-                          <input
-                            aria-describedby="export-metadata-support"
-                            className="focus-ring h-8 w-full rounded border border-muted bg-panel px-2 text-[12px] text-primary placeholder:text-muted disabled:cursor-not-allowed disabled:text-muted disabled:opacity-100"
-                            maxLength={EXPORT_METADATA_CHARACTER_LIMITS.copyright}
-                            onChange={(event) => updateExportMetadata('copyright', event.currentTarget.value)}
-                            placeholder="© 2026 Jane Smith"
-                            value={exportMetadata.copyright ?? ''}
-                          />
-                        </label>
-                        <label className="block">
-                          <span className="mb-1 block text-[10px] text-muted">Description</span>
-                          <textarea
-                            aria-describedby="export-metadata-support"
-                            className="focus-ring min-h-20 w-full resize-y rounded border border-muted bg-panel px-2 py-1.5 text-[12px] leading-4 text-primary placeholder:text-muted disabled:cursor-not-allowed disabled:text-muted disabled:opacity-100"
-                            maxLength={EXPORT_METADATA_CHARACTER_LIMITS.description}
-                            onChange={(event) => updateExportMetadata('description', event.currentTarget.value)}
-                            placeholder="Describe the exported image"
-                            value={exportMetadata.description ?? ''}
-                          />
-                        </label>
-                      </fieldset>
-                  </div>
                 </section>
 
                 <section className="space-y-2 rounded border border-border bg-input p-3">
@@ -1162,50 +1073,146 @@ export function ExportDialog({
                   {queueError ? <div className="rounded border border-danger bg-danger-surface px-2 py-1.5 text-[10px] leading-4 text-primary" role="alert">{queueError}</div> : null}
                 </section>
 
-                <section className="space-y-2 rounded border border-border bg-input p-3">
-                  <div className="text-[10px] font-semibold uppercase tracking-normal text-muted">Export scope</div>
-                  {scopeFallbackNotice ? (
-                    <div
-                      className="flex items-start gap-1.5 rounded border border-accent-muted bg-accent-surface px-2 py-1.5 text-[10px] leading-4 text-secondary"
-                      role="status"
-                    >
-                      <AlertCircle aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent-hover" />
-                      <span>{scopeFallbackNotice}</span>
-                    </div>
-                  ) : null}
-                  <ToggleGroup
-                    items={[
-                      { value: 'document', label: 'Document', tooltip: 'Export the current visible document composite' },
-                      {
-                        disabled: !hasSelection,
-                        value: 'selection',
-                        label: 'Selection',
-                        tooltip: hasSelection
-                          ? 'Export the visible composite clipped and cropped to the active selection'
-                          : 'Make a selection first.',
-                      },
-                      {
-                        disabled: !activeLayerExportable,
-                        value: 'active-layer',
-                        label: 'Layer',
-                        tooltip: activeLayerExportable && activeLayerName
-                          ? 'Export ' + activeLayerName + ' with its visible effects on transparency'
-                          : activeLayerName
-                            ? 'Adjustment layers need a backdrop and cannot be exported alone.'
-                            : 'Select a layer first.',
-                      },
-                    ]}
-                    label="Export scope"
-                    onValueChange={(value) => changeExportScope(value as ExportScope)}
-                    value={exportScope}
-                  />
-                  <div className="rounded border border-border bg-panel px-2 py-1.5 text-[10px] leading-4 text-muted">
-                    {exportScope === 'selection'
-                      ? 'Output is cropped to the selection bounds; feathered selection coverage becomes alpha.'
-                      : exportScope === 'active-layer'
-                        ? 'Output is cropped to the selected layer bounds on transparency.'
-                        : 'Output uses the full visible document composite.'}
+                <section
+                  className="overflow-hidden rounded border border-border bg-input"
+                  data-export-metadata-supported={metadataSupported ? 'true' : 'false'}
+                >
+                  <button
+                    aria-controls="export-metadata-fields"
+                    aria-expanded={metadataOpen}
+                    className="focus-ring flex min-h-11 w-full items-center justify-between gap-3 px-3 py-2 text-left transition-colors duration-150 ease-pro hover:bg-hover"
+                    onClick={() => setMetadataOpen((current) => !current)}
+                    type="button"
+                  >
+                    <span className="min-w-0">
+                      <span className="flex items-center gap-2">
+                        <span className="text-[10px] font-semibold uppercase tracking-normal text-muted">Metadata</span>
+                        <span className="rounded border border-border bg-panel px-1.5 py-0.5 text-[9px] text-muted">Optional</span>
+                      </span>
+                      <span
+                        aria-live="polite"
+                        className={clsx('mt-0.5 block text-[10px]', metadataSupported ? 'text-secondary' : 'text-muted')}
+                        id="export-metadata-support"
+                      >
+                        {metadataSupportSummary}
+                      </span>
+                    </span>
+                    <ChevronDown
+                      aria-hidden="true"
+                      className={clsx('h-4 w-4 shrink-0 text-muted transition-transform duration-150 ease-pro', metadataOpen && 'rotate-180')}
+                    />
+                  </button>
+                  <div
+                    className="space-y-2 border-t border-border px-3 py-3"
+                    hidden={!metadataOpen}
+                    id="export-metadata-fields"
+                  >
+                      <div className="flex items-start justify-between gap-3">
+                        <p className="text-[10px] leading-4 text-muted">
+                          PNG, JPEG, TIFF, and PDF carry entries; WebP, AVIF, and BMP do not. Empty fields add nothing. No location, camera details, or timestamps are added.
+                        </p>
+                        <button
+                          aria-disabled={!hasMetadata}
+                          className="focus-ring min-h-7 shrink-0 rounded border border-border bg-panel px-2 text-[10px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-panel aria-disabled:hover:text-secondary"
+                          onClick={clearExportMetadata}
+                          type="button"
+                        >
+                          Clear metadata
+                        </button>
+                      </div>
+                      <span aria-live="polite" className="sr-only">{metadataStatusMessage}</span>
+                      <div className="rounded border border-border bg-panel px-2 py-1.5 text-[10px] leading-4 text-secondary">
+                        {metadataSupported
+                          ? 'Applied to every queued file.'
+                          : 'GIMPshop Web does not embed metadata in ' + metadataFormatLabel + ' exports. Entries stay available if you switch formats.'}
+                      </div>
+                      <fieldset className="space-y-2" disabled={!metadataSupported}>
+                        <legend className="sr-only">Copyright and authorship metadata</legend>
+                        <label className="block">
+                          <span className="mb-1 block text-[10px] text-muted">Author</span>
+                          <input
+                            aria-describedby="export-metadata-support"
+                            className="focus-ring h-8 w-full rounded border border-muted bg-panel px-2 text-[12px] text-primary placeholder:text-muted disabled:cursor-not-allowed disabled:text-muted disabled:opacity-100"
+                            maxLength={EXPORT_METADATA_CHARACTER_LIMITS.author}
+                            onChange={(event) => updateExportMetadata('author', event.currentTarget.value)}
+                            placeholder="Photographer or creator name"
+                            value={exportMetadata.author ?? ''}
+                          />
+                        </label>
+                        <label className="block">
+                          <span className="mb-1 block text-[10px] text-muted">Copyright</span>
+                          <input
+                            aria-describedby="export-metadata-support"
+                            className="focus-ring h-8 w-full rounded border border-muted bg-panel px-2 text-[12px] text-primary placeholder:text-muted disabled:cursor-not-allowed disabled:text-muted disabled:opacity-100"
+                            maxLength={EXPORT_METADATA_CHARACTER_LIMITS.copyright}
+                            onChange={(event) => updateExportMetadata('copyright', event.currentTarget.value)}
+                            placeholder="© 2026 Jane Smith"
+                            value={exportMetadata.copyright ?? ''}
+                          />
+                        </label>
+                        <label className="block">
+                          <span className="mb-1 block text-[10px] text-muted">Description</span>
+                          <textarea
+                            aria-describedby="export-metadata-support"
+                            className="focus-ring min-h-20 w-full resize-y rounded border border-muted bg-panel px-2 py-1.5 text-[12px] leading-4 text-primary placeholder:text-muted disabled:cursor-not-allowed disabled:text-muted disabled:opacity-100"
+                            maxLength={EXPORT_METADATA_CHARACTER_LIMITS.description}
+                            onChange={(event) => updateExportMetadata('description', event.currentTarget.value)}
+                            placeholder="Describe the exported image"
+                            value={exportMetadata.description ?? ''}
+                          />
+                        </label>
+                      </fieldset>
                   </div>
+                </section>
+
+                <section className="rounded border border-border bg-input p-3">
+                  <div className="mb-2 text-[10px] font-semibold uppercase tracking-normal text-muted">Saved preset</div>
+                  <div className="grid grid-cols-[minmax(0,1fr)_28px] gap-1">
+                    <Select
+                      disabled={presets.length === 0}
+                      disabledTooltip="Save a named export preset to reuse scope, format, quality, backdrop, and size queue settings."
+                      label="Saved export preset"
+                      onChange={applyPreset}
+                      options={presetOptions}
+                      value={selectedPresetName}
+                    />
+                    <Tooltip content={selectedPresetName === EXPORT_PRESET_NONE ? 'Choose a saved preset to delete' : 'Delete ' + selectedPresetName} side="bottom">
+                      <IconButton
+                        disabled={selectedPresetName === EXPORT_PRESET_NONE}
+                        label={selectedPresetName === EXPORT_PRESET_NONE ? 'Delete saved export preset' : 'Delete ' + selectedPresetName}
+                        onClick={deletePreset}
+                        size="sm"
+                      >
+                        <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
+                      </IconButton>
+                    </Tooltip>
+                  </div>
+                  <div className="mt-2 grid grid-cols-[minmax(0,1fr)_auto] gap-1">
+                    <input
+                      aria-label="Export preset name"
+                      className="focus-ring h-7 min-w-0 rounded border border-border bg-panel px-2 text-[11px] text-primary placeholder:text-muted"
+                      maxLength={40}
+                      onChange={(event) => setPresetName(event.currentTarget.value)}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter') {
+                          event.preventDefault();
+                          savePreset();
+                        }
+                      }}
+                      placeholder="Name this setup"
+                      value={presetName}
+                    />
+                    <button
+                      className="focus-ring inline-flex h-7 items-center gap-1 rounded border border-border bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+                      disabled={!presetName.trim() || Boolean(queueError)}
+                      onClick={savePreset}
+                      type="button"
+                    >
+                      <Save aria-hidden="true" className="h-3.5 w-3.5" />
+                      Save
+                    </button>
+                  </div>
+                  <div aria-live="polite" className="mt-1 min-h-4 text-[10px] text-muted">{presetStatus}</div>
                 </section>
               </div>
             </div>
