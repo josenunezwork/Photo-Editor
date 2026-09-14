@@ -109,12 +109,14 @@ export function RecentFilesDialog({
         )}
         {overview ? (
           <Tooltip content={overview.tooltip} side="bottom">
-            <div
-              aria-label={overview.ariaLabel}
-              className="grid gap-2 rounded border border-border bg-panel px-3 py-2 text-[11px] text-secondary sm:grid-cols-[auto_1fr]"
-            >
-              <div className="numeric rounded border border-border bg-input px-2 py-1 text-primary">{overview.countLabel}</div>
-              <div className="min-w-0 space-y-0.5">
+            {/* The StatusBar pattern: a roleless div is role=generic, where ARIA 1.2
+                prohibits naming, so the overview sentence used to be dropped. The
+                abbreviated readout is hidden and the sentence sits beside it as
+                content, which no role prohibits. Visible text is unchanged. */}
+            <div className="grid gap-2 rounded border border-border bg-panel px-3 py-2 text-[11px] text-secondary sm:grid-cols-[auto_1fr]">
+              <span className="sr-only">{overview.ariaLabel}</span>
+              <div aria-hidden="true" className="numeric rounded border border-border bg-input px-2 py-1 text-primary">{overview.countLabel}</div>
+              <div aria-hidden="true" className="min-w-0 space-y-0.5">
                 <div className="truncate">{overview.kindBreakdown}</div>
                 <div className="truncate text-muted">{overview.newestLabel}</div>
               </div>

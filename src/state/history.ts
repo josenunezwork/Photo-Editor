@@ -590,9 +590,11 @@ export function historyPanelEmptyState({
     const trimmedQuery = query.trim();
 
     return {
-	      body: trimmedQuery
-	        ? 'No history states match "' + trimmedQuery + '". Clear search to return to the full timeline.'
-	        : 'Clear the history filters to return to the full timeline.',
+      // AGENTS.md: curly quotes for every quoted name AND every echoed query.
+      // This is the echoed-query case the rule names explicitly.
+      body: trimmedQuery
+        ? 'No history states match “' + trimmedQuery + '”. Clear search to return to the full timeline.'
+        : 'Clear the history filters to return to the full timeline.',
       kind: 'clear-search',
       title: 'No matching history',
     };

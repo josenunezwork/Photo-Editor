@@ -18,8 +18,10 @@ export function GradientRampWidget({ begin, commit, ramp, onPreview, onSet }: Gr
 
   return (
     <div className="space-y-2 rounded border border-border bg-canvas p-2">
+      {/* Decorative: a roleless div is role=generic, where ARIA 1.2 prohibits naming,
+          and every stop this strip previews is a labelled control in the rows below. */}
       <div
-        aria-label="Gradient ramp preview"
+        aria-hidden="true"
         className="h-5 rounded border border-border"
         style={{
           // The checkerboard is intentionally below the alpha-bearing ramp so

@@ -4,7 +4,15 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useEffect, type ReactNode } from 'react';
 
-import { HistoryPanel, HistoryRow, installHistoryRowAnnotationSourceV1 } from './HistoryPanel';
+import {
+  HistoryPanel,
+  HistoryRow,
+  historySnapshotCreatedToast,
+  historySnapshotDeletedToast,
+  historySnapshotJumpedToast,
+  historySnapshotRenamedToast,
+  installHistoryRowAnnotationSourceV1,
+} from './HistoryPanel';
 import { TooltipProvider } from '@/ui/primitives';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
@@ -476,5 +484,97 @@ describe('CR4 — the row-annotation slot', () => {
       expect(screen.getByRole('option', { name: /Brightness/ }).getAttribute('aria-label'))
         .not.toContain('Agent edit');
     });
+  });
+});
+
+describe('HistoryPanel snapshot toast copy', () => {
+  /**
+   * AGENTS.md binds curly quotes for every quoted name, and the same file's
+   * recipe toast already shipped the correct form — these four were the last
+   * straight-quote pairs on the surface. The assertions go through the exported
+   * helpers rather than retyping the sentence, which is the other half of the
+   * same section: a test that quotes the string cannot catch a punctuation
+   * change, because the change lands in both places at once.
+   */
+  it('quotes a snapshot name the way the rest of the product does', () => {
+    for (const sentence of [
+      historySnapshotCreatedToast('Sky tone'),
+      historySnapshotRenamedToast('Sky tone'),
+      historySnapshotJumpedToast('Sky tone'),
+      historySnapshotDeletedToast('Sky tone'),
+    ]) {
+      expect(sentence).toContain('“Sky tone”');
+      expect(sentence).not.toContain('"');
+      expect(sentence.endsWith('.')).toBe(true);
+    }
+  });
+
+  it('creates a snapshot through the panel and toasts with that exact helper', async () => {
+    const user = userEvent.setup();
+    const showToast = vi.fn();
+    const actions = {
+      captureHistoryThumbnail: vi.fn(async () => ({ dataUrl: 'data:image/png;base64,snapshot' })),
+      previewHistorySnapshot: vi.fn(),
+      showToast,
+    } as unknown as CanvasActions;
+    const document = createBlankDocument(8, 8, 'Snapshot copy');
+    useEditorStore.getState().setDocument(document);
+    useEditorStore.getState().commitCompletedResourceCommand('Paint stroke', () => undefined, () => undefined);
+
+    render(
+      <CanvasActionsProvider>
+        <ActionsRegistrar actions={actions}>
+          <TooltipProvider><HistoryPanel /></TooltipProvider>
+        </ActionsRegistrar>
+      </CanvasActionsProvider>,
+    );
+
+    await user.click(screen.getByLabelText('Create named snapshot at the current history state'));
+    const nameField = screen.getByLabelText('History snapshot name');
+    await user.clear(nameField);
+    await user.type(nameField, 'Sky tone');
+    await user.click(screen.getByRole('button', { name: 'Create Snapshot' }));
+
+    // The render site must reach the helper, not a second copy of the sentence.
+    expect(showToast).toHaveBeenCalledWith(historySnapshotCreatedToast('Sky tone'), 'success');
+  });
+});
+
+describe('HistoryPanel accessible names', () => {
+  /**
+   * ARIA 1.2 maps a roleless div/span/p/pre to role=generic, where naming is
+   * PROHIBITED: the browser discards the label and exposes the element unnamed.
+   * jsdom does not implement the prohibition, so a `getByLabelText` passes on
+   * exactly the markup that fails in a browser — the guard has to be structural.
+   *
+   * Narrowed to those four tags: a blanket `[aria-label]:not([role])` would
+   * report every icon button and every history row in this panel, all of which
+   * have a native or explicit role that permits naming.
+   */
+  const PROHIBITED_NAMING_HOSTS =
+    'div[aria-label]:not([role]), span[aria-label]:not([role]), '
+    + 'p[aria-label]:not([role]), pre[aria-label]:not([role])';
+
+  it('lands the filter, statistics and memory names on hosts a browser will honour', () => {
+    const document = createBlankDocument(8, 8, 'Naming hosts');
+    useEditorStore.getState().setDocument(document);
+    useEditorStore.getState().commitCompletedResourceCommand('Paint stroke', () => undefined, () => undefined);
+
+    const view = render(
+      <CanvasActionsProvider>
+        <TooltipProvider><HistoryPanel /></TooltipProvider>
+      </CanvasActionsProvider>,
+    );
+
+    expect(screen.getByLabelText('History kind filters').getAttribute('role')).toBe('group');
+    expect(screen.getByLabelText('History statistics').getAttribute('role')).toBe('group');
+
+    // The memory stat is a Tab stop, so it has to be identifiable: a focus stop
+    // that announces nothing is the failure this whole class produces.
+    const memory = screen.getByLabelText(/^History memory/);
+    expect(memory.getAttribute('role')).toBe('group');
+    expect(memory.getAttribute('tabindex')).toBe('0');
+
+    expect(Array.from(view.container.querySelectorAll(PROHIBITED_NAMING_HOSTS))).toEqual([]);
   });
 });

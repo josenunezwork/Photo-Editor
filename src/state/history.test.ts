@@ -219,7 +219,7 @@ describe('history panel empty state', () => {
 
   it('offers search recovery when filtering hides every history row', () => {
     expect(historyPanelEmptyState({ filtering: true, hasDocument: true, query: '  paint  ' })).toEqual({
-      body: 'No history states match "paint". Clear search to return to the full timeline.',
+      body: 'No history states match “paint”. Clear search to return to the full timeline.',
       kind: 'clear-search',
       title: 'No matching history',
     });

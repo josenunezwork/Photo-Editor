@@ -1939,6 +1939,7 @@ export function LocalRegionCleanupWorkspace({
                 className="relative mt-2 aspect-video touch-none overflow-hidden rounded border border-border bg-canvas"
                 onPointerDown={authorPointer}
                 ref={maskBoxRef}
+                role="group"
               >
                 {previewUrl ? (
                   <img

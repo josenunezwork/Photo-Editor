@@ -758,8 +758,16 @@ function ProDockGroup({
         column keeps its full content width.
       */}
       <ScrollArea.Root className="min-h-0 min-w-0 w-full flex-1 overflow-hidden" type="auto">
+        {/*
+          `scroll-pt-9` matches `PanelHeader`'s `h-9` (36px, border-box, so the
+          `border-b` is inside it). Without it, a control focused low in a panel
+          is scrolled to the very top of this viewport and parks UNDER the
+          sticky header the round-3 change put there — WCAG 2.2 SC 2.4.11 Focus
+          Not Obscured (Minimum), an AA criterion. Scroll padding changes only
+          where the browser chooses to stop; no layout, colour or token moves.
+        */}
         <ScrollArea.Viewport
-          className="h-full min-w-0 w-full [&>div]:!block [&>div]:min-w-0 [&>div]:w-full"
+          className="h-full min-w-0 w-full scroll-pt-9 [&>div]:!block [&>div]:min-w-0 [&>div]:w-full"
           data-pro-dock-scroll={name}
         >
           {children}

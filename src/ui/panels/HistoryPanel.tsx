@@ -432,7 +432,7 @@ export function HistoryPanel() {
       commitBookmarks(result.bookmarks);
       setBookmarkDialog(null);
       setBookmarkNotice(null);
-      actions?.showToast('Created history snapshot "' + result.bookmark.name + '".', 'success');
+      actions?.showToast(historySnapshotCreatedToast(result.bookmark.name), 'success');
       return;
     }
 
@@ -447,7 +447,7 @@ export function HistoryPanel() {
     commitBookmarks(renamed);
     setBookmarkDialog(null);
     setBookmarkNotice(null);
-    actions?.showToast('Renamed history snapshot to "' + renamedBookmark.name + '".', 'success');
+    actions?.showToast(historySnapshotRenamedToast(renamedBookmark.name), 'success');
   };
 
   const jumpToBookmark = (bookmark: HistoryBookmark) => {
@@ -461,13 +461,13 @@ export function HistoryPanel() {
     }
 
     jumpToHistory(resolved.entryIndex);
-    actions?.showToast('Jumped to history snapshot "' + resolved.name + '".', 'success');
+    actions?.showToast(historySnapshotJumpedToast(resolved.name), 'success');
   };
 
   const removeBookmark = (bookmark: HistoryBookmark) => {
     commitBookmarks(deleteHistoryBookmark(activeBookmarks, bookmark.id));
     setBookmarkNotice(null);
-    actions?.showToast('Deleted history snapshot "' + bookmark.name + '".', 'success');
+    actions?.showToast(historySnapshotDeletedToast(bookmark.name), 'success');
   };
   const copyHistorySummary = async () => {
     if (!document) {
@@ -544,7 +544,7 @@ export function HistoryPanel() {
       />
       {document && hasHistoryCommands ? (
         <div className="flex flex-wrap items-center gap-1">
-          <div aria-label="History kind filters" className="flex flex-wrap gap-1">
+          <div aria-label="History kind filters" className="flex flex-wrap gap-1" role="group">
             {HISTORY_KIND_FILTERS.map((filter) => {
               const active = historyKindFilter === filter.icon;
               const Icon = iconComponentForHistoryIcon(filter.icon);
@@ -600,7 +600,7 @@ export function HistoryPanel() {
         </div>
       ) : null}
       {document ? (
-        <div aria-label="History statistics" className="grid grid-cols-3 gap-2">
+        <div aria-label="History statistics" className="grid grid-cols-3 gap-2" role="group">
           <HistoryStat label="Undo" value={stats.undoCount.toString()} />
           <HistoryStat label="Redo" value={stats.redoCount.toString()} />
           <HistoryMemoryStat meta={memoryMeta} />
@@ -713,6 +713,37 @@ export function HistoryPanel() {
 function staleBookmarkNotice(count: number): string {
   return 'Removed ' + count.toString() + ' history ' + (count === 1 ? 'snapshot' : 'snapshots')
     + ' because the bookmarked state is no longer retained.';
+}
+
+// ---------------------------------------------------------------------------
+// Snapshot toasts
+//
+// AGENTS.md binds two rules these four sentences were breaking together. Curly
+// quotes are used for every quoted name — the same file's recipe toast already
+// ships the correct form — and a user-facing sentence lives in a named helper
+// that tests import, rather than being retyped inside an assertion where a
+// punctuation change cannot be caught. `staleBookmarkNotice` above is the
+// pattern; these four now sit beside it.
+// ---------------------------------------------------------------------------
+
+/** Toast after the panel writes a new named snapshot of the current state. */
+export function historySnapshotCreatedToast(name: string): string {
+  return 'Created history snapshot “' + name + '”.';
+}
+
+/** Toast after an existing snapshot is given a new name. */
+export function historySnapshotRenamedToast(name: string): string {
+  return 'Renamed history snapshot to “' + name + '”.';
+}
+
+/** Toast after the timeline jumps to the state a snapshot marks. */
+export function historySnapshotJumpedToast(name: string): string {
+  return 'Jumped to history snapshot “' + name + '”.';
+}
+
+/** Toast after a snapshot is removed. The state itself is untouched. */
+export function historySnapshotDeletedToast(name: string): string {
+  return 'Deleted history snapshot “' + name + '”.';
 }
 
 function HistoryBookmarks({
@@ -1016,9 +1047,12 @@ function HistoryStat({ label, value }: { label: string; value: string }) {
 function HistoryMemoryStat({ meta }: { meta: HistoryMemoryUsageMeta }) {
   return (
     <Tooltip content={meta.tooltip} side="left">
+      {/* A focus stop must be identifiable, and a roleless div is role=generic, where
+          ARIA 1.2 prohibits naming — so this Tab stop announced nothing at all. */}
       <div
         aria-label={meta.ariaLabel}
         className="focus-ring flex h-9 flex-col justify-center gap-1 rounded border border-border bg-input px-2 text-[11px]"
+        role="group"
         tabIndex={0}
       >
         <div className="flex min-w-0 items-center justify-between gap-2">

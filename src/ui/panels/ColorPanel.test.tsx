@@ -724,3 +724,42 @@ describe('ColorPanel pinned picker readouts', () => {
     await waitFor(() => expect(useEditorStore.getState().pinnedColorSamplers).toEqual([]));
   });
 });
+
+/**
+ * ARIA 1.2 maps a roleless div/span/p/pre to role=generic, where naming is
+ * PROHIBITED: the browser discards the label and exposes the element unnamed.
+ * jsdom does not implement the prohibition, so a `getByLabelText` passes on
+ * exactly the markup that fails in a browser — the guard has to be structural.
+ *
+ * Narrowed to those four tags on purpose. A blanket `[aria-label]:not([role])`
+ * would report every icon button in this panel, which is correct markup: a
+ * `<button>` has a native role that permits naming, it just has no `role`
+ * ATTRIBUTE. `scripts/check-ui-contract.ts` rule 11 enforces the same thing
+ * statically across the whole tree; this one proves it survives render, where
+ * Radix's Tooltip clones its child.
+ */
+const PROHIBITED_NAMING_HOSTS =
+  'div[aria-label]:not([role]), span[aria-label]:not([role]), '
+  + 'p[aria-label]:not([role]), pre[aria-label]:not([role])';
+
+describe('ColorPanel accessible names', () => {
+  it('lands every readout sentence on a host a browser will honour', async () => {
+    useEditorStore.setState({ backgroundColor: '#ffffff', foregroundColor: '#777777' });
+    recordPickedColor({ hex: '#123456', sampleSize: 3, source: 'merged', target: 'foreground', x: 12, y: 34 });
+    const user = userEvent.setup();
+    renderPanel();
+
+    // Pin one readout so the pinned-row swatch and the count badge both render.
+    await user.click(screen.getByRole('button', { name: 'Pin last picker readout' }));
+
+    expect(Array.from(document.body.querySelectorAll(PROHIBITED_NAMING_HOSTS))).toEqual([]);
+
+    // The contrast readout's name is the sentence docs/manual/accessibility.md
+    // documents, and it now reaches the browser because the host takes a role.
+    const contrast = screen.getByRole('group', { name: /^Foreground #777777 on background #FFFFFF contrast/ });
+    expect(contrast.getAttribute('role')).toBe('group');
+
+    // The count sentence survives as content rather than as a dropped label.
+    expect(screen.getByText('1 pinned picker readout').className).toContain('sr-only');
+  });
+});

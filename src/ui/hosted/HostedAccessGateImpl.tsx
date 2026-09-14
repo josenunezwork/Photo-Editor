@@ -1213,7 +1213,7 @@ function TurnstileChallenge({ onTokenChange, siteKey }: {
 
   return (
     <div>
-      <div aria-label="Security verification" ref={containerRef} />
+      <div aria-label="Security verification" ref={containerRef} role="group" />
       {loadError ? (
         <div className="px-1 py-2 text-center">
           <p className="rounded border border-danger bg-danger-surface px-2 py-1 text-[10px] leading-4 text-primary" role="alert">{loadError}</p>

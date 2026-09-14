@@ -303,7 +303,10 @@ export function AutomationWorkspaceHost() {
           {launcherSummary.badge === 'active' ? <span aria-hidden="true" className="rounded-full border border-accent bg-accent-surface px-1.5 py-0.5 text-[10px] font-semibold text-primary">{launcherSummary.activeCount}</span> : null}
         </button>
       ) : hydrationState === 'loading' ? (
-        <span aria-label="Loading automation jobs" className={`fixed z-40 inline-flex h-11 w-11 items-center justify-center rounded border border-border bg-panel-raised text-muted shadow-xl shadow-black/30 ${automationJobsLauncherPositionClass(aiTreatmentVisible, hubOpen)}`}><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /></span>
+        // A bare span is role=generic, where ARIA 1.2 prohibits naming, so this seat
+        // announced nothing while it loaded. Its one child is an aria-hidden spinner,
+        // so role=img is what the element is — and that role permits the name.
+        <span aria-label="Loading automation jobs" className={`fixed z-40 inline-flex h-11 w-11 items-center justify-center rounded border border-border bg-panel-raised text-muted shadow-xl shadow-black/30 ${automationJobsLauncherPositionClass(aiTreatmentVisible, hubOpen)}`} role="img"><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /></span>
       ) : null}
       {jobsOpen ? (
         <Suspense fallback={null}>
