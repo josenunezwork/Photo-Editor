@@ -160,9 +160,22 @@ describe('experience mode document and UI metadata', () => {
       ariaLabel: 'Switch to Pro workspace. Current workspace: Essentials.',
       currentLabel: 'Essentials',
       label: 'Essentials workspace',
+      nextDescription: 'Full tools, precision panels, and automation.',
       nextLabel: 'Pro',
       nextMode: 'pro',
       tooltip: 'Switch to Pro workspace',
     });
+  });
+
+  it('says what the other workspace adds in the same words Preferences uses', () => {
+    // D9-4 — the toggle is the only in-editor route to Pro on a fresh install,
+    // and it stated the action without ever stating the offer. Deriving the
+    // sentence from the option keeps the two surfaces from disagreeing.
+    expect(experienceModeToggleMeta('essentials').nextDescription).toBe(
+      experienceModeOption('pro').description,
+    );
+    expect(experienceModeToggleMeta('pro').nextDescription).toBe(
+      experienceModeOption('essentials').description,
+    );
   });
 });
