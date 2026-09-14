@@ -58,6 +58,15 @@ import {
   type Selection,
 } from '@/model/Selection';
 import { errorMessage } from '@/lib/platform/errors';
+import {
+  engineContextLostState,
+  engineContextValidatingState,
+  engineDegradedState,
+  engineErrorPresentation,
+  engineFailureState,
+  engineInitFailureState,
+  type EngineErrorState,
+} from './engineErrorCopy';
 import { APPEARANCE_RESOLVED_EVENT, canvasBackdropRgb } from '@/lib/platform/appearance';
 import {
   clearRecoverySession,
@@ -1702,7 +1711,7 @@ export function CanvasView() {
   const [dragActive, setDragActive] = useState(false);
   const [zoomDraft, setZoomDraft] = useState<string | null>(null);
   const [zoomReadout, setZoomReadout] = useState<number | null>(null);
-  const [engineError, setEngineError] = useState<string | null>(null);
+  const [engineError, setEngineError] = useState<EngineErrorState | null>(null);
   const [renderPrecision, setRenderPrecision] = useState<'float16' | 'uint8' | null>(null);
   // The store routes menu actions through this Canvas-owned transaction without
   // making the renderer or its checked resource API part of store authority.
@@ -2536,7 +2545,7 @@ export function CanvasView() {
       );
     } catch (error) {
       renderHaltedRef.current = true;
-      setEngineError(errorMessage(error, 'Rendering failed.'));
+      setEngineError(engineFailureState(errorMessage(error, 'Rendering failed.')));
       return null;
     }
     if (!captured) return null;
@@ -3024,11 +3033,11 @@ export function CanvasView() {
       compositorRef.current = null;
       setRenderPrecision(null);
       setResourceBridge(null);
-      setEngineError('WebGL context was lost. Waiting for the browser to restore it…');
+      setEngineError(engineContextLostState());
     };
     const handleContextRestored = () => {
       renderHaltedRef.current = true;
-      setEngineError('WebGL context restored. Validating the last exact raw GPU checkpoint…');
+      setEngineError(engineContextValidatingState());
       setCanvasGeneration((generation) => generation + 1);
     };
 
@@ -3068,9 +3077,7 @@ export function CanvasView() {
       if (!restoringContext || exactContextRestore) {
         setEngineError(null);
       } else {
-        setEngineError(
-          `WebGL context restored, but exact GPU recovery was unavailable: ${contextRestoreFailure ?? 'unknown checkpoint error'} Reload the page to use per-tab crash recovery; recovered tabs use 8-bit pixels and start with empty undo history.`,
-        );
+        setEngineError(engineDegradedState(contextRestoreFailure ?? 'unknown checkpoint error'));
       }
       contextRestorePendingRef.current = false;
       setResourceBridge({
@@ -3137,7 +3144,7 @@ export function CanvasView() {
       revokeAllDisplayedTransientFrames();
       clearActiveTransientDocumentPreview('renderer-unavailable');
       setRenderPrecision(null);
-      setEngineError(errorMessage(error, 'Unable to initialize WebGL2.'));
+      setEngineError(engineInitFailureState(errorMessage(error, 'Unable to initialize WebGL2.')));
     }
 
     return () => {
@@ -3330,7 +3337,7 @@ export function CanvasView() {
           renderHaltedRef.current = true;
           revokeAllDisplayedTransientFrames();
           clearActiveTransientDocumentPreview('renderer-unavailable');
-          setEngineError(errorMessage(error, 'Rendering failed.'));
+          setEngineError(engineFailureState(errorMessage(error, 'Rendering failed.')));
         }
       } else if (compositor && !renderHaltedRef.current && !compositor.isContextLost() && !retirementFailed) {
         // This tick is the only clock still running once `dirtyRef` goes false,
@@ -3352,7 +3359,7 @@ export function CanvasView() {
           // its deadline when it throws and would otherwise raise this on every
           // subsequent tick.
           retirementFailed = true;
-          setEngineError(errorMessage(error, 'Releasing idle GPU memory failed.'));
+          setEngineError(engineFailureState(errorMessage(error, 'Releasing idle GPU memory failed.')));
         }
       }
 
@@ -9682,6 +9689,7 @@ export function CanvasView() {
     label: canvasHudZoomActionLabel('fit', hasDocument),
     tooltip: canvasHudZoomActionTooltip('fit', hasDocument, SHORTCUTS.fit),
   };
+  const enginePanel = engineError ? engineErrorPresentation(engineError.kind) : null;
   const actualSizeMeta = {
     label: canvasHudZoomActionLabel('actual-size', hasDocument),
     tooltip: canvasHudZoomActionTooltip('actual-size', hasDocument, SHORTCUTS.actualSize),
@@ -10447,15 +10455,30 @@ export function CanvasView() {
         observation={editorGuardObservation}
         ports={editorGuardPorts}
       /></Suspense> : null}
-      {engineError ? (
+      {/*
+        One panel, two meanings. A lost or restoring context is a wait the
+        browser is expected to end on its own, so it takes the busy overlay's
+        spinner and a status region; only a real verdict keeps the danger frame
+        and `role="alert"`. Reload is offered in every state — it is the only
+        way out of a wait that never ends — but it headlines only a verdict.
+      */}
+      {engineError && enginePanel ? (
         <div
-          role="alert"
-          className="absolute left-1/2 top-1/2 z-40 w-[360px] -translate-x-1/2 -translate-y-1/2 rounded border border-danger bg-panel p-4 text-[12px] text-primary"
+          role={enginePanel.tone === 'wait' ? 'status' : 'alert'}
+          aria-live={enginePanel.tone === 'wait' ? 'polite' : undefined}
+          className={`absolute left-1/2 top-1/2 z-40 w-[360px] -translate-x-1/2 -translate-y-1/2 rounded border bg-panel p-4 text-[12px] text-primary ${enginePanel.tone === 'wait' ? 'border-border' : 'border-danger'}`}
         >
-          <p className="whitespace-pre-line">{engineError}</p>
+          <div className="flex items-start gap-2.5">
+            {enginePanel.tone === 'wait' ? (
+              <span aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 animate-spin rounded-full border-2 border-accent-muted border-t-accent motion-reduce:animate-none" />
+            ) : null}
+            <p className="min-w-0 whitespace-pre-line">{engineError.body}</p>
+          </div>
           <div className="mt-4 flex items-center justify-end">
             <button
-              className="focus-ring h-8 rounded border border-action-border bg-action ring-1 ring-inset ring-action-border px-3 text-[12px] font-semibold text-white transition-colors duration-150 ease-pro hover:bg-action-hover"
+              className={enginePanel.reload === 'primary'
+                ? 'focus-ring h-8 rounded border border-action-border bg-action ring-1 ring-inset ring-action-border px-3 text-[12px] font-semibold text-white transition-colors duration-150 ease-pro hover:bg-action-hover'
+                : 'focus-ring h-8 rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary'}
               onClick={() => window.location.reload()}
               type="button"
             >
