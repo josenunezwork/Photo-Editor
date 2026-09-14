@@ -284,10 +284,21 @@ describe('statusBarSelectionMeta', () => {
 
   it('summarizes bounds, origin, and feather radius', () => {
     expect(statusBarSelectionMeta(selection())).toEqual({
-      ariaLabel: 'Selection bounds: 80 x 40 px, footprint 32% of canvas, feather 4 px at x 12, y 8',
-      label: '80 x 40 px · 32% canvas · feather 4 px',
-      tooltip: 'Selection bounds x 12, y 8 - 80 x 40 px - footprint 32% of canvas - feather 4 px',
+      ariaLabel: 'Selection bounds: 80 x 40 px, bounding box covers 32% of the canvas, feather 4 px at x 12, y 8',
+      label: '80 x 40 px · box 32% of canvas · feather 4 px',
+      tooltip: 'Selection bounds x 12, y 8 - 80 x 40 px - bounding box covers 32% of the canvas - feather 4 px',
     });
+  });
+
+  // The percentage is the bounding box's share, never the selected area's, and
+  // the aria sentence has the room to say so in full.
+  it('names the bounding box in the sentence a screen reader hears', () => {
+    const meta = statusBarSelectionMeta(selection());
+
+    expect(meta.ariaLabel).toContain('bounding box covers');
+    expect(meta.ariaLabel).not.toContain('footprint');
+    expect(meta.tooltip).not.toContain('footprint');
+    expect(meta.label).not.toMatch(/(?<!box )32% canvas/);
   });
 
   it('uses a sub-0.1 percent footprint label for tiny selections', () => {
@@ -297,9 +308,9 @@ describe('statusBarSelectionMeta', () => {
       height: 200,
       width: 200,
     }))).toEqual({
-      ariaLabel: 'Selection bounds: 1 x 1 px, footprint <0.1% of canvas at x 0, y 0',
-      label: '1 x 1 px · <0.1% canvas',
-      tooltip: 'Selection bounds x 0, y 0 - 1 x 1 px - footprint <0.1% of canvas',
+      ariaLabel: 'Selection bounds: 1 x 1 px, bounding box covers <0.1% of the canvas at x 0, y 0',
+      label: '1 x 1 px · box <0.1% of canvas',
+      tooltip: 'Selection bounds x 0, y 0 - 1 x 1 px - bounding box covers <0.1% of the canvas',
     });
   });
 });

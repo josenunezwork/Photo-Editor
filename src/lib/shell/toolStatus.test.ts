@@ -1634,6 +1634,14 @@ describe('status-bar field density', () => {
     }
   });
 
+  // The selection label grew a word when the percentage was named for what it
+  // measures. It is gated at 1536 px into a 220 px truncating cell, so a longer
+  // string truncates into its own tooltip rather than crowding a neighbour --
+  // but only while this gate is where it is.
+  it('keeps the selection field gated where a longer label cannot crowd a neighbour', () => {
+    expect(statusBarFieldMeta('selection')).toMatchObject({ minWidth: 1536, rank: 7 });
+  });
+
   it('never asks a more important field for a wider window', () => {
     const widths = [...ids]
       .sort((a, b) => statusBarFieldMeta(a).rank - statusBarFieldMeta(b).rank)

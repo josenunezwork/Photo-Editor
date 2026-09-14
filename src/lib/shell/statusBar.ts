@@ -254,17 +254,21 @@ export function statusBarSelectionMeta(selection: Selection | null | undefined):
   const bounds = selection.bounds;
   const size = bounds.w.toString() + ' x ' + bounds.h.toString() + ' px';
   const footprintPercent = selectionBoundsFootprintPercent(bounds, selection);
-  const footprint = footprintPercent + ' canvas';
+  // The percentage is the bounding box's share of the canvas, never the selected
+  // area's. The visible label gets the compact phrasing because the field
+  // truncates at 220 px; aria and the tooltip are not width-constrained and get
+  // the full sentence.
+  const footprint = 'box ' + footprintPercent + ' of canvas';
   const feather = selection.feather > 0 ? ' · feather ' + rounded(selection.feather, 1) + ' px' : '';
   const label = size + ' · ' + footprint + feather;
   const origin = 'x ' + bounds.x.toString() + ', y ' + bounds.y.toString();
 
   return {
-    ariaLabel: 'Selection bounds: ' + size + ', footprint ' + footprintPercent + ' of canvas' +
+    ariaLabel: 'Selection bounds: ' + size + ', bounding box covers ' + footprintPercent + ' of the canvas' +
       (selection.feather > 0 ? ', feather ' + rounded(selection.feather, 1) + ' px' : '') +
       ' at ' + origin,
     label,
-    tooltip: 'Selection bounds ' + origin + ' - ' + size + ' - footprint ' + footprintPercent + ' of canvas' +
+    tooltip: 'Selection bounds ' + origin + ' - ' + size + ' - bounding box covers ' + footprintPercent + ' of the canvas' +
       (selection.feather > 0 ? ' - feather ' + rounded(selection.feather, 1) + ' px' : ''),
   };
 }

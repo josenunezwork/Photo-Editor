@@ -38,7 +38,11 @@ export function selectionHudSummary(
   dimensions?: SelectionCanvasDimensions,
 ): string {
   const size = bounds.w.toString() + ' x ' + bounds.h.toString() + ' px';
-  const footprint = dimensions ? ' · ' + selectionBoundsFootprintPercent(bounds, dimensions) + ' canvas' : '';
+  // `box`, because the figure is the bounding box's share of the canvas, not the
+  // selection's. For anything that is not a rectangle — a wand pick, a lasso, a
+  // Color Range or Subject result — the two differ by a lot, and the weighted
+  // coverage one button away in Copy Selection Status is the other number.
+  const footprint = dimensions ? ' · box ' + selectionBoundsFootprintPercent(bounds, dimensions) + ' of canvas' : '';
   const featherLabel = feather > 0 ? ' · feather ' + Math.round(feather).toString() + ' px' : '';
   return size + footprint + featherLabel;
 }

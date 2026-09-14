@@ -21,8 +21,19 @@ describe('selection HUD helpers', () => {
 
   it('can include the selection bounds canvas footprint', () => {
     expect(selectionHudSummary({ x: 4, y: 8, w: 80, h: 40 }, 2.6, { width: 100, height: 100 })).toBe(
-      '80 x 40 px · 32% canvas · feather 3 px',
+      '80 x 40 px · box 32% of canvas · feather 3 px',
     );
+  });
+
+  // The figure divides the bounding box's area by the canvas area, so for any
+  // selection that is not a rectangle it overstates what the next command acts
+  // on -- and contradicts the weighted coverage `selectionStatusCopyText`
+  // prints one button away on the same HUD.
+  it('names the figure as the bounding box, not the selected area', () => {
+    const summary = selectionHudSummary({ x: 4, y: 8, w: 80, h: 40 }, 0, { width: 100, height: 100 });
+
+    expect(summary).toContain('box 32% of canvas');
+    expect(summary).not.toMatch(/(?<!box )32% canvas/);
   });
 
   it('formats tiny selection footprints without rounding them to zero', () => {
