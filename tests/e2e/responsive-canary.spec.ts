@@ -747,9 +747,39 @@ test('the tool rail cues its own vertical overflow, and shows nothing when the c
       max: element.scrollHeight - element.clientHeight,
       top: element.scrollTop,
     }));
+  /**
+   * The landed scroll position, not merely a moved one.
+   *
+   * "The scroll advanced" and "the scroll finished advancing" are different
+   * signals, and reading the loop's `before` on the first is what raced this
+   * under two-worker load: `before.top` samples short of `max`, the break test
+   * therefore says "keep going", `toBeEnabled` passes while the animation is
+   * still in flight, and by the time the click hit-tests, the scroll has landed
+   * and `Show more tools` has correctly disarmed itself (`atEnd` in Toolbar.tsx
+   * uses the same `scrollTop >= max - 1` threshold this loop does). The click
+   * then waits out the whole test timeout against a control that is right to be
+   * disabled. Settle on the page's own frames instead: a scrollTop identical
+   * across consecutive rAF pairs is a landed animation, and a slow machine
+   * observes a LONGER real window rather than racing a fixed delay.
+   */
+  const settledScrollState = async (): Promise<{ max: number; top: number }> => {
+    let previous = await scrollState();
+    await expect
+      .poll(async () => {
+        await page.evaluate(() => new Promise<void>((resolve) => {
+          window.requestAnimationFrame(() => window.requestAnimationFrame(() => resolve()));
+        }));
+        const current = await scrollState();
+        const settled = current.top === previous.top;
+        previous = current;
+        return settled;
+      })
+      .toBe(true);
+    return previous;
+  };
 
   for (let press = 0; press < 12; press += 1) {
-    const before = await scrollState();
+    const before = await settledScrollState();
 
     if (before.top >= before.max - 1) {
       break;

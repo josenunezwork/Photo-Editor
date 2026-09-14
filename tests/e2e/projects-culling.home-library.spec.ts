@@ -3,6 +3,9 @@ import { join } from 'node:path';
 
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
+import { cullTooltip } from '@/ui/projects/detailModel';
+import { addFolderTooltip, importFolderTooltip } from '@/ui/projects/folderScanCopy';
+
 import {
   collectBrowserErrors,
   dropImagePngsOnto,
@@ -48,6 +51,48 @@ async function openProjectDetail(page: Page, projectId: string): Promise<Locator
   }
   await expect(detail).toBeVisible();
   return detail;
+}
+
+/**
+ * Focus `target` and wait for ITS Radix tooltip to read exactly `expected`.
+ *
+ * Two Radix facts make the obvious `hover()` + `getByRole('tooltip')` unreliable
+ * from a test, and both were measured here rather than assumed:
+ *
+ * - `locator.hover()` sends exactly ONE pointer move, and Radix needs a second
+ *   one. Leaving a trigger whose tooltip is open builds a grace-area polygon and
+ *   marks the provider pointer-in-transit; both are retired only by a
+ *   *subsequent* move outside the polygon, and until they are, the next
+ *   trigger's `onPointerMove` refuses to open at all. A real mouse emits a
+ *   stream of moves, so no user meets this. Hovering "Add folder…" straight
+ *   after "Import folder" left Import's sentence up for a full ten-second poll
+ *   and never opened Add folder's.
+ * - A just-closed tooltip stays MOUNTED through its exit animation, and every
+ *   mounted Radix tooltip closes itself on the document-level `tooltip.open`
+ *   broadcast. So a tooltip opened while the previous one is still leaving is
+ *   shut again in the same beat: the Cull trigger's second reading sat at
+ *   `data-state="closed"` for ten seconds, and opened immediately once the
+ *   previous content had unmounted.
+ *
+ * Hence: drop focus (which closes a focus-held tooltip and lets it leave), then
+ * focus the target, and let `expect.poll` retry that pair — the predicate is the
+ * product's own state, so the retry rides a real signal rather than a delay. The
+ * tooltip is addressed through the trigger's own `aria-describedby`, the exact
+ * link between this control and this sentence, so no tooltip left over from an
+ * earlier control can satisfy it.
+ */
+async function expectTooltip(page: Page, target: Locator, expected: string): Promise<void> {
+  await expect
+    .poll(async () => {
+      await page.evaluate(() => { (window.document.activeElement as HTMLElement | null)?.blur(); });
+      await target.focus();
+      const describedBy = await target.getAttribute('aria-describedby');
+      if (!describedBy) {
+        return null;
+      }
+      return (await page.locator(`[id="${describedBy}"]`).allTextContents()).join('');
+    })
+    .toBe(expected);
 }
 
 /**
@@ -98,11 +143,33 @@ test('rates and flags documents by real click, filters to picks, exports them, a
   await tile(docs[1].id).locator('[data-project-doc-flag-toggle]').click();
   await expect(tile(docs[1].id)).toHaveAttribute('data-project-doc-flag', 'pick');
 
+  // UX4 E3-2, copy half — the Cull trigger names the set the lightbox will walk.
+  // With no filter on it keeps its shipped sentence, unchanged…
+  await expectTooltip(page, page.locator('[data-cull-open]'), cullTooltip('all', 3));
+
   // Filter to Picks: the batch bar (and "Export picks") appears only once a
   // filter narrows the grid.
   await page.locator('[data-doc-cull-filter] [data-doc-cull-filter-value="picks"]').click();
   await expect(page.locator('[data-project-doc-tile]')).toHaveCount(1);
   await expect(page.locator('[data-doc-batch-bar]')).toBeVisible();
+
+  // …and once a filter narrows the grid the trigger counts what it will actually
+  // walk, because "Cull this project" is a promise the overlay no longer keeps.
+  // The sentence comes from the product's own constant — never retyped here.
+  await expectTooltip(page, page.locator('[data-cull-open]'), cullTooltip('picks', 1));
+
+  // UX4 E3-2, behaviour half: the walk is the FILTERED set. Before round 4 this
+  // same click opened "1 of 3" on the oldest photo and walked both hidden tiles.
+  await page.locator('[data-cull-open]').click();
+  await expect(page.locator('[data-cull-mode]')).toBeVisible();
+  await expect(page.locator('[data-cull-counter]')).toContainText('1 of 1');
+  await expect(page.locator('[data-cull-film-item]')).toHaveCount(1);
+  // docs[1] carries the pick flag set above; docs[0] only carries a ★4 rating,
+  // and the Picks filter selects on the flag alone.
+  await expect(page.locator('[data-cull-film-current="true"]')).toHaveAttribute('data-cull-film-item', docs[1].id);
+  await page.locator('[data-cull-close]').click();
+  await expect(page.locator('[data-cull-mode]')).toBeHidden();
+  await expect(page.locator('[data-project-doc-tile]')).toHaveCount(1);
 
   // Export picks → assert the download fires (runProjectExport downloads each
   // filtered doc through the same anchor-download path as per-document export).
@@ -180,7 +247,17 @@ test('opens the cull overlay over a live document, closes it by real click, and 
   // (the underlying grid tile, addressable behind the overlay) BEFORE the next
   // key — the overlay re-binds its scoped key listener on each render, so a burst
   // of un-paced presses could otherwise read a stale "current" document.
-  const tile = (id: string) => page.locator(`[data-project-doc-tile="${id}"]`);
+  // UX4: cull walks the documents the GRID is showing, in the order the grid is
+  // showing them — not the project's storage order. Rather than hard-code the
+  // default "Added" sort's newest-first direction (which a same-millisecond
+  // ingest tie could flip), capture the rendered order here on quiet ground,
+  // while the overlay is closed and nothing is animating, and address the walk
+  // by position. The set assertion keeps the seeded ids load-bearing.
+  const gridOrder = await page
+    .locator('[data-project-doc-tile]')
+    .evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-project-doc-tile') ?? ''));
+  expect([...gridOrder].sort()).toEqual(docs.map((ref) => ref.id).sort());
+  const walked = (position: number) => page.locator(`[data-project-doc-tile="${gridOrder[position]}"]`);
   await page.locator('[data-cull-open]').click();
   await expect(overlay).toBeVisible();
   await expect(page.locator('[data-cull-counter]')).toContainText('1 of 3');
@@ -188,24 +265,24 @@ test('opens the cull overlay over a live document, closes it by real click, and 
   await page.keyboard.press('ArrowRight');
   await expect(page.locator('[data-cull-counter]')).toContainText('2 of 3');
 
-  await page.keyboard.press('3'); // rate doc 2 = ★3, then advance to doc 3
-  await expect(tile(docs[1].id)).toHaveAttribute('data-project-doc-rating', '3');
+  await page.keyboard.press('3'); // rate the 2nd walked document ★3, then advance to the 3rd
+  await expect(walked(1)).toHaveAttribute('data-project-doc-rating', '3');
   await expect(page.locator('[data-cull-counter]')).toContainText('3 of 3');
 
-  await page.keyboard.press('p'); // pick doc 3, advance (clamped at the last item)
-  await expect(tile(docs[2].id)).toHaveAttribute('data-project-doc-flag', 'pick');
+  await page.keyboard.press('p'); // pick the 3rd, advance (clamped at the last item)
+  await expect(walked(2)).toHaveAttribute('data-project-doc-flag', 'pick');
 
-  await page.keyboard.press('x'); // reject doc 3 (replaces pick), advance (clamped)
-  await expect(tile(docs[2].id)).toHaveAttribute('data-project-doc-flag', 'reject');
+  await page.keyboard.press('x'); // reject the 3rd (replaces pick), advance (clamped)
+  await expect(walked(2)).toHaveAttribute('data-project-doc-flag', 'reject');
 
-  await page.keyboard.press('0'); // clear doc 3's rating (already unrated), NO advance
+  await page.keyboard.press('0'); // clear the 3rd's rating (already unrated), NO advance
   await page.keyboard.press('Escape');
   await expect(overlay).toBeHidden();
 
   // The underlying grid reflects every keyboard mutation.
-  await expect(tile(docs[1].id)).toHaveAttribute('data-project-doc-rating', '3');
-  await expect(tile(docs[2].id)).toHaveAttribute('data-project-doc-flag', 'reject');
-  await expect(tile(docs[2].id)).toHaveAttribute('data-project-doc-rating', '0');
+  await expect(walked(1)).toHaveAttribute('data-project-doc-rating', '3');
+  await expect(walked(2)).toHaveAttribute('data-project-doc-flag', 'reject');
+  await expect(walked(2)).toHaveAttribute('data-project-doc-rating', '0');
 });
 
 // -------------------------------------------------------------------------
@@ -411,4 +488,109 @@ test('exports a project as a portable .gimpshoproj and re-imports it with a dedu
 
   // The rating rode along in the manifest and re-materialized on the imported doc.
   await expect(page.locator('[data-project-doc-tile][data-project-doc-rating="4"]')).toHaveCount(1);
+});
+
+// -------------------------------------------------------------------------
+// Journey 7 (UX4 E3-3) — SEARCH JUMP INTO AN OPEN PROJECT: activating a document
+// result for a document the active cull filter is HIDING. Navigating from the
+// grid always worked, because `project.id` changes and the detail's mount effect
+// resets the filter; landing on the detail that is already open does not re-key
+// anything, which is the whole defect.
+// -------------------------------------------------------------------------
+
+test('a hub-search jump inside the open project reveals a document the active filter is hiding', async ({ page }) => {
+  const browserErrors = collectBrowserErrors(page);
+  await openFreshEditor(page);
+  const api = libraryApi(page);
+
+  const project = await api.createProject('Rejected Set');
+  await gotoProjects(page);
+  await openProjectDetail(page, project.id);
+  const docs = await seedDocumentsByDrop(page, project.id, ['keeper-ridge.png', 'hidden-cove.png', 'spare-tile.png']);
+
+  const tile = (id: string) => page.locator(`[data-project-doc-tile="${id}"]`);
+  // The flag toggle cycles none → pick → reject; two real clicks land on reject.
+  const flagToggle = tile(docs[0].id).locator('[data-project-doc-flag-toggle]');
+  await flagToggle.click();
+  await expect(tile(docs[0].id)).toHaveAttribute('data-project-doc-flag', 'pick');
+  await flagToggle.click();
+  await expect(tile(docs[0].id)).toHaveAttribute('data-project-doc-flag', 'reject');
+
+  const rejectsChip = page.locator('[data-doc-cull-filter] [data-doc-cull-filter-value="rejects"]');
+  await rejectsChip.click();
+  await expect(rejectsChip).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('[data-project-doc-tile]')).toHaveCount(1);
+  await expect(tile(docs[1].id)).toHaveCount(0);
+
+  // The hit flash is transient — the hub clears it after a beat — so a retrying
+  // matcher can sample either side of it. Record it from a MutationObserver
+  // installed HERE, on quiet ground, before the activation that starts it.
+  await page.evaluate(() => {
+    const seen: string[] = [];
+    (window as unknown as { __searchHitSeen: string[] }).__searchHitSeen = seen;
+    const record = () => {
+      const id = window.document
+        .querySelector('[data-doc-search-hit="true"]')
+        ?.getAttribute('data-project-doc-tile');
+      if (id && !seen.includes(id)) {
+        seen.push(id);
+      }
+    };
+    record();
+    new MutationObserver(record).observe(window.document.body, {
+      attributes: true,
+      childList: true,
+      subtree: true,
+    });
+  });
+
+  const search = page.locator('[data-hub-search]');
+  await search.fill('hidden-cove');
+  await expect(page.locator('[data-hub-search-result]').first()).toContainText('hidden-cove');
+  await search.press('Enter');
+
+  // Nothing re-keys the detail, so the filter itself has to step aside — and the
+  // chips are the only announcement that needs to be, so they carry it.
+  await expect(
+    page.locator('[data-doc-cull-filter] [data-doc-cull-filter-value="all"]'),
+  ).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('[data-project-doc-tile]')).toHaveCount(3);
+  await expect(tile(docs[1].id)).toBeVisible();
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as { __searchHitSeen: string[] }).__searchHitSeen))
+    .toEqual([docs[1].id]);
+
+  browserErrors.assertClean();
+});
+
+// -------------------------------------------------------------------------
+// Journey 8 (UX4 E3-4) — FOLDER BOUNDS: the two folder affordances walk the same
+// capped directory scan, and both tooltips now state that cap instead of
+// promising "every supported image in a folder".
+// -------------------------------------------------------------------------
+
+test('both folder affordances state the bound their directory walk enforces', async ({ page }) => {
+  const browserErrors = collectBrowserErrors(page);
+  await openFreshEditor(page);
+  const api = libraryApi(page);
+
+  const project = await api.createProject('Folder Bounds');
+  await gotoProjects(page);
+  await openProjectDetail(page, project.id);
+
+  await expectTooltip(
+    page,
+    page.getByRole('button', { exact: true, name: 'Import folder' }),
+    importFolderTooltip(),
+  );
+
+  // "Add folder…" is Chromium-only and falls back to an honest refusal sentence
+  // elsewhere. Pin the precondition rather than let this pass against the
+  // fallback branch: this suite runs the channel that has the directory picker.
+  expect(
+    await page.evaluate(() => typeof (window as unknown as { showDirectoryPicker?: unknown }).showDirectoryPicker),
+  ).toBe('function');
+  await expectTooltip(page, page.locator('[data-project-ingest-add-folder]'), addFolderTooltip());
+
+  browserErrors.assertClean();
 });

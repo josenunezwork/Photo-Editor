@@ -1665,7 +1665,24 @@ test('PSD opens as a layered document tab and exports the truthful common subset
   await writeFile(psdPath, writePsdUint8Array(psd, { noBackground: true }));
 
   await page.locator('input[type="file"][accept*=".psd"]').setInputFiles(psdPath);
-  await expect(page.getByText(/Opened layered-import\.psd .*fidelity/, { exact: false })).toBeVisible();
+  // UX4 E4-6 moved this sentence. The open toast used to reduce every warning to
+  // a count — "2 fidelity warnings · 1 compatibility warning" — which is the
+  // `fidelity` this assertion used to match; it now leads with the most
+  // consequential warning's OWN sentence and keeps the count as the tail. Pin
+  // the shape rather than the sentence, and read the whole live stack: a toast
+  // is transient, and `allInnerTexts` returns `[]` rather than throwing while
+  // the stack is still empty (`expect.poll` does not retry a thrown error).
+  let openedSummary = '';
+  await expect
+    .poll(async () => {
+      const stackText = (await page.locator('[data-canvas-toast-stack="true"]').allInnerTexts()).join('\n');
+      if (stackText.includes('Opened layered-import.psd')) {
+        openedSummary = stackText;
+      }
+      return openedSummary;
+    })
+    .toMatch(/Opened layered-import\.psd · \S/);
+  expect(openedSummary).not.toMatch(/\d+ (?:fidelity|compatibility) warnings?/);
   await expect.poll(async () => (await getStatus(page)).document?.name).toBe('layered-import');
   const importedStatus = await getStatus(page);
   expect(importedStatus.structure).toMatchObject({ layerCount: 4, maskCount: 1 });
@@ -1821,6 +1838,78 @@ test('PSD opens as a layered document tab and exports the truthful common subset
   await expect(sampleExportDialog.getByRole('textbox', { name: 'Copyright', exact: true })).toHaveValue('');
   await expect(sampleExportDialog.getByRole('textbox', { name: 'Description', exact: true })).toHaveValue('');
   await sampleExportDialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  browserErrors.assertClean();
+});
+
+// UX4 round 4, Export for Web. Three defects the PSD case above cannot reach: it
+// runs on a 4x3 import, so its dimension fields were never wide enough to clip,
+// and its queue is driven by a saved preset rather than the quick scales.
+test('Export for Web shows a four-digit dimension in full, orders the right column by the decision, and escapes the four-scale dead end', async ({ page }) => {
+  const browserErrors = collectBrowserErrors(page);
+  await openFreshEditor(page);
+  // 1600 x 1000 — both dimension fields render four digits.
+  await openLayeredSample(page);
+
+  await page.getByRole('button', { name: 'File', exact: true }).click();
+  await page.getByRole('menuitem', { name: /^Export for Web…/ }).click();
+  const exportDialog = page.getByRole('dialog', { name: 'Export for Web' });
+  await expect(exportDialog.getByRole('spinbutton', { exact: true, name: 'Scale %' })).toBeFocused();
+  // Gate on quiet ground, BEFORE anything is measured or clicked: the dialog
+  // renders a live composite, and a layout read taken mid-render measures the
+  // loading veil's geometry rather than the settled field's.
+  await expect(exportDialog.locator('[data-export-preview]')).toHaveAttribute('data-export-preview', 'ready');
+
+  // G2 — the right column now reads top-to-bottom as the decision the operator
+  // is making. Pinned by DOM order rather than by pixels, so a spacing change
+  // cannot fake it and a reorder cannot hide behind one.
+  const sections = exportDialog.locator('div.min-w-0.space-y-3 > section');
+  await expect(sections).toHaveCount(5);
+  await expect(sections.nth(0)).toContainText('Export scope');
+  await expect(sections.nth(1)).toContainText('Output');
+  await expect(sections.nth(2)).toContainText('Responsive size queue');
+  await expect(sections.nth(3)).toContainText('Metadata');
+  await expect(sections.nth(4)).toContainText('Saved preset');
+
+  // G1 — three fields in the 330px track left each dimension ~99px, and a
+  // four-digit width rendered as "160(". Width and Height now share their own
+  // two-column row: the value has to fit the box it is drawn in.
+  const exportWidth = exportDialog.getByRole('spinbutton', { exact: true, name: 'Width' });
+  const exportHeight = exportDialog.getByRole('spinbutton', { exact: true, name: 'Height' });
+  await expect(exportWidth).toHaveValue(/^\d{4}$/);
+  await expect(exportHeight).toHaveValue(/^\d{4}$/);
+  await expect
+    .poll(() => exportWidth.evaluate((element: HTMLInputElement) => element.scrollWidth <= element.clientWidth))
+    .toBe(true);
+  await expect
+    .poll(() => exportHeight.evaluate((element: HTMLInputElement) => element.scrollWidth <= element.clientWidth))
+    .toBe(true);
+
+  // E4-3 — the counter promises eight slots, but each quick-scale button
+  // disables itself once its own scale is queued, so a 50/100/200/300 ladder
+  // dead ended at four with every add affordance greyed out. "Add size" is the
+  // exit, and it walks the scale ladder to the queue's real cap.
+  const queue = exportDialog.getByRole('list', { name: 'Queued export sizes' });
+  await expect(queue).toHaveAttribute('data-export-size-count', '1');
+  for (const quickScale of ['50%', '200%', '300%'] as const) {
+    await exportDialog.getByRole('button', { exact: true, name: quickScale }).click();
+  }
+  await expect(queue).toHaveAttribute('data-export-size-count', '4');
+  for (const quickScale of ['50%', '100%', '200%', '300%'] as const) {
+    await expect(exportDialog.getByRole('button', { exact: true, name: quickScale })).toBeDisabled();
+  }
+
+  const addSize = exportDialog.getByRole('button', { exact: true, name: 'Add size' });
+  await expect(addSize).toBeEnabled();
+  // Poll the count attribute, never the row text: the rows re-render as the
+  // preview remeasures each queued target.
+  for (const expectedCount of ['5', '6', '7', '8'] as const) {
+    await addSize.click();
+    await expect(queue).toHaveAttribute('data-export-size-count', expectedCount);
+  }
+  await expect(addSize).toBeDisabled();
+
+  await exportDialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(exportDialog).toBeHidden();
   browserErrors.assertClean();
 });
 

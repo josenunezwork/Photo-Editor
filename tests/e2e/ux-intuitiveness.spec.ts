@@ -334,6 +334,34 @@ test('the Pro dock paints its field-border token and keeps a panel header reacha
   await expect(
     inspectorGroup.getByRole('button', { name: /^Collapse Inspector panel\./ }),
   ).toBeInViewport();
+
+  // WCAG 2.2 SC 2.4.11 Focus Not Obscured (Minimum). `scroll-pt-9` on the group
+  // viewport matches PanelHeader's `h-9`, so when the browser scrolls a newly
+  // focused control into view it stops BELOW the sticky header instead of
+  // under it. Poll on quiet ground: the scroll settles before anything is read.
+  const stickyHeader = inspectorGroup
+    .getByRole('button', { name: /^Collapse Inspector panel\./ })
+    .locator('xpath=ancestor::header[1]');
+  await expect(stickyHeader).toBeVisible();
+
+  await inspectorScroll.evaluate((element) => { element.scrollTop = element.scrollHeight; });
+  await expect.poll(() => inspectorScroll.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+
+  await offsetX.focus();
+  await expect
+    .poll(async () => {
+      const focused = await offsetX.boundingBox();
+      const header = await stickyHeader.boundingBox();
+      if (!focused || !header) return null;
+      // Rounded to the pixel: a focused control may sit exactly at the header's
+      // bottom edge, which is what the padding is for, and must never sit above it.
+      return Math.round(focused.y) >= Math.round(header.y + header.height);
+    })
+    .toBe(true);
+
+  // The scroll padding is what makes that true: strip it and the assertion above
+  // fails, which is the mutation this pin exists to catch.
+  await expect(inspectorScroll).toHaveClass(/scroll-pt-9/);
   browserErrors.assertClean();
 });
 

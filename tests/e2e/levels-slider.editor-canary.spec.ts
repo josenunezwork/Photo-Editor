@@ -273,6 +273,12 @@ test.describe('Effect slider browser lifecycle', () => {
     expect(afterSliderCommit.gamma).toBeGreaterThan(1);
 
     await numeric.fill('2');
+    // The Gamma field is a DraftNumberInput since the round-4 parameter-commit
+    // change: `fill()` focuses, sets the value and fires input/change, but never
+    // blurs, so the draft is still held and no command has reached history yet.
+    // Enter routes through the draft field's own keydown handler (preventDefault
+    // + blur), which is also the truer gesture for "a direct numeric command".
+    await numeric.press('Enter');
     await expect.poll(() => levelsProbe(page)).toMatchObject({ draft: false, gamma: 2, history: 2 });
 
     const afterNumericUndo = await undoLevels(page);
