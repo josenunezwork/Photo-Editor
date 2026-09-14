@@ -136,7 +136,7 @@ function ChannelRowItem({
           style={{ backgroundImage: row.swatch }}
         />
         <span className="flex-1 truncate">{row.label}</span>
-        {row.shortcut ? <span className="numeric text-[11px] text-muted">{row.shortcut}</span> : null}
+        {row.shortcut ? <span className="numeric text-[11px] text-secondary">{row.shortcut}</span> : null}
       </button>
     </li>
   );

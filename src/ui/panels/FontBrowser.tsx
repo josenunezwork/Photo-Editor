@@ -262,7 +262,7 @@ export function FontBrowser({ disabled = false, onChange, value }: FontBrowserPr
                             </span>
                             <span className="min-w-0 flex-1">
                               <span className="block truncate text-[12px] font-medium" style={{ fontFamily: entry.value }}>{entry.label}</span>
-                              <span className="block truncate text-[10px] text-muted">{detail}</span>
+                              <span className="block truncate text-[10px] text-secondary">{detail}</span>
                             </span>
                             {selected ? <Check aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-accent-hover" /> : null}
                           </button>

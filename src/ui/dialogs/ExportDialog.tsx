@@ -796,7 +796,7 @@ export function ExportDialog({
                 <header className="flex h-10 shrink-0 items-center justify-between gap-3 border-b border-border bg-panel-raised px-3">
                   <div className="min-w-0">
                     <div className="truncate text-[12px] font-semibold text-primary">{documentName ?? 'Document'} preview</div>
-                    <div className="truncate text-[10px] text-muted">
+                    <div className="truncate text-[10px] text-secondary">
                       {exportScope === 'selection' ? 'Selection' : exportScope === 'active-layer' ? activeLayerName ?? 'Active layer' : 'Document composite'} · {summary.encodingText}
                     </div>
                   </div>

@@ -12,6 +12,12 @@ import {
   type ResolvedThemeMode,
 } from '@/lib/platform/appearance';
 
+import {
+  CARRIES_PROSE,
+  ELEVATED_SURFACES,
+  TEXT_TOKENS,
+} from './proseAdmission';
+
 /*
  * Contrast floors for the `--success` / `--warn` token families.
  *
@@ -168,48 +174,6 @@ describe('action, field, and graph roles', () => {
     });
   }
 });
-
-/*
- * Which text token may carry a SENTENCE on the ELEVATED surfaces.
- *
- * The wash table above covers the flat surfaces. `text-muted` clears AA on those
- * and was then reused, unmeasured, on the raised and state-washed ones — where a
- * dropdown's shortcut chord sat at 4.27 at rest and 3.91 on the very row a
- * keyboard user reads it from.
- *
- * Two-sided on purpose: it records where each token is admissible AND where it
- * is not, so retuning a surface stays possible but cannot quietly change which
- * token a dense control may use. A retune that lifts a token over the floor
- * updates this table in the same commit, which is the review it exists to force.
- *
- * Ratios measured 2026-09-13 and recorded beside each row.
- */
-const ELEVATED_SURFACES = ['bg-panel-raised', 'bg-hover', 'bg-active'] as const;
-const TEXT_TOKENS = ['text-primary', 'text-secondary', 'text-muted'] as const;
-
-type ElevatedSurface = (typeof ELEVATED_SURFACES)[number];
-type TextToken = (typeof TEXT_TOKENS)[number];
-
-const CARRIES_PROSE: Readonly<
-  Record<ResolvedThemeMode, Readonly<Record<ElevatedSurface, Readonly<Record<TextToken, boolean>>>>>
-> = {
-  dark: {
-    // 11.45 / 5.59 / 4.27 — every dropdown menu renders here.
-    'bg-panel-raised': { 'text-primary': true, 'text-secondary': true, 'text-muted': false },
-    // 10.47 / 5.11 / 3.91 — the keyboard-highlighted row.
-    'bg-hover': { 'text-primary': true, 'text-secondary': true, 'text-muted': false },
-    // 8.28 / 4.04 / 3.09 — selected rows; only text-primary is prose here.
-    'bg-active': { 'text-primary': true, 'text-secondary': false, 'text-muted': false },
-  },
-  light: {
-    // 16.29 / 7.14 / 5.50
-    'bg-panel-raised': { 'text-primary': true, 'text-secondary': true, 'text-muted': true },
-    // 13.62 / 5.97 / 4.60
-    'bg-hover': { 'text-primary': true, 'text-secondary': true, 'text-muted': true },
-    // 11.92 / 5.22 / 4.02
-    'bg-active': { 'text-primary': true, 'text-secondary': true, 'text-muted': false },
-  },
-};
 
 describe('text tokens on the elevated surfaces', () => {
   for (const theme of THEMES) {

@@ -212,7 +212,7 @@ function InspectorDisclosure({ children, id, onOpenChange, open, summary, title 
       >
         <Chevron aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" />
         <span className="min-w-0 flex-1 truncate text-[11px] font-semibold text-primary">{title}</span>
-        <span className="numeric max-w-[48%] truncate text-right text-[10px] text-muted">{summary}</span>
+        <span className="numeric max-w-[48%] truncate text-right text-[10px] text-secondary">{summary}</span>
       </button>
       {open ? <div id={contentId}>{children}</div> : null}
     </section>
@@ -986,7 +986,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
                     ) : null}
                     {filteredCategories.map((category) => (
                       <div key={category.category}>
-                        <div className="mb-1 px-1 text-[10px] uppercase tracking-normal text-muted">{category.category}</div>
+                        <div className="mb-1 px-1 text-[10px] uppercase tracking-normal text-secondary">{category.category}</div>
                         <div className="space-y-1">
                           {category.ops.map((op) => {
                             const active = op.type === activeOpType;
@@ -1016,7 +1016,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
                                     type="button"
                                   >
                                     <span className="block truncate text-[12px] font-medium">{op.label}</span>
-                                    <span className="mt-0.5 block text-[10px] leading-4 text-muted">{description}</span>
+                                    <span className="mt-0.5 block text-[10px] leading-4 text-secondary">{description}</span>
                                   </button>
                                 </Popover.Close>
                                 <Tooltip content={addAdjustmentLayerLabel} side="left">
@@ -2099,7 +2099,7 @@ function LayoutFramesSection({ document, onChange }: { document: Document; onCha
   return (
     <div className="rounded border border-border bg-panel-raised p-2.5" data-layout-frame-controls>
       <div className="flex items-center justify-between gap-2">
-        <div><p className="text-[10px] uppercase tracking-normal text-muted">Digital layout</p><p className="text-[11px] text-secondary">{frame ? frame.name : 'No layout frame'}</p></div>
+        <div><p className="text-[10px] uppercase tracking-normal text-secondary">Digital layout</p><p className="text-[11px] text-primary">{frame ? frame.name : 'No layout frame'}</p></div>
         {frame ? <div className="flex gap-1"><button className="focus-ring h-6 rounded border border-border px-2 text-[10px] text-secondary hover:bg-hover hover:text-primary" onClick={installFrame} type="button">Add</button><button className="focus-ring h-6 rounded border border-border px-2 text-[10px] text-secondary hover:bg-hover hover:text-primary" onClick={() => onChange(document.layoutFrames.filter((candidate) => candidate.id !== frame.id))} type="button">Remove</button></div> : <button className="focus-ring h-6 rounded border border-border px-2 text-[10px] text-secondary hover:bg-hover hover:text-primary" onClick={installFrame} type="button">Add frame</button>}
       </div>
       {document.layoutFrames.length > 1 ? <div className="mt-2 flex flex-wrap gap-1" aria-label="Layout frames" role="group">{document.layoutFrames.map((candidate) => <button aria-pressed={candidate.id === frame?.id} className="focus-ring h-6 rounded border border-border px-2 text-[10px] text-secondary hover:bg-hover hover:text-primary aria-pressed:bg-active" key={candidate.id} onClick={() => setSelectedFrameId(candidate.id)} type="button">{candidate.name}</button>)}</div> : null}
@@ -2108,7 +2108,7 @@ function LayoutFramesSection({ document, onChange }: { document: Document; onCha
         <NumberInput label="Gutter" max={frame.width} min={0} onChange={(event) => update({ gutter: event.currentTarget.valueAsNumber })} step={1} value={frame.gutter} />
         <NumberInput label="Margin" max={Math.floor(frame.width / 2)} min={0} onChange={(event) => { const next = event.currentTarget.valueAsNumber; update({ margin: { top: next, right: next, bottom: next, left: next } }); }} step={1} value={frame.margin.left} />
       </div> : null}
-      {frame ? <p className="mt-1.5 text-[10px] leading-4 text-muted">Canvas guides show its margins, safe area, and columns. This never crops or moves artwork.</p> : null}
+      {frame ? <p className="mt-1.5 text-[10px] leading-4 text-secondary">Canvas guides show its margins, safe area, and columns. This never crops or moves artwork.</p> : null}
     </div>
   );
 }

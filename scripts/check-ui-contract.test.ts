@@ -2,15 +2,19 @@ import { describe, expect, it } from 'vitest';
 
 import { readFileSync } from 'node:fs';
 
+import { CARRIES_PROSE, inadmissibleProseTokens } from '@/theme/proseAdmission';
+
 import {
   type Rule,
   BASE_COLOR_KEYWORDS,
   COLOR_FAMILY_KEYWORDS,
   DEAD_COLOR_UTILITY_RULE,
   DEAD_CONTROL_BORDER_RULE,
+  ELEVATED_PROSE_RULE,
   NAME_PROHIBITED_INTRINSICS,
   PROHIBITED_NAMING_HOST_RULE,
   TOOLTIP_OVER_DISABLED_RULE,
+  elevatedProseViolations,
   deadColorUtilityNames,
   deadColorUtilityViolations,
   prohibitedNamingHostViolations,
@@ -780,5 +784,121 @@ describe('tooltips over disabled children (rule 12)', () => {
   it('cannot fire on commented-out markup, because trivia makes no JSX node', () => {
     const source = '/* <Tooltip content={tip}><button disabled={x} /></Tooltip> */\nconst ok = 1;';
     expect(refusals(source)).toEqual([]);
+  });
+});
+
+describe('prose on an elevated surface (rule 13)', () => {
+  // A file absent from PROSE_ON_RAISED_BACKLOG must be at zero, so a fixture
+  // path outside the map exercises the rule itself rather than the ratchet.
+  const prose = (source: string, file = 'src/ui/fixture.tsx') =>
+    elevatedProseViolations([{ file, source }]);
+
+  it('flags text-muted under a raised host', () => {
+    const violations = prose(
+      '<div className="bg-panel-raised px-3">\n  <span className="text-[10px] text-muted">{summary}</span>\n</div>',
+    );
+    expect(violations).toHaveLength(1);
+    expect(violations[0]?.line).toBe(2);
+    expect(violations[0]?.rule).toBe(ELEVATED_PROSE_RULE);
+    expect(violations[0]?.excerpt.startsWith('text-muted on bg-panel-raised')).toBe(true);
+  });
+
+  it('allows the repair, which the same table marks admissible at 5.59', () => {
+    expect(prose(
+      '<div className="bg-panel-raised px-3">\n  <span className="text-[10px] text-secondary">{summary}</span>\n</div>',
+    )).toEqual([]);
+  });
+
+  it('ignores a variant-prefixed occurrence, which is a transient state', () => {
+    expect(prose(
+      '<div className="bg-panel-raised">\n  <span className="text-secondary hover:text-muted">x</span>\n</div>',
+    )).toEqual([]);
+  });
+
+  it('resets at a descendant that paints its own background', () => {
+    expect(prose(
+      '<div className="bg-panel-raised">\n'
+      + '  <div className="rounded bg-input p-2">\n'
+      + '    <span className="text-muted">x</span>\n'
+      + '  </div>\n'
+      + '</div>',
+    )).toEqual([]);
+  });
+
+  it('skips aria-hidden elements, which clear the 3:1 non-text floor at 4.27', () => {
+    expect(prose(
+      '<div className="bg-panel-raised">\n  <Chevron aria-hidden="true" className="h-3.5 text-muted" />\n</div>',
+    )).toEqual([]);
+  });
+
+  it('catches a host that only SOMETIMES emits the surface', () => {
+    // ChannelsPanel's exact shape. A rule reading literals alone would miss the
+    // keyboard-chord site the contrast table's own comment was written after.
+    expect(prose(
+      '<li className={row.targeted ? "border-accent bg-panel-raised text-primary" : "border-transparent text-secondary hover:bg-hover"}>\n'
+      + '  <span className="numeric text-[11px] text-muted">{row.shortcut}</span>\n'
+      + '</li>',
+    )).toHaveLength(1);
+  });
+
+  it('resolves a same-file class constant', () => {
+    expect(prose(
+      'const CARD = "rounded border border-border bg-panel-raised p-2";\n'
+      + 'const view = <div className={CARD}>\n  <p className="text-muted">why</p>\n</div>;',
+    )).toHaveLength(1);
+  });
+
+  it('reads an element class, never its subtree', () => {
+    // The expander returns the whole text of whatever node it is given, so
+    // handing it the element rather than the className initializer made every
+    // ancestor appear to emit every class any descendant carried.
+    expect(prose(
+      '<section className="bg-panel">\n'
+      + '  <p className="text-muted">flat surface, admissible</p>\n'
+      + '  <footer className="bg-panel-raised">raised</footer>\n'
+      + '</section>',
+    )).toEqual([]);
+  });
+
+  it('reads .tsx only, so a copy module naming a token is not a site', () => {
+    const source = "export const CARD = 'bg-panel-raised text-muted';";
+    expect(elevatedProseViolations([{ file: 'src/ui/fixture.ts', source }])).toEqual([]);
+  });
+
+  it('cannot fire on commented-out markup', () => {
+    const source = '/* <div className="bg-panel-raised"><p className="text-muted">x</p></div> */\nconst ok = 1;';
+    expect(prose(source)).toEqual([]);
+  });
+
+  it('reads the ban out of the contrast table rather than a second list', () => {
+    // text-muted fails on dark bg-panel-raised (4.27); text-secondary clears it
+    // in both themes. Retune a token past the floor and it leaves the ban.
+    expect(inadmissibleProseTokens('bg-panel-raised')).toEqual(['text-muted']);
+    expect(CARRIES_PROSE.dark['bg-panel-raised']['text-muted']).toBe(false);
+    expect(CARRIES_PROSE.dark['bg-panel-raised']['text-secondary']).toBe(true);
+  });
+
+  describe('the backlog ratchet', () => {
+    it('allows exactly the recorded count in a backlogged file, and no more', () => {
+      const one = '<div className="bg-panel-raised">\n  <p className="text-muted">a</p>\n</div>';
+      const two = '<div className="bg-panel-raised">\n  <p className="text-muted">a</p>\n  <p className="text-muted">b</p>\n</div>';
+      const file = 'src/ui/layout/CommandPalette.tsx'; // recorded at 1
+      expect(elevatedProseViolations([{ file, source: one }])).toEqual([]);
+      expect(elevatedProseViolations([{ file, source: two }])).toHaveLength(1);
+    });
+
+    it('fails when a file drops BELOW its recorded count, so the map ratchets down', () => {
+      const file = 'src/ui/layout/CommandPalette.tsx'; // recorded at 1
+      const violations = elevatedProseViolations([{ file, source: '<div className="bg-panel-raised" />' }]);
+      expect(violations).toHaveLength(1);
+      expect(violations[0]?.rule).toContain('Lower this entry to 0');
+    });
+
+    it('holds a file absent from the map at zero', () => {
+      expect(prose(
+        '<div className="bg-panel-raised">\n  <p className="text-muted">a</p>\n</div>',
+        'src/ui/NotInTheBacklog.tsx',
+      )).toHaveLength(1);
+    });
   });
 });
