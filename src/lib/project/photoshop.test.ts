@@ -970,7 +970,9 @@ describe('Photoshop PSD common-subset export', () => {
     expect(result.warnings).toEqual([
       expect.objectContaining({ code: 'composite-preview-omitted', severity: 'compatibility' }),
     ]);
-    expect(photoshopWarningSummary(result.warnings)).toBe('1 compatibility warning');
+    expect(photoshopWarningSummary(result.warnings)).toBe(
+      'The PSD has editable layers but no rendered composite preview; some file browsers may show no thumbnail.',
+    );
   });
 
   it('rejects absent and malformed layer, mask, and composite readbacks plus invalid output limits', () => {
@@ -1036,19 +1038,44 @@ describe('Photoshop adapter discovery and capability contract', () => {
     expect(PHOTOSHOP_CAPABILITY_REPORT).toMatchObject({ format: 'PSD', library: 'ag-psd', psb: false });
     expect(PHOTOSHOP_CAPABILITY_REPORT.entries.find((entry) => entry.area === 'Text')).toMatchObject({ import: 'partial', export: 'none' });
     expect(PHOTOSHOP_CAPABILITY_REPORT.entries.find((entry) => entry.area === 'PSB and unsupported color modes')).toMatchObject({ import: 'none', export: 'none' });
-    expect(photoshopWarningSummary([
-      { code: 'a', message: 'A', severity: 'lossy' },
-      { code: 'b', message: 'B', severity: 'compatibility' },
-    ])).toBe('1 fidelity warning · 1 compatibility warning');
-    expect(photoshopWarningSummary([
-      { code: 'a', message: 'A', severity: 'lossy' },
-      { code: 'b', message: 'B', severity: 'lossy' },
-    ])).toBe('2 fidelity warnings');
-    expect(photoshopWarningSummary([
-      { code: 'a', message: 'A', severity: 'compatibility' },
-      { code: 'b', message: 'B', severity: 'compatibility' },
-    ])).toBe('2 compatibility warnings');
     expect(photoshopWarningSummary([])).toBeNull();
+  });
+
+  it('leads a warning summary with the most consequential warning, not with a count', () => {
+    // E4-6 — the toast said what the warnings were counted as and never what
+    // any of them said, so a user who lost text fidelity on export learned only
+    // that there were "2 fidelity warnings".
+    expect(photoshopWarningSummary([
+      { code: 'a', message: 'A compatibility note.', severity: 'compatibility' },
+      { code: 'b', message: 'Text was rasterized.', severity: 'lossy' },
+    ])).toBe('Text was rasterized. · +1 more');
+
+    // The layer name is the discarded half of the record and is the thing being
+    // acted on, so it leads the sentence when the warning carries one.
+    expect(photoshopWarningSummary([
+      { code: 'a', layerName: 'Headline', message: 'Vertical text is editable as horizontal text.', severity: 'lossy' },
+    ])).toBe('“Headline”: Vertical text is editable as horizontal text.');
+
+    // With no fidelity loss the first warning still speaks for itself.
+    expect(photoshopWarningSummary([
+      { code: 'a', message: 'A.', severity: 'compatibility' },
+      { code: 'b', message: 'B.', severity: 'compatibility' },
+    ])).toBe('A. · +1 more');
+  });
+
+  it('caps a very long warning summary with a Unicode ellipsis and keeps the count', () => {
+    const long = 'Photoshop character runs differ in attributes this editor cannot represent, '
+      + 'such as underline, baseline shift, or per-run leading; those differences were dropped '
+      + 'and the imported bitmap remains the visual reference.';
+    const summary = photoshopWarningSummary([
+      { code: 'a', message: long, severity: 'lossy' },
+      { code: 'b', message: 'B.', severity: 'compatibility' },
+    ]);
+
+    expect(summary?.length).toBeLessThanOrEqual(160);
+    expect(summary?.endsWith('… · +1 more')).toBe(true);
+    expect(summary?.includes('...')).toBe(false);
+    expect(long.startsWith(summary?.slice(0, 40) ?? '')).toBe(true);
   });
 });
 

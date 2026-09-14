@@ -546,19 +546,35 @@ export async function parseOpenRasterFile(file: File): Promise<ParsedOpenRaster>
   });
 }
 
+/**
+ * E4-6 — the toast used to reduce every warning to '2 fidelity warnings · 1
+ * compatibility warning', which tells the user what the warnings were counted
+ * as and never what any of them said. Lead with the most consequential
+ * warning's own sentence and keep the count as the tail; the full list is
+ * retained verbatim in Recent notifications.
+ */
+const WARNING_SUMMARY_MAX_LENGTH = 160;
+
+function warningSummaryLine(lead: string, remaining: number): string {
+  const tail = remaining > 0 ? ` · +${remaining.toString()} more` : '';
+  const room = WARNING_SUMMARY_MAX_LENGTH - tail.length;
+  const head = lead.length > room ? `${lead.slice(0, Math.max(1, room - 1)).trimEnd()}…` : lead;
+
+  return head + tail;
+}
+
 export function openRasterWarningSummary(warnings: readonly OpenRasterWarning[]): string | null {
   if (warnings.length === 0) {
     return null;
   }
 
-  const lossy = warnings.filter((warning) => warning.severity === 'lossy').length;
-  const compatibility = warnings.length - lossy;
-  const parts = [
-    lossy > 0 ? `${lossy.toString()} fidelity ${lossy === 1 ? 'warning' : 'warnings'}` : null,
-    compatibility > 0 ? `${compatibility.toString()} compatibility ${compatibility === 1 ? 'warning' : 'warnings'}` : null,
-  ].filter((part): part is string => part !== null);
+  // A fidelity loss outranks a compatibility note. Unlike the PSD record,
+  // `path` is never a name the user recognises — a layer id on export, an XML
+  // coordinate like `stack/layer[1]` on import — and the export messages
+  // already quote the layer by name, so the message leads on its own.
+  const lead = warnings.find((warning) => warning.severity === 'lossy') ?? warnings[0];
 
-  return parts.join(' · ');
+  return warningSummaryLine(lead.message, warnings.length - 1);
 }
 
 export function readOpenRasterPngInfo(bytes: Uint8Array, label = 'PNG'): OpenRasterPngInfo {
