@@ -1,3 +1,5 @@
+import { useRef } from 'react';
+
 import { DialogButtons, Dialog, NumberInput } from '@/ui/primitives';
 import { selectionAdjustSummary, type SelectionAdjustKind } from '@/lib/selection/selectionAdjust';
 
@@ -29,6 +31,7 @@ export function SelectionAdjustDialog({
   radius: number;
   selectionBounds: { x: number; y: number; w: number; h: number } | null;
 }) {
+  const radiusInputRef = useRef<HTMLInputElement>(null);
   const title = selectionAdjustLabels[kind];
   const summary = selectionAdjustSummary({
     documentHeight,
@@ -39,7 +42,7 @@ export function SelectionAdjustDialog({
   });
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} title={title}>
+    <Dialog initialFocusRef={radiusInputRef} open={open} onOpenChange={onOpenChange} title={title}>
       <form
         className="space-y-4"
         onSubmit={(event) => {
@@ -48,6 +51,7 @@ export function SelectionAdjustDialog({
         }}
       >
         <NumberInput
+          inputRef={radiusInputRef}
           label="Radius"
           max={1024}
           min={0}

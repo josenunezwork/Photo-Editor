@@ -1,3 +1,5 @@
+import { useRef } from 'react';
+
 import { DialogButtons, Dialog, NumberInput, Select } from '@/ui/primitives';
 import type { GuideOrientation } from '@/model/Guide';
 
@@ -24,9 +26,10 @@ export function NewGuideDialog({
 }) {
   const maximum = orientation === 'vertical' ? documentWidth : documentHeight;
   const axisLabel = orientation === 'vertical' ? 'X position' : 'Y position';
+  const positionInputRef = useRef<HTMLInputElement>(null);
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} title="New Guide">
+    <Dialog initialFocusRef={positionInputRef} open={open} onOpenChange={onOpenChange} title="New Guide">
       <form
         className="space-y-4"
         onSubmit={(event) => {
@@ -47,6 +50,7 @@ export function NewGuideDialog({
           />
         </div>
         <NumberInput
+          inputRef={positionInputRef}
           label={axisLabel}
           max={maximum ?? 16384}
           min={0}

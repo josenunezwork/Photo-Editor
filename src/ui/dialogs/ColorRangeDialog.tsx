@@ -1,3 +1,5 @@
+import { useRef } from 'react';
+
 import { Dialog, DialogButtons, NumberInput, Select, ToggleGroup } from '@/ui/primitives';
 import {
   COLOR_RANGE_CRITERION_OPTIONS,
@@ -32,10 +34,12 @@ export function ColorRangeDialog({
   settings: ColorRangeSettings;
 }) {
   const summary = colorRangeSummary({ documentHeight, documentWidth, previewBounds, settings });
+  const thresholdInputRef = useRef<HTMLInputElement>(null);
 
   return (
     <Dialog
       description="Selects every pixel in the merged image within the threshold of the reference color."
+      initialFocusRef={thresholdInputRef}
       onOpenChange={onOpenChange}
       open={open}
       title="Color Range"
@@ -86,6 +90,7 @@ export function ColorRangeDialog({
           />
         </div>
         <NumberInput
+          inputRef={thresholdInputRef}
           label="Threshold"
           max={255}
           min={0}

@@ -562,4 +562,16 @@ describe('ExportDialog', () => {
       (screen.getByRole('button', { name: 'Export file' }) as HTMLButtonElement).disabled,
     ).toBe(false));
   });
+
+  it('opens on the scale field rather than on its own close button', async () => {
+    // The focus scope takes the first tabbable candidate, and in this hand-rolled
+    // surface that is the header's close button — so the first Enter after
+    // opening the largest dialog in the app dismissed it.
+    renderExportDialog();
+
+    const scale = screen.getByRole('spinbutton', { name: 'Scale %' });
+
+    await waitFor(() => expect(document.activeElement).toBe(scale));
+    expect(document.activeElement?.tagName).toBe('INPUT');
+  });
 });
