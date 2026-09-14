@@ -189,7 +189,9 @@ export function CommandPaletteLoadFailureNotice({ onReload }: { onReload: () => 
     <div aria-atomic="true" aria-live="assertive" className="fixed bottom-10 left-1/2 z-[60] flex w-[min(440px,calc(100vw-32px))] -translate-x-1/2 items-center gap-3 rounded border border-danger bg-danger-surface px-3 py-2.5 text-[12px] text-primary shadow-xl shadow-black/30" role="alert">
       <AlertCircle aria-hidden="true" className="h-4 w-4 shrink-0 text-danger" />
       <p className="min-w-0 flex-1">{ASK_ENTRY_COPY.searchLoadFailure}</p>
-      <button className="focus-ring shrink-0 rounded border border-danger-action bg-danger-action px-2 py-1 text-[11px] font-medium text-white transition-colors hover:bg-danger-action-hover" onClick={onReload} type="button">Reload App</button>
+      {/* A blue accent ring on a saturated-red fill is the clash
+          `.focus-ring-danger` exists to prevent. */}
+      <button className="focus-ring-danger shrink-0 rounded border border-danger-action bg-danger-action px-2 py-1 text-[11px] font-medium text-white transition-colors hover:bg-danger-action-hover" onClick={onReload} type="button">Reload App</button>
     </div>
   );
 }

@@ -183,7 +183,7 @@ vi.mock('@/ui/dialogs/RecentFilesDialog', () => ({
 vi.mock('@/ui/dialogs/SelectionAdjustDialog', () => ({ SelectionAdjustDialog: () => null }));
 vi.mock('@/ui/dialogs/ColorRangeDialog', () => ({ ColorRangeDialog: () => null }));
 
-import { MenuBar } from './MenuBar';
+import { CommandPaletteLoadFailureNotice, MenuBar } from './MenuBar';
 import { opDefinitionsByCategory, type OpCategory } from '@/engine/ops/registry';
 import { SHORTCUTS } from '@/lib/shell/keymap';
 import { AUTOMATION_PANEL_COMMAND_EVENT } from '@/lib/shell/panelDock';
@@ -515,6 +515,19 @@ describe('recent file clearing', () => {
     } finally {
       useEditorStore.setState({ clearRecentFiles: originalClearRecentFiles, recentFiles: [] });
     }
+  });
+});
+
+describe('destructive control in the menu bar', () => {
+  it('wears the danger focus ring instead of the blue accent one', () => {
+    render(<CommandPaletteLoadFailureNotice onReload={() => undefined} />);
+
+    const classes = screen.getByRole('button', { name: 'Reload App' }).className.split(' ');
+
+    expect(classes).toContain('bg-danger-action');
+    expect(classes).toContain('focus-ring-danger');
+    // Both rules set `box-shadow`, so the accent ring would simply win.
+    expect(classes).not.toContain('focus-ring');
   });
 });
 
