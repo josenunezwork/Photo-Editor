@@ -10,6 +10,8 @@ import { createSelectionFromMask } from '@/model/Selection';
 import { isTransientRenderRevision } from '@/lib/layer/layerBlendPreview';
 
 import {
+  HISTORY_MEMORY_EVICTION_WARNING_MESSAGE,
+  HISTORY_MEMORY_WARNING_MESSAGE,
   commandPublishedForDocument,
   commandPublishedForWitness,
   documentsSharePublishedLineage,
@@ -146,6 +148,49 @@ describe('editorStore live document sessions', () => {
     useEditorStore.getState().clearHistory();
     useEditorStore.getState().clearHistory();
     expect(dispose).toHaveBeenCalledTimes(1);
+  });
+
+  it('names the eviction once per document when undo history is full', () => {
+    useEditorStore.getState().setDocument(createBlankDocument(4, 4, 'Undo eviction'));
+    // A cap small enough that the second ordinary edit spends the first one.
+    useEditorStore.setState({ history: createHistoryState(120, 100), historyMemoryWarning: null });
+
+    useEditorStore.getState().commitCompletedResourceCommand('Rotate once', () => undefined, () => undefined, undefined, 80);
+    expect(useEditorStore.getState().historyMemoryWarning).toBeNull();
+
+    useEditorStore.getState().commitCompletedResourceCommand('Rotate twice', () => undefined, () => undefined, undefined, 80);
+    expect(useEditorStore.getState().history.undoStack.map((command) => command.label)).toEqual(['Rotate twice']);
+    expect(useEditorStore.getState().historyMemoryWarning?.message).toBe(HISTORY_MEMORY_EVICTION_WARNING_MESSAGE);
+
+    // Said once per document: a rotate-heavy session must not re-toast on every eviction.
+    useEditorStore.getState().dismissHistoryMemoryWarning();
+    useEditorStore.getState().commitCompletedResourceCommand('Rotate again', () => undefined, () => undefined, undefined, 80);
+    expect(useEditorStore.getState().historyMemoryWarning).toBeNull();
+  });
+
+  it('keeps the oversized-edit sentence for a single edit larger than the whole budget', () => {
+    useEditorStore.getState().setDocument(createBlankDocument(4, 4, 'Oversized edit'));
+    useEditorStore.setState({ history: createHistoryState(120, 100), historyMemoryWarning: null });
+
+    useEditorStore.getState().commitCompletedResourceCommand('Liquify whole canvas', () => undefined, () => undefined, undefined, 500);
+
+    expect(useEditorStore.getState().historyMemoryWarning?.message).toBe(HISTORY_MEMORY_WARNING_MESSAGE);
+  });
+
+  it('re-arms the eviction warning after the user clears history', () => {
+    useEditorStore.getState().setDocument(createBlankDocument(4, 4, 'Re-armed eviction'));
+    useEditorStore.setState({ history: createHistoryState(120, 100), historyMemoryWarning: null });
+    useEditorStore.getState().commitCompletedResourceCommand('Rotate once', () => undefined, () => undefined, undefined, 80);
+    useEditorStore.getState().commitCompletedResourceCommand('Rotate twice', () => undefined, () => undefined, undefined, 80);
+    expect(useEditorStore.getState().historyMemoryWarning?.message).toBe(HISTORY_MEMORY_EVICTION_WARNING_MESSAGE);
+    useEditorStore.getState().dismissHistoryMemoryWarning();
+
+    // Clear History empties the timeline on purpose, so a later eviction is genuinely new.
+    useEditorStore.getState().clearHistory();
+    useEditorStore.getState().commitCompletedResourceCommand('Rotate thrice', () => undefined, () => undefined, undefined, 80);
+    useEditorStore.getState().commitCompletedResourceCommand('Rotate again', () => undefined, () => undefined, undefined, 80);
+
+    expect(useEditorStore.getState().historyMemoryWarning?.message).toBe(HISTORY_MEMORY_EVICTION_WARNING_MESSAGE);
   });
 
   it('publishes a completed document and its new command before a retired redo disposer frees then throws', () => {
@@ -6189,6 +6234,41 @@ describe('editorStore layer multi-selection', () => {
     const after = useEditorStore.getState().document!;
     expect(after.layers.filter((layer) => [middle.id, top.id].includes(layer.id)).every((layer) => layer.locked)).toBe(true);
     expectOneCommandRoundTrip(before, beforeSelection, after, beforeSelection);
+  });
+
+  it('labels every selected layer in one undoable color-label command', () => {
+    const { bottom, middle, top } = installFlatDocument();
+    useEditorStore.getState().setLayerSelection([bottom.id, middle.id, top.id], top.id);
+    const before = useEditorStore.getState().document!;
+    const beforeSelection = [...useEditorStore.getState().selectedLayerIds];
+
+    useEditorStore.getState().setLayerColorLabel(top.id, 'orange');
+
+    const after = useEditorStore.getState().document!;
+    expect(after.layers.map((layer) => layer.colorLabel)).toEqual(['orange', 'orange', 'orange']);
+    expectOneCommandRoundTrip(before, beforeSelection, after, beforeSelection);
+  });
+
+  it('labels only the requested layer when the caller opts out of the selection', () => {
+    const { middle, top } = installFlatDocument();
+
+    useEditorStore.getState().setLayerColorLabel(top.id, 'orange', false);
+
+    expect(useEditorStore.getState().document?.layers.find((layer) => layer.id === top.id)?.colorLabel).toBe('orange');
+    expect(useEditorStore.getState().document?.layers.find((layer) => layer.id === middle.id)?.colorLabel).toBe('none');
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+  });
+
+  it('labels only the requested layer when it sits outside the selection', () => {
+    const { bottom, middle, top } = installFlatDocument();
+
+    useEditorStore.getState().setLayerColorLabel(bottom.id, 'orange');
+
+    expect(useEditorStore.getState().document?.layers.find((layer) => layer.id === bottom.id)?.colorLabel).toBe('orange');
+    expect(useEditorStore.getState().document?.layers.find((layer) => layer.id === middle.id)?.colorLabel).toBe('none');
+    expect(useEditorStore.getState().document?.layers.find((layer) => layer.id === top.id)?.colorLabel).toBe('none');
+    expect(useEditorStore.getState().selectedLayerIds).toEqual([middle.id, top.id]);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
   });
 
   it('groups the normalized set in one undoable round trip', () => {

@@ -143,6 +143,12 @@ export interface HistoryTrimSignal {
    * most-recent edit undoable rather than silently dropping the pixels' only undo record.
    */
   keptOversizedEntry: boolean;
+  /**
+   * Count of commands the MEMORY loop evicted to get back under budget. The depth loop's drops are
+   * excluded: the 120-state ceiling is designed and predictable, and reporting it would fire a
+   * toast on the 121st brush stroke of every long session.
+   */
+  evictedForMemory: number;
 }
 
 /**
@@ -161,6 +167,7 @@ export interface HistoryPushPlan {
 interface HistoryTrimResult {
   commands: Command[];
   retiredCommands: Command[];
+  evictedForMemory: number;
   keptOversizedEntry: boolean;
 }
 
@@ -250,7 +257,7 @@ export function planPushCommand(history: HistoryState, command: Command): Histor
   const mergedUndoStack = coalescing
     ? [...history.undoStack.slice(0, -1), command]
     : [...history.undoStack, command];
-  const { commands: undoStack, retiredCommands: trimmedCommands, keptOversizedEntry } = trimUndoStack(
+  const { commands: undoStack, retiredCommands: trimmedCommands, evictedForMemory, keptOversizedEntry } = trimUndoStack(
     mergedUndoStack,
     history.maxDepth,
     history.maxMemoryBytes,
@@ -274,7 +281,7 @@ export function planPushCommand(history: HistoryState, command: Command): Histor
   return {
     history: nextHistory,
     retiredCommands,
-    trimSignal: keptOversizedEntry ? { keptOversizedEntry: true } : null,
+    trimSignal: keptOversizedEntry || evictedForMemory > 0 ? { evictedForMemory, keptOversizedEntry } : null,
   };
 }
 
@@ -311,14 +318,15 @@ export function redoCommand(history: HistoryState): {
   history: HistoryState;
   command: Command | null;
   retiredCommands: readonly Command[];
+  trimSignal: HistoryTrimSignal | null;
 } {
   const command = history.redoStack[history.redoStack.length - 1] ?? null;
 
   if (!command) {
-    return { history, command, retiredCommands: [] };
+    return { history, command, retiredCommands: [], trimSignal: null };
   }
 
-  const { commands: undoStack, retiredCommands: trimmedCommands } = trimUndoStack(
+  const { commands: undoStack, retiredCommands: trimmedCommands, evictedForMemory, keptOversizedEntry } = trimUndoStack(
     [...history.undoStack, command],
     history.maxDepth,
     history.maxMemoryBytes,
@@ -337,6 +345,7 @@ export function redoCommand(history: HistoryState): {
       estimatedMemoryBytes: estimateRetainedMemory(undoStack, redoStack),
     },
     retiredCommands: uniqueDetachedCommands(trimmedCommands, retained),
+    trimSignal: keptOversizedEntry || evictedForMemory > 0 ? { evictedForMemory, keptOversizedEntry } : null,
   };
 }
 
@@ -658,6 +667,8 @@ function trimUndoStack(commands: Command[], maxDepth: number, maxMemoryBytes: nu
   }
 
   let memory = estimateRetainedMemory(trimmed, []);
+  // Counted separately from the depth drop above: only memory eviction is news to the user.
+  let evictedForMemory = 0;
 
   // Evict oldest entries for memory pressure, but never the most-recent command: the edit has already
   // been applied (do() runs before pushCommand), so dropping the newest entry would leave the user's
@@ -669,10 +680,11 @@ function trimUndoStack(commands: Command[], maxDepth: number, maxMemoryBytes: nu
     memory = estimateRetainedMemory(trimmed, []);
     if (dropped) {
       retiredCommands.push(dropped);
+      evictedForMemory += 1;
     }
   }
 
-  return { commands: trimmed, retiredCommands, keptOversizedEntry: trimmed.length > 0 && memory > maxMemoryBytes };
+  return { commands: trimmed, retiredCommands, evictedForMemory, keptOversizedEntry: trimmed.length > 0 && memory > maxMemoryBytes };
 }
 
 function uniqueDetachedCommands(candidates: readonly (Command | undefined)[], retained: ReadonlySet<Command>): Command[] {

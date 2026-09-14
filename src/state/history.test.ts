@@ -619,7 +619,7 @@ describe('oversized-command eviction guard', () => {
     expect(h.estimatedMemoryBytes).toBe(500);
     // the store is signalled exactly once so it can warn the user
     expect(onTrim).toHaveBeenCalledTimes(1);
-    expect(onTrim).toHaveBeenCalledWith({ keptOversizedEntry: true });
+    expect(onTrim).toHaveBeenCalledWith({ evictedForMemory: 0, keptOversizedEntry: true });
   });
 
   it('evicts ALL older entries but retains the oversized newest one, disposing the evicted commands', () => {
@@ -639,10 +639,10 @@ describe('oversized-command eviction guard', () => {
     expect(disposeOld1).toHaveBeenCalledTimes(1);
     expect(disposeOld2).toHaveBeenCalledTimes(1);
     expect(onTrim).toHaveBeenCalledTimes(1);
-    expect(onTrim).toHaveBeenCalledWith({ keptOversizedEntry: true });
+    expect(onTrim).toHaveBeenCalledWith({ evictedForMemory: 2, keptOversizedEntry: true });
   });
 
-  it('leaves normal memory trimming unaffected and never signals when the newest entry fits', () => {
+  it('signals ordinary memory eviction with a count, separately from the oversized case', () => {
     const disposeOldest = vi.fn();
     const onTrim = vi.fn();
     // tiny cap so the 2nd push trims the 1st, but each entry individually fits under the cap
@@ -653,7 +653,40 @@ describe('oversized-command eviction guard', () => {
     expect(h.undoStack.map((c) => c.label)).toEqual(['big2']);
     expect(disposeOldest).toHaveBeenCalledTimes(1);
     expect(h.estimatedMemoryBytes).toBe(80);
-    // the newest entry is within budget after trimming, so no oversized warning is emitted
+    // the newest entry is within budget after trimming, so this is ordinary eviction, not the
+    // oversized case — but one of the user's undo steps was still spent, and that is reportable.
+    expect(onTrim).toHaveBeenCalledTimes(1);
+    expect(onTrim).toHaveBeenCalledWith({ evictedForMemory: 1, keptOversizedEntry: false });
+  });
+
+  it('never signals when only the depth ceiling trimmed the stack', () => {
+    const disposeOldest = vi.fn();
+    const onTrim = vi.fn();
+    // The 120-state depth ceiling is designed and predictable; reporting it would fire a toast on
+    // the 121st brush stroke of every long session.
+    let h = createHistoryState(1, Number.MAX_SAFE_INTEGER);
+    h = pushCommand(h, cmd('first', disposeOldest, { memoryBytes: 0 }), onTrim);
+    h = pushCommand(h, cmd('second', undefined, { memoryBytes: 0 }), onTrim);
+
+    expect(h.undoStack.map((c) => c.label)).toEqual(['second']);
+    expect(disposeOldest).toHaveBeenCalledTimes(1);
     expect(onTrim).not.toHaveBeenCalled();
+  });
+
+  it('reports redo-side memory eviction through its own trim signal', () => {
+    const base = createHistoryState(120, 100);
+    const older = cmd('older', undefined, { memoryBytes: 60 });
+    const replayed = cmd('replayed', undefined, { memoryBytes: 60 });
+    // Staged directly: pushing both would evict before the redo under test could.
+    const staged = { ...base, undoStack: [older], redoStack: [replayed], estimatedMemoryBytes: 120 };
+
+    const result = redoCommand(staged);
+
+    expect(result.command).toBe(replayed);
+    expect(result.history.undoStack).toEqual([replayed]);
+    expect(result.trimSignal).toEqual({ evictedForMemory: 1, keptOversizedEntry: false });
+    // Retirement content and ordering are exactly today's behaviour; only the signal is new.
+    expect(result.retiredCommands).toEqual([older]);
+    expect(redoCommand(base).trimSignal).toBeNull();
   });
 });

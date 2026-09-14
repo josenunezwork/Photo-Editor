@@ -119,7 +119,10 @@ export function historyMemoryUsageMeta(history: HistoryState, thumbnailMemoryByt
     percent,
     percentLabel,
     retainedLabel,
-    tooltip: 'History memory uses ' + retainedLabel + ' of ' + limitLabel + ' (' + percentLabel + ').',
+    // The eviction toast is dismissible and said once; the meter is where a user can still find out
+    // why older steps are going away. `ariaLabel` stays byte-identical — it is asserted whole.
+    tooltip: 'History memory uses ' + retainedLabel + ' of ' + limitLabel + ' (' + percentLabel + ').'
+      + (percent >= 90 ? ' Older states are released as this fills.' : ''),
   };
 }
 

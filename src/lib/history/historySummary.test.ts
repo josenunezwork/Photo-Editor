@@ -213,6 +213,24 @@ describe('historyMemoryUsageMeta', () => {
     });
   });
 
+  it('says older states are released only once the meter is nearly full', () => {
+    let roomy = createHistoryState(12, 4096);
+    roomy = pushCommand(roomy, cmd('Paint stroke', 'brush', 1024));
+    roomy = pushCommand(roomy, cmd('Erase edge', 'brush', 512));
+    roomy = undoCommand(roomy).history;
+
+    // Under the threshold the meter stays a plain figure: eviction is not yet news.
+    expect(historyMemoryUsageMeta(roomy).tooltip).toBe('History memory uses 1.5 KB of 4.0 KB (38%).');
+    expect(historyMemoryUsageMeta(roomy).tooltip).not.toContain('Older states');
+
+    const nearlyFull = createHistoryState(12, 4096);
+    nearlyFull.undoStack = [cmd('Rotate canvas', 'transform', 4000)];
+
+    const meta = historyMemoryUsageMeta(nearlyFull);
+    expect(meta.percent).toBeGreaterThanOrEqual(90);
+    expect(meta.tooltip.endsWith(' Older states are released as this fills.')).toBe(true);
+  });
+
   it('clamps invalid or over-limit usage to safe percentages', () => {
     const zeroLimit = createHistoryState(12, 0);
     const overLimit = createHistoryState(12, 4096);

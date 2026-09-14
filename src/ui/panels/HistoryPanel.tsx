@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import {
   lazy,
+  memo,
   Suspense,
   useCallback,
   useEffect,
@@ -87,6 +88,11 @@ const HistoryRecipeRecorderDialog = lazy(async () => {
 });
 import { ConfirmDialog, Dialog, SearchInput, Tooltip } from '@/ui/primitives';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
+
+/** Shared by the enabled button and the refused span so the accessible name cannot drift. */
+const RECIPE_RECORDER_LABEL = 'Save These Steps as a Recipe…';
+const RECIPE_RECORDER_CLASS =
+  'focus-ring h-7 w-full rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary';
 
 interface HistoryBookmarkPanelState {
   documentId: string | null;
@@ -179,7 +185,9 @@ export function HistoryPanel() {
   const redo = useEditorStore((state) => state.redo);
   const jumpToHistory = useEditorStore((state) => state.jumpToHistory);
   const clearHistory = useEditorStore((state) => state.clearHistory);
-  const document = useEditorStore((state) => state.document);
+  // Subscribe to the document IDENTITY, not the object. A revision bump — including every
+  // coalesced drag-preview frame — must not re-render a timeline whose content did not change.
+  const documentId = useEditorStore((state) => state.document?.id ?? null);
   const thumbnailCache = useEditorStore((state) => state.historyThumbnailCache);
   // Subscribe to cache completion/eviction without making encoded image bytes
   // part of React state; the cache itself belongs to the active document store.
@@ -193,7 +201,7 @@ export function HistoryPanel() {
     historyRowAnnotationSnapshot,
     historyRowAnnotationSnapshot,
   );
-  const hasDocument = Boolean(document);
+  const hasDocument = documentId !== null;
   // The panel re-renders on every document revision — including every coalesced
   // drag-preview frame — so the timeline walks below are memoized on the state
   // they actually read rather than rebuilt per render.
@@ -224,20 +232,20 @@ export function HistoryPanel() {
   const [bookmarkDraftName, setBookmarkDraftName] = useState('');
   const [bookmarkNotice, setBookmarkNotice] = useState<string | null>(null);
   const activeBookmarks = useMemo(
-    () => (document && bookmarkState.documentId === document.id ? bookmarkState.bookmarks : []),
-    [bookmarkState, document],
+    () => (documentId !== null && bookmarkState.documentId === documentId ? bookmarkState.bookmarks : []),
+    [bookmarkState, documentId],
   );
   const resolvedBookmarks = useMemo(
-    () => (document ? reconcileHistoryBookmarks(activeBookmarks, history).resolved : []),
-    [activeBookmarks, document, history],
+    () => (hasDocument ? reconcileHistoryBookmarks(activeBookmarks, history).resolved : []),
+    [activeBookmarks, hasDocument, history],
   );
   const filteredEntries = useMemo(
     () => filterHistoryTimelineEntries(entries, historySearch, historyKindFilter),
     [entries, historyKindFilter, historySearch],
   );
-  const focusedHistoryEntry = document && focusedHistoryTarget?.documentId === document.id
+  const focusedHistoryEntry = documentId !== null && focusedHistoryTarget?.documentId === documentId
     ? filteredEntries.find((entry) => (
-        historyThumbnailKey(document.id, entry.command, entry.index) === focusedHistoryTarget.thumbnailKey
+        historyThumbnailKey(documentId, entry.command, entry.index) === focusedHistoryTarget.thumbnailKey
       ))
     : undefined;
   const focusableHistoryIndex = focusedHistoryEntry
@@ -262,20 +270,26 @@ export function HistoryPanel() {
   const redoMeta = historyPanelActionMeta('redo', history, hasDocument);
   const clearMeta = historyPanelActionMeta('clear', history, hasDocument);
   const copyMeta = historySummaryCopyMeta(hasDocument, filtering);
-  const historySearchDisabled = !document || entries.length <= 1;
+  const historySearchDisabled = !hasDocument || entries.length <= 1;
   const historySearchMeta = historyPanelSearchMeta(hasDocument, entries.length);
-  const emptyState = !document || filteredEntries.length === 0
+  const emptyState = !hasDocument || filteredEntries.length === 0
     ? historyPanelEmptyState({ filtering, hasDocument, query: historySearch })
     : null;
+  const recipeRecorderDisabled = !hasDocument || history.undoStack.length === 0;
+  const recipeRecorderTooltip = history.undoStack.length > 0
+    ? 'Preview selected applied history steps as a reusable recipe'
+    : history.redoStack.length > 0
+      ? 'Redo an edit before recording a recipe'
+      : 'Make an edit before recording a recipe';
   const clearHistoryFilters = () => {
     setHistorySearch('');
     setHistoryKindFilter(null);
   };
-  const focusHistoryRow = (entryIndex: number) => {
+  const focusHistoryRow = useCallback((entryIndex: number) => {
     const row = [...(historyTimelineRef.current?.querySelectorAll<HTMLButtonElement>('[data-history-index]') ?? [])]
       .find((candidate) => Number(candidate.dataset.historyIndex) === entryIndex);
     row?.focus();
-  };
+  }, []);
   useLayoutEffect(() => {
     if (historyTimelineBlurPendingRef.current) return;
 
@@ -288,7 +302,8 @@ export function HistoryPanel() {
       .find((candidate) => candidate.dataset.historyKey === focusKey);
     row?.focus();
   }, [filteredEntries, focusedHistoryEntry]);
-  const handleHistoryRowKeyDown = (entryIndex: number, event: KeyboardEvent<HTMLButtonElement>) => {
+  // Stable while the filtered list is: a row only re-renders when roving focus genuinely moved.
+  const handleHistoryRowKeyDown = useCallback((entryIndex: number, event: KeyboardEvent<HTMLButtonElement>) => {
     const currentPosition = filteredEntries.findIndex((entry) => entry.index === entryIndex);
     if (currentPosition < 0) return;
 
@@ -308,7 +323,7 @@ export function HistoryPanel() {
     event.preventDefault();
     const nextEntry = filteredEntries[nextPosition];
     if (nextEntry && nextEntry.index !== entryIndex) focusHistoryRow(nextEntry.index);
-  };
+  }, [filteredEntries, focusHistoryRow]);
 
   const requestThumbnail = useCallback((entryIndex: number, key: string) => {
     if (!hasDocument || !actions) return;
@@ -322,60 +337,67 @@ export function HistoryPanel() {
   ]);
 
   const previewHistoryRow = useCallback((entryIndex: number, key: string, label: string) => {
-    if (!document || !actions) return;
+    if (!hasDocument || !actions) return;
     const thumbnail = thumbnailCache.thumbnail(key);
     if (thumbnail) actions.previewHistorySnapshot({ dataUrl: thumbnail.dataUrl, label });
-  }, [actions, document, thumbnailCache]);
+  }, [actions, hasDocument, thumbnailCache]);
 
   const clearHistoryPreview = useCallback(() => {
     actions?.previewHistorySnapshot(null);
   }, [actions]);
+
+  // Stable across revisions so a memoized row sees byte-identical props on a drag-preview frame.
+  const handleHistoryRowFocus = useCallback((index: number, thumbnailKey: string) => {
+    if (documentId === null) return;
+    historyTimelineFocusKeyRef.current = thumbnailKey;
+    setFocusedHistoryTarget({ documentId, thumbnailKey });
+  }, [documentId]);
 
   useEffect(() => {
     thumbnailCache.setByteCeiling(thumbnailByteCeiling);
   }, [thumbnailByteCeiling, thumbnailCache]);
 
   useEffect(() => {
-    if (!document) return undefined;
+    if (documentId === null) return undefined;
     const currentEntry = entries.find((entry) => entry.index === currentIndex) ?? null;
-    const key = historyThumbnailKey(document.id, currentEntry?.command ?? null, currentIndex);
+    const key = historyThumbnailKey(documentId, currentEntry?.command ?? null, currentIndex);
     // Let a later visit retry an earlier renderer-unavailable placeholder once
     // it becomes current again. Exact capture still happens only after idle.
     thumbnailCache.allowRetry(key);
     requestThumbnail(currentIndex, key);
     return undefined;
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- Document id is the capture boundary; the full document object changes on every revision and would duplicate thumbnail requests.
-  }, [currentIndex, document?.id, entries, requestThumbnail, thumbnailCache]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- Document id is the capture boundary; the panel no longer subscribes to the full document object, which changed on every revision and would duplicate thumbnail requests.
+  }, [currentIndex, documentId, entries, requestThumbnail, thumbnailCache]);
 
   useEffect(() => () => {
     actions?.previewHistorySnapshot(null);
   }, [actions]);
 
   useEffect(() => {
-    if (!document) {
+    if (documentId === null) {
       setBookmarkState({ documentId: null, bookmarks: [] });
       setBookmarkDialog(null);
       setBookmarkNotice(null);
       return;
     }
 
-    const loaded = loadHistoryBookmarks(document.id);
+    const loaded = loadHistoryBookmarks(documentId);
     const reconciliation = reconcileHistoryBookmarks(loaded, history);
 
     if (reconciliation.changed) {
-      persistHistoryBookmarks(document.id, reconciliation.bookmarks);
+      persistHistoryBookmarks(documentId, reconciliation.bookmarks);
     }
 
-    setBookmarkState({ documentId: document.id, bookmarks: reconciliation.bookmarks });
+    setBookmarkState({ documentId, bookmarks: reconciliation.bookmarks });
     setBookmarkDialog(null);
     setBookmarkNotice(reconciliation.prunedCount > 0
       ? staleBookmarkNotice(reconciliation.prunedCount)
       : null);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- Initial bookmark load is document-id scoped; the following effect owns reconciliation for later history changes.
-  }, [document?.id]);
+  }, [documentId]);
 
   useEffect(() => {
-    if (!document || bookmarkState.documentId !== document.id) {
+    if (documentId === null || bookmarkState.documentId !== documentId) {
       return;
     }
 
@@ -385,21 +407,21 @@ export function HistoryPanel() {
       return;
     }
 
-    persistHistoryBookmarks(document.id, reconciliation.bookmarks);
-    setBookmarkState({ documentId: document.id, bookmarks: reconciliation.bookmarks });
+    persistHistoryBookmarks(documentId, reconciliation.bookmarks);
+    setBookmarkState({ documentId, bookmarks: reconciliation.bookmarks });
 
     if (reconciliation.prunedCount > 0) {
       setBookmarkNotice(staleBookmarkNotice(reconciliation.prunedCount));
     }
-  }, [bookmarkState, document, history]);
+  }, [bookmarkState, documentId, history]);
 
   const commitBookmarks = (bookmarks: HistoryBookmark[]) => {
-    if (!document) {
+    if (documentId === null) {
       return;
     }
 
-    persistHistoryBookmarks(document.id, bookmarks);
-    setBookmarkState({ documentId: document.id, bookmarks });
+    persistHistoryBookmarks(documentId, bookmarks);
+    setBookmarkState({ documentId, bookmarks });
   };
 
   const openCreateBookmarkDialog = () => {
@@ -413,7 +435,7 @@ export function HistoryPanel() {
   };
 
   const submitBookmarkDialog = () => {
-    if (!document || !bookmarkDialog) {
+    if (!hasDocument || !bookmarkDialog) {
       return;
     }
 
@@ -471,19 +493,22 @@ export function HistoryPanel() {
     actions?.showToast(historySnapshotDeletedToast(bookmark.name), 'success');
   };
   const copyHistorySummary = async () => {
-    if (!document) {
+    if (documentId === null) {
       return;
     }
 
     try {
-      const summaryOptions = filtering ? {
-        documentName: document.name,
-        scope: {
-          entries: filteredEntries,
-          label: 'Filtered timeline (' + filteredEntries.length.toString() + '/' + entries.length.toString() + ' rows)',
-        },
-      } : { documentName: document.name };
-      const payload = historySummaryPayload(history, summaryOptions);
+      // The panel subscribes to the document id, so the name is read at call time — and omitted
+      // if the document went away while this async handler was in flight.
+      const documentName = useEditorStore.getState().document?.name;
+      const scope = filtering ? {
+        entries: filteredEntries,
+        label: 'Filtered timeline (' + filteredEntries.length.toString() + '/' + entries.length.toString() + ' rows)',
+      } : null;
+      const payload = historySummaryPayload(history, {
+        ...(documentName ? { documentName } : {}),
+        ...(scope ? { scope } : {}),
+      });
       await copyTextToClipboard(payload.text);
       actions?.showToast(payload.successMessage, 'success');
     } catch (error) {
@@ -495,25 +520,25 @@ export function HistoryPanel() {
     <div className="space-y-2 p-3">
       <div className="grid grid-cols-4 gap-2">
         <HistoryActionButton
-          disabled={!document || history.undoStack.length === 0}
+          disabled={!hasDocument || history.undoStack.length === 0}
           icon={RotateCcw}
           meta={undoMeta}
           onClick={undo}
         />
         <HistoryActionButton
-          disabled={!document || history.redoStack.length === 0}
+          disabled={!hasDocument || history.redoStack.length === 0}
           icon={RotateCw}
           meta={redoMeta}
           onClick={redo}
         />
         <HistoryActionButton
-          disabled={!document || !hasHistoryCommands}
+          disabled={!hasDocument || !hasHistoryCommands}
           icon={Trash2}
           meta={clearMeta}
           onClick={() => setClearDialogOpen(true)}
         />
         <HistoryActionButton
-          disabled={!document}
+          disabled={!hasDocument}
           icon={Copy}
           meta={copyMeta}
           onClick={() => {
@@ -521,15 +546,29 @@ export function HistoryPanel() {
           }}
         />
       </div>
-      <Tooltip content={history.undoStack.length > 0 ? 'Preview selected applied history steps as a reusable recipe' : history.redoStack.length > 0 ? 'Redo an edit before recording a recipe' : 'Make an edit before recording a recipe'} side="bottom">
-        <button
-          className="focus-ring h-7 w-full rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
-          disabled={!document || history.undoStack.length === 0}
-          onClick={() => setRecipeRecorderOpen(true)}
-          type="button"
-        >
-          Save These Steps as a Recipe…
-        </button>
+      <Tooltip content={recipeRecorderTooltip} side="bottom">
+        {recipeRecorderDisabled ? (
+          // A `disabled` button takes neither pointer nor focus, so the two refusal sentences above
+          // could never be read by anyone. Same shape as HistoryActionButton: the refusal stays
+          // reachable, the gesture stays refused.
+          <span
+            aria-disabled="true"
+            aria-label={RECIPE_RECORDER_LABEL}
+            className={clsx(RECIPE_RECORDER_CLASS, 'cursor-not-allowed opacity-40 hover:bg-input hover:text-secondary')}
+            role="button"
+            tabIndex={0}
+          >
+            {RECIPE_RECORDER_LABEL}
+          </span>
+        ) : (
+          <button
+            className={RECIPE_RECORDER_CLASS}
+            onClick={() => setRecipeRecorderOpen(true)}
+            type="button"
+          >
+            {RECIPE_RECORDER_LABEL}
+          </button>
+        )}
       </Tooltip>
       <SearchInput
         clearLabel="Clear history search"
@@ -543,7 +582,7 @@ export function HistoryPanel() {
         placeholder="Search history or kind"
         value={historySearch}
       />
-      {document && hasHistoryCommands ? (
+      {hasDocument && hasHistoryCommands ? (
         <div className="flex flex-wrap items-center gap-1">
           <div aria-label="History kind filters" className="flex flex-wrap gap-1" role="group">
             {HISTORY_KIND_FILTERS.map((filter) => {
@@ -600,14 +639,14 @@ export function HistoryPanel() {
           ) : null}
         </div>
       ) : null}
-      {document ? (
+      {hasDocument ? (
         <div aria-label="History statistics" className="grid grid-cols-3 gap-2" role="group">
           <HistoryStat label="Undo" value={stats.undoCount.toString()} />
           <HistoryStat label="Redo" value={stats.redoCount.toString()} />
           <HistoryMemoryStat meta={memoryMeta} />
         </div>
       ) : null}
-      {document ? (
+      {hasDocument ? (
         <HistoryBookmarks
           bookmarks={resolvedBookmarks}
           createDisabled={activeBookmarks.length >= MAX_HISTORY_BOOKMARKS}
@@ -652,8 +691,13 @@ export function HistoryPanel() {
           />
         ) : (
           <>
+            {/* The cache lookups stay HERE, on the render path, one per rendered row in timeline
+                order. `HistoryThumbnailCache.thumbnail()` mutates insertion order on read
+                (historyVisuals.ts:62-69), so the least-recently-SHOWN thumbnail is the one evicted;
+                hoisting these behind the row memo would silently change eviction order. Pinned by
+                'keeps the thumbnail lookup on the render path so cache recency stays timeline order'. */}
             {filteredEntries.map((entry) => {
-              const thumbnailKey = document ? historyThumbnailKey(document.id, entry.command, entry.index) : '';
+              const thumbnailKey = documentId !== null ? historyThumbnailKey(documentId, entry.command, entry.index) : '';
               return <HistoryRow
                 annotation={historyRowAnnotation(entry.command)}
                 command={entry.command}
@@ -662,20 +706,15 @@ export function HistoryPanel() {
                 index={entry.index}
                 key={thumbnailKey}
                 label={entry.label}
-                onFocus={() => {
-                  if (document) {
-                    historyTimelineFocusKeyRef.current = thumbnailKey;
-                    setFocusedHistoryTarget({ documentId: document.id, thumbnailKey });
-                  }
-                }}
-                onKeyDown={(event) => handleHistoryRowKeyDown(entry.index, event)}
+                onFocus={handleHistoryRowFocus}
+                onKeyDown={handleHistoryRowKeyDown}
                 onPreview={previewHistoryRow}
                 onPreviewClear={clearHistoryPreview}
                 onRequestThumbnail={requestThumbnail}
                 onJump={jumpToHistory}
-                thumbnail={document ? thumbnailCache.thumbnail(thumbnailKey) : null}
+                thumbnail={documentId !== null ? thumbnailCache.thumbnail(thumbnailKey) : null}
                 thumbnailKey={thumbnailKey}
-                thumbnailStatus={document ? thumbnailCache.status(thumbnailKey) : 'placeholder'}
+                thumbnailStatus={documentId !== null ? thumbnailCache.status(thumbnailKey) : 'placeholder'}
               />;
             })}
           </>
@@ -1095,8 +1134,8 @@ interface HistoryRowProps {
   index: number;
   label: string;
   onJump: (index: number) => void;
-  onFocus: () => void;
-  onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => void;
+  onFocus: (index: number, key: string) => void;
+  onKeyDown: (index: number, event: KeyboardEvent<HTMLButtonElement>) => void;
   onPreview: (index: number, key: string, label: string) => void;
   onPreviewClear: () => void;
   onRequestThumbnail: (index: number, key: string) => void;
@@ -1105,7 +1144,7 @@ interface HistoryRowProps {
   thumbnailStatus: HistoryThumbnailStatus;
 }
 
-export function HistoryRow({
+function HistoryRowBase({
   annotation,
   command,
   currentIndex,
@@ -1160,7 +1199,7 @@ export function HistoryRow({
           deactivate();
         }}
         onClick={() => onJump(index)}
-        onFocus={onFocus}
+        onFocus={() => onFocus(index, thumbnailKey)}
         onKeyDown={(event) => {
           if (event.key === 'Enter' || event.key === ' ') {
             event.preventDefault();
@@ -1169,7 +1208,7 @@ export function HistoryRow({
             onJump(index);
             return;
           }
-          onKeyDown(event);
+          onKeyDown(index, event);
         }}
         onKeyUp={(event) => {
           if (event.key === 'Enter' || event.key === ' ') {
@@ -1208,6 +1247,30 @@ export function HistoryRow({
     </Tooltip>
   );
 }
+
+export function historyRowPropsAreEqual(previous: HistoryRowProps, next: HistoryRowProps): boolean {
+  // The installed Agent Run projection mints a fresh frozen annotation per call
+  // (src/automationRuntime/agentInstantSurfacePort.ts), so identity comparison here would defeat
+  // the memo whenever an Agent Run session is live. Compare it by value.
+  if (previous.annotation?.badge !== next.annotation?.badge) return false;
+  if (previous.annotation?.accessibleSuffix !== next.annotation?.accessibleSuffix) return false;
+  return previous.command === next.command
+    && previous.currentIndex === next.currentIndex   // phase: aria-current / aria-selected / opacity
+    && previous.focusable === next.focusable
+    && previous.index === next.index
+    && previous.label === next.label
+    && previous.thumbnail === next.thumbnail
+    && previous.thumbnailKey === next.thumbnailKey
+    && previous.thumbnailStatus === next.thumbnailStatus
+    && previous.onJump === next.onJump
+    && previous.onFocus === next.onFocus
+    && previous.onKeyDown === next.onKeyDown
+    && previous.onPreview === next.onPreview
+    && previous.onPreviewClear === next.onPreviewClear
+    && previous.onRequestThumbnail === next.onRequestThumbnail;
+}
+
+export const HistoryRow = memo(HistoryRowBase, historyRowPropsAreEqual);
 
 function HistoryThumbnail({ thumbnail, status }: { thumbnail: { dataUrl: string } | null; status: HistoryThumbnailStatus }) {
   if (thumbnail) {

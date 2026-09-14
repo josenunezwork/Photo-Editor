@@ -7,6 +7,7 @@ import { useEffect, type ReactNode } from 'react';
 import {
   HistoryPanel,
   HistoryRow,
+  historyRowPropsAreEqual,
   historySnapshotCreatedToast,
   historySnapshotDeletedToast,
   historySnapshotJumpedToast,
@@ -87,6 +88,8 @@ describe('HistoryRow visual scrub interaction', () => {
     expect(onPreview).toHaveBeenCalledWith(0, 'test-command', 'Brush stroke');
     expect(onPreviewClear).toHaveBeenCalledOnce();
     expect(onRowFocus).toHaveBeenCalledOnce();
+    // The row, not the parent, knows which index and key it renders.
+    expect(onRowFocus).toHaveBeenCalledWith(0, 'test-command');
   });
 
   it.each([
@@ -402,6 +405,143 @@ describe('HistoryRow visual scrub interaction', () => {
     });
     expect(previewHistorySnapshot).toHaveBeenNthCalledWith(2, null);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(119);
+  });
+});
+
+describe('H9-3 — the timeline does not re-render on a revision bump', () => {
+  const ROW_PROPS = {
+    annotation: null as { accessibleSuffix: string; badge: string } | null,
+    command: null,
+    currentIndex: 1,
+    focusable: true,
+    index: 0,
+    label: 'Brightness',
+    onJump: () => undefined,
+    onFocus: () => undefined,
+    onKeyDown: () => undefined,
+    onPreview: () => undefined,
+    onPreviewClear: () => undefined,
+    onRequestThumbnail: () => undefined,
+    thumbnail: null,
+    thumbnailKey: 'test-command',
+    thumbnailStatus: 'placeholder' as const,
+  };
+
+  function installTimeline(name: string, commandCount: number) {
+    useEditorStore.getState().setDocument(createBlankDocument(8, 8, name));
+    for (let index = 1; index <= commandCount; index += 1) {
+      useEditorStore.getState().commitCompletedResourceCommand(
+        'Command ' + index.toString(),
+        () => undefined,
+        () => undefined,
+      );
+    }
+  }
+
+  function renderPanel() {
+    return render(
+      <CanvasActionsProvider>
+        <TooltipProvider><HistoryPanel /></TooltipProvider>
+      </CanvasActionsProvider>,
+    );
+  }
+
+  it('does not re-render the timeline when only the document revision changes', () => {
+    installTimeline('Revision bump timeline', 4);
+    renderPanel();
+    const cache = useEditorStore.getState().historyThumbnailCache;
+    const lookups = vi.spyOn(cache, 'thumbnail');
+    lookups.mockClear();
+
+    const current = useEditorStore.getState().document!;
+    act(() => {
+      useEditorStore.getState().previewDocument({ ...current, revision: current.revision + 1 });
+    });
+
+    // The parent calls thumbnail() once per row per render, so zero calls proves no re-render.
+    expect(lookups).not.toHaveBeenCalled();
+  });
+
+  it('keeps the thumbnail lookup on the render path so cache recency stays timeline order', () => {
+    installTimeline('Recency order timeline', 3);
+    const cache = useEditorStore.getState().historyThumbnailCache;
+    const lookups = vi.spyOn(cache, 'thumbnail');
+
+    renderPanel();
+
+    const keys = screen.getAllByRole('option').map((row) => row.dataset.historyKey);
+    expect(keys.length).toBeGreaterThanOrEqual(3);
+    // thumbnail() mutates LRU insertion order on read, so the order of these calls IS the eviction
+    // order and must stay timeline order. Hoisting the lookup behind the row memo breaks this.
+    expect(lookups.mock.calls.slice(0, keys.length).map(([key]) => key)).toEqual(keys);
+  });
+
+  it('treats a freshly minted identical annotation as an unchanged row', () => {
+    expect(historyRowPropsAreEqual(
+      { ...ROW_PROPS, annotation: Object.freeze({ accessibleSuffix: 'Agent edit', badge: 'Agent' }) },
+      { ...ROW_PROPS, annotation: Object.freeze({ accessibleSuffix: 'Agent edit', badge: 'Agent' }) },
+    )).toBe(true);
+    expect(historyRowPropsAreEqual(
+      { ...ROW_PROPS, annotation: Object.freeze({ accessibleSuffix: 'Agent edit', badge: 'Agent' }) },
+      { ...ROW_PROPS, annotation: Object.freeze({ accessibleSuffix: 'Agent edit', badge: 'Human' }) },
+    )).toBe(false);
+  });
+
+  it('re-renders a row whose phase changed', () => {
+    expect(historyRowPropsAreEqual(ROW_PROPS, { ...ROW_PROPS, currentIndex: 0 })).toBe(false);
+  });
+
+  it('installs HistoryRow as a memo around that exact comparator', () => {
+    expect((HistoryRow as unknown as { compare?: unknown }).compare).toBe(historyRowPropsAreEqual);
+  });
+});
+
+describe('h1 — the recipe refusal stays reachable', () => {
+  const RECIPE_NAME = /Save These Steps as a Recipe/;
+
+  function renderPanel() {
+    return render(
+      <CanvasActionsProvider>
+        <TooltipProvider><HistoryPanel /></TooltipProvider>
+      </CanvasActionsProvider>,
+    );
+  }
+
+  it('keeps the recipe refusal reachable when there is nothing to record', () => {
+    useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Empty recipe timeline'));
+    renderPanel();
+
+    const control = screen.getByRole('button', { name: RECIPE_NAME });
+    expect(control.tagName).not.toBe('BUTTON');
+    expect(control.hasAttribute('disabled')).toBe(false);
+    expect(control.getAttribute('aria-disabled')).toBe('true');
+    expect(control.tabIndex).toBe(0);
+    control.focus();
+    expect(globalThis.document.activeElement).toBe(control);
+  });
+
+  it('does not open the recorder from the refused control', async () => {
+    useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Refused recorder'));
+    const user = userEvent.setup();
+    renderPanel();
+
+    await user.click(screen.getByRole('button', { name: RECIPE_NAME }));
+
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('opens the recorder once an edit exists', async () => {
+    useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Recordable timeline'));
+    useEditorStore.getState().commitCompletedResourceCommand('Paint stroke', () => undefined, () => undefined);
+    const user = userEvent.setup();
+    renderPanel();
+
+    const control = screen.getByRole('button', { name: RECIPE_NAME });
+    expect(control.tagName).toBe('BUTTON');
+    expect(control.getAttribute('aria-disabled')).toBeNull();
+    await user.click(control);
+
+    await waitFor(() => expect(screen.getByRole('dialog')).toBeDefined());
   });
 });
 
