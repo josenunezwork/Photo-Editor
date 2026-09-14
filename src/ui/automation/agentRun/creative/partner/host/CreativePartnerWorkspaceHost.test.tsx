@@ -335,6 +335,27 @@ describe('Ask production workspace host', () => {
     expect(screen.queryByRole('button', { hidden: true, name: ASK_COPY.viewPhoto })).toBeNull();
   });
 
+  /**
+   * F6-1 — the header used to carry two controls wired to the SAME function: **Show
+   * Editor Panels** and **Close Ask**, both `showEditorPanels`. Nothing was closed and
+   * the assignment stayed live, so the second control was a duplicate under a name its
+   * gesture did not perform. The guard is here rather than on `AskHeader` because the
+   * defect was the host's binding: the header renders the close control only for a host
+   * that supplies a real close, and this host supplies none.
+   */
+  it('offers one escape to the editor panels and no control named for a close it does not perform', async () => {
+    sessionFixture();
+    useAgentWorkspaceStore.setState({ open: true, surface: 'ask', editorPanelsVisible: false });
+    render(<CreativePartnerWorkspaceHost active presentation="sheet-review" onLegacy={vi.fn()} />);
+    await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
+
+    expect(screen.queryByRole('button', { hidden: true, name: ASK_COPY.close })).toBeNull();
+    const escapes = screen.getAllByRole('button', { hidden: true, name: ASK_COPY.showEditorPanels });
+    expect(escapes).toHaveLength(1);
+    fireEvent.click(escapes[0]!);
+    expect(useAgentWorkspaceStore.getState().editorPanelsVisible).toBe(true);
+  });
+
   it('consumes an Ask-only draft once on activation without admission or execution', async () => {
     const { dispatch, admitSource } = sessionFixture();
     expect(publishAskWorkspaceDraft('A softer portrait')).toBe('published');
