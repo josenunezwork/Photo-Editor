@@ -90,6 +90,29 @@ async function clickEnabled(user: ReturnType<typeof userEvent.setup>, name: stri
   return control;
 }
 
+/**
+ * A pill's sentence is read from its sr-only node, never from an aria-label.
+ * ARIA 1.2 maps a roleless div to role=generic, where naming is PROHIBITED: the
+ * browser discards the label and exposes the pill unnamed, leaving a screen
+ * reader with the abbreviation alone. jsdom does not implement the prohibition,
+ * so a getByLabelText passes on exactly the markup that fails in a browser --
+ * going through the node is what makes these assertions test what they claim.
+ */
+function expectPillSentence(sentence: string | RegExp): HTMLElement {
+  const spoken = screen.getByText(sentence);
+
+  expect(spoken.className).toContain('sr-only');
+
+  const pill = spoken.parentElement;
+  expect(pill).not.toBeNull();
+  expect(pill?.getAttribute('aria-label')).toBeNull();
+  // Scoped to the pill, and excluding the one host inside it that is allowed a
+  // name of its own: a <button> carries an implicit role, so ARIA permits it.
+  expect(pill?.querySelectorAll('[aria-label]:not([role]):not(button)')).toHaveLength(0);
+
+  return spoken;
+}
+
 function stubCanvas2D(): () => void {
   const original = HTMLCanvasElement.prototype.getContext;
   const context = {
@@ -425,6 +448,44 @@ describe('ToolOptionsBar accessible names', () => {
     expect(identity.getAttribute('role')).not.toBeNull();
 
     expect(identity.querySelectorAll('[aria-label]:not([role])')).toHaveLength(0);
+  });
+
+  // Five pills in this bar expand an abbreviated readout -- "Hard edge",
+  // "FG/BG", a swatch, "Layer sample locked" -- into the sentence that says
+  // what it means, and all five used to carry that sentence as an aria-label on
+  // a bare div, where a browser drops it. The visible text is unchanged; only
+  // the host of the sentence moved.
+  it('speaks the locked edge behind the Pencil hardness chip', () => {
+    renderReadyBar('pencil');
+
+    expectPillSentence('Pencil always paints with a hard edge; hardness is locked at 100%.');
+  });
+
+  it('speaks the picker intent and the last pick beside their swatches', () => {
+    renderReadyBar('picker');
+    // Installing a document clears the last pick, so this has to land after it.
+    act(() => {
+      useEditorStore.setState({
+        lastPickedColor: { hex: '#12abef', sampleSize: 3, source: 'merged', target: 'foreground', x: 4, y: 5 },
+      });
+    });
+
+    expectPillSentence(/^Color picker intent: Click samples into Foreground swatch /);
+    expectPillSentence('Last color picker sample: #12ABEF into Foreground swatch from merged composite using 3x3 average at x 4, y 5');
+  });
+
+  it('speaks why layer sampling is unavailable while the pill keeps its named action', () => {
+    const document = createBlankDocument(128, 96, 'Locked sampling');
+    const layer = activeLayerOf(document);
+    if (!layer) throw new Error('Expected the blank document to have a background layer.');
+    layer.locked = true;
+    act(() => { useEditorStore.getState().setDocument(document); });
+    setTool('picker');
+    setOptions({ pickerSampleMerged: false });
+    renderBar();
+
+    expectPillSentence('Color picker layer sampling is unavailable because the active raster layer is locked');
+    expect(screen.getByRole('button', { name: 'Switch Color Picker source to Merged composite' })).not.toBeNull();
   });
 });
 
@@ -949,7 +1010,7 @@ describe('preset and specialist controls', () => {
       vectorStrokeEnabled: true,
     });
     expect(screen.getByRole('slider', { name: 'Vector stroke width' })).not.toBeNull();
-    expect(screen.getByLabelText(/New vector layer colors: stroke .* \(background\)/i)).not.toBeNull();
+    expectPillSentence(/^New vector layer colors: stroke .* \(background\)$/i);
 
     setOptions({ shapeKind: 'star', shapeSides: 7, vectorStrokeWidth: 9 });
     expect(screen.getByRole('slider', { name: 'Star points' }).getAttribute('aria-valuenow')).toBe('7');

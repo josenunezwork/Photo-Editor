@@ -1940,14 +1940,22 @@ function BrushTipPicker({
 
 // ── 7. Status and Intent Guidance ─────────────────────────────────────────────
 
+/**
+ * The five pills below all expand an abbreviated readout into a sentence, and
+ * all five used to carry that sentence as an `aria-label` on a bare `<div>`.
+ * A div with no role maps to `role=generic`, where ARIA 1.2 PROHIBITS naming:
+ * Chromium discards the label and exposes the element unnamed. jsdom does not
+ * implement the prohibition, so the assertions passed on markup the browser
+ * dropped. The shipped answer is StatusBar's: hide the abbreviation from
+ * assistive technology and put the sentence beside it as content, which no role
+ * prohibits. The visible text is unchanged.
+ */
 function FixedBehaviorPill({ behavior }: { behavior: { label: string; tooltip: string } }) {
   return (
     <Tooltip content={behavior.tooltip} side="bottom">
-      <div
-        aria-label={behavior.tooltip}
-        className="rounded border border-border bg-input px-2 py-1 text-[11px] text-secondary"
-      >
-        {behavior.label}
+      <div className="rounded border border-border bg-input px-2 py-1 text-[11px] text-secondary">
+        <span aria-hidden="true">{behavior.label}</span>
+        <span className="sr-only">{behavior.tooltip}</span>
       </div>
     </Tooltip>
   );
@@ -1956,13 +1964,13 @@ function FixedBehaviorPill({ behavior }: { behavior: { label: string; tooltip: s
 function PickerIntentPill({ meta }: { meta: ReturnType<typeof pickerIntentMeta> }) {
   return (
     <Tooltip content={meta.tooltip} side="bottom">
-      <div
-        aria-label={meta.ariaLabel}
-        className="flex h-7 items-center overflow-hidden rounded border border-border bg-input text-[11px] text-secondary"
-      >
-        <PickerIntentSegment item={meta.primary} />
-        <div className="h-full w-px bg-border" />
-        <PickerIntentSegment item={meta.alternate} />
+      <div className="flex h-7 items-center overflow-hidden rounded border border-border bg-input text-[11px] text-secondary">
+        <span aria-hidden="true" className="flex h-full items-center">
+          <PickerIntentSegment item={meta.primary} />
+          <span className="h-full w-px bg-border" />
+          <PickerIntentSegment item={meta.alternate} />
+        </span>
+        <span className="sr-only">{meta.ariaLabel}</span>
       </div>
     </Tooltip>
   );
@@ -1996,13 +2004,11 @@ function PickerLastPickPill({
   return (
     <div className="flex h-7 max-w-[372px] items-center gap-1">
       <Tooltip content={meta.tooltip} side="bottom">
-        <div
-          aria-label={meta.ariaLabel}
-          className="flex h-7 min-w-0 items-center gap-2 overflow-hidden rounded border border-border bg-input px-2 text-[11px] text-secondary"
-        >
+        <div className="flex h-7 min-w-0 items-center gap-2 overflow-hidden rounded border border-border bg-input px-2 text-[11px] text-secondary">
           <span aria-hidden="true" className="h-3 w-3 shrink-0 rounded-sm border border-border" style={{ backgroundColor: meta.color }} />
-          <span className="shrink-0 font-medium text-primary">{meta.label}</span>
-          <span className="min-w-0 truncate text-muted">{meta.detail}</span>
+          <span aria-hidden="true" className="shrink-0 font-medium text-primary">{meta.label}</span>
+          <span aria-hidden="true" className="min-w-0 truncate text-muted">{meta.detail}</span>
+          <span className="sr-only">{meta.ariaLabel}</span>
         </div>
       </Tooltip>
       <TooltipIconButton
@@ -2051,13 +2057,11 @@ function PickerLayerSampleWarningPill({
   }
 
   return (
-    <div
-      aria-label={meta.ariaLabel}
-      className="flex h-7 max-w-[248px] items-center overflow-hidden rounded border border-border bg-input text-[11px]"
-    >
+    <div className="flex h-7 max-w-[248px] items-center overflow-hidden rounded border border-border bg-input text-[11px]">
       <Tooltip content={meta.tooltip} side="bottom">
-        <span className="min-w-0 truncate px-2 text-secondary">{meta.label}</span>
+        <span aria-hidden="true" className="min-w-0 truncate px-2 text-secondary">{meta.label}</span>
       </Tooltip>
+      <span className="sr-only">{meta.ariaLabel}</span>
       <Tooltip content={meta.actionTooltip} side="bottom">
         <button
           aria-label={meta.actionAriaLabel}
@@ -2108,13 +2112,11 @@ function VectorColorPill({
     fillEnabled ? 'fill ' + foregroundColor.toUpperCase() + ' (foreground)' : null,
     strokeEnabled ? 'stroke ' + backgroundColor.toUpperCase() + ' (background)' : null,
   ].filter((part): part is string => part !== null).join(' · ');
+  const spoken = 'New vector layer colors: ' + detail;
 
   return (
     <Tooltip content={'New vector layers take ' + detail + ' at creation. Change them later in Properties.'} side="bottom">
-      <div
-        aria-label={'New vector layer colors: ' + detail}
-        className="flex items-center gap-1.5 rounded border border-border bg-input px-2 py-1 text-[11px] text-secondary"
-      >
+      <div className="flex items-center gap-1.5 rounded border border-border bg-input px-2 py-1 text-[11px] text-secondary">
         {fillEnabled ? (
           <span
             aria-hidden="true"
@@ -2129,7 +2131,8 @@ function VectorColorPill({
             style={{ borderColor: backgroundColor }}
           />
         ) : null}
-        <span className="numeric">FG/BG</span>
+        <span aria-hidden="true" className="numeric">FG/BG</span>
+        <span className="sr-only">{spoken}</span>
       </div>
     </Tooltip>
   );
