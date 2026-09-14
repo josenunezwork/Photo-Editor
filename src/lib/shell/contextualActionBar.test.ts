@@ -181,25 +181,37 @@ describe('contextualActionBarSuggestionCountLabel', () => {
 
 describe('contextualActionBarDisclosureMeta', () => {
   it('describes the collapse action while suggestions are expanded', () => {
-    expect(contextualActionBarDisclosureMeta(false)).toEqual({
+    expect(contextualActionBarDisclosureMeta(false, 3)).toEqual({
       ariaExpanded: true,
-      ariaLabel: 'Collapse contextual actions',
+      ariaLabel: 'Hide contextual actions',
       collapsed: false,
-      label: 'Collapse',
+      label: 'Hide',
       nextCollapsed: true,
       tooltip: 'Collapse suggested actions to a compact control',
     });
   });
 
   it('describes the show action while suggestions are collapsed', () => {
-    expect(contextualActionBarDisclosureMeta(true)).toEqual({
+    expect(contextualActionBarDisclosureMeta(true, 3)).toEqual({
       ariaExpanded: false,
-      ariaLabel: 'Show contextual actions',
+      ariaLabel: 'Show contextual actions, 3 next actions',
       collapsed: true,
-      label: 'Show actions',
+      label: '3 next actions',
       nextCollapsed: false,
       tooltip: 'Show suggested actions for the current document',
     });
+  });
+
+  it('keeps each visible label inside its own accessible name', () => {
+    // WCAG 2.5.3. The label is what the button renders, so a speech-input user
+    // saying the words they can see must match the name assistive tech reports.
+    for (const collapsed of [true, false]) {
+      for (const count of [0, 1, 3]) {
+        const meta = contextualActionBarDisclosureMeta(collapsed, count);
+
+        expect(meta.ariaLabel.toLowerCase()).toContain(meta.label.toLowerCase());
+      }
+    }
   });
 });
 

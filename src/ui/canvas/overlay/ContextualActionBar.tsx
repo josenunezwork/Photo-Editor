@@ -7,7 +7,6 @@ import {
   contextualActionBarDisclosureMeta,
   contextualActionBarItemMetas,
   contextualActionBarMoreActionsMeta,
-  contextualActionBarSuggestionCountLabel,
 } from '@/lib/shell/contextualActionBar';
 import type { ContextualCommandSuggestion } from '@/lib/shell/contextualCommands';
 import { SHORTCUTS } from '@/lib/shell/keymap';
@@ -42,7 +41,7 @@ export function ContextualActionBar({
   const expandedDisclosureRef = useRef<HTMLButtonElement>(null);
   const previousCollapsedRef = useRef(collapsed);
   const actionMetas = contextualActionBarItemMetas(suggestions);
-  const disclosureMeta = contextualActionBarDisclosureMeta(collapsed);
+  const disclosureMeta = contextualActionBarDisclosureMeta(collapsed, actionMetas.length);
   const moreActionsMeta = contextualActionBarMoreActionsMeta(commandCount, SHORTCUTS.commandPalette);
   const placementStyle: ContextualActionBarStyle = {
     '--contextual-action-right': panelOffset.toString() + 'px',
@@ -74,7 +73,7 @@ export function ContextualActionBar({
             type="button"
           >
             <Sparkles aria-hidden="true" className="h-3.5 w-3.5" />
-            {contextualActionBarSuggestionCountLabel(actionMetas.length)}
+            {disclosureMeta.label}
           </button>
         </Tooltip>
       </div>
@@ -155,7 +154,7 @@ export function ContextualActionBar({
             type="button"
           >
             <ChevronDown aria-hidden="true" className="h-3.5 w-3.5" />
-            <span>Hide</span>
+            <span>{disclosureMeta.label}</span>
           </button>
         </Tooltip>
       </section>
