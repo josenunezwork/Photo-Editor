@@ -7,6 +7,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { PROJECT_COLOR_HEX } from '@/ui/projects/projectColor';
+import { projectDeleteConfirmationBody } from '@/ui/projects/projectDeleteCopy';
 import { ConfirmDialog, Dialog, DialogButtons, Tooltip } from '@/ui/primitives';
 import { downloadBlob } from '@/lib/export/encode';
 import { ensureReadPermission } from '@/lib/platform/fsAccess';
@@ -643,12 +644,7 @@ export function ProjectPanel() {
       </Dialog>
 
       <ConfirmDialog
-        body={deleteTarget
-          ? 'Delete the project “' + deleteTarget.name + '”? Its ' + (deleteTarget.documents.length === 1
-            ? '1 document reference'
-            : deleteTarget.documents.length.toString() + ' document references')
-            + ' will be removed. The original files stay on your device.'
-          : ''}
+        body={deleteTarget ? projectDeleteConfirmationBody(deleteTarget) : ''}
         confirmLabel="Delete Project"
         onConfirm={confirmDelete}
         onOpenChange={(open) => {

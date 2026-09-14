@@ -61,6 +61,7 @@ import { CloudBackupSection, PlaceholderDownloadButton } from './SyncControls';
 import { CLOUD_BACKUP_CHECKING } from './syncCopy';
 import { PROJECT_CLEANUP_COPY } from './projectCleanupCopy';
 import { PROJECT_CONTEXT_RETURN_COPY } from './projectContextReturnCopy';
+import { projectDeleteConfirmationBody } from './projectDeleteCopy';
 import { ProjectArchiveResultDialog } from './ProjectArchiveResultDialog';
 import { ProjectRejectRemovalResultDialog } from './ProjectRejectRemovalResultDialog';
 import { ProjectSnapshotFallbackDialog } from './ProjectSnapshotFallbackDialog';
@@ -1686,15 +1687,7 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
 
       {showCloudDeleteOption ? (
         <Dialog
-          description={
-            'Delete the project “' +
-            project.name +
-            '”? Its ' +
-            (project.documents.length === 1
-              ? '1 document reference'
-              : project.documents.length.toString() + ' document references') +
-            ' will be removed. The original files stay on your device.'
-          }
+          description={projectDeleteConfirmationBody(project)}
           descriptionClassName="rounded border border-border bg-input px-3 py-2 text-[12px] leading-5 text-secondary"
           dismissable={!deleteBusy}
           onOpenChange={(open) => {
@@ -1748,15 +1741,7 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
         </Dialog>
       ) : (
         <ConfirmDialog
-          body={
-            'Delete the project “' +
-            project.name +
-            '”? Its ' +
-            (project.documents.length === 1
-              ? '1 document reference'
-              : project.documents.length.toString() + ' document references') +
-            ' will be removed. The original files stay on your device.'
-          }
+          body={projectDeleteConfirmationBody(project)}
           confirmLabel="Delete Project"
           onConfirm={confirmDelete}
           onOpenChange={setDeleteOpen}
