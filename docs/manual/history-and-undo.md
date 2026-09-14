@@ -231,7 +231,7 @@ A **Clear** chip appears whenever a search or kind filter is active and resets b
 ### When nothing matches
 
 The list is replaced by an empty state titled **No matching history**, with the body *No history
-states match "blur". Clear search to return to the full timeline.* and a **Clear search** button
+states match “blur”. Clear search to return to the full timeline.* and a **Clear search** button
 that resets the search and the kind filter together.
 
 With no document open, the empty state is titled **No document**: *Open or create a document, then
@@ -261,7 +261,7 @@ The dialog repeats the boundary in full: *This creates a bookmark to the retaine
 a separate raster copy. If that history state is trimmed or its branch is discarded, the snapshot is
 removed.*
 
-On success a toast confirms: *Created history snapshot "Before regrade".*
+On success a toast confirms: *Created history snapshot “Before regrade”.*
 
 Limits: **24 snapshots per document**, names up to **80 characters** with control characters and
 runs of whitespace normalized away. The header shows the count as `3/24`. At the limit the **New**
@@ -272,11 +272,11 @@ raises the toast *History snapshot limit reached.* An empty name raises *Enter a
 
 - **Jump**: click the snapshot row. Its subtitle shows the target, for example `State 5 · Brush
   stroke`, and the row for the current state is marked **Current**. A toast confirms *Jumped to
-  history snapshot "Before regrade".*
+  history snapshot “Before regrade”.*
 - **Rename**: the pencil button opens **Rename History Snapshot**; the submit button reads **Save
-  Name**. Toast: *Renamed history snapshot to "Before regrade".*
-- **Delete**: the trash button removes it immediately. Toast: *Deleted history snapshot "Before
-  regrade".*
+  Name**. Toast: *Renamed history snapshot to “Before regrade”.*
+- **Delete**: the trash button removes it immediately. Toast: *Deleted history snapshot “Before
+  regrade”.*
 
 Newest snapshots are listed first. With none created, the section reads *No named snapshots. Create
 one to return to a retained timeline state quickly.*

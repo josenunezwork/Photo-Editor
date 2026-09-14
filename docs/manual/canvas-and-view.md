@@ -91,8 +91,10 @@ the Before/After compare button · **Show rulers** / **Hide rulers** · **Show p
 
 The zoom field's tooltip is *Type a zoom percentage, then press Enter*; its accessible name is
 *Canvas zoom percentage*. **Escape** while editing the field abandons the edit and restores the
-current zoom. With no document open every control in the bar is disabled and the tooltips change to
-sentences like *Open a document to zoom in* and *Open a document to use rulers*.
+current zoom. **Actual size** is the only control in the bar with visible text: it reads **100%**,
+the same way the Navigator's does, so the bar holds no glyph whose meaning you have to guess. With
+no document open every control in the bar is disabled and the tooltips change to sentences like
+*Open a document to zoom in* and *Open a document to use rulers*.
 
 ### The zoom readout
 
@@ -113,7 +115,7 @@ to its tooltip — for example *Viewport zoom 240% - 18% visible*.
 | Middle-mouse drag | Same behaviour, no keyboard needed |
 | Hand tool (**H**) and drag | Dedicated tool; its status hint reads *Drag to pan the canvas; Space temporarily pans from most tools.* |
 | Two-finger touch drag | Pans while pinching |
-| Navigator minimap: click or drag (Pro) | Recentres the view on the clicked document point at the current zoom |
+| Navigator minimap: click or drag (Pro) | Recentres the view on the clicked document point at the current zoom; a click or drag into the empty margin beside the thumbnail recentres on the nearest document edge rather than panning off the document |
 | Navigator minimap: arrow keys (Pro) | Pans 10% of the visible span per press; **Shift+arrow** moves 50%; **Home** recentres on the whole document |
 
 Space-panning is suppressed while a text field has focus and while the Agent Run workspace owns the
@@ -181,15 +183,18 @@ Navigator costs nothing per frame.
 
 The panel contains, top to bottom:
 
-1. A 240 × 150 minimap of the composite with a blue rectangle marking the visible region. It is
-   focusable and keyboard-operable (arrows, **Shift+arrow**, **Home**).
+1. A minimap of the composite, up to 240 px wide and sized to the dock, with a blue rectangle
+   marking the visible region. It is focusable and keyboard-operable (arrows, **Shift+arrow**,
+   **Home**).
 2. The log-scaled **Canvas zoom** slider.
 3. Zoom out / zoom percentage / zoom in / **Fit on screen** / **100%** / **Copy Navigator view
    summary**.
 4. **Selection** and **Layer** fit buttons.
-5. A read-only status block: **Document** (`1600 x 1000 px`), **Visible** (`View 812 x 540 px`),
+5. A read-only view readout: **Document** (`1600 x 1000 px`), **Visible** (`View 812 x 540 px`),
    **Coverage** (`27% visible`, or `<0.1% visible` at extreme zoom), and the visible range
-   (`x 120-932, y 60-600`).
+   (`x 120-932, y 60-600`). It is plain text, not a live region: every line is rewritten on every
+   pan and zoom frame, so announcing it would read a stream rather than a result. The same sentence
+   is available on demand as the minimap's accessible name and beside the zoom readout.
 
 With no document open the panel reads *Open a document to navigate it from a minimap.*
 
@@ -247,6 +252,10 @@ A successful add reports *Added vertical guide.* or *Added horizontal guide.*
 - Focus a guide (Tab, or click it with the Move tool) and use the arrow keys: **←/→** for a vertical
   guide, **↑/↓** for a horizontal one. Plain arrows move 1 px; **Shift+arrow** moves 10 px. A nudge
   that would leave the canvas is ignored.
+- A focused guide — and one you are dragging, or the draft under the pointer while you pull one
+  from a ruler — draws at double width in the brighter accent, so you can see which guide the arrow
+  keys are about to move. The invisible strip you are focused on shows the same focus ring as every
+  other control.
 - **Delete** or **Backspace** removes a focused guide. **Escape** clears the guide selection.
 - **View ▸ Clear Guides** removes every guide as one undoable step. It is disabled with *Add a guide
   before clearing guides* when there are none.

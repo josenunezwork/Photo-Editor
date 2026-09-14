@@ -400,10 +400,13 @@ The worker calls `skipWaiting()` and `clients.claim()`, so a freshly deployed wo
 of already-open tabs immediately. That would leave an open tab running old in-memory JavaScript
 against a new cache. Instead of swapping silently, a banner appears at the bottom of the window:
 
-> A new version of GIMPshop Web is available.  **[Reload]**
+> A new version of GIMPshop Web is available.  **[Reload]** **[Later]**
 
 **The app never reloads your tab on its own.** The reload happens only when you press the button.
-A first-time install produces no banner — there is no stale bundle to reconcile.
+**Later** puts the notice away for the rest of this browser session without reloading — the update
+still applies the next time you reload normally, and no further notice reappears in this session.
+The banner sits above the status bar, never across it. A first-time install produces no banner —
+there is no stale bundle to reconcile.
 
 The running build identity (version and short SHA) is printed to the browser console once at
 startup, so a screenshot of the console pins the exact bundle in a bug report.
@@ -572,7 +575,10 @@ Do **not** reach for the browser's "clear site data" here: your projects live in
 storage, so clearing it destroys exactly the work the badge is warning you about.
 
 **"WebGL context was lost. Waiting for the browser to restore it…"** The GPU dropped the context
-(driver reset, GPU pressure, tab backgrounded aggressively). The app waits. On restore you may see
+(driver reset, GPU pressure, tab backgrounded aggressively). The app waits. Both of those messages
+are waits, not failures: the panel shows a spinner, keeps the neutral frame and a status region, and
+offers **Reload** only as a secondary way out. The degraded-recovery message below is the one that
+keeps the red frame and leads with **Reload**. On restore you may see
 "WebGL context restored. Validating the last exact raw GPU checkpoint…". If the exact checkpoint
 no longer matches:
 
@@ -584,10 +590,15 @@ distinguishes this from an application crash and offers **Reload**; the diagnost
 `Module preload failed: …` so a bug report carries the real reason.
 
 **A banner saying a new version is available.** Your tab is running an older bundle against a newer
-cache. Press **Reload** at a safe moment. Nothing reloads without your click.
+cache. Press **Reload** at a safe moment, or **Later** to put the notice away until your next
+reload. Nothing reloads without your click.
 
 **An offline install cannot open Local Region Treatment or Agent Run.** Those segments are fetched
 on first use rather than at install. Open each once while online.
+
+**Creative Studio is still loading.** While its code is downloading, the loading screen offers
+**Cancel opening Creative Studio** and answers **Escape**, so a slow or failed download never
+strands you away from your document.
 
 **No Install action appears in a hosted build.** Expected. Hosted builds remove the manifest and
 service worker because they require a live admission lease.
@@ -620,7 +631,7 @@ Library snapshot." It never does this silently.
 | See origin storage use | Project Hub ▸ project detail ▸ **Device storage** |
 | Check crash-recovery health | Status bar badge beside the save state |
 | Install as an app | Your browser's own Install action (default build only) |
-| Update to a new build | The **Reload** button in the update banner |
+| Update to a new build | The **Reload** button in the update banner (**Later** defers it for this session) |
 | Export a diagnostic log | Notification bell ▸ **Export diagnostics** |
 | Opt one project into cloud backup | Project detail ▸ **Cloud backup** ▸ **Back up this project to your account** (hosted, signed in) |
 | Erase session data from this browser | Hosted sign-out ▸ **Erase local workspace and sign out** |

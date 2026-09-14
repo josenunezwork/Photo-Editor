@@ -100,6 +100,7 @@ usable way to move around it:
 | --- | --- |
 | Banner (top bar and menu bar) | unnamed `<header>` |
 | Navigation — the menu bar's top-level menus | **Application menus** |
+| Navigation — the document tab strip | **Open documents** |
 | Complementary — the tool palette | **Editor tools** |
 | Main — the canvas stage | unnamed `<main>` |
 | Complementary — the Pro dock | **Pro workspace panel dock** |
@@ -116,8 +117,10 @@ contents happen to be empty, so the structure you learned does not change shape 
 
 The tool palette is a `role="toolbar"` with a roving tab stop: **Tab** enters it once, landing on the
 currently active tool, and **↑ / ↓** move between tools with **Home** and **End** jumping to the ends.
-Moving with the arrows *selects* the tool you land on, so arrowing through the palette changes the
-active tool as you go.
+Moving with the arrows *selects* each tool you land on, so arrowing through the palette changes the
+active tool as you go. The one stop that is not a tool is the Essentials **More tools** trigger,
+which closes the column: arrowing onto it moves focus without changing the active tool, and you open
+its menu to choose from what it holds. In Pro every stop is a tool.
 
 Each tool button announces itself as *"<Tool> tool, shortcut <key>"* — for example *Brush tool,
 shortcut B* — and carries `aria-keyshortcuts` with both the Meta and Control forms of any primary
@@ -143,6 +146,9 @@ Both are `role="separator"` with `aria-valuenow` / `aria-valuemin` / `aria-value
 their default on double-click, and both carry a keymap boundary so that the arrow keys they do *not*
 handle cannot fall through to the canvas. That boundary matters: without it, pressing **↑** on the
 dock width handle moved the active layer up by a pixel. That was a live defect and it is fixed.
+
+A sticky panel header never covers a control you have just focused: the dock scrolls the control
+clear of the header, and the font browser's family list does the same as you arrow between groups.
 
 **Essentials workspace.** The Focus Dock is a Radix tab list named **Essentials panels**, described by
 a screen-reader-only hint reading *Arrow keys switch panels*. One panel is shown at a time.
@@ -237,6 +243,10 @@ guides are visible, drag from the top ruler for a horizontal guide or the left r
 guide. Use the Move tool to drag an existing guide. Focus a guide to nudge it with arrow keys, hold
 Shift to move 10 pixels, or press Delete to remove it. Hold Alt while moving a layer to bypass guide
 snapping.*
+
+That description is published only while a document is on the canvas. On the Project Hub, where
+there is no ruler, no guide and no Move tool, the canvas workspace has no description, so a screen
+reader hears the Hub's own content first.
 
 A nudge refuses silently on a locked layer and on an adjustment layer.
 

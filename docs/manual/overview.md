@@ -342,7 +342,10 @@ content, so placing, moving, editing, or deleting one is an ordinary undoable ed
 ## What can go wrong
 
 **Your browser has no WebGL2.** The engine requires it and reports `WebGL2 is required for GIMPshop
-Web.` There is no software fallback. Where WebGL2 exists but `EXT_color_buffer_float` does not, the
+Web.` There is no software fallback. The panel names the two things that can help — turning on
+hardware acceleration in your browser settings, or opening GIMPshop Web in a browser that supports
+WebGL2 — and offers **Reload** as a secondary action for the case where you have just changed one of
+them. Where WebGL2 exists but `EXT_color_buffer_float` does not, the
 engine detects that and falls back from RGBA16F to RGBA8 intermediates automatically — you keep
 editing, with less headroom against banding.
 
@@ -355,6 +358,8 @@ It offers **Copy diagnostic details** and **Reload**. The diagnostics are local;
 prompt appears over the hub. It states plainly that "Recovery checkpoints preserve visible 8-bit
 pixels, masks, and selection, but not undo history or full float precision," and offers **Discard**
 or **Restore All Tabs**. Restoring takes you into the editor; dismissing keeps you on the hub.
+Dismissing does not delete anything: the prompt says so, and the checkpoints are offered again the
+next time GIMPshop Web opens with no document.
 
 **A new version is available.** In the offline build, a banner reads "A new version of GIMPshop Web
 is available." with a **Reload** button. Nothing is applied until you click it.

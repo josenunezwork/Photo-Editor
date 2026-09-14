@@ -70,7 +70,9 @@ Picking the other card switches immediately and raises a success notification of
 device and applied on the next boot.
 
 This is the same switch as the top-bar Essentials/Pro control and **View ▸ Use Essentials
-Workspace** / **View ▸ Use Pro Workspace**. See
+Workspace** / **View ▸ Use Pro Workspace**. The top-bar control's tooltip names what you are
+switching to before you press it — *Switch to Pro workspace*, then **Pro** and its description,
+*Full tools, precision panels, and automation.* See
 [Overview and first run](overview.md) for what actually differs between the two.
 
 ### Appearance

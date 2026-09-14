@@ -373,8 +373,8 @@ Under **File ▸ Layered Interchange**:
   `mergedimage.png`, and a thumbnail (bounded to 256 × 256).
 - **Export OpenRaster — Flattened (.ora)** — writes one full-canvas raster layer.
 
-Both report their fidelity in the toast, for example `Exported photo.ora · 3 fidelity warnings ·
-1 compatibility warning`, or plain `Exported photo.ora` when nothing was lost.
+Both report their fidelity in the toast, for example `Exported photo.ora · Layer “Title” was
+rasterized. · +3 more`, or plain `Exported photo.ora` when nothing was lost.
 
 The baseline cannot carry several things the editor can, and each omission is an explicit warning
 rather than a silent approximation:
@@ -534,6 +534,11 @@ The dialog has a live preview on the left (with a **Preview backdrop** choice of
 or **Black**, an **Encoded size** readout, and a **Source capture** readout) and the controls on the
 right.
 
+**Export scope.** The first choice the panel asks for, because the Width and Height of every queued
+size are measured from it. **Document** (the visible composite), **Selection**, or **Layer**. If a
+remembered scope no longer applies the dialog falls back and says so: *"Selection export was remembered, but
+this document has no active selection. Using Document instead."* and the equivalent for Layer.
+
 **Format.** PNG, JPEG, WebP, AVIF, TIFF, BMP, PDF. AVIF only appears when the browser can actually
 encode it — the option is probed rather than assumed, because canvases silently fall back to PNG for
 unsupported types. File extensions are canonical: JPEG writes `.jpg`, TIFF writes `.tif`, everything
@@ -550,17 +555,16 @@ TIFF, since the live preview snapshot is 8-bit.
 
 **Quality.** A percentage, used by the lossy encoders.
 
+**Responsive size queue.** Up to **8** queued sizes, each with its own scale, dimensions, and file
+name suffix, exported in one run. The four quick-scale buttons add the common sizes; **Add size**
+queues the next free size in the ladder and selects it, so a full delivery set can be built without
+leaving the dialog. Scale, Width and Height edit the selected size rather than creating one, with
+Scale on its own row and Width and Height sharing the row beneath it.
+
 **Metadata.** Optional **Author**, **Copyright**, and **Description** fields. The dialog states the
 rule directly: *PNG, JPEG, TIFF, and PDF carry entries; WebP, AVIF, and BMP do not. Empty fields add
 nothing. No location, camera details, or timestamps are added.* Switching to a format that cannot
 carry metadata keeps your entries for later rather than discarding them.
-
-**Responsive size queue.** Up to **8** queued sizes, each with its own scale, dimensions, and file
-name suffix, exported in one run.
-
-**Export scope.** **Document** (the visible composite), **Selection**, or **Layer**. If a remembered
-scope no longer applies the dialog falls back and says so: *"Selection export was remembered, but
-this document has no active selection. Using Document instead."* and the equivalent for Layer.
 
 **Saved presets.** Export settings can be stored and recalled by name.
 
@@ -625,10 +629,14 @@ couple of seconds after you pause editing. On the next load with no document ope
 **Restore previous tabs?**, showing how many dirty tabs were found and stating plainly: *Recovery
 checkpoints preserve visible 8-bit pixels, masks, and selection, but not undo history or full float
 precision.* (The checkpoint also restores each tab's viewport and document metadata.) The buttons
-are **Discard** and **Restore Tab** / **Restore All Tabs**.
+are **Discard** and **Restore Tab** / **Restore All Tabs**. The prompt also says that closing it
+keeps the checkpoints on this device, and that only **Discard** deletes them.
 
-After a restore you get `Recovered N dirty tabs from 8-bit crash checkpoints. Undo history is
-unavailable and float precision may have been reduced.`
+After a restore you get `Recovered N of M dirty tabs from 8-bit crash checkpoints. Undo history is
+unavailable and float precision may have been reduced.` If a tab could not be opened, the toast adds
+how many checkpoints were kept and says they are offered again the next time GIMPshop Web opens with
+no document. When nothing could be restored it reads `No recovery tabs could be restored.` with the
+same kept-checkpoint sentence.
 
 Recovery is a safety net, not a save. It is bounded (256 MiB per record, 512 MiB aggregate, at most
 24 session records), it is cleared when you save that tab's project or close its tab, and it never

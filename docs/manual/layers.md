@@ -98,6 +98,10 @@ Adjustment layers are prefixed `Adjustment` and, when scoped, `Parent group` or 
 Group rows read `Group · N children`, then opacity if it is not 100%, then either the blend-mode
 label or the word `Isolated`.
 
+A row tooltip opens with the layer’s own kind, so a live text layer reads “Text layer: 100% ·
+Normal.” and a vector layer reads “Shape layer: …” or “Path layer: …” — the same names the status
+bar and the copied stack summary use.
+
 Hovering the metadata line gives the long explanation. A group row's tooltip always opens with its direct
 child count — "Contains 3 direct children. " — before the sentence. The sentences themselves, verbatim:
 
@@ -482,6 +486,11 @@ Each style in the stack is a card with its label, a live parameter summary (for 
 defaults** (disabled when already at defaults), **Enable/Disable**, **Duplicate**, and **Delete**.
 Cards can also be dragged by their grip handle to reorder. An eye button in the section header
 enables or disables the whole stack at once.
+
+Dragging any of these parameters is one undoable gesture, not one History entry per step: the drag
+commits a single `Change layer style` command and Undo returns to the look you had before you
+started. Typing a value into a style's numeric field, and double-clicking its scrubby readout to
+reset it, each commit their own separate entry.
 
 Parameter ranges, exactly as shipped:
 

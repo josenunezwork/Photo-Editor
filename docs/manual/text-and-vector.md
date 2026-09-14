@@ -203,6 +203,13 @@ Two behaviours are easy to trip over and are worth stating plainly:
 
 Every field change is one History step labelled **Edit text**.
 
+The lock is enforced on the canvas too, and it says so. A Text-tool click or a double-click inside a
+locked text layer refuses instead of editing, and names the layer: *“Poster title” is locked. Unlock
+the text layer first.* The click is consumed, so it will not drop a new text layer on top of the
+locked one; unlock the layer to edit its text in place. A click outside the locked layer's text box
+still creates a new text layer as usual, and where a locked text layer overlaps an unlocked one the
+unlocked layer's editor still opens.
+
 ---
 
 ## The font browser
@@ -534,6 +541,14 @@ anchors become live:
 - **Arrow keys nudge** the selected anchor 1 px in layer space, **Shift+Arrows** 10 px. A run
   of presses coalesces into a single *Nudge anchor* History entry.
 - **Esc** during a drag abandons it with **no** History entry.
+
+**Tool Options** states the precondition and the live selection, so a refusal is never silent.
+With no shape or path layer active the guide pill reads `Edit anchors · Select a shape or path
+layer first`, and the Status Bar hint says the same thing. With one active it names the layer kind,
+the layer and the anchor selection — `Edit anchors · Shape layer · Background · 4 anchors · none
+selected` before you click, and `Edit anchors · Shape layer · Background · Anchor 3 of 4 · corner`
+after. A locked layer reads `Edit anchors · Unlock the active vector layer first`. Every fragment is
+worded the way the Inspector's vector section words it.
 
 Each committed gesture is one named History step — *Move anchor*, *Move handle*, *Nudge
 anchor* — and the layer re-rasterizes exactly as every other vector edit does. Edits go

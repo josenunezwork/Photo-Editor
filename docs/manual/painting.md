@@ -159,7 +159,7 @@ page returns every control below to its default. (Custom brush *tips* are the ex
 
 | Control | Default | Range |
 | --- | --- | --- |
-| Size (`brush-size`) | 48 px | slider 1–256; `[` / `]` clamp 1–512 |
+| Size (`brush-size`) | 48 px | 1–512, on the slider and on `[` / `]` alike |
 | Hard (hardness) | 80% | 0–100 |
 | Opac (brush opacity) | 100% | 0–100 |
 | Flow | 35% | 0–100 |
@@ -224,15 +224,17 @@ one History step — **Brush stroke** or **Pencil stroke**.
 
 **Pressure.** Each dab's radius and its flow are both multiplied by the pointer's reported pressure,
 clamped to the 0.05–1 range. A device that reports no pressure is treated as full pressure. The
-on-canvas brush ring always draws the full **Size** value, so a pressure-sensitive stylus paints
-inside the ring.
+on-canvas brush ring always draws the full **Size** value — the one exception is the Healing
+Brush, whose ring is capped below — so a pressure-sensitive stylus paints inside the ring.
 
-**The brush cursor.** With Brush, Pencil, Eraser, Clone, Healing Brush, or Liquify active, the canvas
-draws a ring at the pointer showing the brush footprint at the current zoom. The ring is red for the
-Eraser, blue for Clone and Healing Brush, and near-white for Brush, Pencil, and Liquify. When hardness is between
-1 and 99 a second dashed inner ring shows where the falloff begins; at 0 or 100, and for the Pencil
-and Liquify, only the outer ring is drawn. Dodge / Burn, Sponge, Blur / Sharpen, and Smudge do **not**
-draw this ring even though they use the same Size and Hardness values.
+**The brush cursor.** Every tool that lays down a dab — Brush, Pencil, Eraser, Clone, Healing Brush,
+Dodge / Burn, Sponge, Blur / Sharpen and Smudge — plus Liquify, which has its own size, draws a ring
+at the pointer showing the brush footprint at the current zoom. The ring is red for the Eraser, blue
+for Clone and the Healing Brush, and near-white for every other tool that draws it. When hardness is
+between 1 and 99 a second dashed inner ring shows where the falloff begins; at 0 or 100, and for the
+Pencil and Liquify, only the outer ring is drawn. The Healing Brush is the one tool whose ring is not
+its **Size**: a single click repairs at most a 96 px radius, so past a Size of 192 px the ring stops
+growing and keeps showing the area the click will actually change.
 
 ---
 
@@ -414,8 +416,8 @@ Clone (`S`) copies pixels from one place to another.
    `Fixed · Layer` and `x 812, y 344`.
 2. Drag anywhere to paint the sampled pixels in.
 
-If you drag before setting a source, the tool refuses with **"Alt-click the Clone tool to set a source
-point."**
+If you drag before setting a source, the tool refuses with **"Alt-click the canvas to set the clone
+source."**
 
 **Options:**
 
@@ -452,6 +454,13 @@ boundary matches the destination exactly while its interior gradients are untouc
 The tool hint is *"Click once to repair one bounded spot; Alt-click sets that spot’s source manually."*
 The sample-source control chooses **Layer** or **Merged** before the bounded source is read. A spot
 refuses if its brush boundary, source search, or transformed layer cannot be represented safely.
+
+One click repairs at most a 192 px circle. Above a Size of 192 the slider still moves, but the guide
+pill, the status chip and the on-canvas ring all show the 192 px footprint the repair will actually
+reach. The guide pill reads, for example, `Finds its own source · Merged sample · Blends texture ·
+24 px · Hard 100% · Opac 100%`, switching its first field to `Alt-click source` above the 32 px
+automatic-search threshold; it names no alignment, Flow or Spacing, because the Heal bar renders
+none of them and a heal click reads none of them.
 
 When sampling **Merged**, Heal still reads the active layer for the destination tone, so the blend
 always targets the layer you are painting on.
@@ -624,8 +633,7 @@ on* above, and the Selections chapter for the full workflow.
 | Command palette | `Cmd+K` |
 
 `[` and `]` step by 1 px below 32 px, by 5 px from 32 to 95 px, and by 10 px at 96 px and above,
-clamped to 1–512 px. Note that the **Size** slider in the options bar only covers 1–256 px, so sizes
-above 256 are reachable by keyboard but the slider will sit at its maximum.
+clamped to 1–512 px — the same range the **Size** slider in the options bar covers.
 
 `Shift+[` and `Shift+]` move hardness by 5 and clamp to 0–100.
 
@@ -673,8 +681,12 @@ use this tool."** A raster-writing tool was used while Quick Mask was active. Th
 before anything is written. This toast is shown once per Quick Mask session and re-arms when you leave
 and re-enter.
 
-**"Alt-click the Clone tool to set a source point." / "Alt-click the Healing Brush to set a source
-point."** No source is set yet.
+**"Alt-click the canvas to set the clone source."** No clone source is set yet.
+
+**“<name>” has live text or shape content… / “<name>” is a Smart Object, so its pixels are
+protected…** A pixel tool was aimed at a layer whose pixels are re-rendered from its text, its
+geometry or its embedded source. Each sentence is shown once for that layer and says itself again
+when you select a different layer or open a different document.
 
 **"Clone source is outside the document." / "Clone source is outside the active layer."** The source
 point resolves outside the buffer you are sampling. Set a new source inside the sampled area, or

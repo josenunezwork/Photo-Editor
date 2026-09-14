@@ -440,6 +440,10 @@ work in a single channel without any of them lying to you. And a stroke on a
 **layer mask** or in **Quick Mask** is never restricted: those already have a
 single channel, so there is nothing to restrict.
 
+With no document open the panel reads *Open a document to view or paint into a
+single channel.* — one sentence in place of five controls that cannot be used,
+and nothing inside it takes a Tab stop.
+
 Spot channels, channel duplication, and saving a channel as a selection are not
 implemented — **Select ▸ Save Selection** already covers stored selections.
 

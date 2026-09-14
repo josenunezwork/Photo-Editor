@@ -86,13 +86,17 @@ showing the active layer's name and kind (`Raster layer`, `Adjustment layer`, `G
 `Text`, or `Group` and its tooltip spells out the live count, for example *"Raster layer Background;
 3 live effects and 1 layer style"*.
 
-The card has four regions, top to bottom:
+The card has four regions, top to bottom — three of them at rest, because the second appears only
+while Solo is on:
 
 1. **Header controls** — the stack bypass eye, the **Solo** button, and **Add**.
 2. **Solo help line** — *"Solo previews the selected effect without changing the document · tap again
-   or press Esc to restore"*.
+   or press Esc to restore"*. It appears while Solo is on; the rest of the time the Solo button's own
+   tooltip carries the same facts, and screen readers still read the line as the button's
+   description.
 3. **Looks** — a collapsible disclosure of one-click preset stacks.
-4. **The stack** — one row per node, or the empty state.
+4. **The stack** — one row per node, or the empty state. A layer with no effects shows one empty
+   state, not two.
 
 Selecting a row opens the **node editor** card below the stack, which holds the Reset button, the
 Adjustment/filter opacity control, and every parameter control for that operation.
@@ -368,7 +372,7 @@ a reset button (tooltip *"Reset to defaults"*, accessible name *"Reset {Operatio
 
 | Control | Behaviour |
 | --- | --- |
-| Slider / angle | A slider, a numeric field, and a scrubby readout. |
+| Slider / angle | A slider, a numeric field, and a scrubby readout. The numeric field keeps what you type until you leave it or press **Enter**, so a whole value is one undo entry; **Esc** puts the committed value back, and clearing the field leaves the parameter where it was. |
 | Choice | A dropdown, e.g. TRC, Desaturate Mode, Radial Blur Mode. |
 | Checkbox | A labelled toggle, e.g. Preserve luminosity, Monochrome. |
 | Color | A colour swatch plus the uppercase hex value. |
@@ -384,6 +388,9 @@ Operations whose parameter is a set of bands render one slider per band with the
 - **Hue-Saturation** — Master, Red, Yellow, Green, Cyan, Blue, Magenta.
 - **Color Balance** — Shadows, Midtones, Highlights.
 - **Selective Color** — Reds, Yellows, Greens, Cyans, Blues, Magentas, Whites, Neutrals, Blacks.
+
+Each band has its own numeric field, named for the parameter and the band — for example *Color
+Balance Shadows value* — so a screen reader can tell the nine Selective Color fields apart.
 
 If an operation has no parameters (Invert, Linear Invert), the editor reads *"This node has no
 editable parameters."*
@@ -454,15 +461,18 @@ same reference, or use **Import 3D LUT…** to create a new LUT node.
 ## Ordering, toggling, and bypassing
 
 Each row in the stack shows the operation label plus a meta line of `Category · N%`, with `· Disabled`
-appended when the node is off and `· Solo preview` appended while it is soloed.
+appended when the node is off and `· Solo preview` appended while it is soloed. Every control on the
+row names its own effect rather than its category, so a stack of five never offers five identical
+buttons; the row's own selection button announces *Select {Operation} effect* while still showing
+only the operation label and its meta line on screen.
 
 | Control | Tooltip / label | Effect |
 | --- | --- | --- |
 | Up arrow | *Move {Operation} up* | Moves the node one position earlier. Disabled on the first row. |
 | Down arrow | *Move {Operation} down* | Moves the node one position later. Disabled on the last row. |
 | Eye | *Disable {Operation} effect* / *Enable {Operation} effect* | Bypasses just this node, keeping its parameters. |
-| Copy | *Duplicate node* | Inserts a copy directly below, with the same parameters and seed. |
-| Trash | *Delete node* | Removes the node. |
+| Copy | *Duplicate {Operation} effect* | Inserts a copy directly below, with the same parameters and seed. |
+| Trash | *Delete {Operation} effect* | Removes the node immediately; Undo brings it back. |
 
 Rows are also **draggable**. Drag a row over another and a thin accent line shows whether the drop
 lands above or below that row. One drop is one `Reorder effect` history command.
@@ -736,7 +746,9 @@ requires WebGL2; there is no CPU fallback for the effect pipeline.
 app then reports *"WebGL context restored. Validating the last exact raw GPU checkpoint…"* If exact
 recovery is not possible you get a longer message ending *"Reload the page to use per-tab crash
 recovery; recovered tabs use 8-bit pixels and start with empty undo history."* Your node graph is
-document state and survives; the pixel precision and undo stack may not.
+document state and survives; the pixel precision and undo stack may not. An initialization failure
+keeps the red frame and leads with **Reload**; the context-lost and context-restored messages are
+waits, shown with a spinner and no danger frame.
 
 **An Auto command appears to do nothing.** Auto Levels, Auto Color, Auto Contrast, and Auto White
 Balance need a layer histogram. The menu enables them for any non-group layer, but the histogram is

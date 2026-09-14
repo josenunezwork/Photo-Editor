@@ -137,9 +137,13 @@ informational toast: *"N files skipped — document tab limit."*
 **Open Folder…** (File menu, command id `editor.file.open-folder`) opens every supported
 image in a folder. On Chromium it uses the native directory picker and descends into
 immediate sub-folders — bounded to a depth of 2 and 200 files, so a very large tree cannot
-flood the editor. On Safari and Firefox, where no directory picker exists, it falls back to
-the multi-file picker so you can select the images yourself. If a chosen folder holds
-nothing openable you get *"No supported images found in that folder."*
+flood the editor. If the folder held more, the first 200 are opened and you are told so:
+*Opened the first 200 images from that folder.* The hub's **Import Folder** tile and its header
+**Import folder** button state the bound up front, in a tooltip reading *Open up to 200 supported
+images from a folder as tabs*. On Safari and Firefox,
+where no directory picker exists, it falls back to the multi-file picker so you can select the
+images yourself. If a chosen folder holds nothing openable you get *"No supported images found
+in that folder."*
 
 **Drag and drop** any supported files onto the window to open them; on Chromium the drop
 also captures a re-openable handle.
@@ -197,9 +201,15 @@ state) opens the **New Project** dialog with one **Name** field, placeholder *"U
 project"*. **Create** makes the project and opens its detail view straight away.
 
 **States you may see instead of the grid.** While the library loads: *"Loading projects…"*.
-If storage cannot be read: *"Projects could not be loaded — Check your browser storage,
-then try again,"* with a **Try Again** button. With nothing at all: *"No projects yet —
-Projects are durable, named collections of your documents — saved on this device."*
+With nothing at all: *"No projects yet — Projects are durable, named collections of your
+documents — saved on this device."*
+
+If storage cannot be read the pane keeps its title, **Projects could not be loaded**, and names
+what happened. With browser storage switched off: *Library storage is unavailable. Enable
+browser storage and try again.* — with no **Try Again** button, because retrying calls the same
+missing API. With another GIMPshop Web tab holding the database open: *Another GIMPshop Web tab has
+the library database open. Close that tab, then try again.* — with **Try Again**. For anything
+else: *Check your browser storage, then try again.* — with **Try Again**.
 
 **In cloud.** In a hosted, signed-in build, projects backed up from another device but not
 yet present here appear in a separate **In cloud** group of dimmed, dashed cards with
@@ -239,9 +249,14 @@ silently change a proposal.
 (type and press Enter or click away to rename; Esc reverts), a row of eight colour swatches
 plus a **Set project color none** swatch, and a trash button (**Delete project**).
 
-**Deleting a project.** The **Delete Project** dialog spells out what goes: *"Delete the
-project "*name*"? Its N document references will be removed. The original files stay on
-your device."* The project's local snapshots are deleted with it. In a hosted, signed-in build, for a project that is or has been backed up, a
+**Deleting a project.** The **Delete Project** dialog spells out what goes, and it counts the
+documents that live nowhere else. A project of linked files reads *Delete the project
+“*name*”? Its N document references will be removed. The original files stay on your device.*
+A project whose documents were captured as snapshots reads instead *… All of them are stored only
+here, so their pixels are deleted with the project.* — or *… their pixels and saved versions are
+deleted with the project.* when any of them carries version history. In a mixed project the
+sentence counts the stored ones and keeps the reassurance for the linked files: *… 2 of them are
+stored only here, so their pixels are deleted with the project. Linked files stay on your device.* In a hosted, signed-in build, for a project that is or has been backed up, a
 checkbox appears — *"Also delete the cloud backup. Leave unchecked to keep an 'In cloud'
 copy in your account"* — checked by default. If the cloud delete fails, the error is shown
 and the local delete is not performed, so you are never left with an orphaned cloud copy.
@@ -267,8 +282,11 @@ document, the editor stays where it is, and the GPU compositor is not touched. T
 in:
 
 - **Add files…** — the file picker; select one or many supported images.
-- **Add folder…** — every supported image in a folder, bounded to depth 2 and 200 files.
-  Chromium only.
+- **Add folder…** — up to 200 supported images from a folder, descending one level of
+  sub-folders. Chromium only. The tooltip states the bound, and a folder with more images adds
+  the first 200 and says so: *Added the first 200 images from that folder. Add the rest in
+  another pass.* The same notice appears when you drop a folder onto a project card or a
+  detail pane.
 - **Drag and drop** files — or, on Chromium, a whole folder — onto a project card in the
   grid or anywhere in a project's detail pane. A dashed accent affordance appears while you
   hover, reading *"Drop to add to &lt;project&gt;"* over the detail pane.
@@ -378,6 +396,12 @@ with a portable `.gimpshoproj` archive and with Cloud backup.
 
 The **Cull** button opens a full-screen review surface — an opaque, edge-to-edge place, not
 a translucent overlay you can see the editor through. It is laid out in three rows.
+
+Cull walks the documents the grid is showing, in the order it is showing them, and opens on the
+first tile rather than the oldest photo in the project. Narrow to Picks, Rejects or a star rating
+first and Cull reviews only those — the tooltip counts them, reading *Cull the 12 documents
+shown, keyboard-first* instead of *Cull this project keyboard-first*. A document removed
+while cull is open simply drops out of the strip.
 
 **Control bar** (top): a project title and an "N of M" position counter, the current
 document's title, a live rating/flag readout, five click-to-set rating stars, **Pick** and
@@ -544,7 +568,10 @@ Keys inside the search field:
 | **Esc** | First press clears the query; a second press leaves the field |
 
 Opening a project result switches to Projects and opens that project. Opening a document
-result opens its project, scrolls the document's tile into view, and briefly highlights it.
+result opens its project, scrolls the document's tile into view, and briefly highlights it. If a
+Picks, Rejects or rating filter was narrowing that project's grid and would have hidden the hit,
+the filter chips snap back to **All** so the tile you were sent to actually appears; a hit the
+filter already showed leaves the chips where they are.
 For these Library results, focus lands on the project's title field so the destination is announced.
 A recent result follows the same reopening path as its Recents card. A same-named Library document
 and recent file remain distinct results with their context shown. A
@@ -720,8 +747,12 @@ again."*
 capture is bound to the exact document revision it was assessed against. Review the
 document and try again.
 
-**"Projects could not be loaded — Check your browser storage, then try again."** The
-library database could not be read. **Try Again** retries. Browser storage can be cleared or
+**"Projects could not be loaded."** The library database could not be read, and the pane says
+which failure it hit. *"Library storage is unavailable"* means this browser exposes no local
+database at all — private browsing, or storage switched off — and no retry is offered, because
+none can succeed; enable browser storage and reload. *"Another GIMPshop Web tab has the library
+database open"* means an older tab is holding the database against an upgrade; close it and
+press **Try Again**. Otherwise **Try Again** retries. Browser storage can be cleared or
 disabled outside the app, and survival of browser-managed IndexedDB is not guaranteed; a
 portable `.gimpshoproj` export is the local answer to that.
 

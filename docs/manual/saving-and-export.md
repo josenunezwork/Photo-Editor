@@ -153,6 +153,24 @@ Encoded size is skipped in two honest cases:
 When measurement fails for another reason the note becomes *"Preview ready, but encoded size could
 not be measured: …"* and the preview still works.
 
+### Export scope
+
+Export scope is the first choice the panel asks for, because the Width and Height of every queued
+size are measured from it. Three choices, with a plain-language explanation under them:
+
+- **Document** — *"Output uses the full visible document composite."*
+- **Selection** — *"Output is cropped to the selection bounds; feathered selection coverage becomes
+  alpha."* Disabled with *"Make a selection first."* when there is none.
+- **Layer** — *"Output is cropped to the selected layer bounds on transparency."* The active layer is
+  composited alone, unclipped and reparented to the root, with the selection ignored; the result is
+  cropped to its opaque bounds. Groups export with their descendants. Adjustment layers cannot be
+  exported this way — the tooltip reads *"Adjustment layers need a backdrop and cannot be exported
+  alone."*
+
+If a remembered scope is no longer possible, the dialog falls back to Document and says so:
+*"Selection export was remembered, but this document has no active selection. Using Document
+instead."* (and the equivalent for Layer).
+
 ### Output
 
 - **File name** — free text, with a live line reading *"Downloads as <name>.<ext>"* (or *"Blank
@@ -194,6 +212,39 @@ container captures everything the pipeline holds — roughly 11–12 effective b
 encoding. It is strictly better than 8-bit and immune to 8-bit readback quantisation. It is not
 sixteen independent bits of scene information, and the app does not claim it is.
 
+### The responsive size queue
+
+You can queue up to **8** output sizes, each producing its own file in one action.
+
+- **Scale %**, **Width**, and **Height** edit the currently selected queue row; width and height stay
+  linked to the selected export scope, and editing one recomputes the scale. **Scale %** keeps a
+  full-width row of its own and **Width** and **Height** share the row beneath it, so a four-digit
+  document dimension is fully readable rather than clipped.
+- These fields keep a draft while you type. **Enter** or leaving the field commits the value;
+  **Escape** restores the previous value. Clearing a field temporarily keeps the current queue and
+  preview intact. Pressing Enter in a size field commits that field without starting an export.
+- Scale is clamped to 1%–800%.
+- Quick-add buttons offer **50%**, **100%**, **200%**, **300%**. Each disables itself once its scale
+  is queued, so **Add size** beside the counter is how you fill the remaining slots: it queues the
+  next free size in the ladder and selects it, ready for the Scale, Width and Height fields. Its
+  tooltip says why it is unavailable — *The export queue is full* at eight sizes, *16-bit TIFF locks
+  the size queue* in deep colour.
+- Each row shows its pixel dimensions, its scale, and its resolved file name, plus an editable
+  **suffix** field (up to 32 characters). With more than one size, a blank suffix falls back to a
+  suggested one — `-0.5x`, `-1x`, `-2x`, `-3x`.
+- With exactly one size, no suffix is suggested or added: a blank suffix leaves your plain file
+  name, and a suffix you type is still appended. Deleting a row back down to one size clears that
+  row's suffix.
+- The counter reads `n/8`. At least one size always remains.
+
+Two queue rules are enforced before you can export: *"Each queued export must use a different
+scale."* and *"Each queued export must resolve to a unique file name."* An impossible target size
+reports the underlying limit instead (see "What can go wrong").
+
+Scaling happens through a high-quality smoothed canvas resample of the exported pixels. Scaling does
+**not** change the document's authoring density: a 2550×3300 px document at 300 dpi exported at 50%
+becomes 1275×1650 px on a 4.25×5.5 in page.
+
 ### Metadata
 
 The collapsible **Metadata** section (marked *Optional*) offers exactly three fields: **Author**
@@ -220,50 +271,6 @@ Points worth knowing:
   11,264 total). Text with unpaired surrogates or control characters is rejected rather than
   mangled.
 
-### The responsive size queue
-
-You can queue up to **8** output sizes, each producing its own file in one action.
-
-- **Scale %**, **Width**, and **Height** edit the currently selected queue row; width and height stay
-  linked to the selected export scope, and editing one recomputes the scale.
-- These fields keep a draft while you type. **Enter** or leaving the field commits the value;
-  **Escape** restores the previous value. Clearing a field temporarily keeps the current queue and
-  preview intact. Pressing Enter in a size field commits that field without starting an export.
-- Scale is clamped to 1%–800%.
-- Quick-add buttons offer **50%**, **100%**, **200%**, **300%**.
-- Each row shows its pixel dimensions, its scale, and its resolved file name, plus an editable
-  **suffix** field (up to 32 characters). With more than one size, a blank suffix falls back to a
-  suggested one — `-0.5x`, `-1x`, `-2x`, `-3x`.
-- With exactly one size, no suffix is suggested or added: a blank suffix leaves your plain file
-  name, and a suffix you type is still appended. Deleting a row back down to one size clears that
-  row's suffix.
-- The counter reads `n/8`. At least one size always remains.
-
-Two queue rules are enforced before you can export: *"Each queued export must use a different
-scale."* and *"Each queued export must resolve to a unique file name."* An impossible target size
-reports the underlying limit instead (see "What can go wrong").
-
-Scaling happens through a high-quality smoothed canvas resample of the exported pixels. Scaling does
-**not** change the document's authoring density: a 2550×3300 px document at 300 dpi exported at 50%
-becomes 1275×1650 px on a 4.25×5.5 in page.
-
-### Export scope
-
-Three choices, with a plain-language explanation under them:
-
-- **Document** — *"Output uses the full visible document composite."*
-- **Selection** — *"Output is cropped to the selection bounds; feathered selection coverage becomes
-  alpha."* Disabled with *"Make a selection first."* when there is none.
-- **Layer** — *"Output is cropped to the selected layer bounds on transparency."* The active layer is
-  composited alone, unclipped and reparented to the root, with the selection ignored; the result is
-  cropped to its opaque bounds. Groups export with their descendants. Adjustment layers cannot be
-  exported this way — the tooltip reads *"Adjustment layers need a backdrop and cannot be exported
-  alone."*
-
-If a remembered scope is no longer possible, the dialog falls back to Document and says so:
-*"Selection export was remembered, but this document has no active selection. Using Document
-instead."* (and the equivalent for Layer).
-
 ### Saved presets
 
 **Saved preset** stores a named setup — export scope, format, output matte, quality, preview
@@ -282,7 +289,8 @@ and the action button reads **Export file** or **Export N files**. While encodin
 **Encoding…** and the dialog cannot be closed. Files are encoded and downloaded one at a time, each
 producing an **Exported <file name>** confirmation, and each remembered in **Open Recent**. The
 dialog closes when the whole queue completes; if it cannot start, the footer shows an error and the
-dialog stays open.
+dialog stays open. A refusal states its reason over up to three lines, so the whole sentence is
+readable.
 
 ## What each format preserves and loses
 
@@ -352,10 +360,11 @@ These live under **File ▸ Layered Interchange**. They are interchange paths wi
 compatibility warnings — not a promise of full round-trip fidelity, and explicitly not "full Adobe
 Photoshop PSD compatibility" (`docs/CAPABILITY_MATRIX.md`).
 
-Each export finishes with a toast that either confirms **Exported <file name>** or appends a warning
-summary, for example: `Exported photo.ora · 3 fidelity warnings · 1 compatibility warning`. The
-counts distinguish *fidelity* (something was approximated or dropped) from *compatibility*
-(something about the container is unusual).
+Each export finishes with a toast that either confirms **Exported <file name>** or appends the most
+consequential warning in its own words, for example: `Exported photo.ora · Layer “Title” was
+rasterized. · +3 more`. The toast leads with the first *fidelity* loss — something approximated or
+dropped — and falls back to the first *compatibility* note when nothing was lost. Long sentences are
+shortened with an ellipsis; **Recent notifications** keeps every warning in full.
 
 ### Export OpenRaster (.ora)
 

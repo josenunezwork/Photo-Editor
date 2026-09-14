@@ -337,6 +337,13 @@ While Quick Mask is on:
   Smudge, and Liquify — refuse to act. The first refusal in each Quick Mask session shows the toast:
   "Quick mask is on: brush, pencil, and eraser paint the selection mask. Leave quick mask (Shift+Q)
   to use this tool."
+- The Status Bar hint and the tool-rail tooltip say where the stroke lands for as long as the mode
+  is on, not only on the first refusal. For **Brush**, **Pencil** and **Eraser** they read *Drag to
+  paint the selection mask; Shift+Q leaves quick mask.* rather than describing a stroke onto pixels;
+  for the nine paused tools they carry the refusal sentence above. Every other tool's hint is
+  unchanged. Below 1440 px this is the only persistent naming of Quick Mask on screen, because the
+  status bar's `Target:` field is dropped at that width and the tint has already replaced the
+  marching ants.
 
 Entering and leaving Quick Mask converts nothing and pushes no History entry: the selection already
 *is* the mask you were painting, fractional coverage included. The mode is per session and is never
