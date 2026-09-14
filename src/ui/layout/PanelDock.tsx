@@ -551,7 +551,7 @@ export function PanelDock() {
     >
       <ProDockGroup
         detail="Keep Layers visible while you tune the Inspector"
-        label="Stack & history"
+        label="Stack, history & color"
         name="stack"
       >
         <Panel
@@ -749,7 +749,15 @@ function ProDockGroup({
           <span className="sr-only">{detail}</span>
         </header>
       </Tooltip>
-      <ScrollArea.Root className="min-h-0 min-w-0 w-full flex-1 overflow-hidden">
+      {/*
+        `type="auto"` rather than Radix's default `type="hover"`: this group
+        always overflows (the Layers list is unbounded, and the Inspector group
+        ships five collapsed panels below an expanded Inspector), and a bar that
+        appears only under a pointer tells a touch user nothing at all. The
+        scrollbar is absolutely positioned over the viewport, so the 288px
+        column keeps its full content width.
+      */}
+      <ScrollArea.Root className="min-h-0 min-w-0 w-full flex-1 overflow-hidden" type="auto">
         <ScrollArea.Viewport
           className="h-full min-w-0 w-full [&>div]:!block [&>div]:min-w-0 [&>div]:w-full"
           data-pro-dock-scroll={name}
@@ -846,7 +854,7 @@ function EssentialsFocusDock({
               key={panel}
               value={panel}
             >
-              <ScrollArea.Root className="h-full">
+              <ScrollArea.Root className="h-full" type="auto">
                 <ScrollArea.Viewport
                   className="h-full w-full"
                   data-essential-panel-scroll={panel}

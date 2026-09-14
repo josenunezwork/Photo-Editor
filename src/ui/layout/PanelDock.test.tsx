@@ -305,6 +305,20 @@ describe('PanelDock panel header show-only gesture', () => {
 });
 
 describe('PanelDock group scrolling chrome', () => {
+  it('names all three panels the stack group actually contains', () => {
+    useEditorStore.setState({ experienceMode: 'pro' });
+    render(
+      <TooltipProvider>
+        <PanelDock />
+      </TooltipProvider>,
+    );
+
+    const header = document.querySelector('[data-pro-dock-group-header="stack"]');
+    // Layers, History and Color all live here, and Color ships expanded.
+    expect(header?.textContent).toContain('Stack, history & color');
+    expect(header?.textContent).toContain('Keep Layers visible while you tune the Inspector');
+  });
+
   it('keeps every Pro panel header pinned to the top of its group viewport', () => {
     useEditorStore.setState({ experienceMode: 'pro' });
     render(
