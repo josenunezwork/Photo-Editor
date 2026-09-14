@@ -10557,19 +10557,28 @@ export function CanvasView() {
         <TooltipIconButton disabled={!document} label={fitMeta.label} onClick={fitToWindow} side="top" size="sm" tooltip={fitMeta.tooltip}>
           <Maximize2 aria-hidden="true" className="h-3.5 w-3.5" />
         </TooltipIconButton>
-        <TooltipIconButton
-          disabled={!document}
-          label={actualSizeMeta.label}
-          onClick={() => {
-            actualSize();
-            showZoomReadout(1);
-          }}
-          side="top"
-          size="sm"
-          tooltip={actualSizeMeta.tooltip}
-        >
-          <Scan aria-hidden="true" className="h-3.5 w-3.5" />
-        </TooltipIconButton>
+        {/*
+          Actual size wears the Navigator's treatment — the literal `100%` — and
+          not an icon. `Scan` already means "fit the selection in view" both in
+          the selection HUD a few pixels away and in the Navigator's own
+          Selection button, so an icon here made one glyph carry two opposite
+          meanings inside one viewport. The percentage is the only label in this
+          bar a user does not have to guess.
+        */}
+        <Tooltip content={actualSizeMeta.tooltip} side="top">
+          <button
+            aria-label={actualSizeMeta.label}
+            className="focus-ring numeric h-7 shrink-0 rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-input disabled:hover:text-secondary"
+            disabled={!document}
+            onClick={() => {
+              actualSize();
+              showZoomReadout(1);
+            }}
+            type="button"
+          >
+            100%
+          </button>
+        </Tooltip>
         <div aria-hidden="true" className="mx-0.5 h-5 w-px bg-border" />
         <TooltipIconButton
           active={comparisonActive}
