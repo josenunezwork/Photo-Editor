@@ -248,6 +248,42 @@ describe('CreativeStudioRoot', () => {
     for (const button of screen.getAllByRole('button', { name: 'Directions' })) expect(button.hasAttribute('disabled')).toBe(false);
   });
 
+  it('names the brand draft, not the four complete fields, when the brand draft is what blocks Continue', async () => {
+    const user = userEvent.setup({ applyAccept: false });
+    render(<Harness><CreativeStudioRoot active focusRequest={1} onClose={vi.fn()} /></Harness>);
+    await fillBrief(user);
+    expect(screen.getByRole('button', { name: 'Continue' }).hasAttribute('disabled')).toBe(false);
+    expect(screen.getByRole('button', { name: 'Continue' }).hasAttribute('aria-describedby')).toBe(false);
+
+    const brandColors = screen.getByPlaceholderText('#1a2b3c, #f0f0f2');
+    brandColors.focus();
+    await user.paste('#1a2b3c');
+
+    const blocked = screen.getByRole('button', { name: 'Continue' });
+    expect(blocked.hasAttribute('disabled')).toBe(true);
+    expect(blocked.getAttribute('aria-describedby')).toBe('creative-studio-brand-error');
+    const reason = document.getElementById('creative-studio-brand-error');
+    expect(reason?.textContent).toBe(buildStudioBrandPolicy('#1a2b3c', '').error);
+    for (const button of screen.getAllByRole('button', { name: 'Directions' })) {
+      expect(button.hasAttribute('disabled')).toBe(true);
+      expect(button.getAttribute('aria-describedby')).toBe('creative-studio-brand-error');
+    }
+    // The state hue belongs on the frame, never on the sentence.
+    expect(reason?.className).toContain('border-warn-border');
+    expect(reason?.className).not.toContain('text-danger');
+  });
+
+  it('keeps the four-field requirement as the reason while the required fields are what is missing', async () => {
+    render(<Harness><CreativeStudioRoot active focusRequest={1} onClose={vi.fn()} /></Harness>);
+
+    expect(screen.getByRole('button', { name: 'Continue' }).getAttribute('aria-describedby')).toBe('creative-studio-brief-requirements');
+    for (const button of screen.getAllByRole('button', { name: 'Directions' })) {
+      expect(button.hasAttribute('disabled')).toBe(true);
+      expect(button.getAttribute('aria-describedby')).toBe('creative-studio-brief-requirements');
+    }
+    expect(document.getElementById('creative-studio-brand-error')).toBeNull();
+  });
+
   it('carries a brief through generated previews to one explicitly approved exact direction', async () => {
     const user = userEvent.setup({ applyAccept: false });
     const actions = makeStudioActions();
