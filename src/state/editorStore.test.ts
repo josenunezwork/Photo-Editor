@@ -10,6 +10,8 @@ import { createSelectionFromMask } from '@/model/Selection';
 import { isTransientRenderRevision } from '@/lib/layer/layerBlendPreview';
 
 import {
+  HISTORY_MEMORY_EVICTION_WARNING_MESSAGE,
+  HISTORY_MEMORY_WARNING_MESSAGE,
   commandPublishedForDocument,
   commandPublishedForWitness,
   documentsSharePublishedLineage,
@@ -146,6 +148,49 @@ describe('editorStore live document sessions', () => {
     useEditorStore.getState().clearHistory();
     useEditorStore.getState().clearHistory();
     expect(dispose).toHaveBeenCalledTimes(1);
+  });
+
+  it('names the eviction once per document when undo history is full', () => {
+    useEditorStore.getState().setDocument(createBlankDocument(4, 4, 'Undo eviction'));
+    // A cap small enough that the second ordinary edit spends the first one.
+    useEditorStore.setState({ history: createHistoryState(120, 100), historyMemoryWarning: null });
+
+    useEditorStore.getState().commitCompletedResourceCommand('Rotate once', () => undefined, () => undefined, undefined, 80);
+    expect(useEditorStore.getState().historyMemoryWarning).toBeNull();
+
+    useEditorStore.getState().commitCompletedResourceCommand('Rotate twice', () => undefined, () => undefined, undefined, 80);
+    expect(useEditorStore.getState().history.undoStack.map((command) => command.label)).toEqual(['Rotate twice']);
+    expect(useEditorStore.getState().historyMemoryWarning?.message).toBe(HISTORY_MEMORY_EVICTION_WARNING_MESSAGE);
+
+    // Said once per document: a rotate-heavy session must not re-toast on every eviction.
+    useEditorStore.getState().dismissHistoryMemoryWarning();
+    useEditorStore.getState().commitCompletedResourceCommand('Rotate again', () => undefined, () => undefined, undefined, 80);
+    expect(useEditorStore.getState().historyMemoryWarning).toBeNull();
+  });
+
+  it('keeps the oversized-edit sentence for a single edit larger than the whole budget', () => {
+    useEditorStore.getState().setDocument(createBlankDocument(4, 4, 'Oversized edit'));
+    useEditorStore.setState({ history: createHistoryState(120, 100), historyMemoryWarning: null });
+
+    useEditorStore.getState().commitCompletedResourceCommand('Liquify whole canvas', () => undefined, () => undefined, undefined, 500);
+
+    expect(useEditorStore.getState().historyMemoryWarning?.message).toBe(HISTORY_MEMORY_WARNING_MESSAGE);
+  });
+
+  it('re-arms the eviction warning after the user clears history', () => {
+    useEditorStore.getState().setDocument(createBlankDocument(4, 4, 'Re-armed eviction'));
+    useEditorStore.setState({ history: createHistoryState(120, 100), historyMemoryWarning: null });
+    useEditorStore.getState().commitCompletedResourceCommand('Rotate once', () => undefined, () => undefined, undefined, 80);
+    useEditorStore.getState().commitCompletedResourceCommand('Rotate twice', () => undefined, () => undefined, undefined, 80);
+    expect(useEditorStore.getState().historyMemoryWarning?.message).toBe(HISTORY_MEMORY_EVICTION_WARNING_MESSAGE);
+    useEditorStore.getState().dismissHistoryMemoryWarning();
+
+    // Clear History empties the timeline on purpose, so a later eviction is genuinely new.
+    useEditorStore.getState().clearHistory();
+    useEditorStore.getState().commitCompletedResourceCommand('Rotate thrice', () => undefined, () => undefined, undefined, 80);
+    useEditorStore.getState().commitCompletedResourceCommand('Rotate again', () => undefined, () => undefined, undefined, 80);
+
+    expect(useEditorStore.getState().historyMemoryWarning?.message).toBe(HISTORY_MEMORY_EVICTION_WARNING_MESSAGE);
   });
 
   it('publishes a completed document and its new command before a retired redo disposer frees then throws', () => {

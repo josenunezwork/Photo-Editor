@@ -194,6 +194,7 @@ import {
   type Command,
   type HistoryPushPlan,
   type HistoryState,
+  type HistoryTrimSignal,
 } from './history';
 import { HistoryThumbnailCache, historyThumbnailKey } from '@/lib/history/historyVisuals';
 
@@ -715,6 +716,13 @@ export interface HistoryMemoryWarning {
 
 export const HISTORY_MEMORY_WARNING_MESSAGE =
   'This edit is too large to keep earlier undo history — only this step can be undone.';
+
+/**
+ * The ordinary case the sentence above does not cover: eviction succeeded, so the stack is back under
+ * budget, but the oldest edits on this document were spent to get there. Said once per document.
+ */
+export const HISTORY_MEMORY_EVICTION_WARNING_MESSAGE =
+  'Undo history is full — the oldest edits on this document can no longer be undone.';
 
 /**
  * Transient signal that a geometry/creation gesture was refused by the byte-admission seam
@@ -1726,13 +1734,44 @@ export const useEditorStore = create<EditorState>((set, get) => {
   // Turns history.ts's pure trim signal into a store-level warning. history.ts never touches UI; the
   // store records a one-time warning that CanvasView renders as a toast (see dismissHistoryMemoryWarning).
   let nextHistoryWarningId = 0;
+  // The eviction sentence is news once per document. `documentReplacementEpoch` (declared above)
+  // increments at exactly the three document transitions, so latching on it keeps a rotate-heavy
+  // session to one toast without a second identity to keep in sync.
+  let historyEvictionWarningEpoch: number | null = null;
   const buildHistoryTrimSignalHandler = (
     warningRef: { warning: HistoryMemoryWarning | null },
-  ): (() => void) => {
-    return () => {
+  ): ((signal: HistoryTrimSignal) => void) => {
+    return (signal) => {
+      if (signal.keptOversizedEntry) {
+        nextHistoryWarningId += 1;
+        warningRef.warning = { id: nextHistoryWarningId, message: HISTORY_MEMORY_WARNING_MESSAGE };
+        return;
+      }
+
+      if (signal.evictedForMemory <= 0 || historyEvictionWarningEpoch === documentReplacementEpoch) {
+        return;
+      }
+
+      historyEvictionWarningEpoch = documentReplacementEpoch;
       nextHistoryWarningId += 1;
-      warningRef.warning = { id: nextHistoryWarningId, message: HISTORY_MEMORY_WARNING_MESSAGE };
+      warningRef.warning = { id: nextHistoryWarningId, message: HISTORY_MEMORY_EVICTION_WARNING_MESSAGE };
     };
+  };
+
+  // Redo can evict for memory too, but the redo publication has three fail-closed reconciliation
+  // branches; the warning is published non-fatally afterwards, exactly like the cleanup warning below.
+  const publishHistoryEvictionWarning = (): void => {
+    if (historyEvictionWarningEpoch === documentReplacementEpoch) {
+      return;
+    }
+
+    historyEvictionWarningEpoch = documentReplacementEpoch;
+    nextHistoryWarningId += 1;
+    try {
+      set({ historyMemoryWarning: { id: nextHistoryWarningId, message: HISTORY_MEMORY_EVICTION_WARNING_MESSAGE } });
+    } catch {
+      // A throwing subscriber cannot make an already-published redo fail.
+    }
   };
 
   const publishHistoryCleanupWarning = (): void => {
@@ -1948,7 +1987,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
           const plan = planPushCommand(state.history, contextualCommand);
           planRef.value = plan;
           if (plan.trimSignal) {
-            buildHistoryTrimSignalHandler(warningRef)();
+            buildHistoryTrimSignalHandler(warningRef)(plan.trimSignal);
           }
           return {
             history: plan.history,
@@ -2061,7 +2100,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
             const plan = planPushCommand(state.history, contextual.command);
             planRef.value = plan;
             if (plan.trimSignal) {
-              buildHistoryTrimSignalHandler(warningRef)();
+              buildHistoryTrimSignalHandler(warningRef)(plan.trimSignal);
             }
             return plan.history;
           })(),
@@ -3849,6 +3888,10 @@ export const useEditorStore = create<EditorState>((set, get) => {
                 publishHistoryCleanupWarning();
               }
             }
+            // Redo-side memory eviction is spent work too; name it where the user is.
+            if (result.trimSignal && result.trimSignal.evictedForMemory > 0) {
+              publishHistoryEvictionWarning();
+            }
           }
         } finally {
           activeHistoryTransaction = null;
@@ -3886,6 +3929,10 @@ export const useEditorStore = create<EditorState>((set, get) => {
       activeHistoryTransaction = historyTransactionSentinel;
       try {
       const history = get().history;
+      // Clear History is an explicit user gesture that empties the timeline, so a later eviction is
+      // genuinely new information. This re-arm is deliberate, not an oversight: it is pinned by
+      // 're-arms the eviction warning after the user clears history'.
+      historyEvictionWarningEpoch = null;
       get().historyThumbnailCache.clear();
       // Detach first. A throwing GPU disposer must never leave timeline entries
       // installed after their resources have been released.
