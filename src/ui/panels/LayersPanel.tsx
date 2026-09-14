@@ -102,6 +102,13 @@ interface DropIndicator {
 const PHOTOSHOP_MIME_TYPE = 'image/vnd.adobe.photoshop';
 const LAYER_SELECTION_MIME_TYPE = 'application/x-gimpshop-layer-selection';
 const MIXED_BLEND_MODE_VALUE = '__mixed_blend_mode__';
+/**
+ * Why reordering is refused while a layer filter is on. The drag path has always
+ * said this; the arrange buttons now say the same thing rather than a second
+ * sentence for the same fact, so the row title and all four buttons read from
+ * one string.
+ */
+const REORDER_UNDER_FILTER_REFUSAL = 'Clear filters to reorder layers';
 
 function isPhotoshopDropCandidate(file: Pick<File, 'name' | 'type'>): boolean {
   const name = file.name.toLowerCase();
@@ -2091,10 +2098,10 @@ export function LayersPanel() {
           <PanelButton disabled={!activeLayer} icon={Trash2} label={deleteLayerMeta.ariaLabel} onClick={() => activeLayer && requestDeleteLayer(activeLayer)} tooltip={deleteLayerMeta.tooltip} />
         </div>
         <div className="flex items-center gap-1">
-          <PanelButton disabled={!activeLayer} icon={ArrowDownToLine} label={moveLayerBottomMeta.ariaLabel} onClick={() => moveActiveLayerToBoundary(-1)} tooltip={moveLayerBottomMeta.tooltip} />
-          <PanelButton disabled={!activeLayer} icon={ArrowDown} label={moveLayerDownMeta.ariaLabel} onClick={() => moveActiveLayer(-1)} tooltip={moveLayerDownMeta.tooltip} />
-          <PanelButton disabled={!activeLayer} icon={ArrowUp} label={moveLayerUpMeta.ariaLabel} onClick={() => moveActiveLayer(1)} tooltip={moveLayerUpMeta.tooltip} />
-          <PanelButton disabled={!activeLayer} icon={ArrowUpToLine} label={moveLayerTopMeta.ariaLabel} onClick={() => moveActiveLayerToBoundary(1)} tooltip={moveLayerTopMeta.tooltip} />
+          <PanelButton disabled={!activeLayer || layerFilterActive} icon={ArrowDownToLine} label={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : moveLayerBottomMeta.ariaLabel} onClick={() => moveActiveLayerToBoundary(-1)} tooltip={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : moveLayerBottomMeta.tooltip} />
+          <PanelButton disabled={!activeLayer || layerFilterActive} icon={ArrowDown} label={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : moveLayerDownMeta.ariaLabel} onClick={() => moveActiveLayer(-1)} tooltip={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : moveLayerDownMeta.tooltip} />
+          <PanelButton disabled={!activeLayer || layerFilterActive} icon={ArrowUp} label={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : moveLayerUpMeta.ariaLabel} onClick={() => moveActiveLayer(1)} tooltip={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : moveLayerUpMeta.tooltip} />
+          <PanelButton disabled={!activeLayer || layerFilterActive} icon={ArrowUpToLine} label={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : moveLayerTopMeta.ariaLabel} onClick={() => moveActiveLayerToBoundary(1)} tooltip={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : moveLayerTopMeta.tooltip} />
         </div>
       </div>
       {pendingDelete ? (
@@ -2396,7 +2403,7 @@ function LayerRow({
           onKeyDown={onKeyDown}
           role="row"
           tabIndex={focusable ? 0 : -1}
-          title={canDrag ? undefined : 'Clear filters to reorder layers'}
+          title={canDrag ? undefined : REORDER_UNDER_FILTER_REFUSAL}
         >
           {colorLabel?.color ? (
             <span

@@ -443,6 +443,33 @@ describe('LayersPanel document and row presentation', () => {
     expect(announcedRaw()).not.toBe(firstPress);
   });
 
+  it('refuses the arrange buttons under a filter, with the same sentence the drag path uses', async () => {
+    installStandardDocument();
+    const user = userEvent.setup();
+    renderPanel();
+
+    expect(screen.getByRole('button', { name: 'Move layer Hero Glow up' }).getAttribute('aria-disabled')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Move layer Hero Glow down' }).getAttribute('aria-disabled')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Move layer Hero Glow to top' }).getAttribute('aria-disabled')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Move layer Hero Glow to bottom' }).getAttribute('aria-disabled')).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Show layer label filters' }));
+    await user.click(screen.getByRole('button', { name: 'Filter red labeled layers, 1 layer' }));
+
+    // The arrange buttons act on the unfiltered stack, so under a filter they
+    // moved a layer somewhere the user could not see it. The drag path already
+    // refused with this sentence; these four now reuse it rather than inventing
+    // a second one, and carry it as their accessible NAME, not only a tooltip.
+    const refused = screen.getAllByRole('button', { name: 'Clear filters to reorder layers' });
+    expect(refused).toHaveLength(4);
+
+    for (const button of refused) {
+      expect(button.getAttribute('aria-disabled')).toBe('true');
+      // A refusal a keyboard user cannot reach is a refusal nobody hears.
+      expect(button.tabIndex).toBe(0);
+    }
+  });
+
   it('sizes the layer context menu to the space its anchor actually has', async () => {
     installStandardDocument();
     renderPanel();
