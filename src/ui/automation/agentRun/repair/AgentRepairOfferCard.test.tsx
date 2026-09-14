@@ -210,6 +210,39 @@ describe('AgentRepairOfferCard', () => {
     ).toBeTruthy();
   });
 
+  /*
+    R6-H item 5 — three nodes on this card sit inside a `bg-panel-raised` fill,
+    where the repo's own CARRIES_PROSE table records `text-muted` at 4.27:1 and
+    NOT admissible for prose. This is the card that decides whether an agent
+    retries against the operator's picture; its measured-shortfall sentence,
+    its raw-bp list and its stop-rule must be legible. Asserted on the rendered
+    nodes, not on an import count.
+  */
+  it('carries its raised-surface prose in an admissible token', () => {
+    renderCard({
+      distanceBp: 400,
+      previousDistanceBp: 900,
+      shortfall: [OVERSHOOT, UNDERSHOOT],
+    });
+    const distance = screen.getByTestId('agent-run-repair-outlook-distance');
+    expect(distance.className).toContain('text-secondary');
+    expect(distance.className).not.toContain('text-muted');
+
+    const stopRule = screen.getByText(AGENT_REPAIR_NON_CONVERGENCE_STOP_COPY);
+    expect(stopRule.className).toContain('text-secondary');
+    expect(stopRule.className).not.toContain('text-muted');
+
+    const rawList = screen.getByRole('list', {
+      name: 'Raw basis-point measurements',
+    });
+    const rows = rawList.querySelectorAll('li');
+    expect(rows.length).toBeGreaterThan(0);
+    for (const row of rows) {
+      expect(row.className).toContain('text-secondary');
+      expect(row.className).not.toContain('text-muted');
+    }
+  });
+
   it('keeps the two decision buttons as the last two focusable elements', () => {
     // The outlook block may make the destructive click easier to recognize,
     // never easier to reach: it adds no focusable control, and DOM order

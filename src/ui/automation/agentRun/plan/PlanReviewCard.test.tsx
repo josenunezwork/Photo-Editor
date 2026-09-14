@@ -169,6 +169,28 @@ describe('PlanReviewCard', () => {
     );
   });
 
+  /*
+    R6-H item 5 — the repo's own CARRIES_PROSE table records `text-muted` on
+    `bg-panel-raised` at 4.27:1 and NOT admissible for prose in dark. The table
+    is a unit contract over token pairs and never asked a component which pair
+    it renders. These three nodes carry the qualifiers that stop an operator
+    over-trusting the predictions above them, on the surface that decides
+    whether an agent may change their picture; their nearest ancestor fill is
+    raised. Asserted on the rendered node, not on an import count.
+  */
+  it('carries its closing caveat in a token the raised card admits for prose', () => {
+    render(
+      <PlanReviewCard
+        onApprove={() => undefined}
+        onDecline={() => undefined}
+        view={planView()}
+      />,
+    );
+    const note = screen.getByTestId('agent-run-plan-prediction-note');
+    expect(note.className).toContain('text-secondary');
+    expect(note.className).not.toContain('text-muted');
+  });
+
   it('promises a later check instead of guessing when a mutation has no template', () => {
     render(
       <PlanReviewCard
@@ -619,6 +641,16 @@ describe('PlanReviewCard', () => {
     expect(reference.textContent).toContain(AGENT_PLAN_STEP_PRESET_REFERENCE_COPY);
     expect(reference.textContent).toContain('temperature 0.18');
     expect(reference.textContent).toContain('tint 0.04');
+    /*
+      R6-H item 5 — both of these sit inside the nested `bg-panel-raised`
+      preset box, where the repo's own CARRIES_PROSE table records `text-muted`
+      at 4.27:1 and NOT admissible for prose. Read off the rendered nodes.
+    */
+    expect(reference.className).toContain('text-secondary');
+    expect(reference.className).not.toContain('text-muted');
+    const releasedValues = screen.getByText(AGENT_PLAN_STEP_RELEASED_VALUES_COPY.trim());
+    expect(releasedValues.className).toContain('text-secondary');
+    expect(releasedValues.className).not.toContain('text-muted');
   });
 
   it('leaves every other step\u2019s preset row untouched when one step is released', () => {

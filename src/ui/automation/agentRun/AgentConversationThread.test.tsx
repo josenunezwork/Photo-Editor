@@ -40,6 +40,22 @@ describe('AgentConversationThread', () => {
     expect(keep).toHaveBeenCalledOnce(); expect(revert).toHaveBeenCalledOnce(); expect(undo).toHaveBeenCalledOnce();
   });
 
+  /*
+    R6-H item 5 — each step's `reviewReason` sits inside a `bg-panel-raised`
+    <li>, where the repo's own CARRIES_PROSE table records `text-muted` at
+    4.27:1 and NOT admissible for prose. It is the sentence that tells the
+    operator why a step needs their review, on the surface where they decide.
+  */
+  it('carries each step’s review reason in a token the raised row admits for prose', () => {
+    render(<AgentConversationThread conversation={conversation} onKeepResult={vi.fn()} />);
+    const reasons = screen.getAllByTestId('agent-run-conversation-step-review-reason');
+    expect(reasons.length).toBe(conversation.proposal.length);
+    for (const reason of reasons) {
+      expect(reason.className).toContain('text-secondary');
+      expect(reason.className).not.toContain('text-muted');
+    }
+  });
+
   it('renders hydrated data as interrupted and only permits an explicit fresh segment callback', () => {
     const fresh = vi.fn();
     render(<AgentConversationThread conversation={{ ...conversation, state: { phase: 'running', hydrated: true, actions: { ...conversation.state.actions, continueFreshSegment: true } } }} onKeepResult={vi.fn()} onContinueFreshSegment={fresh} />);
