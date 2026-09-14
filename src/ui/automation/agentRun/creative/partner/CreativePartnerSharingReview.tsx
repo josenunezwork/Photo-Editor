@@ -36,7 +36,7 @@ export function CreativePartnerSharingReview({ review, status, onSendReviewedReq
     <p className="text-[12px] text-secondary">{COPY.accounting}</p><p className="text-[12px] text-secondary">{COPY.cost}</p>
     {status !== 'ready' ? <p role="status" className="text-[12px] text-primary">{status === 'sending' ? COPY.sending : status === 'stale' ? COPY.stale : COPY.unavailable}</p> : null}
     <div className="flex flex-wrap gap-2"><button type="button" disabled={status !== 'ready'} onClick={() => onSendReviewedRequest(review.reviewId)}
-      className="rounded border border-action-border bg-action px-3 py-2 text-[12px] text-primary hover:bg-action-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-50">{COPY.send}</button>
-    <button type="button" onClick={onCancel} className="rounded border border-border-control px-3 py-2 text-[12px] text-primary hover:bg-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent">{COPY.cancel}</button></div>
+      className="focus-ring rounded border border-action-border bg-action px-3 py-2 text-[12px] text-white hover:bg-action-hover disabled:opacity-50">{COPY.send}</button>
+    <button type="button" onClick={onCancel} className="focus-ring rounded border border-control px-3 py-2 text-[12px] text-primary hover:bg-hover">{COPY.cancel}</button></div>
   </section>;
 }

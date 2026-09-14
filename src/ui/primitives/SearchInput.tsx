@@ -21,7 +21,7 @@ interface SearchInputProps {
 }
 
 const searchInputFrameClassName =
-  'focus-ring-within flex h-7 items-center gap-2 rounded border border-control-border bg-input px-2 text-secondary transition-[background,border,box-shadow] duration-150 ease-pro';
+  'focus-ring-within flex h-7 items-center gap-2 rounded border border-control bg-input px-2 text-secondary transition-[background,border,box-shadow] duration-150 ease-pro';
 
 export function SearchInput({
   className,

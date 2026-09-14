@@ -4,6 +4,12 @@ import { readFileSync } from 'node:fs';
 
 import {
   type Rule,
+  BASE_COLOR_KEYWORDS,
+  COLOR_FAMILY_KEYWORDS,
+  DEAD_COLOR_UTILITY_RULE,
+  DEAD_CONTROL_BORDER_RULE,
+  deadColorUtilityNames,
+  deadColorUtilityViolations,
   NON_CONFIG_ALPHA_UNSAFE_COLORS,
   bareVarColorTokens,
   blankBlockComments,
@@ -46,6 +52,24 @@ const readShippingSources = (): ReturnType<typeof readSourceFiles> =>
 
 function fires(line: string, rule: Rule = RULE): boolean {
   return collectViolations([rule], [{ file: 'fixture.tsx', source: line }]).length === 1;
+}
+
+/**
+ * Select a rule by its own text rather than by position.
+ *
+ * These lookups used to be `buildRules(...).at(-2)` and `.at(-1)`. Appending a
+ * rule silently re-pointed them at the new rule, so the suites below would have
+ * gone on passing while testing something else entirely. Throwing on anything
+ * but an exact single match makes that failure loud instead.
+ */
+function ruleMatching(fragment: string): Rule {
+  const matches = buildRules(CONFIG_SOURCE).filter((rule) => rule.rule.includes(fragment));
+  if (matches.length !== 1) {
+    throw new Error(
+      `check-ui-contract.test: expected exactly one rule containing ${JSON.stringify(fragment)}, found ${matches.length}`,
+    );
+  }
+  return matches[0]!;
 }
 
 describe('bareVarColorTokens', () => {
@@ -158,7 +182,7 @@ describe('the shipping tree', () => {
 });
 
 describe('semantic action fills (rule 7)', () => {
-  const ACTION_FILL_RULE = buildRules(CONFIG_SOURCE).at(-2)!;
+  const ACTION_FILL_RULE = ruleMatching('raw accent/danger fills may not carry label text');
 
   it('rejects raw personalized/state fills paired with white labels in either order and variants', () => {
     expect(fires('<button className="bg-accent text-white" />', ACTION_FILL_RULE)).toBe(true);
@@ -221,7 +245,7 @@ describe('semantic action fills (rule 7)', () => {
 });
 
 describe('document precondition word order (rule 8)', () => {
-  const WORD_ORDER_RULE = buildRules(CONFIG_SOURCE).at(-1)!;
+  const WORD_ORDER_RULE = ruleMatching('document preconditions must say');
 
   it('rejects the reversed word order in TypeScript product copy', () => {
     expect(WORD_ORDER_RULE.extensions).toEqual(['.ts', '.tsx']);
@@ -326,5 +350,203 @@ describe('fixedPaletteColorPattern (rule 6)', () => {
   it('leaves the shipped tree clean', () => {
     const violations = collectViolations(buildRules(CONFIG_SOURCE), readShippingSources());
     expect(violations).toEqual([]);
+  });
+});
+
+/**
+ * Rule 9 is rule 5's cousin: a class that emits no CSS, arrived at by
+ * misspelling rather than by an impossible opacity modifier.
+ *
+ * `tailwind.config.js` used to map `--border-control` under the key
+ * `control-border`, so the only utility Tailwind emitted was
+ * `.border-control-border` — while 48 of the 68 sites in `src/` wrote
+ * `border-control`, the spelling the CSS custom property suggests. Those 48
+ * fields and buttons drew Preflight's `#e5e7eb` hairline on dark chrome
+ * instead of `#80818c`. Renaming the key to `control` made the majority
+ * spelling the real one and healed all 48 with no source edit; this rule is
+ * what stops either dead spelling from being written again.
+ */
+describe('dead field-border spellings (rule 9)', () => {
+  const CONTROL_BORDER_RULE = ruleMatching('the field-border token is spelled');
+
+  it('is the rule the config rename left behind', () => {
+    expect(CONTROL_BORDER_RULE.rule).toBe(DEAD_CONTROL_BORDER_RULE);
+  });
+
+  it('fires on both spellings the tree had actually accumulated', () => {
+    expect(fires('<input className="rounded border border-control-border bg-input" />', CONTROL_BORDER_RULE)).toBe(true);
+    expect(fires('<button className="rounded border border-border-control px-3" />', CONTROL_BORDER_RULE)).toBe(true);
+    expect(fires("const control = 'min-h-11 rounded border border-border-control px-3';", CONTROL_BORDER_RULE)).toBe(true);
+  });
+
+  it('fires through a variant prefix and a border side', () => {
+    expect(fires('<div className="hover:border-control-border" />', CONTROL_BORDER_RULE)).toBe(true);
+    expect(fires('<div className="data-[state=open]:border-border-control" />', CONTROL_BORDER_RULE)).toBe(true);
+  });
+
+  it('is silent on the healed spelling and on the neighbouring border tokens', () => {
+    expect(fires('<input className="rounded border border-control bg-input" />', CONTROL_BORDER_RULE)).toBe(false);
+    expect(fires('<div className="border border-border bg-panel" />', CONTROL_BORDER_RULE)).toBe(false);
+    expect(fires('<div className="border-t border-strong" />', CONTROL_BORDER_RULE)).toBe(false);
+    expect(fires('<div className="border-l-2 border-l-control" />', CONTROL_BORDER_RULE)).toBe(false);
+  });
+
+  it('inspects stylesheets as well, where an @apply could reintroduce it', () => {
+    expect(CONTROL_BORDER_RULE.extensions).toContain('.css');
+    expect(
+      collectViolations([CONTROL_BORDER_RULE], [{ file: 'src/index.css', source: '  @apply border-control-border;' }]),
+    ).toHaveLength(1);
+  });
+
+  it('skips comment prose, so the defect stays documentable', () => {
+    expect(fires(' * `border-control-border` emitted no CSS at all', CONTROL_BORDER_RULE)).toBe(false);
+    expect(fires('  // never write border-border-control; the token is border-control', CONTROL_BORDER_RULE)).toBe(false);
+  });
+
+  it('keeps the config key and the utility the 48 sites already write in agreement', () => {
+    // The whole defect was the config key and the CSS custom property
+    // disagreeing. `control` + `--border-control` is what makes
+    // `border-control` — the spelling the tree overwhelmingly uses — real.
+    expect(CONFIG_SOURCE).toContain("control: 'var(--border-control)'");
+    expect(CONFIG_SOURCE).not.toContain("'control-border'");
+    expect(TOKENS).toContain('control');
+  });
+});
+
+/**
+ * Rule 10 is the general case rule 5 could not reach.
+ *
+ * Rule 5 catches a class that emits no CSS because Tailwind cannot decompose an
+ * opaque `var()` into channels. Rule 10 catches the other half of the same
+ * family: the class emits no CSS because the NAME is not a colour the theme
+ * declares. It had shipped in four shapes — the CSS custom property written
+ * after the family (`bg-bg-panel`, `text-text-primary`, `ring-offset-bg-app`),
+ * the config key the wrong way round (`border-control-border`), and names
+ * nobody ever declared (`bg-surface`, `ring-focus`).
+ *
+ * Its scope is the interesting part. Outside a `className`, `shadow-zone` is a
+ * phrase in a sentence, `ring-assist` is a tool id and `outline-style` is a
+ * word in a description — a name-based rule over whole lines reports all three.
+ * So the rule reads `className` attributes (with same-file class constants
+ * expanded into them) and nothing else.
+ */
+describe('dead colour utilities (rule 10)', () => {
+  const RESOLVABLE = new Set<string>([...bareVarColorTokens(CONFIG_SOURCE), ...BASE_COLOR_KEYWORDS]);
+  const dead = (classText: string): string[] => deadColorUtilityNames(classText, RESOLVABLE);
+  const inClassName = (source: string): ReturnType<typeof deadColorUtilityViolations> =>
+    deadColorUtilityViolations([{ file: 'fixture.tsx', source }], CONFIG_SOURCE);
+
+  it('names every dead class the sweep removed', () => {
+    expect(dead('h-1.5 w-12 overflow-hidden rounded bg-bg-input')).toEqual(['bg-bg-input']);
+    expect(dead('rounded border border-border bg-bg-panel')).toEqual(['bg-bg-panel']);
+    expect(dead('text-xs font-medium text-text-primary')).toEqual(['text-text-primary']);
+    expect(dead('text-xs text-text-secondary')).toEqual(['text-text-secondary']);
+    expect(dead('mt-2 rounded border border-border bg-surface p-2')).toEqual(['bg-surface']);
+    expect(dead('rounded focus:ring-2 focus:ring-accent focus:ring-offset-2 focus:ring-offset-bg-app'))
+      .toEqual(['ring-offset-bg-app']);
+    expect(dead('focus-within:ring-focus flex h-8')).toEqual(['ring-focus']);
+  });
+
+  it('sees through an opacity modifier, which rule 5 cannot judge on a name it does not know', () => {
+    // `bg-surface/95` is dead twice over: no such colour, and no modifier could
+    // apply to it anyway. Rule 5's token list cannot see it, because `surface`
+    // is not in the config at all.
+    expect(dead('absolute rounded border border-border bg-surface/95 p-2')).toEqual(['bg-surface']);
+  });
+
+  it('is silent on the classes that replaced them', () => {
+    expect(dead('rounded bg-input')).toEqual([]);
+    expect(dead('rounded border border-border bg-panel')).toEqual([]);
+    expect(dead('text-xs font-medium text-primary')).toEqual([]);
+    expect(dead('rounded border border-border bg-panel-raised p-2')).toEqual([]);
+    expect(dead('focus:ring-offset-2 focus:ring-offset-app')).toEqual([]);
+  });
+
+  it('leaves rule 9 to explain the two spellings it already names', () => {
+    // Both would otherwise be reported twice on the same line: once as "not a
+    // colour", once with the actual repair. The repair is the useful one.
+    expect(dead('rounded border border-control-border bg-input')).toEqual([]);
+    expect(dead('rounded border border-border-control px-3')).toEqual([]);
+  });
+
+  it('is silent on every Tailwind non-colour utility the tree already uses', () => {
+    const live = [
+      'bg-gradient-to-l bg-none bg-cover bg-center bg-no-repeat bg-clip-text bg-blend-multiply',
+      'text-xs text-sm text-base text-xl text-left text-center text-right text-ellipsis text-nowrap',
+      'border-t border-b-0 border-l-2 border-l-4 border-x-2 border-y border-dashed border-collapse',
+      'divide-y divide-x-reverse divide-dotted',
+      'ring-inset ring-offset-2 outline-none outline-offset-2',
+      'shadow-sm shadow-md shadow-lg shadow-xl decoration-solid fill-none stroke-none accent-auto',
+    ].join(' ');
+    expect(dead(live)).toEqual([]);
+  });
+
+  it('is silent on arbitrary values, which are CSS rather than theme names', () => {
+    expect(dead('bg-[var(--bg-input)] text-[12px] border-[var(--border)] shadow-[0_1px_2px]')).toEqual([]);
+    // The comma is why this rule does not split on one: `border-color` inside a
+    // transition list would otherwise read as a class of its own.
+    expect(dead('transition-[background-color,border-color,box-shadow] duration-150')).toEqual([]);
+    expect(dead('[&>svg]:text-muted has-[:checked]:bg-accent-surface')).toEqual([]);
+  });
+
+  it('is silent on base colours and on a palette hue with its shade', () => {
+    expect(dead('bg-transparent border-current fill-current text-white bg-black/55')).toEqual([]);
+    // Rule 6 decides whether a fixed hue belongs in a theme-aware surface; it
+    // is emitted CSS either way, so it is not this rule's business.
+    expect(dead('text-amber-300 bg-yellow-400/10 border-green-400')).toEqual([]);
+  });
+
+  it('fires through a variant chain, including an arbitrary variant', () => {
+    expect(dead('hover:bg-surface')).toEqual(['bg-surface']);
+    expect(dead('data-[state=open]:text-text-primary')).toEqual(['text-text-primary']);
+    expect(dead('group-hover:focus-visible:bg-bg-panel')).toEqual(['bg-bg-panel']);
+    expect(dead('[&>svg]:text-text-muted')).toEqual(['text-text-muted']);
+  });
+
+  it('reads a className through a local class constant, as the real defect was written', () => {
+    // FollowThisEditReview and DemonstrationHistoryPanel both keep their shared
+    // control classes in a file-level `const`; an attribute-text-only rule sees
+    // `{control}` and nothing else.
+    const source = [
+      "const control = 'min-h-11 rounded border border-border bg-surface px-3 py-2';",
+      '<button className={control}>Keep</button>',
+    ].join('\n');
+    const violations = inClassName(source);
+    expect(violations).toHaveLength(1);
+    expect(violations[0]?.line).toBe(2);
+    expect(violations[0]?.rule).toBe(DEAD_COLOR_UTILITY_RULE);
+    expect(violations[0]?.excerpt).toContain('bg-surface');
+  });
+
+  it('reads only className attributes, so project vocabulary is not a violation', () => {
+    // Every one of these is real: a tool id, a display name, a sentence in a
+    // command description, an SVG attribute name, a command id. A rule that
+    // scanned whole lines would report all five.
+    const source = [
+      "const tools = { 'ring-assist': 'Circle Region lasso' };",
+      "const zone = { 'zone-mean-shadows': 'shadow-zone brightness' };",
+      "const op = { description: 'Turn contours into an outline-style layer.' };",
+      "const svg = { 'text-anchor': 'middle', 'fill-opacity': '0.5', 'stroke-width': 2 };",
+      "const command = 'fill-layer-to-selection';",
+      '<div className="bg-panel text-primary" />',
+    ].join('\n');
+    expect(inClassName(source)).toEqual([]);
+  });
+
+  it('reports the offending class, not just the line it sits on', () => {
+    const violations = inClassName('<p className="text-xs text-text-secondary">body</p>');
+    expect(violations).toHaveLength(1);
+    expect(violations[0]?.excerpt.startsWith('text-text-secondary')).toBe(true);
+  });
+
+  it('keeps a keyword table for every family that has non-colour utilities', () => {
+    // An over-tight table does not fail safely: it fails `npm run verify` on
+    // the next lane that writes a legitimate Tailwind class nobody had used
+    // yet. Losing a family's table entirely is the loudest version of that.
+    expect(Object.keys(COLOR_FAMILY_KEYWORDS).sort()).toEqual([
+      'accent', 'bg', 'border', 'caret', 'decoration', 'divide', 'fill', 'from',
+      'outline', 'placeholder', 'ring', 'ring-offset', 'shadow', 'stroke', 'text',
+      'to', 'via',
+    ]);
   });
 });

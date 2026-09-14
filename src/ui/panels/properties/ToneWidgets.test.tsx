@@ -257,6 +257,25 @@ describe('CurvesWidget point interaction', () => {
     expect(document.activeElement?.getAttribute('aria-label')).toContain('Curve point 3');
   });
 
+  it('gives the point input and output fields the shared focus ring', () => {
+    // These two used to spell their focus state `focus:outline-none
+    // focus:ring-1 focus:ring-accent`. That is not the treatment the rest of
+    // the product uses: it removes the browser outline, draws a 1 px ring in
+    // place of `.focus-ring`'s 2 px inset plus halo, fires on mouse focus as
+    // well as keyboard, and has no forced-colors fallback — so in Windows High
+    // Contrast the field ended up with no focus indication at all.
+    const curves = defaultCurveMap();
+    curves.value = [{ id: 'low', x: 0, y: 0 }, { id: 'mid', x: 0.5, y: 0.5 }, { id: 'high', x: 1, y: 1 }];
+    render(<CurvesWidget begin={vi.fn()} commit={vi.fn()} curves={curves} histogram={null} onPreview={vi.fn()} onSet={vi.fn()} />);
+    fireEvent.focus(screen.getByLabelText(/Curve point 2,/));
+    for (const label of ['Curve point input', 'Curve point output']) {
+      const field = screen.getByLabelText(label);
+      expect(field.className.split(' ')).toContain('focus-ring');
+      expect(field.className).not.toContain('focus:ring-1');
+      expect(field.className).not.toContain('focus:outline-none');
+    }
+  });
+
   it('restores the numeric draft on Escape without committing it', () => {
     const curves = defaultCurveMap();
     curves.value = [{ id: 'low', x: 0, y: 0 }, { id: 'mid', x: 0.5, y: 0.5 }, { id: 'high', x: 1, y: 1 }];

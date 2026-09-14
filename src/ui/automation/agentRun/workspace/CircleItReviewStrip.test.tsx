@@ -156,13 +156,31 @@ describe('CircleItReviewStrip', () => {
     expect(props.onCancel).not.toHaveBeenCalled();
   });
 
-  it('renders the three labelled controls at a 44 px minimum target', () => {
+  it('renders the three labelled controls at a 44 px minimum target, each with a focus ring', () => {
+    // `min-h-11` is the same 44 px as the arbitrary `min-h-[44px]` this used to
+    // spell, and it is the spelling every other control in the product uses.
+    // The focus ring is the part that was missing outright: the strip is
+    // reachable by keyboard and, until this shipped, showed nothing at all when
+    // it was reached.
     renderStrip(canvasStub().actions);
     for (const label of [CIRCLE_IT_APPLY_COPY, CIRCLE_IT_BACK_TO_REVIEW_COPY, CIRCLE_IT_CANCEL_COPY]) {
       const button = screen.getByRole('button', { name: label });
       expect(button.getAttribute('type')).toBe('button');
-      expect(button.className).toContain('min-h-[44px]');
+      expect(button.className.split(' ')).toContain('min-h-11');
+      expect(button.className.split(' ')).toContain('focus-ring');
     }
+  });
+
+  it('gives the unavailable card the same ringed control and the token text colours', () => {
+    // Both the heading and the body used to be written as `text-text-primary` /
+    // `text-text-secondary` — the CSS custom property's name, not the Tailwind
+    // one — so they emitted no colour and inherited whatever was in scope.
+    renderStrip(canvasStub({ show: { code: 'occupied' } }).actions);
+    const cancel = screen.getByRole('button', { name: CIRCLE_IT_CANCEL_COPY });
+    expect(cancel.className.split(' ')).toContain('focus-ring');
+    expect(cancel.className.split(' ')).toContain('min-h-11');
+    expect(cancel.className.split(' ')).toContain('text-primary');
+    expect(cancel.className).not.toContain('text-text-');
   });
 
   it('cancel releases both halves and never approves', () => {

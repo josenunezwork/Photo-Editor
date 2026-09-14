@@ -25,6 +25,13 @@
  *     list is read out of `tailwind.config.js` instead of being written here.
  *  8. Document preconditions never use "Create or open a document"; the
  *     binding product voice puts "Open or create" in that order.
+ *  9. The field-border token is spelled `border-control` and nothing else.
+ *     `border-control-border` and `border-border-control` are the two
+ *     spellings the tree actually accumulated; neither emits any CSS.
+ * 10. A colour utility inside a `className` names a colour the theme actually
+ *     declares. This is rule 5's general case: `bg-bg-panel`,
+ *     `text-text-primary` and `bg-surface` emit no CSS for the same reason a
+ *     modifier on a bare `var()` does — Tailwind has nothing to compile.
  */
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
@@ -63,6 +70,32 @@ const RAW_STATE_FILL = /(?<![\w-])(?:[\w-]+:)*bg-(?:accent|danger)(?![\w-])/;
 const VISIBLE_LABEL_TEXT = /(?<![\w-])(?:[\w-]+:)*text-(?:white|primary|secondary|muted)(?![\w-])/;
 
 const COMMENT_LINE = /^\s*(?:\/\/|\/\*|\*)/;
+
+/**
+ * Rule 9 — the two dead spellings of the field-border token.
+ *
+ * `tailwind.config.js` maps `--border-control` under the name `control`, so
+ * the one utility Tailwind emits is `.border-control`. Both other spellings
+ * read perfectly in a diff and emit NOTHING: the element keeps Preflight's
+ * `border-color: #e5e7eb`, which is a near-white hairline on the dark chrome
+ * and invisible on the light one.
+ *
+ * The tree carried 20 of them (11 `border-control-border`, 9
+ * `border-border-control`) against 48 correct sites, because the config key
+ * used to be spelled `control-border` while the CSS custom property was
+ * `--border-control`, and every author had a 50/50 chance of writing the one
+ * the config did not emit. Renaming the key to `control` made the majority
+ * spelling the real one; this rule is what keeps the other two from coming
+ * back. Rule 10 would also catch them, but only as "not a colour" — this one
+ * names the repair.
+ */
+export const DEAD_CONTROL_BORDER_RULE =
+  'the field-border token is spelled `border-control`. `border-control-border` and '
+  + '`border-border-control` emit no CSS at all, so the control falls back to Preflight\'s '
+  + '#e5e7eb hairline instead of --border-control.';
+
+export const DEAD_CONTROL_BORDER_PATTERN =
+  /(?<![\w-])border-(?:control-border|border-control)(?![\w-])/;
 
 /**
  * Blank the interior of every block comment, preserving line numbers.
@@ -277,6 +310,13 @@ export function buildRules(configSource: string): Rule[] {
       pattern: /Create or open a document/,
       extensions: TSX_ONLY,
     },
+    // 9 — the two dead spellings of the field-border token.
+    {
+      rule: DEAD_CONTROL_BORDER_RULE,
+      pattern: DEAD_CONTROL_BORDER_PATTERN,
+      extensions: ['.ts', '.tsx', '.css'],
+      skipComments: true,
+    },
   ];
 }
 
@@ -287,6 +327,121 @@ export function buildRules(configSource: string): Rule[] {
  * `className` attribute and inspect its whole initializer so concatenated,
  * template, and conditional class expressions cannot escape rule 7.
  */
+interface ClassBinding {
+  declaration: ts.VariableDeclaration;
+  initializer: ts.Expression;
+  name: string;
+  scope: ts.Node;
+}
+
+/**
+ * Expand a `className` expression into every class string it can reach.
+ *
+ * A control's classes are routinely split across a concatenation, a ternary and
+ * a local `const`, so reading the attribute's own text sees only part of what
+ * the element actually renders. This resolves same-file class constants
+ * (nearest enclosing scope wins; the declaration must precede the use) and
+ * returns one flat blob of text for a line-agnostic rule to inspect.
+ *
+ * KNOWN LIMIT, shared by every caller: a class list imported from another
+ * module is out of reach, because this never leaves the file it was given. A
+ * rule that must see those bytes has to be line-based instead.
+ */
+export function createClassTextExpander(sourceFile: ts.SourceFile): (node: ts.Node) => string {
+  const classBindings: ClassBinding[] = [];
+  const isSimpleClassInitializer = (node: ts.Expression): boolean => {
+    if (
+      ts.isStringLiteral(node)
+      || ts.isNoSubstitutionTemplateLiteral(node)
+      || ts.isTemplateExpression(node)
+      || ts.isIdentifier(node)
+    ) return true;
+    if (ts.isParenthesizedExpression(node)) return isSimpleClassInitializer(node.expression);
+    if (ts.isBinaryExpression(node)) {
+      return isSimpleClassInitializer(node.left) && isSimpleClassInitializer(node.right);
+    }
+    if (ts.isConditionalExpression(node)) {
+      return isSimpleClassInitializer(node.whenTrue) && isSimpleClassInitializer(node.whenFalse);
+    }
+    if (ts.isArrayLiteralExpression(node)) {
+      return node.elements.every((element) => (
+        ts.isExpression(element) && isSimpleClassInitializer(element)
+      ));
+    }
+    if (ts.isCallExpression(node)) {
+      const isJoin = ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === 'join';
+      const isClassHelper = ts.isIdentifier(node.expression)
+        && ['clsx', 'classnames', 'classNames'].includes(node.expression.text);
+      return isJoin || isClassHelper;
+    }
+    return false;
+  };
+  const lexicalScope = (declaration: ts.VariableDeclaration): ts.Node => {
+    let current: ts.Node | undefined = declaration.parent;
+    while (current) {
+      if (ts.isSourceFile(current) || ts.isBlock(current) || ts.isModuleBlock(current)) return current;
+      current = current.parent;
+    }
+    return sourceFile;
+  };
+  const collectClassConstants = (node: ts.Node): void => {
+    if (
+      ts.isVariableDeclaration(node)
+      && ts.isIdentifier(node.name)
+      && node.initializer
+      && isSimpleClassInitializer(node.initializer)
+      && ts.isVariableDeclarationList(node.parent)
+      && (node.parent.flags & ts.NodeFlags.Const) !== 0
+    ) {
+      classBindings.push({
+        declaration: node,
+        initializer: node.initializer,
+        name: node.name.text,
+        scope: lexicalScope(node),
+      });
+    }
+    ts.forEachChild(node, collectClassConstants);
+  };
+  collectClassConstants(sourceFile);
+  const resolveClassBinding = (name: string, use: ts.Node): ClassBinding | null => {
+    const usePosition = use.getStart(sourceFile);
+    const candidates = classBindings.filter((binding) => (
+      binding.name === name
+      && binding.declaration.getStart(sourceFile) < usePosition
+      && binding.scope.getStart(sourceFile) <= usePosition
+      && binding.scope.getEnd() >= usePosition
+    ));
+    candidates.sort((left, right) => {
+      const leftSpan = left.scope.getEnd() - left.scope.getStart(sourceFile);
+      const rightSpan = right.scope.getEnd() - right.scope.getStart(sourceFile);
+      return leftSpan - rightSpan
+        || right.declaration.getStart(sourceFile) - left.declaration.getStart(sourceFile);
+    });
+    return candidates[0] ?? null;
+  };
+  const expandedClassText = (
+    node: ts.Node,
+    seen = new Set<ts.VariableDeclaration>(),
+  ): string => {
+    const parts = [node.getText(sourceFile)];
+    const appendConstant = (child: ts.Node): void => {
+      if (ts.isIdentifier(child)) {
+        const binding = resolveClassBinding(child.text, child);
+        if (binding && !seen.has(binding.declaration)) {
+          const nextSeen = new Set(seen);
+          nextSeen.add(binding.declaration);
+          parts.push(expandedClassText(binding.initializer, nextSeen));
+          return;
+        }
+      }
+      ts.forEachChild(child, appendConstant);
+    };
+    ts.forEachChild(node, appendConstant);
+    return parts.join(' ');
+  };
+  return expandedClassText;
+}
+
 export function semanticActionFillViolations(
   files: ReadonlyArray<{ file: string; source: string }>,
 ): Violation[] {
@@ -297,103 +452,7 @@ export function semanticActionFillViolations(
 
     const scannable = blankBlockComments(source);
     const sourceFile = ts.createSourceFile(file, scannable, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-    interface ClassBinding {
-      declaration: ts.VariableDeclaration;
-      initializer: ts.Expression;
-      name: string;
-      scope: ts.Node;
-    }
-    const classBindings: ClassBinding[] = [];
-    const isSimpleClassInitializer = (node: ts.Expression): boolean => {
-      if (
-        ts.isStringLiteral(node)
-        || ts.isNoSubstitutionTemplateLiteral(node)
-        || ts.isTemplateExpression(node)
-        || ts.isIdentifier(node)
-      ) return true;
-      if (ts.isParenthesizedExpression(node)) return isSimpleClassInitializer(node.expression);
-      if (ts.isBinaryExpression(node)) {
-        return isSimpleClassInitializer(node.left) && isSimpleClassInitializer(node.right);
-      }
-      if (ts.isConditionalExpression(node)) {
-        return isSimpleClassInitializer(node.whenTrue) && isSimpleClassInitializer(node.whenFalse);
-      }
-      if (ts.isArrayLiteralExpression(node)) {
-        return node.elements.every((element) => (
-          ts.isExpression(element) && isSimpleClassInitializer(element)
-        ));
-      }
-      if (ts.isCallExpression(node)) {
-        const isJoin = ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === 'join';
-        const isClassHelper = ts.isIdentifier(node.expression)
-          && ['clsx', 'classnames', 'classNames'].includes(node.expression.text);
-        return isJoin || isClassHelper;
-      }
-      return false;
-    };
-    const lexicalScope = (declaration: ts.VariableDeclaration): ts.Node => {
-      let current: ts.Node | undefined = declaration.parent;
-      while (current) {
-        if (ts.isSourceFile(current) || ts.isBlock(current) || ts.isModuleBlock(current)) return current;
-        current = current.parent;
-      }
-      return sourceFile;
-    };
-    const collectClassConstants = (node: ts.Node): void => {
-      if (
-        ts.isVariableDeclaration(node)
-        && ts.isIdentifier(node.name)
-        && node.initializer
-        && isSimpleClassInitializer(node.initializer)
-        && ts.isVariableDeclarationList(node.parent)
-        && (node.parent.flags & ts.NodeFlags.Const) !== 0
-      ) {
-        classBindings.push({
-          declaration: node,
-          initializer: node.initializer,
-          name: node.name.text,
-          scope: lexicalScope(node),
-        });
-      }
-      ts.forEachChild(node, collectClassConstants);
-    };
-    collectClassConstants(sourceFile);
-    const resolveClassBinding = (name: string, use: ts.Node): ClassBinding | null => {
-      const usePosition = use.getStart(sourceFile);
-      const candidates = classBindings.filter((binding) => (
-        binding.name === name
-        && binding.declaration.getStart(sourceFile) < usePosition
-        && binding.scope.getStart(sourceFile) <= usePosition
-        && binding.scope.getEnd() >= usePosition
-      ));
-      candidates.sort((left, right) => {
-        const leftSpan = left.scope.getEnd() - left.scope.getStart(sourceFile);
-        const rightSpan = right.scope.getEnd() - right.scope.getStart(sourceFile);
-        return leftSpan - rightSpan
-          || right.declaration.getStart(sourceFile) - left.declaration.getStart(sourceFile);
-      });
-      return candidates[0] ?? null;
-    };
-    const expandedClassText = (
-      node: ts.Node,
-      seen = new Set<ts.VariableDeclaration>(),
-    ): string => {
-      const parts = [node.getText(sourceFile)];
-      const appendConstant = (child: ts.Node): void => {
-        if (ts.isIdentifier(child)) {
-          const binding = resolveClassBinding(child.text, child);
-          if (binding && !seen.has(binding.declaration)) {
-            const nextSeen = new Set(seen);
-            nextSeen.add(binding.declaration);
-            parts.push(expandedClassText(binding.initializer, nextSeen));
-            return;
-          }
-        }
-        ts.forEachChild(child, appendConstant);
-      };
-      ts.forEachChild(node, appendConstant);
-      return parts.join(' ');
-    };
+    const expandedClassText = createClassTextExpander(sourceFile);
 
     type Opening = ts.JsxOpeningElement | ts.JsxSelfClosingElement;
     const classInitializer = (opening: Opening): { node: ts.JsxAttribute; text: string } | null => {
@@ -476,11 +535,188 @@ export function semanticActionFillViolations(
   return violations;
 }
 
+/**
+ * Colour names that resolve no matter which family they are written under,
+ * because Tailwind defines them itself rather than reading them from the theme.
+ */
+export const BASE_COLOR_KEYWORDS = ['inherit', 'current', 'transparent', 'black', 'white'] as const;
+
+/** A regex that can never match; the families below that take only colours. */
+const NO_KEYWORDS = /(?!)/;
+
+/**
+ * Tailwind's own non-colour utilities, per colour family (rule 10).
+ *
+ * `bg-`, `text-`, `border-` and friends are not colour namespaces — each is
+ * shared with a pile of unrelated utilities (`bg-cover`, `text-center`,
+ * `border-dashed`). The rule below flags a colour-family class whose name the
+ * build cannot resolve to a colour, so it needs to know which names are a
+ * different utility rather than a broken colour.
+ *
+ * These tables are deliberately WIDER than what `src/` uses today. An
+ * over-tight table does not fail safely: it fails `npm run verify` on the next
+ * lane that reaches for a legitimate Tailwind utility nobody happened to have
+ * used yet. Every entry here is a documented Tailwind 3 utility.
+ *
+ * Names that begin with a digit (`text-2xl`, `border-2`, `ring-offset-4`)
+ * never reach these tables: the rule only inspects names that start with a
+ * lowercase letter, which is also why arbitrary values (`bg-[#fff]`) are
+ * outside its scope entirely.
+ */
+export const COLOR_FAMILY_KEYWORDS: Readonly<Record<string, RegExp>> = {
+  bg: /^(?:none|cover|contain|auto|top|bottom|center|left|right|(?:left|right)-(?:top|bottom)|repeat|no-repeat|repeat-[xy]|repeat-(?:round|space)|fixed|local|scroll|clip-(?:border|padding|content|text)|origin-(?:border|padding|content)|blend-[a-z][a-z-]*|gradient-to-(?:tl|tr|bl|br|[trbl])|opacity-\d+)$/,
+  text: /^(?:xs|sm|base|lg|xl|left|center|right|justify|start|end|ellipsis|clip|wrap|nowrap|balance|pretty|opacity-\d+)$/,
+  border: /^(?:[xytrbles](?:-\d+)?|solid|dashed|dotted|double|hidden|none|collapse|separate|spacing-(?:[xy]-)?[\w.]+|opacity-\d+)$/,
+  // `reverse` on its own is `divide-x-reverse` seen after the axis has been
+  // taken as part of the family name.
+  divide: /^(?:[xy](?:-\d+|-reverse)?|reverse|solid|dashed|dotted|double|none|opacity-\d+)$/,
+  ring: /^(?:inset|offset-\d+|opacity-\d+)$/,
+  'ring-offset': /^opacity-\d+$/,
+  outline: /^(?:none|solid|dashed|dotted|double|hidden|offset-\d+)$/,
+  from: NO_KEYWORDS,
+  via: NO_KEYWORDS,
+  to: NO_KEYWORDS,
+  placeholder: /^opacity-\d+$/,
+  caret: NO_KEYWORDS,
+  accent: /^auto$/,
+  decoration: /^(?:solid|double|dotted|dashed|wavy|auto|from-font|slice|clone)$/,
+  shadow: /^(?:sm|md|lg|xl|inner|none)$/,
+  fill: /^none$/,
+  stroke: /^none$/,
+};
+
+export const DEAD_COLOR_UTILITY_RULE =
+  'this colour utility names a colour the build cannot resolve, so Tailwind emits no CSS for it '
+  + 'and the element keeps whatever it inherited (or Preflight\'s #e5e7eb border). Use a name from '
+  + 'the `colors` map in tailwind.config.js — note that the Tailwind name is NOT the CSS custom '
+  + 'property name: `--bg-panel` is `bg-panel`, `--text-primary` is `text-primary`.';
+
+/** One colour-family class: family, then a name that starts with a letter. */
+const COLOR_UTILITY_CLASS =
+  /^(bg|text|border(?:-[xytrbles])?|divide(?:-[xy])?|ring(?:-offset)?|outline|from|via|to|placeholder|caret|accent|decoration|shadow|fill|stroke)-([a-z][a-z\d-]*)$/;
+
+/** `hover:`, `data-[state=open]:`, `[&>svg]:` — any chain of them. */
+const VARIANT_PREFIX = /^(?:(?:[a-z][\w-]*(?:-\[[^\]\s]*\])?|\[[^\]\s]*\]):)+/;
+
+/** A trailing opacity modifier; rule 5 owns whether that modifier is legal. */
+const OPACITY_MODIFIER = /\/[\w.%-]+$/;
+
+/** `amber-300` and friends: a real, emitted colour. Rule 6 judges its theme fitness. */
+const SHADED_PALETTE_HUE = new RegExp(`^(?:${TAILWIND_PALETTE_HUES.join('|')})-\\d{2,3}$`);
+
+/**
+ * Colour-family classes in one expanded `className` blob that name nothing.
+ *
+ * Splitting on `,` is deliberately absent: `transition-[background,border-color]`
+ * would otherwise hand back `border-color` as if it were a class of its own.
+ * Tailwind arbitrary values cannot contain a space, so a whitespace split keeps
+ * them intact and the bracket test below drops them whole.
+ */
+export function deadColorUtilityNames(
+  classText: string,
+  resolvableColors: ReadonlySet<string>,
+): string[] {
+  const dead: string[] = [];
+  for (const raw of classText.split(/[\s'"`{}()+?;]+/)) {
+    if (raw.length === 0) continue;
+    const token = raw.replace(VARIANT_PREFIX, '').replace(OPACITY_MODIFIER, '');
+    // Arbitrary values and arbitrary properties are outside the rule's scope:
+    // whatever is inside the brackets is CSS, not a theme name.
+    if (token.includes('[') || token.includes(']')) continue;
+    // Rule 9 already names the repair for these two, with the right spelling.
+    if (DEAD_CONTROL_BORDER_PATTERN.test(token)) continue;
+    const match = COLOR_UTILITY_CLASS.exec(token);
+    if (!match) continue;
+    const family = match[1] ?? '';
+    const name = match[2] ?? '';
+    if (resolvableColors.has(name)) continue;
+    // A palette hue always carries a shade (`amber-300`). Rule 6 decides
+    // whether it belongs in a theme-aware surface; it is not a dead class.
+    if (SHADED_PALETTE_HUE.test(name)) continue;
+    const keywords = COLOR_FAMILY_KEYWORDS[family.replace(/-[a-z]$/, '')] ?? NO_KEYWORDS;
+    if (keywords.test(name)) continue;
+    if (!dead.includes(token)) dead.push(token);
+  }
+  return dead;
+}
+
+/**
+ * Rule 10 — colour utilities the build cannot resolve (the derived rule).
+ *
+ * Rule 5 catches a class that emits no CSS because Tailwind cannot split an
+ * opaque `var()` into channels. This catches the other half of that family:
+ * a class that emits no CSS because the *name* is not a colour the theme
+ * declares. Four shapes of it had accumulated, all of them invisible in review
+ * because they read as perfectly ordinary Tailwind:
+ *
+ *   - the CSS custom property's own name after the family — `bg-bg-panel`,
+ *     `text-text-primary`, `border-border-control`, `ring-offset-bg-app`;
+ *   - the config key written the wrong way round — `border-control-border`;
+ *   - a name nobody ever declared — `bg-surface`, `ring-focus`.
+ *
+ * The resolvable set is derived, not maintained: it is the `colors` map in
+ * `tailwind.config.js` plus Tailwind's own base colours and palette. Only the
+ * per-family NON-colour keyword tables are written by hand, and those describe
+ * Tailwind, not this project.
+ *
+ * SCOPE: `className` attributes in `.tsx`, with same-file class constants
+ * expanded into them. That is the boundary that makes the rule safe to run —
+ * outside a `className`, `shadow-zone` and `ring-assist` and `outline-style`
+ * are ordinary English and ordinary identifiers, and a name-based rule over
+ * whole lines reports every one of them.
+ */
+export function deadColorUtilityViolations(
+  files: ReadonlyArray<{ file: string; source: string }>,
+  configSource: string,
+): Violation[] {
+  const resolvableColors = new Set<string>([
+    ...bareVarColorTokens(configSource),
+    ...BASE_COLOR_KEYWORDS,
+  ]);
+  const violations: Violation[] = [];
+
+  for (const { file, source } of files) {
+    if (!file.endsWith('.tsx')) continue;
+    const scannable = blankBlockComments(source);
+    const sourceFile = ts.createSourceFile(file, scannable, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+    const expandedClassText = createClassTextExpander(sourceFile);
+    const visit = (node: ts.Node): void => {
+      if (
+        ts.isJsxAttribute(node)
+        && ts.isIdentifier(node.name)
+        && node.name.text === 'className'
+        && node.initializer
+      ) {
+        const dead = deadColorUtilityNames(expandedClassText(node.initializer), resolvableColors);
+        if (dead.length > 0) {
+          const start = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile));
+          const text = source.split('\n')[start.line]?.trim() ?? 'className';
+          violations.push({
+            file,
+            line: start.line + 1,
+            rule: DEAD_COLOR_UTILITY_RULE,
+            excerpt: `${dead.join(' ')} — ${text.slice(0, 100)}`,
+          });
+        }
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(sourceFile);
+  }
+
+  return violations;
+}
+
 export function collectUiContractViolations(
   rules: readonly Rule[],
   files: ReadonlyArray<{ file: string; source: string }>,
+  configSource: string = readTailwindConfigSource(),
 ): Violation[] {
-  const combined = [...collectViolations(rules, files), ...semanticActionFillViolations(files)];
+  const combined = [
+    ...collectViolations(rules, files),
+    ...semanticActionFillViolations(files),
+    ...deadColorUtilityViolations(files, configSource),
+  ];
   const seen = new Set<string>();
   return combined.filter((violation) => {
     const key = `${violation.file}:${violation.line}:${violation.rule}`;
@@ -528,8 +764,9 @@ export function readTailwindConfigSource(): string {
 }
 
 function run(): void {
-  const rules = buildRules(readTailwindConfigSource());
-  const violations = collectUiContractViolations(rules, readSourceFiles());
+  const configSource = readTailwindConfigSource();
+  const rules = buildRules(configSource);
+  const violations = collectUiContractViolations(rules, readSourceFiles(), configSource);
 
   if (violations.length > 0) {
     console.error(`check-ui-contract: ${violations.length} violation(s)\n`);
@@ -540,7 +777,8 @@ function run(): void {
   }
 
   console.log(
-    `check-ui-contract: clean (${rules.length} rules over src/**/*.{ts,tsx,css}, tests excluded)`,
+    `check-ui-contract: clean (${rules.length} line rules plus the two className rules `
+    + 'over src/**/*.{ts,tsx,css}, tests excluded)',
   );
 }
 

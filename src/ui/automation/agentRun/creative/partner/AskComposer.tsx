@@ -29,7 +29,7 @@ export function AskComposer({ text, continuation, submitLabel, canSubmit, disabl
         carries the same words. */}
     <label className={`text-[13px] font-medium text-primary ${ASK_SHORT_CHROME.hideLine}`} htmlFor={id}>{continuation ? ASK_COPY.correctionLabel : ASK_COPY.initialLabel}</label>
     <textarea id={id} ref={inputRef} data-ask-composer="true" data-creative-session-composer="true"
-      className={`focus-ring min-h-20 w-full resize-y rounded border border-control-border bg-input p-3 text-[13px] leading-5 text-primary placeholder:text-muted ${ASK_SHORT_CHROME.inputFloor} ${ASK_SHORT_CHROME.inputPadding}`}
+      className={`focus-ring min-h-20 w-full resize-y rounded border border-control bg-input p-3 text-[13px] leading-5 text-primary placeholder:text-muted ${ASK_SHORT_CHROME.inputFloor} ${ASK_SHORT_CHROME.inputPadding}`}
       aria-describedby={`${id}-hint${describedReason ? ` ${describedReason}` : ''}`}
       maxLength={CREATIVE_ASSIGNMENT_LIMITS_V1.briefCharacters} value={text}
       placeholder={continuation ? ASK_COPY.correctionPlaceholder : ASK_COPY.initialPlaceholder}

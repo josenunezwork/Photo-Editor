@@ -125,7 +125,7 @@ export function HostedAccountButton() {
         </label>
         {hosted.error ? <p className="mt-3 rounded border border-danger bg-danger-surface px-2 py-1.5 text-[11px] leading-4 text-primary" role="alert">{hosted.error}</p> : null}
         <button
-          className="focus-ring mt-4 inline-flex h-10 w-full items-center justify-center gap-2 rounded bg-danger-action ring-1 ring-inset ring-danger px-3 text-[11px] font-semibold text-white hover:bg-danger-action-hover disabled:cursor-not-allowed disabled:opacity-50"
+          className="focus-ring-danger mt-4 inline-flex h-10 w-full items-center justify-center gap-2 rounded bg-danger-action ring-1 ring-inset ring-danger px-3 text-[11px] font-semibold text-white hover:bg-danger-action-hover disabled:cursor-not-allowed disabled:opacity-50"
           disabled={hosted.deleteBusy || !emailMatches || !understandsLocalFiles}
           onClick={() => void confirmDeletion()}
           type="button"

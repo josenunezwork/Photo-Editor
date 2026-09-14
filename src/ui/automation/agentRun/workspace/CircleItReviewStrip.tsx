@@ -172,10 +172,10 @@ export function CircleItReviewStrip({
         data-testid="circle-it-review-strip"
         data-circle-it-preview="unavailable"
       >
-        <p className="text-xs text-text-secondary">{CIRCLE_IT_PREVIEW_UNAVAILABLE_COPY}</p>
+        <p className="text-xs text-secondary">{CIRCLE_IT_PREVIEW_UNAVAILABLE_COPY}</p>
         <button
           type="button"
-          className="min-h-[44px] rounded border border-border px-3 text-xs text-text-primary hover:bg-hover"
+          className="focus-ring min-h-11 rounded border border-border px-3 text-xs text-primary hover:bg-hover"
           onClick={cancel}
         >
           {CIRCLE_IT_CANCEL_COPY}
@@ -197,14 +197,14 @@ export function CircleItReviewStrip({
         cancel();
       }}
     >
-      <p className="text-xs font-medium text-text-primary" data-circle-it-summary="true">
+      <p className="text-xs font-medium text-primary" data-circle-it-summary="true">
         {circleItPlanChipCopy(adjustmentLabel)}
       </p>
-      <p className="text-xs text-text-secondary">{circleItPreviewBodyCopy(adjustmentLabel)}</p>
+      <p className="text-xs text-secondary">{circleItPreviewBodyCopy(adjustmentLabel)}</p>
       <div className="flex flex-wrap gap-2">
         <button
           type="button"
-          className="min-h-[44px] rounded border border-action-border bg-action px-3 text-xs font-medium text-white hover:bg-action-hover"
+          className="focus-ring min-h-11 rounded border border-action-border bg-action px-3 text-xs font-medium text-white hover:bg-action-hover"
           data-circle-it-action="apply"
           onClick={onApply}
         >
@@ -212,7 +212,7 @@ export function CircleItReviewStrip({
         </button>
         <button
           type="button"
-          className="min-h-[44px] rounded border border-border px-3 text-xs text-text-primary hover:bg-hover"
+          className="focus-ring min-h-11 rounded border border-border px-3 text-xs text-primary hover:bg-hover"
           data-circle-it-action="back-to-review"
           onClick={onBackToReview}
         >
@@ -220,7 +220,7 @@ export function CircleItReviewStrip({
         </button>
         <button
           type="button"
-          className="min-h-[44px] rounded border border-border px-3 text-xs text-text-primary hover:bg-hover"
+          className="focus-ring min-h-11 rounded border border-border px-3 text-xs text-primary hover:bg-hover"
           data-circle-it-action="cancel"
           onClick={cancel}
         >

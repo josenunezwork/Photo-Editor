@@ -19,7 +19,7 @@ export function ProjectCleanupNotice() {
       </div>
       <button
         aria-busy={busy}
-        className="focus-ring mt-2 min-h-11 rounded border border-border-control bg-input px-3 text-primary transition-colors duration-150 hover:bg-hover disabled:cursor-wait disabled:opacity-50"
+        className="focus-ring mt-2 min-h-11 rounded border border-control bg-input px-3 text-primary transition-colors duration-150 hover:bg-hover disabled:cursor-wait disabled:opacity-50"
         disabled={busy}
         onClick={() => void retry()}
         type="button"

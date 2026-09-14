@@ -1251,7 +1251,7 @@ export function ReviewedProcedureWorkspace({
             className="min-h-28 w-full rounded border border-[var(--border)] bg-[var(--bg-input)] p-2 font-mono text-xs"
             placeholder="Paste reviewed procedure JSON"
           />
-          <div className="relative min-h-11 w-full max-w-full rounded focus-within:ring-2 focus-within:ring-[var(--accent)]">
+          <div className="focus-ring-within relative min-h-11 w-full max-w-full rounded">
             <label
               htmlFor="reviewed-procedure-file"
               className="flex min-h-11 w-full max-w-full items-center justify-center overflow-hidden rounded border border-[var(--border)] bg-[var(--bg-panel-raised)] px-3 text-center text-[14px] font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)] [overflow-wrap:anywhere]"

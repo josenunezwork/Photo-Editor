@@ -162,7 +162,7 @@ export function CentaurTurnCard(props: CentaurTurnCardPropsV1) {
             </button>
           ) : null}
           <button
-            className="focus-ring min-h-11 rounded border border-border-control bg-panel px-3 text-[13px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover"
+            className="focus-ring min-h-11 rounded border border-control bg-panel px-3 text-[13px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover"
             onClick={props.onEndRun}
             type="button"
           >
@@ -181,7 +181,7 @@ export function CentaurTurnCard(props: CentaurTurnCardPropsV1) {
             {copy.primaryAction}
           </button>
           <button
-            className="focus-ring min-h-11 rounded border border-border-control bg-panel px-3 text-[13px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover"
+            className="focus-ring min-h-11 rounded border border-control bg-panel px-3 text-[13px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover"
             onClick={props.onCancel}
             type="button"
           >

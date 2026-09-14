@@ -13,7 +13,7 @@ export default {
         active: 'var(--bg-active)',
         border: 'var(--border)',
         strong: 'var(--border-strong)',
-        'control-border': 'var(--border-control)',
+        control: 'var(--border-control)',
         primary: 'var(--text-primary)',
         secondary: 'var(--text-secondary)',
         muted: 'var(--text-muted)',
