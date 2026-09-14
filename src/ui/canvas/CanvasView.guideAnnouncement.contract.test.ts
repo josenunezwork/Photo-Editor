@@ -1,0 +1,83 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+import { describe, expect, it } from 'vitest';
+
+const CANVAS_VIEW = readFileSync(fileURLToPath(new URL('./CanvasView.tsx', import.meta.url)), 'utf8');
+
+function sourceSlice(source: string, label: string, startAnchor: string, endAnchor: string): string {
+  const start = source.indexOf(startAnchor);
+  expect(start, `${label} declares ${startAnchor}`).toBeGreaterThanOrEqual(0);
+  const end = source.indexOf(endAnchor, start + startAnchor.length);
+  expect(end, `${label} bounds ${startAnchor} with ${endAnchor}`).toBeGreaterThan(start);
+
+  return source.slice(start, end);
+}
+
+describe('guide announcement channel', () => {
+  it('carries the move in the live region and the identity on the button', () => {
+    const region = sourceSlice(
+      CANVAS_VIEW,
+      'selected-guide live region',
+      '<div aria-live="polite" className="sr-only">',
+      '</div>',
+    );
+
+    // A region keyed off the selection replays the button's own name, because
+    // focusing the strip is what selects the guide.
+    expect(region).toContain('{guideMoveAnnouncement}');
+    expect(region).not.toContain('guideAccessibleLabel');
+    // Mounted at rest and empty, per the round's live-region rule.
+    expect(region).toContain('aria-live="polite"');
+  });
+
+  it('keeps the full identity-plus-instructions sentence as the guide button name', () => {
+    const guideButton = sourceSlice(
+      CANVAS_VIEW,
+      'guide strip button',
+      "aria-keyshortcuts={vertical ? 'ArrowLeft ArrowRight",
+      'type="button"',
+    );
+
+    expect(guideButton).toContain('aria-label={guideAccessibleLabel({ ...guide, position })}');
+  });
+
+  it('announces a guide only when its rounded position changed under the same id', () => {
+    const effect = sourceSlice(
+      CANVAS_VIEW,
+      'guide move announcement effect',
+      'const announcedGuideRef = useRef<{ id: string; position: number } | null>(null);',
+      '}, [selectedGuide]);',
+    );
+
+    expect(effect).toContain('const [guideMoveAnnouncement, setGuideMoveAnnouncement] = useState(\'\');');
+    expect(effect).toContain('announcedGuideRef.current');
+    // Arrival is not movement: the button's name is being read at that moment.
+    expect(effect).toMatch(/announced\.id !== selectedGuide\.id[\s\S]*?setGuideMoveAnnouncement\(''\);/u);
+    // The sentence prints a rounded pixel, so the comparison must round too, or
+    // two sub-pixel commits re-announce an identical string.
+    expect(effect).toContain('Math.round(selectedGuide.position)');
+    expect(effect).toContain('announced.position !== position');
+    expect(effect).toContain('setGuideMoveAnnouncement(guidePositionAnnouncement(selectedGuide));');
+  });
+});
+
+describe('retained pixel-buffer accounting', () => {
+  it('charges history for the full-document buffer each composite command retains', () => {
+    for (const [startAnchor, endAnchor] of [
+      ['const flattenImage = useCallback', 'const stampVisible = useCallback'],
+      ['const stampVisible = useCallback', 'const mergeDown = useCallback'],
+      ['const mergeDown = useCallback', 'Exposure Fusion / Focus Stacking'],
+    ] as const) {
+      const body = sourceSlice(CANVAS_VIEW, startAnchor, startAnchor, endAnchor);
+
+      // `memoryBytes` is the 7th positional parameter of
+      // `commitCompletedDocumentResourceCommand`; an omitted one is charged as
+      // zero, so the Memory stat, the `Mem:` readout and the per-tab capacity
+      // check all counted a full-document readback as nothing.
+      expect(body, startAnchor).toContain('pixels.data.byteLength');
+      // A commit that ends on the undo closure passed no 7th argument at all.
+      expect(body, startAnchor).not.toMatch(/\.invalidate\(\),\s*\n\s*\);/u);
+    }
+  });
+});

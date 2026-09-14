@@ -405,6 +405,7 @@ import {
   drawVectorEditAnchors,
   eraseCoverageForTarget,
   guideAccessibleLabel,
+  guidePositionAnnouncement,
   guideStrokeStyle,
   guidesWithDraft,
   pickerSampleSizeShortLabel,
@@ -8787,6 +8788,8 @@ export function CanvasView() {
       after,
       () => compositorRef.current?.uploadPixelsToLayer(layer.id, pixels.width, pixels.height, pixels.data),
       () => compositorRef.current?.invalidate(),
+      undefined,
+      pixels.data.byteLength,
     );
     showToast('Image flattened', 'success');
   }, [commitCompletedDocumentResourceCommand, showToast]);
@@ -8829,6 +8832,8 @@ export function CanvasView() {
       after,
       () => compositorRef.current?.uploadPixelsToLayer(layer.id, pixels.width, pixels.height, pixels.data),
       () => compositorRef.current?.invalidate(),
+      undefined,
+      pixels.data.byteLength,
     );
     showToast('Stamped visible composite', 'success');
   }, [commitCompletedDocumentResourceCommand, showToast]);
@@ -8894,7 +8899,7 @@ export function CanvasView() {
       () => compositorRef.current?.uploadPixelsToLayer(mergedLayer.id, pixels.width, pixels.height, pixels.data),
       () => compositorRef.current?.invalidate(),
       undefined,
-      undefined,
+      pixels.data.byteLength,
       { selectedLayerIdsAfter },
     );
     showToast('Merged layer down', 'success');
@@ -9537,6 +9542,43 @@ export function CanvasView() {
     : [];
   const selectionBounds = document?.selection?.bounds ?? null;
   const selectedGuide = document?.guides.find((guide) => guide.id === selectedGuideId) ?? null;
+  /*
+    A guide's live region carries the MOVE, never the identity.
+
+    Focusing the strip is what selects the guide, so a region keyed off the
+    selection repeated the button's own name the instant it was read — and that
+    name is twenty-five words of instruction manual, so holding Arrow to nudge
+    replayed the manual once per keypress with the one fact that changed
+    arriving last. The name and the description already say what a guide is and
+    which keys move it; this says only where it went.
+
+    Rounded positions are compared because the sentence prints a rounded pixel:
+    two sub-pixel commits that render the same number must not re-announce.
+  */
+  const announcedGuideRef = useRef<{ id: string; position: number } | null>(null);
+  const [guideMoveAnnouncement, setGuideMoveAnnouncement] = useState('');
+  useEffect(() => {
+    if (!selectedGuide) {
+      announcedGuideRef.current = null;
+      setGuideMoveAnnouncement('');
+      return;
+    }
+
+    const position = Math.round(selectedGuide.position);
+    const announced = announcedGuideRef.current;
+
+    if (!announced || announced.id !== selectedGuide.id) {
+      // Arrival, not movement: the button's name is being read right now.
+      announcedGuideRef.current = { id: selectedGuide.id, position };
+      setGuideMoveAnnouncement('');
+      return;
+    }
+
+    if (announced.position !== position) {
+      announcedGuideRef.current = { id: selectedGuide.id, position };
+      setGuideMoveAnnouncement(guidePositionAnnouncement(selectedGuide));
+    }
+  }, [selectedGuide]);
   const hasDocument = Boolean(document);
   const comparisonSummary = effectComparisonSummary(document);
   const comparisonMeta = effectComparisonControlMeta(document, compareEffectsEnabled, SHORTCUTS.compareEffects);
@@ -9805,7 +9847,7 @@ export function CanvasView() {
         {hubOpen ? '' : CANVAS_GUIDE_INSTRUCTIONS}
       </p>
       <div aria-live="polite" className="sr-only">
-        {selectedGuide ? guideAccessibleLabel(selectedGuide) : ''}
+        {guideMoveAnnouncement}
       </div>
       <div aria-live="polite" className="sr-only">
         {comparisonActive

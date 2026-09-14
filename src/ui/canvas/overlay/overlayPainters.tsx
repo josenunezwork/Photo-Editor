@@ -258,6 +258,19 @@ export function guideAccessibleLabel(guide: Guide): string {
   return orientation + ' guide at ' + Math.round(guide.position).toString() + ' pixels. Use the Move tool to drag it, ' + arrows + ' arrows to nudge, Shift for 10 pixels, or Delete to remove.';
 }
 
+/**
+ * The live-region half of a guide's identity. `guideAccessibleLabel` stays the
+ * button's NAME — identity plus instructions is a correct name, and
+ * `CANVAS_GUIDE_INSTRUCTIONS` already carries the description — while a move
+ * announces only what moved. Reading the manual back on every arrow key put the
+ * one fact that changed last, twenty-five words in.
+ */
+export function guidePositionAnnouncement(guide: Guide): string {
+  const orientation = guide.orientation === 'vertical' ? 'Vertical' : 'Horizontal';
+
+  return orientation + ' guide at ' + Math.round(guide.position).toString() + ' pixels.';
+}
+
 export function RulerOverlay({
   horizontalTicks,
   verticalTicks,
