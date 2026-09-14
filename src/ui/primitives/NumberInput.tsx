@@ -38,11 +38,15 @@ export const NumberInput = forwardRef<HTMLLabelElement, NumberInputProps>(functi
 }, ref) {
   const disabled = Boolean(props.disabled);
   const inputClassName = clsx(
-    'focus-ring numeric h-7 w-full rounded border border-control bg-input px-2 text-right text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-hover disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-input',
+    'focus-ring numeric h-7 min-w-0 w-full rounded border border-control bg-input px-2 text-right text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-hover disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-input',
     disabled && 'cursor-not-allowed opacity-40 hover:bg-input',
     className,
   );
   const disabledTooltipContent = disabledTooltip ?? tooltip;
+  // Two Inspector cells pass `label=""` because the row above already prints
+  // the label. An empty span plus its gap still spent 40px of a 56px or 68px
+  // grid track, which is what truncated the value the field exists to state.
+  const labelSpan = label ? <span className="w-8 shrink-0 text-muted">{label}</span> : null;
 
   if (disabled && disabledTooltipContent) {
     const displayValue = numberInputDisplayValue(props.value, props.placeholder);
@@ -53,12 +57,12 @@ export const NumberInput = forwardRef<HTMLLabelElement, NumberInputProps>(functi
           aria-disabled="true"
           aria-label={numberInputDisabledLabel(label, props['aria-label'], displayValue)}
           aria-valuetext={displayValue || undefined}
-          className="focus-ring flex items-center gap-2 text-[11px] text-secondary"
+          className="focus-ring flex min-w-0 items-center gap-2 text-[11px] text-secondary"
           ref={ref}
           role="spinbutton"
           tabIndex={0}
         >
-          <span className="w-8 text-muted">{label}</span>
+          {labelSpan}
           <span className={inputClassName}>{displayValue}</span>
         </label>
       </Tooltip>
@@ -66,8 +70,8 @@ export const NumberInput = forwardRef<HTMLLabelElement, NumberInputProps>(functi
   }
 
   const control = (
-    <label className="flex items-center gap-2 text-[11px] text-secondary" ref={ref}>
-      <span className="w-8 text-muted">{label}</span>
+    <label className="flex min-w-0 items-center gap-2 text-[11px] text-secondary" ref={ref}>
+      {labelSpan}
       <input
         className={inputClassName}
         ref={inputRef}

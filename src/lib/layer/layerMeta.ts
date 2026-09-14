@@ -26,7 +26,7 @@ const passThroughIsolationReasonText: Record<PassThroughGroupIsolationReason, st
   'has-transform': 'a group transform',
 };
 
-type LayerMeta = Pick<Layer, 'adjustmentScope' | 'blendIf' | 'blendMode' | 'clipToBelow' | 'colorLabel' | 'effects' | 'hasMask' | 'maskEnabled' | 'offset' | 'opacity' | 'rotation' | 'styles' | 'type'>;
+type LayerMeta = Pick<Layer, 'adjustmentScope' | 'blendIf' | 'blendMode' | 'clipToBelow' | 'colorLabel' | 'effects' | 'hasMask' | 'maskEnabled' | 'offset' | 'opacity' | 'rotation' | 'styles' | 'text' | 'type' | 'vector'>;
 type LayerStatusMeta = Pick<
   Layer,
   'adjustmentScope' | 'blendMode' | 'clipToBelow' | 'colorLabel' | 'effects' | 'hasMask' | 'maskEnabled' | 'name' | 'offset' | 'opacity' | 'rotation' | 'size' | 'styles' | 'text' | 'type' | 'vector' | 'visible' | 'locked'
@@ -567,7 +567,7 @@ export function layerRowMetaTooltip(layer: LayerMeta, groupChildCount?: number):
     return 'Adjustment layer: ' + layerRowMetaText(layer) + '. ' + scope;
   }
 
-  return 'Raster layer: ' + layerRowMetaText(layer) + (layer.clipToBelow ? '. Its pixels are clipped to the base sibling alpha.' : '.');
+  return layerTypeLabel(layer) + ': ' + layerRowMetaText(layer) + (layer.clipToBelow ? '. Its pixels are clipped to the base sibling alpha.' : '.');
 }
 
 export function layerVisibilityActionMeta(layer: LayerVisibilityMeta): LayerRowActionMeta {

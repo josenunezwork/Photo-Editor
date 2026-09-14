@@ -169,7 +169,48 @@ describe('property slider native history gestures', () => {
     const input = screen.getByRole('spinbutton'); await user.click(input);
     expect(control.begin).not.toHaveBeenCalled();
     fireEvent.change(input, { target: { value: '0.5' } });
+    fireEvent.blur(input);
     expect(control.value()).toBe(0.5); expect(historySize()).toBe(1); expect(useEditorStore.getState().effectDraft).toBeNull();
+  });
+  it('spends one history entry on a multi-keystroke numeric entry instead of one per keystroke', () => {
+    const control = fixture();
+    const input = screen.getByRole('spinbutton', { name: control.spec.label + ' value' });
+    fireEvent.change(input, { target: { value: '2' } });
+    fireEvent.change(input, { target: { value: '2.5' } });
+    expect(control.value()).toBe(0.25); expect(historySize()).toBe(0);
+    fireEvent.blur(input);
+    expect(control.value()).toBe(2.5); expect(historySize()).toBe(1);
+    act(() => useEditorStore.getState().undo()); expect(control.value()).toBe(0.25);
+  });
+  it('reverts an Escaped numeric draft to the committed value without a command', () => {
+    const control = fixture();
+    const input = screen.getByRole('spinbutton', { name: control.spec.label + ' value' });
+    fireEvent.change(input, { target: { value: '2.5' } });
+    fireEvent.keyDown(input, { key: 'Escape' });
+    fireEvent.blur(input);
+    expect(control.value()).toBe(0.25); expect(historySize()).toBe(0);
+    expect((input as HTMLInputElement).value).toBe('0.25');
+  });
+  it('leaves the parameter alone while the field is cleared or holds only a sign', () => {
+    const control = fixture();
+    const input = screen.getByRole('spinbutton', { name: control.spec.label + ' value' });
+    fireEvent.change(input, { target: { value: '' } });
+    expect(control.value()).toBe(0.25); expect(historySize()).toBe(0);
+    fireEvent.change(input, { target: { value: '-' } });
+    expect(control.value()).toBe(0.25); expect(historySize()).toBe(0);
+    fireEvent.blur(input);
+    expect(control.value()).toBe(0.25); expect(historySize()).toBe(0);
+  });
+  it('holds an array parameter entry until blur and names the field after its range', () => {
+    const control = fixture('color-balance');
+    const input = screen.getByRole('spinbutton', { name: control.spec.label + ' Shadows value' });
+    fireEvent.change(input, { target: { value: '0.4' } });
+    expect(control.value()).toEqual([0, 0, 0]); expect(historySize()).toBe(0);
+    fireEvent.blur(input);
+    expect(control.value()).toEqual([0.4, 0, 0]); expect(historySize()).toBe(1);
+    fireEvent.change(input, { target: { value: '' } });
+    fireEvent.blur(input);
+    expect(control.value()).toEqual([0.4, 0, 0]); expect(historySize()).toBe(1);
   });
   it('gives array parameter keyboard edits the same single-command undo semantics', async () => {
     const control = fixture('color-balance'); const user = userEvent.setup(); control.slider().focus();

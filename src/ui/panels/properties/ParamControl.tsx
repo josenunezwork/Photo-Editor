@@ -12,7 +12,7 @@ import {
 import type { AdjustmentNode, AdjustmentParamValue } from '@/model/AdjustmentNode';
 import { clampFinite } from '@/lib/mathUtils';
 import type { HistogramData } from '@/model/Histogram';
-import { ScrubValue, Select } from '@/ui/primitives';
+import { DraftNumberInput, ScrubValue, Select } from '@/ui/primitives';
 import { CurvesWidget, LevelsWidget } from './ToneWidgets';
 import { GradientRampWidget } from './GradientRampWidget';
 import { EffectDraftSlider, ScalarSliderControl, formatNumber } from './ParameterSliderControls';
@@ -154,13 +154,13 @@ function ArraySliderControl({ begin, commit, spec, value, onPreview, onSet }: Ar
             </div>
             <div className="grid grid-cols-[1fr_62px] items-center gap-2">
               <EffectDraftSlider begin={begin} commit={commit} label={spec.label + ' ' + label} max={spec.max} min={spec.min} onPreview={next => update(next, true)} step={spec.step} value={entry} />
-              <input
-                className="focus-ring numeric h-7 rounded border border-control bg-input px-1.5 text-right text-[11px] text-primary"
+              <DraftNumberInput
+                aria-label={spec.label + ' ' + label + ' value'}
+                label=""
                 max={spec.max}
                 min={spec.min}
-                onChange={(event) => update(Number(event.currentTarget.value), false)}
+                onCommit={(next) => update(next, false)}
                 step={spec.step}
-                type="number"
                 value={Number(entry.toFixed(3))}
               />
             </div>
