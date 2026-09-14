@@ -829,7 +829,7 @@ function SignOutChoiceDialog({ busy, onCancel, onConfirm, open }: {
       open={open}
       role="alertdialog"
       showCloseButton={!busy}
-      title="Sign out of this browser?"
+      title="Sign Out of This Browser?"
     >
       <div className="mt-3 rounded border border-border bg-input p-3 text-[11px] leading-5 text-secondary">
         <strong className="text-primary">Shared-browser warning:</strong> keeping the local workspace means the next person who signs in on this browser can see open documents and crash-recovery snapshots.

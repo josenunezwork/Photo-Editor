@@ -316,7 +316,7 @@ export function RemoteProjectActions({
         onOpenChange={setDialog}
         open={confirmOpen}
         role="alertdialog"
-        title="Delete from cloud?"
+        title="Delete From Cloud?"
       >
         <div className="mt-4 flex justify-end gap-2">
           <button
@@ -610,7 +610,7 @@ export function CloudBackupSection({
         }
         onOpenChange={setDialog}
         open={disableOpen}
-        title="Turn off cloud backup"
+        title="Turn Off Cloud Backup"
       >
         <div className="mt-4 flex flex-wrap justify-end gap-2">
           <button

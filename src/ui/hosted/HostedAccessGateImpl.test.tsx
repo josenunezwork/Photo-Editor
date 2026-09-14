@@ -660,10 +660,10 @@ describe('HostedAccessGateImpl account action wiring', () => {
     await screen.findByText('Project sync active');
     await user.click(screen.getByRole('button', { name: 'Request sign out' }));
 
-    const prompt = await screen.findByRole('alertdialog', { name: 'Sign out of this browser?' });
+    const prompt = await screen.findByRole('alertdialog', { name: 'Sign Out of This Browser?' });
     expect(prompt).toBeTruthy();
     expect(
-      screen.getByRole('button', { name: dialogCloseMeta('Sign out of this browser?').ariaLabel }),
+      screen.getByRole('button', { name: dialogCloseMeta('Sign Out of This Browser?').ariaLabel }),
     ).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Erase local workspace and sign out' })).toBeTruthy();
   });
@@ -680,7 +680,7 @@ describe('HostedAccessGateImpl account action wiring', () => {
 
     await screen.findByText('Project sync active');
     await user.click(screen.getByRole('button', { name: 'Request sign out' }));
-    expect(await screen.findByRole('alertdialog', { name: 'Sign out of this browser?' })).toBeTruthy();
+    expect(await screen.findByRole('alertdialog', { name: 'Sign Out of This Browser?' })).toBeTruthy();
     await user.click(screen.getByRole('button', { name: label }));
 
     expect(await screen.findByRole('heading', { name: 'Open your editing workspace' })).toBeTruthy();

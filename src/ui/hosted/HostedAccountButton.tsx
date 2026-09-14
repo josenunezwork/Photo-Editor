@@ -45,7 +45,7 @@ export function HostedAccountButton() {
         description={hosted.userEmail ?? 'Signed-in hosted account'}
         onOpenChange={setOpen}
         open={open}
-        title="Hosted account"
+        title="Hosted Account"
       >
         <div className="flex items-center justify-between rounded border border-border bg-input px-3 py-3">
           <div>
@@ -92,7 +92,7 @@ export function HostedAccountButton() {
         open={deleteOpen}
         role="alertdialog"
         showCloseButton={!hosted.deleteBusy}
-        title="Delete hosted account?"
+        title="Delete Hosted Account?"
       >
         <div className="mt-3 rounded border border-danger bg-danger-surface p-3 text-[11px] leading-5 text-secondary">
           <strong className="text-primary">This cannot be undone.</strong> Active billing is cleaned up before the hosted account is removed. If provider cleanup fails, your account stays signed in so you can retry or contact support.

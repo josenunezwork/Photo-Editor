@@ -100,7 +100,7 @@ describe('HostedAccountButton account states', () => {
     renderAccount(access);
 
     await clickWhenEnabled(user, screen.getByRole('button', { name: 'Hosted account. Free seat.' }));
-    expect(await screen.findByRole('dialog', { name: 'Hosted account' })).toBeTruthy();
+    expect(await screen.findByRole('dialog', { name: 'Hosted Account' })).toBeTruthy();
     expect(screen.getByText('Free active seat')).toBeTruthy();
     expect(screen.getByText('4 of 10 free seats active')).toBeTruthy();
     expect(screen.getByRole('alert').textContent).toBe('Billing is temporarily unavailable.');
@@ -138,7 +138,7 @@ describe('HostedAccountButton account states', () => {
     await clickWhenEnabled(user, signOut);
 
     expect(access.signOut).toHaveBeenCalledTimes(1);
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Hosted account' })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Hosted Account' })).toBeNull());
     expect(access.deleteAccount).not.toHaveBeenCalled();
   });
 });
@@ -151,7 +151,7 @@ describe('HostedAccountButton destructive confirmation', () => {
 
     await clickWhenEnabled(user, screen.getByRole('button', { name: 'Hosted account. Free seat.' }));
     await clickWhenEnabled(user, await screen.findByRole('button', { name: 'Delete account' }));
-    expect(await screen.findByRole('alertdialog', { name: 'Delete hosted account?' })).toBeTruthy();
+    expect(await screen.findByRole('alertdialog', { name: 'Delete Hosted Account?' })).toBeTruthy();
     const confirm = screen.getByRole('button', { name: 'Permanently delete hosted account' });
     const email = screen.getByRole('textbox', { name: 'Type artist@gimpshop.test to confirm' });
     const acknowledgement = screen.getByRole('checkbox', {
@@ -168,7 +168,7 @@ describe('HostedAccountButton destructive confirmation', () => {
     // Browsers sanitize surrounding whitespace from an email input; casing is
     // still preserved and the component must compare it case-insensitively.
     await waitFor(() => expect(access.deleteAccount).toHaveBeenCalledWith('ARTIST@GIMPSHOP.TEST'));
-    await waitFor(() => expect(screen.queryByRole('alertdialog', { name: 'Delete hosted account?' })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('alertdialog', { name: 'Delete Hosted Account?' })).toBeNull());
   });
 
   it('keeps the destructive dialog open when account deletion is not confirmed by the boundary', async () => {
@@ -187,7 +187,7 @@ describe('HostedAccountButton destructive confirmation', () => {
     await clickWhenEnabled(user, screen.getByRole('button', { name: 'Permanently delete hosted account' }));
 
     await waitFor(() => expect(deleteAccount).toHaveBeenCalledTimes(1));
-    expect(screen.getByRole('alertdialog', { name: 'Delete hosted account?' })).toBeTruthy();
+    expect(screen.getByRole('alertdialog', { name: 'Delete Hosted Account?' })).toBeTruthy();
   });
 
   it('locks every account exit while sign-out is already in progress', async () => {
