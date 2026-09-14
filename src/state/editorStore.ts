@@ -1024,7 +1024,7 @@ interface EditorState extends AlphaSelectionSlice, AnnotationSlice, BrushTipLibr
   showAllLayers: () => void;
   setLayerLocked: (layerId: string, locked: boolean, includeSelection?: boolean) => void;
   setLayerName: (layerId: string, name: string) => void;
-  setLayerColorLabel: (layerId: string, colorLabel: LayerColorLabel) => void;
+  setLayerColorLabel: (layerId: string, colorLabel: LayerColorLabel, includeSelection?: boolean) => void;
   setLayerOffset: (layerId: string, offset: Point) => void;
   alignLayer: (layerId: string | undefined, kind: LayerAlignKind, target?: LayerAlignTarget) => void;
   snapLayerToAnchor: (layerId: string | undefined, anchor: LayerAnchor, target?: LayerAlignTarget) => void;
@@ -4289,15 +4289,26 @@ export const useEditorStore = create<EditorState>((set, get) => {
         updateLayer(document, layerId, (layer) => ({ ...layer, name: trimmed })),
       );
     },
-    setLayerColorLabel: (layerId, colorLabel) => {
+    setLayerColorLabel: (layerId, colorLabel, includeSelection = true) => {
       runDocumentCommand('Set layer color label', (document) => {
         const layer = findLayerById(document.layers, layerId);
 
-        if (!layer || layer.colorLabel === colorLabel) {
+        if (!layer) {
           return document;
         }
 
-        return updateLayer(document, layerId, (current) => ({ ...current, colorLabel }));
+        const layerIds = operationLayerIdsForRequestedLayer(
+          document,
+          get().selectedLayerIds,
+          layerId,
+          'property',
+          includeSelection,
+        );
+        // updateLayerSet returns the same document when no layer changed, so an all-no-op label
+        // still pushes no command — exactly what the single-layer early return used to guarantee.
+        return updateLayerSet(document, layerIds, (current) => (
+          current.colorLabel === colorLabel ? current : { ...current, colorLabel }
+        ));
       });
     },
     setLayerOffset: (layerId, offset) => {

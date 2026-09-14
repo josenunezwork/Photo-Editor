@@ -6236,6 +6236,41 @@ describe('editorStore layer multi-selection', () => {
     expectOneCommandRoundTrip(before, beforeSelection, after, beforeSelection);
   });
 
+  it('labels every selected layer in one undoable color-label command', () => {
+    const { bottom, middle, top } = installFlatDocument();
+    useEditorStore.getState().setLayerSelection([bottom.id, middle.id, top.id], top.id);
+    const before = useEditorStore.getState().document!;
+    const beforeSelection = [...useEditorStore.getState().selectedLayerIds];
+
+    useEditorStore.getState().setLayerColorLabel(top.id, 'orange');
+
+    const after = useEditorStore.getState().document!;
+    expect(after.layers.map((layer) => layer.colorLabel)).toEqual(['orange', 'orange', 'orange']);
+    expectOneCommandRoundTrip(before, beforeSelection, after, beforeSelection);
+  });
+
+  it('labels only the requested layer when the caller opts out of the selection', () => {
+    const { middle, top } = installFlatDocument();
+
+    useEditorStore.getState().setLayerColorLabel(top.id, 'orange', false);
+
+    expect(useEditorStore.getState().document?.layers.find((layer) => layer.id === top.id)?.colorLabel).toBe('orange');
+    expect(useEditorStore.getState().document?.layers.find((layer) => layer.id === middle.id)?.colorLabel).toBe('none');
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+  });
+
+  it('labels only the requested layer when it sits outside the selection', () => {
+    const { bottom, middle, top } = installFlatDocument();
+
+    useEditorStore.getState().setLayerColorLabel(bottom.id, 'orange');
+
+    expect(useEditorStore.getState().document?.layers.find((layer) => layer.id === bottom.id)?.colorLabel).toBe('orange');
+    expect(useEditorStore.getState().document?.layers.find((layer) => layer.id === middle.id)?.colorLabel).toBe('none');
+    expect(useEditorStore.getState().document?.layers.find((layer) => layer.id === top.id)?.colorLabel).toBe('none');
+    expect(useEditorStore.getState().selectedLayerIds).toEqual([middle.id, top.id]);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+  });
+
   it('groups the normalized set in one undoable round trip', () => {
     const { middle, top } = installFlatDocument();
     const before = useEditorStore.getState().document!;
