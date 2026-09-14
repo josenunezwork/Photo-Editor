@@ -518,7 +518,7 @@ export function AgentProjectBriefEditor({
               <li
                 className={
                   'rounded border border-border border-l-2 bg-panel px-2.5 py-2 ' +
-                  (decision.verdict === 'kept' ? 'border-l-success' : 'border-l-border-control')
+                  (decision.verdict === 'kept' ? 'border-l-success' : 'border-l-control')
                 }
                 data-project-brief-decision={decision.verdict}
                 key={decision.id}
@@ -528,7 +528,7 @@ export function AgentProjectBriefEditor({
                     aria-hidden="true"
                     className={
                       'h-1.5 w-1.5 rounded-full ' +
-                      (decision.verdict === 'kept' ? 'bg-success' : 'bg-border-control')
+                      (decision.verdict === 'kept' ? 'bg-success' : 'bg-control')
                     }
                   />
                   {decision.verdict === 'kept' ? 'Kept' : 'Undone'}
