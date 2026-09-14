@@ -344,3 +344,43 @@ describe('PanelDock group scrolling chrome', () => {
     }
   });
 });
+
+describe('Essentials focus dock chrome', () => {
+  it('names the active panel once and keeps the keyboard hint announced', () => {
+    useEditorStore.setState({ experienceMode: 'essentials', activeEssentialPanel: 'layers' });
+    render(
+      <TooltipProvider>
+        <PanelDock />
+      </TooltipProvider>,
+    );
+
+    const dock = document.querySelector('[data-essential-focus-dock="true"]');
+    expect(dock).toBeTruthy();
+    // The active tab already carries the label, the count badge, the tooltip
+    // and the accessible name; a header 40px below repeated all of it in a
+    // 288px column where layer names truncate at about ten characters.
+    expect(screen.getAllByText('Layers')).toHaveLength(1);
+    expect(dock?.querySelector('header')).toBeNull();
+    expect(screen.queryByText('Focus dock')).toBeNull();
+
+    const tabList = screen.getByRole('tablist', { name: 'Essentials panels' });
+    const hintId = tabList.getAttribute('aria-describedby') ?? '';
+    expect(document.getElementById(hintId)?.textContent).toBe('Arrow keys switch panels');
+    expect(screen.getByText('Arrow keys switch panels').className).toContain('sr-only');
+  });
+
+  it('keeps the data attributes the docs screenshots and e2e specs target', () => {
+    useEditorStore.setState({ experienceMode: 'essentials', activeEssentialPanel: 'layers' });
+    render(
+      <TooltipProvider>
+        <PanelDock />
+      </TooltipProvider>,
+    );
+
+    const dock = document.querySelector('[data-essential-focus-dock="true"]');
+    expect(dock?.getAttribute('data-essential-panel')).toBe('layers');
+    expect(dock?.getAttribute('data-experience-mode')).toBe('essentials');
+    expect(document.querySelectorAll('[data-essential-panel-tab]')).toHaveLength(4);
+    expect(document.querySelectorAll('[data-essential-panel-content]')).toHaveLength(4);
+  });
+});

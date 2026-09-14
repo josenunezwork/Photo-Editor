@@ -12,6 +12,7 @@ import {
   Suspense,
   lazy,
   useEffect,
+  useId,
   useRef,
   useState,
   type KeyboardEvent,
@@ -64,7 +65,6 @@ import { channelBadgeLabel } from '@/lib/shell/channelsMeta';
 import { ChannelsPanel } from '@/ui/panels/ChannelsPanel';
 import { ScopesPanel } from '@/ui/panels/ScopesPanel';
 import { Panel, Tooltip } from '@/ui/primitives';
-import { panelHeaderBadgeClassName } from '@/ui/primitives/Panel';
 
 // The AutomationPanel statically pulls in the whole `src/lib/automation/` stack
 // (~483 KB of source, including the OpenAI-driven recipe runner). Loading it lazily
@@ -788,7 +788,7 @@ function EssentialsFocusDock({
   onPanelChange,
   panelTabRef,
 }: EssentialsFocusDockProps) {
-  const activeBadge = panelDockBadgeMeta(activePanel, badgeInput);
+  const panelHintId = useId();
 
   return (
     <aside
@@ -808,15 +808,16 @@ function EssentialsFocusDock({
         value={activePanel}
       >
         <div className="border-b border-strong bg-panel-raised px-2 pb-2 pt-1.5">
-          <div className="mb-1.5 flex items-center justify-between px-0.5">
-            <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-secondary">
-              Focus dock
-            </span>
-            <span className="text-[10px] text-secondary">
-              Arrow keys switch panels
-            </span>
-          </div>
+          {/*
+            The tab strip already says "Focus dock" by being one, and the
+            keyboard affordance is the only part of that row worth keeping. It
+            stays in the accessibility tree; the ~20px it used to take, and the
+            ~36px of the header that repeated the active tab's own label and
+            badge, go back to the panel body — a full extra Layers row.
+          */}
+          <span className="sr-only" id={panelHintId}>Arrow keys switch panels</span>
           <Tabs.List
+            aria-describedby={panelHintId}
             aria-label="Essentials panels"
             className="grid grid-cols-4 gap-1 rounded border border-border bg-input p-1"
           >
@@ -830,20 +831,6 @@ function EssentialsFocusDock({
             ))}
           </Tabs.List>
         </div>
-
-        <header className="flex h-9 shrink-0 items-center gap-2 border-b border-border bg-panel-raised px-3">
-          <span className="min-w-0 flex-1 truncate text-[12px] font-semibold text-primary">
-            {essentialPanelDockPanelLabel(activePanel)}
-          </span>
-          <Tooltip content={activeBadge.tooltip} side="left">
-            <span
-              aria-label={activeBadge.ariaLabel}
-              className={panelHeaderBadgeClassName(activeBadge.tone)}
-            >
-              {activeBadge.label}
-            </span>
-          </Tooltip>
-        </header>
 
         <div className="min-h-0 flex-1">
           {ESSENTIAL_PANEL_DOCK_PANEL_IDS.map((panel) => (

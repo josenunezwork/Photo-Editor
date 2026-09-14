@@ -22,6 +22,19 @@ import {
 import { useEditorStore } from '@/state/editorStore';
 import { TooltipProvider } from '@/ui/primitives';
 
+// Radix's `type="auto"` scrollbar measures overflow with a ResizeObserver on
+// mount (the default `hover` type deferred that until a pointer entered, which
+// never happens here). jsdom ships no ResizeObserver.
+class ResizeObserverMock {
+  disconnect() {}
+
+  observe() {}
+
+  unobserve() {}
+}
+
+vi.stubGlobal('ResizeObserver', ResizeObserverMock);
+
 describe('Pro panel dock responsive controls', () => {
   it('clamps dock width and identifies the sheet breakpoint through public layout helpers', () => {
     expect(clampPanelDockWidth(-1)).toBeGreaterThan(0);
