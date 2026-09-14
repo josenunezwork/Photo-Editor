@@ -825,11 +825,13 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
         return;
       }
 
-      if (event.key === '[' || event.key === ']') {
-        const direction = event.key === ']' ? 1 : -1;
+      const brushAdjustment = brushKeyAdjustment(event);
+
+      if (brushAdjustment) {
+        const { direction } = brushAdjustment;
         const options = store.toolOptions;
 
-        if (event.shiftKey) {
+        if (brushAdjustment.kind === 'hardness') {
           store.updateToolOptions({ brushHardness: clampPercent(options.brushHardness + direction * 5) });
         } else {
           store.updateToolOptions({ brushSize: clampBrushSize(options.brushSize + direction * brushSizeStep(options.brushSize)) });
@@ -960,4 +962,42 @@ export function brushSizeStep(size: number): number {
   if (size >= 96) return 10;
   if (size >= 32) return 5;
   return 1;
+}
+
+/** What a bracket press asks of the brush: which property, and in which direction. */
+export interface BrushKeyAdjustment {
+  direction: 1 | -1;
+  kind: 'hardness' | 'size';
+}
+
+/**
+ * Resolve a bracket press into a brush adjustment, or `null` when the key is not
+ * a bracket at all.
+ *
+ * `Shift+[` and `Shift+]` are published by the cheat sheet and by both manual
+ * pages, and until now they could never fire: on every standard layout
+ * Shift+BracketLeft emits `event.key === '{'`, so a handler keyed on the produced
+ * CHARACTER never entered the branch that reads `shiftKey`. The physical key is
+ * therefore read first — the same code-not-key idiom this file already uses for
+ * `Quote` and `Backslash` — and the character stays as the fallback so layouts
+ * that put the brackets on some other physical key keep the size path.
+ *
+ * Exported beside {@link clampBrushSize} and {@link brushSizeStep} for the same
+ * reason: the handler lives inside `useGlobalKeymap`, which only MenuBar mounts,
+ * so these three functions are the whole testable keyboard brush path.
+ */
+export function brushKeyAdjustment(
+  event: Pick<KeyboardEvent, 'code' | 'key' | 'shiftKey'>,
+): BrushKeyAdjustment | null {
+  const direction = event.code === 'BracketLeft' || event.key === '['
+    ? -1
+    : event.code === 'BracketRight' || event.key === ']'
+      ? 1
+      : null;
+
+  if (direction === null) {
+    return null;
+  }
+
+  return { direction, kind: event.shiftKey ? 'hardness' : 'size' };
 }

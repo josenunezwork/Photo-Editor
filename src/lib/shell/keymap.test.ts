@@ -4,6 +4,7 @@ import {
   SHORTCUTS,
   TOOL_SHORTCUTS,
   ariaKeyShortcut,
+  brushKeyAdjustment,
   brushSizeStep,
   clampBrushSize,
   countShortcutRows,
@@ -644,5 +645,55 @@ describe('brush size keys', () => {
     }
 
     expect(size).toBe(BRUSH_SIZE_MIN);
+  });
+});
+
+/**
+ * `Shift+[` and `Shift+]` shipped in the cheat sheet, in docs/manual/painting.md
+ * and in docs/manual/shortcuts-and-command-palette.md, and never once fired: the
+ * handler asked for `event.key === '['`, and on every standard layout holding
+ * Shift over that physical key produces `'{'`. The chord fell through to the tool
+ * lookup and did nothing at all. The resolver now reads the physical key first,
+ * which is the same code-not-key idiom this file already uses for `Quote` and
+ * `Backslash`.
+ */
+describe('brushKeyAdjustment', () => {
+  it('reads Shift+[ as hardness down even though the layout emits “{”', () => {
+    expect(brushKeyAdjustment({ code: 'BracketLeft', key: '{', shiftKey: true }))
+      .toEqual({ direction: -1, kind: 'hardness' });
+  });
+
+  it('reads Shift+] as hardness up even though the layout emits “}”', () => {
+    expect(brushKeyAdjustment({ code: 'BracketRight', key: '}', shiftKey: true }))
+      .toEqual({ direction: 1, kind: 'hardness' });
+  });
+
+  it('keeps the unshifted brackets on the brush-size path', () => {
+    expect(brushKeyAdjustment({ code: 'BracketLeft', key: '[', shiftKey: false }))
+      .toEqual({ direction: -1, kind: 'size' });
+    expect(brushKeyAdjustment({ code: 'BracketRight', key: ']', shiftKey: false }))
+      .toEqual({ direction: 1, kind: 'size' });
+  });
+
+  it('still reads hardness from a layout that emits the bare bracket with Shift held', () => {
+    expect(brushKeyAdjustment({ code: 'BracketLeft', key: '[', shiftKey: true }))
+      .toEqual({ direction: -1, kind: 'hardness' });
+  });
+
+  it('keeps the character route for a layout that puts “[” on another physical key', () => {
+    expect(brushKeyAdjustment({ code: 'Digit5', key: '[', shiftKey: false }))
+      .toEqual({ direction: -1, kind: 'size' });
+  });
+
+  it('returns null for a key that is not a bracket', () => {
+    expect(brushKeyAdjustment({ code: 'KeyB', key: 'b', shiftKey: false })).toBeNull();
+    expect(brushKeyAdjustment({ code: 'Semicolon', key: ';', shiftKey: true })).toBeNull();
+  });
+
+  it('resolves an adjustment for every published bracket binding', () => {
+    expect(SHORTCUTS.brushSizeDown).toBe('[');
+    expect(SHORTCUTS.brushSizeUp).toBe(']');
+    expect(SHORTCUTS.brushHardnessDown).toBe('Shift+[');
+    expect(SHORTCUTS.brushHardnessUp).toBe('Shift+]');
   });
 });
