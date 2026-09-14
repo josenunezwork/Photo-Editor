@@ -1,0 +1,12 @@
+/**
+ * The canvas notification overlay's user-facing sentences, following
+ * `documentTabStripCopy.ts` and `toolOptionsBarCopy.ts`.
+ *
+ * `liveOverflow` names the durable home by the accessible name the bell's panel
+ * already carries, so the line points somewhere the reader can actually go. It
+ * is a fragment, not a sentence: count first, no ellipsis, and no state hue on
+ * the label.
+ */
+export const NOTIFICATION_CENTER_COPY = {
+  liveOverflow: (hidden: number) => hidden.toString() + ' more in Recent notifications',
+} as const;

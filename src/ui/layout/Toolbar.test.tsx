@@ -18,11 +18,13 @@ function TestDropdown({
   trigger,
   triggerDisabled = false,
   triggerDisabledLabel,
+  triggerTooltip,
 }: {
   items: TestDropdownItem[];
   trigger: ReactNode;
   triggerDisabled?: boolean;
   triggerDisabledLabel?: string;
+  triggerTooltip?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const triggerNode = triggerDisabled ? (
@@ -34,6 +36,7 @@ function TestDropdown({
   return (
     <div>
       {triggerNode}
+      {triggerTooltip ? <span role="tooltip">{triggerTooltip}</span> : null}
       {open ? items.map((item) => (
         <button
           aria-checked={item.checked}
@@ -69,12 +72,13 @@ import {
   DEFAULT_FOREGROUND_COLOR,
   useEditorStore,
 } from '@/state/editorStore';
-import { ESSENTIAL_TOOL_IDS, TOOL_IDS } from '@/model/toolRegistry';
+import { ESSENTIAL_TOOL_IDS, MORE_TOOL_IDS, TOOL_IDS } from '@/model/toolRegistry';
 import { createBlankDocument } from '@/model/Document';
 import {
   toolbarResetColorsAriaLabel,
   toolbarSwapColorsAriaLabel,
 } from '@/lib/shell/toolbarColors';
+import { TOOLBAR_COPY } from './toolbarCopy';
 import { Toolbar } from './Toolbar';
 
 beforeEach(() => {
@@ -98,6 +102,15 @@ afterEach(() => {
   });
   vi.clearAllMocks();
 });
+
+function setScrollMetrics(
+  element: HTMLElement,
+  metrics: { clientHeight: number; scrollHeight: number; scrollTop: number },
+) {
+  for (const [key, value] of Object.entries(metrics)) {
+    Object.defineProperty(element, key, { configurable: true, value, writable: true });
+  }
+}
 
 describe('Toolbar', () => {
   it('renders the full canonical tool list and makes every tool inert without a document', async () => {
@@ -169,6 +182,109 @@ describe('Toolbar', () => {
     expect(useEditorStore.getState().activeTool).toBe('wand');
     const more = screen.getByRole('button', { name: 'More tools, Magic Wand selected' });
     expect(more.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('cues its own vertical overflow, and shows nothing when the column fits', () => {
+    useEditorStore.setState({ document: createBlankDocument(64, 48, 'Toolbar overflow') });
+    render(<Toolbar />);
+
+    const toolbar = screen.getByRole('toolbar', { name: 'Editor tools' });
+
+    // jsdom has no layout, so the rail's own metrics stand in for the measured
+    // Pro column: 26 tools at h-9 with gap-1 is 1,036px of content in the
+    // roughly 490px the window leaves at 1280x720.
+    expect(screen.queryByRole('button', { name: TOOLBAR_COPY.previous })).toBeNull();
+    expect(screen.queryByRole('button', { name: TOOLBAR_COPY.next })).toBeNull();
+
+    setScrollMetrics(toolbar, { clientHeight: 490, scrollHeight: 1036, scrollTop: 0 });
+    fireEvent.scroll(toolbar);
+
+    const previous = screen.getByRole('button', { name: TOOLBAR_COPY.previous });
+    const next = screen.getByRole('button', { name: TOOLBAR_COPY.next });
+    expect((previous as HTMLButtonElement).disabled).toBe(true);
+    expect((next as HTMLButtonElement).disabled).toBe(false);
+    expect(toolbar.getAttribute('aria-describedby')).not.toBeNull();
+    expect(screen.getByText(TOOLBAR_COPY.overflowHint).id).toBe(toolbar.getAttribute('aria-describedby'));
+
+    const scrollBy = vi.fn();
+    (toolbar as HTMLElement & { scrollBy: typeof scrollBy }).scrollBy = scrollBy;
+    fireEvent.click(next);
+    expect(scrollBy).toHaveBeenCalledTimes(1);
+    expect(scrollBy.mock.calls[0]?.[0]).toMatchObject({ top: Math.floor(490 * 0.75) });
+
+    // At the bottom the roles swap, so neither end offers a move that does nothing.
+    setScrollMetrics(toolbar, { clientHeight: 490, scrollHeight: 1036, scrollTop: 546 });
+    fireEvent.scroll(toolbar);
+    expect((screen.getByRole('button', { name: TOOLBAR_COPY.previous }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole('button', { name: TOOLBAR_COPY.next }) as HTMLButtonElement).disabled).toBe(true);
+
+    // A window tall enough for the whole column withdraws the affordance again.
+    setScrollMetrics(toolbar, { clientHeight: 1036, scrollHeight: 1036, scrollTop: 0 });
+    fireEvent.scroll(toolbar);
+    expect(screen.queryByRole('button', { name: TOOLBAR_COPY.previous })).toBeNull();
+    expect(screen.queryByRole('button', { name: TOOLBAR_COPY.next })).toBeNull();
+    expect(toolbar.getAttribute('aria-describedby')).toBeNull();
+  });
+
+  it('keeps the overflow chevrons out of the roving tool ring', () => {
+    useEditorStore.setState({ document: createBlankDocument(64, 48, 'Toolbar overflow ring') });
+    render(<Toolbar />);
+
+    const toolbar = screen.getByRole('toolbar', { name: 'Editor tools' });
+    setScrollMetrics(toolbar, { clientHeight: 490, scrollHeight: 1036, scrollTop: 0 });
+    fireEvent.scroll(toolbar);
+
+    // The chevrons are ordinary Tab stops outside role="toolbar", so the APG
+    // roving model and `toolbarNav` are untouched by the affordance.
+    const next = screen.getByRole('button', { name: TOOLBAR_COPY.next });
+    expect(toolbar.contains(next)).toBe(false);
+    expect(next.getAttribute('tabindex')).toBeNull();
+    expect(within(toolbar).getAllByRole('button').filter((button) => (
+      button.getAttribute('aria-label')?.includes(' tool, shortcut ') ?? false
+    ))).toHaveLength(TOOL_IDS.length);
+  });
+
+  it('counts the specialist tools the More menu hides instead of naming five of them', () => {
+    useEditorStore.setState({
+      document: createBlankDocument(64, 48, 'More tools inventory'),
+      experienceMode: 'essentials',
+    });
+    render(<Toolbar />);
+
+    const summary = screen.getAllByRole('tooltip').find((tooltip) => (
+      tooltip.textContent?.startsWith('More tools') ?? false
+    ));
+
+    // The count comes from the registry group the menu is built from, so a new
+    // specialist tool is announced without anyone editing the sentence.
+    expect(summary?.textContent).toContain(TOOLBAR_COPY.moreToolsSummary(MORE_TOOL_IDS.length));
+    expect(summary?.textContent).not.toContain(TOOLBAR_COPY.moreToolsSummary(5));
+  });
+
+  it('gives every tool in the rail its own glyph, and never reuses a control glyph', () => {
+    useEditorStore.setState({ document: createBlankDocument(64, 48, 'Toolbar glyphs') });
+    render(<Toolbar />);
+
+    const aside = screen.getByRole('toolbar', { name: 'Editor tools' }).closest('aside');
+    expect(aside).not.toBeNull();
+
+    // lucide stamps `lucide-<kebab-name>` on every icon it renders, so glyph
+    // identity is readable from the DOM without exporting the icon map or
+    // widening the tool-registry contract.
+    const glyphName = (svg: Element) => (
+      Array.from(svg.classList).find((token) => token.startsWith('lucide-')) ?? ''
+    );
+
+    const toolbar = screen.getByRole('toolbar', { name: 'Editor tools' });
+    const toolGlyphs = Array.from(toolbar.querySelectorAll('button svg[class*="lucide-"]')).map(glyphName);
+    expect(toolGlyphs).toHaveLength(TOOL_IDS.length);
+    expect(new Set(toolGlyphs).size).toBe(TOOL_IDS.length);
+
+    // The swap and reset controls sit in the same aside, so a tool that takes
+    // their glyph is just as ambiguous as two tools sharing one.
+    const asideGlyphs = Array.from((aside as HTMLElement).querySelectorAll('svg[class*="lucide-"]')).map(glyphName);
+    expect(asideGlyphs.length).toBeGreaterThan(TOOL_IDS.length);
+    expect(new Set(asideGlyphs).size).toBe(asideGlyphs.length);
   });
 
   it('edits, swaps, and resets foreground and background colors even in the empty workspace', async () => {
