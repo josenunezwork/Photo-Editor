@@ -1,0 +1,67 @@
+// @vitest-environment jsdom
+import { cleanup, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { clearDiagnostics, DIAGNOSTIC_MESSAGES, getDiagnostics } from '@/lib/platform/errorLog';
+import { AppErrorBoundary, APP_ERROR_BOUNDARY_COPY } from '@/ui/AppErrorBoundary';
+
+function Thrower({ error }: { error: Error }): never {
+  throw error;
+}
+
+beforeEach(() => {
+  clearDiagnostics();
+  // React logs every boundary-caught throw; these cases throw on purpose.
+  vi.spyOn(console, 'error').mockImplementation(() => undefined);
+});
+
+afterEach(() => {
+  cleanup();
+  clearDiagnostics();
+  vi.restoreAllMocks();
+});
+
+describe('AppErrorBoundary', () => {
+  it('renders its children when nothing throws', () => {
+    render(<AppErrorBoundary><div data-testid="child" /></AppErrorBoundary>);
+    expect(screen.getByTestId('child')).toBeTruthy();
+  });
+
+  it('names the crash-recovery checkpoint and what a restored tab loses', () => {
+    render(<AppErrorBoundary><Thrower error={new Error('layer id collision')} /></AppErrorBoundary>);
+
+    const text = screen.getByRole('alert').textContent ?? '';
+
+    expect(text).toContain(APP_ERROR_BOUNDARY_COPY.body);
+    expect(text).toContain('crash-recovery checkpoint');
+    // The exact status-bar label, so the sentence names a thing the user saw.
+    expect(text).toContain('Not protected');
+    expect(text).toContain('empty undo history');
+    // The claim the card used to make instead of the true one.
+    expect(text).not.toContain('may be unsaved');
+  });
+
+  it('offers both actions at the 44px floor', () => {
+    render(<AppErrorBoundary><Thrower error={new Error('layer id collision')} /></AppErrorBoundary>);
+
+    for (const name of ['Copy diagnostic details', 'Reload']) {
+      const action = screen.getByRole('button', { name });
+      expect(action.className).toContain('min-h-11');
+      // A fixed `h-8` would win the cascade and clip the taller row, so a
+      // supplement is not enough: the old class has to be gone.
+      expect(action.className).not.toMatch(/(^| )h-8( |$)/u);
+    }
+  });
+
+  it('records the throw once as a boundary diagnostic', () => {
+    render(<AppErrorBoundary><Thrower error={new TypeError('layer id collision')} /></AppErrorBoundary>);
+
+    const entries = getDiagnostics();
+    expect(entries).toHaveLength(1);
+    expect(entries[0]?.kind).toBe('boundary');
+    // Attribution survives sanitization as a closed code; the raw throw text
+    // never reaches the ring.
+    expect(entries[0]?.message).toBe(DIAGNOSTIC_MESSAGES.boundary);
+    expect(JSON.stringify(entries[0])).not.toContain('layer id collision');
+  });
+});
