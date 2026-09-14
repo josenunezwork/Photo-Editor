@@ -1296,6 +1296,58 @@ describe('geometryToolGuideText', () => {
   it('returns null for tools without geometry controls', () => {
     expect(geometryToolGuideText('brush', null)).toBeNull();
   });
+
+  // A Smart Object is `type: 'raster'` carrying the placed-source marker, so it
+  // reaches every branch a plain raster does. The Layers panel one panel away
+  // has said `Smart Object layer` since round 5; this pill said `raster`.
+  it('names a placed Smart Object in the move and transform pill', () => {
+    const placed = {
+      locked: false,
+      name: 'Retouch',
+      offset: { x: 12.4, y: -3.6 },
+      rotation: Math.PI / 8,
+      size: { h: 480, w: 640 },
+      smartObject: { version: 1, name: 'hero.psd' },
+      type: 'raster',
+    } as const;
+
+    expect(geometryToolGuideText('move', placed)).toBe('Move Smart Object · Retouch · x 12, y -4 · 640 x 480 px');
+    expect(geometryToolGuideText('transform', placed)).toBe('Transform Smart Object · Retouch · x 12, y -4 · 640 x 480 px · Angle 22.5 deg');
+  });
+
+  it('names a locked Smart Object without calling it raster', () => {
+    const locked = geometryToolGuideText('transform', {
+      locked: true,
+      name: 'Locked plate',
+      offset: { x: 0, y: 0 },
+      rotation: 0,
+      size: { h: 100, w: 100 },
+      smartObject: { version: 1, name: 'plate.psd' },
+      type: 'raster',
+    });
+
+    expect(locked).toBe('Transform · Locked Smart Object layer · Locked plate');
+    expect(locked).not.toContain('raster');
+  });
+
+  it('still calls a plain raster layer a raster layer', () => {
+    expect(geometryToolGuideText('move', {
+      locked: false,
+      name: 'Retouch',
+      offset: { x: 12.4, y: -3.6 },
+      rotation: Math.PI / 8,
+      size: { h: 480, w: 640 },
+      type: 'raster',
+    })).toContain('Move raster');
+    expect(geometryToolGuideText('transform', {
+      locked: true,
+      name: 'Locked plate',
+      offset: { x: 0, y: 0 },
+      rotation: 0,
+      size: { h: 100, w: 100 },
+      type: 'raster',
+    })).toBe('Transform · Locked raster layer · Locked plate');
+  });
 });
 
 describe('geometryControlMeta', () => {
@@ -1343,6 +1395,35 @@ describe('geometryControlMeta', () => {
       ariaLabel: 'Set rotation angle for Retouch',
       tooltip: 'Set rotation angle for Retouch.',
     });
+  });
+
+  // The pill was the only geometry surface that named the layer's kind, so it
+  // was the only one that could contradict the Layers panel. These sentences
+  // name the layer, never its kind -- which is why a Smart Object never hears
+  // the word `raster` from them, locked or not.
+  it('never tells a Smart Object user to select a raster layer', () => {
+    const placed = {
+      locked: false,
+      name: 'Retouch',
+      offset: { x: 0, y: 0 },
+      rotation: 0,
+      size: { h: 100, w: 100 },
+      smartObject: { version: 1, name: 'hero.psd' },
+      type: 'raster',
+    } as const;
+
+    expect(geometryControlMeta('x', placed)).toEqual({
+      ariaLabel: 'Set X position for Retouch',
+      tooltip: 'Set X position for Retouch.',
+    });
+    expect(geometryControlMeta('angle', { ...placed, locked: true })).toEqual({
+      ariaLabel: 'Unlock Retouch to edit rotation angle',
+      tooltip: 'Unlock Retouch to edit rotation angle.',
+    });
+    for (const meta of [geometryControlMeta('x', placed), geometryControlMeta('angle', { ...placed, locked: true })]) {
+      expect(meta.ariaLabel).not.toContain('raster');
+      expect(meta.tooltip).not.toContain('raster');
+    }
   });
 });
 

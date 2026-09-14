@@ -1,6 +1,7 @@
 import type { DodgeBurnRange, LiquifyMode, ToolId, ToolOptionsState } from '@/model/EditorValueTypes';
 import { toolHasFamily, toolPaintChipLabel } from '@/model/toolRegistry';
 import type { Layer } from '@/model/Layer';
+import { isSmartObjectLayer } from '@/model/Layer';
 import { textFontLabel } from '@/lib/text/textOptions';
 import { HEAL_AUTOMATIC_MAX_DIAMETER, healEffectiveDiameter } from '@/lib/shell/healReadout';
 import { CLONE_SOURCE_ROUTES_BRIEF } from '@/lib/shell/cloneSourceRoutes';
@@ -64,6 +65,12 @@ type GeometryGuideLayer = {
   rotation: number;
   size: { h: number; w: number };
   type: 'adjustment' | 'group' | 'raster';
+  /**
+   * A Smart Object is a `raster` layer carrying the placed-source marker, so the
+   * geometry pill cannot tell one from a plain raster without it. Optional, so
+   * every caller that hands over a full `Layer` supplies it for free.
+   */
+  smartObject?: Layer['smartObject'];
 };
 type DirectSelectGuideLayer = Pick<Layer, 'locked' | 'name' | 'vector'>;
 type SelectCriterion = WandToolOptions['wandCriterion'];
@@ -1398,12 +1405,17 @@ export function geometryToolGuideText(activeTool: ToolId, layer: GeometryGuideLa
     return action + ' · ' + LAYER_TYPE_STATUS_LABELS[layer.type] + ' · numeric controls unavailable';
   }
 
+  // A Smart Object IS `type: 'raster'` carrying a marker, so it reaches both
+  // branches below. Widening only the unlocked one would leave the locked pill
+  // still calling it a raster layer.
+  const kind = isSmartObjectLayer(layer) ? 'Smart Object' : 'raster';
+
   if (layer.locked) {
-    return action + ' · Locked raster layer · ' + layer.name;
+    return action + ' · Locked ' + kind + ' layer · ' + layer.name;
   }
 
   return [
-    action + ' raster',
+    action + ' ' + kind,
     layer.name,
     geometryLabel(layer, activeTool === 'transform'),
   ].join(' · ');
