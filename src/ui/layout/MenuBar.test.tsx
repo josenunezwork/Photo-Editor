@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { useState } from 'react';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+
+const CONTEXTUAL_ACTION_BAR_PORTAL_TEST_ID = vi.hoisted(() => 'test-contextual-actions');
 
 const canvasActionsMock = vi.hoisted(() => ({
   current: null as null | {
@@ -24,7 +26,37 @@ type TestDropdownItem = {
   shortcut?: string;
 };
 
+// Radix only mounts menu rows while the menu is open, and this stand-in
+// flattens children into siblings so a leaf stays clickable by name. Nesting is
+// therefore invisible in the DOM, so the model handed to the primitive is
+// recorded here for the tests that assert menu structure rather than behavior.
+const capturedMenus = new Map<string, TestDropdownItem[]>();
+
+function menuTriggerLabel(trigger: React.ReactNode): string {
+  const node = trigger as { props?: { children?: unknown } } | null;
+  const children = node?.props?.children;
+
+  return typeof children === 'string' ? children : '(unnamed)';
+}
+
+function capturedMenu(label: string): TestDropdownItem[] {
+  const items = capturedMenus.get(label);
+
+  if (!items) {
+    throw new Error(`No menu named "${label}" was rendered. Saw: ${[...capturedMenus.keys()].join(', ')}`);
+  }
+
+  return items;
+}
+
+/** `Label ▸n` for a submenu wrapper of n children, the bare label for a leaf. */
+function menuRowShape(item: TestDropdownItem): string {
+  return item.children ? `${item.label} ▸${item.children.length}` : item.label;
+}
+
 function TestDropdown({ items, trigger }: { items: TestDropdownItem[]; trigger: React.ReactNode }) {
+  capturedMenus.set(menuTriggerLabel(trigger), items);
+
   const renderItems = (entries: TestDropdownItem[]): React.ReactNode => entries.map((item, index) => (
     item.label === '-' ? null : (
       <div key={`${item.label}-${index}`}>
@@ -120,7 +152,20 @@ vi.mock('@/ui/layout/CommandPalette', () => ({
   ),
 }));
 vi.mock('@/ui/hosted/HostedAccessGate', () => ({ HostedAccountButton: () => null }));
-vi.mock('@/ui/canvas/overlay/ContextualActionBar', () => ({ CONTEXTUAL_ACTION_BAR_PORTAL_ID: 'test-contextual-actions', ContextualActionBar: () => null }));
+vi.mock('@/ui/canvas/overlay/ContextualActionBar', () => ({
+  CONTEXTUAL_ACTION_BAR_PORTAL_ID: CONTEXTUAL_ACTION_BAR_PORTAL_TEST_ID,
+  // The strip itself belongs to another surface; what MenuBar owns is the
+  // collapsed state it hands over and the write-through when that changes.
+  ContextualActionBar: ({ collapsed, onCollapsedChange }: { collapsed: boolean; onCollapsedChange: (next: boolean) => void }) => (
+    <button
+      data-collapsed={collapsed ? 'true' : 'false'}
+      onClick={() => onCollapsedChange(!collapsed)}
+      type="button"
+    >
+      Contextual actions
+    </button>
+  ),
+}));
 vi.mock('@/ui/dialogs/DocumentSizeDialog', () => ({ DocumentSizeDialog: () => null }));
 vi.mock('@/ui/dialogs/ExportDialog', () => ({ ExportDialog: () => null }));
 vi.mock('@/ui/dialogs/NewLayerDialog', () => ({ NewLayerDialog: () => null }));
@@ -138,7 +183,8 @@ vi.mock('@/ui/dialogs/RecentFilesDialog', () => ({
 vi.mock('@/ui/dialogs/SelectionAdjustDialog', () => ({ SelectionAdjustDialog: () => null }));
 vi.mock('@/ui/dialogs/ColorRangeDialog', () => ({ ColorRangeDialog: () => null }));
 
-import { MenuBar } from './MenuBar';
+import { CommandPaletteLoadFailureNotice, MenuBar } from './MenuBar';
+import { opDefinitionsByCategory, type OpCategory } from '@/engine/ops/registry';
 import { SHORTCUTS } from '@/lib/shell/keymap';
 import { AUTOMATION_PANEL_COMMAND_EVENT } from '@/lib/shell/panelDock';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
@@ -147,8 +193,10 @@ import { createBlankDocument, createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { RECENT_FILES_COPY } from './menuBar/recentFilesCopy';
+import { MENU_BAR_COPY } from './menuBarCopy';
 
 afterEach(() => {
+  capturedMenus.clear();
   canvasActionsMock.current = null;
   useAgentWorkspaceStore.setState({ open: false });
   useCreativeStudioLayoutStore.setState({ open: false, returnFocus: null });
@@ -466,6 +514,303 @@ describe('recent file clearing', () => {
       });
     } finally {
       useEditorStore.setState({ clearRecentFiles: originalClearRecentFiles, recentFiles: [] });
+    }
+  });
+});
+
+describe('destructive control in the menu bar', () => {
+  it('wears the danger focus ring instead of the blue accent one', () => {
+    render(<CommandPaletteLoadFailureNotice onReload={() => undefined} />);
+
+    const classes = screen.getByRole('button', { name: 'Reload App' }).className.split(' ');
+
+    expect(classes).toContain('bg-danger-action');
+    expect(classes).toContain('focus-ring-danger');
+    // Both rules set `box-shadow`, so the accent ring would simply win.
+    expect(classes).not.toContain('focus-ring');
+  });
+});
+
+describe('remembered suggestion-bar dismissal', () => {
+  function renderEssentialsWithSuggestions(): void {
+    const portal = document.createElement('div');
+    portal.id = CONTEXTUAL_ACTION_BAR_PORTAL_TEST_ID;
+    document.body.appendChild(portal);
+    useEditorStore.setState({
+      activeTool: 'move',
+      document: createBlankDocument(64, 48, 'Suggestions'),
+      experienceMode: 'essentials',
+      hubOpen: false,
+      zenMode: false,
+    });
+    render(<MenuBar />);
+  }
+
+  afterEach(() => {
+    localStorage.clear();
+    document.getElementById(CONTEXTUAL_ACTION_BAR_PORTAL_TEST_ID)?.remove();
+  });
+
+  it('opens expanded on a fresh profile', () => {
+    renderEssentialsWithSuggestions();
+
+    expect(screen.getByRole('button', { name: 'Contextual actions' }).getAttribute('data-collapsed')).toBe('false');
+  });
+
+  it('opens hidden once the person has hidden it, and writes the choice through', async () => {
+    const user = userEvent.setup();
+    renderEssentialsWithSuggestions();
+
+    await user.click(screen.getByRole('button', { name: 'Contextual actions' }));
+    expect(screen.getByRole('button', { name: 'Contextual actions' }).getAttribute('data-collapsed')).toBe('true');
+    expect(localStorage.getItem('gimpshop:contextualActionBarCollapsed')).toBe('true');
+
+    cleanup();
+    document.getElementById(CONTEXTUAL_ACTION_BAR_PORTAL_TEST_ID)?.remove();
+    renderEssentialsWithSuggestions();
+
+    expect(screen.getByRole('button', { name: 'Contextual actions' }).getAttribute('data-collapsed')).toBe('true');
+  });
+});
+
+describe('menu bar row overflow', () => {
+  /** jsdom has no layout, so the row's three measurements are installed by hand. */
+  function measureMenuRow(nav: HTMLElement, metrics: { clientWidth: number; scrollLeft: number; scrollWidth: number }) {
+    Object.defineProperty(nav, 'clientWidth', { configurable: true, get: () => metrics.clientWidth });
+    Object.defineProperty(nav, 'scrollWidth', { configurable: true, get: () => metrics.scrollWidth });
+    Object.defineProperty(nav, 'scrollLeft', { configurable: true, get: () => metrics.scrollLeft });
+    const scrollBy = vi.fn();
+    Object.defineProperty(nav, 'scrollBy', { configurable: true, value: scrollBy });
+
+    return { metrics, scrollBy };
+  }
+
+  it('shows the row navigation only when a menu is off-screen, and pages toward it', async () => {
+    useEditorStore.setState({
+      document: createBlankDocument(64, 48, 'Menu overflow'),
+      experienceMode: 'pro',
+      hubOpen: false,
+    });
+    const user = userEvent.setup();
+    render(<MenuBar />);
+
+    // A row that fits offers nothing: an affordance for an impossible move is
+    // its own small lie.
+    expect(screen.queryByRole('button', { name: MENU_BAR_COPY.earlierMenus })).toBeNull();
+    expect(screen.queryByRole('button', { name: MENU_BAR_COPY.laterMenus })).toBeNull();
+
+    const nav = screen.getByRole('navigation', { name: 'Application menus' });
+    const row = measureMenuRow(nav, { clientWidth: 190, scrollLeft: 0, scrollWidth: 460 });
+    fireEvent.scroll(nav);
+
+    const earlier = screen.getByRole('button', { name: MENU_BAR_COPY.earlierMenus });
+    const later = screen.getByRole('button', { name: MENU_BAR_COPY.laterMenus });
+    expect((earlier as HTMLButtonElement).disabled).toBe(true);
+    expect((later as HTMLButtonElement).disabled).toBe(false);
+
+    await user.click(later);
+    expect(row.scrollBy).toHaveBeenCalledWith({ behavior: 'smooth', left: 160 });
+
+    row.metrics.scrollLeft = 270;
+    fireEvent.scroll(nav);
+    expect((screen.getByRole('button', { name: MENU_BAR_COPY.earlierMenus }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole('button', { name: MENU_BAR_COPY.laterMenus }) as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
+describe('menu information architecture', () => {
+  // Registry order is what `opDefinitionsByCategory()` returns and the menus
+  // read it directly, so the expectation is derived rather than transcribed: a
+  // new op joins its category's submenu without editing this test, while a
+  // category losing its grouping fails it.
+  function expectedOpRows(categories: readonly OpCategory[]): string[] {
+    return opDefinitionsByCategory()
+      .map((group) => ({ ...group, ops: group.ops.filter((op) => op.type !== '3d-lut') }))
+      .filter((group) => categories.includes(group.category) && group.ops.length > 0)
+      .map((group) => (group.ops.length === 1 ? group.ops[0].label : `${group.category} ▸${group.ops.length}`));
+  }
+
+  function renderMenusWithDocument(): void {
+    useEditorStore.setState({
+      document: createBlankDocument(64, 48, 'Menu shape'),
+      experienceMode: 'pro',
+      hubOpen: false,
+    });
+    render(<MenuBar />);
+  }
+
+  it('gives each multi-op registry category its own Filter submenu and keeps a single-op category inline', () => {
+    renderMenusWithDocument();
+
+    const filter = capturedMenu('Filter');
+
+    expect(filter.map(menuRowShape)).toEqual(expectedOpRows(['Blur', 'Sharpen', 'Noise', 'Pixel', 'Stylize', 'Distort']));
+    // The submenu boundary is the grouping now, so no separator survives.
+    expect(filter.some((item) => item.label === '-')).toBe(false);
+  });
+
+  it('folds Image into 22 rows: Auto, the op categories, geometry, then the grouped photo actions', () => {
+    renderMenusWithDocument();
+
+    expect(capturedMenu('Image').map(menuRowShape)).toEqual([
+      'Auto Levels',
+      'Auto Color',
+      'Auto Contrast',
+      'Auto White Balance',
+      '-',
+      ...expectedOpRows(['Tone', 'Color']),
+      '-',
+      'Image Size…',
+      'Content-Aware Scale…',
+      'Canvas Size…',
+      'Flip Horizontal',
+      'Flip Vertical',
+      'Rotate 90° CW',
+      'Rotate 90° CCW',
+      'Crop to Selection',
+      'Flatten Image',
+      '-',
+      'Repair & Detail ▸10',
+      'Artistic ▸11',
+      // A map is not a treatment, and two rows do not earn a submenu.
+      'Canny Edges…',
+      'Normal Map…',
+    ]);
+  });
+
+  it('keeps all 23 whole-layer photo actions reachable after the regrouping', () => {
+    renderMenusWithDocument();
+
+    const image = capturedMenu('Image');
+    const group = (label: string): string[] =>
+      (image.find((item) => item.label === label)?.children ?? []).map((child) => child.label);
+
+    expect(group('Repair & Detail')).toEqual([
+      'Adaptive Equalize (CLAHE)…',
+      'Dehaze…',
+      'Match Color to Layer Below',
+      'Surface Blur…',
+      'Denoise (Non-Local Means)…',
+      'Retinex (MSRCR)…',
+      'Edge-Preserving Smooth (Anisotropic)…',
+      'Total Variation Denoise…',
+      'Median Filter…',
+      'Equalize',
+    ]);
+    expect(group('Artistic')).toEqual([
+      'Pixel Sort…',
+      'Quantize Colors…',
+      'Dither (Floyd–Steinberg)…',
+      'Superpixel Mosaic…',
+      'Low Poly…',
+      'Ink Sketch (XDoG)…',
+      'Stipple (Weighted Voronoi)…',
+      'Painterly (Anisotropic Kuwahara)…',
+      'CMYK Halftone…',
+      'Crosshatch Sketch…',
+      'Pixel Art…',
+    ]);
+  });
+
+  it('moves the Edit menu’s handoff and colour utilities into two named submenus', () => {
+    renderMenusWithDocument();
+
+    const edit = capturedMenu('Edit');
+    const group = (label: string): string[] =>
+      (edit.find((item) => item.label === label)?.children ?? []).map((child) => child.label);
+
+    // Undo and Redo append the step they would reverse, which depends on
+    // whatever history this file's earlier cases left behind; the row's
+    // position is what this case is about.
+    const historyLabel = (row: string): string => row.replace(/^(Undo|Redo) .+$/, '$1');
+
+    // Free Transform and Preferences… used to sit 26 rows further down.
+    expect(edit.map(menuRowShape).map(historyLabel)).toEqual([
+      'Command Palette…',
+      '-',
+      'Undo',
+      'Redo',
+      'Step Backward',
+      'Step Forward',
+      'Clear History',
+      '-',
+      'Cut Pixels',
+      'Cut Pixels at Scale ▸3',
+      'Copy Composite',
+      'Copy Composite at Scale ▸3',
+      'Paste / Place Image',
+      'Handoff & Status ▸9',
+      'Color Palette ▸22',
+      '-',
+      'Content-Aware Fill',
+      'Smooth Fill (Poisson)',
+      'Remove Red-eye',
+      '-',
+      'Free Transform',
+      '-',
+      'Preferences…',
+    ]);
+
+    expect(group('Handoff & Status')).toEqual([
+      'Copy Editor Handoff Pack',
+      'Copy Automation Recipe Pack',
+      'Copy LLM Automation Prompt',
+      'Download Automation Recipe Pack',
+      '-',
+      'Copy Document Status',
+      'Copy History Summary',
+      'Copy Active Layer Status',
+      'Copy Selection Status',
+    ]);
+    expect(group('Color Palette')).toEqual([
+      'Set Readable Foreground',
+      'Set Readable Background',
+      'Copy Contrast Summary',
+      'Save Contrast Pair',
+      '-',
+      'Copy Color CSS Tokens',
+      'Copy Foreground CSS Token',
+      'Copy Background CSS Token',
+      '-',
+      'Paste Saved Palette',
+      'Copy Saved Palette',
+      'Copy Saved Palette CSS Tokens',
+      'Sort Saved Palette by Hue',
+      '-',
+      'Copy Recent Colors',
+      'Copy Recent Colors CSS Tokens',
+      'Save Recent Colors to Palette',
+      'Clear Recent Colors',
+      '-',
+      'Copy Last Picked Color',
+      'Save Last Picked Color',
+      'Send Last Pick to Opposite Swatch',
+    ]);
+  });
+
+  it('keeps the handoff pack’s shortcut chord on its row inside the submenu', () => {
+    renderMenusWithDocument();
+
+    const handoff = capturedMenu('Edit').find((item) => item.label === 'Handoff & Status');
+    const pack = handoff?.children?.find((item) => item.label === 'Copy Editor Handoff Pack');
+
+    expect(pack?.shortcut).toBe(SHORTCUTS.copyEditorHandoffPack);
+  });
+
+  it('leaves every grouping wrapper in Filter, Image and Edit openable and free of command metadata', () => {
+    renderMenusWithDocument();
+
+    const wrappers = [...capturedMenu('Filter'), ...capturedMenu('Image')]
+      .filter((item) => item.children)
+      .concat(capturedMenu('Edit').filter((item) => item.label === 'Handoff & Status' || item.label === 'Color Palette'));
+
+    expect(wrappers.length).toBeGreaterThan(0);
+
+    for (const wrapper of wrappers) {
+      expect(wrapper.onSelect).toBeUndefined();
+      expect(wrapper.commandId).toBeUndefined();
+      expect(wrapper.disabled).toBeUndefined();
+      expect(wrapper.disabledReason).toBeUndefined();
     }
   });
 });

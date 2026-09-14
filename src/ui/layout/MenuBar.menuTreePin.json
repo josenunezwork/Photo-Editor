@@ -275,134 +275,159 @@
             "sideEffect": "external"
           },
           {
-            "label": "Copy Editor Handoff Pack",
-            "shortcut": "Shift+Ctrl+H",
-            "sideEffect": "external"
+            "label": "Handoff & Status",
+            "children": [
+              {
+                "label": "Copy Editor Handoff Pack",
+                "shortcut": "Shift+Ctrl+H",
+                "sideEffect": "external"
+              },
+              {
+                "label": "Copy Automation Recipe Pack",
+                "sideEffect": "external"
+              },
+              {
+                "label": "Copy LLM Automation Prompt",
+                "sideEffect": "external"
+              },
+              {
+                "label": "Download Automation Recipe Pack",
+                "sideEffect": "external"
+              },
+              {
+                "label": "-"
+              },
+              {
+                "label": "Copy Document Status",
+                "disabled": true,
+                "disabledReason": "Open or create a document before copying document status",
+                "sideEffect": "external"
+              },
+              {
+                "label": "Copy History Summary",
+                "disabled": true,
+                "disabledReason": "Open or create a document before copying history summary",
+                "sideEffect": "external"
+              },
+              {
+                "label": "Copy Active Layer Status",
+                "disabled": true,
+                "disabledReason": "Select a layer before copying layer status",
+                "sideEffect": "external"
+              },
+              {
+                "label": "Copy Selection Status",
+                "disabled": true,
+                "disabledReason": "Make a selection before copying selection status",
+                "sideEffect": "external"
+              }
+            ]
           },
           {
-            "label": "Copy Automation Recipe Pack",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Copy LLM Automation Prompt",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Download Automation Recipe Pack",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Copy Document Status",
-            "disabled": true,
-            "disabledReason": "Open or create a document before copying document status",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Copy History Summary",
-            "disabled": true,
-            "disabledReason": "Open or create a document before copying history summary",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Copy Active Layer Status",
-            "disabled": true,
-            "disabledReason": "Select a layer before copying layer status",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Copy Selection Status",
-            "disabled": true,
-            "disabledReason": "Make a selection before copying selection status",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Set Readable Foreground"
-          },
-          {
-            "label": "Set Readable Background"
-          },
-          {
-            "label": "Copy Contrast Summary",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Copy Color CSS Tokens",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Copy Foreground CSS Token",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Copy Background CSS Token",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Save Contrast Pair",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Paste Saved Palette",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Copy Saved Palette",
-            "disabled": true,
-            "disabledReason": "Save colors before copying the saved palette",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Copy Saved Palette CSS Tokens",
-            "disabled": true,
-            "disabledReason": "Save colors before copying palette CSS tokens",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Sort Saved Palette by Hue",
-            "disabled": true,
-            "disabledReason": "Save at least 2 colors before sorting the palette",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Copy Recent Colors",
-            "disabled": true,
-            "disabledReason": "Pick, paste, or edit colors before copying recent colors",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Copy Recent Colors CSS Tokens",
-            "disabled": true,
-            "disabledReason": "Pick, paste, or edit colors before copying recent color CSS tokens",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Save Recent Colors to Palette",
-            "disabled": true,
-            "disabledReason": "Pick, paste, or edit colors before saving recent colors",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Clear Recent Colors",
-            "disabled": true,
-            "disabledReason": "No recent colors to clear",
-            "sideEffect": "destructive"
-          },
-          {
-            "label": "Copy Last Picked Color",
-            "disabled": true,
-            "disabledReason": "Sample a color with the Color Picker first",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Save Last Picked Color",
-            "disabled": true,
-            "disabledReason": "Sample a color with the Color Picker first",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Send Last Pick to Opposite Swatch",
-            "disabled": true,
-            "disabledReason": "Sample a color with the Color Picker first"
+            "label": "Color Palette",
+            "children": [
+              {
+                "label": "Set Readable Foreground"
+              },
+              {
+                "label": "Set Readable Background"
+              },
+              {
+                "label": "Copy Contrast Summary",
+                "sideEffect": "external"
+              },
+              {
+                "label": "Save Contrast Pair",
+                "sideEffect": "external"
+              },
+              {
+                "label": "-"
+              },
+              {
+                "label": "Copy Color CSS Tokens",
+                "sideEffect": "external"
+              },
+              {
+                "label": "Copy Foreground CSS Token",
+                "sideEffect": "external"
+              },
+              {
+                "label": "Copy Background CSS Token",
+                "sideEffect": "external"
+              },
+              {
+                "label": "-"
+              },
+              {
+                "label": "Paste Saved Palette",
+                "sideEffect": "external"
+              },
+              {
+                "label": "Copy Saved Palette",
+                "disabled": true,
+                "disabledReason": "Save colors before copying the saved palette",
+                "sideEffect": "external"
+              },
+              {
+                "label": "Copy Saved Palette CSS Tokens",
+                "disabled": true,
+                "disabledReason": "Save colors before copying palette CSS tokens",
+                "sideEffect": "external"
+              },
+              {
+                "label": "Sort Saved Palette by Hue",
+                "disabled": true,
+                "disabledReason": "Save at least 2 colors before sorting the palette",
+                "sideEffect": "external"
+              },
+              {
+                "label": "-"
+              },
+              {
+                "label": "Copy Recent Colors",
+                "disabled": true,
+                "disabledReason": "Pick, paste, or edit colors before copying recent colors",
+                "sideEffect": "external"
+              },
+              {
+                "label": "Copy Recent Colors CSS Tokens",
+                "disabled": true,
+                "disabledReason": "Pick, paste, or edit colors before copying recent color CSS tokens",
+                "sideEffect": "external"
+              },
+              {
+                "label": "Save Recent Colors to Palette",
+                "disabled": true,
+                "disabledReason": "Pick, paste, or edit colors before saving recent colors",
+                "sideEffect": "external"
+              },
+              {
+                "label": "Clear Recent Colors",
+                "disabled": true,
+                "disabledReason": "No recent colors to clear",
+                "sideEffect": "destructive"
+              },
+              {
+                "label": "-"
+              },
+              {
+                "label": "Copy Last Picked Color",
+                "disabled": true,
+                "disabledReason": "Sample a color with the Color Picker first",
+                "sideEffect": "external"
+              },
+              {
+                "label": "Save Last Picked Color",
+                "disabled": true,
+                "disabledReason": "Sample a color with the Color Picker first",
+                "sideEffect": "external"
+              },
+              {
+                "label": "Send Last Pick to Opposite Swatch",
+                "disabled": true,
+                "disabledReason": "Sample a color with the Color Picker first"
+              }
+            ]
           },
           {
             "label": "-"
@@ -465,140 +490,137 @@
             "disabledReason": "Select a layer first"
           },
           {
-            "label": "Adaptive Equalize (CLAHE)…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
+            "label": "-"
           },
           {
-            "label": "Dehaze…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
+            "label": "Tone",
+            "children": [
+              {
+                "label": "Brightness-Contrast",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Levels",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Curves",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Exposure",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Threshold",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Invert",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Linear Invert",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Desaturate",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Posterize",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Solarize",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Clarity",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              }
+            ]
           },
           {
-            "label": "Match Color to Layer Below",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first"
-          },
-          {
-            "label": "Surface Blur…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Pixel Sort…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Quantize Colors…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Dither (Floyd–Steinberg)…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Superpixel Mosaic…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Low Poly…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Ink Sketch (XDoG)…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Denoise (Non-Local Means)…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Retinex (MSRCR)…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Edge-Preserving Smooth (Anisotropic)…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Stipple (Weighted Voronoi)…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Painterly (Anisotropic Kuwahara)…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "CMYK Halftone…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Canny Edges…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Normal Map…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Total Variation Denoise…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Crosshatch Sketch…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Median Filter…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Pixel Art…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Equalize",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first"
+            "label": "Color",
+            "children": [
+              {
+                "label": "Hue-Saturation",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Color Balance",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Selective Color",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Vibrance",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Color Temperature",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Black & White",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Channel Mixer",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Gradient Map",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Tritone",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Sepia",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Photo Filter",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Color Fill",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Split Toning",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              }
+            ]
           },
           {
             "label": "-"
@@ -657,127 +679,150 @@
             "label": "-"
           },
           {
-            "label": "Brightness-Contrast",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
+            "label": "Repair & Detail",
+            "children": [
+              {
+                "label": "Adaptive Equalize (CLAHE)…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Dehaze…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Match Color to Layer Below",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first"
+              },
+              {
+                "label": "Surface Blur…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Denoise (Non-Local Means)…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Retinex (MSRCR)…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Edge-Preserving Smooth (Anisotropic)…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Total Variation Denoise…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Median Filter…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Equalize",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first"
+              }
+            ]
           },
           {
-            "label": "Levels",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
+            "label": "Artistic",
+            "children": [
+              {
+                "label": "Pixel Sort…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Quantize Colors…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Dither (Floyd–Steinberg)…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Superpixel Mosaic…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Low Poly…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Ink Sketch (XDoG)…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Stipple (Weighted Voronoi)…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Painterly (Anisotropic Kuwahara)…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "CMYK Halftone…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Crosshatch Sketch…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Pixel Art…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              }
+            ]
           },
           {
-            "label": "Curves",
+            "label": "Canny Edges…",
             "disabled": true,
-            "disabledReason": "Open or create a document first"
+            "disabledReason": "Select a raster layer first",
+            "opensDialog": true
           },
           {
-            "label": "Exposure",
+            "label": "Normal Map…",
             "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Threshold",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Invert",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Linear Invert",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Desaturate",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Posterize",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Solarize",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Clarity",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "-"
-          },
-          {
-            "label": "Hue-Saturation",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Color Balance",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Selective Color",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Vibrance",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Color Temperature",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Black & White",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Channel Mixer",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Gradient Map",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Tritone",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Sepia",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Photo Filter",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Color Fill",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Split Toning",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
+            "disabledReason": "Select a raster layer first",
+            "opensDialog": true
           }
         ],
         "label": "Image"
@@ -1695,73 +1740,79 @@
       {
         "items": [
           {
-            "label": "Gaussian Blur",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Box Blur",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Motion Blur",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Radial Blur",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Tilt-Shift",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "-"
-          },
-          {
-            "label": "Unsharp Mask",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
+            "label": "Blur",
+            "children": [
+              {
+                "label": "Gaussian Blur",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Box Blur",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Motion Blur",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Radial Blur",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Tilt-Shift",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              }
+            ]
           },
           {
             "label": "Sharpen",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
+            "children": [
+              {
+                "label": "Unsharp Mask",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Sharpen",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "High Pass",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              }
+            ]
           },
           {
-            "label": "High Pass",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "-"
-          },
-          {
-            "label": "RGB Noise",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "HSV Noise",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Spread",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Film Grain",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "-"
+            "label": "Noise",
+            "children": [
+              {
+                "label": "RGB Noise",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "HSV Noise",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Spread",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Film Grain",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              }
+            ]
           },
           {
             "label": "Pixelize",
@@ -1769,125 +1820,129 @@
             "disabledReason": "Select a layer first"
           },
           {
-            "label": "-"
+            "label": "Stylize",
+            "children": [
+              {
+                "label": "Vignette",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Emboss",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Edge Detect",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Glow",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Halftone",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Oil Paint",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Scanlines (CRT)",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Comic",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Sketch",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Dither",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Lens Flare",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Light Leak",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Clouds",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Glitch",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              }
+            ]
           },
           {
-            "label": "Vignette",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Emboss",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Edge Detect",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Glow",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Halftone",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Oil Paint",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Scanlines (CRT)",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Comic",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Sketch",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Dither",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Lens Flare",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Light Leak",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Clouds",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Glitch",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "-"
-          },
-          {
-            "label": "Twirl",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Ripple",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Waves",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Pinch / Bulge",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Lens Distortion",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Lens Correction",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Polar Coordinates",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Chromatic Aberration",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Kaleidoscope",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
+            "label": "Distort",
+            "children": [
+              {
+                "label": "Twirl",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Ripple",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Waves",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Pinch / Bulge",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Lens Distortion",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Lens Correction",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Polar Coordinates",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Chromatic Aberration",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Kaleidoscope",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              }
+            ]
           }
         ],
         "label": "Filter"
@@ -2468,134 +2523,159 @@
             "sideEffect": "external"
           },
           {
-            "label": "Copy Editor Handoff Pack",
-            "shortcut": "Shift+Ctrl+H",
-            "sideEffect": "external"
+            "label": "Handoff & Status",
+            "children": [
+              {
+                "label": "Copy Editor Handoff Pack",
+                "shortcut": "Shift+Ctrl+H",
+                "sideEffect": "external"
+              },
+              {
+                "label": "Copy Automation Recipe Pack",
+                "sideEffect": "external"
+              },
+              {
+                "label": "Copy LLM Automation Prompt",
+                "sideEffect": "external"
+              },
+              {
+                "label": "Download Automation Recipe Pack",
+                "sideEffect": "external"
+              },
+              {
+                "label": "-"
+              },
+              {
+                "label": "Copy Document Status",
+                "disabled": true,
+                "disabledReason": "Open or create a document before copying document status",
+                "sideEffect": "external"
+              },
+              {
+                "label": "Copy History Summary",
+                "disabled": true,
+                "disabledReason": "Open or create a document before copying history summary",
+                "sideEffect": "external"
+              },
+              {
+                "label": "Copy Active Layer Status",
+                "disabled": true,
+                "disabledReason": "Select a layer before copying layer status",
+                "sideEffect": "external"
+              },
+              {
+                "label": "Copy Selection Status",
+                "disabled": true,
+                "disabledReason": "Make a selection before copying selection status",
+                "sideEffect": "external"
+              }
+            ]
           },
           {
-            "label": "Copy Automation Recipe Pack",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Copy LLM Automation Prompt",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Download Automation Recipe Pack",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Copy Document Status",
-            "disabled": true,
-            "disabledReason": "Open or create a document before copying document status",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Copy History Summary",
-            "disabled": true,
-            "disabledReason": "Open or create a document before copying history summary",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Copy Active Layer Status",
-            "disabled": true,
-            "disabledReason": "Select a layer before copying layer status",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Copy Selection Status",
-            "disabled": true,
-            "disabledReason": "Make a selection before copying selection status",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Set Readable Foreground"
-          },
-          {
-            "label": "Set Readable Background"
-          },
-          {
-            "label": "Copy Contrast Summary",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Copy Color CSS Tokens",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Copy Foreground CSS Token",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Copy Background CSS Token",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Save Contrast Pair",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Paste Saved Palette",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Copy Saved Palette",
-            "disabled": true,
-            "disabledReason": "Save colors before copying the saved palette",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Copy Saved Palette CSS Tokens",
-            "disabled": true,
-            "disabledReason": "Save colors before copying palette CSS tokens",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Sort Saved Palette by Hue",
-            "disabled": true,
-            "disabledReason": "Save at least 2 colors before sorting the palette",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Copy Recent Colors",
-            "disabled": true,
-            "disabledReason": "Pick, paste, or edit colors before copying recent colors",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Copy Recent Colors CSS Tokens",
-            "disabled": true,
-            "disabledReason": "Pick, paste, or edit colors before copying recent color CSS tokens",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Save Recent Colors to Palette",
-            "disabled": true,
-            "disabledReason": "Pick, paste, or edit colors before saving recent colors",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Clear Recent Colors",
-            "disabled": true,
-            "disabledReason": "No recent colors to clear",
-            "sideEffect": "destructive"
-          },
-          {
-            "label": "Copy Last Picked Color",
-            "disabled": true,
-            "disabledReason": "Sample a color with the Color Picker first",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Save Last Picked Color",
-            "disabled": true,
-            "disabledReason": "Sample a color with the Color Picker first",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Send Last Pick to Opposite Swatch",
-            "disabled": true,
-            "disabledReason": "Sample a color with the Color Picker first"
+            "label": "Color Palette",
+            "children": [
+              {
+                "label": "Set Readable Foreground"
+              },
+              {
+                "label": "Set Readable Background"
+              },
+              {
+                "label": "Copy Contrast Summary",
+                "sideEffect": "external"
+              },
+              {
+                "label": "Save Contrast Pair",
+                "sideEffect": "external"
+              },
+              {
+                "label": "-"
+              },
+              {
+                "label": "Copy Color CSS Tokens",
+                "sideEffect": "external"
+              },
+              {
+                "label": "Copy Foreground CSS Token",
+                "sideEffect": "external"
+              },
+              {
+                "label": "Copy Background CSS Token",
+                "sideEffect": "external"
+              },
+              {
+                "label": "-"
+              },
+              {
+                "label": "Paste Saved Palette",
+                "sideEffect": "external"
+              },
+              {
+                "label": "Copy Saved Palette",
+                "disabled": true,
+                "disabledReason": "Save colors before copying the saved palette",
+                "sideEffect": "external"
+              },
+              {
+                "label": "Copy Saved Palette CSS Tokens",
+                "disabled": true,
+                "disabledReason": "Save colors before copying palette CSS tokens",
+                "sideEffect": "external"
+              },
+              {
+                "label": "Sort Saved Palette by Hue",
+                "disabled": true,
+                "disabledReason": "Save at least 2 colors before sorting the palette",
+                "sideEffect": "external"
+              },
+              {
+                "label": "-"
+              },
+              {
+                "label": "Copy Recent Colors",
+                "disabled": true,
+                "disabledReason": "Pick, paste, or edit colors before copying recent colors",
+                "sideEffect": "external"
+              },
+              {
+                "label": "Copy Recent Colors CSS Tokens",
+                "disabled": true,
+                "disabledReason": "Pick, paste, or edit colors before copying recent color CSS tokens",
+                "sideEffect": "external"
+              },
+              {
+                "label": "Save Recent Colors to Palette",
+                "disabled": true,
+                "disabledReason": "Pick, paste, or edit colors before saving recent colors",
+                "sideEffect": "external"
+              },
+              {
+                "label": "Clear Recent Colors",
+                "disabled": true,
+                "disabledReason": "No recent colors to clear",
+                "sideEffect": "destructive"
+              },
+              {
+                "label": "-"
+              },
+              {
+                "label": "Copy Last Picked Color",
+                "disabled": true,
+                "disabledReason": "Sample a color with the Color Picker first",
+                "sideEffect": "external"
+              },
+              {
+                "label": "Save Last Picked Color",
+                "disabled": true,
+                "disabledReason": "Sample a color with the Color Picker first",
+                "sideEffect": "external"
+              },
+              {
+                "label": "Send Last Pick to Opposite Swatch",
+                "disabled": true,
+                "disabledReason": "Sample a color with the Color Picker first"
+              }
+            ]
           },
           {
             "label": "-"
@@ -2658,140 +2738,137 @@
             "disabledReason": "Select a layer first"
           },
           {
-            "label": "Adaptive Equalize (CLAHE)…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
+            "label": "-"
           },
           {
-            "label": "Dehaze…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
+            "label": "Tone",
+            "children": [
+              {
+                "label": "Brightness-Contrast",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Levels",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Curves",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Exposure",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Threshold",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Invert",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Linear Invert",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Desaturate",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Posterize",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Solarize",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Clarity",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              }
+            ]
           },
           {
-            "label": "Match Color to Layer Below",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first"
-          },
-          {
-            "label": "Surface Blur…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Pixel Sort…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Quantize Colors…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Dither (Floyd–Steinberg)…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Superpixel Mosaic…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Low Poly…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Ink Sketch (XDoG)…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Denoise (Non-Local Means)…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Retinex (MSRCR)…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Edge-Preserving Smooth (Anisotropic)…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Stipple (Weighted Voronoi)…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Painterly (Anisotropic Kuwahara)…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "CMYK Halftone…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Canny Edges…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Normal Map…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Total Variation Denoise…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Crosshatch Sketch…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Median Filter…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Pixel Art…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Equalize",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first"
+            "label": "Color",
+            "children": [
+              {
+                "label": "Hue-Saturation",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Color Balance",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Selective Color",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Vibrance",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Color Temperature",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Black & White",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Channel Mixer",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Gradient Map",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Tritone",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Sepia",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Photo Filter",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Color Fill",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Split Toning",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              }
+            ]
           },
           {
             "label": "-"
@@ -2850,127 +2927,150 @@
             "label": "-"
           },
           {
-            "label": "Brightness-Contrast",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
+            "label": "Repair & Detail",
+            "children": [
+              {
+                "label": "Adaptive Equalize (CLAHE)…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Dehaze…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Match Color to Layer Below",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first"
+              },
+              {
+                "label": "Surface Blur…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Denoise (Non-Local Means)…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Retinex (MSRCR)…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Edge-Preserving Smooth (Anisotropic)…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Total Variation Denoise…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Median Filter…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Equalize",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first"
+              }
+            ]
           },
           {
-            "label": "Levels",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
+            "label": "Artistic",
+            "children": [
+              {
+                "label": "Pixel Sort…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Quantize Colors…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Dither (Floyd–Steinberg)…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Superpixel Mosaic…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Low Poly…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Ink Sketch (XDoG)…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Stipple (Weighted Voronoi)…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Painterly (Anisotropic Kuwahara)…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "CMYK Halftone…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Crosshatch Sketch…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Pixel Art…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              }
+            ]
           },
           {
-            "label": "Curves",
+            "label": "Canny Edges…",
             "disabled": true,
-            "disabledReason": "Open or create a document first"
+            "disabledReason": "Select a raster layer first",
+            "opensDialog": true
           },
           {
-            "label": "Exposure",
+            "label": "Normal Map…",
             "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Threshold",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Invert",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Linear Invert",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Desaturate",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Posterize",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Solarize",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Clarity",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "-"
-          },
-          {
-            "label": "Hue-Saturation",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Color Balance",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Selective Color",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Vibrance",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Color Temperature",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Black & White",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Channel Mixer",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Gradient Map",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Tritone",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Sepia",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Photo Filter",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Color Fill",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Split Toning",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
+            "disabledReason": "Select a raster layer first",
+            "opensDialog": true
           }
         ],
         "label": "Image"
@@ -3888,73 +3988,79 @@
       {
         "items": [
           {
-            "label": "Gaussian Blur",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Box Blur",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Motion Blur",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Radial Blur",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Tilt-Shift",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "-"
-          },
-          {
-            "label": "Unsharp Mask",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
+            "label": "Blur",
+            "children": [
+              {
+                "label": "Gaussian Blur",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Box Blur",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Motion Blur",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Radial Blur",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Tilt-Shift",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              }
+            ]
           },
           {
             "label": "Sharpen",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
+            "children": [
+              {
+                "label": "Unsharp Mask",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Sharpen",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "High Pass",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              }
+            ]
           },
           {
-            "label": "High Pass",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "-"
-          },
-          {
-            "label": "RGB Noise",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "HSV Noise",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Spread",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Film Grain",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "-"
+            "label": "Noise",
+            "children": [
+              {
+                "label": "RGB Noise",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "HSV Noise",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Spread",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Film Grain",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              }
+            ]
           },
           {
             "label": "Pixelize",
@@ -3962,125 +4068,129 @@
             "disabledReason": "Select a layer first"
           },
           {
-            "label": "-"
+            "label": "Stylize",
+            "children": [
+              {
+                "label": "Vignette",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Emboss",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Edge Detect",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Glow",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Halftone",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Oil Paint",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Scanlines (CRT)",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Comic",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Sketch",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Dither",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Lens Flare",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Light Leak",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Clouds",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Glitch",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              }
+            ]
           },
           {
-            "label": "Vignette",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Emboss",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Edge Detect",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Glow",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Halftone",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Oil Paint",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Scanlines (CRT)",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Comic",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Sketch",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Dither",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Lens Flare",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Light Leak",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Clouds",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Glitch",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "-"
-          },
-          {
-            "label": "Twirl",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Ripple",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Waves",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Pinch / Bulge",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Lens Distortion",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Lens Correction",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Polar Coordinates",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Chromatic Aberration",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Kaleidoscope",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
+            "label": "Distort",
+            "children": [
+              {
+                "label": "Twirl",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Ripple",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Waves",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Pinch / Bulge",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Lens Distortion",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Lens Correction",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Polar Coordinates",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Chromatic Aberration",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Kaleidoscope",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              }
+            ]
           }
         ],
         "label": "Filter"
@@ -4638,134 +4748,159 @@
             "sideEffect": "external"
           },
           {
-            "label": "Copy Editor Handoff Pack",
-            "shortcut": "Shift+Ctrl+H",
-            "sideEffect": "external"
+            "label": "Handoff & Status",
+            "children": [
+              {
+                "label": "Copy Editor Handoff Pack",
+                "shortcut": "Shift+Ctrl+H",
+                "sideEffect": "external"
+              },
+              {
+                "label": "Copy Automation Recipe Pack",
+                "sideEffect": "external"
+              },
+              {
+                "label": "Copy LLM Automation Prompt",
+                "sideEffect": "external"
+              },
+              {
+                "label": "Download Automation Recipe Pack",
+                "sideEffect": "external"
+              },
+              {
+                "label": "-"
+              },
+              {
+                "label": "Copy Document Status",
+                "disabled": false,
+                "disabledReason": "Open or create a document before copying document status",
+                "sideEffect": "external"
+              },
+              {
+                "label": "Copy History Summary",
+                "disabled": false,
+                "disabledReason": "Open or create a document before copying history summary",
+                "sideEffect": "external"
+              },
+              {
+                "label": "Copy Active Layer Status",
+                "disabled": true,
+                "disabledReason": "Select a layer before copying layer status",
+                "sideEffect": "external"
+              },
+              {
+                "label": "Copy Selection Status",
+                "disabled": true,
+                "disabledReason": "Make a selection before copying selection status",
+                "sideEffect": "external"
+              }
+            ]
           },
           {
-            "label": "Copy Automation Recipe Pack",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Copy LLM Automation Prompt",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Download Automation Recipe Pack",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Copy Document Status",
-            "disabled": false,
-            "disabledReason": "Open or create a document before copying document status",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Copy History Summary",
-            "disabled": false,
-            "disabledReason": "Open or create a document before copying history summary",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Copy Active Layer Status",
-            "disabled": true,
-            "disabledReason": "Select a layer before copying layer status",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Copy Selection Status",
-            "disabled": true,
-            "disabledReason": "Make a selection before copying selection status",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Set Readable Foreground"
-          },
-          {
-            "label": "Set Readable Background"
-          },
-          {
-            "label": "Copy Contrast Summary",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Copy Color CSS Tokens",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Copy Foreground CSS Token",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Copy Background CSS Token",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Save Contrast Pair",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Paste Saved Palette",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Copy Saved Palette",
-            "disabled": true,
-            "disabledReason": "Save colors before copying the saved palette",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Copy Saved Palette CSS Tokens",
-            "disabled": true,
-            "disabledReason": "Save colors before copying palette CSS tokens",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Sort Saved Palette by Hue",
-            "disabled": true,
-            "disabledReason": "Save at least 2 colors before sorting the palette",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Copy Recent Colors",
-            "disabled": true,
-            "disabledReason": "Pick, paste, or edit colors before copying recent colors",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Copy Recent Colors CSS Tokens",
-            "disabled": true,
-            "disabledReason": "Pick, paste, or edit colors before copying recent color CSS tokens",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Save Recent Colors to Palette",
-            "disabled": true,
-            "disabledReason": "Pick, paste, or edit colors before saving recent colors",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Clear Recent Colors",
-            "disabled": true,
-            "disabledReason": "No recent colors to clear",
-            "sideEffect": "destructive"
-          },
-          {
-            "label": "Copy Last Picked Color",
-            "disabled": true,
-            "disabledReason": "Sample a color with the Color Picker first",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Save Last Picked Color",
-            "disabled": true,
-            "disabledReason": "Sample a color with the Color Picker first",
-            "sideEffect": "external"
-          },
-          {
-            "label": "Send Last Pick to Opposite Swatch",
-            "disabled": true,
-            "disabledReason": "Sample a color with the Color Picker first"
+            "label": "Color Palette",
+            "children": [
+              {
+                "label": "Set Readable Foreground"
+              },
+              {
+                "label": "Set Readable Background"
+              },
+              {
+                "label": "Copy Contrast Summary",
+                "sideEffect": "external"
+              },
+              {
+                "label": "Save Contrast Pair",
+                "sideEffect": "external"
+              },
+              {
+                "label": "-"
+              },
+              {
+                "label": "Copy Color CSS Tokens",
+                "sideEffect": "external"
+              },
+              {
+                "label": "Copy Foreground CSS Token",
+                "sideEffect": "external"
+              },
+              {
+                "label": "Copy Background CSS Token",
+                "sideEffect": "external"
+              },
+              {
+                "label": "-"
+              },
+              {
+                "label": "Paste Saved Palette",
+                "sideEffect": "external"
+              },
+              {
+                "label": "Copy Saved Palette",
+                "disabled": true,
+                "disabledReason": "Save colors before copying the saved palette",
+                "sideEffect": "external"
+              },
+              {
+                "label": "Copy Saved Palette CSS Tokens",
+                "disabled": true,
+                "disabledReason": "Save colors before copying palette CSS tokens",
+                "sideEffect": "external"
+              },
+              {
+                "label": "Sort Saved Palette by Hue",
+                "disabled": true,
+                "disabledReason": "Save at least 2 colors before sorting the palette",
+                "sideEffect": "external"
+              },
+              {
+                "label": "-"
+              },
+              {
+                "label": "Copy Recent Colors",
+                "disabled": true,
+                "disabledReason": "Pick, paste, or edit colors before copying recent colors",
+                "sideEffect": "external"
+              },
+              {
+                "label": "Copy Recent Colors CSS Tokens",
+                "disabled": true,
+                "disabledReason": "Pick, paste, or edit colors before copying recent color CSS tokens",
+                "sideEffect": "external"
+              },
+              {
+                "label": "Save Recent Colors to Palette",
+                "disabled": true,
+                "disabledReason": "Pick, paste, or edit colors before saving recent colors",
+                "sideEffect": "external"
+              },
+              {
+                "label": "Clear Recent Colors",
+                "disabled": true,
+                "disabledReason": "No recent colors to clear",
+                "sideEffect": "destructive"
+              },
+              {
+                "label": "-"
+              },
+              {
+                "label": "Copy Last Picked Color",
+                "disabled": true,
+                "disabledReason": "Sample a color with the Color Picker first",
+                "sideEffect": "external"
+              },
+              {
+                "label": "Save Last Picked Color",
+                "disabled": true,
+                "disabledReason": "Sample a color with the Color Picker first",
+                "sideEffect": "external"
+              },
+              {
+                "label": "Send Last Pick to Opposite Swatch",
+                "disabled": true,
+                "disabledReason": "Sample a color with the Color Picker first"
+              }
+            ]
           },
           {
             "label": "-"
@@ -4828,140 +4963,137 @@
             "disabledReason": "Select a layer first"
           },
           {
-            "label": "Adaptive Equalize (CLAHE)…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
+            "label": "-"
           },
           {
-            "label": "Dehaze…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
+            "label": "Tone",
+            "children": [
+              {
+                "label": "Brightness-Contrast",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Levels",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Curves",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Exposure",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Threshold",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Invert",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Linear Invert",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Desaturate",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Posterize",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Solarize",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Clarity",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              }
+            ]
           },
           {
-            "label": "Match Color to Layer Below",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first"
-          },
-          {
-            "label": "Surface Blur…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Pixel Sort…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Quantize Colors…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Dither (Floyd–Steinberg)…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Superpixel Mosaic…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Low Poly…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Ink Sketch (XDoG)…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Denoise (Non-Local Means)…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Retinex (MSRCR)…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Edge-Preserving Smooth (Anisotropic)…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Stipple (Weighted Voronoi)…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Painterly (Anisotropic Kuwahara)…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "CMYK Halftone…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Canny Edges…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Normal Map…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Total Variation Denoise…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Crosshatch Sketch…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Median Filter…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Pixel Art…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Equalize",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first"
+            "label": "Color",
+            "children": [
+              {
+                "label": "Hue-Saturation",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Color Balance",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Selective Color",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Vibrance",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Color Temperature",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Black & White",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Channel Mixer",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Gradient Map",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Tritone",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Sepia",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Photo Filter",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Color Fill",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Split Toning",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              }
+            ]
           },
           {
             "label": "-"
@@ -5012,127 +5144,150 @@
             "label": "-"
           },
           {
-            "label": "Brightness-Contrast",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
+            "label": "Repair & Detail",
+            "children": [
+              {
+                "label": "Adaptive Equalize (CLAHE)…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Dehaze…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Match Color to Layer Below",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first"
+              },
+              {
+                "label": "Surface Blur…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Denoise (Non-Local Means)…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Retinex (MSRCR)…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Edge-Preserving Smooth (Anisotropic)…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Total Variation Denoise…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Median Filter…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Equalize",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first"
+              }
+            ]
           },
           {
-            "label": "Levels",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
+            "label": "Artistic",
+            "children": [
+              {
+                "label": "Pixel Sort…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Quantize Colors…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Dither (Floyd–Steinberg)…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Superpixel Mosaic…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Low Poly…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Ink Sketch (XDoG)…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Stipple (Weighted Voronoi)…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Painterly (Anisotropic Kuwahara)…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "CMYK Halftone…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Crosshatch Sketch…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Pixel Art…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              }
+            ]
           },
           {
-            "label": "Curves",
+            "label": "Canny Edges…",
             "disabled": true,
-            "disabledReason": "Open or create a document first"
+            "disabledReason": "Select a raster layer first",
+            "opensDialog": true
           },
           {
-            "label": "Exposure",
+            "label": "Normal Map…",
             "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Threshold",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Invert",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Linear Invert",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Desaturate",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Posterize",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Solarize",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Clarity",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "-"
-          },
-          {
-            "label": "Hue-Saturation",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Color Balance",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Selective Color",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Vibrance",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Color Temperature",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Black & White",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Channel Mixer",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Gradient Map",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Tritone",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Sepia",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Photo Filter",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Color Fill",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Split Toning",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
+            "disabledReason": "Select a raster layer first",
+            "opensDialog": true
           }
         ],
         "label": "Image"
@@ -6041,73 +6196,79 @@
       {
         "items": [
           {
-            "label": "Gaussian Blur",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Box Blur",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Motion Blur",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Radial Blur",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Tilt-Shift",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "-"
-          },
-          {
-            "label": "Unsharp Mask",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
+            "label": "Blur",
+            "children": [
+              {
+                "label": "Gaussian Blur",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Box Blur",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Motion Blur",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Radial Blur",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Tilt-Shift",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              }
+            ]
           },
           {
             "label": "Sharpen",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
+            "children": [
+              {
+                "label": "Unsharp Mask",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Sharpen",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "High Pass",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              }
+            ]
           },
           {
-            "label": "High Pass",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "-"
-          },
-          {
-            "label": "RGB Noise",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "HSV Noise",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Spread",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Film Grain",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "-"
+            "label": "Noise",
+            "children": [
+              {
+                "label": "RGB Noise",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "HSV Noise",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Spread",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Film Grain",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              }
+            ]
           },
           {
             "label": "Pixelize",
@@ -6115,125 +6276,129 @@
             "disabledReason": "Select a layer first"
           },
           {
-            "label": "-"
+            "label": "Stylize",
+            "children": [
+              {
+                "label": "Vignette",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Emboss",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Edge Detect",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Glow",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Halftone",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Oil Paint",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Scanlines (CRT)",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Comic",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Sketch",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Dither",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Lens Flare",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Light Leak",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Clouds",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Glitch",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              }
+            ]
           },
           {
-            "label": "Vignette",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Emboss",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Edge Detect",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Glow",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Halftone",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Oil Paint",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Scanlines (CRT)",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Comic",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Sketch",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Dither",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Lens Flare",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Light Leak",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Clouds",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Glitch",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "-"
-          },
-          {
-            "label": "Twirl",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Ripple",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Waves",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Pinch / Bulge",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Lens Distortion",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Lens Correction",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Polar Coordinates",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Chromatic Aberration",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Kaleidoscope",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
+            "label": "Distort",
+            "children": [
+              {
+                "label": "Twirl",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Ripple",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Waves",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Pinch / Bulge",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Lens Distortion",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Lens Correction",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Polar Coordinates",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Chromatic Aberration",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Kaleidoscope",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              }
+            ]
           }
         ],
         "label": "Filter"

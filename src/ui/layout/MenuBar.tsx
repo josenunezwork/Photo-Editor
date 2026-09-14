@@ -1,7 +1,7 @@
 import { Component, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 
-import { AlertCircle, Box, ClipboardList, Search, SlidersHorizontal, Sparkles } from 'lucide-react';
+import { AlertCircle, ArrowLeft, ArrowRight, Box, ClipboardList, Search, SlidersHorizontal, Sparkles } from 'lucide-react';
 import { clsx } from 'clsx';
 
 import { editorCommandAutomationMeta, isEditorCommandParameters, type EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
@@ -28,7 +28,12 @@ import {
   useGlobalKeymap,
 } from '@/lib/shell/keymap';
 import { commandPaletteLauncherMeta, joinCommandKeywords, type PaletteCommand } from '@/lib/command/commandPaletteCore';
-import { contextualActionBarVisibilityMeta, runContextualActionBarSuggestion } from '@/lib/shell/contextualActionBar';
+import {
+  contextualActionBarVisibilityMeta,
+  loadContextualActionBarCollapsed,
+  persistContextualActionBarCollapsed,
+  runContextualActionBarSuggestion,
+} from '@/lib/shell/contextualActionBar';
 import { resolveContextualCommands } from '@/lib/shell/contextualCommands';
 import {
   colorContrastCopyText,
@@ -110,6 +115,8 @@ import { HostedAccountButton } from '@/ui/hosted/HostedAccessGate';
 import { useEditorCommandRegistry } from '@/ui/automation/shared/EditorCommandRegistry';
 import { ConfirmDialog, Dropdown, Tooltip, type DropdownItem } from '@/ui/primitives';
 import { paletteDisabledReason as resolvePaletteDisabledReason, type PaletteDisabledReasonContext } from '@/ui/layout/menuBar/paletteDisabledReason';
+import { MENU_BAR_COPY } from '@/ui/layout/menuBarCopy';
+import { useHorizontalOverflow } from '@/ui/layout/useHorizontalOverflow';
 import { normalizeLayerOperationIds, useEditorStore, type LayerAlignKind, type LayerAlignTarget, type LayerAnchor, type PanelId } from '@/state/editorStore';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import type { CanvasAnchor, LayerFill, MaskFill, NewDocumentFill, ToolId } from '@/model/EditorValueTypes';
@@ -182,7 +189,9 @@ export function CommandPaletteLoadFailureNotice({ onReload }: { onReload: () => 
     <div aria-atomic="true" aria-live="assertive" className="fixed bottom-10 left-1/2 z-[60] flex w-[min(440px,calc(100vw-32px))] -translate-x-1/2 items-center gap-3 rounded border border-danger bg-danger-surface px-3 py-2.5 text-[12px] text-primary shadow-xl shadow-black/30" role="alert">
       <AlertCircle aria-hidden="true" className="h-4 w-4 shrink-0 text-danger" />
       <p className="min-w-0 flex-1">{ASK_ENTRY_COPY.searchLoadFailure}</p>
-      <button className="focus-ring shrink-0 rounded border border-danger-action bg-danger-action px-2 py-1 text-[11px] font-medium text-white transition-colors hover:bg-danger-action-hover" onClick={onReload} type="button">Reload App</button>
+      {/* A blue accent ring on a saturated-red fill is the clash
+          `.focus-ring-danger` exists to prevent. */}
+      <button className="focus-ring-danger shrink-0 rounded border border-danger-action bg-danger-action px-2 py-1 text-[11px] font-medium text-white transition-colors hover:bg-danger-action-hover" onClick={onReload} type="button">Reload App</button>
     </div>
   );
 }
@@ -578,7 +587,10 @@ export function MenuBar() {
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [commandPaletteLoadFailed, setCommandPaletteLoadFailed] = useState(false);
   const [commandAliasKeywords, setCommandAliasKeywords] = useState<CommandAliasLookup | null>(null);
-  const [contextualActionBarCollapsed, setContextualActionBarCollapsed] = useState(false);
+  // Seeded lazily from storage, like the automation panel four lines above:
+  // hiding a strip that stands on the image is a decision about the picture,
+  // and a reload that undoes it makes the person take it twice.
+  const [contextualActionBarCollapsed, setContextualActionBarCollapsed] = useState(loadContextualActionBarCollapsed);
   const [contextualActionBarPortal, setContextualActionBarPortal] = useState<HTMLElement | null>(null);
   const [newDialogOpen, setNewDialogOpen] = useState(false);
   const [exportDialogOpen, setExportDialogOpen] = useState(false);
@@ -684,6 +696,7 @@ export function MenuBar() {
   const compactCommandPaletteLauncherRef = useRef<HTMLButtonElement>(null);
   const wideCommandPaletteLauncherRef = useRef<HTMLButtonElement>(null);
   const windowMenuTriggerRef = useRef<HTMLButtonElement>(null);
+  const menuRowViewportRef = useRef<HTMLElement>(null);
 
   // IMP19 Lane F — mount gate for the lazy `menuBarDialogs` group. The union
   // covers every open path that never runs a MenuBar open callback (the
@@ -2033,19 +2046,19 @@ export function MenuBar() {
       const groups = opDefinitionsByCategory()
         .map((group) => ({ ...group, ops: group.ops.filter((op) => op.type !== '3d-lut') }))
         .filter((group) => categories.includes(group.category) && group.ops.length > 0);
-      const items: DropdownItem[] = [];
-
-      groups.forEach((group, index) => {
-        if (index > 0) {
-          items.push({ label: '-' });
-        }
-
-        for (const op of group.ops) {
-          items.push(addEffectItem(op.label, op.type));
-        }
-      });
-
-      return items;
+      // One row per registry category, in registry order. The submenu boundary
+      // is the grouping, so no separator is pushed between categories.
+      //
+      // A category holding a single op contributes that op inline instead: a
+      // one-item submenu costs a hop and names nothing the leaf does not
+      // already say. The wrapper carries no `onSelect`, `commandId` or
+      // `disabled`, so an unavailable group still opens and each child keeps
+      // explaining itself through its own disabled reason.
+      return groups.map((group) => (
+        group.ops.length === 1
+          ? addEffectItem(group.ops[0].label, group.ops[0].type)
+          : { children: group.ops.map((op) => addEffectItem(op.label, op.type)), label: group.category }
+      ));
     };
 
     const maskItem = (label: string, fillMode: MaskFill): DropdownItem => ({
@@ -2405,79 +2418,94 @@ export function MenuBar() {
             }),
           },
           { label: 'Paste / Place Image', sideEffect: 'external', shortcut: 'Cmd+V', onSelect: () => actions?.pasteImageFromClipboard() },
-          { label: 'Copy Editor Handoff Pack', sideEffect: 'external', shortcut: SHORTCUTS.copyEditorHandoffPack, onSelect: copyEditorHandoffPack },
-          { label: 'Copy Automation Recipe Pack', sideEffect: 'external', onSelect: copyAutomationRecipePack },
-          { label: 'Copy LLM Automation Prompt', sideEffect: 'external', onSelect: copyLlmAutomationPrompt },
-          { label: 'Download Automation Recipe Pack', sideEffect: 'external', onSelect: downloadAutomationRecipePack },
-          { label: 'Copy Document Status', sideEffect: 'external', disabled: !hasDocument, disabledReason: 'Open or create a document before copying document status', onSelect: copyDocumentStatus },
-          { label: 'Copy History Summary', sideEffect: 'external', disabled: !hasDocument, disabledReason: 'Open or create a document before copying history summary', onSelect: copyHistorySummary },
-          { label: 'Copy Active Layer Status', sideEffect: 'external', disabled: !hasActiveLayer, disabledReason: 'Select a layer before copying layer status', onSelect: copyActiveLayerStatus },
-          { label: 'Copy Selection Status', sideEffect: 'external', disabled: !hasSelection, disabledReason: 'Make a selection before copying selection status', onSelect: copySelectionStatus },
-          { label: 'Set Readable Foreground', onSelect: setReadableForeground },
-          { label: 'Set Readable Background', onSelect: setReadableBackground },
-          { label: 'Copy Contrast Summary', sideEffect: 'external', onSelect: copyContrastSummary },
-          { label: 'Copy Color CSS Tokens', sideEffect: 'external', onSelect: copyColorCssTokens },
-          { label: 'Copy Foreground CSS Token', sideEffect: 'external', onSelect: () => copySingleColorCssToken('foreground') },
-          { label: 'Copy Background CSS Token', sideEffect: 'external', onSelect: () => copySingleColorCssToken('background') },
-          { label: 'Save Contrast Pair', sideEffect: 'external', onSelect: saveContrastPair },
-          { label: 'Paste Saved Palette', sideEffect: 'external', onSelect: pasteSavedPalette },
           {
-            label: 'Copy Saved Palette',
-            sideEffect: 'external',
-            disabled: savedColors.length === 0,
-            disabledReason: 'Save colors before copying the saved palette',
-            onSelect: copySavedPalette,
+            label: 'Handoff & Status',
+            children: [
+              { label: 'Copy Editor Handoff Pack', sideEffect: 'external', shortcut: SHORTCUTS.copyEditorHandoffPack, onSelect: copyEditorHandoffPack },
+              { label: 'Copy Automation Recipe Pack', sideEffect: 'external', onSelect: copyAutomationRecipePack },
+              { label: 'Copy LLM Automation Prompt', sideEffect: 'external', onSelect: copyLlmAutomationPrompt },
+              { label: 'Download Automation Recipe Pack', sideEffect: 'external', onSelect: downloadAutomationRecipePack },
+              { label: '-' },
+              { label: 'Copy Document Status', sideEffect: 'external', disabled: !hasDocument, disabledReason: 'Open or create a document before copying document status', onSelect: copyDocumentStatus },
+              { label: 'Copy History Summary', sideEffect: 'external', disabled: !hasDocument, disabledReason: 'Open or create a document before copying history summary', onSelect: copyHistorySummary },
+              { label: 'Copy Active Layer Status', sideEffect: 'external', disabled: !hasActiveLayer, disabledReason: 'Select a layer before copying layer status', onSelect: copyActiveLayerStatus },
+              { label: 'Copy Selection Status', sideEffect: 'external', disabled: !hasSelection, disabledReason: 'Make a selection before copying selection status', onSelect: copySelectionStatus },
+            ],
           },
           {
-            label: 'Copy Saved Palette CSS Tokens',
-            sideEffect: 'external',
-            disabled: savedColors.length === 0,
-            disabledReason: 'Save colors before copying palette CSS tokens',
-            onSelect: copySavedPaletteCssTokens,
+            label: 'Color Palette',
+            children: [
+              { label: 'Set Readable Foreground', onSelect: setReadableForeground },
+              { label: 'Set Readable Background', onSelect: setReadableBackground },
+              { label: 'Copy Contrast Summary', sideEffect: 'external', onSelect: copyContrastSummary },
+              { label: 'Save Contrast Pair', sideEffect: 'external', onSelect: saveContrastPair },
+              { label: '-' },
+              { label: 'Copy Color CSS Tokens', sideEffect: 'external', onSelect: copyColorCssTokens },
+              { label: 'Copy Foreground CSS Token', sideEffect: 'external', onSelect: () => copySingleColorCssToken('foreground') },
+              { label: 'Copy Background CSS Token', sideEffect: 'external', onSelect: () => copySingleColorCssToken('background') },
+              { label: '-' },
+              { label: 'Paste Saved Palette', sideEffect: 'external', onSelect: pasteSavedPalette },
+              {
+                label: 'Copy Saved Palette',
+                sideEffect: 'external',
+                disabled: savedColors.length === 0,
+                disabledReason: 'Save colors before copying the saved palette',
+                onSelect: copySavedPalette,
+              },
+              {
+                label: 'Copy Saved Palette CSS Tokens',
+                sideEffect: 'external',
+                disabled: savedColors.length === 0,
+                disabledReason: 'Save colors before copying palette CSS tokens',
+                onSelect: copySavedPaletteCssTokens,
+              },
+              // Reorders the saved palette in localStorage. Not on the undo stack —
+              // the same persistent store as Save Contrast Pair / Save Recent Colors
+              // to Palette (external) and Clear Recent Colors (destructive), all of
+              // which are gated. Inference let this one through only because its
+              // title happens to say 'Sort' instead of 'Save' or 'Clear'.
+              {
+                label: 'Sort Saved Palette by Hue',
+                sideEffect: 'external',
+                disabled: savedColors.length <= 1,
+                disabledReason: 'Save at least 2 colors before sorting the palette',
+                onSelect: sortSavedPalette,
+              },
+              { label: '-' },
+              {
+                label: 'Copy Recent Colors',
+                sideEffect: 'external',
+                disabled: recentColors.length === 0,
+                disabledReason: 'Pick, paste, or edit colors before copying recent colors',
+                onSelect: copyRecentColors,
+              },
+              {
+                label: 'Copy Recent Colors CSS Tokens',
+                sideEffect: 'external',
+                disabled: recentColors.length === 0,
+                disabledReason: 'Pick, paste, or edit colors before copying recent color CSS tokens',
+                onSelect: copyRecentColorCssTokens,
+              },
+              {
+                label: 'Save Recent Colors to Palette',
+                sideEffect: 'external',
+                disabled: recentColors.length === 0,
+                disabledReason: 'Pick, paste, or edit colors before saving recent colors',
+                onSelect: saveRecentColors,
+              },
+              {
+                label: 'Clear Recent Colors',
+                sideEffect: 'destructive',
+                disabled: recentColors.length === 0,
+                disabledReason: 'No recent colors to clear',
+                onSelect: clearRecentColorsFromMenu,
+              },
+              { label: '-' },
+              { label: 'Copy Last Picked Color', sideEffect: 'external', disabled: !lastPickedColor, disabledReason: lastPickDisabledReason, onSelect: copyLastPickedColor },
+              { label: 'Save Last Picked Color', sideEffect: 'external', disabled: !lastPickedColor, disabledReason: lastPickDisabledReason, onSelect: saveLastPickedColor },
+              { label: 'Send Last Pick to Opposite Swatch', disabled: !lastPickedColor, disabledReason: lastPickDisabledReason, onSelect: sendLastPickedColorToOppositeSwatch },
+            ],
           },
-          // Reorders the saved palette in localStorage. Not on the undo stack —
-          // the same persistent store as Save Contrast Pair / Save Recent Colors
-          // to Palette (external) and Clear Recent Colors (destructive), all of
-          // which are gated. Inference let this one through only because its
-          // title happens to say 'Sort' instead of 'Save' or 'Clear'.
-          {
-            label: 'Sort Saved Palette by Hue',
-            sideEffect: 'external',
-            disabled: savedColors.length <= 1,
-            disabledReason: 'Save at least 2 colors before sorting the palette',
-            onSelect: sortSavedPalette,
-          },
-          {
-            label: 'Copy Recent Colors',
-            sideEffect: 'external',
-            disabled: recentColors.length === 0,
-            disabledReason: 'Pick, paste, or edit colors before copying recent colors',
-            onSelect: copyRecentColors,
-          },
-          {
-            label: 'Copy Recent Colors CSS Tokens',
-            sideEffect: 'external',
-            disabled: recentColors.length === 0,
-            disabledReason: 'Pick, paste, or edit colors before copying recent color CSS tokens',
-            onSelect: copyRecentColorCssTokens,
-          },
-          {
-            label: 'Save Recent Colors to Palette',
-            sideEffect: 'external',
-            disabled: recentColors.length === 0,
-            disabledReason: 'Pick, paste, or edit colors before saving recent colors',
-            onSelect: saveRecentColors,
-          },
-          {
-            label: 'Clear Recent Colors',
-            sideEffect: 'destructive',
-            disabled: recentColors.length === 0,
-            disabledReason: 'No recent colors to clear',
-            onSelect: clearRecentColorsFromMenu,
-          },
-          { label: 'Copy Last Picked Color', sideEffect: 'external', disabled: !lastPickedColor, disabledReason: lastPickDisabledReason, onSelect: copyLastPickedColor },
-          { label: 'Save Last Picked Color', sideEffect: 'external', disabled: !lastPickedColor, disabledReason: lastPickDisabledReason, onSelect: saveLastPickedColor },
-          { label: 'Send Last Pick to Opposite Swatch', disabled: !lastPickedColor, disabledReason: lastPickDisabledReason, onSelect: sendLastPickedColorToOppositeSwatch },
           { label: '-' },
           { label: 'Content-Aware Fill', disabled: !canCutPixels || !hasSelection, onSelect: () => actions?.contentAwareFill() },
           { label: 'Smooth Fill (Poisson)', disabled: !canCutPixels || !hasSelection, onSelect: () => actions?.smoothFill() },
@@ -2495,29 +2523,8 @@ export function MenuBar() {
           { label: 'Auto Color', disabled: !canAddEffect, onSelect: applyAutoColor },
           { label: 'Auto Contrast', disabled: !canAddEffect, onSelect: applyAutoContrast },
           { label: 'Auto White Balance', disabled: !canAddEffect, onSelect: applyAutoWhiteBalance },
-          { label: 'Adaptive Equalize (CLAHE)…', opensDialog: true, disabled: !canCutPixels, onSelect: () => openPhotoAction('adaptiveEqualize', 'Adaptive Equalize (CLAHE)') },
-          { label: 'Dehaze…', opensDialog: true, disabled: !canCutPixels, onSelect: () => openPhotoAction('dehazeImage', 'Dehaze') },
-          { label: 'Match Color to Layer Below', disabled: !canMatchColor, onSelect: () => actions?.matchColorToBelow() },
-          { label: 'Surface Blur…', opensDialog: true, disabled: !canCutPixels, onSelect: () => openPhotoAction('surfaceBlur', 'Surface Blur') },
-          { label: 'Pixel Sort…', opensDialog: true, disabled: !canCutPixels, onSelect: () => openPhotoAction('pixelSortImage', 'Pixel Sort') },
-          { label: 'Quantize Colors…', opensDialog: true, disabled: !canCutPixels, onSelect: () => openPhotoAction('quantizeColors', 'Quantize Colors') },
-          { label: 'Dither (Floyd–Steinberg)…', opensDialog: true, disabled: !canCutPixels, onSelect: () => openPhotoAction('ditherImage', 'Dither (Floyd–Steinberg)') },
-          { label: 'Superpixel Mosaic…', opensDialog: true, disabled: !canCutPixels, onSelect: () => openPhotoAction('superpixelMosaic', 'Superpixel Mosaic') },
-          { label: 'Low Poly…', opensDialog: true, disabled: !canCutPixels, onSelect: () => openPhotoAction('lowPolyImage', 'Low Poly') },
-          { label: 'Ink Sketch (XDoG)…', opensDialog: true, disabled: !canCutPixels, onSelect: () => openPhotoAction('inkSketch', 'Ink Sketch (XDoG)') },
-          { label: 'Denoise (Non-Local Means)…', opensDialog: true, disabled: !canCutPixels, onSelect: () => openPhotoAction('denoiseImage', 'Denoise (Non-Local Means)') },
-          { label: 'Retinex (MSRCR)…', opensDialog: true, disabled: !canCutPixels, onSelect: () => openPhotoAction('retinexImage', 'Retinex (MSRCR)') },
-          { label: 'Edge-Preserving Smooth (Anisotropic)…', opensDialog: true, disabled: !canCutPixels, onSelect: () => openPhotoAction('anisotropicSmooth', 'Edge-Preserving Smooth (Anisotropic)') },
-          { label: 'Stipple (Weighted Voronoi)…', opensDialog: true, disabled: !canCutPixels, onSelect: () => openPhotoAction('stippleImage', 'Stipple (Weighted Voronoi)') },
-          { label: 'Painterly (Anisotropic Kuwahara)…', opensDialog: true, disabled: !canCutPixels, onSelect: () => openPhotoAction('oilPaintImage', 'Painterly (Anisotropic Kuwahara)') },
-          { label: 'CMYK Halftone…', opensDialog: true, disabled: !canCutPixels, onSelect: () => openPhotoAction('halftoneImage', 'CMYK Halftone') },
-          { label: 'Canny Edges…', opensDialog: true, disabled: !canCutPixels, onSelect: () => openPhotoAction('cannyEdges', 'Canny Edges') },
-          { label: 'Normal Map…', opensDialog: true, disabled: !canCutPixels, onSelect: () => openPhotoAction('generateNormalMap', 'Normal Map') },
-          { label: 'Total Variation Denoise…', opensDialog: true, disabled: !canCutPixels, onSelect: () => openPhotoAction('tvDenoise', 'Total Variation Denoise') },
-          { label: 'Crosshatch Sketch…', opensDialog: true, disabled: !canCutPixels, onSelect: () => openPhotoAction('crosshatchImage', 'Crosshatch Sketch') },
-          { label: 'Median Filter…', opensDialog: true, disabled: !canCutPixels, onSelect: () => openPhotoAction('medianDenoise', 'Median Filter') },
-          { label: 'Pixel Art…', opensDialog: true, disabled: !canCutPixels, onSelect: () => openPhotoAction('pixelArtImage', 'Pixel Art') },
-          { label: 'Equalize', disabled: !canCutPixels, onSelect: () => actions?.equalizeImage() },
+          { label: '-' },
+          ...opItemsForCategories(['Tone', 'Color']),
           { label: '-' },
           { label: 'Image Size…', opensDialog: true, disabled: !hasDocument, onSelect: () => setScaleDialogOpen(true) },
           { label: 'Content-Aware Scale…', opensDialog: true, disabled: !hasDocument, onSelect: () => setCasDialogOpen(true) },
@@ -2529,7 +2536,39 @@ export function MenuBar() {
           { label: 'Crop to Selection', sideEffect: 'destructive', disabled: !hasSelection, onSelect: openCropToSelectionDialog },
           { label: 'Flatten Image', sideEffect: 'destructive', disabled: !hasDocument, onSelect: openFlattenImageDialog },
           { label: '-' },
-          ...opItemsForCategories(['Tone', 'Color']),
+          {
+            label: 'Repair & Detail',
+            children: [
+              { label: 'Adaptive Equalize (CLAHE)…', opensDialog: true, disabled: !canCutPixels, onSelect: () => openPhotoAction('adaptiveEqualize', 'Adaptive Equalize (CLAHE)') },
+              { label: 'Dehaze…', opensDialog: true, disabled: !canCutPixels, onSelect: () => openPhotoAction('dehazeImage', 'Dehaze') },
+              { label: 'Match Color to Layer Below', disabled: !canMatchColor, onSelect: () => actions?.matchColorToBelow() },
+              { label: 'Surface Blur…', opensDialog: true, disabled: !canCutPixels, onSelect: () => openPhotoAction('surfaceBlur', 'Surface Blur') },
+              { label: 'Denoise (Non-Local Means)…', opensDialog: true, disabled: !canCutPixels, onSelect: () => openPhotoAction('denoiseImage', 'Denoise (Non-Local Means)') },
+              { label: 'Retinex (MSRCR)…', opensDialog: true, disabled: !canCutPixels, onSelect: () => openPhotoAction('retinexImage', 'Retinex (MSRCR)') },
+              { label: 'Edge-Preserving Smooth (Anisotropic)…', opensDialog: true, disabled: !canCutPixels, onSelect: () => openPhotoAction('anisotropicSmooth', 'Edge-Preserving Smooth (Anisotropic)') },
+              { label: 'Total Variation Denoise…', opensDialog: true, disabled: !canCutPixels, onSelect: () => openPhotoAction('tvDenoise', 'Total Variation Denoise') },
+              { label: 'Median Filter…', opensDialog: true, disabled: !canCutPixels, onSelect: () => openPhotoAction('medianDenoise', 'Median Filter') },
+              { label: 'Equalize', disabled: !canCutPixels, onSelect: () => actions?.equalizeImage() },
+            ],
+          },
+          {
+            label: 'Artistic',
+            children: [
+              { label: 'Pixel Sort…', opensDialog: true, disabled: !canCutPixels, onSelect: () => openPhotoAction('pixelSortImage', 'Pixel Sort') },
+              { label: 'Quantize Colors…', opensDialog: true, disabled: !canCutPixels, onSelect: () => openPhotoAction('quantizeColors', 'Quantize Colors') },
+              { label: 'Dither (Floyd–Steinberg)…', opensDialog: true, disabled: !canCutPixels, onSelect: () => openPhotoAction('ditherImage', 'Dither (Floyd–Steinberg)') },
+              { label: 'Superpixel Mosaic…', opensDialog: true, disabled: !canCutPixels, onSelect: () => openPhotoAction('superpixelMosaic', 'Superpixel Mosaic') },
+              { label: 'Low Poly…', opensDialog: true, disabled: !canCutPixels, onSelect: () => openPhotoAction('lowPolyImage', 'Low Poly') },
+              { label: 'Ink Sketch (XDoG)…', opensDialog: true, disabled: !canCutPixels, onSelect: () => openPhotoAction('inkSketch', 'Ink Sketch (XDoG)') },
+              { label: 'Stipple (Weighted Voronoi)…', opensDialog: true, disabled: !canCutPixels, onSelect: () => openPhotoAction('stippleImage', 'Stipple (Weighted Voronoi)') },
+              { label: 'Painterly (Anisotropic Kuwahara)…', opensDialog: true, disabled: !canCutPixels, onSelect: () => openPhotoAction('oilPaintImage', 'Painterly (Anisotropic Kuwahara)') },
+              { label: 'CMYK Halftone…', opensDialog: true, disabled: !canCutPixels, onSelect: () => openPhotoAction('halftoneImage', 'CMYK Halftone') },
+              { label: 'Crosshatch Sketch…', opensDialog: true, disabled: !canCutPixels, onSelect: () => openPhotoAction('crosshatchImage', 'Crosshatch Sketch') },
+              { label: 'Pixel Art…', opensDialog: true, disabled: !canCutPixels, onSelect: () => openPhotoAction('pixelArtImage', 'Pixel Art') },
+            ],
+          },
+          { label: 'Canny Edges…', opensDialog: true, disabled: !canCutPixels, onSelect: () => openPhotoAction('cannyEdges', 'Canny Edges') },
+          { label: 'Normal Map…', opensDialog: true, disabled: !canCutPixels, onSelect: () => openPhotoAction('generateNormalMap', 'Normal Map') },
         ],
       },
       {
@@ -3639,6 +3678,12 @@ export function MenuBar() {
     setSelectionAdjustDialogOpen(false);
   };
 
+  // Nine triggers need well over 400 px of label; at 375 px the row has roughly
+  // 150-190 px between the hub button and the right cluster, which never yields
+  // width. The row already scrolled — with both scrollbar-hiding rules on — so
+  // Window, Help, View and Filter sat off-screen with nothing saying so.
+  const { overflow: menuRowOverflow, scrollByPage: scrollMenuRow } = useHorizontalOverflow(menuRowViewportRef);
+
   return (
     <>
       {commandPaletteOpen ? (
@@ -3663,7 +3708,10 @@ export function MenuBar() {
             <ContextualActionBar
               collapsed={contextualActionBarCollapsed}
               commandCount={hubScopedPaletteCommands.length}
-              onCollapsedChange={setContextualActionBarCollapsed}
+              onCollapsedChange={(collapsed) => {
+                setContextualActionBarCollapsed(collapsed);
+                persistContextualActionBarCollapsed(collapsed);
+              }}
               onMoreActions={() => setCommandPaletteOpen(true)}
               onRun={runContextualAction}
               panelOffset={contextualActionBarPanelOffset}
@@ -3692,26 +3740,53 @@ export function MenuBar() {
             <div className="truncate text-[13px] font-semibold tracking-normal text-primary">GIMPshop Web</div>
           </div>
         </button>
+        {menuRowOverflow.present ? (
+          <button
+            aria-label={MENU_BAR_COPY.earlierMenus}
+            className="focus-ring ml-1 grid h-6 w-6 shrink-0 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+            disabled={menuRowOverflow.atStart}
+            onClick={() => scrollMenuRow('previous')}
+            type="button"
+          >
+            <ArrowLeft aria-hidden="true" className="h-3.5 w-3.5" />
+          </button>
+        ) : null}
         <nav
           aria-label="Application menus"
           className="flex h-full min-w-0 flex-1 items-center overflow-x-auto px-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          ref={menuRowViewportRef}
         >
-          {visibleMenus.map((menu) => (
-            <Dropdown
-              items={menu.items}
-              key={menu.label}
-              trigger={
-                <button
-                  className="focus-ring h-7 rounded px-2.5 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary data-[state=open]:bg-active data-[state=open]:text-primary"
-                  ref={menu.label === 'Window' ? windowMenuTriggerRef : undefined}
-                  type="button"
-                >
-                  {menu.label}
-                </button>
-              }
-            />
-          ))}
+          {/* One measurable child, so the overflow observer sees the row's own
+              width change when a mode switch adds or removes a menu. */}
+          <div className="flex min-w-max items-center">
+            {visibleMenus.map((menu) => (
+              <Dropdown
+                items={menu.items}
+                key={menu.label}
+                trigger={
+                  <button
+                    className="focus-ring h-7 rounded px-2.5 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary data-[state=open]:bg-active data-[state=open]:text-primary"
+                    ref={menu.label === 'Window' ? windowMenuTriggerRef : undefined}
+                    type="button"
+                  >
+                    {menu.label}
+                  </button>
+                }
+              />
+            ))}
+          </div>
         </nav>
+        {menuRowOverflow.present ? (
+          <button
+            aria-label={MENU_BAR_COPY.laterMenus}
+            className="focus-ring mr-1 grid h-6 w-6 shrink-0 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+            disabled={menuRowOverflow.atEnd}
+            onClick={() => scrollMenuRow('next')}
+            type="button"
+          >
+            <ArrowRight aria-hidden="true" className="h-3.5 w-3.5" />
+          </button>
+        ) : null}
         <div className="ml-auto flex h-full shrink-0 items-center">
           {LocalAgentRunShortcut && !hubOpen ? (
             <Suspense fallback={null}>
