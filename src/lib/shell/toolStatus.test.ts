@@ -1411,6 +1411,28 @@ describe('status-bar field density', () => {
     }
   });
 
+  // 1280 is the commonest laptop width, and the width at which this row first
+  // broke: two shrink-0 expert readouts arrived there, and the Hint -- the one
+  // field with a floor instead of a ceiling -- is what had to yield, so the
+  // sentence was cut mid-word. A field that cannot give way may therefore
+  // arrive before the Hint, or after 1280; never in between.
+  it('lets the Hint sentence finish at 1280 by admitting no unshrinkable field between', () => {
+    const hint = statusBarFieldMeta('hint');
+
+    for (const id of ids) {
+      const meta = statusBarFieldMeta(id);
+
+      if (!meta.className.includes('shrink-0')) {
+        continue;
+      }
+
+      expect(
+        meta.minWidth <= hint.minWidth || meta.minWidth > 1280,
+        id + ' arrives at ' + meta.minWidth.toString() + 'px as a field that cannot give way, which crowds the Hint at 1280',
+      ).toBe(true);
+    }
+  });
+
   it('keeps the tool and layer readouts ahead of the Hint', () => {
     const hint = statusBarFieldMeta('hint');
 

@@ -24,11 +24,39 @@ import { Tooltip } from '@/ui/primitives';
 import { AutosaveProtectionIndicator } from '@/ui/layout/AutosaveProtectionIndicator';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 
+/**
+ * The row has two kinds of label. Seven key/value readouts spell their key as
+ * `State:`, `Layer:`, `Mem:`, `Target:`, `Geom:`, `Tool:` and `Selection:`. The
+ * Hint is the one field that is a sentence rather than a value, so it takes a
+ * micro-label instead of a key -- the same one in Essentials and in Pro. It is
+ * `text-muted` in both: the accent it used to wear in Essentials put a state
+ * hue on label text, which AGENTS.md reserves for a border, an icon or a fill.
+ */
+const STATUS_BAR_HINT_KEY_CLASS = 'shrink-0 text-[10px] font-medium uppercase tracking-normal text-muted';
+
+/**
+ * Every Pro and Essentials status field renders through here, and every one of
+ * them states a full sentence — 'Active tool: Brush, shortcut B', 'Selection
+ * bounds: 10 x 5 px, footprint 25% of canvas at x 2, y 1' — beside an
+ * abbreviated readout.
+ *
+ * That sentence used to be an `aria-label` on a bare `<span>`. A span with no
+ * role maps to `role=generic`, where ARIA 1.2 PROHIBITS naming: the browser
+ * discards the label and exposes the element unnamed, so the app's densest
+ * readout surface said nothing at all. jsdom does not implement the
+ * prohibition, which is why the old assertions passed while the browser
+ * dropped the name.
+ *
+ * The repo's shipped answer (MenuBar's document chip) is the pattern used
+ * here: hide the abbreviation from assistive technology and put the sentence
+ * beside it as content, which no role prohibits. The visible text is unchanged.
+ */
 function StatusValue({ className, meta }: { className?: string; meta: StatusBarMeta }) {
   return (
     <Tooltip content={meta.tooltip} side="top">
-      <span aria-label={meta.ariaLabel} className={className ?? 'truncate text-secondary'}>
-        {meta.label}
+      <span className={className ?? 'truncate text-secondary'}>
+        <span aria-hidden="true">{meta.label}</span>
+        <span className="sr-only">{meta.ariaLabel}</span>
       </span>
     </Tooltip>
   );
@@ -37,7 +65,7 @@ function StatusValue({ className, meta }: { className?: string; meta: StatusBarM
 function PickerStatusValue({ meta }: { meta: PickerStatusBarMeta }) {
   return (
     <Tooltip content={meta.tooltip} side="top">
-      <span aria-label={meta.ariaLabel} className="flex min-w-0 items-center gap-1">
+      <span className="flex min-w-0 items-center gap-1">
         {meta.swatchHex ? (
           <span
             aria-hidden="true"
@@ -45,7 +73,8 @@ function PickerStatusValue({ meta }: { meta: PickerStatusBarMeta }) {
             style={{ backgroundColor: meta.swatchHex }}
           />
         ) : null}
-        <span className="truncate text-secondary">{meta.label}</span>
+        <span aria-hidden="true" className="truncate text-secondary">{meta.label}</span>
+        <span className="sr-only">{meta.ariaLabel}</span>
       </span>
     </Tooltip>
   );
@@ -154,7 +183,7 @@ export function StatusBar() {
           Tool: <StatusValue className="text-secondary" meta={toolMeta} />
         </span>
         <div className="hidden min-w-0 max-w-[640px] flex-[3_1_0%] items-center gap-2 border-l border-border pl-2 min-[760px]:flex">
-          <span className="shrink-0 text-[10px] font-medium uppercase tracking-normal text-accent-hover">Hint</span>
+          <span className={STATUS_BAR_HINT_KEY_CLASS}>Hint</span>
           <StatusValue className="truncate text-secondary" meta={hintMeta} />
         </div>
         {hasSelection ? (
@@ -195,7 +224,7 @@ export function StatusBar() {
       <span className={statusBarFieldClass('document-size')}>{document.width.toString() + ' x ' + document.height.toString() + ' px'}</span>
       <span className={statusBarFieldClass('document-dpi')}>{document.dpi.toString() + ' dpi'}</span>
       <span className={statusBarFieldClass('structure') + ' min-w-0 max-w-[280px] shrink items-center'}><StatusValue meta={documentStructureMeta} /></span>
-      <span className={statusBarFieldClass('memory')}>Mem <StatusValue className="text-secondary" meta={memoryMeta} /></span>
+      <span className={statusBarFieldClass('memory')}>Mem: <StatusValue className="text-secondary" meta={memoryMeta} /></span>
       <span className={statusBarFieldClass('layer') + ' min-w-0 max-w-[220px] shrink items-center gap-1'}>
         <span className="shrink-0">Layer:</span>
         <StatusValue meta={layerMeta} />
@@ -229,7 +258,7 @@ export function StatusBar() {
           breakpoint (1024 px) arrives before every field that used to crowd
           it; the 640 px cap hands the surplus back once the sentence fits. */}
       <span className={statusBarFieldClass('hint') + ' min-w-[380px] max-w-[640px] flex-[3_1_0%] items-center gap-1'}>
-        <span className="shrink-0">Hint:</span>
+        <span className={STATUS_BAR_HINT_KEY_CLASS}>Hint</span>
         <StatusValue meta={hintMeta} />
       </span>
       <span className={statusBarFieldClass('cursor')}>{cursor ? 'x ' + cursor.x.toString() + ', y ' + cursor.y.toString() : 'x -, y -'}</span>

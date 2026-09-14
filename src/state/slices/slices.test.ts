@@ -220,15 +220,26 @@ describe('guide slice', () => {
   });
 });
 
-function viewportHarness(document: ViewportSliceState['document'] = null) {
+function viewportHarness(
+  document: ViewportSliceState['document'] = null,
+  overrides: Partial<ViewportSliceState> = {},
+) {
   let state = { document } as ViewportSliceState;
   const set = (partial: Partial<ViewportSliceState> | ((current: ViewportSliceState) => Partial<ViewportSliceState>)) => {
     state = { ...state, ...(typeof partial === 'function' ? partial(state) : partial) };
   };
   const assertWorkspaceMutationAllowed = vi.fn();
   const slice = createViewportSlice({ set, assertWorkspaceMutationAllowed });
-  state = { ...state, ...slice };
+  state = { ...state, ...slice, ...overrides };
   return { get: () => state, slice, assertWorkspaceMutationAllowed };
+}
+
+/** The image point currently under the centre of the canvas box. */
+function imagePointUnderBoxCentre(state: ViewportSliceState) {
+  return {
+    x: (state.canvasSize.width / 2 - state.viewport.panX) / state.viewport.zoom,
+    y: (state.canvasSize.height / 2 - state.viewport.panY) / state.viewport.zoom,
+  };
 }
 
 describe('viewport slice', () => {
@@ -268,6 +279,82 @@ describe('viewport slice', () => {
     const before = get().viewport;
     slice.setCanvasSize({ width: 8, height: 8, dpr: 1 });
     expect(get().viewport).toBe(before);
+  });
+
+  // Pan is an absolute offset in canvas-box pixels, so a box change without a
+  // re-anchor leaves the pan describing the old box and walks the image off the
+  // edge. Half the delta is exactly what keeps the centred image point centred.
+  it('re-anchors the pan by half the delta when a measured canvas box changes size', () => {
+    const document = createBlankDocument(200, 100, 'Viewport');
+    const { get, slice } = viewportHarness(document);
+
+    slice.setCanvasSize({ width: 640, height: 480, dpr: 1 });
+    slice.fitToWindow();
+    const fitted = get().viewport;
+    const centredOn = imagePointUnderBoxCentre(get());
+
+    slice.setCanvasSize({ width: 375, height: 812, dpr: 1 });
+
+    expect(get().viewport.zoom).toBe(fitted.zoom);
+    expect(get().viewport.panX).toBe(Math.round(fitted.panX + (375 - 640) / 2));
+    expect(get().viewport.panY).toBe(Math.round(fitted.panY + (812 - 480) / 2));
+    // Sub-pixel only: the pan is rounded to whole box pixels, as every other
+    // viewport writer in this slice already rounds it.
+    expect(imagePointUnderBoxCentre(get()).x).toBeCloseTo(centredOn.x, 0);
+    expect(imagePointUnderBoxCentre(get()).y).toBeCloseTo(centredOn.y, 0);
+  });
+
+  it('keeps a hand-panned view framed the same way across a shrink, without rescaling it', () => {
+    const document = createBlankDocument(200, 100, 'Viewport');
+    const { get, slice } = viewportHarness(document);
+
+    slice.setCanvasSize({ width: 900, height: 700, dpr: 1 });
+    slice.zoomTo(2);
+    slice.setViewport({ panX: 120, panY: -40 });
+    const centredOn = imagePointUnderBoxCentre(get());
+
+    slice.setCanvasSize({ width: 500, height: 300, dpr: 1 });
+
+    expect(get().viewport.zoom).toBe(2);
+    expect(get().viewport).toEqual({ zoom: 2, panX: -80, panY: -240 });
+    expect(imagePointUnderBoxCentre(get())).toEqual(centredOn);
+  });
+
+  it('leaves the viewport object untouched when there is nothing to re-anchor', () => {
+    const document = createBlankDocument(200, 100, 'Viewport');
+    const { get, slice } = viewportHarness(document);
+
+    slice.setCanvasSize({ width: 640, height: 480, dpr: 1 });
+    slice.fitToWindow();
+
+    const sameSize = get().viewport;
+    slice.setCanvasSize({ width: 640, height: 480, dpr: 2 });
+    expect(get().viewport).toBe(sameSize);
+    expect(get().canvasSize.dpr).toBe(2);
+
+    // The observer publishes fractional boxes; a fraction that rounds to the
+    // pan the view already has must not mint a new viewport object.
+    slice.setCanvasSize({ width: 640.4, height: 480.4, dpr: 2 });
+    expect(get().viewport).toBe(sameSize);
+
+    const documentless = viewportHarness();
+    documentless.slice.setCanvasSize({ width: 640, height: 480, dpr: 1 });
+    const emptyViewport = documentless.get().viewport;
+    documentless.slice.setCanvasSize({ width: 375, height: 812, dpr: 1 });
+    expect(documentless.get().viewport).toBe(emptyViewport);
+  });
+
+  it('still lets the pending initial fit win over the re-anchor', () => {
+    const document = createBlankDocument(200, 100, 'Viewport');
+    const { get, slice } = viewportHarness(document, {
+      canvasSize: { width: 640, height: 480, dpr: 1 },
+      pendingInitialFit: true,
+    });
+
+    slice.setCanvasSize({ width: 375, height: 812, dpr: 1 });
+
+    expect(get().viewport).toEqual(fitViewport(document, { width: 375, height: 812, dpr: 1 }));
+    expect(get().pendingInitialFit).toBe(false);
   });
 });
 

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -354,6 +354,130 @@ describe('ToolOptionsBar overflow navigation', () => {
   });
 });
 
+describe('ToolOptionsBar identity block density', () => {
+  // jsdom applies no media queries, so the literal class text IS the guard:
+  // the two renderings of this block drifted precisely because only the one a
+  // user never sees was responsive.
+  it('hands the row back to the controls at phone widths, as the empty state already does', () => {
+    renderReadyBar('brush');
+
+    const identity = screen.getByLabelText(`Brush tool, shortcut ${TOOL_SHORTCUTS.brush}`);
+    const empty = identity.className;
+
+    expect(empty).toContain('min-w-0');
+    expect(empty).toContain('min-[640px]:min-w-[178px]');
+    // An unconditional floor is what cost the row its first control at 375.
+    expect(empty).not.toMatch(/(?<!:)min-w-\[178px\]/);
+    expect(within(identity).getByText(TOOL_LABELS.brush).className).toContain('truncate');
+
+    const chip = within(identity).getByText('Options');
+    expect(chip.className).toContain('hidden');
+    expect(chip.className).toContain('min-[440px]:inline');
+
+    const shortcut = within(identity).getByText(TOOL_SHORTCUTS.brush);
+    expect(shortcut.className).toContain('hidden');
+    expect(shortcut.className).toContain('min-[520px]:inline');
+  });
+
+  it('gates the block the same way whether or not a document is open', () => {
+    useEditorStore.getState().setActiveTool('brush');
+    const empty = renderBar();
+    const emptyIdentity = screen.getByLabelText(`Brush tool, shortcut ${TOOL_SHORTCUTS.brush}`);
+    const emptyChip = within(emptyIdentity).getByText('Options').className;
+    const emptyShortcut = within(emptyIdentity).getByText(TOOL_SHORTCUTS.brush).className;
+    empty.unmount();
+
+    renderReadyBar('brush');
+    const readyIdentity = screen.getByLabelText(`Brush tool, shortcut ${TOOL_SHORTCUTS.brush}`);
+
+    expect(within(readyIdentity).getByText('Options').className).toBe(emptyChip);
+    expect(within(readyIdentity).getByText(TOOL_SHORTCUTS.brush).className).toBe(emptyShortcut);
+  });
+});
+
+describe('ToolOptionsBar accessible names', () => {
+  // ARIA 1.2 maps a roleless div to role=generic, where naming is PROHIBITED:
+  // the browser discards the label and exposes the element unnamed. jsdom does
+  // not implement the prohibition, so a getByLabelText passes on exactly the
+  // markup that fails in a browser -- the guard has to be structural.
+  it('carries the tool identity name on a host a browser will honour', () => {
+    renderReadyBar('brush');
+
+    const identity = screen.getByLabelText(`Brush tool, shortcut ${TOOL_SHORTCUTS.brush}`);
+    expect(identity.getAttribute('role')).not.toBeNull();
+    expect(identity.getAttribute('aria-keyshortcuts')).not.toBeNull();
+
+    // Scoped to the cluster: the roleless names Radix's own slider and toggle
+    // spans carry are the wider sweep, and they are follow-up work.
+    expect(identity.querySelectorAll('[aria-label]:not([role])')).toHaveLength(0);
+  });
+
+  it('carries it on the no-document branch too', () => {
+    useEditorStore.getState().setActiveTool('brush');
+    renderBar();
+
+    const identity = screen.getByLabelText(`Brush tool, shortcut ${TOOL_SHORTCUTS.brush}`);
+    expect(identity.getAttribute('role')).not.toBeNull();
+
+    expect(identity.querySelectorAll('[aria-label]:not([role])')).toHaveLength(0);
+  });
+});
+
+describe('ToolOptionsBar tool-switch announcement', () => {
+  const liveRegions = (root: HTMLElement): Element[] =>
+    Array.from(root.querySelectorAll('[aria-live], [role="status"], [role="alert"], [role="log"]'));
+
+  it('announces the tool it switched to, once, and stays silent for an option change', () => {
+    renderReadyBar('brush');
+
+    const bar = screen.getByRole('region', { name: toolOptionsBarCopy.controlsLabel('Brush') });
+    const identity = screen.getByLabelText(`${TOOL_LABELS.brush} tool, shortcut ${TOOL_SHORTCUTS.brush}`);
+
+    // One channel, not a competing second sentence: pressing a tool key leaves
+    // focus on the canvas, so the rail button's aria-pressed flips silently and
+    // the status bar's Tool field re-renders inside a footer with no live region.
+    expect(liveRegions(bar)).toEqual([identity]);
+    expect(identity.getAttribute('role')).toBe('status');
+    expect(identity.getAttribute('aria-live')).toBe('polite');
+    expect(identity.getAttribute('aria-atomic')).toBe('true');
+
+    // Chattiness is the hazard: an unrelated option must not re-announce. The
+    // announced string derives purely from the active tool, and aria-atomic
+    // makes the whole region the unit that is spoken.
+    const announced = (node: Element) => `${node.getAttribute('aria-label') ?? ''}|${node.textContent ?? ''}`;
+    const before = announced(identity);
+    setOptions({ brushSize: 42 });
+    expect(screen.getByRole('slider', { name: 'Brush size' }).getAttribute('aria-valuenow')).toBe('42');
+    expect(announced(identity)).toBe(before);
+
+    setTool('eraser');
+    const switched = screen.getByLabelText(`${TOOL_LABELS.eraser} tool, shortcut ${TOOL_SHORTCUTS.eraser}`);
+    expect(liveRegions(bar)).toEqual([switched]);
+    expect(announced(switched)).not.toBe(before);
+  });
+
+  it('announces a tool switch with no document open, beside the explanation that never changes', () => {
+    useEditorStore.getState().setActiveTool('brush');
+    renderBar();
+
+    const bar = screen.getByRole('region', { name: 'Tool options unavailable without a document' });
+    const identity = screen.getByLabelText(`${TOOL_LABELS.brush} tool, shortcut ${TOOL_SHORTCUTS.brush}`);
+    const explanation = screen
+      .getAllByRole('status')
+      .find((node) => node.textContent?.includes('Open, paste, or create a document to use tool options.'));
+
+    // Two regions, two jobs: the explanation is static and so never speaks
+    // after mount; the identity is the one that changes on a tool switch.
+    expect(explanation).toBeDefined();
+    expect(liveRegions(bar)).toEqual([identity, explanation]);
+
+    setTool('eraser');
+    expect(
+      screen.getByLabelText(`${TOOL_LABELS.eraser} tool, shortcut ${TOOL_SHORTCUTS.eraser}`).getAttribute('role'),
+    ).toBe('status');
+  });
+});
+
 describe('ToolOptionsBar branch routing', () => {
   it('explains why every tool option is unavailable until a document is open', () => {
     useEditorStore.getState().setActiveTool('brush');
@@ -362,7 +486,10 @@ describe('ToolOptionsBar branch routing', () => {
     const region = screen.getByRole('region', { name: 'Tool options unavailable without a document' });
     expect(region.getAttribute('aria-disabled')).toBe('true');
     expect(region.getAttribute('data-document-state')).toBe('empty');
-    expect(screen.getByRole('status').textContent).toContain('Open, paste, or create a document to use tool options.');
+    // Two status regions now share this bar, so name the one under test by its
+    // content: `status` takes its name from the author, never from content.
+    expect(screen.getAllByRole('status').map((node) => node.textContent).join(' '))
+      .toContain('Open, paste, or create a document to use tool options.');
     expect(screen.getByLabelText(`Brush tool, shortcut ${TOOL_SHORTCUTS.brush}`)).not.toBeNull();
     expect(screen.queryByRole('button', { name: 'Brush tip' })).toBeNull();
     expect(screen.queryByRole('slider', { name: 'Brush size' })).toBeNull();
