@@ -596,10 +596,97 @@ describe('menu information architecture', () => {
     ]);
   });
 
-  it('leaves every grouping wrapper in Filter and Image openable and free of command metadata', () => {
+  it('moves the Edit menu’s handoff and colour utilities into two named submenus', () => {
     renderMenusWithDocument();
 
-    const wrappers = [...capturedMenu('Filter'), ...capturedMenu('Image')].filter((item) => item.children);
+    const edit = capturedMenu('Edit');
+    const group = (label: string): string[] =>
+      (edit.find((item) => item.label === label)?.children ?? []).map((child) => child.label);
+
+    // Undo and Redo append the step they would reverse, which depends on
+    // whatever history this file's earlier cases left behind; the row's
+    // position is what this case is about.
+    const historyLabel = (row: string): string => row.replace(/^(Undo|Redo) .+$/, '$1');
+
+    // Free Transform and Preferences… used to sit 26 rows further down.
+    expect(edit.map(menuRowShape).map(historyLabel)).toEqual([
+      'Command Palette…',
+      '-',
+      'Undo',
+      'Redo',
+      'Step Backward',
+      'Step Forward',
+      'Clear History',
+      '-',
+      'Cut Pixels',
+      'Cut Pixels at Scale ▸3',
+      'Copy Composite',
+      'Copy Composite at Scale ▸3',
+      'Paste / Place Image',
+      'Handoff & Status ▸9',
+      'Color Palette ▸22',
+      '-',
+      'Content-Aware Fill',
+      'Smooth Fill (Poisson)',
+      'Remove Red-eye',
+      '-',
+      'Free Transform',
+      '-',
+      'Preferences…',
+    ]);
+
+    expect(group('Handoff & Status')).toEqual([
+      'Copy Editor Handoff Pack',
+      'Copy Automation Recipe Pack',
+      'Copy LLM Automation Prompt',
+      'Download Automation Recipe Pack',
+      '-',
+      'Copy Document Status',
+      'Copy History Summary',
+      'Copy Active Layer Status',
+      'Copy Selection Status',
+    ]);
+    expect(group('Color Palette')).toEqual([
+      'Set Readable Foreground',
+      'Set Readable Background',
+      'Copy Contrast Summary',
+      'Save Contrast Pair',
+      '-',
+      'Copy Color CSS Tokens',
+      'Copy Foreground CSS Token',
+      'Copy Background CSS Token',
+      '-',
+      'Paste Saved Palette',
+      'Copy Saved Palette',
+      'Copy Saved Palette CSS Tokens',
+      'Sort Saved Palette by Hue',
+      '-',
+      'Copy Recent Colors',
+      'Copy Recent Colors CSS Tokens',
+      'Save Recent Colors to Palette',
+      'Clear Recent Colors',
+      '-',
+      'Copy Last Picked Color',
+      'Save Last Picked Color',
+      'Send Last Pick to Opposite Swatch',
+    ]);
+  });
+
+  it('keeps the handoff pack’s shortcut chord on its row inside the submenu', () => {
+    renderMenusWithDocument();
+
+    const handoff = capturedMenu('Edit').find((item) => item.label === 'Handoff & Status');
+    const pack = handoff?.children?.find((item) => item.label === 'Copy Editor Handoff Pack');
+
+    expect(pack?.shortcut).toBe(SHORTCUTS.copyEditorHandoffPack);
+  });
+
+  it('leaves every grouping wrapper in Filter, Image and Edit openable and free of command metadata', () => {
+    renderMenusWithDocument();
+
+    const wrappers = [...capturedMenu('Filter'), ...capturedMenu('Image')]
+      .filter((item) => item.children)
+      .concat(capturedMenu('Edit').filter((item) => item.label === 'Handoff & Status' || item.label === 'Color Palette'));
 
     expect(wrappers.length).toBeGreaterThan(0);
 

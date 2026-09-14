@@ -200,4 +200,28 @@ test.describe('grouped editor menus at 1280 x 720', () => {
     await expect(page.getByRole('dialog', { name: 'Dehaze' })).toBeVisible();
     browserErrors.assertClean();
   });
+
+  test('Edit keeps its editing commands above the fold and files the colour utilities', async ({ page }) => {
+    const browserErrors = collectBrowserErrors(page);
+    await openProSampleWithActiveLayer(page);
+
+    await page.getByRole('button', { name: 'Edit', exact: true }).click();
+    const edit = page.getByRole('menu', { name: 'Edit' });
+    await expectInsideViewport(page, 'Edit');
+
+    // 26 handoff and colour commands used to sit between Paste and these.
+    for (const label of ['Paste / Place Image', 'Handoff & Status', 'Color Palette', 'Free Transform', 'Preferences…']) {
+      await expect(edit.getByRole('menuitem', { name: label, exact: true })).toBeVisible();
+    }
+
+    await edit.getByRole('menuitem', { name: 'Color Palette', exact: true }).click();
+    await expectInsideViewport(page, 'Color Palette');
+    const cssTokens = page
+      .getByRole('menu', { name: 'Color Palette' })
+      .getByRole('menuitem', { name: 'Copy Color CSS Tokens', exact: true });
+    await expect(cssTokens).toBeEnabled();
+    await cssTokens.click();
+    await expect(edit).toBeHidden();
+    browserErrors.assertClean();
+  });
 });
