@@ -470,6 +470,36 @@ describe('LayersPanel document and row presentation', () => {
     }
   });
 
+  it('carries the clipping consequence into the multi-selection delete dialog', async () => {
+    installDocument(createDocument({
+      activeLayerId: 'clip-base',
+      id: 'document-clip-delete',
+      layers: [
+        createRasterLayer({ height: 60, id: 'clip-base', name: 'Base Plate', width: 80 }),
+        createRasterLayer({ clipToBelow: true, height: 60, id: 'clip-grade', name: 'Grade A', width: 80 }),
+        createRasterLayer({ height: 60, id: 'spare', name: 'Spare', width: 80 }),
+      ],
+      name: 'Clipped Stack',
+      width: 200,
+      height: 120,
+    }));
+    const user = userEvent.setup();
+    renderPanel();
+
+    act(() => {
+      useEditorStore.setState({ selectedLayerIds: ['clip-base', 'spare'] });
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Delete 2 selected layers' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Delete Selected Layers' });
+
+    // The multi-selection branch rebuilds the body from scratch, so this is the
+    // case that proves it did not drop the clause the single-layer path gained.
+    expect(dialog.textContent).toContain('Delete 2 selected layers?');
+    expect(dialog.textContent).toContain('The layer clipped to it, “Grade A”, will lose its clipping base.');
+    expect(dialog.textContent).toContain('This can be undone from History.');
+  });
+
   it('sizes the layer context menu to the space its anchor actually has', async () => {
     installStandardDocument();
     renderPanel();

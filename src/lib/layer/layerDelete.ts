@@ -1,8 +1,16 @@
 import { getLayerAndDescendantIds, type Document } from '@/model/Document';
 import { findLayerById } from '@/model/Layer';
+import { clippedDependentsOfRemoval } from '@/model/LayerClipping';
 
 export interface LayerDeleteSummary {
   body: string;
+  /**
+   * What happens to the layers clipped to the one being deleted, or `null` when
+   * nothing is clipped to it. Deleting a base releases the lowest dependent and
+   * re-anchors the rest, which changes the composited image without changing
+   * the stack — so the confirmation has to say it before the gesture.
+   */
+  clippingReleaseNote: string | null;
   confirmLabel: string;
   layerId: string;
   layerName: string;
@@ -30,6 +38,34 @@ function layerWord(count: number): string {
   return count === 1 ? 'layer' : 'layers';
 }
 
+/**
+ * Names what the surviving clipped layers lose when `removedIds` goes.
+ *
+ * "Lose its clipping base" is exactly true of every dependent: each one's
+ * current base disappears. Deliberately not "will be released", which is true
+ * only of the lowest one, and deliberately one clause, not two — the
+ * re-anchoring is a consequence of the same fact.
+ *
+ * Exported so the panel's multi-selection branch, which rebuilds the dialog
+ * body from scratch, says the same sentence rather than a second one.
+ */
+export function clippingReleaseNoteForRemoval(
+  document: Document,
+  removedIds: ReadonlySet<string>,
+): string | null {
+  const dependents = clippedDependentsOfRemoval(document.layers, removedIds);
+
+  if (dependents.length === 0) {
+    return null;
+  }
+
+  if (dependents.length === 1) {
+    return 'The layer clipped to it, “' + (dependents[0]?.name ?? '') + '”, will lose its clipping base.';
+  }
+
+  return 'The ' + dependents.length.toString() + ' layers clipped to it will lose their clipping base.';
+}
+
 export function layerDeleteSummary(document: Document | null, layerId: string | null): LayerDeleteSummary | null {
   if (!document || !layerId) {
     return null;
@@ -46,6 +82,11 @@ export function layerDeleteSummary(document: Document | null, layerId: string | 
   const nestedCount = Math.max(0, totalLayerCount - 1);
   const quotedName = '“' + layer.name + '”';
 
+  const clippingReleaseNote = clippingReleaseNoteForRemoval(document, descendantIds);
+  // 'This can be undone from History.' stays last: it is the reassurance the
+  // dialog closes on, and the panel pins it as the body's final sentence.
+  const clippingClause = clippingReleaseNote ? ' ' + clippingReleaseNote : '';
+
   if (nestedCount > 0) {
     return {
       body:
@@ -55,7 +96,10 @@ export function layerDeleteSummary(document: Document | null, layerId: string | 
         nestedCount.toString() +
         ' nested ' +
         layerWord(nestedCount) +
-        '? This can be undone from History.',
+        '?' +
+        clippingClause +
+        ' This can be undone from History.',
+      clippingReleaseNote,
       confirmLabel: 'Delete Layers',
       layerId,
       layerName: layer.name,
@@ -65,7 +109,8 @@ export function layerDeleteSummary(document: Document | null, layerId: string | 
   }
 
   return {
-    body: 'Delete ' + quotedName + '? This can be undone from History.',
+    body: 'Delete ' + quotedName + '?' + clippingClause + ' This can be undone from History.',
+    clippingReleaseNote,
     confirmLabel: 'Delete Layer',
     layerId,
     layerName: layer.name,

@@ -36,7 +36,7 @@ import { isGimpshopProjectFile } from '@/lib/project/gimpshop';
 import { isOpenRasterFile } from '@/lib/project/openRaster';
 import { groupCollapseActionMeta } from '@/lib/shell/groupCollapse';
 import { layerClipboardPayload, type LayerClipboardFormat } from '@/lib/layer/layerCss';
-import { layerDeleteSummary, layerMaskApplySummary, layerMaskDeleteSummary } from '@/lib/layer/layerDelete';
+import { clippingReleaseNoteForRemoval, layerDeleteSummary, layerMaskApplySummary, layerMaskDeleteSummary } from '@/lib/layer/layerDelete';
 import { layerMaskCreateOptions } from '@/lib/layer/layerMaskActions';
 import { layerMergeDownActionMeta, layerMergeDownSummary } from '@/lib/layer/layerMerge';
 import { layerStackStatusMeta, layerStackSummaryCopyMeta, layerStackSummaryPayload, type LayerStackStatusChipId } from '@/lib/layer/layerStackSummary';
@@ -1064,11 +1064,18 @@ export function LayersPanel() {
     }
 
     const nestedCount = Math.max(0, affectedIds.size - selectedLayerIds.length);
+    // This branch rebuilds the body from scratch, so the clipping consequence
+    // has to be re-appended or a multi-selection delete would be the one route
+    // that stays silent about it. Same formatter as the single-layer summary,
+    // so the two dialogs cannot drift into two sentences for one fact.
+    const clippingReleaseNote = clippingReleaseNoteForRemoval(document, affectedIds);
     return {
       ...summary,
       body: 'Delete ' + selectedLayerIds.length.toString() + ' selected layers'
         + (nestedCount > 0 ? ' and ' + nestedCount.toString() + ' nested layers' : '')
-        + '? This can be undone from History.',
+        + '?' + (clippingReleaseNote ? ' ' + clippingReleaseNote : '')
+        + ' This can be undone from History.',
+      clippingReleaseNote,
       confirmLabel: 'Delete Layers',
       title: 'Delete Selected Layers',
       totalLayerCount: affectedIds.size,

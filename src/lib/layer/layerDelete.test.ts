@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
 import { createDocument } from '@/model/Document';
+import { removeLayerForest } from '@/state/layerStateHelpers';
 import { makeGroupLayer, makeRasterLayer } from '@/test/factories';
+
+import { clippedDependentsOfRemoval } from '@/model/LayerClipping';
 
 import { layerDeleteSummary, layerMaskApplySummary, layerMaskDeleteSummary } from './layerDelete';
 
@@ -20,6 +23,7 @@ describe('layerDeleteSummary', () => {
 
     expect(layerDeleteSummary(doc, layer.id)).toEqual({
       body: 'Delete “Retouch Base”? This can be undone from History.',
+      clippingReleaseNote: null,
       confirmLabel: 'Delete Layer',
       layerId: layer.id,
       layerName: layer.name,
@@ -36,12 +40,76 @@ describe('layerDeleteSummary', () => {
 
     expect(layerDeleteSummary(doc, group.id)).toEqual({
       body: 'Delete “Retouch Group” and its 2 nested layers? This can be undone from History.',
+      clippingReleaseNote: null,
       confirmLabel: 'Delete Layers',
       layerId: group.id,
       layerName: group.name,
       title: 'Delete Layer Group',
       totalLayerCount: 3,
     });
+  });
+
+  it('releases the lowest dependent and re-anchors the rest, which is why the note exists', () => {
+    // The premise, run against the production path rather than asserted. Delete
+    // a base under a two-layer clipping run and `normalizeLayerClipping` clears
+    // the lowest one's flag — its pixels now composite across the whole
+    // backdrop — while the one above it re-anchors to the layer just released.
+    const base = makeRasterLayer({ id: 'base', name: 'Base' });
+    const clipA = makeRasterLayer({ id: 'clip-a', name: 'Grade A', clipToBelow: true });
+    const clipB = makeRasterLayer({ id: 'clip-b', name: 'Grade B', clipToBelow: true });
+    const doc = createDocument({ name: 'Test', width: 10, height: 10, layers: [base, clipA, clipB] });
+
+    const after = removeLayerForest(doc, [base.id]);
+
+    expect(after.layers.find((layer) => layer.id === 'clip-a')?.clipToBelow).toBe(false);
+    expect(after.layers.find((layer) => layer.id === 'clip-b')?.clipToBelow).toBe(true);
+  });
+
+  it('names the layers that lose their clipping base when the base is deleted', () => {
+    const base = makeRasterLayer({ id: 'base', name: 'Base' });
+    const clipA = makeRasterLayer({ id: 'clip-a', name: 'Grade A', clipToBelow: true });
+    const single = createDocument({ name: 'Test', width: 10, height: 10, layers: [base, clipA] });
+
+    const oneSummary = layerDeleteSummary(single, base.id);
+    expect(oneSummary?.clippingReleaseNote).toBe('The layer clipped to it, “Grade A”, will lose its clipping base.');
+    expect(oneSummary?.body).toBe(
+      'Delete “Base”? The layer clipped to it, “Grade A”, will lose its clipping base. This can be undone from History.',
+    );
+
+    const clipB = makeRasterLayer({ id: 'clip-b', name: 'Grade B', clipToBelow: true });
+    const clipC = makeRasterLayer({ id: 'clip-c', name: 'Grade C', clipToBelow: true });
+    const many = createDocument({ name: 'Test', width: 10, height: 10, layers: [base, clipA, clipB, clipC] });
+
+    const manySummary = layerDeleteSummary(many, base.id);
+    expect(manySummary?.clippingReleaseNote).toBe('The 3 layers clipped to it will lose their clipping base.');
+    // The reassurance stays the sentence the dialog closes on.
+    expect(manySummary?.body.endsWith('This can be undone from History.')).toBe(true);
+  });
+
+  it('says nothing about clipping when nothing is clipped to the deleted layer', () => {
+    // The guard against a clause that fires on every delete: this body is
+    // byte-identical to the one that shipped before the clause existed.
+    const base = makeRasterLayer({ id: 'base', name: 'Retouch Base' });
+    const other = makeRasterLayer({ id: 'other', name: 'Unrelated' });
+    const doc = createDocument({ name: 'Test', width: 10, height: 10, layers: [base, other] });
+
+    const summary = layerDeleteSummary(doc, other.id);
+    expect(summary?.clippingReleaseNote).toBeNull();
+    expect(summary?.body).toBe('Delete “Unrelated”? This can be undone from History.');
+  });
+
+  it('counts a dependent whose base is deleted as part of a group', () => {
+    // The base sits inside the group being deleted and the dependent does not.
+    // An implementation that resolved dependents from the top-level id alone
+    // would miss this one.
+    const group = makeGroupLayer({ id: 'group', name: 'Plates' });
+    const base = makeRasterLayer({ id: 'base', name: 'Base', parentId: 'group' });
+    const clipped = makeRasterLayer({ id: 'clip-a', name: 'Grade A', parentId: 'group', clipToBelow: true });
+    const doc = createDocument({ name: 'Test', width: 10, height: 10, layers: [group, base, clipped] });
+
+    expect(clippedDependentsOfRemoval(doc.layers, new Set(['base']))).toHaveLength(1);
+    expect(layerDeleteSummary(doc, base.id)?.clippingReleaseNote)
+      .toBe('The layer clipped to it, “Grade A”, will lose its clipping base.');
   });
 });
 
