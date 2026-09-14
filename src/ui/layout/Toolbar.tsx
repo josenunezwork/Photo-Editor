@@ -6,6 +6,8 @@ import {
   Bandage,
   Blend,
   Brush,
+  ChevronDown,
+  ChevronUp,
   Crop,
   Droplets,
   Eraser,
@@ -95,6 +97,14 @@ const toolIcons: Record<ToolId, LucideIcon> = {
 
 const toolbarEntry = (id: ToolId): ToolbarEntry => ({ id, icon: toolIcons[id] });
 
+type ToolbarOverflow = Readonly<{ atEnd: boolean; atStart: boolean; present: boolean }>;
+const NO_TOOLBAR_OVERFLOW: ToolbarOverflow = { atEnd: true, atStart: true, present: false };
+const TOOLBAR_OVERFLOW_HINT_ID = 'editor-tool-overflow-hint';
+
+function scrollBehavior(): ScrollBehavior {
+  return globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
+}
+
 // Order and the Essentials/More split come from the registry, so a new tool appears here by
 // declaring `toolbarGroup` there rather than by editing three parallel lists.
 const tools: ToolbarEntry[] = TOOL_IDS.map(toolbarEntry);
@@ -166,6 +176,62 @@ export function Toolbar() {
     setFocusedStopKey(null);
   }, [activeStopKey]);
 
+  // In Pro the rail lists all 26 tools in one column — 1,036px of buttons in a
+  // box the window bounds to roughly 490px at 1280x720 — and `overflow-y-auto`
+  // scrolled it silently, so seven tools sat below the fold with nothing saying
+  // so. This is the affordance the tab strip and the Tool Options row already
+  // use, kept local to the rail. Unlike those two the viewport has no single
+  // content wrapper to observe, so a changed tool list is picked up through the
+  // effect's dependency instead of a second observed node.
+  const [overflow, setOverflow] = useState<ToolbarOverflow>(NO_TOOLBAR_OVERFLOW);
+  const toolViewportRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const viewport = toolViewportRef.current;
+
+    if (!viewport) {
+      return;
+    }
+
+    const refreshOverflow = () => {
+      const maxScrollTop = Math.max(0, viewport.scrollHeight - viewport.clientHeight);
+      const next = {
+        atEnd: viewport.scrollTop >= maxScrollTop - 1,
+        atStart: viewport.scrollTop <= 1,
+        present: maxScrollTop > 1,
+      };
+
+      setOverflow((current) => (
+        current.atEnd === next.atEnd && current.atStart === next.atStart && current.present === next.present
+          ? current
+          : next
+      ));
+    };
+
+    refreshOverflow();
+    viewport.addEventListener('scroll', refreshOverflow, { passive: true });
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(refreshOverflow);
+    observer?.observe(viewport);
+
+    return () => {
+      viewport.removeEventListener('scroll', refreshOverflow);
+      observer?.disconnect();
+    };
+  }, [directTools]);
+
+  const moveTools = (direction: 'next' | 'previous') => {
+    const viewport = toolViewportRef.current;
+
+    if (!viewport) {
+      return;
+    }
+
+    viewport.scrollBy({
+      behavior: scrollBehavior(),
+      top: (direction === 'next' ? 1 : -1) * Math.max(120, Math.floor(viewport.clientHeight * 0.75)),
+    });
+  };
+
   const tabbableStopKey = focusedStopKey ?? activeStopKey;
   const stopRefs = useRef(new Map<string, HTMLButtonElement>());
 
@@ -211,11 +277,26 @@ export function Toolbar() {
       )}
       data-document-state={document ? 'ready' : 'empty'}
     >
+      {overflow.present ? <p className="sr-only" id={TOOLBAR_OVERFLOW_HINT_ID}>{TOOLBAR_COPY.overflowHint}</p> : null}
+      {overflow.present ? (
+        <button
+          aria-label={TOOLBAR_COPY.previous}
+          className="focus-ring mb-1 grid h-5 w-9 shrink-0 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+          disabled={overflow.atStart}
+          onClick={() => moveTools('previous')}
+          title={TOOLBAR_COPY.previous}
+          type="button"
+        >
+          <ChevronUp aria-hidden="true" className="h-3 w-3" />
+        </button>
+      ) : null}
       <div
+        aria-describedby={overflow.present ? TOOLBAR_OVERFLOW_HINT_ID : undefined}
         aria-label="Editor tools"
         aria-orientation="vertical"
         className="flex flex-1 flex-col items-center gap-1 overflow-y-auto px-1"
         onKeyDown={handleToolbarKeyDown}
+        ref={toolViewportRef}
         role="toolbar"
       >
         {directTools.map((tool) => {
@@ -288,6 +369,18 @@ export function Toolbar() {
           </>
         ) : null}
       </div>
+      {overflow.present ? (
+        <button
+          aria-label={TOOLBAR_COPY.next}
+          className="focus-ring mt-1 grid h-5 w-9 shrink-0 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+          disabled={overflow.atEnd}
+          onClick={() => moveTools('next')}
+          title={TOOLBAR_COPY.next}
+          type="button"
+        >
+          <ChevronDown aria-hidden="true" className="h-3 w-3" />
+        </button>
+      ) : null}
       <div className={clsx('mb-1 mt-2 flex flex-col items-center gap-1 transition-opacity duration-150 ease-pro', !document && 'opacity-55')}>
         <div className="relative h-10 w-10">
           <ToolbarColorSwatch

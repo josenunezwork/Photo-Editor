@@ -11,6 +11,9 @@
  * spilling fourteen labels over five lines.
  */
 export const TOOLBAR_COPY = {
+  next: 'Show more tools',
+  overflowHint: 'More tools are available in this column.',
+  previous: 'Show previous tools',
   moreToolsSelected: (label: string) => label + ' is selected. Open to choose another specialist tool.',
   moreToolsSummary: (count: number) => (
     count.toString() + ' more tools, including Lasso, Magic Wand, Pencil, Clone, and Liquify.'
