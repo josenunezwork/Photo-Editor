@@ -176,6 +176,19 @@ describe('Toolbar', () => {
     expect(brushTooltip?.textContent).toContain('B');
   });
 
+  it('exposes the tool rail as a skip target', () => {
+    // "Skip to tools" is an ordinary in-page anchor: the browser only moves
+    // focus when the destination is programmatically focusable, so the id and
+    // the tabindex are one contract and both belong to the outer landmark, not
+    // to the inner role="toolbar" that shares its name.
+    useEditorStore.setState({ document: createBlankDocument(64, 48, 'Toolbar skip target') });
+    render(<Toolbar />);
+
+    const rail = screen.getByRole('complementary', { name: 'Editor tools' });
+    expect(rail.id).toBe('editor-tool-rail');
+    expect(rail.getAttribute('tabindex')).toBe('-1');
+  });
+
   it('keeps specialist tools in Essentials More and reports the selected specialist', async () => {
     useEditorStore.setState({
       document: createBlankDocument(64, 48, 'Essentials tools'),

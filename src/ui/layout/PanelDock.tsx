@@ -540,7 +540,9 @@ export function PanelDock() {
       className="grid min-h-0 min-w-0 w-full overflow-hidden border-l border-strong bg-panel"
       data-experience-mode={experienceMode}
       data-pro-panel-dock="split"
+      id="editor-panel-dock"
       ref={proDockRef}
+      tabIndex={-1}
       style={{
         // A collapsed section stays collapsed and claims nothing: the floor is
         // the layer *list's* floor, so it only applies while Layers is open.
@@ -804,6 +806,11 @@ function EssentialsFocusDock({
       data-essential-focus-dock="true"
       data-essential-panel={activePanel}
       data-experience-mode="essentials"
+      // The same skip-link target as the Pro dock: only one of the two roots is
+      // ever mounted, so "Skip to panels" resolves in both experience modes and
+      // the id is never duplicated in the document.
+      id="editor-panel-dock"
+      tabIndex={-1}
     >
       <Tabs.Root
         className="flex h-full min-h-0 flex-col"

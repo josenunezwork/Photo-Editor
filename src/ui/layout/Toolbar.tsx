@@ -278,6 +278,8 @@ export function Toolbar() {
         !document && 'bg-app',
       )}
       data-document-state={document ? 'ready' : 'empty'}
+      id="editor-tool-rail"
+      tabIndex={-1}
     >
       {overflow.present ? <p className="sr-only" id={TOOLBAR_OVERFLOW_HINT_ID}>{TOOLBAR_COPY.overflowHint}</p> : null}
       {overflow.present ? (

@@ -217,6 +217,15 @@ const AGENT_WORKSPACE_MODAL_LAYER_ATTRIBUTE =
 type AgentSheetModeState = Readonly<{ mode: AgentWorkspaceSheetMode; insetPx: number }>;
 const REVIEW_SHEET_MODE: AgentSheetModeState = Object.freeze({ mode: 'review' as const, insetPx: 0 });
 
+/*
+ * Off-screen until focused, then it slides into the top-left corner. The strip
+ * that wraps the links owns the position, so this string carries only the look
+ * and the reveal — repeating ~230 characters once per link would be bytes spent
+ * on nothing.
+ */
+const SKIP_LINK_CLASS =
+  'focus-ring -translate-y-16 rounded border border-accent bg-panel px-3 py-1.5 text-[12px] font-medium text-primary shadow-xl shadow-black/30 transition-transform duration-150 ease-pro focus:translate-y-0';
+
 export function isolateAgentWorkspaceModalBackground(
   host: HTMLElement,
 ): () => void {
@@ -757,6 +766,21 @@ export function AppShell() {
     setAgentSheetMode((current: AgentSheetModeState) => (current.mode === 'review' ? current : REVIEW_SHEET_MODE));
   }, [agentSheetPresentationActive]);
 
+  /*
+   * The two skip-link gates, written against the branches that actually mount
+   * the landmarks rather than against a shorter approximation of them: the tool
+   * rail is also gone while Creative Studio owns the stage, and the dock id
+   * belongs to the Pro/Essentials <aside> — not to the narrow sheet's open
+   * button, the restore button, or the agent column that replaces it.
+   */
+  const toolRailMounted = !creativeStudioOpen && !zenMode && !hubOpen;
+  const panelDockMounted =
+    !hubOpen &&
+    !zenMode &&
+    !(agentWorkspaceActive && !agentManualPanelsActive) &&
+    !narrowWorkspace &&
+    (showPanels || agentManualPanelsActive);
+
   const closeNarrowPanelSheet = () => {
     setPendingNarrowAutomationCommand(null);
     setNarrowPanelSheetOpen(false);
@@ -793,12 +817,28 @@ export function AppShell() {
                     : 'var(--topbar-h) var(--optionsbar-h) minmax(0, 1fr) var(--statusbar-h)',
               }}
             >
-              <a
-                className="focus-ring absolute left-3 top-2 z-50 -translate-y-16 rounded border border-accent bg-panel px-3 py-1.5 text-[12px] font-medium text-primary shadow-xl shadow-black/30 transition-transform duration-150 ease-pro focus:translate-y-0"
-                href="#canvas-workspace"
-              >
-                Skip to canvas
-              </a>
+              {/*
+                One skip link for a 192-stop page left the 136-stop panel dock
+                37 Tab presses away and the tool rail reachable by no route but
+                the Window menu. Each link is published only while the landmark
+                it names is in the tree, so none of them can land on nothing,
+                and "Skip to canvas" stays first.
+              */}
+              <div className="absolute left-3 top-2 z-50 flex gap-2">
+                <a className={SKIP_LINK_CLASS} href="#canvas-workspace">
+                  Skip to canvas
+                </a>
+                {toolRailMounted ? (
+                  <a className={SKIP_LINK_CLASS} href="#editor-tool-rail">
+                    Skip to tools
+                  </a>
+                ) : null}
+                {panelDockMounted ? (
+                  <a className={SKIP_LINK_CLASS} href="#editor-panel-dock">
+                    Skip to panels
+                  </a>
+                ) : null}
+              </div>
               {/* Keep MenuBar mounted in Zen mode so the shared command registry remains available to agents. In the hub it is the one persistent global header, so it renders even when zen is also set. */}
               <div className={zenMode && !hubOpen ? 'hidden' : 'contents'}>
                 <MenuBar />

@@ -425,4 +425,35 @@ describe('Essentials focus dock chrome', () => {
     expect(document.querySelectorAll('[data-essential-panel-tab]')).toHaveLength(4);
     expect(document.querySelectorAll('[data-essential-panel-content]')).toHaveLength(4);
   });
+
+  it('exposes both dock roots as the same skip target', () => {
+    // "Skip to panels" is one anchor and the dock has two roots, one per
+    // experience mode. Only one is ever mounted, so the id resolves in both and
+    // is never duplicated; the tabindex is what lets the browser's own in-page
+    // jump actually move focus there.
+    useEditorStore.setState({ experienceMode: 'pro' });
+    const pro = render(
+      <TooltipProvider>
+        <PanelDock />
+      </TooltipProvider>,
+    );
+
+    expect(document.querySelectorAll('#editor-panel-dock')).toHaveLength(1);
+    const proDock = document.querySelector('#editor-panel-dock');
+    expect(proDock?.getAttribute('tabindex')).toBe('-1');
+    expect(proDock?.getAttribute('data-pro-panel-dock')).toBe('split');
+    pro.unmount();
+
+    useEditorStore.setState({ experienceMode: 'essentials', activeEssentialPanel: 'layers' });
+    render(
+      <TooltipProvider>
+        <PanelDock />
+      </TooltipProvider>,
+    );
+
+    expect(document.querySelectorAll('#editor-panel-dock')).toHaveLength(1);
+    const essentialsDock = document.querySelector('#editor-panel-dock');
+    expect(essentialsDock?.getAttribute('tabindex')).toBe('-1');
+    expect(essentialsDock?.getAttribute('data-essential-focus-dock')).toBe('true');
+  });
 });
