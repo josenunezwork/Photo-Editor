@@ -440,6 +440,58 @@ describe('layerRowMetaText', () => {
     expect(layerRowMetaText(clipped)).toBe('100% · Normal · Clipped');
     expect(layerRowMetaText(scoped)).toBe('Adjustment · Parent group · 100% · Normal');
   });
+
+  it('omits the default opacity and blend tokens only when asked', () => {
+    const styled = createRasterLayer({ colorLabel: 'green', height: 10, name: 'Headline', width: 10 });
+    styled.styles = [createLayerStyle('drop-shadow'), createLayerStyle('outer-glow')];
+
+    expect(layerRowMetaText(styled)).toBe('100% · Normal · 2 styles · Green');
+    expect(layerRowMetaText(styled, undefined, { omitDefaults: true })).toBe('2 styles · Green');
+    expect(layerRowMetaText(styled, undefined, {})).toBe('100% · Normal · 2 styles · Green');
+    expect(layerRowMetaText(styled, undefined, { omitDefaults: false })).toBe('100% · Normal · 2 styles · Green');
+  });
+
+  it('keeps a non-default opacity or blend mode when omitting defaults', () => {
+    const fadedSoftLight = createRasterLayer({
+      blendMode: 'soft-light',
+      colorLabel: 'blue',
+      height: 10,
+      name: 'Overlay glow',
+      opacity: 0.72,
+      width: 10,
+    });
+    const fadedNormal = createRasterLayer({ height: 10, name: 'Faded', opacity: 0.5, width: 10 });
+    const opaqueSoftLight = createRasterLayer({ blendMode: 'soft-light', height: 10, name: 'Glow', width: 10 });
+
+    expect(layerRowMetaText(fadedSoftLight, undefined, { omitDefaults: true })).toBe('72% · Soft Light · Blue');
+    expect(layerRowMetaText(fadedNormal, undefined, { omitDefaults: true })).toBe('50%');
+    expect(layerRowMetaText(opaqueSoftLight, undefined, { omitDefaults: true })).toBe('Soft Light');
+  });
+
+  it('names the blend mode rather than drawing a blank line for an ordinary layer', () => {
+    const plain = createRasterLayer({ height: 10, name: 'Background', width: 10 });
+
+    expect(layerRowMetaText(plain, undefined, { omitDefaults: true })).toBe('Normal');
+  });
+
+  it('leaves adjustment scope, clipping, masks and group rows intact while omitting defaults', () => {
+    const clipped = createRasterLayer({ clipToBelow: true, height: 10, name: 'Color', width: 10 });
+    const masked = createRasterLayer({ hasMask: true, height: 10, maskEnabled: false, name: 'Retouch', width: 10 });
+    const scoped = createAdjustmentLayer({
+      adjustmentScope: 'group',
+      effects: [],
+      height: 10,
+      name: 'Grade',
+      parentId: 'group',
+      width: 10,
+    });
+    const normalGroup = createGroupLayer({ blendMode: 'normal', height: 10, name: 'Effects', opacity: 0.5, width: 10 });
+
+    expect(layerRowMetaText(clipped, undefined, { omitDefaults: true })).toBe('Clipped');
+    expect(layerRowMetaText(masked, undefined, { omitDefaults: true })).toBe('Mask off');
+    expect(layerRowMetaText(scoped, undefined, { omitDefaults: true })).toBe('Adjustment · Parent group');
+    expect(layerRowMetaText(normalGroup, 2, { omitDefaults: true })).toBe('Group · 2 children · 50% · Normal');
+  });
 });
 
 describe('activeLayerStatusCopyText', () => {
@@ -568,6 +620,13 @@ describe('layerRowMetaTooltip', () => {
     }), 2.8)).toBe(
       'Contains 2 direct children. Group uses Normal mode, so children render as an isolated stack before compositing.',
     );
+  });
+
+  it('keeps the full opacity and blend detail the row line no longer spells out', () => {
+    const plain = createRasterLayer({ height: 10, name: 'Background', width: 10 });
+
+    expect(layerRowMetaText(plain, undefined, { omitDefaults: true })).toBe('Normal');
+    expect(layerRowMetaTooltip(plain)).toBe('Raster layer: 100% · Normal.');
   });
 
   it('does not treat disabled masks as pass-through isolation', () => {

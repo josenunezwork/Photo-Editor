@@ -2284,7 +2284,7 @@ function LayerRow({
   const Chevron = groupVisuallyExpanded ? ChevronDown : ChevronRight;
   const colorLabel = layerColorByValue.get(layer.colorLabel);
   const groupChildCount = layer.type === 'group' ? layerRowChildCount(treeIndex, layer.id) : undefined;
-  const rowMeta = layerRowMetaText(layer, groupChildCount);
+  const rowMeta = layerRowMetaText(layer, groupChildCount, { omitDefaults: true });
   const rowMetaTooltip = layerRowMetaTooltip(layer, groupChildCount);
   const visibilityMeta = layerVisibilityActionMeta(layer);
   const batchVisibilityMeta = selected && selectedLayerCount > 1

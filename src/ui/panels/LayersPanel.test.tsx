@@ -270,6 +270,21 @@ describe('LayersPanel document and row presentation', () => {
     expect(screen.getByRole('slider', { name: 'Opacity for layer Hero Glow' }).getAttribute('aria-valuetext')).toBe('42%');
   });
 
+  it('spends the row meta line on what distinguishes a layer and keeps the full detail in its tooltip', async () => {
+    installStandardDocument();
+    renderPanel();
+
+    // The 10px meta line truncates at the 288px dock width, so an ordinary
+    // layer's "100% · Normal" would eat the tokens that actually distinguish it.
+    expect(within(row('Background Plate')).queryByText('100% · Normal')).toBeNull();
+    const plainMeta = within(row('Background Plate')).getByText('Normal');
+    expect(within(row('Hero Glow')).getByText('42% · Multiply · Mask off · Red')).toBeTruthy();
+
+    fireEvent.pointerMove(plainMeta);
+    const tooltip = await screen.findByRole('tooltip');
+    expect(tooltip.textContent).toContain('Raster layer: 100% · Normal.');
+  });
+
   it('summarizes visible, hidden, group, and text counts from the whole stack', () => {
     const fixture = standardDocument();
     const textLayer: Layer = {
