@@ -52,6 +52,8 @@ import {
 } from '@/lib/shell/toolbarColors';
 import { Dropdown, IconButton, Tooltip } from '@/ui/primitives';
 
+import { TOOLBAR_COPY } from './toolbarCopy';
+
 interface ToolbarEntry {
   id: ToolId;
   icon: LucideIcon;
@@ -132,8 +134,8 @@ export function Toolbar() {
       <span className="block font-medium">More tools</span>
       <span className="mt-1 block leading-4 text-secondary">
         {activeMoreToolMeta
-          ? activeMoreToolMeta.label + ' is selected. Open to choose another specialist tool.'
-          : 'Lasso, Magic Wand, Pencil, Clone, and Liquify.'}
+          ? TOOLBAR_COPY.moreToolsSelected(activeMoreToolMeta.label)
+          : TOOLBAR_COPY.moreToolsSummary(moreTools.length)}
       </span>
     </span>
   );

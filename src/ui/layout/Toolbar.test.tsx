@@ -18,11 +18,13 @@ function TestDropdown({
   trigger,
   triggerDisabled = false,
   triggerDisabledLabel,
+  triggerTooltip,
 }: {
   items: TestDropdownItem[];
   trigger: ReactNode;
   triggerDisabled?: boolean;
   triggerDisabledLabel?: string;
+  triggerTooltip?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const triggerNode = triggerDisabled ? (
@@ -34,6 +36,7 @@ function TestDropdown({
   return (
     <div>
       {triggerNode}
+      {triggerTooltip ? <span role="tooltip">{triggerTooltip}</span> : null}
       {open ? items.map((item) => (
         <button
           aria-checked={item.checked}
@@ -69,12 +72,13 @@ import {
   DEFAULT_FOREGROUND_COLOR,
   useEditorStore,
 } from '@/state/editorStore';
-import { ESSENTIAL_TOOL_IDS, TOOL_IDS } from '@/model/toolRegistry';
+import { ESSENTIAL_TOOL_IDS, MORE_TOOL_IDS, TOOL_IDS } from '@/model/toolRegistry';
 import { createBlankDocument } from '@/model/Document';
 import {
   toolbarResetColorsAriaLabel,
   toolbarSwapColorsAriaLabel,
 } from '@/lib/shell/toolbarColors';
+import { TOOLBAR_COPY } from './toolbarCopy';
 import { Toolbar } from './Toolbar';
 
 beforeEach(() => {
@@ -169,6 +173,23 @@ describe('Toolbar', () => {
     expect(useEditorStore.getState().activeTool).toBe('wand');
     const more = screen.getByRole('button', { name: 'More tools, Magic Wand selected' });
     expect(more.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('counts the specialist tools the More menu hides instead of naming five of them', () => {
+    useEditorStore.setState({
+      document: createBlankDocument(64, 48, 'More tools inventory'),
+      experienceMode: 'essentials',
+    });
+    render(<Toolbar />);
+
+    const summary = screen.getAllByRole('tooltip').find((tooltip) => (
+      tooltip.textContent?.startsWith('More tools') ?? false
+    ));
+
+    // The count comes from the registry group the menu is built from, so a new
+    // specialist tool is announced without anyone editing the sentence.
+    expect(summary?.textContent).toContain(TOOLBAR_COPY.moreToolsSummary(MORE_TOOL_IDS.length));
+    expect(summary?.textContent).not.toContain(TOOLBAR_COPY.moreToolsSummary(5));
   });
 
   it('gives every tool in the rail its own glyph, and never reuses a control glyph', () => {
