@@ -563,3 +563,59 @@ was performed for this round.
 
 Scope and acceptance requirements:
 [Autopilot implementation record](.codex/autopilot1-one-prompt-mode.md).
+
+## UI round 3 — menus, floating chrome, and editor legibility (2026-09-13) ✅
+
+The owner asked for a UI/UX upgrade through Opus workflows. Nine read-only reviewers
+surveyed the app by dimension (menus, panels, floating chrome, editor bars, responsive
+layouts, dialogs, design-system consistency, keyboard and accessibility, first-run
+guidance); a designer-judge deduped, screened and bucketed the 60 proposals into eight
+lanes with strict file ownership; eight Opus lanes implemented them in isolated
+worktrees and merged with zero conflicts. Full scope, ground truth, 37 lane deviation
+records and the integration record:
+[UI round 3 record](.codex/ux3-20260913-editor-chrome.md).
+
+**What changed for a user.** The Image, Filter and Edit menus are grouped into named
+submenus (19, 6 and 18 top-level rows instead of 60, 36 and 42) and every dropdown now
+sizes itself to the space below its trigger and scrolls instead of clipping; the menu
+bar pages its own overflow on narrow windows. The floating Jobs launcher sits inside the
+canvas's bottom-right control stack instead of over the Layers rows, the Inspector, the
+Ask composer or the status bar, and takes the plain corner on the Hub. The strip left
+after closing Ask says what is actually missing. Every tool has its own icon and the Pro
+tool rail cues its vertical overflow. Dialogs open on their first real field, Escape
+reverts a numeric draft instead of closing the dialog, size fields clamp on commit, and
+dialog actions reach 44 px on phones. Colour entry moved above the palettes, layer rows
+spend their line on what distinguishes a layer, panel headers stay visible and describe
+the gesture they perform, and the dock cues its overflow. The status bar's hint finishes
+its sentence at 1280 px, Tool Options gives phones its controls, tool shortcuts announce
+the tool, the command palette announces its result state, and the cheat sheet gained a
+Canvas and Pointer section. The control-border token gets one spelling that emits CSS,
+enforced by a new contract rule, and nine controls adopt the shared focus rings.
+
+**Found only by the merged-tree hunt.** Lane B's launcher seat never resolved in the
+browser (its CSS variables were declared on a grid the fixed launcher renders outside
+of), its desktop manual-strip inset fed a pre-existing effect that rescaled the photo on
+every resize, and lane H's re-anchor was correct arithmetic against the wrong first box:
+the initial fit is taken against the hub's full-bleed box before the lazy chrome mounts.
+Root replaced the rule with one a user can predict — a view the user has not taken hold
+of keeps fitting the box it is given; a hand-held view keeps its zoom and only translates,
+against the last measured box — so the sample now opens fitted inside the editor box
+instead of overflowing it, follows the Ask column and the dock, and fits a phone.
+
+**Verification.** Final executable source `451814ee` on Node 24.20.0: `npm run verify` exit 0; full serial Vitest **18025 passed, 32 skipped across 1437 files** in 541.10s; Agent Run Playwright **253 passed** in 10.6m and default Playwright **162 passed** in 5.9m, two workers, run sequentially and never concurrently; bundle gate on the Node 24 build: `Bundle-size budget OK: entry index-DRq_bj4Q.js 203.43 kB, boot 524.48 kB, install-precached 1096.60 kB, on-demand Agent Run 628.79 kB [agent-lazy 566.64 kB, agent-brief-lazy 5.05 kB, agent-review-lazy 5.14 kB, agent-project-lazy 32.81 kB, agent-learn-lazy 10.49 kB, agent-look-lazy 8.65 kB], non-Agent on-demand 346.05 kB gzip (budgets: entry <= 340.00 kB, boot <= 700.00 kB, install-precached <= 1126.00 kB, on-demand Agent Run <= 642.00 kB, non-Agent on-demand <= 351.00 kB gzip); shape guard clean.`. Logs: `/private/tmp/photo-ux3-evidence-20260913/`.
+
+Two red cases during the gate were diagnosed rather than retried. The radial-symmetry
+canary was a real product race — Radix restores a Select's focus to its trigger when the
+content unmounts, after the pop-out animation, so a field focused in that window lost it
+and the next Enter reopened the list; it reproduced 1 in 6 at this round's HEAD and 0 in
+6 at `c77d5f7e`, and the guard now restores focus only when focus is still inside the
+closing list or on the body. The tool-rail paging case was spec timing: each press starts
+a smooth scroll and the spec pressed again mid-animation, so it now waits for the scroll
+position to advance. Two touch-consent source-text assertions were red before this round
+(reproduced at `c77d5f7e`) and are repaired: the shell's Autopilot callback prop is
+declared, and the 44 px floor counts either spelling, mutation-proven.
+
+**Not newly qualified.** Native VoiceOver, Safari, physical touch, OS-level 200% zoom,
+coverage floors, the shipped-artifact and agentic browser suites, and live provider or
+hosted services. Delivery is local on `main`; no push or deployment was requested or
+performed.
