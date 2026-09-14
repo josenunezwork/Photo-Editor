@@ -1140,10 +1140,13 @@ test('layer panel multi-select uses real modifiers, keyboard extension, and one 
   expect(await selectedNames()).toEqual(['Editable headline text', 'Screen light blooms']);
 
   const opacitySlider = page.getByRole('slider', { name: 'Opacity for 2 selected layers', exact: true });
-  const opacityReadout = page.getByRole('slider', { name: 'Opacity for 2 selected layers value', exact: true });
+  // The readout beside this slider is a pointer affordance now, not a second slider: the
+  // pair used to publish two adjacent focusable controls with one name (h4-3). The slider
+  // carries the value for assistive technology; the readout carries it on screen.
+  const opacityReadout = page.locator('[data-scrub-readout="Opacity for 2 selected layers"]');
   await expect(opacitySlider).toHaveAttribute('aria-valuetext', 'Mixed');
-  await expect(opacityReadout).toHaveAttribute('aria-valuetext', 'Mixed');
   await expect(opacityReadout).toHaveText('Mixed');
+  await expect(opacityReadout).toHaveAttribute('aria-hidden', 'true');
   await opacitySlider.focus();
   const beforeOpacity = Number(await opacitySlider.getAttribute('aria-valuenow'));
   await opacitySlider.press('ArrowLeft');
