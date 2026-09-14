@@ -193,6 +193,28 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
     ],
   },
   {
+    // The keys the canvas itself owns. None of them is a `SHORTCUTS` or
+    // `TOOL_SHORTCUTS` record entry, so the one-directional invariant above
+    // cannot see them and the sheet published none of them: searching it for
+    // "pan", "space" or "escape" used to return nothing at all.
+    title: 'Canvas and Pointer',
+    rows: [
+      { action: 'Hold to pan the canvas', shortcut: 'Space+drag' },
+      { action: 'Nudge the active layer or crop', shortcut: 'Arrow keys' },
+      { action: 'Nudge by 10 px', shortcut: 'Shift+Arrows' },
+      { action: 'Apply a crop or transform', shortcut: 'Enter' },
+      { action: 'Cancel a crop, transform, or path', shortcut: 'Esc' },
+      { action: 'Leave Zen mode', shortcut: 'Esc' },
+      { action: 'Set the clone or heal source', shortcut: 'Alt+click' },
+      { action: 'Sample the opposite color target', shortcut: 'Alt+click' },
+      { action: 'Zoom out with the Zoom tool', shortcut: 'Alt+click' },
+      // Not folded into General's 'Keyboard shortcuts' row: that row is pinned
+      // to `SHORTCUTS.keyboardShortcuts` byte-for-byte, and '? or F1' would
+      // break the invariant that every published chord is a real record value.
+      { action: 'Keyboard shortcuts (alternate)', shortcut: 'F1' },
+    ],
+  },
+  {
     title: 'Project Hub',
     rows: [
       { action: 'Open or close Project Hub', shortcut: SHORTCUTS.projectHub },
@@ -287,8 +309,17 @@ export function countShortcutRows(sections: ShortcutHelpSection[]): number {
   return sections.reduce((sum, section) => sum + section.rows.length, 0);
 }
 
+// A reader types the key's name; the sheet prints its chord abbreviation. The
+// whole query is aliased, not a substring, so 'escape' finds the Esc rows while
+// every other search keeps matching exactly what it did before.
+const SHORTCUT_SEARCH_ALIASES: Record<string, string> = {
+  escape: 'esc',
+  option: 'alt',
+};
+
 export function filterShortcutSections(sections: ShortcutHelpSection[], query: string): ShortcutHelpSection[] {
-  const normalizedQuery = query.trim().toLowerCase();
+  const typedQuery = query.trim().toLowerCase();
+  const normalizedQuery = SHORTCUT_SEARCH_ALIASES[typedQuery] ?? typedQuery;
 
   if (!normalizedQuery) {
     return sections.map((section) => ({ ...section, rows: [...section.rows] }));

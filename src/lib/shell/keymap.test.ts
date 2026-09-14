@@ -231,6 +231,46 @@ describe('KEYBOARD_SHORTCUT_SECTIONS', () => {
     expect(hub?.rows.some((row) => row.action === 'Open search result' && row.shortcut === 'Enter')).toBe(true);
   });
 
+  it('documents the canvas and pointer keys no shortcut record carries', () => {
+    const canvas = KEYBOARD_SHORTCUT_SECTIONS.find((section) => section.title === 'Canvas and Pointer');
+
+    expect(canvas).toBeDefined();
+    // Space, F1 and the Alt-modified pointer gestures are dispatched from
+    // `keymap.ts` and `useCanvasInteraction.ts` directly, never through
+    // SHORTCUTS/TOOL_SHORTCUTS, so only this section can publish them.
+    expect(canvas?.rows.some((row) => row.shortcut.includes('Space'))).toBe(true);
+    expect(canvas?.rows.some((row) => row.shortcut === 'F1')).toBe(true);
+    expect(canvas?.rows.filter((row) => row.shortcut.includes('click')).length).toBeGreaterThanOrEqual(3);
+    expect(canvas?.rows.some((row) => row.shortcut === 'Esc')).toBe(true);
+    expect(canvas?.rows.some((row) => row.shortcut === 'Enter')).toBe(true);
+    expect(canvas?.rows.some((row) => row.shortcut.includes('Arrow'))).toBe(true);
+
+    // The F1 row is additive: General still publishes the '?' binding verbatim.
+    const general = KEYBOARD_SHORTCUT_SECTIONS.find((section) => section.title === 'General');
+
+    expect(general?.rows.some((row) => row.shortcut === SHORTCUTS.keyboardShortcuts)).toBe(true);
+  });
+
+  it('finds a canvas key for the words a user would search', () => {
+    // The user-visible symptom: these queries returned an empty cheat sheet.
+    for (const query of ['pan', 'space', 'escape', 'alt', 'nudge', 'f1', 'crop', 'zen']) {
+      const rows = filterShortcutSections(KEYBOARD_SHORTCUT_SECTIONS, query).flatMap((section) => section.rows);
+
+      expect(rows.length, query).toBeGreaterThan(0);
+    }
+  });
+
+  it('answers the spoken key name as well as the printed chord', () => {
+    const escape = filterShortcutSections(KEYBOARD_SHORTCUT_SECTIONS, 'Escape').flatMap((section) => section.rows);
+
+    expect(escape).toEqual(filterShortcutSections(KEYBOARD_SHORTCUT_SECTIONS, 'esc').flatMap((section) => section.rows));
+    expect(escape.every((row) => row.shortcut.toLowerCase().includes('esc'))).toBe(true);
+
+    expect(filterShortcutSections(KEYBOARD_SHORTCUT_SECTIONS, 'Option').flatMap((section) => section.rows)).toEqual(
+      filterShortcutSections(KEYBOARD_SHORTCUT_SECTIONS, 'alt').flatMap((section) => section.rows),
+    );
+  });
+
   it('sources the Cull Mode section from the cull key hints', () => {
     const cull = KEYBOARD_SHORTCUT_SECTIONS.find((section) => section.title === 'Cull Mode');
 
