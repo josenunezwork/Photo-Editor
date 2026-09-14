@@ -6,6 +6,8 @@ import {
   recoveryDiscardFailureMessage,
   recoveryDiscardPendingLabel,
   recoveryDiscardRetryLabel,
+  recoveryDismissalNote,
+  recoveryRestoreOutcome,
 } from './recoverySessionCopy';
 import { viewportForPinch } from '@/lib/shell/touchGesture';
 import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR } from '@/lib/shell/focusLayer';
@@ -5248,12 +5250,11 @@ export function CanvasView() {
       }
     }
 
-    showToast(
-      restored > 0
-        ? `Recovered ${restored.toString()} dirty ${restored === 1 ? 'tab' : 'tabs'} from 8-bit crash checkpoints. Undo history is unavailable and float precision may have been reduced.`
-        : 'No recovery tabs could be restored.',
-      restored > 0 ? 'info' : 'error',
-    );
+    // `clearRecoverySession` runs only inside `if (opened)`, so a tab that
+    // failed still has its checkpoint on disk — and the prompt arms once per
+    // load, so the summary is the only place that can say so.
+    const outcome = recoveryRestoreOutcome(restored, sessions.length);
+    showToast(outcome.message, outcome.tone);
   }, [openProject, restoreTiledSession, runAsNewDocumentTab, showToast]);
 
   const discardRecoverySessions = useCallback(async () => {
@@ -10376,6 +10377,12 @@ export function CanvasView() {
               <div className="numeric mt-1.5 text-primary">{recoverySummary(recoverySessions[0])}</div>
               <div className="mt-0.5 text-[11px] text-muted">Newest autosave {recoveryAgeLabel(recoverySessions[0].savedAt, Date.now())}</div>
             </div>
+            {/*
+              Closing is the one action in this prompt with no label, and it is
+              the one users reach for when they are not ready to decide. Say
+              what it does: the checkpoints outlive it, and only Discard does not.
+            */}
+            <p className="text-[11px] leading-4 text-muted">{recoveryDismissalNote}</p>
             <div className={DIALOG_FOOTER_CLASS}>
               {recoveryDiscardError ? (
                 <p className="mr-auto text-[12px] text-secondary" role="alert">{recoveryDiscardError}</p>
