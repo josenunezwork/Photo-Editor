@@ -6,9 +6,24 @@ export const geometryEditResourceLimitMessage = 'This geometry change exceeds th
 export const geometryEditRendererUnavailableMessage = 'The raster renderer is unavailable for this geometry change.';
 export const geometryEditDocumentChangedMessage = 'The document changed before the geometry change could start.';
 export const geometryEditBusyMessage = 'The editor is busy. Try the geometry change again.';
-export const geometryEditRecoveryRequiredMessage = 'Geometry recovery is required.';
-export const geometryEditFailedMessage = 'The geometry change could not be applied.';
-export const geometryEditSuccessMessage = 'Geometry change applied.';
+/**
+ * Every outcome sentence is derived from `geometryEditHistoryLabel` rather than
+ * a second table, so the toast, the History row and the Scale Image / Canvas
+ * Size dialogs cannot drift apart the way a parallel list of strings would.
+ */
+export function geometryEditRecoveryRequiredMessage(operation: DocumentGeometryOperation): string {
+  // AppShell's blocking recovery guard is already on screen with its Reload
+  // control; this sentence agrees with it instead of naming a second remedy.
+  return `${geometryEditHistoryLabel(operation)} could not be undone safely. Editing is blocked until you reload.`;
+}
+
+export function geometryEditFailedMessage(operation: DocumentGeometryOperation): string {
+  return `${geometryEditHistoryLabel(operation)} could not be applied.`;
+}
+
+export function geometryEditSuccessMessage(operation: DocumentGeometryOperation): string {
+  return `${geometryEditHistoryLabel(operation)} applied.`;
+}
 
 export function geometryEditCanvasLimitMessage(limit: number): string {
   return `Canvas size exceeds this GPU's ${limit}px texture limit.`;

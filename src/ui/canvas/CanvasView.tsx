@@ -8039,7 +8039,7 @@ export function CanvasView() {
           publicationStarted = witness !== null || published !== beforeDocument || useEditorStore.getState().history !== initial.history;
           if (!witness || !published || published.revision !== beforeDocument.revision + 1) throw new Error('Geometry publication could not be verified.');
           release(() => useEditorStore.getState().document === published);
-          showToast(geometryEditSuccessMessage, 'success');
+          showToast(geometryEditSuccessMessage(operation), 'success');
           return;
         }
         beforeBundle = runtime.captureAgentDocumentGeometryResources(work.beforePlan, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
@@ -8126,20 +8126,20 @@ export function CanvasView() {
         release(() => useEditorStore.getState().document === committedAfter && compositorRef.current === liveRuntime
           && useEditorStore.getState().resourceBridge === liveBridge && !liveRuntime.isContextLost()
           && captureEquals(liveRuntime, work.afterPlan, retainedAfter));
-        showToast(geometryEditSuccessMessage, 'success');
+        showToast(geometryEditSuccessMessage(operation), 'success');
       } catch {
         const state = useEditorStore.getState();
         if (publicationStarted || state.document !== beforeDocument || state.history !== initial.history) {
           quarantine();
-          showToast(geometryEditRecoveryRequiredMessage, 'error');
+          showToast(geometryEditRecoveryRequiredMessage(operation), 'error');
           return;
         }
         const restored = rollback();
         if (beforeBundle) bundleModule.disposeAgentDocumentGeometryResourceBundle(beforeBundle);
         if (afterBundle) bundleModule.disposeAgentDocumentGeometryResourceBundle(afterBundle);
-        if (!restored) { quarantine(); showToast(geometryEditRecoveryRequiredMessage, 'error'); return; }
+        if (!restored) { quarantine(); showToast(geometryEditRecoveryRequiredMessage(operation), 'error'); return; }
         try { if (!released) release(current); } catch { quarantine(); }
-        showToast(geometryEditFailedMessage, 'error');
+        showToast(geometryEditFailedMessage(operation), 'error');
       }
     })();
   }, [renderPrecision, showToast, sourceDocumentEditIsActive]);
