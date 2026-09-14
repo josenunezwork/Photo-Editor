@@ -406,6 +406,7 @@ Single investigations and repairs that did not belong to a numbered series.
 | [`ux3-20260913-editor-chrome.md`](ux3-20260913-editor-chrome.md) | UI round 3 — menus, floating chrome, and editor legibility (2026-09-13) |
 | [`ux4-20260914-name-the-thing.md`](ux4-20260914-name-the-thing.md) | UI round 4 — say what you are acting on, and open on what matters (2026-09-14) |
 | [`ux5-20260914-finish-what-you-start.md`](ux5-20260914-finish-what-you-start.md) | UI round 5 — finish what you start, or say why you cannot (2026-09-14) |
+| [`ux6-20260914-check-the-thing-itself.md`](ux6-20260914-check-the-thing-itself.md) | UI round 6 — check the thing itself, and never spend the user's work in silence (2026-09-14) |
 
 ## AUTOPILOT — one-prompt AI workflows
 
