@@ -294,8 +294,9 @@ describe('LayersPanel document and row presentation', () => {
       return meta.className;
     }
 
-    // `text-muted` composites to 3.09:1 on bg-active and 2.69:1 on
-    // bg-accent-muted at 10px; the row's own text-primary is 8.28 / 7.21.
+    // `text-muted` composites to 2.69:1 on an active row's bg-accent-muted and
+    // 3.09:1 on a multi-selected row's bg-active at 10px; the row's own
+    // text-primary is 7.21 / 8.28.
     expect(metaClassName('Hero Glow')).not.toContain('text-muted');
     expect(metaClassName('Hero Glow')).not.toContain('text-secondary');
     expect(metaClassName('Background Plate')).toContain('text-secondary');
@@ -306,6 +307,26 @@ describe('LayersPanel document and row presentation', () => {
 
     expect(metaClassName('Background Plate')).not.toContain('text-secondary');
     expect(metaClassName('Background Plate')).not.toContain('text-muted');
+  });
+
+  it('paints the command target louder than the rest of a multi-selection', () => {
+    const fixture = installStandardDocument();
+    renderPanel();
+
+    act(() => {
+      useEditorStore.setState({ selectedLayerIds: [fixture.hero.id, fixture.base.id, fixture.group.id] });
+    });
+
+    // Every command acts on the active layer. It must therefore carry the loud
+    // fill and the wider inset, and the rest of the selection the quiet one —
+    // jsdom resolves no Tailwind layer, so the class string is the rendered fact.
+    expect(row('Hero Glow').className).toContain('bg-accent-muted');
+    expect(row('Hero Glow').className).toContain('shadow-[inset_3px_0_0_var(--accent)]');
+    expect(row('Hero Glow').className).not.toContain('bg-active');
+
+    expect(row('Background Plate').className).toContain('bg-active');
+    expect(row('Background Plate').className).toContain('shadow-[inset_1px_0_0_var(--accent)]');
+    expect(row('Background Plate').className).not.toContain('bg-accent-muted');
   });
 
   it('sizes the layer context menu to the space its anchor actually has', async () => {

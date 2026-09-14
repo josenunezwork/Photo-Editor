@@ -2331,8 +2331,12 @@ function LayerRow({
             // `group` is load-bearing for the rename button below — do not remove it.
             'group focus-ring relative grid min-h-[48px] grid-cols-[22px_34px_minmax(0,1fr)_auto_auto] items-center gap-2 border-b border-border px-2 py-1.5 text-left last:border-b-0',
             'transition-colors duration-150 ease-pro hover:bg-hover',
-            active && 'bg-active text-primary shadow-[inset_2px_0_0_var(--accent)]',
-            selected && !active && 'bg-accent-muted text-primary shadow-[inset_1px_0_0_var(--accent)]',
+            // The active row is what every command acts on, so it takes the loud
+            // accent fill and the wider inset; the rest of a multi-selection takes
+            // the neutral one. The reverse shipped for a while and pointed the eye
+            // at the rows most commands ignore.
+            active && 'bg-accent-muted text-primary shadow-[inset_3px_0_0_var(--accent)]',
+            selected && !active && 'bg-active text-primary shadow-[inset_1px_0_0_var(--accent)]',
             matchedSearch && !selected && 'bg-accent-surface',
             dragging && 'opacity-45',
           )}
@@ -2509,10 +2513,11 @@ function LayerRow({
             )}
             <Tooltip content={rowMetaTooltip} side="left">
               {/*
-                `text-muted` composites to 3.09:1 on an active row's `bg-active`
-                and 2.69:1 on a multi-selected row's `bg-accent-muted`, at 10px.
-                Active and selected rows inherit the row's own `text-primary`
-                (8.28 / 7.21); a resting row takes `text-secondary` (6.24 on
+                `text-muted` composites to 2.69:1 on an active row's
+                `bg-accent-muted` and 3.09:1 on a multi-selected row's
+                `bg-active`, at 10px. Active and selected rows inherit the row's
+                own `text-primary` (7.21 on `bg-accent-muted`, 8.28 on
+                `bg-active`); a resting row takes `text-secondary` (6.24 on
                 panel, 5.11 on hover).
               */}
               <div className={clsx('mt-0.5 truncate px-1 text-[10px]', !active && !selected && 'text-secondary')}>{rowMeta}</div>
