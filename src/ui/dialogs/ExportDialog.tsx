@@ -42,7 +42,7 @@ import {
   type ExportSizeTarget,
   type ExportWorkspacePreset,
 } from '@/lib/export/workspace';
-import { EXPORT_BATCH_CANCEL_TOOLTIP, EXPORT_BATCH_SINGLE_FILE_REFUSAL, EXPORT_BATCH_STOP_LABEL, EXPORT_BATCH_STOP_TOOLTIP, exportBatchEncodingLabel, exportBatchOutcomeMessage, exportFooterActionMeta, type ExportBatchControls } from '@/ui/dialogs/exportBatchCopy';
+import { exportBatchEncodingLabel, exportBatchOutcomeMessage, exportFooterActionMeta, type ExportBatchControls } from '@/ui/dialogs/exportBatchCopy';
 import {
   EXPORT_DEEP_COLOR_TOOLTIP,
   EXPORT_DEEP_COLOR_UNAVAILABLE_TOOLTIP,
