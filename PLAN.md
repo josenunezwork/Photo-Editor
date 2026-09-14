@@ -619,3 +619,57 @@ declared, and the 44 px floor counts either spelling, mutation-proven.
 coverage floors, the shipped-artifact and agentic browser suites, and live provider or
 hosted services. Delivery is local on `main`; no push or deployment was requested or
 performed.
+
+## UI round 4 — say what you are acting on, and open on what matters (2026-09-14) ✅
+
+Ten read-only Opus reviewers surveyed the surfaces round 3 never touched — the
+Inspector, the precision panels, the Project Hub in depth, saving and interchange,
+canvas feedback, text and vector authoring, painting, empty and error states, the
+scheduled accessibility sweep, and a re-screen of round 3's fifteen carry-forward
+candidates. They returned 69 proposals; a designer-judge screened and bucketed them;
+nine Opus lanes implemented 42 items in isolated worktrees and merged with zero
+conflicts. Full scope, ground truth, 41 dated deviation records and the integration
+record: [UI round 4 record](.codex/ux4-20260914-name-the-thing.md).
+
+**The round's rule.** Round 3 stopped the chrome lying about itself; this round stopped
+it mis-stating the object it acts on. A live text layer's row tooltip said “Raster
+layer”. Five effect rows offered five identical Delete node buttons. The Healing Brush
+advertised Aligned, Flow and Spacing — three options the tool does not have and the code
+never reads. Delete Project promised that the original files stay on your device for a
+project whose snapshot tiles are the only copy. Cull opened the whole project in storage
+order after the user had narrowed the grid. In nearly every case the truthful helper
+already shipped one function away.
+
+**Also shipped.** Dragging a layer-style slider is one undoable gesture instead of one
+History entry per step, so Undo reaches the pre-drag look again. Inspector parameter
+fields hold a draft until commit. Export for Web states the size it is exporting instead
+of clipping it to `160(`, opens on the output rather than an empty preset picker, and
+fills all eight queue slots. The four effect brushes draw the on-canvas ring their tool
+family declares. A browser without WebGL2 is told the two things that fix it, and a lost
+context reads as a wait rather than a verdict. The Channels eyeball keeps the channel
+you are painting into. Forty-eight curated sentences moved onto hosts that can carry
+them, with a contract rule that ends the class — they had ridden on roleless elements
+where ARIA prohibits a name, so Chromium discarded them while jsdom and Playwright both
+reported them present.
+
+**Found by the gate, not by a lane.** The tool-registry contract caught a second per-
+tool set and prescribed its own fix; declaring a `quick-mask-paused` family also removed
+a duplicate that predates this round, which the scanner had always walked past because
+it was typed through the editor state rather than the tool id. Separately, `npm run
+verify` runs plain `eslint .`, and this project's own session hygiene puts lane
+worktrees inside the repo — a forgotten lane made the gate lint over a million problems
+outside the checkout and fail on untouched code, as it had in round 3. Both are fixed.
+
+**Verification.** Final executable source `6597505f` on Node 24.20.0: `npm run verify`
+exit 0; full serial Vitest **18,234 passed, 32 skipped across 1,454 files**; Agent Run
+Playwright **253**; default Playwright **165**; every byte, shape, WASM and precache
+gate green (install-precached 1099.55/1126 kB, non-Agent on demand 346.02/351 kB gzip).
+Root verified in a real browser the four things no harness here can settle, reading
+Chromium's own accessibility tree over CDP for the naming question.
+
+**Not newly qualified.** Native VoiceOver, Safari, physical touch, OS-level 200% zoom,
+coverage floors, the shipped-artifact and agentic browser suites, and live provider or
+hosted services. One theme canary reported an unsettled WebGL frame under two-worker
+load, passed alone and on rerun, and is recorded rather than filed as a flake. The
+export screenshot needs regenerating. Delivery is local on `main`; no push or deployment
+was requested or performed.
