@@ -7,6 +7,13 @@ type ToolHintLayerType = 'adjustment' | 'group' | 'raster';
 export interface ToolHintLayer {
   locked: boolean;
   type: ToolHintLayerType;
+  /**
+   * Whether the layer carries vector content. `type` cannot answer this: a text
+   * or shape layer is `type: 'raster'` with a sidecar, so the Direct Selection
+   * hint promised its gesture on every layer in the document. Optional and
+   * false by default, which keeps every caller that predates it byte-identical.
+   */
+  vector?: boolean;
 }
 
 export interface ToolHintContext {
@@ -78,6 +85,12 @@ export const QUICK_MASK_REFUSAL_HINT =
   'Quick mask is on: brush, pencil, and eraser paint the selection mask. Leave quick mask ('
   + SHORTCUTS.quickMask
   + ') to use this tool.';
+
+/**
+ * Direct Selection's precondition, the same sentence the Inspector's vector
+ * gates use. It is a hint rather than a toast, so it takes no trailing period.
+ */
+export const DIRECT_SELECT_LAYER_REQUIRED_HINT = 'Select a shape or path layer first';
 
 /** What a rerouted brush, pencil or eraser stroke does while quick mask is on. */
 export const QUICK_MASK_PAINT_HINT =
@@ -201,6 +214,13 @@ export function toolHintText(activeTool: ToolId, context: ToolHintContext): stri
   }
 
   if (activeTool === 'directSelect') {
+    // Every refusal downstream is silent — pointer-down and the arrow nudge both
+    // return without feedback, and the canvas draws no overlay — so the hint is
+    // where the precondition has to be said.
+    if (!context.activeLayer?.vector) {
+      return DIRECT_SELECT_LAYER_REQUIRED_HINT;
+    }
+
     return 'Drag anchors or handles on the active shape or path layer; Alt-drag breaks a tangent, Arrows nudge (Shift = 10 px).';
   }
 

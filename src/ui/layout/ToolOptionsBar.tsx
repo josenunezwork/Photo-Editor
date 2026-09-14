@@ -29,6 +29,7 @@ import {
   healToolGuideText,
   compactToolNumberMeta,
   cropToolGuideText,
+  directSelectToolGuideText,
   geometryControlMeta,
   geometryToolGuideText,
   gradientBlendSpaceToggleItems,
@@ -140,6 +141,7 @@ export function ToolOptionsBar() {
   const setLayerOffset = useEditorStore((state) => state.setLayerOffset);
   const setLayerRotation = useEditorStore((state) => state.setLayerRotation);
   const quickMaskActive = useEditorStore((state) => state.quickMaskActive);
+  const vectorSelection = useEditorStore((state) => state.vectorSelection);
   const activeLayer = activeLayerOf(document);
   const hasDocument = document !== null;
   const editingMask = Boolean(activeLayer && activeEditTarget?.layerId === activeLayer.id && activeEditTarget.kind === 'mask' && activeLayer.hasMask);
@@ -159,7 +161,7 @@ export function ToolOptionsBar() {
   const paintFixedBehavior = paintToolFixedBehavior(activeTool);
   const selectionGuideText = selectionToolGuideText(activeTool, options);
   const activeToolMeta = toolTooltipMeta(activeTool, {
-    activeLayer: activeLayer ? { locked: activeLayer.locked, type: activeLayer.type } : null,
+    activeLayer: activeLayer ? { locked: activeLayer.locked, type: activeLayer.type, vector: Boolean(activeLayer.vector) } : null,
     editingMask,
     hasDocument,
     hasSelection: Boolean(document?.selection?.bounds),
@@ -1154,13 +1156,27 @@ export function ToolOptionsBar() {
       ) : null}
 
       {/*
+        One pill, not a row of controls: the bar is horizontally constrained at
+        1280 px and Direct Selection edits an existing layer's anchors rather
+        than carrying options of its own. Until now it had no branch at all and
+        fell through to the "Ready" fallback, while every refusal downstream is
+        silent.
+      */}
+      {activeTool === 'directSelect' ? (
+        <ToolGuidePill
+          content="Drag an anchor or its handles on the active shape or path layer. Alt-drag breaks a tangent, Arrows nudge the selected anchor and Shift+Arrows nudge by 10 px. Select a shape or path layer to begin."
+          text={directSelectToolGuideText(activeLayer, vectorSelection)}
+        />
+      ) : null}
+
+      {/*
         `liquify` belongs in this exclusion list and was missing from it: it renders its own mode,
         size and strength controls above, but it is in neither `isSelectionTool` nor `isPaintTool`,
         so the fallback fired as well and the bar showed the controls AND a stray "Ready". Found by
         the first unit test this file has ever had (IMP58) — the list is hand-maintained and drifts
         silently every time a tool is added, which is exactly what `renders no fallback` now pins.
       */}
-      {!isSelectionTool && !isPaintTool && activeTool !== 'bucket' && activeTool !== 'gradient' && activeTool !== 'move' && activeTool !== 'transform' && activeTool !== 'text' && activeTool !== 'zoom' && activeTool !== 'hand' && activeTool !== 'picker' && activeTool !== 'crop' && activeTool !== 'shape' && activeTool !== 'pen' && activeTool !== 'liquify' ? (
+      {!isSelectionTool && !isPaintTool && activeTool !== 'bucket' && activeTool !== 'gradient' && activeTool !== 'move' && activeTool !== 'transform' && activeTool !== 'text' && activeTool !== 'zoom' && activeTool !== 'hand' && activeTool !== 'picker' && activeTool !== 'crop' && activeTool !== 'shape' && activeTool !== 'pen' && activeTool !== 'directSelect' && activeTool !== 'liquify' ? (
         <div className="text-[11px] text-muted">Ready</div>
       ) : null}
         </div>

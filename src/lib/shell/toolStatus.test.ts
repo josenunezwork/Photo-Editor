@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 import type { ToolOptionsState } from '@/model/EditorValueTypes';
+import type { VectorContent } from '@/model/VectorContent';
 import { SPOT_HEAL_AUTOMATIC_MAX_RADIUS } from '@/tools/paint/spotHeal';
 import { HEAL_AUTOMATIC_MAX_DIAMETER, HEAL_MAX_DIAMETER } from '@/lib/shell/healReadout';
 import {
@@ -17,6 +18,7 @@ import {
   compactToolNumberMeta,
   cloneToolGuideText,
   cropToolGuideText,
+  directSelectToolGuideText,
   healToolGuideText,
   geometryControlMeta,
   geometryToolGuideText,
@@ -1402,6 +1404,59 @@ describe('vectorToolGuideText', () => {
     expect(vectorToolGuideText('pen', vectorOptions)).toBe(penToolGuideText(vectorOptions));
     expect(vectorToolGuideText('brush', vectorOptions)).toBeNull();
     expect(vectorToolGuideText('text', vectorOptions)).toBeNull();
+  });
+});
+
+/**
+ * Direct Selection had no guide of any kind and fell through the Tool Options
+ * exclusion list into the bare "Ready" fallback, while every refusal downstream
+ * is silent. Modelled on `geometryToolGuideText`: the action, then either why it
+ * cannot act or the live state it is acting on.
+ */
+describe('directSelectToolGuideText', () => {
+  const anchor = (x: number, y: number) => ({ x, y });
+  const openPath: VectorContent = {
+    shapes: [{
+      id: 'shape-1',
+      path: { subpaths: [{ closed: false, anchors: [anchor(0, 0), anchor(10, 0), anchor(20, 10)] }] },
+      fill: { color: '#ff0000', alpha: 1, enabled: true },
+      stroke: { color: '#00ff00', alpha: 1, width: 2, enabled: true },
+    }],
+  };
+  const closedShape: VectorContent = {
+    shapes: [{
+      id: 'shape-1',
+      path: { subpaths: [{ closed: true, anchors: [anchor(0, 0), anchor(10, 0), anchor(10, 10), anchor(0, 10)] }] },
+      fill: { color: '#ff0000', alpha: 1, enabled: true },
+      stroke: { color: '#00ff00', alpha: 1, width: 2, enabled: false },
+    }],
+  };
+
+  it('states the precondition when there is nothing to edit', () => {
+    expect(directSelectToolGuideText(null, null)).toBe('Edit anchors · Select a shape or path layer first');
+    expect(directSelectToolGuideText({ locked: false, name: 'Background', vector: undefined }, null))
+      .toBe('Edit anchors · Select a shape or path layer first');
+  });
+
+  it('names the lock rather than the fill and stroke it does not edit', () => {
+    const text = directSelectToolGuideText({ locked: true, name: 'Badge', vector: closedShape }, null);
+
+    expect(text).toBe('Edit anchors · Unlock the active vector layer first');
+    expect(text).not.toContain('fill and stroke');
+  });
+
+  it('names the layer it is acting on and the live anchor selection', () => {
+    expect(directSelectToolGuideText({ locked: false, name: 'Badge', vector: closedShape }, null))
+      .toBe('Edit anchors · Shape layer · Badge · 4 anchors · none selected');
+    expect(directSelectToolGuideText(
+      { locked: false, name: 'Badge', vector: closedShape },
+      { shapeIndex: 0, subpathIndex: 0, anchorIndex: 1 },
+    )).toBe('Edit anchors · Shape layer · Badge · Anchor 2 of 4 · corner');
+  });
+
+  it('distinguishes a path layer from a shape layer', () => {
+    expect(directSelectToolGuideText({ locked: false, name: 'Outline', vector: openPath }, null))
+      .toBe('Edit anchors · Path layer · Outline · 3 anchors · none selected');
   });
 });
 

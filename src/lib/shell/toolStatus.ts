@@ -1,6 +1,10 @@
 import type { ToolId, ToolOptionsState } from '@/model/EditorValueTypes';
 import { toolHasFamily, toolPaintChipLabel } from '@/model/toolRegistry';
+import type { Layer } from '@/model/Layer';
 import { HEAL_AUTOMATIC_MAX_DIAMETER, healEffectiveDiameter } from '@/lib/shell/healReadout';
+import { rasterizeVectorLayerDisabledReason } from '@/lib/shell/propertiesPanelState';
+import { vectorLayerKindLabel } from '@/lib/vector/vectorLayer';
+import { vectorSelectionSummary, type VectorAnchorRef } from '@/lib/vector/vectorPathEdit';
 
 type PaintToolOptions = Pick<
   ToolOptionsState,
@@ -41,7 +45,11 @@ type GeometryGuideLayer = {
   size: { h: number; w: number };
   type: 'adjustment' | 'group' | 'raster';
 };
+type DirectSelectGuideLayer = Pick<Layer, 'locked' | 'name' | 'vector'>;
 type SelectCriterion = WandToolOptions['wandCriterion'];
+
+/** Direct Selection's one job, and the head of its guide pill. */
+const DIRECT_SELECT_ACTION = 'Edit anchors';
 
 export interface PaintToolFixedBehavior {
   label: string;
@@ -1440,6 +1448,42 @@ export function penToolGuideText(options: VectorToolOptions): string {
     'Click first anchor closes',
     vectorStyleGuideText(options),
     'Enter commits · Esc cancels',
+  ].join(' · ');
+}
+
+/**
+ * Direct Selection's guide pill — the tool's only statement of its precondition.
+ *
+ * Every other tool with a real gesture ships a pill; this one fell through the
+ * hand-maintained exclusion list into the bare "Ready" fallback, which is a dead
+ * end because every refusal downstream is silent: pointer-down returns without
+ * feedback when the active layer has no vector content, the arrow-key nudge
+ * returns the same way, and the canvas draws no overlay.
+ *
+ * Modelled on `geometryToolGuideText`: action, then either the reason it cannot
+ * act or the live state it is acting on. Every sentence is one the Inspector's
+ * vector gates already ship.
+ */
+export function directSelectToolGuideText(
+  layer: DirectSelectGuideLayer | null,
+  selection: VectorAnchorRef | null,
+): string {
+  const content = layer?.vector ?? null;
+
+  if (!layer || !content || layer.locked) {
+    // `rasterizeVectorLayerDisabledReason`, not `vectorSectionDisabledReason`:
+    // the latter's locked sentence is about editing fill and stroke, which is
+    // not what this tool does. Both are non-null for exactly this shape.
+    const reason = rasterizeVectorLayerDisabledReason(layer);
+
+    return reason === null ? DIRECT_SELECT_ACTION : DIRECT_SELECT_ACTION + ' · ' + reason;
+  }
+
+  return [
+    DIRECT_SELECT_ACTION,
+    vectorLayerKindLabel(content),
+    layer.name,
+    vectorSelectionSummary(content, selection),
   ].join(' · ');
 }
 

@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 
 import { TOOL_IDS } from '@/model/toolRegistry';
 import { SHORTCUTS } from '@/lib/shell/keymap';
+import { vectorPathToSelectionDisabledReason } from '@/lib/shell/propertiesPanelState';
 import {
+  DIRECT_SELECT_LAYER_REQUIRED_HINT,
   HEAL_TOOL_HINT,
   QUICK_MASK_PAINT_HINT,
   QUICK_MASK_REFUSAL_HINT,
@@ -70,6 +72,29 @@ describe('toolHintText', () => {
     expect(toolHintText('marquee', { ...rasterContext, hasSelection: true })).toBe(
       'Drag to define the selection; use the options bar for New/Add/Subtract/Intersect. Cmd+D clears the current selection.',
     );
+  });
+
+  // `ToolHintLayer.type` is a LayerType, and a text or shape layer is
+  // `type: 'raster'` with a sidecar — so the hint promised the anchor gesture on
+  // every layer in the document, while pointer-down, the arrow nudge and the
+  // canvas overlay all refused in silence.
+  it('states Direct Selection’s precondition instead of promising its gesture', () => {
+    expect(toolHintText('directSelect', rasterContext)).toBe(DIRECT_SELECT_LAYER_REQUIRED_HINT);
+    expect(toolHintText('directSelect', { ...rasterContext, activeLayer: null })).toBe(DIRECT_SELECT_LAYER_REQUIRED_HINT);
+  });
+
+  it('describes the anchor gesture once a vector layer is active', () => {
+    const hint = toolHintText('directSelect', { ...rasterContext, activeLayer: { locked: false, type: 'raster', vector: true } });
+
+    expect(hint).toContain('Alt-drag');
+    expect(hint).toContain('Arrows');
+    expect(hint).not.toBe(DIRECT_SELECT_LAYER_REQUIRED_HINT);
+  });
+
+  // The sentence belongs to the Inspector's vector gates; this pins that the
+  // copy here is the same one rather than a second wording of it.
+  it('reuses the shipped vector precondition sentence', () => {
+    expect(DIRECT_SELECT_LAYER_REQUIRED_HINT).toBe(vectorPathToSelectionDisabledReason(null));
   });
 
   it('covers navigation tools with visible viewport behavior', () => {

@@ -196,8 +196,11 @@ const branchExpectations = {
     present: () => screen.getByLabelText('Vector fill'),
     absent: () => screen.queryByLabelText('Shape kind'),
   },
+  // Direct Selection used to have no branch at all and fell through to the
+  // "Ready" fallback — a dead end, because every refusal downstream is silent.
+  // It now ships the single guide pill its own milestone spec listed.
   directSelect: {
-    present: () => screen.getByText('Ready'),
+    present: () => screen.getByText(/^Edit anchors/),
     absent: () => screen.queryByLabelText('Vector fill'),
   },
   shape: {
@@ -219,6 +222,7 @@ const branchExpectations = {
 } satisfies Record<ToolId, BranchExpectation>;
 
 const branchFamilyMarkers = {
+  anchors: () => screen.queryByText(/^Edit anchors/),
   bucket: () => screen.queryByRole('combobox', { name: 'Fill by' }),
   crop: () => screen.queryByRole('combobox', { name: 'Crop aspect ratio' }),
   gradient: () => screen.queryByRole('combobox', { name: 'Gradient shape' }),
@@ -256,7 +260,7 @@ const expectedBranchFamily = {
   liquify: 'liquify',
   text: 'text',
   pen: 'vector',
-  directSelect: null,
+  directSelect: 'anchors',
   shape: 'vector',
   picker: 'picker',
   zoom: 'viewport',
@@ -537,6 +541,55 @@ describe('ToolOptionsBar branch routing', () => {
         expect(fallback, `${tool} renders its own ${expectedBranchFamily[tool]} controls and must not also show Ready`).toBeNull();
       }
     }
+  });
+});
+
+describe('Direct Selection guide pill', () => {
+  const SQUARE = {
+    shapes: [{
+      id: 'shape-1',
+      path: {
+        subpaths: [{
+          closed: true,
+          anchors: [{ x: 0, y: 0 }, { x: 40, y: 0 }, { x: 40, y: 40 }, { x: 0, y: 40 }],
+        }],
+      },
+      fill: { color: '#ff0000', alpha: 1, enabled: true },
+      stroke: { color: '#00ff00', alpha: 1, width: 2, enabled: false },
+    }],
+  };
+
+  // `vectorSelection` is outside the shared beforeEach reset, so this describe
+  // puts back what it sets rather than leaking an anchor into later files.
+  afterEach(() => {
+    useEditorStore.setState({ vectorSelection: null });
+  });
+
+  function renderDirectSelect(vector?: typeof SQUARE): void {
+    const document = createBlankDocument(128, 96, 'Anchors');
+    const layer = document.layers[0];
+    if (!layer) throw new Error('Expected the blank document to have a background layer.');
+    if (vector) layer.vector = vector;
+    act(() => { useEditorStore.getState().setDocument(document); });
+    setTool('directSelect');
+    renderBar();
+  }
+
+  it('states the precondition instead of reading Ready on a raster layer', () => {
+    renderDirectSelect();
+
+    expect(screen.getByText('Edit anchors · Select a shape or path layer first')).not.toBeNull();
+    expect(screen.queryByText('Ready')).toBeNull();
+  });
+
+  it('names the vector layer it is acting on and the live anchor selection', () => {
+    renderDirectSelect(SQUARE);
+
+    expect(screen.getByText('Edit anchors · Shape layer · Background · 4 anchors · none selected')).not.toBeNull();
+
+    act(() => { useEditorStore.setState({ vectorSelection: { shapeIndex: 0, subpathIndex: 0, anchorIndex: 2 } }); });
+
+    expect(screen.getByText('Edit anchors · Shape layer · Background · Anchor 3 of 4 · corner')).not.toBeNull();
   });
 });
 
