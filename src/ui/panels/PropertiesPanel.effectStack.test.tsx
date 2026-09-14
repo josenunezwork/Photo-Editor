@@ -214,6 +214,69 @@ describe('PropertiesPanel effect stack', () => {
   });
 });
 
+describe('PropertiesPanel effect solo target', () => {
+  /**
+   * The panel renders two readings of "the selected effect". `selectedNode` falls back to
+   * `effects[0]` so the stack always has a highlighted row and the node editor always has
+   * something to edit; the Solo control, `setEffectSoloTarget` (workspaceSlice.ts) and the
+   * canvas preview gate (CanvasView.tsx) all key on the store's `selectedEffectId`, which
+   * every layer selection clears. What keeps the two readings equal is the panel's own
+   * reconciliation effect: a null `selectedEffectId` is selected forward to `effects[0]`.
+   *
+   * Delete that effect and Solo says "Select an effect" about the effect the panel is
+   * visibly editing. Deriving Solo from the fallback instead would be worse: the store
+   * refuses a solo target whose node is not `selectedEffectId`, so the button would look
+   * live and do nothing. This pins the reconciliation, which is the only fix that works
+   * from inside this panel.
+   */
+  it('names the effect the panel is showing after a plain layer selection', () => {
+    useEditorStore.getState().newDocument(160, 90, 'transparent');
+    useEditorStore.getState().addEffectToActiveLayer('brightness-contrast');
+    useEditorStore.getState().addEffectToActiveLayer('vibrance');
+    const effectsLayerId = activeLayer().id;
+    const firstEffectId = activeLayer().effects[0]?.id;
+    useEditorStore.getState().addLayer();
+    useEditorStore.getState().setActiveLayer(effectsLayerId);
+
+    // The store clears the selection on every layer change, including this one.
+    expect(useEditorStore.getState().selectedEffectId).toBeNull();
+
+    render(
+      <CanvasActionsProvider>
+        <TooltipProvider>
+          <PropertiesPanel />
+        </TooltipProvider>
+      </CanvasActionsProvider>,
+    );
+
+    // The node editor is editing the first effect...
+    expect(screen.getByRole('slider', { name: 'Brightness' })).toBeTruthy();
+    // ...and Solo names that same effect rather than refusing to name one.
+    expect(button('Solo preview Brightness-Contrast effect')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Select an effect to use Solo preview' })).toBeNull();
+    // The two readings agree in the store as well, which is what the solo gates compare.
+    expect(useEditorStore.getState().selectedEffectId).toBe(firstEffectId);
+  });
+
+  it('keeps the store-side refusal when the shown effect is the only active one', () => {
+    useEditorStore.getState().newDocument(160, 90, 'transparent');
+    useEditorStore.getState().addEffectToActiveLayer('brightness-contrast');
+    const effectsLayerId = activeLayer().id;
+    useEditorStore.getState().addLayer();
+    useEditorStore.getState().setActiveLayer(effectsLayerId);
+
+    render(
+      <CanvasActionsProvider>
+        <TooltipProvider>
+          <PropertiesPanel />
+        </TooltipProvider>
+      </CanvasActionsProvider>,
+    );
+
+    expect(button('Brightness-Contrast is already the only active effect on Background')).toBeTruthy();
+  });
+});
+
 describe('PropertiesPanel histogram availability', () => {
   it('explains an adjustment layer histogram instead of leaving a blank surface', () => {
     useEditorStore.getState().newDocument(160, 90, 'transparent');
