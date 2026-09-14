@@ -33,6 +33,8 @@ import {
   type HubSection,
   initialHubSection,
   nextHubSection,
+  showHubQuickActions,
+  showHubSearch,
 } from './hubModel';
 
 /** lucide icon per nav-rail section — kept in the shell (JSX) so `hubModel` stays React-free. */
@@ -137,7 +139,7 @@ export function ProjectHub(props: ProjectHubProps) {
   // Header dedup + gating (IMP10): the quick actions duplicate Start's tiles, and
   // the search surface is pointless against a provably-empty corpus. Both are pure
   // predicates (hubModel) so the boot-gating rules are unit-tested, not eyeballed.
-  const searchVisible = projectCount > 0 || props.recentPreview.length > 0;
+  const searchVisible = showHubSearch(projectCount, props.recentPreview.length);
 
   // Hub-wide search. `query` drives a pure re-scan of the in-memory project
   // corpus on every keystroke (searchLibrary builds no index — the PropertiesPanel
@@ -576,7 +578,7 @@ export function ProjectHub(props: ProjectHubProps) {
         {/* Header quick actions — hidden on Start, whose tiles already carry these
             three actions (IMP10 dedup). `ml-auto` when the search field is absent
             keeps them right-aligned in the header. */}
-        {hubSection !== 'start' ? (
+        {showHubQuickActions(hubSection) ? (
         <div className={clsx('flex shrink-0 items-center gap-1.5', !searchVisible && 'ml-auto', mobileSearchOpen && 'max-sm:hidden')}>
           <Tooltip content="Open New Document setup" side="bottom">
             <button
