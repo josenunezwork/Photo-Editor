@@ -6,6 +6,24 @@ import { rasterizeVectorLayerDisabledReason } from '@/lib/shell/propertiesPanelS
 import { vectorLayerKindLabel } from '@/lib/vector/vectorLayer';
 import { vectorSelectionSummary, type VectorAnchorRef } from '@/lib/vector/vectorPathEdit';
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Option Shapes and Shared Ranges  — The Pick option slices, the shared brush-size range, and every readout meta interface.
+//   2. Status Label Vocabularies        — Record tables that give each enum exactly one spelling on screen.
+//   3. Control Catalogs                 — Compact number, slider, and toggle-item builders every Tool Options control reads.
+//   4. Label Formatters                 — Private rounding, percentage, and phrase helpers shared by the guide text below.
+//   5. Paint Status Chips               — The canvas paint chip sentence and the chip label beside it.
+//   6. Status Bar Field Density         — Rank, breakpoint, and visibility class for every gated status-bar field.
+//   7. Paint and Picker Guides          — Fixed behaviors, the clone and heal pills, and the picker intent and sampling metas.
+//   8. Selection, Fill, and Text Guides — Guide text for the selection, wand, bucket, gradient, and text tools.
+//   9. Layer Geometry Guides            — The move tool geometry pill and the numeric x, y, and angle controls beside it.
+//  10. Vector and Crop Guides           — Shape, pen, Direct Selection, and crop guide text with their toggle catalogs.
+// Search for "── N." to jump. Readers that parse this file as text:
+// toolStatus.test.ts, which asserts the eager Menu Bar picker seam stays out of
+// this module -- so do not name that seam here either.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ── 1. Option Shapes and Shared Ranges ───────────────────────────────────────
+
 type PaintToolOptions = Pick<
   ToolOptionsState,
   'brushFlow' | 'brushHardness' | 'brushOpacity' | 'brushSize' | 'brushSpacing' | 'cloneAligned' | 'cloneSampleMerged' | 'paintBlendMode'
@@ -154,6 +172,8 @@ export interface TextStyleToggleMeta {
   ariaLabel: string;
   tooltip: string;
 }
+
+// ── 2. Status Label Vocabularies ─────────────────────────────────────────────
 
 const RAD_TO_DEG = 180 / Math.PI;
 const CRITERION_STATUS_LABELS: Record<SelectCriterion, string> = {
@@ -325,6 +345,8 @@ const TOOL_SLIDER_META: Record<ToolSliderField, ToolSliderMeta> = {
     tooltip: 'Fill opacity controls transparency for bucket fills and gradients.',
   },
 };
+
+// ── 3. Control Catalogs ──────────────────────────────────────────────────────
 
 export function compactToolNumberMeta(field: CompactToolNumberField): CompactToolNumberMeta {
   return COMPACT_TOOL_NUMBER_META[field];
@@ -805,6 +827,8 @@ export function textStyleToggleMeta(field: TextStyleToggleField, active: boolean
       };
 }
 
+// ── 4. Label Formatters ──────────────────────────────────────────────────────
+
 function roundedPercent(value: number): string {
   return Math.round(value).toString() + '%';
 }
@@ -909,6 +933,8 @@ function blendModeLabel(mode: PaintToolOptions['paintBlendMode']): string {
   return (legacy ? 'Legacy ' : '') + words.join(' ');
 }
 
+// ── 5. Paint Status Chips ────────────────────────────────────────────────────
+
 export function paintToolStatusText(activeTool: ToolId, options: PaintToolOptions): string | null {
   if (!toolHasFamily(activeTool, 'paint-dab')) {
     return null;
@@ -954,6 +980,8 @@ export function paintToolStatusText(activeTool: ToolId, options: PaintToolOption
 export function paintToolStatusLabel(activeTool: ToolId): string | null {
   return toolPaintChipLabel(activeTool);
 }
+
+// ── 6. Status Bar Field Density ──────────────────────────────────────────────
 
 /**
  * Status-bar field density for the Pro workspace.
@@ -1054,6 +1082,8 @@ export function statusBarFieldMeta(field: StatusBarFieldId): StatusBarFieldMeta 
 export function statusBarFieldClass(field: StatusBarFieldId): string {
   return STATUS_BAR_FIELD_META[field].className;
 }
+
+// ── 7. Paint and Picker Guides ───────────────────────────────────────────────
 
 export function paintToolFixedBehavior(activeTool: ToolId): PaintToolFixedBehavior | null {
   if (activeTool === 'pencil') {
@@ -1239,6 +1269,8 @@ export function pickerLayerSampleWarningMeta(
   };
 }
 
+// ── 8. Selection, Fill, and Text Guides ──────────────────────────────────────
+
 export function selectionToolGuideText(activeTool: ToolId, options: SelectionToolOptions): string | null {
   if (activeTool === 'marquee') {
     if (options.marqueeStyle === 'fixed-size') {
@@ -1325,6 +1357,8 @@ export function textToolGuideText(options: TextToolOptions): string {
   ].join(' · ');
 }
 
+// ── 9. Layer Geometry Guides ─────────────────────────────────────────────────
+
 export function geometryToolGuideText(activeTool: ToolId, layer: GeometryGuideLayer | null): string | null {
   if (activeTool !== 'move' && activeTool !== 'transform') {
     return null;
@@ -1380,6 +1414,8 @@ export function geometryControlMeta(field: GeometryControlField, layer: Geometry
     tooltip: 'Set ' + target + ' for ' + layer.name + '.',
   };
 }
+
+// ── 10. Vector and Crop Guides ───────────────────────────────────────────────
 
 const SHAPE_KIND_STATUS_LABELS: Record<VectorToolOptions['shapeKind'], string> = {
   ellipse: 'Ellipse',
