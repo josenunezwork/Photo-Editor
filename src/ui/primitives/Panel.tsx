@@ -90,7 +90,13 @@ export function PanelHeader({ title, badge, collapsed, contentId, onToggle, head
     // without scrolling all the way back up. `bg-panel-raised` is opaque, and
     // each header sticks only inside its own section, so headers hand off
     // rather than pile up.
-    <header className="sticky top-0 z-10 flex h-9 items-center justify-between border-b border-border bg-panel-raised px-2">
+    // `items-stretch`, not `items-center`: the toggle owns the hover wash and
+    // the focus ring, so centring it in a 36 px row left a 271x20 control with
+    // a dead band above and below — one of the five that fail WCAG 2.2 SC 2.5.8
+    // even with the spacing exception, repeated six times down the Inspector
+    // group. The button declares its own `items-center`, so its chevron, title
+    // and badge stay centred while the control fills the strip.
+    <header className="sticky top-0 z-10 flex h-9 items-stretch justify-between border-b border-border bg-panel-raised px-2">
       <Tooltip content={toggleMeta.tooltip} side="left">
         {button}
       </Tooltip>

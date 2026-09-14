@@ -556,8 +556,16 @@ describe('ColorPanel saved, recent, and generated palettes', () => {
     await user.click(screen.getByRole('button', { name: 'Save active color #336699' }));
     expect(useEditorStore.getState().savedColors[0]).toBe(DEFAULT_TEST_FOREGROUND);
 
+    // A saved swatch is a toggle in both states: an unselected one says so
+    // rather than presenting as a plain button until it happens to be active.
+    expect(
+      screen.getByRole('button', { name: 'Use saved color #FF0000 for foreground' }).getAttribute('aria-pressed'),
+    ).toBe('false');
     await user.click(screen.getByRole('button', { name: 'Use saved color #FF0000 for foreground' }));
     expect(useEditorStore.getState().foregroundColor).toBe('#ff0000');
+    expect(
+      screen.getByRole('button', { name: 'Use saved color #FF0000 for foreground' }).getAttribute('aria-pressed'),
+    ).toBe('true');
     await user.click(screen.getByRole('button', { name: 'Remove saved color #0000FF' }));
     expect(useEditorStore.getState().savedColors).not.toContain('#0000ff');
 
@@ -588,16 +596,44 @@ describe('ColorPanel saved, recent, and generated palettes', () => {
     // Keyboard arrival at the swatch reveals its remove action too, matching the
     // Projects surfaces.
     expect(remove.className).toContain('group-focus-within:opacity-100');
-    // The size bump those surfaces carry is deliberately absent: at a 240px dock
-    // a 40px badge would cover the swatch it belongs to and the next one along.
+    // The badge now clears the 24px floor on a coarse pointer — but only there,
+    // and only because the grid grew with it (the next case pins that half).
+    expect(remove.className).toContain('[@media(pointer:coarse)]:h-6');
+    expect(remove.className).toContain('[@media(pointer:coarse)]:w-6');
+    // The fine-pointer path is deliberately unchanged: a 14px hover badge in an
+    // eight-column grid is the desktop density this panel was designed at.
     expect(remove.className).toContain('h-3.5');
-    expect(remove.className).not.toContain('[@media(pointer:coarse)]:h-10');
 
     // An ordinary press on the swatch still selects; the always-visible badge
     // sits beside the select target rather than in front of it.
     await user.click(screen.getByRole('button', { name: 'Use saved color #0000FF for foreground' }));
     expect(useEditorStore.getState().foregroundColor).toBe('#0000ff');
     expect(useEditorStore.getState().savedColors).toContain('#0000ff');
+  });
+
+  it('gives the saved palette a coarse-pointer grid that can hold a 24px badge', () => {
+    // A 24px badge on a ~21px cell would cover its own swatch and the next one
+    // along, so the grid has to grow with the badge or neither may grow. jsdom
+    // does no layout: this is a class pin, and the geometry it stands for is
+    // the arithmetic recorded beside the badge in ColorPanel.tsx — cell ~43px
+    // at the 240px dock, 4px of clearance, gap-driven and width-independent.
+    useEditorStore.setState({
+      document: createBlankDocument(8, 8, 'Palette source'),
+      recentColors: [],
+      savedColors: ['#0000ff', '#ff0000'],
+    });
+    renderPanel();
+
+    const swatch = screen.getByRole('button', { name: 'Use saved color #0000FF for foreground' });
+    const grid = swatch.closest('.group')?.parentElement;
+
+    expect(grid?.className).toContain('grid-cols-8');
+    expect(grid?.className).toContain('gap-1');
+    expect(grid?.className).toContain('[@media(pointer:coarse)]:grid-cols-4');
+    expect(grid?.className).toContain('[@media(pointer:coarse)]:gap-2');
+    expect(swatch.className).toContain('[@media(pointer:coarse)]:h-11');
+    // The fine-pointer swatch height is untouched.
+    expect(swatch.className).toContain('h-6');
   });
 
   it('selects, copies, saves, clears, and restores recent colors through the store', async () => {

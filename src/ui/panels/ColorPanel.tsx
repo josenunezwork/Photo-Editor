@@ -1483,7 +1483,7 @@ function SavedColorGrid({
         </div>
       </div>
       {colors.length > 0 ? (
-        <div className="grid grid-cols-8 gap-1">
+        <div className="grid grid-cols-8 gap-1 [@media(pointer:coarse)]:grid-cols-4 [@media(pointer:coarse)]:gap-2">
           {colors.map((color) => {
             const swatchMeta = colorSwatchSelectMeta('saved color', color, target);
 
@@ -1492,6 +1492,7 @@ function SavedColorGrid({
                 <Tooltip content={swatchMeta.tooltip} side="bottom">
                   <ColorSwatch
                     active={color === activeColor}
+                    className="[@media(pointer:coarse)]:h-11"
                     color={color}
                     label={swatchMeta.label}
                     onSelect={() => onSelect(color)}
@@ -1506,17 +1507,27 @@ function SavedColorGrid({
                   * row action, ProjectCard's menu and ProjectDetail's cull
                   * controls.
                   *
-                  * The coarse SIZE bump those three carry is deliberately NOT
-                  * copied here: this grid is `grid-cols-8` inside `p-2` inside
-                  * the panel's `p-3`, so at the 240px dock a cell is ~21px
-                  * wide, and a 40px badge offset `-right-1` would cover its own
-                  * swatch whole and overlap the next one — turning a select tap
-                  * into a delete. An always-visible 14px target is reachable;
-                  * an invisible one is not.
+                  * Round 5 shipped the visibility half and left a 14px target,
+                  * which is the only way to remove a saved colour on a tablet.
+                  * The badge could not grow on its own: at `grid-cols-8` inside
+                  * `p-2` inside the panel's `p-3` a cell is ~21px at the 240px
+                  * dock, so a 24px badge offset `-right-1` would cover its own
+                  * swatch whole and overlap the next — a select tap becoming a
+                  * delete, which is worse than a small target.
+                  *
+                  * So the grid grows with it, on COARSE POINTERS ONLY: four
+                  * columns at `gap-2` and a 44px swatch. Content width at the
+                  * 240px dock is 240 - 24 (p-3) - 2 (border) - 16 (p-2) = 198,
+                  * so a cell is (198 - 3x8) / 4 = ~43px. The badge's 4px
+                  * overhang against an 8px gap leaves 4px of clearance on both
+                  * axes, and that clearance is a function of the gap alone — it
+                  * does not shrink as the dock narrows. The fine-pointer path
+                  * is byte-identical to round 5: eight columns, 24px swatches,
+                  * a 14px badge revealed on hover or focus.
                   */}
                 <button
                   aria-label={colorSwatchActionLabel('Remove saved color', color)}
-                  className="focus-ring absolute -right-1 -top-1 grid h-3.5 w-3.5 place-items-center rounded-full border border-strong bg-panel-raised text-muted opacity-0 transition-[opacity,color,background] duration-150 ease-pro hover:bg-danger-action hover:text-white focus:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100 [@media(pointer:coarse)]:opacity-100"
+                  className="focus-ring absolute -right-1 -top-1 grid h-3.5 w-3.5 place-items-center rounded-full border border-strong bg-panel-raised text-muted opacity-0 transition-[opacity,color,background] duration-150 ease-pro hover:bg-danger-action hover:text-white focus:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100 [@media(pointer:coarse)]:h-6 [@media(pointer:coarse)]:w-6 [@media(pointer:coarse)]:opacity-100"
                   onClick={() => onDelete(color)}
                   type="button"
                 >
@@ -1677,19 +1688,22 @@ function ColorToneGrid({
 
 interface ColorSwatchProps {
   active: boolean;
+  /** Extra utilities for a call site that needs a different size (rarely needed). */
+  className?: string;
   color: string;
   label?: string;
   onSelect: () => void;
 }
 
-const ColorSwatch = forwardRef<HTMLButtonElement, ColorSwatchProps>(function ColorSwatch({ active, color, label, onSelect }, ref) {
+const ColorSwatch = forwardRef<HTMLButtonElement, ColorSwatchProps>(function ColorSwatch({ active, className, color, label, onSelect }, ref) {
   return (
     <button
       aria-label={label ?? colorSwatchActionLabel('Use color', color)}
-      aria-pressed={active || undefined}
+      aria-pressed={active}
       className={clsx(
         'focus-ring h-6 rounded border transition-[border,box-shadow,transform] duration-150 ease-pro hover:scale-105',
         active ? 'border-accent shadow-[0_0_0_1px_var(--accent)]' : 'border-border',
+        className,
       )}
       onClick={onSelect}
       ref={ref}

@@ -20,8 +20,11 @@ vi.stubGlobal(
   },
 );
 
+// `tabIndex={-1}` mirrors the real section at CanvasView.tsx:9752-9753; without
+// it `.focus()` on the workspace is a no-op in jsdom and the focus-handoff cases
+// below would pass for the wrong reason.
 vi.mock('@/ui/canvas/CanvasView', () => ({
-  CanvasView: () => <div id="canvas-workspace" />,
+  CanvasView: () => <div id="canvas-workspace" tabIndex={-1} />,
 }));
 vi.mock('@/ui/canvas/CanvasActionsContext', () => ({
   CanvasActionsProvider: ({ children }: { children: React.ReactNode }) => (
@@ -150,6 +153,11 @@ import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { markServiceWorkerUpdateReady, useServiceWorkerUpdateStore } from '@/lib/platform/swUpdate';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { useEditorStore } from '@/state/editorStore';
+import { createHistoryState, type Command } from '@/state/history';
+import {
+  APP_SHELL_HISTORY_COPY,
+  HISTORY_ANNOUNCEMENT_REPEAT_MARK,
+} from './appShellHistoryCopy';
 
 function setViewportWidth(width: number): void {
   Object.defineProperty(window, 'innerWidth', {
@@ -1132,5 +1140,231 @@ describe('AppShell service-worker update notice', () => {
       markServiceWorkerUpdateReady(vi.fn());
     });
     expect(screen.queryByText('A new version of GIMPshop Web is available.')).toBeNull();
+  });
+});
+
+describe('AppShell focus handoff', () => {
+  // Opening a document from the Project Hub unmounts the card that was
+  // activated, and entering Zen mode unmounts the whole chrome row; neither
+  // handed focus on, so the first gesture of every keyboard session ended with
+  // `document.activeElement === document.body`. jsdom runs a real frame loop
+  // under vitest's `pretendToBeVisual`, so the deferred restore is awaited
+  // rather than stubbed.
+  async function flushFrames(): Promise<void> {
+    await act(async () => {
+      await new Promise<void>((resolve) => {
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => resolve());
+        });
+      });
+    });
+  }
+
+  it('focuses the canvas workspace when leaving the hub drops focus on body', async () => {
+    setViewportWidth(1440);
+    useEditorStore.setState({ hubOpen: true, showPanels: true, zenMode: false });
+    render(<AppShell />);
+    expect(document.activeElement).toBe(document.body);
+
+    act(() => {
+      useEditorStore.setState({ hubOpen: false });
+    });
+    await flushFrames();
+
+    expect(document.activeElement?.id).toBe('canvas-workspace');
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it('leaves a still-connected element alone when the hub closes', async () => {
+    setViewportWidth(1440);
+    useEditorStore.setState({ hubOpen: true, showPanels: true, zenMode: false });
+    render(<AppShell />);
+
+    const holder = document.createElement('button');
+    holder.textContent = 'Held by the user';
+    document.body.append(holder);
+    holder.focus();
+
+    act(() => {
+      useEditorStore.setState({ hubOpen: false });
+    });
+    await flushFrames();
+
+    expect(document.activeElement).toBe(holder);
+    holder.remove();
+  });
+
+  it('focuses the canvas workspace when entering Zen mode drops focus', async () => {
+    setViewportWidth(1440);
+    useEditorStore.setState({ hubOpen: false, showPanels: true, zenMode: false });
+    render(<AppShell />);
+    expect(document.activeElement).toBe(document.body);
+
+    act(() => {
+      useEditorStore.setState({ zenMode: true });
+    });
+    await flushFrames();
+
+    expect(document.activeElement?.id).toBe('canvas-workspace');
+  });
+
+  it('does not fire on the reverse transitions', async () => {
+    setViewportWidth(1440);
+    useEditorStore.setState({ hubOpen: false, showPanels: true, zenMode: true });
+    render(<AppShell />);
+    expect(document.activeElement).toBe(document.body);
+
+    // Entering the hub is the user going somewhere deliberately, and leaving
+    // Zen mode restores the chrome the user already had; neither is a hole.
+    act(() => {
+      useEditorStore.setState({ hubOpen: true });
+    });
+    await flushFrames();
+    expect(document.activeElement).toBe(document.body);
+
+    act(() => {
+      useEditorStore.setState({ zenMode: false });
+    });
+    await flushFrames();
+    expect(document.activeElement).toBe(document.body);
+  });
+});
+
+describe('AppShell history announcer', () => {
+  // `store.undo()` changed the document and both stacks and published nothing:
+  // a screen-reader user pressed Cmd+Z and could not tell whether anything had
+  // happened. The announcer speaks only on the exactly mirrored move, so the
+  // history machine's other stack transitions — a push that clears redo, a
+  // depth trim, a sanitize, a branch detach — stay silent.
+  function command(label: string): Command {
+    return { label, do: () => {}, undo: () => {} };
+  }
+
+  // The guard reads command IDENTITY, not stack arithmetic, so these fixtures
+  // are moved between the stacks exactly as `undoCommand`/`redoCommand` move
+  // the real objects. Building a fresh object per state would be a different
+  // transition than the one the store performs.
+  function historyWith(undoStack: readonly Command[], redoStack: readonly Command[]) {
+    return { ...createHistoryState(), redoStack: [...redoStack], undoStack: [...undoStack] };
+  }
+
+  function spoken(): string {
+    const region = screen
+      .getAllByRole('status')
+      .find((node) => node.className.includes('sr-only'));
+    return (region?.textContent ?? '').replaceAll(HISTORY_ANNOUNCEMENT_REPEAT_MARK, '');
+  }
+
+  function announcerText(): string {
+    const region = screen
+      .getAllByRole('status')
+      .find((node) => node.className.includes('sr-only'));
+    return region?.textContent ?? '';
+  }
+
+  it('is mounted and silent until a step is actually taken back', () => {
+    const brush = command('Brush stroke');
+    const addLayer = command('Add layer');
+    setViewportWidth(1440);
+    useEditorStore.setState({
+      hubOpen: false,
+      history: historyWith([brush, addLayer], []),
+      zenMode: false,
+    });
+    render(<AppShell />);
+
+    expect(spoken()).toBe('');
+
+    act(() => {
+      useEditorStore.setState({ history: historyWith([brush], [addLayer]) });
+    });
+
+    expect(spoken()).toBe(APP_SHELL_HISTORY_COPY.undone('Add layer'));
+
+    act(() => {
+      useEditorStore.setState({ history: historyWith([brush, addLayer], []) });
+    });
+
+    expect(spoken()).toBe(APP_SHELL_HISTORY_COPY.redone('Add layer'));
+  });
+
+  it('makes two identical undos two content changes', () => {
+    const first = command('Brush stroke');
+    const second = command('Brush stroke');
+    setViewportWidth(1440);
+    useEditorStore.setState({
+      hubOpen: false,
+      history: historyWith([first, second], []),
+      zenMode: false,
+    });
+    render(<AppShell />);
+
+    act(() => {
+      useEditorStore.setState({ history: historyWith([first], [second]) });
+    });
+    const firstText = announcerText();
+
+    act(() => {
+      useEditorStore.setState({ history: historyWith([], [second, first]) });
+    });
+    const secondText = announcerText();
+
+    expect(spoken()).toBe(APP_SHELL_HISTORY_COPY.undone('Brush stroke'));
+    // Same sentence, different DOM text: an unchanged live region is announced
+    // by nothing, and the second undo is a real event.
+    expect(secondText).not.toBe(firstText);
+  });
+
+  it('stays silent on every stack move that is not an undo or a redo', () => {
+    const brush = command('Brush stroke');
+    const addLayer = command('Add layer');
+    const crop = command('Crop');
+    setViewportWidth(1440);
+    useEditorStore.setState({
+      hubOpen: false,
+      history: historyWith([brush], [addLayer]),
+      zenMode: false,
+    });
+    render(<AppShell />);
+
+    // A divergent edit made after exactly one undo: it pushes onto undo and
+    // clears a one-entry redo stack, which is arithmetically identical to a
+    // redo. Reading stack lengths alone, the app said "Redid Crop." about a
+    // command the user never redid.
+    act(() => {
+      useEditorStore.setState({ history: historyWith([brush, crop], []) });
+    });
+    expect(spoken()).toBe('');
+
+    // A depth or memory trim drops the far end without touching redo.
+    act(() => {
+      useEditorStore.setState({ history: historyWith([crop], []) });
+    });
+    expect(spoken()).toBe('');
+
+    // A branch detach clears both.
+    act(() => {
+      useEditorStore.setState({ history: historyWith([], []) });
+    });
+    expect(spoken()).toBe('');
+  });
+
+  it('does not narrate an agent’s own revert loop', () => {
+    const brush = command('Brush stroke');
+    const addLayer = command('Add layer');
+    setViewportWidth(1440);
+    useEditorStore.setState({
+      automationDocumentIsolationActive: true,
+      hubOpen: false,
+      history: historyWith([brush, addLayer], []),
+      zenMode: false,
+    });
+    render(<AppShell />);
+
+    act(() => {
+      useEditorStore.setState({ history: historyWith([brush], [addLayer]) });
+    });
+
+    expect(spoken()).toBe('');
   });
 });

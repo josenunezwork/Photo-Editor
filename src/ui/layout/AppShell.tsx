@@ -69,6 +69,11 @@ import {
   type AutomationIsolationQuarantine,
   type StudioPublicationTransitionQuarantine,
 } from '@/state/editorStore';
+import { nextRedoLabel, nextUndoLabel } from '@/state/history';
+import {
+  APP_SHELL_HISTORY_COPY,
+  HISTORY_ANNOUNCEMENT_REPEAT_MARK,
+} from '@/ui/layout/appShellHistoryCopy';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Lazy Runtime and Chrome Boundaries — Automation, editor chrome, Agent Run, and Studio stay behind deliberate load seams.
@@ -216,6 +221,15 @@ const AGENT_WORKSPACE_MODAL_LAYER_ATTRIBUTE =
  */
 type AgentSheetModeState = Readonly<{ mode: AgentWorkspaceSheetMode; insetPx: number }>;
 const REVIEW_SHEET_MODE: AgentSheetModeState = Object.freeze({ mode: 'review' as const, insetPx: 0 });
+
+/*
+ * Off-screen until focused, then it slides into the top-left corner. The strip
+ * that wraps the links owns the position, so this string carries only the look
+ * and the reveal — repeating ~230 characters once per link would be bytes spent
+ * on nothing.
+ */
+const SKIP_LINK_CLASS =
+  'focus-ring -translate-y-16 rounded border border-accent bg-panel px-3 py-1.5 text-[12px] font-medium text-primary shadow-xl shadow-black/30 transition-transform duration-150 ease-pro focus:translate-y-0';
 
 export function isolateAgentWorkspaceModalBackground(
   host: HTMLElement,
@@ -716,6 +730,35 @@ export function AppShell() {
     window.requestAnimationFrame(() => document.getElementById('canvas-workspace')?.focus({ preventScroll: true }));
   };
 
+  const previousHubOpenRef = useRef(hubOpen);
+  const previousZenModeRef = useRef(zenMode);
+
+  /*
+   * The hub and the Zen toggle both unmount the surface that holds focus —
+   * ProjectHub's subtree, or the whole chrome row — and neither hands focus on.
+   * Focus is state: filling the hole with the canvas workspace announces the
+   * document that just opened and keeps the Tab walk where the user was.
+   *
+   * Gated on focus already being lost, so this can only ever fill a hole and
+   * never steal from a surface that placed focus deliberately
+   * (AgentProjectBriefEditor and AgentReviewInboxPanel both close the hub from
+   * inside their own surfaces).
+   */
+  useEffect(() => {
+    const hubClosed = previousHubOpenRef.current && !hubOpen;
+    const zenEntered = !previousZenModeRef.current && zenMode;
+    previousHubOpenRef.current = hubOpen;
+    previousZenModeRef.current = zenMode;
+    if (!hubClosed && !zenEntered) return;
+    const active = document.activeElement;
+    const focusIsLost =
+      active === document.body || !(active instanceof HTMLElement) || !active.isConnected;
+    if (!focusIsLost) return;
+    window.requestAnimationFrame(() => {
+      document.getElementById('canvas-workspace')?.focus({ preventScroll: true });
+    });
+  }, [hubOpen, zenMode]);
+
   useEffect(() => {
     if (!agentWorkspaceModalActive || !agentWorkspaceHostRef.current) return;
     return isolateAgentWorkspaceModalBackground(agentWorkspaceHostRef.current);
@@ -727,6 +770,21 @@ export function AppShell() {
     if (agentSheetPresentationActive) return;
     setAgentSheetMode((current: AgentSheetModeState) => (current.mode === 'review' ? current : REVIEW_SHEET_MODE));
   }, [agentSheetPresentationActive]);
+
+  /*
+   * The two skip-link gates, written against the branches that actually mount
+   * the landmarks rather than against a shorter approximation of them: the tool
+   * rail is also gone while Creative Studio owns the stage, and the dock id
+   * belongs to the Pro/Essentials <aside> — not to the narrow sheet's open
+   * button, the restore button, or the agent column that replaces it.
+   */
+  const toolRailMounted = !creativeStudioOpen && !zenMode && !hubOpen;
+  const panelDockMounted =
+    !hubOpen &&
+    !zenMode &&
+    !(agentWorkspaceActive && !agentManualPanelsActive) &&
+    !narrowWorkspace &&
+    (showPanels || agentManualPanelsActive);
 
   const closeNarrowPanelSheet = () => {
     setPendingNarrowAutomationCommand(null);
@@ -764,12 +822,28 @@ export function AppShell() {
                     : 'var(--topbar-h) var(--optionsbar-h) minmax(0, 1fr) var(--statusbar-h)',
               }}
             >
-              <a
-                className="focus-ring absolute left-3 top-2 z-50 -translate-y-16 rounded border border-accent bg-panel px-3 py-1.5 text-[12px] font-medium text-primary shadow-xl shadow-black/30 transition-transform duration-150 ease-pro focus:translate-y-0"
-                href="#canvas-workspace"
-              >
-                Skip to canvas
-              </a>
+              {/*
+                One skip link for a 192-stop page left the 136-stop panel dock
+                37 Tab presses away and the tool rail reachable by no route but
+                the Window menu. Each link is published only while the landmark
+                it names is in the tree, so none of them can land on nothing,
+                and "Skip to canvas" stays first.
+              */}
+              <div className="absolute left-3 top-2 z-50 flex gap-2">
+                <a className={SKIP_LINK_CLASS} href="#canvas-workspace">
+                  Skip to canvas
+                </a>
+                {toolRailMounted ? (
+                  <a className={SKIP_LINK_CLASS} href="#editor-tool-rail">
+                    Skip to tools
+                  </a>
+                ) : null}
+                {panelDockMounted ? (
+                  <a className={SKIP_LINK_CLASS} href="#editor-panel-dock">
+                    Skip to panels
+                  </a>
+                ) : null}
+              </div>
               {/* Keep MenuBar mounted in Zen mode so the shared command registry remains available to agents. In the hub it is the one persistent global header, so it renders even when zen is also set. */}
               <div className={zenMode && !hubOpen ? 'hidden' : 'contents'}>
                 <MenuBar />
@@ -932,6 +1006,7 @@ export function AppShell() {
                   <StatusBar />
                 </Suspense>
               )}
+              <HistoryTransitionAnnouncer />
               <ServiceWorkerUpdateBanner />
             </div>
             <AutomationIsolationGuard
@@ -1140,6 +1215,85 @@ function AutomationIsolationGuard({ active }: { active: boolean }) {
         unavailable.
       </div>
     </div>
+  );
+}
+
+/*
+ * Undo and Redo used to say nothing on any route — keyboard, Edit menu or the
+ * History panel's own buttons. This is the one announcement for all three.
+ *
+ * Its own component so only it re-renders on history churn, and mounted here,
+ * outside the `zenMode || hubOpen` conditionals, because the StatusBar — the
+ * other plausible host — is unmounted in both. It is mounted at rest with empty
+ * text: a live region created together with its text is announced by nothing.
+ */
+function HistoryTransitionAnnouncer() {
+  const history = useEditorStore((state) => state.history);
+  const automationDocumentIsolationActive = useEditorStore(
+    (state) => state.automationDocumentIsolationActive,
+  );
+  const previousRef = useRef({
+    redoLength: history.redoStack.length,
+    redoTop: history.redoStack[history.redoStack.length - 1] ?? null,
+    undoLength: history.undoStack.length,
+    undoTop: history.undoStack[history.undoStack.length - 1] ?? null,
+  });
+  const repeatRef = useRef(0);
+  const [announcement, setAnnouncement] = useState('');
+
+  useEffect(() => {
+    const previous = previousRef.current;
+    const undoLength = history.undoStack.length;
+    const redoLength = history.redoStack.length;
+    const undoTop = history.undoStack[undoLength - 1] ?? null;
+    const redoTop = history.redoStack[redoLength - 1] ?? null;
+    previousRef.current = { redoLength, redoTop, undoLength, undoTop };
+    // An agent's own revert loop must not narrate itself to the operator.
+    if (automationDocumentIsolationActive) return;
+    /*
+     * Mirrored stack lengths alone are not the signal, and reading them as one
+     * makes the announcer lie: a divergent edit made after exactly one undo
+     * pushes onto the undo stack and clears a one-entry redo stack, which is
+     * arithmetically identical to a redo, and the app would say "Redid Crop."
+     * about a command the user never redid.
+     *
+     * So the guard reads the thing itself — command identity. `undoCommand` and
+     * `redoCommand` MOVE the same object between the stacks, and a push always
+     * puts a brand-new command on top. The entry that appeared on one stack must
+     * be the exact entry that left the other.
+     *
+     * Every other transition fails this test and stays silent: a push clearing
+     * redo, a depth or memory trim, a tombstone sanitize, a branch detach, and a
+     * redo that had to trim the far end of the undo stack. For an announcement,
+     * quiet is the safe direction to fail in.
+     */
+    const undone =
+      undoLength === previous.undoLength - 1
+      && redoLength === previous.redoLength + 1
+      && redoTop === previous.undoTop;
+    const redone =
+      redoLength === previous.redoLength - 1
+      && undoLength === previous.undoLength + 1
+      && undoTop === previous.redoTop;
+    if (!undone && !redone) return;
+    // After an undo the reversed command is on top of the redo stack, and after
+    // a redo the reapplied one is on top of the undo stack. Neither sentence
+    // invents a name the History panel does not already show.
+    const label = undone ? nextRedoLabel(history) : nextUndoLabel(history);
+    if (!label) return;
+    repeatRef.current = (repeatRef.current + 1) % 2;
+    setAnnouncement(
+      (undone
+        ? APP_SHELL_HISTORY_COPY.undone(label)
+        : APP_SHELL_HISTORY_COPY.redone(label))
+      + (repeatRef.current === 1 ? HISTORY_ANNOUNCEMENT_REPEAT_MARK : ''),
+    );
+  }, [automationDocumentIsolationActive, history]);
+
+  return (
+    <span aria-atomic="true" aria-live="polite" className="sr-only" role="status">
+      {announcement}
+    </span>
   );
 }
 

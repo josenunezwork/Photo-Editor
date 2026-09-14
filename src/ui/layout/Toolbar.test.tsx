@@ -155,6 +155,11 @@ describe('Toolbar', () => {
     render(<Toolbar />);
 
     const brush = screen.getByRole('button', { name: 'Brush tool, shortcut B' });
+    // The rail is a set of toggles, and it says so before one is pressed: an
+    // unselected tool reads `aria-pressed="false"` rather than carrying no
+    // attribute at all, so activating a tool announces a state change instead
+    // of changing what kind of control it is.
+    expect(screen.getByRole('button', { name: 'Pencil tool, shortcut N' }).getAttribute('aria-pressed')).toBe('false');
     await user.click(brush);
     expect(useEditorStore.getState().activeTool).toBe('brush');
     expect(brush.getAttribute('aria-pressed')).toBe('true');
@@ -174,6 +179,19 @@ describe('Toolbar', () => {
       tooltip.textContent?.includes('Brush') && tooltip.textContent.includes('Drag to paint pixels')
     ));
     expect(brushTooltip?.textContent).toContain('B');
+  });
+
+  it('exposes the tool rail as a skip target', () => {
+    // "Skip to tools" is an ordinary in-page anchor: the browser only moves
+    // focus when the destination is programmatically focusable, so the id and
+    // the tabindex are one contract and both belong to the outer landmark, not
+    // to the inner role="toolbar" that shares its name.
+    useEditorStore.setState({ document: createBlankDocument(64, 48, 'Toolbar skip target') });
+    render(<Toolbar />);
+
+    const rail = screen.getByRole('complementary', { name: 'Editor tools' });
+    expect(rail.id).toBe('editor-tool-rail');
+    expect(rail.getAttribute('tabindex')).toBe('-1');
   });
 
   it('keeps specialist tools in Essentials More and reports the selected specialist', async () => {

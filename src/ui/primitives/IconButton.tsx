@@ -29,14 +29,19 @@ export function iconButtonClassName({
 }
 
 export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(function IconButton(
-  { active = false, label, size = 'md', className, children, ...props },
+  // No default: `undefined` means "the caller did not declare this a toggle",
+  // which is the only way an ordinary icon button stays a plain button while a
+  // real toggle is exposed as one in BOTH states. Stripping the attribute in the
+  // off state left 23 of the rail's 24 tools announced as plain buttons, and the
+  // one selected tool announced as a different KIND of control.
+  { active, label, size = 'md', className, children, ...props },
   ref,
 ) {
   return (
     <button
       aria-label={label}
-      aria-pressed={active || undefined}
-      className={iconButtonClassName({ active, className, size })}
+      aria-pressed={active}
+      className={iconButtonClassName({ active: active ?? false, className, size })}
       ref={ref}
       type="button"
       {...props}

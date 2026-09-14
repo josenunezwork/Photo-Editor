@@ -11,7 +11,10 @@ interface TooltipIconButtonProps extends IconButtonProps {
 }
 
 export function TooltipIconButton({
-  active = false,
+  // Forwarded as `boolean | undefined`, exactly as IconButton takes it: an
+  // undeclared `active` is a plain button, a declared one is a toggle in both
+  // states.
+  active,
   children,
   className,
   disabled = false,
@@ -27,9 +30,9 @@ export function TooltipIconButton({
         <span
           aria-disabled="true"
           aria-label={label}
-          aria-pressed={active || undefined}
+          aria-pressed={active}
           className={iconButtonClassName({
-            active,
+            active: active ?? false,
             className: clsx('cursor-not-allowed opacity-40 hover:bg-transparent hover:text-secondary active:bg-transparent', className),
             size,
           })}

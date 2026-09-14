@@ -187,7 +187,12 @@ export function DocumentTabStrip() {
   const memoryStatus = DOCUMENT_TAB_STRIP_COPY.status(
     actions?.documentTabsMemoryLabel ?? DOCUMENT_TAB_STRIP_COPY.loadingStatus,
   );
-  const status = transitionBusy ? DOCUMENT_TAB_STRIP_COPY.busyStatus : memoryStatus;
+  // A live region carries the transition, never the ambient figure: the memory
+  // label is already exposed non-live one span below (`data-document-tabs-memory`),
+  // and republishing it on every document or history change made "214.6 MB
+  // retained" the most frequent thing the product says. Mounted at rest and
+  // empty, it speaks only while the strip is genuinely changing documents.
+  const status = transitionBusy ? DOCUMENT_TAB_STRIP_COPY.busyStatus : '';
 
   return (
     <nav
@@ -218,7 +223,13 @@ export function DocumentTabStrip() {
           ref={tabViewportRef}
           role="tablist"
         >
-          <div className="flex h-full min-w-max">
+          {/*
+            The scrolling viewport is the tablist, so this intermediate flex
+            container sat between it and its tabs as a `role=generic`: the list
+            did not directly own them and posinset/setsize need not be computed.
+            The per-tab wrappers below already carry the same treatment.
+          */}
+          <div className="flex h-full min-w-max" role="presentation">
             {tabs.map((tab) => {
           const active = tab.id === activeTabId;
           const label = tab.title + (tab.dirty ? ', unsaved changes' : '');

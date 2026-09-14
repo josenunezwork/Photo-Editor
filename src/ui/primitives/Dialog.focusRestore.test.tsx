@@ -1,0 +1,140 @@
+// @vitest-environment jsdom
+//
+// Where focus goes when a dialog closes.
+//
+// Radix composes `DialogContent`'s close-auto-focus as `preventDefault()` plus
+// `context.triggerRef.current?.focus()`. There is no `<Dialog.Trigger>` anywhere
+// in the product — every editor dialog is opened from store or menu state — so
+// the trigger ref is null, Radix's own restore-to-previous is already suppressed
+// by its own `preventDefault`, and focus landed on `<body>`. A keyboard user who
+// closed Canvas Size restarted a 192-stop Tab walk at "Skip to canvas".
+//
+// The primitive now captures the opener in a layout effect and restores it a
+// frame after close, falling back to the canvas workspace when the opener has
+// unmounted. Both halves are pinned here, and the third case proves the 46
+// `<Dialog>` hosts and 18 `<ConfirmDialog>` hosts inherit it from one place.
+import { act, cleanup, render, screen } from '@testing-library/react';
+import { useState } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { ConfirmDialog } from './ConfirmDialog';
+import { Dialog } from './Dialog';
+import { TooltipProvider } from './Tooltip';
+
+// Radix's focus scope measures its surface; jsdom ships no ResizeObserver.
+class ResizeObserverMock {
+  disconnect() {}
+  observe() {}
+  unobserve() {}
+}
+
+vi.stubGlobal('ResizeObserver', ResizeObserverMock);
+
+// jsdom has no frame loop, so the restore's deferred frame would never run.
+// The queue is drained by `settle()` *after* React has flushed the commit, which
+// is what the real deferral buys: Radix's focus scope tears down first and the
+// restore lands last. Draining it synchronously inside the effect would lose the
+// same race the production code exists to win.
+let frameQueue: FrameRequestCallback[] = [];
+
+vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
+  frameQueue.push(callback);
+  return frameQueue.length;
+});
+
+afterEach(() => {
+  frameQueue = [];
+  cleanup();
+});
+
+async function settle(): Promise<void> {
+  await act(async () => {});
+  await act(async () => {
+    const queued = frameQueue;
+    frameQueue = [];
+    for (const callback of queued) callback(0);
+  });
+}
+
+function OpenerHost({
+  keepOpener = true,
+  open,
+  useConfirm = false,
+}: {
+  readonly keepOpener?: boolean;
+  readonly open: boolean;
+  readonly useConfirm?: boolean;
+}) {
+  const [, setClosed] = useState(false);
+
+  return (
+    <TooltipProvider>
+      <div id="canvas-workspace" tabIndex={-1} />
+      {keepOpener ? (
+        <button type="button">Open Canvas Size</button>
+      ) : null}
+      {useConfirm ? (
+        <ConfirmDialog
+          body="This discards the layer."
+          confirmLabel="Delete Layer"
+          onConfirm={() => {}}
+          onOpenChange={() => setClosed(true)}
+          open={open}
+          title="Delete Layer?"
+        />
+      ) : (
+        <Dialog onOpenChange={() => setClosed(true)} open={open} title="Canvas Size">
+          <p>Body</p>
+        </Dialog>
+      )}
+    </TooltipProvider>
+  );
+}
+
+describe('Dialog focus restore', () => {
+  it('returns focus to the control that opened the dialog', async () => {
+    const view = render(<OpenerHost open={false} />);
+    const opener = screen.getByRole('button', { name: 'Open Canvas Size' });
+    opener.focus();
+    expect(document.activeElement).toBe(opener);
+
+    view.rerender(<OpenerHost open />);
+    await settle();
+
+    view.rerender(<OpenerHost open={false} />);
+    await settle();
+
+    expect(document.activeElement).toBe(opener);
+  });
+
+  it('lands on the canvas workspace when the opener has unmounted', async () => {
+    const view = render(<OpenerHost open={false} />);
+    const opener = screen.getByRole('button', { name: 'Open Canvas Size' });
+    opener.focus();
+
+    view.rerender(<OpenerHost open />);
+    await settle();
+
+    // The opener goes away while the dialog is up — a layer row, a recent file
+    // or a hub card that the dialog's own action removed.
+    view.rerender(<OpenerHost keepOpener={false} open={false} />);
+    await settle();
+
+    expect(document.activeElement?.id).toBe('canvas-workspace');
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it('restores through ConfirmDialog, so every host of the primitive inherits it', async () => {
+    const view = render(<OpenerHost open={false} useConfirm />);
+    const opener = screen.getByRole('button', { name: 'Open Canvas Size' });
+    opener.focus();
+
+    view.rerender(<OpenerHost open useConfirm />);
+    await settle();
+
+    view.rerender(<OpenerHost open={false} useConfirm />);
+    await settle();
+
+    expect(document.activeElement).toBe(opener);
+  });
+});
