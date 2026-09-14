@@ -633,10 +633,16 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
 
   if (!activeLayer) {
     const state = emptyState ?? propertiesPanelEmptyState(Boolean(document));
+    // Digital layout is guide metadata for a feature most sessions never open, so it leads the
+    // Inspector only when this document actually has a frame; otherwise it sits under the panel's
+    // own content. Exactly one position renders, so the section never mounts twice and the DOM
+    // order is the visual order.
+    const layoutFrames = document ? <LayoutFramesSection document={document} onChange={setLayoutFrames} /> : null;
+    const layoutFramesLead = (document?.layoutFrames.length ?? 0) > 0;
 
     return (
       <div className="space-y-3 p-3">
-        {document ? <LayoutFramesSection document={document} onChange={setLayoutFrames} /> : null}
+        {layoutFramesLead ? layoutFrames : null}
         <div className="rounded border border-dashed border-border bg-input px-3 py-5 text-center">
           <SlidersHorizontal aria-hidden="true" className="mx-auto mb-2 h-5 w-5 text-muted" />
           <div className="text-[12px] font-medium text-secondary">{state.title}</div>
@@ -656,6 +662,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
             ))}
           </div>
         </div>
+        {layoutFramesLead ? null : layoutFrames}
       </div>
     );
   }
@@ -823,9 +830,13 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
     );
   };
 
+  // See the empty branch: the layout frame leads only when the document has one.
+  const layoutFrames = document ? <LayoutFramesSection document={document} onChange={setLayoutFrames} /> : null;
+  const layoutFramesLead = (document?.layoutFrames.length ?? 0) > 0;
+
   return (
     <div className="flex min-h-0 flex-col gap-3 p-3">
-      {document ? <LayoutFramesSection document={document} onChange={setLayoutFrames} /> : null}
+      {layoutFramesLead ? layoutFrames : null}
       {activeLayer.text ? (
         <TextEditorSection
           layer={activeLayer}
@@ -1349,6 +1360,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
           <LayerStylesSection layer={activeLayer} />
         </InspectorDisclosure>
       ) : null}
+      {layoutFramesLead ? null : layoutFrames}
       <SaveLookDialog
         name={saveLookName}
         nodeCount={activeLayer.effects.length}
