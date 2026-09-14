@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { createDocument } from '@/model/Document';
 import { createAdjustmentLayer, createGroupLayer, createRasterLayer, createTextContent } from '@/model/Layer';
+import { createVectorFill, createVectorStroke, shapePathFromRect } from '@/model/VectorContent';
 
 import { layerStackStatusMeta, layerStackSummaryCopyMeta, layerStackSummaryPayload } from './layerStackSummary';
 
@@ -94,6 +95,39 @@ describe('layerStackSummaryPayload', () => {
     expect(payload.text).toContain('Stack scope: Filtered layers (1/4 rows)');
     expect(payload.text).toContain('1.   Dodge pass (Raster layer) - Hidden, Locked, Active - 72% · Soft Light · Blue');
     expect(payload.text).not.toContain('Background (Raster layer)');
+  });
+
+  it('names live text and vector rows by what they hold, not by Raster', () => {
+    const document = sampleDocument();
+    const headline = createRasterLayer({ height: 120, id: 'headline', name: 'Headline', width: 640 });
+    headline.text = createTextContent(640, 120);
+    const badge = createRasterLayer({ height: 40, id: 'badge', name: 'Badge', width: 40 });
+    badge.vector = {
+      shapes: [{
+        id: 'shape-1',
+        path: shapePathFromRect('ellipse', { x: 0, y: 0, w: 40, h: 40 }),
+        fill: createVectorFill(),
+        stroke: createVectorStroke(),
+      }],
+    };
+    const outline = createRasterLayer({ height: 40, id: 'outline', name: 'Outline', width: 40 });
+    outline.vector = {
+      shapes: [{
+        id: 'shape-1',
+        path: shapePathFromRect('line', { x: 0, y: 0, w: 40, h: 40 }),
+        fill: createVectorFill(),
+        stroke: createVectorStroke({ enabled: true }),
+      }],
+    };
+    document.layers.push(headline, badge, outline);
+
+    const payload = layerStackSummaryPayload(document);
+
+    expect(payload.text).toContain('Headline (Text layer) - Visible, Unlocked');
+    expect(payload.text).toContain('Badge (Shape layer) - Visible, Unlocked');
+    expect(payload.text).toContain('Outline (Path layer) - Visible, Unlocked');
+    expect(payload.text).not.toContain('Badge (Raster layer)');
+    expect(payload.text).not.toContain('Outline (Raster layer)');
   });
 
   it('keeps empty filtered summaries explicit', () => {

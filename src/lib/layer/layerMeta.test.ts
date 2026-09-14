@@ -647,6 +647,55 @@ describe('layerRowMetaTooltip', () => {
     );
   });
 
+  it('names a live text layer a text layer rather than a raster one', () => {
+    const layer = createRasterLayer({ height: 40, name: 'Headline', width: 40 });
+    layer.text = createTextContent(40, 40);
+
+    expect(layerRowMetaTooltip(layer)).toBe('Text layer: 100% · Normal.');
+  });
+
+  it('names a vector layer by the kind of geometry it carries', () => {
+    const shape = createRasterLayer({ height: 40, name: 'Badge', width: 40 });
+    shape.vector = {
+      shapes: [{
+        id: 'shape-1',
+        path: shapePathFromRect('ellipse', { x: 0, y: 0, w: 40, h: 40 }),
+        fill: createVectorFill(),
+        stroke: createVectorStroke(),
+      }],
+    };
+    const path = createRasterLayer({ clipToBelow: true, height: 40, name: 'Outline', width: 40 });
+    path.vector = {
+      shapes: [{
+        id: 'shape-1',
+        path: shapePathFromRect('line', { x: 0, y: 0, w: 40, h: 40 }),
+        fill: createVectorFill(),
+        stroke: createVectorStroke({ enabled: true }),
+      }],
+    };
+
+    expect(layerRowMetaTooltip(shape)).toBe('Shape layer: 100% · Normal.');
+    expect(layerRowMetaTooltip(path)).toBe(
+      'Path layer: 100% · Normal · Clipped. Its pixels are clipped to the base sibling alpha.',
+    );
+  });
+
+  it('agrees with the status bar and keeps text winning over vector', () => {
+    const layer = createRasterLayer({ height: 40, name: 'Both', width: 40 });
+    layer.text = createTextContent(40, 40);
+    layer.vector = {
+      shapes: [{
+        id: 'shape-1',
+        path: shapePathFromRect('rect', { x: 0, y: 0, w: 40, h: 40 }),
+        fill: createVectorFill(),
+        stroke: createVectorStroke(),
+      }],
+    };
+
+    expect(layerRowMetaTooltip(layer)).toBe('Text layer: 100% · Normal.');
+    expect(activeLayerStatusCopyText(layer)).toContain('Type: Text layer');
+  });
+
   it('explains clipping and explicit adjustment scopes', () => {
     const clipped = createRasterLayer({ clipToBelow: true, height: 10, name: 'Color', width: 10 });
     const scoped = createAdjustmentLayer({
