@@ -109,7 +109,7 @@ import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { TooltipProvider } from '@/ui/primitives';
 import { AgentWorkspaceModalFrame } from '@/ui/layout/AgentWorkspaceModalFrame';
-import { AgentWorkspaceShell, type AgentWorkspaceShellProps } from './AgentWorkspaceShell';
+import { AGENT_WORKSPACE_RETURN_COPY, AgentWorkspaceShell, type AgentWorkspaceShellProps } from './AgentWorkspaceShell';
 import { useAgentWorkspacePeek } from './AgentWorkspacePeekContext';
 import { AGENT_CANVAS_REPLY_PEEK_REGION_LABEL_COPY } from './copy';
 import { CREATIVE_PARTNER_HOST_COPY } from '@/ui/automation/agentRun/creative/partner/host/creativePartnerHostCopy';
@@ -206,6 +206,75 @@ function ModalHarness() {
     </>
   );
 }
+
+/**
+ * The header's own controls, in document order, named the way a person reads
+ * them. Used to prove F6-2 put the return in the seat the entry vacated rather
+ * than adding a control beside it.
+ */
+function headerControls(): readonly string[] {
+  return Array.from(document.querySelectorAll('header button')).map(
+    button => button.getAttribute('aria-label') ?? button.textContent?.trim() ?? '',
+  );
+}
+
+describe('AgentWorkspaceShell Autopilot return', () => {
+  /**
+   * F6-2 — entering Autopilot replaces the reviewed surface whole and this header
+   * withdraws the ledger with it, so the posture rendered no way back; the only
+   * in-product route that reset it was the palette's "Focus Automation", which does
+   * not say it changes posture. The panel cannot carry the exit either: for a
+   * terminal `uncertain` outcome with no output, ADR 0087 correctly withholds the
+   * retry and `View Output` has nothing to show, so its action row is empty. The way
+   * off the surface therefore lives here.
+   */
+  it('renders a return to the reviewed workspace in the Autopilot entry seat', async () => {
+    const user = userEvent.setup();
+    useAgentWorkspaceStore.setState({ open: true, surface: 'legacy', agentRunPosture: 'autopilot' });
+    renderShell();
+
+    expect(screen.queryByRole('button', { name: AUTOPILOT_COPY.title })).toBeNull();
+    const back = screen.getByRole('button', { name: AGENT_WORKSPACE_RETURN_COPY.reviewedWorkspace });
+    expect((back as HTMLButtonElement).disabled).toBe(false);
+
+    await user.click(back);
+    expect(useAgentWorkspaceStore.getState().agentRunPosture).toBe('reviewed');
+    expect(screen.getByRole('button', { name: AUTOPILOT_COPY.title })).toBeTruthy();
+    expect(
+      screen.queryByRole('button', { name: AGENT_WORKSPACE_RETURN_COPY.reviewedWorkspace }),
+    ).toBeNull();
+  });
+
+  it('holds the return under the same live-run guard its sibling obeys', async () => {
+    const user = userEvent.setup();
+    useAgentWorkspaceStore.setState({
+      agentRunPosture: 'autopilot', liveRunGuard: true, open: true, surface: 'legacy',
+    });
+    renderShell();
+
+    const back = screen.getByRole('button', { name: AGENT_WORKSPACE_RETURN_COPY.reviewedWorkspace });
+    expect((back as HTMLButtonElement).disabled).toBe(true);
+    await user.click(back);
+    expect(useAgentWorkspaceStore.getState().agentRunPosture).toBe('autopilot');
+  });
+
+  it('replaces the entry in its seat, so neither posture gains a control', () => {
+    useAgentWorkspaceStore.setState({ open: true, surface: 'legacy', agentRunPosture: 'reviewed' });
+    renderShell();
+    expect(headerControls()).toEqual([
+      CREATIVE_PARTNER_HOST_COPY.openPilot, AUTOPILOT_COPY.title, 'Ledger',
+      'Close the Agent workspace',
+    ]);
+
+    cleanup();
+    useAgentWorkspaceStore.setState({ open: true, surface: 'legacy', agentRunPosture: 'autopilot' });
+    renderShell();
+    expect(headerControls()).toEqual([
+      CREATIVE_PARTNER_HOST_COPY.openPilot, AGENT_WORKSPACE_RETURN_COPY.reviewedWorkspace,
+      'Close the Agent workspace',
+    ]);
+  });
+});
 
 describe('AgentWorkspaceShell close guard', () => {
   it('routes the public Ask surface through its safe exit into the Autopilot workspace', async () => {

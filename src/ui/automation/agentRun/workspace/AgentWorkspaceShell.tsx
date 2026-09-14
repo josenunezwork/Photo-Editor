@@ -37,7 +37,7 @@ import {
 } from 'react';
 
 import { automationExecutionGate } from '@/lib/automation/recipe/executionGate';
-import { openAutopilotWorkspace, useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
+import { openAgentWorkspace, openAutopilotWorkspace, useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { AUTOPILOT_COPY } from '@/ui/automation/agentRun/autopilot/autopilotCopy';
 import {
   isActiveRadixFocusGuard,
@@ -63,6 +63,18 @@ import {
   confirmationErrorMessage,
 } from '@/ui/primitives/ConfirmDialog';
 import { DIALOG_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
+
+/**
+ * F6-2 — the counterpart to `AUTOPILOT_COPY.title` in the header's first seat.
+ *
+ * Entering Autopilot replaces the reviewed surface whole and this header then
+ * withdraws its own controls, so the posture had no return: the only in-product
+ * route that reset it was the palette's **Focus Automation**, which does not say
+ * it switches posture. The label names the surface it returns TO, and it is the
+ * name that surface already publishes — the workspace dialog's own accessible
+ * name and the command palette's alias title are both "Agent Run".
+ */
+export const AGENT_WORKSPACE_RETURN_COPY = Object.freeze({ reviewedWorkspace: 'Agent Run' });
 
 /**
  * The first thing a person should be able to touch when the workspace opens is
@@ -608,11 +620,23 @@ export function AgentWorkspaceShell({
         </button>
         {surface === 'ask' && askExitNotice ? <p className="w-full pb-2 text-[11px] leading-4 text-secondary" role="status">{askExitNotice}</p> : null}
         {surface === 'legacy' ? <>
+          {/* F6-2 — one seat, both directions. Autopilot replaces the reviewed
+              workspace whole (the pre-run chrome, the mode tabs and the run regions
+              all give way to `AutopilotPanel`), and this header withdraws the ledger
+              with them, so the posture used to render no way back. The return sits
+              in the seat the entry used, under the same guard as its sibling, and
+              calls the same `openAgentWorkspace()` the editor's own Automation
+              command calls — it grants, starts and stops nothing. */}
           {agentRunPosture === 'reviewed' ? <button type="button"
             className="focus-ring min-h-11 rounded border border-border px-3 text-[12px] text-primary hover:bg-hover"
             disabled={liveRunGuard} onClick={() => {
               if (!useAgentWorkspaceStore.getState().liveRunGuard) openAutopilotWorkspace();
-            }}>{AUTOPILOT_COPY.title}</button> : null}
+            }}>{AUTOPILOT_COPY.title}</button> : <button type="button"
+            className="focus-ring min-h-11 rounded border border-border px-3 text-[12px] text-primary hover:bg-hover"
+            data-agent-workspace-return="true"
+            disabled={liveRunGuard} onClick={() => {
+              if (!useAgentWorkspaceStore.getState().liveRunGuard) openAgentWorkspace();
+            }}>{AGENT_WORKSPACE_RETURN_COPY.reviewedWorkspace}</button>}
           {agentRunPosture === 'reviewed' ? ledgerToggle : null}
           <Tooltip content="Close the Agent workspace" side="bottom">
             <IconButton
