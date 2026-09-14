@@ -22,6 +22,8 @@ import {
   appendProjectDocument,
   deleteProjectWithTileIntegrity,
   duplicateProjectWithTileIntegrity,
+  isLibraryStorageUnavailableError,
+  LIBRARY_DB_MESSAGES,
   loadProjectsStrict,
   loadPendingProjectSeriesCleanupV1,
   ProjectDeletionCleanupPendingError,
@@ -71,7 +73,20 @@ import type {
  * the ordinal a person sees comes from the job item.
  */
 export type CullRequest =
-  | { readonly source: 'library'; readonly projectId: string; readonly initialIndex: number }
+  | {
+      readonly source: 'library';
+      readonly projectId: string;
+      readonly initialIndex: number;
+      /**
+       * The document ids the grid was showing, in the order it was showing them
+       * — `visibleDocuments.map(ref => ref.id)` at the moment Cull was pressed.
+       * REQUIRED, like `source` itself: the project row stores documents in
+       * ingest order, so a caller that forgot an optional field would silently
+       * reopen the old "walk the whole project backwards" behavior.
+       * `orderCullDocuments` resolves the ids back to live refs.
+       */
+      readonly documentIds: readonly string[];
+    }
   | {
       readonly source: 'review';
       readonly projectId: string;
@@ -152,11 +167,54 @@ export function getProjectSyncBackend(): ProjectSyncBackend | null {
   return projectSyncBackend;
 }
 
+/**
+ * Why a Library hydration failed, at the granularity the user can act on.
+ *
+ * - `unavailable` — this browser exposes no IndexedDB at all (private browsing,
+ *   storage disabled). Permanent for this session: retrying calls the same
+ *   absent API, so the surface offers no retry, exactly as `autosaveStatus`
+ *   already models "no local database" as a state rather than a failure.
+ * - `blocked` — another open connection (another GIMPshop Web tab) is holding
+ *   the database against an upgrade. Retrying works once that tab is closed, so
+ *   the surface names that action.
+ * - `unknown` — anything else (a timeout, a DOMException from the open request,
+ *   a store read that threw). Retrying is a reasonable next move.
+ */
+export type LibraryHydrationFailure = 'unavailable' | 'blocked' | 'unknown';
+
+/**
+ * Classifies a hydration rejection into the two causes that change what the user
+ * should do, and nothing else.
+ *
+ * `unavailable` is asked of `libraryDb` rather than matched here: the strict
+ * loaders guard before the envelope and raise their own per-operation sentence,
+ * so matching only the envelope's `unavailable` constant would miss the very
+ * case this classification exists for. `blocked` does come from the open path
+ * and so matches exactly. Everything else — a timeout, a DOMException, and
+ * `openFailed`, which the envelope emits only as a fallback behind the request's
+ * own error — stays `unknown` rather than being guessed at.
+ */
+export function classifyLibraryHydrationFailure(error: unknown): LibraryHydrationFailure {
+  if (isLibraryStorageUnavailableError(error)) {
+    return 'unavailable';
+  }
+  if (error instanceof Error && error.message === LIBRARY_DB_MESSAGES.blocked) {
+    return 'blocked';
+  }
+  return 'unknown';
+}
+
 interface LibraryState {
   /** True once {@link hydrateLibrary} has populated the cache from IndexedDB. */
   hydrated: boolean;
   /** Durable-cache boot state for surfaces that need an actionable failure path. */
   hydrationStatus: 'loading' | 'ready' | 'error';
+  /**
+   * Why the last hydration failed, or `null` when it did not fail. Surfaces read
+   * this to say which storage failure they hit, and to stop offering a retry
+   * that provably cannot work. See {@link classifyLibraryHydrationFailure}.
+   */
+  hydrationFailure: LibraryHydrationFailure | null;
   /** Durable projects, newest-updated first (mirrors `loadProjects`). */
   projects: LibraryProject[];
   /** Recent-asset side-table records keyed by their deterministic id. */
@@ -407,8 +465,11 @@ interface LibraryState {
   openProjectAutomation: (projectId: string) => void;
   /** Closes the project-first automation workspace. */
   closeProjectAutomation: () => void;
-  /** Opens the immersive cull overlay on `projectId`, starting at `initialIndex`. */
-  openCull: (projectId: string, initialIndex: number) => void;
+  /**
+   * Opens the immersive cull overlay on `projectId`, starting at `initialIndex`
+   * within `documentIds` — the ids the grid was showing, in its own order.
+   */
+  openCull: (projectId: string, initialIndex: number, documentIds: readonly string[]) => void;
   /**
    * CR9 § 3D — opens the same overlay on one rollout job's results.
    *
@@ -496,6 +557,7 @@ let projectDeletionRevision = 0;
 export const useLibraryStore = create<LibraryState>((set, get) => ({
   hydrated: false,
   hydrationStatus: 'loading',
+  hydrationFailure: null,
   projects: [],
   recentAssets: {},
   pendingProjectCleanup: [],
@@ -514,7 +576,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
   hydrateLibrary: async () => {
     const cleanupAtStart = get().pendingProjectCleanup;
     const deletionsAtStart = projectDeletionRevision;
-    set({ hydrationStatus: 'loading' });
+    set({ hydrationStatus: 'loading', hydrationFailure: null });
     try {
       const [projects, recentAssets, pendingProjectCleanup] = await Promise.all([
         loadProjectsStrict(), loadRecentAssetsStrict(), loadPendingProjectSeriesCleanupV1(),
@@ -526,6 +588,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       set((state) => ({
         hydrated: true,
         hydrationStatus: 'ready',
+        hydrationFailure: null,
         projects: projectDeletionRevision === deletionsAtStart ? sortByUpdatedDesc(projects) : state.projects,
         recentAssets: byId,
         // A deletion/retry can settle while hydration reads an older journal.
@@ -542,11 +605,17 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
           message: 'Project snapshot integrity maintenance was deferred: ' + describeError(error),
         });
       });
-    } catch {
+    } catch (error) {
       // IndexedDB can be unavailable (private browsing, a corrupt browser
-      // profile, quota recovery). Keep the hub usable and let the caller offer a
-      // deliberate retry instead of leaving a permanent blank pane.
-      set({ hydrated: false, hydrationStatus: 'error' });
+      // profile, quota recovery) or held open by another tab. Keep the hub
+      // usable, and record WHICH of those it was: the pane can then say what
+      // happened, and withhold a retry that provably cannot succeed instead of
+      // leaving a permanent blank pane behind a button that does nothing.
+      set({
+        hydrated: false,
+        hydrationStatus: 'error',
+        hydrationFailure: classifyLibraryHydrationFailure(error),
+      });
     }
   },
 
@@ -901,8 +970,8 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     set({ projectAutomationProjectId: null });
   },
 
-  openCull: (projectId, initialIndex) => {
-    set({ cullRequest: { source: 'library', projectId, initialIndex } });
+  openCull: (projectId, initialIndex, documentIds) => {
+    set({ cullRequest: { source: 'library', projectId, initialIndex, documentIds } });
   },
 
   openCullReview: (projectId, jobId, initialIndex) => {

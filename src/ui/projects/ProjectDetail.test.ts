@@ -112,6 +112,72 @@ describe('ProjectDetail empty-state and culling affordances', () => {
     expect(EMPTY_PROJECT_SECONDARY_MESSAGE).toBe('You can also use Add Current Document.');
   });
 
+  it('carries no accessible name on a host ARIA forbids one on', () => {
+    // ARIA 1.2 maps a roleless div/span/p/pre to role=generic, where aria-label is
+    // PROHIBITED and Chromium discards it. jsdom does not implement the
+    // prohibition and Playwright's getByLabel matches the attribute, so every
+    // rendered assertion passes on markup the browser drops — the source is the
+    // only place this can be checked.
+    const ROLELESS = /<(?:div|span|p|pre)\b(?![^>]*\brole=)[^>]*\saria-label(?:ledby)?=/gu;
+    expect(PROJECT_DETAIL_SOURCE.match(ROLELESS)).toBeNull();
+
+    // The two badges the sweep touched: the flag badge keeps its visible word (the
+    // flag toggle already names the state), and the rating badge's curated
+    // sentence moves to an sr-only sibling, where text content is always exposed.
+    expect(PROJECT_DETAIL_SOURCE).toContain('<span className="sr-only">{ratingLabel(ref)}</span>');
+    expect(PROJECT_DETAIL_SOURCE).toContain('<span aria-hidden="true">{\'★\'.repeat(rating)}</span>');
+    // The storage meter is a tab stop, so it needs a role that may hold a name.
+    expect(PROJECT_DETAIL_SOURCE).toMatch(/data-project-storage-meter="true"\s*\n\s*role="group"/u);
+  });
+
+  it('says a folder scan stopped at its cap, on both the picker and the drop path', () => {
+    // The walk never enumerates the files past the cap, so bulkIngest's summary
+    // cannot count them even as skipped; this toast is the only place the user
+    // can learn the folder was larger than the import.
+    const notices = PROJECT_DETAIL_SOURCE.match(/folderScanLimitNotice\('ingest'\)/g) ?? [];
+    expect(notices).toHaveLength(2);
+    expect(PROJECT_DETAIL_SOURCE).toContain('folderScanWasTruncated(entries.length)');
+    // Both scan sites read the shared caps rather than repeating the literals
+    // the tooltips must agree with.
+    expect(PROJECT_DETAIL_SOURCE).not.toMatch(/maxFiles:\s*200/u);
+    expect(PROJECT_DETAIL_SOURCE).not.toMatch(/maxDepth:\s*2\b/u);
+    expect(PROJECT_DETAIL_SOURCE).toContain('maxFiles: DIRECTORY_SCAN_MAX_FILES');
+    expect(PROJECT_DETAIL_SOURCE).toContain('maxDepth: DIRECTORY_SCAN_MAX_DEPTH');
+    // The tooltip is derived, so it cannot promise "every image" again.
+    expect(PROJECT_DETAIL_SOURCE).toContain('canPickFolder ? addFolderTooltip()');
+    expect(PROJECT_DETAIL_SOURCE).not.toContain('Add every image in a folder');
+  });
+
+  it('clears a filter that would hide a search-jumped tile before scrolling to it', () => {
+    // The hub sets the flash id without changing `project.id`, so nothing else
+    // can re-run the per-project filter reset; without this the querySelector
+    // matches nothing and both the scroll and the flash are silent no-ops.
+    expect(PROJECT_DETAIL_SOURCE).toContain(
+      'searchHitNeedsFilterReset(project.documents, cullFilter, searchHitRefId)',
+    );
+    expect(PROJECT_DETAIL_SOURCE).toContain('window.requestAnimationFrame(scrollToHit)');
+    expect(PROJECT_DETAIL_SOURCE).toContain('window.cancelAnimationFrame(frame)');
+    // A visible hit must keep behaving byte-identically: same selector, same
+    // scroll options, no deferral.
+    expect(PROJECT_DETAIL_SOURCE).toContain('?.scrollIntoView({ block: \'center\' });');
+  });
+
+  it('hands Cull the documents the grid is showing, in the grid’s order', () => {
+    // The lightbox is propless: it reads its set off the store request, so the
+    // only place the visible order can be captured is this call. Passing
+    // `project.documents` here reopens the "walk the whole project backwards"
+    // defect, and no rendered assertion can see the difference once the store
+    // is seeded by hand.
+    expect(PROJECT_DETAIL_SOURCE).toContain(
+      'openCull(project.id, 0, visibleDocuments.map((ref) => ref.id))',
+    );
+    expect(PROJECT_DETAIL_SOURCE).not.toContain('openCull(project.id, 0)');
+    // The button is gated on the visible set too: culling an empty filtered grid
+    // would open an overlay that immediately closes itself.
+    expect(PROJECT_DETAIL_SOURCE).toContain('{visibleDocuments.length > 0 ? (');
+    expect(PROJECT_DETAIL_SOURCE).toContain('cullTooltip(cullFilter, visibleDocuments.length)');
+  });
+
   it('keeps unrated cull controls visible on coarse pointers and hover-revealed on fine pointers', () => {
     expect(cullControlsVisibilityClass(null)).toContain('group-hover:opacity-100');
     expect(cullControlsVisibilityClass(null)).toContain('group-focus-within:opacity-100');

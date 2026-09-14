@@ -11,6 +11,7 @@ import {
   filterDocumentsByCull,
   filterProjects,
   filterProjectsByColor,
+  orderCullDocuments,
   pickCoverThumbnail,
   sortDocuments,
   sortProjects,
@@ -335,5 +336,36 @@ describe('filterDocumentsByCull', () => {
     expect(filterDocumentsByCull(grid, 3).map((doc) => doc.id)).toEqual(['pick5', 'plain3']);
     expect(filterDocumentsByCull(grid, 1).map((doc) => doc.id)).toEqual(['pick5', 'reject2', 'plain3', 'plain1']);
     expect(filterDocumentsByCull(grid, 5).map((doc) => doc.id)).toEqual(['pick5']);
+  });
+});
+
+describe('orderCullDocuments', () => {
+  const a = makeDoc({ id: 'a' });
+  const b = makeDoc({ id: 'b' });
+  const c = makeDoc({ id: 'c' });
+  const documents = [a, b, c];
+
+  it('walks the ids in the order the grid gave them, not project order', () => {
+    expect(orderCullDocuments(documents, ['c', 'a', 'b']).map((doc) => doc.id)).toEqual(['c', 'a', 'b']);
+  });
+
+  it('keeps only the narrowed set when the grid was filtered', () => {
+    expect(orderCullDocuments(documents, ['c', 'a']).map((doc) => doc.id)).toEqual(['c', 'a']);
+  });
+
+  it('drops an id whose document was removed while cull was open', () => {
+    expect(orderCullDocuments([a, c], ['c', 'b', 'a']).map((doc) => doc.id)).toEqual(['c', 'a']);
+    expect(orderCullDocuments([], ['c', 'b', 'a'])).toEqual([]);
+  });
+
+  it('returns every document for an empty id list', () => {
+    const result = orderCullDocuments(documents, []);
+    expect(result.map((doc) => doc.id)).toEqual(['a', 'b', 'c']);
+    expect(result).not.toBe(documents);
+  });
+
+  it('resolves an id to the live ref rather than a stale copy', () => {
+    const rated = makeDoc({ id: 'a', rating: 4 });
+    expect(orderCullDocuments([rated], ['a'])[0]).toBe(rated);
   });
 });

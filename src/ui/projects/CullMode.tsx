@@ -11,7 +11,7 @@ import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { useLibraryStore } from '@/state/libraryStore';
 
-import { documentFlag, documentRating } from './browserModel';
+import { documentFlag, documentRating, orderCullDocuments } from './browserModel';
 import { CullPreviewCache } from './cullPreviewCache';
 import { documentSourceBadge } from './detailModel';
 
@@ -20,6 +20,13 @@ const PREFETCH_AHEAD = 2;
 
 /** Stable empty ref list so an absent project never churns the preview effect. */
 const EMPTY_DOCUMENTS: readonly LibraryDocumentRef[] = [];
+
+/**
+ * Stable empty id list for the request arms that capture no visible set (the
+ * dormant `review` arm, and a closed overlay). `orderCullDocuments` reads it as
+ * "walk every document", which is what those arms have always done.
+ */
+const EMPTY_DOCUMENT_IDS: readonly string[] = [];
 
 function previewCacheKey(document: LibraryDocumentRef): string | null {
   if (document.source.kind === 'snapshot') {
@@ -116,7 +123,15 @@ export function CullMode() {
   const project = useLibraryStore((state) =>
     projectId ? state.projects.find((candidate) => candidate.id === projectId) ?? null : null,
   );
-  const documents = project?.documents ?? EMPTY_DOCUMENTS;
+  // The ids the grid was showing when Cull was pressed, in its own order. Walking
+  // `project.documents` instead opened on the oldest photo (the grid's default
+  // "Added" sort is newest-first) and stepped through tiles the filter hid.
+  const requestedIds = cullRequest?.source === 'library' ? cullRequest.documentIds : EMPTY_DOCUMENT_IDS;
+  const projectDocuments = project?.documents ?? EMPTY_DOCUMENTS;
+  const documents = useMemo(
+    () => orderCullDocuments(projectDocuments, requestedIds),
+    [projectDocuments, requestedIds],
+  );
   const initialIndex = cullRequest?.initialIndex ?? 0;
 
   const count = documents.length;

@@ -29,8 +29,21 @@ export interface DirectoryScanOptions {
   maxFiles?: number;
 }
 
-const DEFAULT_MAX_DEPTH = 2;
-const DEFAULT_MAX_FILES = 200;
+/**
+ * Levels {@link listOpenableFilesInDirectory} descends by default.
+ *
+ * Exported alongside {@link DIRECTORY_SCAN_MAX_FILES} so the components that
+ * pick a folder state the same bound the walk enforces, instead of repeating the
+ * literals — three of them did, and every folder tooltip in the product promised
+ * "every image" while the walk stopped here.
+ */
+export const DIRECTORY_SCAN_MAX_DEPTH = 2;
+
+/** Files {@link listOpenableFilesInDirectory} collects before it stops. */
+export const DIRECTORY_SCAN_MAX_FILES = 200;
+
+const DEFAULT_MAX_DEPTH = DIRECTORY_SCAN_MAX_DEPTH;
+const DEFAULT_MAX_FILES = DIRECTORY_SCAN_MAX_FILES;
 
 /** The subset of `window` we touch — structural so tests can inject a fake. */
 interface FsAccessWindow {

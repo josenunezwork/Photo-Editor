@@ -5,6 +5,8 @@ import { ArrowLeft, ChevronDown, ChevronRight, Copy, Download, ExternalLink, Eye
 
 import { downloadBlob, uint8ArrayToArrayBuffer } from '@/lib/export/encode';
 import {
+  DIRECTORY_SCAN_MAX_DEPTH,
+  DIRECTORY_SCAN_MAX_FILES,
   ensureReadPermission,
   listOpenableFilesInDirectory,
   pickDirectory,
@@ -61,6 +63,8 @@ import { CloudBackupSection, PlaceholderDownloadButton } from './SyncControls';
 import { CLOUD_BACKUP_CHECKING } from './syncCopy';
 import { PROJECT_CLEANUP_COPY } from './projectCleanupCopy';
 import { PROJECT_CONTEXT_RETURN_COPY } from './projectContextReturnCopy';
+import { projectDeleteConfirmationBody } from './projectDeleteCopy';
+import { addFolderTooltip, folderScanLimitNotice, folderScanWasTruncated } from './folderScanCopy';
 import { ProjectArchiveResultDialog } from './ProjectArchiveResultDialog';
 import { ProjectRejectRemovalResultDialog } from './ProjectRejectRemovalResultDialog';
 import { ProjectSnapshotFallbackDialog } from './ProjectSnapshotFallbackDialog';
@@ -74,12 +78,14 @@ import {
   captureLine,
   CULL_FILTER_OPTIONS,
   cullFilterEmptyMessage,
+  cullTooltip,
   cycleDocumentFlag,
   documentSourceBadge,
   flagBadge,
   nextRatingForStarClick,
   notesDefaultOpen,
   ratingLabel,
+  searchHitNeedsFilterReset,
   shouldShowNotesCounter,
   shouldShowSourceBadge,
 } from './detailModel';
@@ -248,17 +254,6 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
   const closeCull = useLibraryStore((state) => state.closeCull);
   const openProjectAutomation = useLibraryStore((state) => state.openProjectAutomation);
   const searchHitRefId = useLibraryStore((state) => state.hubSearchHitRefId);
-
-  // Scroll the search-jumped tile into view while its flash is active (the hub
-  // sets hubSearchHitRefId on a document search hit and clears it after a beat).
-  useEffect(() => {
-    if (searchHitRefId === null) {
-      return;
-    }
-    window.document
-      .querySelector(`[data-project-doc-tile="${searchHitRefId}"]`)
-      ?.scrollIntoView({ block: 'center' });
-  }, [searchHitRefId]);
   const restoreDocumentVersion = useLibraryStore((state) => state.restoreDocumentVersion);
   const touchProjectOpened = useLibraryStore((state) => state.touchProjectOpened);
   const setHubOpen = useEditorStore((state) => state.setHubOpen);
@@ -329,6 +324,38 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
     () => sortDocuments(filterDocumentsByCull(project.documents, cullFilter), docSort),
     [project.documents, cullFilter, docSort],
   );
+  // Scroll the search-jumped tile into view while its flash is active (the hub
+  // sets hubSearchHitRefId on a document search hit and clears it after a beat).
+  //
+  // The hit can name a document the active cull filter is hiding: when the detail
+  // is already open on this project `project.id` never changes, so the effect that
+  // resets the filter cannot re-run, and the grid renders no tile for the hit —
+  // the querySelector finds nothing and the scroll and flash are silent no-ops.
+  // Clear the filter first (the chips show the change, so no extra copy) and
+  // scroll on the next frame, once the tile exists.
+  useEffect(() => {
+    if (searchHitRefId === null) {
+      return undefined;
+    }
+    const scrollToHit = () => {
+      window.document
+        .querySelector(`[data-project-doc-tile="${searchHitRefId}"]`)
+        ?.scrollIntoView({ block: 'center' });
+    };
+    if (!searchHitNeedsFilterReset(project.documents, cullFilter, searchHitRefId)) {
+      scrollToHit();
+      return undefined;
+    }
+    setCullFilter('all');
+    const frame = window.requestAnimationFrame(scrollToHit);
+    return () => window.cancelAnimationFrame(frame);
+    // Keyed on the hit alone, deliberately. `cullFilter` and `project.documents`
+    // are read at effect time, which is the state at the moment of the jump;
+    // listing them would re-run this during the 1.6s flash and snap a filter the
+    // user chose in that window back to All.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchHitRefId]);
+
   // Reject-flagged documents drive the "Remove rejects" batch action + its count.
   const rejectDocuments = useMemo(
     () => project.documents.filter((ref) => documentFlag(ref) === 'reject'),
@@ -777,12 +804,17 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
       }
       const { isIngestableFileName } = await import('@/lib/library/bulkIngest');
       const entries = await listOpenableFilesInDirectory(directory, isIngestableFileName, {
-        maxDepth: 2,
-        maxFiles: 200,
+        maxDepth: DIRECTORY_SCAN_MAX_DEPTH,
+        maxFiles: DIRECTORY_SCAN_MAX_FILES,
       });
       if (entries.length === 0) {
         actions?.showToast('No supported images found in that folder.', 'info');
         return;
+      }
+      // The walk stops at the cap without enumerating what is past it, so the
+      // ingest summary cannot report those files even as skipped. Say so here.
+      if (folderScanWasTruncated(entries.length)) {
+        actions?.showToast(folderScanLimitNotice('ingest'), 'info');
       }
       await runIngest(entries.map((entry) => ({ file: entry.file, handle: entry.handle })));
     } catch (error) {
@@ -804,9 +836,14 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
       const handlePromises = Array.from(event.dataTransfer.items ?? [])
         .filter((item) => item.kind === 'file')
         .map((item) => getHandleFromDataTransferItem(item));
-      void resolveDropSources(files, handlePromises).then((sources) => runIngest(sources));
+      void resolveDropSources(files, handlePromises).then(({ sources, truncated }) => {
+        if (truncated) {
+          actions?.showToast(folderScanLimitNotice('ingest'), 'info');
+        }
+        return runIngest(sources);
+      });
     },
-    [runIngest],
+    [actions, runIngest],
   );
 
   // Hidden-input fallback change handler: no handles, so every file takes the
@@ -1040,13 +1077,13 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
               </DisabledProjectAction>}
             </Tooltip>
           ) : null}
-          {project.documents.length > 0 ? (
-            <Tooltip content="Cull this project keyboard-first" side="left">
+          {visibleDocuments.length > 0 ? (
+            <Tooltip content={cullTooltip(cullFilter, visibleDocuments.length)} side="left">
               <button
                 aria-label="Cull documents"
                 className="focus-ring inline-flex h-7 items-center gap-1.5 rounded border border-border bg-input px-2.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
                 data-cull-open="true"
-                onClick={() => openCull(project.id, 0)}
+                onClick={() => openCull(project.id, 0, visibleDocuments.map((ref) => ref.id))}
                 type="button"
               >
                 <Eye aria-hidden="true" className="h-3.5 w-3.5" />
@@ -1074,7 +1111,7 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
               Add files…
             </button>}
           </Tooltip>
-          <Tooltip content={ingestBusy ? 'Finish adding files before adding a folder.' : canPickFolder ? 'Add every image in a folder' : 'Folder import needs a Chromium browser'} side="left">
+          <Tooltip content={ingestBusy ? 'Finish adding files before adding a folder.' : canPickFolder ? addFolderTooltip() : 'Folder import needs a Chromium browser'} side="left">
             {ingestBusy || !canPickFolder ? <DisabledProjectAction
               ariaLabel="Add folder"
               className="focus-ring inline-flex h-7 items-center gap-1.5 rounded border border-border bg-input px-2.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro"
@@ -1318,9 +1355,12 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
                       {ref.source.fidelity === 'editable' ? 'Editable' : ref.source.fidelity === 'flattened' ? 'Flattened' : 'Legacy snapshot'}
                     </span>
                   ) : null}
+                  {/* ARIA 1.2 prohibits aria-label on a roleless span (role=generic),
+                      so Chromium discarded the "Flagged …" name these badges carried.
+                      The word itself stays in the accessible tree, and the flag toggle
+                      below already announces the state as its own name. */}
                   {flagLabel ? (
                     <span
-                      aria-label={`Flagged ${flagLabel}`}
                       className={
                         'absolute right-1.5 top-1.5 rounded border px-1.5 py-0.5 text-[9px] font-semibold text-primary ' +
                         (flag === 'pick'
@@ -1332,13 +1372,18 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
                       {flagLabel}
                     </span>
                   ) : null}
+                  {/* Same prohibition: the curated "N stars" name never reached the
+                      tree, while the run of ★ glyphs it was meant to replace did.
+                      Text content is exposed on any host, so the sentence moves to
+                      an sr-only sibling and the glyphs become decoration — the
+                      shipped idiom, and the first time this name actually speaks. */}
                   {rating !== null ? (
                     <span
-                      aria-label={ratingLabel(ref)}
                       className="numeric absolute bottom-1.5 left-1.5 rounded bg-black/55 px-1.5 py-0.5 text-[9px] font-medium text-amber-300"
                       data-project-doc-rating-badge={rating.toString()}
                     >
-                      {'★'.repeat(rating)}
+                      <span aria-hidden="true">{'★'.repeat(rating)}</span>
+                      <span className="sr-only">{ratingLabel(ref)}</span>
                     </span>
                   ) : null}
                 </div>
@@ -1582,11 +1627,15 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
             <CompactStat key={row.key} label={row.label} tooltip={row.tooltip} value={row.value} />
           ))}
         </div>
+        {/* A focusable roleless div is role=generic, where aria-label is
+            prohibited — so this tab stop announced nothing. `group` is a role
+            that may carry a name, which is the whole point of stopping here. */}
         {meter ? (
           <div
             aria-label={meter.ariaLabel}
             className="mt-2 flex items-center gap-2 rounded border border-border bg-input px-2.5 py-1.5"
             data-project-storage-meter="true"
+            role="group"
             tabIndex={0}
           >
             <HardDrive aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" />
@@ -1686,15 +1735,7 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
 
       {showCloudDeleteOption ? (
         <Dialog
-          description={
-            'Delete the project “' +
-            project.name +
-            '”? Its ' +
-            (project.documents.length === 1
-              ? '1 document reference'
-              : project.documents.length.toString() + ' document references') +
-            ' will be removed. The original files stay on your device.'
-          }
+          description={projectDeleteConfirmationBody(project)}
           descriptionClassName="rounded border border-border bg-input px-3 py-2 text-[12px] leading-5 text-secondary"
           dismissable={!deleteBusy}
           onOpenChange={(open) => {
@@ -1748,15 +1789,7 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
         </Dialog>
       ) : (
         <ConfirmDialog
-          body={
-            'Delete the project “' +
-            project.name +
-            '”? Its ' +
-            (project.documents.length === 1
-              ? '1 document reference'
-              : project.documents.length.toString() + ' document references') +
-            ' will be removed. The original files stay on your device.'
-          }
+          body={projectDeleteConfirmationBody(project)}
           confirmLabel="Delete Project"
           onConfirm={confirmDelete}
           onOpenChange={setDeleteOpen}
@@ -1875,19 +1908,30 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
   );
 }
 
+/** Dropped ingest sources, plus whether a dropped folder hit the scan cap. */
+export interface ResolvedDropSources {
+  sources: IngestSource[];
+  /**
+   * True when at least one dropped directory filled its scan cap, so the files
+   * past it were never enumerated and the ingest summary cannot mention them.
+   */
+  truncated: boolean;
+}
+
 /**
  * Turns dropped files + their (async) handle promises into ingest sources. On
  * Chromium at least one `getAsFileSystemHandle()` resolves: build handle sources
- * from files and enumerate any dropped directories (depth 2 / 200 files cap). On
- * Safari/Firefox every handle is null, so fall back to plain-File snapshot
- * sources. Stale file handles are skipped rather than aborting the batch.
+ * from files and enumerate any dropped directories (bounded by
+ * `DIRECTORY_SCAN_MAX_DEPTH` / `DIRECTORY_SCAN_MAX_FILES`). On Safari/Firefox
+ * every handle is null, so fall back to plain-File snapshot sources. Stale file
+ * handles are skipped rather than aborting the batch.
  */
 // ── 4. Ingest and Filename Helpers ────────────────────────────────────────────
 
 async function resolveDropSources(
   files: File[],
   handlePromises: Array<Promise<FileSystemFileHandle | FileSystemDirectoryHandle | null>>,
-): Promise<IngestSource[]> {
+): Promise<ResolvedDropSources> {
   const handles = await Promise.all(handlePromises);
   const fileHandles = handles.filter(
     (handle): handle is FileSystemFileHandle => handle?.kind === 'file',
@@ -1898,10 +1942,11 @@ async function resolveDropSources(
 
   if (fileHandles.length === 0 && dirHandles.length === 0) {
     // No File System Access handles (Safari/Firefox) → snapshot path per file.
-    return files.map((file) => ({ file }));
+    return { sources: files.map((file) => ({ file })), truncated: false };
   }
 
   const sources: IngestSource[] = [];
+  let truncated = false;
 
   for (const handle of fileHandles) {
     try {
@@ -1915,16 +1960,17 @@ async function resolveDropSources(
     const { isIngestableFileName } = await import('@/lib/library/bulkIngest');
     for (const dir of dirHandles) {
       const entries = await listOpenableFilesInDirectory(dir, isIngestableFileName, {
-        maxDepth: 2,
-        maxFiles: 200,
+        maxDepth: DIRECTORY_SCAN_MAX_DEPTH,
+        maxFiles: DIRECTORY_SCAN_MAX_FILES,
       });
+      truncated = truncated || folderScanWasTruncated(entries.length);
       for (const entry of entries) {
         sources.push({ file: entry.file, handle: entry.handle });
       }
     }
   }
 
-  return sources;
+  return { sources, truncated };
 }
 
 /** Local mirror of gimpshop's `sanitizeFileName` — avoids pulling the heavy parser into this chunk. */

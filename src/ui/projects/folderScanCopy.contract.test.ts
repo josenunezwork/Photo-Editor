@@ -1,0 +1,38 @@
+import { readFileSync } from 'node:fs';
+
+import { describe, expect, it } from 'vitest';
+
+// `listOpenableFilesInDirectory` returns a plain array, so a scan that filled its
+// cap is indistinguishable from one that reached the end of the folder — and the
+// files past the cap are never enumerated, so bulkIngest's summary cannot report
+// them even as skipped. Every call site therefore has to test the returned length
+// itself. These are the sites; a new one that forgets is the defect coming back,
+// and no rendered assertion can see a toast that was never raised.
+const read = (relative: string) => readFileSync(new URL(relative, import.meta.url), 'utf8');
+
+const PROJECTS_SECTION = read('../hub/ProjectsSection.tsx');
+const PROJECT_HUB = read('../hub/ProjectHub.tsx');
+const DOCUMENT_IO = read('../canvas/hooks/useDocumentIO.ts');
+
+describe('every folder scan states its bound', () => {
+  it('notices a truncated ingest scan in the hub Projects pane', () => {
+    expect(PROJECTS_SECTION).toContain('folderScanWasTruncated(entries.length)');
+    expect(PROJECTS_SECTION).toContain("folderScanLimitNotice('ingest')");
+    expect(PROJECTS_SECTION).toContain('maxFiles: DIRECTORY_SCAN_MAX_FILES');
+    expect(PROJECTS_SECTION).toContain('maxDepth: DIRECTORY_SCAN_MAX_DEPTH');
+    expect(PROJECTS_SECTION).not.toMatch(/maxFiles:\s*200/u);
+  });
+
+  it('notices a truncated tab import, with its own sentence', () => {
+    expect(DOCUMENT_IO).toContain('folderScanWasTruncated(entries.length)');
+    expect(DOCUMENT_IO).toContain("folderScanLimitNotice('tabs')");
+    // The tab import takes the walk's own defaults, which is why it states no
+    // caps of its own — but it must still read the shared copy helper.
+    expect(DOCUMENT_IO).not.toMatch(/maxFiles:\s*200/u);
+  });
+
+  it('derives the hub folder tooltip instead of promising every image', () => {
+    expect(PROJECT_HUB).toContain('content={importFolderTooltip()}');
+    expect(PROJECT_HUB).not.toContain('Open every supported image in a folder as its own tab');
+  });
+});

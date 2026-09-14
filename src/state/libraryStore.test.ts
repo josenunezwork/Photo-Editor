@@ -25,6 +25,7 @@ import { createBlankDocument } from '@/model/Document';
 
 import { useEditorStore } from './editorStore';
 import {
+  classifyLibraryHydrationFailure,
   getProjectSyncBackend,
   projectSyncAuthorityProjection,
   registerProjectSyncBackend,
@@ -62,6 +63,7 @@ function resetStore(): void {
   useLibraryStore.setState({
     hydrated: false,
     hydrationStatus: 'loading',
+    hydrationFailure: null,
     projects: [],
     recentAssets: {},
     pendingProjectCleanup: [],
@@ -113,6 +115,9 @@ describe('useLibraryStore', () => {
     expect(useLibraryStore.getState()).toMatchObject({
       hydrated: false,
       hydrationStatus: 'error',
+      // A browser with no IndexedDB at all: the pane must be able to say so and
+      // withhold a retry that would call the same absent API.
+      hydrationFailure: 'unavailable',
       projects: [],
       recentAssets: {},
     });
@@ -123,7 +128,44 @@ describe('useLibraryStore', () => {
     expect(useLibraryStore.getState()).toMatchObject({
       hydrated: true,
       hydrationStatus: 'ready',
+      hydrationFailure: null,
     });
+  });
+
+  it('records a blocked upgrade as its own cause, which a retry can clear', async () => {
+    vi.spyOn(libraryDb, 'loadProjectsStrict').mockRejectedValue(
+      new Error(libraryDb.LIBRARY_DB_MESSAGES.blocked),
+    );
+
+    await useLibraryStore.getState().hydrateLibrary();
+
+    expect(useLibraryStore.getState()).toMatchObject({
+      hydrated: false,
+      hydrationStatus: 'error',
+      hydrationFailure: 'blocked',
+    });
+  });
+
+  it('records an unrecognized failure as unknown rather than guessing a cause', async () => {
+    vi.spyOn(libraryDb, 'loadProjectsStrict').mockRejectedValue(
+      new Error(libraryDb.LIBRARY_DB_MESSAGES.timeout),
+    );
+
+    await useLibraryStore.getState().hydrateLibrary();
+
+    expect(useLibraryStore.getState().hydrationFailure).toBe('unknown');
+  });
+
+  it('clears the recorded cause while the next attempt is in flight', async () => {
+    useLibraryStore.setState({ hydrationStatus: 'error', hydrationFailure: 'blocked' });
+    const hydration = useLibraryStore.getState().hydrateLibrary();
+
+    expect(useLibraryStore.getState()).toMatchObject({
+      hydrationStatus: 'loading',
+      hydrationFailure: null,
+    });
+
+    await hydration;
   });
 
   it('creates a project, persisting it to the DB and caching it', async () => {
@@ -1131,9 +1173,9 @@ describe('useLibraryStore', () => {
 
     expect(useLibraryStore.getState().cullRequest).toBeNull();
 
-    store.openCull('proj-7', 3);
+    store.openCull('proj-7', 3, ['doc-c', 'doc-b', 'doc-a']);
     expect(useLibraryStore.getState().cullRequest)
-      .toEqual({ source: 'library', projectId: 'proj-7', initialIndex: 3 });
+      .toEqual({ source: 'library', projectId: 'proj-7', initialIndex: 3, documentIds: ['doc-c', 'doc-b', 'doc-a'] });
 
     store.closeCull();
     expect(useLibraryStore.getState().cullRequest).toBeNull();
@@ -1148,8 +1190,8 @@ describe('useLibraryStore', () => {
 
     // The two requests are the same slot, so opening one must clear the other
     // rather than leaving a review job id visible to the library reader.
-    store.openCull('proj-7', 0);
-    expect(useLibraryStore.getState().cullRequest).toEqual({ source: 'library', projectId: 'proj-7', initialIndex: 0 });
+    store.openCull('proj-7', 0, ['doc-a']);
+    expect(useLibraryStore.getState().cullRequest).toEqual({ source: 'library', projectId: 'proj-7', initialIndex: 0, documentIds: ['doc-a'] });
 
     store.closeCull();
     expect(useLibraryStore.getState().cullRequest).toBeNull();
@@ -1280,7 +1322,7 @@ describe('project deletion cleanup disposition', () => {
   it('removes a factually deleted project and closes its routes after a post-commit cleanup error', async () => {
     const project = await useLibraryStore.getState().createProject('Deleted');
     useLibraryStore.setState({ hubProjectId: project.id, projectAutomationProjectId: project.id,
-      cullRequest: { source: 'library', projectId: project.id, initialIndex: 0 } });
+      cullRequest: { source: 'library', projectId: project.id, initialIndex: 0, documentIds: [] } });
     vi.spyOn(libraryDb, 'deleteProjectWithTileIntegrity').mockRejectedValue(
       new libraryDb.ProjectDeletionCleanupPendingError(project, 'operation-1', new Error('Jobs unavailable')),
     );
@@ -1370,4 +1412,43 @@ describe('project deletion cleanup disposition', () => {
     expect(useLibraryStore.getState().projects).toEqual([]);
   });
 
+});
+
+describe('classifyLibraryHydrationFailure', () => {
+  it('names the envelope-raised causes', () => {
+    expect(classifyLibraryHydrationFailure(new Error(libraryDb.LIBRARY_DB_MESSAGES.unavailable)))
+      .toBe('unavailable');
+    expect(classifyLibraryHydrationFailure(new Error(libraryDb.LIBRARY_DB_MESSAGES.blocked)))
+      .toBe('blocked');
+  });
+
+  it('recognizes the strict loaders\u2019 own unavailability sentences', () => {
+    // These guard BEFORE the envelope, so matching only the envelope constant
+    // would classify "this browser has no IndexedDB" — the commonest cause, and
+    // the one that must not offer a retry — as unknown.
+    for (const clause of [
+      'Library projects cannot be loaded',
+      'recent Library assets cannot be loaded',
+      'cannot load the project series cleanup journal',
+    ]) {
+      const message = `${libraryDb.LIBRARY_DB_UNAVAILABLE_PREFIX}; ${clause}.`;
+      expect(libraryDb.isLibraryStorageUnavailableError(new Error(message))).toBe(true);
+      expect(classifyLibraryHydrationFailure(new Error(message))).toBe('unavailable');
+    }
+  });
+
+  it('leaves every other rejection unknown, including a fallback-only message', () => {
+    // `openFailed` is only ever a fallback behind the request's own DOMException,
+    // so matching it would claim a precision the envelope does not have.
+    expect(classifyLibraryHydrationFailure(new Error(libraryDb.LIBRARY_DB_MESSAGES.openFailed)))
+      .toBe('unknown');
+    expect(classifyLibraryHydrationFailure(new Error(libraryDb.LIBRARY_DB_MESSAGES.timeout)))
+      .toBe('unknown');
+    expect(classifyLibraryHydrationFailure(new DOMException('QuotaExceededError'))).toBe('unknown');
+    expect(classifyLibraryHydrationFailure('IndexedDB is unavailable.')).toBe('unknown');
+    expect(classifyLibraryHydrationFailure(undefined)).toBe('unknown');
+    // A sentence that merely mentions the phrase is not the guard's own.
+    expect(classifyLibraryHydrationFailure(new Error('Told that IndexedDB is unavailable')))
+      .toBe('unknown');
+  });
 });

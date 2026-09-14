@@ -78,6 +78,7 @@ import { activeLayerOf, createId, createRasterLayer, findLayerById, layerSourceS
 import { createSelectionFromMask, type Selection } from '@/model/Selection';
 import type { EmptyCanvasSampleTourItem } from '@/lib/shell/emptyCanvas';
 import { ensureSnapshotMaskLayerResource } from '@/ui/canvas/snapshot/snapshotLayerHydration';
+import { folderScanLimitNotice, folderScanWasTruncated } from '@/ui/projects/folderScanCopy';
 import {
   liveSessionIsTransientDocument,
 } from '@/ui/canvas/pixelOps/spatialContentAwareFill';
@@ -2647,6 +2648,13 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       if (entries.length === 0) {
         showToast('No supported images found in that folder.', 'info');
         return;
+      }
+
+      // The walk stops at its cap without enumerating what is past it, so a
+      // folder larger than the bound opens quietly short. Say which files these
+      // are before the tabs appear.
+      if (folderScanWasTruncated(entries.length)) {
+        showToast(folderScanLimitNotice('tabs'), 'info');
       }
 
       await openFileList(entries.map((entry) => entry.file), {}, entries.map((entry) => entry.handle));

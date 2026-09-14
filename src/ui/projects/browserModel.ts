@@ -249,6 +249,42 @@ export function filterDocumentsByCull(
 }
 
 /**
+ * The documents the cull lightbox should walk, in the order the grid was showing
+ * them.
+ *
+ * The grid is sorted (default "Added" is newest-first) and can be narrowed to
+ * Picks / Rejects / ★1-★5, while the project row stores documents in ingest
+ * order. Culling `project.documents` therefore opened on the OLDEST photo and
+ * walked past every tile the filter had just hidden. `openCull` now captures the
+ * visible ids and this resolver rehydrates them against the live project, so the
+ * walk matches what the user was looking at.
+ *
+ * - An id with no live ref is DROPPED (a document removed while cull is open),
+ *   which lets `CullMode`'s clamp and empty-set close effect do the rest.
+ * - An empty id list means "no set was captured" — the dormant `review` arm and
+ *   any stale request — and returns every document, the historical behavior.
+ *
+ * Pure; returns a copy and never mutates the input.
+ */
+export function orderCullDocuments(
+  documents: readonly LibraryDocumentRef[],
+  ids: readonly string[],
+): LibraryDocumentRef[] {
+  if (ids.length === 0) {
+    return [...documents];
+  }
+  const byId = new Map(documents.map((ref) => [ref.id, ref] as const));
+  const ordered: LibraryDocumentRef[] = [];
+  for (const id of ids) {
+    const ref = byId.get(id);
+    if (ref) {
+      ordered.push(ref);
+    }
+  }
+  return ordered;
+}
+
+/**
  * The cover thumbnail for a project card: the most-recently-added document that
  * actually has a thumbnail. Returns `null` when the project is empty or none of
  * its documents captured a preview (the card then renders the folder glyph). The

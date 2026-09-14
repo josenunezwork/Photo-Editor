@@ -88,10 +88,15 @@ afterEach(() => {
   useLibraryStore.setState(initialLibrary);
 });
 
-function open(documents: LibraryDocumentRef[]) {
+/**
+ * `documentIds` defaults to every seeded document in seeded order, matching a
+ * Cull press with no filter on. Pass an explicit list to model a narrowed or
+ * re-sorted grid, and `[]` to model a request that captured no set.
+ */
+function open(documents: LibraryDocumentRef[], documentIds = documents.map((ref) => ref.id)) {
   useLibraryStore.setState({
     projects: [project(documents)],
-    cullRequest: { source: 'library', projectId: 'project', initialIndex: 0 },
+    cullRequest: { source: 'library', projectId: 'project', initialIndex: 0, documentIds },
   });
   return render(<CullMode />);
 }
@@ -99,7 +104,7 @@ function open(documents: LibraryDocumentRef[]) {
 function openStrict(documents: LibraryDocumentRef[]) {
   useLibraryStore.setState({
     projects: [project(documents)],
-    cullRequest: { source: 'library', projectId: 'project', initialIndex: 0 },
+    cullRequest: { source: 'library', projectId: 'project', initialIndex: 0, documentIds: documents.map((ref) => ref.id) },
   });
   return render(<StrictMode><CullMode /></StrictMode>);
 }
@@ -187,5 +192,59 @@ describe('CullMode preview cache wiring', () => {
 
     await waitFor(() => expect(ensureReadPermission).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(putImageData).toHaveBeenCalled());
+  });
+});
+
+/**
+ * Cull used to render `project.documents` verbatim: it opened on the OLDEST
+ * photo (the grid's default "Added" sort is newest-first) and walked every tile
+ * the active filter had just hidden. The request now carries the visible ids.
+ */
+describe('CullMode walks the documents the grid was showing', () => {
+  const filmIds = () =>
+    Array.from(document.querySelectorAll('[data-cull-film-item]')).map((node) =>
+      node.getAttribute('data-cull-film-item'),
+    );
+
+  it('renders only the narrowed set and counts it', () => {
+    loadComposite.mockResolvedValue(pixels());
+    open([snapshot('a', 'tile-a'), snapshot('b', 'tile-b'), snapshot('c', 'tile-c')], ['c', 'a']);
+
+    expect(filmIds()).toEqual(['c', 'a']);
+    expect(document.querySelector('[data-cull-counter]')?.textContent).toBe('1 of 2');
+  });
+
+  it('opens on the grid’s first tile even though the project stores it last', () => {
+    loadComposite.mockResolvedValue(pixels());
+    // Ingest order a, b, c; the newest-first grid shows c, b, a.
+    open([snapshot('a', 'tile-a'), snapshot('b', 'tile-b'), snapshot('c', 'tile-c')], ['c', 'b', 'a']);
+
+    expect(document.querySelector('[data-cull-film-current="true"]')?.getAttribute('data-cull-film-item')).toBe('c');
+
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    expect(document.querySelector('[data-cull-film-current="true"]')?.getAttribute('data-cull-film-item')).toBe('b');
+  });
+
+  it('drops a document removed from the project while cull is open', () => {
+    loadComposite.mockResolvedValue(pixels());
+    open([snapshot('a', 'tile-a'), snapshot('b', 'tile-b'), snapshot('c', 'tile-c')], ['c', 'b', 'a']);
+    expect(document.querySelector('[data-cull-counter]')?.textContent).toBe('1 of 3');
+
+    act(() => {
+      useLibraryStore.setState({
+        projects: [project([snapshot('a', 'tile-a'), snapshot('c', 'tile-c')])],
+      });
+    });
+
+    expect(filmIds()).toEqual(['c', 'a']);
+    expect(document.querySelector('[data-cull-counter]')?.textContent).toBe('1 of 2');
+  });
+
+  it('walks every document when the request captured no set', () => {
+    loadComposite.mockResolvedValue(pixels());
+    open([snapshot('a', 'tile-a'), snapshot('b', 'tile-b')], []);
+
+    expect(filmIds()).toEqual(['a', 'b']);
+    expect(document.querySelector('[data-cull-counter]')?.textContent).toBe('1 of 2');
   });
 });
