@@ -770,7 +770,7 @@ export default function HostedAccessGateImpl({ children }: { children: ReactNode
         {!blocked && billingNoticeText ? (
           <div aria-live="polite" className="fixed left-1/2 top-12 z-40 max-w-[520px] -translate-x-1/2 rounded border border-accent-muted bg-panel-raised px-4 py-2 text-[11px] text-secondary shadow-lg" role="status">
             {billingNoticeText}
-            <button aria-label="Dismiss billing notice" className="focus-ring ml-3 rounded px-1.5 py-0.5 text-muted hover:bg-hover hover:text-primary" onClick={() => setBillingNoticeText(null)} type="button">Dismiss</button>
+            <button aria-label="Dismiss billing notice" className="focus-ring ml-3 rounded px-1.5 py-0.5 text-secondary hover:bg-hover hover:text-primary" onClick={() => setBillingNoticeText(null)} type="button">Dismiss</button>
           </div>
         ) : null}
         <SignOutChoiceDialog
@@ -829,7 +829,7 @@ function SignOutChoiceDialog({ busy, onCancel, onConfirm, open }: {
       open={open}
       role="alertdialog"
       showCloseButton={!busy}
-      title="Sign out of this browser?"
+      title="Sign Out of This Browser?"
     >
       <div className="mt-3 rounded border border-border bg-input p-3 text-[11px] leading-5 text-secondary">
         <strong className="text-primary">Shared-browser warning:</strong> keeping the local workspace means the next person who signs in on this browser can see open documents and crash-recovery snapshots.

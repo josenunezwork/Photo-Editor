@@ -316,7 +316,7 @@ export function RemoteProjectActions({
         onOpenChange={setDialog}
         open={confirmOpen}
         role="alertdialog"
-        title="Delete from cloud?"
+        title="Delete From Cloud?"
       >
         <div className="mt-4 flex justify-end gap-2">
           <button
@@ -537,7 +537,7 @@ export function CloudBackupSection({
         </div>
 
         {authorityUnknown ? (
-          <p className="mt-2 text-[11px] leading-4 text-muted">{CLOUD_BACKUP_CHECKING}</p>
+          <p className="mt-2 text-[11px] leading-4 text-secondary">{CLOUD_BACKUP_CHECKING}</p>
         ) : enabled ? (
           <div className="mt-3 flex flex-wrap items-center gap-2" data-cloud-backup-status="true">
             <SyncBadge label={label} state={state} title={syncBadgeTitle(state, project, label)} />
@@ -575,7 +575,7 @@ export function CloudBackupSection({
           </div>
         ) : (
           <div className="mt-2">
-            <p className="text-[11px] leading-4 text-muted">
+            <p className="text-[11px] leading-4 text-secondary">
               {deleteNeedsRetry ? CLOUD_DELETE_PENDING : CLOUD_BACKUP_LOCAL_ONLY}
             </p>
             {deleteNeedsRetry ? (
@@ -593,7 +593,7 @@ export function CloudBackupSection({
         )}
 
         {enabled && handleCount > 0 ? (
-          <p className="mt-2 text-[11px] leading-4 text-muted" data-cloud-handle-note="true">
+          <p className="mt-2 text-[11px] leading-4 text-secondary" data-cloud-handle-note="true">
             {handleCount === 1
               ? '1 document is a file on this device and isn’t uploaded — snapshot it to include it in the backup.'
               : handleCount.toString() +
@@ -610,7 +610,7 @@ export function CloudBackupSection({
         }
         onOpenChange={setDialog}
         open={disableOpen}
-        title="Turn off cloud backup"
+        title="Turn Off Cloud Backup"
       >
         <div className="mt-4 flex flex-wrap justify-end gap-2">
           <button

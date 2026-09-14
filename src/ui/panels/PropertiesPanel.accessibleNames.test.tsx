@@ -6,7 +6,7 @@
  * against markup the browser drops. This suite asserts each host carries a role that PERMITS a
  * name, which is the part a browser honours.
  */
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -130,5 +130,72 @@ describe('Inspector accessible names ride hosts that can carry them', () => {
     } finally {
       restore();
     }
+  });
+});
+
+/**
+ * The Adjustments & Filters card is the only place the Inspector renders the active layer's
+ * name. It used to lead with the constant category string at 12px and push the identity into a
+ * 10px uppercase eyebrow, so selecting a different layer changed nothing prominent and the
+ * user's own capitalisation was destroyed. Identity leads now; the category is the eyebrow.
+ */
+describe('Inspector leads with the layer it is acting on', () => {
+  function identityLine(): HTMLElement {
+    const card = globalThis.document.querySelector('[data-inspector-primary]');
+
+    if (!(card instanceof HTMLElement)) {
+      throw new Error('Expected the Adjustments & Filters card');
+    }
+
+    const activeLayer = useEditorStore.getState().document?.layers.at(-1);
+
+    if (!activeLayer) {
+      throw new Error('Expected an active layer');
+    }
+
+    return within(card).getByText(activeLayer.name + ' · Raster layer');
+  }
+
+  it('renders the layer identity in mixed case at the card lead weight', () => {
+    useEditorStore.getState().newDocument(120, 60, 'transparent');
+    renderInspector();
+
+    const identity = identityLine();
+
+    expect(identity.className).toContain('text-primary');
+    expect(identity.className).toContain('text-[12px]');
+    expect(identity.className).toContain('font-medium');
+    // `uppercase` would render IMG_2201 and img_2201 identically.
+    expect(identity.className).not.toContain('uppercase');
+  });
+
+  it('changes the lead line when the layer is renamed', () => {
+    useEditorStore.getState().newDocument(120, 60, 'transparent');
+    renderInspector();
+
+    const before = identityLine().textContent;
+    const layerId = useEditorStore.getState().document?.layers.at(-1)?.id ?? '';
+
+    act(() => {
+      useEditorStore.getState().setLayerName(layerId, 'Hero glass');
+    });
+
+    expect(identityLine().textContent).toBe('Hero glass · Raster layer');
+    expect(identityLine().textContent).not.toBe(before);
+  });
+
+  it('demotes the constant category to the eyebrow above it', () => {
+    useEditorStore.getState().newDocument(120, 60, 'transparent');
+    renderInspector();
+
+    const category = screen.getByText('Adjustments & Filters');
+
+    expect(category.className).toContain('uppercase');
+    expect(category.className).toContain('text-[10px]');
+    // The eyebrow sits on bg-panel-raised, where text-muted measures 4.27 and fails AA.
+    expect(category.className).toContain('text-secondary');
+    expect(category.compareDocumentPosition(identityLine())).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
   });
 });

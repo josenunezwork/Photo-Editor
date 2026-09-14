@@ -541,7 +541,10 @@ describe('ExportDialog', () => {
 
     const queueCount = () =>
       screen.getByRole('list', { name: 'Queued export sizes' }).getAttribute('data-export-size-count');
-    const addSize = () => screen.getByRole('button', { name: 'Add size' }) as HTMLButtonElement;
+    // The control keeps "Add size" as the visible label and the start of its
+    // accessible name; once the queue is full the refusal is appended, because a
+    // greyed control that cannot open its own tooltip has nowhere else to say why.
+    const addSize = () => screen.getByRole('button', { name: /^Add size/u }) as HTMLButtonElement;
 
     for (const quickScale of ['50%', '200%', '300%']) {
       await user.click(screen.getByRole('button', { name: quickScale }));
@@ -563,6 +566,7 @@ describe('ExportDialog', () => {
 
     expect(queueCount()).toBe('8');
     expect(addSize().disabled).toBe(true);
+    expect(addSize().getAttribute('aria-label')).toBe('Add size. The export queue is full');
   });
 
   it('captures and submits the selected export scope rather than silently using the document', async () => {
@@ -902,5 +906,47 @@ describe('ExportDialog', () => {
 
     await waitFor(() => expect(document.activeElement).toBe(scale));
     expect(document.activeElement?.tagName).toBe('INPUT');
+  });
+});
+
+/*
+ * Round 6, rule 12. `Tooltip.tsx` hands its content to a Radix trigger with no
+ * handling of `disabled`, and a disabled native button dispatches no pointer
+ * events and takes no focus — so both routes Radix opens a tooltip on are dead
+ * and every refusal sentence computed for these controls reached nobody. The
+ * sentences are written once and now ride the accessible name as well.
+ */
+describe('Export for Web names the reason a queue control is refused', () => {
+  it('tells a 16-bit TIFF user why the size queue is locked', async () => {
+    const user = userEvent.setup();
+    renderExportDialog({ actions: createCanvasActions(true), initialFormat: 'tiff' });
+
+    await user.click(screen.getByRole('radio', { name: '16-bit' }));
+
+    expect(screen.getByRole('button', { name: /^Add size/u }).getAttribute('aria-label'))
+      .toBe('Add size. 16-bit TIFF locks the size queue');
+    expect(screen.getByRole('button', { name: /^Remove export size 1/u }).getAttribute('aria-label'))
+      .toBe('Remove export size 1. 16-bit TIFF locks the size queue');
+  });
+
+  it('tells a single-size user why the last size cannot be removed', () => {
+    renderExportDialog();
+
+    // Route (a): TooltipIconButton swaps the disabled button for a role=button
+    // span carrying aria-disabled and tabIndex 0, so the tooltip still opens.
+    const remove = screen.getByRole('button', { name: /^Remove export size 1/u });
+
+    expect(remove.getAttribute('aria-label')).toBe('Remove export size 1. Keep at least one export size');
+    expect(remove.getAttribute('aria-disabled')).toBe('true');
+    expect(remove.getAttribute('tabindex')).toBe('0');
+  });
+
+  it('tells a user with no preset chosen why Delete is refused', () => {
+    renderExportDialog();
+
+    const remove = screen.getByRole('button', { name: /^Delete saved export preset/u });
+
+    expect(remove.getAttribute('aria-label')).toBe('Delete saved export preset. Choose a saved preset to delete');
+    expect(remove.getAttribute('aria-disabled')).toBe('true');
   });
 });
