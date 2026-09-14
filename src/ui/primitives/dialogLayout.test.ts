@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { join, relative, resolve } from 'node:path';
 
+import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -37,8 +38,81 @@ function productSources(directory: string, collected: string[] = []): string[] {
 
 const PRODUCT_SOURCES = productSources(resolve(process.cwd(), 'src'));
 
-function importersOf(constant: string): string[] {
-  return PRODUCT_SOURCES.filter((path) => readFileSync(path, 'utf8').includes(constant));
+/** Any one of these in a footer action's `className` satisfies the 44px floor. */
+const FLOOR_MARKERS = [
+  'DIALOG_ACTION_HEIGHT_CLASS',
+  'DIALOG_CANCEL_BUTTON_CLASS',
+  'DIALOG_SUBMIT_BUTTON_CLASS',
+  'min-h-11',
+];
+
+const FOOTER_MARKERS = ['DIALOG_FOOTER_CLASS', 'DIALOG_SPLIT_FOOTER_CLASS'];
+
+type JsxNode = ts.JsxElement | ts.JsxSelfClosingElement;
+
+function jsxTagName(node: JsxNode): string {
+  return (ts.isJsxElement(node) ? node.openingElement.tagName : node.tagName).getText();
+}
+
+function jsxClassName(node: JsxNode): string {
+  const attributes = ts.isJsxElement(node) ? node.openingElement.attributes : node.attributes;
+
+  for (const attribute of attributes.properties) {
+    if (ts.isJsxAttribute(attribute) && attribute.name.getText() === 'className') {
+      return attribute.initializer?.getText() ?? '';
+    }
+  }
+
+  return '';
+}
+
+/**
+ * Every `<button>`/`<a>` rendered inside a dialog footer that does not carry the
+ * floor, as `path:line` of the element's opening tag.
+ */
+function footerActionsWithoutTheFloor(): string[] {
+  const offenders: string[] = [];
+
+  for (const path of PRODUCT_SOURCES) {
+    if (!path.endsWith('.tsx')) {
+      continue;
+    }
+
+    const text = readFileSync(path, 'utf8');
+    // A file with no footer constant renders no dialog footer; skipping it keeps
+    // this pass to the dozen or so files that actually do.
+    if (!FOOTER_MARKERS.some((marker) => text.includes(marker))) {
+      continue;
+    }
+
+    const source = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+
+    const visit = (node: ts.Node, inFooter: boolean): void => {
+      let insideFooter = inFooter;
+
+      if (ts.isJsxElement(node) || ts.isJsxSelfClosingElement(node)) {
+        const className = jsxClassName(node);
+
+        if (FOOTER_MARKERS.some((marker) => className.includes(marker))) {
+          insideFooter = true;
+        }
+
+        const tagName = jsxTagName(node);
+        if (insideFooter && (tagName === 'button' || tagName === 'a') && !FLOOR_MARKERS.some((marker) => className.includes(marker))) {
+          const { line } = source.getLineAndCharacterOfPosition(node.getStart(source));
+          offenders.push(`${relative(process.cwd(), path)}:${(line + 1).toString()}`);
+        }
+      }
+
+      ts.forEachChild(node, (child) => {
+        visit(child, insideFooter);
+      });
+    };
+
+    visit(source, false);
+  }
+
+  return offenders;
 }
 
 describe('dialog layout classes', () => {
@@ -97,19 +171,25 @@ describe('dialog layout classes', () => {
     }
   });
 
-  it('keeps the action constants in use, because a constant nobody imports fixes nothing', () => {
-    // These two shipped with the round that raised the floor and were imported
-    // by NOTHING outside this file: the round reached only the footers it edited
-    // by hand, and nineteen further actions went on spelling their own `h-8`.
-    // A constant with no importer is indistinguishable from a deleted one, and
-    // the CHANGELOG claimed the floor for the whole product.
-    for (const constant of [
-      'DIALOG_ACTION_HEIGHT_CLASS',
-      'DIALOG_CANCEL_BUTTON_CLASS',
-      'DIALOG_SUBMIT_BUTTON_CLASS',
-    ]) {
-      expect(importersOf(constant).length).toBeGreaterThan(0);
-    }
+  it('gives every dialog footer action the floor, checked against the rendered tree', () => {
+    // The rule this replaces asked only whether at least one file imported each
+    // constant. That stayed green while the round reached the footers it edited
+    // by hand and every other action went on spelling its own `h-8`: the
+    // CHANGELOG claimed the floor for the whole product and a tablet got 32px.
+    // So walk the JSX instead — mark the subtree of any element whose
+    // `className` names a footer constant, and require each `<button>`/`<a>`
+    // inside it to carry the floor. This is strictly stronger: it can only pass
+    // if the constants are used at every footer action, which implies importers.
+    expect(footerActionsWithoutTheFloor()).toEqual([]);
+  });
+
+  it('never interpolates a class constant inside a double-quoted className', () => {
+    // `className="… ${DIALOG_ACTION_HEIGHT_CLASS} …"` type-checks, lints and
+    // builds, then ships the literal `${DIALOG_A…}` as a CSS class name. Only a
+    // reader of the source catches it, so this is that reader.
+    const offenders = PRODUCT_SOURCES.filter((path) => /className="[^"]*\$\{/u.test(readFileSync(path, 'utf8')));
+
+    expect(offenders.map((path) => relative(process.cwd(), path))).toEqual([]);
   });
 
   it('supports split dialog action rows with the same sticky contract', () => {

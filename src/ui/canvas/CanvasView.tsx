@@ -167,7 +167,7 @@ import { isCompositeChannelView } from '@/model/EditorValueTypes';
 import { openProjectHub } from '@/lib/shell/projectHub';
 import { useEditorCommandRegistry } from '@/ui/automation/shared/EditorCommandRegistry';
 import { ConfirmDialog, Dialog, IconButton, Tooltip, TooltipIconButton } from '@/ui/primitives';
-import { DIALOG_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
+import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
 import type { ArchiveResultItem } from '@/ui/projects/projectArchiveResultModel';
 import { buildRulerTicks } from '@/lib/shell/rulers';
 import {
@@ -10363,10 +10363,10 @@ export function CanvasView() {
             ))}
           </ul>
           <div className={DIALOG_FOOTER_CLASS + ' mt-4'}>
-            <button className="focus-ring h-8 rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary" onClick={() => setArchiveImportResult(null)} type="button">
+            <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={() => setArchiveImportResult(null)} type="button">
               Open Empty Project
             </button>
-            <button className="focus-ring-danger h-8 rounded border border-danger bg-danger-action ring-1 ring-inset ring-danger px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-danger-action-hover" onClick={() => setConfirmDeleteEmptyImport(true)} type="button">
+            <button className={`focus-ring-danger ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-danger bg-danger-action ring-1 ring-inset ring-danger px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-danger-action-hover`} onClick={() => setConfirmDeleteEmptyImport(true)} type="button">
               Delete Empty Project
             </button>
           </div>
@@ -10411,7 +10411,7 @@ export function CanvasView() {
                 <p className="mr-auto text-[12px] text-secondary" role="alert">{recoveryDiscardError}</p>
               ) : null}
               <button
-                className="focus-ring h-8 rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+                className={DIALOG_CANCEL_BUTTON_CLASS}
                 disabled={recoveryDiscardPending}
                 onClick={() => void discardRecoverySessions()}
                 type="button"
@@ -10419,7 +10419,7 @@ export function CanvasView() {
                 {recoveryDiscardPending ? recoveryDiscardPendingLabel : recoveryDiscardError ? recoveryDiscardRetryLabel : 'Discard'}
               </button>
               <button
-                className="focus-ring h-8 rounded border border-action-border bg-action ring-1 ring-inset ring-action-border px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-action-hover"
+                className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-action-border bg-action ring-1 ring-inset ring-action-border px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-action-hover`}
                 disabled={recoveryDiscardPending}
                 onClick={() => {
                   if (!recoveryDiscardPendingRef.current) void restoreSessions(recoverySessions);
@@ -10750,9 +10750,9 @@ export function CanvasView() {
       >
         <p className="text-[12px] leading-5 text-secondary">Keep the reviewed Subject visible on the active pixel layer and hide everything outside it with a new layer mask?</p>
         <div className={DIALOG_FOOTER_CLASS}>
-          <button className="focus-ring h-8 rounded border border-border bg-input px-3 text-[12px] text-secondary hover:bg-hover hover:text-primary" onClick={() => setRemoveBackgroundReview(null)} type="button">Cancel</button>
+          <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={() => setRemoveBackgroundReview(null)} type="button">Cancel</button>
           <button
-            className="focus-ring h-8 rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary hover:bg-action hover:text-white"
+            className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary hover:bg-action hover:text-white`}
             onClick={() => {
               const binding = removeBackgroundReview;
               const state = useEditorStore.getState();
@@ -10806,7 +10806,7 @@ export function CanvasView() {
           </p>
           <div className={DIALOG_FOOTER_CLASS}>
             <button
-              className="focus-ring h-8 rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+              className={DIALOG_CANCEL_BUTTON_CLASS}
               onClick={() => {
                 confirmDiscard?.resolve(false);
                 setConfirmDiscard(null);
@@ -10816,7 +10816,7 @@ export function CanvasView() {
               Cancel
             </button>
             <button
-              className="focus-ring h-8 rounded border border-danger bg-danger-surface-strong px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-danger-action hover:text-white"
+              className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-danger bg-danger-surface-strong px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-danger-action hover:text-white`}
               onClick={() => {
                 confirmDiscard?.resolve(true);
                 setConfirmDiscard(null);
