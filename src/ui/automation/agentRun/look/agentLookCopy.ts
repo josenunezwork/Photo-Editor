@@ -118,6 +118,11 @@ export function agentLookAuditionMessage(actionId: AgentLookFixIdV1): string {
   return `Previewing ${AGENT_LOOK_ACTION_LABELS[actionId]} on the whole active photo layer. No document or History change. Press Enter or Space to ${AGENT_LOOK_APPROVE_COPY}, or Escape for Back to Review.`;
 }
 
+/** Mid-commit. The gesture already happened, so this reports rather than asks. */
+export function agentLookApplyingMessage(actionId: AgentLookFixIdV1): string {
+  return `Applying ${AGENT_LOOK_ACTION_LABELS[actionId]} to the whole active photo layer…`;
+}
+
 /** Post-commit. The edit has already landed, so this reports rather than asks. */
 export function agentLookKeptMessage(actionId: AgentLookFixIdV1): string {
   return `${AGENT_LOOK_ACTION_LABELS[actionId]} kept as one undoable step.`;
