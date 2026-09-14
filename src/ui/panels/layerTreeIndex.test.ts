@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { getLayerChildren, getLayerDepth, type Document } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
 
-import { layerRowChildCount, layerRowDepth, layerTreeRowIndex } from './layerTreeIndex';
+import { layerRowBlockingAncestorName, layerRowChildCount, layerRowDepth, layerTreeRowIndex } from './layerTreeIndex';
 
 function layer(id: string, parentId: string | null, type: Layer['type'] = 'raster'): Layer {
   return {
@@ -26,6 +26,10 @@ function layer(id: string, parentId: string | null, type: Layer['type'] = 'raste
     clipToBelow: false,
     colorLabel: 'none',
   } as unknown as Layer;
+}
+
+function group(id: string, parentId: string | null, overrides: Partial<Layer> = {}): Layer {
+  return { ...layer(id, parentId, 'group'), name: id, ...overrides } as Layer;
 }
 
 function documentWith(layers: Layer[]): Document {
@@ -91,6 +95,68 @@ describe('layerTreeRowIndex', () => {
     expect(layerRowDepth(empty, 'nope')).toBe(0);
     expect(layerRowChildCount(empty, 'nope')).toBe(0);
     expect(layerRowDepth(layerTreeRowIndex(documentWith([layer('a', null)])), 'nope')).toBe(0);
+  });
+
+  it('names the nearest hidden ancestor group for every layer beneath it', () => {
+    const document = documentWith([
+      layer('loose', null),
+      group('outer', null, { name: 'Portrait', visible: false }),
+      layer('direct', 'outer'),
+      group('inner', 'outer', { name: 'Retouch' }),
+      layer('nested', 'inner'),
+    ]);
+
+    const index = layerTreeRowIndex(document);
+
+    expect(layerRowBlockingAncestorName(index, 'loose')).toBeNull();
+    expect(layerRowBlockingAncestorName(index, 'outer')).toBeNull();
+    expect(layerRowBlockingAncestorName(index, 'direct')).toBe('Portrait');
+    expect(layerRowBlockingAncestorName(index, 'inner')).toBe('Portrait');
+    expect(layerRowBlockingAncestorName(index, 'nested')).toBe('Portrait');
+  });
+
+  it('treats a zero-opacity group exactly as the compositor does', () => {
+    const index = layerTreeRowIndex(documentWith([
+      group('faded', null, { name: 'Faded', opacity: 0 }),
+      layer('child', 'faded'),
+      group('dim', null, { name: 'Dim', opacity: 0.01 }),
+      layer('dim-child', 'dim'),
+    ]));
+
+    expect(layerRowBlockingAncestorName(index, 'child')).toBe('Faded');
+    expect(layerRowBlockingAncestorName(index, 'dim-child')).toBeNull();
+  });
+
+  it('names the nearest blocker, not the outermost one', () => {
+    const index = layerTreeRowIndex(documentWith([
+      group('outer', null, { name: 'Outer', visible: false }),
+      group('inner', 'outer', { name: 'Inner', visible: false }),
+      layer('leaf', 'inner'),
+    ]));
+
+    expect(layerRowBlockingAncestorName(index, 'leaf')).toBe('Inner');
+  });
+
+  it('records no blocker for a visible group, an unknown id or a null document', () => {
+    const index = layerTreeRowIndex(documentWith([
+      group('shown', null, { name: 'Shown' }),
+      layer('child', 'shown'),
+    ]));
+
+    expect(index.blockingAncestorNameById.size).toBe(0);
+    expect(layerRowBlockingAncestorName(index, 'nope')).toBeNull();
+    expect(layerRowBlockingAncestorName(layerTreeRowIndex(null), 'child')).toBeNull();
+  });
+
+  it('does not let a hidden non-group ancestor block its children', () => {
+    // Only a group entry is skipped whole; a hidden raster layer composites
+    // nothing of its own but carries no children the compositor would drop.
+    const index = layerTreeRowIndex(documentWith([
+      { ...layer('odd-parent', null), visible: false } as Layer,
+      layer('child', 'odd-parent'),
+    ]));
+
+    expect(layerRowBlockingAncestorName(index, 'child')).toBeNull();
   });
 
   it('stays linear where the per-row helpers were quadratic', () => {

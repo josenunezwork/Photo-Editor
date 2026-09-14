@@ -975,6 +975,67 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     expect(layerById(base.id)).toBeTruthy();
   });
 
+  it('opens a closed destination group so Add Layer lands on a row the user can reach', async () => {
+    const { group } = installStandardDocument({ collapsed: true });
+    useEditorStore.getState().setActiveLayer(group.id);
+    const user = userEvent.setup();
+    renderPanel();
+
+    expect(screen.queryByRole('row', { name: 'Group Child' })).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Add raster layer' }));
+
+    const added = layerById(useEditorStore.getState().document?.activeLayerId ?? '');
+    expect(added.parentId).toBe(group.id);
+    expect(layerById(group.id).collapsed).toBe(false);
+    // The treegrid's roving tab stop is the active layer's row, so a layer with
+    // no row leaves the whole list with no tab stop at all.
+    expect(row(added.name).getAttribute('tabindex')).toBe('0');
+    expect(screen.getAllByRole('row').filter((element) => element.getAttribute('tabindex') === '0')).toHaveLength(1);
+    expect(lastHistoryLabel()).toBe('Add layer');
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+  });
+
+  it('names the destination group in the Add Layer tooltip', async () => {
+    const { group } = installStandardDocument({ collapsed: true });
+    useEditorStore.getState().setActiveLayer(group.id);
+    renderPanel();
+
+    fireEvent.pointerMove(screen.getByRole('button', { name: 'Add raster layer' }));
+    const tooltip = await screen.findByRole('tooltip');
+    expect(tooltip.textContent).toContain('Add a new raster layer inside Retouch Group');
+  });
+
+  it('opens a closed destination group when a row is dropped inside it', async () => {
+    const { base, group } = installStandardDocument({ collapsed: true });
+    renderPanel();
+    const transfer = dataTransfer();
+
+    fireEvent.dragStart(row('Background Plate'), { dataTransfer: transfer });
+    const groupRow = row('Retouch Group');
+    vi.spyOn(groupRow, 'getBoundingClientRect').mockReturnValue({
+      bottom: 100,
+      height: 100,
+      left: 0,
+      right: 240,
+      top: 0,
+      width: 240,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    });
+
+    firePositionedDragEvent(groupRow, 'dragover', transfer, 100, 50);
+    await waitFor(() => expect(dropGuide('Retouch Group')?.className).toContain('top-1/2'));
+    firePositionedDragEvent(groupRow, 'drop', transfer, 100, 50);
+
+    expect(layerById(base.id).parentId).toBe(group.id);
+    expect(layerById(group.id).collapsed).toBe(false);
+    expect(row('Background Plate')).toBeTruthy();
+    expect(lastHistoryLabel()).toBe('Reorder layer');
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+  });
+
   it('moves a multi-selection inside a group from the component drag payload', async () => {
     const { base, group, hero } = installStandardDocument();
     useEditorStore.getState().setLayerSelection([base.id, hero.id], hero.id);
@@ -1005,6 +1066,64 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     expect(selectedIds()).toEqual(new Set([base.id, hero.id]));
     expect(lastHistoryLabel()).toBe('Reorder layer');
     expect(dropGuide('Retouch Group')).toBeNull();
+  });
+});
+
+describe('LayersPanel rows inside a group the compositor skips', () => {
+  it('says which group is hiding a child whose own eye is open', async () => {
+    const { group } = installStandardDocument();
+    act(() => {
+      useEditorStore.getState().setLayerVisibility(group.id, false);
+    });
+    renderPanel();
+
+    const childRow = row('Group Child');
+    const eye = within(childRow).getByRole('button', { name: /^Hide layer Group Child/ });
+
+    expect(eye.getAttribute('aria-label')).toBe(
+      'Hide layer Group Child. Option-click to show only this layer. Group Retouch Group is off, so Group Child is not on the canvas.',
+    );
+    // State reaches the glyph, never the sentence: `--text-muted` clears 3:1 for
+    // an icon and stays under the 4.5:1 a label would need.
+    expect(eye.className).toContain('text-muted');
+    expect(eye.className).not.toContain('text-secondary');
+    expect(within(childRow).getByText('Group off · 75% · Screen · Blue')).toBeTruthy();
+
+    fireEvent.pointerMove(eye);
+    const tooltip = await screen.findByRole('tooltip');
+    expect(tooltip.textContent).toContain('Group Retouch Group is off, so Group Child is not on the canvas.');
+  });
+
+  it('says the same for a group held at zero opacity', () => {
+    const { group } = installStandardDocument();
+    act(() => {
+      useEditorStore.getState().setLayerOpacity(group.id, 0);
+    });
+    renderPanel();
+
+    expect(within(row('Group Child')).getByRole('button', { name: /^Hide layer Group Child/ }).getAttribute('aria-label')).toContain(
+      'Group Retouch Group is off, so Group Child is not on the canvas.',
+    );
+  });
+
+  it('leaves an unblocked row and a child whose own eye is shut alone', () => {
+    const { child, group } = installStandardDocument();
+    renderPanel();
+
+    const unblocked = within(row('Group Child')).getByRole('button', { name: /^Hide layer Group Child/ });
+    expect(unblocked.getAttribute('aria-label')).toBe('Hide layer Group Child. Option-click to show only this layer.');
+    expect(unblocked.className).toContain('text-secondary');
+    expect(within(row('Group Child')).getByText('75% · Screen · Blue')).toBeTruthy();
+
+    act(() => {
+      useEditorStore.getState().setLayerVisibility(group.id, false);
+      useEditorStore.getState().setLayerVisibility(child.id, false);
+    });
+
+    // A closed eye already reads as “not on the canvas”; only an open one lies.
+    const shut = within(row('Group Child')).getByRole('button', { name: /^Show layer Group Child/ });
+    expect(shut.getAttribute('aria-label')).toBe('Show layer Group Child. Option-click to show only this layer.');
+    expect(shut.className).toContain('text-secondary');
   });
 });
 

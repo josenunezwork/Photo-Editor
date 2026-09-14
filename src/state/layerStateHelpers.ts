@@ -62,8 +62,56 @@ export interface LayerMutationResult {
   selectedEffectId: string | null;
 }
 
+/**
+ * Open the destination group and every collapsed group above it.
+ *
+ * `flattenLayerTreeTopDown` renders no row for a collapsed group's children, so
+ * a layer inserted into — or dropped onto — a closed folder used to vanish: it
+ * became the active layer with no row to highlight or focus, and pressing Add
+ * Layer again simply did it twice. Expanding here rides the caller's existing
+ * `replaceLayers`, so the destination opens inside the same History entry as
+ * the insert or the reorder; calling the store's collapse toggle instead would
+ * mint a second “Toggle group” entry for a move the user made once.
+ *
+ * Returns a fresh array whose untouched entries keep their identity, so a
+ * caller's no-op check still sees an unchanged stack when nothing expanded.
+ */
+export function expandAncestorGroups(layers: readonly Layer[], parentId: string | null): Layer[] {
+  const source = [...layers];
+
+  if (parentId === null) {
+    return source;
+  }
+
+  const byId = new Map(source.map((layer) => [layer.id, layer] as const));
+  const collapsedIds = new Set<string>();
+  const seen = new Set<string>();
+  let currentId: string | null = parentId;
+
+  while (currentId !== null && !seen.has(currentId)) {
+    seen.add(currentId);
+    const current = byId.get(currentId);
+
+    if (!current) {
+      break;
+    }
+
+    if (current.type === 'group' && current.collapsed) {
+      collapsedIds.add(current.id);
+    }
+
+    currentId = current.parentId ?? null;
+  }
+
+  if (collapsedIds.size === 0) {
+    return source;
+  }
+
+  return source.map((layer) => (collapsedIds.has(layer.id) ? { ...layer, collapsed: false } : layer));
+}
+
 export function insertLayer(document: Document, layer: Layer, index: number): Document {
-  const layers = [...document.layers];
+  const layers = expandAncestorGroups(document.layers, layer.parentId ?? null);
   const boundedIndex = Math.min(Math.max(index, 0), layers.length);
   layers.splice(boundedIndex, 0, layer);
   return replaceLayers(document, layers, layer.id);
@@ -486,8 +534,9 @@ export function reorderLayerSet(
 
   const insertIndex = position === 'below' ? targetIndex : targetIndex + 1;
   withoutMoving.splice(Math.max(0, insertIndex), 0, ...movingLayers);
-  const unchanged = withoutMoving.every((layer, index) => layer === document.layers[index]);
-  return unchanged ? document : replaceLayers(document, withoutMoving, document.activeLayerId);
+  const reordered = expandAncestorGroups(withoutMoving, nextParentId);
+  const unchanged = reordered.every((layer, index) => layer === document.layers[index]);
+  return unchanged ? document : replaceLayers(document, reordered, document.activeLayerId);
 }
 
 export function moveLayerOneStep(document: Document, layerId: string, direction: -1 | 1): Document {

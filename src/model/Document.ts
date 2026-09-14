@@ -3,6 +3,7 @@ import {
   createRasterLayer,
   findLayerById,
   isDefaultBlendIf,
+  isSmartObjectLayer,
   normalizeLayerBlendIf,
   normalizeLayerSourceSizes,
   type Layer,
@@ -294,6 +295,10 @@ function layerTypeSearchText(layer: Layer): string {
 
   if (layer.vector) {
     return 'vector shape path bezier';
+  }
+
+  if (isSmartObjectLayer(layer)) {
+    return 'smart object linked contents raster pixel image';
   }
 
   if (layer.type === 'group') {

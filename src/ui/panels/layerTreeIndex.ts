@@ -1,4 +1,5 @@
 import type { Document } from '@/model/Document';
+import type { Layer } from '@/model/Layer';
 
 /**
  * Per-document lookup tables for the two things every layer row needs.
@@ -18,12 +19,30 @@ export interface LayerTreeRowIndex {
   readonly depthById: ReadonlyMap<string, number>;
   /** Direct child count, matching `getLayerChildren(document, id).length`. */
   readonly childCountById: ReadonlyMap<string, number>;
+  /**
+   * Name of the nearest ancestor group the compositor refuses to draw, for the
+   * layers that have one.
+   *
+   * `Compositor` skips a group entry whole when the group is hidden or sits at
+   * zero opacity, so none of its descendants reach the canvas however their own
+   * eyes are set. The panel models visibility strictly per row, so a child of a
+   * hidden group showed an open eye and a Hide tooltip for pixels nothing could
+   * see. The ancestor walk that builds `depthById` already climbs this chain,
+   * so the answer costs no extra pass.
+   */
+  readonly blockingAncestorNameById: ReadonlyMap<string, string>;
 }
 
 export const EMPTY_LAYER_TREE_ROW_INDEX: LayerTreeRowIndex = {
   depthById: new Map<string, number>(),
   childCountById: new Map<string, number>(),
+  blockingAncestorNameById: new Map<string, string>(),
 };
+
+/** Matches the compositor's group-entry skip: `!layer.visible || layer.opacity <= 0`. */
+function groupBlocksItsChildren(layer: Layer): boolean {
+  return layer.type === 'group' && (!layer.visible || layer.opacity <= 0);
+}
 
 export function layerTreeRowIndex(document: Document | null): LayerTreeRowIndex {
   if (!document) {
@@ -31,10 +50,12 @@ export function layerTreeRowIndex(document: Document | null): LayerTreeRowIndex 
   }
 
   const parentById = new Map<string, string | null>();
+  const layerById = new Map<string, Layer>();
   const childCountById = new Map<string, number>();
 
   for (const layer of document.layers) {
     parentById.set(layer.id, layer.parentId ?? null);
+    layerById.set(layer.id, layer);
   }
 
   for (const layer of document.layers) {
@@ -46,9 +67,11 @@ export function layerTreeRowIndex(document: Document | null): LayerTreeRowIndex 
   }
 
   const depthById = new Map<string, number>();
+  const blockingAncestorNameById = new Map<string, string>();
 
   for (const layer of document.layers) {
     let depth = 0;
+    let blockingName: string | null = null;
     let parentId = layer.parentId ?? null;
     const seen = new Set<string>([layer.id]);
 
@@ -59,13 +82,24 @@ export function layerTreeRowIndex(document: Document | null): LayerTreeRowIndex 
 
       seen.add(parentId);
       depth += 1;
+
+      const parent = layerById.get(parentId);
+
+      if (blockingName === null && parent && groupBlocksItsChildren(parent)) {
+        blockingName = parent.name;
+      }
+
       parentId = parentById.get(parentId) ?? null;
     }
 
     depthById.set(layer.id, depth);
+
+    if (blockingName !== null) {
+      blockingAncestorNameById.set(layer.id, blockingName);
+    }
   }
 
-  return { childCountById, depthById };
+  return { blockingAncestorNameById, childCountById, depthById };
 }
 
 export function layerRowDepth(index: LayerTreeRowIndex, layerId: string): number {
@@ -74,4 +108,9 @@ export function layerRowDepth(index: LayerTreeRowIndex, layerId: string): number
 
 export function layerRowChildCount(index: LayerTreeRowIndex, layerId: string): number {
   return index.childCountById.get(layerId) ?? 0;
+}
+
+/** Name of the nearest ancestor group keeping this layer off the canvas, or `null`. */
+export function layerRowBlockingAncestorName(index: LayerTreeRowIndex, layerId: string): string | null {
+  return index.blockingAncestorNameById.get(layerId) ?? null;
 }

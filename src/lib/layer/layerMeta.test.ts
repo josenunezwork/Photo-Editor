@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
-import { createAdjustmentLayer, createGroupLayer, createLayerStyle, createRasterLayer, createTextContent } from '@/model/Layer';
+import { createAdjustmentLayer, createGroupLayer, createLayerStyle, createRasterLayer, createSmartObjectContent, createTextContent } from '@/model/Layer';
 import { createVectorFill, createVectorStroke, shapePathFromRect } from '@/model/VectorContent';
 import {
   activeLayerStatusCopyText,
@@ -21,6 +21,7 @@ import {
   layerRowMetaText,
   layerRowMetaTooltip,
   layerTargetActionMeta,
+  layerTypeLabel,
   layerVisibilityActionMeta,
   newGroupSetupSummary,
   newLayerSetupSummary,
@@ -494,6 +495,41 @@ describe('layerRowMetaText', () => {
   });
 });
 
+describe('layer rows inside a group the compositor skips', () => {
+  it('adds one short token ahead of everything the row would otherwise say', () => {
+    const layer = createRasterLayer({ blendMode: 'multiply', height: 10, name: 'Retouch', opacity: 0.42, width: 10 });
+
+    expect(layerRowMetaText(layer, undefined, { blockedByGroup: true, omitDefaults: true })).toBe('Group off · 42% · Multiply');
+    expect(layerRowMetaTooltip(layer, undefined, { blockedByGroup: true })).toBe('Raster layer: Group off · 42% · Multiply.');
+  });
+
+  it('marks a nested group row without losing its own compositing sentence', () => {
+    const nested = createGroupLayer({ height: 10, name: 'Retouch', width: 10 });
+
+    expect(layerRowMetaText(nested, 2, { blockedByGroup: true, omitDefaults: true })).toBe('Group off · Group · 2 children');
+    expect(layerRowMetaTooltip(nested, 2, { blockedByGroup: true })).toBe(
+      'Group off. Contains 2 direct children. Pass-through group: child blend modes see the layers below the group.',
+    );
+  });
+
+  it('marks a blocked adjustment row and keeps its scope sentence', () => {
+    const adjustment = createAdjustmentLayer({ effects: [], height: 10, name: 'Levels', width: 10 });
+
+    expect(layerRowMetaTooltip(adjustment, undefined, { blockedByGroup: true })).toBe(
+      'Adjustment layer: Group off · Adjustment · 100% · Normal. It affects the composited backdrop below it.',
+    );
+  });
+
+  it('leaves an ordinary row byte-unchanged', () => {
+    const layer = createRasterLayer({ height: 10, name: 'Retouch', width: 10 });
+
+    expect(layerRowMetaText(layer, undefined, { blockedByGroup: false, omitDefaults: true }))
+      .toBe(layerRowMetaText(layer, undefined, { omitDefaults: true }));
+    expect(layerRowMetaTooltip(layer, undefined, { blockedByGroup: false })).toBe(layerRowMetaTooltip(layer));
+    expect(layerRowMetaTooltip(layer, undefined, {})).toBe(layerRowMetaTooltip(layer));
+  });
+});
+
 describe('activeLayerStatusCopyText', () => {
   it('returns a compact no-layer handoff string', () => {
     expect(activeLayerStatusCopyText(null)).toBe('No active layer');
@@ -528,6 +564,50 @@ describe('activeLayerStatusCopyText', () => {
         'Opacity: 42%',
         'Blend: Screen',
         'Details: 42% · Screen · Mask · 1 fx · 1 style · Purple',
+      ].join('\n'),
+    );
+  });
+});
+
+describe('smart object layer naming', () => {
+  function smartObjectLayer(name = 'Placed art'): ReturnType<typeof createRasterLayer> {
+    const layer = createRasterLayer({ height: 600, name, width: 800 });
+    layer.smartObject = createSmartObjectContent('hero.psd');
+    return layer;
+  }
+
+  it('names a Smart Object by its kind instead of calling it a raster layer', () => {
+    expect(layerTypeLabel(smartObjectLayer())).toBe('Smart Object layer');
+    expect(layerTypeLabel(createRasterLayer({ height: 10, name: 'Pixels', width: 10 }))).toBe('Raster layer');
+  });
+
+  it('keeps the text and vector ladders ahead of the Smart Object marker', () => {
+    const text = smartObjectLayer('Headline');
+    text.text = createTextContent(800, 600);
+    expect(layerTypeLabel(text)).toBe('Text layer');
+  });
+
+  it('names a Smart Object in the row tooltip', () => {
+    expect(layerRowMetaTooltip(smartObjectLayer())).toBe('Smart Object layer: Smart Object · 100% · Normal.');
+  });
+
+  it('spends the row line on the Smart Object token rather than a default blend mode', () => {
+    expect(layerRowMetaText(smartObjectLayer(), undefined, { omitDefaults: true })).toBe('Smart Object');
+    expect(layerRowMetaText(createRasterLayer({ height: 10, name: 'Pixels', width: 10 }), undefined, { omitDefaults: true })).toBe('Normal');
+  });
+
+  it('names the kind in the copyable active-layer status', () => {
+    expect(activeLayerStatusCopyText(smartObjectLayer())).toBe(
+      [
+        'Layer: Placed art',
+        'Type: Smart Object layer',
+        'State: Visible, Unlocked',
+        'Size: 800 x 600 px',
+        'Position: x 0, y 0',
+        'Rotation: 0 deg',
+        'Opacity: 100%',
+        'Blend: Normal',
+        'Details: Smart Object · 100% · Normal',
       ].join('\n'),
     );
   });
@@ -724,6 +804,21 @@ describe('layer row action metadata', () => {
     });
   });
 
+  it('names the group that keeps a layer off the canvas in the eye control', () => {
+    expect(layerVisibilityActionMeta({ name: 'Retouch', visible: true }, { blockedByGroupName: 'Portrait' })).toEqual({
+      ariaLabel: 'Hide layer Retouch. Option-click to show only this layer. Group Portrait is off, so Retouch is not on the canvas.',
+      tooltip: 'Hide Retouch (Option-click: show only this layer). Group Portrait is off, so Retouch is not on the canvas.',
+    });
+  });
+
+  it('leaves the visibility strings byte-unchanged when nothing blocks the layer', () => {
+    const plain = layerVisibilityActionMeta({ name: 'Retouch', visible: true });
+
+    expect(layerVisibilityActionMeta({ name: 'Retouch', visible: true }, {})).toEqual(plain);
+    expect(layerVisibilityActionMeta({ name: 'Retouch', visible: true }, { blockedByGroupName: null })).toEqual(plain);
+    expect(layerVisibilityActionMeta({ name: 'Retouch', visible: true }, { blockedByGroupName: '' })).toEqual(plain);
+  });
+
   it('describes the current thumbnail target by layer type and active state', () => {
     expect(layerTargetActionMeta({ name: 'Paint', type: 'raster' }, false)).toEqual({
       ariaLabel: 'Select pixels for layer Paint',
@@ -799,6 +894,36 @@ describe('layer panel footer action metadata', () => {
     expect(layerPanelFooterActionMeta('add-group', { activeLayer: null, hasDocument: false })).toEqual({
       ariaLabel: 'Open or create a document to add a group',
       tooltip: 'Open or create a document to add a group',
+    });
+  });
+
+  it('names the destination group a new layer will land inside', () => {
+    expect(layerPanelFooterActionMeta('add-layer', {
+      activeLayer: { hasMask: false, name: 'Dodge pass' },
+      hasDocument: true,
+      newLayerParent: { name: 'Retouch group', type: 'group' },
+    })).toEqual({
+      ariaLabel: 'Add raster layer',
+      tooltip: 'Add a new raster layer inside Retouch group',
+    });
+  });
+
+  it('keeps the document-level sentence when a new layer lands at the root', () => {
+    expect(layerPanelFooterActionMeta('add-layer', {
+      activeLayer: { hasMask: false, name: 'Background' },
+      hasDocument: true,
+      newLayerParent: null,
+    })).toEqual({
+      ariaLabel: 'Add raster layer',
+      tooltip: 'Add a new raster layer to the document',
+    });
+    expect(layerPanelFooterActionMeta('add-layer', {
+      activeLayer: null,
+      hasDocument: false,
+      newLayerParent: { name: 'Retouch group', type: 'group' },
+    })).toEqual({
+      ariaLabel: 'Open or create a document to add a layer',
+      tooltip: 'Open or create a document to add a layer',
     });
   });
 

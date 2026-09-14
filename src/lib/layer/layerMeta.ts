@@ -4,7 +4,7 @@ import {
   passThroughGroupIsolationReasons,
   type PassThroughGroupIsolationReason,
 } from '@/engine/groupCompositing';
-import type { Layer, LayerColorLabel } from '@/model/Layer';
+import { isSmartObjectLayer, type Layer, type LayerColorLabel } from '@/model/Layer';
 import { vectorLayerKindLabel } from '@/lib/vector/vectorLayer';
 
 const colorLabelNames: Record<LayerColorLabel, string> = {
@@ -26,12 +26,14 @@ const passThroughIsolationReasonText: Record<PassThroughGroupIsolationReason, st
   'has-transform': 'a group transform',
 };
 
-type LayerMeta = Pick<Layer, 'adjustmentScope' | 'blendIf' | 'blendMode' | 'clipToBelow' | 'colorLabel' | 'effects' | 'hasMask' | 'maskEnabled' | 'offset' | 'opacity' | 'rotation' | 'styles' | 'text' | 'type' | 'vector'>;
+type LayerMeta = Pick<Layer, 'adjustmentScope' | 'blendIf' | 'blendMode' | 'clipToBelow' | 'colorLabel' | 'effects' | 'hasMask' | 'maskEnabled' | 'offset' | 'opacity' | 'rotation' | 'smartObject' | 'styles' | 'text' | 'type' | 'vector'>;
 type LayerStatusMeta = Pick<
   Layer,
-  'adjustmentScope' | 'blendMode' | 'clipToBelow' | 'colorLabel' | 'effects' | 'hasMask' | 'maskEnabled' | 'name' | 'offset' | 'opacity' | 'rotation' | 'size' | 'styles' | 'text' | 'type' | 'vector' | 'visible' | 'locked'
+  'adjustmentScope' | 'blendMode' | 'clipToBelow' | 'colorLabel' | 'effects' | 'hasMask' | 'maskEnabled' | 'name' | 'offset' | 'opacity' | 'rotation' | 'size' | 'smartObject' | 'styles' | 'text' | 'type' | 'vector' | 'visible' | 'locked'
 >;
 type NamedLayerMeta = Pick<Layer, 'name'> & LayerMeta;
+type LayerTypeMeta = Pick<Layer, 'smartObject' | 'text' | 'type' | 'vector'>;
+type LayerNewParentMeta = Pick<Layer, 'name' | 'type'>;
 type LayerTargetMeta = Pick<Layer, 'name' | 'type'>;
 type LayerVisibilityMeta = Pick<Layer, 'name' | 'visible'>;
 type LayerMaskTargetMeta = Pick<Layer, 'maskEnabled' | 'name'>;
@@ -411,6 +413,13 @@ export interface LayerRowMetaTextOptions {
    * stack summary keep the full text.
    */
   omitDefaults?: boolean;
+  /**
+   * An ancestor group is hidden or at zero opacity, so the compositor never
+   * draws this layer. Joins `Mask off`, `fx off` and `styles off` as a reason
+   * the layer is contributing nothing; kept off the default path so an
+   * ordinary row's one truncating line is byte-unchanged.
+   */
+  blockedByGroup?: boolean;
 }
 
 export function layerRowMetaText(
@@ -420,6 +429,12 @@ export function layerRowMetaText(
 ): string {
   const parts: string[] = [];
   const omitDefaults = options?.omitDefaults === true;
+
+  if (options?.blockedByGroup === true) {
+    // First, because it is the one token that says the row is not on the canvas
+    // at all — everything after it describes pixels nobody can see.
+    parts.push('Group off');
+  }
 
   if (layer.type === 'group') {
     parts.push('Group');
@@ -438,6 +453,12 @@ export function layerRowMetaText(
       parts.push('Isolated');
     }
   } else {
+    if (readsAsSmartObject(layer)) {
+      // The row prints no type label, so this token is the only place the row
+      // itself says the layer is placed contents rather than paintable pixels.
+      parts.push('Smart Object');
+    }
+
     if (layer.type === 'adjustment') {
       parts.push('Adjustment');
 
@@ -495,7 +516,22 @@ export function layerRowMetaText(
   return parts.join(' · ');
 }
 
-function layerTypeLabel(layer: Pick<LayerStatusMeta, 'text' | 'type' | 'vector'>): string {
+/**
+ * A Smart Object is a `raster` layer carrying the placed-source marker, so it
+ * only reads as one once the text and vector ladders above have declined it.
+ * Deciding that here keeps `layerTypeLabel` and the row token from drifting.
+ */
+function readsAsSmartObject(layer: Pick<LayerTypeMeta, 'smartObject' | 'text' | 'type' | 'vector'>): boolean {
+  return !layer.text && !layer.vector && isSmartObjectLayer(layer);
+}
+
+/**
+ * The single type ladder for the Layers panel, the status bar and the copyable
+ * stack summary. `layerStackSummary` kept a private second copy of this until
+ * round 5; a Smart Object was mislabelled by both, which is what a duplicate
+ * ladder is for.
+ */
+export function layerTypeLabel(layer: Pick<LayerTypeMeta, 'smartObject' | 'text' | 'type' | 'vector'>): string {
   if (layer.text) {
     return 'Text layer';
   }
@@ -510,6 +546,10 @@ function layerTypeLabel(layer: Pick<LayerStatusMeta, 'text' | 'type' | 'vector'>
 
   if (layer.type === 'adjustment') {
     return 'Adjustment layer';
+  }
+
+  if (readsAsSmartObject(layer)) {
+    return 'Smart Object layer';
   }
 
   return 'Raster layer';
@@ -533,9 +573,11 @@ export function activeLayerStatusCopyText(layer: LayerStatusMeta | null, groupCh
   ].join('\n');
 }
 
-export function layerRowMetaTooltip(layer: LayerMeta, groupChildCount?: number): string {
+export function layerRowMetaTooltip(layer: LayerMeta, groupChildCount?: number, options?: LayerRowMetaTextOptions): string {
+  const blockedByGroup = options?.blockedByGroup === true ? { blockedByGroup: true } : undefined;
+
   if (layer.type === 'group') {
-    const prefix = groupChildCountTooltipPrefix(groupChildCount);
+    const prefix = (blockedByGroup ? 'Group off. ' : '') + groupChildCountTooltipPrefix(groupChildCount);
 
     if (layer.clipToBelow) {
       return prefix + 'Clipped group: children render as an isolated stack, then the result is limited to the clipping-base alpha.';
@@ -564,18 +606,42 @@ export function layerRowMetaTooltip(layer: LayerMeta, groupChildCount?: number):
         ? 'It affects only the sibling clipping run anchored below it.'
         : 'It affects the composited backdrop below it.';
 
-    return 'Adjustment layer: ' + layerRowMetaText(layer) + '. ' + scope;
+    return 'Adjustment layer: ' + layerRowMetaText(layer, undefined, blockedByGroup) + '. ' + scope;
   }
 
-  return layerTypeLabel(layer) + ': ' + layerRowMetaText(layer) + (layer.clipToBelow ? '. Its pixels are clipped to the base sibling alpha.' : '.');
+  return layerTypeLabel(layer) + ': ' + layerRowMetaText(layer, undefined, blockedByGroup) + (layer.clipToBelow ? '. Its pixels are clipped to the base sibling alpha.' : '.');
 }
 
-export function layerVisibilityActionMeta(layer: LayerVisibilityMeta): LayerRowActionMeta {
+export interface LayerVisibilityActionOptions {
+  /**
+   * Name of the nearest ancestor group the compositor skips whole, when there
+   * is one. The caller decides when to supply it; this function only formats
+   * the clause, so the eye's own state stays the caller's judgement.
+   */
+  blockedByGroupName?: string | null;
+}
+
+export function layerVisibilityActionMeta(
+  layer: LayerVisibilityMeta,
+  options?: LayerVisibilityActionOptions,
+): LayerRowActionMeta {
   const action = layer.visible ? 'Hide' : 'Show';
+  const ariaLabel = action + ' layer ' + layer.name + '. Option-click to show only this layer.';
+  const tooltip = action + ' ' + layer.name + ' (Option-click: show only this layer)';
+  const blockedByGroupName = options?.blockedByGroupName;
+
+  if (!blockedByGroupName) {
+    return { ariaLabel, tooltip };
+  }
+
+  // The eye is the only control on the row that claims the pixels are on the
+  // canvas. When an ancestor group is off they are not, and the reason is one
+  // map lookup away rather than something the user can deduce from the row.
+  const blockedClause = 'Group ' + blockedByGroupName + ' is off, so ' + layer.name + ' is not on the canvas.';
 
   return {
-    ariaLabel: action + ' layer ' + layer.name + '. Option-click to show only this layer.',
-    tooltip: action + ' ' + layer.name + ' (Option-click: show only this layer)',
+    ariaLabel: ariaLabel + ' ' + blockedClause,
+    tooltip: tooltip + '. ' + blockedClause,
   };
 }
 
@@ -691,15 +757,28 @@ export function layerPanelFooterActionMeta(
   {
     activeLayer,
     hasDocument,
+    newLayerParent,
   }: {
     activeLayer: LayerFooterTargetMeta | null;
     hasDocument: boolean;
+    /**
+     * The group `parentForNewLayer` resolves to, when it resolves to one. A new
+     * layer lands inside it rather than beside the active row, so the tooltip
+     * names the destination instead of saying only “the document”.
+     */
+    newLayerParent?: LayerNewParentMeta | null;
   },
 ): LayerRowActionMeta {
   if (action === 'add-layer') {
-    return hasDocument
-      ? { ariaLabel: 'Add raster layer', tooltip: 'Add a new raster layer to the document' }
-      : { ariaLabel: 'Open or create a document to add a layer', tooltip: 'Open or create a document to add a layer' };
+    if (!hasDocument) {
+      return { ariaLabel: 'Open or create a document to add a layer', tooltip: 'Open or create a document to add a layer' };
+    }
+
+    if (newLayerParent && newLayerParent.type === 'group') {
+      return { ariaLabel: 'Add raster layer', tooltip: 'Add a new raster layer inside ' + newLayerParent.name };
+    }
+
+    return { ariaLabel: 'Add raster layer', tooltip: 'Add a new raster layer to the document' };
   }
 
   if (action === 'add-group') {
