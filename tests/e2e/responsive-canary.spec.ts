@@ -736,15 +736,40 @@ test('the tool rail cues its own vertical overflow, and shows nothing when the c
 
   // Page to the far end. The control disarms itself when the column runs out,
   // which is also the signal that the last tool has arrived.
+  //
+  // Each press starts a SMOOTH scroll (`scrollBehavior()` in Toolbar.tsx returns
+  // 'smooth' unless the context asks for reduced motion), so the real signal to
+  // wait on between presses is the scroll position advancing — not the button's
+  // own disabled state, which cannot settle until the animation lands. Pressing
+  // again mid-animation is what raced this under two-worker load.
+  const scrollState = async (): Promise<{ max: number; top: number }> =>
+    column.evaluate((element) => ({
+      max: element.scrollHeight - element.clientHeight,
+      top: element.scrollTop,
+    }));
+
+  for (let press = 0; press < 12; press += 1) {
+    const before = await scrollState();
+
+    if (before.top >= before.max - 1) {
+      break;
+    }
+
+    await expect(showMore).toBeEnabled();
+    await showMore.click();
+    await expect
+      .poll(async () => (await scrollState()).top)
+      .toBeGreaterThan(before.top);
+  }
+
   await expect
     .poll(async () => {
-      if (await showMore.isEnabled()) {
-        await showMore.click();
-      }
+      const state = await scrollState();
 
-      return showMore.isDisabled();
+      return state.top >= state.max - 1;
     })
     .toBe(true);
+  await expect(showMore).toBeDisabled();
   await expect(showPrevious).toBeEnabled();
   await expect(
     page.getByRole('button', { exact: true, name: 'Hand tool, shortcut H' }),
