@@ -278,6 +278,48 @@ describe('NavigatorPanel', () => {
     expect(useEditorStore.getState().viewport).toEqual({ panX: -250, panY: -250, zoom: 1 });
   });
 
+  it('stays fluid so a dock at its 240 px minimum cannot clip it, and maps clicks at the rendered size', () => {
+    installDocument({
+      canvasHeight: 500,
+      canvasWidth: 500,
+      documentHeight: 1000,
+      documentWidth: 1000,
+      panX: 0,
+      panY: 0,
+      zoom: 1,
+    });
+    render(<NavigatorPanel />);
+    const minimap = screen.getByRole('application') as HTMLCanvasElement;
+
+    // No fixed inline box: the panel's own padding would otherwise overflow a 240 px dock.
+    expect(minimap.style.width).toBe('');
+    expect(minimap.style.height).toBe('');
+    expect(minimap.className).toContain('w-full');
+    expect(minimap.className).toContain('max-w-[240px]');
+    expect(minimap.className).toContain('h-auto');
+
+    // Rendered narrower than the 240 x 150 logical box: recenter() normalises through the
+    // measured bounds, so the document point under the pointer is unchanged.
+    vi.spyOn(minimap, 'getBoundingClientRect').mockReturnValue({
+      bottom: 125,
+      height: 125,
+      left: 0,
+      right: 200,
+      toJSON: () => ({}),
+      top: 0,
+      width: 200,
+      x: 0,
+      y: 0,
+    });
+
+    fireEvent(minimap, new MouseEvent('pointerdown', { bubbles: true, clientX: 100, clientY: 62.5 }));
+    expect(useEditorStore.getState().viewport).toEqual({ panX: -250, panY: -250, zoom: 1 });
+
+    act(() => useEditorStore.setState({ viewport: { panX: 0, panY: 0, zoom: 1 } }));
+    fireEvent(minimap, new MouseEvent('pointerdown', { bubbles: true, clientX: 150, clientY: 25 }));
+    expect(useEditorStore.getState().viewport).toEqual({ panX: -650, panY: 50, zoom: 1 });
+  });
+
   it('enables target fitting only for real selection and layer bounds and fits each exact rectangle', async () => {
     const base = createBlankDocument(1600, 1000, 'Fit targets');
     const activeLayer = {

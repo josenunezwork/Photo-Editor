@@ -337,7 +337,13 @@ export function NavigatorPanel() {
               (summary?.ariaLabel ?? 'Navigator minimap') +
               '. Click or drag to recenter the view; arrow keys pan, Shift+arrow pans faster, Home recenters.'
             }
-            className="focus-ring cursor-pointer rounded border border-border bg-canvas"
+            // MINIMAP_WIDTH/MINIMAP_HEIGHT stay the logical drawing units; the element itself is
+            // fluid so it fits a dock dragged to its 240 px minimum (where 8 px of padding a side
+            // used to clip a fixed 240 px canvas) and grows to the 420 px maximum. `h-auto` keeps
+            // the 1.6 aspect the dpr-scaled width/height attributes give it, and recenter()
+            // normalises pointer coordinates through getBoundingClientRect(), so the click mapping
+            // is exact at any rendered size.
+            className="focus-ring h-auto w-full max-w-[240px] cursor-pointer rounded border border-border bg-canvas"
             onKeyDown={handleKeyDown}
             onPointerDown={(event) => {
               // Recenter first so a click still works even if pointer capture is
@@ -357,7 +363,6 @@ export function NavigatorPanel() {
             }}
             ref={canvasRef}
             role="application"
-            style={{ width: MINIMAP_WIDTH, height: MINIMAP_HEIGHT }}
             tabIndex={0}
           />
           <div className="flex w-full max-w-[240px] items-center gap-2">
