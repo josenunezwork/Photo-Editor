@@ -4205,7 +4205,7 @@ export function MenuBar() {
             fileName={saveAsName}
             onFileNameChange={setSaveAsName}
             onOpenChange={setSaveAsDialogOpen}
-            onSubmit={async () => actions ? actions.saveProject(saveAsName) : false}
+            onSubmit={async (onRefusal) => actions ? actions.saveProject(saveAsName, onRefusal) : false}
             open={saveAsDialogOpen}
           />
           <PreferencesDialog

@@ -203,7 +203,7 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       { action: 'Hold to pan the canvas', shortcut: 'Space+drag' },
       { action: 'Nudge the active layer or crop', shortcut: 'Arrow keys' },
       { action: 'Nudge by 10 px', shortcut: 'Shift+Arrows' },
-      { action: 'Apply a crop or transform', shortcut: 'Enter' },
+      { action: 'Apply a crop, transform, or path', shortcut: 'Enter' },
       { action: 'Cancel a crop, transform, or path', shortcut: 'Esc' },
       { action: 'Leave Zen mode', shortcut: 'Esc' },
       { action: 'Set the clone or heal source', shortcut: 'Alt+click' },

@@ -251,7 +251,7 @@ These are exactly the sections the cheat sheet publishes.
 | Hold to pan the canvas | Space+drag |
 | Nudge the active layer or crop | Arrow keys |
 | Nudge by 10 px | Shift+Arrows |
-| Apply a crop or transform | Enter |
+| Apply a crop, transform, or path | Enter |
 | Cancel a crop, transform, or path | Esc |
 | Leave Zen mode | Esc |
 | Set the clone or heal source | Alt+click |
