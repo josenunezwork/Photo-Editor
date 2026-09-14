@@ -153,6 +153,11 @@ import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { markServiceWorkerUpdateReady, useServiceWorkerUpdateStore } from '@/lib/platform/swUpdate';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { useEditorStore } from '@/state/editorStore';
+import { createHistoryState, type Command } from '@/state/history';
+import {
+  APP_SHELL_HISTORY_COPY,
+  HISTORY_ANNOUNCEMENT_REPEAT_MARK,
+} from './appShellHistoryCopy';
 
 function setViewportWidth(width: number): void {
   Object.defineProperty(window, 'innerWidth', {
@@ -1222,5 +1227,144 @@ describe('AppShell focus handoff', () => {
     });
     await flushFrames();
     expect(document.activeElement).toBe(document.body);
+  });
+});
+
+describe('AppShell history announcer', () => {
+  // `store.undo()` changed the document and both stacks and published nothing:
+  // a screen-reader user pressed Cmd+Z and could not tell whether anything had
+  // happened. The announcer speaks only on the exactly mirrored move, so the
+  // history machine's other stack transitions — a push that clears redo, a
+  // depth trim, a sanitize, a branch detach — stay silent.
+  function command(label: string): Command {
+    return { label, do: () => {}, undo: () => {} };
+  }
+
+  // The guard reads command IDENTITY, not stack arithmetic, so these fixtures
+  // are moved between the stacks exactly as `undoCommand`/`redoCommand` move
+  // the real objects. Building a fresh object per state would be a different
+  // transition than the one the store performs.
+  function historyWith(undoStack: readonly Command[], redoStack: readonly Command[]) {
+    return { ...createHistoryState(), redoStack: [...redoStack], undoStack: [...undoStack] };
+  }
+
+  function spoken(): string {
+    const region = screen
+      .getAllByRole('status')
+      .find((node) => node.className.includes('sr-only'));
+    return (region?.textContent ?? '').replaceAll(HISTORY_ANNOUNCEMENT_REPEAT_MARK, '');
+  }
+
+  function announcerText(): string {
+    const region = screen
+      .getAllByRole('status')
+      .find((node) => node.className.includes('sr-only'));
+    return region?.textContent ?? '';
+  }
+
+  it('is mounted and silent until a step is actually taken back', () => {
+    const brush = command('Brush stroke');
+    const addLayer = command('Add layer');
+    setViewportWidth(1440);
+    useEditorStore.setState({
+      hubOpen: false,
+      history: historyWith([brush, addLayer], []),
+      zenMode: false,
+    });
+    render(<AppShell />);
+
+    expect(spoken()).toBe('');
+
+    act(() => {
+      useEditorStore.setState({ history: historyWith([brush], [addLayer]) });
+    });
+
+    expect(spoken()).toBe(APP_SHELL_HISTORY_COPY.undone('Add layer'));
+
+    act(() => {
+      useEditorStore.setState({ history: historyWith([brush, addLayer], []) });
+    });
+
+    expect(spoken()).toBe(APP_SHELL_HISTORY_COPY.redone('Add layer'));
+  });
+
+  it('makes two identical undos two content changes', () => {
+    const first = command('Brush stroke');
+    const second = command('Brush stroke');
+    setViewportWidth(1440);
+    useEditorStore.setState({
+      hubOpen: false,
+      history: historyWith([first, second], []),
+      zenMode: false,
+    });
+    render(<AppShell />);
+
+    act(() => {
+      useEditorStore.setState({ history: historyWith([first], [second]) });
+    });
+    const firstText = announcerText();
+
+    act(() => {
+      useEditorStore.setState({ history: historyWith([], [second, first]) });
+    });
+    const secondText = announcerText();
+
+    expect(spoken()).toBe(APP_SHELL_HISTORY_COPY.undone('Brush stroke'));
+    // Same sentence, different DOM text: an unchanged live region is announced
+    // by nothing, and the second undo is a real event.
+    expect(secondText).not.toBe(firstText);
+  });
+
+  it('stays silent on every stack move that is not an undo or a redo', () => {
+    const brush = command('Brush stroke');
+    const addLayer = command('Add layer');
+    const crop = command('Crop');
+    setViewportWidth(1440);
+    useEditorStore.setState({
+      hubOpen: false,
+      history: historyWith([brush], [addLayer]),
+      zenMode: false,
+    });
+    render(<AppShell />);
+
+    // A divergent edit made after exactly one undo: it pushes onto undo and
+    // clears a one-entry redo stack, which is arithmetically identical to a
+    // redo. Reading stack lengths alone, the app said "Redid Crop." about a
+    // command the user never redid.
+    act(() => {
+      useEditorStore.setState({ history: historyWith([brush, crop], []) });
+    });
+    expect(spoken()).toBe('');
+
+    // A depth or memory trim drops the far end without touching redo.
+    act(() => {
+      useEditorStore.setState({ history: historyWith([crop], []) });
+    });
+    expect(spoken()).toBe('');
+
+    // A branch detach clears both.
+    act(() => {
+      useEditorStore.setState({ history: historyWith([], []) });
+    });
+    expect(spoken()).toBe('');
+  });
+
+  it('does not narrate an agent’s own revert loop', () => {
+    const brush = command('Brush stroke');
+    const addLayer = command('Add layer');
+    setViewportWidth(1440);
+    useEditorStore.setState({
+      automationDocumentIsolationActive: true,
+      hubOpen: false,
+      history: historyWith([brush, addLayer], []),
+      zenMode: false,
+    });
+    render(<AppShell />);
+
+    act(() => {
+      useEditorStore.setState({ history: historyWith([brush], [addLayer]) });
+    });
+
+    expect(spoken()).toBe('');
   });
 });

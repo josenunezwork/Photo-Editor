@@ -69,6 +69,11 @@ import {
   type AutomationIsolationQuarantine,
   type StudioPublicationTransitionQuarantine,
 } from '@/state/editorStore';
+import { nextRedoLabel, nextUndoLabel } from '@/state/history';
+import {
+  APP_SHELL_HISTORY_COPY,
+  HISTORY_ANNOUNCEMENT_REPEAT_MARK,
+} from '@/ui/layout/appShellHistoryCopy';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Lazy Runtime and Chrome Boundaries — Automation, editor chrome, Agent Run, and Studio stay behind deliberate load seams.
@@ -1001,6 +1006,7 @@ export function AppShell() {
                   <StatusBar />
                 </Suspense>
               )}
+              <HistoryTransitionAnnouncer />
               <ServiceWorkerUpdateBanner />
             </div>
             <AutomationIsolationGuard
@@ -1209,6 +1215,85 @@ function AutomationIsolationGuard({ active }: { active: boolean }) {
         unavailable.
       </div>
     </div>
+  );
+}
+
+/*
+ * Undo and Redo used to say nothing on any route — keyboard, Edit menu or the
+ * History panel's own buttons. This is the one announcement for all three.
+ *
+ * Its own component so only it re-renders on history churn, and mounted here,
+ * outside the `zenMode || hubOpen` conditionals, because the StatusBar — the
+ * other plausible host — is unmounted in both. It is mounted at rest with empty
+ * text: a live region created together with its text is announced by nothing.
+ */
+function HistoryTransitionAnnouncer() {
+  const history = useEditorStore((state) => state.history);
+  const automationDocumentIsolationActive = useEditorStore(
+    (state) => state.automationDocumentIsolationActive,
+  );
+  const previousRef = useRef({
+    redoLength: history.redoStack.length,
+    redoTop: history.redoStack[history.redoStack.length - 1] ?? null,
+    undoLength: history.undoStack.length,
+    undoTop: history.undoStack[history.undoStack.length - 1] ?? null,
+  });
+  const repeatRef = useRef(0);
+  const [announcement, setAnnouncement] = useState('');
+
+  useEffect(() => {
+    const previous = previousRef.current;
+    const undoLength = history.undoStack.length;
+    const redoLength = history.redoStack.length;
+    const undoTop = history.undoStack[undoLength - 1] ?? null;
+    const redoTop = history.redoStack[redoLength - 1] ?? null;
+    previousRef.current = { redoLength, redoTop, undoLength, undoTop };
+    // An agent's own revert loop must not narrate itself to the operator.
+    if (automationDocumentIsolationActive) return;
+    /*
+     * Mirrored stack lengths alone are not the signal, and reading them as one
+     * makes the announcer lie: a divergent edit made after exactly one undo
+     * pushes onto the undo stack and clears a one-entry redo stack, which is
+     * arithmetically identical to a redo, and the app would say "Redid Crop."
+     * about a command the user never redid.
+     *
+     * So the guard reads the thing itself — command identity. `undoCommand` and
+     * `redoCommand` MOVE the same object between the stacks, and a push always
+     * puts a brand-new command on top. The entry that appeared on one stack must
+     * be the exact entry that left the other.
+     *
+     * Every other transition fails this test and stays silent: a push clearing
+     * redo, a depth or memory trim, a tombstone sanitize, a branch detach, and a
+     * redo that had to trim the far end of the undo stack. For an announcement,
+     * quiet is the safe direction to fail in.
+     */
+    const undone =
+      undoLength === previous.undoLength - 1
+      && redoLength === previous.redoLength + 1
+      && redoTop === previous.undoTop;
+    const redone =
+      redoLength === previous.redoLength - 1
+      && undoLength === previous.undoLength + 1
+      && undoTop === previous.redoTop;
+    if (!undone && !redone) return;
+    // After an undo the reversed command is on top of the redo stack, and after
+    // a redo the reapplied one is on top of the undo stack. Neither sentence
+    // invents a name the History panel does not already show.
+    const label = undone ? nextRedoLabel(history) : nextUndoLabel(history);
+    if (!label) return;
+    repeatRef.current = (repeatRef.current + 1) % 2;
+    setAnnouncement(
+      (undone
+        ? APP_SHELL_HISTORY_COPY.undone(label)
+        : APP_SHELL_HISTORY_COPY.redone(label))
+      + (repeatRef.current === 1 ? HISTORY_ANNOUNCEMENT_REPEAT_MARK : ''),
+    );
+  }, [automationDocumentIsolationActive, history]);
+
+  return (
+    <span aria-atomic="true" aria-live="polite" className="sr-only" role="status">
+      {announcement}
+    </span>
   );
 }
 
