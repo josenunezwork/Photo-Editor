@@ -7,7 +7,9 @@ import {
   canvasArtifact,
   collectBrowserErrors,
   expectCanvasArtifactsEqual,
+  expectHitTarget,
   getStatus,
+  libraryApi,
   openFreshEditor,
   openLayeredSample,
   settleRender,
@@ -404,6 +406,61 @@ test('phone-width shells keep critical status inside the viewport in Essentials 
       },
     );
   }
+
+  browserErrors.assertClean();
+});
+
+/**
+ * D5-2 — `<main>` is the positioned ancestor of both floating dock buttons and
+ * the document tab strip is its first row, so a `top-3` wrapper put a
+ * `min-h-11` trigger's lower half over the strip at `z-30`. Visibility could
+ * never see it: the New-tab button stayed perfectly visible while a press at
+ * its own centre landed on the floating button above it. `expectHitTarget` is
+ * the assertion that can, and it is asserted for BOTH controls so the repair
+ * cannot be "solved" by moving the floating button somewhere unpressable.
+ */
+test('the floating dock buttons never take a press meant for the document tab strip', async ({
+  page,
+}) => {
+  const browserErrors = collectBrowserErrors(page);
+  await page.setViewportSize({ width: 699, height: 900 });
+  await openFreshEditor(page);
+  // The strip and both buttons are editor chrome, hidden while the hub is open.
+  await openLayeredSample(page);
+
+  const newTab = page.getByRole('button', {
+    exact: true,
+    name: 'Create a new blank document tab',
+  });
+
+  // Narrow: the Inspector drawer trigger is the tallest of the three wrappers,
+  // so it is the one that reached furthest down over the 32 px strip.
+  for (const width of [699, 480, 375]) {
+    await test.step(width.toString() + 'px narrow Inspector trigger', async () => {
+      await page.setViewportSize({ width, height: 900 });
+      const trigger = page.getByRole('button', {
+        exact: true,
+        name: 'Open Inspector drawer',
+      });
+      await expect(trigger).toBeVisible();
+      await settleRender(page);
+      await expectHitTarget(newTab);
+      await expectHitTarget(trigger);
+    });
+  }
+
+  // Desktop with the dock hidden: the restore button takes the same corner.
+  // Driven by command id rather than by menu route, because the menu tree is
+  // being renested elsewhere in this round and the id is the stable contract.
+  await test.step('1280px Show panels restore button', async () => {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await libraryApi(page).runEditorCommand('editor.view.toggle-panels');
+    const restore = page.getByRole('button', { exact: true, name: 'Show panels' });
+    await expect(restore).toBeVisible();
+    await settleRender(page);
+    await expectHitTarget(newTab);
+    await expectHitTarget(restore);
+  });
 
   browserErrors.assertClean();
 });

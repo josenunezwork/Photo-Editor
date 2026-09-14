@@ -1498,6 +1498,19 @@ function NarrowPanelDockSheet({
 
 // ── 8. Dock Resize and Restore Controls ───────────────────────────────────────
 
+/**
+ * D5-2 — the stage's floating buttons sit BELOW the document tab strip, never
+ * on it. `<main>` is their positioned ancestor and the `h-8` strip is its first
+ * row, so the `top-3` these wrappers used to carry put a `min-h-11` trigger's
+ * lower half over the strip at `z-30`: a press at the New-tab button's own
+ * centre landed on the floating button instead, and at 375 and 480 the whole
+ * right end of the tab row — the overflow chevron included — was unreachable.
+ * 44 px clears the 32 px strip outright. Nothing else occupies that band: the
+ * zoom readout is centred at `top-12` and the selection HUD is left-anchored at
+ * `top-14`, and all three surfaces are suppressed together in Zen and the Hub.
+ */
+const STAGE_FLOATING_BUTTON_CLASS = 'absolute right-2 top-11 z-30';
+
 function NarrowPanelDockOpenButton({
   buttonRef,
   onClick,
@@ -1511,8 +1524,8 @@ function NarrowPanelDockOpenButton({
     <div
       className={
         open
-          ? 'pointer-events-none invisible absolute right-2 top-3 z-30'
-          : 'absolute right-2 top-3 z-30'
+          ? `pointer-events-none invisible ${STAGE_FLOATING_BUTTON_CLASS}`
+          : STAGE_FLOATING_BUTTON_CLASS
       }
     >
       <Tooltip content="Open the Inspector as a temporary drawer" side="left">
@@ -1651,7 +1664,7 @@ function PanelDockRestoreButton({ onClick }: { onClick: () => void }) {
   const experienceMode = useEditorStore((state) => state.experienceMode);
 
   return (
-    <div className="absolute right-2 top-3 z-30">
+    <div className={STAGE_FLOATING_BUTTON_CLASS}>
       <Tooltip content={panelDockRestoreTooltip(experienceMode)} side="left">
         <IconButton
           className="border-border bg-panel shadow-xl shadow-black/20 backdrop-blur-sm"

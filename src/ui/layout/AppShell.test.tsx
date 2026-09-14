@@ -899,6 +899,58 @@ describe('AppShell agent sheet peek', () => {
 });
 
 /**
+ * D5-2 — the floating dock buttons and the document tab strip share `<main>`'s
+ * top-right corner. Pinned as a class because jsdom has no layout: what the
+ * browser canary then proves is that a press at the New-tab button's own centre
+ * reaches the New-tab button.
+ */
+describe('AppShell floating dock buttons clear the document tab strip', () => {
+  const dockDefaults = {
+    panelWidth: useEditorStore.getState().panelWidth,
+    showPanels: useEditorStore.getState().showPanels,
+  };
+  afterEach(() => { useEditorStore.setState(dockDefaults); });
+
+  /** The wrapper is the direct child of `<main>` that holds the control. */
+  const stageWrapperOf = (control: HTMLElement): HTMLElement => {
+    const main = control.closest('main');
+    const wrapper = Array.from(main?.children ?? []).find((child) => child.contains(control));
+    expect(wrapper, 'the control should hang off a positioned stage wrapper').toBeTruthy();
+    return wrapper as HTMLElement;
+  };
+
+  const expectClearsTheStrip = (wrapper: HTMLElement) => {
+    // 44 px, below the strip's own 32 px. `top-3` was the defect.
+    expect(wrapper.className).toContain('top-11');
+    expect(wrapper.className).not.toMatch(/(^|\s)top-3(\s|$)/);
+    expect(wrapper.className).toContain('right-2');
+  };
+
+  it('seats Show panels below the strip', () => {
+    setViewportWidth(1280);
+    useEditorStore.setState({ hubOpen: false, showPanels: false, zenMode: false });
+    render(<AppShell />);
+
+    expectClearsTheStrip(stageWrapperOf(screen.getByRole('button', { name: 'Show panels' })));
+  });
+
+  it('seats the narrow Inspector trigger below the strip, open or closed', async () => {
+    setViewportWidth(480);
+    useEditorStore.setState({ hubOpen: false, showPanels: true, zenMode: false });
+    render(<AppShell />);
+
+    const trigger = await screen.findByRole('button', { name: 'Open Inspector drawer' });
+    const wrapper = stageWrapperOf(trigger);
+    expectClearsTheStrip(wrapper);
+
+    // The hidden branch is a separate class string and drifted on its own once.
+    fireEvent.click(trigger);
+    await waitFor(() => { expect(wrapper.className).toContain('invisible'); });
+    expectClearsTheStrip(wrapper);
+  });
+});
+
+/**
  * D3-2 — the stage's own gutters, published for `fixed` chrome that must not
  * stand on somebody else's content. Each case below is one branch of the grid
  * template these variables mirror; if the template gains a branch and this does

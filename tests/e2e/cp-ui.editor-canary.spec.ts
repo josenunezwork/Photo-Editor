@@ -1,8 +1,8 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { importCcFixture, readCcDocument } from './cc-fixtures';
-import { attachCpEvidence, openPublicAsk, submitPublicAsk } from './cp-acceptance-fixtures';
-import { collectBrowserErrors, openFreshEditor } from './helpers';
+import { askCanvasStatus, attachCpEvidence, openPublicAsk, submitPublicAsk } from './cp-acceptance-fixtures';
+import { collectBrowserErrors, expectHitTarget, openFreshEditor } from './helpers';
 
 /**
  * CP1 §3 and §12: Ask has to stay operable across the shell's real breakpoints
@@ -354,5 +354,81 @@ test('CP18 public Ask stays operable and mounted across breakpoints and 200% zoo
   await expect(composer).toHaveValue('Keep these words across every width');
   expect(await composer.evaluate((element, prior) => element === prior, node)).toBe(true);
   await node?.dispose();
+  errors.assertClean();
+});
+
+
+/** The canvas's own bottom chrome, whose lift is the avoidance inset's only visible effect. */
+async function canvasBottomLift(page: Page): Promise<number | null> {
+  const box = await page.locator('[data-canvas-bottom-controls="true"]').boundingBox();
+  const viewport = page.viewportSize();
+  // Null rather than a throw: `expect.poll` retries a mismatched value and
+  // gives up instantly on a thrown one, and a viewport change is exactly when
+  // the box is briefly unavailable.
+  return box && viewport ? Math.round(viewport.height - (box.y + box.height)) : null;
+}
+
+/**
+ * D3-1, D9-1, D3-3 and D3-2 meet on one surface: the two-control strip Ask
+ * portals over the canvas once the editor panels are shown, and the corner it
+ * shares with the zoom bar, the notification bell and the Jobs launcher.
+ *
+ * Reached by **Show Editor Panels**, not by Close Ask — `closeWorkspace` sets
+ * `open: false` and there is no strip after it.
+ */
+test('the Ask canvas strip states the truth and yields the canvas corner', async ({ page }, testInfo) => {
+  const errors = collectBrowserErrors(page);
+  await page.setViewportSize({ height: 720, width: 1280 });
+  await openFreshEditor(page);
+  const original = await importCcFixture(page, 'UX3 canvas strip truthfulness');
+
+  // D3-2, on quiet ground before Ask exists: the launcher sits INSIDE the
+  // editor stage, so it can reach neither the panel dock nor the status bar.
+  // `#canvas-workspace` is the stage's own box, which is the boundary the
+  // published gutters subtract — measured against it rather than against any
+  // dock's markup, which other lanes own.
+  const jobs = page.locator('[data-automation-jobs-launcher="true"]');
+  await expectHitTarget(jobs);
+  const stage = await page.locator('#canvas-workspace').boundingBox();
+  const launcher = await jobs.boundingBox();
+  expect(stage, 'the canvas stage should have a layout box').not.toBeNull();
+  expect(launcher, 'the Jobs launcher should have a layout box').not.toBeNull();
+  expect(Math.round(launcher!.x + launcher!.width),
+    'the launcher should end inside the canvas stage, clear of the dock').toBeLessThanOrEqual(Math.round(stage!.x + stage!.width) + 1);
+  expect(Math.round(launcher!.y + launcher!.height),
+    'the launcher should end above the status bar').toBeLessThanOrEqual(Math.round(stage!.y + stage!.height) + 1);
+
+  const restingLift = await canvasBottomLift(page);
+  expect(restingLift, 'the canvas bottom controls should have a layout box').not.toBeNull();
+  const host = await openPublicAsk(page);
+  await host.getByRole('button', { name: ASK_COPY.showEditorPanels, exact: true }).click();
+  const strip = askCanvasStatus(page);
+  await expect(strip).toBeVisible();
+
+  // D3-1 — the document is open, so a sentence about a missing document is
+  // false. D9-1 — nothing is running, so nothing is offered to stop. The way
+  // back into Ask is never withheld.
+  await expect(strip.getByRole('status')).toHaveText(ASK_COPY.readyToAdmit);
+  await expect(strip).not.toContainText(ASK_COPY.noSource);
+  await expect(strip.getByRole('button', { exact: true, name: ASK_COPY.stop })).toHaveCount(0);
+  await expectHitTarget(strip.getByRole('button', { exact: true, name: ASK_COPY.openAsk }));
+
+  // D3-3 — at 1280 the strip ends near x=472, nowhere near the canvas's
+  // bottom-right corner, so nothing there may move for it.
+  expect(await canvasBottomLift(page), 'the zoom bar must not move for a strip that is not over it').toBe(restingLift);
+  await expectHitTarget(jobs);
+  await attachCpEvidence(testInfo, 'ux3-strip-1280.png', await page.screenshot(), 'image/png');
+
+  // At 375 the same strip spans the whole canvas width, so it owes its height
+  // and the corner's three tiers all lift with it.
+  await page.setViewportSize({ height: 812, width: 375 });
+  await expect(strip).toBeVisible();
+  await expect.poll(() => canvasBottomLift(page),
+    'the zoom bar must clear a strip that does cover it').toBeGreaterThan(restingLift!);
+  await expectHitTarget(strip.getByRole('button', { exact: true, name: ASK_COPY.openAsk }));
+  await attachCpEvidence(testInfo, 'ux3-strip-375.png', await page.screenshot(), 'image/png');
+
+  // Presentation only: nothing about any of this touched the document.
+  expect(await readCcDocument(page)).toEqual(original);
   errors.assertClean();
 });
