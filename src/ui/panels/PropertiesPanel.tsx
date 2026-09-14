@@ -3757,6 +3757,12 @@ function EffectRow({ active, canMoveDown, canMoveUp, dragging, dropIndicator, no
   const definition = known ? getOpDefinition(node.type) : { label: node.type };
   const rowMeta = known ? effectRowMetaText(node) : '';
   const rowMetaWithSolo = rowMeta + (soloing ? ' · Solo preview' : '');
+  // Both row actions run immediately, and Delete runs without a confirmation, so each one has to
+  // say which effect it acts on. Building the tooltip and the accessible name from one const is
+  // what keeps them from drifting — the same shape as `deleteStyleLabel` on the styles rows.
+  const selectLabel = 'Select ' + definition.label + ' effect';
+  const duplicateLabel = 'Duplicate ' + definition.label + ' effect';
+  const deleteLabel = 'Delete ' + definition.label + ' effect';
   const VisibilityIcon = node.enabled ? Eye : EyeOff;
   const unavailable = node.disabledReason === 'missing-lut-asset' && !node.enabled;
 
@@ -3786,7 +3792,7 @@ function EffectRow({ active, canMoveDown, canMoveUp, dragging, dropIndicator, no
         />
       ) : null}
       <GripVertical aria-hidden="true" className="h-4 w-4 text-muted" />
-      <button className="focus-ring min-w-0 rounded px-1 text-left" type="button">
+      <button aria-label={selectLabel} className="focus-ring min-w-0 rounded px-1 text-left" type="button">
         <span className="block truncate text-[12px] font-medium text-primary">{definition.label}</span>
         <span className={clsx('block truncate text-[10px]', soloing ? 'text-accent-hover' : 'text-muted')}>{rowMetaWithSolo}</span>
       </button>
@@ -3830,9 +3836,9 @@ function EffectRow({ active, canMoveDown, canMoveUp, dragging, dropIndicator, no
           <VisibilityIcon aria-hidden="true" className="h-3.5 w-3.5" />
         </IconButton>
       </Tooltip>
-      <Tooltip content="Duplicate node" side="left">
+      <Tooltip content={duplicateLabel} side="left">
         <IconButton
-          label="Duplicate node"
+          label={duplicateLabel}
           onClick={(event) => {
             event.stopPropagation();
             onDuplicate();
@@ -3842,9 +3848,9 @@ function EffectRow({ active, canMoveDown, canMoveUp, dragging, dropIndicator, no
           <Copy aria-hidden="true" className="h-3.5 w-3.5" />
         </IconButton>
       </Tooltip>
-      <Tooltip content="Delete node" side="left">
+      <Tooltip content={deleteLabel} side="left">
         <IconButton
-          label="Delete node"
+          label={deleteLabel}
           onClick={(event) => {
             event.stopPropagation();
             onDelete();

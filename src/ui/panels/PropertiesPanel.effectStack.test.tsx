@@ -201,9 +201,8 @@ describe('PropertiesPanel effect stack', () => {
 
   it('removes the selected node and recomputes both boundaries for the survivor', () => {
     const fixture = renderEffectStack();
-    const deleteButtons = screen.getAllByRole('button', { name: 'Delete node' });
 
-    fireEvent.click(deleteButtons[1] as HTMLButtonElement);
+    fireEvent.click(button('Delete Vibrance effect'));
 
     expect(effectIds()).toEqual([fixture.brightnessId]);
     expect(useEditorStore.getState().selectedEffectId).toBe(fixture.brightnessId);
@@ -211,6 +210,42 @@ describe('PropertiesPanel effect stack', () => {
     expect(button('Move Brightness-Contrast down').disabled).toBe(true);
     expect(screen.queryByRole('button', { name: 'Disable Vibrance effect' })).toBeNull();
     expect(lastHistoryLabel()).toBe('Delete effect');
+  });
+});
+
+describe('PropertiesPanel effect row actions', () => {
+  /**
+   * Duplicate and Delete shipped as bare 'Duplicate node' / 'Delete node', so a five-effect stack
+   * offered five identically named Delete buttons for an action that removes a node immediately,
+   * with no confirmation. Their siblings — Move, Enable/Disable — already name the effect. These
+   * assertions pin every row control to its own effect.
+   */
+  it('names the effect on every row control, so no two rows share a name', () => {
+    renderEffectStack();
+
+    for (const label of [
+      'Select Brightness-Contrast effect',
+      'Duplicate Brightness-Contrast effect',
+      'Delete Brightness-Contrast effect',
+      'Select Vibrance effect',
+      'Duplicate Vibrance effect',
+      'Delete Vibrance effect',
+    ]) {
+      expect(button(label)).toBeTruthy();
+    }
+
+    expect(screen.queryByRole('button', { name: 'Delete node' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Duplicate node' })).toBeNull();
+  });
+
+  it('duplicates the effect its own button names', () => {
+    const fixture = renderEffectStack();
+
+    fireEvent.click(button('Duplicate Brightness-Contrast effect'));
+
+    const types = activeLayer().effects.map((effect) => effect.type);
+    expect(types).toEqual(['brightness-contrast', 'brightness-contrast', 'vibrance']);
+    expect(effectIds()[0]).toBe(fixture.brightnessId);
   });
 });
 

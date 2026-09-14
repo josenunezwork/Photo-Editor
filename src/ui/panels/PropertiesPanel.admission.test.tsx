@@ -33,7 +33,7 @@ it('keeps a selected unknown stored operation visible and removable without open
   renderStoredNode({ id: 'unknown', type, params: {}, enabled: true });
   expect(screen.getByText(type)).toBeTruthy();
   expect(screen.queryByRole('slider', { name: 'Adjustment or filter opacity' })).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'Delete node' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Delete ' + type + ' effect' }));
   expect(useEditorStore.getState().document!.layers[0]!.effects).toEqual([]);
 });
 
