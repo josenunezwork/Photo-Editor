@@ -1,4 +1,4 @@
-import { forwardRef, type InputHTMLAttributes, type ReactNode } from 'react';
+import { forwardRef, type InputHTMLAttributes, type ReactNode, type Ref } from 'react';
 
 import { clsx } from 'clsx';
 
@@ -6,7 +6,22 @@ import { numberInputDisabledLabel, numberInputDisplayValue } from './numberInput
 import { Tooltip } from './Tooltip';
 
 export interface NumberInputProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'type'> {
+  /**
+   * Set by {@link DraftNumberInput} while an uncommitted draft is held, so a
+   * dialog can let that draft own the first Escape instead of dismissing.
+   * Declared here because `data-*` is not part of `InputHTMLAttributes`.
+   */
+  'data-draft-active'?: 'true';
   disabledTooltip?: ReactNode;
+  /**
+   * Lands on the `<input>` itself.
+   *
+   * The component's own `forwardRef` targets the `<label>`, which layout callers
+   * depend on — but a label is not focusable, so handing that ref to a dialog's
+   * `initialFocusRef` calls `.focus()` on nothing and lets focus escape the
+   * dialog entirely. A dialog that wants to open on this field uses this ref.
+   */
+  inputRef?: Ref<HTMLInputElement>;
   label: string;
   tooltip?: ReactNode;
   tooltipSide?: 'top' | 'right' | 'bottom' | 'left';
@@ -14,6 +29,7 @@ export interface NumberInputProps extends Omit<InputHTMLAttributes<HTMLInputElem
 
 export const NumberInput = forwardRef<HTMLLabelElement, NumberInputProps>(function NumberInput({
   disabledTooltip,
+  inputRef,
   label,
   className,
   tooltip,
@@ -54,6 +70,7 @@ export const NumberInput = forwardRef<HTMLLabelElement, NumberInputProps>(functi
       <span className="w-8 text-muted">{label}</span>
       <input
         className={inputClassName}
+        ref={inputRef}
         type="number"
         {...props}
       />

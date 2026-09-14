@@ -11,6 +11,7 @@ import {
   DIALOG_TITLE_CLASS,
   dialogSurfaceClass,
 } from './dialogLayout';
+import { escapeBelongsToActiveDraft } from './draftInput';
 import { IconButton } from './IconButton';
 import { Tooltip } from './Tooltip';
 
@@ -92,11 +93,26 @@ export function Dialog({
           }}
           onEscapeKeyDown={(event) => {
             preventDialogDismissal(dismissable, event);
+            // An uncommitted numeric draft owns the first Escape: Radix's own
+            // handler runs in the capture phase, so without this the dialog
+            // would close — discarding every other configured field — before
+            // the field's documented "revert to the committed value" ever ran.
+            // The second Escape, with the draft gone, closes as before.
+            if (escapeBelongsToActiveDraft(event.target)) {
+              event.preventDefault();
+            }
           }}
           onOpenAutoFocus={(event) => {
-            if (initialFocusRef?.current) {
+            const target = initialFocusRef?.current;
+            if (target) {
               event.preventDefault();
-              initialFocusRef.current.focus();
+              target.focus();
+              // Radix autofocuses with `{ select: true }`; match it so a
+              // pre-filled name or dimension is replaced by typing rather than
+              // appended to.
+              if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) {
+                target.select();
+              }
             }
           }}
           role={role}

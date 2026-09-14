@@ -138,4 +138,14 @@ describe('SaveProjectAsDialog', () => {
     expect(onSubmit).not.toHaveBeenCalled();
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
+
+  it('gives its hand-rolled footer the same phone-sized targets as the shared one', () => {
+    renderDialog();
+
+    for (const name of [SAVE_PROJECT_AS_DIALOG_COPY.cancelAction, SAVE_PROJECT_AS_DIALOG_COPY.saveAction]) {
+      const action = screen.getByRole('button', { name });
+      expect(action.className).toContain('min-h-11');
+      expect(action.className).toContain('md:min-h-8');
+    }
+  });
 });

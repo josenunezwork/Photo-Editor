@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  DIALOG_ACTION_HEIGHT_CLASS,
   DIALOG_BODY_CLASS,
+  DIALOG_CANCEL_BUTTON_CLASS,
   DIALOG_FOOTER_CLASS,
   DIALOG_HEADER_CLASS,
   DIALOG_SPLIT_FOOTER_CLASS,
+  DIALOG_SUBMIT_BUTTON_CLASS,
   DIALOG_SURFACE_CLASS,
   DIALOG_TITLE_CLASS,
 } from './dialogLayout';
@@ -38,6 +41,23 @@ describe('dialog layout classes', () => {
     expect(DIALOG_FOOTER_CLASS).toContain('-mb-4');
     expect(DIALOG_FOOTER_CLASS).toContain('bg-panel');
     expect(DIALOG_FOOTER_CLASS).toContain('justify-end');
+  });
+
+  it('makes dialog actions pressable on a phone without changing desktop density', () => {
+    // 44px below `md`, the shipped 32px above it. `md:min-h-8`, not `md:h-8`:
+    // CSS resolves min-height after height, so `min-h-11 md:h-8` would render
+    // 44px at every width and quietly change desktop density and every
+    // docs screenshot with it.
+    expect(DIALOG_ACTION_HEIGHT_CLASS).toBe('min-h-11 md:min-h-8');
+    expect(DIALOG_ACTION_HEIGHT_CLASS).not.toContain('md:h-8');
+
+    for (const buttonClass of [DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS]) {
+      expect(buttonClass).toContain('min-h-11');
+      expect(buttonClass).toContain('md:min-h-8');
+      expect(buttonClass).toContain('focus-ring');
+      // A fixed height would win nothing back and would clip the taller row.
+      expect(buttonClass).not.toMatch(/(^| )h-8( |$)/);
+    }
   });
 
   it('supports split dialog action rows with the same sticky contract', () => {

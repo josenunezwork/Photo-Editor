@@ -1,4 +1,6 @@
-import { Dialog, DialogButtons, NumberInput, Select, ToggleGroup } from '@/ui/primitives';
+import { useRef } from 'react';
+
+import { Dialog, DialogButtons, DraftNumberInput, Select, ToggleGroup } from '@/ui/primitives';
 import {
   COLOR_RANGE_CRITERION_OPTIONS,
   COLOR_RANGE_MODE_OPTIONS,
@@ -32,10 +34,12 @@ export function ColorRangeDialog({
   settings: ColorRangeSettings;
 }) {
   const summary = colorRangeSummary({ documentHeight, documentWidth, previewBounds, settings });
+  const thresholdInputRef = useRef<HTMLInputElement>(null);
 
   return (
     <Dialog
       description="Selects every pixel in the merged image within the threshold of the reference color."
+      initialFocusRef={thresholdInputRef}
       onOpenChange={onOpenChange}
       open={open}
       title="Color Range"
@@ -85,18 +89,19 @@ export function ColorRangeDialog({
             value={settings.mode}
           />
         </div>
-        <NumberInput
+        <DraftNumberInput
+          inputRef={thresholdInputRef}
           label="Threshold"
           max={255}
           min={0}
-          onChange={(event) => onSettingsChange({ threshold: Number(event.currentTarget.value) })}
+          onCommit={(threshold) => onSettingsChange({ threshold })}
           value={settings.threshold}
         />
-        <NumberInput
+        <DraftNumberInput
           label="Feather"
           max={256}
           min={0}
-          onChange={(event) => onSettingsChange({ feather: Number(event.currentTarget.value) })}
+          onCommit={(feather) => onSettingsChange({ feather })}
           value={settings.feather}
         />
         <div className="grid grid-cols-[88px_1fr] items-center gap-2">

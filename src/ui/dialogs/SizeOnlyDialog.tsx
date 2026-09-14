@@ -1,4 +1,6 @@
-import { DialogButtons, Dialog, NumberInput, Tooltip } from '@/ui/primitives';
+import { useRef, type Ref } from 'react';
+
+import { DialogButtons, Dialog, DraftNumberInput, Tooltip } from '@/ui/primitives';
 import type { CanvasAnchor } from '@/model/EditorValueTypes';
 
 const canvasAnchorOptions: Array<{ value: CanvasAnchor; label: string }> = [
@@ -48,8 +50,10 @@ export function SizeOnlyDialog({
   title,
   width,
 }: SizeOnlyDialogProps) {
+  const widthInputRef = useRef<HTMLInputElement>(null);
+
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} title={title}>
+    <Dialog initialFocusRef={widthInputRef} open={open} onOpenChange={onOpenChange} title={title}>
       <form
         className="space-y-4"
         onSubmit={(event) => {
@@ -57,7 +61,13 @@ export function SizeOnlyDialog({
           onSubmit();
         }}
       >
-        <SizeFields height={height} onHeightChange={onHeightChange} onWidthChange={onWidthChange} width={width} />
+        <SizeFields
+          height={height}
+          onHeightChange={onHeightChange}
+          onWidthChange={onWidthChange}
+          width={width}
+          widthInputRef={widthInputRef}
+        />
         {anchor && onAnchorChange ? (
           <div className="grid grid-cols-[72px_1fr] items-center gap-2">
             <span className="text-[11px] text-muted">Anchor</span>
@@ -83,7 +93,7 @@ export function SizeOnlyDialog({
           </div>
         ) : null}
         {aspectLocked !== undefined && onAspectLockedChange ? (
-          <label className="focus-within:ring-focus flex h-8 cursor-pointer items-center justify-between gap-3 rounded border border-border bg-input px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary">
+          <label className="focus-ring-within flex h-8 cursor-pointer items-center justify-between gap-3 rounded border border-border bg-input px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary">
             <span>Constrain proportions</span>
             <input
               checked={aspectLocked}
@@ -110,16 +120,23 @@ export function SizeFields({
   onHeightChange,
   onWidthChange,
   width,
+  widthInputRef,
 }: {
   height: number;
   onHeightChange: (height: number) => void;
   onWidthChange: (width: number) => void;
   width: number;
+  /** Lands on the W input so a dialog can open ready to retype the width. */
+  widthInputRef?: Ref<HTMLInputElement>;
 }) {
+  // Draft-then-commit, not per-keystroke: Backspace used to resolve to
+  // Number('') === 0 and snap the field to 1, dragging the linked dimension with
+  // it under Constrain proportions, and nothing clamped an over-large entry, so
+  // the Result guide could describe a size the dialog would then refuse.
   return (
     <div className="grid grid-cols-2 gap-3">
-      <NumberInput label="W" min={1} max={16384} onChange={(event) => onWidthChange(Math.max(1, Number(event.currentTarget.value)))} value={width} />
-      <NumberInput label="H" min={1} max={16384} onChange={(event) => onHeightChange(Math.max(1, Number(event.currentTarget.value)))} value={height} />
+      <DraftNumberInput inputRef={widthInputRef} label="W" min={1} max={16384} onCommit={onWidthChange} value={width} />
+      <DraftNumberInput label="H" min={1} max={16384} onCommit={onHeightChange} value={height} />
     </div>
   );
 }

@@ -1,4 +1,6 @@
-import { DialogButtons, Dialog, NumberInput, Select } from '@/ui/primitives';
+import { useRef } from 'react';
+
+import { DialogButtons, Dialog, DraftNumberInput, Select } from '@/ui/primitives';
 import { DOCUMENT_SIZE_PRESETS, documentSetupSummary, presetMatchesSize, presetSizeLabel } from '@/lib/document/documentPresets';
 import type { NewDocumentFill } from '@/model/EditorValueTypes';
 
@@ -38,9 +40,10 @@ export function DocumentSizeDialog({
   width,
 }: DocumentSizeDialogProps) {
   const setupSummary = documentSetupSummary(width, height, dpi, fill);
+  const widthInputRef = useRef<HTMLInputElement>(null);
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} title={title}>
+    <Dialog initialFocusRef={widthInputRef} open={open} onOpenChange={onOpenChange} title={title}>
       <form
         className="space-y-4"
         onSubmit={(event) => {
@@ -74,13 +77,19 @@ export function DocumentSizeDialog({
             );
           })}
         </div>
-        <SizeFields height={height} onHeightChange={onHeightChange} onWidthChange={onWidthChange} width={width} />
+        <SizeFields
+          height={height}
+          onHeightChange={onHeightChange}
+          onWidthChange={onWidthChange}
+          width={width}
+          widthInputRef={widthInputRef}
+        />
         {includeDpi ? (
-          <NumberInput
+          <DraftNumberInput
             label="DPI"
             min={1}
             max={1200}
-            onChange={(event) => setDpi(Math.max(1, Number(event.currentTarget.value)))}
+            onCommit={setDpi}
             value={dpi}
           />
         ) : null}

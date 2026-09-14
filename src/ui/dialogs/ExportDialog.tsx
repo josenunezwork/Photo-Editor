@@ -41,7 +41,8 @@ import {
   type ExportWorkspacePreset,
 } from '@/lib/export/workspace';
 import { DraftNumberInput, IconButton, Select, Slider, ToggleGroup, Tooltip } from '@/ui/primitives';
-import { DIALOG_HEADER_CLASS, DIALOG_TITLE_CLASS } from '@/ui/primitives/dialogLayout';
+import { DIALOG_HEADER_CLASS, DIALOG_TITLE_CLASS, dialogSurfaceClass } from '@/ui/primitives/dialogLayout';
+import { escapeBelongsToActiveDraft } from '@/ui/primitives/draftInput';
 import { useCanvasActions, type CompositeSnapshot, type ExportScope } from '@/ui/canvas/CanvasActionsContext';
 
 type ScopedExportWorkspacePreset = ExportWorkspacePreset & { scope: ExportScope };
@@ -210,6 +211,7 @@ export function ExportDialog({
   const metadataDocumentIdRef = useRef(documentId);
   const previewRequestRef = useRef(0);
   const snapshotCacheRef = useRef<{ key: string; snapshot: CompositeSnapshot } | null>(null);
+  const scaleInputRef = useRef<HTMLInputElement>(null);
   const deepColorAvailable = actions?.deepColorExportAvailable() ?? false;
   // 16-bit is TIFF-only (ADR 0017); on other formats the stored choice is inert.
   const deepColor = exportFormat === 'tiff' && bitDepth === 16;
@@ -650,15 +652,38 @@ export function ExportDialog({
       open={open}
     >
       <DialogPrimitive.Portal>
-        {/* Hand-copied dialog chrome kept in sync with primitives/dialogLayout canon.
-            This bespoke form-based dialog can't drop into the shared <Dialog>, but a
-            future refactor could reuse it via dialogSurfaceClass({ widthClass: 'w-[min(860px,…)]' }). */}
+        {/* The surface comes from the shared builder; only the two-line header and
+            the status-carrying footer stay bespoke, because they are legitimately
+            different from the 420px form shell. */}
         <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/55 data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out" />
         <DialogPrimitive.Content
           aria-describedby="export-workspace-description"
-          className="fixed left-1/2 top-1/2 z-50 flex max-h-[calc(100vh-24px)] w-[min(860px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded border border-border bg-panel text-primary shadow-2xl shadow-black/50 data-[state=open]:animate-dialog-in data-[state=closed]:animate-dialog-out"
+          className={dialogSurfaceClass({
+            className: 'data-[state=open]:animate-dialog-in data-[state=closed]:animate-dialog-out',
+            widthClass: 'w-[min(860px,calc(100vw-24px))]',
+          })}
           data-export-workspace="true"
           data-gimpshop-focus-layer="true"
+          onEscapeKeyDown={(event) => {
+            // The size queue, metadata and scope are all configured in this one
+            // surface, so an Escape meant to undo a mistyped width must not take
+            // the rest of that work with it. The draft owns the first Escape;
+            // the second, with the draft gone, closes as before.
+            if (escapeBelongsToActiveDraft(event.target)) {
+              event.preventDefault();
+            }
+          }}
+          onOpenAutoFocus={(event) => {
+            // Without this the focus scope takes the first tabbable candidate,
+            // which is the header's own close button — so the first Enter after
+            // opening the largest dialog in the app dismissed it.
+            const target = scaleInputRef.current;
+            if (target) {
+              event.preventDefault();
+              target.focus();
+              target.select();
+            }
+          }}
         >
           <div className={DIALOG_HEADER_CLASS}>
             <div className="min-w-0 flex-1">
@@ -669,7 +694,7 @@ export function ExportDialog({
             </div>
             <Tooltip content="Close Export for Web" side="bottom">
               <DialogPrimitive.Close asChild>
-                <IconButton disabled={exporting} label="Close Export for Web" size="sm">
+                <IconButton disabled={exporting} label="Close Export for Web" size="lg">
                   <X aria-hidden="true" className="h-4 w-4" />
                 </IconButton>
               </DialogPrimitive.Close>
@@ -1021,6 +1046,7 @@ export function ExportDialog({
                     <DraftNumberInput
                       disabled={deepColor}
                       disabledTooltip="16-bit TIFF exports at the native document size"
+                      inputRef={scaleInputRef}
                       label="Scale %"
                       max={800}
                       min={1}
@@ -1187,7 +1213,7 @@ export function ExportDialog({
               </div>
               <div className="flex shrink-0 gap-2">
                 <button
-                  className="focus-ring h-8 rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+                  className="focus-ring min-h-11 md:min-h-8 rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
                   disabled={exporting}
                   onClick={() => onOpenChange(false)}
                   type="button"
@@ -1195,7 +1221,7 @@ export function ExportDialog({
                   Cancel
                 </button>
                 <button
-                  className="focus-ring inline-flex h-8 items-center gap-1.5 rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+                  className="focus-ring inline-flex min-h-11 items-center gap-1.5 rounded md:min-h-8 border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
                   disabled={exporting || Boolean(queueError) || downloadTargets.length === 0}
                   type="submit"
                 >

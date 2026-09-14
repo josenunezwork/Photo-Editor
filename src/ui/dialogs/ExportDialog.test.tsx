@@ -66,6 +66,7 @@ import {
   useCanvasActionsRegistry,
 } from '@/ui/canvas/CanvasActionsContext';
 import { TooltipProvider } from '@/ui/primitives';
+import { dialogSurfaceClass } from '@/ui/primitives/dialogLayout';
 
 class ResizeObserverMock {
   disconnect() {}
@@ -561,5 +562,66 @@ describe('ExportDialog', () => {
     await waitFor(() => expect(
       (screen.getByRole('button', { name: 'Export file' }) as HTMLButtonElement).disabled,
     ).toBe(false));
+  });
+
+  it('draws the canonical dialog surface rather than a hand-copied one', () => {
+    // Asserted as equality, not containment, so the next change to the shared
+    // surface cannot silently skip the one dialog that used to copy it.
+    renderExportDialog();
+
+    const surface = screen.getByRole('dialog');
+
+    expect(surface.className).toBe(dialogSurfaceClass({
+      className: 'data-[state=open]:animate-dialog-in data-[state=closed]:animate-dialog-out',
+      widthClass: 'w-[min(860px,calc(100vw-24px))]',
+    }));
+  });
+
+  it('gives the largest dialog in the app the same 44px dismiss target as every other', () => {
+    renderExportDialog();
+
+    expect(screen.getByRole('button', { name: 'Close Export for Web' }).className).toContain('h-11');
+  });
+
+  it('gives its hand-rolled footer the same phone-sized targets as the shared one', () => {
+    renderExportDialog();
+
+    for (const name of ['Cancel', 'Export file']) {
+      const action = screen.getByRole('button', { name });
+      expect(action.className).toContain('min-h-11');
+      expect(action.className).toContain('md:min-h-8');
+    }
+  });
+
+  it('lets an uncommitted size draft keep the workspace open on the first Escape', async () => {
+    // Everything configured here — the size queue, the metadata, the scope —
+    // lives in this one surface, so dismissing on the Escape that was meant to
+    // undo a mistyped width discarded all of it.
+    const user = userEvent.setup();
+    const onOpenChange = vi.fn();
+    renderExportDialog({ onOpenChange });
+
+    const scale = screen.getByRole('spinbutton', { name: 'Scale %' }) as HTMLInputElement;
+    await user.click(scale);
+    fireEvent.change(scale, { target: { value: '250' } });
+
+    await user.keyboard('{Escape}');
+    expect(onOpenChange).not.toHaveBeenCalled();
+    expect(scale.value).toBe('100');
+
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+  });
+
+  it('opens on the scale field rather than on its own close button', async () => {
+    // The focus scope takes the first tabbable candidate, and in this hand-rolled
+    // surface that is the header's close button — so the first Enter after
+    // opening the largest dialog in the app dismissed it.
+    renderExportDialog();
+
+    const scale = screen.getByRole('spinbutton', { name: 'Scale %' });
+
+    await waitFor(() => expect(document.activeElement).toBe(scale));
+    expect(document.activeElement?.tagName).toBe('INPUT');
   });
 });

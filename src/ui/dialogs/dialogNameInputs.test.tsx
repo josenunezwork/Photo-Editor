@@ -5,13 +5,28 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { TooltipProvider } from '@/ui/primitives';
 
+import { ColorRangeDialog } from './ColorRangeDialog';
+import { DocumentSizeDialog } from './DocumentSizeDialog';
 import { DuplicateLayerDialog } from './DuplicateLayerDialog';
 import { NewGroupDialog } from './NewGroupDialog';
+import { NewGuideDialog } from './NewGuideDialog';
 import { NewLayerDialog } from './NewLayerDialog';
+import { PhotoActionDialog } from './PhotoActionDialog';
 import { RenameLayerDialog } from './RenameLayerDialog';
 import { SaveProjectAsDialog } from './SaveProjectAsDialog';
+import { SelectionAdjustDialog } from './SelectionAdjustDialog';
+import { SizeOnlyDialog } from './SizeOnlyDialog';
 import { TextLayerDialog } from './TextLayerDialog';
 import { TEXT_LAYER_DIALOG_COPY } from './TextLayerDialog.copy';
+
+// Radix's slider measures its own track; jsdom ships no ResizeObserver.
+class ResizeObserverMock {
+  disconnect() {}
+  observe() {}
+  unobserve() {}
+}
+
+vi.stubGlobal('ResizeObserver', ResizeObserverMock);
 
 afterEach(() => {
   cleanup();
@@ -22,9 +37,14 @@ function renderDialog(dialog: ReactElement) {
 }
 
 async function expectNamedInputToReceiveFocus(name: string) {
-  const input = screen.getByRole('textbox', { name });
+  const input = screen.getByRole('textbox', { name }) as HTMLInputElement;
 
   await waitFor(() => expect(document.activeElement).toBe(input));
+  // The dialog opens ready to type: a pre-filled name is selected, matching
+  // Radix's own `{ select: true }` autofocus, so the first keystroke replaces it
+  // instead of appending to it.
+  expect(input.value.length).toBeGreaterThan(0);
+  expect([input.selectionStart, input.selectionEnd]).toEqual([0, input.value.length]);
 }
 
 const sharedDialogProps = {
@@ -107,5 +127,137 @@ describe('dialog name inputs', () => {
     expect(screen.getByRole('spinbutton', { name: TEXT_LAYER_DIALOG_COPY.fontSizeInputLabel })).toBeTruthy();
     expect(screen.getByRole('spinbutton', { name: TEXT_LAYER_DIALOG_COPY.lineHeightInputLabel })).toBeTruthy();
     expect(screen.getByRole('spinbutton', { name: TEXT_LAYER_DIALOG_COPY.letterSpacingInputLabel })).toBeTruthy();
+  });
+});
+
+/*
+ * The numeric and parameter dialogs.
+ *
+ * Left alone by the round that fixed the name dialogs, these opened with the
+ * header's close button focused — it is the first tabbable candidate and it sits
+ * OUTSIDE the form — so the first Enter after opening Image Size, Canvas Size,
+ * New Document, a photo action or Color Range activated Close.
+ *
+ * Every assertion below reads `document.activeElement` and compares it to the
+ * control ELEMENT. That is not pedantry: NumberInput's own `forwardRef` lands on
+ * the `<label>`, and focusing a label silently does nothing and lets focus
+ * escape the dialog, which a "the dialog is open" assertion would not catch.
+ */
+async function expectControlToReceiveFocus(control: HTMLElement) {
+  await waitFor(() => expect(document.activeElement).toBe(control));
+}
+
+describe('dialog initial focus for numeric and parameter dialogs', () => {
+  const sizeProps = {
+    height: 768,
+    onHeightChange: vi.fn(),
+    onOpenChange: vi.fn(),
+    onSubmit: vi.fn(),
+    onWidthChange: vi.fn(),
+    open: true,
+    width: 1024,
+  };
+
+  it('opens Canvas Size on the width field', async () => {
+    // Selection is not asserted here: `selectionStart` is specified to be null
+    // on `<input type="number">`, so the select-on-open contract is pinned on the
+    // text fields above, where it is observable.
+    renderDialog(<SizeOnlyDialog {...sizeProps} actionLabel="Resize" title="Canvas Size" />);
+
+    await expectControlToReceiveFocus(screen.getByRole('spinbutton', { name: 'W' }));
+  });
+
+  it('opens New Document on the width field', async () => {
+    renderDialog(
+      <DocumentSizeDialog
+        {...sizeProps}
+        actionLabel="Create"
+        dpi={72}
+        fill="transparent"
+        includeDpi
+        onFillChange={vi.fn()}
+        setDpi={vi.fn()}
+        title="New Document"
+      />,
+    );
+
+    await expectControlToReceiveFocus(screen.getByRole('spinbutton', { name: 'W' }));
+  });
+
+  it('opens a selection adjustment on its radius field', async () => {
+    renderDialog(
+      <SelectionAdjustDialog
+        documentHeight={768}
+        documentWidth={1024}
+        kind="feather"
+        onOpenChange={vi.fn()}
+        onRadiusChange={vi.fn()}
+        onSubmit={vi.fn()}
+        open
+        radius={4}
+        selectionBounds={{ x: 0, y: 0, w: 100, h: 100 }}
+      />,
+    );
+
+    await expectControlToReceiveFocus(screen.getByRole('spinbutton', { name: 'Radius' }));
+  });
+
+  it('opens New Guide on the position field for the current axis', async () => {
+    renderDialog(
+      <NewGuideDialog
+        documentHeight={768}
+        documentWidth={1024}
+        onOpenChange={vi.fn()}
+        onOrientationChange={vi.fn()}
+        onPositionChange={vi.fn()}
+        onSubmit={vi.fn()}
+        open
+        orientation="vertical"
+        position={0}
+      />,
+    );
+
+    await expectControlToReceiveFocus(screen.getByRole('spinbutton', { name: 'X position' }));
+  });
+
+  it('opens Color Range on the threshold field', async () => {
+    renderDialog(
+      <ColorRangeDialog
+        documentHeight={768}
+        documentWidth={1024}
+        onOpenChange={vi.fn()}
+        onSettingsChange={vi.fn()}
+        onSubmit={vi.fn()}
+        open
+        previewBounds={null}
+        settings={{
+          antialias: true,
+          color: '#808080',
+          criterion: 'composite',
+          feather: 0,
+          mode: 'replace',
+          threshold: 15,
+        }}
+      />,
+    );
+
+    await expectControlToReceiveFocus(screen.getByRole('spinbutton', { name: 'Threshold' }));
+  });
+
+  it('opens a photo action on its first parameter control, not on an inert wrapper', async () => {
+    renderDialog(
+      <PhotoActionDialog
+        label="Surface blur"
+        method="surfaceBlur"
+        onOpenChange={vi.fn()}
+        onSubmit={vi.fn()}
+        onValuesChange={vi.fn()}
+        open
+        values={{ radius: 4, rangeSigma: 30 }}
+      />,
+    );
+
+    // The slider thumb itself, so the arrow keys that drive it work immediately.
+    await expectControlToReceiveFocus(screen.getByRole('slider', { name: 'radius' }));
   });
 });

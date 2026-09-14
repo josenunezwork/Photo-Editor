@@ -1,3 +1,5 @@
+import { useMemo, useRef, type RefObject } from 'react';
+
 import type { EditorCommandParamSpec, EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
 import {
   WHOLE_LAYER_FILTER_PARAMS,
@@ -16,6 +18,26 @@ import { Dialog, DialogButtons, Select, Slider, ToggleGroup } from '@/ui/primiti
  * Everything here is presentation. It resolves values and hands them to the caller; it does not
  * read pixels, touch the store, or commit anything.
  */
+
+/**
+ * The first control a ParamControl can render: a Radix slider thumb, a toggle
+ * button, or a Select trigger. None of the three forwards a ref today, so the
+ * focus target is resolved from the rendered subtree instead — which keeps the
+ * real control focused, so arrow keys drive it, rather than parking focus on an
+ * inert wrapper that swallows them.
+ */
+const FIRST_PARAM_CONTROL_SELECTOR = '[role="slider"], button:not([disabled]), select';
+
+function useFirstParamControlRef(container: RefObject<HTMLElement>): RefObject<HTMLElement> {
+  return useMemo(
+    () => ({
+      get current(): HTMLElement | null {
+        return container.current?.querySelector<HTMLElement>(FIRST_PARAM_CONTROL_SELECTOR) ?? null;
+      },
+    }),
+    [container],
+  );
+}
 
 /** Slider granularity: integers step by 1, floats get ~100 stops across their declared range. */
 function sliderStep(spec: Extract<EditorCommandParamSpec, { kind: 'number' }>): number {
@@ -126,6 +148,8 @@ export function PhotoActionDialog({
   readonly open: boolean;
   readonly values: EditorCommandParameters;
 }) {
+  const paramsRef = useRef<HTMLDivElement>(null);
+  const initialFocusRef = useFirstParamControlRef(paramsRef);
   const table = WHOLE_LAYER_FILTER_PARAMS[method];
   if (!table || table.params.length === 0) return null;
 
@@ -136,7 +160,7 @@ export function PhotoActionDialog({
   const atDefaults = table.params.every((spec) => values[spec.name] === table.defaults[spec.name]);
 
   return (
-    <Dialog onOpenChange={onOpenChange} open={open} title={label}>
+    <Dialog initialFocusRef={initialFocusRef} onOpenChange={onOpenChange} open={open} title={label}>
       <form
         className="space-y-4"
         onSubmit={(event) => {
@@ -144,7 +168,7 @@ export function PhotoActionDialog({
           onSubmit();
         }}
       >
-        <div className="space-y-2">
+        <div className="space-y-2" ref={paramsRef}>
           {table.params.map((spec) => (
             <ParamControl key={spec.name} onChange={setValue} spec={spec} value={values[spec.name]} />
           ))}

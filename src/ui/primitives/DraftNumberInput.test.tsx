@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { createRef } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { DraftNumberInput } from './DraftNumberInput';
@@ -67,6 +68,83 @@ describe('DraftNumberInput', () => {
 
     expect((input as HTMLInputElement).value).toBe('5');
     expect(onCommit).not.toHaveBeenCalled();
+  });
+
+  it('clamps a commit into the bounds the field advertises', () => {
+    // Above `max` was never clamped in JS at all: the controlled input went
+    // :invalid, the dialog's result guide described an impossible size, and
+    // submit failed into a native constraint bubble that is not in our voice.
+    const onCommit = vi.fn();
+    render(<DraftNumberInput label="Width" max={16_384} min={1} onCommit={onCommit} value={1024} />);
+    const input = screen.getByRole('spinbutton', { name: 'Width' });
+
+    fireEvent.change(input, { target: { value: '99999' } });
+    fireEvent.blur(input);
+    expect(onCommit).toHaveBeenCalledWith(16_384);
+
+    fireEvent.change(input, { target: { value: '-40' } });
+    fireEvent.blur(input);
+    expect(onCommit).toHaveBeenLastCalledWith(1);
+
+    expect(onCommit).toHaveBeenCalledTimes(2);
+  });
+
+  it('leaves a cleared field alone instead of snapping it to the minimum', () => {
+    // Backspacing Width used to yield Number('') === 0 -> Math.max(1, 0) -> 1 on
+    // every keystroke, dragging the linked height with it under Constrain
+    // proportions. A blank draft is an unfinished edit, not a value of 1.
+    const onCommit = vi.fn();
+    render(<DraftNumberInput label="Width" max={16_384} min={1} onCommit={onCommit} value={1024} />);
+    const input = screen.getByRole('spinbutton', { name: 'Width' });
+
+    fireEvent.change(input, { target: { value: '' } });
+    fireEvent.blur(input);
+
+    expect(onCommit).not.toHaveBeenCalled();
+  });
+
+  it('skips a commit that clamping turns back into the current value', () => {
+    const onCommit = vi.fn();
+    render(<DraftNumberInput label="Width" max={16_384} min={1} onCommit={onCommit} value={1} />);
+    const input = screen.getByRole('spinbutton', { name: 'Width' });
+
+    fireEvent.change(input, { target: { value: '0' } });
+    fireEvent.blur(input);
+
+    expect(onCommit).not.toHaveBeenCalled();
+  });
+
+  it('resolves inputRef to the focusable input, never the label that wraps it', () => {
+    // The trap this exists to close: NumberInput's own forwardRef lands on the
+    // <label>, which is not focusable — so a dialog handed that ref would focus
+    // nothing and let focus escape the dialog entirely.
+    const inputRef = createRef<HTMLInputElement>();
+    render(<DraftNumberInput inputRef={inputRef} label="Width" onCommit={vi.fn()} value={10} />);
+
+    expect(inputRef.current).toBe(screen.getByRole('spinbutton', { name: 'Width' }));
+    expect(inputRef.current?.tagName).toBe('INPUT');
+
+    inputRef.current?.focus();
+    expect(document.activeElement).toBe(inputRef.current);
+  });
+
+  it('marks the field while a draft is held so the dialog can give it the first Escape', async () => {
+    // Radix dismisses on the capture phase, so a dialog has to be told the
+    // draft owns this Escape before it decides to close. The mark is state, not
+    // description: it appears with the draft and leaves with it.
+    const user = userEvent.setup();
+    const onCommit = vi.fn();
+    render(<DraftNumberInput label="Width" onCommit={onCommit} value={10} />);
+    const input = screen.getByRole('spinbutton', { name: 'Width' });
+
+    expect(input.getAttribute('data-draft-active')).toBeNull();
+
+    await user.click(input);
+    fireEvent.change(input, { target: { value: '12' } });
+    expect(input.getAttribute('data-draft-active')).toBe('true');
+
+    fireEvent.blur(input);
+    expect(input.getAttribute('data-draft-active')).toBeNull();
   });
 
   it('drops an active draft when disabled so re-enabling uses the external value', async () => {
