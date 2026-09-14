@@ -13,6 +13,7 @@ import {
   filterShortcutSections,
   isCommandPaletteShortcut,
   isEditableTarget,
+  isGridNavigationBoundary,
   isLocalShortcutBoundary,
   isAutomationWorkspaceTarget,
   shouldIgnoreGlobalEditorKeymapEvent,
@@ -600,6 +601,100 @@ describe('isEditableTarget', () => {
       key: 'j',
       metaKey: false,
       target: plain as unknown as EventTarget,
+    })).toBe(false);
+  });
+});
+
+/**
+ * Clicking a layer row focuses a `role="row"` div, which `isEditableTarget`
+ * reports as a shortcut boundary — and that disarmed Cmd+Z, Cmd+K and Cmd+S
+ * until the user clicked the canvas again. The Layers treegrid is the only
+ * surface in `src` carrying these roles, and it has no undo, save or palette
+ * branch of its own, so a command chord there has no local meaning to protect.
+ * Only the grid boundary moves: `isEditableTarget` itself is unchanged, which
+ * the first case asserts outright.
+ */
+describe('isGridNavigationBoundary', () => {
+  const g = globalThis as DomGlobals;
+  const saved: DomGlobals = {};
+
+  beforeAll(() => {
+    saved.HTMLElement = g.HTMLElement;
+    saved.HTMLInputElement = g.HTMLInputElement;
+    saved.HTMLTextAreaElement = g.HTMLTextAreaElement;
+    saved.HTMLSelectElement = g.HTMLSelectElement;
+
+    g.HTMLElement = StubHTMLElement;
+    g.HTMLInputElement = StubHTMLInputElement;
+    g.HTMLTextAreaElement = StubHTMLTextAreaElement;
+    g.HTMLSelectElement = StubHTMLSelectElement;
+  });
+
+  afterAll(() => {
+    g.HTMLElement = saved.HTMLElement;
+    g.HTMLInputElement = saved.HTMLInputElement;
+    g.HTMLTextAreaElement = saved.HTMLTextAreaElement;
+    g.HTMLSelectElement = saved.HTMLSelectElement;
+  });
+
+  const inRow = (element: StubHTMLElement) => (selector: string) => (
+    selector.includes('[role="row"]') ? element : null
+  );
+
+  it('claims a layer row without moving isEditableTarget', () => {
+    const row = new StubHTMLElement();
+    row.closestResolver = inRow(row);
+
+    expect(isGridNavigationBoundary(row as unknown as EventTarget)).toBe(true);
+    // The boundary predicate the rest of the shell reads is untouched.
+    expect(isEditableTarget(row as unknown as EventTarget)).toBe(true);
+  });
+
+  it('refuses a row nested inside a dialog, where Cmd+Z would undo behind the overlay', () => {
+    const row = new StubHTMLElement();
+    row.closestResolver = (selector) => (
+      selector.includes('[role="row"]') || selector.includes('[role="dialog"]') ? row : null
+    );
+
+    expect(isGridNavigationBoundary(row as unknown as EventTarget)).toBe(false);
+  });
+
+  it('refuses a text field inside a row', () => {
+    const field = new StubHTMLInputElement();
+    field.closestResolver = inRow(field);
+
+    expect(isGridNavigationBoundary(field as unknown as EventTarget)).toBe(false);
+  });
+
+  it('refuses a plain element and a null target', () => {
+    expect(isGridNavigationBoundary(new StubHTMLElement() as unknown as EventTarget)).toBe(false);
+    expect(isGridNavigationBoundary(null)).toBe(false);
+  });
+
+  it('lets Cmd+K through from a row but never from a dialog or a text field', () => {
+    const row = new StubHTMLElement();
+    row.closestResolver = inRow(row);
+    const dialog = new StubHTMLElement();
+    dialog.closestResolver = (selector) => (selector.includes('[role="dialog"]') ? dialog : null);
+    const field = new StubHTMLInputElement();
+
+    expect(isCommandPaletteShortcut({
+      ctrlKey: false,
+      key: 'k',
+      metaKey: true,
+      target: row as unknown as EventTarget,
+    })).toBe(true);
+    expect(isCommandPaletteShortcut({
+      ctrlKey: false,
+      key: 'k',
+      metaKey: true,
+      target: dialog as unknown as EventTarget,
+    })).toBe(false);
+    expect(isCommandPaletteShortcut({
+      ctrlKey: false,
+      key: 'k',
+      metaKey: true,
+      target: field as unknown as EventTarget,
     })).toBe(false);
   });
 });
