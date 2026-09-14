@@ -16,6 +16,16 @@ export const toolOptionsBarCopy = {
   next: 'Show next tool options',
   previous: 'Show previous tool options',
 
+  /**
+   * The brush-tip picker's accessible name.
+   *
+   * The visible label is the chosen tip; the accessible name used to be the
+   * bare category, so a voice-control user saying what they could read could
+   * not activate the control (WCAG 2.5.3 Label in Name). Keeping “Brush tip”
+   * as the prefix leaves every existing name match a prefix match.
+   */
+  brushTipTrigger: (tipName: string) => `Brush tip: ${tipName}`,
+
   /** The arming toggle: its label is the name the refusals quote. */
   cloneSourceArm: 'Set source',
   cloneSourceArmTooltip: 'Set the clone source with the next canvas press',

@@ -1895,7 +1895,7 @@ function BrushTipPicker({
     <>
       <Popover.Root>
         <Popover.Trigger asChild>
-          <button aria-label="Brush tip" className="focus-ring flex h-7 w-[138px] items-center gap-2 rounded border border-border bg-input px-2 text-[11px] text-secondary hover:bg-hover hover:text-primary" type="button">
+          <button aria-label={toolOptionsBarCopy.brushTipTrigger(activeName)} className="focus-ring flex h-7 w-[138px] items-center gap-2 rounded border border-border bg-input px-2 text-[11px] text-secondary hover:bg-hover hover:text-primary" type="button">
             <Image aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
             <span className="truncate">{activeName}</span>
           </button>
@@ -1907,18 +1907,18 @@ function BrushTipPicker({
               <span className="text-[10px] text-muted">{customTips.length}/{MAX_CUSTOM_BRUSH_TIPS} custom</span>
             </div>
             <div className="max-h-72 space-y-1 overflow-y-auto">
-              <button className={clsx('focus-ring flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[11px] hover:bg-hover', activeId === null ? 'bg-active text-primary' : 'text-secondary')} onClick={() => void selectTip(null)} type="button">
+              <button aria-pressed={activeId === null} className={clsx('focus-ring flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[11px] hover:bg-hover', activeId === null ? 'bg-active text-primary' : 'text-secondary')} onClick={() => void selectTip(null)} type="button">
                 <span className="h-8 w-8 rounded-full border border-border bg-white" /> Round (default)
               </button>
               {starters.map((tip) => (
-                <button className={clsx('focus-ring flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[11px] hover:bg-hover', activeId === tip.id ? 'bg-active text-primary' : 'text-secondary')} key={tip.id} onClick={() => void selectTip(tip.id)} type="button">
+                <button aria-pressed={activeId === tip.id} className={clsx('focus-ring flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[11px] hover:bg-hover', activeId === tip.id ? 'bg-active text-primary' : 'text-secondary')} key={tip.id} onClick={() => void selectTip(tip.id)} type="button">
                   <span className="grid h-8 w-8 place-items-center rounded bg-canvas"><BrushTipThumbnail tip={tip} /></span>
                   {tip.name}
                 </button>
               ))}
               {customTips.map((stored) => (
                 <div className={clsx('flex items-center rounded pr-1 hover:bg-hover', activeId === stored.id && 'bg-active')} key={stored.id}>
-                  <button className="focus-ring flex min-w-0 flex-1 items-center gap-2 rounded px-2 py-1.5 text-left text-[11px] text-secondary" onClick={() => void selectTip(stored.id)} type="button">
+                  <button aria-pressed={activeId === stored.id} className="focus-ring flex min-w-0 flex-1 items-center gap-2 rounded px-2 py-1.5 text-left text-[11px] text-secondary" onClick={() => void selectTip(stored.id)} type="button">
                     <span className="grid h-8 w-8 shrink-0 place-items-center rounded bg-canvas"><BrushTipThumbnail dataUrl={stored.dataUrl} tip={decodedTips[stored.id]} /></span>
                     <span className="truncate">{stored.name}</span>
                   </button>
