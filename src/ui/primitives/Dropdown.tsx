@@ -66,7 +66,7 @@ export interface DropdownItem {
   onSelect?: () => unknown | Promise<unknown>;
 }
 
-const MENU_CONTENT_CLASS = 'z-50 max-h-[calc(100vh-24px)] max-w-[min(420px,calc(100vw-24px))] min-w-[230px] origin-[var(--radix-dropdown-menu-content-transform-origin)] overflow-y-auto rounded border border-border bg-panel-raised p-1 text-[12px] text-primary shadow-xl shadow-black/30 data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out';
+const MENU_CONTENT_CLASS = 'z-50 max-h-[var(--radix-dropdown-menu-content-available-height,calc(100vh-24px))] max-w-[min(420px,calc(100vw-24px))] min-w-[230px] origin-[var(--radix-dropdown-menu-content-transform-origin)] overflow-y-auto rounded border border-border bg-panel-raised p-1 text-[12px] text-primary shadow-xl shadow-black/30 data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out';
 const MENU_ITEM_CLASS = 'focus-ring flex min-h-7 cursor-default select-none items-center justify-between gap-4 rounded px-2 py-1 text-secondary outline-none transition-colors duration-150 ease-pro data-[disabled]:cursor-not-allowed data-[disabled]:opacity-55 data-[highlighted]:bg-hover data-[highlighted]:text-primary';
 
 /**
@@ -229,6 +229,7 @@ export function Dropdown({
         <DropdownMenu.Content
           align={align}
           className={MENU_CONTENT_CLASS}
+          collisionPadding={8}
           data-gimpshop-focus-layer="true"
           onCloseAutoFocus={(event) => {
             if (!suppressCloseAutoFocusRef.current) {
