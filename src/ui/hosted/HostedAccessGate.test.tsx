@@ -128,11 +128,16 @@ describe('HostedAccessGate build boundary', () => {
       </HostedAccessGate>,
     );
 
-    expect(screen.getByText('Loading hosted workspace access.')).toBeTruthy();
+    // Query by role, not by text: getByText ignores aria-hidden, so it passed
+    // while the announcement sat inside an aria-hidden wrapper and reached
+    // nobody. The role query honours the accessibility tree. `role="status"`
+    // takes no name from its contents, so the sentence is read off textContent
+    // rather than through the `name` option.
+    expect(screen.getByRole('status').textContent).toBe('Loading hosted workspace access.');
     expect(screen.queryByText('Unprotected editor')).toBeNull();
     await act(async () => boundaryMock.resolve());
 
     expect(await screen.findByText('Hosted boundary loaded')).toBeTruthy();
-    expect(screen.queryByText('Loading hosted workspace access.')).toBeNull();
+    expect(screen.queryByRole('status')).toBeNull();
   });
 });

@@ -17,9 +17,13 @@ const HostedAccessGateImpl = hostedBuild
   ? lazy(() => import('./HostedAccessGateImpl'))
   : null;
 
+// The wrapper holds nothing but the live region, so it must NOT be aria-hidden:
+// an aria-hidden ancestor removes the whole subtree from the accessibility tree,
+// and this is a hosted deployment's first screen. HostedBlockingOverlay in
+// HostedAccessGateImpl is the shipped sibling and marks no ancestor hidden.
 function HostedGatePending() {
   return (
-    <div aria-hidden="true" className="fixed inset-0 z-40 bg-app">
+    <div className="fixed inset-0 z-40 bg-app">
       <p aria-live="assertive" className="sr-only" role="status">Loading hosted workspace access.</p>
     </div>
   );

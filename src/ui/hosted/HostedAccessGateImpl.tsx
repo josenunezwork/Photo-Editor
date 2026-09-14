@@ -721,6 +721,7 @@ export default function HostedAccessGateImpl({ children }: { children: ReactNode
     blockingScreen = (
       <HostedErrorScreen
         message={gateState.message}
+        notice={billingNoticeText}
         onRetry={retryAccess}
         onSignOut={signOut}
         requestId={gateState.requestId}
@@ -1068,8 +1069,9 @@ function HostedCapacityScreen({
   );
 }
 
-function HostedErrorScreen({ message, onRetry, onSignOut, requestId, supportEmail }: {
+function HostedErrorScreen({ message, notice, onRetry, onSignOut, requestId, supportEmail }: {
   message: string;
+  notice: string | null;
   onRetry: () => Promise<void>;
   onSignOut: () => Promise<void>;
   requestId: string | null;
@@ -1080,6 +1082,14 @@ function HostedErrorScreen({ message, onRetry, onSignOut, requestId, supportEmai
       <div className="text-center">
         <CircleAlert aria-hidden="true" className="mx-auto h-9 w-9 text-danger" />
         <h1 className="mt-3 text-[19px] font-semibold">Workspace access needs attention</h1>
+        {/*
+         * A checkout return that fails its admission claim lands here, and the
+         * billing notice is the only sentence that tells a user who has just
+         * paid that the payment arrived — the deadline wording even names the
+         * Try again button that exists on this screen alone. The two sibling
+         * blocking screens already receive it; this one used to drop it.
+         */}
+        {notice ? <p aria-live="polite" className="mt-3 rounded border border-accent-muted bg-accent-surface px-3 py-2 text-[11px] text-secondary" role="status">{notice}</p> : null}
         <p className="mt-2 text-[12px] leading-5 text-secondary">{message}</p>
         <button className="focus-ring mt-5 inline-flex h-9 items-center justify-center gap-2 rounded bg-action ring-1 ring-inset ring-action-border px-4 text-[12px] font-semibold text-white hover:bg-action-hover" onClick={() => void onRetry()} type="button"><RefreshCw aria-hidden="true" className="h-4 w-4" />Try again</button>
         <button className="focus-ring ml-2 inline-flex h-9 items-center justify-center gap-2 rounded border border-border bg-input px-4 text-[12px] text-secondary hover:bg-hover hover:text-primary" onClick={() => void onSignOut()} type="button"><LogOut aria-hidden="true" className="h-4 w-4" />Sign out</button>
