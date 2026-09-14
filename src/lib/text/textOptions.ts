@@ -34,7 +34,7 @@ export interface TextLayerSetupSummaryInput {
 
 const TEXT_PREVIEW_LIMIT = 36;
 
-function textFontLabel(fontFamily: string): string {
+export function textFontLabel(fontFamily: string): string {
   const knownOption = TEXT_FONT_OPTIONS.find((option) => option.value === fontFamily);
 
   if (knownOption) {

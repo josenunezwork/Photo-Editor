@@ -1,6 +1,7 @@
-import type { ToolId, ToolOptionsState } from '@/model/EditorValueTypes';
+import type { DodgeBurnRange, LiquifyMode, ToolId, ToolOptionsState } from '@/model/EditorValueTypes';
 import { toolHasFamily, toolPaintChipLabel } from '@/model/toolRegistry';
 import type { Layer } from '@/model/Layer';
+import { textFontLabel } from '@/lib/text/textOptions';
 import { HEAL_AUTOMATIC_MAX_DIAMETER, healEffectiveDiameter } from '@/lib/shell/healReadout';
 import { CLONE_SOURCE_ROUTES_BRIEF } from '@/lib/shell/cloneSourceRoutes';
 import { rasterizeVectorLayerDisabledReason } from '@/lib/shell/propertiesPanelState';
@@ -925,6 +926,28 @@ function textStyleLabel(bold: boolean, italic: boolean): string {
   return 'Regular';
 }
 
+/**
+ * The tonal range a Dodge/Burn stroke targets, in the words its own ToggleGroup
+ * renders. Kept module-private beside `blendModeLabel`: nothing outside this
+ * module prints the range.
+ */
+const DODGE_BURN_RANGE_LABELS: Record<DodgeBurnRange, string> = {
+  shadows: 'Shadows',
+  midtones: 'Midtones',
+  highlights: 'Highlights',
+};
+
+/**
+ * The Liquify warp modes, in the words their own ToggleGroup renders. Exported
+ * because the guide pill is assembled in `ToolOptionsBar.tsx`, not here.
+ */
+export const LIQUIFY_MODE_LABELS: Record<LiquifyMode, string> = {
+  push: 'Push',
+  grow: 'Grow',
+  shrink: 'Shrink',
+  twirl: 'Twirl',
+};
+
 function blendModeLabel(mode: PaintToolOptions['paintBlendMode']): string {
   const legacyPrefix = 'legacy-';
   const legacy = mode.startsWith(legacyPrefix);
@@ -953,7 +976,7 @@ export function paintToolStatusText(activeTool: ToolId, options: PaintToolOption
     'Spc ' + Math.round(options.brushSpacing).toString() + '%',
   ];
 
-  if (activeTool === 'dodgeBurn') parts.unshift(options.dodgeBurnMode === 'burn' ? 'Burn' : 'Dodge', options.dodgeBurnRange ?? 'midtones', 'Exp ' + roundedPercent(options.dodgeBurnExposure ?? 50));
+  if (activeTool === 'dodgeBurn') parts.unshift(options.dodgeBurnMode === 'burn' ? 'Burn' : 'Dodge', DODGE_BURN_RANGE_LABELS[options.dodgeBurnRange ?? 'midtones'], 'Exp ' + roundedPercent(options.dodgeBurnExposure ?? 50));
   if (activeTool === 'sponge') parts.unshift(options.spongeMode === 'desaturate' ? 'Desaturate' : 'Saturate', 'Rate ' + roundedPercent(options.spongeRate ?? 50));
   if (activeTool === 'blurSharpen') parts.unshift(options.blurSharpenMode === 'sharpen' ? 'Sharpen' : 'Blur', 'Rate ' + roundedPercent(options.blurSharpenRate ?? 50));
   if (activeTool === 'smudge') {
@@ -1182,7 +1205,7 @@ export function paintToolGuideText(activeTool: ToolId, options: PaintToolOptions
   }
 
   if (activeTool === 'dodgeBurn') {
-    return [options.dodgeBurnMode === 'burn' ? 'Burn' : 'Dodge', options.dodgeBurnRange ?? 'midtones', 'Exp ' + roundedPercent(options.dodgeBurnExposure ?? 50), roundedInteger(options.brushSize) + ' px', 'Hard ' + roundedPercent(options.brushHardness), 'Opac ' + roundedPercent(options.brushOpacity), 'Flow ' + roundedPercent(options.brushFlow), 'Spc ' + roundedPercent(options.brushSpacing)].join(' · ');
+    return [options.dodgeBurnMode === 'burn' ? 'Burn' : 'Dodge', DODGE_BURN_RANGE_LABELS[options.dodgeBurnRange ?? 'midtones'], 'Exp ' + roundedPercent(options.dodgeBurnExposure ?? 50), roundedInteger(options.brushSize) + ' px', 'Hard ' + roundedPercent(options.brushHardness), 'Opac ' + roundedPercent(options.brushOpacity), 'Flow ' + roundedPercent(options.brushFlow), 'Spc ' + roundedPercent(options.brushSpacing)].join(' · ');
   }
 
   if (activeTool === 'sponge') {
@@ -1349,7 +1372,7 @@ export function gradientToolGuideText(options: GradientToolOptions): string {
 
 export function textToolGuideText(options: TextToolOptions): string {
   return [
-    options.textFontFamily,
+    textFontLabel(options.textFontFamily),
     roundedInteger(options.textFontSize) + ' px',
     textStyleLabel(options.textBold, options.textItalic),
     TEXT_ALIGN_STATUS_LABELS[options.textAlign],

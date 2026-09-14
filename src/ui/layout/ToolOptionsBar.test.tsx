@@ -880,6 +880,19 @@ describe('paint controls', () => {
     fireEvent.keyDown(readout, { key: 'Home' });
     expect(useEditorStore.getState().toolOptions[field]).toBe(min);
   });
+
+  // The pill printed the stored enum while the ToggleGroup two controls to its
+  // left rendered the product word for the same value.
+  it('reads the Liquify pill in the words its own mode toggle renders', () => {
+    renderReadyBar('liquify');
+
+    expect(screen.getByText(/^Liquify · Push · size /)).not.toBeNull();
+    expect(screen.queryByText(/Liquify · push/)).toBeNull();
+
+    setOptions({ liquifyMode: 'twirl' });
+    expect(screen.getByText(/^Liquify · Twirl · size /)).not.toBeNull();
+    expect(screen.queryByText(/Liquify · twirl/)).toBeNull();
+  });
 });
 
 describe('preset and specialist controls', () => {

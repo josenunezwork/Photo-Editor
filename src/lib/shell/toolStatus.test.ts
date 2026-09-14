@@ -7,6 +7,7 @@ import type { ToolOptionsState } from '@/model/EditorValueTypes';
 import type { VectorContent } from '@/model/VectorContent';
 import { SPOT_HEAL_AUTOMATIC_MAX_RADIUS } from '@/tools/paint/spotHeal';
 import { HEAL_AUTOMATIC_MAX_DIAMETER, HEAL_MAX_DIAMETER } from '@/lib/shell/healReadout';
+import { TEXT_FONT_OPTIONS } from '@/lib/text/textOptions';
 import {
   BRUSH_SIZE_MAX,
   BRUSH_SIZE_MIN,
@@ -713,10 +714,18 @@ describe('paintToolStatusText', () => {
   });
 
   it('summarizes tonal modes and keeps smudge controls honest', () => {
-    expect(paintToolStatusText('dodgeBurn', { ...paintOptions, dodgeBurnMode: 'burn', dodgeBurnRange: 'shadows', dodgeBurnExposure: 60 })).toContain('Burn · shadows · Exp 60%');
+    expect(paintToolStatusText('dodgeBurn', { ...paintOptions, dodgeBurnMode: 'burn', dodgeBurnRange: 'shadows', dodgeBurnExposure: 60 })).toContain('Burn · Shadows · Exp 60%');
     expect(paintToolStatusText('sponge', { ...paintOptions, spongeMode: 'desaturate', spongeRate: 40 })).toContain('Desaturate · Rate 40%');
     expect(paintToolStatusText('blurSharpen', { ...paintOptions, blurSharpenMode: 'sharpen', blurSharpenRate: 70 })).toContain('Sharpen · Rate 70%');
     expect(paintToolStatusText('smudge', { ...paintOptions, smudgeRate: 80 })).toBe('Smudge · Rate 80% · Size 48 px · Hard 80% · Spc 10%');
+  });
+
+  it('names the tonal range in the words its own toggle renders', () => {
+    // The chip and the pill both used to print the stored enum, so a Dodge user
+    // read `highlights` beside a ToggleGroup that says `Highlights`.
+    expect(paintToolStatusText('dodgeBurn', { ...paintOptions, dodgeBurnMode: 'dodge', dodgeBurnRange: 'highlights', dodgeBurnExposure: 50 })).toContain('Dodge · Highlights · Exp 50%');
+    expect(paintToolGuideText('dodgeBurn', { ...paintOptions, dodgeBurnMode: 'dodge', dodgeBurnRange: 'highlights', dodgeBurnExposure: 50 })).toContain('Dodge · Highlights · Exp 50%');
+    expect(paintToolStatusText('dodgeBurn', { ...paintOptions, dodgeBurnMode: 'dodge', dodgeBurnRange: 'highlights', dodgeBurnExposure: 50 })).not.toContain('highlights');
   });
 
   it('returns null for tools that do not use brush settings', () => {
@@ -848,7 +857,7 @@ describe('paintToolGuideText', () => {
   });
 
   it('summarizes each tonal and effect brush recipe', () => {
-    expect(paintToolGuideText('dodgeBurn', { ...paintOptions, dodgeBurnMode: 'dodge', dodgeBurnRange: 'midtones', dodgeBurnExposure: 50 })).toContain('Dodge · midtones · Exp 50%');
+    expect(paintToolGuideText('dodgeBurn', { ...paintOptions, dodgeBurnMode: 'dodge', dodgeBurnRange: 'midtones', dodgeBurnExposure: 50 })).toContain('Dodge · Midtones · Exp 50%');
     expect(paintToolGuideText('sponge', { ...paintOptions, spongeMode: 'saturate', spongeRate: 50 })).toContain('Saturate · Rate 50%');
     expect(paintToolGuideText('blurSharpen', { ...paintOptions, blurSharpenMode: 'blur', blurSharpenRate: 50 })).toContain('Blur · Rate 50%');
     expect(paintToolGuideText('smudge', { ...paintOptions, smudgeRate: 50 })).toContain('Smudge · Rate 50%');
@@ -1214,6 +1223,30 @@ describe('textToolGuideText', () => {
       textLetterSpacing: 1.25,
       textLineHeight: 1.255,
     })).toBe('Source Serif 4 · 48 px · Bold Italic · Center · Line 1.25 · Track 1.25');
+  });
+
+  it('reads a shipped font stack in product language, not CSS', () => {
+    expect(textToolGuideText({
+      textAlign: 'left',
+      textBold: false,
+      textFontFamily: TEXT_FONT_OPTIONS[0]?.value ?? '',
+      textFontSize: 28,
+      textItalic: false,
+      textLetterSpacing: 0,
+      textLineHeight: 1.2,
+    })).toBe('Sans (Inter) · 28 px · Regular · Left · Line 1.2 · Track 0');
+  });
+
+  it('falls back to the first family of an unknown stack', () => {
+    expect(textToolGuideText({
+      textAlign: 'left',
+      textBold: false,
+      textFontFamily: 'Helvetica Neue, Arial, sans-serif',
+      textFontSize: 28,
+      textItalic: false,
+      textLetterSpacing: 0,
+      textLineHeight: 1.2,
+    })).toBe('Helvetica Neue · 28 px · Regular · Left · Line 1.2 · Track 0');
   });
 });
 

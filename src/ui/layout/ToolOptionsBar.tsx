@@ -39,6 +39,7 @@ import {
   gradientReverseToggleItems,
   gradientToolGuideText,
   lassoModeToggleItems,
+  LIQUIFY_MODE_LABELS,
   marqueeShapeToggleItems,
   marqueeStyleToggleItems,
   paintToolFixedBehavior,
@@ -853,7 +854,7 @@ export function ToolOptionsBar() {
           />
           <ToolGuidePill
             content="Liquify warps the active raster layer; the whole stroke is one undo step. Push follows the drag; Grow, Shrink, and Twirl warp around the brush."
-            text={'Liquify · ' + options.liquifyMode + ' · size ' + Math.round(options.liquifySize) + ' · force ' + Math.round(options.liquifyStrength) + '%'}
+            text={'Liquify · ' + LIQUIFY_MODE_LABELS[options.liquifyMode] + ' · size ' + Math.round(options.liquifySize) + ' · force ' + Math.round(options.liquifyStrength) + '%'}
           />
         </>
       ) : null}
