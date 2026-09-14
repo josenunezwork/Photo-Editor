@@ -74,6 +74,7 @@ import { canLayerClipToBelow, clippingBaseForLayer } from '@/model/LayerClipping
 import { textLayerClipboardPayload, type TextLayerClipboardFormat } from '@/lib/text/textCss';
 import type { BlendMode } from '@/model/types';
 import { normalizeLayerOperationIds, useEditorStore, type LayerAnchor } from '@/state/editorStore';
+import { parentForNewLayer } from '@/state/layerStateHelpers';
 import type { LayerDropPosition } from '@/model/EditorValueTypes';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { ConfirmDialog, Dropdown, IconButton, ScrubValue, SearchInput, Select, Slider, Tooltip, TooltipIconButton, type SelectOptionGroup } from '@/ui/primitives';
@@ -1062,7 +1063,12 @@ export function LayersPanel() {
   const pendingMaskDelete = useMemo(() => layerMaskDeleteSummary(document, deleteMaskLayerId), [deleteMaskLayerId, document]);
   const pendingMaskApply = useMemo(() => layerMaskApplySummary(document, applyMaskLayerId), [applyMaskLayerId, document]);
   const pendingMergeDown = useMemo(() => layerMergeDownSummary(document, mergeDownLayerId), [document, mergeDownLayerId]);
-  const footerActionContext = { activeLayer, hasDocument: Boolean(document) };
+  // The same resolution Add Layer actually uses, so the footer tooltip cannot
+  // drift from where the layer lands.
+  const newLayerParent = document
+    ? findLayerById(document.layers, parentForNewLayer(document)) ?? null
+    : null;
+  const footerActionContext = { activeLayer, hasDocument: Boolean(document), newLayerParent };
   const blendControlMeta = layerPanelHeaderControlMeta('blend-mode', activeLayer);
   const opacityControlMeta = layerPanelHeaderControlMeta('opacity', activeLayer);
   const lockActionMeta = layerPanelLockActionMeta(activeLayer);

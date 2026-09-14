@@ -33,6 +33,7 @@ type LayerStatusMeta = Pick<
 >;
 type NamedLayerMeta = Pick<Layer, 'name'> & LayerMeta;
 type LayerTypeMeta = Pick<Layer, 'smartObject' | 'text' | 'type' | 'vector'>;
+type LayerNewParentMeta = Pick<Layer, 'name' | 'type'>;
 type LayerTargetMeta = Pick<Layer, 'name' | 'type'>;
 type LayerVisibilityMeta = Pick<Layer, 'name' | 'visible'>;
 type LayerMaskTargetMeta = Pick<Layer, 'maskEnabled' | 'name'>;
@@ -717,15 +718,28 @@ export function layerPanelFooterActionMeta(
   {
     activeLayer,
     hasDocument,
+    newLayerParent,
   }: {
     activeLayer: LayerFooterTargetMeta | null;
     hasDocument: boolean;
+    /**
+     * The group `parentForNewLayer` resolves to, when it resolves to one. A new
+     * layer lands inside it rather than beside the active row, so the tooltip
+     * names the destination instead of saying only “the document”.
+     */
+    newLayerParent?: LayerNewParentMeta | null;
   },
 ): LayerRowActionMeta {
   if (action === 'add-layer') {
-    return hasDocument
-      ? { ariaLabel: 'Add raster layer', tooltip: 'Add a new raster layer to the document' }
-      : { ariaLabel: 'Open or create a document to add a layer', tooltip: 'Open or create a document to add a layer' };
+    if (!hasDocument) {
+      return { ariaLabel: 'Open or create a document to add a layer', tooltip: 'Open or create a document to add a layer' };
+    }
+
+    if (newLayerParent && newLayerParent.type === 'group') {
+      return { ariaLabel: 'Add raster layer', tooltip: 'Add a new raster layer inside ' + newLayerParent.name };
+    }
+
+    return { ariaLabel: 'Add raster layer', tooltip: 'Add a new raster layer to the document' };
   }
 
   if (action === 'add-group') {

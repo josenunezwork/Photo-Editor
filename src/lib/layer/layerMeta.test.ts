@@ -847,6 +847,36 @@ describe('layer panel footer action metadata', () => {
     });
   });
 
+  it('names the destination group a new layer will land inside', () => {
+    expect(layerPanelFooterActionMeta('add-layer', {
+      activeLayer: { hasMask: false, name: 'Dodge pass' },
+      hasDocument: true,
+      newLayerParent: { name: 'Retouch group', type: 'group' },
+    })).toEqual({
+      ariaLabel: 'Add raster layer',
+      tooltip: 'Add a new raster layer inside Retouch group',
+    });
+  });
+
+  it('keeps the document-level sentence when a new layer lands at the root', () => {
+    expect(layerPanelFooterActionMeta('add-layer', {
+      activeLayer: { hasMask: false, name: 'Background' },
+      hasDocument: true,
+      newLayerParent: null,
+    })).toEqual({
+      ariaLabel: 'Add raster layer',
+      tooltip: 'Add a new raster layer to the document',
+    });
+    expect(layerPanelFooterActionMeta('add-layer', {
+      activeLayer: null,
+      hasDocument: false,
+      newLayerParent: { name: 'Retouch group', type: 'group' },
+    })).toEqual({
+      ariaLabel: 'Open or create a document to add a layer',
+      tooltip: 'Open or create a document to add a layer',
+    });
+  });
+
   it('explains mask creation states from document and active layer context', () => {
     expect(layerPanelFooterActionMeta('add-mask', { activeLayer: null, hasDocument: false })).toEqual({
       ariaLabel: 'Open or create a document to add a layer mask',

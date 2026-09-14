@@ -975,6 +975,67 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     expect(layerById(base.id)).toBeTruthy();
   });
 
+  it('opens a closed destination group so Add Layer lands on a row the user can reach', async () => {
+    const { group } = installStandardDocument({ collapsed: true });
+    useEditorStore.getState().setActiveLayer(group.id);
+    const user = userEvent.setup();
+    renderPanel();
+
+    expect(screen.queryByRole('row', { name: 'Group Child' })).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Add raster layer' }));
+
+    const added = layerById(useEditorStore.getState().document?.activeLayerId ?? '');
+    expect(added.parentId).toBe(group.id);
+    expect(layerById(group.id).collapsed).toBe(false);
+    // The treegrid's roving tab stop is the active layer's row, so a layer with
+    // no row leaves the whole list with no tab stop at all.
+    expect(row(added.name).getAttribute('tabindex')).toBe('0');
+    expect(screen.getAllByRole('row').filter((element) => element.getAttribute('tabindex') === '0')).toHaveLength(1);
+    expect(lastHistoryLabel()).toBe('Add layer');
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+  });
+
+  it('names the destination group in the Add Layer tooltip', async () => {
+    const { group } = installStandardDocument({ collapsed: true });
+    useEditorStore.getState().setActiveLayer(group.id);
+    renderPanel();
+
+    fireEvent.pointerMove(screen.getByRole('button', { name: 'Add raster layer' }));
+    const tooltip = await screen.findByRole('tooltip');
+    expect(tooltip.textContent).toContain('Add a new raster layer inside Retouch Group');
+  });
+
+  it('opens a closed destination group when a row is dropped inside it', async () => {
+    const { base, group } = installStandardDocument({ collapsed: true });
+    renderPanel();
+    const transfer = dataTransfer();
+
+    fireEvent.dragStart(row('Background Plate'), { dataTransfer: transfer });
+    const groupRow = row('Retouch Group');
+    vi.spyOn(groupRow, 'getBoundingClientRect').mockReturnValue({
+      bottom: 100,
+      height: 100,
+      left: 0,
+      right: 240,
+      top: 0,
+      width: 240,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    });
+
+    firePositionedDragEvent(groupRow, 'dragover', transfer, 100, 50);
+    await waitFor(() => expect(dropGuide('Retouch Group')?.className).toContain('top-1/2'));
+    firePositionedDragEvent(groupRow, 'drop', transfer, 100, 50);
+
+    expect(layerById(base.id).parentId).toBe(group.id);
+    expect(layerById(group.id).collapsed).toBe(false);
+    expect(row('Background Plate')).toBeTruthy();
+    expect(lastHistoryLabel()).toBe('Reorder layer');
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+  });
+
   it('moves a multi-selection inside a group from the component drag payload', async () => {
     const { base, group, hero } = installStandardDocument();
     useEditorStore.getState().setLayerSelection([base.id, hero.id], hero.id);
