@@ -93,7 +93,7 @@ export function SizeOnlyDialog({
           </div>
         ) : null}
         {aspectLocked !== undefined && onAspectLockedChange ? (
-          <label className="focus-within:ring-focus flex h-8 cursor-pointer items-center justify-between gap-3 rounded border border-border bg-input px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary">
+          <label className="focus-ring-within flex h-8 cursor-pointer items-center justify-between gap-3 rounded border border-border bg-input px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary">
             <span>Constrain proportions</span>
             <input
               checked={aspectLocked}
