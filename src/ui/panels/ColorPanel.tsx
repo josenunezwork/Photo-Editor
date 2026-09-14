@@ -1497,9 +1497,26 @@ function SavedColorGrid({
                     onSelect={() => onSelect(color)}
                   />
                 </Tooltip>
+                {/*
+                  * A touch device has no hover, and the focus reveal arrives
+                  * only AFTER the tap that was meant to hit the badge — so
+                  * without the coarse-pointer clause this control was both
+                  * invisible and unreachable on the devices that have no other
+                  * way to remove a saved colour. Same guard as LayersPanel's
+                  * row action, ProjectCard's menu and ProjectDetail's cull
+                  * controls.
+                  *
+                  * The coarse SIZE bump those three carry is deliberately NOT
+                  * copied here: this grid is `grid-cols-8` inside `p-2` inside
+                  * the panel's `p-3`, so at the 240px dock a cell is ~21px
+                  * wide, and a 40px badge offset `-right-1` would cover its own
+                  * swatch whole and overlap the next one — turning a select tap
+                  * into a delete. An always-visible 14px target is reachable;
+                  * an invisible one is not.
+                  */}
                 <button
                   aria-label={colorSwatchActionLabel('Remove saved color', color)}
-                  className="focus-ring absolute -right-1 -top-1 grid h-3.5 w-3.5 place-items-center rounded-full border border-strong bg-panel-raised text-muted opacity-0 transition-[opacity,color,background] duration-150 ease-pro hover:bg-danger-action hover:text-white focus:opacity-100 group-hover:opacity-100"
+                  className="focus-ring absolute -right-1 -top-1 grid h-3.5 w-3.5 place-items-center rounded-full border border-strong bg-panel-raised text-muted opacity-0 transition-[opacity,color,background] duration-150 ease-pro hover:bg-danger-action hover:text-white focus:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100 [@media(pointer:coarse)]:opacity-100"
                   onClick={() => onDelete(color)}
                   type="button"
                 >
