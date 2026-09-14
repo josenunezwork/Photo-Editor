@@ -1,6 +1,7 @@
 import type { ToolId } from '@/model/EditorValueTypes';
 import { toolHasFamily, toolsInFamily } from '@/model/toolRegistry';
 import { SHORTCUTS, TOOL_LABELS, TOOL_SHORTCUTS, shortcutAccessibleLabel } from '@/lib/shell/keymap';
+import { CLONE_SOURCE_ROUTES_BRIEF } from '@/lib/shell/cloneSourceRoutes';
 
 type ToolHintLayerType = 'adjustment' | 'group' | 'raster';
 
@@ -52,7 +53,7 @@ export interface ToolHintStatusMeta {
  * the tool does not have. This is the sentence `docs/manual/painting.md` already
  * publishes as the tool hint, quoted here verbatim so the two agree.
  */
-export const HEAL_TOOL_HINT = 'Click once to repair one bounded spot; Alt-click sets that spot’s source manually.';
+export const HEAL_TOOL_HINT = `Click once to repair one bounded spot; ${CLONE_SOURCE_ROUTES_BRIEF} pins that spot’s source manually.`;
 
 /**
  * The tools quick mask pauses, read from the one place per-tool facts live.
@@ -140,7 +141,7 @@ export function toolHintText(activeTool: ToolId, context: ToolHintContext): stri
       return 'Select an unlocked raster layer to clone.';
     }
 
-    return 'Alt-click to set the clone source, then drag to paint ' + targetName(context) + '.';
+    return CLONE_SOURCE_ROUTES_BRIEF + ' pins the clone source, then drag to paint ' + targetName(context) + '.';
   }
 
   if (activeTool === 'heal') {

@@ -2,6 +2,7 @@ import type { ToolId, ToolOptionsState } from '@/model/EditorValueTypes';
 import { toolHasFamily, toolPaintChipLabel } from '@/model/toolRegistry';
 import type { Layer } from '@/model/Layer';
 import { HEAL_AUTOMATIC_MAX_DIAMETER, healEffectiveDiameter } from '@/lib/shell/healReadout';
+import { CLONE_SOURCE_ROUTES_BRIEF } from '@/lib/shell/cloneSourceRoutes';
 import { rasterizeVectorLayerDisabledReason } from '@/lib/shell/propertiesPanelState';
 import { vectorLayerKindLabel } from '@/lib/vector/vectorLayer';
 import { vectorSelectionSummary, type VectorAnchorRef } from '@/lib/vector/vectorPathEdit';
@@ -1112,7 +1113,7 @@ export function paintToolFixedBehavior(activeTool: ToolId): PaintToolFixedBehavi
 
 export function cloneToolGuideText(options: PaintToolOptions): string {
   return [
-    'Alt-click source',
+    CLONE_SOURCE_ROUTES_BRIEF,
     options.cloneAligned ? 'Aligned source' : 'Fixed source',
     options.cloneSampleMerged ? 'Merged sample' : 'Layer sample',
     roundedInteger(options.brushSize) + ' px',
@@ -1135,7 +1136,7 @@ export function cloneToolGuideText(options: PaintToolOptions): string {
  */
 export function healToolGuideText(options: PaintToolOptions): string {
   return [
-    options.brushSize <= HEAL_AUTOMATIC_MAX_DIAMETER ? 'Finds its own source' : 'Alt-click source',
+    options.brushSize <= HEAL_AUTOMATIC_MAX_DIAMETER ? 'Finds its own source' : CLONE_SOURCE_ROUTES_BRIEF,
     options.cloneSampleMerged ? 'Merged sample' : 'Layer sample',
     'Blends texture',
     roundedInteger(healEffectiveDiameter(options.brushSize)) + ' px',

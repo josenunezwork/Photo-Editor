@@ -770,7 +770,7 @@ describe('paintToolFixedBehavior', () => {
 describe('cloneToolGuideText', () => {
   it('summarizes the default fixed clone recipe', () => {
     expect(cloneToolGuideText(paintOptions)).toBe(
-      'Alt-click source · Fixed source · Layer sample · 48 px · Hard 80% · Opac 100% · Flow 35% · Spc 10%',
+      'Alt-click or Set source · Fixed source · Layer sample · 48 px · Hard 80% · Opac 100% · Flow 35% · Spc 10%',
     );
   });
 
@@ -784,7 +784,7 @@ describe('cloneToolGuideText', () => {
       brushSpacing: 24,
       cloneAligned: true,
       cloneSampleMerged: true,
-    })).toBe('Alt-click source · Aligned source · Merged sample · 18 px · Hard 35% · Opac 64% · Flow 72% · Spc 24%');
+    })).toBe('Alt-click or Set source · Aligned source · Merged sample · 18 px · Hard 35% · Opac 64% · Flow 72% · Spc 24%');
   });
 });
 
@@ -806,7 +806,7 @@ describe('healToolGuideText', () => {
 
   it('says whether this brush size finds its own source', () => {
     expect(healToolGuideText({ ...paintOptions, brushSize: HEAL_AUTOMATIC_MAX_DIAMETER })).toContain('Finds its own source');
-    expect(healToolGuideText({ ...paintOptions, brushSize: HEAL_AUTOMATIC_MAX_DIAMETER + 1 })).toContain('Alt-click source');
+    expect(healToolGuideText({ ...paintOptions, brushSize: HEAL_AUTOMATIC_MAX_DIAMETER + 1 })).toContain('Alt-click or Set source');
   });
 
   // The threshold and the cap belong to the heal tool, not to this string: the
@@ -818,7 +818,7 @@ describe('healToolGuideText', () => {
       'Finds its own source · Layer sample · Blends texture · 12 px · Hard 80% · Opac 100%',
     );
     expect(healToolGuideText({ ...paintOptions, brushSize: 256, cloneSampleMerged: true })).toBe(
-      'Alt-click source · Merged sample · Blends texture · ' + HEAL_MAX_DIAMETER.toString() + ' px · Hard 80% · Opac 100%',
+      'Alt-click or Set source · Merged sample · Blends texture · ' + HEAL_MAX_DIAMETER.toString() + ' px · Hard 80% · Opac 100%',
     );
   });
 });

@@ -48,7 +48,8 @@ wording is **"Select an unlocked raster layer to paint."**; for Dodge / Burn, Sp
 and Smudge it is **"Select unlocked raster-layer pixels to use this brush."**; Clone says **"Select an
 unlocked raster layer to clone."**, Healing Brush **"Select an unlocked raster layer to heal."**, and
 Liquify **"Select an unlocked raster layer to liquify."** When the tool *is* usable, the same hint
-tells you the gesture, for example **"Alt-click to set the clone source, then drag to paint pixels."**
+tells you the gesture, for example **"Alt-click or Set source pins the clone source, then drag to
+paint pixels."**
 
 ### While Quick Mask is on
 
@@ -411,15 +412,23 @@ committed.
 
 Clone (`S`) copies pixels from one place to another.
 
-1. **Alt-click** to set the source point. You get a **Clone source set** toast, and a blue crosshair
-   plus a small HUD panel appear at that point showing the current mode and coordinates, for example
-   `Fixed · Layer` and `x 812, y 344`.
+1. Set the source point, by **Alt-click** on the canvas or by pressing **Set source** in Tool
+   Options and then pressing the canvas once. You get a **Clone source set** toast, and a blue
+   crosshair plus a small HUD panel appear at that point showing the current mode and coordinates,
+   for example `Fixed · Layer` and `x 812, y 344`.
 2. Drag anywhere to paint the sampled pixels in.
 
-If you drag before setting a source, the tool refuses with **"Alt-click the canvas to set the clone
-source."**
+**Set source** is the route for a device with no Alt key. It is a toggle: pressing it arms the next
+canvas press to set the source instead of painting, and it disarms itself once that press lands, so
+the following drag paints as usual. Both routes set the same point and reset the aligned offset the
+same way.
+
+If you drag before setting a source, the tool refuses with **"Set the clone source first — Alt-click
+the canvas or press “Set source” in Tool Options."**
 
 **Options:**
+
+- **Set source** — *Set the clone source with the next canvas press*. The pointer route to step 1.
 
 - **Fixed / Aligned** — *Each clone stroke starts from the original Alt-click source point*, or *Keep
   the clone source offset aligned as you paint across strokes*. Changing the source point with
@@ -434,7 +443,8 @@ inside its buffer, a second blue ring is drawn at the sample point, joined to yo
 leader line. This is where the next dab will read from.
 
 The guide pill reads, for example:
-`Alt-click source · Fixed source · Layer sample · 48 px · Hard 80% · Opac 100% · Flow 35% · Spc 10%`.
+`Alt-click or Set source · Fixed source · Layer sample · 48 px · Hard 80% · Opac 100% · Flow 35% ·
+Spc 10%`.
 
 A stroke commits as **Clone stamp**.
 
@@ -451,14 +461,15 @@ its **tone** into the surrounding destination pixels, so the patch has no visibl
 gradient-domain (Poisson) seamless clone: a harmonic correction membrane is solved so the patch's
 boundary matches the destination exactly while its interior gradients are untouched.
 
-The tool hint is *"Click once to repair one bounded spot; Alt-click sets that spot’s source manually."*
+The tool hint is *"Click once to repair one bounded spot; Alt-click or Set source pins that spot’s
+source manually."*
 The sample-source control chooses **Layer** or **Merged** before the bounded source is read. A spot
 refuses if its brush boundary, source search, or transformed layer cannot be represented safely.
 
 One click repairs at most a 192 px circle. Above a Size of 192 the slider still moves, but the guide
 pill, the status chip and the on-canvas ring all show the 192 px footprint the repair will actually
 reach. The guide pill reads, for example, `Finds its own source · Merged sample · Blends texture ·
-24 px · Hard 100% · Opac 100%`, switching its first field to `Alt-click source` above the 32 px
+24 px · Hard 100% · Opac 100%`, switching its first field to `Alt-click or Set source` above the 32 px
 automatic-search threshold; it names no alignment, Flow or Spacing, because the Heal bar renders
 none of them and a heal click reads none of them.
 

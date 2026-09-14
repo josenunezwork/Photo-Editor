@@ -40,7 +40,7 @@ describe('toolHintText', () => {
   });
 
   it('explains clone source setup before painting', () => {
-    expect(toolHintText('clone', rasterContext)).toBe('Alt-click to set the clone source, then drag to paint pixels.');
+    expect(toolHintText('clone', rasterContext)).toBe('Alt-click or Set source pins the clone source, then drag to paint pixels.');
   });
 
   it('refuses Healing Brush while editing a mask', () => {
@@ -58,7 +58,7 @@ describe('toolHintText', () => {
   // Pinned byte-for-byte, curly apostrophe included, so the shipped hint and the
   // manual cannot drift apart.
   it('quotes the manual’s heal sentence verbatim', () => {
-    expect(HEAL_TOOL_HINT).toBe('Click once to repair one bounded spot; Alt-click sets that spot’s source manually.');
+    expect(HEAL_TOOL_HINT).toBe('Click once to repair one bounded spot; Alt-click or Set source pins that spot’s source manually.');
   });
 
   it('guides effect brushes to raster-layer pixels', () => {
@@ -190,7 +190,7 @@ describe('toolTooltipMeta', () => {
   it('combines canonical labels, shortcuts, accessible copy, and contextual hints', () => {
     expect(toolTooltipMeta('clone', rasterContext)).toEqual({
       ariaLabel: 'Clone tool, shortcut S',
-      hint: 'Alt-click to set the clone source, then drag to paint pixels.',
+      hint: 'Alt-click or Set source pins the clone source, then drag to paint pixels.',
       label: 'Clone',
       shortcut: 'S',
     });

@@ -1,15 +1,6 @@
 import { HEAL_AUTOMATIC_MAX_DIAMETER } from '@/lib/shell/healReadout';
+import { CLONE_SOURCE_ROUTES } from '@/lib/shell/cloneSourceRoutes';
 
-/**
- * The two routes to a clone or healing source point, written once.
- *
- * Alt-click on the canvas was the only one that existed, so on a tablet the
- * Clone Stamp was a tool that could never do anything and all three of its
- * refusals named a key the hardware does not emit. The Tool Options toggle is
- * the pointer route; every sentence that asks for a source names both from this
- * fragment, so the refusals and the recipes cannot drift apart.
- */
-const CLONE_SOURCE_ROUTES = 'Alt-click the canvas or press “Set source” in Tool Options';
 
 export const toolOptionsBarCopy = {
   controlsLabel: (toolLabel: string) => `${toolLabel} tool options`,
