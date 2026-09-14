@@ -86,6 +86,13 @@ const LOWER_LAYER_FILES = [
 export default tseslint.config(
   {
     ignores: [
+      // Parallel lanes get one git worktree each (AGENTS.md § Session hygiene), and the
+      // harness puts them here — inside the repo, each a full copy of the tree with its
+      // own `node_modules`. `npm run verify` is plain `eslint .`, so a lane still on disk
+      // makes the gate lint hundreds of thousands of files that are not this checkout and
+      // exit 1 on code no commit touched. Retiring a worktree is the cleanup step; this
+      // keeps a forgotten one from reading as a red gate.
+      '.claude/worktrees/**',
       'dist/**',
       // The ADR 0046 agentic artifact builds here so a mode switch can never
       // race the standalone `dist/` the shipped suite and privacy inspector read.

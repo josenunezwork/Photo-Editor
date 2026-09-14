@@ -34,7 +34,15 @@ export type ToolFamily =
   /** Drag-to-define selection tools, for hint copy about selection modes. */
   | 'selection'
   /** Tools whose gesture is an on-canvas manipulation with a commit/cancel bar. */
-  | 'direct-manipulation';
+  | 'direct-manipulation'
+  /**
+   * The tools quick mask pauses. A quick-mask stroke writes a grayscale selection mask, and only
+   * the three `basic-paint` brushes can do that — every tool here either hard-requires a layer
+   * target or refuses a mask, so the canvas refuses the gesture before any side effect and the
+   * hint says why. Selection tools, move, crop, text, pen, shape, picker, zoom and hand are
+   * untouched and are deliberately not members.
+   */
+  | 'quick-mask-paused';
 
 export type ToolShortcut =
   | {
@@ -161,14 +169,14 @@ export const TOOL_DEFINITIONS = [
     shortcutHelpLabel: 'Bucket fill',
     shortcut: { kind: 'key', key: 'g', shift: true },
     toolbarGroup: 'essentials',
-    families: [],
+    families: ['quick-mask-paused'],
   },
   {
     id: 'gradient',
     label: 'Gradient',
     shortcut: { kind: 'key', key: 'g' },
     toolbarGroup: 'essentials',
-    families: [],
+    families: ['quick-mask-paused'],
   },
   {
     id: 'clone',
@@ -177,7 +185,7 @@ export const TOOL_DEFINITIONS = [
     // Written `key === 's' && !shiftKey` since M4: Shift+S is deliberately unbound.
     shortcut: { kind: 'key', key: 's', exactShift: true },
     toolbarGroup: 'more',
-    families: ['paint-dab', 'brush-cursor'],
+    families: ['paint-dab', 'brush-cursor', 'quick-mask-paused'],
   },
   {
     id: 'heal',
@@ -186,35 +194,35 @@ export const TOOL_DEFINITIONS = [
     shortcutHelpLabel: 'Healing brush',
     shortcut: { kind: 'key', key: 'j' },
     toolbarGroup: 'more',
-    families: ['paint-dab', 'brush-cursor'],
+    families: ['paint-dab', 'brush-cursor', 'quick-mask-paused'],
   },
   {
     id: 'dodgeBurn',
     label: 'Dodge / Burn',
     shortcut: { kind: 'key', key: 'o' },
     toolbarGroup: 'more',
-    families: ['paint-dab', 'brush-cursor', 'effect-brush'],
+    families: ['paint-dab', 'brush-cursor', 'effect-brush', 'quick-mask-paused'],
   },
   {
     id: 'sponge',
     label: 'Sponge',
     shortcut: { kind: 'key', key: 'o', shift: true },
     toolbarGroup: 'more',
-    families: ['paint-dab', 'brush-cursor', 'effect-brush'],
+    families: ['paint-dab', 'brush-cursor', 'effect-brush', 'quick-mask-paused'],
   },
   {
     id: 'blurSharpen',
     label: 'Blur / Sharpen',
     shortcut: { kind: 'key', key: 'u', shift: true },
     toolbarGroup: 'more',
-    families: ['paint-dab', 'brush-cursor', 'effect-brush'],
+    families: ['paint-dab', 'brush-cursor', 'effect-brush', 'quick-mask-paused'],
   },
   {
     id: 'smudge',
     label: 'Smudge',
     shortcut: { kind: 'key', key: 'u' },
     toolbarGroup: 'more',
-    families: ['paint-dab', 'brush-cursor', 'effect-brush'],
+    families: ['paint-dab', 'brush-cursor', 'effect-brush', 'quick-mask-paused'],
   },
   {
     id: 'liquify',
@@ -222,7 +230,7 @@ export const TOOL_DEFINITIONS = [
     shortcut: { kind: 'key', key: 'l', shift: true },
     toolbarGroup: 'more',
     // Draws a brush ring but does not lay down dabs: its own size, no hardness falloff.
-    families: ['brush-cursor'],
+    families: ['brush-cursor', 'quick-mask-paused'],
   },
   {
     id: 'text',

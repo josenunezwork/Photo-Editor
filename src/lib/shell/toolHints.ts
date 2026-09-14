@@ -1,5 +1,5 @@
 import type { ToolId } from '@/model/EditorValueTypes';
-import { toolHasFamily } from '@/model/toolRegistry';
+import { toolHasFamily, toolsInFamily } from '@/model/toolRegistry';
 import { SHORTCUTS, TOOL_LABELS, TOOL_SHORTCUTS, shortcutAccessibleLabel } from '@/lib/shell/keymap';
 
 type ToolHintLayerType = 'adjustment' | 'group' | 'raster';
@@ -55,21 +55,15 @@ export interface ToolHintStatusMeta {
 export const HEAL_TOOL_HINT = 'Click once to repair one bounded spot; Alt-click sets that spot’s source manually.';
 
 /**
- * The tools quick mask pauses, mirroring `QUICK_MASK_REFUSED_TOOLS` in
- * `useCanvasInteraction`. Brush, pencil and eraser are rerouted to the
- * selection mask; every tool listed here refuses before any side effect.
+ * The tools quick mask pauses, read from the one place per-tool facts live.
+ *
+ * Brush, pencil and eraser are rerouted to the selection mask; every tool in this
+ * family refuses before any side effect. The canvas reads the same family, so the
+ * two can no longer drift.
  */
-export const QUICK_MASK_REFUSED_TOOL_IDS: ReadonlySet<ToolId> = new Set<ToolId>([
-  'bucket',
-  'gradient',
-  'clone',
-  'heal',
-  'dodgeBurn',
-  'sponge',
-  'blurSharpen',
-  'smudge',
-  'liquify',
-]);
+export const QUICK_MASK_REFUSED_TOOL_IDS: ReadonlySet<ToolId> = new Set<ToolId>(
+  toolsInFamily('quick-mask-paused'),
+);
 
 /**
  * The one sentence that explains a refused quick-mask gesture.

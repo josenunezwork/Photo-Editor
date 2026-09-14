@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
-import { TOOL_IDS } from '@/model/toolRegistry';
+import { TOOL_IDS, toolsInFamily } from '@/model/toolRegistry';
 import { SHORTCUTS } from '@/lib/shell/keymap';
 import { vectorPathToSelectionDisabledReason } from '@/lib/shell/propertiesPanelState';
 import {
@@ -142,19 +142,23 @@ describe('toolHintText in quick mask', () => {
   // editor chrome. A copy the canvas can silently outgrow would hand a paused
   // tool the ordinary hint and no explanation, so the copy is pinned to the
   // source of truth rather than trusted.
-  it('lists exactly the tools the canvas refuses', () => {
+  it('reads the refused set from the registry, and the canvas declares none of its own', () => {
+    // Both consumers now derive from the `quick-mask-paused` family, so the pair cannot
+    // drift. What CAN regress is someone reintroducing a hand-written list beside one of
+    // them, which is what this asserts against — the source text, because a second literal
+    // typechecks perfectly well.
+    expect([...QUICK_MASK_REFUSED_TOOL_IDS].sort()).toEqual([...toolsInFamily('quick-mask-paused')].sort());
+
     const canvasSource = readFileSync(
       fileURLToPath(new URL('../../ui/canvas/hooks/useCanvasInteraction.ts', import.meta.url)),
       'utf8',
     );
-    const literal = /const QUICK_MASK_REFUSED_TOOLS[^=]*=\s*new Set\(\[([^\]]*)\]\)/.exec(canvasSource);
 
-    expect(literal, 'QUICK_MASK_REFUSED_TOOLS was renamed or reshaped').not.toBeNull();
-
-    const refusedInCanvas = Array.from((literal?.[1] ?? '').matchAll(/'([^']+)'/g), (match) => match[1]);
-
-    expect(refusedInCanvas.length).toBeGreaterThan(0);
-    expect([...refusedInCanvas].sort()).toEqual([...QUICK_MASK_REFUSED_TOOL_IDS].sort());
+    expect(canvasSource).toContain("toolsInFamily('quick-mask-paused')");
+    expect(
+      /const QUICK_MASK_REFUSED_TOOLS[^=]*=\s*new Set\(\[/.exec(canvasSource),
+      'the canvas declared its own quick-mask list again; read the registry family instead',
+    ).toBeNull();
   });
 
   it('leaves the tools quick mask does not touch alone', () => {

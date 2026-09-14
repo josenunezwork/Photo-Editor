@@ -50,6 +50,7 @@ import {
   reconcileAnchorRef,
 } from '@/lib/vector/vectorPathEdit';
 import { hitTestProjectedVectorAnchors, projectVectorAnchors } from '@/lib/vector/vectorPathProjection';
+import { toolsInFamily } from '@/model/toolRegistry';
 import { QUICK_MASK_REFUSAL_HINT } from '@/lib/shell/toolHints';
 import { viewportForPinch } from '@/lib/shell/touchGesture';
 import { clampSizedRectWithinBounds, fixedSizeRect, moveRectWithinBounds, resizeRectFromHandle } from '@/lib/rect';
@@ -232,23 +233,18 @@ export const cloneSourceRefusalCopy = 'Alt-click the canvas to set the clone sou
 
 /**
  * Raster-mutating gestures that refuse (before any backup/copy side effect)
- * while quick mask is active. Only brush/pencil/eraser can paint a grayscale
- * mask today — gradient, clone/heal, smudge-family, liquify, and bucket all
- * hard-require a layer target, and dodge/burn/sponge refuse masks — so quick
- * mask routes exactly those three and pauses the rest. Selection tools, move,
- * crop, text, pen, shape, picker, zoom, and hand are untouched.
+ * while quick mask is active — the registry's `quick-mask-paused` family.
+ *
+ * Only brush/pencil/eraser can paint a grayscale mask today — gradient, clone/heal,
+ * smudge-family, liquify, and bucket all hard-require a layer target, and
+ * dodge/burn/sponge refuse masks — so quick mask routes exactly those three and
+ * pauses the rest. Selection tools, move, crop, text, pen, shape, picker, zoom and
+ * hand are untouched. The membership is declared once in `src/model/toolRegistry.ts`
+ * and read here and by the hint copy, so the refusal and its sentence cannot drift.
  */
-const QUICK_MASK_REFUSED_TOOLS: ReadonlySet<EditorState['activeTool']> = new Set([
-  'bucket',
-  'gradient',
-  'clone',
-  'heal',
-  'dodgeBurn',
-  'sponge',
-  'blurSharpen',
-  'smudge',
-  'liquify',
-]);
+const QUICK_MASK_REFUSED_TOOLS: ReadonlySet<EditorState['activeTool']> = new Set(
+  toolsInFamily('quick-mask-paused'),
+);
 
 /**
  * Every tool that writes a layer's pixels. A Smart Object refuses all of them, which is the entire
