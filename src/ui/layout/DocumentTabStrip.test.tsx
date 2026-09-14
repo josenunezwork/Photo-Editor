@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {
   createRef,
@@ -188,7 +188,10 @@ describe('DocumentTabStrip', () => {
     expect(screen.getByRole('tab', { name: 'Renamed first draft' }).getAttribute('aria-selected')).toBe('false');
     expect(screen.queryByRole('tab', { name: 'Pending title' })).toBeNull();
     expect((screen.getByRole('button', { name: 'Create a new blank document tab' }) as HTMLButtonElement).disabled).toBe(false);
-    expect(screen.getByRole('status').textContent).toBe('3.0 MB retained');
+    // Quiet at rest: the region is mounted and empty so it speaks only on a
+    // real transition. The figure itself stays readable on demand, non-live.
+    expect(screen.getByRole('status').textContent).toBe('');
+    expect(screen.getByText('3.0 MB retained').getAttribute('data-document-tabs-memory')).toBe('true');
   });
 
   it('routes switching, closing, middle-click closing, new-tab creation, and Project Hub navigation', async () => {
@@ -485,5 +488,38 @@ describe('DocumentTabStrip', () => {
     fireEvent.keyDown(screen.getByRole('tablist', { name: 'Open document tabs' }), { key: 'ArrowRight' });
     expect(actions.switchDocumentTab).not.toHaveBeenCalled();
     expect(actions.closeDocumentTab).not.toHaveBeenCalled();
+  });
+
+  it('keeps the live region empty at rest and speaks only while documents change', async () => {
+    // The region's rest-state content used to be the retained-memory label, so
+    // one brush stroke, one filter or one added layer announced "214.6 MB
+    // retained" — over a session, the single most frequent thing the app said,
+    // and nothing the tree did not already carry non-live.
+    const { rerender } = renderStrip(
+      makeActions({ documentTabsMemoryLabel: '2 tabs · 2.0 MB live session' }),
+    );
+
+    await screen.findByRole('tab', { name: 'First draft' });
+    expect(screen.getByRole('status').textContent).toBe('');
+    expect(screen.getByText('2 tabs · 2.0 MB live session')).not.toBeNull();
+
+    rerender(
+      <CanvasActionsProvider>
+        <ActionsBridge
+          actions={makeActions({ documentTabsMemoryLabel: '2 tabs · 214.6 MB live session' })}
+        />
+      </CanvasActionsProvider>,
+    );
+
+    await screen.findByText('2 tabs · 214.6 MB live session');
+    expect(screen.getByRole('status').textContent).toBe('');
+  });
+
+  it('lets the tab list own its tabs directly', async () => {
+    renderStrip(makeActions());
+
+    const tablist = await screen.findByRole('tablist', { name: 'Open document tabs' });
+    expect(tablist.firstElementChild?.getAttribute('role')).toBe('presentation');
+    expect(within(tablist).getAllByRole('tab')).toHaveLength(2);
   });
 });
