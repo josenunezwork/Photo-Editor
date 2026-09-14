@@ -267,7 +267,7 @@ function RecentFilesEmptyStateView({
       <div className="text-[12px] font-medium text-secondary">{state.title}</div>
       <div className="mx-auto mt-1 max-w-[300px] text-[11px] leading-4 text-muted">{state.body}</div>
       <button
-        className="focus-ring mt-3 h-8 rounded border border-border bg-panel px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+        className={`focus-ring mt-3 ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-border bg-panel px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary`}
         onClick={onAction}
         type="button"
       >

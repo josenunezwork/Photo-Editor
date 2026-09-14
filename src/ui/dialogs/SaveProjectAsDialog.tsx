@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { errorMessage } from '@/lib/platform/errors';
 import { projectFileNamePreview } from '@/lib/project/gimpshop';
 import { Dialog } from '@/ui/primitives';
-import { DIALOG_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
+import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
 
 import { SAVE_PROJECT_AS_DIALOG_COPY } from './SaveProjectAsDialog.copy';
 
@@ -136,7 +136,7 @@ export function SaveProjectAsDialog({
         ) : null}
         <div className={DIALOG_FOOTER_CLASS + ' mt-4 flex-wrap'}>
           <button
-            className="focus-ring min-h-11 md:min-h-8 rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+            className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40`}
             disabled={saving}
             onClick={() => handleOpenChange(false)}
             type="button"
@@ -144,7 +144,7 @@ export function SaveProjectAsDialog({
             {SAVE_PROJECT_AS_DIALOG_COPY.cancelAction}
           </button>
           <button
-            className="focus-ring min-h-11 md:min-h-8 rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+            className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white disabled:cursor-not-allowed disabled:opacity-40`}
             disabled={saving}
             ref={saveButtonRef}
             type="submit"

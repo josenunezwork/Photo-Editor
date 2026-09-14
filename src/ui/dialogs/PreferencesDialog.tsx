@@ -14,7 +14,7 @@ import {
 } from '@/lib/shell/experienceMode';
 import { preferencesSummary } from '@/lib/platform/preferences';
 import { Dialog, Tooltip } from '@/ui/primitives';
-import { DIALOG_SPLIT_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
+import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_SPLIT_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
 
 export function PreferencesDialog({
   appearance,
@@ -188,7 +188,7 @@ export function PreferencesDialog({
           />
           <PreferenceCheck checked={showPanels} label="Show panels" onChange={onTogglePanels} />
           <button
-            className="focus-ring h-8 rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+            className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40`}
             disabled={!canResetWorkspace}
             onClick={onResetWorkspace}
             type="button"
@@ -203,14 +203,14 @@ export function PreferencesDialog({
         </section>
         <div className={DIALOG_SPLIT_FOOTER_CLASS}>
           <button
-            className="focus-ring min-h-11 md:min-h-8 rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+            className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary`}
             onClick={onResetColors}
             type="button"
           >
             Reset Colors
           </button>
           <button
-            className="focus-ring min-h-11 md:min-h-8 rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+            className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary`}
             onClick={() => onOpenChange(false)}
             type="button"
           >
