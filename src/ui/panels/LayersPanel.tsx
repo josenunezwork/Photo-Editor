@@ -79,7 +79,7 @@ import type { LayerDropPosition } from '@/model/EditorValueTypes';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { ConfirmDialog, Dropdown, IconButton, ScrubValue, SearchInput, Select, Slider, Tooltip, TooltipIconButton, type SelectOptionGroup } from '@/ui/primitives';
 import { dropdownItemDisabledMeta } from '@/ui/primitives/dropdownMeta';
-import { layerRowChildCount, layerRowDepth, layerTreeRowIndex, type LayerTreeRowIndex } from './layerTreeIndex';
+import { layerRowBlockingAncestorName, layerRowChildCount, layerRowDepth, layerTreeRowIndex, type LayerTreeRowIndex } from './layerTreeIndex';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Drop Admission and Static Options — File/layer drag codecs and option tables share the panel's structural vocabulary.
@@ -2294,9 +2294,14 @@ function LayerRow({
   const Chevron = groupVisuallyExpanded ? ChevronDown : ChevronRight;
   const colorLabel = layerColorByValue.get(layer.colorLabel);
   const groupChildCount = layer.type === 'group' ? layerRowChildCount(treeIndex, layer.id) : undefined;
-  const rowMeta = layerRowMetaText(layer, groupChildCount, { omitDefaults: true });
-  const rowMetaTooltip = layerRowMetaTooltip(layer, groupChildCount);
-  const visibilityMeta = layerVisibilityActionMeta(layer);
+  // The compositor skips a hidden or zero-opacity group entry whole, so an open
+  // eye on one of its descendants promises pixels that are never drawn. The
+  // closed-eye case already reads correctly, so only an open eye is annotated.
+  const blockingGroupName = layerRowBlockingAncestorName(treeIndex, layer.id);
+  const blockedByGroup = layer.visible && blockingGroupName !== null;
+  const rowMeta = layerRowMetaText(layer, groupChildCount, { blockedByGroup, omitDefaults: true });
+  const rowMetaTooltip = layerRowMetaTooltip(layer, groupChildCount, { blockedByGroup });
+  const visibilityMeta = layerVisibilityActionMeta(layer, { blockedByGroupName: blockedByGroup ? blockingGroupName : null });
   const batchVisibilityMeta = selected && selectedLayerCount > 1
     ? {
         ariaLabel: (layer.visible ? 'Hide ' : 'Show ') + selectedLayerCount.toString() + ' selected layers',
@@ -2367,7 +2372,13 @@ function LayerRow({
           <span className="grid place-items-center" role="gridcell">
             <Tooltip content={batchVisibilityMeta.tooltip} side="left">
               <button
-                className="focus-ring grid h-6 w-6 place-items-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+                className={clsx(
+                  'focus-ring grid h-6 w-6 place-items-center rounded transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary',
+                  // State on the glyph, never on label text: `--text-muted` clears
+                  // the 3:1 WCAG asks of an icon and stays below the 4.5:1 it asks
+                  // of a sentence.
+                  blockedByGroup ? 'text-muted' : 'text-secondary',
+                )}
                 aria-label={batchVisibilityMeta.ariaLabel}
                 onClick={(event: MouseEvent<HTMLButtonElement>) => {
                   event.stopPropagation();

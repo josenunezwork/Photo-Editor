@@ -1069,6 +1069,64 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
   });
 });
 
+describe('LayersPanel rows inside a group the compositor skips', () => {
+  it('says which group is hiding a child whose own eye is open', async () => {
+    const { group } = installStandardDocument();
+    act(() => {
+      useEditorStore.getState().setLayerVisibility(group.id, false);
+    });
+    renderPanel();
+
+    const childRow = row('Group Child');
+    const eye = within(childRow).getByRole('button', { name: /^Hide layer Group Child/ });
+
+    expect(eye.getAttribute('aria-label')).toBe(
+      'Hide layer Group Child. Option-click to show only this layer. Group Retouch Group is off, so Group Child is not on the canvas.',
+    );
+    // State reaches the glyph, never the sentence: `--text-muted` clears 3:1 for
+    // an icon and stays under the 4.5:1 a label would need.
+    expect(eye.className).toContain('text-muted');
+    expect(eye.className).not.toContain('text-secondary');
+    expect(within(childRow).getByText('Group off · 75% · Screen · Blue')).toBeTruthy();
+
+    fireEvent.pointerMove(eye);
+    const tooltip = await screen.findByRole('tooltip');
+    expect(tooltip.textContent).toContain('Group Retouch Group is off, so Group Child is not on the canvas.');
+  });
+
+  it('says the same for a group held at zero opacity', () => {
+    const { group } = installStandardDocument();
+    act(() => {
+      useEditorStore.getState().setLayerOpacity(group.id, 0);
+    });
+    renderPanel();
+
+    expect(within(row('Group Child')).getByRole('button', { name: /^Hide layer Group Child/ }).getAttribute('aria-label')).toContain(
+      'Group Retouch Group is off, so Group Child is not on the canvas.',
+    );
+  });
+
+  it('leaves an unblocked row and a child whose own eye is shut alone', () => {
+    const { child, group } = installStandardDocument();
+    renderPanel();
+
+    const unblocked = within(row('Group Child')).getByRole('button', { name: /^Hide layer Group Child/ });
+    expect(unblocked.getAttribute('aria-label')).toBe('Hide layer Group Child. Option-click to show only this layer.');
+    expect(unblocked.className).toContain('text-secondary');
+    expect(within(row('Group Child')).getByText('75% · Screen · Blue')).toBeTruthy();
+
+    act(() => {
+      useEditorStore.getState().setLayerVisibility(group.id, false);
+      useEditorStore.getState().setLayerVisibility(child.id, false);
+    });
+
+    // A closed eye already reads as “not on the canvas”; only an open one lies.
+    const shut = within(row('Group Child')).getByRole('button', { name: /^Show layer Group Child/ });
+    expect(shut.getAttribute('aria-label')).toBe('Show layer Group Child. Option-click to show only this layer.');
+    expect(shut.className).toContain('text-secondary');
+  });
+});
+
 describe('LayersPanel accessible names', () => {
   /**
    * ARIA 1.2 maps a roleless div/span/p/pre to role=generic, where naming is

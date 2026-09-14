@@ -495,6 +495,41 @@ describe('layerRowMetaText', () => {
   });
 });
 
+describe('layer rows inside a group the compositor skips', () => {
+  it('adds one short token ahead of everything the row would otherwise say', () => {
+    const layer = createRasterLayer({ blendMode: 'multiply', height: 10, name: 'Retouch', opacity: 0.42, width: 10 });
+
+    expect(layerRowMetaText(layer, undefined, { blockedByGroup: true, omitDefaults: true })).toBe('Group off · 42% · Multiply');
+    expect(layerRowMetaTooltip(layer, undefined, { blockedByGroup: true })).toBe('Raster layer: Group off · 42% · Multiply.');
+  });
+
+  it('marks a nested group row without losing its own compositing sentence', () => {
+    const nested = createGroupLayer({ height: 10, name: 'Retouch', width: 10 });
+
+    expect(layerRowMetaText(nested, 2, { blockedByGroup: true, omitDefaults: true })).toBe('Group off · Group · 2 children');
+    expect(layerRowMetaTooltip(nested, 2, { blockedByGroup: true })).toBe(
+      'Group off. Contains 2 direct children. Pass-through group: child blend modes see the layers below the group.',
+    );
+  });
+
+  it('marks a blocked adjustment row and keeps its scope sentence', () => {
+    const adjustment = createAdjustmentLayer({ effects: [], height: 10, name: 'Levels', width: 10 });
+
+    expect(layerRowMetaTooltip(adjustment, undefined, { blockedByGroup: true })).toBe(
+      'Adjustment layer: Group off · Adjustment · 100% · Normal. It affects the composited backdrop below it.',
+    );
+  });
+
+  it('leaves an ordinary row byte-unchanged', () => {
+    const layer = createRasterLayer({ height: 10, name: 'Retouch', width: 10 });
+
+    expect(layerRowMetaText(layer, undefined, { blockedByGroup: false, omitDefaults: true }))
+      .toBe(layerRowMetaText(layer, undefined, { omitDefaults: true }));
+    expect(layerRowMetaTooltip(layer, undefined, { blockedByGroup: false })).toBe(layerRowMetaTooltip(layer));
+    expect(layerRowMetaTooltip(layer, undefined, {})).toBe(layerRowMetaTooltip(layer));
+  });
+});
+
 describe('activeLayerStatusCopyText', () => {
   it('returns a compact no-layer handoff string', () => {
     expect(activeLayerStatusCopyText(null)).toBe('No active layer');
@@ -767,6 +802,21 @@ describe('layer row action metadata', () => {
       ariaLabel: 'Show layer Background. Option-click to show only this layer.',
       tooltip: 'Show Background (Option-click: show only this layer)',
     });
+  });
+
+  it('names the group that keeps a layer off the canvas in the eye control', () => {
+    expect(layerVisibilityActionMeta({ name: 'Retouch', visible: true }, { blockedByGroupName: 'Portrait' })).toEqual({
+      ariaLabel: 'Hide layer Retouch. Option-click to show only this layer. Group Portrait is off, so Retouch is not on the canvas.',
+      tooltip: 'Hide Retouch (Option-click: show only this layer). Group Portrait is off, so Retouch is not on the canvas.',
+    });
+  });
+
+  it('leaves the visibility strings byte-unchanged when nothing blocks the layer', () => {
+    const plain = layerVisibilityActionMeta({ name: 'Retouch', visible: true });
+
+    expect(layerVisibilityActionMeta({ name: 'Retouch', visible: true }, {})).toEqual(plain);
+    expect(layerVisibilityActionMeta({ name: 'Retouch', visible: true }, { blockedByGroupName: null })).toEqual(plain);
+    expect(layerVisibilityActionMeta({ name: 'Retouch', visible: true }, { blockedByGroupName: '' })).toEqual(plain);
   });
 
   it('describes the current thumbnail target by layer type and active state', () => {

@@ -413,6 +413,13 @@ export interface LayerRowMetaTextOptions {
    * stack summary keep the full text.
    */
   omitDefaults?: boolean;
+  /**
+   * An ancestor group is hidden or at zero opacity, so the compositor never
+   * draws this layer. Joins `Mask off`, `fx off` and `styles off` as a reason
+   * the layer is contributing nothing; kept off the default path so an
+   * ordinary row's one truncating line is byte-unchanged.
+   */
+  blockedByGroup?: boolean;
 }
 
 export function layerRowMetaText(
@@ -422,6 +429,12 @@ export function layerRowMetaText(
 ): string {
   const parts: string[] = [];
   const omitDefaults = options?.omitDefaults === true;
+
+  if (options?.blockedByGroup === true) {
+    // First, because it is the one token that says the row is not on the canvas
+    // at all — everything after it describes pixels nobody can see.
+    parts.push('Group off');
+  }
 
   if (layer.type === 'group') {
     parts.push('Group');
@@ -560,9 +573,11 @@ export function activeLayerStatusCopyText(layer: LayerStatusMeta | null, groupCh
   ].join('\n');
 }
 
-export function layerRowMetaTooltip(layer: LayerMeta, groupChildCount?: number): string {
+export function layerRowMetaTooltip(layer: LayerMeta, groupChildCount?: number, options?: LayerRowMetaTextOptions): string {
+  const blockedByGroup = options?.blockedByGroup === true ? { blockedByGroup: true } : undefined;
+
   if (layer.type === 'group') {
-    const prefix = groupChildCountTooltipPrefix(groupChildCount);
+    const prefix = (blockedByGroup ? 'Group off. ' : '') + groupChildCountTooltipPrefix(groupChildCount);
 
     if (layer.clipToBelow) {
       return prefix + 'Clipped group: children render as an isolated stack, then the result is limited to the clipping-base alpha.';
@@ -591,18 +606,42 @@ export function layerRowMetaTooltip(layer: LayerMeta, groupChildCount?: number):
         ? 'It affects only the sibling clipping run anchored below it.'
         : 'It affects the composited backdrop below it.';
 
-    return 'Adjustment layer: ' + layerRowMetaText(layer) + '. ' + scope;
+    return 'Adjustment layer: ' + layerRowMetaText(layer, undefined, blockedByGroup) + '. ' + scope;
   }
 
-  return layerTypeLabel(layer) + ': ' + layerRowMetaText(layer) + (layer.clipToBelow ? '. Its pixels are clipped to the base sibling alpha.' : '.');
+  return layerTypeLabel(layer) + ': ' + layerRowMetaText(layer, undefined, blockedByGroup) + (layer.clipToBelow ? '. Its pixels are clipped to the base sibling alpha.' : '.');
 }
 
-export function layerVisibilityActionMeta(layer: LayerVisibilityMeta): LayerRowActionMeta {
+export interface LayerVisibilityActionOptions {
+  /**
+   * Name of the nearest ancestor group the compositor skips whole, when there
+   * is one. The caller decides when to supply it; this function only formats
+   * the clause, so the eye's own state stays the caller's judgement.
+   */
+  blockedByGroupName?: string | null;
+}
+
+export function layerVisibilityActionMeta(
+  layer: LayerVisibilityMeta,
+  options?: LayerVisibilityActionOptions,
+): LayerRowActionMeta {
   const action = layer.visible ? 'Hide' : 'Show';
+  const ariaLabel = action + ' layer ' + layer.name + '. Option-click to show only this layer.';
+  const tooltip = action + ' ' + layer.name + ' (Option-click: show only this layer)';
+  const blockedByGroupName = options?.blockedByGroupName;
+
+  if (!blockedByGroupName) {
+    return { ariaLabel, tooltip };
+  }
+
+  // The eye is the only control on the row that claims the pixels are on the
+  // canvas. When an ancestor group is off they are not, and the reason is one
+  // map lookup away rather than something the user can deduce from the row.
+  const blockedClause = 'Group ' + blockedByGroupName + ' is off, so ' + layer.name + ' is not on the canvas.';
 
   return {
-    ariaLabel: action + ' layer ' + layer.name + '. Option-click to show only this layer.',
-    tooltip: action + ' ' + layer.name + ' (Option-click: show only this layer)',
+    ariaLabel: ariaLabel + ' ' + blockedClause,
+    tooltip: tooltip + '. ' + blockedClause,
   };
 }
 
