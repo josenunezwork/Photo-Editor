@@ -374,9 +374,18 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
     const pending = pendingNotes.current;
     if (pending) {
       pendingNotes.current = null;
-      void setProjectNotes(pending.projectId, pending.notes);
+      // `mutateProject` genuinely rejects (no IndexedDB, another tab holding the
+      // DB, the 4 MiB project-metadata cap). Without this the typed notes stayed
+      // on screen looking saved and the rejection landed in the diagnostics log
+      // as a generic unhandled rejection — the user found them gone next session.
+      // The flush also runs from the project-switch cleanup, so the toast can
+      // fire after the pane is gone; that is correct, and it cannot spam (600 ms
+      // debounce, and `pendingNotes` is cleared before the call).
+      void setProjectNotes(pending.projectId, pending.notes).catch((error) => {
+        actions?.showToast(error instanceof Error ? error.message : 'Could not save the project notes.', 'error');
+      });
     }
-  }, [setProjectNotes]);
+  }, [actions, setProjectNotes]);
 
   const handleNotesChange = (value: string) => {
     const clamped = value.slice(0, MAX_LIBRARY_PROJECT_NOTES_CHARS);
@@ -489,6 +498,10 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
     }
     void renameProject(project.id, next).catch((error) => {
       actions?.showToast(error instanceof Error ? error.message : 'Could not rename the project.', 'error');
+      // The re-seed effect is keyed on `[project.id]` and cannot re-run here, so
+      // without this the field keeps showing the name that was NOT stored. Same
+      // revert the Escape branch already performs.
+      setTitleDraft(project.name);
     });
   };
 

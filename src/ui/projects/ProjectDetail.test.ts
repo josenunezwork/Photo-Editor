@@ -213,4 +213,23 @@ describe('ProjectDetail empty-state and culling affordances', () => {
 
     expect(links).toEqual([{ documentId: 'editor-document-1', projectId: 'project-1', refId: 'snapshot-ref' }]);
   });
+
+  it('reports a rejected notes autosave instead of dropping it into the diagnostics log', () => {
+    expect(PROJECT_DETAIL_SOURCE).toContain(
+      'void setProjectNotes(pending.projectId, pending.notes).catch((error) => {',
+    );
+    expect(PROJECT_DETAIL_SOURCE).not.toMatch(/void setProjectNotes\([^)]*\);\s*$/mu);
+  });
+
+  it('puts the stored name back in the field when a rename is refused', () => {
+    // Sliced from the refusal toast, not from `commitTitle` and not whole-file:
+    // `setTitleDraft(project.name);` ALSO appears in commitTitle's own
+    // empty/unchanged-name early return and again in the Escape branch ~500
+    // lines later, so both wider spellings would stay green with the revert
+    // deleted and could never falsify this change.
+    const refusal = "'Could not rename the project.', 'error');";
+    const index = PROJECT_DETAIL_SOURCE.indexOf(refusal);
+    expect(index).toBeGreaterThan(-1);
+    expect(PROJECT_DETAIL_SOURCE.slice(index, index + 500)).toContain('setTitleDraft(project.name);');
+  });
 });
