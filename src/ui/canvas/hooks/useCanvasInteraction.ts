@@ -2641,6 +2641,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     showToast('Quick mask is on: brush, pencil, and eraser paint the selection mask. Leave quick mask (Shift+Q) to use this tool.', 'info');
   }, [showToast]);
 
+  // Re-armed with the live-content flag below; see the effect beside it.
   const smartObjectToastShownRef = useRef(false);
   const refuseSmartObjectGesture = useCallback((name: string) => {
     if (smartObjectToastShownRef.current) {
@@ -2649,12 +2650,33 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
     smartObjectToastShownRef.current = true;
     showToast(
-      `"${name}" is a Smart Object, so its pixels are protected. Transform, adjust, mask, and style it freely, or use Layer ▸ Rasterize Smart Object to paint on it.`,
+      `“${name}” is a Smart Object, so its pixels are protected. Transform, adjust, mask, and style it freely, or use Layer ▸ Rasterize Smart Object to paint on it.`,
       'info',
     );
   }, [showToast]);
 
   const liveContentToastShownRef = useRef(false);
+  const protectedHintTargetRef = useRef<string | null>(null);
+
+  // One quiet refusal hint per protected TARGET, not one per mounted canvas.
+  // This hook outlives a document switch (the tool and document effects key on
+  // `document?.id` rather than remounting), so a flag that is only ever set
+  // would silence the sentence for the rest of the session: the second text
+  // layer, and the same layer in another document, would refuse the stroke with
+  // no explanation at all. Re-arm both flags whenever the refusal would name a
+  // different layer, which keeps 'one hint per target, not one per stroke'.
+  useEffect(() => {
+    const target = `${document?.id ?? ''}:${document?.activeLayerId ?? ''}`;
+
+    if (protectedHintTargetRef.current === target) {
+      return;
+    }
+
+    protectedHintTargetRef.current = target;
+    smartObjectToastShownRef.current = false;
+    liveContentToastShownRef.current = false;
+  }, [document]);
+
   const refuseLiveContentGesture = useCallback((name: string) => {
     if (liveContentToastShownRef.current) {
       return;
