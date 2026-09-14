@@ -139,6 +139,9 @@ export function ProjectsSection() {
   const [dropTargetId, setDropTargetId] = useState<string | null>(null);
   const [ingestProgress, setIngestProgress] = useState<Record<string, CardIngestProgress>>({});
   const dragDepthRef = useRef<Map<string, number>>(new Map());
+  // One abort controller per project with a live card ingest, so Stop on one card
+  // never ends another card's batch.
+  const ingestAbortRef = useRef<Map<string, AbortController>>(new Map());
   // Whether the browser has agreed to keep this origin's storage (`null` = the
   // API is absent, so there is nothing to ask). The Library described itself as
   // "durable" over an origin the app had never once asked the browser to keep —
@@ -295,6 +298,9 @@ export function ProjectsSection() {
 
     setIngestProgress((current) => ({ ...current, [projectId]: { done: 0, total: sources.length } }));
 
+    const controller = new AbortController();
+    ingestAbortRef.current.set(projectId, controller);
+
     try {
       const { ingestFilesToProject, ingestSummaryToast } = await import('@/lib/library/bulkIngest');
       const summary = await ingestFilesToProject(
@@ -304,6 +310,7 @@ export function ProjectsSection() {
         {
           onProgress: (done, total) =>
             setIngestProgress((current) => ({ ...current, [projectId]: { done, total } })),
+          signal: controller.signal,
         },
       );
 
@@ -311,6 +318,7 @@ export function ProjectsSection() {
     } catch {
       actions?.showToast('Could not add the dropped files.', 'error');
     } finally {
+      ingestAbortRef.current.delete(projectId);
       setIngestProgress((current) => {
         const next = { ...current };
         delete next[projectId];
@@ -597,6 +605,11 @@ export function ProjectsSection() {
                       onCardDragOver={(event) => handleCardDragOver(project.id, event)}
                       onCardDrop={(event) => handleCardDrop(project.id, event)}
                       onOpen={selectHubProject}
+                      onStopIngest={
+                        ingestProgress[project.id]
+                          ? () => ingestAbortRef.current.get(project.id)?.abort()
+                          : undefined
+                      }
                       project={project}
                     />
                   ))}

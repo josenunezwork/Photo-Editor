@@ -42,6 +42,8 @@ import {
   requestBrowserStoragePersistence,
 } from '@/lib/library/storageUsage';
 
+import { ProjectCard } from '@/ui/projects/ProjectCard';
+
 import { ProjectsSection } from './ProjectsSection';
 import { PROJECTS_SECTION_COPY } from './projectsSectionCopy';
 
@@ -139,6 +141,46 @@ describe('what the Library says about its own storage', () => {
         container.querySelector('[data-project-storage-announcement]')?.textContent,
       ).toBe(LIBRARY_STORAGE_COPY.keepRefused);
     });
+  });
+});
+
+describe('stopping a card ingest', () => {
+  it('renders no Stop on a card with no batch in flight', async () => {
+    seed([project({ id: 'p1', name: 'Yosemite' })]);
+    const { container } = renderSection();
+
+    await waitFor(() => {
+      expect(container.querySelector('[data-project-count]')).not.toBeNull();
+    });
+    expect(container.querySelector('[data-ingest-stop="true"]')).toBeNull();
+  });
+
+  it('gives the card Stop a real coarse-pointer target, not the literal class expression', async () => {
+    // Reads the RENDERED class list rather than the source: a `${…}` inside a
+    // double-quoted className type-checks clean and ships those characters to
+    // the DOM, so only the rendered tree can tell the two apart.
+    seed([project({ id: 'p1', name: 'Yosemite' })]);
+    const { container } = render(
+      <CanvasActionsProvider>
+        <TooltipProvider>
+          <ProjectCard
+            ingestProgress={{ done: 2, total: 5 }}
+            onOpen={() => undefined}
+            onStopIngest={() => undefined}
+            project={project({ id: 'p1', name: 'Yosemite' })}
+          />
+        </TooltipProvider>
+      </CanvasActionsProvider>,
+    );
+
+    const stop = container.querySelector('[data-ingest-stop="true"]');
+    expect(stop).not.toBeNull();
+    expect(stop?.classList.contains('min-h-11')).toBe(true);
+    expect(stop?.classList.contains('[@media(pointer:coarse)]:min-h-11')).toBe(true);
+    expect(stop?.className).not.toContain('${');
+    // A `role="progressbar"` may own no interactive child.
+    expect(screen.getByRole('progressbar').querySelector('button')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Stop adding files to Yosemite' })).toBeTruthy();
   });
 });
 

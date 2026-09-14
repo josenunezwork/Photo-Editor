@@ -7,6 +7,7 @@ import { formatRecentRelativeTime } from '@/lib/library/recentAssetView';
 import type { LibraryProject } from '@/lib/library/types';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { DIALOG_ACTION_HEIGHT_CLASS } from '@/ui/primitives/dialogLayout';
 
 import { pickCoverThumbnail } from './browserModel';
 import { PROJECT_COLOR_HEX } from './projectColor';
@@ -24,6 +25,10 @@ export interface CardIngestProgress {
   total: number;
 }
 
+/** Sentence case, no terminal period — the export-batch Stop idiom (`exportBatchCopy.ts`). */
+export const INGEST_STOP_LABEL = 'Stop';
+export const INGEST_STOP_TOOLTIP = 'Stop after the file being added now';
+
 interface ProjectCardProps {
   project: LibraryProject;
   /** Selects this project's detail view (`selectHubProject`). */
@@ -38,6 +43,8 @@ interface ProjectCardProps {
    */
   dropActive?: boolean;
   ingestProgress?: CardIngestProgress | null;
+  /** Ends the in-flight ingest for this card. The Stop control renders only when supplied. */
+  onStopIngest?: () => void;
   onCardDragEnter?: (event: DragEvent<HTMLDivElement>) => void;
   onCardDragOver?: (event: DragEvent<HTMLDivElement>) => void;
   onCardDragLeave?: (event: DragEvent<HTMLDivElement>) => void;
@@ -57,6 +64,7 @@ export function ProjectCard({
   onOpen,
   dropActive = false,
   ingestProgress = null,
+  onStopIngest,
   onCardDragEnter,
   onCardDragOver,
   onCardDragLeave,
@@ -182,27 +190,45 @@ export function ProjectCard({
         />
       ) : null}
 
-      {/* Ingest progress bar while bulkIngest streams files onto this project. */}
+      {/* Ingest progress bar while bulkIngest streams files onto this project.
+          The wrapper is plain and `pointer-events-none`; the bar keeps role,
+          aria-label, aria-valuenow and aria-valuetext together on one element,
+          and the Stop control is a SIBLING with pointer events restored — a
+          `role="progressbar"` may own no interactive child. */}
       {ingestProgress ? (
-        <div
-          aria-busy="true"
-          aria-label={progressCopy?.label}
-          aria-valuemax={ingestProgress.total}
-          aria-valuemin={0}
-          aria-valuenow={ingestProgress.done}
-          aria-valuetext={progressCopy?.text}
-          className="pointer-events-none absolute inset-x-0 bottom-0 z-20 rounded-b bg-panel-raised p-2"
-          role="progressbar"
-        >
-          <div className="h-1 w-full overflow-hidden rounded-full bg-input">
-            <div
-              className="h-full rounded-full bg-accent transition-[width] duration-150 ease-pro"
-              style={{ width: `${progressPercent}%` }}
-            />
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex items-end gap-2 rounded-b bg-panel-raised p-2">
+          <div
+            aria-busy="true"
+            aria-label={progressCopy?.label}
+            aria-valuemax={ingestProgress.total}
+            aria-valuemin={0}
+            aria-valuenow={ingestProgress.done}
+            aria-valuetext={progressCopy?.text}
+            className="min-w-0 flex-1"
+            role="progressbar"
+          >
+            <div className="h-1 w-full overflow-hidden rounded-full bg-input">
+              <div
+                className="h-full rounded-full bg-accent transition-[width] duration-150 ease-pro"
+                style={{ width: `${progressPercent}%` }}
+              />
+            </div>
+            <p className="numeric mt-1 text-[10px] text-secondary">
+              {progressCopy?.text}…
+            </p>
           </div>
-          <p className="numeric mt-1 text-[10px] text-secondary">
-            {progressCopy?.text}…
-          </p>
+          {onStopIngest ? (
+            <button
+              aria-label={`Stop adding files to ${project.name}`}
+              className={`focus-ring pointer-events-auto inline-flex ${DIALOG_ACTION_HEIGHT_CLASS} shrink-0 items-center rounded border border-border bg-input px-2.5 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary`}
+              data-ingest-stop="true"
+              onClick={onStopIngest}
+              title={INGEST_STOP_TOOLTIP}
+              type="button"
+            >
+              {INGEST_STOP_LABEL}
+            </button>
+          ) : null}
         </div>
       ) : null}
     </div>
