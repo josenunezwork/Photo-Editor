@@ -403,6 +403,7 @@ Single investigations and repairs that did not belong to a numbered series.
 |---|---|
 | [`ux-20260912-editor-experience.md`](ux-20260912-editor-experience.md) | Home, editor navigation, panels, and shared controls (2026-09-12) |
 | [`ux2-20260912-workflow-clarity.md`](ux2-20260912-workflow-clarity.md) | UI round 2 — workflow clarity (2026-09-12) |
+| [`ux3-20260913-editor-chrome.md`](ux3-20260913-editor-chrome.md) | UI round 3 — menus, floating chrome, and editor legibility (2026-09-13) |
 
 ## AUTOPILOT — one-prompt AI workflows
 
