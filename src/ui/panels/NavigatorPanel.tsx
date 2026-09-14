@@ -459,7 +459,12 @@ export function NavigatorPanel() {
             </NavigatorActionButton>
           </div>
           {summary ? (
-            <div className="grid w-full max-w-[240px] gap-1 rounded border border-border bg-input px-2 py-1.5 text-[10px] text-muted" role="status">
+            // Deliberately NOT role="status". Every label here is derived from `viewport`, which a
+            // minimap drag, the 0.001-step zoom slider and a held arrow key all rewrite per frame,
+            // so a polite live region announced a stream instead of one settled result. The block
+            // stays plain readable text, and the same sentence is available on demand as the
+            // minimap's accessible name and beside the zoom readout.
+            <div className="grid w-full max-w-[240px] gap-1 rounded border border-border bg-input px-2 py-1.5 text-[10px] text-muted">
               <div className="flex min-w-0 items-center justify-between gap-2">
                 <span>Document</span>
                 <span className="numeric truncate text-secondary">{summary.documentLabel}</span>

@@ -200,11 +200,13 @@ describe('NavigatorPanel', () => {
     expect(stroke?.[2]).toBeCloseTo(58.5, 5);
     expect(stroke?.[3]).toBeCloseTo(36, 5);
 
-    const status = screen.getByRole('status');
-    expect(status.textContent).toContain('1600 x 1000 px');
-    expect(status.textContent).toContain('View 400 x 250 px');
-    expect(status.textContent).toContain('6.3% visible');
-    expect(status.textContent).toContain('x 100-500, y 50-300');
+    // The readout is plain text, never a live region: its labels are recomputed from `viewport`
+    // on every pan and zoom frame, so role="status" announced a stream instead of a result.
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.getByText('1600 x 1000 px')).not.toBeNull();
+    expect(screen.getByText('View 400 x 250 px')).not.toBeNull();
+    expect(screen.getByText('6.3% visible')).not.toBeNull();
+    expect(screen.getByText('x 100-500, y 50-300')).not.toBeNull();
   });
 
   it('routes zoom buttons, the logarithmic slider, fit, and actual-size controls into viewport state', async () => {
