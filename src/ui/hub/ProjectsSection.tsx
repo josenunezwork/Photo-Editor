@@ -19,7 +19,10 @@ import { BrowserRefreshButton, RemoteProjectActions } from '@/ui/projects/SyncCo
 import { CLOUD_PROJECT_CONTENT_UNAVAILABLE_LABEL } from '@/ui/projects/syncCopy';
 import { filterProjectsByColor, sortProjects, type ProjectSortOrder } from '@/ui/projects/browserModel';
 import { folderScanLimitNotice, folderScanWasTruncated } from '@/ui/projects/folderScanCopy';
-import { PROJECTS_SECTION_COPY } from './projectsSectionCopy';
+import { libraryLoadErrorCanRetry, PROJECTS_SECTION_COPY } from './projectsSectionCopy';
+
+/** Ties the load-failure card to its own heading, so `role="group"` has a name. */
+const LOAD_ERROR_TITLE_ID = 'projects-load-error-title';
 
 /** Drop color selections whose tags no longer exist in the current Library. */
 export function reconcileProjectColorFilter(
@@ -96,6 +99,7 @@ const ProjectDetailLazy = lazy(() =>
 export function ProjectsSection() {
   const hydrated = useLibraryStore((state) => state.hydrated);
   const hydrationStatus = useLibraryStore((state) => state.hydrationStatus);
+  const hydrationFailure = useLibraryStore((state) => state.hydrationFailure);
   const projects = useLibraryStore((state) => state.projects);
   const remoteProjects = useLibraryStore((state) => state.remoteProjects);
   const hubProjectId = useLibraryStore((state) => state.hubProjectId);
@@ -361,6 +365,10 @@ export function ProjectsSection() {
   };
 
   const hasNothing = projects.length === 0 && remoteProjects.length === 0;
+  // `hydrationFailure` is null on every non-error status; the pane below renders
+  // only for `error`, where an unclassified failure reads as `unknown`.
+  const loadErrorCause = hydrationFailure ?? 'unknown';
+  const canRetryLoad = libraryLoadErrorCanRetry(loadErrorCause);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -374,18 +382,36 @@ export function ProjectsSection() {
           <p className="text-[12px] text-muted">Loading projects…</p>
         </div>
       ) : hydrationStatus === 'error' ? (
-        <div className="grid min-h-0 flex-1 place-items-center p-4" data-projects-load-error="true">
-          <div className="max-w-sm rounded border border-border bg-panel-raised p-5 text-center">
-            <p className="text-[13px] font-medium text-primary">Projects could not be loaded</p>
-            <p className="mt-1 text-[12px] text-muted">Check your browser storage, then try again.</p>
-            <button
-              className="focus-ring mt-4 inline-flex h-8 items-center rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white"
-              data-projects-retry="true"
-              onClick={() => void hydrateLibrary()}
-              type="button"
-            >
-              Try Again
-            </button>
+        <div
+          className="grid min-h-0 flex-1 place-items-center p-4"
+          data-projects-load-error="true"
+          data-projects-load-error-cause={loadErrorCause}
+        >
+          {/* Without a retry button this card holds no focusable child, so it
+              takes the tab stop itself — the reader must be able to reach the
+              explanation by keyboard. `group` is a role that may carry a name. */}
+          <div
+            aria-labelledby={LOAD_ERROR_TITLE_ID}
+            className="max-w-sm rounded border border-border bg-panel-raised p-5 text-center"
+            role="group"
+            tabIndex={canRetryLoad ? undefined : 0}
+          >
+            <p className="text-[13px] font-medium text-primary" id={LOAD_ERROR_TITLE_ID}>
+              {PROJECTS_SECTION_COPY.loadErrorTitle}
+            </p>
+            <p className="mt-1 text-[12px] text-muted">
+              {PROJECTS_SECTION_COPY.loadErrorBody(loadErrorCause)}
+            </p>
+            {canRetryLoad ? (
+              <button
+                className="focus-ring mt-4 inline-flex h-8 items-center rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white"
+                data-projects-retry="true"
+                onClick={() => void hydrateLibrary()}
+                type="button"
+              >
+                {PROJECTS_SECTION_COPY.loadErrorRetry}
+              </button>
+            ) : null}
           </div>
         </div>
       ) : selectedProject ? (

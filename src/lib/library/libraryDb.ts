@@ -161,6 +161,62 @@ export function recentAssetId(name: string, kind: RecentFileKind): string {
   return `${kind}:${name}`;
 }
 
+/**
+ * The exact messages this database's envelope rejects with.
+ *
+ * The envelope already distinguishes the four open failures, but it distinguishes
+ * them only in prose: `hydrateLibrary` caught the error unbound and recorded no
+ * cause, so the Projects pane said "Check your browser storage, then try again"
+ * and offered a Try Again button for every one of them — including the two where
+ * retrying cannot help. Exported so a caller can classify by exact match against
+ * these constants instead of re-typing the sentences.
+ *
+ * `unavailable`, `blocked` and `timeout` are always raised as `new Error(message)`
+ * and so always match. `openFailed` and the two transaction messages are
+ * FALLBACKS — the envelope prefers the request's or transaction's own
+ * `DOMException` when it has one — so a classifier must treat a non-matching
+ * error as unknown rather than assuming one of these.
+ */
+export const LIBRARY_DB_MESSAGES = Object.freeze({
+  unavailable: 'IndexedDB is unavailable.',
+  openFailed: 'Failed to open library database.',
+  blocked: 'Library database upgrade blocked by another open connection.',
+  timeout: 'Timed out opening library database.',
+  transactionAborted: 'Library transaction aborted.',
+  transactionFailed: 'Library transaction failed.',
+});
+
+/**
+ * The opening clause every "this browser has no IndexedDB" rejection shares.
+ *
+ * The envelope's own `unavailable` message covers only failures raised while
+ * OPENING the database. The strict loaders short-circuit before that with a
+ * per-operation sentence of their own, so a reader that matched only the
+ * envelope constant would classify the commonest case — private browsing, or
+ * storage switched off — as an unknown failure and keep offering a retry that
+ * calls the same absent API. Use {@link isLibraryStorageUnavailableError}
+ * rather than re-deriving this prefix.
+ */
+export const LIBRARY_DB_UNAVAILABLE_PREFIX = 'IndexedDB is unavailable';
+
+/** Builds one of the per-operation unavailability rejections. */
+function libraryStorageUnavailable(clause: string): Error {
+  return new Error(`${LIBRARY_DB_UNAVAILABLE_PREFIX}; ${clause}.`);
+}
+
+/**
+ * True when `error` says this browser exposes no IndexedDB — whether it came
+ * from the envelope's open path or from a strict loader's own guard. Permanent
+ * for the session: nothing the user does in the page makes the API appear.
+ */
+export function isLibraryStorageUnavailableError(error: unknown): boolean {
+  if (!(error instanceof Error)) {
+    return false;
+  }
+  return error.message === LIBRARY_DB_MESSAGES.unavailable
+    || error.message.startsWith(`${LIBRARY_DB_UNAVAILABLE_PREFIX};`);
+}
+
 const libraryDb = createIndexedDbEnvelope({
   databaseName: DB_NAME,
   version: DB_VERSION,
@@ -195,14 +251,7 @@ const libraryDb = createIndexedDbEnvelope({
         store.createIndex('assignmentId', 'assignmentId');
       }
   },
-  messages: {
-    unavailable: 'IndexedDB is unavailable.',
-    openFailed: 'Failed to open library database.',
-    blocked: 'Library database upgrade blocked by another open connection.',
-    timeout: 'Timed out opening library database.',
-    transactionAborted: 'Library transaction aborted.',
-    transactionFailed: 'Library transaction failed.',
-  },
+  messages: LIBRARY_DB_MESSAGES,
 });
 
 function openDb(): Promise<IDBDatabase> { return libraryDb.open(); }
@@ -418,7 +467,7 @@ function classifyProjectRows(values: readonly unknown[]): ProjectRows {
 }
 
 function requireIdb(operation: string): void {
-  if (!idbAvailable()) throw new Error(`IndexedDB is unavailable; cannot ${operation}.`);
+  if (!idbAvailable()) throw libraryStorageUnavailable(`cannot ${operation}`);
 }
 
 function deleteProjectCompanionRows(
@@ -1195,7 +1244,7 @@ export async function duplicateProjectWithTileIntegrity(
 
 async function loadProjectFromStorage(id: string): Promise<LibraryProject | null> {
   if (!idbAvailable()) {
-    throw new Error('IndexedDB is unavailable; the Library project cannot be loaded.');
+    throw libraryStorageUnavailable('the Library project cannot be loaded');
   }
 
   await libraryMutationQueue;
@@ -1219,7 +1268,7 @@ export async function loadProject(id: string): Promise<LibraryProject | null> {
 /** Loads every valid project, newest-updated first. Corrupt records are skipped. */
 async function loadProjectsFromStorage(): Promise<LibraryProject[]> {
   if (!idbAvailable()) {
-    throw new Error('IndexedDB is unavailable; Library projects cannot be loaded.');
+    throw libraryStorageUnavailable('Library projects cannot be loaded');
   }
 
   await libraryMutationQueue;
@@ -1707,7 +1756,7 @@ export async function loadRecentAsset(id: string): Promise<RecentAsset | null> {
 /** Loads every valid recent asset, newest-touched first. Corrupt records are skipped. */
 async function loadRecentAssetsFromStorage(): Promise<RecentAsset[]> {
   if (!idbAvailable()) {
-    throw new Error('IndexedDB is unavailable; recent Library assets cannot be loaded.');
+    throw libraryStorageUnavailable('recent Library assets cannot be loaded');
   }
 
   await libraryMutationQueue;
