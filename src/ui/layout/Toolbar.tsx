@@ -4,11 +4,14 @@ import { clsx } from 'clsx';
 
 import {
   Bandage,
+  Blend,
   Brush,
   Crop,
   Droplets,
   Eraser,
   Ellipsis,
+  Fingerprint,
+  Focus,
   Frame,
   Hand,
   Lasso,
@@ -24,6 +27,7 @@ import {
   Shuffle,
   SquareDashed,
   Stamp,
+  SunMedium,
   Type,
   WandSparkles,
   Waves,
@@ -71,13 +75,13 @@ const toolIcons: Record<ToolId, LucideIcon> = {
   pencil: Pencil,
   eraser: Eraser,
   bucket: PaintBucket,
-  gradient: Droplets,
+  gradient: Blend,
   clone: Stamp,
   heal: Bandage,
-  dodgeBurn: RotateCcw,
+  dodgeBurn: SunMedium,
   sponge: Droplets,
-  blurSharpen: WandSparkles,
-  smudge: Brush,
+  blurSharpen: Focus,
+  smudge: Fingerprint,
   liquify: Waves,
   text: Type,
   pen: PenTool,
@@ -296,7 +300,6 @@ export function Toolbar() {
             onChange={setForegroundColor}
             target="foreground"
           />
-          <MousePointer2 aria-hidden="true" className="absolute bottom-0 left-0 h-3 w-3 text-muted" />
         </div>
         <div className="flex items-center gap-1">
           <Tooltip content={toolbarSwapColorsTooltip(foregroundColor, backgroundColor, SHORTCUTS.swapColors)} side="right">

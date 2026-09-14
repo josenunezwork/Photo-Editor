@@ -171,6 +171,32 @@ describe('Toolbar', () => {
     expect(more.getAttribute('aria-pressed')).toBe('true');
   });
 
+  it('gives every tool in the rail its own glyph, and never reuses a control glyph', () => {
+    useEditorStore.setState({ document: createBlankDocument(64, 48, 'Toolbar glyphs') });
+    render(<Toolbar />);
+
+    const aside = screen.getByRole('toolbar', { name: 'Editor tools' }).closest('aside');
+    expect(aside).not.toBeNull();
+
+    // lucide stamps `lucide-<kebab-name>` on every icon it renders, so glyph
+    // identity is readable from the DOM without exporting the icon map or
+    // widening the tool-registry contract.
+    const glyphName = (svg: Element) => (
+      Array.from(svg.classList).find((token) => token.startsWith('lucide-')) ?? ''
+    );
+
+    const toolbar = screen.getByRole('toolbar', { name: 'Editor tools' });
+    const toolGlyphs = Array.from(toolbar.querySelectorAll('button svg[class*="lucide-"]')).map(glyphName);
+    expect(toolGlyphs).toHaveLength(TOOL_IDS.length);
+    expect(new Set(toolGlyphs).size).toBe(TOOL_IDS.length);
+
+    // The swap and reset controls sit in the same aside, so a tool that takes
+    // their glyph is just as ambiguous as two tools sharing one.
+    const asideGlyphs = Array.from((aside as HTMLElement).querySelectorAll('svg[class*="lucide-"]')).map(glyphName);
+    expect(asideGlyphs.length).toBeGreaterThan(TOOL_IDS.length);
+    expect(new Set(asideGlyphs).size).toBe(asideGlyphs.length);
+  });
+
   it('edits, swaps, and resets foreground and background colors even in the empty workspace', async () => {
     const user = userEvent.setup();
     const { container } = render(<Toolbar />);
