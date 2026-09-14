@@ -151,10 +151,22 @@ export function watchForServiceWorkerUpdate(
 interface ServiceWorkerUpdateState {
   /** True once a real update has installed under an open, controlled tab. */
   updateReady: boolean;
+  /**
+   * True once the user has put the notice away for this session.
+   *
+   * Reloading is not neutral in a photo editor — it is exactly the moment a
+   * user has unsaved work — so a banner whose only control is Reload left
+   * anyone who was not ready with a permanent strip and no exit. Deliberately
+   * session-scoped and never persisted: the update still applies on the next
+   * ordinary reload, so dismissing promises nothing.
+   */
+  noticeDismissed: boolean;
   /** Reload the tab to pick up the new bundle. No-op until an update is ready. */
   reload: () => void;
   /** Record that an update is ready and how to activate it. Idempotent-safe. */
   markUpdateReady: (reload: () => void) => void;
+  /** Put the notice away for this session without reloading. */
+  dismissUpdateNotice: () => void;
 }
 
 /**
@@ -163,8 +175,12 @@ interface ServiceWorkerUpdateState {
  */
 export const useServiceWorkerUpdateStore = create<ServiceWorkerUpdateState>((set) => ({
   updateReady: false,
+  noticeDismissed: false,
   reload: () => {},
+  // Leaves `noticeDismissed` alone: a second waiting worker in the same session
+  // must not resurrect a notice the user already put away.
   markUpdateReady: (reload) => set({ updateReady: true, reload }),
+  dismissUpdateNotice: () => set({ noticeDismissed: true }),
 }));
 
 /** Imperative entry point for main.tsx's registration callback. */

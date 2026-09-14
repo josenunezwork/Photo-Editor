@@ -147,6 +147,7 @@ import {
   dispatchAutomationPanelCommand,
 } from '@/lib/shell/panelDock';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
+import { markServiceWorkerUpdateReady, useServiceWorkerUpdateStore } from '@/lib/platform/swUpdate';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { useEditorStore } from '@/state/editorStore';
 
@@ -1092,5 +1093,44 @@ describe('AppShell optional Ask workspace load failure', () => {
     await waitFor(() => expect(document.activeElement).toBe(opener));
     expect(document.querySelector('#canvas-workspace')).not.toBeNull();
     opener.remove();
+  });
+});
+
+describe('AppShell service-worker update notice', () => {
+  afterEach(() => {
+    useServiceWorkerUpdateStore.setState({
+      noticeDismissed: false,
+      reload: () => {},
+      updateReady: false,
+    });
+  });
+
+  it('can be put away for the session and clears the status-bar row', async () => {
+    // D3-6 — the store had no dismissed state and nothing ever cleared
+    // `updateReady`, so a user who was not ready to reload (the one moment a
+    // photo editor has unsaved work) was left with a permanent banner whose
+    // lower half crossed the status bar.
+    const user = userEvent.setup();
+    setViewportWidth(1440);
+    useEditorStore.setState({ hubOpen: false, zenMode: false });
+    render(<AppShell />);
+
+    act(() => {
+      markServiceWorkerUpdateReady(vi.fn());
+    });
+
+    const notice = await screen.findByText('A new version of GIMPshop Web is available.');
+    const banner = notice.closest('[role="status"]');
+    expect(banner?.className).toContain('bottom-[calc(var(--editor-bottom-gutter,0px)+0.75rem)]');
+    expect(banner?.className).not.toContain('bottom-3');
+    expect(screen.getByRole('button', { name: 'Reload' })).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'Dismiss update notice' }));
+    expect(screen.queryByText('A new version of GIMPshop Web is available.')).toBeNull();
+
+    act(() => {
+      markServiceWorkerUpdateReady(vi.fn());
+    });
+    expect(screen.queryByText('A new version of GIMPshop Web is available.')).toBeNull();
   });
 });

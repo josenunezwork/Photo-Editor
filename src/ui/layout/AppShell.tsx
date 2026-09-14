@@ -1145,15 +1145,21 @@ function AutomationIsolationGuard({ active }: { active: boolean }) {
 
 function ServiceWorkerUpdateBanner() {
   const updateReady = useServiceWorkerUpdateStore((state) => state.updateReady);
+  const noticeDismissed = useServiceWorkerUpdateStore((state) => state.noticeDismissed);
+  const dismissUpdateNotice = useServiceWorkerUpdateStore((state) => state.dismissUpdateNotice);
 
-  if (!updateReady) {
+  if (!updateReady || noticeDismissed) {
     return null;
   }
 
   return (
     <div
       aria-live="polite"
-      className="pointer-events-none fixed bottom-3 left-1/2 z-50 flex -translate-x-1/2 justify-center"
+      // D3-6 — `bottom-3` put the banner's lower half across the status-bar row
+      // while outranking the Ask strip, the canvas floating controls and the
+      // isolation guard. The gutter round 3 published resolves to 0px in Zen and
+      // on the Hub, so neither gains a spurious gap.
+      className="pointer-events-none fixed bottom-[calc(var(--editor-bottom-gutter,0px)+0.75rem)] left-1/2 z-50 flex -translate-x-1/2 justify-center"
       role="status"
     >
       <div className="pointer-events-auto flex items-center gap-3 rounded border border-accent bg-panel-raised px-3 py-2 text-[12px] text-primary shadow-xl shadow-black/40 backdrop-blur-sm">
@@ -1170,6 +1176,14 @@ function ServiceWorkerUpdateBanner() {
           type="button"
         >
           Reload
+        </button>
+        <button
+          aria-label="Dismiss update notice"
+          className="focus-ring h-6 shrink-0 rounded border border-border bg-input px-2.5 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+          onClick={() => dismissUpdateNotice()}
+          type="button"
+        >
+          Later
         </button>
       </div>
     </div>
