@@ -192,9 +192,18 @@ export function FontBrowser({ disabled = false, onChange, value }: FontBrowserPr
             ) : null}
           </div>
 
+          {/*
+            `scroll-pt-7` (28px) clears the sticky group header below, which is
+            `py-1` (8px) around a 10px line box at the inherited 1.5 line-height
+            — 23px, with the remainder as daylight so a rounded line box cannot
+            re-occlude. This bites harder here than in the dock: the headers are
+            sticky over a ROVING listbox, so without it every ArrowDown that
+            crosses into a new group scrolls the focused option under the header
+            it just passed (WCAG 2.2 SC 2.4.11).
+          */}
           <div
             aria-label="Font families"
-            className="mt-2 max-h-[380px] overflow-y-auto pr-1"
+            className="mt-2 max-h-[380px] scroll-pt-7 overflow-y-auto pr-1"
             onKeyDown={handleListKeyDown}
             ref={listRef}
             role="listbox"

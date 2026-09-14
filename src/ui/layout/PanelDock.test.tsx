@@ -343,6 +343,48 @@ describe('PanelDock group scrolling chrome', () => {
       expect(header.className).toContain('border-b');
     }
   });
+
+  it('keeps the group viewport from parking a newly focused control under that header', () => {
+    useEditorStore.setState({ experienceMode: 'pro' });
+    render(
+      <TooltipProvider>
+        <PanelDock />
+      </TooltipProvider>,
+    );
+
+    const viewports = Array.from(document.querySelectorAll('[data-pro-dock-scroll]'));
+    expect(viewports.length).toBeGreaterThan(0);
+
+    for (const viewport of viewports) {
+      // `h-9` on the sticky header, so `scroll-pt-9` on the scroll container
+      // that owns it. Without it the browser scrolls a focused control to the
+      // very top and the header covers it: WCAG 2.2 SC 2.4.11 Focus Not
+      // Obscured (Minimum), an AA criterion. jsdom does no layout, so this is a
+      // class pin; the browser proof is the ux-intuitiveness spec.
+      expect(viewport.className).toContain('scroll-pt-9');
+    }
+  });
+
+  it('pins the Essentials viewport as the instance that needs no scroll padding', () => {
+    useEditorStore.setState({ experienceMode: 'essentials', activeEssentialPanel: 'layers' });
+    render(
+      <TooltipProvider>
+        <PanelDock />
+      </TooltipProvider>,
+    );
+
+    // Checked in the same pass and deliberately left alone: Essentials renders
+    // the panel bodies straight into the tab content with no `Panel` wrapper,
+    // so `PanelHeader` — the only `sticky` element in the dock — never renders
+    // here and there is nothing for a focused control to hide under. If a
+    // sticky header ever arrives in this viewport, this assertion is the one
+    // that has to change with it.
+    const viewports = Array.from(document.querySelectorAll('[data-essential-panel-scroll]'));
+    expect(viewports).toHaveLength(4);
+    for (const viewport of viewports) {
+      expect(viewport.querySelector('header.sticky')).toBeNull();
+    }
+  });
 });
 
 describe('Essentials focus dock chrome', () => {
