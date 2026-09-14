@@ -34,7 +34,7 @@ import {
 } from '@/lib/recent/recent';
 import { useLibraryStore } from '@/state/libraryStore';
 import { Dialog, Tooltip } from '@/ui/primitives';
-import { DIALOG_SPLIT_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
+import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SPLIT_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
 
 export function RecentFilesDialog({
   entries,
@@ -223,7 +223,7 @@ export function RecentFilesDialog({
         )}
         <div className={DIALOG_SPLIT_FOOTER_CLASS}>
           <button
-            className="focus-ring h-8 rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+            className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40`}
             disabled={entries.length === 0}
             onClick={onClear}
             type="button"
@@ -232,14 +232,14 @@ export function RecentFilesDialog({
           </button>
           <div className="flex gap-2">
             <button
-              className="focus-ring h-8 rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+              className={DIALOG_CANCEL_BUTTON_CLASS}
               onClick={() => onOpenChange(false)}
               type="button"
             >
               Close
             </button>
             <button
-              className="focus-ring h-8 rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white"
+              className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white`}
               onClick={onPickFile}
               type="button"
             >

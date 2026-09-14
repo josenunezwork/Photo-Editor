@@ -86,6 +86,7 @@ const HistoryRecipeRecorderDialog = lazy(async () => {
   return { default: module.HistoryRecipeRecorderDialog };
 });
 import { ConfirmDialog, Dialog, SearchInput, Tooltip } from '@/ui/primitives';
+import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 
 interface HistoryBookmarkPanelState {
   documentId: string | null;
@@ -941,14 +942,14 @@ function HistoryBookmarkNameDialog({
         </div>
         <div className="flex justify-end gap-2 border-t border-border pt-3">
           <button
-            className="focus-ring h-8 rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+            className={DIALOG_CANCEL_BUTTON_CLASS}
             onClick={() => onOpenChange(false)}
             type="button"
           >
             Cancel
           </button>
           <button
-            className="focus-ring h-8 rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+            className={DIALOG_SUBMIT_BUTTON_CLASS}
             disabled={!normalizedName}
             type="submit"
           >

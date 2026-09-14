@@ -10,6 +10,7 @@ import { loadCustomAutomationRecipes, persistCustomAutomationRecipesResult } fro
 import { automationRecipeWithUniqueId } from '@/lib/automation/recipe/recipeValidation';
 import type { Command } from '@/state/history';
 import { Dialog } from '@/ui/primitives';
+import { DIALOG_ACTION_HEIGHT_CLASS } from '@/ui/primitives/dialogLayout';
 
 export function HistoryRecipeRecorderDialog({
   commands,
@@ -94,8 +95,8 @@ export function HistoryRecipeRecorderDialog({
         ) : null}
         {saveError ? <p className="rounded border border-danger bg-danger-surface px-2 py-1.5 text-[11px] text-primary" role="status">{saveError}</p> : null}
         <div className="flex justify-end gap-2 border-t border-border pt-3">
-          <button className="focus-ring h-8 rounded border border-border bg-input px-3 text-[12px] text-secondary hover:bg-hover hover:text-primary" onClick={() => onOpenChange(false)} type="button">Cancel</button>
-          <button className="focus-ring h-8 rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary hover:bg-action hover:text-white disabled:cursor-not-allowed disabled:opacity-40" disabled={!canSave} onClick={save} type="button">Save Recipe</button>
+          <button className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-border bg-input px-3 text-[12px] text-secondary hover:bg-hover hover:text-primary`} onClick={() => onOpenChange(false)} type="button">Cancel</button>
+          <button className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary hover:bg-action hover:text-white disabled:cursor-not-allowed disabled:opacity-40`} disabled={!canSave} onClick={save} type="button">Save Recipe</button>
         </div>
       </div>
     </Dialog>

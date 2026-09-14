@@ -1060,7 +1060,7 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
             <Tooltip content={ingestBusy ? AUTOMATE_PROJECT_INGEST_BUSY_REASON : PROJECT_AUTOMATION_LAUNCH_TOOLTIP} side="left">
               {canAutomateProject(project.documents.length, ingestBusy) ? <button
                 aria-label={PROJECT_AUTOMATION_LAUNCH_ACCESSIBLE_NAME}
-                className="focus-ring inline-flex h-11 items-center gap-1.5 rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white sm:h-9"
+                className="focus-ring inline-flex h-11 items-center gap-1.5 rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white sm:h-9 [@media(pointer:coarse)]:h-11"
                 data-project-automation-open="true"
                 onClick={() => openProjectAutomation(project.id)}
                 type="button"
@@ -1069,7 +1069,7 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
                 {PROJECT_AUTOMATION_LAUNCH_LABEL}
               </button> : <DisabledProjectAction
                 ariaLabel={`${PROJECT_AUTOMATION_LAUNCH_ACCESSIBLE_NAME} unavailable: ${AUTOMATE_PROJECT_INGEST_BUSY_REASON}`}
-                className="focus-ring inline-flex h-11 items-center gap-1.5 rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro sm:h-9"
+                className="focus-ring inline-flex h-11 items-center gap-1.5 rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro sm:h-9 [@media(pointer:coarse)]:h-11"
                 dataAttributes={{ 'data-project-automation-open': 'true' }}
               >
                 <Sparkles aria-hidden="true" className="h-3.5 w-3.5" />
