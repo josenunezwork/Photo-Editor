@@ -71,7 +71,20 @@ import type {
  * the ordinal a person sees comes from the job item.
  */
 export type CullRequest =
-  | { readonly source: 'library'; readonly projectId: string; readonly initialIndex: number }
+  | {
+      readonly source: 'library';
+      readonly projectId: string;
+      readonly initialIndex: number;
+      /**
+       * The document ids the grid was showing, in the order it was showing them
+       * — `visibleDocuments.map(ref => ref.id)` at the moment Cull was pressed.
+       * REQUIRED, like `source` itself: the project row stores documents in
+       * ingest order, so a caller that forgot an optional field would silently
+       * reopen the old "walk the whole project backwards" behavior.
+       * `orderCullDocuments` resolves the ids back to live refs.
+       */
+      readonly documentIds: readonly string[];
+    }
   | {
       readonly source: 'review';
       readonly projectId: string;
@@ -407,8 +420,11 @@ interface LibraryState {
   openProjectAutomation: (projectId: string) => void;
   /** Closes the project-first automation workspace. */
   closeProjectAutomation: () => void;
-  /** Opens the immersive cull overlay on `projectId`, starting at `initialIndex`. */
-  openCull: (projectId: string, initialIndex: number) => void;
+  /**
+   * Opens the immersive cull overlay on `projectId`, starting at `initialIndex`
+   * within `documentIds` — the ids the grid was showing, in its own order.
+   */
+  openCull: (projectId: string, initialIndex: number, documentIds: readonly string[]) => void;
   /**
    * CR9 § 3D — opens the same overlay on one rollout job's results.
    *
@@ -901,8 +917,8 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     set({ projectAutomationProjectId: null });
   },
 
-  openCull: (projectId, initialIndex) => {
-    set({ cullRequest: { source: 'library', projectId, initialIndex } });
+  openCull: (projectId, initialIndex, documentIds) => {
+    set({ cullRequest: { source: 'library', projectId, initialIndex, documentIds } });
   },
 
   openCullReview: (projectId, jobId, initialIndex) => {

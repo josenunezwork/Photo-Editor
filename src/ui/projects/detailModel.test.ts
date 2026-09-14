@@ -8,6 +8,7 @@ import {
   captureLine,
   CULL_FILTER_OPTIONS,
   cullFilterEmptyMessage,
+  cullTooltip,
   cycleDocumentFlag,
   documentSourceBadge,
   flagBadge,
@@ -172,6 +173,25 @@ describe('cullFilterEmptyMessage', () => {
     expect(cullFilterEmptyMessage('picks')).toBe('No picks yet.');
     expect(cullFilterEmptyMessage('rejects')).toBe('No rejects yet.');
     expect(cullFilterEmptyMessage(3)).toBe('No documents rated ★3 or higher.');
+  });
+});
+
+describe('cullTooltip', () => {
+  it('keeps the whole-project sentence while nothing is filtered out', () => {
+    expect(cullTooltip('all', 12)).toBe('Cull this project keyboard-first');
+    expect(cullTooltip('all', 1)).toBe('Cull this project keyboard-first');
+  });
+
+  it('counts what the narrowed grid will actually walk', () => {
+    expect(cullTooltip('rejects', 12)).toBe('Cull the 12 documents shown, keyboard-first');
+    expect(cullTooltip('picks', 2)).toBe('Cull the 2 documents shown, keyboard-first');
+    expect(cullTooltip(3, 1)).toBe('Cull the 1 document shown, keyboard-first');
+  });
+
+  it('takes no trailing period, as a single-sentence tooltip', () => {
+    for (const copy of [cullTooltip('all', 3), cullTooltip('picks', 3)]) {
+      expect(copy.endsWith('.')).toBe(false);
+    }
   });
 });
 

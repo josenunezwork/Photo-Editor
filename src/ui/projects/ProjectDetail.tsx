@@ -75,6 +75,7 @@ import {
   captureLine,
   CULL_FILTER_OPTIONS,
   cullFilterEmptyMessage,
+  cullTooltip,
   cycleDocumentFlag,
   documentSourceBadge,
   flagBadge,
@@ -1041,13 +1042,13 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
               </DisabledProjectAction>}
             </Tooltip>
           ) : null}
-          {project.documents.length > 0 ? (
-            <Tooltip content="Cull this project keyboard-first" side="left">
+          {visibleDocuments.length > 0 ? (
+            <Tooltip content={cullTooltip(cullFilter, visibleDocuments.length)} side="left">
               <button
                 aria-label="Cull documents"
                 className="focus-ring inline-flex h-7 items-center gap-1.5 rounded border border-border bg-input px-2.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
                 data-cull-open="true"
-                onClick={() => openCull(project.id, 0)}
+                onClick={() => openCull(project.id, 0, visibleDocuments.map((ref) => ref.id))}
                 type="button"
               >
                 <Eye aria-hidden="true" className="h-3.5 w-3.5" />

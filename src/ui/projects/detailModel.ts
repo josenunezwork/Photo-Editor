@@ -215,6 +215,24 @@ export function cullFilterEmptyMessage(cull: DocumentCullFilter): string {
 }
 
 /**
+ * The Cull tooltip, which names the set the lightbox will actually walk.
+ *
+ * Cull opens on the documents the grid is showing, in the grid's order. With no
+ * filter on, that is the whole project and the tooltip keeps its shipped
+ * sentence; once a filter narrows the grid, "Cull this project" would be a
+ * promise the overlay does not keep, so the tooltip counts what it will walk.
+ * Sentence case, no terminal period (a single-sentence tooltip).
+ */
+export function cullTooltip(cull: DocumentCullFilter, shownCount: number): string {
+  if (cull === 'all') {
+    return 'Cull this project keyboard-first';
+  }
+  return shownCount === 1
+    ? 'Cull the 1 document shown, keyboard-first'
+    : `Cull the ${shownCount.toString()} documents shown, keyboard-first`;
+}
+
+/**
  * The batch-export button label for the active cull filter: "Export picks" when
  * the Picks filter is on (the design brief's named action), otherwise the
  * generic "Export shown" over whatever the filter is currently displaying.

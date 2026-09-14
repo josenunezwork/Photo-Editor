@@ -112,6 +112,22 @@ describe('ProjectDetail empty-state and culling affordances', () => {
     expect(EMPTY_PROJECT_SECONDARY_MESSAGE).toBe('You can also use Add Current Document.');
   });
 
+  it('hands Cull the documents the grid is showing, in the grid’s order', () => {
+    // The lightbox is propless: it reads its set off the store request, so the
+    // only place the visible order can be captured is this call. Passing
+    // `project.documents` here reopens the "walk the whole project backwards"
+    // defect, and no rendered assertion can see the difference once the store
+    // is seeded by hand.
+    expect(PROJECT_DETAIL_SOURCE).toContain(
+      'openCull(project.id, 0, visibleDocuments.map((ref) => ref.id))',
+    );
+    expect(PROJECT_DETAIL_SOURCE).not.toContain('openCull(project.id, 0)');
+    // The button is gated on the visible set too: culling an empty filtered grid
+    // would open an overlay that immediately closes itself.
+    expect(PROJECT_DETAIL_SOURCE).toContain('{visibleDocuments.length > 0 ? (');
+    expect(PROJECT_DETAIL_SOURCE).toContain('cullTooltip(cullFilter, visibleDocuments.length)');
+  });
+
   it('keeps unrated cull controls visible on coarse pointers and hover-revealed on fine pointers', () => {
     expect(cullControlsVisibilityClass(null)).toContain('group-hover:opacity-100');
     expect(cullControlsVisibilityClass(null)).toContain('group-focus-within:opacity-100');

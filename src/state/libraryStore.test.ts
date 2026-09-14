@@ -1131,9 +1131,9 @@ describe('useLibraryStore', () => {
 
     expect(useLibraryStore.getState().cullRequest).toBeNull();
 
-    store.openCull('proj-7', 3);
+    store.openCull('proj-7', 3, ['doc-c', 'doc-b', 'doc-a']);
     expect(useLibraryStore.getState().cullRequest)
-      .toEqual({ source: 'library', projectId: 'proj-7', initialIndex: 3 });
+      .toEqual({ source: 'library', projectId: 'proj-7', initialIndex: 3, documentIds: ['doc-c', 'doc-b', 'doc-a'] });
 
     store.closeCull();
     expect(useLibraryStore.getState().cullRequest).toBeNull();
@@ -1148,8 +1148,8 @@ describe('useLibraryStore', () => {
 
     // The two requests are the same slot, so opening one must clear the other
     // rather than leaving a review job id visible to the library reader.
-    store.openCull('proj-7', 0);
-    expect(useLibraryStore.getState().cullRequest).toEqual({ source: 'library', projectId: 'proj-7', initialIndex: 0 });
+    store.openCull('proj-7', 0, ['doc-a']);
+    expect(useLibraryStore.getState().cullRequest).toEqual({ source: 'library', projectId: 'proj-7', initialIndex: 0, documentIds: ['doc-a'] });
 
     store.closeCull();
     expect(useLibraryStore.getState().cullRequest).toBeNull();
@@ -1280,7 +1280,7 @@ describe('project deletion cleanup disposition', () => {
   it('removes a factually deleted project and closes its routes after a post-commit cleanup error', async () => {
     const project = await useLibraryStore.getState().createProject('Deleted');
     useLibraryStore.setState({ hubProjectId: project.id, projectAutomationProjectId: project.id,
-      cullRequest: { source: 'library', projectId: project.id, initialIndex: 0 } });
+      cullRequest: { source: 'library', projectId: project.id, initialIndex: 0, documentIds: [] } });
     vi.spyOn(libraryDb, 'deleteProjectWithTileIntegrity').mockRejectedValue(
       new libraryDb.ProjectDeletionCleanupPendingError(project, 'operation-1', new Error('Jobs unavailable')),
     );
