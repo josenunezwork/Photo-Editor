@@ -2170,7 +2170,7 @@ function LayerContextMenuEntries({
           <ContextMenu.Portal>
             <ContextMenu.SubContent
               alignOffset={-4}
-              className="z-50 max-h-[calc(100vh-24px)] min-w-[220px] overflow-y-auto rounded border border-border bg-panel-raised p-1 text-[12px] text-primary shadow-xl shadow-black/30"
+              className="z-50 max-h-[var(--radix-context-menu-content-available-height,calc(100vh-24px))] min-w-[220px] overflow-y-auto rounded border border-border bg-panel-raised p-1 text-[12px] text-primary shadow-xl shadow-black/30"
               data-gimpshop-focus-layer="true"
               sideOffset={2}
             >
@@ -2487,7 +2487,14 @@ function LayerRow({
               </div>
             )}
             <Tooltip content={rowMetaTooltip} side="left">
-              <div className="mt-0.5 truncate px-1 text-[10px] text-muted">{rowMeta}</div>
+              {/*
+                `text-muted` composites to 3.09:1 on an active row's `bg-active`
+                and 2.69:1 on a multi-selected row's `bg-accent-muted`, at 10px.
+                Active and selected rows inherit the row's own `text-primary`
+                (8.28 / 7.21); a resting row takes `text-secondary` (6.24 on
+                panel, 5.11 on hover).
+              */}
+              <div className={clsx('mt-0.5 truncate px-1 text-[10px]', !active && !selected && 'text-secondary')}>{rowMeta}</div>
             </Tooltip>
           </div>
           <span className="grid place-items-center" role="gridcell">
@@ -2525,7 +2532,7 @@ function LayerRow({
       </ContextMenu.Trigger>
       <ContextMenu.Portal>
         <ContextMenu.Content
-          className="z-50 max-h-[calc(100vh-24px)] min-w-[190px] overflow-y-auto rounded border border-border bg-panel-raised p-1 text-[12px] text-primary shadow-xl shadow-black/30"
+          className="z-50 max-h-[var(--radix-context-menu-content-available-height,calc(100vh-24px))] min-w-[190px] overflow-y-auto rounded border border-border bg-panel-raised p-1 text-[12px] text-primary shadow-xl shadow-black/30"
           data-gimpshop-focus-layer="true"
         >
           <LayerContextMenuBody

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { useEffect, type ReactNode } from 'react';
 
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -283,6 +283,45 @@ describe('LayersPanel document and row presentation', () => {
     fireEvent.pointerMove(plainMeta);
     const tooltip = await screen.findByRole('tooltip');
     expect(tooltip.textContent).toContain('Raster layer: 100% · Normal.');
+  });
+
+  it('lets the row meta line clear AA on active, selected and resting rows', () => {
+    const fixture = installStandardDocument();
+    renderPanel();
+
+    function metaClassName(layerName: string): string {
+      const meta = within(row(layerName)).getByText(/Normal|Multiply|Group/);
+      return meta.className;
+    }
+
+    // `text-muted` composites to 3.09:1 on bg-active and 2.69:1 on
+    // bg-accent-muted at 10px; the row's own text-primary is 8.28 / 7.21.
+    expect(metaClassName('Hero Glow')).not.toContain('text-muted');
+    expect(metaClassName('Hero Glow')).not.toContain('text-secondary');
+    expect(metaClassName('Background Plate')).toContain('text-secondary');
+
+    act(() => {
+      useEditorStore.setState({ selectedLayerIds: [fixture.hero.id, fixture.base.id] });
+    });
+
+    expect(metaClassName('Background Plate')).not.toContain('text-secondary');
+    expect(metaClassName('Background Plate')).not.toContain('text-muted');
+  });
+
+  it('sizes the layer context menu to the space its anchor actually has', async () => {
+    installStandardDocument();
+    renderPanel();
+
+    const menu = await openContextMenu('Hero Glow');
+
+    // Radix publishes the available height on Content and SubContent alike;
+    // 100vh is the wrong reference for a menu anchored mid-column.
+    expect(menu.className).toContain('max-h-[var(--radix-context-menu-content-available-height,calc(100vh-24px))]');
+    expect(menu.className).not.toContain('max-h-[calc(100vh-24px)]');
+
+    await openContextSubmenu('Masks');
+    const submenu = screen.getAllByRole('menu')[1];
+    expect(submenu?.className).toContain('max-h-[var(--radix-context-menu-content-available-height,calc(100vh-24px))]');
   });
 
   it('summarizes visible, hidden, group, and text counts from the whole stack', () => {
