@@ -6,6 +6,9 @@ import { serializeDiagnostics } from '@/lib/platform/errorLog';
 import { notificationAgeLabel, type EditorNotification } from '@/lib/platform/notifications';
 import { IconButton, Tooltip } from '@/ui/primitives';
 
+import { NOTIFICATION_CENTER_COPY } from './notificationCenterCopy';
+import { liveNotificationSlice } from './notificationCenterMount';
+
 /**
  * CR1 — the notification bell owns its own bottom-right corner, separately
  * from CanvasView's zoom bar, so it has to honour the same measured phone-peek
@@ -13,6 +16,17 @@ import { IconButton, Tooltip } from '@/ui/primitives';
  * always had.
  */
 const NOTIFICATION_TRIGGER_INSET_STYLE = { bottom: 'calc(3.5rem + var(--agent-canvas-reply-peek-inset, 0px))' } as const;
+
+// The toast arrives with the same 220ms motion as the Zen hint, the panel sheet
+// and the Continue strip. The global reduced-motion cap in `index.css` flattens
+// it, so no per-component guard is needed here.
+const TOAST_CARD_CLASS = 'pointer-events-auto flex animate-slide-up-fade items-start gap-2 rounded border px-3 py-2 text-[12px] text-primary shadow-xl shadow-black/30 backdrop-blur-sm';
+const TOAST_OVERFLOW_CLASS = 'flex animate-slide-up-fade items-center justify-center rounded border border-border bg-panel px-3 py-2 text-[12px] text-secondary shadow-xl shadow-black/30 backdrop-blur-sm';
+const TOAST_TONE_CLASS: Record<EditorNotification['tone'], string> = {
+  error: 'border-danger bg-danger-surface-strong font-medium',
+  info: 'border-border bg-panel',
+  success: 'border-accent-muted bg-accent-muted',
+};
 
 async function exportDiagnostics(): Promise<void> {
   const text = serializeDiagnostics();
@@ -64,6 +78,7 @@ export function NotificationCenter({ active, history, onClearHistory, onDismiss 
   const panelRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const errorCount = history.filter((notification) => notification.tone === 'error').length;
+  const live = liveNotificationSlice(active);
   const closePanel = useCallback((restoreFocus = true) => {
     setOpen(false);
     if (restoreFocus) {
@@ -109,15 +124,21 @@ export function NotificationCenter({ active, history, onClearHistory, onDismiss 
       {active.length > 0 ? (
         <div className="pointer-events-none absolute left-1/2 top-24 z-30 flex w-[min(560px,calc(100%-24px))] -translate-x-1/2 flex-col gap-2">
           <div aria-live="assertive" className="flex flex-col gap-2 empty:hidden" role="alert">
-            {active.filter((notification) => notification.tone === 'error').map((notification) => (
+            {live.shown.filter((notification) => notification.tone === 'error').map((notification) => (
               <NotificationToast key={notification.id} notification={notification} onDismiss={onDismiss} />
             ))}
           </div>
           <div aria-live="polite" className="flex flex-col gap-2 empty:hidden" role="status">
-            {active.filter((notification) => notification.tone !== 'error').map((notification) => (
+            {live.shown.filter((notification) => notification.tone !== 'error').map((notification) => (
               <NotificationToast key={notification.id} notification={notification} onDismiss={onDismiss} />
             ))}
           </div>
+          {live.hidden > 0 ? (
+            // Outside both live regions: the withheld entries were already
+            // announced as they arrived, and the bell's own name carries the
+            // running total.
+            <div className={TOAST_OVERFLOW_CLASS}>{NOTIFICATION_CENTER_COPY.liveOverflow(live.hidden)}</div>
+          ) : null}
         </div>
       ) : null}
 
@@ -200,13 +221,7 @@ export function NotificationCenter({ active, history, onClearHistory, onDismiss 
 
 function NotificationToast({ notification, onDismiss }: { notification: EditorNotification; onDismiss: (id: number) => void }) {
   return (
-    <div
-      className={notification.tone === 'error'
-        ? 'pointer-events-auto flex items-start gap-2 rounded border border-danger bg-danger-surface-strong px-3 py-2 text-[12px] font-medium text-primary shadow-xl shadow-black/30 backdrop-blur-sm'
-        : notification.tone === 'success'
-          ? 'pointer-events-auto flex items-start gap-2 rounded border border-accent-muted bg-accent-muted px-3 py-2 text-[12px] text-primary shadow-xl shadow-black/30 backdrop-blur-sm'
-          : 'pointer-events-auto flex items-start gap-2 rounded border border-border bg-panel px-3 py-2 text-[12px] text-primary shadow-xl shadow-black/30 backdrop-blur-sm'}
-    >
+    <div className={TOAST_CARD_CLASS + ' ' + TOAST_TONE_CLASS[notification.tone]}>
       {toneIcon(notification.tone)}
       <span className="min-w-0 flex-1 break-words text-left leading-4">{notification.message}</span>
       {notification.action ? (

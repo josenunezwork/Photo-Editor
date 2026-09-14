@@ -29,6 +29,17 @@ describe('NotificationCenter top-of-canvas band', () => {
   });
 });
 
+describe('NotificationCenter toast card', () => {
+  it('arrives with the shared 220ms motion rather than appearing instantly', () => {
+    // `animate-slide-up-fade` is the same utility the Zen hint, the panel sheet,
+    // the Continue strip and the Hub sections use. The global reduced-motion cap
+    // in `index.css` flattens every animation, so no per-component guard is
+    // needed and none should be added here.
+    expect(source).toContain("const TOAST_CARD_CLASS = 'pointer-events-auto flex animate-slide-up-fade items-start");
+    expect(source).toContain("const TOAST_OVERFLOW_CLASS = 'flex animate-slide-up-fade items-center");
+  });
+});
+
 describe('NotificationCenter phone-peek inset', () => {
   it('offsets its bottom trigger by the measured peek inset', () => {
     expect(source).toContain(
