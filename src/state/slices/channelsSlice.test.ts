@@ -87,4 +87,23 @@ describe('channels slice', () => {
     expect(state().channelView).toEqual(ALL_CHANNELS_VISIBLE);
     expect(state().channelTarget).toEqual(ALL_CHANNELS_TARGETED);
   });
+
+  it('restores the composite VIEW from the eyeball without releasing the paint target', () => {
+    // The composite eyeball is the control that makes "watch the full-colour result while painting
+    // into one channel" possible, so it must not do the row click's job.
+    const { slice, state } = harness();
+    slice.selectChannelRow('red');
+    slice.showAllChannelsVisible();
+
+    expect(state().channelView).toEqual(ALL_CHANNELS_VISIBLE);
+    expect(state().channelTarget).toEqual({ alpha: false, blue: false, green: false, red: true });
+  });
+
+  it('clears an alpha inspection from the composite eyeball too', () => {
+    const { slice, state } = harness();
+    slice.setChannelVisible('alpha', true);
+    slice.showAllChannelsVisible();
+
+    expect(state().channelView).toEqual(ALL_CHANNELS_VISIBLE);
+  });
 });

@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { ChannelsPanel } from './ChannelsPanel';
 import { ColorPanel } from './ColorPanel';
+import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { TooltipProvider } from '@/ui/primitives';
@@ -31,6 +32,9 @@ describe('memoized dock panels', () => {
   });
 
   it('redraws the Channels panel from its own subscription while the parent never re-renders', () => {
+    // The channel rows only render with a document open; without one the panel shows its
+    // precondition sentence instead, which has no subscription to swallow.
+    useEditorStore.setState({ document: createBlankDocument(8, 8, 'Channels') });
     render(<TooltipProvider><ChannelsPanel /></TooltipProvider>);
     const compositeRow = screen.getByRole('button', {
       name: 'Show every channel and paint without restriction',

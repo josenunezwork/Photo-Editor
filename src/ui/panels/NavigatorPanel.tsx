@@ -337,7 +337,13 @@ export function NavigatorPanel() {
               (summary?.ariaLabel ?? 'Navigator minimap') +
               '. Click or drag to recenter the view; arrow keys pan, Shift+arrow pans faster, Home recenters.'
             }
-            className="focus-ring cursor-pointer rounded border border-border bg-canvas"
+            // MINIMAP_WIDTH/MINIMAP_HEIGHT stay the logical drawing units; the element itself is
+            // fluid so it fits a dock dragged to its 240 px minimum (where 8 px of padding a side
+            // used to clip a fixed 240 px canvas) and grows to the 420 px maximum. `h-auto` keeps
+            // the 1.6 aspect the dpr-scaled width/height attributes give it, and recenter()
+            // normalises pointer coordinates through getBoundingClientRect(), so the click mapping
+            // is exact at any rendered size.
+            className="focus-ring h-auto w-full max-w-[240px] cursor-pointer rounded border border-border bg-canvas"
             onKeyDown={handleKeyDown}
             onPointerDown={(event) => {
               // Recenter first so a click still works even if pointer capture is
@@ -357,7 +363,6 @@ export function NavigatorPanel() {
             }}
             ref={canvasRef}
             role="application"
-            style={{ width: MINIMAP_WIDTH, height: MINIMAP_HEIGHT }}
             tabIndex={0}
           />
           <div className="flex w-full max-w-[240px] items-center gap-2">
@@ -386,11 +391,15 @@ export function NavigatorPanel() {
             >
               <ZoomOut aria-hidden="true" className="h-3.5 w-3.5" />
             </TooltipIconButton>
-            <span
-              aria-label={summary?.ariaLabel}
-              className="numeric min-w-[58px] rounded border border-border bg-input px-2 py-1 text-center text-[11px] text-primary"
-            >
-              {summary?.zoomLabel}
+            {/*
+              A roleless span is role=generic, where ARIA 1.2 PROHIBITS aria-label — Chromium
+              discards the name, so the sentence this readout carried never reached a screen
+              reader. StatusBar's shipped answer: hide the abbreviation and put the sentence
+              beside it as content, which no role prohibits. The visible text is unchanged.
+            */}
+            <span className="numeric min-w-[58px] rounded border border-border bg-input px-2 py-1 text-center text-[11px] text-primary">
+              <span aria-hidden="true">{summary?.zoomLabel}</span>
+              <span className="sr-only">{summary?.ariaLabel}</span>
             </span>
             <TooltipIconButton
               className="border-border bg-input hover:bg-hover"
@@ -454,7 +463,12 @@ export function NavigatorPanel() {
             </NavigatorActionButton>
           </div>
           {summary ? (
-            <div className="grid w-full max-w-[240px] gap-1 rounded border border-border bg-input px-2 py-1.5 text-[10px] text-muted" role="status">
+            // Deliberately NOT role="status". Every label here is derived from `viewport`, which a
+            // minimap drag, the 0.001-step zoom slider and a held arrow key all rewrite per frame,
+            // so a polite live region announced a stream instead of one settled result. The block
+            // stays plain readable text, and the same sentence is available on demand as the
+            // minimap's accessible name and beside the zoom readout.
+            <div className="grid w-full max-w-[240px] gap-1 rounded border border-border bg-input px-2 py-1.5 text-[10px] text-muted">
               <div className="flex min-w-0 items-center justify-between gap-2">
                 <span>Document</span>
                 <span className="numeric truncate text-secondary">{summary.documentLabel}</span>

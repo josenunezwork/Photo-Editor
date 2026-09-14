@@ -120,6 +120,16 @@ export function navigatorViewRect(
 /**
  * Pan that recenters the viewport on the document point under a minimap click,
  * keeping the current zoom. Returns the new pan in screen pixels.
+ *
+ * The sampled point is clamped to the THUMBNAIL before it is converted, because
+ * the minimap box has a fixed aspect and `navigatorThumb` letterboxes the
+ * document inside it: for any other aspect ratio there are dead bands on two
+ * sides, and a click or a captured drag that lands in one would otherwise
+ * resolve to a document point outside the document. Clamping here makes a band
+ * read as the nearest document edge, which is both what dragging the rectangle
+ * looks like and the bound the keyboard path (`navigatorNudgePan`) and the
+ * drawn rectangle (`navigatorViewRect`) already apply. Inside the thumbnail the
+ * clamp is a no-op, so ordinary clicks are unaffected.
  */
 export function navigatorRecenterPan(
   thumb: NavigatorThumb,
@@ -133,8 +143,8 @@ export function navigatorRecenterPan(
     return { panX: viewport.panX, panY: viewport.panY };
   }
 
-  const documentX = (minimapX - thumb.x) / thumb.scale;
-  const documentY = (minimapY - thumb.y) / thumb.scale;
+  const documentX = (clampNumber(minimapX, thumb.x, thumb.x + thumb.w) - thumb.x) / thumb.scale;
+  const documentY = (clampNumber(minimapY, thumb.y, thumb.y + thumb.h) - thumb.y) / thumb.scale;
   return {
     panX: Math.round(canvasWidth / 2 - documentX * viewport.zoom),
     panY: Math.round(canvasHeight / 2 - documentY * viewport.zoom),

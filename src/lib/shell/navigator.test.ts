@@ -66,6 +66,43 @@ describe('navigatorRecenterPan', () => {
     const pan = navigatorRecenterPan({ x: 0, y: 0, w: 0, h: 0, scale: 0 }, 10, 10, 500, 500, { zoom: 1, panX: 7, panY: 9 });
     expect(pan).toEqual({ panX: 7, panY: 9 });
   });
+
+  // The minimap box is a fixed 240 x 150 and the thumbnail is letterboxed inside it, so every
+  // document that is not 1.6:1 leaves dead bands on two sides. A click there must read as the
+  // nearest document edge rather than panning off the document and stranding the drawn rectangle
+  // (which navigatorViewRect clamps) against an edge it no longer matches.
+  describe('letterbox bands', () => {
+    const viewport = { zoom: 1, panX: 0, panY: 0 };
+
+    it('leaves a click inside the thumbnail exactly where it was', () => {
+      // Portrait: thumb is x 82.5..157.5, full height. An interior point converts unclamped.
+      const portrait = navigatorThumb(500, 1000, 240, 150);
+      expect(portrait).toEqual({ x: 82.5, y: 0, w: 75, h: 150, scale: 0.15 });
+      // Minimap (120, 30) → doc (250, 200) → pan (250 - 250, 250 - 200).
+      expect(navigatorRecenterPan(portrait, 120, 30, 500, 500, viewport)).toEqual({ panX: 0, panY: 50 });
+    });
+
+    it('reads a click in the left or right band as the nearest document edge', () => {
+      const portrait = navigatorThumb(500, 1000, 240, 150);
+      // Left band: doc x clamps to 0, so the document's left edge lands at canvas center.
+      expect(navigatorRecenterPan(portrait, 10, 75, 500, 500, viewport)).toEqual({ panX: 250, panY: -250 });
+      // Right band: doc x clamps to 500, the document width.
+      expect(navigatorRecenterPan(portrait, 235, 75, 500, 500, viewport)).toEqual({ panX: -250, panY: -250 });
+    });
+
+    it('reads a click in the top or bottom band as the nearest document edge', () => {
+      // Landscape: thumb is y 37.5..112.5, full width.
+      const landscape = navigatorThumb(1600, 500, 240, 150);
+      expect(landscape).toEqual({ x: 0, y: 37.5, w: 240, h: 75, scale: 0.15 });
+      expect(navigatorRecenterPan(landscape, 120, 5, 500, 500, viewport)).toEqual({ panX: -550, panY: 250 });
+      expect(navigatorRecenterPan(landscape, 120, 145, 500, 500, viewport)).toEqual({ panX: -550, panY: -250 });
+    });
+
+    it('holds the corner of a captured drag pushed past both axes at once', () => {
+      const portrait = navigatorThumb(500, 1000, 240, 150);
+      expect(navigatorRecenterPan(portrait, -400, 900, 500, 500, viewport)).toEqual({ panX: 250, panY: -750 });
+    });
+  });
 });
 
 describe('navigatorNudgePan', () => {

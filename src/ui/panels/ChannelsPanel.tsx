@@ -7,6 +7,8 @@ import { channelRows, channelTargetSummary, type ChannelRow } from '@/lib/shell/
 import { useEditorStore } from '@/state/editorStore';
 import { Tooltip } from '@/ui/primitives';
 
+import { CHANNELS_NO_DOCUMENT_BODY } from './channelsPanelCopy';
+
 /**
  * Photoshop's Channels panel, reduced to the two things this renderer can honestly do: look at a
  * channel, and restrict a stroke to one.
@@ -22,8 +24,23 @@ function ChannelsPanelBody() {
   const channelTarget = useEditorStore((state) => state.channelTarget);
   const selectChannelRow = useEditorStore((state) => state.selectChannelRow);
   const setChannelVisible = useEditorStore((state) => state.setChannelVisible);
-  const resetChannels = useEditorStore((state) => state.resetChannels);
+  const showAllChannelsVisible = useEditorStore((state) => state.showAllChannelsVisible);
   const hasDocument = useEditorStore((state) => state.document !== null);
+
+  // With no document the rows had every control disabled and said nothing about why, while a
+  // disabled button cannot raise its tooltip either — so the only per-row explanations that
+  // existed were unreachable exactly when they were needed. Swap the surface for the sentence,
+  // the way Scopes and Navigator do; that also takes five inert controls out of the tab order.
+  if (!hasDocument) {
+    return (
+      <div className="flex flex-col gap-2 p-2">
+        <p className="flex h-28 w-full items-center justify-center px-3 text-center text-[11px] text-muted">
+          {CHANNELS_NO_DOCUMENT_BODY}
+        </p>
+      </div>
+    );
+  }
+
   const rows = channelRows(channelView, channelTarget);
   const summary = channelTargetSummary(channelTarget);
 
@@ -32,12 +49,14 @@ function ChannelsPanelBody() {
       <ul className="flex flex-col gap-1" role="list">
         {rows.map((row) => (
           <ChannelRowItem
-            disabled={!hasDocument}
             key={row.id}
             onSelect={() => selectChannelRow(row.id)}
             onToggleVisible={() => {
               if (row.id === 'composite') {
-                resetChannels();
+                // Visibility only. The eyeball says 'Show every channel' and must do exactly that:
+                // resetting the paint target here would cancel the restriction the row click set,
+                // which is the one workflow the two separate fields exist for.
+                showAllChannelsVisible();
                 return;
               }
 
@@ -65,13 +84,12 @@ function ChannelsPanelBody() {
 // fails on every parent render and memo is pure overhead.
 export const ChannelsPanel = memo(ChannelsPanelBody);
 
+// The row list only renders with a document open, so no row here is ever disabled.
 function ChannelRowItem({
-  disabled,
   onSelect,
   onToggleVisible,
   row,
 }: {
-  disabled: boolean;
   onSelect: () => void;
   onToggleVisible: () => void;
   row: ChannelRow;
@@ -84,8 +102,7 @@ function ChannelRowItem({
         <button
           aria-label={row.visibilityLabel}
           aria-pressed={row.visible}
-          className="focus-ring grid h-7 w-7 shrink-0 place-items-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:bg-hover disabled:cursor-not-allowed disabled:opacity-40"
-          disabled={disabled}
+          className="focus-ring grid h-7 w-7 shrink-0 place-items-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:bg-hover"
           onClick={onToggleVisible}
           type="button"
         >
@@ -96,12 +113,11 @@ function ChannelRowItem({
         aria-current={row.targeted ? 'true' : undefined}
         aria-label={row.selectLabel}
         className={clsx(
-          'focus-ring flex min-h-9 flex-1 items-center gap-2 rounded border px-2 text-left text-[12px] transition-colors duration-150 ease-pro disabled:cursor-not-allowed disabled:opacity-40',
+          'focus-ring flex min-h-9 flex-1 items-center gap-2 rounded border px-2 text-left text-[12px] transition-colors duration-150 ease-pro',
           row.targeted
             ? 'border-accent bg-panel-raised text-primary'
             : 'border-transparent text-secondary hover:bg-hover',
         )}
-        disabled={disabled}
         onClick={onSelect}
         type="button"
       >

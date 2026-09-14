@@ -200,11 +200,26 @@ describe('NavigatorPanel', () => {
     expect(stroke?.[2]).toBeCloseTo(58.5, 5);
     expect(stroke?.[3]).toBeCloseTo(36, 5);
 
-    const status = screen.getByRole('status');
-    expect(status.textContent).toContain('1600 x 1000 px');
-    expect(status.textContent).toContain('View 400 x 250 px');
-    expect(status.textContent).toContain('6.3% visible');
-    expect(status.textContent).toContain('x 100-500, y 50-300');
+    // The readout is plain text, never a live region: its labels are recomputed from `viewport`
+    // on every pan and zoom frame, so role="status" announced a stream instead of a result.
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.getByText('1600 x 1000 px')).not.toBeNull();
+    expect(screen.getByText('View 400 x 250 px')).not.toBeNull();
+    expect(screen.getByText('6.3% visible')).not.toBeNull();
+    expect(screen.getByText('x 100-500, y 50-300')).not.toBeNull();
+
+    // The zoom readout's sentence rides on content, not on an aria-label a roleless span would
+    // lose: ARIA 1.2 prohibits naming role=generic and Chromium discards it.
+    const zoomReadout = screen.getByText('200%');
+    expect(zoomReadout.getAttribute('aria-hidden')).toBe('true');
+    expect(zoomReadout.parentElement?.textContent).toContain(
+      'Navigator view at 200%; View 400 x 250 px; 6.3% visible; x 100-500, y 50-300; document 1600 x 1000 px',
+    );
+    expect(
+      window.document.body.querySelectorAll(
+        'div[aria-label]:not([role]), span[aria-label]:not([role]), p[aria-label]:not([role]), pre[aria-label]:not([role])',
+      ),
+    ).toHaveLength(0);
   });
 
   it('routes zoom buttons, the logarithmic slider, fit, and actual-size controls into viewport state', async () => {
@@ -276,6 +291,48 @@ describe('NavigatorPanel', () => {
     act(() => useEditorStore.setState({ viewport: { panX: 99, panY: 88, zoom: 1 } }));
     fireEvent.keyDown(minimap, { key: 'Home' });
     expect(useEditorStore.getState().viewport).toEqual({ panX: -250, panY: -250, zoom: 1 });
+  });
+
+  it('stays fluid so a dock at its 240 px minimum cannot clip it, and maps clicks at the rendered size', () => {
+    installDocument({
+      canvasHeight: 500,
+      canvasWidth: 500,
+      documentHeight: 1000,
+      documentWidth: 1000,
+      panX: 0,
+      panY: 0,
+      zoom: 1,
+    });
+    render(<NavigatorPanel />);
+    const minimap = screen.getByRole('application') as HTMLCanvasElement;
+
+    // No fixed inline box: the panel's own padding would otherwise overflow a 240 px dock.
+    expect(minimap.style.width).toBe('');
+    expect(minimap.style.height).toBe('');
+    expect(minimap.className).toContain('w-full');
+    expect(minimap.className).toContain('max-w-[240px]');
+    expect(minimap.className).toContain('h-auto');
+
+    // Rendered narrower than the 240 x 150 logical box: recenter() normalises through the
+    // measured bounds, so the document point under the pointer is unchanged.
+    vi.spyOn(minimap, 'getBoundingClientRect').mockReturnValue({
+      bottom: 125,
+      height: 125,
+      left: 0,
+      right: 200,
+      toJSON: () => ({}),
+      top: 0,
+      width: 200,
+      x: 0,
+      y: 0,
+    });
+
+    fireEvent(minimap, new MouseEvent('pointerdown', { bubbles: true, clientX: 100, clientY: 62.5 }));
+    expect(useEditorStore.getState().viewport).toEqual({ panX: -250, panY: -250, zoom: 1 });
+
+    act(() => useEditorStore.setState({ viewport: { panX: 0, panY: 0, zoom: 1 } }));
+    fireEvent(minimap, new MouseEvent('pointerdown', { bubbles: true, clientX: 150, clientY: 25 }));
+    expect(useEditorStore.getState().viewport).toEqual({ panX: -650, panY: 50, zoom: 1 });
   });
 
   it('enables target fitting only for real selection and layer bounds and fits each exact rectangle', async () => {
