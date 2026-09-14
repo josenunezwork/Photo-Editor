@@ -1733,8 +1733,27 @@ export function LayersPanel() {
             </div>
           ) : (
             <Tooltip content={clippingControlTooltip} side="bottom">
-              <span className={clsx('inline-flex shrink-0 rounded', !activeLayerCanClip && 'cursor-not-allowed')} tabIndex={!activeLayerCanClip ? 0 : undefined}>
+              {/*
+                The wrapper was focusable when disabled but role=generic and
+                unnamed, so a keyboard user got a Tab stop that announced
+                nothing while the refusal sentence lived only in the tooltip —
+                which a disabled button can receive by neither pointer nor
+                focus. Naming the wrapper (and hiding the button it wraps, so
+                the refusal is announced once) puts the reason where the user
+                actually lands. Same lesson as the comment further down: a
+                roleless div is role=generic, where ARIA 1.2 prohibits
+                aria-label and the browser discards it — hence the explicit
+                role here.
+              */}
+              <span
+                aria-disabled={!activeLayerCanClip || undefined}
+                aria-label={!activeLayerCanClip ? clippingControlTooltip : undefined}
+                className={clsx('inline-flex shrink-0 rounded', !activeLayerCanClip && 'cursor-not-allowed')}
+                role={!activeLayerCanClip ? 'button' : undefined}
+                tabIndex={!activeLayerCanClip ? 0 : undefined}
+              >
                 <button
+                  aria-hidden={!activeLayerCanClip || undefined}
                   aria-label={activeLayer?.clipToBelow ? 'Release clipping mask' : 'Create clipping mask'}
                   aria-pressed={activeLayer?.clipToBelow ?? false}
                   className={clsx(
@@ -1843,7 +1862,14 @@ export function LayersPanel() {
         </TooltipIconButton>
       </div>
 
-      {layerFiltersExpanded ? (
+      {/*
+        Gated on the document the disclosure at the top of this block is already
+        gated on. The chips used to render disabled with their reason in a
+        tooltip a disabled button can never show; there is now no disabled child
+        and no dead tooltip, and the block is simply absent when it would have
+        nothing to filter.
+      */}
+      {layerFiltersExpanded && document ? (
         <div
           aria-label="Layer label filters"
           className="flex h-8 items-center gap-1 rounded border border-border bg-input px-2"
@@ -1860,10 +1886,9 @@ export function LayersPanel() {
                   aria-label={meta.ariaLabel}
                   aria-pressed={active}
                   className={clsx(
-                    'focus-ring grid h-6 w-6 place-items-center rounded border transition-colors duration-150 ease-pro disabled:cursor-not-allowed disabled:opacity-40',
+                    'focus-ring grid h-6 w-6 place-items-center rounded border transition-colors duration-150 ease-pro',
                     active ? 'border-accent bg-active' : 'border-border hover:border-accent hover:bg-hover',
                   )}
-                  disabled={!document}
                   onClick={() => {
                     setLayerColorFilter(option.value);
                     setLayerFiltersExpanded(true);

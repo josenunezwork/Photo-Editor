@@ -528,6 +528,37 @@ describe('LayersPanel document and row presentation', () => {
     }
   });
 
+  it('gives every refused control in the panel a reachable, named reason', () => {
+    // A layer at the bottom of its parent has nothing below to clip to, so the
+    // clipping control is refused. The reason used to live only in a tooltip
+    // the disabled button could receive by neither pointer nor focus, behind a
+    // focusable wrapper that announced nothing at all.
+    installDocument(createDocument({
+      activeLayerId: 'lone',
+      id: 'document-unclippable',
+      layers: [createRasterLayer({ height: 60, id: 'lone', name: 'Lone Plate', width: 80 })],
+      name: 'Unclippable',
+      width: 200,
+      height: 120,
+    }));
+    renderPanel();
+
+    const refusal = screen.getByRole('button', { name: 'Move this layer above a raster or group in the same parent first' });
+    expect(refusal.getAttribute('aria-disabled')).toBe('true');
+    expect(refusal.tabIndex).toBe(0);
+    // Announced once: the button it wraps is hidden while refused.
+    expect(screen.queryByRole('button', { name: 'Create clipping mask' })).toBeNull();
+
+    cleanup();
+    useEditorStore.getState().setDocument(null);
+    renderPanel();
+
+    // With no document the chips are gone rather than rendered disabled behind
+    // a tooltip nothing can open.
+    expect(screen.queryByRole('group', { name: 'Layer label filters' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Select a layer before changing clipping' }).tabIndex).toBe(0);
+  });
+
   it('sizes the layer context menu to the space its anchor actually has', async () => {
     installStandardDocument();
     renderPanel();
