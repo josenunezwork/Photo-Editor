@@ -17,6 +17,25 @@ import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
  * The caller must also render `onCloseAutoFocus={(event) => event.preventDefault()}` on its
  * content, or Radix's own dead-trigger restore races the frame this schedules.
  */
+/**
+ * The element a restore should return focus to, given whatever holds it right now.
+ *
+ * Most dialogs are opened from a button, and that button is the answer. A dialog opened
+ * from a MENU is not: Radix focuses the menu's own content `<div role="menu">`, and that
+ * node unmounts with the menu, so capturing it means restoring to a disconnected element
+ * and falling through to the canvas. The menu's trigger is the control the user actually
+ * pressed and it survives, so it is the honest opener — and while the menu is open Radix
+ * marks exactly one, `[aria-expanded="true"][aria-haspopup]`.
+ */
+function openerFor(active: Element | null): HTMLElement | null {
+  if (!(active instanceof HTMLElement)) return null;
+  if (active.closest('[role="menu"], [data-radix-menu-content]') === null) return active;
+
+  const trigger = globalThis.document.querySelector('[aria-expanded="true"][aria-haspopup]');
+
+  return trigger instanceof HTMLElement ? trigger : active;
+}
+
 export function useDialogFocusRestore(open: boolean): void {
   const restoreRef = useRef<HTMLElement | null>(null);
   // Starts `false` even when the dialog mounts open: a host that mounts the dialog on
@@ -29,14 +48,23 @@ export function useDialogFocusRestore(open: boolean): void {
     window.requestAnimationFrame(() => {
       /*
        * Only rescue focus that fell on the floor. Some closing flows hand focus somewhere
-       * deliberately, and a blanket restore one frame later would steal it back — which is
-       * worse than the `<body>` this exists to prevent. `<body>` and `<html>` are the two
-       * resting places that mean nobody claimed it.
+       * deliberately — Agent Run's capability browser closes and then focuses the goal
+       * field it just configured — and a blanket restore would steal it back, which is
+       * worse than the `<body>` this exists to prevent.
+       *
+       * But a dialog in its exit animation is NOT a claimant. Radix keeps the closing
+       * content mounted and focused, marked `data-state="closed"`, for the whole
+       * animation — measured at fourteen frames for Preferences — so a frame-count race
+       * cannot tell the two apart and would simply never restore. Focus inside a closed
+       * subtree, on a disconnected node, or on `<body>` / `<html>` all mean the same
+       * thing: nobody has claimed it.
        */
       const active = globalThis.document.activeElement;
-      const claimed = active !== null
+      const claimed = active instanceof HTMLElement
+        && active.isConnected
         && active !== globalThis.document.body
-        && active !== globalThis.document.documentElement;
+        && active !== globalThis.document.documentElement
+        && active.closest('[data-state="closed"]') === null;
       if (claimed) return;
 
       if (target?.isConnected) {
@@ -54,8 +82,7 @@ export function useDialogFocusRestore(open: boolean): void {
     openRef.current = open;
     if (open === wasOpen) return;
     if (open) {
-      const active = globalThis.document.activeElement;
-      restoreRef.current = active instanceof HTMLElement ? active : null;
+      restoreRef.current = openerFor(globalThis.document.activeElement);
       return;
     }
     restoreFocus();
