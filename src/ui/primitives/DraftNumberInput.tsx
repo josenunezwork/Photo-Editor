@@ -14,6 +14,10 @@ export interface DraftNumberInputProps extends Omit<NumberInputProps, 'onChange'
  * store call — and therefore a single undo entry — instead of one per keystroke.
  * Escape reverts to the committed value. Commits are skipped when the parsed
  * value is unchanged.
+ *
+ * While a draft is held the input is marked `data-draft-active`, which is how a
+ * dialog knows to give that first Escape to the draft rather than dismissing
+ * itself and discarding every other field the operator configured.
  */
 export function DraftNumberInput({ onCommit, value, ...rest }: DraftNumberInputProps) {
   const [draft, setDraft] = useState<string | null>(null);
@@ -57,6 +61,7 @@ export function DraftNumberInput({ onCommit, value, ...rest }: DraftNumberInputP
   return (
     <NumberInput
       {...rest}
+      data-draft-active={draft === null ? undefined : 'true'}
       onBlur={handleBlur}
       onChange={(event) => setDraft(event.currentTarget.value)}
       onKeyDown={handleKeyDown}

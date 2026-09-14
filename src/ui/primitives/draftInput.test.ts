@@ -1,6 +1,7 @@
+// @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
 
-import { resolveNumericDraft, resolveTextDraft } from './draftInput';
+import { escapeBelongsToActiveDraft, resolveNumericDraft, resolveTextDraft } from './draftInput';
 
 describe('resolveNumericDraft', () => {
   it('commits a completed multi-character entry exactly once', () => {
@@ -50,5 +51,40 @@ describe('resolveTextDraft', () => {
 
   it('skips when the draft matches the current content', () => {
     expect(resolveTextDraft('Hello', 'Hello')).toBeNull();
+  });
+});
+
+describe('escapeBelongsToActiveDraft', () => {
+  function input(attributes: Record<string, string>): HTMLInputElement {
+    const element = document.createElement('input');
+    for (const [name, value] of Object.entries(attributes)) {
+      element.setAttribute(name, value);
+    }
+
+    return element;
+  }
+
+  it('claims Escape for a field that is holding an uncommitted draft', () => {
+    expect(escapeBelongsToActiveDraft(input({ 'data-draft-active': 'true' }))).toBe(true);
+  });
+
+  it('leaves Escape to the dialog once the draft is gone', () => {
+    // The attribute is removed with the draft, so the second Escape dismisses.
+    expect(escapeBelongsToActiveDraft(input({}))).toBe(false);
+  });
+
+  it('ignores an unfocused target and a target that is not an element', () => {
+    expect(escapeBelongsToActiveDraft(null)).toBe(false);
+    expect(escapeBelongsToActiveDraft(document)).toBe(false);
+  });
+
+  it('matches only the event target, never an ancestor that contains a draft', () => {
+    // Strictness is the safety property: a broader match would stop Escape
+    // dismissing dialogs that merely contain a draft field somewhere.
+    const wrapper = document.createElement('div');
+    const field = input({ 'data-draft-active': 'true' });
+    wrapper.append(field);
+
+    expect(escapeBelongsToActiveDraft(wrapper)).toBe(false);
   });
 });

@@ -69,6 +69,25 @@ describe('DraftNumberInput', () => {
     expect(onCommit).not.toHaveBeenCalled();
   });
 
+  it('marks the field while a draft is held so the dialog can give it the first Escape', async () => {
+    // Radix dismisses on the capture phase, so a dialog has to be told the
+    // draft owns this Escape before it decides to close. The mark is state, not
+    // description: it appears with the draft and leaves with it.
+    const user = userEvent.setup();
+    const onCommit = vi.fn();
+    render(<DraftNumberInput label="Width" onCommit={onCommit} value={10} />);
+    const input = screen.getByRole('spinbutton', { name: 'Width' });
+
+    expect(input.getAttribute('data-draft-active')).toBeNull();
+
+    await user.click(input);
+    fireEvent.change(input, { target: { value: '12' } });
+    expect(input.getAttribute('data-draft-active')).toBe('true');
+
+    fireEvent.blur(input);
+    expect(input.getAttribute('data-draft-active')).toBeNull();
+  });
+
   it('drops an active draft when disabled so re-enabling uses the external value', async () => {
     const user = userEvent.setup();
     const onCommit = vi.fn();

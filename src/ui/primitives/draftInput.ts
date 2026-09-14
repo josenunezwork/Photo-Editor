@@ -43,3 +43,32 @@ export function resolveTextDraft(draft: string | null, currentValue: string): st
 
   return draft;
 }
+
+/**
+ * Marks the input a draft-then-commit field is currently holding an uncommitted
+ * edit in. Present only while a draft exists, so it is a live fact about state
+ * rather than a static description of the component.
+ */
+export const DRAFT_ACTIVE_ATTRIBUTE = 'data-draft-active';
+
+/**
+ * True when an Escape keypress landed on a field that is holding a draft.
+ *
+ * Radix registers its Escape handler on the owner document with `capture: true`,
+ * so the dismissable layer decides whether to close before any component's own
+ * bubble-phase handler runs. A dialog that dismisses on that first Escape throws
+ * away every other field the operator configured, which is the opposite of the
+ * "Escape reverts to the committed value" promise the draft input documents.
+ *
+ * A dialog therefore asks this before dismissing: the first Escape belongs to
+ * the draft, and the second — the attribute gone with the draft — closes the
+ * dialog as before. Deliberately strict: it matches only the event's own target,
+ * never an ancestor, so Escape keeps dismissing everywhere else.
+ */
+export function escapeBelongsToActiveDraft(target: EventTarget | null): boolean {
+  if (!(target instanceof Element)) {
+    return false;
+  }
+
+  return target.getAttribute(DRAFT_ACTIVE_ATTRIBUTE) === 'true';
+}

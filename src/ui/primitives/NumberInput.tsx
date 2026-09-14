@@ -6,6 +6,12 @@ import { numberInputDisabledLabel, numberInputDisplayValue } from './numberInput
 import { Tooltip } from './Tooltip';
 
 export interface NumberInputProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'type'> {
+  /**
+   * Set by {@link DraftNumberInput} while an uncommitted draft is held, so a
+   * dialog can let that draft own the first Escape instead of dismissing.
+   * Declared here because `data-*` is not part of `InputHTMLAttributes`.
+   */
+  'data-draft-active'?: 'true';
   disabledTooltip?: ReactNode;
   label: string;
   tooltip?: ReactNode;
