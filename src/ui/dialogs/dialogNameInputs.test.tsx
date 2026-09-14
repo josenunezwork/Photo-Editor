@@ -3,6 +3,9 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { createDocument } from '@/model/Document';
+import { createSelectionFromMask } from '@/model/Selection';
+import { useEditorStore } from '@/state/editorStore';
 import { TooltipProvider } from '@/ui/primitives';
 
 import { ColorRangeDialog } from './ColorRangeDialog';
@@ -14,6 +17,7 @@ import { NewLayerDialog } from './NewLayerDialog';
 import { PhotoActionDialog } from './PhotoActionDialog';
 import { RenameLayerDialog } from './RenameLayerDialog';
 import { SaveProjectAsDialog } from './SaveProjectAsDialog';
+import { SavedSelectionDialog } from './SavedSelectionDialog';
 import { SelectionAdjustDialog } from './SelectionAdjustDialog';
 import { SizeOnlyDialog } from './SizeOnlyDialog';
 import { TextLayerDialog } from './TextLayerDialog';
@@ -92,6 +96,31 @@ describe('dialog name inputs', () => {
     renderDialog(<SaveProjectAsDialog fileName="Untitled" onFileNameChange={vi.fn()} onOpenChange={vi.fn()} onSubmit={vi.fn(async () => true)} open />);
 
     await expectNamedInputToReceiveFocus('File name');
+  });
+
+  it('opens Save Selection on the name field, not on the header close button', async () => {
+    // The one selection dialog that had no `initialFocusRef`: Radix focused the
+    // header close IconButton, so the dialog whose only job is to take a typed
+    // name opened on the control that discards it. The field starts empty here,
+    // so only the focus half of the contract above applies.
+    useEditorStore.setState({ savedSelections: {} });
+    const document_ = createDocument({ height: 3, id: 'focus-document', name: 'Photo', width: 4 });
+    const mask = new Float32Array(4 * 3);
+    mask[0] = 1;
+    useEditorStore.getState().setDocument({ ...document_, selection: createSelectionFromMask(4, 3, mask) });
+    useEditorStore.getState().openSavedSelectionDialog('save');
+
+    try {
+      renderDialog(<SavedSelectionDialog />);
+
+      const input = screen.getByRole('textbox', { name: 'Name' }) as HTMLInputElement;
+
+      await waitFor(() => expect(document.activeElement).toBe(input));
+    } finally {
+      useEditorStore.getState().openSavedSelectionDialog(null);
+      useEditorStore.setState({ savedSelections: {} });
+      useEditorStore.getState().setDocument(null);
+    }
   });
 
   it('labels and focuses the text-layer name input and names its numeric controls', async () => {

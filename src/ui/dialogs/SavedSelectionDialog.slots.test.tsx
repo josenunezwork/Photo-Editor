@@ -1,11 +1,23 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from '@testing-library/react';
+import { fireEvent } from '@testing-library/dom';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createDocument } from '@/model/Document';
+import { MAX_SAVED_SELECTIONS_PER_DOCUMENT, nextSavedSelectionName } from '@/model/SavedSelection';
 import { createSelectionFromMask } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
+
+import {
+  SAVED_SELECTION_REPLACE_WARNING,
+  SAVED_SELECTION_STORED_HEADING,
+  SAVED_SELECTION_STORED_LABEL,
+  savedSelectionCapacityLabel,
+  savedSelectionOptionLabel,
+  savedSelectionSavesAsLine,
+  savedSelectionSlotLine,
+} from './savedSelectionDialogCopy';
 
 /**
  * IMP18-E review fix: `load-saved-selection` addresses a stored selection by
@@ -23,7 +35,9 @@ import { useEditorStore } from '@/state/editorStore';
 // primitives are stood in for as plain markup and the labels are read directly.
 vi.mock('@/ui/primitives', () => ({
   Dialog: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
-  DialogButtons: () => null,
+  // The action label is derived from the typed name — Save or Replace — so the
+  // stub has to render it. It stayed `null` while the label was a constant.
+  DialogButtons: ({ actionLabel }: { actionLabel: string }) => <button type="submit">{actionLabel}</button>,
   Select: ({ options }: { options: ReadonlyArray<{ label: string; value: string }> }) => (
     <ul data-testid="stored-selection-options">
       {options.map((option) => <li key={option.value}>{option.label}</li>)}
@@ -108,5 +122,103 @@ describe('SavedSelectionDialog slot ordinals', () => {
 
     expect(screen.getByText(/^Slot 1 · “Sky” · /u)).toBeTruthy();
     expect(screen.getByText(/address this as slot 1\./u)).toBeTruthy();
+  });
+});
+
+/*
+ * Save mode used to be a bare Name field. The stored list was gated OUT of it,
+ * so the taken names were invisible on the only surface that can take them; a
+ * same-name save replaced that entry permanently, beside History and beyond
+ * Undo, and said nothing; and the eight-entry cap announced itself at submit.
+ */
+describe('SavedSelectionDialog save mode states what it will do', () => {
+  function openSave(): void {
+    useEditorStore.getState().openSavedSelectionDialog('save');
+  }
+
+  function typeName(value: string): void {
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value } });
+  }
+
+  function storedEntries() {
+    return useEditorStore.getState().savedSelectionsForDocument(DOCUMENT_ID);
+  }
+
+  it('shows the stored list read-only, against the cap, above the field that can overwrite it', () => {
+    openSave();
+    render(<SavedSelectionDialog />);
+
+    expect(screen.getByText(SAVED_SELECTION_STORED_HEADING)).toBeTruthy();
+    expect(screen.getByText(savedSelectionCapacityLabel(3))).toBeTruthy();
+
+    const entries = storedEntries();
+
+    for (const [index, entry] of entries.entries()) {
+      // The same line Load mode offers, so a name is never a guess.
+      expect(screen.getByText(savedSelectionOptionLabel(entry, index + 1))).toBeTruthy();
+    }
+
+    // Read-only: the list is not a second control that can change the store.
+    expect(screen.queryByRole('button', { name: /^Slot /u })).toBeNull();
+    // And no stray "Stored selection" readout naming a row the user never
+    // picked: save mode has no Source control to pick one with.
+    expect(screen.queryByText(SAVED_SELECTION_STORED_LABEL)).toBeNull();
+  });
+
+  it('names the slot a colliding name would replace, and calls the action Replace', () => {
+    openSave();
+    render(<SavedSelectionDialog />);
+
+    typeName('Face');
+
+    expect(screen.getByText(savedSelectionSlotLine(storedEntries()[1], 2))).toBeTruthy();
+    expect(screen.getByText(SAVED_SELECTION_REPLACE_WARNING)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Replace' })).toBeTruthy();
+
+    // The store NORMALIZES before it compares — it trims AND collapses inner
+    // whitespace — so a form that compared the raw trimmed string would promise
+    // a new slot while the store replaced an old one.
+    typeName('  Face  ');
+    expect(screen.getByRole('button', { name: 'Replace' })).toBeTruthy();
+
+    park('Left eye', 0);
+    cleanup();
+    openSave();
+    render(<SavedSelectionDialog />);
+    typeName('Left  eye');
+    expect(screen.getByText(savedSelectionSlotLine(storedEntries()[3], 4))).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Replace' })).toBeTruthy();
+  });
+
+  it('names the auto-number an empty field will take, and keeps the action Save', () => {
+    openSave();
+    render(<SavedSelectionDialog />);
+
+    expect(screen.getByText(savedSelectionSavesAsLine(nextSavedSelectionName(storedEntries())))).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeTruthy();
+
+    typeName('Hair');
+    expect(screen.getByText(savedSelectionSavesAsLine('Hair'))).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeTruthy();
+  });
+
+  it('states the cap before the submit that would hit it', () => {
+    for (let index = storedEntries().length; index < MAX_SAVED_SELECTIONS_PER_DOCUMENT; index += 1) {
+      park('Filler ' + index.toString(), 0);
+    }
+
+    expect(storedEntries()).toHaveLength(MAX_SAVED_SELECTIONS_PER_DOCUMENT);
+    openSave();
+    render(<SavedSelectionDialog />);
+
+    typeName('Something new');
+    expect(screen.getByText(savedSelectionCapacityLabel(MAX_SAVED_SELECTIONS_PER_DOCUMENT))).toBeTruthy();
+    // The reason the store would return, shown before it is returned.
+    expect(screen.getByText(/Only 8 selections can be stored per document\./u)).toBeTruthy();
+
+    // Replacing a stored name still fits, and the form says so.
+    typeName('Sky');
+    expect(screen.queryByText(/Only 8 selections can be stored per document\./u)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Replace' })).toBeTruthy();
   });
 });
