@@ -5,6 +5,7 @@ export const PROCESS_RESOURCE_NAMES = {
   automationJobs: 'gimpshop-automation-jobs-v1',
   automationExecution: 'gimpshop-automation-execution',
   agentTasteLedger: 'gimpshop-agent-taste-ledger',
+  recoverySessionOwner: 'gimpshop-recovery-session-owner-v1',
 } as const;
 
 type ProcessResourceName = typeof PROCESS_RESOURCE_NAMES[keyof typeof PROCESS_RESOURCE_NAMES];
