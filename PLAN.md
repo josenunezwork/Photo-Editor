@@ -620,6 +620,57 @@ coverage floors, the shipped-artifact and agentic browser suites, and live provi
 hosted services. Delivery is local on `main`; no push or deployment was requested or
 performed.
 
+## UI round 6 — check the thing itself, and never spend the user's work in silence (2026-09-14) ✅
+
+The final UI round of the programme. Ten read-only Opus reviewers surveyed nine dimensions
+plus a re-screen of everything rounds 4 and 5 carried forward, returning 70 proposals; a
+designer-judge screened them against the shipping tree, dropped seven, and bucketed 63 into
+nine lanes with strict file ownership. Full scope, ground truth, 77 dated deviation records,
+the browser contradiction hunt and the integration record: [UI round 6
+record](.codex/ux6-20260914-check-the-thing-itself.md).
+
+**The round's rule.** Two families. First, the repo is unusually good at writing a rule down
+and then asserting something adjacent to it: a contrast table that measures token pairs and
+never asks a component which pair it renders, a 44 px floor guarded by "at least one file
+imports this constant", an eviction that computes a warning flag whose name appears nowhere
+else in the tree, twenty-six refusal sentences handed to a tooltip a disabled button can never
+open. Second, and sharper, the product quietly risked the user's work: a permanent danger strip
+whose only control reloaded the page, a Close dialog offering no save route to every Firefox
+and Safari user, the word "durable" printed over storage the app never asked the browser to
+persist, undo steps evicted with no announcement.
+
+**Measured before anyone looked.** The orchestrator's runtime tour killed four candidate
+defects before a reviewer saw the tree — the tool rail is not clipped, thumbnails are correctly
+decorative, nothing is explained only by a hover title, and 28 of 33 small targets already pass
+WCAG's spacing exception — and they are recorded as negative ground truth so no lane could
+re-propose them. Eight anchor claims were then re-verified in source and in Chromium, and all
+eight held.
+
+**Found by the hunt, not by a lane.** Two live defects, both inside the work of the lane that
+had just fixed the same class. The new three-link skip row kept its hit box at the top-left
+corner while showing nothing — 331 × 30 px over the home button and the File menu, so the way
+back to the Project Hub could not be clicked. And the new focus restore never fired: Radix
+keeps a closing dialog focused for its whole exit animation, so the guard that yields to a
+deliberate hand-off could not tell that apart from a real claim. Every unit test for both had
+passed.
+
+**Verification.** Final executable source `fcf04738` on Node 24.20.0: `npm run verify`
+exit 0; full serial Vitest **18,626 passed, 32 skipped across 1,474 files**; default and Agent
+Run Playwright run sequentially and never concurrently; every byte, shape, WASM and precache
+gate green.
+
+**Not newly qualified.** Native VoiceOver, Safari, physical touch, OS-level 200% zoom, coverage
+floors, the shipped-artifact and agentic browser suites, and live provider or hosted services.
+Two dialogs still open on their header close button, and two lazily mounted dialogs restore
+focus to the canvas workspace rather than to their opener. The carried-forward list in the round
+record is a handover rather than a queue, since this is the last round.
+
+**Programme note.** This closes the UI programme that ran 2026-09-13 to 2026-09-14: four rounds,
+thirty-five lanes, 166 items. Round 3 stopped the chrome lying about itself, round 4 made it name
+the thing it acts on, round 5 made every accepted gesture finishable, and round 6 made the repo's
+own rules meet the thing they govern and stopped the product spending the user's work in silence.
+
+
 ## UI round 5 — finish what you start, or say why you cannot (2026-09-14) ✅
 
 Ten read-only Opus reviewers surveyed the product for gestures it accepts but will not
