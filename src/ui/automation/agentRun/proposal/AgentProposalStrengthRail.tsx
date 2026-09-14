@@ -839,7 +839,7 @@ export function AgentProposalStrengthRail({
     const reason = session.state === 'unavailable' ? session.reason : withdrawn;
     return reason !== null || notice !== null ? (
       <p
-        className="mt-2 rounded border border-border bg-surface p-2 text-[12px] leading-5 text-secondary"
+        className="mt-2 rounded border border-border bg-panel-raised p-2 text-[12px] leading-5 text-secondary"
         data-agent-proposal-strength-notice="true"
       >
         {notice ?? unavailableNotice(reason ?? 'frame-lost')}
@@ -917,7 +917,7 @@ export function AgentProposalStrengthRail({
       {/* The readout sits immediately to the left of the rail, clamped inside
           the canvas box, and never introduces horizontal page overflow. */}
       <div
-        className="pointer-events-none absolute max-w-[220px] rounded border border-border bg-surface/95 p-2 text-[12px] leading-5 text-primary shadow-sm"
+        className="pointer-events-none absolute max-w-[220px] rounded border border-border bg-panel-raised p-2 text-[12px] leading-5 text-primary shadow-sm"
         data-agent-proposal-strength-readout="true"
         style={{
           right: Math.max(0, geometry !== null ? geometry.canvasSize.width - band.laneLeft + 8 : 8),
@@ -939,7 +939,7 @@ export function AgentProposalStrengthRail({
       </div>
       {usualPermille === null ? null : (
         <button
-          className="focus-ring pointer-events-auto absolute rounded border border-border bg-surface px-2 py-1 text-[11px] text-secondary"
+          className="focus-ring pointer-events-auto absolute rounded border border-border bg-panel-raised px-2 py-1 text-[11px] text-secondary"
           data-agent-proposal-strength-usual="true"
           onClick={resetUsual}
           style={{ right: 8, top: band.bottom + 4 }}

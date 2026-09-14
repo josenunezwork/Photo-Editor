@@ -52,7 +52,7 @@ function ContributionBar({ deltaE }: { readonly deltaE: number }) {
   const width = Math.min(100, Math.max(0, deltaE / 25 * 100));
   return (
     <div className="flex min-w-[96px] items-center gap-2" title={`Perceptual contribution ΔE ${deltaE.toFixed(2)}`}>
-      <span aria-hidden="true" className="h-1.5 w-12 overflow-hidden rounded bg-bg-input">
+      <span aria-hidden="true" className="h-1.5 w-12 overflow-hidden rounded bg-input">
         <span className="block h-full rounded bg-accent" style={{ width: `${width}%` }} />
       </span>
       <span className="text-[11px] tabular-nums text-secondary">ΔE {deltaE.toFixed(2)}</span>
@@ -141,7 +141,7 @@ function LayerTable({ inspection }: { readonly inspection: PixelProvenanceInspec
         const rows = collapsePixelProvenanceStages(layer.stages, largestStageId);
         const mask = layer.maskValue === null ? 'Mask unavailable' : `Mask ${Math.round(layer.maskValue * 100)}%`;
         return (
-          <section aria-labelledby={`pixel-provenance-layer-${layer.id}`} className="rounded border border-border bg-bg-panel" key={layer.id}>
+          <section aria-labelledby={`pixel-provenance-layer-${layer.id}`} className="rounded border border-border bg-panel" key={layer.id}>
             <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-b border-border bg-panel-raised px-3 py-2">
               <h3 className="text-[12px] font-semibold text-primary" id={`pixel-provenance-layer-${layer.id}`}>{layer.name}</h3>
               <span className="text-[11px] tabular-nums text-secondary">
@@ -182,7 +182,7 @@ function LayerTable({ inspection }: { readonly inspection: PixelProvenanceInspec
 }
 
 function UnavailableContent({ result }: { readonly result: Exclude<PixelProvenanceResult, PixelProvenanceInspection> }) {
-  return <p className="rounded border border-border bg-bg-input px-3 py-3 text-[12px] leading-5 text-secondary" role="status">{result.message}</p>;
+  return <p className="rounded border border-border bg-input px-3 py-3 text-[12px] leading-5 text-secondary" role="status">{result.message}</p>;
 }
 
 function PixelProvenanceInspectorContent({ onOpenChange, result }: PixelProvenanceInspectorProps) {
