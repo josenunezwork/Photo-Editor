@@ -98,7 +98,9 @@ export function panelHeaderToggleMeta(
 ): PanelHeaderToggleMeta {
   const action = collapsed ? 'Expand' : 'Collapse';
   const base = action + ' ' + title + ' panel';
-  const gesture = 'Option-click to focus this panel';
+  // Not "focus": the gesture collapses every other visible panel and persists
+  // that layout (workspaceSlice `focusPanel`), which is "show only this panel".
+  const gesture = 'Option-click to show only this panel';
 
   if (!badge) {
     return {

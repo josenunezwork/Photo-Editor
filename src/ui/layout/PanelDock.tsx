@@ -227,6 +227,7 @@ export function PanelDock() {
   );
   const collapsedPanels = useEditorStore((state) => state.collapsedPanels);
   const focusPanel = useEditorStore((state) => state.focusPanel);
+  const setAllPanelsCollapsed = useEditorStore((state) => state.setAllPanelsCollapsed);
   const panelDockFocusRequest = useEditorStore((state) => state.panelDockFocusRequest);
   const togglePanel = useEditorStore((state) => state.togglePanel);
   const projectCount = useLibraryStore((state) => state.projects.length);
@@ -290,6 +291,19 @@ export function PanelDock() {
       persistAutomationPanelCollapsed(next);
       return next;
     });
+  const toggleAutomationPanelHeader = (event: MouseEvent<HTMLButtonElement>) => {
+    if (event.altKey) {
+      // Automation is not a PanelDockPanelId, so `focusPanel` cannot reach it
+      // and the shared header promise — "Option-click to show only this
+      // panel" — used to do nothing on this one header. Collapse the eight
+      // dock panels the way `focusPanel` would, then reveal this one.
+      setAllPanelsCollapsed(true);
+      setAutomationPanelCollapsed(false);
+      return;
+    }
+
+    toggleAutomationPanel();
+  };
   const updateProSplitPercent = (percent: number) => {
     const next = clampProPanelDockSplitPercent(percent);
     setProSplitPercent(next);
@@ -633,7 +647,7 @@ export function PanelDock() {
               ' for repeat design loops',
           }}
           collapsed={automationCollapsed}
-          onToggle={toggleAutomationPanel}
+          onToggle={toggleAutomationPanelHeader}
           title="Automation"
         >
           <Suspense fallback={<AutomationPanelPending />}>
