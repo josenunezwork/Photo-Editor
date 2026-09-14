@@ -4,7 +4,7 @@
  * tests drive its real controls and assert the resulting document state so a
  * disconnected button, inverted target, or render-only update fails loudly.
  */
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -246,6 +246,73 @@ describe('PropertiesPanel effect row actions', () => {
     const types = activeLayer().effects.map((effect) => effect.type);
     expect(types).toEqual(['brightness-contrast', 'brightness-contrast', 'vibrance']);
     expect(effectIds()[0]).toBe(fixture.brightnessId);
+  });
+});
+
+describe('PropertiesPanel effects card copy', () => {
+  function soloControl(): HTMLElement {
+    const control = globalThis.document.querySelector('[data-effect-solo-control="true"]');
+
+    if (!(control instanceof HTMLElement)) {
+      throw new Error('Expected the Solo control');
+    }
+
+    return control;
+  }
+
+  /** The paragraph the Solo control points at — found through the wiring, not a literal id. */
+  function soloHelp(): HTMLElement {
+    const id = soloControl().getAttribute('aria-describedby');
+    const help = id ? globalThis.document.getElementById(id) : null;
+
+    if (!help) {
+      throw new Error('Expected the Solo control to describe an existing element');
+    }
+
+    return help;
+  }
+
+  /**
+   * Round 3's Stop rule — a control that describes an escape route appears only while there is
+   * something to escape from. The sentence must stay in the accessibility tree in both states,
+   * because it is the Solo button's description; only its footprint is conditional.
+   */
+  it('keeps the Solo help line announceable but off screen until Solo is on', () => {
+    const fixture = renderEffectStack();
+
+    expect(soloHelp().className).toContain('sr-only');
+    expect(soloHelp().textContent).toContain('press Esc to restore');
+
+    const documentId = useEditorStore.getState().document?.id;
+
+    act(() => {
+      useEditorStore.setState({
+        selectedEffectId: fixture.vibranceId,
+        effectSoloTarget: documentId
+          ? { documentId, layerId: fixture.layerId, nodeId: fixture.vibranceId }
+          : null,
+      });
+    });
+
+    expect(soloHelp().className).not.toContain('sr-only');
+    expect(soloHelp().className).toContain('text-accent-hover');
+    expect(soloHelp().textContent).toContain('press Esc to restore');
+  });
+
+  it('renders exactly one empty state for a layer with no effects', () => {
+    useEditorStore.getState().newDocument(160, 90, 'transparent');
+
+    render(
+      <CanvasActionsProvider>
+        <TooltipProvider>
+          <PropertiesPanel />
+        </TooltipProvider>
+      </CanvasActionsProvider>,
+    );
+
+    expect(screen.getByText('No adjustments or filters yet')).toBeTruthy();
+    // The dashed box that used to sit directly under the card's own empty state.
+    expect(screen.queryByText('Select or add an adjustment node')).toBeNull();
   });
 });
 

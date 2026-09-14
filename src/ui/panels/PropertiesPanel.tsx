@@ -1049,11 +1049,17 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
             </AddPopover>
           </div>
         </div>
+        {/*
+          * The Solo button's own tooltip and accessible name already carry both facts per state,
+          * so this line is a standing two-line paragraph at panel width for a control that is
+          * usually idle. It stays in the accessibility tree at all times — it is the button's
+          * `aria-describedby` target — but it only takes space while Solo is on, which is the
+          * moment "press Esc to restore" is an actual escape route.
+          */}
         <p
-          className={clsx(
-            'border-b border-border bg-panel px-3 py-1.5 text-[10px] leading-4',
-            effectSoloActive ? 'text-accent-hover' : 'text-muted',
-          )}
+          className={effectSoloActive
+            ? 'border-b border-border bg-panel px-3 py-1.5 text-[10px] leading-4 text-accent-hover'
+            : 'sr-only'}
           id={EFFECT_SOLO_HELP_ID}
         >
           Solo previews the selected effect without changing the document · tap again or press Esc to restore
@@ -1293,11 +1299,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
           setEffectOpacity={setEffectOpacity}
           setEffectParam={setEffectParam}
         />
-      ) : activeLayer.text ? null : (
-        <div className="rounded border border-dashed border-border bg-input px-3 py-5 text-center text-[12px] text-muted">
-          Select or add an adjustment node
-        </div>
-      )}
+      ) : null}
 
       <InspectorDisclosure
         id="position"
