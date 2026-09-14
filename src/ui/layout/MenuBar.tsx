@@ -26,6 +26,7 @@ import { historySummaryPayload } from '@/lib/history/historySummary';
 import { guidePositionInBounds } from '@/lib/shell/guides';
 import {
   SHORTCUTS,
+  shortcutDisplayLabel,
   TOOL_LABELS,
   TOOL_SHORTCUTS,
   useGlobalKeymap,
@@ -2330,7 +2331,10 @@ export function MenuBar() {
             sideEffect: 'destructive',
             commandId: 'editor.file.close-document',
             disabled: !hasDocument,
-            disabledReason: 'Open a document first.',
+            // No literal here: the dispatcher below answers with
+            // paletteDisabledReason('File', 'Close Document'), which is the
+            // settled, period-free spelling. The literal was a fourth spelling
+            // of the same sentence AND rode on the row even when it was enabled.
             onSelect: () => actions?.closeDocumentTab(actions.activeDocumentTabId),
           },
           { label: '-' },
@@ -2433,7 +2437,14 @@ export function MenuBar() {
               };
             }),
           },
-          { label: 'Paste / Place Image', sideEffect: 'external', shortcut: 'Cmd+V', onSelect: () => actions?.pasteImageFromClipboard() },
+          // The one hard-coded Cmd chord left in src/ui and src/lib. On Windows
+          // and Linux it named a key the keyboard does not have — in the row,
+          // in the palette result, and in the palette option's own aria-label —
+          // while the cheat sheet's row for the same action already read Ctrl+V.
+          // No SHORTCUTS entry: keymap.test.ts requires every SHORTCUTS value to
+          // appear as a cheat-sheet row, this chord already has one, and paste
+          // is the browser's own event with no keymap branch.
+          { label: 'Paste / Place Image', sideEffect: 'external', shortcut: shortcutDisplayLabel('Cmd+V'), onSelect: () => actions?.pasteImageFromClipboard() },
           {
             label: 'Handoff & Status',
             children: [

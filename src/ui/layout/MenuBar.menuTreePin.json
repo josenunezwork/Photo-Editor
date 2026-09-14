@@ -59,7 +59,7 @@
           {
             "label": "Close Document",
             "disabled": true,
-            "disabledReason": "Open a document first.",
+            "disabledReason": "Open or create a document first",
             "commandId": "editor.file.close-document",
             "sideEffect": "destructive"
           },
@@ -271,7 +271,7 @@
           },
           {
             "label": "Paste / Place Image",
-            "shortcut": "Cmd+V",
+            "shortcut": "Ctrl+V",
             "sideEffect": "external"
           },
           {
@@ -2307,7 +2307,7 @@
           {
             "label": "Close Document",
             "disabled": true,
-            "disabledReason": "Open a document first.",
+            "disabledReason": "Open or create a document first",
             "commandId": "editor.file.close-document",
             "sideEffect": "destructive"
           },
@@ -2519,7 +2519,7 @@
           },
           {
             "label": "Paste / Place Image",
-            "shortcut": "Cmd+V",
+            "shortcut": "Ctrl+V",
             "sideEffect": "external"
           },
           {
@@ -4547,7 +4547,6 @@
           {
             "label": "Close Document",
             "disabled": false,
-            "disabledReason": "Open a document first.",
             "commandId": "editor.file.close-document",
             "sideEffect": "destructive"
           },
@@ -4744,7 +4743,7 @@
           },
           {
             "label": "Paste / Place Image",
-            "shortcut": "Cmd+V",
+            "shortcut": "Ctrl+V",
             "sideEffect": "external"
           },
           {

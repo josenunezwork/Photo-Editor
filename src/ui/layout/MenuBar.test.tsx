@@ -186,7 +186,7 @@ vi.mock('@/ui/dialogs/ColorRangeDialog', () => ({ ColorRangeDialog: () => null }
 
 import { CommandPaletteLoadFailureNotice, MenuBar } from './MenuBar';
 import { opDefinitionsByCategory, type OpCategory } from '@/engine/ops/registry';
-import { SHORTCUTS } from '@/lib/shell/keymap';
+import { SHORTCUTS, shortcutDisplayLabel } from '@/lib/shell/keymap';
 import { AUTOMATION_PANEL_COMMAND_EVENT } from '@/lib/shell/panelDock';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { useCreativeStudioLayoutStore } from '@/lib/automation/studio/creativeStudioLayout';
@@ -911,11 +911,15 @@ describe('disabled selection and mask commands name their own blocker', () => {
     expect(fromSelection.disabledReason).toBe(expected?.disabledReason);
   });
 
-  it('leaves every disabled command with a reason, and none of them ending in a period', () => {
+  it.each([
+    ['with a document', () => renderWith(createRasterLayer({ height: 12, id: 'guard', name: 'Guard', width: 16 }))],
+    ['without a document', () => { useEditorStore.setState({ document: null, hubOpen: false }); render(<MenuBar />); }],
+  ])('leaves every disabled command %s with a reason, and none of them ending in a period', (_name, arrange) => {
     // A class guard, not a citation list: `dropdownItemDisabledMeta` folds the
     // reason into "label, unavailable: reason", where a trailing period reads
-    // as a second sentence that never arrives.
-    renderWith(createRasterLayer({ height: 12, id: 'guard', name: 'Guard', width: 16 }));
+    // as a second sentence that never arrives. Both surfaces are swept because
+    // the document-less one is where most of these rows are disabled at all.
+    arrange();
 
     const offenders: string[] = [];
     const walk = (items: readonly TestDropdownItem[]): void => {
@@ -940,6 +944,41 @@ describe('disabled selection and mask commands name their own blocker', () => {
     }
 
     expect(offenders).toEqual([]);
+  });
+});
+
+describe('the Paste row names a key the device actually has', () => {
+  // f4 — `shortcut: 'Cmd+V'` was the only hard-coded Cmd chord in src/ui and
+  // src/lib. On Windows and Linux it named a key the keyboard does not have, in
+  // the menu row, in the palette result, and in the palette option's aria-label
+  // — while the cheat sheet's row for the same action already read Ctrl+V.
+  function pasteShortcut(): string | undefined {
+    useEditorStore.setState({
+      document: createBlankDocument(16, 12, 'Paste row'),
+      experienceMode: 'pro',
+      hubOpen: false,
+    });
+    render(<MenuBar />);
+
+    return capturedMenu('Edit').find((item) => item.label === 'Paste / Place Image')?.shortcut;
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('reads Ctrl+V on a Windows host', () => {
+    vi.stubGlobal('navigator', { platform: 'Win32', userAgent: 'Mozilla/5.0 (Windows NT 10.0)' });
+
+    expect(pasteShortcut()).toBe(shortcutDisplayLabel('Cmd+V', 'Win32'));
+    expect(pasteShortcut()).toBe('Ctrl+V');
+  });
+
+  it('still reads Cmd+V on a Mac host', () => {
+    vi.stubGlobal('navigator', { platform: 'MacIntel', userAgent: 'Mozilla/5.0 (Macintosh)' });
+
+    expect(pasteShortcut()).toBe(shortcutDisplayLabel('Cmd+V', 'MacIntel'));
+    expect(pasteShortcut()).toBe('Cmd+V');
   });
 });
 
