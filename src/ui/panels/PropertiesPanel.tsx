@@ -113,7 +113,7 @@ import {
   propertiesPanelEmptyState,
   type PropertiesPanelEmptyAction,
 } from '@/lib/shell/propertiesPanelState';
-import { vectorLayerKindLabel } from '@/lib/vector/vectorLayer';
+import { layerTypeLabel } from '@/lib/layer/layerMeta';
 import { textLayerClipboardPayload, textLayerHandoffDetail, type TextLayerClipboardFormat } from '@/lib/text/textCss';
 import {
   TEXT_STYLE_PRESETS,
@@ -707,15 +707,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
       setDeletePresetId(null);
     }
   };
-  const layerKindLabel = activeLayer.text
-    ? 'Text layer'
-    : activeLayer.vector
-      ? vectorLayerKindLabel(activeLayer.vector)
-      : activeLayer.type === 'adjustment'
-        ? 'Adjustment layer'
-        : activeLayer.type === 'group'
-          ? 'Group layer'
-          : 'Raster layer';
+  const layerKindLabel = layerTypeLabel(activeLayer);
   const histogramUnavailable = histogramUnavailableCopy(
     activeLayer.type,
     histogram?.sampleCount ?? null,

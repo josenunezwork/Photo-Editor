@@ -345,7 +345,7 @@ export function duplicateLayerSetupSummary(sourceLayer: NamedLayerMeta | null, n
   ].join(' · ');
 }
 
-export function renameLayerSetupSummary(sourceLayer: Pick<Layer, 'name' | 'type'> | null, name: string): string {
+export function renameLayerSetupSummary(sourceLayer: (Pick<Layer, 'name'> & LayerTypeMeta) | null, name: string): string {
   if (!sourceLayer) {
     return 'No active layer';
   }
@@ -359,7 +359,7 @@ export function renameLayerSetupSummary(sourceLayer: Pick<Layer, 'name' | 'type'
 
   return [
     action,
-    sourceLayer.type === 'group' ? 'Group layer' : sourceLayer.type === 'adjustment' ? 'Adjustment layer' : 'Raster layer',
+    layerTypeLabel(sourceLayer),
     'Rename only',
   ].join(' · ');
 }

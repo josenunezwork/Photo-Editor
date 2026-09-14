@@ -1,9 +1,8 @@
-import { layerRowMetaText, layerRowMetaTooltip } from '@/lib/layer/layerMeta';
+import { layerRowMetaText, layerRowMetaTooltip, layerTypeLabel } from '@/lib/layer/layerMeta';
 import { selectionBoundsFootprintPercent } from '@/lib/selection/selectionHud';
 import type { Selection } from '@/model/Selection';
 import type { Layer } from '@/model/Layer';
 import { TOOL_SHORTCUTS } from '@/lib/shell/keymap';
-import { vectorLayerKindLabel } from '@/lib/vector/vectorLayer';
 import { normalizeEffectComparisonSplit } from '@/lib/effect/effectComparison';
 import type { PickedColorReadout, ToolId, ToolOptionsState } from '@/model/EditorValueTypes';
 import { toolStatusLabel } from '@/model/toolRegistry';
@@ -36,26 +35,6 @@ function rounded(value: number, fractionDigits = 0): string {
 function zoomPercentLabel(zoom: number): string {
   const safeZoom = Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
   return Math.round(safeZoom * 100).toString() + '%';
-}
-
-function layerKindLabel(layer: Layer): string {
-  if (layer.text) {
-    return 'Text layer';
-  }
-
-  if (layer.vector) {
-    return vectorLayerKindLabel(layer.vector);
-  }
-
-  if (layer.type === 'adjustment') {
-    return 'Adjustment layer';
-  }
-
-  if (layer.type === 'group') {
-    return 'Group layer';
-  }
-
-  return 'Raster layer';
 }
 
 function pickerTargetShortLabel(target: PickedColorReadout['target']): string {
@@ -185,7 +164,7 @@ export function statusBarLayerMeta(layer: Layer | null, groupChildCount?: number
     };
   }
 
-  const kind = layerKindLabel(layer);
+  const kind = layerTypeLabel(layer);
   const rowMeta = layerRowMetaText(layer, groupChildCount);
   const groupDetail = layer.type === 'group' ? layerRowMetaTooltip(layer, groupChildCount) : null;
   const visibility = layer.visible ? 'visible' : 'hidden';

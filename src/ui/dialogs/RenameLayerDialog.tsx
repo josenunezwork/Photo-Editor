@@ -17,7 +17,7 @@ export function RenameLayerDialog({
   onOpenChange: (open: boolean) => void;
   onSubmit: () => void;
   open: boolean;
-  sourceLayer: Pick<Layer, 'name' | 'type'> | null;
+  sourceLayer: Pick<Layer, 'name' | 'smartObject' | 'text' | 'type' | 'vector'> | null;
 }) {
   const nameInputRef = useRef<HTMLInputElement>(null);
   const trimmedName = name.trim();

@@ -289,6 +289,30 @@ describe('renameLayerSetupSummary', () => {
     expect(renameLayerSetupSummary(group, '   ')).toBe('Name required · Group layer · Rename only');
     expect(renameLayerSetupSummary(group, 'Masks')).toBe('Name unchanged · Group layer · Rename only');
   });
+
+  // The Rename Layer dialog carried the round's third copy of the layer-type ladder, and
+  // its ladder had no Smart Object rung at all: a placed document read as "Raster layer"
+  // in the one sentence that exists to confirm what you are about to rename. It now reads
+  // the same `layerTypeLabel` the panel and the status bar do, so a fourth rung cannot
+  // appear in one of them and not the others.
+  it('names a Smart Object rather than calling it a raster layer', () => {
+    const placed = createRasterLayer({ height: 600, name: 'Placed art', width: 800 });
+    placed.smartObject = createSmartObjectContent('hero.psd');
+
+    expect(renameLayerSetupSummary(placed, 'Hero')).toBe(
+      'Placed art -> Hero · Smart Object layer · Rename only',
+    );
+  });
+
+  it('keeps the text ladder ahead of the Smart Object marker', () => {
+    const headline = createRasterLayer({ height: 600, name: 'Headline', width: 800 });
+    headline.smartObject = createSmartObjectContent('hero.psd');
+    headline.text = createTextContent(800, 600);
+
+    expect(renameLayerSetupSummary(headline, 'Title')).toBe(
+      'Headline -> Title · Text layer · Rename only',
+    );
+  });
 });
 
 describe('layerRowMetaText', () => {
