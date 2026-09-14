@@ -6,6 +6,8 @@ import {
   recoveryDiscardFailureMessage,
   recoveryDiscardPendingLabel,
   recoveryDiscardRetryLabel,
+  recoveryDismissalNote,
+  recoveryRestoreOutcome,
 } from './recoverySessionCopy';
 import { viewportForPinch } from '@/lib/shell/touchGesture';
 import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR } from '@/lib/shell/focusLayer';
@@ -58,6 +60,15 @@ import {
   type Selection,
 } from '@/model/Selection';
 import { errorMessage } from '@/lib/platform/errors';
+import {
+  engineContextLostState,
+  engineContextValidatingState,
+  engineDegradedState,
+  engineErrorPresentation,
+  engineFailureState,
+  engineInitFailureState,
+  type EngineErrorState,
+} from './engineErrorCopy';
 import { APPEARANCE_RESOLVED_EVENT, canvasBackdropRgb } from '@/lib/platform/appearance';
 import {
   clearRecoverySession,
@@ -159,6 +170,7 @@ import { DIALOG_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
 import type { ArchiveResultItem } from '@/ui/projects/projectArchiveResultModel';
 import { buildRulerTicks } from '@/lib/shell/rulers';
 import {
+  CANVAS_GUIDE_INSTRUCTIONS,
   DEFAULT_GUIDE_SNAP_THRESHOLD_PX,
   scaleGuides,
 } from '@/lib/shell/guides';
@@ -173,6 +185,7 @@ import {
 } from '@/lib/platform/notifications';
 import { recordDiagnostic } from '@/lib/platform/errorLog';
 import { brushCursorMetrics } from '@/lib/shell/brushCursor';
+import { toolHasFamily } from '@/model/toolRegistry';
 import { formatZoomPercent, nextZoomPercent, parseZoomPercentInput, type ZoomStepDirection } from '@/lib/shell/viewportZoom';
 import { strokeDirtyRect } from '@/tools/paint/brush';
 import { rasterizeQuickMaskTint, refreshQuickMaskTintRegion, type QuickMaskTint } from './overlay/quickMaskOverlay';
@@ -391,6 +404,7 @@ import {
   drawVectorEditAnchors,
   eraseCoverageForTarget,
   guideAccessibleLabel,
+  guideStrokeStyle,
   guidesWithDraft,
   pickerSampleSizeShortLabel,
   pickerSourceShortLabel,
@@ -1699,7 +1713,7 @@ export function CanvasView() {
   const [dragActive, setDragActive] = useState(false);
   const [zoomDraft, setZoomDraft] = useState<string | null>(null);
   const [zoomReadout, setZoomReadout] = useState<number | null>(null);
-  const [engineError, setEngineError] = useState<string | null>(null);
+  const [engineError, setEngineError] = useState<EngineErrorState | null>(null);
   const [renderPrecision, setRenderPrecision] = useState<'float16' | 'uint8' | null>(null);
   // The store routes menu actions through this Canvas-owned transaction without
   // making the renderer or its checked resource API part of store authority.
@@ -2533,7 +2547,7 @@ export function CanvasView() {
       );
     } catch (error) {
       renderHaltedRef.current = true;
-      setEngineError(errorMessage(error, 'Rendering failed.'));
+      setEngineError(engineFailureState(errorMessage(error, 'Rendering failed.')));
       return null;
     }
     if (!captured) return null;
@@ -3021,11 +3035,11 @@ export function CanvasView() {
       compositorRef.current = null;
       setRenderPrecision(null);
       setResourceBridge(null);
-      setEngineError('WebGL context was lost. Waiting for the browser to restore it…');
+      setEngineError(engineContextLostState());
     };
     const handleContextRestored = () => {
       renderHaltedRef.current = true;
-      setEngineError('WebGL context restored. Validating the last exact raw GPU checkpoint…');
+      setEngineError(engineContextValidatingState());
       setCanvasGeneration((generation) => generation + 1);
     };
 
@@ -3065,9 +3079,7 @@ export function CanvasView() {
       if (!restoringContext || exactContextRestore) {
         setEngineError(null);
       } else {
-        setEngineError(
-          `WebGL context restored, but exact GPU recovery was unavailable: ${contextRestoreFailure ?? 'unknown checkpoint error'} Reload the page to use per-tab crash recovery; recovered tabs use 8-bit pixels and start with empty undo history.`,
-        );
+        setEngineError(engineDegradedState(contextRestoreFailure ?? 'unknown checkpoint error'));
       }
       contextRestorePendingRef.current = false;
       setResourceBridge({
@@ -3134,7 +3146,7 @@ export function CanvasView() {
       revokeAllDisplayedTransientFrames();
       clearActiveTransientDocumentPreview('renderer-unavailable');
       setRenderPrecision(null);
-      setEngineError(errorMessage(error, 'Unable to initialize WebGL2.'));
+      setEngineError(engineInitFailureState(errorMessage(error, 'Unable to initialize WebGL2.')));
     }
 
     return () => {
@@ -3327,7 +3339,7 @@ export function CanvasView() {
           renderHaltedRef.current = true;
           revokeAllDisplayedTransientFrames();
           clearActiveTransientDocumentPreview('renderer-unavailable');
-          setEngineError(errorMessage(error, 'Rendering failed.'));
+          setEngineError(engineFailureState(errorMessage(error, 'Rendering failed.')));
         }
       } else if (compositor && !renderHaltedRef.current && !compositor.isContextLost() && !retirementFailed) {
         // This tick is the only clock still running once `dirtyRef` goes false,
@@ -3349,7 +3361,7 @@ export function CanvasView() {
           // its deadline when it throws and would otherwise raise this on every
           // subsequent tick.
           retirementFailed = true;
-          setEngineError(errorMessage(error, 'Releasing idle GPU memory failed.'));
+          setEngineError(engineFailureState(errorMessage(error, 'Releasing idle GPU memory failed.')));
         }
       }
 
@@ -3722,7 +3734,9 @@ export function CanvasView() {
           (guide.orientation === 'vertical' ? viewport.panX : viewport.panY) + guide.position * viewport.zoom,
         ) + 0.5;
 
-        context.strokeStyle = active ? '#7aa8ff' : '#3b82f6';
+        const stroke = guideStrokeStyle(active);
+        context.lineWidth = stroke.lineWidth;
+        context.strokeStyle = stroke.strokeStyle;
         context.beginPath();
 
         if (guide.orientation === 'vertical') {
@@ -3735,6 +3749,10 @@ export function CanvasView() {
 
         context.stroke();
       }
+
+      // A focused guide widened the shared stroke; the layout frames below draw
+      // their own dashes and colours but never their own width.
+      context.lineWidth = 1;
 
       for (const frame of document.layoutFrames) {
         if (!frame.visible) continue;
@@ -4392,7 +4410,10 @@ export function CanvasView() {
         context.fillText(coordText, panelX + 35, panelY + 28);
       }
 
-      if ((activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser' || activeTool === 'clone' || activeTool === 'heal' || activeTool === 'liquify') && brushCursorRef.current && document) {
+      // The ring is a registry fact, not a list: `brush-cursor` is exactly the set
+      // of tools that draw it, and `brushCursorMetrics` already refuses every other
+      // tool, so this gate is only a data-availability check.
+      if (toolHasFamily(activeTool, 'brush-cursor') && brushCursorRef.current && document) {
         const cursor = brushCursorRef.current;
         const metrics = brushCursorMetrics(activeTool, toolOptions, viewport.zoom);
 
@@ -5229,12 +5250,11 @@ export function CanvasView() {
       }
     }
 
-    showToast(
-      restored > 0
-        ? `Recovered ${restored.toString()} dirty ${restored === 1 ? 'tab' : 'tabs'} from 8-bit crash checkpoints. Undo history is unavailable and float precision may have been reduced.`
-        : 'No recovery tabs could be restored.',
-      restored > 0 ? 'info' : 'error',
-    );
+    // `clearRecoverySession` runs only inside `if (opened)`, so a tab that
+    // failed still has its checkpoint on disk — and the prompt arms once per
+    // load, so the summary is the only place that can say so.
+    const outcome = recoveryRestoreOutcome(restored, sessions.length);
+    showToast(outcome.message, outcome.tone);
   }, [openProject, restoreTiledSession, runAsNewDocumentTab, showToast]);
 
   const discardRecoverySessions = useCallback(async () => {
@@ -9670,6 +9690,7 @@ export function CanvasView() {
     label: canvasHudZoomActionLabel('fit', hasDocument),
     tooltip: canvasHudZoomActionTooltip('fit', hasDocument, SHORTCUTS.fit),
   };
+  const enginePanel = engineError ? engineErrorPresentation(engineError.kind) : null;
   const actualSizeMeta = {
     label: canvasHudZoomActionLabel('actual-size', hasDocument),
     tooltip: canvasHudZoomActionTooltip('actual-size', hasDocument, SHORTCUTS.actualSize),
@@ -9765,8 +9786,15 @@ export function CanvasView() {
       {CreativePartnerRegionOverlay && creativePartnerRegionReview ? <div className="pointer-events-none absolute inset-0 z-[14]" data-creative-partner-region-overlay="true"><CreativePartnerRegionOverlay
         alpha8={null} width={creativePartnerRegionReview.getView().width} height={creativePartnerRegionReview.getView().height}
         controller={creativePartnerRegionReview} viewport={viewport} onNavigationGesture={navigateCreativePartnerRegion} /></div> : null}
+      {/*
+        The section's description. The Project Hub renders inside this same
+        described section, where rulers, guides and the Move tool do not exist,
+        so the text is conditional while the element is not: the `<p>` and its
+        id stay mounted so `aria-describedby` never dangles, and an empty
+        description simply contributes nothing to the accessible description.
+      */}
       <p className="sr-only" id="canvas-guide-instructions">
-        When rulers and guides are visible, drag from the top ruler for a horizontal guide or the left ruler for a vertical guide. Use the Move tool to drag an existing guide. Focus a guide to nudge it with arrow keys, hold Shift to move 10 pixels, or press Delete to remove it. Hold Alt while moving a layer to bypass guide snapping.
+        {hubOpen ? '' : CANVAS_GUIDE_INSTRUCTIONS}
       </p>
       <div aria-live="polite" className="sr-only">
         {selectedGuide ? guideAccessibleLabel(selectedGuide) : ''}
@@ -9990,9 +10018,13 @@ export function CanvasView() {
             aria-describedby="canvas-guide-instructions"
             aria-keyshortcuts={vertical ? 'ArrowLeft ArrowRight Shift+ArrowLeft Shift+ArrowRight Delete' : 'ArrowUp ArrowDown Shift+ArrowUp Shift+ArrowDown Delete'}
             aria-label={guideAccessibleLabel({ ...guide, position })}
+            // `focus-ring`, not `outline-none`: the strip is transparent and sized
+            // to the snap threshold, and once focused it owns Arrow, Shift+Arrow,
+            // Delete and Escape from any tool. Suppressing the outline left the
+            // only keyboard target on the canvas with nothing to show for focus.
             className={vertical
-              ? 'absolute z-[8] cursor-ew-resize border-0 bg-transparent p-0 outline-none'
-              : 'absolute z-[8] cursor-ns-resize border-0 bg-transparent p-0 outline-none'}
+              ? 'focus-ring absolute z-[8] cursor-ew-resize border-0 bg-transparent p-0'
+              : 'focus-ring absolute z-[8] cursor-ns-resize border-0 bg-transparent p-0'}
             data-canvas-guide-id={guide.id}
             key={guide.id}
             onBlur={() => setSelectedGuideId((current) => (current === guide.id ? null : current))}
@@ -10345,6 +10377,12 @@ export function CanvasView() {
               <div className="numeric mt-1.5 text-primary">{recoverySummary(recoverySessions[0])}</div>
               <div className="mt-0.5 text-[11px] text-muted">Newest autosave {recoveryAgeLabel(recoverySessions[0].savedAt, Date.now())}</div>
             </div>
+            {/*
+              Closing is the one action in this prompt with no label, and it is
+              the one users reach for when they are not ready to decide. Say
+              what it does: the checkpoints outlive it, and only Discard does not.
+            */}
+            <p className="text-[11px] leading-4 text-muted">{recoveryDismissalNote}</p>
             <div className={DIALOG_FOOTER_CLASS}>
               {recoveryDiscardError ? (
                 <p className="mr-auto text-[12px] text-secondary" role="alert">{recoveryDiscardError}</p>
@@ -10424,15 +10462,30 @@ export function CanvasView() {
         observation={editorGuardObservation}
         ports={editorGuardPorts}
       /></Suspense> : null}
-      {engineError ? (
+      {/*
+        One panel, two meanings. A lost or restoring context is a wait the
+        browser is expected to end on its own, so it takes the busy overlay's
+        spinner and a status region; only a real verdict keeps the danger frame
+        and `role="alert"`. Reload is offered in every state — it is the only
+        way out of a wait that never ends — but it headlines only a verdict.
+      */}
+      {engineError && enginePanel ? (
         <div
-          role="alert"
-          className="absolute left-1/2 top-1/2 z-40 w-[360px] -translate-x-1/2 -translate-y-1/2 rounded border border-danger bg-panel p-4 text-[12px] text-primary"
+          role={enginePanel.tone === 'wait' ? 'status' : 'alert'}
+          aria-live={enginePanel.tone === 'wait' ? 'polite' : undefined}
+          className={`absolute left-1/2 top-1/2 z-40 w-[360px] -translate-x-1/2 -translate-y-1/2 rounded border bg-panel p-4 text-[12px] text-primary ${enginePanel.tone === 'wait' ? 'border-border' : 'border-danger'}`}
         >
-          <p className="whitespace-pre-line">{engineError}</p>
+          <div className="flex items-start gap-2.5">
+            {enginePanel.tone === 'wait' ? (
+              <span aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 animate-spin rounded-full border-2 border-accent-muted border-t-accent motion-reduce:animate-none" />
+            ) : null}
+            <p className="min-w-0 whitespace-pre-line">{engineError.body}</p>
+          </div>
           <div className="mt-4 flex items-center justify-end">
             <button
-              className="focus-ring h-8 rounded border border-action-border bg-action ring-1 ring-inset ring-action-border px-3 text-[12px] font-semibold text-white transition-colors duration-150 ease-pro hover:bg-action-hover"
+              className={enginePanel.reload === 'primary'
+                ? 'focus-ring h-8 rounded border border-action-border bg-action ring-1 ring-inset ring-action-border px-3 text-[12px] font-semibold text-white transition-colors duration-150 ease-pro hover:bg-action-hover'
+                : 'focus-ring h-8 rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary'}
               onClick={() => window.location.reload()}
               type="button"
             >
@@ -10545,19 +10598,28 @@ export function CanvasView() {
         <TooltipIconButton disabled={!document} label={fitMeta.label} onClick={fitToWindow} side="top" size="sm" tooltip={fitMeta.tooltip}>
           <Maximize2 aria-hidden="true" className="h-3.5 w-3.5" />
         </TooltipIconButton>
-        <TooltipIconButton
-          disabled={!document}
-          label={actualSizeMeta.label}
-          onClick={() => {
-            actualSize();
-            showZoomReadout(1);
-          }}
-          side="top"
-          size="sm"
-          tooltip={actualSizeMeta.tooltip}
-        >
-          <Scan aria-hidden="true" className="h-3.5 w-3.5" />
-        </TooltipIconButton>
+        {/*
+          Actual size wears the Navigator's treatment — the literal `100%` — and
+          not an icon. `Scan` already means "fit the selection in view" both in
+          the selection HUD a few pixels away and in the Navigator's own
+          Selection button, so an icon here made one glyph carry two opposite
+          meanings inside one viewport. The percentage is the only label in this
+          bar a user does not have to guess.
+        */}
+        <Tooltip content={actualSizeMeta.tooltip} side="top">
+          <button
+            aria-label={actualSizeMeta.label}
+            className="focus-ring numeric h-7 shrink-0 rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-input disabled:hover:text-secondary"
+            disabled={!document}
+            onClick={() => {
+              actualSize();
+              showZoomReadout(1);
+            }}
+            type="button"
+          >
+            100%
+          </button>
+        </Tooltip>
         <div aria-hidden="true" className="mx-0.5 h-5 w-px bg-border" />
         <TooltipIconButton
           active={comparisonActive}

@@ -16,6 +16,7 @@ import {
   drawVectorEditAnchors,
   eraseCoverageForTarget,
   guideAccessibleLabel,
+  guideStrokeStyle,
   guidesWithDraft,
   pickerSampleSizeShortLabel,
   pickerSourceShortLabel,
@@ -494,6 +495,36 @@ describe('guide overlays', () => {
       { id: CANVAS_GUIDE_DRAFT_ID, orientation: 'horizontal', position: 36 },
     ]);
     expect(guidesWithDraft(guides, null)).toEqual(guides);
+  });
+
+  it('doubles a guide stroke while it is focused, dragged or drafted', () => {
+    const idle = guideStrokeStyle(false);
+    const active = guideStrokeStyle(true);
+
+    expect(idle).toEqual({ lineWidth: 1, strokeStyle: '#3b82f6' });
+    expect(active).toEqual({ lineWidth: 2, strokeStyle: '#7aa8ff' });
+    // The width, not the hue, is what carries the state: the two accents
+    // measure 1.56:1 against each other, far under the 3:1 a non-text state
+    // change needs on an arbitrary photograph.
+    expect(active.lineWidth).toBeGreaterThan(idle.lineWidth);
+    expect(active.strokeStyle).not.toBe(idle.strokeStyle);
+  });
+
+  it('paints a focused guide through the shared helper, on a real 2D context', () => {
+    const { calls, context } = recordingContext();
+
+    for (const active of [false, true]) {
+      const stroke = guideStrokeStyle(active);
+      context.lineWidth = stroke.lineWidth;
+      context.strokeStyle = stroke.strokeStyle;
+      context.beginPath();
+      context.moveTo(10.5, 0);
+      context.lineTo(10.5, 40);
+      context.stroke();
+    }
+
+    const widths = calls.filter(([name]) => name === 'lineWidth').map(([, value]) => value);
+    expect(widths).toEqual([1, 2]);
   });
 
   it('announces rounded position, orientation, and the correct nudge keys', () => {
