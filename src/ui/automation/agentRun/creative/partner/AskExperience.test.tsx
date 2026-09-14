@@ -205,6 +205,40 @@ describe('Ask controlled continuity and admission', () => {
     expect(input.onInput).toHaveBeenCalledExactlyOnceWith({ type: 'stop' });
   });
 
+  it('names the missing Ask source rather than a missing document while a photo is open', () => {
+    // D3-1: `askStageCopy` answers noSource for any unbound view, so the strip
+    // told a person looking at their own photo to open a document. The host
+    // already knows a photo is admissible; the strip now says so.
+    const input = props({ view: noSource() });
+    const rendered = render(<AskCanvasStatus view={input.view} onInput={input.onInput} onRequestReview={input.onRequestReview} canAdmitCurrentPhoto />);
+    expect(screen.getByRole('status').textContent).toBe(ASK_COPY.readyToAdmit);
+    expect(screen.queryByText(ASK_COPY.noSource)).toBeNull();
+
+    // With nothing open the same sentence is the true one, and a runtime
+    // refusal still outranks the admission arm.
+    rendered.rerender(<AskCanvasStatus view={input.view} onInput={input.onInput} onRequestReview={input.onRequestReview} />);
+    expect(screen.getByRole('status').textContent).toBe(ASK_COPY.noSource);
+    rendered.rerender(<AskCanvasStatus view={{ ...input.view, refusal: 'capacity' }} onInput={input.onInput} onRequestReview={input.onRequestReview} canAdmitCurrentPhoto />);
+    expect(screen.getByRole('status').textContent).toBe(ASK_REFUSAL_COPY.capacity);
+  });
+
+  it('offers Stop only while there is work to stop', () => {
+    // D9-1: the lifecycle enables `stop` in every state but an already-stopped
+    // one, so an idle assignment offered to stop nothing.
+    const idle = creativeAssignmentViewFixtureV1();
+    expect(idle.execution).toBe('idle');
+    expect(idle.actions.stop.enabled).toBe(true);
+    const input = props({ view: idle });
+    const rendered = render(<AskCanvasStatus view={idle} onInput={input.onInput} onRequestReview={input.onRequestReview} />);
+    expect(screen.queryByRole('button', { name: ASK_COPY.stop })).toBeNull();
+    // Open Ask is never withheld: the way back to the column stays on screen.
+    expect(screen.getByRole('button', { name: ASK_COPY.openAsk })).not.toBeNull();
+
+    rendered.rerender(<AskCanvasStatus view={{ ...idle, execution: 'rendering' }} onInput={input.onInput} onRequestReview={input.onRequestReview} />);
+    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.stop }));
+    expect(input.onInput).toHaveBeenCalledExactlyOnceWith({ type: 'stop' });
+  });
+
   it('labels a displayed progressive draft, announces it politely once, and flips on the exact frame', async () => {
     const checked = await creativeAssignmentCheckedViewFixtureV1();
     const draft = checked.currentDraft!;

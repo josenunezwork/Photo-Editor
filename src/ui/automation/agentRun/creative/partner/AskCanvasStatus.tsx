@@ -1,16 +1,30 @@
-import type { AskExperienceProps } from './askPresentationTypes';
-import { ASK_CONTROL_CLASS, ASK_COPY, ASK_REFUSAL_COPY, askStageCopy } from './askCopy';
+import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 
-export type AskCanvasStatusProps = Pick<AskExperienceProps, 'view' | 'onInput' | 'onRequestReview'>;
+import type { AskExperienceProps } from './askPresentationTypes';
+import { ASK_CONTROL_CLASS, ASK_COPY, askCanvasStatusLine } from './askCopy';
+
+export type AskCanvasStatusProps = Pick<AskExperienceProps, 'view' | 'onInput' | 'onRequestReview' | 'canAdmitCurrentPhoto'>;
+
+/**
+ * Whether there is work for Stop to stop. The lifecycle enables `stop` in every
+ * state except an already-stopped one, because Stop is also how a person
+ * abandons a settled assignment from inside Ask — but this strip is two
+ * controls beside the photo, with no run on screen to abandon, so offering to
+ * stop an idle assignment offers to stop nothing. Presentation only: the
+ * column's Stop is untouched, and no availability is widened anywhere.
+ */
+export function askCanvasStatusStopVisibleV1(view: CreativeAssignmentViewV1): boolean {
+  return view.actions.stop.enabled && view.execution !== 'idle';
+}
 
 /** Only this status seat moves into the existing peek portal. Keep stays in its one review slot. */
-export function AskCanvasStatus({ view, onInput, onRequestReview }: AskCanvasStatusProps) {
+export function AskCanvasStatus({ view, onInput, onRequestReview, canAdmitCurrentPhoto = false }: AskCanvasStatusProps) {
   return <section aria-label={ASK_COPY.title} data-ask-canvas-status="true" data-automation-workspace-host="true"
     className="grid gap-2 border-t border-border bg-panel px-3 pt-2 [padding-bottom:max(0.5rem,env(safe-area-inset-bottom))]">
-    <p className="text-[12px] leading-5 text-primary" role="status" aria-atomic="true">{view.refusal ? ASK_REFUSAL_COPY[view.refusal] : askStageCopy(view)}</p>
+    <p className="text-[12px] leading-5 text-primary" role="status" aria-atomic="true">{askCanvasStatusLine(view, canAdmitCurrentPhoto)}</p>
     <div className="flex flex-wrap gap-3">
       <button type="button" className={`${ASK_CONTROL_CLASS} flex-1`} onClick={onRequestReview}>{ASK_COPY.openAsk}</button>
-      {view.actions.stop.enabled ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => { onInput({ type: 'stop' }); }}>{ASK_COPY.stop}</button> : null}
+      {askCanvasStatusStopVisibleV1(view) ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => { onInput({ type: 'stop' }); }}>{ASK_COPY.stop}</button> : null}
     </div>
   </section>;
 }

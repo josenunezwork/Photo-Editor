@@ -123,6 +123,23 @@ export function askStageCopy(view: CreativeAssignmentViewV1): string {
 }
 
 /**
+ * The canvas strip's one sentence, which differs from the column's only in what
+ * the strip can know. `askStageCopy` answers `ASK_COPY.noSource` for any view
+ * without a bound source — correct when nothing is open, an untruth while the
+ * person is looking at their photo, because what is missing then is an Ask
+ * source, not a document. The column already ships the honest alternative
+ * behind its richer `unboundAdmission` rule, which also weighs the composer and
+ * Submit; the strip has neither, so an open photo Ask has not captured yet is
+ * simply ready to be checked. A runtime refusal still outranks both: it is the
+ * runtime's own statement about this exact request.
+ */
+export function askCanvasStatusLine(view: CreativeAssignmentViewV1, canAdmitCurrentPhoto: boolean): string {
+  if (view.refusal) return ASK_REFUSAL_COPY[view.refusal];
+  if (!view.source && canAdmitCurrentPhoto) return ASK_COPY.readyToAdmit;
+  return askStageCopy(view);
+}
+
+/**
  * The changes a kept version actually made, taken from the brief the person wrote —
  * never from witness, proof or resource accounting (CP1 §11).
  */
