@@ -38,7 +38,7 @@ import { activeLayerOf, createId, createRasterLayer, findLayerById, layerSourceS
 import { applyTextDraftMutation, beginTextDraftComposition, createTextDraftSession, finishTextDraftComposition, redoTextDraft, setTextDraftSelection, undoTextDraft, type TextDraftSession } from '@/lib/text/textDraft';
 import type { TextInputCompositionChange, TextInputRejected } from '@/ui/hooks/useTextInputSplices';
 import type { TextInputMutation } from '@/lib/text/textInputSplice';
-import { textCommitRefusalMessage, textEditUpdatedMessage, textInputRefusalMessage } from './textEditCopy';
+import { inlineTextEditorKeyHint, textCommitRefusalMessage, textEditUpdatedMessage, textInputRefusalMessage } from './textEditCopy';
 import { busyWorkAnnouncement, cancelBusyWorkLabel } from './busyOverlayCopy';
 import {
   geometryEditBusyMessage,
@@ -9925,7 +9925,7 @@ export function CanvasView() {
             />
           </Suspense>
           <div className="flex items-center justify-between gap-2 rounded-b border-x border-b border-accent-muted bg-panel px-2 py-1 shadow-xl shadow-black/40" style={{ left: inlineTextScreenOrigin.x, position: 'absolute', top: inlineTextScreenOrigin.y + ((inlineTextLayer.text.boxHeight ?? inlineTextEdit.bounds.h) * viewport.zoom) }}>
-            <span className="text-[10px] text-muted">Esc cancels · ⌘Enter commits</span>
+            <span className="text-[10px] text-muted">{inlineTextEditorKeyHint}</span>
             <span className="flex gap-1">
               <button
                 className="focus-ring h-6 rounded border border-border bg-input px-2 text-[10px] text-secondary hover:bg-hover hover:text-primary"
