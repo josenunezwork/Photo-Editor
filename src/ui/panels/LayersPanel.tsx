@@ -36,7 +36,7 @@ import { isGimpshopProjectFile } from '@/lib/project/gimpshop';
 import { isOpenRasterFile } from '@/lib/project/openRaster';
 import { groupCollapseActionMeta } from '@/lib/shell/groupCollapse';
 import { layerClipboardPayload, type LayerClipboardFormat } from '@/lib/layer/layerCss';
-import { layerDeleteSummary, layerMaskApplySummary, layerMaskDeleteSummary } from '@/lib/layer/layerDelete';
+import { clippingReleaseNoteForRemoval, layerDeleteSummary, layerMaskApplySummary, layerMaskDeleteSummary } from '@/lib/layer/layerDelete';
 import { layerMaskCreateOptions } from '@/lib/layer/layerMaskActions';
 import { layerMergeDownActionMeta, layerMergeDownSummary } from '@/lib/layer/layerMerge';
 import { layerStackStatusMeta, layerStackSummaryCopyMeta, layerStackSummaryPayload, type LayerStackStatusChipId } from '@/lib/layer/layerStackSummary';
@@ -58,6 +58,7 @@ import {
   layerRowMetaTooltip,
   layerTargetActionMeta,
   layerVisibilityActionMeta,
+  layerVisibilityAnnouncement,
 } from '@/lib/layer/layerMeta';
 import {
   rasterizeVectorLayerDisabledReason,
@@ -101,6 +102,13 @@ interface DropIndicator {
 const PHOTOSHOP_MIME_TYPE = 'image/vnd.adobe.photoshop';
 const LAYER_SELECTION_MIME_TYPE = 'application/x-gimpshop-layer-selection';
 const MIXED_BLEND_MODE_VALUE = '__mixed_blend_mode__';
+/**
+ * Why reordering is refused while a layer filter is on. The drag path has always
+ * said this; the arrange buttons now say the same thing rather than a second
+ * sentence for the same fact, so the row title and all four buttons read from
+ * one string.
+ */
+const REORDER_UNDER_FILTER_REFUSAL = 'Clear filters to reorder layers';
 
 function isPhotoshopDropCandidate(file: Pick<File, 'name' | 'type'>): boolean {
   const name = file.name.toLowerCase();
@@ -678,7 +686,15 @@ function contextMenuItems(
     },
     { label: '-' },
     ...layerColorOptions.map((option) => ({
-      label: (layer.colorLabel === option.value ? '✓ ' : '') + 'Label: ' + option.label,
+      // Every neighbouring family in this menu already names the selection.
+      // The tick is suppressed under a multi-selection on purpose: this
+      // component is handed `selectedLayerCount` but not `selectedLayerIds`, so
+      // "every selected layer already carries this label" cannot be computed
+      // truthfully here, and a tick derived from the right-clicked row alone
+      // would claim a state for five layers on the evidence of one.
+      label: batchSelection
+        ? 'Label ' + selectedLayerCountLabel + ': ' + option.label
+        : (layer.colorLabel === option.value ? '✓ ' : '') + 'Label: ' + option.label,
       action: layerColorAction(option.value),
     })),
     { label: '-' },
@@ -883,6 +899,12 @@ export function LayersPanel() {
   const [deleteMaskLayerId, setDeleteMaskLayerId] = useState<string | null>(null);
   const [applyMaskLayerId, setApplyMaskLayerId] = useState<string | null>(null);
   const [mergeDownLayerId, setMergeDownLayerId] = useState<string | null>(null);
+  // The eye's whole state lives in its accessible name, and a name change on the
+  // control the user is already focused on is not re-read after activation. The
+  // sequence number is what makes two presses that produce the SAME sentence —
+  // hiding one selected pair, then another pair of the same size — two content
+  // changes rather than one silent repeat.
+  const [visibilityAnnouncement, setVisibilityAnnouncement] = useState<{ seq: number; text: string }>({ seq: 0, text: '' });
   const [draggingLayerIds, setDraggingLayerIds] = useState<string[]>([]);
   const [dropIndicator, setDropIndicator] = useState<DropIndicator | null>(null);
   const [fileDragActive, setFileDragActive] = useState(false);
@@ -1050,11 +1072,18 @@ export function LayersPanel() {
     }
 
     const nestedCount = Math.max(0, affectedIds.size - selectedLayerIds.length);
+    // This branch rebuilds the body from scratch, so the clipping consequence
+    // has to be re-appended or a multi-selection delete would be the one route
+    // that stays silent about it. Same formatter as the single-layer summary,
+    // so the two dialogs cannot drift into two sentences for one fact.
+    const clippingReleaseNote = clippingReleaseNoteForRemoval(document, affectedIds);
     return {
       ...summary,
       body: 'Delete ' + selectedLayerIds.length.toString() + ' selected layers'
         + (nestedCount > 0 ? ' and ' + nestedCount.toString() + ' nested layers' : '')
-        + '? This can be undone from History.',
+        + '?' + (clippingReleaseNote ? ' ' + clippingReleaseNote : '')
+        + ' This can be undone from History.',
+      clippingReleaseNote,
       confirmLabel: 'Delete Layers',
       title: 'Delete Selected Layers',
       totalLayerCount: affectedIds.size,
@@ -1502,6 +1531,26 @@ export function LayersPanel() {
     }
   };
 
+  /**
+   * Says what a visibility press produced, from the press itself.
+   *
+   * Deliberately not an effect over `layer.visible`: an Option-click solo flips
+   * many layers and a batch toggle flips the whole selection, so an effect would
+   * fire once per changed row and the region would carry a pile-up instead of an
+   * answer. `layer` is the row as it stood before the press.
+   */
+  const announceVisibility = (layer: Layer) => {
+    const text = layerVisibilityAnnouncement(layer, {
+      blockedByGroupName: layerRowBlockingAncestorName(layerTreeIndex, layer.id),
+      // The eye's own label batches on exactly this condition, and the store
+      // fans out on exactly this condition, so the sentence cannot claim a
+      // fan-out on a row that sits outside the selection.
+      selectedLayerCount: selectedLayerIdSet.has(layer.id) ? selectionCount : 1,
+    });
+
+    setVisibilityAnnouncement((previous) => ({ seq: previous.seq + 1, text }));
+  };
+
   const runContextAction = (layer: Layer, action: string) => {
     activateLayerForAction(layer.id);
 
@@ -1511,7 +1560,10 @@ export function LayersPanel() {
     if (action === 'stamp-visible') actions?.stampVisible();
     if (action === 'delete') requestDeleteLayer(layer);
     if (action === 'lock') setLayerLocked(layer.id, !layer.locked);
-    if (action === 'visibility') setLayerVisibility(layer.id, !layer.visible);
+    if (action === 'visibility') {
+      setLayerVisibility(layer.id, !layer.visible);
+      announceVisibility(layer);
+    }
     if (action === 'solo') isolateLayerVisibility(layer.id);
     if (action === 'show-all') showAllLayers();
     if (action === 'clipping-toggle') setLayerClipToBelow(layer.id, !layer.clipToBelow);
@@ -1681,8 +1733,27 @@ export function LayersPanel() {
             </div>
           ) : (
             <Tooltip content={clippingControlTooltip} side="bottom">
-              <span className={clsx('inline-flex shrink-0 rounded', !activeLayerCanClip && 'cursor-not-allowed')} tabIndex={!activeLayerCanClip ? 0 : undefined}>
+              {/*
+                The wrapper was focusable when disabled but role=generic and
+                unnamed, so a keyboard user got a Tab stop that announced
+                nothing while the refusal sentence lived only in the tooltip —
+                which a disabled button can receive by neither pointer nor
+                focus. Naming the wrapper (and hiding the button it wraps, so
+                the refusal is announced once) puts the reason where the user
+                actually lands. Same lesson as the comment further down: a
+                roleless div is role=generic, where ARIA 1.2 prohibits
+                aria-label and the browser discards it — hence the explicit
+                role here.
+              */}
+              <span
+                aria-disabled={!activeLayerCanClip || undefined}
+                aria-label={!activeLayerCanClip ? clippingControlTooltip : undefined}
+                className={clsx('inline-flex shrink-0 rounded', !activeLayerCanClip && 'cursor-not-allowed')}
+                role={!activeLayerCanClip ? 'button' : undefined}
+                tabIndex={!activeLayerCanClip ? 0 : undefined}
+              >
                 <button
+                  aria-hidden={!activeLayerCanClip || undefined}
                   aria-label={activeLayer?.clipToBelow ? 'Release clipping mask' : 'Create clipping mask'}
                   aria-pressed={activeLayer?.clipToBelow ?? false}
                   className={clsx(
@@ -1791,7 +1862,14 @@ export function LayersPanel() {
         </TooltipIconButton>
       </div>
 
-      {layerFiltersExpanded ? (
+      {/*
+        Gated on the document the disclosure at the top of this block is already
+        gated on. The chips used to render disabled with their reason in a
+        tooltip a disabled button can never show; there is now no disabled child
+        and no dead tooltip, and the block is simply absent when it would have
+        nothing to filter.
+      */}
+      {layerFiltersExpanded && document ? (
         <div
           aria-label="Layer label filters"
           className="flex h-8 items-center gap-1 rounded border border-border bg-input px-2"
@@ -1808,10 +1886,9 @@ export function LayersPanel() {
                   aria-label={meta.ariaLabel}
                   aria-pressed={active}
                   className={clsx(
-                    'focus-ring grid h-6 w-6 place-items-center rounded border transition-colors duration-150 ease-pro disabled:cursor-not-allowed disabled:opacity-40',
+                    'focus-ring grid h-6 w-6 place-items-center rounded border transition-colors duration-150 ease-pro',
                     active ? 'border-accent bg-active' : 'border-border hover:border-accent hover:bg-hover',
                   )}
-                  disabled={!document}
                   onClick={() => {
                     setLayerColorFilter(option.value);
                     setLayerFiltersExpanded(true);
@@ -1860,6 +1937,19 @@ export function LayersPanel() {
             {document ? 'Drop to place as a new layer' : 'Drop to open image'}
           </div>
         ) : null}
+        {/*
+          The panel's only live region, and it carries transitions only: it holds
+          '' at rest and never a standing figure such as the stack count. It is
+          mounted outside the empty-state branch so a press that empties the list
+          still has somewhere to land. The trailing zero-width marker alternates
+          with the press count so that two presses producing the same sentence
+          are two content changes; a synchronous clear-then-set is not an option,
+          because React batches it away before the region ever sees the empty
+          value.
+        */}
+        <div aria-atomic="true" aria-live="polite" className="sr-only">
+          {visibilityAnnouncement.text + (visibilityAnnouncement.seq % 2 === 1 ? '\u200B' : '')}
+        </div>
         {layers.length === 0 || !document ? (
           <div className="flex min-h-[220px] flex-col items-center justify-center px-3 py-6 text-center">
             {emptyState.kind === 'clear-filters' ? (
@@ -2009,6 +2099,7 @@ export function LayersPanel() {
                   }
 
                   setLayerVisibility(layer.id, !layer.visible);
+                  announceVisibility(layer);
                 }}
                 renaming={renamingLayerId === layer.id}
                 renameValue={renameValue}
@@ -2047,10 +2138,10 @@ export function LayersPanel() {
           <PanelButton disabled={!activeLayer} icon={Trash2} label={deleteLayerMeta.ariaLabel} onClick={() => activeLayer && requestDeleteLayer(activeLayer)} tooltip={deleteLayerMeta.tooltip} />
         </div>
         <div className="flex items-center gap-1">
-          <PanelButton disabled={!activeLayer} icon={ArrowDownToLine} label={moveLayerBottomMeta.ariaLabel} onClick={() => moveActiveLayerToBoundary(-1)} tooltip={moveLayerBottomMeta.tooltip} />
-          <PanelButton disabled={!activeLayer} icon={ArrowDown} label={moveLayerDownMeta.ariaLabel} onClick={() => moveActiveLayer(-1)} tooltip={moveLayerDownMeta.tooltip} />
-          <PanelButton disabled={!activeLayer} icon={ArrowUp} label={moveLayerUpMeta.ariaLabel} onClick={() => moveActiveLayer(1)} tooltip={moveLayerUpMeta.tooltip} />
-          <PanelButton disabled={!activeLayer} icon={ArrowUpToLine} label={moveLayerTopMeta.ariaLabel} onClick={() => moveActiveLayerToBoundary(1)} tooltip={moveLayerTopMeta.tooltip} />
+          <PanelButton disabled={!activeLayer || layerFilterActive} icon={ArrowDownToLine} label={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : moveLayerBottomMeta.ariaLabel} onClick={() => moveActiveLayerToBoundary(-1)} tooltip={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : moveLayerBottomMeta.tooltip} />
+          <PanelButton disabled={!activeLayer || layerFilterActive} icon={ArrowDown} label={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : moveLayerDownMeta.ariaLabel} onClick={() => moveActiveLayer(-1)} tooltip={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : moveLayerDownMeta.tooltip} />
+          <PanelButton disabled={!activeLayer || layerFilterActive} icon={ArrowUp} label={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : moveLayerUpMeta.ariaLabel} onClick={() => moveActiveLayer(1)} tooltip={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : moveLayerUpMeta.tooltip} />
+          <PanelButton disabled={!activeLayer || layerFilterActive} icon={ArrowUpToLine} label={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : moveLayerTopMeta.ariaLabel} onClick={() => moveActiveLayerToBoundary(1)} tooltip={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : moveLayerTopMeta.tooltip} />
         </div>
       </div>
       {pendingDelete ? (
@@ -2331,8 +2422,12 @@ function LayerRow({
             // `group` is load-bearing for the rename button below — do not remove it.
             'group focus-ring relative grid min-h-[48px] grid-cols-[22px_34px_minmax(0,1fr)_auto_auto] items-center gap-2 border-b border-border px-2 py-1.5 text-left last:border-b-0',
             'transition-colors duration-150 ease-pro hover:bg-hover',
-            active && 'bg-active text-primary shadow-[inset_2px_0_0_var(--accent)]',
-            selected && !active && 'bg-accent-muted text-primary shadow-[inset_1px_0_0_var(--accent)]',
+            // The active row is what every command acts on, so it takes the loud
+            // accent fill and the wider inset; the rest of a multi-selection takes
+            // the neutral one. The reverse shipped for a while and pointed the eye
+            // at the rows most commands ignore.
+            active && 'bg-accent-muted text-primary shadow-[inset_3px_0_0_var(--accent)]',
+            selected && !active && 'bg-active text-primary shadow-[inset_1px_0_0_var(--accent)]',
             matchedSearch && !selected && 'bg-accent-surface',
             dragging && 'opacity-45',
           )}
@@ -2347,9 +2442,8 @@ function LayerRow({
           onDrop={onDrop}
           onKeyDown={onKeyDown}
           role="row"
-          style={{ paddingLeft: 8 + depth * 14 + (layer.clipToBelow ? 8 : 0) }}
           tabIndex={focusable ? 0 : -1}
-          title={canDrag ? undefined : 'Clear filters to reorder layers'}
+          title={canDrag ? undefined : REORDER_UNDER_FILTER_REFUSAL}
         >
           {colorLabel?.color ? (
             <span
@@ -2416,7 +2510,18 @@ function LayerRow({
               </button>
             </Tooltip>
           </span>
-          <div className="min-w-0" role="gridcell">
+          {/*
+            The tree indent lives on the name cell, not on the row. On the row it
+            moved the eye and the thumbnail to a different x at every nesting
+            level, so hiding layers inside nested groups meant chasing the most
+            clicked control in the panel left to right down the list. It also
+            carried a second meaning on the same axis — `clipToBelow` added 8px,
+            which made a clipped depth-0 row and a plain depth-1 row read alike.
+            The clipping glyph beside the name already states that fact, so only
+            depth is encoded here: 0/12/24/36, capped so the deepest name keeps
+            the width budget LayersPanel.rowWidth.test.ts pins.
+          */}
+          <div className="min-w-0" role="gridcell" style={{ paddingLeft: Math.min(depth, 3) * 12 }}>
             {renaming ? (
               <input
                 autoFocus
@@ -2509,10 +2614,11 @@ function LayerRow({
             )}
             <Tooltip content={rowMetaTooltip} side="left">
               {/*
-                `text-muted` composites to 3.09:1 on an active row's `bg-active`
-                and 2.69:1 on a multi-selected row's `bg-accent-muted`, at 10px.
-                Active and selected rows inherit the row's own `text-primary`
-                (8.28 / 7.21); a resting row takes `text-secondary` (6.24 on
+                `text-muted` composites to 2.69:1 on an active row's
+                `bg-accent-muted` and 3.09:1 on a multi-selected row's
+                `bg-active`, at 10px. Active and selected rows inherit the row's
+                own `text-primary` (7.21 on `bg-accent-muted`, 8.28 on
+                `bg-active`); a resting row takes `text-secondary` (6.24 on
                 panel, 5.11 on hover).
               */}
               <div className={clsx('mt-0.5 truncate px-1 text-[10px]', !active && !selected && 'text-secondary')}>{rowMeta}</div>

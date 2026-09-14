@@ -612,6 +612,17 @@ export function layerRowMetaTooltip(layer: LayerMeta, groupChildCount?: number, 
   return layerTypeLabel(layer) + ': ' + layerRowMetaText(layer, undefined, blockedByGroup) + (layer.clipToBelow ? '. Its pixels are clipped to the base sibling alpha.' : '.');
 }
 
+/**
+ * The eye is the only control on the row that claims the pixels are on the
+ * canvas. When an ancestor group is off they are not, and the reason is one map
+ * lookup away rather than something the user can deduce from the row. One home
+ * for the sentence, because both the eye's name and the visibility announcement
+ * state the same fact and must not drift apart.
+ */
+function blockedByGroupClause(layerName: string, blockedByGroupName: string): string {
+  return 'Group ' + blockedByGroupName + ' is off, so ' + layerName + ' is not on the canvas.';
+}
+
 export interface LayerVisibilityActionOptions {
   /**
    * Name of the nearest ancestor group the compositor skips whole, when there
@@ -634,15 +645,56 @@ export function layerVisibilityActionMeta(
     return { ariaLabel, tooltip };
   }
 
-  // The eye is the only control on the row that claims the pixels are on the
-  // canvas. When an ancestor group is off they are not, and the reason is one
-  // map lookup away rather than something the user can deduce from the row.
-  const blockedClause = 'Group ' + blockedByGroupName + ' is off, so ' + layer.name + ' is not on the canvas.';
+  const blockedClause = blockedByGroupClause(layer.name, blockedByGroupName);
 
   return {
     ariaLabel: ariaLabel + ' ' + blockedClause,
     tooltip: tooltip + '. ' + blockedClause,
   };
+}
+
+export interface LayerVisibilityAnnouncementOptions extends LayerVisibilityActionOptions {
+  /**
+   * How many layers the press actually changes. The caller supplies the panel's
+   * own batch condition — the layer is in the selection and the selection holds
+   * more than one — so the sentence cannot claim a fan-out on a row the store
+   * would treat singly.
+   */
+  selectedLayerCount?: number;
+}
+
+/**
+ * States the visibility a press produced, for a live region.
+ *
+ * Polarity, matching `layerVisibilityActionMeta` above: the caller passes the
+ * layer as it stood BEFORE the press and this states the value after, so a
+ * layer that was visible has just been hidden. The eye's own state stays the
+ * caller's judgement here exactly as it does for the action name.
+ *
+ * A name change on a control the user is already focused on is not re-read
+ * after activation, so the eye's `ariaLabel` cannot carry this: the result has
+ * to be said somewhere that announces on change.
+ */
+export function layerVisibilityAnnouncement(
+  layer: LayerVisibilityMeta,
+  options?: LayerVisibilityAnnouncementOptions,
+): string {
+  const nextVisible = !layer.visible;
+  const selectedLayerCount = options?.selectedLayerCount ?? 1;
+
+  if (selectedLayerCount > 1) {
+    return selectedLayerCount.toString() + ' selected layers ' + (nextVisible ? 'shown' : 'hidden') + '.';
+  }
+
+  const result = layer.name + (nextVisible ? ' shown.' : ' hidden.');
+  const blockedByGroupName = options?.blockedByGroupName;
+
+  // Only a layer that is now on can be contradicted by its ancestor group. A
+  // layer the press just hid is off for its own reason, and the clause would be
+  // noise on top of an answer the user already has.
+  return nextVisible && blockedByGroupName
+    ? result + ' ' + blockedByGroupClause(layer.name, blockedByGroupName)
+    : result;
 }
 
 export function layerTargetActionMeta(layer: LayerTargetMeta, active: boolean): LayerRowActionMeta {

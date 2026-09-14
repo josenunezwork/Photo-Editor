@@ -64,6 +64,24 @@ describe('layer row grid template', () => {
     // So the real gain is +52px / +39%, not the +68px a naive reading of the template suggests.
     expect(nameWidth).toBe(184);
   });
+
+  it('keeps the deepest indented name above the 132px the panel was fixed to escape', () => {
+    // 132px is the shipped defect this file's header describes: the width the name had while the
+    // mask and lock tracks were fixed. The tree indent spends from the same budget, so it has to
+    // be counted here or the guard measures something adjacent to the rule it exists to hold.
+    expect(SOURCE).not.toContain('paddingLeft: 8 + depth * 14');
+
+    const indent = /role="gridcell"\s+style=\{\{ paddingLeft: Math\.min\(depth, (\d+)\) \* (\d+) \}\}/.exec(SOURCE);
+    expect(indent, 'the name-cell indent is still findable').not.toBeNull();
+
+    const maxDepth = Number.parseInt((indent as RegExpExecArray)[1], 10);
+    const step = Number.parseInt((indent as RegExpExecArray)[2], 10);
+    const [gutter, thumb] = rowGridTemplate().split('_');
+    const fixed = Number.parseInt(gutter, 10) + Number.parseInt(thumb, 10);
+    const worst = DOCK_DEFAULT_WIDTH - ROW_PADDING - fixed - GAP * GAPS - maxDepth * step;
+
+    expect(worst).toBeGreaterThan(132);
+  });
 });
 
 describe('the rename affordance does not spend name width', () => {

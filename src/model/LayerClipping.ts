@@ -55,6 +55,29 @@ export function clippingBaseForLayer(layers: readonly Layer[], layerId: string):
   return candidate && layerCanBeClippingBase(candidate) ? candidate : null;
 }
 
+/**
+ * The surviving layers whose clipping base is inside `removedIds`.
+ *
+ * Deleting a base does not delete them. `normalizeLayerClipping` releases the
+ * lowest one — its pixels stop being masked by the base's alpha and composite
+ * across the whole backdrop — and re-anchors the rest to it, so the composite
+ * changes without the stack changing. Resolved against the PRE-deletion array,
+ * because after the deletion the base is gone and the link cannot be read.
+ */
+export function clippedDependentsOfRemoval(
+  layers: readonly Layer[],
+  removedIds: ReadonlySet<string>,
+): Layer[] {
+  return layers.filter((layer) => {
+    if (removedIds.has(layer.id) || !layer.clipToBelow) {
+      return false;
+    }
+
+    const base = clippingBaseForLayer(layers, layer.id);
+    return base !== null && removedIds.has(base.id);
+  });
+}
+
 export function canLayerClipToBelow(layers: readonly Layer[], layerId: string): boolean {
   const layerIndex = layers.findIndex((layer) => layer.id === layerId);
   const layer = layers[layerIndex];

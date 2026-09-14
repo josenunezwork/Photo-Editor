@@ -128,6 +128,22 @@ function row(name: string): HTMLElement {
   return screen.getByRole('row', { name });
 }
 
+function announcementRegion(): HTMLElement {
+  const region = window.document.querySelector('[aria-live="polite"].sr-only');
+  expect(region, 'the layers panel live region is mounted').not.toBeNull();
+  return region as HTMLElement;
+}
+
+/** What a screen reader would speak: the zero-width repeat marker is not spoken. */
+function announced(): string {
+  return (announcementRegion().textContent ?? '').replace(/\u200B/gu, '');
+}
+
+/** What the DOM holds, marker included — two identical sentences differ here. */
+function announcedRaw(): string {
+  return announcementRegion().textContent ?? '';
+}
+
 function dropGuide(layerName: string): HTMLElement | null {
   return row(layerName).querySelector('span.absolute.bg-accent');
 }
@@ -294,8 +310,9 @@ describe('LayersPanel document and row presentation', () => {
       return meta.className;
     }
 
-    // `text-muted` composites to 3.09:1 on bg-active and 2.69:1 on
-    // bg-accent-muted at 10px; the row's own text-primary is 8.28 / 7.21.
+    // `text-muted` composites to 2.69:1 on an active row's bg-accent-muted and
+    // 3.09:1 on a multi-selected row's bg-active at 10px; the row's own
+    // text-primary is 7.21 / 8.28.
     expect(metaClassName('Hero Glow')).not.toContain('text-muted');
     expect(metaClassName('Hero Glow')).not.toContain('text-secondary');
     expect(metaClassName('Background Plate')).toContain('text-secondary');
@@ -306,6 +323,240 @@ describe('LayersPanel document and row presentation', () => {
 
     expect(metaClassName('Background Plate')).not.toContain('text-secondary');
     expect(metaClassName('Background Plate')).not.toContain('text-muted');
+  });
+
+  it('paints the command target louder than the rest of a multi-selection', () => {
+    const fixture = installStandardDocument();
+    renderPanel();
+
+    act(() => {
+      useEditorStore.setState({ selectedLayerIds: [fixture.hero.id, fixture.base.id, fixture.group.id] });
+    });
+
+    // Every command acts on the active layer. It must therefore carry the loud
+    // fill and the wider inset, and the rest of the selection the quiet one —
+    // jsdom resolves no Tailwind layer, so the class string is the rendered fact.
+    expect(row('Hero Glow').className).toContain('bg-accent-muted');
+    expect(row('Hero Glow').className).toContain('shadow-[inset_3px_0_0_var(--accent)]');
+    expect(row('Hero Glow').className).not.toContain('bg-active');
+
+    expect(row('Background Plate').className).toContain('bg-active');
+    expect(row('Background Plate').className).toContain('shadow-[inset_1px_0_0_var(--accent)]');
+    expect(row('Background Plate').className).not.toContain('bg-accent-muted');
+  });
+
+  it('indents the name, not the row, so the eye keeps one column at every depth', () => {
+    installStandardDocument();
+    renderPanel();
+
+    function nameCell(layerName: string): HTMLElement {
+      const cell = row(layerName).querySelector('[role="gridcell"].min-w-0');
+      expect(cell, 'the name gridcell is still findable').not.toBeNull();
+      return cell as HTMLElement;
+    }
+
+    // Indent on the row moved the visibility toggle and the thumbnail to a
+    // different x on every nesting level. Indenting the name cell instead keeps
+    // the first two columns on one axis and spends only the name's own budget.
+    expect(row('Group Child').style.paddingLeft).toBe('');
+    expect(row('Background Plate').style.paddingLeft).toBe('');
+
+    expect(nameCell('Group Child').style.paddingLeft).toBe('12px');
+    expect(nameCell('Background Plate').style.paddingLeft).toBe('0px');
+  });
+
+  it('announces the result of a visibility toggle once, from the press', async () => {
+    installStandardDocument();
+    const user = userEvent.setup();
+    renderPanel();
+
+    // A live region carries the transition, never the ambient figure: it holds
+    // nothing until a press gives it something to say.
+    expect(announced()).toBe('');
+
+    await user.click(within(row('Background Plate')).getByRole('button', { name: /^Hide layer Background Plate/ }));
+    expect(announced()).toBe('Background Plate hidden.');
+
+    await user.click(within(row('Background Plate')).getByRole('button', { name: /^Show layer Background Plate/ }));
+    expect(announced()).toBe('Background Plate shown.');
+  });
+
+  it('announces one sentence for a batch toggle, not one per row', async () => {
+    const fixture = installStandardDocument();
+    const user = userEvent.setup();
+    renderPanel();
+
+    act(() => {
+      useEditorStore.setState({ selectedLayerIds: [fixture.base.id, fixture.hero.id, fixture.group.id] });
+    });
+
+    await user.click(within(row('Background Plate')).getByRole('button', { name: 'Hide 3 selected layers' }));
+
+    // One press changes three layers, and the sentence names the press, not a row.
+    expect(announced()).toBe('3 selected layers hidden.');
+  });
+
+  it('says nothing for an Option-click solo, which changes rows the user never pressed', () => {
+    installStandardDocument();
+    renderPanel();
+
+    // Solo flips every other layer in the stack. The announcement is set from
+    // the press, so this one deliberately says nothing; an effect over each
+    // row's `visible` would instead announce once per row the solo changed,
+    // and claim the user hid layers they never touched. This case is what
+    // separates the two implementations — the batch sentence above does not,
+    // because every row in a selection computes the same string.
+    fireEvent.click(within(row('Background Plate')).getByRole('button', { name: /^Hide layer Background Plate/ }), { altKey: true });
+
+    expect(useEditorStore.getState().document?.layers.filter((layer) => layer.visible)).toHaveLength(1);
+    expect(announced()).toBe('');
+  });
+
+  it('re-announces two presses that produce the same sentence', async () => {
+    const visible = (id: string, name: string): Layer => createRasterLayer({ height: 60, id, name, width: 80 });
+    installDocument(createDocument({
+      activeLayerId: 'pair-a',
+      id: 'document-repeat-toggle',
+      layers: [visible('pair-a', 'Pair A'), visible('pair-b', 'Pair B'), visible('pair-c', 'Pair C'), visible('pair-d', 'Pair D')],
+      name: 'Repeat Toggle',
+      width: 200,
+      height: 120,
+    }));
+    const user = userEvent.setup();
+    renderPanel();
+
+    act(() => {
+      useEditorStore.setState({ selectedLayerIds: ['pair-a', 'pair-b'] });
+    });
+    await user.click(within(row('Pair A')).getByRole('button', { name: 'Hide 2 selected layers' }));
+    expect(announced()).toBe('2 selected layers hidden.');
+    const firstPress = announcedRaw();
+
+    act(() => {
+      useEditorStore.setState({ selectedLayerIds: ['pair-c', 'pair-d'] });
+    });
+    await user.click(within(row('Pair C')).getByRole('button', { name: 'Hide 2 selected layers' }));
+
+    // The spoken sentence is identical, so without the press counter React
+    // renders the same string and the region stays silent the second time.
+    expect(announced()).toBe('2 selected layers hidden.');
+    expect(announcedRaw()).not.toBe(firstPress);
+  });
+
+  it('refuses the arrange buttons under a filter, with the same sentence the drag path uses', async () => {
+    installStandardDocument();
+    const user = userEvent.setup();
+    renderPanel();
+
+    expect(screen.getByRole('button', { name: 'Move layer Hero Glow up' }).getAttribute('aria-disabled')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Move layer Hero Glow down' }).getAttribute('aria-disabled')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Move layer Hero Glow to top' }).getAttribute('aria-disabled')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Move layer Hero Glow to bottom' }).getAttribute('aria-disabled')).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Show layer label filters' }));
+    await user.click(screen.getByRole('button', { name: 'Filter red labeled layers, 1 layer' }));
+
+    // The arrange buttons act on the unfiltered stack, so under a filter they
+    // moved a layer somewhere the user could not see it. The drag path already
+    // refused with this sentence; these four now reuse it rather than inventing
+    // a second one, and carry it as their accessible NAME, not only a tooltip.
+    const refused = screen.getAllByRole('button', { name: 'Clear filters to reorder layers' });
+    expect(refused).toHaveLength(4);
+
+    for (const button of refused) {
+      expect(button.getAttribute('aria-disabled')).toBe('true');
+      // A refusal a keyboard user cannot reach is a refusal nobody hears.
+      expect(button.tabIndex).toBe(0);
+    }
+  });
+
+  it('carries the clipping consequence into the multi-selection delete dialog', async () => {
+    installDocument(createDocument({
+      activeLayerId: 'clip-base',
+      id: 'document-clip-delete',
+      layers: [
+        createRasterLayer({ height: 60, id: 'clip-base', name: 'Base Plate', width: 80 }),
+        createRasterLayer({ clipToBelow: true, height: 60, id: 'clip-grade', name: 'Grade A', width: 80 }),
+        createRasterLayer({ height: 60, id: 'spare', name: 'Spare', width: 80 }),
+      ],
+      name: 'Clipped Stack',
+      width: 200,
+      height: 120,
+    }));
+    const user = userEvent.setup();
+    renderPanel();
+
+    act(() => {
+      useEditorStore.setState({ selectedLayerIds: ['clip-base', 'spare'] });
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Delete 2 selected layers' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Delete Selected Layers' });
+
+    // The multi-selection branch rebuilds the body from scratch, so this is the
+    // case that proves it did not drop the clause the single-layer path gained.
+    expect(dialog.textContent).toContain('Delete 2 selected layers?');
+    expect(dialog.textContent).toContain('The layer clipped to it, “Grade A”, will lose its clipping base.');
+    expect(dialog.textContent).toContain('This can be undone from History.');
+  });
+
+  it('names the whole selection in the Labels items', async () => {
+    const fixture = installStandardDocument();
+    renderPanel();
+
+    // A single selection keeps the tick, which is truthful about one row.
+    await openContextMenu('Hero Glow');
+    await openContextSubmenu('Labels');
+    expect(screen.getByRole('menuitem', { name: '✓ Label: Red' })).toBeTruthy();
+    expect(screen.getByRole('menuitem', { name: 'Label: Blue' })).toBeTruthy();
+    cleanup();
+
+    installStandardDocument();
+    renderPanel();
+    act(() => {
+      useEditorStore.setState({ selectedLayerIds: [fixture.hero.id, fixture.base.id, fixture.group.id] });
+    });
+
+    await openContextMenu('Hero Glow');
+    await openContextSubmenu('Labels');
+    expect(screen.getByRole('menuitem', { name: 'Label 3 Selected Layers: Red' })).toBeTruthy();
+    expect(screen.getByRole('menuitem', { name: 'Label 3 Selected Layers: Blue' })).toBeTruthy();
+
+    // The tick would claim a state for three layers on the evidence of one.
+    for (const item of screen.getAllByRole('menuitem')) {
+      expect(item.textContent?.startsWith('✓ Label:')).toBe(false);
+    }
+  });
+
+  it('gives every refused control in the panel a reachable, named reason', () => {
+    // A layer at the bottom of its parent has nothing below to clip to, so the
+    // clipping control is refused. The reason used to live only in a tooltip
+    // the disabled button could receive by neither pointer nor focus, behind a
+    // focusable wrapper that announced nothing at all.
+    installDocument(createDocument({
+      activeLayerId: 'lone',
+      id: 'document-unclippable',
+      layers: [createRasterLayer({ height: 60, id: 'lone', name: 'Lone Plate', width: 80 })],
+      name: 'Unclippable',
+      width: 200,
+      height: 120,
+    }));
+    renderPanel();
+
+    const refusal = screen.getByRole('button', { name: 'Move this layer above a raster or group in the same parent first' });
+    expect(refusal.getAttribute('aria-disabled')).toBe('true');
+    expect(refusal.tabIndex).toBe(0);
+    // Announced once: the button it wraps is hidden while refused.
+    expect(screen.queryByRole('button', { name: 'Create clipping mask' })).toBeNull();
+
+    cleanup();
+    useEditorStore.getState().setDocument(null);
+    renderPanel();
+
+    // With no document the chips are gone rather than rendered disabled behind
+    // a tooltip nothing can open.
+    expect(screen.queryByRole('group', { name: 'Layer label filters' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Select a layer before changing clipping' }).tabIndex).toBe(0);
   });
 
   it('sizes the layer context menu to the space its anchor actually has', async () => {
