@@ -17,7 +17,13 @@ export function SaveProjectAsDialog({
   fileName: string;
   onFileNameChange: (name: string) => void;
   onOpenChange: (open: boolean) => void;
-  onSubmit: () => Promise<boolean>;
+  /**
+   * `onRefusal` is handed to the save so an unsuccessful one can say why in
+   * this dialog. The toast the save also raises sits below the dialog overlay,
+   * so without this the only sentence the user could read was the generic
+   * fallback — which calls a downloaded file "not saved".
+   */
+  onSubmit: (onRefusal: (reason: string) => void) => Promise<boolean>;
   open: boolean;
 }) {
   const fileNameInputRef = useRef<HTMLInputElement>(null);
@@ -58,15 +64,18 @@ export function SaveProjectAsDialog({
 
     setSaving(true);
     setSaveError(null);
+    // The reason the save itself computed, preferred over the generic sentence.
+    // Only the paths that genuinely report none fall back to it.
+    let refusal: string | null = null;
 
     try {
-      if (await onSubmit()) {
+      if (await onSubmit((reason) => { refusal = reason; })) {
         onOpenChange(false);
       } else {
-        setSaveError(SAVE_PROJECT_AS_DIALOG_COPY.unsuccessfulSave);
+        setSaveError(refusal ?? SAVE_PROJECT_AS_DIALOG_COPY.unsuccessfulSave);
       }
     } catch (error) {
-      setSaveError(errorMessage(error, SAVE_PROJECT_AS_DIALOG_COPY.unsuccessfulSave));
+      setSaveError(errorMessage(error, refusal ?? SAVE_PROJECT_AS_DIALOG_COPY.unsuccessfulSave));
     } finally {
       setSaving(false);
     }

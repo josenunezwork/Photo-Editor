@@ -2135,23 +2135,39 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
   const saveProject = useCallback(async (
     requestedFileName?: string,
     expected?: { readonly tabId: string; readonly document: EditorDocument; readonly handle: FileSystemFileHandle },
+    onRefusal?: (reason: string) => void,
   ): Promise<boolean> => {
     const compositor = compositorRef.current;
     const savingTabId = activeDocumentTabIdRef.current;
     const initialDocument = useEditorStore.getState().document;
+    /**
+     * Every unsuccessful save leaves by this door. The toast is for the canvas;
+     * `onRefusal` is for a modal surface sitting above the toast stack (the
+     * dialog overlay is z-50 and the toasts are z-30), so a caller that owns a
+     * dialog can show the reason this code already computed instead of a
+     * generic "not saved" that is sometimes simply untrue.
+     */
+    const refuse = (reason: string, tone: 'info' | 'error' = 'info'): false => {
+      showToast(reason, tone);
+      onRefusal?.(reason);
+      return false;
+    };
 
     if (!compositor || !initialDocument || sourceDocumentEditIsActive() || deferHeavyWorkRef.current.size > 0) {
-      if (sourceDocumentEditIsActive()) showToast('Finish the active raster edit before saving.', 'info');
-      else if (deferHeavyWorkRef.current.size > 0) showToast('Wait for the pending editor operation before saving.', 'info');
-      return false;
+      if (sourceDocumentEditIsActive()) return refuse('Finish the active raster edit before saving.');
+      if (deferHeavyWorkRef.current.size > 0) return refuse('Wait for the pending editor operation before saving.');
+      return refuse(initialDocument
+        ? 'The renderer is not ready for saving yet. Try again in a moment.'
+        : 'Open or create a document before saving.');
     }
     if (expected && (expected.tabId !== savingTabId || expected.document !== initialDocument
       || documentFileHandlesRef.current.get(savingTabId) !== expected.handle
-      || documentFileHandleDocumentsRef.current.get(savingTabId) !== expected.document)) return false;
+      || documentFileHandleDocumentsRef.current.get(savingTabId) !== expected.document)) {
+      return refuse('The document changed after you chose Save, so nothing was written. Review it and save again.');
+    }
 
     if (saveInFlightRef.current.has(savingTabId)) {
-      showToast('This document is already saving. Wait for it to finish before saving again.', 'info');
-      return false;
+      return refuse('This document is already saving. Wait for it to finish before saving again.');
     }
     saveInFlightRef.current.add(savingTabId);
 
@@ -2178,7 +2194,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       }
       // Covers pointer/resource mutations as well as document transitions. Set
       // it before the permission await so pointerup cannot commit mid-save.
-      if (tabOperationBusyRef.current) return false;
+      if (tabOperationBusyRef.current) return refuse('Wait for the pending document operation before saving.');
       // Mark the fence as owned before any observable projection. If a store
       // subscriber throws while the busy projection is published, `finally`
       // still releases every local and UI flag.
@@ -2187,14 +2203,12 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       // Permission is the first asynchronous operation on an in-place save so
       // Chromium can associate the prompt with the Cmd+S/menu user gesture.
       if (writableHandle && writableDocument !== initialDocument) {
-        showToast('The opened file no longer matches this document. Use Save Project As… to save a copy.', 'info');
-        return false;
+        return refuse('The opened file no longer matches this document. Use Save Project As… to save a copy.');
       }
       saveStage = 'permission';
       if (writableHandle && !(await ensureReadWritePermission(writableHandle))) {
         const name = useEditorStore.getState().savedProjectName ?? projectDownloadName(initialDocument);
-        showToast(`Save needs permission to write ${name}. Grant permission and try again, or use Save Project As…`, 'info');
-        return false;
+        return refuse(`Save needs permission to write ${name}. Grant permission and try again, or use Save Project As…`);
       }
 
       // Freeze document replacement/mutation before taking the archive source
@@ -2204,8 +2218,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       const savingSession = useEditorStore.getState().captureDocumentSession();
       const currentDocument = savingSession.document;
       if (!currentDocument || currentDocument !== initialDocument) {
-        showToast('The document changed before saving could begin. Review it and save again.', 'info');
-        return false;
+        return refuse('The document changed before saving could begin. Review it and save again.');
       }
       saveStage = 'archive';
       const { createGimpshopArchive } = await import('@/lib/project/gimpshop');
@@ -2224,8 +2237,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       if (writableHandle) {
         if (documentFileHandlesRef.current.get(savingTabId) !== writableHandle
           || documentFileHandleDocumentsRef.current.get(savingTabId) !== currentDocument) {
-          showToast('The opened file changed before saving completed. The document remains unsaved.', 'info');
-          return false;
+          return refuse('The opened file changed before saving completed. The document remains unsaved.');
         }
         saveStage = 'create-writable';
         await writeFileHandle(writableHandle, archive);
@@ -2279,12 +2291,10 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
             : `Downloaded ${fileName} — the browser owns the copy.`, 'success');
           return true;
         } else {
-          showToast(`${destination === 'on-disk' ? 'Saved' : 'Downloaded'} ${fileName}, but the tab changed during save and remains unsaved.`, 'info');
-          return false;
+          return refuse(`${destination === 'on-disk' ? 'Saved' : 'Downloaded'} ${fileName}, but the tab changed during save and remains unsaved.`);
         }
       } else {
-        showToast(`${destination === 'on-disk' ? 'Saved' : 'Downloaded'} ${fileName}, but the tab changed during save and remains unsaved.`, 'info');
-        return false;
+        return refuse(`${destination === 'on-disk' ? 'Saved' : 'Downloaded'} ${fileName}, but the tab changed during save and remains unsaved.`);
       }
     } catch (error) {
       cleanupFailureReported = true;
@@ -2301,8 +2311,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
             : saveStage === 'close'
               ? `Could not finish saving ${name}. Check the file and retry before closing this document.`
               : null;
-      showToast(recovery ?? errorMessage(error, 'Save failed.'), 'error');
-      return false;
+      return refuse(recovery ?? errorMessage(error, 'Save failed.'), 'error');
     } finally {
       let cleanupFailed = false;
       try {
