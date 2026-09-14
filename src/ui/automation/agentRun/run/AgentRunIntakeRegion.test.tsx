@@ -8,7 +8,10 @@ import {
   AgentRunIntakeRegion,
   type AgentRunIntakeRegionProps,
 } from './AgentRunIntakeRegion';
-import { AGENT_BROWSER_PROVIDER_KEY_FORGET_FAILED_COPY } from '@/ui/automation/agentRun/workspace/copy';
+import {
+  AGENT_BROWSER_PROVIDER_KEY_FORGET_FAILED_COPY,
+  AGENT_GOAL_LOCKED_BY_LIVE_RUN_COPY,
+} from '@/ui/automation/agentRun/workspace/copy';
 import {
   AGENT_LOOK_NO_DOCUMENT_COPY,
   AGENT_LOOK_TOOLTIP_COPY,
@@ -210,6 +213,67 @@ describe('Agent Run provider-key storage outcomes', () => {
     expect(setBrowserProviderArmed).toHaveBeenCalledOnce();
     expect(setBrowserProviderArmed).toHaveBeenCalledWith(false);
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+  });
+});
+
+/**
+ * R6-H item 3 — the standing reason for a live run's lock.
+ *
+ * `goalLocked` makes the goal read-only and disables Plan Mode, the run-source
+ * fieldset, the provider control, the brief strip and every chip. Not one of
+ * them carried a reason: no sentence, no describedby, no title. The sentence
+ * itself already existed in the checkpoint table as a transient reaction to a
+ * different gesture; it is now composed from one shared constant and stated
+ * once, where the locked controls are.
+ */
+describe('the Ask region says why it is locked', () => {
+  const LOCKED_REASON_ID = 'agent-run-goal-locked-reason';
+
+  it('says nothing about a lock that is not in force', () => {
+    renderIntake(intakeProps({ goalLocked: false }));
+    expect(window.document.getElementById(LOCKED_REASON_ID)).toBeNull();
+    expect(screen.queryByText(AGENT_GOAL_LOCKED_BY_LIVE_RUN_COPY)).toBeNull();
+  });
+
+  /*
+    Eight controls go inert under `goalLocked`. The sentence is rendered twice
+    and no more: the standing paragraph for the column, and Plan Mode's own
+    compact description — which `disabledReason` REPLACES rather than appends
+    to (PlanReviewCard.tsx:441-448), so that copy is the control's description,
+    not a second statement. A reason added to each chip would fail here.
+  */
+  it('states the reason for the column and for Plan Mode, and nowhere else', () => {
+    const { container } = renderIntake(intakeProps({ goalLocked: true }));
+    const spoken = screen.getAllByText(AGENT_GOAL_LOCKED_BY_LIVE_RUN_COPY);
+    expect(spoken).toHaveLength(2);
+    expect(container.querySelectorAll(`#${LOCKED_REASON_ID}`)).toHaveLength(1);
+    expect(
+      window.document.getElementById(LOCKED_REASON_ID)?.textContent,
+    ).toBe(AGENT_GOAL_LOCKED_BY_LIVE_RUN_COPY);
+  });
+
+  it('points the locked goal field at the sentence, keeping the references it already had', () => {
+    renderIntake(intakeProps({ goalLocked: true }));
+    const goal = window.document.getElementById('agent-run-goal');
+    expect(goal, 'the goal field did not render').not.toBeNull();
+    // A space-joined list, never a single id: asserting `toBe` here would
+    // silently pass the day a second reference is added and dropped.
+    const ids = (goal!.getAttribute('aria-describedby') ?? '').split(' ');
+    expect(ids).toContain(LOCKED_REASON_ID);
+    for (const id of ids) {
+      expect(window.document.getElementById(id), `dangling describedby: ${id}`).not.toBeNull();
+    }
+  });
+
+  it('gives Plan Mode the same reason while it is inert', () => {
+    renderIntake(intakeProps({ goalLocked: true }));
+    const toggle = screen.getByTestId('agent-run-plan-mode-toggle');
+    expect(toggle.hasAttribute('disabled')).toBe(true);
+    const describedBy = toggle.getAttribute('aria-describedby');
+    expect(describedBy).not.toBeNull();
+    expect(window.document.getElementById(describedBy!)?.textContent).toBe(
+      AGENT_GOAL_LOCKED_BY_LIVE_RUN_COPY,
+    );
   });
 });
 

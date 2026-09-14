@@ -420,6 +420,13 @@ export type CheckpointStatusCodeV1 =
   | 'goal-locked-by-live-run';
 
 /**
+ * The standing clause for a live run's lock, shared by the transient checkpoint
+ * reaction and the Ask region's own persistent sentence so the two cannot drift.
+ */
+export const AGENT_GOAL_LOCKED_BY_LIVE_RUN_COPY =
+  'A run is going. The goal and these choices stay locked until it ends or you Stop it.';
+
+/**
  * Each sentence leads with what happened to the person's image, then what that
  * means, then what to do next. What was *checked* and what was merely
  * *attempted* stay distinguishable in words: a revert that passed its history
@@ -488,7 +495,7 @@ export const CHECKPOINT_STATUS_COPY: Readonly<
   'export-request-unprepared':
     'The export could not be prepared, so no download was requested. Your document was not changed.',
   'goal-locked-by-live-run':
-    'The goal was not replaced. A run is going and its goal stays locked until it ends. Stop the run, then draft a new goal from history.',
+    `The goal was not replaced. ${AGENT_GOAL_LOCKED_BY_LIVE_RUN_COPY} Draft a new goal from history after that.`,
 });
 
 /**

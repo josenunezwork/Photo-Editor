@@ -812,6 +812,38 @@ describe('PlanModeToggle', () => {
     expect(screen.getByText('Plan Mode is available only with Gemini')).toBeTruthy();
   });
 
+  /*
+    R6-H item 3 — the two side effects a call site buys with `disabledReason`,
+    pinned so a later change to this component cannot silently restore or lose
+    them. The reason REPLACES the compact description rather than appending to
+    it, and it suppresses the "How plan review works" disclosure — guidance
+    about arming a control that cannot be armed. Both are intended; neither is
+    obvious from the prop's name or its doc comment.
+  */
+  it('replaces the compact description with the reason and drops the unreachable disclosure', () => {
+    const reason = 'A run is going, so this choice is locked.';
+    render(
+      <PlanModeToggle
+        armed={false}
+        disabled
+        disabledReason={reason}
+        onChange={() => undefined}
+      />,
+    );
+    const toggle = screen.getByTestId('agent-run-plan-mode-toggle');
+    const describedBy = toggle.getAttribute('aria-describedby');
+    expect(describedBy).not.toBeNull();
+    expect(window.document.getElementById(describedBy!)?.textContent).toBe(reason);
+    expect(screen.queryByText(AGENT_PLAN_MODE_COMPACT_DESCRIPTION_COPY)).toBeNull();
+    expect(screen.queryByText('How plan review works')).toBeNull();
+  });
+
+  it('keeps both when no reason is supplied', () => {
+    render(<PlanModeToggle armed={false} disabled={false} onChange={() => undefined} />);
+    expect(screen.getByText(AGENT_PLAN_MODE_COMPACT_DESCRIPTION_COPY)).toBeTruthy();
+    expect(screen.getByText('How plan review works')).toBeTruthy();
+  });
+
   it('lists unserved clauses with honest reasons, and omits the block entirely without them (ADR 0024)', () => {
     const { rerender } = render(
       <PlanReviewCard
