@@ -123,6 +123,33 @@ describe('dialog name inputs', () => {
     }
   });
 
+  it.each(['load', 'delete'] as const)('opens Save Selection in %s mode on the Source picker', async (mode) => {
+    // The other half of the same defect. Save mode was pointed at its name field;
+    // load and delete have no name field, so `initialFocusRef` fell through to
+    // `undefined` and Radix went back to the header close button — the dialog whose
+    // only job is to pick a stored selection opened on the control that abandons the
+    // pick. Both modes now open on the Source picker, the first control of the form.
+    useEditorStore.setState({ savedSelections: {} });
+    const document_ = createDocument({ height: 3, id: 'focus-document', name: 'Photo', width: 4 });
+    const mask = new Float32Array(4 * 3);
+    mask[0] = 1;
+    useEditorStore.getState().setDocument({ ...document_, selection: createSelectionFromMask(4, 3, mask) });
+    expect(useEditorStore.getState().saveActiveSelection('Sky')).toBe('saved');
+    useEditorStore.getState().openSavedSelectionDialog(mode);
+
+    try {
+      renderDialog(<SavedSelectionDialog />);
+
+      const picker = screen.getByRole('combobox', { name: 'Stored selection' });
+
+      await waitFor(() => expect(document.activeElement).toBe(picker));
+    } finally {
+      useEditorStore.getState().openSavedSelectionDialog(null);
+      useEditorStore.setState({ savedSelections: {} });
+      useEditorStore.getState().setDocument(null);
+    }
+  });
+
   it('labels and focuses the text-layer name input and names its numeric controls', async () => {
     renderDialog(
       <TextLayerDialog

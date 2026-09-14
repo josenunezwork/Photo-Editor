@@ -65,7 +65,7 @@ describe('dialog actions reach the 44px floor on every device', () => {
       </TooltipProvider>,
     );
 
-    expectPressableByEveryHand(['Clear Recent', 'Close', 'Open...']);
+    expectPressableByEveryHand(['Clear Recent', 'Close', 'Open…']);
   });
 
   it('gives the editor handoff pack its three actions at a pressable size', () => {

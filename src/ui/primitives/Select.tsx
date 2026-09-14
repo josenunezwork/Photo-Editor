@@ -1,6 +1,7 @@
 import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
+  type Ref,
   useCallback,
   useEffect,
   useId,
@@ -45,6 +46,15 @@ interface SelectProps {
   preview?: SelectPreviewConfig;
   tooltip?: ReactNode;
   tooltipSide?: 'top' | 'right' | 'bottom' | 'left';
+  /**
+   * The trigger button, for a dialog that has to open focus here.
+   *
+   * A named prop rather than `forwardRef`, matching `NumberInput.inputRef` and
+   * `Panel.headerButtonRef`: the root this component renders is Radix's `Root`, which
+   * emits no DOM, so a forwarded root ref would have nothing to attach to and callers
+   * would have to guess which element they got.
+   */
+  triggerRef?: Ref<HTMLButtonElement>;
 }
 
 export function Select({
@@ -58,6 +68,7 @@ export function Select({
   onChange,
   preview,
   tooltip,
+  triggerRef,
   tooltipSide = 'bottom',
 }: SelectProps) {
   const previewEnabled = preview !== undefined;
@@ -224,6 +235,7 @@ export function Select({
 
   const trigger = (
     <SelectPrimitive.Trigger
+      ref={triggerRef}
       aria-describedby={previewEnabled ? previewDescriptionId : undefined}
       aria-label={label}
       className={triggerClassName}

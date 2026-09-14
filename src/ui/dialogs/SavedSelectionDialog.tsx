@@ -56,6 +56,7 @@ export function SavedSelectionDialog() {
   const closeDialog = useEditorStore((state) => state.openSavedSelectionDialog);
 
   const nameInputRef = useRef<HTMLInputElement>(null);
+  const sourceSelectRef = useRef<HTMLButtonElement>(null);
   const [name, setName] = useState('');
   const [selectedId, setSelectedId] = useState('');
   const [combineMode, setCombineMode] = useState<SelectionCombineMode>('replace');
@@ -155,7 +156,7 @@ export function SavedSelectionDialog() {
       // Without this the header close IconButton is the first focusable node, so
       // the one dialog whose job is to take a typed name opened on the button
       // that throws the typing away.
-      initialFocusRef={mode === 'save' ? nameInputRef : undefined}
+      initialFocusRef={mode === 'save' ? nameInputRef : sourceSelectRef}
       onOpenChange={(open) => closeDialog(open ? mode : null)}
       open
       title={title}
@@ -243,6 +244,7 @@ export function SavedSelectionDialog() {
                 setMessage(null);
               }}
               options={options}
+              triggerRef={sourceSelectRef}
               value={selectedId}
             />
           </div>

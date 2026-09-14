@@ -243,7 +243,7 @@ export function RecentFilesDialog({
               onClick={onPickFile}
               type="button"
             >
-              Open...
+              Open…
             </button>
           </div>
         </div>
