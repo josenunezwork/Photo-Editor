@@ -58,6 +58,7 @@ import {
   layerRowMetaTooltip,
   layerTargetActionMeta,
   layerVisibilityActionMeta,
+  layerVisibilityAnnouncement,
 } from '@/lib/layer/layerMeta';
 import {
   rasterizeVectorLayerDisabledReason,
@@ -883,6 +884,12 @@ export function LayersPanel() {
   const [deleteMaskLayerId, setDeleteMaskLayerId] = useState<string | null>(null);
   const [applyMaskLayerId, setApplyMaskLayerId] = useState<string | null>(null);
   const [mergeDownLayerId, setMergeDownLayerId] = useState<string | null>(null);
+  // The eye's whole state lives in its accessible name, and a name change on the
+  // control the user is already focused on is not re-read after activation. The
+  // sequence number is what makes two presses that produce the SAME sentence —
+  // hiding one selected pair, then another pair of the same size — two content
+  // changes rather than one silent repeat.
+  const [visibilityAnnouncement, setVisibilityAnnouncement] = useState<{ seq: number; text: string }>({ seq: 0, text: '' });
   const [draggingLayerIds, setDraggingLayerIds] = useState<string[]>([]);
   const [dropIndicator, setDropIndicator] = useState<DropIndicator | null>(null);
   const [fileDragActive, setFileDragActive] = useState(false);
@@ -1502,6 +1509,26 @@ export function LayersPanel() {
     }
   };
 
+  /**
+   * Says what a visibility press produced, from the press itself.
+   *
+   * Deliberately not an effect over `layer.visible`: an Option-click solo flips
+   * many layers and a batch toggle flips the whole selection, so an effect would
+   * fire once per changed row and the region would carry a pile-up instead of an
+   * answer. `layer` is the row as it stood before the press.
+   */
+  const announceVisibility = (layer: Layer) => {
+    const text = layerVisibilityAnnouncement(layer, {
+      blockedByGroupName: layerRowBlockingAncestorName(layerTreeIndex, layer.id),
+      // The eye's own label batches on exactly this condition, and the store
+      // fans out on exactly this condition, so the sentence cannot claim a
+      // fan-out on a row that sits outside the selection.
+      selectedLayerCount: selectedLayerIdSet.has(layer.id) ? selectionCount : 1,
+    });
+
+    setVisibilityAnnouncement((previous) => ({ seq: previous.seq + 1, text }));
+  };
+
   const runContextAction = (layer: Layer, action: string) => {
     activateLayerForAction(layer.id);
 
@@ -1511,7 +1538,10 @@ export function LayersPanel() {
     if (action === 'stamp-visible') actions?.stampVisible();
     if (action === 'delete') requestDeleteLayer(layer);
     if (action === 'lock') setLayerLocked(layer.id, !layer.locked);
-    if (action === 'visibility') setLayerVisibility(layer.id, !layer.visible);
+    if (action === 'visibility') {
+      setLayerVisibility(layer.id, !layer.visible);
+      announceVisibility(layer);
+    }
     if (action === 'solo') isolateLayerVisibility(layer.id);
     if (action === 'show-all') showAllLayers();
     if (action === 'clipping-toggle') setLayerClipToBelow(layer.id, !layer.clipToBelow);
@@ -1860,6 +1890,19 @@ export function LayersPanel() {
             {document ? 'Drop to place as a new layer' : 'Drop to open image'}
           </div>
         ) : null}
+        {/*
+          The panel's only live region, and it carries transitions only: it holds
+          '' at rest and never a standing figure such as the stack count. It is
+          mounted outside the empty-state branch so a press that empties the list
+          still has somewhere to land. The trailing zero-width marker alternates
+          with the press count so that two presses producing the same sentence
+          are two content changes; a synchronous clear-then-set is not an option,
+          because React batches it away before the region ever sees the empty
+          value.
+        */}
+        <div aria-atomic="true" aria-live="polite" className="sr-only">
+          {visibilityAnnouncement.text + (visibilityAnnouncement.seq % 2 === 1 ? '\u200B' : '')}
+        </div>
         {layers.length === 0 || !document ? (
           <div className="flex min-h-[220px] flex-col items-center justify-center px-3 py-6 text-center">
             {emptyState.kind === 'clear-filters' ? (
@@ -2009,6 +2052,7 @@ export function LayersPanel() {
                   }
 
                   setLayerVisibility(layer.id, !layer.visible);
+                  announceVisibility(layer);
                 }}
                 renaming={renamingLayerId === layer.id}
                 renameValue={renameValue}

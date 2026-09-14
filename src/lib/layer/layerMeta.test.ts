@@ -23,6 +23,7 @@ import {
   layerTargetActionMeta,
   layerTypeLabel,
   layerVisibilityActionMeta,
+  layerVisibilityAnnouncement,
   newGroupSetupSummary,
   newLayerSetupSummary,
   renameLayerSetupSummary,
@@ -871,6 +872,58 @@ describe('layer row action metadata', () => {
       ariaLabel: 'Layer mask selected for Portrait. Shift-click to enable mask.',
       tooltip: 'Editing mask for Portrait (Shift-click: enable mask)',
     });
+  });
+});
+
+describe('layerVisibilityAnnouncement', () => {
+  // The polarity is the contract most likely to invert: the caller passes the
+  // layer as it stood BEFORE the press, so `visible: true` means the press hid
+  // it. Both directions are pinned so an inversion cannot pass.
+  it('states the visibility the press produced, not the action it performed', () => {
+    expect(layerVisibilityAnnouncement({ name: 'Annotation dots', visible: true })).toBe('Annotation dots hidden.');
+    expect(layerVisibilityAnnouncement({ name: 'Annotation dots', visible: false })).toBe('Annotation dots shown.');
+  });
+
+  it('reuses the eye control blocked-by-group clause when the layer is shown but still off', () => {
+    expect(
+      layerVisibilityAnnouncement({ name: 'Annotation dots', visible: false }, { blockedByGroupName: 'Live design stack' }),
+    ).toBe('Annotation dots shown. Group Live design stack is off, so Annotation dots is not on the canvas.');
+
+    // The clause is the same string the eye's own accessible name carries.
+    expect(layerVisibilityActionMeta({ name: 'Annotation dots', visible: true }, { blockedByGroupName: 'Live design stack' }).ariaLabel)
+      .toContain('Group Live design stack is off, so Annotation dots is not on the canvas.');
+  });
+
+  it('leaves the group clause off a layer the press just hid', () => {
+    // The layer is off for its own reason now; the ancestor group contradicts
+    // nothing, so the clause would be noise on top of an answer already given.
+    expect(
+      layerVisibilityAnnouncement({ name: 'Annotation dots', visible: true }, { blockedByGroupName: 'Live design stack' }),
+    ).toBe('Annotation dots hidden.');
+  });
+
+  it('names the whole selection when one press changes more than one layer', () => {
+    expect(layerVisibilityAnnouncement({ name: 'Annotation dots', visible: true }, { selectedLayerCount: 3 }))
+      .toBe('3 selected layers hidden.');
+    expect(layerVisibilityAnnouncement({ name: 'Annotation dots', visible: false }, { selectedLayerCount: 3 }))
+      .toBe('3 selected layers shown.');
+  });
+
+  it('falls back to the named layer at the singular boundary', () => {
+    // `1 selected layers hidden.` is the defect this boundary exists to stop.
+    expect(layerVisibilityAnnouncement({ name: 'Annotation dots', visible: true }, { selectedLayerCount: 1 }))
+      .toBe('Annotation dots hidden.');
+    expect(layerVisibilityAnnouncement({ name: 'Annotation dots', visible: true }, { selectedLayerCount: 0 }))
+      .toBe('Annotation dots hidden.');
+  });
+
+  it('keeps the group clause out of the batch sentence, which names no single layer', () => {
+    expect(
+      layerVisibilityAnnouncement(
+        { name: 'Annotation dots', visible: false },
+        { blockedByGroupName: 'Live design stack', selectedLayerCount: 3 },
+      ),
+    ).toBe('3 selected layers shown.');
   });
 });
 

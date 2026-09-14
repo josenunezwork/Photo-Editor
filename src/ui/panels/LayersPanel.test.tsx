@@ -128,6 +128,22 @@ function row(name: string): HTMLElement {
   return screen.getByRole('row', { name });
 }
 
+function announcementRegion(): HTMLElement {
+  const region = window.document.querySelector('[aria-live="polite"].sr-only');
+  expect(region, 'the layers panel live region is mounted').not.toBeNull();
+  return region as HTMLElement;
+}
+
+/** What a screen reader would speak: the zero-width repeat marker is not spoken. */
+function announced(): string {
+  return (announcementRegion().textContent ?? '').replace(/\u200B/gu, '');
+}
+
+/** What the DOM holds, marker included — two identical sentences differ here. */
+function announcedRaw(): string {
+  return announcementRegion().textContent ?? '';
+}
+
 function dropGuide(layerName: string): HTMLElement | null {
   return row(layerName).querySelector('span.absolute.bg-accent');
 }
@@ -347,6 +363,84 @@ describe('LayersPanel document and row presentation', () => {
 
     expect(nameCell('Group Child').style.paddingLeft).toBe('12px');
     expect(nameCell('Background Plate').style.paddingLeft).toBe('0px');
+  });
+
+  it('announces the result of a visibility toggle once, from the press', async () => {
+    installStandardDocument();
+    const user = userEvent.setup();
+    renderPanel();
+
+    // A live region carries the transition, never the ambient figure: it holds
+    // nothing until a press gives it something to say.
+    expect(announced()).toBe('');
+
+    await user.click(within(row('Background Plate')).getByRole('button', { name: /^Hide layer Background Plate/ }));
+    expect(announced()).toBe('Background Plate hidden.');
+
+    await user.click(within(row('Background Plate')).getByRole('button', { name: /^Show layer Background Plate/ }));
+    expect(announced()).toBe('Background Plate shown.');
+  });
+
+  it('announces one sentence for a batch toggle, not one per row', async () => {
+    const fixture = installStandardDocument();
+    const user = userEvent.setup();
+    renderPanel();
+
+    act(() => {
+      useEditorStore.setState({ selectedLayerIds: [fixture.base.id, fixture.hero.id, fixture.group.id] });
+    });
+
+    await user.click(within(row('Background Plate')).getByRole('button', { name: 'Hide 3 selected layers' }));
+
+    // One press changes three layers, and the sentence names the press, not a row.
+    expect(announced()).toBe('3 selected layers hidden.');
+  });
+
+  it('says nothing for an Option-click solo, which changes rows the user never pressed', () => {
+    installStandardDocument();
+    renderPanel();
+
+    // Solo flips every other layer in the stack. The announcement is set from
+    // the press, so this one deliberately says nothing; an effect over each
+    // row's `visible` would instead announce once per row the solo changed,
+    // and claim the user hid layers they never touched. This case is what
+    // separates the two implementations — the batch sentence above does not,
+    // because every row in a selection computes the same string.
+    fireEvent.click(within(row('Background Plate')).getByRole('button', { name: /^Hide layer Background Plate/ }), { altKey: true });
+
+    expect(useEditorStore.getState().document?.layers.filter((layer) => layer.visible)).toHaveLength(1);
+    expect(announced()).toBe('');
+  });
+
+  it('re-announces two presses that produce the same sentence', async () => {
+    const visible = (id: string, name: string): Layer => createRasterLayer({ height: 60, id, name, width: 80 });
+    installDocument(createDocument({
+      activeLayerId: 'pair-a',
+      id: 'document-repeat-toggle',
+      layers: [visible('pair-a', 'Pair A'), visible('pair-b', 'Pair B'), visible('pair-c', 'Pair C'), visible('pair-d', 'Pair D')],
+      name: 'Repeat Toggle',
+      width: 200,
+      height: 120,
+    }));
+    const user = userEvent.setup();
+    renderPanel();
+
+    act(() => {
+      useEditorStore.setState({ selectedLayerIds: ['pair-a', 'pair-b'] });
+    });
+    await user.click(within(row('Pair A')).getByRole('button', { name: 'Hide 2 selected layers' }));
+    expect(announced()).toBe('2 selected layers hidden.');
+    const firstPress = announcedRaw();
+
+    act(() => {
+      useEditorStore.setState({ selectedLayerIds: ['pair-c', 'pair-d'] });
+    });
+    await user.click(within(row('Pair C')).getByRole('button', { name: 'Hide 2 selected layers' }));
+
+    // The spoken sentence is identical, so without the press counter React
+    // renders the same string and the region stays silent the second time.
+    expect(announced()).toBe('2 selected layers hidden.');
+    expect(announcedRaw()).not.toBe(firstPress);
   });
 
   it('sizes the layer context menu to the space its anchor actually has', async () => {
