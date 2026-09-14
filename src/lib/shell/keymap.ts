@@ -204,7 +204,9 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       { action: 'Nudge the active layer or crop', shortcut: 'Arrow keys' },
       { action: 'Nudge by 10 px', shortcut: 'Shift+Arrows' },
       { action: 'Apply a crop, transform, or path', shortcut: 'Enter' },
-      { action: 'Cancel a crop, transform, or path', shortcut: 'Esc' },
+      // `useCanvasInteraction.ts` cancels a lasso and a magnetic-lasso trace on
+      // Escape too; round 5 widened the Enter row above and left this one behind.
+      { action: 'Cancel a crop, transform, path, or lasso', shortcut: 'Esc' },
       { action: 'Leave Zen mode', shortcut: 'Esc' },
       { action: 'Set the clone or heal source', shortcut: 'Alt+click' },
       { action: 'Sample the opposite color target', shortcut: 'Alt+click' },

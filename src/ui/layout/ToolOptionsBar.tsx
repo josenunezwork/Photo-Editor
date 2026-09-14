@@ -521,7 +521,7 @@ export function ToolOptionsBar() {
           {selectionGuideText ? (
             <ToolGuidePill
               content={activeTool === 'magneticLasso'
-                ? 'Click to drop an anchor, Backspace removes the last one, Enter or a click on the first anchor closes the boundary.'
+                ? 'Click to drop an anchor, Backspace removes the last one, Enter or a click on the first anchor closes the boundary, Esc cancels.'
                 : 'Current combine mode, selection shape, ratio, and feather edge.'}
               text={selectionGuideText}
             />

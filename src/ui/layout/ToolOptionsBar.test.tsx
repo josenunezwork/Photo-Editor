@@ -900,6 +900,22 @@ describe('paint controls', () => {
   });
 });
 
+describe('ToolOptionsBar magnetic lasso guidance', () => {
+  it('names Esc in the guide pill tooltip, as the hint and cheat sheet now do', async () => {
+    const user = userEvent.setup();
+    renderReadyBar('magneticLasso');
+
+    // The guide pill, not the tool identity block: its text is the live readout
+    // `selectionToolGuideText` builds for this tool.
+    const pill = screen.getByText(/Edge contrast /);
+    await user.hover(pill);
+
+    const tip = await screen.findByRole('tooltip');
+    expect(tip.textContent).toBe('Click to drop an anchor, Backspace removes the last one, Enter or a click on the first anchor closes the boundary, Esc cancels.');
+    expect(tip.textContent?.endsWith('Esc cancels.')).toBe(true);
+  });
+});
+
 describe('Tool Options numeric identity', () => {
   // The compact control rendered the figure twice inside 118px -- a role="slider"
   // span that swallows typing, then the input that accepts it -- with a three

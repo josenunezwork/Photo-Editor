@@ -177,7 +177,10 @@ export function toolHintText(activeTool: ToolId, context: ToolHintContext): stri
   }
 
   if (activeTool === 'magneticLasso') {
-    return 'Click to drop anchors that snap to edges; Backspace removes the last, Enter closes.' + selectionClearHint(context);
+    // Esc is the only way out of a half-drawn boundary, and the pen's hint one
+    // branch below has always said so. The clause lands inside the sentence, not
+    // after `selectionClearHint`, which is a separate statement about selections.
+    return 'Click to drop anchors that snap to edges; Backspace removes the last, Enter closes, Esc cancels.' + selectionClearHint(context);
   }
 
   if (toolHasFamily(activeTool, 'selection')) {

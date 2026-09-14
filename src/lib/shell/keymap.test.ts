@@ -256,6 +256,17 @@ describe('KEYBOARD_SHORTCUT_SECTIONS', () => {
     expect(general?.rows.some((row) => row.shortcut === SHORTCUTS.keyboardShortcuts)).toBe(true);
   });
 
+  it('publishes the Esc row against everything the canvas actually cancels', () => {
+    const canvas = KEYBOARD_SHORTCUT_SECTIONS.find((section) => section.title === 'Canvas and Pointer');
+
+    expect(canvas?.rows).toContainEqual({ action: 'Cancel a crop, transform, path, or lasso', shortcut: 'Esc' });
+    // `filterShortcutSections` matches published action and shortcut text only,
+    // so the widened action string is what makes the row findable at all.
+    const lasso = filterShortcutSections(KEYBOARD_SHORTCUT_SECTIONS, 'lasso').flatMap((section) => section.rows);
+
+    expect(lasso.some((row) => row.shortcut === 'Esc')).toBe(true);
+  });
+
   it('finds a canvas key for the words a user would search', () => {
     // The user-visible symptom: these queries returned an empty cheat sheet.
     for (const query of ['pan', 'space', 'escape', 'alt', 'nudge', 'f1', 'crop', 'zen']) {
