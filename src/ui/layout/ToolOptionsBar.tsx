@@ -254,17 +254,19 @@ export function ToolOptionsBar() {
         data-document-state="empty"
       >
         <div
+          aria-atomic="true"
           aria-keyshortcuts={ariaKeyShortcut(activeToolMeta.shortcut)}
           aria-label={activeToolMeta.ariaLabel}
+          aria-live="polite"
           className="flex min-w-0 shrink items-center gap-2 opacity-60"
-          role="group"
+          role="status"
         >
           <SlidersHorizontal aria-hidden="true" className="h-4 w-4 shrink-0 text-muted" />
           <span className="truncate text-[12px] font-medium text-secondary">{activeToolMeta.label}</span>
-          <span className="hidden rounded border border-border bg-input px-1.5 py-0.5 text-[10px] uppercase tracking-normal text-muted min-[440px]:inline">
+          <span aria-hidden="true" className="hidden rounded border border-border bg-input px-1.5 py-0.5 text-[10px] uppercase tracking-normal text-muted min-[440px]:inline">
             Options
           </span>
-          <kbd className="numeric hidden rounded border border-border bg-input px-1.5 py-0.5 text-[10px] font-normal text-muted min-[520px]:inline">
+          <kbd aria-hidden="true" className="numeric hidden rounded border border-border bg-input px-1.5 py-0.5 text-[10px] font-normal text-muted min-[520px]:inline">
             {activeToolMeta.shortcut}
           </kbd>
         </div>
@@ -396,20 +398,30 @@ export function ToolOptionsBar() {
         {/* ARIA 1.2 maps a roleless div to role=generic, where naming is
             PROHIBITED: the browser discarded this cluster's name and exposed it
             unnamed, so the sentence it states -- and the shortcut it advertises
-            -- reached nobody. A role that permits naming is what makes the two
-            attributes above mean anything. */}
+            -- reached nobody. `status` both permits the name and makes this the
+            channel a tool shortcut is announced through: pressing B, E or V
+            leaves focus on the canvas, so the rail button's aria-pressed flips
+            silently and the status bar's Tool field re-renders inside a footer
+            with no live region. Promoting the display that already rebuilds per
+            tool follows the Curves precedent rather than adding a competing
+            sentence, and the canvas deliberately caps itself at five sr-only
+            channels, so it is not the place for a sixth. The label derives
+            purely from `activeToolMeta`, so an option change cannot re-announce;
+            the chip and the shortcut are decorations the name already states. */}
         <div
+          aria-atomic="true"
           aria-keyshortcuts={ariaKeyShortcut(activeToolMeta.shortcut)}
           aria-label={activeToolMeta.ariaLabel}
+          aria-live="polite"
           className="flex min-w-0 shrink-0 items-center gap-2 min-[640px]:min-w-[178px]"
-          role="group"
+          role="status"
         >
           <SlidersHorizontal aria-hidden="true" className="h-4 w-4 shrink-0 text-accent" />
           <span className="truncate text-[12px] font-medium text-primary">{activeToolMeta.label}</span>
-          <span className="hidden rounded border border-border bg-input px-1.5 py-0.5 text-[10px] uppercase tracking-normal text-muted min-[440px]:inline">
+          <span aria-hidden="true" className="hidden rounded border border-border bg-input px-1.5 py-0.5 text-[10px] uppercase tracking-normal text-muted min-[440px]:inline">
             Options
           </span>
-          <kbd className="numeric hidden rounded border border-border bg-input px-1.5 py-0.5 text-[10px] font-normal text-muted min-[520px]:inline">
+          <kbd aria-hidden="true" className="numeric hidden rounded border border-border bg-input px-1.5 py-0.5 text-[10px] font-normal text-muted min-[520px]:inline">
             {activeToolMeta.shortcut}
           </kbd>
         </div>

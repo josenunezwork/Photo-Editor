@@ -423,6 +423,61 @@ describe('ToolOptionsBar accessible names', () => {
   });
 });
 
+describe('ToolOptionsBar tool-switch announcement', () => {
+  const liveRegions = (root: HTMLElement): Element[] =>
+    Array.from(root.querySelectorAll('[aria-live], [role="status"], [role="alert"], [role="log"]'));
+
+  it('announces the tool it switched to, once, and stays silent for an option change', () => {
+    renderReadyBar('brush');
+
+    const bar = screen.getByRole('region', { name: toolOptionsBarCopy.controlsLabel('Brush') });
+    const identity = screen.getByLabelText(`${TOOL_LABELS.brush} tool, shortcut ${TOOL_SHORTCUTS.brush}`);
+
+    // One channel, not a competing second sentence: pressing a tool key leaves
+    // focus on the canvas, so the rail button's aria-pressed flips silently and
+    // the status bar's Tool field re-renders inside a footer with no live region.
+    expect(liveRegions(bar)).toEqual([identity]);
+    expect(identity.getAttribute('role')).toBe('status');
+    expect(identity.getAttribute('aria-live')).toBe('polite');
+    expect(identity.getAttribute('aria-atomic')).toBe('true');
+
+    // Chattiness is the hazard: an unrelated option must not re-announce. The
+    // announced string derives purely from the active tool, and aria-atomic
+    // makes the whole region the unit that is spoken.
+    const announced = (node: Element) => `${node.getAttribute('aria-label') ?? ''}|${node.textContent ?? ''}`;
+    const before = announced(identity);
+    setOptions({ brushSize: 42 });
+    expect(screen.getByRole('slider', { name: 'Brush size' }).getAttribute('aria-valuenow')).toBe('42');
+    expect(announced(identity)).toBe(before);
+
+    setTool('eraser');
+    const switched = screen.getByLabelText(`${TOOL_LABELS.eraser} tool, shortcut ${TOOL_SHORTCUTS.eraser}`);
+    expect(liveRegions(bar)).toEqual([switched]);
+    expect(announced(switched)).not.toBe(before);
+  });
+
+  it('announces a tool switch with no document open, beside the explanation that never changes', () => {
+    useEditorStore.getState().setActiveTool('brush');
+    renderBar();
+
+    const bar = screen.getByRole('region', { name: 'Tool options unavailable without a document' });
+    const identity = screen.getByLabelText(`${TOOL_LABELS.brush} tool, shortcut ${TOOL_SHORTCUTS.brush}`);
+    const explanation = screen
+      .getAllByRole('status')
+      .find((node) => node.textContent?.includes('Open, paste, or create a document to use tool options.'));
+
+    // Two regions, two jobs: the explanation is static and so never speaks
+    // after mount; the identity is the one that changes on a tool switch.
+    expect(explanation).toBeDefined();
+    expect(liveRegions(bar)).toEqual([identity, explanation]);
+
+    setTool('eraser');
+    expect(
+      screen.getByLabelText(`${TOOL_LABELS.eraser} tool, shortcut ${TOOL_SHORTCUTS.eraser}`).getAttribute('role'),
+    ).toBe('status');
+  });
+});
+
 describe('ToolOptionsBar branch routing', () => {
   it('explains why every tool option is unavailable until a document is open', () => {
     useEditorStore.getState().setActiveTool('brush');
@@ -431,7 +486,10 @@ describe('ToolOptionsBar branch routing', () => {
     const region = screen.getByRole('region', { name: 'Tool options unavailable without a document' });
     expect(region.getAttribute('aria-disabled')).toBe('true');
     expect(region.getAttribute('data-document-state')).toBe('empty');
-    expect(screen.getByRole('status').textContent).toContain('Open, paste, or create a document to use tool options.');
+    // Two status regions now share this bar, so name the one under test by its
+    // content: `status` takes its name from the author, never from content.
+    expect(screen.getAllByRole('status').map((node) => node.textContent).join(' '))
+      .toContain('Open, paste, or create a document to use tool options.');
     expect(screen.getByLabelText(`Brush tool, shortcut ${TOOL_SHORTCUTS.brush}`)).not.toBeNull();
     expect(screen.queryByRole('button', { name: 'Brush tip' })).toBeNull();
     expect(screen.queryByRole('slider', { name: 'Brush size' })).toBeNull();
