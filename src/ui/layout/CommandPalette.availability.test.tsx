@@ -4,7 +4,8 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { commandPaletteRecentCommandItems, type PaletteCommand } from '@/lib/command/commandPalette';
-import { commandPaletteFavoriteCommandAriaLabel } from '@/lib/command/commandPaletteCopy';
+import { COMMAND_PALETTE_SHORTCUT_HINTS, commandPaletteFavoriteCommandAriaLabel } from '@/lib/command/commandPaletteCopy';
+import { shortcutDisplayLabel } from '@/lib/shell/keymap';
 import { RECENT_COMMANDS_STORAGE_KEY } from '@/lib/recent/recentCommands';
 import { FAVORITE_COMMANDS_STORAGE_KEY } from '@/lib/shell/favoriteCommands';
 import { TooltipProvider } from '@/ui/primitives';
@@ -107,6 +108,28 @@ describe('CommandPalette quick-action availability', () => {
     expect(onOpenChange).toHaveBeenCalledWith(false);
     act(() => vi.runAllTimers());
     expect(runnableRun).toHaveBeenCalledOnce();
+  });
+});
+
+describe('CommandPalette footer key strip', () => {
+  // The strip used to be a hard-coded literal carrying two macOS glyphs, shown
+  // to every viewer: a Windows or Linux user was told `⌥S` for a chord their
+  // keyboard spells `Alt+S`. It now renders from the rows the cheat sheet
+  // publishes, spelled for the viewer's platform.
+  it('renders the footer key strip from the published palette hints', () => {
+    const { runnable } = commands();
+    renderPalette([runnable]);
+
+    const strip = screen.getByRole('dialog').querySelector('span.numeric.text-right');
+    expect(strip).not.toBeNull();
+
+    for (const hint of COMMAND_PALETTE_SHORTCUT_HINTS) {
+      expect(strip?.textContent).toContain(shortcutDisplayLabel(hint.footer));
+    }
+
+    // The guard: this is what fails if someone re-hard-codes a platform glyph.
+    expect(strip?.textContent).not.toContain('⌥');
+    expect(strip?.textContent).not.toContain('⌘');
   });
 });
 

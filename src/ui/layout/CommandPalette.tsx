@@ -5,7 +5,8 @@ import { clsx } from 'clsx';
 import { ArrowRight, CircleX, CornerDownLeft, Search, Sparkles, Star, X } from 'lucide-react';
 
 import { publishAskWorkspaceDraft } from '@/lib/shell/askWorkspaceDraft';
-import { commandPaletteFavoriteCommandAriaLabel } from '@/lib/command/commandPaletteCopy';
+import { COMMAND_PALETTE_SHORTCUT_HINTS, commandPaletteFavoriteCommandAriaLabel } from '@/lib/command/commandPaletteCopy';
+import { shortcutDisplayLabel } from '@/lib/shell/keymap';
 import { ASK_ENTRY_COPY, askDraftOfferAriaLabel, commandSearchDescription } from '@/lib/shell/askEntryCopy';
 import {
   COMMAND_PALETTE_AGENT_OFFER_ROW_ID,
@@ -169,6 +170,12 @@ export function CommandPalette({
   );
   const emptyState = commandPaletteEmptyState(query, experienceMode);
   const footerMeta = commandPaletteFooterMeta(displayMatches, commands.length, query, activeIndex);
+  // Built from the rows the cheat sheet publishes, so a chord cannot be edited in
+  // one surface and left behind in the other. Spelled at render time, not import
+  // time, so the chord is the viewer's platform rather than the bundler's.
+  const footerKeyStrip = COMMAND_PALETTE_SHORTCUT_HINTS
+    .map((hint) => shortcutDisplayLabel(hint.footer))
+    .join(' · ');
   const queryInsight = commandPaletteQueryInsight(matches, query);
   const clearMeta = commandPaletteClearQueryMeta(query, experienceMode);
   const closeMeta = commandPaletteCloseMeta(experienceMode);
@@ -852,7 +859,7 @@ export function CommandPalette({
               <span className="numeric text-right">
                 {showContextualHome
                   ? 'Type to search ' + commands.length.toString() + ' commands · Esc'
-                  : footerMeta.resultSummary + ' · ↑↓ navigate · ⌥S pin · ⌘/Ctrl+Home/End jump · Esc'}
+                  : footerMeta.resultSummary + ' · ' + footerKeyStrip}
               </span>
             </span>
           </div>

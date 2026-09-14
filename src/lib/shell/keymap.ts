@@ -8,6 +8,7 @@ import { effectComparisonOwnsEscape } from '@/lib/effect/effectComparison';
 import { effectSoloOwnsEscape, type EffectSoloTarget } from '@/lib/effect/effectSoloPreview';
 import { openProjectHub } from '@/lib/shell/projectHub';
 import { CULL_SHORTCUT_HINTS } from '@/lib/shell/cullKeys';
+import { COMMAND_PALETTE_SHORTCUT_HINTS } from '@/lib/command/commandPaletteCopy';
 import { TOOL_IDS, toolDefinition, toolIdForKey, toolShortcutDisplay, toolShortcutHelpLabel } from '@/model/toolRegistry';
 import { BRUSH_SIZE_MAX, BRUSH_SIZE_MIN } from '@/lib/shell/toolStatus';
 
@@ -227,6 +228,18 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       { action: 'Open search result', shortcut: 'Enter' },
       { action: 'Clear or close search', shortcut: 'Esc' },
     ],
+  },
+  {
+    title: 'Command Palette',
+    // Sourced from `COMMAND_PALETTE_SHORTCUT_HINTS` (src/lib/command/commandPaletteCopy.ts)
+    // so the cheat sheet, the palette's footer strip and its key handler share one
+    // source of truth. These five keys used to exist only in that footer, where the
+    // sheet's search could not reach them. Chord text is spelled for the platform
+    // here, exactly as every SHORTCUTS entry is.
+    rows: COMMAND_PALETTE_SHORTCUT_HINTS.map((hint) => ({
+      action: hint.action,
+      shortcut: shortcutDisplayLabel(hint.shortcut),
+    })),
   },
   {
     title: 'Cull Mode',
