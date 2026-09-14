@@ -220,8 +220,17 @@ async function chooseImageMenu(page: Page, item: string): Promise<void> {
 async function changeSize(page: Page, title: string, action: string, width: number, height: number): Promise<void> {
   const dialog = page.getByRole('dialog', { name: title });
   await expect(dialog).toBeVisible();
-  await dialog.getByRole('spinbutton', { name: 'W', exact: true }).fill(width.toString());
-  await dialog.getByRole('spinbutton', { name: 'H', exact: true }).fill(height.toString());
+  // The size fields hold a draft until blur/Enter, so a bare fill() followed by a
+  // click can race the commit. Enter commits in place (the field prevents the
+  // form submit), exactly as the ux2 round corrected for the PSD export case.
+  const widthField = dialog.getByRole('spinbutton', { name: 'W', exact: true });
+  await widthField.fill(width.toString());
+  await widthField.press('Enter');
+  const heightField = dialog.getByRole('spinbutton', { name: 'H', exact: true });
+  await heightField.fill(height.toString());
+  await heightField.press('Enter');
+  await expect(widthField).toHaveValue(width.toString());
+  await expect(heightField).toHaveValue(height.toString());
   await dialog.getByRole('button', { name: action, exact: true }).click();
   await expect(dialog).toBeHidden();
   await settleRender(page);

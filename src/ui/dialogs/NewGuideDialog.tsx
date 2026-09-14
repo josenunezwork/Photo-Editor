@@ -1,6 +1,6 @@
 import { useRef } from 'react';
 
-import { DialogButtons, Dialog, NumberInput, Select } from '@/ui/primitives';
+import { DialogButtons, Dialog, DraftNumberInput, Select } from '@/ui/primitives';
 import type { GuideOrientation } from '@/model/Guide';
 
 export function NewGuideDialog({
@@ -41,7 +41,16 @@ export function NewGuideDialog({
           <span className="text-[11px] text-muted">Orientation</span>
           <Select
             label="Guide orientation"
-            onChange={(value) => onOrientationChange(value === 'horizontal' ? 'horizontal' : 'vertical')}
+            onChange={(value) => {
+              const next = value === 'horizontal' ? 'horizontal' : 'vertical';
+              const nextMaximum = next === 'vertical' ? documentWidth : documentHeight;
+              // A tall document switched to the short axis used to strand a
+              // position the dialog would then refuse to submit.
+              if (nextMaximum !== null && position > nextMaximum) {
+                onPositionChange(nextMaximum);
+              }
+              onOrientationChange(next);
+            }}
             options={[
               { value: 'vertical', label: 'Vertical' },
               { value: 'horizontal', label: 'Horizontal' },
@@ -49,12 +58,12 @@ export function NewGuideDialog({
             value={orientation}
           />
         </div>
-        <NumberInput
+        <DraftNumberInput
           inputRef={positionInputRef}
           label={axisLabel}
           max={maximum ?? 16384}
           min={0}
-          onChange={(event) => onPositionChange(Math.max(0, Number(event.currentTarget.value)))}
+          onCommit={onPositionChange}
           value={position}
         />
         <div className="rounded border border-border bg-input px-3 py-2 text-[11px] leading-5 text-secondary">

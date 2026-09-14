@@ -1,6 +1,6 @@
 import { useRef, type Ref } from 'react';
 
-import { DialogButtons, Dialog, NumberInput, Tooltip } from '@/ui/primitives';
+import { DialogButtons, Dialog, DraftNumberInput, Tooltip } from '@/ui/primitives';
 import type { CanvasAnchor } from '@/model/EditorValueTypes';
 
 const canvasAnchorOptions: Array<{ value: CanvasAnchor; label: string }> = [
@@ -129,10 +129,14 @@ export function SizeFields({
   /** Lands on the W input so a dialog can open ready to retype the width. */
   widthInputRef?: Ref<HTMLInputElement>;
 }) {
+  // Draft-then-commit, not per-keystroke: Backspace used to resolve to
+  // Number('') === 0 and snap the field to 1, dragging the linked dimension with
+  // it under Constrain proportions, and nothing clamped an over-large entry, so
+  // the Result guide could describe a size the dialog would then refuse.
   return (
     <div className="grid grid-cols-2 gap-3">
-      <NumberInput inputRef={widthInputRef} label="W" min={1} max={16384} onChange={(event) => onWidthChange(Math.max(1, Number(event.currentTarget.value)))} value={width} />
-      <NumberInput label="H" min={1} max={16384} onChange={(event) => onHeightChange(Math.max(1, Number(event.currentTarget.value)))} value={height} />
+      <DraftNumberInput inputRef={widthInputRef} label="W" min={1} max={16384} onCommit={onWidthChange} value={width} />
+      <DraftNumberInput label="H" min={1} max={16384} onCommit={onHeightChange} value={height} />
     </div>
   );
 }

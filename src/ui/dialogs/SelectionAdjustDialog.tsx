@@ -1,6 +1,6 @@
 import { useRef } from 'react';
 
-import { DialogButtons, Dialog, NumberInput } from '@/ui/primitives';
+import { DialogButtons, Dialog, DraftNumberInput } from '@/ui/primitives';
 import { selectionAdjustSummary, type SelectionAdjustKind } from '@/lib/selection/selectionAdjust';
 
 const selectionAdjustLabels: Record<SelectionAdjustKind, string> = {
@@ -50,12 +50,12 @@ export function SelectionAdjustDialog({
           onSubmit();
         }}
       >
-        <NumberInput
+        <DraftNumberInput
           inputRef={radiusInputRef}
           label="Radius"
           max={1024}
           min={0}
-          onChange={(event) => onRadiusChange(Math.max(0, Number(event.currentTarget.value)))}
+          onCommit={onRadiusChange}
           value={radius}
         />
         <div className="rounded border border-border bg-input px-3 py-2 text-[11px] leading-5 text-secondary">
