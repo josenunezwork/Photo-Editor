@@ -8,6 +8,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { TooltipProvider } from '@/ui/primitives';
 
 import { ChannelsPanel } from './ChannelsPanel';
+import { CHANNELS_NO_DOCUMENT_BODY } from './channelsPanelCopy';
 
 afterEach(() => {
   cleanup();
@@ -20,6 +21,27 @@ function renderPanel() {
 }
 
 describe('ChannelsPanel', () => {
+  it('explains itself instead of showing five inert rows when no document is open', () => {
+    renderPanel();
+
+    expect(screen.getByText(CHANNELS_NO_DOCUMENT_BODY)).not.toBeNull();
+    // A disabled button cannot raise its tooltip, so the disabled rows carried no explanation at
+    // all — and they sat in the tab order. Both are gone.
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(screen.queryByRole('list')).toBeNull();
+    expect(screen.queryByText(/Strokes write/)).toBeNull();
+  });
+
+  it('shows the rows and drops the precondition sentence once a document is open', () => {
+    useEditorStore.setState({ document: createBlankDocument(8, 8, 'Channels') });
+    renderPanel();
+
+    expect(screen.queryByText(CHANNELS_NO_DOCUMENT_BODY)).toBeNull();
+    expect(screen.getAllByRole('listitem')).toHaveLength(5);
+    expect(screen.getByRole('button', { name: 'Show every channel and paint without restriction' })).not.toBeNull();
+    expect(screen.getByText(/Strokes write every colour channel\./)).not.toBeNull();
+  });
+
   it('keeps the paint restriction when the composite eyeball restores the full-colour view', async () => {
     useEditorStore.setState({ document: createBlankDocument(8, 8, 'Channels') });
     const user = userEvent.setup();
