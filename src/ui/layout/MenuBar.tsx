@@ -3811,7 +3811,7 @@ export function MenuBar() {
       <header className="flex h-topbar w-full min-w-0 items-center overflow-hidden border-b border-strong bg-app">
         <button
           aria-disabled={hubOpen}
-          aria-label="Open the Project Hub"
+          aria-label="GIMPshop Web, open the Project Hub"
           className="focus-ring flex h-full w-11 shrink-0 items-center justify-center border-r border-border px-2 transition-colors duration-150 ease-pro hover:bg-hover aria-disabled:pointer-events-none aria-disabled:cursor-default xl:w-[172px] xl:justify-start xl:gap-2 xl:px-3"
           onClick={() => {
             if (hubOpen) {

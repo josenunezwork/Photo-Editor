@@ -2703,7 +2703,7 @@ export function AutomationPanel() {
           <>
             <div className="mt-1.5 grid grid-cols-2 gap-1.5">
               <button
-                aria-label="Copy AI edit report"
+                aria-label="Copy Report, the AI edit report"
                 className="focus-ring inline-flex h-8 min-w-0 items-center justify-center gap-1.5 rounded border border-border bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45"
                 data-automation-openai-report-copy="ready"
                 disabled={aiHarnessReportText.length === 0}
@@ -2716,7 +2716,7 @@ export function AutomationPanel() {
                 <span className="truncate">Copy Report</span>
               </button>
               <button
-                aria-label="Download AI edit report"
+                aria-label="Download Report, the AI edit report"
                 className="focus-ring inline-flex h-8 min-w-0 items-center justify-center gap-1.5 rounded border border-border bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45"
                 data-automation-openai-report-download="ready"
                 disabled={aiHarnessReportText.length === 0}

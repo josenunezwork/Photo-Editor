@@ -291,6 +291,26 @@ describe('lazy command palette launcher', () => {
   });
 });
 
+describe('app title button', () => {
+  it('names the app title button with the words printed on it', () => {
+    useEditorStore.setState({ document: createBlankDocument(64, 48, 'Titled'), hubOpen: false });
+    render(<MenuBar />);
+
+    // Selected through the words the control actually prints, which is what a
+    // Voice Control user has to work from.
+    const hub = screen.getByText('GIMPshop Web').closest('button');
+    const name = hub?.getAttribute('aria-label') ?? '';
+
+    // WCAG 2.5.3: the words on the control come first, so a Voice Control user
+    // who reads "GIMPshop Web" and says it gets a match.
+    expect(name.startsWith('GIMPshop Web')).toBe(true);
+    // Six tests/e2e call sites select this button by the old sentence with
+    // Playwright's default case-insensitive substring match; keeping the clause
+    // is what keeps them matching.
+    expect(name.toLowerCase()).toContain('open the project hub');
+  });
+});
+
 describe('layer multi-selection command compatibility', () => {
   it('keeps pinned singular commands active-only and exposes explicit batch command IDs', async () => {
     const bottom = createRasterLayer({ id: 'bottom', name: 'Bottom', width: 16, height: 12 });
