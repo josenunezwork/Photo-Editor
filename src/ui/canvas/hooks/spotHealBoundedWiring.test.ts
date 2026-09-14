@@ -9,6 +9,8 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
+import { toolOptionsBarCopy } from '@/ui/layout/toolOptionsBarCopy';
+
 const source = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'useCanvasInteraction.ts'), 'utf8');
 const boundedSpot = source.slice(source.indexOf('const applyBoundedSpotHeal'), source.indexOf('const beginClone'));
 
@@ -30,6 +32,11 @@ describe('bounded Spot Heal wiring', () => {
 
   it('keeps automatic source selection to a 32px brush footprint', () => {
     expect(boundedSpot).toContain('toolOptions.brushSize / 2');
-    expect(boundedSpot).toContain('For healing brushes above 32 px, Alt-click to set a checked source.');
+    // The refusal above the cliff is the copy module's, not a second sentence
+    // written here: the constant is what states the 32 px boundary, and it has
+    // to state a route a device without an Alt key can take.
+    expect(boundedSpot).toContain('toolOptionsBarCopy.healCheckedSourceRefusal');
+    expect(toolOptionsBarCopy.healCheckedSourceRefusal).toContain('32 px');
+    expect(toolOptionsBarCopy.healCheckedSourceRefusal).toContain(toolOptionsBarCopy.cloneSourceArm);
   });
 });

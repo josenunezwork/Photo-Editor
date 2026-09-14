@@ -59,6 +59,15 @@ function freshToolOptions(): ToolOptionsState {
   };
 }
 
+/**
+ * The picker trigger's accessible name contains the visible tip name (WCAG
+ * 2.5.3), so every look-up goes through the copy function rather than the bare
+ * category — the default selection is “Round”.
+ */
+function brushTipTriggerName(tipName = 'Round'): string {
+  return toolOptionsBarCopy.brushTipTrigger(tipName);
+}
+
 function renderBar(): ReturnType<typeof render> {
   return render(
     <CanvasActionsProvider>
@@ -138,7 +147,7 @@ type BranchExpectation = {
 const branchExpectations = {
   move: {
     present: () => screen.getByLabelText('Move auto-select'),
-    absent: () => screen.queryByLabelText('Brush tip'),
+    absent: () => screen.queryByLabelText(brushTipTriggerName()),
   },
   transform: {
     present: () => screen.getByRole('spinbutton', { name: /Set rotation angle for/i }),
@@ -165,12 +174,12 @@ const branchExpectations = {
     absent: () => screen.queryByLabelText('Shape kind'),
   },
   brush: {
-    present: () => screen.getByRole('button', { name: 'Brush tip' }),
+    present: () => screen.getByRole('button', { name: brushTipTriggerName() }),
     absent: () => screen.queryByLabelText('Clone source alignment'),
   },
   pencil: {
     present: () => screen.getByText('Hard edge'),
-    absent: () => screen.queryByRole('button', { name: 'Brush tip' }),
+    absent: () => screen.queryByRole('button', { name: brushTipTriggerName() }),
   },
   eraser: {
     present: () => screen.getByText('Erases alpha'),
@@ -214,7 +223,7 @@ const branchExpectations = {
   },
   text: {
     present: () => screen.getByRole('combobox', { name: 'Type style preset' }),
-    absent: () => screen.queryByRole('button', { name: 'Brush tip' }),
+    absent: () => screen.queryByRole('button', { name: brushTipTriggerName() }),
   },
   pen: {
     present: () => screen.getByLabelText('Vector fill'),
@@ -349,7 +358,7 @@ describe('ToolOptionsBar overflow navigation', () => {
     const next = screen.getByRole('button', { name: toolOptionsBarCopy.next }) as HTMLButtonElement;
     expect(previous.disabled).toBe(true);
     expect(next.disabled).toBe(false);
-    expect(screen.getByRole('button', { name: 'Brush tip' })).not.toBeNull();
+    expect(screen.getByRole('button', { name: brushTipTriggerName() })).not.toBeNull();
     expect(screen.getByRole('slider', { name: 'Brush size' })).not.toBeNull();
 
     await user.click(next);
@@ -366,7 +375,7 @@ describe('ToolOptionsBar overflow navigation', () => {
     act(() => ResizeObserverMock.notify());
     expect(screen.queryByRole('button', { name: toolOptionsBarCopy.previous })).toBeNull();
     expect(screen.queryByRole('button', { name: toolOptionsBarCopy.next })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Brush tip' })).not.toBeNull();
+    expect(screen.getByRole('button', { name: brushTipTriggerName() })).not.toBeNull();
 
     Object.defineProperty(viewport!, 'clientWidth', { configurable: true, value: 240 });
     Object.defineProperty(viewport!, 'scrollWidth', { configurable: true, value: 720 });
@@ -557,7 +566,7 @@ describe('ToolOptionsBar branch routing', () => {
     expect(screen.getAllByRole('status').map((node) => node.textContent).join(' '))
       .toContain('Open, paste, or create a document to use tool options.');
     expect(screen.getByLabelText(`Brush tool, shortcut ${TOOL_SHORTCUTS.brush}`)).not.toBeNull();
-    expect(screen.queryByRole('button', { name: 'Brush tip' })).toBeNull();
+    expect(screen.queryByRole('button', { name: brushTipTriggerName() })).toBeNull();
     expect(screen.queryByRole('slider', { name: 'Brush size' })).toBeNull();
   });
 
@@ -807,7 +816,7 @@ describe('paint controls', () => {
 
     try {
       renderReadyBar('brush');
-      await clickEnabled(user, 'Brush tip');
+      await clickEnabled(user, brushTipTriggerName());
       await clickEnabled(user, firstTip?.name ?? 'Missing first starter tip');
       expect(useEditorStore.getState().toolOptions).toMatchObject({
         brushTipId: firstTip?.id,
@@ -819,8 +828,8 @@ describe('paint controls', () => {
 
       await user.keyboard('{Escape}');
       setTool('eraser');
-      expect(screen.getByRole('button', { name: 'Brush tip' }).textContent).toContain('Round');
-      await clickEnabled(user, 'Brush tip');
+      expect(screen.getByRole('button', { name: brushTipTriggerName() }).textContent).toContain('Round');
+      await clickEnabled(user, brushTipTriggerName());
       await clickEnabled(user, secondTip?.name ?? 'Missing second starter tip');
       expect(useEditorStore.getState().toolOptions).toMatchObject({
         brushTipId: firstTip?.id,
@@ -1037,5 +1046,101 @@ describe('preset and specialist controls', () => {
 
     act(() => useEditorStore.getState().zoomTo(1.25));
     expect(zoom.value).toBe('125');
+  });
+});
+
+describe('the brush-tip picker says which tip is chosen', () => {
+  it('carries the visible tip name in its accessible name and marks the chosen row pressed', async () => {
+    const restoreCanvas = stubCanvas2D();
+    const user = userEvent.setup();
+    const [firstTip] = getStarterBrushTips();
+    expect(firstTip).toBeDefined();
+
+    try {
+      renderReadyBar('brush');
+      const trigger = screen.getByRole('button', { name: brushTipTriggerName() });
+
+      // WCAG 2.5.3 Label in Name: a voice-control user says what they can read,
+      // so the visible tip name has to sit inside the accessible name. It used
+      // to be the bare category, identical for every tip.
+      expect(trigger.textContent?.trim()).toBe('Round');
+      expect(trigger.getAttribute('aria-label')).toContain('Round');
+
+      await user.click(trigger);
+      // The list said which row was chosen in `bg-active` alone — a colour no
+      // screen reader reads.
+      expect(screen.getByRole('button', { name: 'Round (default)' }).getAttribute('aria-pressed')).toBe('true');
+      const tipRow = screen.getByRole('button', { name: firstTip?.name ?? 'Missing first starter tip' });
+      expect(tipRow.getAttribute('aria-pressed')).toBe('false');
+
+      await user.click(tipRow);
+      expect(useEditorStore.getState().toolOptions.brushTipId).toBe(firstTip?.id);
+      // The name follows the selection, so the control can be addressed by what
+      // it now shows.
+      expect(screen.getByRole('button', { name: brushTipTriggerName(firstTip?.name ?? '') })).not.toBeNull();
+      expect(screen.getByRole('button', { name: 'Round (default)' }).getAttribute('aria-pressed')).toBe('false');
+      expect(
+        screen.getByRole('button', { name: firstTip?.name ?? '' }).getAttribute('aria-pressed'),
+      ).toBe('true');
+
+      await user.keyboard('{Escape}');
+    } finally {
+      restoreCanvas();
+    }
+  });
+});
+
+describe('the clone and healing source have a control, not only a key', () => {
+  it('renders an armable Set source toggle for both tools and keeps it at the touch floor', async () => {
+    const user = userEvent.setup();
+    renderReadyBar('clone');
+
+    const toggle = screen.getByRole('button', { name: toolOptionsBarCopy.cloneSourceArm });
+    expect(toggle.getAttribute('aria-pressed')).toBe('false');
+    // The control a finger has to hit: 40 px on a coarse pointer, the tallest
+    // the 40 px options bar can hold. `h-7` alone is the 28 px defect.
+    expect(toggle.className).toContain('[@media(pointer:coarse)]:h-10');
+
+    await user.click(toggle);
+    expect(useEditorStore.getState().toolOptions.cloneSourceArmed).toBe(true);
+    expect(
+      screen.getByRole('button', { name: toolOptionsBarCopy.cloneSourceArm }).getAttribute('aria-pressed'),
+    ).toBe('true');
+
+    // Healing has the same missing key and the same source point, so it carries
+    // the same control.
+    setTool('heal');
+    expect(screen.getByRole('button', { name: toolOptionsBarCopy.cloneSourceArm })).not.toBeNull();
+
+    // And nowhere else: a brush press must never arm a clone source.
+    setTool('brush');
+    expect(screen.queryByRole('button', { name: toolOptionsBarCopy.cloneSourceArm })).toBeNull();
+  });
+
+  it('states both routes in one sentence everywhere it asks for a source', () => {
+    // Sentence case, no trailing period: single-sentence tooltips.
+    for (const tooltip of [toolOptionsBarCopy.cloneSourceArmTooltip, toolOptionsBarCopy.healSourceArmTooltip]) {
+      expect(tooltip.endsWith('.')).toBe(false);
+      expect(tooltip.slice(1)).toBe(tooltip.slice(1).toLowerCase());
+    }
+
+    const asksForASource = [
+      toolOptionsBarCopy.cloneSourceRefusal,
+      toolOptionsBarCopy.healCheckedSourceRefusal,
+      toolOptionsBarCopy.healBoundedSourceRefusal,
+      toolOptionsBarCopy.cloneRecipeTooltip,
+      toolOptionsBarCopy.healRecipeTooltip,
+    ];
+
+    for (const sentence of asksForASource) {
+      // The keyboard route and the pointer route, named together. A sentence
+      // that offers only Alt is a sentence a tablet cannot act on.
+      expect(sentence).toContain('Alt-click the canvas');
+      expect(sentence).toContain(toolOptionsBarCopy.cloneSourceArm);
+      expect(sentence).toContain('Tool Options');
+      // Curly quotes around the control's name, as every echoed name takes.
+      expect(sentence).toContain('“');
+      expect(sentence).not.toContain('"');
+    }
   });
 });

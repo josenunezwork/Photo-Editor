@@ -148,6 +148,13 @@ export interface ToolOptionsState {
   symmetryMirror: boolean;
   cloneAligned: boolean;
   cloneSampleMerged: boolean;
+  /**
+   * Armed by the Tool Options “Set source” toggle: the next clone or healing
+   * press on the canvas sets the source point instead of painting, and the
+   * flag is cleared by that press. It is the pointer route to a gesture that
+   * was Alt-click only, which no tablet can produce.
+   */
+  cloneSourceArmed: boolean;
   dodgeBurnMode: DodgeBurnMode;
   dodgeBurnRange: DodgeBurnRange;
   dodgeBurnExposure: number;

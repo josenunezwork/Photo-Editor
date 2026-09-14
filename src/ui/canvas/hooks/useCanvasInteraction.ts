@@ -153,6 +153,10 @@ import {
 } from '@/ui/canvas/pixelOps/coverage';
 import { pickerSampleWindow } from '@/ui/canvas/pixelOps/pickerSample';
 import { lockedTextLayerEditRefusalMessage } from '@/ui/canvas/textEditCopy';
+// The clone/heal source sentences are shared with the Tool Options control that
+// arms the gesture, so they live in that surface's copy module — a leaf with no
+// runtime of its own — rather than being written twice.
+import { toolOptionsBarCopy } from '@/ui/layout/toolOptionsBarCopy';
 import {
   coverageBytesDirtyRect,
   createCompatibleRegionTileDiffCommandParts,
@@ -224,12 +228,13 @@ export function liveContentPaintRefusalCopy(name: string): string {
 }
 
 /**
- * Why a Clone drag painted nothing. The gesture is Alt-click on the CANVAS,
- * which is where the source point lives; the tool button in the rail does
- * nothing on Alt-click. The wording is the status-bar hint's, so the refusal
- * and the hint send the user to the same place.
+ * Why a Clone drag painted nothing. The source point is set on the CANVAS, not
+ * from the tool button in the rail, and it has two routes there: the Alt-click
+ * gesture and the Tool Options “Set source” toggle, which is the only one a
+ * tablet can produce. Both are named from one fragment in the copy module, so
+ * this refusal cannot drift from the Tool Options recipe that teaches it.
  */
-export const cloneSourceRefusalCopy = 'Alt-click the canvas to set the clone source.';
+export const cloneSourceRefusalCopy = toolOptionsBarCopy.cloneSourceRefusal;
 
 /**
  * Raster-mutating gestures that refuse (before any backup/copy side effect)
@@ -2885,7 +2890,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     if (!sourcePoint) {
       const searchPlan = spotHealAutomaticSearchPlan(radius);
       if (!searchPlan) {
-        showToast('For healing brushes above 32 px, Alt-click to set a checked source.', 'info');
+        showToast(toolOptionsBarCopy.healCheckedSourceRefusal, 'info');
         return false;
       }
       const { maxSearchRadius, searchPad } = searchPlan;
@@ -2907,7 +2912,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       const searchTarget = sampleMerged ? { x: docPoint.x - searchRect.x, y: docPoint.y - searchRect.y } : { x: targetCenter.x - searchRect.x, y: targetCenter.y - searchRect.y };
       const found = searchPixels ? findSpotHealSource(searchPixels, searchTarget, { radius, maxSearchRadius }) : null;
       if (!found) {
-        showToast('Spot Heal could not find a bounded source here. Alt-click to set one.', 'info');
+        showToast(toolOptionsBarCopy.healBoundedSourceRefusal, 'info');
         return false;
       }
       sourcePoint = sampleMerged
@@ -4307,6 +4312,26 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     dirtyRef.current = true;
   };
 
+  /**
+   * The pointer that owns the live raster gesture, or null when none is running.
+   *
+   * Every one of these sessions has already written pixels into its drawable and
+   * holds a GPU backup that only its own pointer's up/cancel can settle —
+   * `matchesIdentity` keys on `pointerId`, so a session begun by one pointer can
+   * never be continued, committed, or rolled back by another. A second press that
+   * started a second session would therefore strand the first one's pixels past
+   * Undo and leak its backup, which is why `onPointerDown` refuses it outright.
+   */
+  const activeRasterSessionPointerId = (): number | null => (
+    strokeRef.current?.pointerId
+    ?? cloneRef.current?.pointerId
+    ?? convolveRef.current?.pointerId
+    ?? smudgeRef.current?.pointerId
+    ?? liquifyRef.current?.pointerId
+    ?? quickMaskStrokeRef.current?.pointerId
+    ?? null
+  );
+
   const onCanvasContextMenu = (event: ReactMouseEvent<HTMLElement>) => {
     if (!document) {
       return;
@@ -4421,6 +4446,23 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           return;
         }
       }
+    }
+
+    // A palm, a second finger, or a pen landing while a raster gesture is
+    // already running is a grip accident, not a new stroke: refuse it and let
+    // the live session finish.
+    //
+    // This placement is load-bearing and must stay BELOW the touch block above.
+    // A second TOUCH arms a pinch there and rolls the stroke back through
+    // `cancelActiveMutationForTouchGesture` first, so two-finger zoom keeps
+    // cancelling the stroke; only presses that block does not claim — a pen
+    // beside a finger, either order, which never enters `touchPointersRef` —
+    // reach here. It must also stay ABOVE every tool branch, because those are
+    // what would otherwise mint the orphan session.
+    const liveSessionPointerId = activeRasterSessionPointerId();
+    if (liveSessionPointerId !== null && liveSessionPointerId !== event.pointerId) {
+      event.preventDefault();
+      return;
     }
 
     if (event.button === 0 && !spacePressedRef.current) {
@@ -4576,7 +4618,17 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
 
     if (activeTool === 'clone' || activeTool === 'heal') {
-      if (event.altKey) {
+      // Alt-click is not the only route to a source point: the Tool Options
+      // “Set source” toggle arms the same gesture for a device with no Alt key.
+      // The flag is read through getState() at event time — this file's house
+      // rule for store reads inside a handler — and cleared inside the branch
+      // that spends it, so an armed state can never survive the press.
+      const sourceArmed = useEditorStore.getState().toolOptions.cloneSourceArmed;
+
+      if (event.altKey || sourceArmed) {
+        if (sourceArmed) {
+          useEditorStore.getState().updateToolOptions({ cloneSourceArmed: false });
+        }
         cloneSourceRef.current = docPoint;
         cloneAlignedOffsetRef.current = null;
         showToast(activeTool === 'heal' ? 'Heal source set' : 'Clone source set', 'success');

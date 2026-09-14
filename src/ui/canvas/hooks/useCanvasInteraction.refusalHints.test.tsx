@@ -24,6 +24,7 @@ import {
 import type { Compositor } from '@/engine/Compositor';
 import { type LayerResourceBridge, useEditorStore } from '@/state/editorStore';
 import { lockedTextLayerEditRefusalMessage } from '@/ui/canvas/textEditCopy';
+import { toolOptionsBarCopy } from '@/ui/layout/toolOptionsBarCopy';
 import {
   cloneSourceRefusalCopy,
   liveContentPaintRefusalCopy,
@@ -46,7 +47,7 @@ function resourceBridge(): LayerResourceBridge {
   } satisfies LayerResourceBridge;
 }
 
-function pointerDown(x: number, y: number): PointerEvent<HTMLElement> {
+function pointerDown(x: number, y: number, altKey = false): PointerEvent<HTMLElement> {
   const target = globalThis.document.createElement('div');
   target.getBoundingClientRect = () => new DOMRect(0, 0, 64, 64);
   target.setPointerCapture = vi.fn();
@@ -56,7 +57,7 @@ function pointerDown(x: number, y: number): PointerEvent<HTMLElement> {
   // React's generic PointerEvent is not constructible. The hook consumes only
   // these DOM event fields; the cast preserves that boundary without an `any`.
   return {
-    type: 'pointerdown', button: 0, buttons: 1, clientX: x, clientY: y, currentTarget: target,
+    altKey, type: 'pointerdown', button: 0, buttons: 1, clientX: x, clientY: y, currentTarget: target,
     pointerId: 23, pointerType: 'mouse', pressure: 0.5, preventDefault: vi.fn(),
   } as unknown as PointerEvent<HTMLElement>;
 }
@@ -327,6 +328,68 @@ describe('the Clone source refusal points at the canvas', () => {
     expect(showToast).toHaveBeenCalledTimes(1);
     expect(showToast).toHaveBeenLastCalledWith(cloneSourceRefusalCopy, 'info');
     expect(cloneSourceRefusalCopy).not.toContain('Clone tool');
+    // And it names a route a device without an Alt key can take, because the
+    // tablet this refusal reaches has no other way to answer it.
+    expect(cloneSourceRefusalCopy).toBe(toolOptionsBarCopy.cloneSourceRefusal);
+    expect(cloneSourceRefusalCopy).toContain(toolOptionsBarCopy.cloneSourceArm);
+
+    unmount();
+  });
+});
+
+describe('the clone source can be set without an Alt key', () => {
+  beforeEach(() => {
+    useEditorStore.getState().setDocument(null);
+    useEditorStore.setState({
+      resourceBridge: resourceBridge(),
+      viewport: { zoom: 1, panX: 0, panY: 0 },
+      toolOptions: { ...useEditorStore.getState().toolOptions, cloneSourceArmed: false },
+    });
+  });
+  afterEach(() => useEditorStore.getState().setResourceBridge(null));
+
+  it('sets the source from an armed press with no modifier, and disarms in that same press', () => {
+    const showToast = vi.fn();
+    act(() => useEditorStore.getState().setDocument(createBlankDocument(64, 64, 'armed')));
+    act(() => useEditorStore.getState().updateToolOptions({ cloneSourceArmed: true }));
+
+    const { result, unmount } = renderHook(useHarness, {
+      initialProps: {
+        activeTool: 'clone' as const,
+        compositor: {} as unknown as Compositor,
+        showToast,
+      },
+    });
+
+    const press = pointerDown(12, 12);
+    act(() => result.current.onPointerDown(press));
+
+    // The same success the Alt gesture reports — the branch that assigns the
+    // source point is the only place this sentence is spoken.
+    expect(showToast).toHaveBeenCalledTimes(1);
+    expect(showToast).toHaveBeenLastCalledWith('Clone source set', 'success');
+    expect(press.preventDefault).toHaveBeenCalled();
+    // Armed state never survives the press that spends it: the next drag paints.
+    expect(useEditorStore.getState().toolOptions.cloneSourceArmed).toBe(false);
+
+    unmount();
+  });
+
+  it('leaves the flag alone when Alt sets the source, and refuses an unarmed press', () => {
+    const showToast = vi.fn();
+    act(() => useEditorStore.getState().setDocument(createBlankDocument(64, 64, 'alt')));
+
+    const { result, unmount } = renderHook(useHarness, {
+      initialProps: {
+        activeTool: 'heal' as const,
+        compositor: {} as unknown as Compositor,
+        showToast,
+      },
+    });
+
+    act(() => result.current.onPointerDown(pointerDown(12, 12, true)));
+    expect(showToast).toHaveBeenLastCalledWith('Heal source set', 'success');
+    expect(useEditorStore.getState().toolOptions.cloneSourceArmed).toBe(false);
 
     unmount();
   });
