@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { searchLibrary } from './hubSearch';
+import { searchLibrary, searchLibraryPage } from './hubSearch';
 import type { RecentFileEntry } from '@/lib/recent/recent';
 import type { LibraryDocumentRef, LibraryProject } from './types';
 
@@ -142,5 +142,45 @@ describe('searchLibrary', () => {
     expect(results.slice(2).every((result) => result.kind === 'recent')).toBe(true);
     expect(results[2]?.score).toBeGreaterThanOrEqual(results[3]?.score ?? 0);
     expect(searchLibrary(projects, 'sunset', entries).map((result) => result.title)).toEqual(results.map((result) => result.title));
+  });
+});
+
+describe('searchLibraryPage', () => {
+  it('reports the full match total alongside the capped page', () => {
+    const projects = Array.from({ length: 30 }, (_, i) =>
+      project({ id: `p${i}`, name: `Sunset ${i}` }),
+    );
+
+    const page = searchLibraryPage(projects, 'sunset');
+    expect(page.results).toHaveLength(20);
+    expect(page.total).toBe(30);
+  });
+
+  it('keeps searchLibrary byte-identical to the page it caps', () => {
+    const projects = Array.from({ length: 30 }, (_, i) =>
+      project({ id: `p${i}`, name: `Sunset ${i}` }),
+    );
+    expect(searchLibrary(projects, 'sunset')).toEqual(searchLibraryPage(projects, 'sunset').results);
+
+    const entries = [recent('Beach.psd', 'image', 3_000), recent('Beach.psd', 'project', 2_000)];
+    expect(searchLibrary([], 'beach', entries)).toEqual(
+      searchLibraryPage([], 'beach', entries).results,
+    );
+  });
+
+  it('reports a total equal to the page when nothing was cut', () => {
+    const projects = Array.from({ length: 3 }, (_, i) =>
+      project({ id: `p${i}`, name: `Sunset ${i}` }),
+    );
+
+    const page = searchLibraryPage(projects, 'sunset');
+    expect(page.total).toBe(3);
+    expect(page.total).toBe(page.results.length);
+  });
+
+  it('returns a zero total for an empty query', () => {
+    const projects = [project({ id: 'p1', name: 'Sunset' })];
+    expect(searchLibraryPage(projects, '')).toEqual({ results: [], total: 0 });
+    expect(searchLibraryPage(projects, '   ')).toEqual({ results: [], total: 0 });
   });
 });

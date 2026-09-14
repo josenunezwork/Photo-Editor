@@ -110,6 +110,37 @@ function notesSnippet(
   return { snippet, snippetRanges };
 }
 
+/** One capped page of results, plus how many rows actually matched. */
+export interface HubSearchPage {
+  /** The rows the hub renders: at most {@link MAX_HUB_SEARCH_RESULTS}. */
+  results: HubSearchResult[];
+  /** Every match the scan found, before the cap. `results.length` when nothing was cut. */
+  total: number;
+}
+
+/**
+ * Search project names, notes, and document titles, returning both the capped
+ * page the hub renders and the uncapped match count.
+ *
+ * The count is the point: the hub's live region used to report `results.length`,
+ * which after the slice *is* the cap — forty matching projects announced as "20
+ * search results", with nothing saying the list had been cut. One scan produces
+ * both answers so the rendered rows and the announced total cannot disagree, and
+ * so a keystroke still walks the corpus exactly once.
+ */
+export function searchLibraryPage(
+  projects: readonly LibraryProject[],
+  query: string,
+  recentEntries: readonly RecentFileEntry[] = [],
+): HubSearchPage {
+  const scored = scoreLibrary(projects, query, recentEntries);
+
+  return {
+    results: scored.slice(0, MAX_HUB_SEARCH_RESULTS).map(({ result }) => result),
+    total: scored.length,
+  };
+}
+
 /**
  * Search project names, notes, and document titles. Empty/whitespace queries
  * return `[]`. Results are ranked project-name > document-title > notes, tied
@@ -120,6 +151,19 @@ export function searchLibrary(
   query: string,
   recentEntries: readonly RecentFileEntry[] = [],
 ): HubSearchResult[] {
+  return searchLibraryPage(projects, query, recentEntries).results;
+}
+
+/**
+ * The whole ranked scan, sorted and *uncapped*. Private: every caller goes
+ * through {@link searchLibraryPage}, so the cap is applied in exactly one place
+ * and the total can never be measured against a different scan than the rows.
+ */
+function scoreLibrary(
+  projects: readonly LibraryProject[],
+  query: string,
+  recentEntries: readonly RecentFileEntry[],
+): ScoredResult[] {
   const trimmed = query.trim();
 
   if (trimmed.length === 0) {
@@ -214,18 +258,15 @@ export function searchLibrary(
     }
   }
 
-  return scored
-    .sort((a, b) => {
-      if (b.result.score !== a.result.score) {
-        return b.result.score - a.result.score;
-      }
+  return scored.sort((a, b) => {
+    if (b.result.score !== a.result.score) {
+      return b.result.score - a.result.score;
+    }
 
-      if (b.updatedAt !== a.updatedAt) {
-        return b.updatedAt - a.updatedAt;
-      }
+    if (b.updatedAt !== a.updatedAt) {
+      return b.updatedAt - a.updatedAt;
+    }
 
-      return a.index - b.index;
-    })
-    .slice(0, MAX_HUB_SEARCH_RESULTS)
-    .map(({ result }) => result);
+    return a.index - b.index;
+  });
 }

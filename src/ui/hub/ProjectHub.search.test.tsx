@@ -1,0 +1,131 @@
+// @vitest-environment jsdom
+/**
+ * Render guards for the hub search dropdown. These assert the *rendered tree* —
+ * what the listbox contains, what the live region carries, what the highlight
+ * does — rather than the shape of the source, because the two defects they close
+ * (announcing the twenty-result cap as the match count, and a roving highlight
+ * that never scrolls) were both invisible to every assertion this repo already
+ * had. `ProjectHub.ask.test.tsx` is owned by another lane; this file is additive.
+ */
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { emptyCanvasActionMeta } from '@/lib/shell/emptyCanvas';
+import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
+import { useEditorStore } from '@/state/editorStore';
+import { useLibraryStore } from '@/state/libraryStore';
+import type { LibraryProject } from '@/lib/library/types';
+import { TooltipProvider } from '@/ui/primitives';
+
+import { ProjectHub, type ProjectHubProps } from './ProjectHub';
+import { PROJECT_HUB_SEARCH_COPY } from './projectHubSearchCopy';
+
+function props(): ProjectHubProps {
+  return {
+    projectsSlot: null, continueTabs: [], onActivateTab: vi.fn(), hasLiveDocument: false,
+    experienceMode: 'essentials', newMeta: emptyCanvasActionMeta('new'), openMeta: emptyCanvasActionMeta('open'),
+    pasteMeta: emptyCanvasActionMeta('paste'), sampleMeta: emptyCanvasActionMeta('sample'),
+    sampleTourItems: [], showMoreStartOptions: false,
+    quickCanvasRequest: { width: 100, height: 100, dpi: 72, fill: 'transparent' },
+    onToggleMoreStartOptions: vi.fn(), onOpenNewDocumentSetup: vi.fn(), onOpenFilePicker: vi.fn(),
+    onImportFolder: vi.fn(), onPasteImage: vi.fn(), onCreateSample: vi.fn(), onCreateNewDocument: vi.fn(),
+    onOpenSampleTour: vi.fn(), recentPreview: [], recentAssets: {}, onOpenRecent: vi.fn(),
+  };
+}
+
+function sunsets(count: number): LibraryProject[] {
+  return Array.from({ length: count }, (_, index) => ({
+    id: `p${index.toString()}`,
+    name: `Sunset ${index.toString()}`,
+    createdAt: 1_000,
+    updatedAt: 2_000,
+    documents: [],
+  }));
+}
+
+function renderHub(projects: LibraryProject[]) {
+  useLibraryStore.setState({ hydrated: true, projects, hubSection: 'projects' });
+  return render(<TooltipProvider><ProjectHub {...props()} /></TooltipProvider>);
+}
+
+function typeQuery(value: string): HTMLElement {
+  const search = screen.getByRole('combobox', { name: PROJECT_HUB_SEARCH_COPY.ariaLabel });
+  fireEvent.change(search, { target: { value } });
+  return search;
+}
+
+// jsdom implements no `Element.prototype.scrollIntoView` and `src/test/setup.ts`
+// installs no global stub, so the effect's optional call is guarded in source and
+// the spy is installed per test here (the `DocumentTabStrip.test.tsx` shape).
+let scrollIntoView: ReturnType<typeof vi.fn>;
+
+beforeEach(() => {
+  scrollIntoView = vi.fn();
+  Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+    configurable: true,
+    value: scrollIntoView,
+    writable: true,
+  });
+  useEditorStore.setState({ hubOpen: true, document: null });
+  useAgentWorkspaceStore.setState({ open: false, surface: 'legacy', liveRunGuard: false });
+});
+
+afterEach(cleanup);
+
+describe('hub search result total', () => {
+  it('says the list was cut instead of reporting the cap as the count', () => {
+    renderHub(sunsets(30));
+    typeQuery('sunset');
+
+    const sentence = PROJECT_HUB_SEARCH_COPY.truncated(20, 30, 'sunset');
+    expect(document.querySelector('[data-hub-search-overflow]')?.textContent).toBe(sentence);
+    expect(document.querySelector('[data-hub-search-announcement]')?.textContent).toBe(sentence);
+  });
+
+  it('keeps the overflow row out of the listbox so every listbox child is an option', () => {
+    renderHub(sunsets(30));
+    typeQuery('sunset');
+
+    expect(within(screen.getByRole('listbox')).queryByText(/Showing the top/u)).toBeNull();
+    expect(screen.getAllByRole('option')).toHaveLength(20);
+  });
+
+  it('states a plain count when nothing was cut', () => {
+    renderHub(sunsets(3));
+    typeQuery('sunset');
+
+    expect(document.querySelector('[data-hub-search-overflow]')).toBeNull();
+    expect(document.querySelector('[data-hub-search-announcement]')?.textContent).toBe(
+      PROJECT_HUB_SEARCH_COPY.resultCount(3, 'sunset'),
+    );
+  });
+
+  it('mounts the search live region at rest and empty', () => {
+    renderHub(sunsets(3));
+    expect(document.querySelector('[data-hub-search-announcement]')?.textContent).toBe('');
+  });
+});
+
+describe('hub search roving highlight', () => {
+  it('scrolls the roving highlight into view so Enter never fires on a row off-screen', () => {
+    renderHub(sunsets(5));
+    const search = typeQuery('sunset');
+    scrollIntoView.mockClear();
+
+    fireEvent.keyDown(search, { key: 'ArrowDown' });
+
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' });
+  });
+
+  it('marks exactly one option active for the scroll query to find', () => {
+    renderHub(sunsets(5));
+    const search = typeQuery('sunset');
+
+    fireEvent.keyDown(search, { key: 'ArrowDown' });
+    fireEvent.keyDown(search, { key: 'ArrowDown' });
+
+    const active = document.querySelectorAll('[data-active="true"]');
+    expect(active).toHaveLength(1);
+    expect(active[0]).toBe(screen.getAllByRole('option')[2]);
+  });
+});
