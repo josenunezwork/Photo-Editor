@@ -4,6 +4,8 @@ import {
   SHORTCUTS,
   TOOL_SHORTCUTS,
   ariaKeyShortcut,
+  brushSizeStep,
+  clampBrushSize,
   countShortcutRows,
   currentPlatformLabel,
   editorKeymapAllowedInHub,
@@ -21,6 +23,7 @@ import {
   type HubKeymapEvent,
 } from './keymap';
 import { CULL_SHORTCUT_HINTS } from './cullKeys';
+import { BRUSH_SIZE_MAX, BRUSH_SIZE_MIN, toolSliderMeta } from './toolStatus';
 // Not restated here: a hand-copied ToolId list is exactly the kind of second registry
 // IMP53 removed, and it would go stale the next time a tool is added.
 import { TOOL_IDS, toolDefinition } from '@/model/toolRegistry';
@@ -597,5 +600,49 @@ describe('isEditableTarget', () => {
       metaKey: false,
       target: plain as unknown as EventTarget,
     })).toBe(false);
+  });
+});
+
+/**
+ * The `[` and `]` keys and the Size slider used to disagree about the brush's
+ * range: the keyboard clamped to 1-512 while the single Size control was built
+ * 1-256. Holding `]` — which every basic-paint and effect-brush hint advertises
+ * — walked the store to 512 in 10 px steps, and the readout's own arrow keys
+ * then clamped to the slider's max, so one ArrowDown at 512 dropped straight to
+ * 256 and silently halved the brush.
+ *
+ * The handler lives inside `useGlobalKeymap`, which only MenuBar mounts, so the
+ * clamp and the step are exercised directly here — together they are the whole
+ * keyboard brush-size path.
+ */
+describe('brush size keys', () => {
+  it('shares its range with the Size slider rather than keeping a second one', () => {
+    expect(clampBrushSize(BRUSH_SIZE_MAX + 1)).toBe(BRUSH_SIZE_MAX);
+    expect(clampBrushSize(BRUSH_SIZE_MIN - 1)).toBe(BRUSH_SIZE_MIN);
+    expect(toolSliderMeta('brush-size').defaultValue).toBeGreaterThanOrEqual(BRUSH_SIZE_MIN);
+    expect(toolSliderMeta('brush-size').defaultValue).toBeLessThanOrEqual(BRUSH_SIZE_MAX);
+  });
+
+  it('never walks ] past a value the slider itself would reject', () => {
+    let size = BRUSH_SIZE_MIN;
+
+    for (let press = 0; press < 200; press += 1) {
+      size = clampBrushSize(size + brushSizeStep(size));
+      expect(size).toBeLessThanOrEqual(BRUSH_SIZE_MAX);
+      expect(size).toBeGreaterThanOrEqual(BRUSH_SIZE_MIN);
+    }
+
+    expect(size).toBe(BRUSH_SIZE_MAX);
+  });
+
+  it('never walks [ below the slider’s own minimum', () => {
+    let size = BRUSH_SIZE_MAX;
+
+    for (let press = 0; press < 200; press += 1) {
+      size = clampBrushSize(size - brushSizeStep(size));
+      expect(size).toBeGreaterThanOrEqual(BRUSH_SIZE_MIN);
+    }
+
+    expect(size).toBe(BRUSH_SIZE_MIN);
   });
 });

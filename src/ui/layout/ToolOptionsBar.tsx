@@ -22,6 +22,8 @@ import {
   bucketEdgeToggleItems,
   bucketSampleSourceToggleItems,
   bucketScopeToggleItems,
+  BRUSH_SIZE_MAX,
+  BRUSH_SIZE_MIN,
   bucketToolGuideText,
   cloneAlignmentToggleItems,
   cloneSampleSourceToggleItems,
@@ -760,7 +762,13 @@ export function ToolOptionsBar() {
               ) : null}
             </>
           ) : null}
-          <SliderField {...toolSliderMeta('brush-size')} value={options.brushSize} min={1} max={256} onChange={(brushSize) => updateToolOptions({ brushSize })} />
+          {/*
+            The range is shared with the `[`/`]` keys (see BRUSH_SIZE_MAX): the
+            slider used to stop at 256 while the keyboard ran to 512, so the
+            readout printed values this control could not represent and one
+            ArrowDown on it halved the brush.
+          */}
+          <SliderField {...toolSliderMeta('brush-size')} value={options.brushSize} min={BRUSH_SIZE_MIN} max={BRUSH_SIZE_MAX} onChange={(brushSize) => updateToolOptions({ brushSize })} />
           {activeTool === 'pencil' && paintFixedBehavior ? (
             <FixedBehaviorPill behavior={paintFixedBehavior} />
           ) : (activeTool === 'brush' && options.brushTipId) || (activeTool === 'eraser' && options.eraserTipId) ? (

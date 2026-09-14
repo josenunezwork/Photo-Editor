@@ -8,6 +8,8 @@ import type { VectorContent } from '@/model/VectorContent';
 import { SPOT_HEAL_AUTOMATIC_MAX_RADIUS } from '@/tools/paint/spotHeal';
 import { HEAL_AUTOMATIC_MAX_DIAMETER, HEAL_MAX_DIAMETER } from '@/lib/shell/healReadout';
 import {
+  BRUSH_SIZE_MAX,
+  BRUSH_SIZE_MIN,
   bucketConnectivityToggleItems,
   bucketEdgeToggleItems,
   bucketSampleSourceToggleItems,
@@ -195,6 +197,14 @@ describe('toolSliderMeta', () => {
       label: 'Flow',
       tooltip: 'Brush flow controls how quickly paint builds up while dragging.',
     });
+  });
+
+  // One range, two callers: `keymap.ts`'s `[`/`]` clamp and ToolOptionsBar's
+  // Size slider. They used to be written out separately and disagreed by 256 px.
+  it('publishes one brush-size range for the keys and the slider to share', () => {
+    expect(BRUSH_SIZE_MIN).toBe(1);
+    expect(BRUSH_SIZE_MAX).toBe(512);
+    expect(BRUSH_SIZE_MAX).toBeGreaterThan(toolSliderMeta('brush-size').defaultValue);
   });
 
   it('resets each paint/fill slider to its store default', () => {

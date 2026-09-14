@@ -9,6 +9,7 @@ import { effectSoloOwnsEscape, type EffectSoloTarget } from '@/lib/effect/effect
 import { openProjectHub } from '@/lib/shell/projectHub';
 import { CULL_SHORTCUT_HINTS } from '@/lib/shell/cullKeys';
 import { TOOL_IDS, toolDefinition, toolIdForKey, toolShortcutDisplay, toolShortcutHelpLabel } from '@/model/toolRegistry';
+import { BRUSH_SIZE_MAX, BRUSH_SIZE_MIN } from '@/lib/shell/toolStatus';
 
 export type ShortcutPlatform = 'mac' | 'other';
 
@@ -945,11 +946,17 @@ function clampPercent(value: number): number {
   return Math.min(100, Math.max(0, Math.round(value)));
 }
 
-function clampBrushSize(value: number): number {
-  return Math.min(512, Math.max(1, Math.round(value)));
+/**
+ * The `[`/`]` clamp. Exported with `brushSizeStep` because these two functions
+ * are the whole keyboard brush-size path and nothing else can reach it: the
+ * handler lives inside `useGlobalKeymap`, which is mounted by MenuBar. The range
+ * is `toolStatus`'s, so the keys and the Size slider cannot drift apart again.
+ */
+export function clampBrushSize(value: number): number {
+  return Math.min(BRUSH_SIZE_MAX, Math.max(BRUSH_SIZE_MIN, Math.round(value)));
 }
 
-function brushSizeStep(size: number): number {
+export function brushSizeStep(size: number): number {
   if (size >= 96) return 10;
   if (size >= 32) return 5;
   return 1;

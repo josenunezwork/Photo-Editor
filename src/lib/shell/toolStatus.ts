@@ -51,6 +51,22 @@ type SelectCriterion = WandToolOptions['wandCriterion'];
 /** Direct Selection's one job, and the head of its guide pill. */
 const DIRECT_SELECT_ACTION = 'Edit anchors';
 
+/**
+ * The one brush-size range, shared by the `[`/`]` keys and the Size slider.
+ *
+ * The two used to disagree: the keyboard clamped to 1–512 while the single Size
+ * control was built 1–256. Holding `]` — advertised in the hint for every
+ * basic-paint and effect-brush tool — walked the store past the slider's end in
+ * 10 px steps, so the bar showed a slider pinned at its maximum beside a readout
+ * printing a number outside its own range, and one ArrowDown on that readout
+ * clamped to 256 and silently halved the brush. 512 is the shared value because
+ * it takes no reachable size away, and `MAX_BRUSH_TIP_EDGE` proves the engine
+ * accepts it. This module already supplies the slider's meta, and both callers
+ * import from here.
+ */
+export const BRUSH_SIZE_MIN = 1;
+export const BRUSH_SIZE_MAX = 512;
+
 export interface PaintToolFixedBehavior {
   label: string;
   tooltip: string;

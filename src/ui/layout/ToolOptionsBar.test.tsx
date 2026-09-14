@@ -5,7 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ToolOptionsBar } from './ToolOptionsBar';
 import { toolOptionsBarCopy } from './toolOptionsBarCopy';
-import { TOOL_SHORTCUTS } from '@/lib/shell/keymap';
+import { TOOL_SHORTCUTS, clampBrushSize } from '@/lib/shell/keymap';
+import { BRUSH_SIZE_MAX, BRUSH_SIZE_MIN } from '@/lib/shell/toolStatus';
 import { activeLayerOf } from '@/model/Layer';
 import { TOOL_IDS, TOOL_LABELS, type ToolId } from '@/model/toolRegistry';
 import type { ToolOptionsState } from '@/model/EditorValueTypes';
@@ -693,20 +694,47 @@ describe('paint controls', () => {
     expect(slider.getAttribute('aria-valuenow')).toBe('48');
     expect(readout.getAttribute('aria-valuenow')).toBe('48');
 
+    // The slider's end is the range the `[`/`]` keys also clamp to. It used to
+    // stop at 256 while the keys ran to 512, which is what made the readout show
+    // values this control could not represent.
     fireEvent.keyDown(readout, { key: 'End' });
-    expect(useEditorStore.getState().toolOptions.brushSize).toBe(256);
-    expect(slider.getAttribute('aria-valuenow')).toBe('256');
+    expect(useEditorStore.getState().toolOptions.brushSize).toBe(BRUSH_SIZE_MAX);
+    expect(slider.getAttribute('aria-valuenow')).toBe(BRUSH_SIZE_MAX.toString());
 
     fireEvent.keyDown(readout, { key: 'ArrowLeft', shiftKey: true });
-    expect(useEditorStore.getState().toolOptions.brushSize).toBe(246);
+    expect(useEditorStore.getState().toolOptions.brushSize).toBe(BRUSH_SIZE_MAX - 10);
     fireEvent.keyDown(readout, { key: 'Home' });
-    expect(useEditorStore.getState().toolOptions.brushSize).toBe(1);
+    expect(useEditorStore.getState().toolOptions.brushSize).toBe(BRUSH_SIZE_MIN);
 
     fireEvent.doubleClick(readout);
     expect(useEditorStore.getState().toolOptions.brushSize).toBe(48);
     setOptions({ brushSize: 73 });
     expect(slider.getAttribute('aria-valuenow')).toBe('73');
     expect(readout.getAttribute('aria-valuenow')).toBe('73');
+  });
+
+  // The keyboard walked brush size to 512 while this control was built to 256,
+  // so ScrubValue's arrow path clamped the store value into its own range: one
+  // ArrowDown at 512 dropped to 256 and silently halved the brush.
+  it('nudges from the top of the brush-size range instead of halving it', () => {
+    renderReadyBar('brush');
+    setOptions({ brushSize: BRUSH_SIZE_MAX });
+
+    const readout = screen.getByRole('slider', { name: 'Brush size value' });
+    expect(readout.getAttribute('aria-valuenow')).toBe(BRUSH_SIZE_MAX.toString());
+    expect(readout.getAttribute('aria-valuemax')).toBe(BRUSH_SIZE_MAX.toString());
+
+    fireEvent.keyDown(readout, { key: 'ArrowDown' });
+    expect(useEditorStore.getState().toolOptions.brushSize).toBe(BRUSH_SIZE_MAX - 1);
+  });
+
+  it('represents every size the brush-size keys can reach', () => {
+    renderReadyBar('brush');
+
+    const slider = screen.getByRole('slider', { name: 'Brush size' });
+    expect(slider.getAttribute('aria-valuemax')).toBe(BRUSH_SIZE_MAX.toString());
+    expect(slider.getAttribute('aria-valuemin')).toBe(BRUSH_SIZE_MIN.toString());
+    expect(clampBrushSize(Number.POSITIVE_INFINITY)).toBe(BRUSH_SIZE_MAX);
   });
 
   it('keeps Brush and Eraser image-tip selections independent and replaces procedural hardness only when needed', async () => {
