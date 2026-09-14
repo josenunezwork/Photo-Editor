@@ -1693,6 +1693,10 @@ export function LayersPanel() {
               label={opacityControlLabel}
               max={100}
               min={0}
+              // The Slider immediately above carries the same `opacityControlLabel`, so
+              // without this the pair publishes two adjacent focusable controls with one
+              // accessible name — the defect h4-3 names, measured live as a duplicate.
+              pointerOnly
               preview={(next) => activeLayer && previewLayerOpacity(activeLayer.id, next / 100)}
               step={1}
               suffix={activeLayer && !selectedOpacityMixed ? '%' : ''}

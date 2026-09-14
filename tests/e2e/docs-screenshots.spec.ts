@@ -322,8 +322,8 @@ test('refresh the canonical documentation screenshots', async ({ page }, testInf
     .getByText('Brightness-Contrast', { exact: true })
     .last();
   await expect(selectedBrightnessContrast).toBeVisible();
-  const brightnessValue = page.getByRole('slider', { name: 'Brightness value', exact: true });
-  const contrastValue = page.getByRole('slider', { name: 'Contrast value', exact: true });
+  const brightnessValue = page.getByRole('slider', { name: 'Brightness', exact: true });
+  const contrastValue = page.getByRole('slider', { name: 'Contrast', exact: true });
   await expect(brightnessValue).toBeVisible();
   await expect(contrastValue).toBeVisible();
   await brightnessValue.press('Shift+ArrowRight');

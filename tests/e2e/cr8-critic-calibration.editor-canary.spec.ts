@@ -232,7 +232,7 @@ async function addContrastHandle(page: Page) {
     .fill('Brightness-Contrast');
   await page.getByRole('button', { name: /^Add Brightness-Contrast to / }).click();
   await expect.poll(async () => (await getStatus(page)).structure.effectCount).toBe(1);
-  const handle = page.getByRole('slider', { exact: true, name: 'Contrast value' });
+  const handle = page.getByRole('slider', { exact: true, name: 'Contrast' });
   await expect(handle).toBeVisible();
   return handle;
 }

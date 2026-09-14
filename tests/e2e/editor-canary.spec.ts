@@ -551,7 +551,7 @@ test('tonal and effect brushes dispatch from real shortcuts, change pixels, and 
     const undoBefore = (await getStatus(page)).history.undoCount;
     await page.keyboard.press(shortcut);
     await expect.poll(async () => (await getStatus(page)).activeTool).toBe(tool);
-    const size = page.getByRole('slider', { name: 'Brush size value' });
+    const size = page.getByRole('slider', { exact: true, name: 'Brush size' });
     await size.focus();
     await page.keyboard.press('End');
     const rate = page.getByRole('slider', { exact: true, name: rateLabel });
@@ -587,7 +587,7 @@ test('built-in image brush tip paints through the real picker and undo restores 
   await page.getByRole('button', { name: /^Brush tip: /u }).click();
   await page.getByRole('button', { name: 'Rough Round', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Brush tip: Rough Round' })).toBeVisible();
-  const size = page.getByRole('slider', { name: 'Brush size value' });
+  const size = page.getByRole('slider', { exact: true, name: 'Brush size' });
   await size.focus();
   await page.keyboard.press('End');
 
@@ -653,7 +653,7 @@ test('radial symmetry paints one real brush drag into deterministic rotational c
   await page.keyboard.press('Enter');
   await expect(rotationsOnly).toBeChecked();
 
-  const flow = page.getByRole('slider', { name: 'Brush flow value' });
+  const flow = page.getByRole('slider', { exact: true, name: 'Brush flow' });
   await flow.focus();
   await page.keyboard.press('End');
   await expect(flow).toHaveAttribute('aria-valuenow', '100');
@@ -1898,7 +1898,10 @@ test('Export for Web shows a four-digit dimension in full, orders the right colu
     await expect(exportDialog.getByRole('button', { exact: true, name: quickScale })).toBeDisabled();
   }
 
-  const addSize = exportDialog.getByRole('button', { exact: true, name: 'Add size' });
+  // Enabled it is "Add size"; refused it carries its reason, because a tooltip on a
+  // disabled button can never open. The prefix match spans both states, and the full
+  // refused name is asserted below where the queue is actually full.
+  const addSize = exportDialog.getByRole('button', { name: /^Add size/u });
   await expect(addSize).toBeEnabled();
   // Poll the count attribute, never the row text: the rows re-render as the
   // preview remeasures each queued target.
@@ -1907,6 +1910,9 @@ test('Export for Web shows a four-digit dimension in full, orders the right colu
     await expect(queue).toHaveAttribute('data-export-size-count', expectedCount);
   }
   await expect(addSize).toBeDisabled();
+  await expect(
+    exportDialog.getByRole('button', { exact: true, name: 'Add size. The export queue is full' }),
+  ).toBeDisabled();
 
   await exportDialog.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(exportDialog).toBeHidden();
