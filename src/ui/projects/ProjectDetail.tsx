@@ -1355,9 +1355,12 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
                       {ref.source.fidelity === 'editable' ? 'Editable' : ref.source.fidelity === 'flattened' ? 'Flattened' : 'Legacy snapshot'}
                     </span>
                   ) : null}
+                  {/* ARIA 1.2 prohibits aria-label on a roleless span (role=generic),
+                      so Chromium discarded the "Flagged …" name these badges carried.
+                      The word itself stays in the accessible tree, and the flag toggle
+                      below already announces the state as its own name. */}
                   {flagLabel ? (
                     <span
-                      aria-label={`Flagged ${flagLabel}`}
                       className={
                         'absolute right-1.5 top-1.5 rounded border px-1.5 py-0.5 text-[9px] font-semibold text-primary ' +
                         (flag === 'pick'
@@ -1369,13 +1372,18 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
                       {flagLabel}
                     </span>
                   ) : null}
+                  {/* Same prohibition: the curated "N stars" name never reached the
+                      tree, while the run of ★ glyphs it was meant to replace did.
+                      Text content is exposed on any host, so the sentence moves to
+                      an sr-only sibling and the glyphs become decoration — the
+                      shipped idiom, and the first time this name actually speaks. */}
                   {rating !== null ? (
                     <span
-                      aria-label={ratingLabel(ref)}
                       className="numeric absolute bottom-1.5 left-1.5 rounded bg-black/55 px-1.5 py-0.5 text-[9px] font-medium text-amber-300"
                       data-project-doc-rating-badge={rating.toString()}
                     >
-                      {'★'.repeat(rating)}
+                      <span aria-hidden="true">{'★'.repeat(rating)}</span>
+                      <span className="sr-only">{ratingLabel(ref)}</span>
                     </span>
                   ) : null}
                 </div>
@@ -1619,11 +1627,15 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
             <CompactStat key={row.key} label={row.label} tooltip={row.tooltip} value={row.value} />
           ))}
         </div>
+        {/* A focusable roleless div is role=generic, where aria-label is
+            prohibited — so this tab stop announced nothing. `group` is a role
+            that may carry a name, which is the whole point of stopping here. */}
         {meter ? (
           <div
             aria-label={meter.ariaLabel}
             className="mt-2 flex items-center gap-2 rounded border border-border bg-input px-2.5 py-1.5"
             data-project-storage-meter="true"
+            role="group"
             tabIndex={0}
           >
             <HardDrive aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" />

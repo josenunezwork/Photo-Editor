@@ -112,6 +112,24 @@ describe('ProjectDetail empty-state and culling affordances', () => {
     expect(EMPTY_PROJECT_SECONDARY_MESSAGE).toBe('You can also use Add Current Document.');
   });
 
+  it('carries no accessible name on a host ARIA forbids one on', () => {
+    // ARIA 1.2 maps a roleless div/span/p/pre to role=generic, where aria-label is
+    // PROHIBITED and Chromium discards it. jsdom does not implement the
+    // prohibition and Playwright's getByLabel matches the attribute, so every
+    // rendered assertion passes on markup the browser drops — the source is the
+    // only place this can be checked.
+    const ROLELESS = /<(?:div|span|p|pre)\b(?![^>]*\brole=)[^>]*\saria-label(?:ledby)?=/gu;
+    expect(PROJECT_DETAIL_SOURCE.match(ROLELESS)).toBeNull();
+
+    // The two badges the sweep touched: the flag badge keeps its visible word (the
+    // flag toggle already names the state), and the rating badge's curated
+    // sentence moves to an sr-only sibling, where text content is always exposed.
+    expect(PROJECT_DETAIL_SOURCE).toContain('<span className="sr-only">{ratingLabel(ref)}</span>');
+    expect(PROJECT_DETAIL_SOURCE).toContain('<span aria-hidden="true">{\'★\'.repeat(rating)}</span>');
+    // The storage meter is a tab stop, so it needs a role that may hold a name.
+    expect(PROJECT_DETAIL_SOURCE).toMatch(/data-project-storage-meter="true"\s*\n\s*role="group"/u);
+  });
+
   it('says a folder scan stopped at its cap, on both the picker and the drop path', () => {
     // The walk never enumerates the files past the cap, so bulkIngest's summary
     // cannot count them even as skipped; this toast is the only place the user
