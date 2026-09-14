@@ -109,7 +109,8 @@ import { navigatorFitRectViewport, navigatorViewCopyPayload, type NavigatorRect 
 import { nextZoomPercent } from '@/lib/shell/viewportZoom';
 import { workspaceResetSummary, type WorkspaceResetSummary } from '@/lib/shell/workspaceReset';
 import { workspaceSummaryPayload } from '@/lib/shell/workspaceSummary';
-import { useCanvasActions, type ExportScope } from '@/ui/canvas/CanvasActionsContext';
+import { useCanvasActions, type CanvasActions, type ExportScope } from '@/ui/canvas/CanvasActionsContext';
+import { geometryEditNotReadyMessage } from '@/ui/canvas/geometryEditCopy';
 import { ContextualActionBar, CONTEXTUAL_ACTION_BAR_PORTAL_ID } from '@/ui/canvas/overlay/ContextualActionBar';
 import {
   colorRangeSelectionFromPixels,
@@ -446,6 +447,29 @@ function layerNameDraft(existingNames: string[], base: string): string {
   }
 
   return name;
+}
+
+/**
+ * Run a whole-document flip or rotate, or say why it cannot run.
+ *
+ * `flipDocument` and `rotateDocument` end in `geometryHost?.(…)`, so a missing
+ * resource bridge — a compositor that never initialised, or a lost WebGL2
+ * context — made all four menu items a complete no-op: no work, no toast, no
+ * History entry, no explanation, while the items stay enabled on `hasDocument`
+ * alone. The other five geometry commands reach the same operation through
+ * `executeManualDocumentGeometry`, which refuses out loud; these four now say
+ * the same sentence, taken from the same constant so the two cannot drift.
+ *
+ * Declared at module scope on purpose: a binding inside the component would owe
+ * `MenuBar.memoDeps.test.ts` a dependency-array entry it does not need.
+ */
+function runDocumentGeometryEdit(apply: () => void, actions: CanvasActions | null): void {
+  if (useEditorStore.getState().resourceBridge?.executeManualDocumentGeometry) {
+    apply();
+    return;
+  }
+
+  actions?.showToast(geometryEditNotReadyMessage, 'error');
 }
 
 // ── 4. Command and rendering closure ─────────────────────────────────────────
@@ -2559,10 +2583,10 @@ export function MenuBar() {
           { label: 'Image Size…', opensDialog: true, disabled: !hasDocument, onSelect: () => setScaleDialogOpen(true) },
           { label: 'Content-Aware Scale…', opensDialog: true, disabled: !hasDocument, onSelect: () => setCasDialogOpen(true) },
           { label: 'Canvas Size…', opensDialog: true, disabled: !hasDocument, onSelect: () => setCanvasDialogOpen(true) },
-          { label: 'Flip Horizontal', disabled: !hasDocument, onSelect: () => flipDocument('horizontal') },
-          { label: 'Flip Vertical', disabled: !hasDocument, onSelect: () => flipDocument('vertical') },
-          { label: 'Rotate 90° CW', disabled: !hasDocument, onSelect: () => rotateDocument(true) },
-          { label: 'Rotate 90° CCW', disabled: !hasDocument, onSelect: () => rotateDocument(false) },
+          { label: 'Flip Horizontal', disabled: !hasDocument, onSelect: () => runDocumentGeometryEdit(() => flipDocument('horizontal'), actions) },
+          { label: 'Flip Vertical', disabled: !hasDocument, onSelect: () => runDocumentGeometryEdit(() => flipDocument('vertical'), actions) },
+          { label: 'Rotate 90° CW', disabled: !hasDocument, onSelect: () => runDocumentGeometryEdit(() => rotateDocument(true), actions) },
+          { label: 'Rotate 90° CCW', disabled: !hasDocument, onSelect: () => runDocumentGeometryEdit(() => rotateDocument(false), actions) },
           { label: 'Crop to Selection', sideEffect: 'destructive', disabled: !hasSelection, onSelect: openCropToSelectionDialog },
           { label: 'Flatten Image', sideEffect: 'destructive', disabled: !hasDocument, onSelect: openFlattenImageDialog },
           { label: '-' },

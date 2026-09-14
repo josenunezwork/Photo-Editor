@@ -194,7 +194,8 @@ import { createBlankDocument, createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { layerMaskCreateOptions } from '@/lib/layer/layerMaskActions';
 import { MENU_BAR_SELECTION_COPY } from './menuBarSelectionCopy';
-import { useEditorStore } from '@/state/editorStore';
+import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
+import { geometryEditNotReadyMessage } from '@/ui/canvas/geometryEditCopy';
 import { RECENT_FILES_COPY } from './menuBar/recentFilesCopy';
 import { MENU_BAR_COPY } from './menuBarCopy';
 
@@ -1014,6 +1015,70 @@ describe('the Paste row names a key the device actually has', () => {
 
     expect(pasteShortcut()).toBe(shortcutDisplayLabel('Cmd+V', 'MacIntel'));
     expect(pasteShortcut()).toBe('Cmd+V');
+  });
+});
+
+describe('whole-document flip and rotate without a geometry host', () => {
+  // cf-f1 — `flipDocument` and `rotateDocument` end in `geometryHost?.(…)`, so
+  // with no resource bridge all four items were a complete no-op: no work, no
+  // History entry, no sentence, while the items stay enabled on `hasDocument`.
+  const original = {
+    flipDocument: useEditorStore.getState().flipDocument,
+    rotateDocument: useEditorStore.getState().rotateDocument,
+  };
+
+  afterEach(() => {
+    useEditorStore.setState({ ...original, resourceBridge: null });
+  });
+
+  function renderWithBridge(bridge: LayerResourceBridge | null): {
+    flipDocument: ReturnType<typeof vi.fn>;
+    rotateDocument: ReturnType<typeof vi.fn>;
+    showToast: ReturnType<typeof vi.fn>;
+  } {
+    const showToast = vi.fn();
+    const flipDocument = vi.fn();
+    const rotateDocument = vi.fn();
+    canvasActionsMock.current = { showToast };
+    useEditorStore.setState({
+      document: createBlankDocument(64, 48, 'Geometry'),
+      experienceMode: 'pro',
+      flipDocument,
+      hubOpen: false,
+      resourceBridge: bridge,
+      rotateDocument,
+    });
+    render(<MenuBar />);
+
+    return { flipDocument, rotateDocument, showToast };
+  }
+
+  it('says the geometry change is not ready instead of doing nothing', async () => {
+    const user = userEvent.setup();
+    const { flipDocument, rotateDocument, showToast } = renderWithBridge(null);
+
+    for (const label of ['Flip Horizontal', 'Flip Vertical', 'Rotate 90° CW', 'Rotate 90° CCW']) {
+      await user.click(screen.getByRole('button', { name: label }));
+    }
+
+    // The sentence comes from the constant the other five geometry commands
+    // already refuse with, so the two paths cannot drift.
+    expect(showToast.mock.calls).toEqual(Array.from({ length: 4 }, () => [geometryEditNotReadyMessage, 'error']));
+    expect(flipDocument).not.toHaveBeenCalled();
+    expect(rotateDocument).not.toHaveBeenCalled();
+  });
+
+  it('leaves the working path byte-for-byte unchanged when the host exists', async () => {
+    const user = userEvent.setup();
+    const bridge = { executeManualDocumentGeometry: vi.fn() } as unknown as LayerResourceBridge;
+    const { flipDocument, rotateDocument, showToast } = renderWithBridge(bridge);
+
+    await user.click(screen.getByRole('button', { name: 'Flip Horizontal' }));
+    await user.click(screen.getByRole('button', { name: 'Rotate 90° CCW' }));
+
+    expect(flipDocument.mock.calls).toEqual([['horizontal']]);
+    expect(rotateDocument.mock.calls).toEqual([[false]]);
+    expect(showToast).not.toHaveBeenCalled();
   });
 });
 
