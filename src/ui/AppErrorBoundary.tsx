@@ -25,6 +25,22 @@ interface AppErrorBoundaryState {
   error: Error | null;
 }
 
+/**
+ * Declared here rather than imported, so the fallback keeps the
+ * dependency-light contract above: the copy module it would reach for may be
+ * inside the graph that just threw.
+ *
+ * The old sentence said work "may be unsaved", which is the app's least
+ * informative account of its own behaviour — it writes a per-tab crash
+ * checkpoint every 2.5 s of dirty editing, and the next load with no document
+ * offers to restore it. A user who cannot tell whether Reload recovers their
+ * work or destroys it rationally freezes.
+ */
+export const APP_ERROR_BOUNDARY_COPY = {
+  body: 'The editor hit an unexpected error and stopped rendering. GIMPshop Web keeps a crash-recovery checkpoint for each edited tab, and reloading offers to restore it — a tab whose status bar read Not protected has none. A restored tab uses 8-bit pixels and starts with empty undo history. Copy the diagnostic details for a bug report, then reload.',
+  heading: 'Something went wrong',
+} as const;
+
 async function copyDiagnostics(): Promise<void> {
   const text = serializeDiagnostics();
 
@@ -98,11 +114,8 @@ export class AppErrorBoundary extends Component<AppErrorBoundaryProps, AppErrorB
         role="alert"
       >
         <div className="w-[min(480px,100%)] rounded border border-border bg-panel-raised p-5 shadow-xl shadow-black/40">
-          <h1 className="text-[14px] font-semibold text-primary">Something went wrong</h1>
-          <p className="mt-2 text-[12px] leading-5 text-secondary">
-            The editor hit an unexpected error and stopped rendering. Your work in the current tab may be
-            unsaved. You can copy the diagnostic details for a bug report, then reload.
-          </p>
+          <h1 className="text-[14px] font-semibold text-primary">{APP_ERROR_BOUNDARY_COPY.heading}</h1>
+          <p className="mt-2 text-[12px] leading-5 text-secondary">{APP_ERROR_BOUNDARY_COPY.body}</p>
           {this.state.error ? (
             <pre className="mt-3 max-h-32 overflow-auto rounded border border-border bg-app px-2.5 py-2 text-[11px] leading-4 text-secondary">
               {this.state.error.name + ': ' + this.state.error.message}
@@ -110,14 +123,14 @@ export class AppErrorBoundary extends Component<AppErrorBoundaryProps, AppErrorB
           ) : null}
           <div className="mt-4 flex items-center justify-end gap-2">
             <button
-              className="focus-ring h-8 rounded border border-border bg-input px-3 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+              className="focus-ring min-h-11 rounded border border-border bg-input px-3 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
               onClick={this.handleCopy}
               type="button"
             >
               Copy diagnostic details
             </button>
             <button
-              className="focus-ring h-8 rounded border border-action-border bg-action ring-1 ring-inset ring-action-border px-3 text-[12px] font-semibold text-white transition-colors duration-150 ease-pro hover:bg-action-hover"
+              className="focus-ring min-h-11 rounded border border-action-border bg-action ring-1 ring-inset ring-action-border px-3 text-[12px] font-semibold text-white transition-colors duration-150 ease-pro hover:bg-action-hover"
               onClick={this.handleReload}
               type="button"
             >

@@ -2286,9 +2286,14 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
 
         if (savedTab) {
           void clearRecoverySession(savingTabId);
+          // `downloadBlob` clicks a synthetic anchor and returns; a blocked
+          // download, or one the user cancelled in the browser's own Save
+          // dialog, is the same code path as a file that landed. "Saved to …"
+          // is earned — `writeFileHandle` resolves only after close — but the
+          // download half must claim only what the app actually observed.
           showToast(destination === 'on-disk'
             ? `Saved to ${fileName} · on disk`
-            : `Downloaded ${fileName} — the browser owns the copy.`, 'success');
+            : `Sent ${fileName} to your browser downloads — check that it arrived; the browser owns the copy.`, 'success');
           return true;
         } else {
           return refuse(`${destination === 'on-disk' ? 'Saved' : 'Downloaded'} ${fileName}, but the tab changed during save and remains unsaved.`);

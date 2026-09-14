@@ -4,6 +4,8 @@ import { Dialog } from '@/ui/primitives';
 import { CONFIRM_DIALOG_ACCESSIBILITY } from '@/ui/primitives/ConfirmDialog';
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
 
+import { CLOSE_DOCUMENT_DIALOG_COPY } from './CloseDocumentDialog.copy';
+
 export interface CloseDocumentRequest {
   canSave: boolean;
   resolve: (action: 'cancel' | 'discard' | 'save') => void;
@@ -20,9 +22,16 @@ export function CloseDocumentDialog({ request }: { request: CloseDocumentRequest
   if (request) lastTitleRef.current = request.title;
   const title = request?.title ?? lastTitleRef.current;
 
+  // `=== false` rather than a truthiness check: the exit-animation frame nulls
+  // `request` while `lastTitleRef` still names the document, and the copy must
+  // not flip to the long sentence mid-animation.
+  const description = request?.canSave === false
+    ? CLOSE_DOCUMENT_DIALOG_COPY.descriptionWithoutSave(title)
+    : CLOSE_DOCUMENT_DIALOG_COPY.description(title);
+
   return (
     <Dialog
-      description={`Close “${title}”? Unsaved changes will be lost.`}
+      description={description}
       descriptionClassName="rounded border border-border bg-input px-3 py-2 text-[12px] leading-5 text-secondary"
       dismissable={CONFIRM_DIALOG_ACCESSIBILITY.dismissable}
       initialFocusRef={cancelButtonRef}

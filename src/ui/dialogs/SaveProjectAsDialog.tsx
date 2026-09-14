@@ -117,7 +117,8 @@ export function SaveProjectAsDialog({
           </div>
         </div>
         <div className="rounded border border-border bg-input px-3 py-2 text-[11px] leading-5 text-secondary">
-          Project archives keep layers, masks, selections, and document state for offline editing.
+          <p>{SAVE_PROJECT_AS_DIALOG_COPY.archiveNote}</p>
+          <p className="mt-1">{SAVE_PROJECT_AS_DIALOG_COPY.copyNote}</p>
         </div>
         {saveError ? (
           <div className="rounded border border-danger bg-danger-surface px-3 py-2 text-[12px] text-primary" role="alert">

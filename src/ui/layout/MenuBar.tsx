@@ -109,7 +109,8 @@ import { navigatorFitRectViewport, navigatorViewCopyPayload, type NavigatorRect 
 import { nextZoomPercent } from '@/lib/shell/viewportZoom';
 import { workspaceResetSummary, type WorkspaceResetSummary } from '@/lib/shell/workspaceReset';
 import { workspaceSummaryPayload } from '@/lib/shell/workspaceSummary';
-import { useCanvasActions, type ExportScope } from '@/ui/canvas/CanvasActionsContext';
+import { useCanvasActions, type CanvasActions, type ExportScope } from '@/ui/canvas/CanvasActionsContext';
+import { geometryEditNotReadyMessage } from '@/ui/canvas/geometryEditCopy';
 import { ContextualActionBar, CONTEXTUAL_ACTION_BAR_PORTAL_ID } from '@/ui/canvas/overlay/ContextualActionBar';
 import {
   colorRangeSelectionFromPixels,
@@ -190,11 +191,14 @@ export class CommandPaletteLoadBoundary extends Component<{ children: ReactNode;
   }
 }
 
-export function CommandPaletteLoadFailureNotice({ onReload }: { onReload: () => void }) {
+export function CommandPaletteLoadFailureNotice({ onDismiss, onReload }: { onDismiss: () => void; onReload: () => void }) {
   return (
     <div aria-atomic="true" aria-live="assertive" className="fixed bottom-10 left-1/2 z-[60] flex w-[min(440px,calc(100vw-32px))] -translate-x-1/2 items-center gap-3 rounded border border-danger bg-danger-surface px-3 py-2.5 text-[12px] text-primary shadow-xl shadow-black/30" role="alert">
       <AlertCircle aria-hidden="true" className="h-4 w-4 shrink-0 text-danger" />
       <p className="min-w-0 flex-1">{ASK_ENTRY_COPY.searchLoadFailure}</p>
+      {/* Reloading is not neutral in a photo editor, so the non-destructive
+          option comes first in the tab walk and wears no danger fill. */}
+      <button className="focus-ring shrink-0 rounded border border-border bg-input px-2 py-1 text-[11px] font-medium text-secondary transition-colors hover:bg-hover hover:text-primary" onClick={onDismiss} type="button">Later</button>
       {/* A blue accent ring on a saturated-red fill is the clash
           `.focus-ring-danger` exists to prevent. */}
       <button className="focus-ring-danger shrink-0 rounded border border-danger-action bg-danger-action px-2 py-1 text-[11px] font-medium text-white transition-colors hover:bg-danger-action-hover" onClick={onReload} type="button">Reload App</button>
@@ -443,6 +447,29 @@ function layerNameDraft(existingNames: string[], base: string): string {
   }
 
   return name;
+}
+
+/**
+ * Run a whole-document flip or rotate, or say why it cannot run.
+ *
+ * `flipDocument` and `rotateDocument` end in `geometryHost?.(…)`, so a missing
+ * resource bridge — a compositor that never initialised, or a lost WebGL2
+ * context — made all four menu items a complete no-op: no work, no toast, no
+ * History entry, no explanation, while the items stay enabled on `hasDocument`
+ * alone. The other five geometry commands reach the same operation through
+ * `executeManualDocumentGeometry`, which refuses out loud; these four now say
+ * the same sentence, taken from the same constant so the two cannot drift.
+ *
+ * Declared at module scope on purpose: a binding inside the component would owe
+ * `MenuBar.memoDeps.test.ts` a dependency-array entry it does not need.
+ */
+function runDocumentGeometryEdit(apply: () => void, actions: CanvasActions | null): void {
+  if (useEditorStore.getState().resourceBridge?.executeManualDocumentGeometry) {
+    apply();
+    return;
+  }
+
+  actions?.showToast(geometryEditNotReadyMessage, 'error');
 }
 
 // ── 4. Command and rendering closure ─────────────────────────────────────────
@@ -2556,10 +2583,10 @@ export function MenuBar() {
           { label: 'Image Size…', opensDialog: true, disabled: !hasDocument, onSelect: () => setScaleDialogOpen(true) },
           { label: 'Content-Aware Scale…', opensDialog: true, disabled: !hasDocument, onSelect: () => setCasDialogOpen(true) },
           { label: 'Canvas Size…', opensDialog: true, disabled: !hasDocument, onSelect: () => setCanvasDialogOpen(true) },
-          { label: 'Flip Horizontal', disabled: !hasDocument, onSelect: () => flipDocument('horizontal') },
-          { label: 'Flip Vertical', disabled: !hasDocument, onSelect: () => flipDocument('vertical') },
-          { label: 'Rotate 90° CW', disabled: !hasDocument, onSelect: () => rotateDocument(true) },
-          { label: 'Rotate 90° CCW', disabled: !hasDocument, onSelect: () => rotateDocument(false) },
+          { label: 'Flip Horizontal', disabled: !hasDocument, onSelect: () => runDocumentGeometryEdit(() => flipDocument('horizontal'), actions) },
+          { label: 'Flip Vertical', disabled: !hasDocument, onSelect: () => runDocumentGeometryEdit(() => flipDocument('vertical'), actions) },
+          { label: 'Rotate 90° CW', disabled: !hasDocument, onSelect: () => runDocumentGeometryEdit(() => rotateDocument(true), actions) },
+          { label: 'Rotate 90° CCW', disabled: !hasDocument, onSelect: () => runDocumentGeometryEdit(() => rotateDocument(false), actions) },
           { label: 'Crop to Selection', sideEffect: 'destructive', disabled: !hasSelection, onSelect: openCropToSelectionDialog },
           { label: 'Flatten Image', sideEffect: 'destructive', disabled: !hasDocument, onSelect: openFlattenImageDialog },
           { label: '-' },
@@ -3787,7 +3814,7 @@ export function MenuBar() {
           </Suspense>
         </CommandPaletteLoadBoundary>
       ) : null}
-      {commandPaletteLoadFailed ? <CommandPaletteLoadFailureNotice onReload={reloadAfterCommandPaletteLoadFailure} /> : null}
+      {commandPaletteLoadFailed ? <CommandPaletteLoadFailureNotice onDismiss={() => setCommandPaletteLoadFailed(false)} onReload={reloadAfterCommandPaletteLoadFailure} /> : null}
       {contextualActionBarPortal && contextualActionBarVisible
         ? createPortal(
             <ContextualActionBar
@@ -3808,7 +3835,7 @@ export function MenuBar() {
       <header className="flex h-topbar w-full min-w-0 items-center overflow-hidden border-b border-strong bg-app">
         <button
           aria-disabled={hubOpen}
-          aria-label="Open the Project Hub"
+          aria-label="GIMPshop Web, open the Project Hub"
           className="focus-ring flex h-full w-11 shrink-0 items-center justify-center border-r border-border px-2 transition-colors duration-150 ease-pro hover:bg-hover aria-disabled:pointer-events-none aria-disabled:cursor-default xl:w-[172px] xl:justify-start xl:gap-2 xl:px-3"
           onClick={() => {
             if (hubOpen) {

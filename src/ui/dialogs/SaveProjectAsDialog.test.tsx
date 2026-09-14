@@ -187,6 +187,18 @@ describe('SaveProjectAsDialog', () => {
     await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(SAVE_PROJECT_AS_DIALOG_COPY.unsuccessfulSave));
   });
 
+  it('warns before the gesture that a copy is a download and ends in-place saving', () => {
+    renderDialog();
+
+    const archiveNote = screen.getByText(SAVE_PROJECT_AS_DIALOG_COPY.archiveNote);
+    const copyNote = screen.getByText(SAVE_PROJECT_AS_DIALOG_COPY.copyNote);
+
+    // One bordered block, not a second one: the dialog's height barely moves at
+    // a phone width, and the two sentences read as one note.
+    expect(copyNote.parentElement).toBe(archiveNote.parentElement);
+    expect(archiveNote.parentElement?.className).toContain('border-border');
+  });
+
   it('gives its hand-rolled footer the same phone-sized targets as the shared one', () => {
     renderDialog();
 

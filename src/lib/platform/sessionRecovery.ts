@@ -15,6 +15,7 @@ import type { Viewport } from '@/model/EditorValueTypes';
 import { forgetAutosaveTab, reportAutosaveOutcome } from './autosaveStatus';
 import { isQuotaExceededError } from './errorLog';
 import { createIndexedDbEnvelope, idbRequestResult } from './indexedDb';
+import { PROCESS_RESOURCE_NAMES, scopedResourceName } from './resourceScope';
 
 import {
   DEFAULT_TILE_SIZE,
@@ -238,6 +239,94 @@ function recoveryTileDocumentId(tabId: string): string {
   return TILED_DOCUMENT_PREFIX + encodeURIComponent(tabId);
 }
 
+/**
+ * The Web Locks surface this module uses. Declared locally: `src/lib/platform`
+ * must not import automation, and the full `LockManager` type is wider than
+ * anything here needs.
+ */
+export interface RecoveryLockManager {
+  request<T>(
+    name: string,
+    options: { ifAvailable?: boolean; mode?: 'exclusive' },
+    callback: (lock: unknown) => Promise<T> | T,
+  ): Promise<T>;
+}
+
+/** Release functions for the owner locks this context currently holds, by tab. */
+const ownerLockReleases = new Map<string, () => void>();
+
+function ambientRecoveryLockManager(): RecoveryLockManager | null {
+  try {
+    if (typeof navigator === 'undefined' || !('locks' in navigator)) return null;
+    const locks: unknown = navigator.locks;
+    return locks && typeof (locks as RecoveryLockManager).request === 'function'
+      ? (locks as RecoveryLockManager)
+      : null;
+  } catch {
+    // Some privacy modes throw on the property access itself.
+    return null;
+  }
+}
+
+function ownerLockName(tabId: string): string {
+  return scopedResourceName(PROCESS_RESOURCE_NAMES.recoverySessionOwner) + ':' + tabId;
+}
+
+/**
+ * Claim this context as the live owner of a tab's checkpoint.
+ *
+ * Acquired only after a checkpoint has actually landed, never before: a lock
+ * taken on intent would suppress the tab's own older, genuinely crashed record.
+ * The request promise never settles while the lock is held, so it is
+ * deliberately not awaited; `held` resolves from `clearRecoverySession`.
+ */
+function holdRecoverySessionOwnerLock(tabId: string): void {
+  if (ownerLockReleases.has(tabId)) return;
+
+  const locks = ambientRecoveryLockManager();
+
+  if (!locks) return;
+
+  let release = (): void => undefined;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+
+  try {
+    void Promise.resolve(locks.request(ownerLockName(tabId), { mode: 'exclusive' }, () => held)).catch(() => undefined);
+    ownerLockReleases.set(tabId, release);
+  } catch {
+    // No lock means every window keeps listing the record: the failure
+    // direction that can only show a checkpoint, never hide one.
+    release();
+  }
+}
+
+function releaseRecoverySessionOwnerLock(tabId: string): void {
+  const release = ownerLockReleases.get(tabId);
+
+  if (!release) return;
+
+  ownerLockReleases.delete(tabId);
+  release();
+}
+
+/**
+ * True only when another context provably holds this tab's owner lock.
+ *
+ * Every uncertain answer is `false`, because the only way this filter can hurt
+ * a user is by hiding a real crashed checkpoint.
+ */
+async function recoverySessionHeldElsewhere(tabId: string, locks: RecoveryLockManager): Promise<boolean> {
+  // `ifAvailable` reports a self-held lock as unavailable, which would hide
+  // this window's own record. Ask before probing.
+  if (ownerLockReleases.has(tabId)) return false;
+
+  try {
+    return await locks.request(ownerLockName(tabId), { ifAvailable: true, mode: 'exclusive' }, (lock) => lock === null) === true;
+  } catch {
+    return false;
+  }
+}
+
 function layerSourceResourceId(layerId: string): string {
   return `source/${layerId}`;
 }
@@ -395,6 +484,10 @@ async function runTiledRecoverySave({
       };
       const result = await tileStore.saveDocument(record, resources);
       lastSavedDocumentByTab.set(tabId, document);
+      // A checkpoint now exists and this context is the live editor of it, so
+      // a second window must not be offered — or allowed to discard — the
+      // record underneath us.
+      holdRecoverySessionOwnerLock(tabId);
 
       // A successful v2 checkpoint supersedes only this tab's legacy record.
       await runStore('readwrite', (store) => store.delete(tabId)).catch(() => undefined);
@@ -434,7 +527,16 @@ export async function loadRecoverySession(tabId = KEY): Promise<StoredSession | 
   }
 }
 
-export async function loadRecoverySessions(): Promise<StoredSession[]> {
+/**
+ * Every checkpoint this origin holds that is not open in another live window.
+ *
+ * `options.lockManager` is `undefined` for the ambient manager and explicit
+ * `null` for "no manager"; the parameter exists so a test can inject a double,
+ * and the production call site passes nothing.
+ */
+export async function loadRecoverySessions(
+  options: { lockManager?: RecoveryLockManager | null } = {},
+): Promise<StoredSession[]> {
   if (!idbAvailable()) return [];
 
   try {
@@ -465,8 +567,19 @@ export async function loadRecoverySessions(): Promise<StoredSession[]> {
       }
     }
 
-    return (await Promise.all([...sessionsByTab.values()].map(async (session) => isTiledRecoverySession(session) ? normalizeStoredTiledSession(session) : session)))
+    const merged = (await Promise.all([...sessionsByTab.values()].map(async (session) => isTiledRecoverySession(session) ? normalizeStoredTiledSession(session) : session)))
       .sort((a, b) => b.savedAt - a.savedAt);
+    const locks = options.lockManager === undefined ? ambientRecoveryLockManager() : options.lockManager;
+
+    // No manager at all — older Safari, a worker, an explicit refusal — lists
+    // everything. Hiding a real crashed checkpoint is the only harm this
+    // filter can do, so every uncertain case keeps the record.
+    if (!locks) return merged;
+
+    // `?? KEY` matches the key the merge above stores a legacy record under.
+    const heldElsewhere = await Promise.all(merged.map((session) => recoverySessionHeldElsewhere(session.tabId ?? KEY, locks)));
+
+    return merged.filter((_session, index) => !heldElsewhere[index]);
   } catch {
     return [];
   }
@@ -541,6 +654,10 @@ export async function clearRecoverySession(tabId = KEY): Promise<boolean> {
   // A clean or closed tab has nothing left to protect, so its last checkpoint
   // outcome stops describing anything the user needs to see.
   forgetAutosaveTab(tabId);
+  // Ahead of the IndexedDB early return: a browser with no IndexedDB still
+  // released the lock it never took, and a tab that clears its checkpoint stops
+  // owning a record that no longer exists.
+  releaseRecoverySessionOwnerLock(tabId);
 
   if (!idbAvailable()) {
     // No IndexedDB means nothing was ever stored, so nothing survives.

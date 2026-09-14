@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { CloseDocumentDialog } from './CloseDocumentDialog';
+import { CLOSE_DOCUMENT_DIALOG_COPY } from './CloseDocumentDialog.copy';
 
 afterEach(() => {
   cleanup();
@@ -33,5 +34,30 @@ describe('CloseDocumentDialog', () => {
 
     await user.click(actions[2]);
     expect(resolve).toHaveBeenCalledWith('discard');
+  });
+
+  it('names Save Project As when this document has no file to write back to', () => {
+    const resolve = vi.fn();
+    render(<CloseDocumentDialog request={{ canSave: false, resolve, title: 'Untitled' }} />);
+
+    const description = screen.getByRole('alertdialog').textContent ?? '';
+
+    expect(description).toContain(CLOSE_DOCUMENT_DIALOG_COPY.descriptionWithoutSave('Untitled'));
+    expect(description).toContain('Save Project As…');
+    expect(description).toContain('Save and Close is unavailable');
+    // The clause tests/e2e/editor-canary.spec.ts matches on is still present.
+    expect(description).toContain('Unsaved changes will be lost');
+    expect(screen.queryByRole('button', { name: 'Save and Close' })).toBeNull();
+  });
+
+  it('keeps the short sentence when the document can be saved in place', () => {
+    const resolve = vi.fn();
+    render(<CloseDocumentDialog request={{ canSave: true, resolve, title: 'Untitled' }} />);
+
+    const description = screen.getByRole('alertdialog').textContent ?? '';
+
+    expect(description).toContain(CLOSE_DOCUMENT_DIALOG_COPY.description('Untitled'));
+    expect(description).not.toContain('Save Project As…');
+    expect(screen.getByRole('button', { name: 'Save and Close' })).toBeTruthy();
   });
 });

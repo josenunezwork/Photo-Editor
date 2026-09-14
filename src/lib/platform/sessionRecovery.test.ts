@@ -5,6 +5,7 @@ import { createDocument, type Document } from '@/model/Document';
 import { createLutAsset } from '@/model/LutAsset';
 import { createRasterLayer } from '@/model/Layer';
 import { createSelectionFromMask } from '@/model/Selection';
+import { PROCESS_RESOURCE_NAMES, scopedResourceName } from './resourceScope';
 import { IndexedDbTileStore } from './tileStore';
 
 import {
@@ -20,6 +21,7 @@ import {
   saveRecoverySession,
   saveTiledRecoverySession,
   type RecoveryDocumentMetadata,
+  type RecoveryLockManager,
 } from './sessionRecovery';
 
 describe('recoverySummary', () => {
@@ -421,6 +423,161 @@ describe('IndexedDB recovery persistence', () => {
     await expect(loadRecoverySession('tab-one')).resolves.toBeNull();
     await expect(loadTiledRecoveryPixels(first, first.layerResources[0].source)).resolves.toBeNull();
     await expect(loadRecoverySession('tab-two')).resolves.toMatchObject({ kind: 'tiled-v2', tabId: 'tab-two' });
+  });
+});
+
+describe('recovery session ownership', () => {
+  /**
+   * A hand-rolled `RecoveryLockManager`. `held` models locks other contexts own;
+   * an `ifAvailable` probe of one of them hands the callback `null`, which is
+   * how the Web Locks API reports "someone else has it".
+   */
+  interface LockDouble extends RecoveryLockManager {
+    readonly acquired: string[];
+    readonly probed: string[];
+    readonly released: string[];
+  }
+
+  function lockDouble(heldByOthers: string[] = []): LockDouble {
+    const acquired: string[] = [];
+    const probed: string[] = [];
+    const released: string[] = [];
+    const held = new Set(heldByOthers);
+
+    return {
+      acquired,
+      probed,
+      released,
+      request: async <T,>(
+        name: string,
+        options: { ifAvailable?: boolean; mode?: 'exclusive' },
+        callback: (lock: unknown) => Promise<T> | T,
+      ): Promise<T> => {
+        if (options.ifAvailable) {
+          probed.push(name);
+          return callback(held.has(name) ? null : {});
+        }
+
+        acquired.push(name);
+        held.add(name);
+        const result = callback({});
+        // The exclusive request settles only when the holder lets go, which is
+        // how the release reaches this double.
+        void Promise.resolve(result).then(() => { released.push(name); held.delete(name); }, () => undefined);
+        return result;
+      },
+    };
+  }
+
+  const ownerLock = (tabId: string): string =>
+    scopedResourceName(PROCESS_RESOURCE_NAMES.recoverySessionOwner) + ':' + tabId;
+
+  async function writeCheckpoint(tabId: string, name = 'Live edit'): Promise<void> {
+    const layer = createRasterLayer({ name: 'Pixels', width: 2, height: 2 });
+    await saveTiledRecoverySession({
+      document: createDocument({ name, width: 2, height: 2, layers: [layer], activeLayerId: layer.id }),
+      readLayerPixels: () => ({ width: 2, height: 2, data: new Uint8Array(16) }),
+      readMaskPixels: () => null,
+      tabId,
+      viewport: { zoom: 1, panX: 0, panY: 0 },
+    });
+  }
+
+  const tabIds = ['tab-owned', 'tab-open', 'tab-throws', 'tab-rejects', 'tab-self', 'tab-crashed', 'tab-cleared'];
+
+  beforeEach(() => {
+    vi.stubGlobal('indexedDB', new IDBFactory());
+    // Default to a context with no ambient lock manager, so a checkpoint
+    // written here models the record another window left behind rather than
+    // one this module holds. The two self-ownership cases stub over this.
+    vi.stubGlobal('navigator', { userAgent: 'recovery-ownership-test' });
+  });
+
+  afterEach(async () => {
+    // `ownerLockReleases` is module state; a test that acquired must let go or
+    // the next test's self-held check reads the wrong answer.
+    for (const tabId of tabIds) await clearRecoverySession(tabId);
+    vi.unstubAllGlobals();
+  });
+
+  it('hides a checkpoint whose owner lock is held by another context', async () => {
+    await writeCheckpoint('tab-owned');
+    const manager = lockDouble([ownerLock('tab-owned')]);
+
+    await expect(loadRecoverySessions({ lockManager: manager })).resolves.toEqual([]);
+    expect(manager.probed).toEqual([ownerLock('tab-owned')]);
+  });
+
+  it('offers every checkpoint when no lock manager exists', async () => {
+    await writeCheckpoint('tab-open');
+
+    await expect(loadRecoverySessions({ lockManager: null })).resolves.toMatchObject([{ tabId: 'tab-open' }]);
+  });
+
+  it('offers every checkpoint when the lock manager throws', async () => {
+    await writeCheckpoint('tab-throws');
+    const manager: RecoveryLockManager = {
+      request: () => { throw new TypeError('locks unavailable in this context'); },
+    };
+
+    await expect(loadRecoverySessions({ lockManager: manager })).resolves.toMatchObject([{ tabId: 'tab-throws' }]);
+  });
+
+  it('offers every checkpoint when the lock manager rejects', async () => {
+    await writeCheckpoint('tab-rejects');
+    const manager: RecoveryLockManager = {
+      request: () => Promise.reject(new DOMException('aborted', 'AbortError')),
+    };
+
+    await expect(loadRecoverySessions({ lockManager: manager })).resolves.toMatchObject([{ tabId: 'tab-rejects' }]);
+  });
+
+  it('offers a checkpoint whose owner lock this module itself holds', async () => {
+    const ambient = lockDouble();
+    vi.stubGlobal('navigator', { locks: ambient });
+    await writeCheckpoint('tab-self');
+    expect(ambient.acquired).toEqual([ownerLock('tab-self')]);
+
+    // `ifAvailable` reports a self-held lock as unavailable, so a probe here
+    // would hide this window's own crashed record.
+    const probe = lockDouble([ownerLock('tab-self')]);
+    await expect(loadRecoverySessions({ lockManager: probe })).resolves.toMatchObject([{ tabId: 'tab-self' }]);
+    expect(probe.probed).toEqual([]);
+  });
+
+  it('does not suppress an older record for a tab that never wrote a checkpoint', async () => {
+    // The record a now-crashed window left behind; that window took the lock
+    // and its process is gone, so nothing holds it any more.
+    await writeCheckpoint('tab-crashed', 'Crashed edit');
+
+    const ambient = lockDouble();
+    vi.stubGlobal('navigator', { locks: ambient });
+    // This window's autosave is superseded before `tileStore.saveDocument`, so
+    // no checkpoint of its own landed and it claims no ownership.
+    await expect(saveTiledRecoverySession({
+      document: createDocument({ name: 'Superseded', width: 2, height: 2 }),
+      isCurrent: () => false,
+      readLayerPixels: () => ({ width: 2, height: 2, data: new Uint8Array(16) }),
+      readMaskPixels: () => null,
+      tabId: 'tab-crashed',
+      viewport: { zoom: 1, panX: 0, panY: 0 },
+    })).resolves.toMatchObject({ status: 'superseded' });
+    expect(ambient.acquired).toEqual([]);
+
+    await expect(loadRecoverySessions()).resolves.toMatchObject([{ tabId: 'tab-crashed' }]);
+  });
+
+  it('releases the owner lock when the session is cleared', async () => {
+    const ambient = lockDouble();
+    vi.stubGlobal('navigator', { locks: ambient });
+    await writeCheckpoint('tab-cleared');
+    expect(ambient.released).toEqual([]);
+
+    await clearRecoverySession('tab-cleared');
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(ambient.released).toEqual([ownerLock('tab-cleared')]);
   });
 });
 

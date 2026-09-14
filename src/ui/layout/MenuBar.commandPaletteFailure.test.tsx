@@ -28,7 +28,7 @@ function RejectedPaletteHarness({ onReload }: { onReload: () => void }) {
           <RejectedPaletteImport />
         </CommandPaletteLoadBoundary>
       ) : null}
-      {failed ? <CommandPaletteLoadFailureNotice onReload={onReload} /> : null}
+      {failed ? <CommandPaletteLoadFailureNotice onDismiss={() => setFailed(false)} onReload={onReload} /> : null}
       <p>Canvas editor stays mounted.</p>
     </main>
   );
@@ -55,6 +55,23 @@ describe('rejected command-palette lazy import', () => {
 
     await user.click(screen.getByRole('button', { name: 'Reload App' }));
     expect(onReload).toHaveBeenCalledTimes(1);
+  });
+
+  it('lets Later dismiss the strip without reloading, leaving the editor mounted', async () => {
+    const onReload = vi.fn();
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const user = userEvent.setup();
+    render(<RejectedPaletteHarness onReload={onReload} />);
+
+    const notice = await screen.findByRole('alert');
+    // The failure cost the palette, not the document, and the sentence says so.
+    expect(notice.textContent).toContain(ASK_ENTRY_COPY.searchLoadFailure);
+
+    await user.click(screen.getByRole('button', { name: 'Later' }));
+
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    expect(onReload).not.toHaveBeenCalled();
+    expect(screen.getByRole('main', { name: 'Editor remains available' }).textContent).toContain('Canvas editor stays mounted.');
   });
 
   it('rethrows ordinary palette rendering errors to the outer application boundary', async () => {

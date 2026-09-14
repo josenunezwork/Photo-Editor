@@ -733,7 +733,9 @@ describe('useDocumentLifecycle save identity', () => {
       dirty: false,
       session: { document: savedObject, dirty: false, savedProjectName: 'saved-a.gimpshop' },
     });
-    expect(ports.showToast).toHaveBeenCalledWith('Downloaded saved-a.gimpshop — the browser owns the copy.', 'success');
+    // A download has no completion signal, so the notice claims only the thing
+    // the app observed: the bytes left for the browser.
+    expect(ports.showToast).toHaveBeenCalledWith('Sent saved-a.gimpshop to your browser downloads — check that it arrived; the browser owns the copy.', 'success');
   });
 
   it('writes an opened project handle before moving the on-disk savepoint', async () => {

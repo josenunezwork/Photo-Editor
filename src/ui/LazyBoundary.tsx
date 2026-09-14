@@ -33,6 +33,20 @@ interface LazyBoundaryState {
   error: Error | null;
 }
 
+/**
+ * Declared here rather than imported, for the same reason the fallback takes
+ * no app primitives: the module a copy import would come from may be the one
+ * that just failed to download.
+ *
+ * "unsaved work in an open document may be lost" was the old sentence, and it
+ * was wrong about the product: reloading is how a crash-recovery checkpoint is
+ * offered back. The heading is byte-identical to what shipped.
+ */
+export const LAZY_BOUNDARY_COPY = {
+  body: 'A piece of the editor failed to download. This usually means a new version was published while this tab was open, or the connection dropped. Reloading fetches the current version and offers to restore the crash-recovery checkpoint for each edited tab.',
+  heading: 'Part of GIMPshop Web Could Not Load',
+} as const;
+
 export class LazyBoundary extends Component<LazyBoundaryProps, LazyBoundaryState> {
   constructor(props: LazyBoundaryProps) {
     super(props);
@@ -87,15 +101,11 @@ export class LazyBoundary extends Component<LazyBoundaryProps, LazyBoundaryState
         role="alert"
       >
         <div className="w-[min(440px,100%)] rounded border border-border bg-panel-raised p-5 shadow-xl shadow-black/40">
-          <h1 className="text-[14px] font-semibold text-primary">Part of GIMPshop Web Could Not Load</h1>
-          <p className="mt-2 text-[12px] leading-5 text-secondary">
-            A piece of the editor failed to download. This usually means a new version was published
-            while this tab was open, or the connection dropped. Reloading fetches the current version;
-            unsaved work in an open document may be lost.
-          </p>
+          <h1 className="text-[14px] font-semibold text-primary">{LAZY_BOUNDARY_COPY.heading}</h1>
+          <p className="mt-2 text-[12px] leading-5 text-secondary">{LAZY_BOUNDARY_COPY.body}</p>
           <div className="mt-4 flex items-center justify-end">
             <button
-              className="focus-ring h-8 rounded border border-action-border bg-action ring-1 ring-inset ring-action-border px-3 text-[12px] font-semibold text-white transition-colors duration-150 ease-pro hover:bg-action-hover"
+              className="focus-ring min-h-11 rounded border border-action-border bg-action ring-1 ring-inset ring-action-border px-3 text-[12px] font-semibold text-white transition-colors duration-150 ease-pro hover:bg-action-hover"
               onClick={this.handleReload}
               type="button"
             >

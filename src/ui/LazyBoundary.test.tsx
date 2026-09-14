@@ -5,7 +5,7 @@ import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { clearDiagnostics, DIAGNOSTIC_MESSAGES, getDiagnostics } from '@/lib/platform/errorLog';
-import { LazyBoundary } from '@/ui/LazyBoundary';
+import { LazyBoundary, LAZY_BOUNDARY_COPY } from '@/ui/LazyBoundary';
 
 /** Stands in for the outer AppErrorBoundary so a re-throw has somewhere to land. */
 class CatchAll extends Component<{ children: ReactNode }, { caught: Error | null }> {
@@ -61,6 +61,27 @@ describe('LazyBoundary', () => {
     expect(screen.getByRole('alert').dataset.lazyBoundary).toBe('preload-failed');
     expect(screen.getByRole('button', { name: 'Reload' })).toBeTruthy();
     expect(screen.queryByTestId('outer-boundary')).toBeNull();
+  });
+
+  it('says reloading offers to restore the crash-recovery checkpoint', () => {
+    render(
+      <CatchAll>
+        <LazyBoundary><Thrower error={chunkError()} /></LazyBoundary>
+      </CatchAll>,
+    );
+
+    const text = screen.getByRole('alert').textContent ?? '';
+
+    expect(text).toContain(LAZY_BOUNDARY_COPY.body);
+    expect(text).toContain('crash-recovery checkpoint');
+    // Reloading is how the checkpoint comes back, not what discards it.
+    expect(text).not.toContain('may be lost');
+
+    const reload = screen.getByRole('button', { name: 'Reload' });
+    expect(reload.className).toContain('min-h-11');
+    // A fixed `h-8` would win the cascade and clip the taller row, so the old
+    // class must be removed rather than supplemented.
+    expect(reload.className).not.toMatch(/(^| )h-8( |$)/u);
   });
 
   it('records the chunk failure as a preload diagnostic', () => {
