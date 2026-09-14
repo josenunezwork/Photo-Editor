@@ -8815,7 +8815,11 @@ test('measures a keyless hand edit on the canvas and leaves every provider seat 
   const status = guard.locator('p').first();
   const openImageMenu = async (item: string): Promise<void> => {
     await page.getByRole('button', { exact: true, name: 'Image' }).click();
-    const entry = page.getByRole('menuitem', { exact: true, name: item });
+    // The Image menu's op tail is grouped one submenu per registry category.
+    // Every item this helper is asked for — Exposure, Threshold, Invert — is a
+    // Tone op, so the hop is fixed.
+    await page.getByRole('menuitem', { exact: true, name: 'Tone' }).click();
+    const entry = page.getByRole('menu', { name: 'Tone' }).getByRole('menuitem', { exact: true, name: item });
     await expect(entry).toBeEnabled();
     await entry.click();
   };

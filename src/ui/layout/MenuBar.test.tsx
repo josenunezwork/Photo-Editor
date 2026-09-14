@@ -24,7 +24,37 @@ type TestDropdownItem = {
   shortcut?: string;
 };
 
+// Radix only mounts menu rows while the menu is open, and this stand-in
+// flattens children into siblings so a leaf stays clickable by name. Nesting is
+// therefore invisible in the DOM, so the model handed to the primitive is
+// recorded here for the tests that assert menu structure rather than behavior.
+const capturedMenus = new Map<string, TestDropdownItem[]>();
+
+function menuTriggerLabel(trigger: React.ReactNode): string {
+  const node = trigger as { props?: { children?: unknown } } | null;
+  const children = node?.props?.children;
+
+  return typeof children === 'string' ? children : '(unnamed)';
+}
+
+function capturedMenu(label: string): TestDropdownItem[] {
+  const items = capturedMenus.get(label);
+
+  if (!items) {
+    throw new Error(`No menu named "${label}" was rendered. Saw: ${[...capturedMenus.keys()].join(', ')}`);
+  }
+
+  return items;
+}
+
+/** `Label ▸n` for a submenu wrapper of n children, the bare label for a leaf. */
+function menuRowShape(item: TestDropdownItem): string {
+  return item.children ? `${item.label} ▸${item.children.length}` : item.label;
+}
+
 function TestDropdown({ items, trigger }: { items: TestDropdownItem[]; trigger: React.ReactNode }) {
+  capturedMenus.set(menuTriggerLabel(trigger), items);
+
   const renderItems = (entries: TestDropdownItem[]): React.ReactNode => entries.map((item, index) => (
     item.label === '-' ? null : (
       <div key={`${item.label}-${index}`}>
@@ -139,6 +169,7 @@ vi.mock('@/ui/dialogs/SelectionAdjustDialog', () => ({ SelectionAdjustDialog: ()
 vi.mock('@/ui/dialogs/ColorRangeDialog', () => ({ ColorRangeDialog: () => null }));
 
 import { MenuBar } from './MenuBar';
+import { opDefinitionsByCategory, type OpCategory } from '@/engine/ops/registry';
 import { SHORTCUTS } from '@/lib/shell/keymap';
 import { AUTOMATION_PANEL_COMMAND_EVENT } from '@/lib/shell/panelDock';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
@@ -149,6 +180,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { RECENT_FILES_COPY } from './menuBar/recentFilesCopy';
 
 afterEach(() => {
+  capturedMenus.clear();
   canvasActionsMock.current = null;
   useAgentWorkspaceStore.setState({ open: false });
   useCreativeStudioLayoutStore.setState({ open: false, returnFocus: null });
@@ -466,6 +498,61 @@ describe('recent file clearing', () => {
       });
     } finally {
       useEditorStore.setState({ clearRecentFiles: originalClearRecentFiles, recentFiles: [] });
+    }
+  });
+});
+
+describe('menu information architecture', () => {
+  // Registry order is what `opDefinitionsByCategory()` returns and the menus
+  // read it directly, so the expectation is derived rather than transcribed: a
+  // new op joins its category's submenu without editing this test, while a
+  // category losing its grouping fails it.
+  function expectedOpRows(categories: readonly OpCategory[]): string[] {
+    return opDefinitionsByCategory()
+      .map((group) => ({ ...group, ops: group.ops.filter((op) => op.type !== '3d-lut') }))
+      .filter((group) => categories.includes(group.category) && group.ops.length > 0)
+      .map((group) => (group.ops.length === 1 ? group.ops[0].label : `${group.category} ▸${group.ops.length}`));
+  }
+
+  function renderMenusWithDocument(): void {
+    useEditorStore.setState({
+      document: createBlankDocument(64, 48, 'Menu shape'),
+      experienceMode: 'pro',
+      hubOpen: false,
+    });
+    render(<MenuBar />);
+  }
+
+  it('gives each multi-op registry category its own Filter submenu and keeps a single-op category inline', () => {
+    renderMenusWithDocument();
+
+    const filter = capturedMenu('Filter');
+
+    expect(filter.map(menuRowShape)).toEqual(expectedOpRows(['Blur', 'Sharpen', 'Noise', 'Pixel', 'Stylize', 'Distort']));
+    // The submenu boundary is the grouping now, so no separator survives.
+    expect(filter.some((item) => item.label === '-')).toBe(false);
+  });
+
+  it('closes the Image menu with the Tone and Color submenus rather than 24 loose ops', () => {
+    renderMenusWithDocument();
+
+    const image = capturedMenu('Image');
+
+    expect(image.slice(-2).map(menuRowShape)).toEqual(expectedOpRows(['Tone', 'Color']));
+  });
+
+  it('leaves every grouping wrapper in Filter and Image openable and free of command metadata', () => {
+    renderMenusWithDocument();
+
+    const wrappers = [...capturedMenu('Filter'), ...capturedMenu('Image')].filter((item) => item.children);
+
+    expect(wrappers.length).toBeGreaterThan(0);
+
+    for (const wrapper of wrappers) {
+      expect(wrapper.onSelect).toBeUndefined();
+      expect(wrapper.commandId).toBeUndefined();
+      expect(wrapper.disabled).toBeUndefined();
+      expect(wrapper.disabledReason).toBeUndefined();
     }
   });
 });

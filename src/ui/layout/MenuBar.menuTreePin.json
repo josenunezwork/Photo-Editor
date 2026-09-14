@@ -657,127 +657,134 @@
             "label": "-"
           },
           {
-            "label": "Brightness-Contrast",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
+            "label": "Tone",
+            "children": [
+              {
+                "label": "Brightness-Contrast",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Levels",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Curves",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Exposure",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Threshold",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Invert",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Linear Invert",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Desaturate",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Posterize",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Solarize",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Clarity",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              }
+            ]
           },
           {
-            "label": "Levels",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Curves",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Exposure",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Threshold",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Invert",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Linear Invert",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Desaturate",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Posterize",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Solarize",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Clarity",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "-"
-          },
-          {
-            "label": "Hue-Saturation",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Color Balance",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Selective Color",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Vibrance",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Color Temperature",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Black & White",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Channel Mixer",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Gradient Map",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Tritone",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Sepia",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Photo Filter",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Color Fill",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Split Toning",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
+            "label": "Color",
+            "children": [
+              {
+                "label": "Hue-Saturation",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Color Balance",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Selective Color",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Vibrance",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Color Temperature",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Black & White",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Channel Mixer",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Gradient Map",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Tritone",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Sepia",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Photo Filter",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Color Fill",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Split Toning",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              }
+            ]
           }
         ],
         "label": "Image"
@@ -1695,73 +1702,79 @@
       {
         "items": [
           {
-            "label": "Gaussian Blur",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Box Blur",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Motion Blur",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Radial Blur",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Tilt-Shift",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "-"
-          },
-          {
-            "label": "Unsharp Mask",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
+            "label": "Blur",
+            "children": [
+              {
+                "label": "Gaussian Blur",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Box Blur",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Motion Blur",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Radial Blur",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Tilt-Shift",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              }
+            ]
           },
           {
             "label": "Sharpen",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
+            "children": [
+              {
+                "label": "Unsharp Mask",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Sharpen",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "High Pass",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              }
+            ]
           },
           {
-            "label": "High Pass",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "-"
-          },
-          {
-            "label": "RGB Noise",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "HSV Noise",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Spread",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Film Grain",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "-"
+            "label": "Noise",
+            "children": [
+              {
+                "label": "RGB Noise",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "HSV Noise",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Spread",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Film Grain",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              }
+            ]
           },
           {
             "label": "Pixelize",
@@ -1769,125 +1782,129 @@
             "disabledReason": "Select a layer first"
           },
           {
-            "label": "-"
+            "label": "Stylize",
+            "children": [
+              {
+                "label": "Vignette",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Emboss",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Edge Detect",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Glow",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Halftone",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Oil Paint",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Scanlines (CRT)",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Comic",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Sketch",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Dither",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Lens Flare",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Light Leak",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Clouds",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Glitch",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              }
+            ]
           },
           {
-            "label": "Vignette",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Emboss",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Edge Detect",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Glow",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Halftone",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Oil Paint",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Scanlines (CRT)",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Comic",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Sketch",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Dither",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Lens Flare",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Light Leak",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Clouds",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Glitch",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "-"
-          },
-          {
-            "label": "Twirl",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Ripple",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Waves",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Pinch / Bulge",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Lens Distortion",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Lens Correction",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Polar Coordinates",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Chromatic Aberration",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Kaleidoscope",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
+            "label": "Distort",
+            "children": [
+              {
+                "label": "Twirl",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Ripple",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Waves",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Pinch / Bulge",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Lens Distortion",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Lens Correction",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Polar Coordinates",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Chromatic Aberration",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Kaleidoscope",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              }
+            ]
           }
         ],
         "label": "Filter"
@@ -2850,127 +2867,134 @@
             "label": "-"
           },
           {
-            "label": "Brightness-Contrast",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
+            "label": "Tone",
+            "children": [
+              {
+                "label": "Brightness-Contrast",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Levels",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Curves",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Exposure",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Threshold",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Invert",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Linear Invert",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Desaturate",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Posterize",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Solarize",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Clarity",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              }
+            ]
           },
           {
-            "label": "Levels",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Curves",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Exposure",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Threshold",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Invert",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Linear Invert",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Desaturate",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Posterize",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Solarize",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Clarity",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "-"
-          },
-          {
-            "label": "Hue-Saturation",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Color Balance",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Selective Color",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Vibrance",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Color Temperature",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Black & White",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Channel Mixer",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Gradient Map",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Tritone",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Sepia",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Photo Filter",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Color Fill",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Split Toning",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
+            "label": "Color",
+            "children": [
+              {
+                "label": "Hue-Saturation",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Color Balance",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Selective Color",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Vibrance",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Color Temperature",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Black & White",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Channel Mixer",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Gradient Map",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Tritone",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Sepia",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Photo Filter",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Color Fill",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Split Toning",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              }
+            ]
           }
         ],
         "label": "Image"
@@ -3888,73 +3912,79 @@
       {
         "items": [
           {
-            "label": "Gaussian Blur",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Box Blur",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Motion Blur",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Radial Blur",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Tilt-Shift",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "-"
-          },
-          {
-            "label": "Unsharp Mask",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
+            "label": "Blur",
+            "children": [
+              {
+                "label": "Gaussian Blur",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Box Blur",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Motion Blur",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Radial Blur",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Tilt-Shift",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              }
+            ]
           },
           {
             "label": "Sharpen",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
+            "children": [
+              {
+                "label": "Unsharp Mask",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Sharpen",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "High Pass",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              }
+            ]
           },
           {
-            "label": "High Pass",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "-"
-          },
-          {
-            "label": "RGB Noise",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "HSV Noise",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Spread",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Film Grain",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "-"
+            "label": "Noise",
+            "children": [
+              {
+                "label": "RGB Noise",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "HSV Noise",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Spread",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Film Grain",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              }
+            ]
           },
           {
             "label": "Pixelize",
@@ -3962,125 +3992,129 @@
             "disabledReason": "Select a layer first"
           },
           {
-            "label": "-"
+            "label": "Stylize",
+            "children": [
+              {
+                "label": "Vignette",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Emboss",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Edge Detect",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Glow",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Halftone",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Oil Paint",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Scanlines (CRT)",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Comic",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Sketch",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Dither",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Lens Flare",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Light Leak",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Clouds",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Glitch",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              }
+            ]
           },
           {
-            "label": "Vignette",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Emboss",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Edge Detect",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Glow",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Halftone",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Oil Paint",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Scanlines (CRT)",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Comic",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Sketch",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Dither",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Lens Flare",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Light Leak",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Clouds",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Glitch",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "-"
-          },
-          {
-            "label": "Twirl",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Ripple",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Waves",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Pinch / Bulge",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Lens Distortion",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Lens Correction",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Polar Coordinates",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Chromatic Aberration",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Kaleidoscope",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
+            "label": "Distort",
+            "children": [
+              {
+                "label": "Twirl",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Ripple",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Waves",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Pinch / Bulge",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Lens Distortion",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Lens Correction",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Polar Coordinates",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Chromatic Aberration",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Kaleidoscope",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              }
+            ]
           }
         ],
         "label": "Filter"
@@ -5012,127 +5046,134 @@
             "label": "-"
           },
           {
-            "label": "Brightness-Contrast",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
+            "label": "Tone",
+            "children": [
+              {
+                "label": "Brightness-Contrast",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Levels",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Curves",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Exposure",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Threshold",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Invert",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Linear Invert",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Desaturate",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Posterize",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Solarize",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Clarity",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              }
+            ]
           },
           {
-            "label": "Levels",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Curves",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Exposure",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Threshold",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Invert",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Linear Invert",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Desaturate",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Posterize",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Solarize",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Clarity",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "-"
-          },
-          {
-            "label": "Hue-Saturation",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Color Balance",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Selective Color",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Vibrance",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Color Temperature",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Black & White",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Channel Mixer",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Gradient Map",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Tritone",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Sepia",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Photo Filter",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Color Fill",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Split Toning",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
+            "label": "Color",
+            "children": [
+              {
+                "label": "Hue-Saturation",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Color Balance",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Selective Color",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Vibrance",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Color Temperature",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Black & White",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Channel Mixer",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Gradient Map",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Tritone",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Sepia",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Photo Filter",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Color Fill",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Split Toning",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              }
+            ]
           }
         ],
         "label": "Image"
@@ -6041,73 +6082,79 @@
       {
         "items": [
           {
-            "label": "Gaussian Blur",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Box Blur",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Motion Blur",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Radial Blur",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Tilt-Shift",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "-"
-          },
-          {
-            "label": "Unsharp Mask",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
+            "label": "Blur",
+            "children": [
+              {
+                "label": "Gaussian Blur",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Box Blur",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Motion Blur",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Radial Blur",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Tilt-Shift",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              }
+            ]
           },
           {
             "label": "Sharpen",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
+            "children": [
+              {
+                "label": "Unsharp Mask",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Sharpen",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "High Pass",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              }
+            ]
           },
           {
-            "label": "High Pass",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "-"
-          },
-          {
-            "label": "RGB Noise",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "HSV Noise",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Spread",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Film Grain",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "-"
+            "label": "Noise",
+            "children": [
+              {
+                "label": "RGB Noise",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "HSV Noise",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Spread",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Film Grain",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              }
+            ]
           },
           {
             "label": "Pixelize",
@@ -6115,125 +6162,129 @@
             "disabledReason": "Select a layer first"
           },
           {
-            "label": "-"
+            "label": "Stylize",
+            "children": [
+              {
+                "label": "Vignette",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Emboss",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Edge Detect",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Glow",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Halftone",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Oil Paint",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Scanlines (CRT)",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Comic",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Sketch",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Dither",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Lens Flare",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Light Leak",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Clouds",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Glitch",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              }
+            ]
           },
           {
-            "label": "Vignette",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Emboss",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Edge Detect",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Glow",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Halftone",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Oil Paint",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Scanlines (CRT)",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Comic",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Sketch",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Dither",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Lens Flare",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Light Leak",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Clouds",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Glitch",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "-"
-          },
-          {
-            "label": "Twirl",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Ripple",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Waves",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Pinch / Bulge",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Lens Distortion",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Lens Correction",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Polar Coordinates",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Chromatic Aberration",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Kaleidoscope",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
+            "label": "Distort",
+            "children": [
+              {
+                "label": "Twirl",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Ripple",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Waves",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Pinch / Bulge",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Lens Distortion",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Lens Correction",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Polar Coordinates",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Chromatic Aberration",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Kaleidoscope",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              }
+            ]
           }
         ],
         "label": "Filter"

@@ -112,3 +112,68 @@ test('Pro groups advanced layer operations into discoverable submenus', async ({
   await expect(page.getByRole('menuitem', { name: 'Create Clipping Mask', exact: true })).toBeVisible();
   browserErrors.assertClean();
 });
+
+/**
+ * The smallest viewport the editor claims to support. Before UI round 3 the
+ * Image menu held 1,715 px of rows in a 694 px scroll box here, so 59% of it
+ * sat below the fold with nothing saying so. These cases assert the grouped
+ * shape and that each menu box actually lands inside the viewport.
+ */
+test.describe('grouped editor menus at 1280 x 720', () => {
+  test.use({ viewport: { height: 720, width: 1280 } });
+
+  async function openProSampleWithActiveLayer(page: Page): Promise<void> {
+    await openFreshEditor(page);
+    await openLayeredSample(page);
+    await page.getByRole('button', { name: /Switch to Pro workspace/ }).click();
+    await expect(page.locator('html')).toHaveAttribute('data-experience', 'pro');
+    await page
+      .getByRole('treegrid', { name: 'Layers' })
+      .getByRole('row', { name: 'Hero glass card', exact: true })
+      .click();
+  }
+
+  /** A menu that scrolls silently is the defect; a menu inside the viewport is the fix. */
+  async function expectInsideViewport(page: Page, menuName: string): Promise<void> {
+    const menu = page.getByRole('menu', { name: menuName });
+    await expect(menu).toBeVisible();
+    const box = await menu.boundingBox();
+    if (!box) throw new Error(`The "${menuName}" menu reported no bounds.`);
+    const viewport = page.viewportSize();
+    if (!viewport) throw new Error('The test viewport reported no size.');
+    expect(box.y).toBeGreaterThanOrEqual(0);
+    expect(box.y + box.height).toBeLessThanOrEqual(viewport.height);
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
+  }
+
+  test('Filter presents one row per op category and reaches Lens Correction through Distort', async ({ page }) => {
+    const browserErrors = collectBrowserErrors(page);
+    await openProSampleWithActiveLayer(page);
+
+    await page.getByRole('button', { name: 'Filter', exact: true }).click();
+    const filter = page.getByRole('menu', { name: 'Filter' });
+    await expectInsideViewport(page, 'Filter');
+
+    // Five categories carry two or more ops and become submenus; Pixel carries
+    // one and contributes its op inline instead of a single-item hop.
+    for (const label of ['Blur', 'Sharpen', 'Noise', 'Pixelize', 'Stylize', 'Distort']) {
+      await expect(filter.getByRole('menuitem', { name: label, exact: true })).toBeVisible();
+    }
+    await expect(filter.getByRole('menuitem')).toHaveCount(6);
+
+    const effectsBefore = (await getStatus(page)).structure.effectCount;
+    await filter.getByRole('menuitem', { name: 'Distort', exact: true }).click();
+    await expectInsideViewport(page, 'Distort');
+
+    // Filter ▸ Sharpen ▸ Sharpen is the familiar GIMP shape, so every leaf here
+    // is scoped through its own submenu rather than by `exact` alone.
+    const lensCorrection = page
+      .getByRole('menu', { name: 'Distort' })
+      .getByRole('menuitem', { name: 'Lens Correction', exact: true });
+    await expect(lensCorrection).toBeEnabled();
+    await lensCorrection.click();
+    await expect.poll(async () => (await getStatus(page)).structure.effectCount).toBe(effectsBefore + 1);
+    browserErrors.assertClean();
+  });
+});

@@ -1978,7 +1978,11 @@ test('lens correction resamples the layer from real menu and slider input, and r
   const before = await canvasArtifact(page, testInfo, 'lens-correction-before');
 
   await page.getByRole('button', { name: 'Filter', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Lens Correction', exact: true }).click();
+  // Filter groups the op registry one submenu per category; Lens Correction
+  // lives under Distort. The leaf is scoped through the submenu's own menu so a
+  // same-named row elsewhere in the tree cannot satisfy the click.
+  await page.getByRole('menuitem', { name: 'Distort', exact: true }).click();
+  await page.getByRole('menu', { name: 'Distort' }).getByRole('menuitem', { name: 'Lens Correction', exact: true }).click();
   await expect
     .poll(async () => (await getStatus(page)).structure.effectCount)
     .toBe(effectCountBefore + 1);
@@ -2397,7 +2401,10 @@ test('never mounts the editor Guard for a session that made no keyless choice', 
   // drives every pixel of the plate to an endpoint.
   for (const [index, item] of ['Exposure', 'Threshold'].entries()) {
     await page.getByRole('button', { exact: true, name: 'Image' }).click();
-    const entry = page.getByRole('menuitem', { exact: true, name: item });
+    // The Image menu's op tail is grouped one submenu per registry category;
+    // both of these are Tone ops.
+    await page.getByRole('menuitem', { exact: true, name: 'Tone' }).click();
+    const entry = page.getByRole('menu', { name: 'Tone' }).getByRole('menuitem', { exact: true, name: item });
     await expect(entry).toBeEnabled();
     await entry.click();
     await expect

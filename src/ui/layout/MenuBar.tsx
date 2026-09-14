@@ -2033,19 +2033,19 @@ export function MenuBar() {
       const groups = opDefinitionsByCategory()
         .map((group) => ({ ...group, ops: group.ops.filter((op) => op.type !== '3d-lut') }))
         .filter((group) => categories.includes(group.category) && group.ops.length > 0);
-      const items: DropdownItem[] = [];
-
-      groups.forEach((group, index) => {
-        if (index > 0) {
-          items.push({ label: '-' });
-        }
-
-        for (const op of group.ops) {
-          items.push(addEffectItem(op.label, op.type));
-        }
-      });
-
-      return items;
+      // One row per registry category, in registry order. The submenu boundary
+      // is the grouping, so no separator is pushed between categories.
+      //
+      // A category holding a single op contributes that op inline instead: a
+      // one-item submenu costs a hop and names nothing the leaf does not
+      // already say. The wrapper carries no `onSelect`, `commandId` or
+      // `disabled`, so an unavailable group still opens and each child keeps
+      // explaining itself through its own disabled reason.
+      return groups.map((group) => (
+        group.ops.length === 1
+          ? addEffectItem(group.ops[0].label, group.ops[0].type)
+          : { children: group.ops.map((op) => addEffectItem(op.label, op.type)), label: group.category }
+      ));
     };
 
     const maskItem = (label: string, fillMode: MaskFill): DropdownItem => ({
