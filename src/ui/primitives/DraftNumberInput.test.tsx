@@ -70,6 +70,50 @@ describe('DraftNumberInput', () => {
     expect(onCommit).not.toHaveBeenCalled();
   });
 
+  it('clamps a commit into the bounds the field advertises', () => {
+    // Above `max` was never clamped in JS at all: the controlled input went
+    // :invalid, the dialog's result guide described an impossible size, and
+    // submit failed into a native constraint bubble that is not in our voice.
+    const onCommit = vi.fn();
+    render(<DraftNumberInput label="Width" max={16_384} min={1} onCommit={onCommit} value={1024} />);
+    const input = screen.getByRole('spinbutton', { name: 'Width' });
+
+    fireEvent.change(input, { target: { value: '99999' } });
+    fireEvent.blur(input);
+    expect(onCommit).toHaveBeenCalledWith(16_384);
+
+    fireEvent.change(input, { target: { value: '-40' } });
+    fireEvent.blur(input);
+    expect(onCommit).toHaveBeenLastCalledWith(1);
+
+    expect(onCommit).toHaveBeenCalledTimes(2);
+  });
+
+  it('leaves a cleared field alone instead of snapping it to the minimum', () => {
+    // Backspacing Width used to yield Number('') === 0 -> Math.max(1, 0) -> 1 on
+    // every keystroke, dragging the linked height with it under Constrain
+    // proportions. A blank draft is an unfinished edit, not a value of 1.
+    const onCommit = vi.fn();
+    render(<DraftNumberInput label="Width" max={16_384} min={1} onCommit={onCommit} value={1024} />);
+    const input = screen.getByRole('spinbutton', { name: 'Width' });
+
+    fireEvent.change(input, { target: { value: '' } });
+    fireEvent.blur(input);
+
+    expect(onCommit).not.toHaveBeenCalled();
+  });
+
+  it('skips a commit that clamping turns back into the current value', () => {
+    const onCommit = vi.fn();
+    render(<DraftNumberInput label="Width" max={16_384} min={1} onCommit={onCommit} value={1} />);
+    const input = screen.getByRole('spinbutton', { name: 'Width' });
+
+    fireEvent.change(input, { target: { value: '0' } });
+    fireEvent.blur(input);
+
+    expect(onCommit).not.toHaveBeenCalled();
+  });
+
   it('resolves inputRef to the focusable input, never the label that wraps it', () => {
     // The trap this exists to close: NumberInput's own forwardRef lands on the
     // <label>, which is not focusable — so a dialog handed that ref would focus
