@@ -4,8 +4,10 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import {
+  ACCENT_PRESETS,
   NON_TEXT_CONTRAST_FLOOR,
   TEXT_CONTRAST_FLOOR,
+  accentVarsFor,
   contrastRatio,
   type ResolvedThemeMode,
 } from '@/lib/platform/appearance';
@@ -165,4 +167,116 @@ describe('action, field, and graph roles', () => {
       }
     });
   }
+});
+
+/*
+ * Which text token may carry a SENTENCE on the ELEVATED surfaces.
+ *
+ * The wash table above covers the flat surfaces. `text-muted` clears AA on those
+ * and was then reused, unmeasured, on the raised and state-washed ones — where a
+ * dropdown's shortcut chord sat at 4.27 at rest and 3.91 on the very row a
+ * keyboard user reads it from.
+ *
+ * Two-sided on purpose: it records where each token is admissible AND where it
+ * is not, so retuning a surface stays possible but cannot quietly change which
+ * token a dense control may use. A retune that lifts a token over the floor
+ * updates this table in the same commit, which is the review it exists to force.
+ *
+ * Ratios measured 2026-09-13 and recorded beside each row.
+ */
+const ELEVATED_SURFACES = ['bg-panel-raised', 'bg-hover', 'bg-active'] as const;
+const TEXT_TOKENS = ['text-primary', 'text-secondary', 'text-muted'] as const;
+
+type ElevatedSurface = (typeof ELEVATED_SURFACES)[number];
+type TextToken = (typeof TEXT_TOKENS)[number];
+
+const CARRIES_PROSE: Readonly<
+  Record<ResolvedThemeMode, Readonly<Record<ElevatedSurface, Readonly<Record<TextToken, boolean>>>>>
+> = {
+  dark: {
+    // 11.45 / 5.59 / 4.27 — every dropdown menu renders here.
+    'bg-panel-raised': { 'text-primary': true, 'text-secondary': true, 'text-muted': false },
+    // 10.47 / 5.11 / 3.91 — the keyboard-highlighted row.
+    'bg-hover': { 'text-primary': true, 'text-secondary': true, 'text-muted': false },
+    // 8.28 / 4.04 / 3.09 — selected rows; only text-primary is prose here.
+    'bg-active': { 'text-primary': true, 'text-secondary': false, 'text-muted': false },
+  },
+  light: {
+    // 16.29 / 7.14 / 5.50
+    'bg-panel-raised': { 'text-primary': true, 'text-secondary': true, 'text-muted': true },
+    // 13.62 / 5.97 / 4.60
+    'bg-hover': { 'text-primary': true, 'text-secondary': true, 'text-muted': true },
+    // 11.92 / 5.22 / 4.02
+    'bg-active': { 'text-primary': true, 'text-secondary': true, 'text-muted': false },
+  },
+};
+
+describe('text tokens on the elevated surfaces', () => {
+  for (const theme of THEMES) {
+    for (const surface of ELEVATED_SURFACES) {
+      for (const token of TEXT_TOKENS) {
+        const admissible = CARRIES_PROSE[theme][surface][token];
+
+        it(
+          '--' + token + (admissible ? ' carries prose on ' : ' is not prose on ') + theme + ' --' + surface,
+          () => {
+            const ratio = contrastRatio(
+              tokenValue(SELECTOR[theme], token),
+              tokenValue(SELECTOR[theme], surface),
+            );
+
+            expect(
+              ratio >= TEXT_CONTRAST_FLOOR,
+              token + ' on ' + surface + ' measured ' + ratio.toFixed(2),
+            ).toBe(admissible);
+          },
+        );
+      }
+    }
+  }
+});
+
+describe('text tokens on an accent wash', () => {
+  // `--accent-muted` is a fill: a selected menu row, a pressed segmented button,
+  // a preset card. It is derived per accent at runtime, so every preset is
+  // measured rather than the one hue the stylesheet ships.
+  for (const theme of THEMES) {
+    it('keeps --text-primary the prose token on every ' + theme + ' accent wash', () => {
+      for (const preset of ACCENT_PRESETS) {
+        const wash = accentVarsFor(preset.value, theme).accentMuted;
+        expect(contrastRatio(tokenValue(SELECTOR[theme], 'text-primary'), wash), preset.name)
+          .toBeGreaterThanOrEqual(TEXT_CONTRAST_FLOOR);
+      }
+    });
+  }
+
+  it('proves --text-secondary and --text-muted are not safe on a dark accent wash', () => {
+    // Measured 2026-09-13: Amber is the weakest at 2.96 (secondary) / 2.26
+    // (muted), and the strongest preset still leaves muted at 3.38.
+    const secondary = ACCENT_PRESETS.map((preset) =>
+      contrastRatio(tokenValue(SELECTOR.dark, 'text-secondary'), accentVarsFor(preset.value, 'dark').accentMuted),
+    );
+    const muted = ACCENT_PRESETS.map((preset) =>
+      contrastRatio(tokenValue(SELECTOR.dark, 'text-muted'), accentVarsFor(preset.value, 'dark').accentMuted),
+    );
+
+    expect(Math.min(...secondary)).toBeLessThan(TEXT_CONTRAST_FLOOR);
+    expect(Math.max(...muted)).toBeLessThan(TEXT_CONTRAST_FLOOR);
+  });
+
+  it('measures the stylesheet accent wash the app boots on before a preset applies', () => {
+    // 7.21 / 3.52 / 2.69. The muted reading is why a dense control may not spell
+    // a sentence in `text-muted` on a selected row.
+    const wash = tokenValue(SELECTOR.dark, 'accent-muted');
+
+    expect(contrastRatio(tokenValue(SELECTOR.dark, 'text-primary'), wash)).toBeGreaterThanOrEqual(
+      TEXT_CONTRAST_FLOOR,
+    );
+    expect(contrastRatio(tokenValue(SELECTOR.dark, 'text-secondary'), wash)).toBeLessThan(
+      TEXT_CONTRAST_FLOOR,
+    );
+    expect(contrastRatio(tokenValue(SELECTOR.dark, 'text-muted'), wash)).toBeLessThan(
+      NON_TEXT_CONTRAST_FLOOR,
+    );
+  });
 });

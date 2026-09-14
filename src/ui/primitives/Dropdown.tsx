@@ -67,7 +67,12 @@ export interface DropdownItem {
 }
 
 const MENU_CONTENT_CLASS = 'z-50 max-h-[var(--radix-dropdown-menu-content-available-height,calc(100vh-24px))] max-w-[min(420px,calc(100vw-24px))] min-w-[230px] origin-[var(--radix-dropdown-menu-content-transform-origin)] overflow-y-auto rounded border border-border bg-panel-raised p-1 text-[12px] text-primary shadow-xl shadow-black/30 data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out';
-const MENU_ITEM_CLASS = 'focus-ring flex min-h-7 cursor-default select-none items-center justify-between gap-4 rounded px-2 py-1 text-secondary outline-none transition-colors duration-150 ease-pro data-[disabled]:cursor-not-allowed data-[disabled]:opacity-55 data-[highlighted]:bg-hover data-[highlighted]:text-primary';
+// `group` plus the per-span `group-data-[disabled]` dimming below, rather than
+// one `data-[disabled]:opacity-55` on the row: dimming the whole row composited
+// the unavailable-reason chip down to about 2.74 against the surface behind it,
+// making the explanation of why a command is unavailable the least legible thing
+// in the menu. The label and the chord dim; the explanation does not.
+const MENU_ITEM_CLASS = 'focus-ring group flex min-h-7 cursor-default select-none items-center justify-between gap-4 rounded px-2 py-1 text-secondary outline-none transition-colors duration-150 ease-pro data-[disabled]:cursor-not-allowed data-[highlighted]:bg-hover data-[highlighted]:text-primary';
 
 /**
  * The leaf item's ARIA role. `aria-checked` is only meaningful on the two
@@ -87,7 +92,7 @@ function DropdownItemContent({ item }: { item: DropdownItem }) {
 
   return (
     <>
-      <span className="flex min-w-0 items-center gap-2">
+      <span className="flex min-w-0 items-center gap-2 group-data-[disabled]:opacity-55">
         {typeof item.checked === 'boolean' ? (
           <span aria-hidden="true" className="grid h-3.5 w-3.5 shrink-0 place-items-center text-accent-hover">
             {item.checked ? <Check className="h-3.5 w-3.5" /> : null}
@@ -103,13 +108,13 @@ function DropdownItemContent({ item }: { item: DropdownItem }) {
           // the reveal the command palette uses for the identical chip; a Radix
           // tooltip inside an open menu fights the menu's own focus layer.
           <span
-            className="max-w-[200px] truncate rounded border border-border bg-input px-1.5 py-0.5 text-[10px] leading-none text-muted"
+            className="max-w-[200px] truncate rounded border border-border bg-input px-1.5 py-0.5 text-[10px] leading-none text-secondary"
             title={disabledMeta.reasonLabel}
           >
             {disabledMeta.reasonLabel}
           </span>
         ) : null}
-        {item.shortcut ? <span className="numeric text-[11px] text-muted">{item.shortcut}</span> : null}
+        {item.shortcut ? <span className="numeric text-[11px] text-secondary group-data-[disabled]:opacity-55">{item.shortcut}</span> : null}
         {item.children?.length ? <ChevronRight aria-hidden="true" className="h-3.5 w-3.5 text-muted" /> : null}
       </span>
     </>

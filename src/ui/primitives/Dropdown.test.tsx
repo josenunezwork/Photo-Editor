@@ -80,3 +80,36 @@ describe('Dropdown unavailable-reason chip', () => {
     expect(screen.getByRole('menuitem', { name: 'Merge Down' }).getAttribute('title')).toBeNull();
   });
 });
+
+describe('Dropdown secondary-column legibility', () => {
+  it('puts the shortcut chord on a token that clears AA on the surface it sits on', async () => {
+    // Every dropdown renders on bg-panel-raised, where text-muted measures 4.27,
+    // and on the keyboard-highlighted row (bg-hover) 3.91 — the row a keyboard
+    // user is reading the chord from. text-secondary is 5.59 / 5.11. The row's
+    // own `data-[highlighted]:text-primary` never reaches the chord, because the
+    // span carries its own colour.
+    await openMenu([{ label: 'Undo', shortcut: '⌘Z' }]);
+
+    const shortcut = screen.getByText('⌘Z');
+
+    expect(shortcut.className).toContain('text-secondary');
+    expect(shortcut.className).not.toContain('text-muted');
+  });
+
+  it('dims the label and the chord without dimming the reason for unavailability', async () => {
+    await openMenu([{ disabled: true, disabledReason: LONG_REASON, label: 'Merge Down', shortcut: '⌘E' }]);
+
+    const item = screen.getByRole('menuitem', { name: /Merge Down/ });
+    const chip = screen.getByText(LONG_REASON);
+
+    // The dimming moved off the row so the chip keeps full opacity: composited
+    // under the row's old 55% it measured about 2.74.
+    expect(item.className).not.toContain('data-[disabled]:opacity-55');
+    expect(item.className).toContain('group');
+    expect(screen.getByText('Merge Down').closest('span')?.parentElement?.className)
+      .toContain('group-data-[disabled]:opacity-55');
+    expect(screen.getByText('⌘E').className).toContain('group-data-[disabled]:opacity-55');
+    expect(chip.className).not.toContain('opacity-55');
+    expect(chip.className).toContain('text-secondary');
+  });
+});
