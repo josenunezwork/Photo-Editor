@@ -22,7 +22,7 @@ function ChannelsPanelBody() {
   const channelTarget = useEditorStore((state) => state.channelTarget);
   const selectChannelRow = useEditorStore((state) => state.selectChannelRow);
   const setChannelVisible = useEditorStore((state) => state.setChannelVisible);
-  const resetChannels = useEditorStore((state) => state.resetChannels);
+  const showAllChannelsVisible = useEditorStore((state) => state.showAllChannelsVisible);
   const hasDocument = useEditorStore((state) => state.document !== null);
   const rows = channelRows(channelView, channelTarget);
   const summary = channelTargetSummary(channelTarget);
@@ -37,7 +37,10 @@ function ChannelsPanelBody() {
             onSelect={() => selectChannelRow(row.id)}
             onToggleVisible={() => {
               if (row.id === 'composite') {
-                resetChannels();
+                // Visibility only. The eyeball says 'Show every channel' and must do exactly that:
+                // resetting the paint target here would cancel the restriction the row click set,
+                // which is the one workflow the two separate fields exist for.
+                showAllChannelsVisible();
                 return;
               }
 

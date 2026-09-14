@@ -36,6 +36,14 @@ export interface ChannelsSlice {
   setChannelVisible(channel: ColorChannelId, visible: boolean): void;
   /** Row click: targets that channel and shows it, which is what selecting a row does in Photoshop. */
   selectChannelRow(row: ChannelRowId): void;
+  /**
+   * Eyeball column, composite row: the counterpart of `setChannelVisible` for the one row that has
+   * no single `ColorChannelId`. It restores the full-colour view and NOTHING else, so turning the
+   * composite back on to watch the result never cancels the channel a stroke is restricted to —
+   * the workflow `channelTarget` above exists for. `resetChannels` is the row-click reset; this is
+   * not a substitute for it.
+   */
+  showAllChannelsVisible(): void;
   /** Back to the ordinary composite, targeting every colour channel. */
   resetChannels(): void;
 }
@@ -91,6 +99,10 @@ export function createChannelsSlice<State extends ChannelsSliceState>(
         channelTarget: { alpha: false, blue: row === 'blue', green: row === 'green', red: row === 'red' },
         channelView: { alpha: false, blue: row === 'blue', green: row === 'green', red: row === 'red' },
       });
+    },
+
+    showAllChannelsVisible: () => {
+      ports.set({ channelView: ALL_CHANNELS_VISIBLE });
     },
 
     resetChannels: () => {
