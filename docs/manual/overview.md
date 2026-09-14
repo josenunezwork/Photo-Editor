@@ -90,8 +90,9 @@ afterwards.
    and PDF — plus AVIF where the browser can encode it. **File ▸ Quick Export PNG** is the one-step
    version.
 7. **Get back to the hub.** Click the **GIMPshop Web** wordmark button at the far left of the menu
-   bar (its accessible name is **Open the Project Hub**), or press **Cmd+Shift+P**. Your open tabs,
-   pixels, layers, history, and view are all preserved.
+   bar (its accessible name is **GIMPshop Web, open the Project Hub** — it opens with the words
+   printed on the button, so you can say them aloud to Voice Control), or press **Cmd+Shift+P**.
+   Your open tabs, pixels, layers, history, and view are all preserved.
 
 [![Essentials workspace with the Focus Dock and contextual next-action strip](../screenshots/essentials-workspace.jpg)](../screenshots/essentials-workspace.jpg)
 
@@ -121,7 +122,7 @@ the remaining documents without pushing the active Home section down the page.
 Four ways back to the hub. The first three preserve every open tab; the fourth is simply what
 closing your last document does:
 
-- the wordmark button at the far left of the menu bar (**Open the Project Hub**);
+- the wordmark button at the far left of the menu bar (**GIMPshop Web, open the Project Hub**);
 - **Window ▸ Project Hub**, or **Cmd+Shift+P**;
 - the Home button at the left of the document tab strip (**Back to the Project Hub**);
 - closing the last open tab.
@@ -350,11 +351,13 @@ engine detects that and falls back from RGBA16F to RGBA8 intermediates automatic
 editing, with less headroom against banding.
 
 **The editor stops rendering.** A render error is caught by a top-level boundary that shows
-**Something went wrong**: "The editor hit an unexpected error and stopped rendering. Your work in
-the current tab may be unsaved. You can copy the diagnostic details for a bug report, then reload."
+**Something went wrong**: "The editor hit an unexpected error and stopped rendering. GIMPshop Web
+keeps a crash-recovery checkpoint for each edited tab, and reloading offers to restore it — a tab
+whose status bar read Not protected has none. A restored tab uses 8-bit pixels and starts with empty
+undo history. Copy the diagnostic details for a bug report, then reload."
 It offers **Copy diagnostic details** and **Reload**. The diagnostics are local; nothing is sent.
 
-**The previous session ended with unsaved tabs.** On the next boot a **Restore previous tabs?**
+**The previous session ended with unsaved tabs.** On the next boot a **Restore Previous Tabs?**
 prompt appears over the hub. It states plainly that "Recovery checkpoints preserve visible 8-bit
 pixels, masks, and selection, but not undo history or full float precision," and offers **Discard**
 or **Restore All Tabs**. Restoring takes you into the editor; dismissing keeps you on the hub.

@@ -350,6 +350,12 @@ uses 41 MB of 512 MB (8%).* and the accessible label reads *History memory usage
 (8%)*. The bar changes color with pressure: accent below 70%, a brighter accent from 70%, and the
 danger color from 90%.
 
+GIMPshop Web keeps about 512 MB of undo history per document. When that fills, the oldest edits are
+released to make room for new ones, and you are told once: *Undo history is full — the oldest edits
+on this document can no longer be undone.* The Memory readout in the History panel says the same
+thing quietly once the meter is nearly full. Clearing history re-arms the message, so you are told
+again the next time it happens.
+
 ### What counts toward it
 
 | Budget | Default | Notes |

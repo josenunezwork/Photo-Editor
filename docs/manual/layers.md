@@ -242,6 +242,9 @@ list of siblings:
 
 To move a layer out of a group, drag it; the boundary buttons will not carry it across parents.
 
+While a layer filter is on, the arrange buttons are unavailable: reordering would move a layer
+somewhere the filtered list cannot show it. Clear the filters to reorder.
+
 ## Groups
 
 **Group Layer** wraps the active layer in a new group; **Group Selected Layers**
@@ -307,6 +310,8 @@ Rules worth knowing:
   below it is dropped rather than left dangling.
 - Structural actions preserve only the explicitly selected members of a clipping run as one ordered
   block; they never drag an unselected dependent along.
+- If other layers are clipped to the layer you are deleting, the confirmation says so before you
+  commit: the lowest one is released onto the backdrop and the rest re-anchor to it.
 
 ## Adjustment layers and scope
 
@@ -340,7 +345,9 @@ The opacity control sits at the top right of the panel: a slider plus a scrubbab
 showing a percentage. Drag either; the canvas previews continuously and the change commits as one
 **Change layer opacity** history step when you release. The numeric field behaves like every other
 scrubby readout in the app: drag left/right, hold **Shift** for ×10 steps or **Alt** for ×0.1 steps,
-double-click to reset to the default, or focus it and use the arrow keys.
+and double-click to reset to the default. It takes no keyboard focus of its own — the slider beside
+it owns the keyboard and the accessible name, so the two do not read as one value announced twice.
+Use the arrow keys on that slider.
 
 - **Digit keys 1–9 set 10%–90%, and 0 sets 100%** on the current layer selection. This matches the
   Photoshop and GIMP shortcut.
@@ -641,7 +648,9 @@ document with many inputs is refused with a memory estimate rather than attempte
   **Hide 3 Selected Layers** / **Lock 3 Selected Layers** and the change is one history step.
 - **Colour labels** are set from **Layer ▸ Labels** or the **Labels** submenu of the row context
   menu (`Label: Red`, `Label: Blue`, and so on, with a ✓ on the current one). The eight values are
-  None, Red, Orange, Yellow, Green, Blue, Purple, and Gray.
+  None, Red, Orange, Yellow, Green, Blue, Purple, and Gray. Choosing a colour label applies it to
+  every selected layer, the same way Lock and Visibility do. If you right-click a layer that is not
+  part of the current selection, only that layer is labelled.
 
 Layer visibility is document state, not a view setting: showing or hiding a layer lands on the undo
 stack and changes what exports.

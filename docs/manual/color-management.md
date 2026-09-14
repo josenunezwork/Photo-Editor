@@ -210,6 +210,11 @@ color."* Header actions:
   neutrals light to dark"), and **Save active colour**.
 - Hovering a saved swatch reveals a small ✕ to remove that one colour.
 
+On a touch device the saved palette shows four larger swatches per row instead of
+eight, and each one's Remove badge is a full-size target that is always visible
+rather than appearing on hover. With a mouse or trackpad the palette is
+unchanged.
+
 **Harmony** — five swatches derived from the active colour by hue rotation:
 **Complement** (180°), **Analog -30**, **Analog +30**, **Triad +120**, **Triad
 +240**. Saturation and value are preserved. The row can copy all five as HEX, copy

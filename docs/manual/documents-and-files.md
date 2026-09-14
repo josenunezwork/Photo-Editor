@@ -239,6 +239,11 @@ dirty), by middle-clicking the tab, or via **File ▸ Close Document** — which
 A dirty tab raises the **Close Document** dialog: *Close “&lt;title&gt;”? Unsaved changes will be
 lost.* with **Cancel** and **Close Without Saving**. Clean tabs close immediately.
 
+**Save and Close** appears only for a project opened from a file on this device through the File
+System Access API — in Firefox and Safari, and for any new canvas, imported image or recovered tab,
+the dialog says so and points you at **File ▸ Save Project As…** to keep a project archive before
+you close.
+
 Closing the last tab returns you to the Project Hub with an empty tab ready.
 
 ### When a tab operation is blocked
@@ -288,7 +293,9 @@ Transient documents also refuse to start while other work owns the canvas, with 
 - **File ▸ Save Project As…** opens the **Save Project As** dialog: a **File name** field with a
   live preview (`Downloads as My Photo.gimpshop`, or `Blank names download as Untitled.gimpshop`),
   the note *"Project archives keep layers, masks, selections, and document state for offline
-  editing."*, and a **Save** button. While saving, the dialog shows progress and prevents duplicate
+  editing."* — beside which the block also carries *"Saving as a copy downloads the archive. If this
+  document was opened from a file on this device, Save stops updating that file."* — and a **Save**
+  button. While saving, the dialog shows progress and prevents duplicate
   submission or dismissal. It closes after success; a failed or refused save keeps the typed name
   visible with an error so you can retry. **Cancel** remains available before submission.
 
@@ -298,8 +305,9 @@ opened `.gimpshop` in place. File names are sanitized: characters outside `a-z 0
 become `_`, runs of whitespace collapse, an empty name becomes `Untitled`, and a single `.gimpshop`
 suffix is applied.
 
-An in-place success reports `Saved to <file> · on disk`; a download reports `Downloaded <file> — the
-browser owns the copy.` The dirty dot clears only when the captured document is still current. If
+An in-place success reports `Saved to <file> · on disk`; a download reports `Sent <file> to your
+browser downloads — check that it arrived; the browser owns the copy.` The dirty dot clears only
+when the captured document is still current. If
 the tab changed while the archive was being built, the corresponding `Saved` or `Downloaded` toast
 ends with `but the tab changed during save and remains unsaved.`
 
@@ -626,7 +634,7 @@ Image** (Cmd/Ctrl+V) brings a clipboard image back in.
 
 While you have unsaved changes, the editor writes a private crash checkpoint to browser storage a
 couple of seconds after you pause editing. On the next load with no document open, it offers
-**Restore previous tabs?**, showing how many dirty tabs were found and stating plainly: *Recovery
+**Restore Previous Tabs?**, showing how many dirty tabs were found and stating plainly: *Recovery
 checkpoints preserve visible 8-bit pixels, masks, and selection, but not undo history or full float
 precision.* (The checkpoint also restores each tab's viewport and document metadata.) The buttons
 are **Discard** and **Restore Tab** / **Restore All Tabs**. The prompt also says that closing it

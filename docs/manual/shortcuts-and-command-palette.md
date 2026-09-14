@@ -255,7 +255,7 @@ These are exactly the sections the cheat sheet publishes.
 | Nudge the active layer or crop | Arrow keys |
 | Nudge by 10 px | Shift+Arrows |
 | Apply a crop, transform, or path | Enter |
-| Cancel a crop, transform, or path | Esc |
+| Cancel a crop, transform, path, or lasso | Esc |
 | Leave Zen mode | Esc |
 | Set the clone or heal source | Alt+click |
 | Sample the opposite color target | Alt+click |
@@ -275,6 +275,20 @@ These are exactly the sections the cheat sheet publishes.
 
 Shift+Cmd/Ctrl+P is the "Project" mnemonic because Shift+Cmd/Ctrl+H — the natural "Hub" chord — is
 already taken by **Copy Editor Handoff Pack**. The same route is on **Window ▸ Project Hub**.
+
+### Command Palette
+
+The palette owns five keys of its own. Arrow keys walk the results and Enter runs the active one;
+Alt+S pins or unpins it without leaving the keyboard; Cmd+Home and Cmd+End jump to the first and last
+result, while the bare keys stay with the text caret; Esc closes the palette.
+
+| Action | Shortcut |
+| --- | --- |
+| Move through results | ↑ ↓ |
+| Run the active result | Enter |
+| Pin or unpin the active result | Alt+S |
+| Jump to first or last result | Cmd+Home / Cmd+End |
+| Close the palette | Esc |
 
 ### Cull Mode
 

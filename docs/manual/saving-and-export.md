@@ -45,7 +45,9 @@ retains the writable handle for the `.gimpshop` it opened, Save requests permiss
 file in place; otherwise it downloads a copy. **File ▸ Save Project As…** always opens a small dialog
 with a **File name** field, a live preview line
 ("Downloads as …"), and the note: *"Project archives keep layers, masks, selections, and document
-state for offline editing."* Its action button is **Save**.
+state for offline editing."* — and a second line: *"Saving as a copy downloads the archive. If this
+document was opened from a file on this device, Save stops updating that file."* Its action button
+is **Save**.
 
 After submission, **Saving project…** appears and the dialog waits for the save outcome. Its controls
 prevent duplicate submission and dismissal while saving. Success closes it; failure or refusal keeps
@@ -62,9 +64,12 @@ runs of whitespace collapse to a single space, an empty name becomes `Untitled`,
 doubled).
 
 After an in-place save the app shows **Saved to <file name> · on disk**. After a download it shows
-**Downloaded <file name> — the browser owns the copy.** Either path marks the unchanged captured tab
-as saved and clears its automatic recovery snapshot. If the tab changed during encoding, the toast
-says **Saved** or **Downloaded** `<file name>, but the tab changed during save and remains unsaved.`
+**Sent <file name> to your browser downloads — check that it arrived; the browser owns the copy.**
+Either path marks the unchanged captured tab as saved and clears its automatic recovery snapshot. A
+download has no completion signal, so the app cannot tell a saved file from one you cancelled in the
+browser's own Save dialog — which is why the notice asks you to check. If the tab changed during
+encoding, the toast says **Saved** or **Downloaded** `<file name>, but the tab changed during save
+and remains unsaved.`
 
 ### What a `.gimpshop` file contains
 

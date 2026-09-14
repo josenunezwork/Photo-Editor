@@ -298,6 +298,9 @@ Editing the goal is a teardown gesture: it revokes any exact preview you had pre
 consent you had given. That is deliberate — consent is attached to the exact text and the exact
 preview it was granted for.
 
+While a run is going, the goal and the choices beside it stay locked. The reason is printed once
+under the goal: a run is going, and these stay locked until it ends or you Stop it.
+
 ### Local Reference Descriptions
 
 The **Local Reference Descriptions** disclosure turns local images into inspectable text that you
@@ -828,7 +831,9 @@ onward and is never stored anywhere. If the button is disabled, the reason is pr
 - "Open or create a document before preparing an Agent Run preview."
 - "Local automation is not ready yet."
 - "Keep or undo each deferred edit in the milestone review before starting a new run."
-- "Connect Gemini before preparing a preview, or switch the run source to the local planner."
+- "Connect *the run source's provider* before preparing a preview, or switch the run source to the
+  local planner." (the provider is named from the active run source, per
+  [ADR 0046](../adr/0046-byo-key-browser-provider-transport.md))
 
 When it succeeds: "The exact preview is ready. Review what will be sent, then approve the next turn."
 Watch then shows the preview image with its exact encoded size — "Encoded preview: *W* × *H* px.
@@ -1337,6 +1342,9 @@ Controls are **Previous Step** / **Next Step**, a **Replay position** slider, an
 **Pause Replay**. From the keyboard: ← and → step one frame, **Home** and **End** jump to the ends,
 and **Page Up** / **Page Down** jump between turns. Automatic playback is switched off entirely when
 the device requests reduced motion, and the viewer says so.
+
+The first time you open **Replay Stored Run** or **Compare Selected Runs** in a session, a short line
+says which one is loading while its code arrives.
 
 **Opening one run.** Selecting a row shows the goal you typed, an outcome card, **Stored run
 measures** (Turns, Proven edits, Mutation authority, Visual observations, Elapsed, Provider

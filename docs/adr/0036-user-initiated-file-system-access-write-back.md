@@ -84,3 +84,17 @@ real Cmd+S write-back and a safe Save and Close flow. Safari, Firefox, and
 documents without an eligible handle retain the portable download behavior.
 The product therefore gains a better local persistence experience without
 adding general filesystem authority, hidden writes, uploads, or a new backend.
+
+## Amendments
+
+**Amendment (2026-09-14, UI round 6): the download half of the truthful-save
+rule now names the browser's downloads and asks the user to confirm arrival.**
+Decision section 3 quotes the shipped copy. The download string has changed
+from **“Downloaded name.gimpshop — the browser owns the copy.”** to **“Sent
+name.gimpshop to your browser downloads — check that it arrived; the browser
+owns the copy.”** The rule is unchanged and strengthened: because
+`downloadBlob` returns on the synthetic click, a download the user cancelled in
+the browser's own Save dialog is indistinguishable from one that landed, so the
+copy claims only the request and asks the user to verify the result. The
+in-place string **“Saved to name.gimpshop · on disk”** is unchanged, and a save
+completion still never claims a filesystem write for a download.

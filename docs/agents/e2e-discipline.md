@@ -296,7 +296,7 @@ failure notes as potential product bugs, not spec debt.
 ## Traps proven in the browser by the Creative Partner program (2026-09-07)
 
 1. **A reload with a dirty tab hides the whole shell from role queries.** When the previous session
-   left recovery sessions and no document is open, `CanvasView` mounts the **Restore previous tabs?**
+   left recovery sessions and no document is open, `CanvasView` mounts the **Restore Previous Tabs?**
    dialog. It is an ordinary `Dialog` — Radix `Portal` + `Content` — so everything outside it takes
    `aria-hidden="true"`, and the Hub's Ask entry `[data-hub-open-ask]` (normally `aria-label`
    `ASK_ENTRY_COPY.open`) resolves to an **empty accessible name**. `getByRole` then finds nothing
@@ -308,7 +308,7 @@ failure notes as potential product bugs, not spec debt.
    `cp-series-review.agent-run.browser.spec.ts`:
 
    ```ts
-   const restore = page.getByRole('dialog', { name: 'Restore previous tabs?' });
+   const restore = page.getByRole('dialog', { name: 'Restore Previous Tabs?' });
    if (await restore.isVisible())
      await restore.getByRole('button', { name: 'Discard' }).click();
    ```

@@ -264,6 +264,9 @@ Each guide announces itself as, for example, *Vertical guide at 800 pixels. Use 
 it, Left and Right arrows to nudge, Shift for 10 pixels, or Delete to remove.* A permanent
 screen-reader instruction attached to the canvas repeats the whole gesture set.
 
+Nudging a guide announces only its new position — *Vertical guide at 800 pixels.* The keys a guide
+answers to are read once, when you first reach it.
+
 ### Snapping
 
 **View ▸ Enable Snap to Guides** / **Disable Snap to Guides** controls snapping; it is on by default.

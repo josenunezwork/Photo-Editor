@@ -82,7 +82,7 @@ map lives in [Shortcuts and the command palette](shortcuts-and-command-palette.m
 here. This section covers the parts that matter specifically for keyboard-only and screen-reader
 operation.
 
-### Skip to canvas
+### Skip links
 
 The very first Tab stop in the app is a link reading **Skip to canvas**. It is visually hidden until
 focused, then slides into the top-left corner. Activating it moves focus to the canvas workspace
@@ -90,6 +90,12 @@ region, past the menu bar, tool options bar, tool palette, and document tabs.
 
 The canvas workspace carries `tabindex="-1"` specifically so the skip link can land on it, which
 means focus genuinely arrives there rather than being ignored.
+
+There are three of them. **Skip to canvas** is always first. **Skip to tools** and **Skip to
+panels** appear beside it whenever the tool rail and the panel dock are actually on screen — they
+are never offered for a landmark that is not there, so a skip link can never land on nothing. Each
+target carries `tabindex="-1"`, which is what makes focus genuinely arrive rather than being
+ignored.
 
 ### Landmarks
 
@@ -134,8 +140,9 @@ nudge the active layer behind you.
 ### The panel dock
 
 **Pro workspace.** Each panel header is a real `<button>` with `aria-expanded` and `aria-controls`,
-so collapsing and expanding a panel is a normal keyboard toggle and the state is announced. Two
-resize separators are keyboard-operable:
+so collapsing and expanding a panel is a normal keyboard toggle and the state is announced. The whole
+36 px header row is the collapse control, not just the text inside it, so pointing anywhere on the
+'Layers' or 'Inspector' strip hits the toggle. Two resize separators are keyboard-operable:
 
 | Separator | Its accessible name | Keys |
 | --- | --- | --- |
@@ -182,10 +189,16 @@ shortcuts do not fire while you are navigating the stack.
 
 ### Numeric values are sliders
 
-Slider-backed scrubbable controls — including tool options, effect parameters, and layer opacity —
-use `role="slider"` and can be focused with Tab. They expose `aria-valuemin`, `aria-valuemax`,
-`aria-valuenow`, and an `aria-valuetext` carrying the formatted display value with its suffix, and
-their accessible name is *"<label> value"*. Other numeric fields remain ordinary inputs.
+Slider-backed scrubbable controls use `role="slider"`, expose `aria-valuemin`, `aria-valuemax`,
+`aria-valuenow` and an `aria-valuetext` carrying the formatted display value with its suffix, and are
+named *"<label> value"*.
+
+Where a scrubbable readout sits beside a slider for the **same** value — layer opacity, most tool
+options and most effect parameters — the slider owns the keyboard and the accessible name, and the
+readout is a pointer-only grip that assistive technology skips. The pair is one stop rather than two
+carrying the same name. A readout with no slider beside it, such as the brush spacing and magic wand
+fields, keeps the full slider identity itself. The keys below still apply; on a paired control they
+reach the slider rather than the readout. Other numeric fields remain ordinary inputs.
 
 | Action | Key |
 | --- | --- |
@@ -216,6 +229,11 @@ refuse.
 **Unavailable commands explain themselves.** An unavailable menu command carries a chip beside its
 name giving the reason. The chip is truncated when the explanation is long, and hovering it now shows
 the whole sentence; the complete sentence has always been on the item's accessible name.
+
+**Closing a dialog gives focus back.** Whichever control opened a dialog receives focus again when it
+closes — the menu item, the panel button, the layer row. If that control has gone while the dialog was
+open (a layer you just deleted, a recent file you just removed), focus lands on the canvas workspace
+instead. It never lands on the page body, which would restart the Tab walk from the first skip link.
 
 While a dialog has focus the editor's global keymap stands down entirely — `dialog`, `alertdialog`,
 `menu`, `menuitem`, `listbox`, `option`, `treegrid`, `row`, and `combobox` are all treated as
@@ -276,7 +294,8 @@ Five hidden polite live regions sit on the canvas workspace and announce transie
 Each is a region that is always mounted and only its *text* changes — which is the shape assistive
 technology reliably announces:
 
-- the focused guide's description;
+- a nudged guide's new position — the guide's full description stays on the guide's own accessible
+  name, so reaching it reads the instructions once and moving it does not repeat them;
 - entering and leaving the Before/After comparison, including *Showing Before effects. Release
   Backslash to return to After.* while you hold `\`;
 - auditioning a look preset — *Previewing <preset>. <node>. Press Enter or Space to apply, or Escape
@@ -290,7 +309,9 @@ technology reliably announces:
 Switching tools with a shortcut is announced. The Tool Options bar names the active tool politely, so
 pressing `B`, `E` or `V` tells you what you switched to without moving focus off the canvas.
 Activating a tool button that already has focus announces the button first and the tool name a moment
-later.
+later. Every tool in the rail is announced as a toggle in both states — 'not pressed' before you
+select it, 'pressed' after — rather than changing from a plain button into a toggle at the moment you
+activate it.
 
 ### Notifications
 
@@ -299,10 +320,19 @@ and everything else to a **polite** `role="status"` region, so a failure interru
 does not. The notification history panel is a region named **Recent notifications**; **Esc** closes
 it and returns focus to the bell that opened it.
 
+### Undo and Redo
+
+Undoing or redoing a step says what it did: *Undid Brush stroke.*, *Redid Add layer.* The name is the
+same one the History panel shows. Only a real undo or redo speaks — making a new edit after an undo, a
+history trim for memory, and an agent reverting its own work are all silent — and the announcement
+never moves focus off what you were doing.
+
 ### Panels and dialogs
 
 The History panel announces its own notices politely. The Properties panel announces look-preset
-auditions. Lazy panels announce their loading state (*Loading automation…*, *Loading projects…*). The
+auditions. Turning a layer's visibility on or off is announced: the Layers panel states the result —
+including how many selected layers changed, and whether a group above is still keeping the layer off
+the canvas. Lazy panels announce their loading state (*Loading automation…*, *Loading projects…*). The
 service-worker update banner announces *A new version of GIMPshop Web is available.* politely, with a
 **Reload** button beside it. While an automation runs an isolated variant, a polite status says
 *Automation is running an isolated variant. Editing is temporarily unavailable.*

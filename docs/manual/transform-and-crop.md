@@ -417,6 +417,10 @@ toast reads `Content-aware scaled to <W> x <H>px` and the history entry is **Con
 **Menu:** Image ▸ Flip Horizontal, Flip Vertical, Rotate 90° CW, Rotate 90° CCW. No confirmation
 dialog; each is a single undoable command with a matching history label.
 
+If the renderer is unavailable — a lost WebGL2 context, or a compositor that never started — the
+command refuses out loud with *"The document is not ready for a geometry change."* rather than
+appearing to do nothing.
+
 - **Flip Horizontal / Flip Vertical** mirror every non-group layer's texture *and* mask on the GPU,
   mirror each layer's offset within the document, negate each layer's rotation, and mirror the guides.
   Document dimensions are unchanged.

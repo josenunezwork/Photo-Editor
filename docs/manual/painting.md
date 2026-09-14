@@ -583,7 +583,7 @@ GPU samples back at full resolution, so the cost does not grow with document siz
 Size — the Brush's Size slider does not affect it — and it draws the brush ring with no inner falloff
 ring.
 
-The guide pill reads, for example, `Liquify · push · size 120 · force 50%`, and its tooltip states the
+The guide pill reads, for example, `Liquify · Push · size 120 · force 50%`, and its tooltip states the
 rule that matters: **the whole drag is one undo step**. It commits as **Liquify**.
 
 ---

@@ -23,7 +23,7 @@ least one project you land on **Projects**; with no projects yet you land on **S
 That choice is made once, when the library cache first loads, and only if you have not
 already clicked a section yourself.
 
-If the previous session left unsaved tabs, a **Restore previous tabs?** dialog appears over
+If the previous session left unsaved tabs, a **Restore Previous Tabs?** dialog appears over
 the hub. It reports how many dirty tabs were recovered and warns that recovery checkpoints
 "preserve visible 8-bit pixels, masks, and selection, but not undo history or full float
 precision." **Restore Tab** / **Restore All Tabs** brings them back **and** takes you straight
@@ -172,6 +172,10 @@ the Projects browser** button, which opens the hub directly on that project.
 view, and never over the empty state. It carries the project count (*"1 project"* /
 *"N projects"*), the colour-tag filter chips, a **Sort projects** control, **New project**,
 and, in a hosted build with a signed-in account, a **Refresh cloud projects** button.
+Once a colour filter narrows the grid the count follows it (*"2 of 12 projects"*), and a signed-in
+account with cloud-only projects sees them named too (*"2 of 12 projects · 3 in cloud"*). A **Keep on
+This Device** button appears beside **New project** when this browser has not agreed to keep your
+Library storage; pressing it asks the browser, and says what the browser answered.
 
 **Sorting** offers **Updated** (the default), **Name**, **Created**, and **Size**. Updated
 and Created sort newest first; Name is case-insensitive A→Z; Size sorts largest-first on
@@ -201,8 +205,10 @@ state) opens the **New Project** dialog with one **Name** field, placeholder *"U
 project"*. **Create** makes the project and opens its detail view straight away.
 
 **States you may see instead of the grid.** While the library loads: *"Loading projects…"*.
-With nothing at all: *"No projects yet — Projects are durable, named collections of your
-documents — saved on this device."*
+With nothing at all: *"No projects yet — Projects are named collections of your documents, saved in
+this browser on this device. Your browser can clear that storage if space runs low, so keep a file
+copy of anything you cannot lose."* When this browser has agreed to keep that storage, the second
+sentence instead reads that it will not be cleared to make space.
 
 If storage cannot be read the pane keeps its title, **Projects could not be loaded**, and names
 what happened. With browser storage switched off: *Library storage is unavailable. Enable
@@ -298,6 +304,11 @@ whole batch is reported in a single toast: **"Added N"**, or **"Added N · Skipp
 followed by up to two distinct skip reasons in parentheses — for example *"unsupported file
 type"* or *"storage budget"*. Dropping something the app cannot read at all gives
 *"This file type is not supported. Drop an image, .gimpshop, .ora, or .psd/.psb file."*
+
+While files are being added, a **Stop** button sits beside the progress line, and on each project
+card mid-drop. Stopping finishes the file being added and leaves the rest untouched; the summary
+then reads *"Stopped. Added 4 of 30."* Leaving a project also stops anything still being added to
+it.
 
 **How a document is stored** depends on whether a re-openable handle is available:
 
@@ -546,6 +557,9 @@ empty field never pushes the documents down. Typing autosaves about six-tenths o
 after you stop, and also on blur and when you switch projects. The cap is 10,000
 characters; a counter appears once you are within 500 characters of it.
 
+If the browser refuses to store a rename or your notes, the app says so instead of failing quietly,
+and the name field goes back to the name that is actually stored.
+
 ## Searching your library
 
 The hub header's search box is the single search surface for the whole library. It appears
@@ -555,9 +569,13 @@ Its accessible label is **Search projects, documents, and recents**.
 
 Results appear as you type, grouped under **Projects**, **Documents**, and **Recents** headings and
 ranked in tiers: project-name matches first, then document titles, then notes matches, then recents.
-Ties use the project's update or recent file's timestamp. Up to 20 results are shown in total. Matched
-characters are highlighted; a notes match shows a short excerpt around the first hit, and a
-document row shows *"in &lt;project name&gt;"* underneath.
+Ties use the project's update or recent file's timestamp. Matched characters are highlighted; a
+notes match shows a short excerpt around the first hit, and a document row shows
+*"in &lt;project name&gt;"* underneath.
+
+Search shows at most twenty results. When more matched, a line under the list says so — *"Showing
+the top 20 of 37 matches for 'sunset'. Keep typing to narrow."* — and screen readers hear the same
+sentence. Arrowing through the results keeps the highlighted row in view.
 
 Keys inside the search field:
 
@@ -682,7 +700,7 @@ lossless `.gimpshop` (layers, masks, ICC, and selection intact, plus a flattened
 
 **Deleting.**
 
-- Turning the switch off opens **Turn off cloud backup**: *"Keep the cloud copy of "*name*",
+- Turning the switch off opens **Turn Off Cloud Backup**: *"Keep the cloud copy of "*name*",
   or delete it? Turning off backup stops future uploads either way; your local project stays
   on this device."* Choose **Keep cloud copy** or **Delete cloud copy**.
 - Deleting a local project offers the **Also delete the cloud backup** checkbox described

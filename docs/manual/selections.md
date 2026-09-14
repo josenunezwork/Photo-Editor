@@ -41,7 +41,7 @@ inclusive range 0–1 (`src/model/Selection.ts`). That has consequences you will
 | **Select** menu | All, None, Invert, Luminosity, Color Range…, Subject, Background, Sky, Feather…, Grow…, Shrink…, Border…, Alpha to Selection, Toggle Quick Mask, Save Selection…, Load Selection…, Delete Saved Selection… |
 | Toolbar | Marquee (**M**), Lasso (**L**), Magnetic Lasso (**Shift+W**), Magic Wand (**W**) |
 | Tool options bar | Combine mode, per-tool shape/mode/threshold/feather controls, and a guide pill summarising the current settings |
-| Status bar | `Selection:` followed by bounds size, canvas footprint percentage, and feather radius |
+| Status bar | `Selection:` followed by bounds size, the bounding box's share of the canvas, and feather radius |
 | On-canvas selection HUD | The same summary plus **Fit selection in view**, **Deselect**, **Invert selection**, and **Copy selection status** buttons |
 | Command palette (**Cmd/Ctrl+K**) | Every Select-menu command by name — search `feather`, `grow`, `shrink`, `border`, `color range`, `quick mask`, `save selection`, `alpha to selection`, `crop to selection` |
 | Layer menu | Turn layer bounds, text outlines, or vector paths into a selection (layer alpha lives in the Select menu) |
@@ -484,9 +484,11 @@ with a reason such as "Make a selection before intersecting layer bounds with it
 
 ## Reading the current selection
 
-The **status bar** shows `Selection:` followed by, for example, `240 x 180 px · 3.2% canvas ·
-feather 4 px`, or `No selection`. Its tooltip adds the origin: "Selection bounds x 100, y 60 - 240 x
-180 px - footprint 3.2% of canvas - feather 4 px".
+The **status bar** shows `Selection:` followed by, for example, `240 x 180 px · box 3.2% of canvas ·
+feather 4 px`, or `No selection`. The percentage is the bounding box's share of the canvas, not the
+selected area's — for a wand pick or a lasso the two differ, and **Copy Selection Status** on the
+canvas HUD reports the weighted coverage. Its tooltip adds the origin: "Selection bounds x 100,
+y 60 - 240 x 180 px - bounding box covers 3.2% of the canvas - feather 4 px".
 
 The **on-canvas selection HUD** appears whenever the selection has bounds, and repeats that summary
 beside four buttons:

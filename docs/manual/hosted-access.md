@@ -234,7 +234,7 @@ Once you are inside, a chip appears in the menu bar's right-hand group — after
 button, before the Essentials/Pro control. It is present in both workspaces and on every screen,
 including the Project Hub.
 
-Clicking it opens the **Hosted account** dialog, whose subtitle is your signed-in email address.
+Clicking it opens the **Hosted Account** dialog, whose subtitle is your signed-in email address.
 It contains:
 
 **Your access row.** Either **Pro access** / *Guaranteed admission* with a **PAID** badge, or
@@ -253,7 +253,7 @@ app falls back to the billing portal for you rather than failing.
 **Delete account** and **Sign out**, side by side below a divider. Both are covered next.
 
 Close the dialog with **Esc**, by clicking outside it, or with the **×** button (labelled *Close
-Hosted account dialog*).
+Hosted Account dialog*).
 
 ---
 
@@ -308,7 +308,7 @@ removes, see [Performance, storage, offline, and privacy](performance-and-privac
 
 ## Deleting your hosted account
 
-**Delete account** in the account dialog opens an alert dialog titled **Delete hosted account?**,
+**Delete account** in the account dialog opens an alert dialog titled **Delete Hosted Account?**,
 described as *"Permanently delete the hosted identity and billing link for this account."*
 
 > **This cannot be undone.** Active billing is cleaned up before the hosted account is removed.

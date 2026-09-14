@@ -203,7 +203,9 @@ Every meaningful mutation should be a named history command. The command helpers
 
 `history.ts` trims the undo stack against a 512 MiB budget by summing each command's optional
 `memoryBytes`. A command that omits it is counted as **free**, so anything retained only by its
-closures is invisible to the budget.
+closures is invisible to the budget. The trim is no longer silent: `HistoryTrimSignal.evictedForMemory`
+counts what the memory loop dropped — the depth ceiling's drops are deliberately excluded — and the
+store names it once per document on the `historyMemoryWarning` channel.
 
 Selection masks used to be exactly that. A `Selection` holds a full-resolution `Float32Array`
 (4 bytes per pixel — 96 MB on a 6000 × 4000 document), and every selection op captures a
@@ -285,10 +287,16 @@ CPU-only: it decodes dropped/picked files through the sanctioned GL-free paths (
 `LibraryDocumentRef`s — a Chromium handle becomes a cheap `{ kind: 'handle' }` ref plus a ≤192px thumbnail
 with no tile writes, while the no-handle fallback saves a durable snapshot with real per-layer pixels. It
 must never import `ResourceManager`/`Compositor` and is dynamic-import-only, which is the concrete reversal of
-IMP7's "bulk import is a decoder coupled to the live GL compositor" rejection. `src/lib/library/hubSearch.ts`
+IMP7's "bulk import is a decoder coupled to the live GL compositor" rejection. It also accepts an
+`AbortSignal` and stops at a file boundary, so a stopped batch never leaves a half-written ref; the returned
+`IngestSummary` carries `total` and `stopped` so the caller's single toast can say how much actually landed.
+`src/lib/library/hubSearch.ts`
 (pillar 4) is a pure `searchLibrary()` over the already-hydrated in-memory store — no index, no debounce at
 the 4 MiB/project scale — reusing the command-palette `fuzzyMatch`/`MatchRange` machinery and ranking
-project-name > document-title > notes with recency tiebreak. `src/lib/project/projectArchive.ts` (pillar 5)
+project-name > document-title > notes with recency tiebreak. `searchLibraryPage()` is the primary entry
+point, returning the capped page and the uncapped match total from one scan; `searchLibrary()` delegates to
+it, so the twenty-result cap is applied in exactly one place and the announced total can never be measured
+against a different scan than the rendered rows. `src/lib/project/projectArchive.ts` (pillar 5)
 is the portable `.gimpshoproj` codec: an outer fflate ZIP of `manifest.json` (metadata including
 `rating`/`flag`) plus a full-fidelity `.gimpshop` archive per snapshot document and original bytes per handle
 document; all IndexedDB/DOM contact is injected so the round-trip is node-unit-testable, `versions[]` and
@@ -346,7 +354,11 @@ The analytics are **honest and local**: `src/lib/library/projectStats.ts` derive
 for document/megapixel/layer/source-kind counts, `editsSinceAdded`, and the megapixel/byte formatters) purely from
 `documents[]`, the tile store's `estimatedBytes`, and the `revisionAtAdd` captured on add, and
 `src/lib/library/storageUsage.ts` feature-detects `navigator.storage.estimate()` for the device-storage meter (whose
-markup mirrors the HistoryPanel memory meter). None of these counters is ever uploaded.
+markup mirrors the HistoryPanel memory meter), and in the same never-throwing four-hop shape exposes
+`browserStoragePersisted()` (`null` when the API is absent) and `requestBrowserStoragePersistence()`. The request
+is CLICK-ONLY and must never run from an effect — Firefox raises a permission prompt. It also owns
+`LIBRARY_STORAGE_COPY`, the single sentence every Library surface says about its own storage, replacing the
+"durable" claim the app never asked the browser to honour (H8-3). None of these counters is ever uploaded.
 
 Cloud backup keeps its transport out of `useLibraryStore` behind a seam. The store owns the hub view state
 (`hubSection`, `hubProjectId`), per-project `sync` meta, an ephemeral `syncBusy` label map, and a `remoteProjects`

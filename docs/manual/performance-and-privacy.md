@@ -325,8 +325,14 @@ plainly:
 > {N} dirty tabs were recovered from the last session. Recovery checkpoints preserve visible 8-bit
 > pixels, masks, and selection, but not undo history or full float precision.
 
-The dialog is titled **Restore previous tabs?** and offers **Discard** or **Restore All Tabs**
-(**Restore Tab** for one). It appears on load when no document is open and dirty tabs were found.
+The dialog is titled **Restore Previous Tabs?** and offers **Discard** or **Restore All Tabs**
+(**Restore Tab** for one). It appears on load when no document is open and dirty tabs were found. If
+a tab cannot be reopened, its checkpoint stays on the list. The dialog comes back whenever no
+document is open, so you can try again without relaunching GIMPshop Web. A checkpoint that another
+open window is editing right now is not listed, so a second window can no longer offer — or discard
+— work that is still live somewhere else. If GIMPshop Web cannot tell (an older browser without the
+Web Locks API, for instance), the checkpoint is still listed: the app would rather show you a stale
+entry than hide a real one.
 
 A separate, exact raw WebGL checkpoint restores live texture precision and GPU-backed history after
 a WebGL context loss — but only while its state signature still matches the live tabs.
@@ -347,6 +353,10 @@ and Pro) and stays until protection returns:
 Nothing renders while checkpoints are landing normally. Each transition is announced once to
 assistive technology, and each is recorded in the local diagnostic log as a code only — never with
 document identity.
+
+When a tab loses crash protection, GIMPshop Web also raises a notification saying what happened and
+what to do about it. It does not dismiss itself, and it stays in Recent notifications, so you can
+read it after the moment has passed.
 
 Crash recovery is a safety net, not a substitute for **Save Project**.
 
