@@ -62,13 +62,15 @@ The `.gimpshop` native project format is the only save path that keeps the nodes
 ### Not everything in the Image menu is a node
 
 The **Image** menu mixes two different kinds of command. The four **Auto** commands at the top and the
-Tone/Color operations at the bottom append editable nodes. A block of destructive filters between
-them — **Adaptive Equalize (CLAHE)**, **Dehaze**, **Surface Blur**, **Pixel Sort**, **Quantize Colors**,
+**Tone** and **Color** submenus below them append editable nodes. A second block of destructive
+filters, gathered into the **Repair & Detail** and **Artistic** submenus at the foot of the menu —
+**Adaptive Equalize (CLAHE)**, **Dehaze**, **Surface Blur**, **Pixel Sort**, **Quantize Colors**,
 **Dither (Floyd–Steinberg)**, **Superpixel Mosaic**, **Low Poly**, **Ink Sketch (XDoG)**,
 **Denoise (Non-Local Means)**, **Retinex (MSRCR)**, **Edge-Preserving Smooth (Anisotropic)**,
 **Stipple (Weighted Voronoi)**, **Painterly (Anisotropic Kuwahara)**, **CMYK Halftone**,
-**Canny Edges**, **Normal Map**, **Total Variation Denoise**, **Crosshatch Sketch**,
-**Median Filter**, **Pixel Art**, **Equalize**, and **Match Color to Layer Below** — writes pixels
+**Total Variation Denoise**, **Crosshatch Sketch**, **Median Filter**, **Pixel Art**, **Equalize**,
+and **Match Color to Layer Below**, plus **Canny Edges** and **Normal Map**, which close the menu as
+top-level rows because they produce a map rather than a treatment — writes pixels
 into the active unlocked raster layer. They are undoable from History, but they are not editable
 afterwards. Twenty-one parameterized actions open a dialog titled with the action's name. The dialog
 shows adjustable values and a preview of the History-entry label; it does not preview pixels on the
@@ -147,8 +149,11 @@ active:
 | **Clipping Base** | Affects only the sibling clipping run anchored below it. | *"Place the adjustment above a raster layer or group first"* |
 
 The current scope is checkmarked, and re-choosing it is disabled with the reason *"Current scope"*.
-The Layers panel row summarizes it too: an adjustment row reads `Adjustment · Parent group · 100% ·
-Normal` or `Adjustment · Clipping base · …`, and its accessible description ends with one of
+The Layers panel row summarizes it too: an adjustment row reads `Adjustment · Parent group` or
+`Adjustment · Clipping base · …` — the row drops `100%` and `Normal` while they are the
+defaults, and the row tooltip still ends with the full
+`Adjustment layer: Adjustment · Parent group · 100% · Normal.` text. Its accessible description
+ends with one of
 *"It affects the composited backdrop below it."*, *"It affects only content in its parent group."*, or
 *"It affects only the sibling clipping run anchored below it."*
 
@@ -218,9 +223,10 @@ layer is a group.
 
 ### From the command palette
 
-Press **Cmd+K** (**Ctrl+K** on Windows/Linux). Every Image and Filter menu leaf is a palette command,
-grouped under `Image` and `Filter` respectively — search for the exact operation label
-(`Gaussian Blur`, `Selective Color`, `Polar Coordinates`). Look presets appear as
+Press **Cmd+K** (**Ctrl+K** on Windows/Linux). Every Image and Filter menu leaf — including the ones
+that now sit inside a submenu — is a palette command, grouped under `Image` and `Filter`
+respectively — search for the exact operation label (`Gaussian Blur`, `Selective Color`,
+`Polar Coordinates`). Look presets appear as
 `Apply {Name} Look` under the group **Look Presets**, and match on the preset name, its node count,
 and the types and categories of the nodes inside it. The palette's starter chip **Effects** seeds the
 query `effect preset`. There is no 3D LUT palette command: choosing the local asset remains a human

@@ -81,7 +81,9 @@ amount of slider travel.
 ### The zoom bar
 
 The zoom bar sits at the bottom-right corner of the canvas, with the notification bell stacked
-directly above it. Left to right it holds:
+directly above it and the **Jobs** launcher above the bell, so the three never overlap and all three
+step up together when an Ask strip takes the bottom of the canvas. Left to right the zoom bar
+holds:
 
 **Zoom out** · the zoom percentage field · **Zoom in** · **Fit on screen** · **Actual size** ·
 the Before/After compare button · **Show rulers** / **Hide rulers** · **Show pixel grid** /
@@ -474,8 +476,8 @@ as `focused panel handoff` or `reset drift handoff` reach it.
 off the Before/After effects comparison. The current document, layers, and history stay unchanged.*
 It does not change the Essentials/Pro choice, and it does not touch your guides or annotations.
 
-**Edit ▸ Copy Document Status** (search `doc stats handoff`) includes a `Zoom:` line with the current
-percentage.
+**Edit ▸ Handoff & Status ▸ Copy Document Status** (search `doc stats handoff`) includes a `Zoom:`
+line with the current percentage.
 
 ---
 

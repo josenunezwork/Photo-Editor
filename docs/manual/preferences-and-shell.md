@@ -138,6 +138,7 @@ picker.
 | Workspace experience (Essentials / Pro) | Yes — saved locally |
 | Theme and accent | Yes — saved locally |
 | Show panels, the collapsed/focused panel set, panel width | Yes — saved locally |
+| The hidden state of the Essentials contextual action bar | Yes — saved locally |
 | Show rulers, show pixel grid | No — session state, back to rulers on / grid off |
 | Foreground and background colour | No — back to the defaults above |
 
@@ -168,7 +169,8 @@ From left to right:
 
 Collapsed, the strip becomes a single pill reading **3 next actions** (or *1 next action*). Click it
 to expand again. Focus moves to the control you just pressed, so the keyboard does not lose its
-place across the collapse. The collapsed state is not remembered across reloads.
+place across the collapse. Hiding the strip is remembered: it stays hidden the next time you open the
+editor until you show it again, and a fresh profile still opens with it visible.
 
 Clicking a suggestion runs that command immediately and records it in the palette's **Recents**,
 exactly as if you had run it from the command center.
@@ -237,8 +239,8 @@ not mark the document dirty.
 
 ### Three ways to get it
 
-- **Edit ▸ Copy Editor Handoff Pack** (palette searches such as `editor handoff pack` or
-  `review workspace document`)
+- **Edit ▸ Handoff & Status ▸ Copy Editor Handoff Pack** (palette searches such as
+  `editor handoff pack` or `review workspace document`)
 - **Shift+Cmd/Ctrl+H**
 - The **clipboard-with-list** button in the top bar — **Pro workspace only**. Its tooltip reads
   *Copy workspace, document, Navigator, layer, selection, and history context*, or, with no document
@@ -293,14 +295,16 @@ file**.
 
 ### Smaller status copies
 
-When the whole pack is more than you need, three Edit-menu commands copy one section each:
+When the whole pack is more than you need, three commands in **Edit ▸ Handoff & Status** copy one
+section each:
 
-- **Edit ▸ Copy Document Status** (search `doc stats handoff`) — the active document's name, save
-  state, size, zoom, layer structure, and memory estimate, for bug reports or handoff notes.
-- **Edit ▸ Copy Active Layer Status** (search `active layer status`) — the selected layer's type,
-  state, geometry, opacity and blend mode, and stack details.
-- **Edit ▸ Copy Selection Status** (search `selection bounds handoff`) — the active selection's
-  canvas size, bounds, feather radius, and weighted coverage (see
+- **Edit ▸ Handoff & Status ▸ Copy Document Status** (search `doc stats handoff`) — the active
+  document's name, save state, size, zoom, layer structure, and memory estimate, for bug reports
+  or handoff notes.
+- **Edit ▸ Handoff & Status ▸ Copy Active Layer Status** (search `active layer status`) — the
+  selected layer's type, state, geometry, opacity and blend mode, and stack details.
+- **Edit ▸ Handoff & Status ▸ Copy Selection Status** (search `selection bounds handoff`) — the
+  active selection's canvas size, bounds, feather radius, and weighted coverage (see
   [Selections](selections.md)).
 
 ---
@@ -321,6 +325,12 @@ tone decides both the styling and how long it stays:
 | **Error** | Never — it stays until you dismiss it | An assertive alert |
 | **Success** | ~4.2 seconds | A polite status message |
 | **Info** | ~5.2 seconds | A polite status message |
+
+At most three notifications are shown over the canvas at once. When more arrive the newest are
+shown — an error is never displaced by a later success or informational message, because an error
+never dismisses itself — and a line under the stack counts the rest, for example **2 more in Recent
+notifications**. Nothing is lost: every notification is in the bell's history either way. The stack
+also sits below the selection HUD and the zoom readout, so a toast no longer covers their buttons.
 
 Each toast has a **✕** to dismiss it, whose accessible name includes the message text. Some carry an
 action button — for example an error that could not open the New Document setup offers **Try

@@ -330,6 +330,11 @@ through the same commit path — layer pixels outside the new canvas are preserv
 
 Canvas Size changes the document's frame without resampling anything.
 
+Every numeric field in this chapter's dialogs applies its value when you press **Enter** or leave the
+field, not while you are still typing, and the committed value is clamped into the field's own
+minimum and maximum. **Escape** inside a field you are editing puts it back to its committed value
+and leaves the dialog open; a second **Escape** closes the dialog.
+
 - **W** and **H** fields, minimum 1, maximum 16384.
 - A 3×3 **Anchor** pad (Top left, Top, Top right, Left, Center, Right, Bottom left, Bottom, Bottom
   right). The default is **Center**. The anchor decides where the existing content sits inside the new

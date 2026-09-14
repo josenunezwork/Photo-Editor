@@ -28,7 +28,7 @@ Two neighbouring surfaces are deliberately *not* covered here:
 | --- | --- | --- |
 | **Automation** panel | The recipe workbench: recipe picker, parameters, variant queue, single run, batch, and (behind a disclosure) every developer/agent integration | Pro right dock, **Inspector & precision** group, between **Inspector** and **Scopes** |
 | **AI & Automation** | Per-project workspace whose reusable-recipe lane reviews sources, recipe, variables, and steps, then queues a durable job | Open a saved project in Project Hub (**Cmd/Ctrl+Shift+P**) and choose **AI & Automation** |
-| **Automation Jobs** | The durable local ledger for queued project work — progress, controls, receipts, and reports | The floating **Jobs** launcher (bottom-right, or top-right while an AI Treatment run is visible), or **View Jobs** after queueing |
+| **Automation Jobs** | The durable local ledger for queued project work — progress, controls, receipts, and reports | The floating **Jobs** launcher, which sits beside the canvas's bottom-right controls, clear of the panels and the status bar — or just below the Tool Options row while an AI Treatment run is visible — or **View Jobs** after queueing |
 
 ### Opening the Automation panel
 
@@ -633,11 +633,13 @@ API, Runtime.*).
 | **Copy LLM Prompt** | The LLM prompt followed by the full tool manifest |
 | **Copy Agent Playbook** | The Markdown playbook |
 
-Three menu items cover the same ground without opening the panel. **Edit ▸ Copy Automation Recipe
-Pack** and **Edit ▸ Download Automation Recipe Pack** produce one bundle — `{ recipes, toolManifest }`,
-every built-in plus every custom recipe together with the LLM tool manifest — copied to the
-clipboard or saved as `gimpshop-automation-recipes.json`. **Edit ▸ Copy LLM Automation Prompt** is
-the same artefact as the panel's **Copy LLM Prompt**. In the command palette these match on
+Three menu items cover the same ground without opening the panel.
+**Edit ▸ Handoff & Status ▸ Copy Automation Recipe Pack** and
+**Edit ▸ Handoff & Status ▸ Download Automation Recipe Pack** produce one bundle —
+`{ recipes, toolManifest }`, every built-in plus every custom recipe together with the LLM tool
+manifest — copied to the clipboard or saved as `gimpshop-automation-recipes.json`.
+**Edit ▸ Handoff & Status ▸ Copy LLM Automation Prompt** is the same artefact as the panel's
+**Copy LLM Prompt**. In the command palette these match on
 `recipes`, `batch`, `designer loop`, `manifest`, `agent`, and `bridge`.
 
 At the very bottom of the panel a read-only textarea shows the selected recipe rendered as Markdown

@@ -87,13 +87,17 @@ Symmetry painting is not applied to Quick Mask strokes.
 These single-key shortcuts are ignored while the focus is in a text field, so typing a layer name or
 a brush-tip name never switches tools.
 
-**Workspace placement.** In the **Pro** workspace the toolbar shows all 25 tools directly. In
+**Workspace placement.** In the **Pro** workspace the toolbar shows all 26 tools directly; when the
+window is too short to show the whole column, a chevron appears above and below the tool list, each
+disabled once you reach that end, and the column can also be scrolled directly. In
 **Essentials** the toolbar shows a shorter set — Move, Free Transform, Marquee, Crop, Brush, Eraser,
 Bucket Fill, Gradient, Text, Color Picker, Zoom, Hand — and the rest live behind the **More tools**
 (`…`) button at the bottom of the palette: Lasso, Magnetic Lasso, Magic Wand, Pencil, Clone, Healing
-Brush, Dodge / Burn, Sponge, Blur / Sharpen, Smudge, Liquify, Pen, Shape. Nothing is removed in
-Essentials, and every keyboard shortcut above still works there. When one of those tools is active in
-Essentials, the `…` button reads **"More tools, <tool name> selected"**.
+Brush, Dodge / Burn, Sponge, Blur / Sharpen, Smudge, Liquify, Pen, Direct Selection, Shape. Nothing
+is removed in Essentials, and every keyboard shortcut above still works there. When one of those
+tools is active in Essentials, the `…` button reads **"More tools, <tool name> selected"**; with no
+specialist tool selected its tooltip counts what is behind it — **"14 more tools, including Lasso,
+Magic Wand, Pencil, Clone, and Liquify."**
 
 **Command palette.** `Cmd+K` (`Ctrl+K` on Windows/Linux) lists every tool under the **Tools** group
 with its shortcut. Search by name (`brush`, `smudge`, `liquify`) or by a synonym: `paint draw stroke`

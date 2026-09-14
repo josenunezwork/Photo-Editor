@@ -472,8 +472,8 @@ beside four buttons:
 - **Invert selection** (tooltip shows **Shift+Cmd/Ctrl+I**)
 - **Copy selection status**
 
-**Copy selection status** — also **Edit ▸ Copy Selection Status**, or the palette search
-`selection bounds handoff` — puts a plain-text block on the clipboard:
+**Copy selection status** — also **Edit ▸ Handoff & Status ▸ Copy Selection Status**, or the
+palette search `selection bounds handoff` — puts a plain-text block on the clipboard:
 
 ```
 Selection: active

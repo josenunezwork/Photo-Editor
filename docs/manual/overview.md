@@ -179,14 +179,19 @@ With the hub closed and a document open, the window is laid out top to bottom:
 - **Menu bar** (top row; hidden only in Zen mode). From the left: the **GIMPshop Web** wordmark button,
   then File, Edit, Image, Layer, Select, Filter, View, Window, Help. At very narrow widths this
   strip scrolls horizontally while the workspace and command-center controls stay fixed and
-  reachable, and the canvas/panel grid itself stays contained to the viewport. On the right: the
-  **Ask** button (accessible name **Open Ask**), the hosted account button
+  reachable, and the canvas/panel grid itself stays contained to the viewport. When the row is too
+  narrow to show every menu name, arrows appear on either side of it — **Show earlier menus** and
+  **Show later menus** page the row, and each greys out when there is nothing further that way. A
+  long menu is bounded by the space below its trigger and scrolls, rather than running past the
+  bottom of the window. On the right: the **Ask** button (accessible name **Open Ask**), the hosted
+  account button
   (hosted builds), the Essentials/Pro control, the editor-handoff button (Pro only), the command
   center launcher, and a document status chip reading the active document title and zoom.
 - **Tool options bar** — the options for the current tool. When the row does not fit, previous
   and next controls scroll through the available options. Switching tools returns the row to its
   beginning; keyboard focus can also reach every option.
-- **Toolbar** (left column) — the tools. In Essentials it ends with **More tools**.
+- **Toolbar** (left column) — the tools. In Essentials it ends with **More tools**; in Pro, when the
+  column is too tall for the window, scroll controls appear above and below it.
 - **Document tab strip** — the Home button (**Back to the Project Hub**), one tab per open
   document, and a new-tab button. Up to **24** documents stay open at once, each with its own GPU
   resources, history, viewport, active layer, and dirty state.
@@ -195,16 +200,19 @@ With the hub closed and a document open, the window is laid out top to bottom:
 - **Right dock** — the Focus Dock (Essentials) or the panel accordion (Pro). Drag the divider to
   resize (240–420 px, default 288 px), double-click it to reset, or use arrow keys on the divider
   (Home and End jump to the minimum and maximum). Hiding the dock leaves a **Show panels** button in
-  the top-right corner of the canvas area. Dock visibility and width are shared between the two
-  workspaces; the selected Essentials tab and Pro's collapsed/expanded accordion state persist
-  independently, so switching workspaces restores the exact panel context each one had. In
-  Essentials the selected panel gets its own scroll area for the full dock height, and panel
+  the top-right corner of the canvas area, clear of the document tab strip. Dock visibility and
+  width are shared between the two workspaces; the selected Essentials tab and Pro's
+  collapsed/expanded accordion state persist independently, so switching workspaces restores the
+  exact panel context each one had. In Essentials the selected panel gets its own scroll area for
+  the full dock height, and panel
   searches and drafts stay mounted while you switch tabs; **Window ▸ Open/Focus Layers, Inspector,
   History, or Color** selects that tab and restores the dock if it was hidden. In Pro the accordion
   lists Automation (collapsed by default), Scopes, and Navigator after the four core panels;
   **Window ▸ Focus** commands expand one panel while collapsing the other visible ones, and
-  Option-clicking a panel header does the same. Focus commands also move keyboard focus to the
-  editor panel header (or selected Essentials tab), and open a closed drawer on narrow screens.
+  Option-clicking a panel header does the same — including the **Automation** header, which
+  previously ignored the gesture. Panel headers stay pinned while you scroll their body. Focus
+  commands also move keyboard focus to the editor panel header (or selected Essentials tab), and
+  open a closed drawer on narrow screens.
   **Focus Automation Panel** retains its separate Agent workspace route.
   **Collapse All Panels** and **Expand All Panels**
   fold or open the whole Pro accordion; in Essentials they stay registered for command
@@ -215,9 +223,10 @@ With the hub closed and a document open, the window is laid out top to bottom:
   the Pro fields arrive in priority order as the window widens rather than competing for the same
   strip: zoom, document name and save state always; the tool at 540 px; the layer readout at 768 px;
   the **Hint** at 1024 px, where it holds a 380 px slot of its own so a whole sentence fits; target
-  and color pipeline at 1280 px; selection, document size and DPI at 1536 px; stack composition and
-  `Mem` at 1760 px; and the geometry and cursor readouts — the two the canvas, rulers, and Inspector
-  already answer — at 1920 px. Nothing is dropped for good, and any readout the bar has to shorten
+  and color pipeline at 1440 px, so neither crowds the Hint at 1280 px — the paint target is still
+  stated in the Layers panel and inside the tool hint at narrower windows; selection, document size
+  and DPI at 1536 px; stack composition and `Mem` at 1760 px; and the geometry and cursor readouts —
+  the two the canvas, rulers, and Inspector already answer — at 1920 px. Nothing is dropped for good, and any readout the bar has to shorten
   still carries its full text in its tooltip and its accessible name.
 
 Two accessibility affordances worth knowing: a **Skip to canvas** link is the first focus stop on

@@ -39,7 +39,7 @@ before your first edit. It is row 1; the first real command is row 2.
 
 | Workspace | Where it is | How to open it |
 | --- | --- | --- |
-| Pro | Right dock, in the **Stack & history** group, under **Layers** and above **Color** | **Window ▸ Panels ▸ Show History Panel** (the item reads **Hide History Panel** when it is already expanded) |
+| Pro | Right dock, in the **Stack, history & color** group, under **Layers** and above **Color** | **Window ▸ Panels ▸ Show History Panel** (the item reads **Hide History Panel** when it is already expanded) |
 | Essentials | The compact **Focus Dock**, as one of four tabs — Layers, Inspector, History, Color | **Window ▸ Panels ▸ Open History Panel**; when it is already the active tab the item is disabled with the reason *History is already open in the Focus Dock* |
 
 To give History the whole dock height, use **Window ▸ Focus Panel ▸ Focus History Panel**. In the
@@ -302,7 +302,8 @@ panel; they just are not written down.
 ## Copying a history summary
 
 The panel's **Copy** button puts a plain-text summary of the timeline on the clipboard, for bug
-reports and handoff notes. The same text is available from **Edit ▸ Copy History Summary**, and from
+reports and handoff notes. The same text is available from
+**Edit ▸ Handoff & Status ▸ Copy History Summary**, and from
 the command palette by searching `copy history summary` (aliases include `history`, `timeline`,
 `undo`, `redo`, `states`, `memory`, `handoff`).
 
@@ -332,7 +333,8 @@ are exported and an extra line records the scope, for example `Timeline scope: F
 it reads *Copied history summary (22 states).* The scope count is timeline rows, so it includes the
 *Opened document* row; the unfiltered state count is commands only, so it does not.
 
-**Edit ▸ Copy History Summary** always exports the full timeline, regardless of the panel's filters.
+**Edit ▸ Handoff & Status ▸ Copy History Summary** always exports the full timeline, regardless of
+the panel's filters.
 
 If the clipboard write fails, the toast reads *Could not copy history summary.*
 

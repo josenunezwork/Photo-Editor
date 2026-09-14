@@ -1,6 +1,6 @@
 # Using GIMPshop Web with assistive technology
 
-**Quick start:** use the generated shortcut reference (`?`), `Tab` / `Shift+Tab` to move through controls, and `Escape` to close or cancel the active surface. Read the known gaps before planning a visually precise editing workflow.
+**Quick start:** use the generated shortcut reference (`?`), `Tab` / `Shift+Tab` to move through controls, and `Escape` to close or cancel the active surface. Inside a dialog, if a numeric field is holding an edit you have not committed yet, `Escape` puts that field back to its committed value and leaves the dialog open; press `Escape` again to close the dialog. Read the known gaps before planning a visually precise editing workflow.
 
 Accessibility in this app is real in places and incomplete in others, and until now it was documented
 nowhere in particular — a sentence about the skip link in one chapter, a note about live regions in
@@ -99,6 +99,7 @@ usable way to move around it:
 | Landmark | How it is named |
 | --- | --- |
 | Banner (top bar and menu bar) | unnamed `<header>` |
+| Navigation — the menu bar's top-level menus | **Application menus** |
 | Complementary — the tool palette | **Editor tools** |
 | Main — the canvas stage | unnamed `<main>` |
 | Complementary — the Pro dock | **Pro workspace panel dock** |
@@ -143,8 +144,8 @@ their default on double-click, and both carry a keymap boundary so that the arro
 handle cannot fall through to the canvas. That boundary matters: without it, pressing **↑** on the
 dock width handle moved the active layer up by a pixel. That was a live defect and it is fixed.
 
-**Essentials workspace.** The Focus Dock is a Radix tab list named **Essentials panels**, with a
-visible hint reading *Arrow keys switch panels*. One panel is shown at a time.
+**Essentials workspace.** The Focus Dock is a Radix tab list named **Essentials panels**, described by
+a screen-reader-only hint reading *Arrow keys switch panels*. One panel is shown at a time.
 
 **Both workspaces.** The Window menu carries **Focus <panel> Panel** items (also reachable from the
 command palette). They move keyboard focus to the named panel's header in Pro or its selected tab
@@ -194,8 +195,21 @@ The double-click reset is pointer-only; there is no keyboard equivalent for it.
 Dialogs are Radix modals: focus is trapped inside while one is open, **Esc** closes it, and clicking
 outside closes it — except where a dialog is deliberately non-dismissable, in which case both gestures
 are refused rather than silently ignored. The close **×** is a 44×44 px button whose accessible name
-names its dialog (for example *Close Pixel Provenance Inspector dialog*). Some dialogs declare an
-initial focus target so focus lands on the control you need rather than the first one in the DOM.
+names its dialog (for example *Close Pixel Provenance Inspector dialog*). A dialog opens with its
+first meaningful field focused and its existing value selected, so the first thing you type replaces
+it rather than being appended. Confirmations are the deliberate exception: Close Document and the
+other destructive confirmations open on **Cancel**.
+
+**Escape and an uncommitted numeric draft.** A numeric field commits on blur or `Enter`, and while it
+is holding an uncommitted edit the first `Escape` belongs to the field: it reverts to the committed
+value and leaves the dialog open, so a stray keypress cannot discard every other value you had set
+up. The second `Escape`, with the draft gone, closes the dialog as before. A committed value is also
+clamped into the field's own minimum and maximum, so a dialog can never describe a size it would then
+refuse.
+
+**Unavailable commands explain themselves.** An unavailable menu command carries a chip beside its
+name giving the reason. The chip is truncated when the explanation is long, and hovering it now shows
+the whole sentence; the complete sentence has always been on the item's accessible name.
 
 While a dialog has focus the editor's global keymap stands down entirely — `dialog`, `alertdialog`,
 `menu`, `menuitem`, `listbox`, `option`, `treegrid`, `row`, and `combobox` are all treated as
@@ -260,6 +274,13 @@ technology reliably announces:
 - entering and leaving an effect solo preview;
 - scrubbing history — *Previewing history state: <label>. Release or move focus away to restore the
   current canvas.*
+
+### Switching tools
+
+Switching tools with a shortcut is announced. The Tool Options bar names the active tool politely, so
+pressing `B`, `E` or `V` tells you what you switched to without moving focus off the canvas.
+Activating a tool button that already has focus announces the button first and the tool name a moment
+later.
 
 ### Notifications
 
@@ -559,15 +580,22 @@ thread once the turn ends.
 
 **Editor chrome icon buttons are 28–36 px.** Toolbar tools and most icon buttons in the editor shell
 are 36×36 px, and the small variant is 28×28 px. That clears WCAG 2.2 SC 2.5.8's 24×24 minimum but not
-the 44 px target the automation surfaces use. Dialog close buttons are the exception at 44×44 px.
+the 44 px target the automation surfaces use. Dialog close buttons are the exception at 44×44 px, and
+dialog action buttons — **Cancel** and the primary action, in the shared footer and in the Close
+Document, Save Project As, Preferences and Export for Web footers — are at least 44 px high below the
+768 px breakpoint, returning to the 32 px desktop density above it.
 
-**Recent Notifications has a broken forward focus-entry path.** Opening it leaves focus on the bell,
-the trigger does not expose `aria-controls`, and forward **Tab** moves away from the earlier panel in
-DOM order. **Esc** restoration works once focus is inside; use **Shift+Tab** as the current workaround.
+**Recent Notifications sits before its own trigger in DOM order.** Entry is fixed: opening the panel
+moves focus into it, the bell exposes `aria-controls` while it is open, and **Esc** closes the panel
+and returns focus to the bell. What remains is the reading order — the panel is drawn before the bell
+in the DOM, so if focus is back on the bell with the panel still open, forward **Tab** continues past
+the panel rather than into it; **Shift+Tab** reaches it.
 
-**Dynamic command-palette search state is not fully announced.** The combobox exposes its active
-listbox option with `aria-activedescendant`, but the palette has no live region for result-count
-changes, group filters, no-match transitions, or pin/unpin state.
+**Command-palette result state is announced; pin state is not.** The combobox exposes its active
+listbox option with `aria-activedescendant`, and a polite status region beside the input reports the
+settled result summary, names the group when a filter chip narrows the list, and reads the no-match
+title when the results empty. It waits for a pause in typing, so a search reports once rather than
+once per keystroke. Pinning and unpinning a command is still silent.
 
 **State colours: both halves of this gap are now closed.** Two separate defects used to live here, and
 this entry is kept rather than deleted so the history is legible.

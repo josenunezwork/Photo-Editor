@@ -218,8 +218,10 @@ Its tooltip is *Clear recent commands*.
 
 Press **?** (Shift+/) or **F1** from anywhere, or choose **Help ▸ Keyboard Shortcuts**. The dialog
 opens with focus already in a **Search shortcuts** field, and a counter on the right shows how many
-of the **80** rows currently match. Searching checks both the action name and the key chord, so
+of the **90** rows currently match. Searching checks both the action name and the key chord, so
 `Cmd+E` and `merge` both find Merge Down; matching a section title shows that whole section.
+Searching also accepts a key's spoken name: `escape` finds the rows the sheet prints as **Esc**, and
+`option` finds the ones it prints as **Alt**.
 
 With no match the dialog shows **No matching shortcuts** — *No shortcut actions or key chords match
 "<query>". Clear search to show the full shortcut map.* — with a **Clear search** button.
@@ -238,9 +240,24 @@ These are exactly the sections the cheat sheet publishes.
 | Action | Shortcut |
 | --- | --- |
 | Command palette | Cmd/Ctrl+K |
-| Keyboard shortcuts | ? or F1 |
+| Keyboard shortcuts | ? |
 | Project Hub | Shift+Cmd/Ctrl+P |
 | Constrain move to axis | Shift+drag |
+
+### Canvas and Pointer
+
+| Action | Shortcut |
+| --- | --- |
+| Hold to pan the canvas | Space+drag |
+| Nudge the active layer or crop | Arrow keys |
+| Nudge by 10 px | Shift+Arrows |
+| Apply a crop or transform | Enter |
+| Cancel a crop, transform, or path | Esc |
+| Leave Zen mode | Esc |
+| Set the clone or heal source | Alt+click |
+| Sample the opposite color target | Alt+click |
+| Zoom out with the Zoom tool | Alt+click |
+| Keyboard shortcuts (alternate) | F1 |
 
 ### Project Hub
 
@@ -393,7 +410,8 @@ clamped to 1–512. Hardness moves in 5% steps, clamped to 0–100.
 
 ### One more global key
 
-**Space**, held, temporarily pans the canvas. Release to return to the active tool.
+**Space**, held, temporarily pans the canvas. Release to return to the active tool. The cheat sheet
+lists it under **Canvas and Pointer**.
 
 ---
 

@@ -89,8 +89,10 @@ the group.
 ### The metadata line
 
 The small grey line under the layer name summarises the state that matters when scanning a stack.
-For a non-group layer it lists opacity percentage, blend-mode label, then any of: `Clipped`,
-`Mask` or `Mask off`, `N fx` or `fx off`, `N styles` or `styles off`, and the colour-label name.
+For a non-group layer it lists opacity percentage and blend-mode label only when they are not the
+defaults, then any of: `Clipped`, `Mask` or `Mask off`, `N fx` or `fx off`, `N styles` or
+`styles off`, and the colour-label name. A layer with nothing unusual to report reads `Normal`.
+Hover the line for the full detail, which always includes opacity and blend mode.
 Adjustment layers are prefixed `Adjustment` and, when scoped, `Parent group` or `Clipping base`.
 
 Group rows read `Group · N children`, then opacity if it is not 100%, then either the blend-mode

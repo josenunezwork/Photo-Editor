@@ -23,7 +23,7 @@ not there:
 
 | Surface | Essentials | Pro |
 | --- | --- | --- |
-| **Color** panel | Focus Dock tab, labelled **Color** | Dock panel titled **Color**, in the **Stack & history** group |
+| **Color** panel | Focus Dock tab, labelled **Color** | Dock panel titled **Color**, in the **Stack, history & color** group |
 | Foreground/background swatches | Toolbar | Toolbar |
 | **Scopes** panel | Not shown | Dock panel titled **Scopes**, in the **Inspector & precision** group |
 | **Histogram** | Inspector disclosure titled **Histogram** | Same |
@@ -59,7 +59,7 @@ The Color panel's top-left tile holds the two swatches (background behind,
 foreground in front). Click either one to make it the active edit target; the
 active target is outlined in the accent colour, and the **FG** / **BG** buttons
 in the row below the tile do the same thing. Every other colour control in the
-panel — the spectrum beside the tile, and the HEX / RGB / HSV block below the
+panel — the spectrum beside the tile, and the HEX / RGB / HSV block above the
 palettes — edits whichever target is active. The heading above the HEX row reads
 **Foreground** or **Background** so you always know.
 
@@ -88,9 +88,11 @@ copy HEX, copy CSS token.
   single custom property for that swatch. **Paste** accepts a HEX value or a CSS
   colour token snippet.
 
-The same actions exist as menu commands: **Edit ▸ Copy Foreground CSS Token**,
-**Edit ▸ Copy Background CSS Token**, **Edit ▸ Copy Color CSS Tokens** (both at
-once). Palette searches: `css color tokens`, `copy foreground css token`.
+The same actions exist as menu commands:
+**Edit ▸ Color Palette ▸ Copy Foreground CSS Token**,
+**Edit ▸ Color Palette ▸ Copy Background CSS Token**, and
+**Edit ▸ Color Palette ▸ Copy Color CSS Tokens** (both at once). Palette searches:
+`css color tokens`, `copy foreground css token`.
 
 ## The Color Picker tool
 
@@ -119,8 +121,9 @@ any menu — the options bar and the palette are the only ways to reach them.
 **After a sample**, a **Last pick** chip appears in the options bar with the
 sampled swatch, target, source, sample size, and document position, plus three
 actions: copy the HEX, save it to the palette, and send it to the opposite
-swatch. The same three are on the Edit menu as **Copy Last Picked Color**,
-**Save Last Picked Color**, and **Send Last Pick to Opposite Swatch**, and in the
+swatch. The same three are on the **Edit ▸ Color Palette** submenu as
+**Copy Last Picked Color**, **Save Last Picked Color**, and
+**Send Last Pick to Opposite Swatch**, and in the
 palette under `copy sampled hex`, `save picked color`, `send sample to background
 swatch`.
 
@@ -172,9 +175,12 @@ contrast ratio between the current foreground and background.
   class for the pair, save both colours into the palette, and set a readable
   foreground. The readable-foreground action picks whichever of `#000000` or
   `#FFFFFF` has the higher ratio against the current background.
-- Menu equivalents: **Edit ▸ Copy Contrast Summary**, **Edit ▸ Copy Color CSS
-  Tokens**, **Edit ▸ Save Contrast Pair**, **Edit ▸ Set Readable Foreground**,
-  **Edit ▸ Set Readable Background**. Palette searches: `wcag contrast fix`,
+- Menu equivalents, all under the new **Color Palette** submenu:
+  **Edit ▸ Color Palette ▸ Copy Contrast Summary**,
+  **Edit ▸ Color Palette ▸ Copy Color CSS Tokens**,
+  **Edit ▸ Color Palette ▸ Save Contrast Pair**,
+  **Edit ▸ Color Palette ▸ Set Readable Foreground**, and
+  **Edit ▸ Color Palette ▸ Set Readable Background**. Palette searches: `wcag contrast fix`,
   `copy wcag contrast`, `ratio handoff`, `save wcag pair`, `readable text color`,
   `readable background color`.
 
@@ -219,8 +225,8 @@ Recent colours are **session-only**: they start empty every time the app loads
 and are not persisted. Header actions copy them as HEX, copy them as CSS tokens,
 save them all into the palette, or clear them.
 
-Menu equivalents live on the Edit menu: **Paste Saved Palette**, **Copy Saved
-Palette**, **Copy Saved Palette CSS Tokens**, **Sort Saved Palette by Hue**,
+Menu equivalents live on the **Edit ▸ Color Palette** submenu: **Paste Saved
+Palette**, **Copy Saved Palette**, **Copy Saved Palette CSS Tokens**, **Sort Saved Palette by Hue**,
 **Copy Recent Colors**, **Copy Recent Colors CSS Tokens**, **Save Recent Colors
 to Palette**, **Clear Recent Colors**. Palette searches: `paste palette css`,
 `saved palette css`, `sort saved hue`, `recent css tokens`.
@@ -598,6 +604,6 @@ over 16 MiB is rejected the same way.
 | Select every matching pixel | **Select ▸ Color Range…** |
 | Histogram corrections | **Image ▸ Auto Levels / Auto Color / Auto Contrast / Auto White Balance** |
 | Build a palette from the image | Color panel ▸ Saved ▸ **Extract palette from image** |
-| Contrast handoff | **Edit ▸ Copy Contrast Summary**, **Edit ▸ Copy Color CSS Tokens** |
+| Contrast handoff | **Edit ▸ Color Palette ▸ Copy Contrast Summary**, **Edit ▸ Color Palette ▸ Copy Color CSS Tokens** |
 | Explain one pixel | **View ▸ Inspect Pixel Provenance…** |
 | Deep-colour output | **File ▸ Export for Web** ▸ TIFF ▸ **Bit depth** ▸ 16-bit |
