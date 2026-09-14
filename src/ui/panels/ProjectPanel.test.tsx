@@ -2,6 +2,7 @@
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState, type ReactNode } from 'react';
+import { LIBRARY_STORAGE_COPY } from '@/lib/library/storageUsage';
 import { PROJECT_CLEANUP_COPY } from '@/ui/projects/projectCleanupCopy';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -290,7 +291,9 @@ describe('ProjectPanel', () => {
     const user = userEvent.setup();
     render(<ProjectPanel />);
 
-    expect(screen.getByText('Durable, named collections of documents. Metadata is saved on this device.')).not.toBeNull();
+    // H8-3: the caption used to promise "durable" over an origin the app never
+    // asked the browser to keep. It now reads from the one shared sentence.
+    expect(screen.getByText(LIBRARY_STORAGE_COPY.bestEffort)).not.toBeNull();
     expect(screen.getByText('0 documents')).not.toBeNull();
     expect(screen.getByText('No documents yet. Open a document, then use “Add current document”.')).not.toBeNull();
     expect((screen.getByRole('button', { name: 'Add current document to Campaign' }) as HTMLButtonElement).disabled).toBe(true);

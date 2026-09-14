@@ -29,6 +29,23 @@ export const PROJECTS_SECTION_COPY = Object.freeze({
     }
   },
   loadErrorRetry: 'Try Again',
+  /**
+   * The toolbar count, of the set the pane actually shows.
+   *
+   * It used to print `projects.length` unconditionally, in the same row as the
+   * colour chips that narrow the grid beneath it — "12 projects" over two cards,
+   * or over "No projects match the red color tag." — and it excluded the cloud
+   * cards the pane renders, so a signed-in user on a new device read "0 projects"
+   * above five of them. The shipped "N projects" wording is returned verbatim
+   * when nothing narrows the grid and no cloud cards render, so the default
+   * offline experience reads exactly as it did.
+   */
+  projectCountLabel: (shown: number, total: number, cloud: number): string => {
+    const base = shown === total
+      ? total === 1 ? '1 project' : `${total.toString()} projects`
+      : `${shown.toString()} of ${total.toString()} projects`;
+    return cloud > 0 ? `${base} · ${cloud.toString()} in cloud` : base;
+  },
 });
 
 /**

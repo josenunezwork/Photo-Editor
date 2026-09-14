@@ -67,3 +67,21 @@ describe('the Library load-failure pane', () => {
     expect(source).not.toContain('Projects could not be loaded');
   });
 });
+
+describe('the Projects toolbar count', () => {
+  it('returns the shipped wording verbatim when nothing narrows the grid', () => {
+    expect(PROJECTS_SECTION_COPY.projectCountLabel(1, 1, 0)).toBe('1 project');
+    expect(PROJECTS_SECTION_COPY.projectCountLabel(12, 12, 0)).toBe('12 projects');
+    expect(PROJECTS_SECTION_COPY.projectCountLabel(0, 0, 0)).toBe('0 projects');
+  });
+
+  it('counts the set the grid shows once a filter narrows it', () => {
+    expect(PROJECTS_SECTION_COPY.projectCountLabel(2, 12, 0)).toBe('2 of 12 projects');
+    expect(PROJECTS_SECTION_COPY.projectCountLabel(0, 12, 0)).toBe('0 of 12 projects');
+  });
+
+  it('names cloud-only cards the toolbar would otherwise deny', () => {
+    expect(PROJECTS_SECTION_COPY.projectCountLabel(0, 0, 5)).toBe('0 projects · 5 in cloud');
+    expect(PROJECTS_SECTION_COPY.projectCountLabel(2, 12, 3)).toBe('2 of 12 projects · 3 in cloud');
+  });
+});
