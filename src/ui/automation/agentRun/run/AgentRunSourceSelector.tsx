@@ -47,6 +47,7 @@ export function AgentRunSourceSelector({
   browserProviderSources = [],
   choice,
   companionReady,
+  describedById,
   disabled,
   effective,
   onChoose,
@@ -63,6 +64,14 @@ export function AgentRunSourceSelector({
   readonly choice: AgentRunSourceChoiceV1;
   readonly companionReady: boolean;
   /** Locked while a run is live: a source never changes mid-run. */
+  /**
+   * The element holding the standing reason this fieldset is disabled.
+   *
+   * `goalLocked` disables three controls; the goal field and Plan Mode already point at
+   * the sentence that says why, and this was the third with no reason. Passed from the
+   * caller rather than hard-coded here, because the id constant lives there.
+   */
+  readonly describedById?: string;
   readonly disabled: boolean;
   readonly effective: AgentRunSourceV1;
   readonly onChoose: (next: AgentRunSourceV1) => void;
@@ -126,6 +135,7 @@ export function AgentRunSourceSelector({
       title="Run source"
     >
       <fieldset
+        aria-describedby={disabled ? describedById : undefined}
         className="grid gap-2"
         data-testid="agent-run-source-selector"
         disabled={disabled}

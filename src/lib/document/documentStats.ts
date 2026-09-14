@@ -203,7 +203,7 @@ export function documentSaveStatusMeta(
     ? savedProjectDestination === 'on-disk'
       ? 'Saved to ' + savedProjectName + ' on disk'
       : savedProjectDestination === 'downloaded'
-        ? 'Downloaded ' + savedProjectName + '; the browser owns the copy'
+        ? 'Sent ' + savedProjectName + ' to downloads; the browser owns the copy'
         : 'Project file ' + savedProjectName
     : 'No project file saved yet';
 

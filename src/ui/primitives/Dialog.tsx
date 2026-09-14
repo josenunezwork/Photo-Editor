@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
+import { useDialogFocusRestore } from './useDialogFocusRestore';
 import type { CSSProperties, ReactNode, RefObject } from 'react';
 
 import * as DialogPrimitive from '@radix-ui/react-dialog';
@@ -66,72 +66,7 @@ export function Dialog({
   title,
 }: DialogProps) {
   const closeMeta = dialogCloseMeta(title);
-  const restoreRef = useRef<HTMLElement | null>(null);
-  // Starts `false` even when the dialog mounts open: a host that mounts the
-  // dialog on demand would otherwise never record an opener at all.
-  const openRef = useRef(false);
-
-  /*
-   * Return focus to whatever opened the dialog. Radix's modal content calls
-   * `preventDefault()` on its close-auto-focus and refocuses its own
-   * `Dialog.Trigger`; no editor dialog has a Radix trigger — every one is
-   * opened from store or menu state — so `triggerRef.current` is null and
-   * focus would otherwise land on `<body>`. A layout effect captures the
-   * opener before Radix's passive auto-focus effect moves focus, and the
-   * restore is deferred one frame so it wins the close-time focus race.
-   */
-  const restoreFocus = useCallback(() => {
-    const target = restoreRef.current;
-    restoreRef.current = null;
-    window.requestAnimationFrame(() => {
-      /*
-       * Only rescue focus that fell on the floor. Some closing flows hand focus
-       * somewhere deliberately — Agent Run's capability browser closes and then
-       * focuses the goal field or the primary action it just configured — and a
-       * blanket restore one frame later would steal it back to the opener, which
-       * is worse than the `<body>` this exists to prevent. `<body>` and
-       * `<html>` are the two resting places that mean nobody claimed it.
-       */
-      const active = globalThis.document.activeElement;
-      const claimed = active !== null
-        && active !== globalThis.document.body
-        && active !== globalThis.document.documentElement;
-      if (claimed) return;
-
-      if (target?.isConnected) {
-        target.focus({ preventScroll: true });
-        return;
-      }
-      // The opener unmounted while the dialog was up (a layer row, a recent
-      // file, a hub card). The workspace is the one always-present landing
-      // site, and focusing it announces the canvas and its guide instructions.
-      globalThis.document.getElementById('canvas-workspace')?.focus({ preventScroll: true });
-    });
-  }, []);
-
-  useLayoutEffect(() => {
-    const wasOpen = openRef.current;
-    openRef.current = open;
-    if (open === wasOpen) return;
-    if (open) {
-      const active = globalThis.document.activeElement;
-      restoreRef.current = active instanceof HTMLElement ? active : null;
-      return;
-    }
-    restoreFocus();
-  }, [open, restoreFocus]);
-
-  /*
-   * Several hosts unmount the dialog rather than flipping `open` to false, so
-   * closing never runs the transition above. Without this the user's focus is
-   * dropped on the floor every time those dialogs close.
-   */
-  useEffect(
-    () => () => {
-      if (openRef.current) restoreFocus();
-    },
-    [restoreFocus],
-  );
+  useDialogFocusRestore(open);
 
   return (
     <DialogPrimitive.Root onOpenChange={onOpenChange} open={open}>

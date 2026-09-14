@@ -93,6 +93,7 @@ export function ScalarSliderControl({ begin, commit, spec, value, onPreview, onS
           label={spec.label}
           max={spec.max}
           min={spec.min}
+          pointerOnly
           preview={onPreview}
           step={spec.step}
           suffix={spec.suffix ?? ''}

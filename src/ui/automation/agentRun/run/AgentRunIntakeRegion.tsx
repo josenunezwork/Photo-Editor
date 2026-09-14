@@ -646,6 +646,7 @@ export function AgentRunIntakeRegion({
             browserProviderSources={storedBrowserProviders}
             choice={runSourceChoice}
             companionReady={companionReady}
+            describedById={goalLocked ? AGENT_GOAL_LOCKED_REASON_ID : undefined}
             disabled={goalLocked || Boolean(controllerRef.current)}
             effective={draftRunSource}
             onChoose={setRunSourceChoice}

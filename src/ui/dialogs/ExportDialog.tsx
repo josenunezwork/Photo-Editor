@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useDialogFocusRestore } from '@/ui/primitives/useDialogFocusRestore';
 
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { AlertCircle, ChevronDown, Download, LoaderCircle, Plus, Save, Trash2, X } from 'lucide-react';
@@ -692,6 +693,7 @@ export function ExportDialog({
   // offering Stop there would name a boundary that does not exist.
   const canStopExportBatch = exporting && (exportProgress?.total ?? 0) > 1;
   const exportFooterAction = exportFooterActionMeta(exporting, canStopExportBatch);
+  useDialogFocusRestore(open);
   // A refusal is an answer. Each sentence is written once and then reaches the
   // user twice: as the tooltip while the control is live, and inside the
   // accessible name once `disabled` has killed every route into that tooltip.
@@ -735,6 +737,12 @@ export function ExportDialog({
           })}
           data-export-workspace="true"
           data-gimpshop-focus-layer="true"
+          onCloseAutoFocus={(event) => {
+            // Radix's dead-trigger restore would otherwise race the frame
+            // `useDialogFocusRestore` schedules. This surface builds its own Content, so it
+            // must opt in explicitly; the restore itself is the shared one, not a copy.
+            event.preventDefault();
+          }}
           onEscapeKeyDown={(event) => {
             // The size queue, metadata and scope are all configured in this one
             // surface, so an Escape meant to undo a mistyped width must not take

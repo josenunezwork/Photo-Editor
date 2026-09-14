@@ -3135,6 +3135,7 @@ function LayerStyleSliderControl({ spec, styleId, value, defaultValue, onSet }: 
           label={spec.label}
           max={max}
           min={min}
+          pointerOnly
           preview={write}
           step={step}
           suffix=""

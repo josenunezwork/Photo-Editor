@@ -1,4 +1,5 @@
 import * as ScrollArea from '@radix-ui/react-scroll-area';
+import { LIBRARY_STORAGE_COPY } from '@/lib/library/storageUsage';
 import * as Tabs from '@radix-ui/react-tabs';
 import { clsx } from 'clsx';
 import {
@@ -695,7 +696,7 @@ export function PanelDock() {
               (projectCount === 1
                 ? '1 saved project'
                 : projectCount.toString() + ' saved projects') +
-              ' — durable, named collections of documents',
+              LIBRARY_STORAGE_COPY.dockFragment,
           }}
           collapsed={collapsedPanels.project}
           headerButtonRef={panelHeaderRef('project')}

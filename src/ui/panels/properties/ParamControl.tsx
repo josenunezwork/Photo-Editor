@@ -147,6 +147,7 @@ function ArraySliderControl({ begin, commit, spec, value, onPreview, onSet }: Ar
                 label={label}
                 max={spec.max}
                 min={spec.min}
+                pointerOnly
                 preview={(next) => update(next, true)}
                 step={spec.step}
                 value={entry}

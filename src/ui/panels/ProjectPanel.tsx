@@ -97,7 +97,11 @@ function assertVersionSourceStillLive(captured: EditorDocument): void {
 
 /**
  * `ProjectPanel` — the Pro-only Projects dock surface (IMP6 Home & Library).
- * A durable, named collection of documents lives in {@link useLibraryStore}.
+ * A named collection of documents lives in {@link useLibraryStore}, saved in this
+ * browser on this device. Deliberately not "durable": H8-3 found that word printed
+ * over storage the app never asked the browser to persist, and this comment is where
+ * the next contributor writing user copy would reach for it. `LIBRARY_STORAGE_COPY`
+ * in `@/lib/library/storageUsage` holds the two sentences that are true.
  * On top of the project-metadata CRUD (create / rename / delete) this panel adds
  * per-project document rows: capture the active document as a durable tile
  * snapshot ("Add current document"), reopen a stored document into a tab, remove

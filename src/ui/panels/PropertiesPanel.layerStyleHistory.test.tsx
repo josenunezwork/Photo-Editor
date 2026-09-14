@@ -72,9 +72,19 @@ function styleHistoryLabels(): string[] {
   return useEditorStore.getState().history.undoStack.map((entry) => entry.label);
 }
 
-/** The scrubby readout beside the slider — `role="slider"`, named `<Param> value`. */
+/**
+ * The scrubby readout beside the slider.
+ *
+ * It used to publish `role="slider"` named `<Param> value`, which is the second slider
+ * identity h4-3 removed: two adjacent focusable controls announced the same parameter.
+ * It is now `aria-hidden` with the sibling Slider owning the keyboard and the name, so it
+ * is reached by its pointer-affordance hook rather than by a role it must not have.
+ */
 function scrubReadout(param: string): HTMLElement {
-  return screen.getByRole('slider', { name: param + ' value' });
+  const node = globalThis.document.querySelector(`[data-scrub-readout="${param}"]`);
+  if (!(node instanceof HTMLElement)) throw new Error(`No scrub readout for ${param}`);
+
+  return node;
 }
 
 function stubPointerCapture(node: HTMLElement): void {
