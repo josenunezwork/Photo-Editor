@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { createDocument } from '@/model/Document';
-import { createAdjustmentLayer, createGroupLayer, createRasterLayer, createTextContent } from '@/model/Layer';
+import { createAdjustmentLayer, createGroupLayer, createRasterLayer, createSmartObjectContent, createTextContent } from '@/model/Layer';
 import { createVectorFill, createVectorStroke, shapePathFromRect } from '@/model/VectorContent';
 
 import { layerStackStatusMeta, layerStackSummaryCopyMeta, layerStackSummaryPayload } from './layerStackSummary';
@@ -128,6 +128,18 @@ describe('layerStackSummaryPayload', () => {
     expect(payload.text).toContain('Outline (Path layer) - Visible, Unlocked');
     expect(payload.text).not.toContain('Badge (Raster layer)');
     expect(payload.text).not.toContain('Outline (Raster layer)');
+  });
+
+  it('names a Smart Object row by its kind, not by Raster', () => {
+    const document = sampleDocument();
+    const placed = createRasterLayer({ height: 600, id: 'placed', name: 'Placed art', width: 800 });
+    placed.smartObject = createSmartObjectContent('hero.psd');
+    document.layers.push(placed);
+
+    const payload = layerStackSummaryPayload(document);
+
+    expect(payload.text).toContain('Placed art (Smart Object layer) - Visible, Unlocked - Smart Object · 100% · Normal');
+    expect(payload.text).not.toContain('Placed art (Raster layer)');
   });
 
   it('keeps empty filtered summaries explicit', () => {

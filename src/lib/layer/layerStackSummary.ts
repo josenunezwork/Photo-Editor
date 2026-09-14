@@ -1,8 +1,7 @@
 import { getLayerChildren, getLayerDepth, flattenLayerTreeTopDown, type Document } from '@/model/Document';
 import { activeLayerOf, type Layer } from '@/model/Layer';
-import { vectorLayerKindLabel } from '@/lib/vector/vectorLayer';
 
-import { layerRowMetaText } from './layerMeta';
+import { layerRowMetaText, layerTypeLabel } from './layerMeta';
 
 export interface LayerStackSummaryPayload {
   layerCount: number;
@@ -167,31 +166,11 @@ function layerStackSummaryRow(document: Document, layer: Layer, index: number): 
     (index + 1).toString() + '. ' +
     indent +
     layer.name +
-    ' (' + layerStackLayerTypeLabel(layer) + ') - ' +
+    ' (' + layerTypeLabel(layer) + ') - ' +
     state +
     ' - ' +
     layerRowMetaText(layer, groupChildCount)
   );
-}
-
-function layerStackLayerTypeLabel(layer: Layer): string {
-  if (layer.text) {
-    return 'Text layer';
-  }
-
-  if (layer.vector) {
-    return vectorLayerKindLabel(layer.vector);
-  }
-
-  if (layer.type === 'group') {
-    return 'Group layer';
-  }
-
-  if (layer.type === 'adjustment') {
-    return 'Adjustment layer';
-  }
-
-  return 'Raster layer';
 }
 
 function layerStackStats(layers: readonly Layer[]): {

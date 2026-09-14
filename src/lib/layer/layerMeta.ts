@@ -4,7 +4,7 @@ import {
   passThroughGroupIsolationReasons,
   type PassThroughGroupIsolationReason,
 } from '@/engine/groupCompositing';
-import type { Layer, LayerColorLabel } from '@/model/Layer';
+import { isSmartObjectLayer, type Layer, type LayerColorLabel } from '@/model/Layer';
 import { vectorLayerKindLabel } from '@/lib/vector/vectorLayer';
 
 const colorLabelNames: Record<LayerColorLabel, string> = {
@@ -26,12 +26,13 @@ const passThroughIsolationReasonText: Record<PassThroughGroupIsolationReason, st
   'has-transform': 'a group transform',
 };
 
-type LayerMeta = Pick<Layer, 'adjustmentScope' | 'blendIf' | 'blendMode' | 'clipToBelow' | 'colorLabel' | 'effects' | 'hasMask' | 'maskEnabled' | 'offset' | 'opacity' | 'rotation' | 'styles' | 'text' | 'type' | 'vector'>;
+type LayerMeta = Pick<Layer, 'adjustmentScope' | 'blendIf' | 'blendMode' | 'clipToBelow' | 'colorLabel' | 'effects' | 'hasMask' | 'maskEnabled' | 'offset' | 'opacity' | 'rotation' | 'smartObject' | 'styles' | 'text' | 'type' | 'vector'>;
 type LayerStatusMeta = Pick<
   Layer,
-  'adjustmentScope' | 'blendMode' | 'clipToBelow' | 'colorLabel' | 'effects' | 'hasMask' | 'maskEnabled' | 'name' | 'offset' | 'opacity' | 'rotation' | 'size' | 'styles' | 'text' | 'type' | 'vector' | 'visible' | 'locked'
+  'adjustmentScope' | 'blendMode' | 'clipToBelow' | 'colorLabel' | 'effects' | 'hasMask' | 'maskEnabled' | 'name' | 'offset' | 'opacity' | 'rotation' | 'size' | 'smartObject' | 'styles' | 'text' | 'type' | 'vector' | 'visible' | 'locked'
 >;
 type NamedLayerMeta = Pick<Layer, 'name'> & LayerMeta;
+type LayerTypeMeta = Pick<Layer, 'smartObject' | 'text' | 'type' | 'vector'>;
 type LayerTargetMeta = Pick<Layer, 'name' | 'type'>;
 type LayerVisibilityMeta = Pick<Layer, 'name' | 'visible'>;
 type LayerMaskTargetMeta = Pick<Layer, 'maskEnabled' | 'name'>;
@@ -438,6 +439,12 @@ export function layerRowMetaText(
       parts.push('Isolated');
     }
   } else {
+    if (readsAsSmartObject(layer)) {
+      // The row prints no type label, so this token is the only place the row
+      // itself says the layer is placed contents rather than paintable pixels.
+      parts.push('Smart Object');
+    }
+
     if (layer.type === 'adjustment') {
       parts.push('Adjustment');
 
@@ -495,7 +502,22 @@ export function layerRowMetaText(
   return parts.join(' · ');
 }
 
-function layerTypeLabel(layer: Pick<LayerStatusMeta, 'text' | 'type' | 'vector'>): string {
+/**
+ * A Smart Object is a `raster` layer carrying the placed-source marker, so it
+ * only reads as one once the text and vector ladders above have declined it.
+ * Deciding that here keeps `layerTypeLabel` and the row token from drifting.
+ */
+function readsAsSmartObject(layer: Pick<LayerTypeMeta, 'smartObject' | 'text' | 'type' | 'vector'>): boolean {
+  return !layer.text && !layer.vector && isSmartObjectLayer(layer);
+}
+
+/**
+ * The single type ladder for the Layers panel, the status bar and the copyable
+ * stack summary. `layerStackSummary` kept a private second copy of this until
+ * round 5; a Smart Object was mislabelled by both, which is what a duplicate
+ * ladder is for.
+ */
+export function layerTypeLabel(layer: Pick<LayerTypeMeta, 'smartObject' | 'text' | 'type' | 'vector'>): string {
   if (layer.text) {
     return 'Text layer';
   }
@@ -510,6 +532,10 @@ function layerTypeLabel(layer: Pick<LayerStatusMeta, 'text' | 'type' | 'vector'>
 
   if (layer.type === 'adjustment') {
     return 'Adjustment layer';
+  }
+
+  if (readsAsSmartObject(layer)) {
+    return 'Smart Object layer';
   }
 
   return 'Raster layer';

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
-import { createAdjustmentLayer, createGroupLayer, createLayerStyle, createRasterLayer, createTextContent } from '@/model/Layer';
+import { createAdjustmentLayer, createGroupLayer, createLayerStyle, createRasterLayer, createSmartObjectContent, createTextContent } from '@/model/Layer';
 import { createVectorFill, createVectorStroke, shapePathFromRect } from '@/model/VectorContent';
 import {
   activeLayerStatusCopyText,
@@ -21,6 +21,7 @@ import {
   layerRowMetaText,
   layerRowMetaTooltip,
   layerTargetActionMeta,
+  layerTypeLabel,
   layerVisibilityActionMeta,
   newGroupSetupSummary,
   newLayerSetupSummary,
@@ -528,6 +529,50 @@ describe('activeLayerStatusCopyText', () => {
         'Opacity: 42%',
         'Blend: Screen',
         'Details: 42% · Screen · Mask · 1 fx · 1 style · Purple',
+      ].join('\n'),
+    );
+  });
+});
+
+describe('smart object layer naming', () => {
+  function smartObjectLayer(name = 'Placed art'): ReturnType<typeof createRasterLayer> {
+    const layer = createRasterLayer({ height: 600, name, width: 800 });
+    layer.smartObject = createSmartObjectContent('hero.psd');
+    return layer;
+  }
+
+  it('names a Smart Object by its kind instead of calling it a raster layer', () => {
+    expect(layerTypeLabel(smartObjectLayer())).toBe('Smart Object layer');
+    expect(layerTypeLabel(createRasterLayer({ height: 10, name: 'Pixels', width: 10 }))).toBe('Raster layer');
+  });
+
+  it('keeps the text and vector ladders ahead of the Smart Object marker', () => {
+    const text = smartObjectLayer('Headline');
+    text.text = createTextContent(800, 600);
+    expect(layerTypeLabel(text)).toBe('Text layer');
+  });
+
+  it('names a Smart Object in the row tooltip', () => {
+    expect(layerRowMetaTooltip(smartObjectLayer())).toBe('Smart Object layer: Smart Object · 100% · Normal.');
+  });
+
+  it('spends the row line on the Smart Object token rather than a default blend mode', () => {
+    expect(layerRowMetaText(smartObjectLayer(), undefined, { omitDefaults: true })).toBe('Smart Object');
+    expect(layerRowMetaText(createRasterLayer({ height: 10, name: 'Pixels', width: 10 }), undefined, { omitDefaults: true })).toBe('Normal');
+  });
+
+  it('names the kind in the copyable active-layer status', () => {
+    expect(activeLayerStatusCopyText(smartObjectLayer())).toBe(
+      [
+        'Layer: Placed art',
+        'Type: Smart Object layer',
+        'State: Visible, Unlocked',
+        'Size: 800 x 600 px',
+        'Position: x 0, y 0',
+        'Rotation: 0 deg',
+        'Opacity: 100%',
+        'Blend: Normal',
+        'Details: Smart Object · 100% · Normal',
       ].join('\n'),
     );
   });

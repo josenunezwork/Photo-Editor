@@ -15,7 +15,7 @@ import {
   setDocumentSelection,
   updateLayer,
 } from './Document';
-import { createGroupLayer, createLayerStyle, createRasterLayer, createTextContent, type Layer } from '@/model/Layer';
+import { createGroupLayer, createLayerStyle, createRasterLayer, createSmartObjectContent, createTextContent, type Layer } from '@/model/Layer';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 
 const raster = (name: string, parentId: string | null = null): Layer =>
@@ -430,6 +430,19 @@ describe('filterLayerTreeTopDown', () => {
 
     expect(result.layers.map((l) => l.id)).toEqual([groupLayer.id, child.id]);
     expect(result.matchingLayerIds).toEqual(new Set([child.id]));
+  });
+
+  it('finds a Smart Object by kind without matching plain raster layers', () => {
+    const plain = raster('Background');
+    const placed = createRasterLayer({ name: 'Placed art', width: 10, height: 10 });
+    placed.smartObject = createSmartObjectContent('hero.psd');
+    const doc = createDocument({ name: 'x', width: 1, height: 1, layers: [plain, placed] });
+
+    const result = filterLayerTreeTopDown(doc, 'smart');
+
+    expect(result.layers.map((l) => l.id)).toEqual([placed.id]);
+    expect(result.matchingLayerIds).toEqual(new Set([placed.id]));
+    expect(filterLayerTreeTopDown(doc, 'linked').matchingLayerIds).toEqual(new Set([placed.id]));
   });
 
   it('includes descendants when a group name matches', () => {
