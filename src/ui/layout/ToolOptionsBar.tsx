@@ -139,6 +139,7 @@ export function ToolOptionsBar() {
   const actualSize = useEditorStore((state) => state.actualSize);
   const setLayerOffset = useEditorStore((state) => state.setLayerOffset);
   const setLayerRotation = useEditorStore((state) => state.setLayerRotation);
+  const quickMaskActive = useEditorStore((state) => state.quickMaskActive);
   const activeLayer = activeLayerOf(document);
   const hasDocument = document !== null;
   const editingMask = Boolean(activeLayer && activeEditTarget?.layerId === activeLayer.id && activeEditTarget.kind === 'mask' && activeLayer.hasMask);
@@ -162,6 +163,7 @@ export function ToolOptionsBar() {
     editingMask,
     hasDocument,
     hasSelection: Boolean(document?.selection?.bounds),
+    quickMaskActive,
   });
 
   useEffect(() => {

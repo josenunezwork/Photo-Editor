@@ -18,6 +18,7 @@ vi.mock('@/ui/layout/AutosaveProtectionIndicator', () => ({
 }));
 
 import { documentMemoryStatusMeta } from '@/lib/document/documentStats';
+import { QUICK_MASK_PAINT_HINT, QUICK_MASK_REFUSAL_HINT } from '@/lib/shell/toolHints';
 import { createBlankDocument } from '@/model/Document';
 import { rasterizeRectangle } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
@@ -264,5 +265,34 @@ describe('StatusBar', () => {
     expectStatusField('Editing the selection mask in Quick Mask', 'Quick Mask');
     expect(screen.queryByText('Editing layer mask for Background')).toBeNull();
     expect(screen.queryByText('Editing pixels for Background')).toBeNull();
+  });
+
+  // The `Target: Quick Mask` field above is gated at 1440 px, and quick mask
+  // replaces the marching ants with a tint. Below that width the Hint — visible
+  // from 1024 px — was the only sentence about the current tool, and it said the
+  // stroke paints pixels.
+  it('says the brush writes the selection mask while quick mask is on', () => {
+    const document = createBlankDocument(20, 10, 'Mask study', 300);
+    useEditorStore.setState({ activeTool: 'brush', document, experienceMode: 'pro', quickMaskActive: true });
+    render(<StatusBar />);
+
+    expectStatusField('Tool hint: ' + QUICK_MASK_PAINT_HINT);
+    expect(screen.queryByText(/Drag to paint pixels/)).toBeNull();
+  });
+
+  it('tells a paused tool why it is paused and how to leave', () => {
+    const document = createBlankDocument(20, 10, 'Mask study', 300);
+    useEditorStore.setState({ activeTool: 'clone', document, experienceMode: 'pro', quickMaskActive: true });
+    render(<StatusBar />);
+
+    expectStatusField('Tool hint: ' + QUICK_MASK_REFUSAL_HINT);
+  });
+
+  it('restores the ordinary hint when quick mask is off', () => {
+    const document = createBlankDocument(20, 10, 'Mask study', 300);
+    useEditorStore.setState({ activeTool: 'brush', document, experienceMode: 'pro', quickMaskActive: false });
+    render(<StatusBar />);
+
+    expectStatusField('Tool hint: Drag to paint pixels; [/] changes brush size.');
   });
 });

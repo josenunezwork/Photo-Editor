@@ -14,6 +14,12 @@ export interface ToolHintContext {
   editingMask: boolean;
   hasDocument: boolean;
   hasSelection: boolean;
+  /**
+   * Quick mask reroutes brush, pencil and eraser to the selection mask and
+   * refuses nine other raster tools. Optional and false by default so every
+   * caller that has not been taught about it keeps its exact hint.
+   */
+  quickMaskActive?: boolean;
 }
 
 export interface ToolTooltipMeta {
@@ -41,6 +47,42 @@ export interface ToolHintStatusMeta {
  */
 export const HEAL_TOOL_HINT = 'Click once to repair one bounded spot; Alt-click sets that spot’s source manually.';
 
+/**
+ * The tools quick mask pauses, mirroring `QUICK_MASK_REFUSED_TOOLS` in
+ * `useCanvasInteraction`. Brush, pencil and eraser are rerouted to the
+ * selection mask; every tool listed here refuses before any side effect.
+ */
+export const QUICK_MASK_REFUSED_TOOL_IDS: ReadonlySet<ToolId> = new Set<ToolId>([
+  'bucket',
+  'gradient',
+  'clone',
+  'heal',
+  'dodgeBurn',
+  'sponge',
+  'blurSharpen',
+  'smudge',
+  'liquify',
+]);
+
+/**
+ * The one sentence that explains a refused quick-mask gesture.
+ *
+ * The canvas shows it as a toast, once per session. The hint and every tool
+ * tooltip now say the same thing for as long as the mode is on, which is the
+ * only persistent naming of quick mask below 1440 px: the status bar's
+ * `Target: Quick Mask` field is gated there, and quick mask replaces the
+ * marching ants with a tint, so nothing else on screen says the stroke will
+ * land on the selection.
+ */
+export const QUICK_MASK_REFUSAL_HINT =
+  'Quick mask is on: brush, pencil, and eraser paint the selection mask. Leave quick mask ('
+  + SHORTCUTS.quickMask
+  + ') to use this tool.';
+
+/** What a rerouted brush, pencil or eraser stroke does while quick mask is on. */
+export const QUICK_MASK_PAINT_HINT =
+  'Drag to paint the selection mask; ' + SHORTCUTS.quickMask + ' leaves quick mask.';
+
 function canEditRasterLayer(context: ToolHintContext): boolean {
   return context.activeLayer?.type === 'raster' && !context.activeLayer.locked;
 }
@@ -56,6 +98,19 @@ function selectionClearHint(context: ToolHintContext): string {
 export function toolHintText(activeTool: ToolId, context: ToolHintContext): string {
   if (!context.hasDocument) {
     return 'Open, paste, or create a document to start editing.';
+  }
+
+  // Quick mask changes what a stroke means, so it outranks every per-tool
+  // branch below — including the unlocked-raster-layer guards, because a
+  // rerouted stroke writes the selection mask and needs no layer at all.
+  if (context.quickMaskActive) {
+    if (toolHasFamily(activeTool, 'basic-paint')) {
+      return QUICK_MASK_PAINT_HINT;
+    }
+
+    if (QUICK_MASK_REFUSED_TOOL_IDS.has(activeTool)) {
+      return QUICK_MASK_REFUSAL_HINT;
+    }
   }
 
   if (toolHasFamily(activeTool, 'basic-paint')) {

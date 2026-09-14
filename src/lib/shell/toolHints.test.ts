@@ -1,6 +1,17 @@
 import { describe, expect, it } from 'vitest';
 
-import { HEAL_TOOL_HINT, toolHintStatusMeta, toolHintText, toolTooltipMeta, type ToolHintContext } from './toolHints';
+import { TOOL_IDS } from '@/model/toolRegistry';
+import { SHORTCUTS } from '@/lib/shell/keymap';
+import {
+  HEAL_TOOL_HINT,
+  QUICK_MASK_PAINT_HINT,
+  QUICK_MASK_REFUSAL_HINT,
+  QUICK_MASK_REFUSED_TOOL_IDS,
+  toolHintStatusMeta,
+  toolHintText,
+  toolTooltipMeta,
+  type ToolHintContext,
+} from './toolHints';
 
 const rasterContext: ToolHintContext = {
   activeLayer: { locked: false, type: 'raster' },
@@ -64,6 +75,62 @@ describe('toolHintText', () => {
   it('covers navigation tools with visible viewport behavior', () => {
     expect(toolHintText('zoom', rasterContext)).toBe('Click to zoom in, Alt-click to zoom out, or use the viewport controls.');
     expect(toolHintText('hand', rasterContext)).toBe('Drag to pan the canvas; Space temporarily pans from most tools.');
+  });
+});
+
+// Quick mask changes what a stroke means and removes the marching ants that
+// normally say "here is your selection". The Hint was still describing pixels.
+describe('toolHintText in quick mask', () => {
+  const quickMaskContext: ToolHintContext = { ...rasterContext, quickMaskActive: true };
+
+  it('says the rerouted stroke writes the selection mask and names the way out', () => {
+    for (const tool of ['brush', 'pencil', 'eraser'] as const) {
+      expect(toolHintText(tool, quickMaskContext), tool).toBe(QUICK_MASK_PAINT_HINT);
+      expect(toolHintText(tool, quickMaskContext), tool).not.toContain('paint pixels');
+    }
+
+    expect(QUICK_MASK_PAINT_HINT).toContain(SHORTCUTS.quickMask);
+  });
+
+  // A rerouted stroke writes the mask, not a layer, so it needs no unlocked
+  // raster layer — quick mask outranks the per-tool layer guards.
+  it('reroutes even when no layer could be painted', () => {
+    expect(toolHintText('brush', { ...quickMaskContext, activeLayer: null })).toBe(QUICK_MASK_PAINT_HINT);
+    expect(toolHintText('brush', { ...quickMaskContext, activeLayer: { locked: true, type: 'raster' } })).toBe(QUICK_MASK_PAINT_HINT);
+  });
+
+  it('gives every paused tool the same sentence the refusal toast uses', () => {
+    for (const tool of ['bucket', 'gradient', 'clone', 'heal', 'dodgeBurn', 'sponge', 'blurSharpen', 'smudge', 'liquify'] as const) {
+      expect(QUICK_MASK_REFUSED_TOOL_IDS.has(tool), tool).toBe(true);
+      expect(toolHintText(tool, quickMaskContext), tool).toBe(QUICK_MASK_REFUSAL_HINT);
+    }
+
+    expect(QUICK_MASK_REFUSED_TOOL_IDS.size).toBe(9);
+    expect(QUICK_MASK_REFUSAL_HINT).toContain(SHORTCUTS.quickMask);
+  });
+
+  it('leaves the tools quick mask does not touch alone', () => {
+    for (const tool of ['marquee', 'move', 'crop', 'text', 'pen', 'shape', 'picker', 'zoom', 'hand'] as const) {
+      expect(toolHintText(tool, quickMaskContext), tool).toBe(toolHintText(tool, rasterContext));
+    }
+  });
+
+  // `toolHintText` also feeds every tool-rail tooltip, so the default-false path
+  // has to be byte-identical or vectorToolWiring.test.ts's no-generic-hint
+  // assertion and every pinned tooltip move underneath it.
+  it('changes nothing at all when the flag is absent or false', () => {
+    for (const tool of TOOL_IDS) {
+      const withoutFlag = toolHintText(tool, rasterContext);
+
+      expect(toolHintText(tool, { ...rasterContext, quickMaskActive: false }), tool).toBe(withoutFlag);
+      expect(toolHintText(tool, { ...rasterContext, quickMaskActive: undefined }), tool).toBe(withoutFlag);
+    }
+  });
+
+  it('still asks for a document before describing the mode', () => {
+    expect(toolHintText('brush', { ...quickMaskContext, hasDocument: false })).toBe(
+      'Open, paste, or create a document to start editing.',
+    );
   });
 });
 

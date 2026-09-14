@@ -134,6 +134,7 @@ export function StatusBar() {
     editingMask,
     hasDocument: document !== null,
     hasSelection,
+    quickMaskActive,
   });
 
   if (!document) {

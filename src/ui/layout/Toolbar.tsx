@@ -123,6 +123,7 @@ export function Toolbar() {
   const setBackgroundColor = useEditorStore((state) => state.setBackgroundColor);
   const swapColors = useEditorStore((state) => state.swapColors);
   const resetColors = useEditorStore((state) => state.resetColors);
+  const quickMaskActive = useEditorStore((state) => state.quickMaskActive);
   const activeLayer = activeLayerOf(document);
   const editingMask = Boolean(activeLayer && activeEditTarget?.layerId === activeLayer.id && activeEditTarget.kind === 'mask' && activeLayer.hasMask);
   const hintContext = {
@@ -130,6 +131,7 @@ export function Toolbar() {
     editingMask,
     hasDocument: document !== null,
     hasSelection: Boolean(document?.selection?.bounds),
+    quickMaskActive,
   };
   const directTools = experienceMode === 'pro' ? tools : essentialsTools;
   const activeMoreTool = experienceMode === 'essentials'
