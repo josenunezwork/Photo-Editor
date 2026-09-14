@@ -523,7 +523,7 @@ describe('recent file clearing', () => {
 
 describe('destructive control in the menu bar', () => {
   it('wears the danger focus ring instead of the blue accent one', () => {
-    render(<CommandPaletteLoadFailureNotice onReload={() => undefined} />);
+    render(<CommandPaletteLoadFailureNotice onDismiss={() => undefined} onReload={() => undefined} />);
 
     const classes = screen.getByRole('button', { name: 'Reload App' }).className.split(' ');
 
@@ -531,6 +531,21 @@ describe('destructive control in the menu bar', () => {
     expect(classes).toContain('focus-ring-danger');
     // Both rules set `box-shadow`, so the accent ring would simply win.
     expect(classes).not.toContain('focus-ring');
+  });
+
+  it('keeps the non-destructive exit off the danger palette and first in the tab walk', () => {
+    render(<CommandPaletteLoadFailureNotice onDismiss={() => undefined} onReload={() => undefined} />);
+
+    const later = screen.getByRole('button', { name: 'Later' });
+    const classes = later.className.split(' ');
+
+    expect(classes).toContain('focus-ring');
+    expect(classes).not.toContain('bg-danger-action');
+    expect(classes).not.toContain('focus-ring-danger');
+    // Source order is the tab order: dismissing must be reachable before the
+    // control that discards the document.
+    expect(later.compareDocumentPosition(screen.getByRole('button', { name: 'Reload App' })))
+      .toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 });
 
