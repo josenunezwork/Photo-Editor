@@ -159,6 +159,7 @@ import { DIALOG_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
 import type { ArchiveResultItem } from '@/ui/projects/projectArchiveResultModel';
 import { buildRulerTicks } from '@/lib/shell/rulers';
 import {
+  CANVAS_GUIDE_INSTRUCTIONS,
   DEFAULT_GUIDE_SNAP_THRESHOLD_PX,
   scaleGuides,
 } from '@/lib/shell/guides';
@@ -9769,8 +9770,15 @@ export function CanvasView() {
       {CreativePartnerRegionOverlay && creativePartnerRegionReview ? <div className="pointer-events-none absolute inset-0 z-[14]" data-creative-partner-region-overlay="true"><CreativePartnerRegionOverlay
         alpha8={null} width={creativePartnerRegionReview.getView().width} height={creativePartnerRegionReview.getView().height}
         controller={creativePartnerRegionReview} viewport={viewport} onNavigationGesture={navigateCreativePartnerRegion} /></div> : null}
+      {/*
+        The section's description. The Project Hub renders inside this same
+        described section, where rulers, guides and the Move tool do not exist,
+        so the text is conditional while the element is not: the `<p>` and its
+        id stay mounted so `aria-describedby` never dangles, and an empty
+        description simply contributes nothing to the accessible description.
+      */}
       <p className="sr-only" id="canvas-guide-instructions">
-        When rulers and guides are visible, drag from the top ruler for a horizontal guide or the left ruler for a vertical guide. Use the Move tool to drag an existing guide. Focus a guide to nudge it with arrow keys, hold Shift to move 10 pixels, or press Delete to remove it. Hold Alt while moving a layer to bypass guide snapping.
+        {hubOpen ? '' : CANVAS_GUIDE_INSTRUCTIONS}
       </p>
       <div aria-live="polite" className="sr-only">
         {selectedGuide ? guideAccessibleLabel(selectedGuide) : ''}

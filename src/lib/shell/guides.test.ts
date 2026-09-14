@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { Guide } from '@/model/Guide';
 
 import {
+  CANVAS_GUIDE_INSTRUCTIONS,
   cropGuides,
   flipGuides,
   guidePositionInBounds,
@@ -168,5 +169,21 @@ describe('guide transformations', () => {
       { id: 'v-1', orientation: 'horizontal', position: 200 },
       { id: 'h-1', orientation: 'vertical', position: 75 },
     ]);
+  });
+});
+
+describe('CANVAS_GUIDE_INSTRUCTIONS', () => {
+  it('states every gesture the canvas workspace offers, in one sentence per gesture', () => {
+    expect(CANVAS_GUIDE_INSTRUCTIONS).toBe(
+      'When rulers and guides are visible, drag from the top ruler for a horizontal guide or the left ruler for a vertical guide. Use the Move tool to drag an existing guide. Focus a guide to nudge it with arrow keys, hold Shift to move 10 pixels, or press Delete to remove it. Hold Alt while moving a layer to bypass guide snapping.',
+    );
+  });
+
+  it('describes only the editor, so a surface without rulers must not render it', () => {
+    // Every claim here is false on the Project Hub, which shares the described
+    // <section>: the sentence names a ruler, a guide, the Move tool and a layer.
+    for (const editorOnlyTerm of ['ruler', 'guide', 'Move tool', 'layer']) {
+      expect(CANVAS_GUIDE_INSTRUCTIONS).toContain(editorOnlyTerm);
+    }
   });
 });
