@@ -398,6 +398,10 @@ interface KeymapDialogs {
 
 const LOCAL_SHORTCUT_BOUNDARY_SELECTOR = '[role="listbox"], [role="option"], [role="treegrid"], [role="row"], [role="dialog"], [role="alertdialog"], [role="menu"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]';
 const EDITABLE_SHORTCUT_BOUNDARY_SELECTOR = '[role="combobox"], ' + LOCAL_SHORTCUT_BOUNDARY_SELECTOR;
+/** The grid roles whose keyboard model claims bare keys and arrows, but no command chord. */
+const GRID_NAVIGATION_BOUNDARY_SELECTOR = '[role="treegrid"], [role="row"]';
+/** Layered surfaces that own the WHOLE event, command chords included. */
+const OVERLAY_SHORTCUT_BOUNDARY_SELECTOR = '[role="dialog"], [role="alertdialog"], [role="menu"]';
 
 /**
  * The automation workspace owns its own dialogs and native form navigation.
@@ -469,6 +473,42 @@ export function isEditableTarget(target: EventTarget | null): boolean {
   );
 }
 
+/**
+ * Whether the target sits in a grid that owns bare keys but has no command-chord
+ * model of its own — the Layers treegrid and its rows, and nothing else in `src`.
+ *
+ * Deliberately narrower than {@link isEditableTarget}: it excludes real text entry
+ * (the same distinction {@link isTextEntryTarget} was written for) and excludes a
+ * row nested inside a dialog, alert dialog or menu, because those surfaces own the
+ * whole event and a Cmd+Z escaping one would undo the document behind it.
+ */
+export function isGridNavigationBoundary(target: EventTarget | null): boolean {
+  if (isTextEntryTarget(target) || !(target instanceof HTMLElement)) {
+    return false;
+  }
+
+  return Boolean(target.closest?.(GRID_NAVIGATION_BOUNDARY_SELECTOR))
+    && !target.closest?.(OVERLAY_SHORTCUT_BOUNDARY_SELECTOR);
+}
+
+/**
+ * Whether a command chord must still reach the editor even though its target is a
+ * shortcut boundary.
+ *
+ * Clicking a Layers row — the most common gesture in the editor — focuses a
+ * `role="row"` div, and `isEditableTarget` reports that as a boundary. For bare
+ * keys and arrows that is right: the treegrid owns Up/Down/Home/End, Left/Right
+ * collapse, and Cmd+Space to extend the selection. It also disarmed Cmd+Z, Cmd+K
+ * and Cmd+S until the user clicked the canvas again, and the Layers panel has no
+ * undo, save or palette branch of its own to justify the silence. Only the grid
+ * boundary moves; dialogs, menus, comboboxes and text entry are untouched.
+ */
+function commandChordSurvivesBoundary(
+  event: Pick<KeyboardEvent, 'ctrlKey' | 'metaKey' | 'target'>,
+): boolean {
+  return (event.metaKey || event.ctrlKey) && isGridNavigationBoundary(event.target);
+}
+
 interface CommandPaletteKeyboardEvent {
   ctrlKey: boolean;
   key: string;
@@ -477,7 +517,7 @@ interface CommandPaletteKeyboardEvent {
 }
 
 export function isCommandPaletteShortcut(event: CommandPaletteKeyboardEvent): boolean {
-  return !isEditableTarget(event.target)
+  return (!isEditableTarget(event.target) || commandChordSurvivesBoundary(event))
     && (event.metaKey || event.ctrlKey)
     && event.key.toLowerCase() === 'k';
 }
@@ -570,7 +610,10 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
         return;
       }
 
-      if (isEditableTarget(event.target) || event.repeat && event.code === 'Space') {
+      if (
+        (isEditableTarget(event.target) && !commandChordSurvivesBoundary(event))
+        || event.repeat && event.code === 'Space'
+      ) {
         return;
       }
 
@@ -825,11 +868,13 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
         return;
       }
 
-      if (event.key === '[' || event.key === ']') {
-        const direction = event.key === ']' ? 1 : -1;
+      const brushAdjustment = brushKeyAdjustment(event);
+
+      if (brushAdjustment) {
+        const { direction } = brushAdjustment;
         const options = store.toolOptions;
 
-        if (event.shiftKey) {
+        if (brushAdjustment.kind === 'hardness') {
           store.updateToolOptions({ brushHardness: clampPercent(options.brushHardness + direction * 5) });
         } else {
           store.updateToolOptions({ brushSize: clampBrushSize(options.brushSize + direction * brushSizeStep(options.brushSize)) });
@@ -960,4 +1005,42 @@ export function brushSizeStep(size: number): number {
   if (size >= 96) return 10;
   if (size >= 32) return 5;
   return 1;
+}
+
+/** What a bracket press asks of the brush: which property, and in which direction. */
+export interface BrushKeyAdjustment {
+  direction: 1 | -1;
+  kind: 'hardness' | 'size';
+}
+
+/**
+ * Resolve a bracket press into a brush adjustment, or `null` when the key is not
+ * a bracket at all.
+ *
+ * `Shift+[` and `Shift+]` are published by the cheat sheet and by both manual
+ * pages, and until now they could never fire: on every standard layout
+ * Shift+BracketLeft emits `event.key === '{'`, so a handler keyed on the produced
+ * CHARACTER never entered the branch that reads `shiftKey`. The physical key is
+ * therefore read first — the same code-not-key idiom this file already uses for
+ * `Quote` and `Backslash` — and the character stays as the fallback so layouts
+ * that put the brackets on some other physical key keep the size path.
+ *
+ * Exported beside {@link clampBrushSize} and {@link brushSizeStep} for the same
+ * reason: the handler lives inside `useGlobalKeymap`, which only MenuBar mounts,
+ * so these three functions are the whole testable keyboard brush path.
+ */
+export function brushKeyAdjustment(
+  event: Pick<KeyboardEvent, 'code' | 'key' | 'shiftKey'>,
+): BrushKeyAdjustment | null {
+  const direction = event.code === 'BracketLeft' || event.key === '['
+    ? -1
+    : event.code === 'BracketRight' || event.key === ']'
+      ? 1
+      : null;
+
+  if (direction === null) {
+    return null;
+  }
+
+  return { direction, kind: event.shiftKey ? 'hardness' : 'size' };
 }

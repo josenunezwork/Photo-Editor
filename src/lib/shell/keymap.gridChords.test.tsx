@@ -1,0 +1,111 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { useEditorStore } from '@/state/editorStore';
+import { useGlobalKeymap } from './keymap';
+
+/**
+ * The predicate is pinned in `keymap.test.ts`; this file proves the whole path.
+ * Clicking a layer row is the most common gesture in the editor and it focuses a
+ * `tabIndex=0` `role="row"` div, so every command chord silently died there until
+ * the user clicked the canvas again. What the row must KEEP owning is the bare
+ * key: `b` inside the grid must not switch tools, while the same press on the
+ * canvas still does — the control case below, which is what makes the first two
+ * assertions mean anything.
+ */
+function makeDialogs() {
+  return {
+    toggleCommandPalette: vi.fn(),
+    toggleShortcuts: vi.fn(),
+    openNewDocument: vi.fn(),
+    openNewLayer: vi.fn(),
+    openExport: vi.fn(),
+    openMergeDown: vi.fn(),
+    copyEditorHandoffPack: vi.fn(),
+  };
+}
+
+function Harness({ dialogs }: { dialogs: ReturnType<typeof makeDialogs> }) {
+  useGlobalKeymap(null, dialogs);
+
+  return (
+    <div>
+      <div data-testid="canvas" tabIndex={-1} />
+      <div role="treegrid" aria-label="Layers">
+        <div data-testid="layer-row" role="row" tabIndex={0} />
+      </div>
+      <div role="dialog" aria-label="Export">
+        <div data-testid="dialog-row" role="row" tabIndex={-1} />
+      </div>
+    </div>
+  );
+}
+
+const initial = useEditorStore.getState();
+const restore = {
+  hubOpen: initial.hubOpen,
+  setActiveTool: initial.setActiveTool,
+  undo: initial.undo,
+};
+
+afterEach(() => {
+  cleanup();
+  useEditorStore.setState(restore);
+});
+
+describe('command chords inside the Layers treegrid', () => {
+  it('undoes the document on Cmd+Z while a layer row holds focus', () => {
+    const undo = vi.fn();
+    useEditorStore.setState({ hubOpen: false, undo });
+    const dialogs = makeDialogs();
+    render(<Harness dialogs={dialogs} />);
+
+    fireEvent.keyDown(screen.getByTestId('layer-row'), { key: 'z', metaKey: true });
+
+    expect(undo).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens the command palette on Cmd+K while a layer row holds focus', () => {
+    useEditorStore.setState({ hubOpen: false });
+    const dialogs = makeDialogs();
+    render(<Harness dialogs={dialogs} />);
+
+    fireEvent.keyDown(screen.getByTestId('layer-row'), { key: 'k', metaKey: true });
+
+    expect(dialogs.toggleCommandPalette).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves the bare tool keys with the grid', () => {
+    const setActiveTool = vi.fn();
+    useEditorStore.setState({ hubOpen: false, setActiveTool });
+    const dialogs = makeDialogs();
+    render(<Harness dialogs={dialogs} />);
+
+    fireEvent.keyDown(screen.getByTestId('layer-row'), { key: 'b' });
+
+    expect(setActiveTool).not.toHaveBeenCalled();
+  });
+
+  it('still switches tools for the same press on the canvas', () => {
+    const setActiveTool = vi.fn();
+    useEditorStore.setState({ hubOpen: false, setActiveTool });
+    const dialogs = makeDialogs();
+    render(<Harness dialogs={dialogs} />);
+
+    fireEvent.keyDown(screen.getByTestId('canvas'), { key: 'b' });
+
+    expect(setActiveTool).toHaveBeenCalledWith('brush');
+  });
+
+  it('keeps Cmd+Z away from a row rendered inside a dialog', () => {
+    const undo = vi.fn();
+    useEditorStore.setState({ hubOpen: false, undo });
+    const dialogs = makeDialogs();
+    render(<Harness dialogs={dialogs} />);
+
+    fireEvent.keyDown(screen.getByTestId('dialog-row'), { key: 'z', metaKey: true });
+
+    expect(undo).not.toHaveBeenCalled();
+  });
+});

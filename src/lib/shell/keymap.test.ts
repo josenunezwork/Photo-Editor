@@ -4,6 +4,7 @@ import {
   SHORTCUTS,
   TOOL_SHORTCUTS,
   ariaKeyShortcut,
+  brushKeyAdjustment,
   brushSizeStep,
   clampBrushSize,
   countShortcutRows,
@@ -12,6 +13,7 @@ import {
   filterShortcutSections,
   isCommandPaletteShortcut,
   isEditableTarget,
+  isGridNavigationBoundary,
   isLocalShortcutBoundary,
   isAutomationWorkspaceTarget,
   shouldIgnoreGlobalEditorKeymapEvent,
@@ -604,6 +606,100 @@ describe('isEditableTarget', () => {
 });
 
 /**
+ * Clicking a layer row focuses a `role="row"` div, which `isEditableTarget`
+ * reports as a shortcut boundary — and that disarmed Cmd+Z, Cmd+K and Cmd+S
+ * until the user clicked the canvas again. The Layers treegrid is the only
+ * surface in `src` carrying these roles, and it has no undo, save or palette
+ * branch of its own, so a command chord there has no local meaning to protect.
+ * Only the grid boundary moves: `isEditableTarget` itself is unchanged, which
+ * the first case asserts outright.
+ */
+describe('isGridNavigationBoundary', () => {
+  const g = globalThis as DomGlobals;
+  const saved: DomGlobals = {};
+
+  beforeAll(() => {
+    saved.HTMLElement = g.HTMLElement;
+    saved.HTMLInputElement = g.HTMLInputElement;
+    saved.HTMLTextAreaElement = g.HTMLTextAreaElement;
+    saved.HTMLSelectElement = g.HTMLSelectElement;
+
+    g.HTMLElement = StubHTMLElement;
+    g.HTMLInputElement = StubHTMLInputElement;
+    g.HTMLTextAreaElement = StubHTMLTextAreaElement;
+    g.HTMLSelectElement = StubHTMLSelectElement;
+  });
+
+  afterAll(() => {
+    g.HTMLElement = saved.HTMLElement;
+    g.HTMLInputElement = saved.HTMLInputElement;
+    g.HTMLTextAreaElement = saved.HTMLTextAreaElement;
+    g.HTMLSelectElement = saved.HTMLSelectElement;
+  });
+
+  const inRow = (element: StubHTMLElement) => (selector: string) => (
+    selector.includes('[role="row"]') ? element : null
+  );
+
+  it('claims a layer row without moving isEditableTarget', () => {
+    const row = new StubHTMLElement();
+    row.closestResolver = inRow(row);
+
+    expect(isGridNavigationBoundary(row as unknown as EventTarget)).toBe(true);
+    // The boundary predicate the rest of the shell reads is untouched.
+    expect(isEditableTarget(row as unknown as EventTarget)).toBe(true);
+  });
+
+  it('refuses a row nested inside a dialog, where Cmd+Z would undo behind the overlay', () => {
+    const row = new StubHTMLElement();
+    row.closestResolver = (selector) => (
+      selector.includes('[role="row"]') || selector.includes('[role="dialog"]') ? row : null
+    );
+
+    expect(isGridNavigationBoundary(row as unknown as EventTarget)).toBe(false);
+  });
+
+  it('refuses a text field inside a row', () => {
+    const field = new StubHTMLInputElement();
+    field.closestResolver = inRow(field);
+
+    expect(isGridNavigationBoundary(field as unknown as EventTarget)).toBe(false);
+  });
+
+  it('refuses a plain element and a null target', () => {
+    expect(isGridNavigationBoundary(new StubHTMLElement() as unknown as EventTarget)).toBe(false);
+    expect(isGridNavigationBoundary(null)).toBe(false);
+  });
+
+  it('lets Cmd+K through from a row but never from a dialog or a text field', () => {
+    const row = new StubHTMLElement();
+    row.closestResolver = inRow(row);
+    const dialog = new StubHTMLElement();
+    dialog.closestResolver = (selector) => (selector.includes('[role="dialog"]') ? dialog : null);
+    const field = new StubHTMLInputElement();
+
+    expect(isCommandPaletteShortcut({
+      ctrlKey: false,
+      key: 'k',
+      metaKey: true,
+      target: row as unknown as EventTarget,
+    })).toBe(true);
+    expect(isCommandPaletteShortcut({
+      ctrlKey: false,
+      key: 'k',
+      metaKey: true,
+      target: dialog as unknown as EventTarget,
+    })).toBe(false);
+    expect(isCommandPaletteShortcut({
+      ctrlKey: false,
+      key: 'k',
+      metaKey: true,
+      target: field as unknown as EventTarget,
+    })).toBe(false);
+  });
+});
+
+/**
  * The `[` and `]` keys and the Size slider used to disagree about the brush's
  * range: the keyboard clamped to 1-512 while the single Size control was built
  * 1-256. Holding `]` — which every basic-paint and effect-brush hint advertises
@@ -644,5 +740,55 @@ describe('brush size keys', () => {
     }
 
     expect(size).toBe(BRUSH_SIZE_MIN);
+  });
+});
+
+/**
+ * `Shift+[` and `Shift+]` shipped in the cheat sheet, in docs/manual/painting.md
+ * and in docs/manual/shortcuts-and-command-palette.md, and never once fired: the
+ * handler asked for `event.key === '['`, and on every standard layout holding
+ * Shift over that physical key produces `'{'`. The chord fell through to the tool
+ * lookup and did nothing at all. The resolver now reads the physical key first,
+ * which is the same code-not-key idiom this file already uses for `Quote` and
+ * `Backslash`.
+ */
+describe('brushKeyAdjustment', () => {
+  it('reads Shift+[ as hardness down even though the layout emits “{”', () => {
+    expect(brushKeyAdjustment({ code: 'BracketLeft', key: '{', shiftKey: true }))
+      .toEqual({ direction: -1, kind: 'hardness' });
+  });
+
+  it('reads Shift+] as hardness up even though the layout emits “}”', () => {
+    expect(brushKeyAdjustment({ code: 'BracketRight', key: '}', shiftKey: true }))
+      .toEqual({ direction: 1, kind: 'hardness' });
+  });
+
+  it('keeps the unshifted brackets on the brush-size path', () => {
+    expect(brushKeyAdjustment({ code: 'BracketLeft', key: '[', shiftKey: false }))
+      .toEqual({ direction: -1, kind: 'size' });
+    expect(brushKeyAdjustment({ code: 'BracketRight', key: ']', shiftKey: false }))
+      .toEqual({ direction: 1, kind: 'size' });
+  });
+
+  it('still reads hardness from a layout that emits the bare bracket with Shift held', () => {
+    expect(brushKeyAdjustment({ code: 'BracketLeft', key: '[', shiftKey: true }))
+      .toEqual({ direction: -1, kind: 'hardness' });
+  });
+
+  it('keeps the character route for a layout that puts “[” on another physical key', () => {
+    expect(brushKeyAdjustment({ code: 'Digit5', key: '[', shiftKey: false }))
+      .toEqual({ direction: -1, kind: 'size' });
+  });
+
+  it('returns null for a key that is not a bracket', () => {
+    expect(brushKeyAdjustment({ code: 'KeyB', key: 'b', shiftKey: false })).toBeNull();
+    expect(brushKeyAdjustment({ code: 'Semicolon', key: ';', shiftKey: true })).toBeNull();
+  });
+
+  it('resolves an adjustment for every published bracket binding', () => {
+    expect(SHORTCUTS.brushSizeDown).toBe('[');
+    expect(SHORTCUTS.brushSizeUp).toBe(']');
+    expect(SHORTCUTS.brushHardnessDown).toBe('Shift+[');
+    expect(SHORTCUTS.brushHardnessUp).toBe('Shift+]');
   });
 });

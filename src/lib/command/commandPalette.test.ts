@@ -1,6 +1,7 @@
 import { commandSearchLauncherCopy, commandSearchCloseCopy, commandSearchClearCopy } from '@/lib/shell/askEntryCopy';
 import { describe, expect, it } from 'vitest';
 
+import { mergeCommandKeywords } from './commandAliases';
 import {
   COMMAND_PALETTE_AGENT_OFFER_GROUP,
   COMMAND_PALETTE_AGENT_OFFER_ROW_ID,
@@ -892,5 +893,65 @@ describe('commandPaletteAgentOfferMatch', () => {
     expect(commandPaletteAgentOfferSubtitle(goal)).toBe('“brighten the photo a little”');
     expect(commandPaletteAgentOfferAriaLabel(goal)).toContain('“brighten the photo a little”');
     expect(commandPaletteAgentOfferAriaLabel(goal)).toContain('draft only');
+  });
+});
+
+/**
+ * Five of the product's commands are named with a slash, an ampersand or a
+ * hyphen, and every one of them is spoken with "and". The palette could not hear
+ * it: the keyword arm is all-or-nothing — one query token matching no keyword
+ * token drops the command outright — and the title arm is a strict in-order
+ * subsequence over the WHOLE query, which no such title can satisfy for a word
+ * the title does not contain. So "black and white" returned Set Readable
+ * Background first (its title subsequence-matches b-a-ckgrou-n-d) and never
+ * surfaced Black & White at all.
+ *
+ * The fix is curated data, not ranking code, so the contract is asserted on the
+ * keywords the palette is actually handed — `mergeCommandKeywords`, after
+ * `joinCommandKeywords` has de-duplicated them — rather than on the raw table.
+ */
+describe('plain-English joiner queries', () => {
+  const ADJUSTMENTS = ['Black & White', 'Brightness-Contrast', 'Desaturate', 'Hue-Saturation'];
+  const FILTERS = ['Pinch / Bulge', 'Gaussian Blur', 'Unsharp Mask'];
+  const TOOLS = ['Dodge / Burn', 'Blur / Sharpen', 'Sponge', 'Brush'];
+  const COLOR = ['Set Readable Background', 'Set Readable Foreground'];
+
+  const catalog: PaletteCommand[] = [
+    ...ADJUSTMENTS.map((title) => command({
+      id: `image:${title}`, title, group: 'Image', keywords: mergeCommandKeywords(title),
+    })),
+    ...FILTERS.map((title) => command({
+      id: `filter:${title}`, title, group: 'Filter', keywords: mergeCommandKeywords(title),
+    })),
+    ...TOOLS.map((title) => command({
+      id: `tool:${title}`, title, group: 'Tools', keywords: mergeCommandKeywords(title, 'tool select'),
+    })),
+    ...COLOR.map((title) => command({
+      id: `color:${title}`, title, group: 'Color', keywords: mergeCommandKeywords(title),
+    })),
+  ];
+
+  const topTitle = (query: string) => rankPaletteCommands(catalog, query)[0]?.command.title;
+
+  it.each([
+    ['black and white', 'Black & White'],
+    ['brightness and contrast', 'Brightness-Contrast'],
+    ['hue and saturation', 'Hue-Saturation'],
+    ['pinch and bulge', 'Pinch / Bulge'],
+    ['dodge and burn', 'Dodge / Burn'],
+    ['blur and sharpen', 'Blur / Sharpen'],
+  ])('ranks %s first for the command it names', (query, title) => {
+    expect(rankPaletteCommands(catalog, query).length).toBeGreaterThan(0);
+    expect(topTitle(query)).toBe(title);
+  });
+
+  it('keeps the ampersand and slash spellings working', () => {
+    expect(topTitle('black & white')).toBe('Black & White');
+    expect(topTitle('dodge / burn')).toBe('Dodge / Burn');
+  });
+
+  it('leaves the contrast-accessibility commands to their own words', () => {
+    expect(topTitle('readable background color')).toBe('Set Readable Background');
+    expect(topTitle('readable text color')).toBe('Set Readable Foreground');
   });
 });
