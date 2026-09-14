@@ -303,7 +303,7 @@ export function ProjectFanOutPanel({
                   ) : null}
                   {showSkip ? (
                     <button
-                      className="focus-ring min-h-11 rounded border border-control-border bg-panel px-3 font-medium text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50"
+                      className="focus-ring min-h-11 rounded border border-control bg-panel px-3 font-medium text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50"
                       disabled={actionsLocked}
                       onClick={() => setSkipEditor({ fanOutId: record.id, ordinal: item.ordinal, reason: '' })}
                       ref={isCurrent ? skipButtonRef : undefined}
@@ -335,7 +335,7 @@ export function ProjectFanOutPanel({
                   <label className="font-medium text-primary" htmlFor={skipReasonId}>Why skip this photo?</label>
                   <input
                     autoFocus
-                    className="focus-ring min-h-11 w-full rounded border border-control-border bg-input px-2 text-primary placeholder:text-muted"
+                    className="focus-ring min-h-11 w-full rounded border border-control bg-input px-2 text-primary placeholder:text-muted"
                     id={skipReasonId}
                     maxLength={MAX_AGENT_PROJECT_FANOUT_SKIP_REASON_CHARS}
                     onChange={(event) => setSkipEditor({

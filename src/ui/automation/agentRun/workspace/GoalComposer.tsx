@@ -679,7 +679,7 @@ export function GoalComposer({
         <textarea
           aria-describedby={describedBy}
           aria-readonly={readOnly}
-          className="mt-2 h-20 w-full resize-y rounded border border-control-border bg-input p-2 text-[12px] leading-4 text-primary outline-none focus-ring placeholder:text-muted read-only:cursor-text read-only:opacity-75"
+          className="mt-2 h-20 w-full resize-y rounded border border-control bg-input p-2 text-[12px] leading-4 text-primary outline-none focus-ring placeholder:text-muted read-only:cursor-text read-only:opacity-75"
           id="agent-run-goal"
           maxLength={AGENT_GOAL_PREFLIGHT_GOAL_CHAR_CAP}
           onChange={(event) => onChange(event.currentTarget.value)}

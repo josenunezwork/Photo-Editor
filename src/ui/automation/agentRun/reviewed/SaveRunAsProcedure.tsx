@@ -297,7 +297,7 @@ export function SaveRunAsProcedure({
                   aria-describedby={`agent-run-local-skill-name-help${nameError ? ' agent-run-local-skill-name-error' : ''}`}
                   aria-errormessage={nameError ? 'agent-run-local-skill-name-error' : undefined}
                   aria-invalid={nameError ? 'true' : undefined}
-                  className="focus-ring min-h-11 min-w-0 rounded border border-control-border bg-input px-2 text-[12px] text-primary"
+                  className="focus-ring min-h-11 min-w-0 rounded border border-control bg-input px-2 text-[12px] text-primary"
                   disabled={saveBusy}
                   id="agent-run-local-skill-name"
                   onChange={(event) => {

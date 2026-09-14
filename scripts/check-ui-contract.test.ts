@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 
 import {
   type Rule,
+  DEAD_CONTROL_BORDER_RULE,
   NON_CONFIG_ALPHA_UNSAFE_COLORS,
   bareVarColorTokens,
   blankBlockComments,
@@ -46,6 +47,24 @@ const readShippingSources = (): ReturnType<typeof readSourceFiles> =>
 
 function fires(line: string, rule: Rule = RULE): boolean {
   return collectViolations([rule], [{ file: 'fixture.tsx', source: line }]).length === 1;
+}
+
+/**
+ * Select a rule by its own text rather than by position.
+ *
+ * These lookups used to be `buildRules(...).at(-2)` and `.at(-1)`. Appending a
+ * rule silently re-pointed them at the new rule, so the suites below would have
+ * gone on passing while testing something else entirely. Throwing on anything
+ * but an exact single match makes that failure loud instead.
+ */
+function ruleMatching(fragment: string): Rule {
+  const matches = buildRules(CONFIG_SOURCE).filter((rule) => rule.rule.includes(fragment));
+  if (matches.length !== 1) {
+    throw new Error(
+      `check-ui-contract.test: expected exactly one rule containing ${JSON.stringify(fragment)}, found ${matches.length}`,
+    );
+  }
+  return matches[0]!;
 }
 
 describe('bareVarColorTokens', () => {
@@ -158,7 +177,7 @@ describe('the shipping tree', () => {
 });
 
 describe('semantic action fills (rule 7)', () => {
-  const ACTION_FILL_RULE = buildRules(CONFIG_SOURCE).at(-2)!;
+  const ACTION_FILL_RULE = ruleMatching('raw accent/danger fills may not carry label text');
 
   it('rejects raw personalized/state fills paired with white labels in either order and variants', () => {
     expect(fires('<button className="bg-accent text-white" />', ACTION_FILL_RULE)).toBe(true);
@@ -221,7 +240,7 @@ describe('semantic action fills (rule 7)', () => {
 });
 
 describe('document precondition word order (rule 8)', () => {
-  const WORD_ORDER_RULE = buildRules(CONFIG_SOURCE).at(-1)!;
+  const WORD_ORDER_RULE = ruleMatching('document preconditions must say');
 
   it('rejects the reversed word order in TypeScript product copy', () => {
     expect(WORD_ORDER_RULE.extensions).toEqual(['.ts', '.tsx']);
@@ -326,5 +345,65 @@ describe('fixedPaletteColorPattern (rule 6)', () => {
   it('leaves the shipped tree clean', () => {
     const violations = collectViolations(buildRules(CONFIG_SOURCE), readShippingSources());
     expect(violations).toEqual([]);
+  });
+});
+
+/**
+ * Rule 9 is rule 5's cousin: a class that emits no CSS, arrived at by
+ * misspelling rather than by an impossible opacity modifier.
+ *
+ * `tailwind.config.js` used to map `--border-control` under the key
+ * `control-border`, so the only utility Tailwind emitted was
+ * `.border-control-border` — while 48 of the 68 sites in `src/` wrote
+ * `border-control`, the spelling the CSS custom property suggests. Those 48
+ * fields and buttons drew Preflight's `#e5e7eb` hairline on dark chrome
+ * instead of `#80818c`. Renaming the key to `control` made the majority
+ * spelling the real one and healed all 48 with no source edit; this rule is
+ * what stops either dead spelling from being written again.
+ */
+describe('dead field-border spellings (rule 9)', () => {
+  const CONTROL_BORDER_RULE = ruleMatching('the field-border token is spelled');
+
+  it('is the rule the config rename left behind', () => {
+    expect(CONTROL_BORDER_RULE.rule).toBe(DEAD_CONTROL_BORDER_RULE);
+  });
+
+  it('fires on both spellings the tree had actually accumulated', () => {
+    expect(fires('<input className="rounded border border-control-border bg-input" />', CONTROL_BORDER_RULE)).toBe(true);
+    expect(fires('<button className="rounded border border-border-control px-3" />', CONTROL_BORDER_RULE)).toBe(true);
+    expect(fires("const control = 'min-h-11 rounded border border-border-control px-3';", CONTROL_BORDER_RULE)).toBe(true);
+  });
+
+  it('fires through a variant prefix and a border side', () => {
+    expect(fires('<div className="hover:border-control-border" />', CONTROL_BORDER_RULE)).toBe(true);
+    expect(fires('<div className="data-[state=open]:border-border-control" />', CONTROL_BORDER_RULE)).toBe(true);
+  });
+
+  it('is silent on the healed spelling and on the neighbouring border tokens', () => {
+    expect(fires('<input className="rounded border border-control bg-input" />', CONTROL_BORDER_RULE)).toBe(false);
+    expect(fires('<div className="border border-border bg-panel" />', CONTROL_BORDER_RULE)).toBe(false);
+    expect(fires('<div className="border-t border-strong" />', CONTROL_BORDER_RULE)).toBe(false);
+    expect(fires('<div className="border-l-2 border-l-control" />', CONTROL_BORDER_RULE)).toBe(false);
+  });
+
+  it('inspects stylesheets as well, where an @apply could reintroduce it', () => {
+    expect(CONTROL_BORDER_RULE.extensions).toContain('.css');
+    expect(
+      collectViolations([CONTROL_BORDER_RULE], [{ file: 'src/index.css', source: '  @apply border-control-border;' }]),
+    ).toHaveLength(1);
+  });
+
+  it('skips comment prose, so the defect stays documentable', () => {
+    expect(fires(' * `border-control-border` emitted no CSS at all', CONTROL_BORDER_RULE)).toBe(false);
+    expect(fires('  // never write border-border-control; the token is border-control', CONTROL_BORDER_RULE)).toBe(false);
+  });
+
+  it('keeps the config key and the utility the 48 sites already write in agreement', () => {
+    // The whole defect was the config key and the CSS custom property
+    // disagreeing. `control` + `--border-control` is what makes
+    // `border-control` — the spelling the tree overwhelmingly uses — real.
+    expect(CONFIG_SOURCE).toContain("control: 'var(--border-control)'");
+    expect(CONFIG_SOURCE).not.toContain("'control-border'");
+    expect(TOKENS).toContain('control');
   });
 });

@@ -126,7 +126,7 @@ export function ProjectSeriesIntentControls({ project, canaryDocumentRefId, orde
             else delete next[id];
             return next;
           })} type="checkbox" />{INTENT_COPY.neutral(ref.title)}</label>
-          {patch ? <div className="grid grid-cols-2 gap-2">{(['x', 'y', 'width', 'height'] as const).map((field) => <label className="text-[11px] text-secondary" key={field}>{INTENT_COPY[field]}<input aria-label={INTENT_COPY.coordinate(INTENT_COPY[field], ref.title)} className="focus-ring mt-1 min-h-11 w-full rounded border border-border-control bg-input px-2 text-[12px] text-primary" min={field === 'width' || field === 'height' ? 1 : 0} onChange={(event) => {
+          {patch ? <div className="grid grid-cols-2 gap-2">{(['x', 'y', 'width', 'height'] as const).map((field) => <label className="text-[11px] text-secondary" key={field}>{INTENT_COPY[field]}<input aria-label={INTENT_COPY.coordinate(INTENT_COPY[field], ref.title)} className="focus-ring mt-1 min-h-11 w-full rounded border border-control bg-input px-2 text-[12px] text-primary" min={field === 'width' || field === 'height' ? 1 : 0} onChange={(event) => {
             const value = Number(event.target.value);
             setPatches((current) => ({ ...current, [id]: { ...patch, rect: { ...patch.rect, [field]: value } } }));
           }} step={1} type="number" value={patch.rect[field]} /></label>)}</div> : null}

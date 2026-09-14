@@ -29,7 +29,7 @@ export function CreativeSessionComposer({ draft, correcting, readOnly, canSubmit
         ref={inputRef}
         data-creative-session-composer="true"
         aria-describedby={note ? `${id}-note` : undefined}
-        className={'focus-ring w-full rounded border border-control-border bg-input p-3 text-[13px] leading-5 text-primary placeholder:text-muted ' + (compact ? 'h-16 min-h-11 resize-none' : 'min-h-20 resize-y')}
+        className={'focus-ring w-full rounded border border-control bg-input p-3 text-[13px] leading-5 text-primary placeholder:text-muted ' + (compact ? 'h-16 min-h-11 resize-none' : 'min-h-20 resize-y')}
         maxLength={CREATIVE_MAX_INTENT_CHARACTERS_V1}
         readOnly={readOnly}
         placeholder={correcting ? COPY.correctionPlaceholder : COPY.initialPlaceholder}

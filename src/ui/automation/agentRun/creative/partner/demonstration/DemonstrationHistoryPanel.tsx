@@ -3,7 +3,7 @@ import type { DemonstrationWorkspaceControllerV1 } from './demonstrationWorkspac
 import { FollowThisEditReview } from './FollowThisEditReview';
 import { FOLLOW_THIS_EDIT_COPY as COPY, FOLLOW_THIS_EDIT_FAILURE_COPY } from './followThisEditCopy';
 
-const control = 'focus-ring min-h-11 rounded border border-border-control px-3 py-2 text-[12px] text-primary hover:bg-hover disabled:opacity-45';
+const control = 'focus-ring min-h-11 rounded border border-control px-3 py-2 text-[12px] text-primary hover:bg-hover disabled:opacity-45';
 
 /** Explicit range selection over real retained History; command labels are presentation only. */
 export function DemonstrationHistoryPanel({ controller, onDirectionReady }: Readonly<{ controller: DemonstrationWorkspaceControllerV1; onDirectionReady?: () => void }>) {
@@ -15,7 +15,7 @@ export function DemonstrationHistoryPanel({ controller, onDirectionReady }: Read
     <h3 id={`${id}-title`} className="text-[13px] font-medium text-primary">{COPY.historyTitle}</h3>
     <p id={`${id}-description`} className="text-[12px] leading-5 text-secondary">{COPY.historyInstruction}</p>
     {view.history?.rows.length ? <div role="radiogroup" aria-labelledby={`${id}-title`} aria-describedby={`${id}-description`} className="grid gap-2">
-      {view.history.rows.map(row => <label key={row.commandId} className="flex min-h-11 cursor-pointer items-center gap-2 rounded border border-border-control px-3 py-2 text-[12px] text-primary hover:bg-hover">
+      {view.history.rows.map(row => <label key={row.commandId} className="flex min-h-11 cursor-pointer items-center gap-2 rounded border border-control px-3 py-2 text-[12px] text-primary hover:bg-hover">
         <input type="radio" className="focus-ring" name={`${id}-start`} checked={view.selectedCount === row.count}
           onChange={() => { void controller.select(row.count); }} disabled={view.review.phase === 'preparing' || recoveryLocked} />
         <span className="min-w-0 break-words">{COPY.historyStart(row.count, row.label)}</span>

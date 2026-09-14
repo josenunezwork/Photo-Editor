@@ -25,6 +25,9 @@
  *     list is read out of `tailwind.config.js` instead of being written here.
  *  8. Document preconditions never use "Create or open a document"; the
  *     binding product voice puts "Open or create" in that order.
+ *  9. The field-border token is spelled `border-control` and nothing else.
+ *     `border-control-border` and `border-border-control` are the two
+ *     spellings the tree actually accumulated; neither emits any CSS.
  */
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
@@ -63,6 +66,32 @@ const RAW_STATE_FILL = /(?<![\w-])(?:[\w-]+:)*bg-(?:accent|danger)(?![\w-])/;
 const VISIBLE_LABEL_TEXT = /(?<![\w-])(?:[\w-]+:)*text-(?:white|primary|secondary|muted)(?![\w-])/;
 
 const COMMENT_LINE = /^\s*(?:\/\/|\/\*|\*)/;
+
+/**
+ * Rule 9 — the two dead spellings of the field-border token.
+ *
+ * `tailwind.config.js` maps `--border-control` under the name `control`, so
+ * the one utility Tailwind emits is `.border-control`. Both other spellings
+ * read perfectly in a diff and emit NOTHING: the element keeps Preflight's
+ * `border-color: #e5e7eb`, which is a near-white hairline on the dark chrome
+ * and invisible on the light one.
+ *
+ * The tree carried 20 of them (11 `border-control-border`, 9
+ * `border-border-control`) against 48 correct sites, because the config key
+ * used to be spelled `control-border` while the CSS custom property was
+ * `--border-control`, and every author had a 50/50 chance of writing the one
+ * the config did not emit. Renaming the key to `control` made the majority
+ * spelling the real one; this rule is what keeps the other two from coming
+ * back. Rule 10 would also catch them, but only as "not a colour" — this one
+ * names the repair.
+ */
+export const DEAD_CONTROL_BORDER_RULE =
+  'the field-border token is spelled `border-control`. `border-control-border` and '
+  + '`border-border-control` emit no CSS at all, so the control falls back to Preflight\'s '
+  + '#e5e7eb hairline instead of --border-control.';
+
+export const DEAD_CONTROL_BORDER_PATTERN =
+  /(?<![\w-])border-(?:control-border|border-control)(?![\w-])/;
 
 /**
  * Blank the interior of every block comment, preserving line numbers.
@@ -276,6 +305,13 @@ export function buildRules(configSource: string): Rule[] {
       rule: 'document preconditions must say "Open or create", never "Create or open"',
       pattern: /Create or open a document/,
       extensions: TSX_ONLY,
+    },
+    // 9 — the two dead spellings of the field-border token.
+    {
+      rule: DEAD_CONTROL_BORDER_RULE,
+      pattern: DEAD_CONTROL_BORDER_PATTERN,
+      extensions: ['.ts', '.tsx', '.css'],
+      skipComments: true,
     },
   ];
 }
