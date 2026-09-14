@@ -463,7 +463,9 @@ describe('importProjectArchive', () => {
       },
       ingestFiles: async (sources): Promise<IngestSummary> => {
         sink.ingested.push(...sources);
-        return { added: sources.length, skipped: [] };
+        // `total`/`stopped` came with the ingest AbortSignal (cf-f1-ingest-stop);
+        // this double never aborts, so it reports the whole batch as completed.
+        return { added: sources.length, skipped: [], total: sources.length, stopped: false };
       },
     };
   }

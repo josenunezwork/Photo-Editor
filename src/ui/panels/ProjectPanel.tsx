@@ -13,6 +13,12 @@ import { downloadBlob } from '@/lib/export/encode';
 import { ensureReadPermission } from '@/lib/platform/fsAccess';
 import { assessProjectSnapshotCapacity, projectDocumentToFile } from '@/lib/library/projectDocuments';
 import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailSizing';
+// The dock caption is an 11px line with no room for a persistence control, and a
+// sentence that flips under the reader as an async promise resolves is worse than
+// one that is true in the default case and merely conservative in the rare
+// persisted one. So this surface states the best-effort sentence unconditionally;
+// the Projects toolbar is where the state is read and the request is offered.
+import { LIBRARY_STORAGE_COPY } from '@/lib/library/storageUsage';
 import { projectExportTone,
   runProjectExport,
   summarizeProjectExport,
@@ -355,7 +361,7 @@ export function ProjectPanel() {
     <div className="flex min-h-0 flex-col gap-3 p-3" data-project-panel="true" id="project-panel">
       <div className="flex items-center justify-between gap-2">
         <p className="text-[11px] leading-4 text-secondary">
-          Durable, named collections of documents. Metadata is saved on this device.
+          {LIBRARY_STORAGE_COPY.bestEffort}
         </p>
         <Tooltip content="Create a new project" side="left">
           <button

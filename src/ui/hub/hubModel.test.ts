@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+
 import { describe, expect, it } from 'vitest';
 
 import type { DocumentTabSummary } from '@/lib/document/documentTabs';
@@ -163,5 +165,24 @@ describe('nextHubSection', () => {
     expect(nextHubSection('projects', 'End')).toBe('review');
     expect(nextHubSection('recents', 'Home')).toBe('projects');
     expect(nextHubSection('recents', 'End')).toBe('review');
+  });
+});
+
+describe('the hub shell reads these predicates', () => {
+  // Both predicates carried nine assertions while `ProjectHub.tsx` inlined its own
+  // equivalent expressions — so changing a rule here moved no pixel and broke no
+  // test. The claim under test is literally which identifier the shell calls, so a
+  // source pin is the guard that meets the thing it governs (the idiom already
+  // shipped at `ProjectsSection.test.ts`).
+  const PROJECT_HUB_SOURCE = readFileSync(new URL('./ProjectHub.tsx', import.meta.url), 'utf8');
+
+  it('gates the header search through showHubSearch rather than an inlined copy', () => {
+    expect(PROJECT_HUB_SOURCE).toContain('showHubSearch(projectCount, props.recentPreview.length)');
+    expect(PROJECT_HUB_SOURCE).not.toContain('projectCount > 0 || props.recentPreview.length > 0');
+  });
+
+  it('gates the header quick actions through showHubQuickActions rather than an inlined copy', () => {
+    expect(PROJECT_HUB_SOURCE).toContain('showHubQuickActions(hubSection)');
+    expect(PROJECT_HUB_SOURCE).not.toContain("{hubSection !== 'start' ? (");
   });
 });

@@ -5,6 +5,10 @@
  * HistoryPanel memory meter. Everything is feature-detected and local — no
  * telemetry, nothing uploaded — and every function is node-testable with a
  * stubbed `navigator`.
+ *
+ * It also owns the persistence gate and the one sentence the Library surfaces
+ * may say about themselves. `navigator.storage.persist()` is a local browser
+ * call with no network hop; nothing here leaves the device.
  */
 
 import { formatBytes } from '@/lib/document/documentStats';
@@ -41,6 +45,71 @@ export async function estimateBrowserStorage(): Promise<BrowserStorageEstimate |
     return null;
   }
 }
+
+/**
+ * Whether this origin's storage is persistent (`navigator.storage.persisted()`),
+ * or `null` when the API is unavailable — the same never-throwing, feature-
+ * detected shape as {@link estimateBrowserStorage}. `false` means the browser may
+ * evict the Library to reclaim space, which is what the surfaces must say.
+ */
+export async function browserStoragePersisted(): Promise<boolean | null> {
+  if (typeof navigator === 'undefined') {
+    return null;
+  }
+
+  const storage = navigator.storage;
+  if (!storage || typeof storage.persisted !== 'function') {
+    return null;
+  }
+
+  try {
+    return await storage.persisted();
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Asks the browser to keep this origin's storage. MUST be called only from an
+ * explicit user gesture: Firefox raises a permission prompt, and a prompt on hub
+ * load would be worse than the sentence this fixes. Returns `false` (never
+ * throws) when unsupported or refused.
+ */
+export async function requestBrowserStoragePersistence(): Promise<boolean> {
+  if (typeof navigator === 'undefined') {
+    return false;
+  }
+
+  const storage = navigator.storage;
+  if (!storage || typeof storage.persist !== 'function') {
+    return false;
+  }
+
+  try {
+    return await storage.persist();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * What the product may truthfully say about Library storage. "Durable" was a
+ * guarantee the app never requested (H8-3); these two sentences are the two
+ * states {@link browserStoragePersisted} can actually report. The honest register
+ * is "your browser can clear this", never "your work is at risk".
+ */
+export const LIBRARY_STORAGE_COPY = Object.freeze({
+  bestEffort:
+    'Projects are named collections of your documents, saved in this browser on this device. Your browser can clear that storage if space runs low, so keep a file copy of anything you cannot lose.',
+  persisted:
+    'Projects are named collections of your documents, saved in this browser on this device. This browser has agreed to keep that storage, so it will not be cleared to make space.',
+  /** Dock-tooltip fragment: appended after "N saved projects". No terminal period. */
+  dockFragment: ' — named collections of documents, saved in this browser',
+  keepLabel: 'Keep on This Device',
+  keepDescription: 'Ask this browser not to clear your projects when space runs low',
+  keepGranted: 'This browser will keep your projects.',
+  keepRefused: 'This browser did not grant persistent storage. Your projects are still here, and the browser may still clear them if space runs low.',
+});
 
 /** Display metadata for the device-storage meter, mirroring `HistoryMemoryUsageMeta`. */
 export interface StorageMeterMeta {

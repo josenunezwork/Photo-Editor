@@ -24,6 +24,7 @@ import { decodePngToPixels } from './syncArchive';
 import { saveProjectDocumentSnapshotDetailed } from './projectDocuments';
 import {
   ingestFilesToProject,
+  ingestStoppedSummary,
   ingestSummaryToast,
   isIngestableFileName,
   type IngestDeps,
@@ -70,7 +71,7 @@ describe('ingestFilesToProject dispatch', () => {
 
     const summary = await ingestFilesToProject([{ file: makeFile('notes.txt') }], 'p1', deps);
 
-    expect(summary).toEqual({ added: 0, skipped: [{ name: 'notes.txt', reason: 'unsupported file type' }] });
+    expect(summary).toEqual({ added: 0, skipped: [{ name: 'notes.txt', reason: 'unsupported file type' }], total: 1, stopped: false });
     expect(openImageFileMock).not.toHaveBeenCalled();
     expect(deps.addDocumentToProject).not.toHaveBeenCalled();
   });
@@ -248,7 +249,7 @@ describe('handle vs snapshot strategy', () => {
 
     const summary = await ingestFilesToProject([{ file: makeFile('flat.gimpshop') }], 'p1', deps);
 
-    expect(summary).toEqual({ added: 0, skipped: [{ name: 'flat.gimpshop', reason: 'no composite preview' }] });
+    expect(summary).toEqual({ added: 0, skipped: [{ name: 'flat.gimpshop', reason: 'no composite preview' }], total: 1, stopped: false });
     expect(saveSnapshotMock).not.toHaveBeenCalled();
   });
 });
@@ -292,7 +293,72 @@ describe('sequencing and summary', () => {
 
     const summary = await ingestFilesToProject([{ file: makeFile('huge.psd') }], 'p1', deps);
 
-    expect(summary).toEqual({ added: 0, skipped: [{ name: 'huge.psd', reason: 'storage budget' }] });
+    expect(summary).toEqual({ added: 0, skipped: [{ name: 'huge.psd', reason: 'storage budget' }], total: 1, stopped: false });
+  });
+
+  it('adds nothing when the signal is already aborted', async () => {
+    openImageFileMock.mockResolvedValue({ width: 10, height: 10, originalWidth: 10, originalHeight: 10 } as never);
+    const controller = new AbortController();
+    controller.abort();
+    const { deps } = captureRefs();
+    const progress = vi.fn();
+    const sources: IngestSource[] = [
+      { file: makeFile('one.png'), handle: fakeHandle },
+      { file: makeFile('two.png'), handle: fakeHandle },
+      { file: makeFile('three.png'), handle: fakeHandle },
+    ];
+
+    const summary = await ingestFilesToProject(sources, 'p1', deps, {
+      onProgress: progress,
+      signal: controller.signal,
+    });
+
+    expect(summary).toEqual({ added: 0, skipped: [], total: 3, stopped: true });
+    expect(progress).not.toHaveBeenCalled();
+    expect(deps.addDocumentToProject).not.toHaveBeenCalled();
+  });
+
+  it('stops at the next file boundary, leaving nothing half-written', async () => {
+    openImageFileMock.mockResolvedValue({ width: 10, height: 10, originalWidth: 10, originalHeight: 10 } as never);
+    const controller = new AbortController();
+    const { deps } = captureRefs();
+    const sources: IngestSource[] = [
+      { file: makeFile('one.png'), handle: fakeHandle },
+      { file: makeFile('two.png'), handle: fakeHandle },
+      { file: makeFile('three.png'), handle: fakeHandle },
+    ];
+
+    const summary = await ingestFilesToProject(sources, 'p1', deps, {
+      onProgress: () => controller.abort(),
+      signal: controller.signal,
+    });
+
+    expect(summary.added).toBe(1);
+    expect(summary.stopped).toBe(true);
+    expect(summary.total).toBe(3);
+    expect(deps.addDocumentToProject).toHaveBeenCalledTimes(1);
+  });
+
+  it('changes nothing when the signal never aborts', async () => {
+    openImageFileMock.mockImplementation((file) => {
+      if ((file as File).name === 'bad.png') {
+        return Promise.reject(new Error('boom'));
+      }
+      return Promise.resolve({ width: 10, height: 10, originalWidth: 10, originalHeight: 10 } as never);
+    });
+    const sources: IngestSource[] = [
+      { file: makeFile('one.png'), handle: fakeHandle },
+      { file: makeFile('bad.png'), handle: fakeHandle },
+      { file: makeFile('three.png'), handle: fakeHandle },
+    ];
+
+    const plain = await ingestFilesToProject(sources, 'p1', captureRefs().deps);
+    const signalled = await ingestFilesToProject(sources, 'p1', captureRefs().deps, {
+      signal: new AbortController().signal,
+    });
+
+    expect(signalled).toEqual(plain);
+    expect(signalled.stopped).toBe(false);
   });
 });
 
@@ -321,7 +387,12 @@ describe('isIngestableFileName', () => {
 
 describe('ingestSummaryToast', () => {
   const skip = (name: string, reason: string) => ({ name, reason });
-  const summary = (added: number, skipped: IngestSummary['skipped']): IngestSummary => ({ added, skipped });
+  const summary = (added: number, skipped: IngestSummary['skipped']): IngestSummary => ({
+    added,
+    skipped,
+    total: added + skipped.length,
+    stopped: false,
+  });
 
   it('collapses to a bare count when nothing was skipped (0 reasons)', () => {
     expect(ingestSummaryToast(summary(3, []))).toBe('Added 3');
@@ -364,6 +435,22 @@ describe('ingestSummaryToast', () => {
     );
     // Three files skipped, one distinct reason → no ellipsis tail.
     expect(result).toBe('Added 0 · Skipped 3 (unsupported file type)');
+  });
+
+  it('leads a stopped batch with the count it actually added, keeping the skip tail', () => {
+    const result = ingestSummaryToast({
+      added: 4,
+      total: 30,
+      stopped: true,
+      skipped: [skip('a.txt', 'unsupported file type')],
+    });
+    expect(result).toBe(ingestStoppedSummary(4, 30) + ' · Skipped 1 (unsupported file type)');
+  });
+
+  it('collapses a stopped batch with nothing skipped to the stopped sentence alone', () => {
+    expect(ingestSummaryToast({ added: 4, total: 30, stopped: true, skipped: [] })).toBe(
+      ingestStoppedSummary(4, 30),
+    );
   });
 });
 

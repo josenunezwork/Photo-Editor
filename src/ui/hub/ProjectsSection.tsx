@@ -9,6 +9,11 @@ import {
   listOpenableFilesInDirectory,
 } from '@/lib/platform/fsAccess';
 import type { IngestSource } from '@/lib/library/bulkIngest';
+import {
+  browserStoragePersisted,
+  LIBRARY_STORAGE_COPY,
+  requestBrowserStoragePersistence,
+} from '@/lib/library/storageUsage';
 import type { ProjectColorTag } from '@/lib/library/types';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -134,6 +139,16 @@ export function ProjectsSection() {
   const [dropTargetId, setDropTargetId] = useState<string | null>(null);
   const [ingestProgress, setIngestProgress] = useState<Record<string, CardIngestProgress>>({});
   const dragDepthRef = useRef<Map<string, number>>(new Map());
+  // One abort controller per project with a live card ingest, so Stop on one card
+  // never ends another card's batch.
+  const ingestAbortRef = useRef<Map<string, AbortController>>(new Map());
+  // Whether the browser has agreed to keep this origin's storage (`null` = the
+  // API is absent, so there is nothing to ask). The Library described itself as
+  // "durable" over an origin the app had never once asked the browser to keep —
+  // Chromium may clear it under storage pressure and Safari expires it after a
+  // period without interaction. `persistOutcome` carries only the transition.
+  const [persisted, setPersisted] = useState<boolean | null>(null);
+  const [persistOutcome, setPersistOutcome] = useState('');
   // Keep the grid entry that opened the detail view so returning with the Back
   // button (or Esc) resumes the user's keyboard position rather than restarting
   // at the hub rail. Search jumps use the same selected id, so they get the same
@@ -283,6 +298,9 @@ export function ProjectsSection() {
 
     setIngestProgress((current) => ({ ...current, [projectId]: { done: 0, total: sources.length } }));
 
+    const controller = new AbortController();
+    ingestAbortRef.current.set(projectId, controller);
+
     try {
       const { ingestFilesToProject, ingestSummaryToast } = await import('@/lib/library/bulkIngest');
       const summary = await ingestFilesToProject(
@@ -292,6 +310,7 @@ export function ProjectsSection() {
         {
           onProgress: (done, total) =>
             setIngestProgress((current) => ({ ...current, [projectId]: { done, total } })),
+          signal: controller.signal,
         },
       );
 
@@ -299,6 +318,7 @@ export function ProjectsSection() {
     } catch {
       actions?.showToast('Could not add the dropped files.', 'error');
     } finally {
+      ingestAbortRef.current.delete(projectId);
       setIngestProgress((current) => {
         const next = { ...current };
         delete next[projectId];
@@ -312,6 +332,21 @@ export function ProjectsSection() {
       void hydrateLibrary();
     }
   }, [hydrated, hydrationStatus, hydrateLibrary]);
+
+  // Read only. `requestBrowserStoragePersistence` is never called from an effect:
+  // Firefox raises a permission prompt, and a prompt on hub load would be worse
+  // than the sentence this replaces.
+  useEffect(() => {
+    let cancelled = false;
+    void browserStoragePersisted().then((value) => {
+      if (!cancelled) {
+        setPersisted(value);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // The color-filter row renders only tags actually in use (plus "All" only when
   // ≥1 tag is used) — no dead swatches for colors no project carries.
@@ -430,7 +465,7 @@ export function ProjectsSection() {
           {!hasNothing ? (
             <header className="flex flex-wrap items-center gap-3 gap-y-2 border-b border-border bg-panel px-4 py-2.5">
               <span className="numeric whitespace-nowrap text-[11px] text-muted" data-project-count>
-                {projects.length === 1 ? '1 project' : projects.length.toString() + ' projects'}
+                {PROJECTS_SECTION_COPY.projectCountLabel(visibleProjects.length, projects.length, remoteProjects.length)}
               </span>
               {usedColorTags.length > 0 ? (
                 <div
@@ -500,8 +535,32 @@ export function ProjectsSection() {
                   <FolderPlus aria-hidden="true" className="h-3.5 w-3.5" />
                   New project
                 </button>
+                {/* Offered only when the browser has not granted persistence: on
+                    `true` there is nothing to ask for, and on `null` the API is
+                    absent so the request would fail silently. */}
+                {persisted === false ? (
+                  <button
+                    className="focus-ring inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-border bg-input px-2.5 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-10"
+                    data-project-storage-persist="true"
+                    onClick={() => {
+                      void requestBrowserStoragePersistence().then((granted) => {
+                        setPersisted(granted ? true : false);
+                        setPersistOutcome(granted ? LIBRARY_STORAGE_COPY.keepGranted : LIBRARY_STORAGE_COPY.keepRefused);
+                      });
+                    }}
+                    title={LIBRARY_STORAGE_COPY.keepDescription}
+                    type="button"
+                  >
+                    {LIBRARY_STORAGE_COPY.keepLabel}
+                  </button>
+                ) : null}
                 <BrowserRefreshButton />
               </div>
+              {/* Mounted at rest and empty: it carries the transition, never the
+                  ambient persisted figure (that lives in the empty-state prose). */}
+              <span aria-live="polite" className="sr-only" data-project-storage-announcement role="status">
+                {persistOutcome}
+              </span>
             </header>
           ) : null}
 
@@ -515,7 +574,7 @@ export function ProjectsSection() {
                   <FolderKanban aria-hidden="true" className="mx-auto h-8 w-8 text-muted" />
                   <p className="mt-3 text-[13px] font-medium text-primary">No projects yet</p>
                   <p className="mt-1 text-[12px] text-muted">
-                    Projects are durable, named collections of your documents — saved on this device.
+                    {persisted === true ? LIBRARY_STORAGE_COPY.persisted : LIBRARY_STORAGE_COPY.bestEffort}
                   </p>
                   <button
                     className="focus-ring mt-4 inline-flex h-8 items-center gap-1.5 rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white"
@@ -546,6 +605,11 @@ export function ProjectsSection() {
                       onCardDragOver={(event) => handleCardDragOver(project.id, event)}
                       onCardDrop={(event) => handleCardDrop(project.id, event)}
                       onOpen={selectHubProject}
+                      onStopIngest={
+                        ingestProgress[project.id]
+                          ? () => ingestAbortRef.current.get(project.id)?.abort()
+                          : undefined
+                      }
                       project={project}
                     />
                   ))}

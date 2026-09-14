@@ -19,7 +19,7 @@ import { ProjectCleanupNotice } from '@/ui/projects/ProjectCleanupNotice';
 import { importFolderTooltip } from '@/ui/projects/folderScanCopy';
 import type { DocumentTabSummary } from '@/lib/document/documentTabs';
 import type { MatchRange } from '@/lib/command/commandPaletteCore';
-import { hubSearchResultId, searchLibrary, type HubSearchResult } from '@/lib/library/hubSearch';
+import { hubSearchResultId, searchLibraryPage, type HubSearchResult } from '@/lib/library/hubSearch';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { openAskEntry } from '@/lib/shell/askEntryRouting';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
@@ -33,6 +33,8 @@ import {
   type HubSection,
   initialHubSection,
   nextHubSection,
+  showHubQuickActions,
+  showHubSearch,
 } from './hubModel';
 
 /** lucide icon per nav-rail section — kept in the shell (JSX) so `hubModel` stays React-free. */
@@ -137,7 +139,7 @@ export function ProjectHub(props: ProjectHubProps) {
   // Header dedup + gating (IMP10): the quick actions duplicate Start's tiles, and
   // the search surface is pointless against a provably-empty corpus. Both are pure
   // predicates (hubModel) so the boot-gating rules are unit-tested, not eyeballed.
-  const searchVisible = projectCount > 0 || props.recentPreview.length > 0;
+  const searchVisible = showHubSearch(projectCount, props.recentPreview.length);
 
   // Hub-wide search. `query` drives a pure re-scan of the in-memory project
   // corpus on every keystroke (searchLibrary builds no index — the PropertiesPanel
@@ -148,17 +150,22 @@ export function ProjectHub(props: ProjectHubProps) {
   const [activeIndex, setActiveIndex] = useState(0);
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const searchListRef = useRef<HTMLDivElement | null>(null);
   const searchHitTimerRef = useRef<number | null>(null);
 
   const trimmedQuery = query.trim();
   // Group for display (Projects above Documents) but keep one flat, display-ordered
   // list so the roving index and the rendered rows share a coordinate space.
-  const [projectResults, documentResults, recentResults] = useMemo(() => {
-    const results = searchLibrary(projects, query, props.recentPreview);
+  // `matchTotal` is the uncapped count from the same scan: the rendered rows stop
+  // at twenty, and reporting `orderedResults.length` would announce the cap as if
+  // it were the number of matches.
+  const [projectResults, documentResults, recentResults, matchTotal] = useMemo(() => {
+    const { results, total } = searchLibraryPage(projects, query, props.recentPreview);
     return [
       results.filter((result) => result.kind === 'project'),
       results.filter((result) => result.kind === 'document'),
       results.filter((result) => result.kind === 'recent'),
+      total,
     ] as const;
   }, [projects, props.recentPreview, query]);
   const orderedResults = [...projectResults, ...documentResults, ...recentResults];
@@ -169,6 +176,19 @@ export function ProjectHub(props: ProjectHubProps) {
   useEffect(() => {
     setActiveIndex(0);
   }, [trimmedQuery]);
+
+  // The list is `max-h-[60vh] overflow-y-auto` and holds up to twenty rows, so
+  // arrowing past the fold used to walk the highlight out of sight and leave the
+  // user pressing Enter on a destination they could not see. This is the
+  // command-palette idiom (`CommandPalette.tsx`) the header search copied the
+  // highlighting from without the one line that makes it usable. The optional
+  // call is required, not stylistic: jsdom implements no `scrollIntoView`, and
+  // hub tests this lane does not own fire ArrowDown on this control.
+  useEffect(() => {
+    searchListRef.current
+      ?.querySelector<HTMLElement>('[data-active="true"]')
+      ?.scrollIntoView?.({ block: 'nearest' });
+  }, [activeIndex, trimmedQuery]);
 
   // Clear any pending flash timer on unmount so it can't fire into a torn-down store.
   useEffect(
@@ -275,6 +295,7 @@ export function ProjectHub(props: ProjectHubProps) {
           'cursor-pointer px-3 py-1.5',
           active ? 'bg-active text-primary' : 'text-secondary hover:bg-hover hover:text-primary',
         )}
+        data-active={active ? 'true' : undefined}
         data-hub-search-result
         id={`${HUB_SEARCH_LIST_ID}-option-${index}`}
         key={hubSearchResultId(result)}
@@ -521,52 +542,69 @@ export function ProjectHub(props: ProjectHubProps) {
             ) : null}
 
             {searchActive ? (
-              <div
-                aria-label="Search results"
-                className="absolute right-0 top-full z-40 mt-1 max-h-[60vh] w-[min(22rem,calc(100vw-2rem))] overflow-y-auto rounded-lg border border-border bg-panel-raised py-1 text-primary shadow-xl shadow-black/40"
-                data-hub-search-results
-                id={HUB_SEARCH_LIST_ID}
-                role="listbox"
-              >
-                {!orderedResults.length ? (
-                  <div className="px-3 py-2 text-[12px] text-secondary" data-hub-search-empty>
-                    No matches for &ldquo;{trimmedQuery}&rdquo;
-                  </div>
-                ) : (
-                  <>
-                    {projectResults.length ? (
-                      <div aria-label="Projects" role="group">
-                        <div className="px-3 pb-1 pt-1.5 text-[10px] font-semibold uppercase tracking-wide text-secondary">
-                          Projects
+              /* The positioned surface is a plain wrapper so the overflow row can
+                 be a sibling of the listbox: a non-`option` child of
+                 `role="listbox"` is an ARIA violation, and a row inside the list
+                 would corrupt the `orderedResults.indexOf(result)` coordinate
+                 space that `aria-activedescendant` and `activeIndex` share.
+                 `data-hub-search-results` stays on the listbox — two e2e specs
+                 scope assertions to it. */
+              <div className="absolute right-0 top-full z-40 mt-1 w-[min(22rem,calc(100vw-2rem))] rounded-lg border border-border bg-panel-raised text-primary shadow-xl shadow-black/40">
+                <div
+                  aria-label="Search results"
+                  className="max-h-[60vh] overflow-y-auto py-1"
+                  data-hub-search-results
+                  id={HUB_SEARCH_LIST_ID}
+                  ref={searchListRef}
+                  role="listbox"
+                >
+                  {!orderedResults.length ? (
+                    <div className="px-3 py-2 text-[12px] text-secondary" data-hub-search-empty>
+                      {PROJECT_HUB_SEARCH_COPY.noMatches(trimmedQuery)}
+                    </div>
+                  ) : (
+                    <>
+                      {projectResults.length ? (
+                        <div aria-label="Projects" role="group">
+                          <div className="px-3 pb-1 pt-1.5 text-[10px] font-semibold uppercase tracking-wide text-secondary">
+                            Projects
+                          </div>
+                          {projectResults.map(renderSearchRow)}
                         </div>
-                        {projectResults.map(renderSearchRow)}
-                      </div>
-                    ) : null}
-                    {documentResults.length ? (
-                      <div aria-label="Documents" role="group">
-                        <div className="px-3 pb-1 pt-1.5 text-[10px] font-semibold uppercase tracking-wide text-secondary">
-                          Documents
+                      ) : null}
+                      {documentResults.length ? (
+                        <div aria-label="Documents" role="group">
+                          <div className="px-3 pb-1 pt-1.5 text-[10px] font-semibold uppercase tracking-wide text-secondary">
+                            Documents
+                          </div>
+                          {documentResults.map(renderSearchRow)}
                         </div>
-                        {documentResults.map(renderSearchRow)}
-                      </div>
-                    ) : null}
-                    {recentResults.length ? (
-                      <div aria-label={PROJECT_HUB_SEARCH_COPY.recentsGroup} role="group">
-                        <div className="px-3 pb-1 pt-1.5 text-[10px] font-semibold uppercase tracking-wide text-secondary">
-                          {PROJECT_HUB_SEARCH_COPY.recentsGroup}
+                      ) : null}
+                      {recentResults.length ? (
+                        <div aria-label={PROJECT_HUB_SEARCH_COPY.recentsGroup} role="group">
+                          <div className="px-3 pb-1 pt-1.5 text-[10px] font-semibold uppercase tracking-wide text-secondary">
+                            {PROJECT_HUB_SEARCH_COPY.recentsGroup}
+                          </div>
+                          {recentResults.map(renderSearchRow)}
                         </div>
-                        {recentResults.map(renderSearchRow)}
-                      </div>
-                    ) : null}
-                  </>
-                )}
+                      ) : null}
+                    </>
+                  )}
+                </div>
+                {matchTotal > orderedResults.length ? (
+                  <p className="border-t border-border px-3 py-1.5 text-[11px] text-secondary" data-hub-search-overflow>
+                    {PROJECT_HUB_SEARCH_COPY.truncated(orderedResults.length, matchTotal, trimmedQuery)}
+                  </p>
+                ) : null}
               </div>
             ) : null}
             <span aria-live="polite" className="sr-only" data-hub-search-announcement>
               {searchActive
                 ? !orderedResults.length
-                  ? `No matches for “${trimmedQuery}”`
-                  : `${orderedResults.length} search ${orderedResults.length === 1 ? 'result' : 'results'} for “${trimmedQuery}”`
+                  ? PROJECT_HUB_SEARCH_COPY.noMatches(trimmedQuery)
+                  : matchTotal > orderedResults.length
+                    ? PROJECT_HUB_SEARCH_COPY.truncated(orderedResults.length, matchTotal, trimmedQuery)
+                    : PROJECT_HUB_SEARCH_COPY.resultCount(orderedResults.length, trimmedQuery)
                 : ''}
             </span>
           </div>
@@ -576,7 +614,7 @@ export function ProjectHub(props: ProjectHubProps) {
         {/* Header quick actions — hidden on Start, whose tiles already carry these
             three actions (IMP10 dedup). `ml-auto` when the search field is absent
             keeps them right-aligned in the header. */}
-        {hubSection !== 'start' ? (
+        {showHubQuickActions(hubSection) ? (
         <div className={clsx('flex shrink-0 items-center gap-1.5', !searchVisible && 'ml-auto', mobileSearchOpen && 'max-sm:hidden')}>
           <Tooltip content="Open New Document setup" side="bottom">
             <button

@@ -213,4 +213,40 @@ describe('ProjectDetail empty-state and culling affordances', () => {
 
     expect(links).toEqual([{ documentId: 'editor-document-1', projectId: 'project-1', refId: 'snapshot-ref' }]);
   });
+
+  it('offers Stop at the coarse-pointer floor while an ingest is in flight, and nowhere else', () => {
+    // Sliced from the progress branch: a Stop that renders when no batch is
+    // running would be a control with nothing to end. The window is far shorter
+    // than the distance to the next `{ingestProgress ? (` occurrence.
+    const branch = PROJECT_DETAIL_SOURCE.slice(
+      PROJECT_DETAIL_SOURCE.indexOf('{ingestProgress ? ('),
+    ).slice(0, 1_200);
+    expect(branch).toContain('data-ingest-stop="true"');
+    expect(branch).toContain('ingestAbortRef.current?.abort()');
+    // The BACKTICK is the assertion, not the `${…}` text. A `${…}` inside a
+    // double-quoted className ships those literal characters to the DOM and
+    // still type-checks clean, so pinning the interpolation alone would stay
+    // green on exactly the mutant it exists to catch.
+    expect(branch).toContain('className={`focus-ring inline-flex ${DIALOG_ACTION_HEIGHT_CLASS}');
+    expect(PROJECT_DETAIL_SOURCE).toContain('signal: controller.signal');
+  });
+
+  it('reports a rejected notes autosave instead of dropping it into the diagnostics log', () => {
+    expect(PROJECT_DETAIL_SOURCE).toContain(
+      'void setProjectNotes(pending.projectId, pending.notes).catch((error) => {',
+    );
+    expect(PROJECT_DETAIL_SOURCE).not.toMatch(/void setProjectNotes\([^)]*\);\s*$/mu);
+  });
+
+  it('puts the stored name back in the field when a rename is refused', () => {
+    // Sliced from the refusal toast, not from `commitTitle` and not whole-file:
+    // `setTitleDraft(project.name);` ALSO appears in commitTitle's own
+    // empty/unchanged-name early return and again in the Escape branch ~500
+    // lines later, so both wider spellings would stay green with the revert
+    // deleted and could never falsify this change.
+    const refusal = "'Could not rename the project.', 'error');";
+    const index = PROJECT_DETAIL_SOURCE.indexOf(refusal);
+    expect(index).toBeGreaterThan(-1);
+    expect(PROJECT_DETAIL_SOURCE.slice(index, index + 500)).toContain('setTitleDraft(project.name);');
+  });
 });

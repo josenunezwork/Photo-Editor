@@ -55,6 +55,10 @@ export interface IngestSource {
 export interface IngestSummary {
   added: number;
   skipped: { name: string; reason: string }[];
+  /** How many files the batch was asked to process, whether or not it reached them. */
+  total: number;
+  /** `true` when the caller's signal aborted the batch at a file boundary. */
+  stopped: boolean;
 }
 
 /** Collaborators the ingest needs from the caller (kept minimal for testability). */
@@ -65,6 +69,8 @@ export interface IngestDeps {
 export interface IngestOptions {
   /** Fired after each file (added or skipped) so the caller can drive a progress bar. */
   onProgress?: (done: number, total: number) => void;
+  /** Aborts the batch at the next file boundary, so nothing is left half-written. */
+  signal?: AbortSignal;
 }
 
 /** The openable file kinds, mirroring `isOpenableFileName` (CanvasView). */
@@ -83,6 +89,11 @@ const THUMBNAIL_MAX_EDGE = 192;
  * Ingests `sources` into `projectId` sequentially, isolating each file's failure
  * so a single bad decode never aborts the batch. Returns the aggregate counts the
  * caller surfaces as one toast. Never throws.
+ *
+ * `opts.signal` ends the batch at the next file boundary — a 200-file folder drop
+ * used to run for minutes with the tab close button as the only exit, and closing
+ * the tab left a partly populated project with no summary of what landed. An
+ * un-aborted signal changes nothing.
  */
 export async function ingestFilesToProject(
   sources: readonly IngestSource[],
@@ -94,8 +105,16 @@ export async function ingestFilesToProject(
   const skipped: { name: string; reason: string }[] = [];
   let added = 0;
   let done = 0;
+  let stopped = false;
 
   for (const source of sources) {
+    // The file boundary is the only safe exit: a decode/persist already in
+    // flight finishes, so a stopped batch never leaves a half-written ref.
+    if (opts.signal?.aborted) {
+      stopped = true;
+      break;
+    }
+
     try {
       const outcome = await ingestOne(source, projectId, deps);
 
@@ -112,7 +131,15 @@ export async function ingestFilesToProject(
     }
   }
 
-  return { added, skipped };
+  return { added, skipped, total, stopped };
+}
+
+/**
+ * What a stopped ingest leads with. A standalone sentence, so it takes a period.
+ * The "Stopped. Added N of M." shape mirrors round 5's export-batch summary.
+ */
+export function ingestStoppedSummary(added: number, total: number): string {
+  return 'Stopped. Added ' + added.toString() + ' of ' + total.toString() + '.';
 }
 
 /**
@@ -123,9 +150,15 @@ export async function ingestFilesToProject(
  * reasons. With nothing skipped it collapses to `Added N` (no empty parenthetical).
  * Pure — the DECISION was to make the enriched toast the diagnosis instead of a
  * new dialog/popover (bundle).
+ *
+ * A stopped batch swaps only the leading clause for {@link ingestStoppedSummary},
+ * so a user who pressed Stop is told how much of the work actually landed; the
+ * skip tail is produced by the unchanged code path below.
  */
 export function ingestSummaryToast(summary: IngestSummary): string {
-  const added = 'Added ' + summary.added.toString();
+  const added = summary.stopped
+    ? ingestStoppedSummary(summary.added, summary.total)
+    : 'Added ' + summary.added.toString();
 
   if (summary.skipped.length === 0) {
     return added;

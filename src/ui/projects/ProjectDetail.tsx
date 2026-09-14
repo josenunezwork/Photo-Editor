@@ -48,6 +48,8 @@ import { getProjectSyncBackend, projectSyncAuthorityProjection, useLibraryStore 
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { useHostedAccess } from '@/ui/hosted/HostedAccessGate';
 import { ConfirmDialog, Dialog, Select, Tooltip } from '@/ui/primitives';
+import { DIALOG_ACTION_HEIGHT_CLASS } from '@/ui/primitives/dialogLayout';
+import { INGEST_STOP_LABEL, INGEST_STOP_TOOLTIP } from './ProjectCard';
 
 import { addCurrentDocument } from './addCurrentDocument';
 import {
@@ -300,6 +302,10 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
   // `data-ingest-progress` "Adding K of N…" line. `dragActive` shows the dashed
   // drop affordance; `exportBusy` disables Export project… during a build.
   const [ingestProgress, setIngestProgress] = useState<{ done: number; total: number } | null>(null);
+  // Every ingest entry point early-returns while one is in flight, so without a
+  // Stop the user had only the tab close button — and closing the tab left a
+  // partly populated project with no summary of what landed.
+  const ingestAbortRef = useRef<AbortController | null>(null);
   const [dragActive, setDragActive] = useState(false);
   const [exportBusy, setExportBusy] = useState(false);
   const [archiveExportResult, setArchiveExportResult] = useState<{
@@ -374,9 +380,18 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
     const pending = pendingNotes.current;
     if (pending) {
       pendingNotes.current = null;
-      void setProjectNotes(pending.projectId, pending.notes);
+      // `mutateProject` genuinely rejects (no IndexedDB, another tab holding the
+      // DB, the 4 MiB project-metadata cap). Without this the typed notes stayed
+      // on screen looking saved and the rejection landed in the diagnostics log
+      // as a generic unhandled rejection — the user found them gone next session.
+      // The flush also runs from the project-switch cleanup, so the toast can
+      // fire after the pane is gone; that is correct, and it cannot spam (600 ms
+      // debounce, and `pendingNotes` is cleared before the call).
+      void setProjectNotes(pending.projectId, pending.notes).catch((error) => {
+        actions?.showToast(error instanceof Error ? error.message : 'Could not save the project notes.', 'error');
+      });
     }
-  }, [setProjectNotes]);
+  }, [actions, setProjectNotes]);
 
   const handleNotesChange = (value: string) => {
     const clamped = value.slice(0, MAX_LIBRARY_PROJECT_NOTES_CHARS);
@@ -413,6 +428,8 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
     setExportBusy(false);
     setArchiveExportResult(null);
     setIngestProgress(null);
+    // A batch must not keep writing into a project the user has left.
+    ingestAbortRef.current?.abort();
     return () => {
       flushNotes();
     };
@@ -489,6 +506,10 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
     }
     void renameProject(project.id, next).catch((error) => {
       actions?.showToast(error instanceof Error ? error.message : 'Could not rename the project.', 'error');
+      // The re-seed effect is keyed on `[project.id]` and cannot re-run here, so
+      // without this the field keeps showing the name that was NOT stored. Same
+      // revert the Escape branch already performs.
+      setTitleDraft(project.name);
     });
   };
 
@@ -751,18 +772,24 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
         return;
       }
       setIngestProgress({ done: 0, total: sources.length });
+      const controller = new AbortController();
+      ingestAbortRef.current = controller;
       try {
         const { ingestFilesToProject, ingestSummaryToast } = await import('@/lib/library/bulkIngest');
         const summary = await ingestFilesToProject(
           sources,
           project.id,
           { addDocumentToProject },
-          { onProgress: (done, total) => setIngestProgress({ done, total }) },
+          {
+            onProgress: (done, total) => setIngestProgress({ done, total }),
+            signal: controller.signal,
+          },
         );
         actions?.showToast(ingestSummaryToast(summary), summary.added > 0 ? 'success' : 'info');
       } catch (error) {
         actions?.showToast(error instanceof Error ? error.message : 'Could not add the files.', 'error');
       } finally {
+        ingestAbortRef.current = null;
         setIngestProgress(null);
       }
     },
@@ -1183,14 +1210,25 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
 
       {/* Ingest progress — one line while a drop/pick/folder batch is in flight. */}
       {ingestProgress ? (
-        <p
-          className="mt-2 flex items-center gap-1.5 text-[11px] text-secondary"
-          data-ingest-progress="true"
-          role="status"
-        >
-          <Upload aria-hidden="true" className="h-3.5 w-3.5 text-accent" />
-          Adding {ingestProgress.done.toString()} of {ingestProgress.total.toString()}…
-        </p>
+        <div className="mt-2 flex items-center gap-2">
+          <p
+            className="flex items-center gap-1.5 text-[11px] text-secondary"
+            data-ingest-progress="true"
+            role="status"
+          >
+            <Upload aria-hidden="true" className="h-3.5 w-3.5 text-accent" />
+            Adding {ingestProgress.done.toString()} of {ingestProgress.total.toString()}…
+          </p>
+          <button
+            className={`focus-ring inline-flex ${DIALOG_ACTION_HEIGHT_CLASS} items-center rounded border border-border bg-input px-2.5 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary`}
+            data-ingest-stop="true"
+            onClick={() => ingestAbortRef.current?.abort()}
+            title={INGEST_STOP_TOOLTIP}
+            type="button"
+          >
+            {INGEST_STOP_LABEL}
+          </button>
+        </div>
       ) : null}
 
       {/* Cull filter row + sort — visible whenever the project has documents. */}
