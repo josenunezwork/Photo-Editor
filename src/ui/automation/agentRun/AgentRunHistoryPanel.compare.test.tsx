@@ -140,6 +140,33 @@ async function compareCheckboxes(): Promise<HTMLInputElement[]> {
 afterEach(cleanup);
 
 describe('AgentRunHistoryPanel — Compare mode', () => {
+  /*
+    R6-H item 4. The boundary shipped `fallback={null}`, so the first press in
+    a session rendered nothing at all while the chunk downloaded.
+
+    This case MUST run before any other in this file that opens the dialog:
+    React.lazy caches its resolved payload on the module-level component, so
+    once a case has opened it there is nothing left to suspend on. It fails
+    rather than passing vacuously if that ordering is broken.
+  */
+  it('names what it is loading while the comparison chunk is still in flight', async () => {
+    renderPanel(threeRuns());
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Compare Runs' }));
+    const checkboxes = await compareCheckboxes();
+    await user.click(checkboxes[0] as HTMLInputElement);
+    await user.click(checkboxes[2] as HTMLInputElement);
+    await user.click(screen.getByRole('button', { name: 'Compare Selected Runs' }));
+
+    const loading = screen.getByText('Loading the run comparison…');
+    // A transition, announced: not a silent gap and not a bare paragraph.
+    expect(loading.getAttribute('role')).toBe('status');
+    expect(screen.queryByRole('dialog', { name: 'Compare Two Agent Runs' })).toBeNull();
+
+    await screen.findByRole('dialog', { name: 'Compare Two Agent Runs' });
+    expect(screen.queryByText('Loading the run comparison…')).toBeNull();
+  });
+
   it('hides every compare affordance until Compare mode is entered', async () => {
     renderPanel(threeRuns());
     await screen.findByRole('list', { name: 'Stored Agent Runs' });

@@ -1097,7 +1097,7 @@ export function AgentRunHistoryPanel({
           </div>
           {/* IMP15 lane B */}
           {replayEntryId === selectedEntry.id ? (
-            <Suspense fallback={null}>
+            <Suspense fallback={<p className="mt-2 text-[11px] text-secondary" role="status">Loading the run replay…</p>}>
               <AgentRunReplayDialog
                 onOpenChange={(open) => {
                   if (!open) setReplayEntryId(null);
@@ -1132,7 +1132,7 @@ export function AgentRunHistoryPanel({
       {/* IMP15 lane C — lazily loaded so the comparison code only arrives when
           somebody actually compares two runs. */}
       {compareOpen && compareResult ? (
-        <Suspense fallback={null}>
+        <Suspense fallback={<p className="mt-2 text-[11px] text-secondary" role="status">Loading the run comparison…</p>}>
           <AgentRunCompareDialog
             leftTitle={COMPARE_LEFT_TITLE}
             onOpenChange={(next) => setCompareOpen(next)}

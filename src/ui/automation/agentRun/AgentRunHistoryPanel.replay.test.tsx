@@ -130,6 +130,33 @@ async function openDetail(
 }
 
 describe('AgentRunHistoryPanel — replay action (IMP15 lane B)', () => {
+  /*
+    R6-H item 4. The boundary shipped `fallback={null}`: on the first press in
+    a session the chunk has not been fetched, so the press rendered literally
+    nothing — the button stayed enabled, no dialog appeared, and the panel's
+    own feedback region was never written. A cold connection reads as a dead
+    control and the operator presses again.
+
+    This case MUST run before any other in this file: React.lazy caches its
+    resolved payload on the module-level component, so a case that has already
+    opened the dialog leaves nothing to suspend on. It fails rather than
+    passing vacuously if that ordering is ever broken — the fallback simply
+    will not appear.
+  */
+  it('names what it is loading while the replay chunk is still in flight', async () => {
+    const user = await openDetail([entry('run-one')]);
+    await user.click(screen.getByRole('button', { name: 'Replay Stored Run' }));
+
+    const loading = screen.getByText('Loading the run replay…');
+    // A transition, announced: not a silent gap and not a bare paragraph.
+    expect(loading.getAttribute('role')).toBe('status');
+    expect(screen.queryByRole('dialog', { name: 'Replay Stored Run' })).toBeNull();
+
+    // And it is replaced by the thing it promised, not left standing.
+    await screen.findByRole('dialog', { name: 'Replay Stored Run' });
+    expect(screen.queryByText('Loading the run replay…')).toBeNull();
+  });
+
   it('offers Replay alongside the existing receipt actions on a stored run', async () => {
     await openDetail([entry('run-one')]);
 
