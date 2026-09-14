@@ -379,3 +379,13 @@ export function adjacentLayerStyleOption(
   const nextIndex = (activeIndex + direction + options.length) % options.length;
   return options[nextIndex] ?? null;
 }
+
+/**
+ * One coalesce key per layer style, parameter, and gesture start. Every write inside one drag
+ * shares it so the history collapses to a single entry; a new gesture gets a new key and
+ * therefore a new entry. Mirrors `blendIfCoalesceKey`, which solved the same problem for the
+ * Blend If bands.
+ */
+export function layerStyleParamCoalesceKey(styleId: string, param: string, gestureId: number): string {
+  return `layer-style-param:${styleId}:${param}:${gestureId.toString()}`;
+}

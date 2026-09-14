@@ -85,6 +85,7 @@ import {
   firstLayerStyleOption,
   layerStyleAddOptions,
   layerStyleMetaText,
+  layerStyleParamCoalesceKey,
   layerStylePresetSaveMeta,
   layerStylePresetSearchEmptyState,
   layerStyleSearchEmptyState,
@@ -132,6 +133,7 @@ import type { Document } from '@/model/Document';
 import type { EffectDropPosition } from '@/model/EditorValueTypes';
 import {
   useEditorStore,
+  type DocumentMutationOptions,
   type LayerAlignKind,
   type LayerAlignTarget,
   type LayerAnchor,
@@ -3065,46 +3067,91 @@ const STYLE_PARAM_SPECS: Record<LayerStyleType, StyleParamSpec[]> = {
   ],
 };
 
+type LayerStyleParamGestureOptions = Pick<DocumentMutationOptions, 'coalesceKey' | 'undoDocument'>;
+
 interface LayerStyleSliderControlProps {
   spec: StyleParamSpec;
+  styleId: string;
   value: number;
   defaultValue?: number;
-  onSet: (value: number) => void;
+  onSet: (value: number, options?: LayerStyleParamGestureOptions) => void;
 }
 
 /** Themed numeric row for a layer-style param, mirroring the Effect node editor's ScalarSliderControl. */
-function LayerStyleSliderControl({ spec, value, defaultValue, onSet }: LayerStyleSliderControlProps) {
+function LayerStyleSliderControl({ spec, styleId, value, defaultValue, onSet }: LayerStyleSliderControlProps) {
   const min = spec.min ?? 0;
   const max = spec.max ?? 100;
   const step = spec.step ?? 1;
-  const noop = () => {};
+  // The document as it was when this gesture began. `runDocumentCommand` retains it as the merged
+  // command's undo target, so a whole drag collapses to one history entry that returns to the
+  // pre-drag look rather than to the penultimate step. Copied from BlendIfWidget, the shipped
+  // answer for exactly this shape.
+  const gesture = useRef<{ key: string; undoDocument: Document } | null>(null);
+  const gestureId = useRef(0);
+
+  const write = useCallback((next: number) => {
+    if (!gesture.current) {
+      const document = useEditorStore.getState().document;
+
+      if (!document) {
+        return;
+      }
+
+      gestureId.current += 1;
+      gesture.current = {
+        key: layerStyleParamCoalesceKey(styleId, spec.name, gestureId.current),
+        undoDocument: document,
+      };
+    }
+
+    onSet(next, { coalesceKey: gesture.current.key, undoDocument: gesture.current.undoDocument });
+  }, [onSet, spec.name, styleId]);
+
+  // The ref IS the open gesture, so clearing it ends one. A new scrub must also close anything
+  // a cancelled pointer left open, which is why `begin` and `commit` are the same act here.
+  const endGesture = useCallback(() => {
+    gesture.current = null;
+  }, []);
 
   return (
     <div className="space-y-1">
       <div className="flex items-center justify-between text-[11px] text-muted">
         <span>{spec.label}</span>
         <ScrubValue
-          begin={noop}
+          begin={endGesture}
           className="-mr-1"
-          commit={noop}
+          commit={endGesture}
           defaultValue={defaultValue}
           format={formatNumber}
           label={spec.label}
           max={max}
           min={min}
-          preview={onSet}
+          preview={write}
           step={step}
           suffix=""
           value={value}
         />
       </div>
       <div className="grid grid-cols-[1fr_68px] items-center gap-2">
-        <Slider label={spec.label} max={max} min={min} onChange={onSet} step={step} value={value} />
+        <Slider
+          label={spec.label}
+          max={max}
+          min={min}
+          onChange={write}
+          onCommit={endGesture}
+          step={step}
+          value={value}
+        />
         <NumberInput
           label={spec.label}
           max={max}
           min={min}
-          onChange={(event) => onSet(clampFinite(Number(event.currentTarget.value), min, max))}
+          onChange={(event) => {
+            // A typed value is one event, not a gesture: close any open drag first so the two
+            // never merge into a single entry.
+            endGesture();
+            onSet(clampFinite(Number(event.currentTarget.value), min, max));
+          }}
           step={step}
           value={Number(value.toFixed(3))}
         />
@@ -3635,8 +3682,9 @@ function LayerStylesSection({ layer }: { layer: Layer }) {
                     <LayerStyleSliderControl
                       defaultValue={numericDefault}
                       key={spec.name}
-                      onSet={(next) => setLayerStyleParam(style.id, spec.name, next)}
+                      onSet={(next, options) => setLayerStyleParam(style.id, spec.name, next, options)}
                       spec={spec}
+                      styleId={style.id}
                       value={numeric}
                     />
                   );
