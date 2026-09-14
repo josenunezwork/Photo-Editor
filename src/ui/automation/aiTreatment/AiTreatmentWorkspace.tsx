@@ -2761,7 +2761,7 @@ export function AiTreatmentWorkspace({
       <section aria-labelledby="ai-treatment-title" className="space-y-5">
         <div>
           <h2
-            className="rounded focus:ring-2 focus:ring-accent focus:ring-offset-2 focus:ring-offset-bg-app text-base font-semibold"
+            className="rounded focus:ring-2 focus:ring-accent focus:ring-offset-2 focus:ring-offset-app text-base font-semibold"
             id="ai-treatment-title"
             ref={headingRef}
             tabIndex={-1}
@@ -2854,7 +2854,7 @@ export function AiTreatmentWorkspace({
       <section aria-labelledby="ai-treatment-title" className="space-y-5">
         <div>
           <h2
-            className="rounded focus:ring-2 focus:ring-accent focus:ring-offset-2 focus:ring-offset-bg-app text-base font-semibold"
+            className="rounded focus:ring-2 focus:ring-accent focus:ring-offset-2 focus:ring-offset-app text-base font-semibold"
             id="ai-treatment-title"
             ref={headingRef}
             tabIndex={-1}
@@ -3126,7 +3126,7 @@ export function AiTreatmentWorkspace({
                 ? 'ai-treatment-plan-ready-lead'
                 : undefined
             }
-            className="rounded focus:ring-2 focus:ring-accent focus:ring-offset-2 focus:ring-offset-bg-app text-base font-semibold"
+            className="rounded focus:ring-2 focus:ring-accent focus:ring-offset-2 focus:ring-offset-app text-base font-semibold"
             id="ai-treatment-stage-title"
             ref={headingRef}
             tabIndex={-1}

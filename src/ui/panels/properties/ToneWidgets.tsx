@@ -344,7 +344,7 @@ export function CurvesWidget({ begin, commit, curves, histogram, onPreview, onSe
             <span>Input</span>
             <input
               aria-label="Curve point input"
-              className="numeric h-7 w-full rounded border border-control bg-input px-2 text-[11px] text-primary focus:outline-none focus:ring-1 focus:ring-accent"
+              className="focus-ring numeric h-7 w-full rounded border border-control bg-input px-2 text-[11px] text-primary"
               max="1"
               min="0"
               onChange={(event) => replacePoint(selectedPoint.id ?? selectedPointId ?? '', { x: Number(event.currentTarget.value) }, true)}
@@ -367,7 +367,7 @@ export function CurvesWidget({ begin, commit, curves, histogram, onPreview, onSe
             <span>Output</span>
             <input
               aria-label="Curve point output"
-              className="numeric h-7 w-full rounded border border-control bg-input px-2 text-[11px] text-primary focus:outline-none focus:ring-1 focus:ring-accent"
+              className="focus-ring numeric h-7 w-full rounded border border-control bg-input px-2 text-[11px] text-primary"
               max="1"
               min="0"
               onChange={(event) => replacePoint(selectedPoint.id ?? selectedPointId ?? '', { y: Number(event.currentTarget.value) }, true)}
