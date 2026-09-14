@@ -465,195 +465,6 @@
             "disabledReason": "Select a layer first"
           },
           {
-            "label": "Adaptive Equalize (CLAHE)…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Dehaze…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Match Color to Layer Below",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first"
-          },
-          {
-            "label": "Surface Blur…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Pixel Sort…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Quantize Colors…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Dither (Floyd–Steinberg)…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Superpixel Mosaic…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Low Poly…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Ink Sketch (XDoG)…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Denoise (Non-Local Means)…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Retinex (MSRCR)…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Edge-Preserving Smooth (Anisotropic)…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Stipple (Weighted Voronoi)…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Painterly (Anisotropic Kuwahara)…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "CMYK Halftone…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Canny Edges…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Normal Map…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Total Variation Denoise…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Crosshatch Sketch…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Median Filter…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Pixel Art…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Equalize",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first"
-          },
-          {
-            "label": "-"
-          },
-          {
-            "label": "Image Size…",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "opensDialog": true
-          },
-          {
-            "label": "Content-Aware Scale…",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "opensDialog": true
-          },
-          {
-            "label": "Canvas Size…",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "opensDialog": true
-          },
-          {
-            "label": "Flip Horizontal",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Flip Vertical",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Rotate 90° CW",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Rotate 90° CCW",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Crop to Selection",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "sideEffect": "destructive"
-          },
-          {
-            "label": "Flatten Image",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "sideEffect": "destructive"
-          },
-          {
             "label": "-"
           },
           {
@@ -785,6 +596,208 @@
                 "disabledReason": "Open or create a document first"
               }
             ]
+          },
+          {
+            "label": "-"
+          },
+          {
+            "label": "Image Size…",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "opensDialog": true
+          },
+          {
+            "label": "Content-Aware Scale…",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "opensDialog": true
+          },
+          {
+            "label": "Canvas Size…",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "opensDialog": true
+          },
+          {
+            "label": "Flip Horizontal",
+            "disabled": true,
+            "disabledReason": "Open or create a document first"
+          },
+          {
+            "label": "Flip Vertical",
+            "disabled": true,
+            "disabledReason": "Open or create a document first"
+          },
+          {
+            "label": "Rotate 90° CW",
+            "disabled": true,
+            "disabledReason": "Open or create a document first"
+          },
+          {
+            "label": "Rotate 90° CCW",
+            "disabled": true,
+            "disabledReason": "Open or create a document first"
+          },
+          {
+            "label": "Crop to Selection",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "sideEffect": "destructive"
+          },
+          {
+            "label": "Flatten Image",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "sideEffect": "destructive"
+          },
+          {
+            "label": "-"
+          },
+          {
+            "label": "Repair & Detail",
+            "children": [
+              {
+                "label": "Adaptive Equalize (CLAHE)…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Dehaze…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Match Color to Layer Below",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first"
+              },
+              {
+                "label": "Surface Blur…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Denoise (Non-Local Means)…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Retinex (MSRCR)…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Edge-Preserving Smooth (Anisotropic)…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Total Variation Denoise…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Median Filter…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Equalize",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first"
+              }
+            ]
+          },
+          {
+            "label": "Artistic",
+            "children": [
+              {
+                "label": "Pixel Sort…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Quantize Colors…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Dither (Floyd–Steinberg)…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Superpixel Mosaic…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Low Poly…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Ink Sketch (XDoG)…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Stipple (Weighted Voronoi)…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Painterly (Anisotropic Kuwahara)…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "CMYK Halftone…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Crosshatch Sketch…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Pixel Art…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              }
+            ]
+          },
+          {
+            "label": "Canny Edges…",
+            "disabled": true,
+            "disabledReason": "Select a raster layer first",
+            "opensDialog": true
+          },
+          {
+            "label": "Normal Map…",
+            "disabled": true,
+            "disabledReason": "Select a raster layer first",
+            "opensDialog": true
           }
         ],
         "label": "Image"
@@ -2675,195 +2688,6 @@
             "disabledReason": "Select a layer first"
           },
           {
-            "label": "Adaptive Equalize (CLAHE)…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Dehaze…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Match Color to Layer Below",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first"
-          },
-          {
-            "label": "Surface Blur…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Pixel Sort…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Quantize Colors…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Dither (Floyd–Steinberg)…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Superpixel Mosaic…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Low Poly…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Ink Sketch (XDoG)…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Denoise (Non-Local Means)…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Retinex (MSRCR)…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Edge-Preserving Smooth (Anisotropic)…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Stipple (Weighted Voronoi)…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Painterly (Anisotropic Kuwahara)…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "CMYK Halftone…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Canny Edges…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Normal Map…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Total Variation Denoise…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Crosshatch Sketch…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Median Filter…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Pixel Art…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Equalize",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first"
-          },
-          {
-            "label": "-"
-          },
-          {
-            "label": "Image Size…",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "opensDialog": true
-          },
-          {
-            "label": "Content-Aware Scale…",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "opensDialog": true
-          },
-          {
-            "label": "Canvas Size…",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "opensDialog": true
-          },
-          {
-            "label": "Flip Horizontal",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Flip Vertical",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Rotate 90° CW",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Rotate 90° CCW",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Crop to Selection",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "sideEffect": "destructive"
-          },
-          {
-            "label": "Flatten Image",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "sideEffect": "destructive"
-          },
-          {
             "label": "-"
           },
           {
@@ -2995,6 +2819,208 @@
                 "disabledReason": "Open or create a document first"
               }
             ]
+          },
+          {
+            "label": "-"
+          },
+          {
+            "label": "Image Size…",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "opensDialog": true
+          },
+          {
+            "label": "Content-Aware Scale…",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "opensDialog": true
+          },
+          {
+            "label": "Canvas Size…",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "opensDialog": true
+          },
+          {
+            "label": "Flip Horizontal",
+            "disabled": true,
+            "disabledReason": "Open or create a document first"
+          },
+          {
+            "label": "Flip Vertical",
+            "disabled": true,
+            "disabledReason": "Open or create a document first"
+          },
+          {
+            "label": "Rotate 90° CW",
+            "disabled": true,
+            "disabledReason": "Open or create a document first"
+          },
+          {
+            "label": "Rotate 90° CCW",
+            "disabled": true,
+            "disabledReason": "Open or create a document first"
+          },
+          {
+            "label": "Crop to Selection",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "sideEffect": "destructive"
+          },
+          {
+            "label": "Flatten Image",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "sideEffect": "destructive"
+          },
+          {
+            "label": "-"
+          },
+          {
+            "label": "Repair & Detail",
+            "children": [
+              {
+                "label": "Adaptive Equalize (CLAHE)…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Dehaze…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Match Color to Layer Below",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first"
+              },
+              {
+                "label": "Surface Blur…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Denoise (Non-Local Means)…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Retinex (MSRCR)…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Edge-Preserving Smooth (Anisotropic)…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Total Variation Denoise…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Median Filter…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Equalize",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first"
+              }
+            ]
+          },
+          {
+            "label": "Artistic",
+            "children": [
+              {
+                "label": "Pixel Sort…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Quantize Colors…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Dither (Floyd–Steinberg)…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Superpixel Mosaic…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Low Poly…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Ink Sketch (XDoG)…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Stipple (Weighted Voronoi)…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Painterly (Anisotropic Kuwahara)…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "CMYK Halftone…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Crosshatch Sketch…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Pixel Art…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              }
+            ]
+          },
+          {
+            "label": "Canny Edges…",
+            "disabled": true,
+            "disabledReason": "Select a raster layer first",
+            "opensDialog": true
+          },
+          {
+            "label": "Normal Map…",
+            "disabled": true,
+            "disabledReason": "Select a raster layer first",
+            "opensDialog": true
           }
         ],
         "label": "Image"
@@ -4862,187 +4888,6 @@
             "disabledReason": "Select a layer first"
           },
           {
-            "label": "Adaptive Equalize (CLAHE)…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Dehaze…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Match Color to Layer Below",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first"
-          },
-          {
-            "label": "Surface Blur…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Pixel Sort…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Quantize Colors…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Dither (Floyd–Steinberg)…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Superpixel Mosaic…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Low Poly…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Ink Sketch (XDoG)…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Denoise (Non-Local Means)…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Retinex (MSRCR)…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Edge-Preserving Smooth (Anisotropic)…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Stipple (Weighted Voronoi)…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Painterly (Anisotropic Kuwahara)…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "CMYK Halftone…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Canny Edges…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Normal Map…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Total Variation Denoise…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Crosshatch Sketch…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Median Filter…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Pixel Art…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "opensDialog": true
-          },
-          {
-            "label": "Equalize",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first"
-          },
-          {
-            "label": "-"
-          },
-          {
-            "label": "Image Size…",
-            "disabled": false,
-            "opensDialog": true
-          },
-          {
-            "label": "Content-Aware Scale…",
-            "disabled": false,
-            "opensDialog": true
-          },
-          {
-            "label": "Canvas Size…",
-            "disabled": false,
-            "opensDialog": true
-          },
-          {
-            "label": "Flip Horizontal",
-            "disabled": false
-          },
-          {
-            "label": "Flip Vertical",
-            "disabled": false
-          },
-          {
-            "label": "Rotate 90° CW",
-            "disabled": false
-          },
-          {
-            "label": "Rotate 90° CCW",
-            "disabled": false
-          },
-          {
-            "label": "Crop to Selection",
-            "disabled": true,
-            "disabledReason": "Make a selection first",
-            "sideEffect": "destructive"
-          },
-          {
-            "label": "Flatten Image",
-            "disabled": false,
-            "sideEffect": "destructive"
-          },
-          {
             "label": "-"
           },
           {
@@ -5174,6 +5019,200 @@
                 "disabledReason": "Open or create a document first"
               }
             ]
+          },
+          {
+            "label": "-"
+          },
+          {
+            "label": "Image Size…",
+            "disabled": false,
+            "opensDialog": true
+          },
+          {
+            "label": "Content-Aware Scale…",
+            "disabled": false,
+            "opensDialog": true
+          },
+          {
+            "label": "Canvas Size…",
+            "disabled": false,
+            "opensDialog": true
+          },
+          {
+            "label": "Flip Horizontal",
+            "disabled": false
+          },
+          {
+            "label": "Flip Vertical",
+            "disabled": false
+          },
+          {
+            "label": "Rotate 90° CW",
+            "disabled": false
+          },
+          {
+            "label": "Rotate 90° CCW",
+            "disabled": false
+          },
+          {
+            "label": "Crop to Selection",
+            "disabled": true,
+            "disabledReason": "Make a selection first",
+            "sideEffect": "destructive"
+          },
+          {
+            "label": "Flatten Image",
+            "disabled": false,
+            "sideEffect": "destructive"
+          },
+          {
+            "label": "-"
+          },
+          {
+            "label": "Repair & Detail",
+            "children": [
+              {
+                "label": "Adaptive Equalize (CLAHE)…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Dehaze…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Match Color to Layer Below",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first"
+              },
+              {
+                "label": "Surface Blur…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Denoise (Non-Local Means)…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Retinex (MSRCR)…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Edge-Preserving Smooth (Anisotropic)…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Total Variation Denoise…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Median Filter…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Equalize",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first"
+              }
+            ]
+          },
+          {
+            "label": "Artistic",
+            "children": [
+              {
+                "label": "Pixel Sort…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Quantize Colors…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Dither (Floyd–Steinberg)…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Superpixel Mosaic…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Low Poly…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Ink Sketch (XDoG)…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Stipple (Weighted Voronoi)…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Painterly (Anisotropic Kuwahara)…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "CMYK Halftone…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Crosshatch Sketch…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Pixel Art…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              }
+            ]
+          },
+          {
+            "label": "Canny Edges…",
+            "disabled": true,
+            "disabledReason": "Select a raster layer first",
+            "opensDialog": true
+          },
+          {
+            "label": "Normal Map…",
+            "disabled": true,
+            "disabledReason": "Select a raster layer first",
+            "opensDialog": true
           }
         ],
         "label": "Image"

@@ -176,4 +176,28 @@ test.describe('grouped editor menus at 1280 x 720', () => {
     await expect.poll(async () => (await getStatus(page)).structure.effectCount).toBe(effectsBefore + 1);
     browserErrors.assertClean();
   });
+
+  test('Image fits the viewport and reaches Dehaze through Repair & Detail', async ({ page }) => {
+    const browserErrors = collectBrowserErrors(page);
+    await openProSampleWithActiveLayer(page);
+
+    await page.getByRole('button', { name: 'Image', exact: true }).click();
+    const image = page.getByRole('menu', { name: 'Image' });
+    await expectInsideViewport(page, 'Image');
+
+    // The five named groups plus the geometry block a person looks for first,
+    // all above the fold rather than 59% of the menu below it.
+    for (const label of ['Tone', 'Color', 'Repair & Detail', 'Artistic', 'Image Size…']) {
+      await expect(image.getByRole('menuitem', { name: label, exact: true })).toBeVisible();
+    }
+
+    await image.getByRole('menuitem', { name: 'Repair & Detail', exact: true }).click();
+    await expectInsideViewport(page, 'Repair & Detail');
+    await page
+      .getByRole('menu', { name: 'Repair & Detail' })
+      .getByRole('menuitem', { name: 'Dehaze…', exact: true })
+      .click();
+    await expect(page.getByRole('dialog', { name: 'Dehaze' })).toBeVisible();
+    browserErrors.assertClean();
+  });
 });

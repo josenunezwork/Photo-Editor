@@ -533,12 +533,67 @@ describe('menu information architecture', () => {
     expect(filter.some((item) => item.label === '-')).toBe(false);
   });
 
-  it('closes the Image menu with the Tone and Color submenus rather than 24 loose ops', () => {
+  it('folds Image into 22 rows: Auto, the op categories, geometry, then the grouped photo actions', () => {
+    renderMenusWithDocument();
+
+    expect(capturedMenu('Image').map(menuRowShape)).toEqual([
+      'Auto Levels',
+      'Auto Color',
+      'Auto Contrast',
+      'Auto White Balance',
+      '-',
+      ...expectedOpRows(['Tone', 'Color']),
+      '-',
+      'Image Size…',
+      'Content-Aware Scale…',
+      'Canvas Size…',
+      'Flip Horizontal',
+      'Flip Vertical',
+      'Rotate 90° CW',
+      'Rotate 90° CCW',
+      'Crop to Selection',
+      'Flatten Image',
+      '-',
+      'Repair & Detail ▸10',
+      'Artistic ▸11',
+      // A map is not a treatment, and two rows do not earn a submenu.
+      'Canny Edges…',
+      'Normal Map…',
+    ]);
+  });
+
+  it('keeps all 23 whole-layer photo actions reachable after the regrouping', () => {
     renderMenusWithDocument();
 
     const image = capturedMenu('Image');
+    const group = (label: string): string[] =>
+      (image.find((item) => item.label === label)?.children ?? []).map((child) => child.label);
 
-    expect(image.slice(-2).map(menuRowShape)).toEqual(expectedOpRows(['Tone', 'Color']));
+    expect(group('Repair & Detail')).toEqual([
+      'Adaptive Equalize (CLAHE)…',
+      'Dehaze…',
+      'Match Color to Layer Below',
+      'Surface Blur…',
+      'Denoise (Non-Local Means)…',
+      'Retinex (MSRCR)…',
+      'Edge-Preserving Smooth (Anisotropic)…',
+      'Total Variation Denoise…',
+      'Median Filter…',
+      'Equalize',
+    ]);
+    expect(group('Artistic')).toEqual([
+      'Pixel Sort…',
+      'Quantize Colors…',
+      'Dither (Floyd–Steinberg)…',
+      'Superpixel Mosaic…',
+      'Low Poly…',
+      'Ink Sketch (XDoG)…',
+      'Stipple (Weighted Voronoi)…',
+      'Painterly (Anisotropic Kuwahara)…',
+      'CMYK Halftone…',
+      'Crosshatch Sketch…',
+      'Pixel Art…',
+    ]);
   });
 
   it('leaves every grouping wrapper in Filter and Image openable and free of command metadata', () => {
