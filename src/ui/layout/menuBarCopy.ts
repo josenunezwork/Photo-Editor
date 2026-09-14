@@ -1,4 +1,4 @@
 export const MENU_BAR_COPY = {
-  earlierMenus: 'Show Earlier Menus',
-  laterMenus: 'Show Later Menus',
+  earlierMenus: 'Show earlier menus',
+  laterMenus: 'Show later menus',
 } as const;
