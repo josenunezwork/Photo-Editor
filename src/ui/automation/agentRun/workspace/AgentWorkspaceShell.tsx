@@ -65,7 +65,9 @@ import {
 import { DIALOG_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
 
 /**
- * F6-2 — the counterpart to `AUTOPILOT_COPY.title` in the header's first seat.
+ * F6-2 — the counterpart to `AUTOPILOT_COPY.title`, in that entry's own seat: the
+ * first control of the legacy surface's group, after the shared Ask/Autopilot switch
+ * that opens the header row.
  *
  * Entering Autopilot replaces the reviewed surface whole and this header then
  * withdraws its own controls, so the posture had no return: the only in-product
