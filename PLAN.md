@@ -620,6 +620,64 @@ coverage floors, the shipped-artifact and agentic browser suites, and live provi
 hosted services. Delivery is local on `main`; no push or deployment was requested or
 performed.
 
+## UI round 5 — finish what you start, or say why you cannot (2026-09-14) ✅
+
+Ten read-only Opus reviewers surveyed the product for gestures it accepts but will not
+let the user complete, stop, or understand. A designer-judge screened and bucketed their
+proposals; nine Opus lanes implemented 32 items in isolated worktrees and merged with
+zero conflicts. Full scope, ground truth, 46 dated deviation records, the browser
+contradiction hunt and the integration record: [UI round 5
+record](.codex/ux5-20260914-finish-what-you-start.md).
+
+**The round's rule.** Every accepted gesture has an ending the user can reach; a refusal
+is an answer rather than an absence; and a control must be reachable by the hand the
+device has. A multi-file export closed every exit for the length of the batch and
+reported no count. Autopilot replaced the reviewed workspace and rendered no way back.
+“Close Ask” was a second copy of the button beside it and closed nothing. The Clone
+Stamp could never do anything on a tablet, and each of its refusals named a key the
+hardware does not emit. Twenty-one selection and mask commands greyed out saying only
+“unavailable” while their reasons sat computed one file away. Shift+[ had been published
+in three documents and had never once fired.
+
+**Also shipped.** Geometry commands name themselves instead of sharing one sentence. The
+canvas reports itself busy and announces the job by name. A Smart Object is called one
+everywhere the product names a layer. Add Layer opens the collapsed group it drops into,
+and a layer inside a hidden group is marked Group off rather than showing an open eye. A
+second pointer landing mid-stroke no longer orphans the first stroke's pixels. The
+brush-tip picker carries the chosen tip in its accessible name. Command chords survive
+clicking a layer row. The palette hears the word “and”. Channels names the six tools its
+restriction governs and the six it does not, read from the tool registry rather than a
+list someone must remember to update.
+
+**Found by the browser hunt, not by a lane.** Five of the spec's six contradiction-hunt
+points confirmed the lanes' work. The sixth found eight dialog actions still below the
+44 px floor on a coarse pointer — six carrying the width-only rule that R5-H's own item
+was about, two with no floor at all — including the Stop button for the stoppable export
+this round shipped. A lane's report is a sample of a defect class, not its population:
+the same held for the Smart Object ladders and for the sentences naming only the Alt key.
+
+**Found by the gate, not by a lane.** Forwarding a refusal reporter into the menu broke
+one unit assertion that had pinned the call's single argument. The repair strengthened it
+to pin the reporter too — which is what would have caught the original defect, since a
+function of fewer parameters is assignable and the omission type-checked while the whole
+refusal chain was dead.
+
+**Verification.** Final executable source `1787251d` on Node 24.20.0: `npm run verify`
+exit 0; full serial Vitest **18,411 passed, 32 skipped across 1,464 files** in 488.74 s;
+default Playwright **166** and Agent Run Playwright **253**, run sequentially and never
+concurrently; every byte, shape, WASM and precache gate green (entry 206.15/340, boot
+535.56/700, install-precached 1102.24/1126, non-Agent on demand 346.08/351 kB gzip).
+Nine lanes of user-facing work cost 1.10 kB on the entry chunk.
+
+**Not newly qualified.** Native VoiceOver, Safari, physical touch, OS-level 200% zoom,
+coverage floors, the shipped-artifact and agentic browser suites, and live provider or
+hosted services. The Channels restriction sentence could not be reached in the browser —
+the panel is neither a tab nor a Window-menu entry in this layout — and stands on its
+jsdom guards. The Move / Transform guide pill still calls a Smart Object a raster layer,
+and selector controls below the dialog-action family remain at 24–28 px on a coarse
+pointer; both are recorded as carried forward with their reasons. Delivery is local on
+`main`; no push or deployment was requested or performed.
+
 ## UI round 4 — say what you are acting on, and open on what matters (2026-09-14) ✅
 
 Ten read-only Opus reviewers surveyed the surfaces round 3 never touched — the
