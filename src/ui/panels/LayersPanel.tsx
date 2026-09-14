@@ -2351,7 +2351,6 @@ function LayerRow({
           onDrop={onDrop}
           onKeyDown={onKeyDown}
           role="row"
-          style={{ paddingLeft: 8 + depth * 14 + (layer.clipToBelow ? 8 : 0) }}
           tabIndex={focusable ? 0 : -1}
           title={canDrag ? undefined : 'Clear filters to reorder layers'}
         >
@@ -2420,7 +2419,18 @@ function LayerRow({
               </button>
             </Tooltip>
           </span>
-          <div className="min-w-0" role="gridcell">
+          {/*
+            The tree indent lives on the name cell, not on the row. On the row it
+            moved the eye and the thumbnail to a different x at every nesting
+            level, so hiding layers inside nested groups meant chasing the most
+            clicked control in the panel left to right down the list. It also
+            carried a second meaning on the same axis — `clipToBelow` added 8px,
+            which made a clipped depth-0 row and a plain depth-1 row read alike.
+            The clipping glyph beside the name already states that fact, so only
+            depth is encoded here: 0/12/24/36, capped so the deepest name keeps
+            the width budget LayersPanel.rowWidth.test.ts pins.
+          */}
+          <div className="min-w-0" role="gridcell" style={{ paddingLeft: Math.min(depth, 3) * 12 }}>
             {renaming ? (
               <input
                 autoFocus

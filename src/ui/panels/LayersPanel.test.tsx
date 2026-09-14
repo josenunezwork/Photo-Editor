@@ -329,6 +329,26 @@ describe('LayersPanel document and row presentation', () => {
     expect(row('Background Plate').className).not.toContain('bg-accent-muted');
   });
 
+  it('indents the name, not the row, so the eye keeps one column at every depth', () => {
+    installStandardDocument();
+    renderPanel();
+
+    function nameCell(layerName: string): HTMLElement {
+      const cell = row(layerName).querySelector('[role="gridcell"].min-w-0');
+      expect(cell, 'the name gridcell is still findable').not.toBeNull();
+      return cell as HTMLElement;
+    }
+
+    // Indent on the row moved the visibility toggle and the thumbnail to a
+    // different x on every nesting level. Indenting the name cell instead keeps
+    // the first two columns on one axis and spends only the name's own budget.
+    expect(row('Group Child').style.paddingLeft).toBe('');
+    expect(row('Background Plate').style.paddingLeft).toBe('');
+
+    expect(nameCell('Group Child').style.paddingLeft).toBe('12px');
+    expect(nameCell('Background Plate').style.paddingLeft).toBe('0px');
+  });
+
   it('sizes the layer context menu to the space its anchor actually has', async () => {
     installStandardDocument();
     renderPanel();
