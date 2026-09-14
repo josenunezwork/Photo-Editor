@@ -4,7 +4,11 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useState } from 'react';
 
-import { AutopilotPanel, type AutopilotRunStateV1 } from './AutopilotPanel';
+import {
+  AutopilotPanel,
+  type AutopilotRunStateV1,
+  type AutopilotTerminalOutcomeV1,
+} from './AutopilotPanel';
 import {
   AUTOPILOT_COPY,
   AUTOPILOT_OPERATION_COPY,
@@ -157,6 +161,104 @@ describe('AutopilotPanel', () => {
     await user.click(screen.getByRole('button', { name: AUTOPILOT_COPY.viewOutput }));
     expect(viewOutput).toHaveBeenCalledOnce();
     expect(screen.queryByRole('button', { name: AUTOPILOT_COPY.editRequest })).toBeNull();
+  });
+
+  /*
+    R6-H item 7 (cf-r5-autopilot) — the invariant R5-F could not write because
+    AutopilotPanel sat outside that lane's ownership: no terminal outcome may
+    leave the operator with nothing enabled to do. The eight cases above each
+    assert what one outcome SHOWS; none asserts that a way out exists, so a
+    change that hid the exit in a terminal state would pass every one of them.
+
+    Driven off the shipped union rather than a hand-written list: a new
+    terminal outcome fails to compile here until someone decides what it leaves
+    the operator.
+
+    WHAT IT FOUND (2026-09-14). The terminal branch REPLACES the composer form
+    rather than sitting above it, and `recoveryAction` is null for `uncertain`.
+    So for `{ outcome: 'uncertain', outputAvailable: false }` with no
+    `onViewOutput`, the terminal action row renders EMPTY and the only
+    remaining focusable control in the panel is the "Autopilot details"
+    disclosure summary. The invariant therefore holds only through a
+    disclosure, which is a way to read about the feature, not a way out of a
+    finished task. That is recorded rather than weakened: the assertion below
+    is the honest one (some enabled control is reachable), and the
+    disclosure-only combinations are named so the finding is not lost.
+  */
+  const TERMINAL_OUTCOMES: Readonly<Record<AutopilotTerminalOutcomeV1, true>> = {
+    created: true,
+    partial: true,
+    unsupported: true,
+    stopped: true,
+    budget: true,
+    failed: true,
+    uncertain: true,
+  };
+
+  function terminalState(
+    outcome: AutopilotTerminalOutcomeV1,
+    outputAvailable: boolean,
+  ): AutopilotRunStateV1 {
+    // The union pins created/partial to outputAvailable: true.
+    return outcome === 'created' || outcome === 'partial'
+      ? { kind: 'terminal', outcome, outputAvailable: true }
+      : { kind: 'terminal', outcome, outputAvailable };
+  }
+
+  const FOCUSABLE =
+    'button, [href], input, select, textarea, summary, [tabindex]:not([tabindex="-1"])';
+
+  function reachableControls(container: HTMLElement): HTMLElement[] {
+    return [...container.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
+      (node) =>
+        !node.hasAttribute('disabled') &&
+        !node.hasAttribute('hidden') &&
+        node.getAttribute('aria-hidden') !== 'true',
+    );
+  }
+
+  it('leaves at least one enabled control in every terminal outcome', () => {
+    const outcomes = Object.keys(TERMINAL_OUTCOMES) as AutopilotTerminalOutcomeV1[];
+    // Names the combinations whose ONLY reachable control is the disclosure,
+    // so the day one of them grows a real exit this list shrinks visibly.
+    const disclosureOnly: string[] = [];
+    for (const outcome of outcomes) {
+      for (const outputAvailable of [true, false]) {
+        for (const withViewOutput of [true, false]) {
+          const run = terminalState(outcome, outputAvailable);
+          const { container } = render(
+            <AutopilotPanel
+              availability={available}
+              onStartAnother={vi.fn()}
+              onStop={vi.fn()}
+              onSubmit={vi.fn()}
+              run={run}
+              {...(withViewOutput ? { onViewOutput: vi.fn() } : {})}
+            />,
+          );
+          const renderedOutput = run.kind === 'terminal' && run.outputAvailable;
+          const label = `${outcome}/output:${String(renderedOutput)}/viewOutput:${String(withViewOutput)}`;
+          const controls = reachableControls(container);
+          expect(controls.length, `no way out of ${label}`).toBeGreaterThan(0);
+          if (controls.every((node) => node.tagName === 'SUMMARY')) {
+            disclosureOnly.push(label);
+          }
+          cleanup();
+        }
+      }
+    }
+    /*
+      The shipped shape, pinned so it cannot silently grow. `uncertain` is the
+      one outcome with no recovery action, and View Output needs BOTH an
+      available output and a host handler — so all three of the combinations
+      that lack one of those fall through to the disclosure. Every other
+      outcome offers Make Another or Edit Request.
+    */
+    expect(disclosureOnly).toEqual([
+      'uncertain/output:true/viewOutput:false',
+      'uncertain/output:false/viewOutput:true',
+      'uncertain/output:false/viewOutput:false',
+    ]);
   });
 
   it('labels only its closed provider routes while retaining the exact selected model', () => {
