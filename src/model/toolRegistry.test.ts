@@ -65,6 +65,8 @@ const FAMILY_PINS: ReadonlyArray<readonly [ToolFamily, readonly ToolId[]]> = [
   ['selection', ['marquee', 'lasso', 'wand']],
   ['direct-manipulation', ['transform', 'crop']],
   ['quick-mask-paused', ['bucket', 'gradient', 'clone', 'heal', 'dodgeBurn', 'sponge', 'blurSharpen', 'smudge', 'liquify']],
+  ['channel-restricted', ['brush', 'pencil', 'eraser', 'bucket', 'dodgeBurn', 'sponge']],
+  ['channel-unrestricted', ['gradient', 'clone', 'heal', 'blurSharpen', 'smudge', 'liquify']],
 ];
 
 function keyShortcut(id: ToolId): { key: string; shift: boolean; exactShift: boolean } | null {
@@ -299,10 +301,28 @@ describe('tool registry families', () => {
     });
   }
 
-  it('declares no family beyond the seven the consumers read', () => {
+  it('declares no family beyond the nine the consumers read', () => {
     const declared = new Set(TOOL_DEFINITIONS.flatMap((tool) => tool.families));
 
     expect([...declared].sort()).toEqual(FAMILY_PINS.map(([family]) => family).sort());
+  });
+
+  /*
+   * The Channels panel prints both memberships as one either/or sentence — "the restriction reaches
+   * these, and not those" — so an overlap or a gap would put a contradiction, or an omission, on
+   * screen. Neither is reachable by type checking: `families` is a free list of union members.
+   */
+  it('splits every raster-writing tool into exactly one channel family', () => {
+    const restricted = toolsInFamily('channel-restricted');
+    const unrestricted = toolsInFamily('channel-unrestricted');
+
+    expect(restricted.filter((id) => unrestricted.includes(id))).toEqual([]);
+    // Every tool that lays down dabs, fills, or warps pixels answers the question one way or the
+    // other; the tools left out (move, the selection family, text, pen, shape, picker, zoom, hand)
+    // write no raster pixels, so the sentence has nothing to say about them.
+    const rasterWriters = new Set([...toolsInFamily('paint-dab'), ...toolsInFamily('quick-mask-paused')]);
+
+    expect([...restricted, ...unrestricted].sort()).toEqual([...rasterWriters].sort());
   });
 });
 

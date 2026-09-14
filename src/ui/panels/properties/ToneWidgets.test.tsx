@@ -8,6 +8,7 @@ import type { HistogramData } from '@/model/Histogram';
 import { useEditorStore } from '@/state/editorStore';
 import { TooltipProvider } from '@/ui/primitives';
 import { CurvesWidget, HistogramStrip, LevelsWidget } from './ToneWidgets';
+import { HISTOGRAM_SOURCE_LABEL, HISTOGRAM_SOURCE_TOOLTIP } from './toneWidgetsCopy';
 
 afterEach(() => {
   cleanup();
@@ -168,6 +169,61 @@ describe('HistogramStrip theme-aware channel marks', () => {
       strokeIndices.push(strokeIndex);
     }
     expect(Math.max(...fillIndices)).toBeLessThan(Math.min(...strokeIndices));
+  });
+});
+
+describe('HistogramStrip names its source', () => {
+  const histogram: HistogramData = {
+    bins: 3,
+    luminance: new Uint32Array([1, 2, 3]),
+    red: new Uint32Array([3, 1, 2]),
+    green: new Uint32Array([2, 3, 1]),
+    blue: new Uint32Array([1, 3, 2]),
+    max: 3,
+    sampleCount: 6,
+  };
+
+  // Radix measures the open tooltip's arrow with `useSize`, which reads ResizeObserver on mount.
+  beforeEach(() => {
+    vi.stubGlobal('ResizeObserver', class { disconnect() {} observe() {} unobserve() {} });
+  });
+
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  function renderStrip(data: HistogramData | null = histogram) {
+    return render(<TooltipProvider><HistogramStrip histogram={data} /></TooltipProvider>);
+  }
+
+  it('states what was measured instead of repeating the disclosure title', () => {
+    renderStrip();
+
+    // The strip sat one line under a disclosure already titled “Histogram” and said the word again,
+    // so nothing on screen distinguished a layer measurement from a picture measurement — and the
+    // four Auto corrections act on this same layer histogram.
+    expect(screen.getByText(HISTOGRAM_SOURCE_LABEL)).not.toBeNull();
+    expect(screen.queryByText('Histogram')).toBeNull();
+  });
+
+  it('reaches the full sentence from the keyboard, with no pointer route required', async () => {
+    renderStrip();
+    const source = screen.getByText(HISTOGRAM_SOURCE_LABEL);
+
+    source.focus();
+    // A span is not focusable by default; without the tab stop the tooltip would be pointer-only.
+    expect(document.activeElement).toBe(source);
+
+    const described = await screen.findAllByText(HISTOGRAM_SOURCE_TOOLTIP);
+    expect(described.length).toBeGreaterThan(0);
+    expect(source.getAttribute('aria-describedby')).not.toBeNull();
+  });
+
+  it('leaves the sample-count cell exactly as it was', () => {
+    const { unmount } = renderStrip();
+
+    expect(screen.getByText('6 samples')).not.toBeNull();
+    unmount();
+    renderStrip(null);
+    expect(screen.getByText('No sample')).not.toBeNull();
   });
 });
 

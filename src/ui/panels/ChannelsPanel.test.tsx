@@ -4,10 +4,12 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { createBlankDocument } from '@/model/Document';
+import { TOOL_LABELS, toolsInFamily } from '@/model/toolRegistry';
 import { useEditorStore } from '@/state/editorStore';
 import { TooltipProvider } from '@/ui/primitives';
 
 import { ChannelsPanel } from './ChannelsPanel';
+import { CHANNEL_RESTRICTION_BOUNDARIES, CHANNEL_RESTRICTION_SCOPE } from './channelRestrictionCopy';
 import { CHANNELS_NO_DOCUMENT_BODY } from './channelsPanelCopy';
 
 afterEach(() => {
@@ -60,6 +62,36 @@ describe('ChannelsPanel', () => {
     expect(
       screen.getByRole('button', { name: 'View Red and restrict painting to it' }).getAttribute('aria-current'),
     ).toBe('true');
+  });
+
+  it('names both sides of the paint restriction instead of over-claiming it', () => {
+    useEditorStore.setState({ document: createBlankDocument(8, 8, 'Channels') });
+    const { container } = renderPanel();
+    const onScreen = container.textContent ?? '';
+
+    // Registry → sentence → screen. The panel prints the sentence, and the sentence carries every
+    // name the registry puts on each side; neither link may be broken without this failing.
+    expect(onScreen).toContain(CHANNEL_RESTRICTION_SCOPE);
+    expect(onScreen).toContain(CHANNEL_RESTRICTION_BOUNDARIES);
+
+    for (const id of [...toolsInFamily('channel-restricted'), ...toolsInFamily('channel-unrestricted')]) {
+      expect(CHANNEL_RESTRICTION_SCOPE, `${id} is missing from the restriction sentence`)
+        .toContain(TOOL_LABELS[id]);
+    }
+
+    // The shipped defect this replaces: with Red targeted, one Gradient drag rewrote green and
+    // blue across the whole layer while the panel promised the stroke was restricted. Gradient is
+    // now named, and it is named on the side that comes after the restricted list.
+    expect(toolsInFamily('channel-restricted')).not.toContain('gradient');
+    expect(CHANNEL_RESTRICTION_SCOPE.indexOf(TOOL_LABELS.gradient))
+      .toBeGreaterThan(CHANNEL_RESTRICTION_SCOPE.indexOf(TOOL_LABELS.brush));
+  });
+
+  it('keeps the restriction copy out of the empty state, which has no strokes to restrict', () => {
+    const { container } = renderPanel();
+
+    expect(container.textContent).not.toContain(CHANNEL_RESTRICTION_SCOPE);
+    expect(container.textContent).not.toContain(CHANNEL_RESTRICTION_BOUNDARIES);
   });
 
   it('still releases the restriction when the composite ROW is clicked', async () => {

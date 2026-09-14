@@ -11,8 +11,9 @@ import type {
 } from '@/model/AdjustmentNode';
 import { clampFinite } from '@/lib/mathUtils';
 import type { HistogramData } from '@/model/Histogram';
-import { Select, ToggleGroup } from '@/ui/primitives';
+import { Select, ToggleGroup, Tooltip } from '@/ui/primitives';
 import { EffectDraftSlider, ScalarSliderControl, formatNumber } from './ParameterSliderControls';
+import { HISTOGRAM_SOURCE_LABEL, HISTOGRAM_SOURCE_TOOLTIP } from './toneWidgetsCopy';
 
 const TONE_CHANNELS: LevelsChannel[] = ['value', 'red', 'green', 'blue'];
 
@@ -467,8 +468,17 @@ export function HistogramStrip({ histogram }: { histogram: HistogramData | null 
           value={logScale ? 'log' : 'lin'}
         />
       </div>
-      <div className="mb-1 flex justify-between text-[11px] text-muted">
-        <span>Histogram</span>
+      <div className="mb-1 flex items-center justify-between gap-2 text-[11px] text-muted">
+        {/*
+          This cell used to read "Histogram", one line under a disclosure titled "Histogram" — a
+          repetition where the measurement's scope belonged. `tabIndex` is what makes the full
+          sentence reachable without a pointer: Radix opens the tooltip on focus and describes the
+          trigger with it. No `aria-label` here on purpose — a bare span is `role=generic`, where
+          ARIA 1.2 prohibits naming, so the browser would discard it and the visible text with it.
+        */}
+        <Tooltip content={HISTOGRAM_SOURCE_TOOLTIP} side="bottom">
+          <span className="focus-ring truncate rounded" tabIndex={0}>{HISTOGRAM_SOURCE_LABEL}</span>
+        </Tooltip>
         <span className="numeric">{histogram ? histogram.sampleCount.toLocaleString() + ' samples' : 'No sample'}</span>
       </div>
       <HistogramGraph channel={channel} histogram={histogram} logScale={logScale} solo={channel !== 'value'} />

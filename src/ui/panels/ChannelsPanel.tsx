@@ -7,6 +7,7 @@ import { channelRows, channelTargetSummary, type ChannelRow } from '@/lib/shell/
 import { useEditorStore } from '@/state/editorStore';
 import { Tooltip } from '@/ui/primitives';
 
+import { CHANNEL_RESTRICTION_BOUNDARIES, CHANNEL_RESTRICTION_SCOPE } from './channelRestrictionCopy';
 import { CHANNELS_NO_DOCUMENT_BODY } from './channelsPanelCopy';
 
 /**
@@ -67,12 +68,20 @@ function ChannelsPanelBody() {
         ))}
       </ul>
 
-      <p className="text-[11px] text-muted">
-        {summary}
-        {' '}
-        Painting is restricted on ordinary layers only — a layer mask and Quick Mask have a single
-        channel, so a stroke there is never limited.
-      </p>
+      {/*
+        Both halves of the restriction, not just the flattering one. The panel used to say only
+        that a mask stroke is exempt, which reads as "everything else obeys the target" — and six
+        raster tools do not, because the channel write mask lives on the paint-coverage shader
+        alone. The names come from the registry so the sentence cannot drift away from the code.
+      */}
+      <div className="flex flex-col gap-1.5 text-[11px] text-muted">
+        <p>
+          {summary}
+          {' '}
+          {CHANNEL_RESTRICTION_SCOPE}
+        </p>
+        <p>{CHANNEL_RESTRICTION_BOUNDARIES}</p>
+      </div>
     </div>
   );
 }
