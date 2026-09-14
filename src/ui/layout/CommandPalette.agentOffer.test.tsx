@@ -29,6 +29,11 @@ function renderPalette(commands: PaletteCommand[]) {
 }
 function typeQuery(value: string) { fireEvent.change(screen.getByRole('combobox'), { target: { value } }); }
 function offerRow() { return document.querySelector<HTMLElement>('[data-command-palette-agent-offer="true"]'); }
+// The palette now carries two status regions: the always-present result
+// announcement, and this draft-failure sentence. Select the failure one.
+function draftFailureStatus() {
+  return screen.getAllByRole('status').find((node) => !node.hasAttribute('data-command-palette-announcement'));
+}
 
 beforeEach(() => {
   useAskWorkspaceDraftStore.setState({ pending: null, composerOccupied: false, nextSequence: 1 });
@@ -97,7 +102,7 @@ describe('CommandPalette Ask draft offer', () => {
     expect(onOpenChange).not.toHaveBeenCalled();
     expect(openAsk).not.toHaveBeenCalled();
     expect((screen.getByRole('combobox') as HTMLInputElement).value).toBe(OUTCOME_QUERY);
-    expect(screen.getByRole('status').textContent).toBe(conflict === 'occupied' ? ASK_ENTRY_COPY.draftOccupied : ASK_ENTRY_COPY.draftPending);
+    expect(draftFailureStatus()?.textContent).toBe(conflict === 'occupied' ? ASK_ENTRY_COPY.draftOccupied : ASK_ENTRY_COPY.draftPending);
     expect(useAskWorkspaceDraftStore.getState().pending).toEqual(before);
   });
 });

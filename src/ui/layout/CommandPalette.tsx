@@ -28,6 +28,8 @@ import {
   rankPaletteCommands,
   type MatchRange,
   type PaletteCommand,
+  type PaletteEmptyState,
+  type PaletteQueryInsight,
 } from '@/lib/command/commandPalette';
 import { commandPaletteAskDraftGoal, commandPaletteAskDraftMatch } from './commandPaletteAgentOffer';
 import type { ContextualCommandSuggestion } from '@/lib/shell/contextualCommands';
@@ -53,6 +55,37 @@ interface CommandPaletteProps {
 }
 
 const LIST_ID = 'command-palette-list';
+// A burst of keystrokes recomputes the result state on every pass; announcing
+// each one would talk over the typist. This is the settle the WAI-ARIA combobox
+// pattern asks for, and the same "one sentence, no competing announcement"
+// discipline the IMP62 Curves deviation recorded.
+const ANNOUNCEMENT_SETTLE_MS = 350;
+
+// The palette already computes its result state three times for sighted
+// readers — the insight strip, the active group chip, and the no-match panel.
+// This composes those same values into the one sentence the live region
+// speaks; it invents no copy of its own.
+export function commandPaletteAnnouncement(
+  hasQuery: boolean,
+  queryInsight: PaletteQueryInsight | null,
+  emptyState: PaletteEmptyState | null,
+  activeGroupFilter: string | null,
+): string {
+  if (!hasQuery) {
+    return '';
+  }
+
+  if (!queryInsight) {
+    return emptyState ? emptyState.title : '';
+  }
+
+  // Only a filter the chips actually applied is named; `groupFilter` can hold a
+  // group the current query no longer ranks, and announcing that would describe
+  // a narrowing the list is not under.
+  return activeGroupFilter === null
+    ? queryInsight.resultSummary
+    : activeGroupFilter + ': ' + queryInsight.resultSummary;
+}
 
 function highlightTitle(title: string, ranges: MatchRange[]) {
   if (ranges.length === 0) {
@@ -96,6 +129,7 @@ export function CommandPalette({
   const [activeIndex, setActiveIndex] = useState(0);
   const [groupFilter, setGroupFilter] = useState<string | null>(null);
   const [askDraftFailure, setAskDraftFailure] = useState<string | null>(null);
+  const [announcement, setAnnouncement] = useState('');
   const [recentCommandIds, setRecentCommandIds] = useState<string[]>(() => loadRecentCommands());
   const [favoriteCommandIds, setFavoriteCommandIds] = useState<string[]>(() => loadFavoriteCommands());
   const inputRef = useRef<HTMLInputElement>(null);
@@ -159,16 +193,24 @@ export function CommandPalette({
   // The listbox popup is only in the DOM when we are not showing the empty
   // state; aria-expanded / aria-controls must reflect that to stay valid.
   const listRendered = !showContextualHome && !(displayMatches.length === 0 && emptyState);
+  const announcementText = commandPaletteAnnouncement(hasQuery, queryInsight, emptyState, activeGroupFilter);
 
   useEffect(() => {
     if (open) {
       managedFocusOnCloseRef.current = false;
       setQuery('');
       setGroupFilter(null);
+      setAnnouncement('');
       setRecentCommandIds(loadRecentCommands());
       setFavoriteCommandIds(loadFavoriteCommands());
     }
   }, [open]);
+
+  useEffect(() => {
+    const settle = window.setTimeout(() => setAnnouncement(announcementText), ANNOUNCEMENT_SETTLE_MS);
+
+    return () => window.clearTimeout(settle);
+  }, [announcementText]);
 
   useEffect(() => {
     setActiveIndex(firstActiveResultIndex(displayMatches));
@@ -332,6 +374,15 @@ export function CommandPalette({
               type="text"
               value={query}
             />
+            <div
+              aria-atomic="true"
+              aria-live="polite"
+              className="sr-only"
+              data-command-palette-announcement="true"
+              role="status"
+            >
+              {announcement}
+            </div>
             <Tooltip content={clearMeta.tooltip} side="bottom">
               <button
                 aria-hidden={hasQuery ? undefined : true}
