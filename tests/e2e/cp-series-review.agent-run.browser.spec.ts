@@ -332,8 +332,17 @@ test('CP14/CP15 public series: Prepare writes no Library version and the exact s
   await expect(page.locator('#project-hub')).toBeVisible();
   // A reload of a session with a dirty tab offers the editor's own recovery dialog first; it is
   // unrelated to the series, and the saved review must return without restoring any tab.
-  const restore = page.getByRole('dialog', { name: 'Restore previous tabs?' });
-  if (await restore.isVisible().catch(() => false)) await restore.getByRole('button', { name: 'Discard', exact: true }).click();
+  const restore = page.getByRole('dialog', { name: 'Restore Previous Tabs?' });
+  // The recovery list is filtered by an async owner-lock probe now — a checkpoint another
+  // window is holding live is not offered — so the dialog mounts a beat after load. Sampling
+  // `isVisible()` once raced that and skipped the Discard, leaving the dialog up for the
+  // assertion below. Wait for it to settle instead: this session always has a dirty tab, so
+  // it does appear, and the catch keeps the step honest if that ever stops being true.
+  const offered = await restore
+    .waitFor({ state: 'visible', timeout: 10_000 })
+    .then(() => true)
+    .catch(() => false);
+  if (offered) await restore.getByRole('button', { name: 'Discard', exact: true }).click();
   await expect(restore).toHaveCount(0);
   const reopened = await openPublicAsk(page, 'hub');
   await reopened.getByRole('button', { name: ASK_COPY.activity, exact: true }).click();
