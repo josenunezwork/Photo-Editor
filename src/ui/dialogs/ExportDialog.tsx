@@ -41,7 +41,8 @@ import {
   type ExportWorkspacePreset,
 } from '@/lib/export/workspace';
 import { DraftNumberInput, IconButton, Select, Slider, ToggleGroup, Tooltip } from '@/ui/primitives';
-import { DIALOG_HEADER_CLASS, DIALOG_TITLE_CLASS } from '@/ui/primitives/dialogLayout';
+import { DIALOG_HEADER_CLASS, DIALOG_TITLE_CLASS, dialogSurfaceClass } from '@/ui/primitives/dialogLayout';
+import { escapeBelongsToActiveDraft } from '@/ui/primitives/draftInput';
 import { useCanvasActions, type CompositeSnapshot, type ExportScope } from '@/ui/canvas/CanvasActionsContext';
 
 type ScopedExportWorkspacePreset = ExportWorkspacePreset & { scope: ExportScope };
@@ -651,15 +652,27 @@ export function ExportDialog({
       open={open}
     >
       <DialogPrimitive.Portal>
-        {/* Hand-copied dialog chrome kept in sync with primitives/dialogLayout canon.
-            This bespoke form-based dialog can't drop into the shared <Dialog>, but a
-            future refactor could reuse it via dialogSurfaceClass({ widthClass: 'w-[min(860px,…)]' }). */}
+        {/* The surface comes from the shared builder; only the two-line header and
+            the status-carrying footer stay bespoke, because they are legitimately
+            different from the 420px form shell. */}
         <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/55 data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out" />
         <DialogPrimitive.Content
           aria-describedby="export-workspace-description"
-          className="fixed left-1/2 top-1/2 z-50 flex max-h-[calc(100vh-24px)] w-[min(860px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded border border-border bg-panel text-primary shadow-2xl shadow-black/50 data-[state=open]:animate-dialog-in data-[state=closed]:animate-dialog-out"
+          className={dialogSurfaceClass({
+            className: 'data-[state=open]:animate-dialog-in data-[state=closed]:animate-dialog-out',
+            widthClass: 'w-[min(860px,calc(100vw-24px))]',
+          })}
           data-export-workspace="true"
           data-gimpshop-focus-layer="true"
+          onEscapeKeyDown={(event) => {
+            // The size queue, metadata and scope are all configured in this one
+            // surface, so an Escape meant to undo a mistyped width must not take
+            // the rest of that work with it. The draft owns the first Escape;
+            // the second, with the draft gone, closes as before.
+            if (escapeBelongsToActiveDraft(event.target)) {
+              event.preventDefault();
+            }
+          }}
           onOpenAutoFocus={(event) => {
             // Without this the focus scope takes the first tabbable candidate,
             // which is the header's own close button — so the first Enter after
@@ -681,7 +694,7 @@ export function ExportDialog({
             </div>
             <Tooltip content="Close Export for Web" side="bottom">
               <DialogPrimitive.Close asChild>
-                <IconButton disabled={exporting} label="Close Export for Web" size="sm">
+                <IconButton disabled={exporting} label="Close Export for Web" size="lg">
                   <X aria-hidden="true" className="h-4 w-4" />
                 </IconButton>
               </DialogPrimitive.Close>
