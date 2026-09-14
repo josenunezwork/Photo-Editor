@@ -851,7 +851,7 @@ test('the Tool Options row reaches its first real control at 375 without scrolli
   const options = page.getByRole('region', { exact: true, name: 'Brush tool options' });
   await expectWithinViewport(
     page,
-    options.getByRole('button', { exact: true, name: 'Brush tip' }),
+    options.getByRole('button', { name: /^Brush tip: /u }),
     'the first Tool Options control',
   );
   browserErrors.assertClean();

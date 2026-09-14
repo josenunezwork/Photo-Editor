@@ -373,8 +373,8 @@ async function canvasBottomLift(page: Page): Promise<number | null> {
  * portals over the canvas once the editor panels are shown, and the corner it
  * shares with the zoom bar, the notification bell and the Jobs launcher.
  *
- * Reached by **Show Editor Panels**, not by Close Ask — `closeWorkspace` sets
- * `open: false` and there is no strip after it.
+ * Reached by **Show Editor Panels**, the header's one escape. It leaves the
+ * assignment live and shows the editor panels; it never calls `closeWorkspace`.
  */
 test('the Ask canvas strip states the truth and yields the canvas corner', async ({ page }, testInfo) => {
   const errors = collectBrowserErrors(page);

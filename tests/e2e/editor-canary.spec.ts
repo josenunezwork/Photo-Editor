@@ -584,9 +584,9 @@ test('built-in image brush tip paints through the real picker and undo restores 
   await page.keyboard.press('b');
   await expect.poll(async () => (await getStatus(page)).activeTool).toBe('brush');
 
-  await page.getByRole('button', { name: 'Brush tip' }).click();
+  await page.getByRole('button', { name: /^Brush tip: /u }).click();
   await page.getByRole('button', { name: 'Rough Round', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Brush tip' })).toContainText('Rough Round');
+  await expect(page.getByRole('button', { name: 'Brush tip: Rough Round' })).toBeVisible();
   const size = page.getByRole('slider', { name: 'Brush size value' });
   await size.focus();
   await page.keyboard.press('End');
