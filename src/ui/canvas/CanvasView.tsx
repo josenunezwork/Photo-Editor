@@ -16,7 +16,7 @@ import type { RegionReviewControllerV1 } from '@/lib/automation/agent/creativePa
 import type { RegionNavigationGestureV1 } from '@/ui/automation/agentRun/creative/partner/regions/RegionMaskOverlay';
 import { fitViewport } from '@/state/slices/viewportSlice';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
-import { Component, Suspense, lazy, useCallback, useEffect, useId, useMemo, useRef, useState, type ComponentType, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject, type SetStateAction } from 'react';
+import { Component, Suspense, lazy, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject, type SetStateAction } from 'react';
 
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { Blend, Check, Columns2, Copy, Grid3X3, GripVertical, Maximize2, Ruler, Scan, Sparkles, X, ZoomIn, ZoomOut } from 'lucide-react';
@@ -83,6 +83,7 @@ import {
   type StoredSession,
   type StoredTiledSession,
 } from '@/lib/platform/sessionRecovery';
+import { autosaveProtectionMeta, autosaveProtectionSnapshot, subscribeAutosaveProtection } from '@/lib/platform/autosaveStatus';
 import {
   canvasHudToggleLabel,
   canvasHudToggleTooltip,
@@ -4719,6 +4720,38 @@ export function CanvasView() {
     showToast(documentByteAdmissionWarning.message, 'error');
     dismissDocumentByteAdmissionWarning();
   }, [dismissDocumentByteAdmissionWarning, documentByteAdmissionWarning, showToast]);
+
+  /*
+    The one condition where the user's work is genuinely unprotected.
+
+    The status-bar chip states it in two words and parks the consequence and the
+    remedy in a hover tooltip on an unfocusable span — which a phone cannot
+    hover and a keyboard cannot reach — and nothing entered Recent
+    notifications, so there was nothing to review later either. This raises the
+    tooltip's own sentence, not a second one: the chip is the persistent state,
+    this is the one-time announcement, and `'error'` is required because an
+    error toast does not auto-dismiss and stays in the notification history.
+
+    The store republishes only on a real transition, so a sibling ref keyed on
+    the code is all the de-duplication a one-shot consumer needs.
+  */
+  const autosaveProtection = useSyncExternalStore(subscribeAutosaveProtection, autosaveProtectionSnapshot, autosaveProtectionSnapshot);
+  const autosaveProtectionToastedRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (autosaveProtection.code === 'protected') {
+      // Protection returning is not news the user has to act on: the chip
+      // disappearing says it, and the store already recorded the diagnostic.
+      autosaveProtectionToastedRef.current = null;
+      return;
+    }
+
+    if (autosaveProtection.code === autosaveProtectionToastedRef.current) {
+      return;
+    }
+
+    autosaveProtectionToastedRef.current = autosaveProtection.code;
+    showToast(autosaveProtectionMeta(autosaveProtection)?.tooltip ?? '', 'error');
+  }, [autosaveProtection, showToast]);
 
   const clearNotificationHistory = useCallback(() => {
     setNotificationHistory([]);

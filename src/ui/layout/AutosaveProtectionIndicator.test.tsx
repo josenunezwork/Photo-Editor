@@ -76,7 +76,7 @@ describe('AutosaveProtectionIndicator', () => {
     reportAutosaveOutcome('tab-2', 'quota');
     render(<AutosaveProtectionIndicator />);
 
-    expect(screen.getByRole('status', { name: 'Crash recovery is out of storage in 2 tabs' })).not.toBeNull();
+    expect(screen.getByRole('status', { name: 'Crash recovery is out of storage in 2 tabs — free space or save the project to keep your work' })).not.toBeNull();
 
     act(() => {
       reportAutosaveOutcome('tab-1', 'saved');

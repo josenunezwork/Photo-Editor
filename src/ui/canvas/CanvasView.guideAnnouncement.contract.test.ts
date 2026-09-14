@@ -62,6 +62,34 @@ describe('guide announcement channel', () => {
   });
 });
 
+describe('lost crash protection reaches the user', () => {
+  it('raises one non-dismissing notification per transition and none when protection returns', () => {
+    const effect = sourceSlice(
+      CANVAS_VIEW,
+      'autosave protection toast effect',
+      'const autosaveProtectionToastedRef = useRef<string | null>(null);',
+      '}, [autosaveProtection, showToast]);',
+    );
+
+    expect(effect).toContain('autosaveProtectionToastedRef.current');
+    // `'error'` is load-bearing: an error toast does not auto-dismiss and it
+    // stays in Recent notifications, so the condition can be reviewed later.
+    expect(effect).toContain("'error'");
+    expect(effect).toContain("showToast(autosaveProtectionMeta(autosaveProtection)?.tooltip ?? '', 'error');");
+
+    // The 'protected' branch clears the ref and returns before any toast: the
+    // chip disappearing is the signal, and the store records the diagnostic.
+    const protectedBranch = sourceSlice(
+      effect,
+      "autosave protection 'protected' branch",
+      "if (autosaveProtection.code === 'protected') {",
+      '}',
+    );
+    expect(protectedBranch).toContain('autosaveProtectionToastedRef.current = null;');
+    expect(protectedBranch).not.toContain('showToast');
+  });
+});
+
 describe('retained pixel-buffer accounting', () => {
   it('charges history for the full-document buffer each composite command retains', () => {
     for (const [startAnchor, endAnchor] of [
