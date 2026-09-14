@@ -10206,13 +10206,28 @@ export function CanvasView() {
               value={Math.round(cropPreview.rect.h)}
             />
           </div>
+          {/*
+            Enter commits and Escape cancels; on a touch device neither key
+            exists, so these two are the whole exit from a crop. They take the
+            product's 44 px coarse-pointer floor and keep 28 px under a mouse.
+          */}
           <Tooltip content="Apply crop (Enter)" side="top">
-            <IconButton label="Apply crop" onClick={() => commitCrop(cropPreview.rect)} size="sm">
+            <IconButton
+              className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+              label="Apply crop"
+              onClick={() => commitCrop(cropPreview.rect)}
+              size="sm"
+            >
               <Check aria-hidden="true" className="h-3.5 w-3.5" />
             </IconButton>
           </Tooltip>
           <Tooltip content="Cancel crop (Esc)" side="top">
-            <IconButton label="Cancel crop" onClick={() => setInteraction(null)} size="sm">
+            <IconButton
+              className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+              label="Cancel crop"
+              onClick={() => setInteraction(null)}
+              size="sm"
+            >
               <X aria-hidden="true" className="h-3.5 w-3.5" />
             </IconButton>
           </Tooltip>
