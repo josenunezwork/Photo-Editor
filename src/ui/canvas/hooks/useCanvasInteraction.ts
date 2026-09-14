@@ -222,6 +222,14 @@ export function liveContentPaintRefusalCopy(name: string): string {
 }
 
 /**
+ * Why a Clone drag painted nothing. The gesture is Alt-click on the CANVAS,
+ * which is where the source point lives; the tool button in the rail does
+ * nothing on Alt-click. The wording is the status-bar hint's, so the refusal
+ * and the hint send the user to the same place.
+ */
+export const cloneSourceRefusalCopy = 'Alt-click the canvas to set the clone source.';
+
+/**
  * Raster-mutating gestures that refuse (before any backup/copy side effect)
  * while quick mask is active. Only brush/pencil/eraser can paint a grayscale
  * mask today — gradient, clone/heal, smudge-family, liquify, and bucket all
@@ -657,7 +665,7 @@ const cloneSessionMachine = createLayerSessionMachine<
 
     if (!compositor || !currentDocument || !target || target.kind !== 'layer') return null;
     if (!sourcePoint) {
-      ports.showToast('Alt-click the Clone tool to set a source point.', 'info');
+      ports.showToast(cloneSourceRefusalCopy, 'info');
       return null;
     }
 

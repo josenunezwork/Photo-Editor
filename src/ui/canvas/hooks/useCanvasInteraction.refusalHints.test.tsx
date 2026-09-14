@@ -21,9 +21,11 @@ import {
   createSmartObjectContent,
   createTextContent,
 } from '@/model/Layer';
+import type { Compositor } from '@/engine/Compositor';
 import { type LayerResourceBridge, useEditorStore } from '@/state/editorStore';
 import { lockedTextLayerEditRefusalMessage } from '@/ui/canvas/textEditCopy';
 import {
+  cloneSourceRefusalCopy,
   liveContentPaintRefusalCopy,
   useCanvasInteraction,
   useCanvasInteractionState,
@@ -72,6 +74,8 @@ function doubleClick(x: number, y: number): ReactMouseEvent<HTMLElement> {
 interface HarnessProps {
   readonly activeTool: CanvasInteractionPorts['activeTool'];
   readonly showToast: CanvasInteractionPorts['showToast'];
+  /** Clone reads the compositor before it reaches its source-point refusal. */
+  readonly compositor?: Compositor;
 }
 
 function useHarness(props: HarnessProps): ReturnType<typeof useCanvasInteraction> {
@@ -83,7 +87,7 @@ function useHarness(props: HarnessProps): ReturnType<typeof useCanvasInteraction
   const ports: CanvasInteractionPorts = {
     state,
     containerRef,
-    compositorRef: useRef(null),
+    compositorRef: useRef(props.compositor ?? null),
     dirtyRef: useRef(false),
     tabOperationBusyRef: useRef(false),
     document: editor.document,
@@ -290,6 +294,39 @@ describe('a canvas press on a locked text layer names the lock', () => {
     act(() => result.current.onCanvasDoubleClick(doubleClick(12, 12)));
     expect(showToast).toHaveBeenCalledTimes(1);
     expect(showToast).toHaveBeenLastCalledWith(lockedTextLayerEditRefusalMessage('Poster title'), 'info');
+
+    unmount();
+  });
+});
+
+describe('the Clone source refusal points at the canvas', () => {
+  beforeEach(() => {
+    useEditorStore.getState().setDocument(null);
+    useEditorStore.setState({
+      resourceBridge: resourceBridge(),
+      viewport: { zoom: 1, panX: 0, panY: 0 },
+    });
+  });
+  afterEach(() => useEditorStore.getState().setResourceBridge(null));
+
+  it('names the canvas, not the tool button, when no source point is set', () => {
+    const showToast = vi.fn();
+    act(() => useEditorStore.getState().setDocument(createBlankDocument(64, 64, 'clone')));
+
+    const { result, unmount } = renderHook(useHarness, {
+      initialProps: {
+        activeTool: 'clone' as const,
+        // The refusal is reached before any pixel is read, so the compositor
+        // need only exist.
+        compositor: {} as unknown as Compositor,
+        showToast,
+      },
+    });
+
+    act(() => result.current.onPointerDown(pointerDown(12, 12)));
+    expect(showToast).toHaveBeenCalledTimes(1);
+    expect(showToast).toHaveBeenLastCalledWith(cloneSourceRefusalCopy, 'info');
+    expect(cloneSourceRefusalCopy).not.toContain('Clone tool');
 
     unmount();
   });
