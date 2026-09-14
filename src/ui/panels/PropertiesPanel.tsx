@@ -856,8 +856,8 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
       <div className="rounded border border-border bg-input" data-inspector-primary={activeLayer.text ? 'effects-secondary' : 'effects'}>
         <div className="flex items-center justify-between border-b border-border bg-panel-raised px-3 py-2">
           <div className="min-w-0">
-            <div className="truncate text-[12px] font-medium text-primary">Adjustments &amp; Filters</div>
-            <div className="truncate text-[10px] uppercase tracking-normal text-secondary">{activeLayer.name} · {layerKindLabel}</div>
+            <div className="truncate text-[10px] uppercase tracking-normal text-secondary">Adjustments &amp; Filters</div>
+            <div className="truncate text-[12px] font-medium text-primary">{activeLayer.name} · {layerKindLabel}</div>
           </div>
           <div className="flex items-center gap-1">
             <TooltipIconButton
