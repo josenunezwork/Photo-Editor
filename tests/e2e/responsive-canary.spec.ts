@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
+import { TOOLBAR_COPY } from '@/ui/layout/toolbarCopy';
 
 import {
   assertNoViewportOverflow,
@@ -117,8 +118,15 @@ async function expectCriticalStatusVisible(
   documentName: string,
 ): Promise<void> {
   const status = page.locator('footer[aria-label="Editor status"]');
-  const zoom = status.locator('[aria-label^="Viewport zoom "]');
-  const saveState = status.locator('[aria-label^="Document save state: "]');
+  // ARIA 1.2 prohibits naming `role=generic`, so a bare `<span aria-label=…>`
+  // was exposed unnamed and the browser threw the sentence away. Both readouts
+  // now state their sentence on an `sr-only` sibling INSIDE the visible readout
+  // span, and the old `[aria-label^=…]` locators resolve to nothing. Find the
+  // sentence node and step up to its parent: that parent is the readout box the
+  // viewport check is about, while the sr-only node itself is a 1x1 clipped
+  // rect that would measure nothing.
+  const zoom = status.getByText(/^Viewport zoom /).locator('xpath=..');
+  const saveState = status.getByText(/^Document save state: /).locator('xpath=..');
 
   await expect(status).toContainText(documentName);
   await expectWithinViewport(page, zoom, 'status zoom');
@@ -500,5 +508,296 @@ test('Cmd and Ctrl K stay with an editable layer search instead of opening Comma
   await expect(commandCenter).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(commandCenter).toBeHidden();
+  browserErrors.assertClean();
+});
+
+/** Answers the narrow Inspector drawer when a viewport change has raised it. */
+async function dismissInspectorDrawer(page: Page): Promise<void> {
+  const inspector = page.getByRole('dialog', { name: 'Inspector' });
+
+  if (await inspector.isVisible()) {
+    await page.keyboard.press('Escape');
+    await expect(inspector).toBeHidden();
+  }
+}
+
+/** The measured canvas box the viewport's pan is expressed in. */
+async function readCanvasSize(page: Page): Promise<{ height: number; width: number }> {
+  return page.evaluate(async () => {
+    const editor = await import('/src/state/editorStore.ts');
+    const { height, width } = editor.useEditorStore.getState().canvasSize;
+    return { height, width };
+  });
+}
+
+/**
+ * Where the document's own centre lands on screen, through the same mapping the
+ * canvas uses: the workspace box, plus the viewport pan, plus the document
+ * coordinate scaled by zoom.
+ */
+async function documentCentroidOnScreen(page: Page): Promise<{
+  box: { height: number; width: number; x: number; y: number };
+  pan: { x: number; y: number };
+  point: { x: number; y: number };
+  zoom: number;
+}> {
+  const box = await page.locator('#canvas-workspace').boundingBox();
+
+  if (!box) {
+    throw new Error('The canvas workspace has no layout box.');
+  }
+
+  const status = await getStatus(page);
+  const document = status.document;
+
+  if (!document) {
+    throw new Error('No document is open for the centroid measurement.');
+  }
+
+  return {
+    box,
+    pan: { x: status.viewport.panX, y: status.viewport.panY },
+    point: {
+      x: box.x + status.viewport.panX + (document.width / 2) * status.viewport.zoom,
+      y: box.y + status.viewport.panY + (document.height / 2) * status.viewport.zoom,
+    },
+    zoom: status.viewport.zoom,
+  };
+}
+
+/** Names the whole frame in a failure message, so one red run explains itself. */
+function describeFrame(
+  label: string,
+  frame: { box: { height: number; width: number; x: number; y: number }; pan: { x: number; y: number }; zoom: number },
+  canvas: { height: number; width: number },
+): string {
+  return label
+    + ' (workspace x ' + Math.round(frame.box.x).toString()
+    + '..' + Math.round(frame.box.x + frame.box.width).toString()
+    + ', store canvas ' + Math.round(canvas.width).toString() + 'x' + Math.round(canvas.height).toString()
+    + ', pan ' + Math.round(frame.pan.x).toString() + ',' + Math.round(frame.pan.y).toString()
+    + ', zoom ' + frame.zoom.toFixed(3) + ')';
+}
+
+function expectPointInside(
+  point: { x: number; y: number },
+  box: { height: number; width: number; x: number; y: number },
+  label: string,
+): void {
+  expect(point.x, 'the document centroid should not sit left of ' + label).toBeGreaterThanOrEqual(box.x);
+  expect(point.x, 'the document centroid should not sit right of ' + label).toBeLessThanOrEqual(box.x + box.width);
+  expect(point.y, 'the document centroid should not sit above ' + label).toBeGreaterThanOrEqual(box.y);
+  expect(point.y, 'the document centroid should not sit below ' + label).toBeLessThanOrEqual(box.y + box.height);
+}
+
+/**
+ * D5-1 — pan is an absolute offset in canvas-box pixels, so it is only correct
+ * for the box it was computed against. A window resize, the dock, the Ask
+ * column or Zen all change that box, and the view used to keep the old pan and
+ * slide the picture toward an edge. `setCanvasSize` now translates the pan by
+ * half the box delta and never touches zoom.
+ *
+ * The existing Essentials-vs-Pro crop comparison cannot see any of this: that
+ * mode switch asserts EQUAL crop dimensions, so the box does not change there
+ * and a size-change-only re-anchor is a deliberate no-op for it.
+ */
+test('the canvas keeps the document framed when the viewport shrinks: an untouched fit refits, a held view keeps its zoom', async ({
+  page,
+}) => {
+  const browserErrors = collectBrowserErrors(page);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await openFreshEditor(page);
+  await openLayeredSample(page);
+  await page.getByRole('button', { name: /Switch to Pro workspace/ }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-experience', 'pro');
+  await expect.poll(async () => (await getStatus(page)).experienceMode).toBe('pro');
+  await settleRender(page);
+
+  const wideCanvas = await readCanvasSize(page);
+  const wide = await documentCentroidOnScreen(page);
+  expectPointInside(wide.point, wide.box, describeFrame('the 1280px canvas box', wide, wideCanvas));
+
+  // An untouched fit keeps fitting the box it is given: the whole picture stays
+  // inside the narrow box, at whatever zoom that box allows.
+  await page.setViewportSize({ width: 375, height: 812 });
+  // Quiet ground: the box is published by the canvas view's own ResizeObserver,
+  // and the re-fit is derived from it. Wait for that measurement rather than
+  // for a frame count.
+  await expect
+    .poll(async () => (await readCanvasSize(page)).width)
+    .not.toBe(wideCanvas.width);
+  await dismissInspectorDrawer(page);
+  await settleRender(page);
+
+  const narrowCanvas = await readCanvasSize(page);
+  const narrow = await documentCentroidOnScreen(page);
+  const narrowFrame = describeFrame('the 375px canvas box', narrow, narrowCanvas)
+    + ', from ' + describeFrame('1280px', wide, wideCanvas);
+  expectPointInside(narrow.point, narrow.box, narrowFrame);
+  const document = (await getStatus(page)).document;
+  expect(document, 'the sample should still be open').not.toBeNull();
+  expect(
+    document!.width * narrow.zoom,
+    'an untouched fit keeps the whole picture inside ' + narrowFrame,
+  ).toBeLessThanOrEqual(narrow.box.width + 1);
+
+  // A view the user has taken hold of keeps its zoom across a box change and
+  // only translates, so the point under the box centre stays under it.
+  await page.evaluate(async () => {
+    const { useEditorStore } = await import('/src/state/editorStore.ts');
+    const state = useEditorStore.getState();
+    state.zoomAtPoint(state.canvasSize.width / 2, state.canvasSize.height / 2, state.viewport.zoom * 2);
+  });
+  await expect.poll(async () => (await getStatus(page)).viewport.zoom).toBeCloseTo(narrow.zoom * 2, 3);
+  const held = await documentCentroidOnScreen(page);
+
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await expect
+    .poll(async () => (await readCanvasSize(page)).width)
+    .not.toBe(narrowCanvas.width);
+  await settleRender(page);
+
+  const backCanvas = await readCanvasSize(page);
+  const back = await documentCentroidOnScreen(page);
+  expect(back.zoom, 'a resize must never silently rescale a view the user has taken hold of').toBe(held.zoom);
+  expectPointInside(back.point, back.box, describeFrame('the 1280px canvas box after a held resize', back, backCanvas));
+  browserErrors.assertClean();
+});
+
+/**
+ * The Pro rail lists all 26 tools in one column — 1,036 px of buttons in a box
+ * the window bounds to roughly 490 px at 1280 x 720 — and `overflow-y-auto`
+ * scrolled it silently, so seven tools sat below the fold with nothing saying
+ * so. `expectWithinViewport` above compares only `box.x` against the viewport
+ * width, so vertical overflow of the rail was guarded by nothing.
+ *
+ * The affordance is self-withdrawing, which is what the Essentials half pins: a
+ * column that fits must render neither chevron.
+ */
+test('the tool rail cues its own vertical overflow, and shows nothing when the column fits', async ({
+  page,
+}) => {
+  const browserErrors = collectBrowserErrors(page);
+  // 1280 x 900, not 720: the Essentials column measures 525px (12 tools, the
+  // separator and the More trigger), which does NOT fit the 472px box a 720px
+  // window leaves it. The negative half needs a window where the column really
+  // does fit, or it asserts the affordance away at a size that needs it.
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await openFreshEditor(page);
+  await openLayeredSample(page);
+
+  const rail = page.locator('aside[aria-label="Editor tools"]');
+  const column = rail.getByRole('toolbar', { name: 'Editor tools' });
+  const showMore = rail.getByRole('button', { exact: true, name: TOOLBAR_COPY.next });
+  const showPrevious = rail.getByRole('button', { exact: true, name: TOOLBAR_COPY.previous });
+  const columnMetrics = async (): Promise<{ box: number; content: number }> =>
+    column.evaluate((element) => ({ box: element.clientHeight, content: element.scrollHeight }));
+
+  // Quiet ground: the chevrons are decided by the rail's own ResizeObserver, so
+  // wait on the measurement they are derived from rather than on the controls
+  // that measurement decides.
+  await expect(rail).toHaveAttribute('data-document-state', 'ready');
+  await expect.poll(async () => (await columnMetrics()).box).toBeGreaterThan(0);
+  await settleRender(page);
+
+  const essentials = await columnMetrics();
+  expect(
+    essentials.content,
+    'the Essentials column (12 tools plus the More trigger) should fit its '
+      + essentials.box.toString() + 'px box',
+  ).toBeLessThanOrEqual(essentials.box + 1);
+  // `exact` keeps `Show more tools` off the Essentials overflow menu trigger,
+  // whose own accessible name is `More tools`.
+  await expect(showMore).toHaveCount(0);
+  await expect(showPrevious).toHaveCount(0);
+
+  // The same rail, the same window: Pro's 26 tools do not fit, so the
+  // affordance arrives. Both directions are proven at one size.
+  await page.getByRole('button', { name: /Switch to Pro workspace/ }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-experience', 'pro');
+  await expect
+    .poll(async () => {
+      const metrics = await columnMetrics();
+      return metrics.content > metrics.box + 1;
+    })
+    .toBe(true);
+  await expect(showMore).toBeVisible();
+  await expect(showPrevious).toBeDisabled();
+
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await expect
+    .poll(async () => {
+      const metrics = await columnMetrics();
+      return metrics.content > metrics.box + 1;
+    })
+    .toBe(true);
+  await expect(showMore).toBeVisible();
+  await expect(showPrevious).toBeDisabled();
+
+  // Page to the far end. The control disarms itself when the column runs out,
+  // which is also the signal that the last tool has arrived.
+  await expect
+    .poll(async () => {
+      if (await showMore.isEnabled()) {
+        await showMore.click();
+      }
+
+      return showMore.isDisabled();
+    })
+    .toBe(true);
+  await expect(showPrevious).toBeEnabled();
+  await expect(
+    page.getByRole('button', { exact: true, name: 'Hand tool, shortcut H' }),
+  ).toBeInViewport();
+
+  await test.step('375px keeps the affordance', async () => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    await dismissInspectorDrawer(page);
+    await expect
+      .poll(async () => {
+        const metrics = await columnMetrics();
+        return metrics.content > metrics.box + 1;
+      })
+      .toBe(true);
+    await expect(showMore).toBeVisible();
+  });
+
+  browserErrors.assertClean();
+});
+
+/**
+ * D4-4 + D5-5 — the Tool Options identity block reserved a 178 px alignment
+ * floor plus an `Options` chip and a shortcut at every width. At 375 that spent
+ * about 60% of the row restating the tool the rail already highlights and the
+ * status bar already names, and the first real control started off the row.
+ * `boundingBox` neither scrolls nor complains, so the assertion is about where
+ * the control actually sits with the row unscrolled.
+ */
+test('the Tool Options row reaches its first real control at 375 without scrolling', async ({
+  page,
+}) => {
+  const browserErrors = collectBrowserErrors(page);
+  await page.setViewportSize({ width: 375, height: 812 });
+  await openFreshEditor(page);
+  await openLayeredSample(page);
+  await page.getByRole('button', { name: /Switch to Pro workspace/ }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-experience', 'pro');
+  await expect.poll(async () => (await getStatus(page)).experienceMode).toBe('pro');
+  await dismissInspectorDrawer(page);
+
+  await page.locator('#canvas-workspace').focus();
+  await page.keyboard.press('b');
+  await expect.poll(async () => (await getStatus(page)).activeTool).toBe('brush');
+
+  // Quiet ground: the row publishes its overflow state from its own
+  // ResizeObserver, and that state is what decides the leading chevron the
+  // first control has to clear.
+  await settleRender(page);
+  const options = page.getByRole('region', { exact: true, name: 'Brush tool options' });
+  await expectWithinViewport(
+    page,
+    options.getByRole('button', { exact: true, name: 'Brush tip' }),
+    'the first Tool Options control',
+  );
   browserErrors.assertClean();
 });

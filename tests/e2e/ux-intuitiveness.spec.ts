@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 
+import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { MENU_BAR_COPY } from '@/ui/layout/menuBarCopy';
 
 import { collectBrowserErrors, getStatus, openFreshEditor, openLayeredSample } from './helpers';
@@ -69,6 +70,13 @@ test('editable text prioritizes its Inspector editing path in contextual actions
   await textDialog.getByRole('textbox', { name: 'Text', exact: true }).fill('Context-first typography');
   await textDialog.getByRole('button', { name: 'Create', exact: true }).click();
   await expect.poll(async () => (await getStatus(page)).structure.layerCount).toBe(2);
+
+  // D2-6 — the Focus Dock's tab strip already says which panel is open, so the
+  // h-9 header that repeated that name and its badge below the strip is gone.
+  // The active panel's name must appear exactly once in the dock.
+  await expect(
+    page.locator('[data-essential-focus-dock="true"]').getByText('Layers', { exact: true }),
+  ).toHaveCount(1);
 
   const contextualBar = page.locator('[data-contextual-action-bar="true"]');
   await expect(contextualBar).toBeVisible();
@@ -212,8 +220,18 @@ test.describe('grouped editor menus at 1280 x 720', () => {
     await expectInsideViewport(page, 'Edit');
 
     // 26 handoff and colour commands used to sit between Paste and these.
-    for (const label of ['Paste / Place Image', 'Handoff & Status', 'Color Palette', 'Free Transform', 'Preferences…']) {
-      await expect(edit.getByRole('menuitem', { name: label, exact: true })).toBeVisible();
+    // A leaf's accessible name carries its shortcut chord after the label
+    // ('Paste / Place Image Cmd+V'), so `exact` on the label alone matches
+    // nothing for the two rows that have one. Anchor at the start instead; no
+    // sibling in this menu shares a prefix with any of these five.
+    for (const name of [
+      /^Paste \/ Place Image\b/,
+      /^Handoff & Status$/,
+      /^Color Palette$/,
+      /^Free Transform\b/,
+      /^Preferences…$/,
+    ]) {
+      await expect(edit.getByRole('menuitem', { name })).toBeVisible();
     }
 
     await edit.getByRole('menuitem', { name: 'Color Palette', exact: true }).click();
@@ -261,4 +279,92 @@ test.describe('menu bar row at 375 x 812', () => {
     await expect(page.getByRole('menu', { name: 'Help' })).toBeVisible();
     browserErrors.assertClean();
   });
+});
+
+/**
+ * Two Pro-dock repairs that only a browser can see.
+ *
+ * D7-1 — the Tailwind key for `--border-control` disagreed with the property's
+ * own name, so 57 of the 68 fields, selects and segmented controls in the
+ * product emitted no rule at all and drew the Preflight fallback `#e5e7eb`
+ * hairline. jsdom reports the class either way; the computed colour is the only
+ * thing that distinguishes a painted token from a dead one.
+ *
+ * D2-4 — a Pro group stacks several panels in one scroll viewport, and a header
+ * used to scroll away with its own body, so the collapsed headers below an
+ * expanded Inspector were unreachable without scrolling all the way back up.
+ */
+test('the Pro dock paints its field-border token and keeps a panel header reachable', async ({ page }) => {
+  const browserErrors = collectBrowserErrors(page);
+  await openFreshEditor(page);
+  await openLayeredSample(page);
+  await page.getByRole('button', { name: /Switch to Pro workspace/ }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-experience', 'pro');
+  // A raster layer, so the Inspector offers the numeric transform fields rather
+  // than the text-layer primary.
+  await page
+    .getByRole('treegrid', { name: 'Layers' })
+    .getByRole('row', { name: 'Hero glass card', exact: true })
+    .click();
+
+  const inspectorGroup = page.locator('[data-pro-dock-group="inspector"]');
+  const positionSection = inspectorGroup.locator('[data-inspector-section="position"]');
+  await expect(positionSection).toBeVisible();
+  await positionSection.getByRole('button', { name: /^Position & transform/ }).click();
+  const offsetX = positionSection.getByRole('spinbutton', { exact: true, name: 'X' });
+  await expect(offsetX).toBeVisible();
+  await expect
+    .poll(() => offsetX.evaluate((element) => globalThis.getComputedStyle(element).borderTopColor))
+    .toBe('rgb(128, 129, 140)');
+
+  const inspectorScroll = inspectorGroup.locator('[data-pro-dock-scroll="inspector"]');
+  await expect(inspectorScroll).toBeVisible();
+  const metrics = await inspectorScroll.evaluate((element) => ({
+    box: element.clientHeight,
+    content: element.scrollHeight,
+  }));
+  expect(
+    metrics.content,
+    'the Inspector group should have a body long enough to scroll its own header past',
+  ).toBeGreaterThan(metrics.box);
+  await inspectorScroll.evaluate((element) => {
+    element.scrollTop = element.scrollHeight;
+  });
+  await expect.poll(() => inspectorScroll.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+  await expect(
+    inspectorGroup.getByRole('button', { name: /^Collapse Inspector panel\./ }),
+  ).toBeInViewport();
+  browserErrors.assertClean();
+});
+
+/**
+ * The palette narrows a 400-command list as you type, and the result count is
+ * the one fact a sighted user reads off the strip and a screen-reader user
+ * cannot. The sentence itself is derived from live command counts that every
+ * menu regrouping moves, so only the channel is pinned here, never the number.
+ */
+test('the command palette states what it narrowed to in a polite live region', async ({ page }) => {
+  const browserErrors = collectBrowserErrors(page);
+  await openFreshEditor(page);
+  await createQuickCanvas(page);
+
+  await page.locator('#canvas-workspace').focus();
+  await page.keyboard.press('Control+k');
+  const palette = page.getByRole('dialog', { name: ASK_ENTRY_COPY.searchTitle, exact: true });
+  await expect(palette).toBeVisible();
+
+  const announcement = palette.locator('[data-command-palette-announcement]');
+  await expect(announcement).toHaveAttribute('aria-live', 'polite');
+  await expect(announcement).toBeEmpty();
+
+  await palette
+    .getByRole('combobox', { exact: true, name: ASK_ENTRY_COPY.searchTitle })
+    .fill('layer');
+  // The region settles on its own timer before it speaks, so the real signal is
+  // the region filling — never a fixed wait.
+  await expect(announcement).not.toBeEmpty({ timeout: 5_000 });
+
+  await page.keyboard.press('Escape');
+  await expect(palette).toBeHidden();
+  browserErrors.assertClean();
 });

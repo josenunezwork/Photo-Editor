@@ -467,6 +467,14 @@ export function AppShell() {
           : showPanels || agentManualPanelsActive
             ? panelWidth + 4
             : 0;
+  // Published on BOTH the `.app-chrome` grid and the external automation host
+  // wrapper: the fixed Jobs launcher renders in the latter, outside the grid, so
+  // a declaration on the grid alone left its `var()` seats at their 0px fallbacks.
+  const editorStageGutterStyle = {
+    '--agent-canvas-reply-peek-inset': `${agentPeekInsetPx}px`,
+    '--editor-bottom-gutter': zenMode || hubOpen ? '0px' : 'var(--statusbar-h)',
+    '--editor-right-gutter': `${editorRightGutterPx.toString()}px`,
+  } as CSSProperties;
   const [narrowPanelSheetOpen, setNarrowPanelSheetOpen] = useState(false);
   const [narrowPanelSheetContext, setNarrowPanelSheetContext] = useState<
     'automation' | 'inspector'
@@ -700,11 +708,7 @@ export function AppShell() {
                 // CR1 — the measured phone-peek strip height, published once
                 // for every canvas overlay that owns a bottom corner. `0px`
                 // outside peek, so nothing moves in the ordinary case.
-                ...({
-                  '--agent-canvas-reply-peek-inset': `${agentPeekInsetPx}px`,
-                  '--editor-bottom-gutter': zenMode || hubOpen ? '0px' : 'var(--statusbar-h)',
-                  '--editor-right-gutter': `${editorRightGutterPx.toString()}px`,
-                } as CSSProperties),
+                ...editorStageGutterStyle,
                 // Hub takes precedence over zen: MenuBar stays as the one global header
                 // (topbar row), everything else collapses to the full-bleed workspace.
                 gridTemplateRows: hubOpen
@@ -919,7 +923,14 @@ export function AppShell() {
             `AppErrorBoundary`.
           */}
           {automationIsolationQuarantine || effectiveStudioPublicationQuarantine || !automationCoordinatorPublished ? null : (
-            <div aria-hidden={creativeStudioOpen || undefined} ref={externalAutomationHostRef}>
+            <div
+              aria-hidden={creativeStudioOpen || undefined}
+              data-editor-stage-gutters="true"
+              ref={externalAutomationHostRef}
+              // The Jobs launcher inside is `fixed` and lives OUTSIDE `.app-chrome`, so the
+              // stage gutters must be declared here too or its `var()` seats fall back to 0.
+              style={editorStageGutterStyle}
+            >
               <Suspense fallback={null}>
                 <AutomationWorkspaceHost />
               </Suspense>

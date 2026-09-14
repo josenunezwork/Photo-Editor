@@ -13,6 +13,7 @@ import { isEditableTarget } from '@/lib/shell/keymap';
 import type { RegionReviewControllerV1 } from '@/lib/automation/agent/creativePartner/regions/regionReviewController';
 import type { RegionNavigationGestureV1 } from '@/ui/automation/agentRun/creative/partner/regions/RegionMaskOverlay';
 import { fitViewport } from '@/state/slices/viewportSlice';
+import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { Component, Suspense, lazy, useCallback, useEffect, useId, useMemo, useRef, useState, type ComponentType, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject, type SetStateAction } from 'react';
 
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
@@ -1347,6 +1348,10 @@ export function CanvasView() {
   const [circleItArmed, setCircleItArmed] = useState(false);
   const [creativeCanvasSessionActive, setCreativeCanvasSessionActive] = useState(false);
   const [creativePartnerCanvasSessionActive, setCreativePartnerCanvasSessionActive] = useState(false);
+  // UX3 — the manual Ask strip publishes the same peek inset as the phone sheet so the
+  // corner controls lift clear of it, but a 60 px desktop strip must not rescale the
+  // photo: only the sheet's peek earns the refit below.
+  const agentManualPanelsActive = useAgentWorkspaceStore((state) => state.open && state.editorPanelsVisible);
   const creativePartnerSessionTokenRef = useRef<object | null>(null);
   const [creativePartnerRegionReview, setCreativePartnerRegionReview] = useState<RegionReviewControllerV1 | null>(null);
   const [CreativePartnerRegionOverlay, setCreativePartnerRegionOverlay] = useState<typeof import('@/ui/automation/agentRun/creative/partner/regions/RegionMaskOverlay').RegionMaskOverlay | null>(null);
@@ -9596,6 +9601,7 @@ export function CanvasView() {
   }, []);
   useEffect(() => {
     if ((!creativeCanvasSessionActive && !creativePartnerCanvasSessionActive) || transientCanvasMarksBottomInsetPx <= 0) return;
+    if (agentManualPanelsActive) return;
     const editor = useEditorStore.getState();
     if (!editor.document) return;
     // Fit into the actual photograph space above the measured peek and its
@@ -9604,7 +9610,7 @@ export function CanvasView() {
     const visibleHeight = Math.max(1, editor.canvasSize.height - transientCanvasMarksBottomInsetPx - topBand);
     const fitted = fitViewport(editor.document, { ...editor.canvasSize, height: visibleHeight }, 12);
     editor.setViewport({ ...fitted, panY: fitted.panY + topBand });
-  }, [creativeCanvasSessionActive, creativePartnerCanvasSessionActive, transientCanvasMarksBottomInsetPx, canvasSize.width, canvasSize.height]);
+  }, [agentManualPanelsActive, creativeCanvasSessionActive, creativePartnerCanvasSessionActive, transientCanvasMarksBottomInsetPx, canvasSize.width, canvasSize.height]);
 
   /*
     CR6b — the post-edit half of the marks seam.

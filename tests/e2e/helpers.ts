@@ -238,6 +238,9 @@ export async function canvasArtifact(
       clip,
       style: [
         '#canvas-workspace > canvas.pointer-events-none',
+        // The whole toast stack, not just its two live regions: the overflow
+        // line beneath them ("N more in Recent notifications") is outside both.
+        '#canvas-workspace [data-canvas-toast-stack="true"]',
         '#canvas-workspace > div > [aria-live="assertive"][role="alert"]',
         '#canvas-workspace > div > [aria-live="polite"][role="status"]',
       ].join(', ') + ' { visibility: hidden !important; }',

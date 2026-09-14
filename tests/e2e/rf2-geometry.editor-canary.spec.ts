@@ -53,6 +53,7 @@ async function fullCanvasArtifact(page: Page, testInfo: TestInfo, name: string):
       clip,
       style: [
         '#canvas-workspace > canvas.pointer-events-none',
+        '#canvas-workspace [data-canvas-toast-stack="true"]',
         '#canvas-workspace > div > [aria-live="assertive"][role="alert"]',
         '#canvas-workspace > div > [aria-live="polite"][role="status"]',
       ].join(', ') + ' { visibility: hidden !important; }',
@@ -407,7 +408,7 @@ test('RF2 rotated editable text and vector layers retain a perspective quad and 
   const workspace = page.locator('#canvas-workspace');
   const workspaceBox = await workspace.boundingBox();
   expect(workspaceBox).not.toBeNull();
-  const viewport = (await getStatus(page)).viewport;
+  let viewport = (await getStatus(page)).viewport;
   const documentPoint = (x: number, y: number) => ({
     x: workspaceBox!.x + viewport.panX + x * viewport.zoom,
     y: workspaceBox!.y + viewport.panY + y * viewport.zoom,
@@ -443,6 +444,22 @@ test('RF2 rotated editable text and vector layers retain a perspective quad and 
       source: { width: source.width, height: source.height, data: Array.from(source.data) },
     };
   });
+  // Take hold of the view at 100%, centred on the corner about to be dragged.
+  // The drag is specified in document pixels (13 x 9); an untouched fit renders
+  // the editor box at whatever zoom the box allows, which can leave that drag
+  // shorter than the transform tool's pointer threshold.
+  await page.evaluate(async ({ x, y }) => {
+    const { useEditorStore } = await import('/src/state/editorStore.ts');
+    const state = useEditorStore.getState();
+    state.setViewport({
+      zoom: 1,
+      panX: Math.round(state.canvasSize.width / 2 - x),
+      panY: Math.round(state.canvasSize.height / 2 - y),
+    });
+  }, { x: heroBefore.offset.x + 13, y: heroBefore.offset.y + 9 });
+  await expect.poll(async () => (await getStatus(page)).viewport.zoom).toBe(1);
+  await settleRender(page);
+  viewport = (await getStatus(page)).viewport;
   const beforeQuadArtifact = await fullCanvasArtifact(page, testInfo, 'rf2-editable-before-quad');
   const cornerStart = documentPoint(heroBefore.offset.x, heroBefore.offset.y);
   const cornerEnd = documentPoint(heroBefore.offset.x + 13, heroBefore.offset.y + 9);

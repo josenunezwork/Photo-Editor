@@ -195,6 +195,11 @@ test('refresh the canonical documentation screenshots', async ({ page }, testInf
   await expect(essentialsFocusDock).toBeVisible();
   await expect(essentialsFocusDock).toHaveAttribute('data-experience-mode', 'essentials');
   await expect(essentialsFocusDock).toHaveAttribute('data-essential-panel', 'layers');
+  // D2-6 — the Focus Dock's visible caption row went with the duplicate header,
+  // and the keyboard affordance it carried had to survive as a description
+  // rather than be deleted. The tab strip is the surface a screen reader reads.
+  await expect(page.getByRole('tablist', { name: 'Essentials panels' }))
+    .toHaveAttribute('aria-describedby', /.+/);
   await expect(page.locator('[data-contextual-action-bar="true"]')).toBeVisible();
   await assertNoViewportOverflow(page);
   await capture(page, stagedScreenshotDirectory, 'essentials-workspace.jpg');
@@ -268,7 +273,15 @@ test('refresh the canonical documentation screenshots', async ({ page }, testInf
   await page.locator('#canvas-workspace').focus();
   await page.keyboard.press('Escape');
   await expect(page.locator('[role="tooltip"]:visible')).toHaveCount(0, { timeout: 3_000 });
-  await expect(page.getByText('State: No unsaved changes', { exact: true })).toBeVisible();
+  // The status bar's readouts moved their sentence off a `role=generic`
+  // `aria-label`, which ARIA 1.2 prohibits, onto an `sr-only` sibling INSIDE the
+  // visible readout span. The old exact match therefore spans the visible
+  // abbreviation and that screen-reader sentence at once and matches nothing;
+  // the two halves are asserted separately instead.
+  const editorStatus = page.locator('footer[aria-label="Editor status"]');
+  await expect(editorStatus.getByText('No unsaved changes', { exact: true })).toBeVisible();
+  await expect(editorStatus).toContainText('State:');
+  await expect(editorStatus.getByText(/^Document save state: No unsaved changes/)).toHaveCount(1);
   await expect(page.locator('[data-pro-dock-group="stack"]')).toBeVisible();
   await expect(page.locator('[data-pro-dock-group="inspector"]')).toBeVisible();
   await settleRender(page);

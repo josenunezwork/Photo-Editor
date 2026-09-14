@@ -1585,6 +1585,9 @@ export const useEditorStore = create<EditorState>((set, get) => {
       history: session.history,
       layerThumbnails: session.layerThumbnails,
       pendingInitialFit: session.pendingInitialFit,
+      // A restored tab's view is its own: box changes translate it rather than
+      // re-fit it, exactly as a hand-held view is treated.
+      viewportFollowsCanvas: false,
       opacityDraft: session.opacityDraft,
       effectDraft: session.effectDraft,
       selectedEffectId: normalizedLayerState?.selectedEffectId ?? null,
@@ -3008,6 +3011,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
           documentStartContext: installedDocument ? (options?.startContext ?? null) : null,
           pendingInitialFit: installedDocument !== null && !canFit,
           viewport: canFit ? fitViewport(installedDocument, state.canvasSize) : state.viewport,
+          viewportFollowsCanvas: canFit,
         };
       });
       } finally {
@@ -3351,6 +3355,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
           documentStartContext: 'blank-canvas',
           pendingInitialFit: !canFit,
           viewport: canFit ? fitViewport(document, state.canvasSize) : state.viewport,
+          viewportFollowsCanvas: canFit,
         };
       });
       } finally {

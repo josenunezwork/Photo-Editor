@@ -57,8 +57,15 @@ export function fitViewport(document: Document | null, canvasSize: CanvasSize, p
  * nothing to re-anchor — no document, either box unmeasured, or a zero delta —
  * because an unmeasured box carries no coordinates to translate into.
  */
+function sameViewport(left: Viewport, right: Viewport): boolean {
+  return left.zoom === right.zoom && left.panX === right.panX && left.panY === right.panY;
+}
+
 function reanchorViewport(state: ViewportSliceState, canvasSize: CanvasSize): Viewport {
-  const previous = state.canvasSize;
+  // The observer can publish a collapsed box mid-layout (the dock swapping to a
+  // sheet, the chrome remounting); the pan is expressed against the last box
+  // that was actually measured, so that is the one the delta is taken from.
+  const previous = state.measuredCanvasSize ?? state.canvasSize;
 
   if (
     state.document === null ||
@@ -88,12 +95,26 @@ export interface ViewportSliceState {
   viewport: Viewport;
   canvasSize: CanvasSize;
   pendingInitialFit: boolean;
+  /**
+   * True while the view is still the fit the editor chose for the user — the
+   * initial fit, or an explicit Fit to Window — and no zoom or pan has been
+   * taken by hand. A box change re-fits such a view instead of translating it,
+   * so the whole picture stays on screen when the lazy chrome mounts around the
+   * hub's full-bleed box, the dock or the Ask column opens, or the window is
+   * resized. The first hand-held zoom or pan turns it off; from then on a box
+   * change only translates, and never rescales the user's photo.
+   */
+  viewportFollowsCanvas: boolean;
+  /** The last measured canvas box the viewport was expressed against. */
+  measuredCanvasSize: CanvasSize | null;
 }
 
 export interface ViewportSlice {
   viewport: Viewport;
   canvasSize: CanvasSize;
   pendingInitialFit: boolean;
+  viewportFollowsCanvas: boolean;
+  measuredCanvasSize: CanvasSize | null;
   setViewport: (viewport: Partial<Viewport>) => void;
   zoomTo: (zoom: number) => void;
   zoomAtPoint: (pointX: number, pointY: number, zoom: number) => void;
@@ -116,6 +137,8 @@ export function createViewportSlice<State extends ViewportSliceState>(
     viewport: { zoom: 1, panX: 0, panY: 0 },
     canvasSize: { width: 1, height: 1, dpr: 1 },
     pendingInitialFit: false,
+    viewportFollowsCanvas: false,
+    measuredCanvasSize: null,
     setViewport: (viewport) => {
       assertWorkspaceMutationAllowed();
       set((state) => ({
@@ -125,6 +148,7 @@ export function createViewportSlice<State extends ViewportSliceState>(
           zoom: viewport.zoom === undefined ? state.viewport.zoom : clampZoom(viewport.zoom),
         },
         pendingInitialFit: false,
+        viewportFollowsCanvas: false,
       }));
     },
     zoomTo: (zoom) => { assertWorkspaceMutationAllowed(); return set((state) => ({
@@ -133,6 +157,7 @@ export function createViewportSlice<State extends ViewportSliceState>(
           zoom: clampZoom(zoom),
         },
         pendingInitialFit: false,
+        viewportFollowsCanvas: false,
       })); },
     zoomAtPoint: (pointX, pointY, zoom) => { assertWorkspaceMutationAllowed(); return set((state) => {
         const nextZoom = clampZoom(zoom);
@@ -146,15 +171,17 @@ export function createViewportSlice<State extends ViewportSliceState>(
             panY: pointY - imageY * nextZoom,
           },
           pendingInitialFit: false,
+          viewportFollowsCanvas: false,
         };
       }); },
     fitToWindow: () => { assertWorkspaceMutationAllowed(); return set((state) => ({
         viewport: fitViewport(state.document, state.canvasSize),
         pendingInitialFit: false,
+        viewportFollowsCanvas: state.document !== null && hasMeasuredCanvas(state.canvasSize),
       })); },
     actualSize: () => { assertWorkspaceMutationAllowed(); return set((state) => {
         if (!state.document) {
-          return { viewport: { ...state.viewport, zoom: 1 }, pendingInitialFit: false };
+          return { viewport: { ...state.viewport, zoom: 1 }, pendingInitialFit: false, viewportFollowsCanvas: false };
         }
 
         return {
@@ -164,17 +191,38 @@ export function createViewportSlice<State extends ViewportSliceState>(
             panY: Math.round((state.canvasSize.height - state.document.height) / 2),
           },
           pendingInitialFit: false,
+          viewportFollowsCanvas: false,
         };
       }); },
     setCanvasSize: (canvasSize) => {
       assertWorkspaceMutationAllowed();
       set((state) => {
-        const shouldFit = state.pendingInitialFit && state.document !== null && hasMeasuredCanvas(canvasSize);
+        const measured = hasMeasuredCanvas(canvasSize);
+        const shouldFit = state.pendingInitialFit && state.document !== null && measured;
+        const previous = state.measuredCanvasSize ?? state.canvasSize;
+        // Whole box pixels only: the observer publishes fractional rects, and a
+        // fraction must not re-fit (or mint a new viewport object) for a move that
+        // does not exist on screen.
+        const boxChanged = Math.round(previous.width) !== Math.round(canvasSize.width)
+          || Math.round(previous.height) !== Math.round(canvasSize.height);
+        // A view the user has not taken hold of keeps fitting the box it is
+        // given; a hand-held view keeps its zoom and only translates.
+        const shouldRefit = !shouldFit && measured && boxChanged && state.viewportFollowsCanvas && state.document !== null;
+        let viewport = state.viewport;
+
+        if (shouldFit || shouldRefit) {
+          const fitted = fitViewport(state.document, canvasSize);
+          viewport = sameViewport(fitted, state.viewport) ? state.viewport : fitted;
+        } else {
+          viewport = reanchorViewport(state, canvasSize);
+        }
 
         return {
           canvasSize,
-          viewport: shouldFit ? fitViewport(state.document, canvasSize) : reanchorViewport(state, canvasSize),
+          measuredCanvasSize: measured ? canvasSize : state.measuredCanvasSize,
+          viewport,
           pendingInitialFit: shouldFit ? false : state.pendingInitialFit,
+          viewportFollowsCanvas: shouldFit ? true : state.viewportFollowsCanvas,
         };
       });
     },

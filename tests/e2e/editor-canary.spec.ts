@@ -1675,6 +1675,41 @@ test('PSD opens as a layered document tab and exports the truthful common subset
   await page.getByRole('button', { name: 'File', exact: true }).click();
   await page.getByRole('menuitem', { name: /^Export for Web…/ }).click();
   const exportDialog = page.getByRole('dialog', { name: 'Export for Web' });
+
+  // D6-2 — the focus scope used to take the first tabbable candidate, which is
+  // the header's own close button, so the first Enter after opening the largest
+  // dialog in the app dismissed it. It opens on its first real field now, and
+  // Enter from there runs the form rather than closing.
+  const exportScale = exportDialog.getByRole('spinbutton', { exact: true, name: 'Scale %' });
+  await expect(exportScale).toBeFocused();
+  await exportScale.press('Enter');
+  await expect(exportDialog).toBeVisible();
+
+  // D6-1 — the size queue, the metadata and the scope are all configured on
+  // this one surface, so an Escape meant to undo a mistyped scale must not take
+  // the rest of that work with it. Radix registers its Escape handler on the
+  // owner document with `capture: true`, so the dismissable layer decides before
+  // any component's own bubble-phase handler runs: that ordering is the
+  // load-bearing assumption, and only a real browser can prove it.
+  const queuedSizes = exportDialog.getByRole('list', { name: 'Queued export sizes' });
+  const committedScale = await exportScale.inputValue();
+  const queuedCountBefore = await queuedSizes.getAttribute('data-export-size-count');
+  const queuedTextBefore = await queuedSizes.innerText();
+  await exportScale.fill('250');
+  await expect(exportScale).toHaveValue('250');
+  await exportScale.press('Escape');
+  await expect(exportDialog).toBeVisible();
+  await expect(exportScale).toHaveValue(committedScale);
+  await expect(queuedSizes).toHaveAttribute('data-export-size-count', queuedCountBefore ?? '');
+  expect(await queuedSizes.innerText()).toBe(queuedTextBefore);
+  // The draft went with the revert, so the second Escape closes as before.
+  await page.keyboard.press('Escape');
+  await expect(exportDialog).toBeHidden();
+
+  await page.getByRole('button', { name: 'File', exact: true }).click();
+  await page.getByRole('menuitem', { name: /^Export for Web…/ }).click();
+  await expect(exportScale).toBeFocused();
+
   await exportDialog.getByRole('radio', { name: 'Layer', exact: true }).click();
   const scopedWidth = exportDialog.getByRole('spinbutton', { name: 'Width' });
   const scopedHeight = exportDialog.getByRole('spinbutton', { name: 'Height' });
@@ -1945,11 +1980,19 @@ test('Select ▸ Color Range previews live, commits once, and one Undo clears it
   expect((await getStatus(page)).history.undoCount).toBe(beforeUndoCount);
 
   // Real typing into the threshold field widens the match to the whole canvas.
-  await dialog.getByLabel('Threshold', { exact: true }).fill('255');
+  // Threshold is a draft field since the UX3 numeric-field round: it holds the
+  // keystrokes locally and commits on blur/Enter, so the summary assertion that
+  // follows the fill would otherwise read the pre-edit match. Enter commits in
+  // place — DraftNumberInput preventDefaults it and blurs rather than
+  // submitting the form.
+  const threshold = dialog.getByLabel('Threshold', { exact: true });
+  await threshold.fill('255');
+  await threshold.press('Enter');
   await expect(dialog.locator('[data-color-range-summary]')).toContainText('Matches 64 × 48 px');
   expect((await getStatus(page)).selection).toBeNull();
 
-  await dialog.getByLabel('Threshold', { exact: true }).fill('40');
+  await threshold.fill('40');
+  await threshold.press('Enter');
   await expect(dialog.locator('[data-color-range-summary]')).toContainText('Matches 32 × 48 px');
   await dialog.getByRole('button', { name: 'Select', exact: true }).click();
   await expect(dialog).toBeHidden();
@@ -2416,5 +2459,61 @@ test('never mounts the editor Guard for a session that made no keyless choice', 
   await expect(guard).toHaveCount(0);
   expect(coachRequests, 'the coach root is never fetched').toEqual([]);
 
+  browserErrors.assertClean();
+});
+
+/**
+ * D8-4 — pressing a tool shortcut leaves focus on the canvas, so the rail
+ * button's `aria-pressed` flips silently and the status bar's Tool field
+ * re-renders inside a footer that carries no live region: nothing told a
+ * keyboard or screen-reader user what B, E or V had just done. The Tool Options
+ * identity block is the one display that already rebuilds per tool, so it is
+ * the channel, rather than a competing sixth sr-only sentence on the canvas.
+ *
+ * The half jsdom cannot show is the second one: the announced string derives
+ * from the tool alone, so changing an ordinary option must leave the region
+ * byte-identical instead of re-announcing over the user's work.
+ */
+test('a tool shortcut announces the tool it switched to, and an option change stays silent', async ({ page }) => {
+  const browserErrors = collectBrowserErrors(page);
+  await openFreshEditor(page);
+  await openLayeredSample(page);
+
+  // Quiet ground: the bar is measured by its own ResizeObserver, so let the row
+  // settle before the shortcut rather than after it.
+  await page.locator('#canvas-workspace').focus();
+  await page.keyboard.press('b');
+  await expect.poll(async () => (await getStatus(page)).activeTool).toBe('brush');
+  const brushOptions = page.getByRole('region', { exact: true, name: 'Brush tool options' });
+  const brushAnnouncement = await brushOptions.locator('[role="status"]').getAttribute('aria-label');
+  expect(brushAnnouncement).toContain('Brush');
+
+  await page.keyboard.press('e');
+  await expect.poll(async () => (await getStatus(page)).activeTool).toBe('eraser');
+
+  const eraserOptions = page.getByRole('region', { exact: true, name: 'Eraser tool options' });
+  const announcement = eraserOptions.locator('[role="status"]');
+  // Exactly one, so a tool switch cannot produce two competing sentences.
+  await expect(announcement).toHaveCount(1);
+  await expect(announcement).toHaveAttribute('aria-live', 'polite');
+  await expect(announcement).toHaveAttribute('aria-atomic', 'true');
+  // `shortcutAccessibleLabel` builds this sentence, but it lives in
+  // `@/lib/shell/keymap`, which imports React and the editor store and cannot be
+  // loaded in a Playwright process — so the two facts it joins are asserted
+  // rather than the joined string retyped here.
+  const announced = await announcement.getAttribute('aria-label');
+  expect(announced).toContain('Eraser');
+  expect(announced).toContain('E');
+  expect(announced, 'the switch must change what the region says').not.toBe(brushAnnouncement);
+  const spoken = await announcement.textContent();
+
+  // An unrelated option must not make the region speak again.
+  const size = eraserOptions.getByRole('slider', { exact: true, name: 'Brush size' });
+  const sizeBefore = await size.getAttribute('aria-valuenow');
+  expect(sizeBefore, 'the size slider should report a value').not.toBeNull();
+  await size.press('ArrowRight');
+  await expect(size).not.toHaveAttribute('aria-valuenow', sizeBefore ?? '');
+  await expect(announcement).toHaveAttribute('aria-label', announced ?? '');
+  expect(await announcement.textContent()).toBe(spoken);
   browserErrors.assertClean();
 });

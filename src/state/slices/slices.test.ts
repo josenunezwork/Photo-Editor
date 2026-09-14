@@ -283,14 +283,20 @@ describe('viewport slice', () => {
 
   // Pan is an absolute offset in canvas-box pixels, so a box change without a
   // re-anchor leaves the pan describing the old box and walks the image off the
-  // edge. Half the delta is exactly what keeps the centred image point centred.
-  it('re-anchors the pan by half the delta when a measured canvas box changes size', () => {
+  // edge. Half the delta is exactly what keeps the centred image point centred —
+  // once the user has taken hold of the view. Until then the view is the fit the
+  // editor chose, and a box change keeps it a fit (below).
+  it('re-anchors the pan by half the delta when a measured canvas box changes under a hand-held view', () => {
     const document = createBlankDocument(200, 100, 'Viewport');
     const { get, slice } = viewportHarness(document);
 
     slice.setCanvasSize({ width: 640, height: 480, dpr: 1 });
     slice.fitToWindow();
     const fitted = get().viewport;
+    // Taking hold of the view at exactly its fitted values: the values do not
+    // change, the ownership does.
+    slice.setViewport({ ...fitted });
+    expect(get().viewportFollowsCanvas).toBe(false);
     const centredOn = imagePointUnderBoxCentre(get());
 
     slice.setCanvasSize({ width: 375, height: 812, dpr: 1 });
@@ -302,6 +308,59 @@ describe('viewport slice', () => {
     // viewport writer in this slice already rounds it.
     expect(imagePointUnderBoxCentre(get()).x).toBeCloseTo(centredOn.x, 0);
     expect(imagePointUnderBoxCentre(get()).y).toBeCloseTo(centredOn.y, 0);
+  });
+
+  // The initial fit is consumed against whatever box is measured first — on the
+  // PM-first shell that is the hub's full-bleed box, before the lazy toolbar and
+  // dock mount around it — so a fit that only translated afterwards would leave
+  // the picture wider than the editor box it ends up in. A fit the user has not
+  // touched therefore keeps fitting the box it is given.
+  it('keeps an untouched fit fitting the box it is given, through the chrome mounting and a resize', () => {
+    const document = createBlankDocument(1600, 1000, 'Viewport');
+    const { get, slice } = viewportHarness(document, { pendingInitialFit: true });
+
+    slice.setCanvasSize({ width: 1280, height: 680, dpr: 1 });
+    expect(get().pendingInitialFit).toBe(false);
+    expect(get().viewportFollowsCanvas).toBe(true);
+    expect(get().viewport).toEqual(fitViewport(document, { width: 1280, height: 680, dpr: 1 }));
+
+    slice.setCanvasSize({ width: 936, height: 580, dpr: 1 });
+    expect(get().viewport).toEqual(fitViewport(document, { width: 936, height: 580, dpr: 1 }));
+    expect(1600 * get().viewport.zoom).toBeLessThanOrEqual(936);
+
+    slice.setCanvasSize({ width: 323, height: 672, dpr: 1 });
+    expect(get().viewport).toEqual(fitViewport(document, { width: 323, height: 672, dpr: 1 }));
+    expect(get().viewport.panX).toBeGreaterThanOrEqual(0);
+    expect(1600 * get().viewport.zoom).toBeLessThanOrEqual(323);
+
+    // Fit to Window hands the view back to the editor after a hand-held zoom.
+    slice.zoomTo(2);
+    expect(get().viewportFollowsCanvas).toBe(false);
+    slice.fitToWindow();
+    expect(get().viewportFollowsCanvas).toBe(true);
+    slice.setCanvasSize({ width: 900, height: 700, dpr: 1 });
+    expect(get().viewport).toEqual(fitViewport(document, { width: 900, height: 700, dpr: 1 }));
+  });
+
+  it('translates against the last measured box when a collapsed box was published in between', () => {
+    const document = createBlankDocument(200, 100, 'Viewport');
+    const { get, slice } = viewportHarness(document);
+
+    slice.setCanvasSize({ width: 936, height: 580, dpr: 1 });
+    slice.zoomTo(0.5);
+    slice.setViewport({ panX: 15, panY: 7 });
+
+    // The layout collapses the box for a frame while the dock becomes a sheet.
+    slice.setCanvasSize({ width: 0, height: 580, dpr: 1 });
+    expect(get().viewport).toEqual({ zoom: 0.5, panX: 15, panY: 7 });
+    expect(get().measuredCanvasSize).toEqual({ width: 936, height: 580, dpr: 1 });
+
+    slice.setCanvasSize({ width: 323, height: 672, dpr: 1 });
+    expect(get().viewport).toEqual({
+      zoom: 0.5,
+      panX: Math.round(15 + (323 - 936) / 2),
+      panY: Math.round(7 + (672 - 580) / 2),
+    });
   });
 
   it('keeps a hand-panned view framed the same way across a shrink, without rescaling it', () => {

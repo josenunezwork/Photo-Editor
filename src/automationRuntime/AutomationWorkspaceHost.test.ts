@@ -87,6 +87,13 @@ describe('openJobProjectDestination', () => {
     }
   });
 
+  it('takes the plain corner in the Hub, which draws no canvas stack to sit above', () => {
+    // The stage gutters are 0 there and the 6.5rem stack term would float the
+    // launcher over Start content; a live treatment still keeps its top escape.
+    expect(automationJobsLauncherPositionClass(false, true)).toBe('bottom-3 right-3 sm:bottom-4 sm:right-4');
+    expect(automationJobsLauncherPositionClass(true, true)).toBe(automationJobsLauncherPositionClass(true));
+  });
+
   it('closes Jobs and Automate Project before routing and focusing the selected project', () => {
     const calls: string[] = [];
     openJobProjectDestination(

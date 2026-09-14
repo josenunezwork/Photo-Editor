@@ -4,6 +4,7 @@ import { BriefcaseBusiness, Loader2 } from 'lucide-react';
 
 import { openProjectHub } from '@/lib/shell/projectHub';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
+import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 
 import { useAutomationJobCoordinator } from '@/automationRuntime/AutomationJobCoordinatorProvider';
@@ -29,7 +30,12 @@ export const AUTOMATION_JOBS_LAUNCHER_BASE_CLASS = 'focus-ring fixed z-40 inline
  * instead — below the options bar, clear of the top bar's read-only document
  * chip, and inset by the same right gutter.
  */
-export function automationJobsLauncherPositionClass(aiTreatmentVisible: boolean): string {
+export function automationJobsLauncherPositionClass(aiTreatmentVisible: boolean, hubOpen = false): string {
+  // The Hub draws no canvas stack (no zoom bar, no bell, no status row), so the
+  // launcher takes the plain corner there instead of floating 6.5rem up over Start.
+  if (hubOpen && !aiTreatmentVisible) {
+    return 'bottom-3 right-3 sm:bottom-4 sm:right-4';
+  }
   return aiTreatmentVisible
     ? 'right-[calc(var(--editor-right-gutter,0px)+0.75rem)] top-[calc(var(--topbar-h)+var(--optionsbar-h)+0.75rem)]'
     : 'bottom-[calc(var(--editor-bottom-gutter,0px)+6.5rem+var(--agent-canvas-reply-peek-inset,0px))] right-[calc(var(--editor-right-gutter,0px)+0.75rem)]';
@@ -145,6 +151,7 @@ function focusProjectDestination(projectId: string): void {
  * planning dialog or lose its project-route return target.
  */
 export function AutomationWorkspaceHost() {
+  const hubOpen = useEditorStore((state) => state.hubOpen);
   const projectId = useLibraryStore((state) => state.projectAutomationProjectId);
   const closeProjectAutomation = useLibraryStore((state) => state.closeProjectAutomation);
   const { runAiTreatmentCanary, runner, submitProjectBatch } = useAutomationJobCoordinator();
@@ -282,7 +289,7 @@ export function AutomationWorkspaceHost() {
       {hasHistory || hydrationState === 'ready' || hydrationState === 'error' ? (
         <button
           aria-label={launcherSummary.ariaLabel}
-          className={`${AUTOMATION_JOBS_LAUNCHER_BASE_CLASS} ${automationJobsLauncherPositionClass(aiTreatmentVisible)}`}
+          className={`${AUTOMATION_JOBS_LAUNCHER_BASE_CLASS} ${automationJobsLauncherPositionClass(aiTreatmentVisible, hubOpen)}`}
           data-automation-jobs-launcher="true"
           onClick={openLauncherJobs}
           ref={jobsLauncherRef}
@@ -296,7 +303,7 @@ export function AutomationWorkspaceHost() {
           {launcherSummary.badge === 'active' ? <span aria-hidden="true" className="rounded-full border border-accent bg-accent-surface px-1.5 py-0.5 text-[10px] font-semibold text-primary">{launcherSummary.activeCount}</span> : null}
         </button>
       ) : hydrationState === 'loading' ? (
-        <span aria-label="Loading automation jobs" className={`fixed z-40 inline-flex h-11 w-11 items-center justify-center rounded border border-border bg-panel-raised text-muted shadow-xl shadow-black/30 ${automationJobsLauncherPositionClass(aiTreatmentVisible)}`}><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /></span>
+        <span aria-label="Loading automation jobs" className={`fixed z-40 inline-flex h-11 w-11 items-center justify-center rounded border border-border bg-panel-raised text-muted shadow-xl shadow-black/30 ${automationJobsLauncherPositionClass(aiTreatmentVisible, hubOpen)}`}><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /></span>
       ) : null}
       {jobsOpen ? (
         <Suspense fallback={null}>
