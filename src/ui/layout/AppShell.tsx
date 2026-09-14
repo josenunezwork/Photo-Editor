@@ -228,8 +228,20 @@ const REVIEW_SHEET_MODE: AgentSheetModeState = Object.freeze({ mode: 'review' as
  * and the reveal — repeating ~230 characters once per link would be bytes spent
  * on nothing.
  */
+/*
+ * `pointer-events-auto` on the link, `pointer-events-none` on the row that holds it.
+ *
+ * The single skip link this replaced was itself the absolutely positioned element, so
+ * `-translate-y-16` moved its hit box off-screen with it. Three links need a row, and a
+ * transform on the CHILDREN does not move the PARENT's box: the row stayed at the top-left
+ * corner at its children's untranslated size — measured 331 x 30 px — over the home button
+ * and the File menu, swallowing every click there while showing nothing. A skip link that
+ * is out of view must not be hit-testable; when focus brings it back it must be clickable.
+ */
+const SKIP_LINK_ROW_CLASS = 'pointer-events-none absolute left-3 top-2 z-50 flex gap-2';
+
 const SKIP_LINK_CLASS =
-  'focus-ring -translate-y-16 rounded border border-accent bg-panel px-3 py-1.5 text-[12px] font-medium text-primary shadow-xl shadow-black/30 transition-transform duration-150 ease-pro focus:translate-y-0';
+  'focus-ring pointer-events-auto -translate-y-16 rounded border border-accent bg-panel px-3 py-1.5 text-[12px] font-medium text-primary shadow-xl shadow-black/30 transition-transform duration-150 ease-pro focus:translate-y-0';
 
 export function isolateAgentWorkspaceModalBackground(
   host: HTMLElement,
@@ -829,7 +841,7 @@ export function AppShell() {
                 it names is in the tree, so none of them can land on nothing,
                 and "Skip to canvas" stays first.
               */}
-              <div className="absolute left-3 top-2 z-50 flex gap-2">
+              <div className={SKIP_LINK_ROW_CLASS}>
                 <a className={SKIP_LINK_CLASS} href="#canvas-workspace">
                   Skip to canvas
                 </a>
