@@ -28,7 +28,12 @@ import {
   useGlobalKeymap,
 } from '@/lib/shell/keymap';
 import { commandPaletteLauncherMeta, joinCommandKeywords, type PaletteCommand } from '@/lib/command/commandPaletteCore';
-import { contextualActionBarVisibilityMeta, runContextualActionBarSuggestion } from '@/lib/shell/contextualActionBar';
+import {
+  contextualActionBarVisibilityMeta,
+  loadContextualActionBarCollapsed,
+  persistContextualActionBarCollapsed,
+  runContextualActionBarSuggestion,
+} from '@/lib/shell/contextualActionBar';
 import { resolveContextualCommands } from '@/lib/shell/contextualCommands';
 import {
   colorContrastCopyText,
@@ -580,7 +585,10 @@ export function MenuBar() {
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [commandPaletteLoadFailed, setCommandPaletteLoadFailed] = useState(false);
   const [commandAliasKeywords, setCommandAliasKeywords] = useState<CommandAliasLookup | null>(null);
-  const [contextualActionBarCollapsed, setContextualActionBarCollapsed] = useState(false);
+  // Seeded lazily from storage, like the automation panel four lines above:
+  // hiding a strip that stands on the image is a decision about the picture,
+  // and a reload that undoes it makes the person take it twice.
+  const [contextualActionBarCollapsed, setContextualActionBarCollapsed] = useState(loadContextualActionBarCollapsed);
   const [contextualActionBarPortal, setContextualActionBarPortal] = useState<HTMLElement | null>(null);
   const [newDialogOpen, setNewDialogOpen] = useState(false);
   const [exportDialogOpen, setExportDialogOpen] = useState(false);
@@ -3698,7 +3706,10 @@ export function MenuBar() {
             <ContextualActionBar
               collapsed={contextualActionBarCollapsed}
               commandCount={hubScopedPaletteCommands.length}
-              onCollapsedChange={setContextualActionBarCollapsed}
+              onCollapsedChange={(collapsed) => {
+                setContextualActionBarCollapsed(collapsed);
+                persistContextualActionBarCollapsed(collapsed);
+              }}
               onMoreActions={() => setCommandPaletteOpen(true)}
               onRun={runContextualAction}
               panelOffset={contextualActionBarPanelOffset}

@@ -7,6 +7,38 @@ import { toolHasFamily } from '@/model/toolRegistry';
 
 export const CONTEXTUAL_ACTION_BAR_MAX_ITEMS = MAX_CONTEXTUAL_COMMANDS;
 
+const CONTEXTUAL_ACTION_BAR_COLLAPSED_KEY = 'gimpshop:contextualActionBarCollapsed';
+
+/**
+ * Whether the suggestion strip should open collapsed.
+ *
+ * The strip floats over the bottom-left of the image, so hiding it is a
+ * deliberate choice about the picture, not a transient one — but it used to be
+ * plain component state and every reload put the strip back over the photo.
+ *
+ * Expanded is the default on anything but an explicit `'true'`: a missing key, a
+ * malformed value and a storage that refuses to be read all leave a fresh
+ * profile exactly as it shipped.
+ */
+export function loadContextualActionBarCollapsed(): boolean {
+  try {
+    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(CONTEXTUAL_ACTION_BAR_COLLAPSED_KEY) : null;
+    return raw === 'true';
+  } catch {
+    return false;
+  }
+}
+
+export function persistContextualActionBarCollapsed(collapsed: boolean): void {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(CONTEXTUAL_ACTION_BAR_COLLAPSED_KEY, collapsed.toString());
+    }
+  } catch {
+    // ignore storage quota / availability errors
+  }
+}
+
 export type ContextualActionBarEmphasis = 'primary' | 'secondary';
 export type ContextualActionBarHiddenReason =
   | 'command-center'

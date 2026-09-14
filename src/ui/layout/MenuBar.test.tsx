@@ -5,6 +5,8 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+const CONTEXTUAL_ACTION_BAR_PORTAL_TEST_ID = vi.hoisted(() => 'test-contextual-actions');
+
 const canvasActionsMock = vi.hoisted(() => ({
   current: null as null | {
     copyCompositeToClipboard: (scale?: number) => Promise<void>;
@@ -150,7 +152,20 @@ vi.mock('@/ui/layout/CommandPalette', () => ({
   ),
 }));
 vi.mock('@/ui/hosted/HostedAccessGate', () => ({ HostedAccountButton: () => null }));
-vi.mock('@/ui/canvas/overlay/ContextualActionBar', () => ({ CONTEXTUAL_ACTION_BAR_PORTAL_ID: 'test-contextual-actions', ContextualActionBar: () => null }));
+vi.mock('@/ui/canvas/overlay/ContextualActionBar', () => ({
+  CONTEXTUAL_ACTION_BAR_PORTAL_ID: CONTEXTUAL_ACTION_BAR_PORTAL_TEST_ID,
+  // The strip itself belongs to another surface; what MenuBar owns is the
+  // collapsed state it hands over and the write-through when that changes.
+  ContextualActionBar: ({ collapsed, onCollapsedChange }: { collapsed: boolean; onCollapsedChange: (next: boolean) => void }) => (
+    <button
+      data-collapsed={collapsed ? 'true' : 'false'}
+      onClick={() => onCollapsedChange(!collapsed)}
+      type="button"
+    >
+      Contextual actions
+    </button>
+  ),
+}));
 vi.mock('@/ui/dialogs/DocumentSizeDialog', () => ({ DocumentSizeDialog: () => null }));
 vi.mock('@/ui/dialogs/ExportDialog', () => ({ ExportDialog: () => null }));
 vi.mock('@/ui/dialogs/NewLayerDialog', () => ({ NewLayerDialog: () => null }));
@@ -500,6 +515,48 @@ describe('recent file clearing', () => {
     } finally {
       useEditorStore.setState({ clearRecentFiles: originalClearRecentFiles, recentFiles: [] });
     }
+  });
+});
+
+describe('remembered suggestion-bar dismissal', () => {
+  function renderEssentialsWithSuggestions(): void {
+    const portal = document.createElement('div');
+    portal.id = CONTEXTUAL_ACTION_BAR_PORTAL_TEST_ID;
+    document.body.appendChild(portal);
+    useEditorStore.setState({
+      activeTool: 'move',
+      document: createBlankDocument(64, 48, 'Suggestions'),
+      experienceMode: 'essentials',
+      hubOpen: false,
+      zenMode: false,
+    });
+    render(<MenuBar />);
+  }
+
+  afterEach(() => {
+    localStorage.clear();
+    document.getElementById(CONTEXTUAL_ACTION_BAR_PORTAL_TEST_ID)?.remove();
+  });
+
+  it('opens expanded on a fresh profile', () => {
+    renderEssentialsWithSuggestions();
+
+    expect(screen.getByRole('button', { name: 'Contextual actions' }).getAttribute('data-collapsed')).toBe('false');
+  });
+
+  it('opens hidden once the person has hidden it, and writes the choice through', async () => {
+    const user = userEvent.setup();
+    renderEssentialsWithSuggestions();
+
+    await user.click(screen.getByRole('button', { name: 'Contextual actions' }));
+    expect(screen.getByRole('button', { name: 'Contextual actions' }).getAttribute('data-collapsed')).toBe('true');
+    expect(localStorage.getItem('gimpshop:contextualActionBarCollapsed')).toBe('true');
+
+    cleanup();
+    document.getElementById(CONTEXTUAL_ACTION_BAR_PORTAL_TEST_ID)?.remove();
+    renderEssentialsWithSuggestions();
+
+    expect(screen.getByRole('button', { name: 'Contextual actions' }).getAttribute('data-collapsed')).toBe('true');
   });
 });
 

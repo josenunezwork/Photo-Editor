@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { PaletteCommand } from '@/lib/command/commandPalette';
 import type { ContextualCommandSuggestion } from './contextualCommands';
@@ -9,6 +9,8 @@ import {
   contextualActionBarMoreActionsMeta,
   contextualActionBarSuggestionCountLabel,
   contextualActionBarVisibilityMeta,
+  loadContextualActionBarCollapsed,
+  persistContextualActionBarCollapsed,
   runContextualActionBarSuggestion,
   type ContextualActionBarVisibilityInput,
 } from './contextualActionBar';
@@ -234,5 +236,67 @@ describe('runContextualActionBarSuggestion', () => {
     expect(load).not.toHaveBeenCalled();
     expect(persist).not.toHaveBeenCalled();
     expect(source.command.run).not.toHaveBeenCalled();
+  });
+});
+
+describe('contextual action bar collapse persistence', () => {
+  const STORAGE_KEY = 'gimpshop:contextualActionBarCollapsed';
+
+  function memoryStorage(seed: Record<string, string> = {}) {
+    const values = new Map(Object.entries(seed));
+
+    return {
+      store: values,
+      storage: {
+        getItem: (key: string) => values.get(key) ?? null,
+        setItem: (key: string, value: string) => { values.set(key, value); },
+      },
+    };
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('round-trips a hidden strip so a reload does not put it back over the photo', () => {
+    const { storage, store } = memoryStorage();
+    vi.stubGlobal('localStorage', storage);
+
+    persistContextualActionBarCollapsed(true);
+    expect(store.get(STORAGE_KEY)).toBe('true');
+    expect(loadContextualActionBarCollapsed()).toBe(true);
+
+    persistContextualActionBarCollapsed(false);
+    expect(store.get(STORAGE_KEY)).toBe('false');
+    expect(loadContextualActionBarCollapsed()).toBe(false);
+  });
+
+  it('leaves a fresh profile expanded when the key has never been written', () => {
+    vi.stubGlobal('localStorage', memoryStorage().storage);
+
+    expect(loadContextualActionBarCollapsed()).toBe(false);
+  });
+
+  it.each(['', 'TRUE', '1', 'yes', '{"collapsed":true}'])('treats the malformed value %j as expanded', (raw) => {
+    vi.stubGlobal('localStorage', memoryStorage({ [STORAGE_KEY]: raw }).storage);
+
+    expect(loadContextualActionBarCollapsed()).toBe(false);
+  });
+
+  it('stays expanded and stays silent when storage itself throws', () => {
+    vi.stubGlobal('localStorage', {
+      getItem: () => { throw new Error('SecurityError'); },
+      setItem: () => { throw new Error('QuotaExceededError'); },
+    });
+
+    expect(loadContextualActionBarCollapsed()).toBe(false);
+    expect(() => persistContextualActionBarCollapsed(true)).not.toThrow();
+  });
+
+  it('works where there is no storage at all', () => {
+    vi.stubGlobal('localStorage', undefined);
+
+    expect(loadContextualActionBarCollapsed()).toBe(false);
+    expect(() => persistContextualActionBarCollapsed(true)).not.toThrow();
   });
 });
