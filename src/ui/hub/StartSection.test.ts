@@ -5,6 +5,7 @@ import { createElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { emptyCanvasActionMeta, emptyCanvasSampleTourItems } from '@/lib/shell/emptyCanvas';
+import { importFolderTooltip } from '@/ui/projects/folderScanCopy';
 import { TooltipProvider } from '@/ui/primitives';
 import { StartSection, type StartSectionProps } from './StartSection';
 import { folderImportMeta } from './StartSection';
@@ -35,7 +36,7 @@ describe('folderImportMeta', () => {
       actionLabel: 'Import Folder',
       ariaLabel: 'Import a folder of images',
       subtitle: 'Open supported images in a folder',
-      tooltip: 'Open every supported image in a folder',
+      tooltip: importFolderTooltip(),
     });
   });
 

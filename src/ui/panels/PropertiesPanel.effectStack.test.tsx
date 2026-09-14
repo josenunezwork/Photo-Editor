@@ -192,7 +192,10 @@ describe('PropertiesPanel effect stack', () => {
   it('edits the selected node parameter through the numeric control', () => {
     const fixture = renderEffectStack();
 
-    fireEvent.change(numericInputBesideSlider('Vibrance'), { target: { value: '0.35' } });
+    const vibranceValue = numericInputBesideSlider('Vibrance');
+    fireEvent.change(vibranceValue, { target: { value: '0.35' } });
+    // The parameter field holds a draft until blur or Enter; the commit is the blur.
+    fireEvent.blur(vibranceValue);
 
     expect(effectById(fixture.vibranceId).params.vibrance).toBe(0.35);
     expect(effectById(fixture.brightnessId).params.brightness).toBe(0);

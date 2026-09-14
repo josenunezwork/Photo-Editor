@@ -9,6 +9,8 @@ import {
   type EmptyCanvasSampleTourId,
   type EmptyCanvasSampleTourItem,
 } from '@/lib/shell/emptyCanvas';
+import { importFolderTooltip } from '@/ui/projects/folderScanCopy';
+
 import type { ExperienceMode } from '@/lib/shell/experienceMode';
 import { Tooltip } from '@/ui/primitives';
 
@@ -39,7 +41,9 @@ export function folderImportMeta(canPickDirectory: boolean): FolderImportMeta {
       actionLabel: 'Import Folder',
       ariaLabel: 'Import a folder of images',
       subtitle: 'Open supported images in a folder',
-      tooltip: 'Open every supported image in a folder',
+      // The scan stops at the shared cap, so the tile states the same bound the
+      // hub's own Import folder control states. Round 4, E-lane D's third site.
+      tooltip: importFolderTooltip(),
     }
     : {
       actionLabel: 'Select Multiple Images',

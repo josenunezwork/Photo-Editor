@@ -122,6 +122,9 @@ describe('LevelsWidget effect draft gestures', () => {
     const input = screen.getByRole('spinbutton', { name: 'Gamma value' });
     input.focus();
     fireEvent.change(input, { target: { value: '2' } });
+    // ScalarSliderControl now holds a draft until blur or Enter, so the direct
+    // numeric command lands on the blur, not on the change.
+    fireEvent.blur(input);
 
     expect(historySize()).toBe(2);
     expect(useEditorStore.getState().effectDraft).toBeNull();
