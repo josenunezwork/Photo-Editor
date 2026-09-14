@@ -130,10 +130,11 @@ export function StatusBar() {
   const saveStatusMeta = documentSaveStatusMeta(document, dirty, savedProjectName, savedProjectDestination);
   const memoryMeta = documentMemoryStatusMeta(document, history);
   const hintMeta = toolHintStatusMeta(activeTool, {
-    activeLayer: activeLayer ? { locked: activeLayer.locked, type: activeLayer.type } : null,
+    activeLayer: activeLayer ? { locked: activeLayer.locked, type: activeLayer.type, vector: Boolean(activeLayer.vector) } : null,
     editingMask,
     hasDocument: document !== null,
     hasSelection,
+    quickMaskActive,
   });
 
   if (!document) {

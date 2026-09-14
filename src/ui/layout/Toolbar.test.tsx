@@ -66,7 +66,8 @@ vi.mock('@/ui/primitives', async (importOriginal) => ({
   ),
 }));
 
-import { SHORTCUTS } from '@/lib/shell/keymap';
+import { SHORTCUTS, TOOL_LABELS } from '@/lib/shell/keymap';
+import { DIRECT_SELECT_LAYER_REQUIRED_HINT } from '@/lib/shell/toolHints';
 import {
   DEFAULT_BACKGROUND_COLOR,
   DEFAULT_FOREGROUND_COLOR,
@@ -102,6 +103,21 @@ afterEach(() => {
   });
   vi.clearAllMocks();
 });
+
+/** The smallest shape sidecar a raster-family layer can carry. */
+const SQUARE = {
+  shapes: [{
+    id: 'shape-1',
+    path: {
+      subpaths: [{
+        closed: true,
+        anchors: [{ x: 0, y: 0 }, { x: 8, y: 0 }, { x: 8, y: 8 }, { x: 0, y: 8 }],
+      }],
+    },
+    fill: { color: '#ff0000', alpha: 1, enabled: true },
+    stroke: { color: '#00ff00', alpha: 1, width: 2, enabled: false },
+  }],
+};
 
 function setScrollMetrics(
   element: HTMLElement,
@@ -307,5 +323,33 @@ describe('Toolbar', () => {
     await user.click(screen.getByRole('button', { name: toolbarResetColorsAriaLabel(SHORTCUTS.defaultColors) }));
     expect(useEditorStore.getState().foregroundColor).toBe(DEFAULT_FOREGROUND_COLOR);
     expect(useEditorStore.getState().backgroundColor).toBe(DEFAULT_BACKGROUND_COLOR);
+  });
+
+  // The rail's tooltip carries the same hint the status bar reads, and a shape
+  // or path layer is `type: 'raster'` with a sidecar, so `ToolHintLayer.type`
+  // cannot see it. Without the sidecar the rail states Direct Selection's
+  // precondition on the one layer whose anchors it can actually drag.
+  it('states the Direct Selection gesture once the active layer carries vector content', () => {
+    const document = createBlankDocument(64, 48, 'Anchors');
+    const layer = document.layers[0];
+    if (!layer) throw new Error('Expected the blank document to have a background layer.');
+    useEditorStore.setState({ activeTool: 'directSelect', document });
+    const rasterRail = render(<Toolbar />);
+
+    const rasterTooltip = screen.getAllByRole('tooltip').find((tooltip) => (
+      tooltip.textContent?.includes(TOOL_LABELS.directSelect) ?? false
+    ));
+    expect(rasterTooltip?.textContent).toContain(DIRECT_SELECT_LAYER_REQUIRED_HINT);
+    rasterRail.unmount();
+
+    layer.vector = SQUARE;
+    useEditorStore.setState({ document: { ...document } });
+    render(<Toolbar />);
+
+    const vectorTooltip = screen.getAllByRole('tooltip').find((tooltip) => (
+      tooltip.textContent?.includes(TOOL_LABELS.directSelect) ?? false
+    ));
+    expect(vectorTooltip?.textContent).toContain('Drag anchors or handles');
+    expect(vectorTooltip?.textContent).not.toContain(DIRECT_SELECT_LAYER_REQUIRED_HINT);
   });
 });

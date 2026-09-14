@@ -4,7 +4,12 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 import type { ToolOptionsState } from '@/model/EditorValueTypes';
+import type { VectorContent } from '@/model/VectorContent';
+import { SPOT_HEAL_AUTOMATIC_MAX_RADIUS } from '@/tools/paint/spotHeal';
+import { HEAL_AUTOMATIC_MAX_DIAMETER, HEAL_MAX_DIAMETER } from '@/lib/shell/healReadout';
 import {
+  BRUSH_SIZE_MAX,
+  BRUSH_SIZE_MIN,
   bucketConnectivityToggleItems,
   bucketEdgeToggleItems,
   bucketSampleSourceToggleItems,
@@ -15,6 +20,8 @@ import {
   compactToolNumberMeta,
   cloneToolGuideText,
   cropToolGuideText,
+  directSelectToolGuideText,
+  healToolGuideText,
   geometryControlMeta,
   geometryToolGuideText,
   gradientBlendSpaceToggleItems,
@@ -190,6 +197,14 @@ describe('toolSliderMeta', () => {
       label: 'Flow',
       tooltip: 'Brush flow controls how quickly paint builds up while dragging.',
     });
+  });
+
+  // One range, two callers: `keymap.ts`'s `[`/`]` clamp and ToolOptionsBar's
+  // Size slider. They used to be written out separately and disagreed by 256 px.
+  it('publishes one brush-size range for the keys and the slider to share', () => {
+    expect(BRUSH_SIZE_MIN).toBe(1);
+    expect(BRUSH_SIZE_MAX).toBe(512);
+    expect(BRUSH_SIZE_MAX).toBeGreaterThan(toolSliderMeta('brush-size').defaultValue);
   });
 
   it('resets each paint/fill slider to its store default', () => {
@@ -674,6 +689,29 @@ describe('paintToolStatusText', () => {
     );
   });
 
+  // Heal used to ride clone's branch and inherited four readouts it does not
+  // have: Flow and Spacing (hidden in the Heal bar) and the alignment toggle
+  // (never rendered there, never read by the bounded-spot path).
+  it('gives heal its own chip without clone’s alignment, flow or spacing', () => {
+    expect(paintToolStatusText('heal', { ...paintOptions, cloneAligned: true, cloneSampleMerged: true })).toBe(
+      'Size 48 px · Hard 80% · Opac 100% · Merged',
+    );
+    expect(paintToolStatusText('heal', { ...paintOptions, cloneAligned: true })).toBe(
+      'Size 48 px · Hard 80% · Opac 100% · Layer',
+    );
+    expect(paintToolStatusText('heal', paintOptions)).not.toBe(paintToolStatusText('clone', paintOptions));
+  });
+
+  it('states the diameter heal repairs, not the one the size slider is parked on', () => {
+    expect(paintToolStatusText('heal', { ...paintOptions, brushSize: HEAL_MAX_DIAMETER })).toContain(
+      'Size ' + HEAL_MAX_DIAMETER.toString() + ' px',
+    );
+    expect(paintToolStatusText('heal', { ...paintOptions, brushSize: 256 })).toContain(
+      'Size ' + HEAL_MAX_DIAMETER.toString() + ' px',
+    );
+    expect(paintToolStatusText('brush', { ...paintOptions, brushSize: 256 })).toContain('Size 256 px');
+  });
+
   it('summarizes tonal modes and keeps smudge controls honest', () => {
     expect(paintToolStatusText('dodgeBurn', { ...paintOptions, dodgeBurnMode: 'burn', dodgeBurnRange: 'shadows', dodgeBurnExposure: 60 })).toContain('Burn · shadows · Exp 60%');
     expect(paintToolStatusText('sponge', { ...paintOptions, spongeMode: 'desaturate', spongeRate: 40 })).toContain('Desaturate · Rate 40%');
@@ -747,6 +785,41 @@ describe('cloneToolGuideText', () => {
       cloneAligned: true,
       cloneSampleMerged: true,
     })).toBe('Alt-click source · Aligned source · Merged sample · 18 px · Hard 35% · Opac 64% · Flow 72% · Spc 24%');
+  });
+});
+
+describe('healToolGuideText', () => {
+  // The pill was a copy of clone's. Aligned/Fixed is a toggle the Heal bar never
+  // renders and the heal path never reads; Flow and Spc are two controls the
+  // Heal bar deliberately hides. All three described a stroke heal has no code
+  // for — its begin handler applies one bounded spot and returns 'handled'.
+  it('states nothing heal does not read', () => {
+    for (const options of [paintOptions, { ...paintOptions, cloneAligned: true, cloneSampleMerged: true }]) {
+      const text = healToolGuideText(options);
+
+      expect(text).not.toContain('Aligned');
+      expect(text).not.toContain('Fixed');
+      expect(text).not.toContain('Flow');
+      expect(text).not.toContain('Spc');
+    }
+  });
+
+  it('says whether this brush size finds its own source', () => {
+    expect(healToolGuideText({ ...paintOptions, brushSize: HEAL_AUTOMATIC_MAX_DIAMETER })).toContain('Finds its own source');
+    expect(healToolGuideText({ ...paintOptions, brushSize: HEAL_AUTOMATIC_MAX_DIAMETER + 1 })).toContain('Alt-click source');
+  });
+
+  // The threshold and the cap belong to the heal tool, not to this string: the
+  // assertions read the shared constants so a change in `spotHeal.ts` reaches
+  // the pill through `healReadout.test.ts` rather than silently disagreeing.
+  it('derives its threshold and its diameter from heal’s own limits', () => {
+    expect(HEAL_AUTOMATIC_MAX_DIAMETER).toBe(SPOT_HEAL_AUTOMATIC_MAX_RADIUS * 2);
+    expect(healToolGuideText({ ...paintOptions, brushSize: 12 })).toBe(
+      'Finds its own source · Layer sample · Blends texture · 12 px · Hard 80% · Opac 100%',
+    );
+    expect(healToolGuideText({ ...paintOptions, brushSize: 256, cloneSampleMerged: true })).toBe(
+      'Alt-click source · Merged sample · Blends texture · ' + HEAL_MAX_DIAMETER.toString() + ' px · Hard 80% · Opac 100%',
+    );
   });
 });
 
@@ -1341,6 +1414,59 @@ describe('vectorToolGuideText', () => {
     expect(vectorToolGuideText('pen', vectorOptions)).toBe(penToolGuideText(vectorOptions));
     expect(vectorToolGuideText('brush', vectorOptions)).toBeNull();
     expect(vectorToolGuideText('text', vectorOptions)).toBeNull();
+  });
+});
+
+/**
+ * Direct Selection had no guide of any kind and fell through the Tool Options
+ * exclusion list into the bare "Ready" fallback, while every refusal downstream
+ * is silent. Modelled on `geometryToolGuideText`: the action, then either why it
+ * cannot act or the live state it is acting on.
+ */
+describe('directSelectToolGuideText', () => {
+  const anchor = (x: number, y: number) => ({ x, y });
+  const openPath: VectorContent = {
+    shapes: [{
+      id: 'shape-1',
+      path: { subpaths: [{ closed: false, anchors: [anchor(0, 0), anchor(10, 0), anchor(20, 10)] }] },
+      fill: { color: '#ff0000', alpha: 1, enabled: true },
+      stroke: { color: '#00ff00', alpha: 1, width: 2, enabled: true },
+    }],
+  };
+  const closedShape: VectorContent = {
+    shapes: [{
+      id: 'shape-1',
+      path: { subpaths: [{ closed: true, anchors: [anchor(0, 0), anchor(10, 0), anchor(10, 10), anchor(0, 10)] }] },
+      fill: { color: '#ff0000', alpha: 1, enabled: true },
+      stroke: { color: '#00ff00', alpha: 1, width: 2, enabled: false },
+    }],
+  };
+
+  it('states the precondition when there is nothing to edit', () => {
+    expect(directSelectToolGuideText(null, null)).toBe('Edit anchors · Select a shape or path layer first');
+    expect(directSelectToolGuideText({ locked: false, name: 'Background', vector: undefined }, null))
+      .toBe('Edit anchors · Select a shape or path layer first');
+  });
+
+  it('names the lock rather than the fill and stroke it does not edit', () => {
+    const text = directSelectToolGuideText({ locked: true, name: 'Badge', vector: closedShape }, null);
+
+    expect(text).toBe('Edit anchors · Unlock the active vector layer first');
+    expect(text).not.toContain('fill and stroke');
+  });
+
+  it('names the layer it is acting on and the live anchor selection', () => {
+    expect(directSelectToolGuideText({ locked: false, name: 'Badge', vector: closedShape }, null))
+      .toBe('Edit anchors · Shape layer · Badge · 4 anchors · none selected');
+    expect(directSelectToolGuideText(
+      { locked: false, name: 'Badge', vector: closedShape },
+      { shapeIndex: 0, subpathIndex: 0, anchorIndex: 1 },
+    )).toBe('Edit anchors · Shape layer · Badge · Anchor 2 of 4 · corner');
+  });
+
+  it('distinguishes a path layer from a shape layer', () => {
+    expect(directSelectToolGuideText({ locked: false, name: 'Outline', vector: openPath }, null))
+      .toBe('Edit anchors · Path layer · Outline · 3 anchors · none selected');
   });
 });
 

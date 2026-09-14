@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import type { ToolOptionsState } from '@/model/EditorValueTypes';
+import { SPOT_HEAL_MAX_RADIUS } from '@/tools/paint/spotHeal';
+import { HEAL_MAX_DIAMETER, HEAL_MAX_RADIUS } from '@/lib/shell/healReadout';
 import { brushCursorMetrics } from './brushCursor';
 
 const options: Pick<ToolOptionsState, 'brushHardness' | 'brushSize' | 'liquifySize'> = {
@@ -51,6 +53,40 @@ describe('brushCursorMetrics', () => {
       innerRadius: null,
       outerRadius: 80,
     });
+  });
+
+  // A heal click repairs at most HEAL_MAX_DIAMETER, but the Size slider reaches
+  // 256: above the cap the ring used to promise a footprint a third wider than
+  // anything heal will change.
+  it('draws the heal ring at the full size while the repair can still reach it', () => {
+    expect(brushCursorMetrics('heal', { ...options, brushSize: HEAL_MAX_DIAMETER }, 1)).toEqual({
+      innerRadius: HEAL_MAX_RADIUS * 0.8,
+      outerRadius: HEAL_MAX_RADIUS,
+    });
+  });
+
+  it('clamps the heal ring to the diameter a bounded spot actually repairs', () => {
+    expect(brushCursorMetrics('heal', { ...options, brushSize: 256 }, 1)).toEqual({
+      innerRadius: HEAL_MAX_RADIUS * 0.8,
+      outerRadius: HEAL_MAX_RADIUS,
+    });
+    expect(brushCursorMetrics('heal', { ...options, brushSize: 256 }, 2)).toEqual({
+      innerRadius: HEAL_MAX_RADIUS * 2 * 0.8,
+      outerRadius: HEAL_MAX_RADIUS * 2,
+    });
+  });
+
+  it('leaves every other brush-cursor tool sized by its own slider at 256 px', () => {
+    for (const tool of ['brush', 'pencil', 'eraser', 'clone', 'dodgeBurn', 'sponge', 'blurSharpen', 'smudge'] as const) {
+      expect(brushCursorMetrics(tool, { ...options, brushSize: 256 }, 1)?.outerRadius, tool).toBe(128);
+    }
+  });
+
+  // The cursor must not import the heal tool to read its cap, so the copy is
+  // pinned here as well as in healReadout.test.ts.
+  it('clamps at the radius the heal tool itself enforces', () => {
+    expect(HEAL_MAX_RADIUS).toBe(SPOT_HEAL_MAX_RADIUS);
+    expect(HEAL_MAX_DIAMETER).toBe(SPOT_HEAL_MAX_RADIUS * 2);
   });
 
   it('returns null for tools without a brush cursor', () => {

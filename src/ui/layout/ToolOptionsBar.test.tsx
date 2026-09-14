@@ -5,7 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ToolOptionsBar } from './ToolOptionsBar';
 import { toolOptionsBarCopy } from './toolOptionsBarCopy';
-import { TOOL_SHORTCUTS } from '@/lib/shell/keymap';
+import { TOOL_SHORTCUTS, clampBrushSize } from '@/lib/shell/keymap';
+import { BRUSH_SIZE_MAX, BRUSH_SIZE_MIN } from '@/lib/shell/toolStatus';
 import { activeLayerOf } from '@/model/Layer';
 import { TOOL_IDS, TOOL_LABELS, type ToolId } from '@/model/toolRegistry';
 import type { ToolOptionsState } from '@/model/EditorValueTypes';
@@ -87,6 +88,29 @@ async function clickEnabled(user: ReturnType<typeof userEvent.setup>, name: stri
   expect((control as HTMLButtonElement).disabled).toBe(false);
   await user.click(control);
   return control;
+}
+
+/**
+ * A pill's sentence is read from its sr-only node, never from an aria-label.
+ * ARIA 1.2 maps a roleless div to role=generic, where naming is PROHIBITED: the
+ * browser discards the label and exposes the pill unnamed, leaving a screen
+ * reader with the abbreviation alone. jsdom does not implement the prohibition,
+ * so a getByLabelText passes on exactly the markup that fails in a browser --
+ * going through the node is what makes these assertions test what they claim.
+ */
+function expectPillSentence(sentence: string | RegExp): HTMLElement {
+  const spoken = screen.getByText(sentence);
+
+  expect(spoken.className).toContain('sr-only');
+
+  const pill = spoken.parentElement;
+  expect(pill).not.toBeNull();
+  expect(pill?.getAttribute('aria-label')).toBeNull();
+  // Scoped to the pill, and excluding the one host inside it that is allowed a
+  // name of its own: a <button> carries an implicit role, so ARIA permits it.
+  expect(pill?.querySelectorAll('[aria-label]:not([role]):not(button)')).toHaveLength(0);
+
+  return spoken;
 }
 
 function stubCanvas2D(): () => void {
@@ -196,8 +220,11 @@ const branchExpectations = {
     present: () => screen.getByLabelText('Vector fill'),
     absent: () => screen.queryByLabelText('Shape kind'),
   },
+  // Direct Selection used to have no branch at all and fell through to the
+  // "Ready" fallback — a dead end, because every refusal downstream is silent.
+  // It now ships the single guide pill its own milestone spec listed.
   directSelect: {
-    present: () => screen.getByText('Ready'),
+    present: () => screen.getByText(/^Edit anchors/),
     absent: () => screen.queryByLabelText('Vector fill'),
   },
   shape: {
@@ -219,6 +246,7 @@ const branchExpectations = {
 } satisfies Record<ToolId, BranchExpectation>;
 
 const branchFamilyMarkers = {
+  anchors: () => screen.queryByText(/^Edit anchors/),
   bucket: () => screen.queryByRole('combobox', { name: 'Fill by' }),
   crop: () => screen.queryByRole('combobox', { name: 'Crop aspect ratio' }),
   gradient: () => screen.queryByRole('combobox', { name: 'Gradient shape' }),
@@ -256,7 +284,7 @@ const expectedBranchFamily = {
   liquify: 'liquify',
   text: 'text',
   pen: 'vector',
-  directSelect: null,
+  directSelect: 'anchors',
   shape: 'vector',
   picker: 'picker',
   zoom: 'viewport',
@@ -421,6 +449,44 @@ describe('ToolOptionsBar accessible names', () => {
 
     expect(identity.querySelectorAll('[aria-label]:not([role])')).toHaveLength(0);
   });
+
+  // Five pills in this bar expand an abbreviated readout -- "Hard edge",
+  // "FG/BG", a swatch, "Layer sample locked" -- into the sentence that says
+  // what it means, and all five used to carry that sentence as an aria-label on
+  // a bare div, where a browser drops it. The visible text is unchanged; only
+  // the host of the sentence moved.
+  it('speaks the locked edge behind the Pencil hardness chip', () => {
+    renderReadyBar('pencil');
+
+    expectPillSentence('Pencil always paints with a hard edge; hardness is locked at 100%.');
+  });
+
+  it('speaks the picker intent and the last pick beside their swatches', () => {
+    renderReadyBar('picker');
+    // Installing a document clears the last pick, so this has to land after it.
+    act(() => {
+      useEditorStore.setState({
+        lastPickedColor: { hex: '#12abef', sampleSize: 3, source: 'merged', target: 'foreground', x: 4, y: 5 },
+      });
+    });
+
+    expectPillSentence(/^Color picker intent: Click samples into Foreground swatch /);
+    expectPillSentence('Last color picker sample: #12ABEF into Foreground swatch from merged composite using 3x3 average at x 4, y 5');
+  });
+
+  it('speaks why layer sampling is unavailable while the pill keeps its named action', () => {
+    const document = createBlankDocument(128, 96, 'Locked sampling');
+    const layer = activeLayerOf(document);
+    if (!layer) throw new Error('Expected the blank document to have a background layer.');
+    layer.locked = true;
+    act(() => { useEditorStore.getState().setDocument(document); });
+    setTool('picker');
+    setOptions({ pickerSampleMerged: false });
+    renderBar();
+
+    expectPillSentence('Color picker layer sampling is unavailable because the active raster layer is locked');
+    expect(screen.getByRole('button', { name: 'Switch Color Picker source to Merged composite' })).not.toBeNull();
+  });
 });
 
 describe('ToolOptionsBar tool-switch announcement', () => {
@@ -540,6 +606,55 @@ describe('ToolOptionsBar branch routing', () => {
   });
 });
 
+describe('Direct Selection guide pill', () => {
+  const SQUARE = {
+    shapes: [{
+      id: 'shape-1',
+      path: {
+        subpaths: [{
+          closed: true,
+          anchors: [{ x: 0, y: 0 }, { x: 40, y: 0 }, { x: 40, y: 40 }, { x: 0, y: 40 }],
+        }],
+      },
+      fill: { color: '#ff0000', alpha: 1, enabled: true },
+      stroke: { color: '#00ff00', alpha: 1, width: 2, enabled: false },
+    }],
+  };
+
+  // `vectorSelection` is outside the shared beforeEach reset, so this describe
+  // puts back what it sets rather than leaking an anchor into later files.
+  afterEach(() => {
+    useEditorStore.setState({ vectorSelection: null });
+  });
+
+  function renderDirectSelect(vector?: typeof SQUARE): void {
+    const document = createBlankDocument(128, 96, 'Anchors');
+    const layer = document.layers[0];
+    if (!layer) throw new Error('Expected the blank document to have a background layer.');
+    if (vector) layer.vector = vector;
+    act(() => { useEditorStore.getState().setDocument(document); });
+    setTool('directSelect');
+    renderBar();
+  }
+
+  it('states the precondition instead of reading Ready on a raster layer', () => {
+    renderDirectSelect();
+
+    expect(screen.getByText('Edit anchors · Select a shape or path layer first')).not.toBeNull();
+    expect(screen.queryByText('Ready')).toBeNull();
+  });
+
+  it('names the vector layer it is acting on and the live anchor selection', () => {
+    renderDirectSelect(SQUARE);
+
+    expect(screen.getByText('Edit anchors · Shape layer · Background · 4 anchors · none selected')).not.toBeNull();
+
+    act(() => { useEditorStore.setState({ vectorSelection: { shapeIndex: 0, subpathIndex: 0, anchorIndex: 2 } }); });
+
+    expect(screen.getByText('Edit anchors · Shape layer · Background · Anchor 3 of 4 · corner')).not.toBeNull();
+  });
+});
+
 describe('selection and fill controls', () => {
   it('switches marquee modes, clamps exact dimensions, and reflects store changes back into controls', async () => {
     const user = userEvent.setup();
@@ -640,20 +755,47 @@ describe('paint controls', () => {
     expect(slider.getAttribute('aria-valuenow')).toBe('48');
     expect(readout.getAttribute('aria-valuenow')).toBe('48');
 
+    // The slider's end is the range the `[`/`]` keys also clamp to. It used to
+    // stop at 256 while the keys ran to 512, which is what made the readout show
+    // values this control could not represent.
     fireEvent.keyDown(readout, { key: 'End' });
-    expect(useEditorStore.getState().toolOptions.brushSize).toBe(256);
-    expect(slider.getAttribute('aria-valuenow')).toBe('256');
+    expect(useEditorStore.getState().toolOptions.brushSize).toBe(BRUSH_SIZE_MAX);
+    expect(slider.getAttribute('aria-valuenow')).toBe(BRUSH_SIZE_MAX.toString());
 
     fireEvent.keyDown(readout, { key: 'ArrowLeft', shiftKey: true });
-    expect(useEditorStore.getState().toolOptions.brushSize).toBe(246);
+    expect(useEditorStore.getState().toolOptions.brushSize).toBe(BRUSH_SIZE_MAX - 10);
     fireEvent.keyDown(readout, { key: 'Home' });
-    expect(useEditorStore.getState().toolOptions.brushSize).toBe(1);
+    expect(useEditorStore.getState().toolOptions.brushSize).toBe(BRUSH_SIZE_MIN);
 
     fireEvent.doubleClick(readout);
     expect(useEditorStore.getState().toolOptions.brushSize).toBe(48);
     setOptions({ brushSize: 73 });
     expect(slider.getAttribute('aria-valuenow')).toBe('73');
     expect(readout.getAttribute('aria-valuenow')).toBe('73');
+  });
+
+  // The keyboard walked brush size to 512 while this control was built to 256,
+  // so ScrubValue's arrow path clamped the store value into its own range: one
+  // ArrowDown at 512 dropped to 256 and silently halved the brush.
+  it('nudges from the top of the brush-size range instead of halving it', () => {
+    renderReadyBar('brush');
+    setOptions({ brushSize: BRUSH_SIZE_MAX });
+
+    const readout = screen.getByRole('slider', { name: 'Brush size value' });
+    expect(readout.getAttribute('aria-valuenow')).toBe(BRUSH_SIZE_MAX.toString());
+    expect(readout.getAttribute('aria-valuemax')).toBe(BRUSH_SIZE_MAX.toString());
+
+    fireEvent.keyDown(readout, { key: 'ArrowDown' });
+    expect(useEditorStore.getState().toolOptions.brushSize).toBe(BRUSH_SIZE_MAX - 1);
+  });
+
+  it('represents every size the brush-size keys can reach', () => {
+    renderReadyBar('brush');
+
+    const slider = screen.getByRole('slider', { name: 'Brush size' });
+    expect(slider.getAttribute('aria-valuemax')).toBe(BRUSH_SIZE_MAX.toString());
+    expect(slider.getAttribute('aria-valuemin')).toBe(BRUSH_SIZE_MIN.toString());
+    expect(clampBrushSize(Number.POSITIVE_INFINITY)).toBe(BRUSH_SIZE_MAX);
   });
 
   it('keeps Brush and Eraser image-tip selections independent and replaces procedural hardness only when needed', async () => {
@@ -868,7 +1010,7 @@ describe('preset and specialist controls', () => {
       vectorStrokeEnabled: true,
     });
     expect(screen.getByRole('slider', { name: 'Vector stroke width' })).not.toBeNull();
-    expect(screen.getByLabelText(/New vector layer colors: stroke .* \(background\)/i)).not.toBeNull();
+    expectPillSentence(/^New vector layer colors: stroke .* \(background\)$/i);
 
     setOptions({ shapeKind: 'star', shapeSides: 7, vectorStrokeWidth: 9 });
     expect(screen.getByRole('slider', { name: 'Star points' }).getAttribute('aria-valuenow')).toBe('7');

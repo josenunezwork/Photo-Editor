@@ -1,5 +1,10 @@
 import type { ToolId, ToolOptionsState } from '@/model/EditorValueTypes';
 import { toolHasFamily, toolPaintChipLabel } from '@/model/toolRegistry';
+import type { Layer } from '@/model/Layer';
+import { HEAL_AUTOMATIC_MAX_DIAMETER, healEffectiveDiameter } from '@/lib/shell/healReadout';
+import { rasterizeVectorLayerDisabledReason } from '@/lib/shell/propertiesPanelState';
+import { vectorLayerKindLabel } from '@/lib/vector/vectorLayer';
+import { vectorSelectionSummary, type VectorAnchorRef } from '@/lib/vector/vectorPathEdit';
 
 type PaintToolOptions = Pick<
   ToolOptionsState,
@@ -40,7 +45,27 @@ type GeometryGuideLayer = {
   size: { h: number; w: number };
   type: 'adjustment' | 'group' | 'raster';
 };
+type DirectSelectGuideLayer = Pick<Layer, 'locked' | 'name' | 'vector'>;
 type SelectCriterion = WandToolOptions['wandCriterion'];
+
+/** Direct Selection's one job, and the head of its guide pill. */
+const DIRECT_SELECT_ACTION = 'Edit anchors';
+
+/**
+ * The one brush-size range, shared by the `[`/`]` keys and the Size slider.
+ *
+ * The two used to disagree: the keyboard clamped to 1–512 while the single Size
+ * control was built 1–256. Holding `]` — advertised in the hint for every
+ * basic-paint and effect-brush tool — walked the store past the slider's end in
+ * 10 px steps, so the bar showed a slider pinned at its maximum beside a readout
+ * printing a number outside its own range, and one ArrowDown on that readout
+ * clamped to 256 and silently halved the brush. 512 is the shared value because
+ * it takes no reachable size away, and `MAX_BRUSH_TIP_EDGE` proves the engine
+ * accepts it. This module already supplies the slider's meta, and both callers
+ * import from here.
+ */
+export const BRUSH_SIZE_MIN = 1;
+export const BRUSH_SIZE_MAX = 512;
 
 export interface PaintToolFixedBehavior {
   label: string;
@@ -890,8 +915,11 @@ export function paintToolStatusText(activeTool: ToolId, options: PaintToolOption
   }
 
   const hardness = activeTool === 'pencil' ? 100 : Math.round(options.brushHardness);
+  // Heal repairs at most `HEAL_MAX_DIAMETER`, so the chip states the footprint
+  // the click reaches rather than the number the Size slider is parked on.
+  const statedSize = activeTool === 'heal' ? healEffectiveDiameter(options.brushSize) : options.brushSize;
   const parts = [
-    'Size ' + Math.round(options.brushSize).toString() + ' px',
+    'Size ' + Math.round(statedSize).toString() + ' px',
     (activeTool === 'brush' && options.brushTipId) || (activeTool === 'eraser' && options.eraserTipId) ? 'Image tip' : 'Hard ' + hardness.toString() + '%',
     'Opac ' + roundedPercent(options.brushOpacity),
     'Flow ' + roundedPercent(options.brushFlow),
@@ -906,7 +934,16 @@ export function paintToolStatusText(activeTool: ToolId, options: PaintToolOption
     parts.unshift('Smudge', 'Rate ' + roundedPercent(options.smudgeRate ?? 50));
   }
 
-  if (activeTool === 'clone' || activeTool === 'heal') {
+  // Heal shared clone's branch and inherited two readouts it does not have: the
+  // alignment toggle the Heal bar never renders, and the Flow and Spacing the
+  // Heal bar hides. Its own branch keeps the sample source, which heal really
+  // reads before it looks for a bounded source.
+  if (activeTool === 'heal') {
+    parts.splice(3, 2);
+    parts.push(options.cloneSampleMerged ? 'Merged' : 'Layer');
+  }
+
+  if (activeTool === 'clone') {
     parts.push(options.cloneAligned ? 'Aligned' : 'Fixed');
     parts.push(options.cloneSampleMerged ? 'Merged' : 'Layer');
   }
@@ -1056,17 +1093,24 @@ export function cloneToolGuideText(options: PaintToolOptions): string {
   ].join(' · ');
 }
 
+/**
+ * Heal's guide pill states only what a heal click reads.
+ *
+ * It used to be a copy of the clone pill: it advertised Aligned/Fixed source —
+ * a toggle the Heal bar never renders and the bounded-spot path never reads —
+ * plus Flow and Spc, two controls the Heal bar deliberately hides. All three
+ * described a drag stroke the tool does not have. What is left is true: whether
+ * this brush size finds its own source, the diameter the repair actually
+ * reaches, and the three options heal really consumes.
+ */
 export function healToolGuideText(options: PaintToolOptions): string {
   return [
-    'Alt-click source',
-    options.cloneAligned ? 'Aligned source' : 'Fixed source',
+    options.brushSize <= HEAL_AUTOMATIC_MAX_DIAMETER ? 'Finds its own source' : 'Alt-click source',
     options.cloneSampleMerged ? 'Merged sample' : 'Layer sample',
     'Blends texture',
-    roundedInteger(options.brushSize) + ' px',
+    roundedInteger(healEffectiveDiameter(options.brushSize)) + ' px',
     'Hard ' + roundedPercent(options.brushHardness),
     'Opac ' + roundedPercent(options.brushOpacity),
-    'Flow ' + roundedPercent(options.brushFlow),
-    'Spc ' + roundedPercent(options.brushSpacing),
   ].join(' · ');
 }
 
@@ -1420,6 +1464,42 @@ export function penToolGuideText(options: VectorToolOptions): string {
     'Click first anchor closes',
     vectorStyleGuideText(options),
     'Enter commits · Esc cancels',
+  ].join(' · ');
+}
+
+/**
+ * Direct Selection's guide pill — the tool's only statement of its precondition.
+ *
+ * Every other tool with a real gesture ships a pill; this one fell through the
+ * hand-maintained exclusion list into the bare "Ready" fallback, which is a dead
+ * end because every refusal downstream is silent: pointer-down returns without
+ * feedback when the active layer has no vector content, the arrow-key nudge
+ * returns the same way, and the canvas draws no overlay.
+ *
+ * Modelled on `geometryToolGuideText`: action, then either the reason it cannot
+ * act or the live state it is acting on. Every sentence is one the Inspector's
+ * vector gates already ship.
+ */
+export function directSelectToolGuideText(
+  layer: DirectSelectGuideLayer | null,
+  selection: VectorAnchorRef | null,
+): string {
+  const content = layer?.vector ?? null;
+
+  if (!layer || !content || layer.locked) {
+    // `rasterizeVectorLayerDisabledReason`, not `vectorSectionDisabledReason`:
+    // the latter's locked sentence is about editing fill and stroke, which is
+    // not what this tool does. Both are non-null for exactly this shape.
+    const reason = rasterizeVectorLayerDisabledReason(layer);
+
+    return reason === null ? DIRECT_SELECT_ACTION : DIRECT_SELECT_ACTION + ' · ' + reason;
+  }
+
+  return [
+    DIRECT_SELECT_ACTION,
+    vectorLayerKindLabel(content),
+    layer.name,
+    vectorSelectionSummary(content, selection),
   ].join(' · ');
 }
 

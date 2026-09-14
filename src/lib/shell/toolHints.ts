@@ -7,6 +7,13 @@ type ToolHintLayerType = 'adjustment' | 'group' | 'raster';
 export interface ToolHintLayer {
   locked: boolean;
   type: ToolHintLayerType;
+  /**
+   * Whether the layer carries vector content. `type` cannot answer this: a text
+   * or shape layer is `type: 'raster'` with a sidecar, so the Direct Selection
+   * hint promised its gesture on every layer in the document. Optional and
+   * false by default, which keeps every caller that predates it byte-identical.
+   */
+  vector?: boolean;
 }
 
 export interface ToolHintContext {
@@ -14,6 +21,12 @@ export interface ToolHintContext {
   editingMask: boolean;
   hasDocument: boolean;
   hasSelection: boolean;
+  /**
+   * Quick mask reroutes brush, pencil and eraser to the selection mask and
+   * refuses nine other raster tools. Optional and false by default so every
+   * caller that has not been taught about it keeps its exact hint.
+   */
+  quickMaskActive?: boolean;
 }
 
 export interface ToolTooltipMeta {
@@ -28,6 +41,60 @@ export interface ToolHintStatusMeta {
   label: string;
   tooltip: string;
 }
+
+/**
+ * The Healing Brush has no drag stroke to describe.
+ *
+ * Its begin handler returns `{ kind: 'handled' }` after applying one bounded
+ * spot, so no paint session is created and continue/finish never run: after the
+ * press point, dragging does nothing. The hint used to promise "Alt-click to set
+ * the heal source, then drag to blend texture into pixels", which is a gesture
+ * the tool does not have. This is the sentence `docs/manual/painting.md` already
+ * publishes as the tool hint, quoted here verbatim so the two agree.
+ */
+export const HEAL_TOOL_HINT = 'Click once to repair one bounded spot; Alt-click sets that spot’s source manually.';
+
+/**
+ * The tools quick mask pauses, mirroring `QUICK_MASK_REFUSED_TOOLS` in
+ * `useCanvasInteraction`. Brush, pencil and eraser are rerouted to the
+ * selection mask; every tool listed here refuses before any side effect.
+ */
+export const QUICK_MASK_REFUSED_TOOL_IDS: ReadonlySet<ToolId> = new Set<ToolId>([
+  'bucket',
+  'gradient',
+  'clone',
+  'heal',
+  'dodgeBurn',
+  'sponge',
+  'blurSharpen',
+  'smudge',
+  'liquify',
+]);
+
+/**
+ * The one sentence that explains a refused quick-mask gesture.
+ *
+ * The canvas shows it as a toast, once per session. The hint and every tool
+ * tooltip now say the same thing for as long as the mode is on, which is the
+ * only persistent naming of quick mask below 1440 px: the status bar's
+ * `Target: Quick Mask` field is gated there, and quick mask replaces the
+ * marching ants with a tint, so nothing else on screen says the stroke will
+ * land on the selection.
+ */
+export const QUICK_MASK_REFUSAL_HINT =
+  'Quick mask is on: brush, pencil, and eraser paint the selection mask. Leave quick mask ('
+  + SHORTCUTS.quickMask
+  + ') to use this tool.';
+
+/**
+ * Direct Selection's precondition, the same sentence the Inspector's vector
+ * gates use. It is a hint rather than a toast, so it takes no trailing period.
+ */
+export const DIRECT_SELECT_LAYER_REQUIRED_HINT = 'Select a shape or path layer first';
+
+/** What a rerouted brush, pencil or eraser stroke does while quick mask is on. */
+export const QUICK_MASK_PAINT_HINT =
+  'Drag to paint the selection mask; ' + SHORTCUTS.quickMask + ' leaves quick mask.';
 
 function canEditRasterLayer(context: ToolHintContext): boolean {
   return context.activeLayer?.type === 'raster' && !context.activeLayer.locked;
@@ -44,6 +111,19 @@ function selectionClearHint(context: ToolHintContext): string {
 export function toolHintText(activeTool: ToolId, context: ToolHintContext): string {
   if (!context.hasDocument) {
     return 'Open, paste, or create a document to start editing.';
+  }
+
+  // Quick mask changes what a stroke means, so it outranks every per-tool
+  // branch below — including the unlocked-raster-layer guards, because a
+  // rerouted stroke writes the selection mask and needs no layer at all.
+  if (context.quickMaskActive) {
+    if (toolHasFamily(activeTool, 'basic-paint')) {
+      return QUICK_MASK_PAINT_HINT;
+    }
+
+    if (QUICK_MASK_REFUSED_TOOL_IDS.has(activeTool)) {
+      return QUICK_MASK_REFUSAL_HINT;
+    }
   }
 
   if (toolHasFamily(activeTool, 'basic-paint')) {
@@ -74,7 +154,7 @@ export function toolHintText(activeTool: ToolId, context: ToolHintContext): stri
       return 'Select an unlocked raster layer to heal.';
     }
 
-    return 'Alt-click to set the heal source, then drag to blend texture into ' + targetName(context) + '.';
+    return HEAL_TOOL_HINT;
   }
 
   if (activeTool === 'liquify') {
@@ -134,6 +214,13 @@ export function toolHintText(activeTool: ToolId, context: ToolHintContext): stri
   }
 
   if (activeTool === 'directSelect') {
+    // Every refusal downstream is silent — pointer-down and the arrow nudge both
+    // return without feedback, and the canvas draws no overlay — so the hint is
+    // where the precondition has to be said.
+    if (!context.activeLayer?.vector) {
+      return DIRECT_SELECT_LAYER_REQUIRED_HINT;
+    }
+
     return 'Drag anchors or handles on the active shape or path layer; Alt-drag breaks a tangent, Arrows nudge (Shift = 10 px).';
   }
 

@@ -22,6 +22,8 @@ import {
   bucketEdgeToggleItems,
   bucketSampleSourceToggleItems,
   bucketScopeToggleItems,
+  BRUSH_SIZE_MAX,
+  BRUSH_SIZE_MIN,
   bucketToolGuideText,
   cloneAlignmentToggleItems,
   cloneSampleSourceToggleItems,
@@ -29,6 +31,7 @@ import {
   healToolGuideText,
   compactToolNumberMeta,
   cropToolGuideText,
+  directSelectToolGuideText,
   geometryControlMeta,
   geometryToolGuideText,
   gradientBlendSpaceToggleItems,
@@ -139,6 +142,8 @@ export function ToolOptionsBar() {
   const actualSize = useEditorStore((state) => state.actualSize);
   const setLayerOffset = useEditorStore((state) => state.setLayerOffset);
   const setLayerRotation = useEditorStore((state) => state.setLayerRotation);
+  const quickMaskActive = useEditorStore((state) => state.quickMaskActive);
+  const vectorSelection = useEditorStore((state) => state.vectorSelection);
   const activeLayer = activeLayerOf(document);
   const hasDocument = document !== null;
   const editingMask = Boolean(activeLayer && activeEditTarget?.layerId === activeLayer.id && activeEditTarget.kind === 'mask' && activeLayer.hasMask);
@@ -158,10 +163,11 @@ export function ToolOptionsBar() {
   const paintFixedBehavior = paintToolFixedBehavior(activeTool);
   const selectionGuideText = selectionToolGuideText(activeTool, options);
   const activeToolMeta = toolTooltipMeta(activeTool, {
-    activeLayer: activeLayer ? { locked: activeLayer.locked, type: activeLayer.type } : null,
+    activeLayer: activeLayer ? { locked: activeLayer.locked, type: activeLayer.type, vector: Boolean(activeLayer.vector) } : null,
     editingMask,
     hasDocument,
     hasSelection: Boolean(document?.selection?.bounds),
+    quickMaskActive,
   });
 
   useEffect(() => {
@@ -756,7 +762,13 @@ export function ToolOptionsBar() {
               ) : null}
             </>
           ) : null}
-          <SliderField {...toolSliderMeta('brush-size')} value={options.brushSize} min={1} max={256} onChange={(brushSize) => updateToolOptions({ brushSize })} />
+          {/*
+            The range is shared with the `[`/`]` keys (see BRUSH_SIZE_MAX): the
+            slider used to stop at 256 while the keyboard ran to 512, so the
+            readout printed values this control could not represent and one
+            ArrowDown on it halved the brush.
+          */}
+          <SliderField {...toolSliderMeta('brush-size')} value={options.brushSize} min={BRUSH_SIZE_MIN} max={BRUSH_SIZE_MAX} onChange={(brushSize) => updateToolOptions({ brushSize })} />
           {activeTool === 'pencil' && paintFixedBehavior ? (
             <FixedBehaviorPill behavior={paintFixedBehavior} />
           ) : (activeTool === 'brush' && options.brushTipId) || (activeTool === 'eraser' && options.eraserTipId) ? (
@@ -1152,13 +1164,27 @@ export function ToolOptionsBar() {
       ) : null}
 
       {/*
+        One pill, not a row of controls: the bar is horizontally constrained at
+        1280 px and Direct Selection edits an existing layer's anchors rather
+        than carrying options of its own. Until now it had no branch at all and
+        fell through to the "Ready" fallback, while every refusal downstream is
+        silent.
+      */}
+      {activeTool === 'directSelect' ? (
+        <ToolGuidePill
+          content="Drag an anchor or its handles on the active shape or path layer. Alt-drag breaks a tangent, Arrows nudge the selected anchor and Shift+Arrows nudge by 10 px. Select a shape or path layer to begin."
+          text={directSelectToolGuideText(activeLayer, vectorSelection)}
+        />
+      ) : null}
+
+      {/*
         `liquify` belongs in this exclusion list and was missing from it: it renders its own mode,
         size and strength controls above, but it is in neither `isSelectionTool` nor `isPaintTool`,
         so the fallback fired as well and the bar showed the controls AND a stray "Ready". Found by
         the first unit test this file has ever had (IMP58) — the list is hand-maintained and drifts
         silently every time a tool is added, which is exactly what `renders no fallback` now pins.
       */}
-      {!isSelectionTool && !isPaintTool && activeTool !== 'bucket' && activeTool !== 'gradient' && activeTool !== 'move' && activeTool !== 'transform' && activeTool !== 'text' && activeTool !== 'zoom' && activeTool !== 'hand' && activeTool !== 'picker' && activeTool !== 'crop' && activeTool !== 'shape' && activeTool !== 'pen' && activeTool !== 'liquify' ? (
+      {!isSelectionTool && !isPaintTool && activeTool !== 'bucket' && activeTool !== 'gradient' && activeTool !== 'move' && activeTool !== 'transform' && activeTool !== 'text' && activeTool !== 'zoom' && activeTool !== 'hand' && activeTool !== 'picker' && activeTool !== 'crop' && activeTool !== 'shape' && activeTool !== 'pen' && activeTool !== 'directSelect' && activeTool !== 'liquify' ? (
         <div className="text-[11px] text-muted">Ready</div>
       ) : null}
         </div>
@@ -1914,14 +1940,22 @@ function BrushTipPicker({
 
 // ── 7. Status and Intent Guidance ─────────────────────────────────────────────
 
+/**
+ * The five pills below all expand an abbreviated readout into a sentence, and
+ * all five used to carry that sentence as an `aria-label` on a bare `<div>`.
+ * A div with no role maps to `role=generic`, where ARIA 1.2 PROHIBITS naming:
+ * Chromium discards the label and exposes the element unnamed. jsdom does not
+ * implement the prohibition, so the assertions passed on markup the browser
+ * dropped. The shipped answer is StatusBar's: hide the abbreviation from
+ * assistive technology and put the sentence beside it as content, which no role
+ * prohibits. The visible text is unchanged.
+ */
 function FixedBehaviorPill({ behavior }: { behavior: { label: string; tooltip: string } }) {
   return (
     <Tooltip content={behavior.tooltip} side="bottom">
-      <div
-        aria-label={behavior.tooltip}
-        className="rounded border border-border bg-input px-2 py-1 text-[11px] text-secondary"
-      >
-        {behavior.label}
+      <div className="rounded border border-border bg-input px-2 py-1 text-[11px] text-secondary">
+        <span aria-hidden="true">{behavior.label}</span>
+        <span className="sr-only">{behavior.tooltip}</span>
       </div>
     </Tooltip>
   );
@@ -1930,13 +1964,13 @@ function FixedBehaviorPill({ behavior }: { behavior: { label: string; tooltip: s
 function PickerIntentPill({ meta }: { meta: ReturnType<typeof pickerIntentMeta> }) {
   return (
     <Tooltip content={meta.tooltip} side="bottom">
-      <div
-        aria-label={meta.ariaLabel}
-        className="flex h-7 items-center overflow-hidden rounded border border-border bg-input text-[11px] text-secondary"
-      >
-        <PickerIntentSegment item={meta.primary} />
-        <div className="h-full w-px bg-border" />
-        <PickerIntentSegment item={meta.alternate} />
+      <div className="flex h-7 items-center overflow-hidden rounded border border-border bg-input text-[11px] text-secondary">
+        <span aria-hidden="true" className="flex h-full items-center">
+          <PickerIntentSegment item={meta.primary} />
+          <span className="h-full w-px bg-border" />
+          <PickerIntentSegment item={meta.alternate} />
+        </span>
+        <span className="sr-only">{meta.ariaLabel}</span>
       </div>
     </Tooltip>
   );
@@ -1970,13 +2004,11 @@ function PickerLastPickPill({
   return (
     <div className="flex h-7 max-w-[372px] items-center gap-1">
       <Tooltip content={meta.tooltip} side="bottom">
-        <div
-          aria-label={meta.ariaLabel}
-          className="flex h-7 min-w-0 items-center gap-2 overflow-hidden rounded border border-border bg-input px-2 text-[11px] text-secondary"
-        >
+        <div className="flex h-7 min-w-0 items-center gap-2 overflow-hidden rounded border border-border bg-input px-2 text-[11px] text-secondary">
           <span aria-hidden="true" className="h-3 w-3 shrink-0 rounded-sm border border-border" style={{ backgroundColor: meta.color }} />
-          <span className="shrink-0 font-medium text-primary">{meta.label}</span>
-          <span className="min-w-0 truncate text-muted">{meta.detail}</span>
+          <span aria-hidden="true" className="shrink-0 font-medium text-primary">{meta.label}</span>
+          <span aria-hidden="true" className="min-w-0 truncate text-muted">{meta.detail}</span>
+          <span className="sr-only">{meta.ariaLabel}</span>
         </div>
       </Tooltip>
       <TooltipIconButton
@@ -2025,13 +2057,11 @@ function PickerLayerSampleWarningPill({
   }
 
   return (
-    <div
-      aria-label={meta.ariaLabel}
-      className="flex h-7 max-w-[248px] items-center overflow-hidden rounded border border-border bg-input text-[11px]"
-    >
+    <div className="flex h-7 max-w-[248px] items-center overflow-hidden rounded border border-border bg-input text-[11px]">
       <Tooltip content={meta.tooltip} side="bottom">
-        <span className="min-w-0 truncate px-2 text-secondary">{meta.label}</span>
+        <span aria-hidden="true" className="min-w-0 truncate px-2 text-secondary">{meta.label}</span>
       </Tooltip>
+      <span className="sr-only">{meta.ariaLabel}</span>
       <Tooltip content={meta.actionTooltip} side="bottom">
         <button
           aria-label={meta.actionAriaLabel}
@@ -2082,13 +2112,11 @@ function VectorColorPill({
     fillEnabled ? 'fill ' + foregroundColor.toUpperCase() + ' (foreground)' : null,
     strokeEnabled ? 'stroke ' + backgroundColor.toUpperCase() + ' (background)' : null,
   ].filter((part): part is string => part !== null).join(' · ');
+  const spoken = 'New vector layer colors: ' + detail;
 
   return (
     <Tooltip content={'New vector layers take ' + detail + ' at creation. Change them later in Properties.'} side="bottom">
-      <div
-        aria-label={'New vector layer colors: ' + detail}
-        className="flex items-center gap-1.5 rounded border border-border bg-input px-2 py-1 text-[11px] text-secondary"
-      >
+      <div className="flex items-center gap-1.5 rounded border border-border bg-input px-2 py-1 text-[11px] text-secondary">
         {fillEnabled ? (
           <span
             aria-hidden="true"
@@ -2103,7 +2131,8 @@ function VectorColorPill({
             style={{ borderColor: backgroundColor }}
           />
         ) : null}
-        <span className="numeric">FG/BG</span>
+        <span aria-hidden="true" className="numeric">FG/BG</span>
+        <span className="sr-only">{spoken}</span>
       </div>
     </Tooltip>
   );
