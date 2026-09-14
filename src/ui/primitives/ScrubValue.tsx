@@ -1,4 +1,4 @@
-import { useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 
 import { clsx } from 'clsx';
 
@@ -19,6 +19,23 @@ interface ScrubValueProps {
   className?: string;
   /** Formats the value for display (and the aria-valuetext). Defaults to a trimmed decimal. */
   format?: (value: number) => string;
+  /**
+   * Replaces the visible child only. Every accessibility attribute
+   * (`aria-valuenow`, `aria-valuetext`, `aria-label`) and every gesture still use
+   * the formatted number, so a caller that renders the value elsewhere can put the
+   * unit or the label in the grip instead of a second copy of the figure.
+   */
+  display?: ReactNode;
+  /**
+   * Drops the redundant keyboard identity where a real `Slider` for the same value
+   * is rendered beside this readout: the drag and double-click gestures stay, the
+   * duplicate `<label> value` tab stop goes. Default false, so every caller that
+   * does not pass it emits byte-identical DOM.
+   *
+   * Reach the readout in a test through `[data-scrub-readout="<label>"]`, which is
+   * rendered in both modes — once the role is gone it is the only handle left.
+   */
+  pointerOnly?: boolean;
   /** Opens the host's preview transaction — called only once a real scrub begins. */
   begin: () => void;
   /** Live preview during the gesture. */
@@ -54,6 +71,8 @@ export function ScrubValue({
   disabled = false,
   className,
   format = defaultFormat,
+  display,
+  pointerOnly = false,
   begin,
   preview,
   commit,
@@ -150,17 +169,28 @@ export function ScrubValue({
     commit();
   };
 
-  const display = format(value) + suffix;
+  const formatted = format(value) + suffix;
   const resetHint = defaultValue === undefined ? '' : ' · double-click to reset to ' + format(defaultValue) + suffix;
+
+  // Under `pointerOnly` the sibling Slider owns the keyboard and the accessible
+  // name, so publishing a second slider identity here is what produced two
+  // adjacent tab stops announcing the same thing.
+  const identity = pointerOnly
+    ? ({ 'aria-hidden': true, tabIndex: -1 } as const)
+    : ({
+        'aria-label': label + ' value',
+        'aria-valuemax': max,
+        'aria-valuemin': min,
+        'aria-valuenow': value,
+        'aria-valuetext': formatted,
+        role: 'slider',
+        tabIndex: disabled ? -1 : 0,
+      } as const);
 
   const readout = (
     <span
+      {...identity}
       aria-disabled={disabled || undefined}
-      aria-label={label + ' value'}
-      aria-valuemax={max}
-      aria-valuemin={min}
-      aria-valuenow={value}
-      aria-valuetext={display}
       className={clsx(
         'numeric focus-ring select-none rounded px-1 tabular-nums transition-colors duration-150 ease-pro',
         disabled
@@ -169,16 +199,15 @@ export function ScrubValue({
         scrubbing ? 'bg-hover text-primary' : 'text-secondary',
         className,
       )}
+      data-scrub-readout={label}
       onDoubleClick={resetToDefault}
-      onKeyDown={handleKeyDown}
+      onKeyDown={pointerOnly ? undefined : handleKeyDown}
       onPointerCancel={endDrag}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={endDrag}
-      role="slider"
-      tabIndex={disabled ? -1 : 0}
     >
-      {display}
+      {display ?? formatted}
     </span>
   );
 

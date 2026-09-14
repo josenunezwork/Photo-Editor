@@ -2216,7 +2216,12 @@ function SliderField({
           <Slider ariaLabel={ariaLabel} label={label} max={max} min={min} onChange={onChange} step={step} value={value} />
         </div>
       </Tooltip>
-      {/* Scrubby readout: tool options aren't undo-tracked, so begin/commit are no-ops. */}
+      {/*
+        Scrubby readout: tool options aren't undo-tracked, so begin/commit are no-ops.
+        `pointerOnly` because the Slider above owns this value's keyboard route and
+        its accessible name; without it the pair published two adjacent tab stops
+        called "Brush size" and "Brush size value" carrying the same aria-valuenow.
+      */}
       <ScrubValue
         begin={noopTransaction}
         className="w-8 shrink-0 text-right text-[11px]"
@@ -2226,6 +2231,7 @@ function SliderField({
         label={ariaLabel}
         max={max}
         min={min}
+        pointerOnly
         preview={onChange}
         step={step}
         value={value}
@@ -2261,12 +2267,19 @@ function CompactNumber({
 
   return (
     <div className="flex w-[118px] items-center gap-1.5">
-      {/* Scrubby grip fronting the click-to-type input; begin/commit are no-ops (not undo-tracked). */}
+      {/*
+        Scrubby grip fronting the click-to-type input; begin/commit are no-ops (not
+        undo-tracked). It shows the abbreviation, not the figure: the control used to
+        render the same number twice in 118px, and only the right copy accepted typing.
+        No `pointerOnly` here — there is no sibling Slider, so this grip is the only
+        keyboard route across the value's full range.
+      */}
       <ScrubValue
         begin={noopTransaction}
         className="w-9 shrink-0 text-right text-[11px]"
         commit={noopTransaction}
         defaultValue={defaultValue}
+        display={label}
         format={format}
         label={ariaLabel}
         max={max}
@@ -2278,7 +2291,7 @@ function CompactNumber({
       <div className="min-w-0 flex-1">
         <NumberInput
           aria-label={ariaLabel}
-          label={label}
+          label=""
           max={max}
           min={min}
           onChange={(event) => {

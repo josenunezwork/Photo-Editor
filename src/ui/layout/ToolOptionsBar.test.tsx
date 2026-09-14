@@ -736,7 +736,7 @@ describe('selection and fill controls', () => {
     fireEvent.change(threshold, { target: { value: '-5' } });
     expect(useEditorStore.getState().toolOptions.bucketThreshold).toBe(0);
 
-    const bucketOpacity = screen.getByRole('slider', { name: 'Fill opacity value' });
+    const bucketOpacity = screen.getByRole('slider', { name: 'Fill opacity' });
     fireEvent.keyDown(bucketOpacity, { key: 'Home' });
     expect(useEditorStore.getState().toolOptions.fillOpacity).toBe(0);
 
@@ -760,27 +760,32 @@ describe('paint controls', () => {
     renderReadyBar('brush');
 
     const slider = screen.getByRole('slider', { name: 'Brush size' });
-    const readout = screen.getByRole('slider', { name: 'Brush size value' });
+    // The scrub grip is `pointerOnly` now: the Slider beside it owns the keyboard
+    // and the accessible name, so the grip is reached by its data handle.
+    const readout = document.querySelector('[data-scrub-readout="Brush size"]');
+    expect(readout).not.toBeNull();
     expect(slider.getAttribute('aria-valuenow')).toBe('48');
-    expect(readout.getAttribute('aria-valuenow')).toBe('48');
+    expect(readout?.getAttribute('role')).toBeNull();
+    expect(readout?.getAttribute('aria-hidden')).toBe('true');
 
     // The slider's end is the range the `[`/`]` keys also clamp to. It used to
     // stop at 256 while the keys ran to 512, which is what made the readout show
     // values this control could not represent.
-    fireEvent.keyDown(readout, { key: 'End' });
+    fireEvent.keyDown(slider, { key: 'End' });
     expect(useEditorStore.getState().toolOptions.brushSize).toBe(BRUSH_SIZE_MAX);
     expect(slider.getAttribute('aria-valuenow')).toBe(BRUSH_SIZE_MAX.toString());
 
-    fireEvent.keyDown(readout, { key: 'ArrowLeft', shiftKey: true });
+    fireEvent.keyDown(slider, { key: 'ArrowLeft', shiftKey: true });
     expect(useEditorStore.getState().toolOptions.brushSize).toBe(BRUSH_SIZE_MAX - 10);
-    fireEvent.keyDown(readout, { key: 'Home' });
+    fireEvent.keyDown(slider, { key: 'Home' });
     expect(useEditorStore.getState().toolOptions.brushSize).toBe(BRUSH_SIZE_MIN);
 
-    fireEvent.doubleClick(readout);
+    // The double-click reset is a pointer gesture and stays on the grip.
+    fireEvent.doubleClick(readout!);
     expect(useEditorStore.getState().toolOptions.brushSize).toBe(48);
     setOptions({ brushSize: 73 });
     expect(slider.getAttribute('aria-valuenow')).toBe('73');
-    expect(readout.getAttribute('aria-valuenow')).toBe('73');
+    expect(readout?.textContent).toBe('73');
   });
 
   // The keyboard walked brush size to 512 while this control was built to 256,
@@ -790,11 +795,11 @@ describe('paint controls', () => {
     renderReadyBar('brush');
     setOptions({ brushSize: BRUSH_SIZE_MAX });
 
-    const readout = screen.getByRole('slider', { name: 'Brush size value' });
-    expect(readout.getAttribute('aria-valuenow')).toBe(BRUSH_SIZE_MAX.toString());
-    expect(readout.getAttribute('aria-valuemax')).toBe(BRUSH_SIZE_MAX.toString());
+    const slider = screen.getByRole('slider', { name: 'Brush size' });
+    expect(slider.getAttribute('aria-valuenow')).toBe(BRUSH_SIZE_MAX.toString());
+    expect(slider.getAttribute('aria-valuemax')).toBe(BRUSH_SIZE_MAX.toString());
 
-    fireEvent.keyDown(readout, { key: 'ArrowDown' });
+    fireEvent.keyDown(slider, { key: 'ArrowDown' });
     expect(useEditorStore.getState().toolOptions.brushSize).toBe(BRUSH_SIZE_MAX - 1);
   });
 
@@ -873,11 +878,11 @@ describe('paint controls', () => {
     { field: 'liquifyStrength', label: 'Liquify strength', max: 100, min: 1, tool: 'liquify' },
   ] as const)('routes the $tool $label scrubber only to $field', ({ field, label, max, min, tool }) => {
     renderReadyBar(tool);
-    const readout = screen.getByRole('slider', { name: `${label} value` });
+    const slider = screen.getByRole('slider', { name: label });
 
-    fireEvent.keyDown(readout, { key: 'End' });
+    fireEvent.keyDown(slider, { key: 'End' });
     expect(useEditorStore.getState().toolOptions[field]).toBe(max);
-    fireEvent.keyDown(readout, { key: 'Home' });
+    fireEvent.keyDown(slider, { key: 'Home' });
     expect(useEditorStore.getState().toolOptions[field]).toBe(min);
   });
 
@@ -892,6 +897,50 @@ describe('paint controls', () => {
     setOptions({ liquifyMode: 'twirl' });
     expect(screen.getByText(/^Liquify · Twirl · size /)).not.toBeNull();
     expect(screen.queryByText(/Liquify · twirl/)).toBeNull();
+  });
+});
+
+describe('Tool Options numeric identity', () => {
+  // The compact control rendered the figure twice inside 118px -- a role="slider"
+  // span that swallows typing, then the input that accepts it -- with a three
+  // letter abbreviation wedged between them. Only the right copy was typeable and
+  // it was the narrower of the two.
+  it('prints a compact tool number once, in the field that accepts typing', () => {
+    renderReadyBar('wand');
+
+    const grip = document.querySelector('[data-scrub-readout="Magic wand threshold"]');
+    expect(grip).not.toBeNull();
+
+    const row = grip?.parentElement;
+    expect(row?.className).toContain('w-[118px]');
+    // The whole row's text is the abbreviation: the figure lives in the input,
+    // which contributes no textContent.
+    expect(row?.textContent).toBe('Thr');
+
+    const field = screen.getByRole('spinbutton', { name: 'Magic wand threshold' }) as HTMLInputElement;
+    expect(field.value).toBe(useEditorStore.getState().toolOptions.wandThreshold.toString());
+
+    // The grip fronts a differently-named input and has no sibling Slider, so it
+    // keeps its keyboard identity -- it is the only route across the full range.
+    expect(grip?.getAttribute('role')).toBe('slider');
+    expect(grip?.getAttribute('aria-label')).toBe('Magic wand threshold value');
+  });
+
+  // Every SliderField renders a real Slider and a scrub readout for one value.
+  // The readout used to publish its own role="slider" and tabIndex=0, so one
+  // parameter was two adjacent tab stops carrying the same aria-valuenow.
+  it('gives each Tool Options parameter exactly one slider tab stop', () => {
+    renderReadyBar('brush');
+
+    const names = screen.getAllByRole('slider').map((el) => el.getAttribute('aria-label') ?? '');
+    expect(names.length).toBeGreaterThan(0);
+    expect(new Set(names).size).toBe(names.length);
+
+    // The falsifiable half: a SliderField that loses `pointerOnly` republishes
+    // its readout as `<name> value` beside the Slider named `<name>`.
+    for (const name of names) {
+      expect(names).not.toContain(name + ' value');
+    }
   });
 });
 
@@ -1021,7 +1070,7 @@ describe('preset and specialist controls', () => {
     expect(useEditorStore.getState().toolOptions.shapeKind).toBe('polygon');
     expect(screen.queryByRole('slider', { name: 'Rectangle corner radius' })).toBeNull();
 
-    const sides = screen.getByRole('slider', { name: 'Polygon sides value' });
+    const sides = screen.getByRole('slider', { name: 'Polygon sides' });
     fireEvent.keyDown(sides, { key: 'End' });
     expect(useEditorStore.getState().toolOptions.shapeSides).toBe(12);
 
