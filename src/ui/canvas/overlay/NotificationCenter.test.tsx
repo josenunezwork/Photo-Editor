@@ -11,6 +11,24 @@ import { describe, expect, it } from 'vitest';
  */
 const source = readFileSync(new URL('./NotificationCenter.tsx', import.meta.url), 'utf8');
 
+describe('NotificationCenter top-of-canvas band', () => {
+  it('anchors the live toast column below the surfaces that already own the top band', () => {
+    // Three overlays share the canvas top band. The Essentials selection HUD is
+    // a persistent control (`absolute left-3 top-14` in CanvasView; Pro
+    // bottom-stacks it instead) and the zoom readout sits at `top-12`. A 560px
+    // toast column at `top-14` covered the HUD's Fit / Deselect / Invert / Copy
+    // buttons at 1280x720 — and it takes the press as well as the pixels,
+    // because each card is `pointer-events-auto`, for the 4.2-5.2s the toast is
+    // up. Error toasts never auto-dismiss at all.
+    //
+    // The transient surface moves, not the persistent control: 96px clears the
+    // HUD band (56 + ~36) and the zoom-readout band (48 + ~30) together, which
+    // is why the offset is `top-24` and not a new token or a magic pixel.
+    expect(source).toContain('absolute left-1/2 top-24 z-30 flex w-[min(560px,calc(100%-24px))]');
+    expect(source).not.toContain('top-14');
+  });
+});
+
 describe('NotificationCenter phone-peek inset', () => {
   it('offsets its bottom trigger by the measured peek inset', () => {
     expect(source).toContain(

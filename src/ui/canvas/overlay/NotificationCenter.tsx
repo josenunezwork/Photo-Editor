@@ -107,7 +107,7 @@ export function NotificationCenter({ active, history, onClearHistory, onDismiss 
   return (
     <>
       {active.length > 0 ? (
-        <div className="pointer-events-none absolute left-1/2 top-14 z-30 flex w-[min(560px,calc(100%-24px))] -translate-x-1/2 flex-col gap-2">
+        <div className="pointer-events-none absolute left-1/2 top-24 z-30 flex w-[min(560px,calc(100%-24px))] -translate-x-1/2 flex-col gap-2">
           <div aria-live="assertive" className="flex flex-col gap-2 empty:hidden" role="alert">
             {active.filter((notification) => notification.tone === 'error').map((notification) => (
               <NotificationToast key={notification.id} notification={notification} onDismiss={onDismiss} />
