@@ -278,7 +278,7 @@ export function ToolOptionsBar() {
           </kbd>
         </div>
         <Separator orientation="vertical" />
-        <div className="flex min-w-0 items-center gap-2 text-[11px] text-muted" role="status">
+        <div className="flex min-w-0 items-center gap-2 text-[11px] text-secondary" role="status">
           <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent-muted" />
           <span className="truncate">Open, paste, or create a document to use tool options.</span>
         </div>
@@ -690,7 +690,7 @@ export function ToolOptionsBar() {
           ) : null}
           {showsPaintBlendMode ? (
             <div className="flex w-[154px] items-center gap-2">
-              <span className="text-[11px] text-muted">Mode</span>
+              <span className="text-[11px] text-secondary">Mode</span>
               <div className="min-w-0 flex-1">
                 <Select
                   label="Tool blend mode"
@@ -708,7 +708,7 @@ export function ToolOptionsBar() {
           {showsSymmetry ? (
             <>
               <div className="flex w-[168px] shrink-0 items-center gap-2">
-                <span className="text-[11px] text-muted">Symmetry</span>
+                <span className="text-[11px] text-secondary">Symmetry</span>
                 <div className="min-w-0 flex-1">
                   <Select
                     label="Symmetry painting mode"
@@ -1193,7 +1193,7 @@ export function ToolOptionsBar() {
         silently every time a tool is added, which is exactly what `renders no fallback` now pins.
       */}
       {!isSelectionTool && !isPaintTool && activeTool !== 'bucket' && activeTool !== 'gradient' && activeTool !== 'move' && activeTool !== 'transform' && activeTool !== 'text' && activeTool !== 'zoom' && activeTool !== 'hand' && activeTool !== 'picker' && activeTool !== 'crop' && activeTool !== 'shape' && activeTool !== 'pen' && activeTool !== 'directSelect' && activeTool !== 'liquify' ? (
-        <div className="text-[11px] text-muted">Ready</div>
+        <div className="text-[11px] text-secondary">Ready</div>
       ) : null}
         </div>
       </div>
@@ -1430,7 +1430,7 @@ function TextToolControls({
         />
       </div>
       <label className="flex w-[220px] items-center gap-2 text-[11px] text-secondary">
-        <span className="text-muted">Text</span>
+        <span className="text-secondary">Text</span>
         <input
           className="focus-ring h-7 min-w-0 flex-1 rounded border border-border bg-input px-2 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-hover"
           onChange={(event) => onContentChange(event.currentTarget.value)}
@@ -1439,7 +1439,7 @@ function TextToolControls({
         />
       </label>
       <div className="flex w-[150px] items-center gap-2">
-        <span className="text-[11px] text-muted">Font</span>
+        <span className="text-[11px] text-secondary">Font</span>
         <div className="min-w-0 flex-1">
           <Select
             label="Text font"
@@ -1698,7 +1698,7 @@ function LayerPositionControls({
 }) {
   return (
     <div className="flex items-center gap-2">
-      <span className="text-[11px] text-muted">Position</span>
+      <span className="text-[11px] text-secondary">Position</span>
       <div className="w-[72px]">
         <NumberInput
           aria-label={xMeta.ariaLabel}
@@ -1738,7 +1738,7 @@ function LayerRotationControl({
 }) {
   return (
     <div className="flex items-center gap-2">
-      <span className="text-[11px] text-muted">Angle</span>
+      <span className="text-[11px] text-secondary">Angle</span>
       <div className="w-[78px]">
         <NumberInput
           aria-label={meta.ariaLabel}
@@ -1765,7 +1765,7 @@ function AspectRatioSelect({
 }) {
   return (
     <div className="flex w-[132px] items-center gap-2">
-      <span className="text-[11px] text-muted">Ratio</span>
+      <span className="text-[11px] text-secondary">Ratio</span>
       <div className="min-w-0 flex-1">
         <Select
           label={label}
@@ -2212,7 +2212,7 @@ function SliderField({
     <div className="flex w-[168px] items-center gap-2">
       <Tooltip content={tooltip} side="bottom">
         <div className="flex min-w-0 flex-1 items-center gap-2">
-          <span className="w-8 text-[11px] text-muted">{label}</span>
+          <span className="w-8 text-[11px] text-secondary">{label}</span>
           <Slider ariaLabel={ariaLabel} label={label} max={max} min={min} onChange={onChange} step={step} value={value} />
         </div>
       </Tooltip>
