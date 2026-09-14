@@ -36,6 +36,28 @@ function secondary(): HTMLElement {
   return element!;
 }
 
+describe('AskHeader escapes', () => {
+  /**
+   * F6-1 — the shipped host supplies no `onClose`, so the header offers exactly one
+   * escape and it is named for the gesture it performs. The close control is rendered
+   * only for a host that really does close; the second half of this test keeps that
+   * branch honest rather than leaving an accepted prop that renders nothing.
+   */
+  it('renders one escape when no close is supplied, and a distinct one when it is', () => {
+    const rendered = render(<AskHeader {...props()} />);
+
+    expect(screen.getAllByRole('button', { name: ASK_COPY.showEditorPanels })).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: ASK_COPY.close })).toBeNull();
+
+    const onClose = vi.fn();
+    const onShowEditorPanels = vi.fn();
+    rendered.rerender(<AskHeader {...props({ onClose, onShowEditorPanels })} />);
+    screen.getByRole('button', { name: ASK_COPY.close }).click();
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(onShowEditorPanels).not.toHaveBeenCalled();
+  });
+});
+
 describe('AskHeader short-viewport compaction', () => {
   it('takes every compaction rule from the shared threshold', () => {
     render(<AskHeader {...props({ sourceLabel: 'Portrait.png' })} />);

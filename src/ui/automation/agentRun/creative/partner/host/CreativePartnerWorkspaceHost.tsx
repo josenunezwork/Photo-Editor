@@ -400,7 +400,14 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
            control is not offered there rather than offered and inert. The shell stays
            the single source of truth: this reads the presentation it reports. */
         onRequestPeek={presentation === 'column' ? undefined : () => setPeekRequested(true)}
-        onClose={showEditorPanels} onOpenPhoto={() => { void actionsRef.current?.openFilePicker(); }}
+        /* F6-1 — this host supplies no `onClose`, deliberately. Its only exit from the
+           assignment chrome is `onShowEditorPanels`, which hands the right column back to
+           the manual Layers/Properties dock and leaves the assignment live. Binding
+           `onClose` to that same function put a SECOND copy of that escape in the header
+           under the name "Close Ask" — a control that closed nothing, in the band R94
+           measured as already over-subscribed. The prop stays optional on
+           `AskExperienceProps` for a host that really does close. */
+        onOpenPhoto={() => { void actionsRef.current?.openFilePicker(); }}
         onCreateDocument={actions?.openNewDocumentSetup ? () => { showEditorPanels(); actionsRef.current?.openNewDocumentSetup?.(); } : undefined}
         onReconcileSource={() => { void admitSource(); }} sourceLabel={view.source ? sourceLabel.current : currentDocumentName ?? undefined}
         messages={messages} composerRef={composerRef} onMarkArea={startRegion}

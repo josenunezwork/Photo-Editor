@@ -5,13 +5,23 @@ import { ASK_SHORT_CHROME } from './AskWorkspaceFrame';
 import { ASK_CONTROL_CLASS, ASK_COPY } from './askCopy';
 
 /**
- * The involvement control renders its own meaning line, and that line is the single
- * biggest band in the header. At or below `ASK_SHORT_CHROME_MAX_HEIGHT` it becomes
- * `sr-only`: it stays in the accessibility tree and stays the select's
- * `aria-describedby` target, it just stops spending two visible lines on secondary
- * chrome. This only applies when the control is a real select — when one mode is
- * qualified its paragraph IS the mode name, and hiding that would hide the state
- * itself.
+ * The involvement control renders its own prose, and that is the single biggest band
+ * in the header. At or below `ASK_SHORT_CHROME_MAX_HEIGHT` the rule takes EVERY `<p>`
+ * in that subtree `sr-only` — it is a descendant selector, so it applies to the
+ * meaning line and to the refusal line that appears beneath a disabled select. Both
+ * stay in the accessibility tree and both are named: `${id}-meaning` and
+ * `${id}-refusal` are the select's `aria-describedby` targets, the second added
+ * exactly when the control is disabled. So the compaction stops spending visible
+ * lines on secondary chrome without taking the reason with it.
+ *
+ * F6-4 (2026-09-14) — before that, the refusal line carried no id and was referenced
+ * by nothing, so at 812 px (the common phone sheet, deliberately inside this
+ * threshold) a locked Involvement select showed a greyed control with no visible
+ * reason and no relationship carrying one. The selector is deliberately NOT narrowed
+ * to spare the line: this band is measured as over-subscribed.
+ *
+ * This only applies when the control is a real select — when one mode is qualified
+ * its paragraph IS the mode name, and hiding that would hide the state itself.
  */
 const COMPACT_INVOLVEMENT_MEANING = ASK_SHORT_CHROME.hideMeaningLine;
 

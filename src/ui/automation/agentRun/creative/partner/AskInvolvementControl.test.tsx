@@ -11,6 +11,20 @@ function props(overrides: Partial<AskInvolvementControlProps> = {}): AskInvolvem
     availability: { enabled: true }, onChange: vi.fn(), ...overrides };
 }
 
+/**
+ * The control's accessible description, resolved the way a screen reader resolves
+ * it: every id `aria-describedby` names, in order, joined by a space. Asserting the
+ * attribute alone is what let F6-4 ship — an id can name an element that carries no
+ * sentence, or the attribute can name one element while a second, unnamed paragraph
+ * holds the only reason.
+ */
+function describedBy(element: HTMLElement): string {
+  return (element.getAttribute('aria-describedby') ?? '')
+    .split(/\s+/).filter(Boolean)
+    .map(id => document.getElementById(id)?.textContent?.trim() ?? '')
+    .join(' ');
+}
+
 describe('Ask involvement availability and meaning', () => {
   it('exposes no aspirational modes when the local pilot qualifies one behavior', () => {
     const input = props();
@@ -44,5 +58,19 @@ describe('Ask involvement availability and meaning', () => {
     expect(screen.getByText(ASK_REFUSAL_COPY.busy)).not.toBeNull();
     fireEvent.change(select, { target: { value: 'guide' } });
     expect(input.onChange).not.toHaveBeenCalled();
+
+    // F6-4 — the refusal must be reachable through the control, not only visible
+    // beside it: the header's short-viewport rule takes every <p> in this subtree
+    // `sr-only`, so a line the select does not name reaches nobody at 812 px.
+    expect(describedBy(select)).toContain(ASK_REFUSAL_COPY.busy);
+  });
+
+  it('names only the meaning line while the choice is open', () => {
+    const input = props({ involvement: { selected: 'collaborate', effective: 'collaborate', pending: null, revision: 0,
+      qualified: ['guide', 'collaborate'] } });
+    render(<AskInvolvementControl {...input} />);
+    const select = screen.getByRole('combobox');
+    expect(select.getAttribute('aria-describedby')?.split(/\s+/)).toHaveLength(1);
+    expect(describedBy(select)).toBe(ASK_MODE_COPY.collaborate.description);
   });
 });

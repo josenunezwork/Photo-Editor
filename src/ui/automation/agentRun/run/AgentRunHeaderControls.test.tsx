@@ -11,6 +11,9 @@ import {
   AgentRunModeTab,
   AgentRunModeTabList,
 } from '@/ui/automation/agentRun/run/AgentRunHeaderControls';
+import { AgentRunModeSwitcher } from '@/ui/automation/agentRun/run/AgentRunModeSwitcher';
+import { AGENT_RUN_MODE_LEASE_AUTHORITY_COPY } from '@/ui/automation/agentRun/workspace/copy';
+import type { AgentExecutionOwner } from '@/ui/automation/agentRun/workspace/types';
 
 /*
  * IMP31 item 13 — the agent pre-run header's four control idioms.
@@ -293,5 +296,65 @@ describe('AgentRunHeaderRail', () => {
     // overflow-x: the controls must be free to fall into a stack.
     expect(button.parentElement?.className).toContain('flex-wrap');
     expect(status.parentElement?.className).not.toContain('shrink-0');
+  });
+});
+
+/*
+ * F6-3 — the switcher had no test of its own, and the guard above ("explains a
+ * leased-out mode instead of only dimming it") could not catch the defect: it
+ * asserts the `aria-describedby` ATTRIBUTE, which jsdom reports on a disabled
+ * control whether or not the element it names is readable by anyone. The
+ * sentence it named was `sr-only` inside `role="tablist"`, attached solely to a
+ * tab that is natively `disabled` with `tabIndex={-1}` — so no sighted operator
+ * saw it, and no focus ever reached it to have it read out.
+ *
+ * These cases assert the two things the attribute cannot: that the sentence is
+ * ON SCREEN exactly while a lease is held, and that it is not a non-tab child of
+ * the tablist.
+ */
+describe('AgentRunModeSwitcher lease reason', () => {
+  const switcher = (executionOwner: AgentExecutionOwner) => (
+    <AgentRunModeSwitcher
+      authorityProfile="interactive-s"
+      executionOwner={executionOwner}
+      geminiTabRef={() => undefined}
+      onKeyDown={() => undefined}
+      onSelectGemini={() => undefined}
+      onSelectProcedure={() => undefined}
+      procedureTabRef={() => undefined}
+      workspaceMode="gemini"
+    />
+  );
+
+  it('shows the reason on screen, outside the tablist, while a lease is held', () => {
+    render(switcher('gemini'));
+
+    const reason = screen.getByText(AGENT_RUN_MODE_LEASE_AUTHORITY_COPY);
+    expect(reason.className).not.toContain('sr-only');
+    const tablist = screen.getByRole('tablist', { name: 'Agent automation mode' });
+    expect(tablist.contains(reason)).toBe(false);
+    // Every child the tablist owns is a tab, which is what the role promises.
+    expect(
+      Array.from(tablist.children).every(child => child.getAttribute('role') === 'tab'),
+    ).toBe(true);
+    // The sentence sits directly beneath the control it explains.
+    expect(
+      tablist.compareDocumentPosition(reason) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+
+    // The relationship that shipped is unchanged: the leased-out tab still names it.
+    const procedure = screen.getByRole('tab', { name: 'Reviewed Procedure' });
+    expect((procedure as HTMLButtonElement).disabled).toBe(true);
+    expect(procedure.getAttribute('aria-describedby')).toBe(reason.id);
+  });
+
+  it('says nothing when no mode holds the lease', () => {
+    render(switcher(null));
+
+    expect(screen.queryByText(AGENT_RUN_MODE_LEASE_AUTHORITY_COPY)).toBeNull();
+    for (const tab of screen.getAllByRole('tab')) {
+      expect((tab as HTMLButtonElement).disabled).toBe(false);
+      expect(tab.getAttribute('aria-describedby')).toBeNull();
+    }
   });
 });
