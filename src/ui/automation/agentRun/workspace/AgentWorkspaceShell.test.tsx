@@ -689,6 +689,49 @@ describe('AgentWorkspaceShell phone peek', () => {
     // request above; the lazy shell must not reintroduce modal semantics early.
     expect(screen.queryByRole('dialog', { name: 'Agent Run' })).toBeNull();
   });
+
+  /**
+   * D3-3 — the reported inset is a statement about GEOMETRY. A strip that stops
+   * short of the viewport's right edge stands beside the canvas's bottom-right
+   * corner, not on it, so it reports nothing and the zoom bar does not move.
+   */
+  it('reports a height only while the strip reaches the viewport’s right edge', async () => {
+    const measured: { height: number; right: number } = { height: 0, right: 0 };
+    const original = Element.prototype.getBoundingClientRect;
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      if (!this.hasAttribute('data-agent-canvas-reply-peek-host')) return original.call(this);
+      return { ...original.call(this).toJSON?.(), height: measured.height, right: measured.right } as DOMRect;
+    });
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1280 });
+
+    // The narrow case: 52 px of toolbar plus a 420 px cap still spans a 375 px
+    // viewport, so the strip genuinely buries the corner and owes its height.
+    measured.height = 89.2;
+    measured.right = 1280;
+    peekOwnerActive.value = true;
+    const spanning = vi.fn();
+    const narrow = render(
+      <TooltipProvider>
+        <FramedShell onClose={vi.fn()} onRequestSheetMode={spanning} presentation="sheet" sheetMode="peek" />
+      </TooltipProvider>,
+    );
+    await waitFor(() => { expect(spanning).toHaveBeenCalledWith({ mode: 'peek', insetPx: 90 }); });
+    narrow.unmount();
+
+    // The desktop case: the same strip ends at x≈472 on a 1280 px viewport.
+    measured.right = 472;
+    const beside = vi.fn();
+    render(
+      <TooltipProvider>
+        <FramedShell onClose={vi.fn()} onRequestSheetMode={beside} presentation="sheet" sheetMode="peek" />
+      </TooltipProvider>,
+    );
+    await waitFor(() => { expect(beside).toHaveBeenCalledWith({ mode: 'peek', insetPx: 0 }); });
+    // Peek is still the mode it asked for — only the avoidance height is zero,
+    // and no request in the whole exchange ever asked the canvas to give ground.
+    expect(beside.mock.calls.every(([request]) => (request as { insetPx: number }).insetPx === 0)).toBe(true);
+    vi.restoreAllMocks();
+  });
 });
 
 /**

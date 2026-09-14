@@ -855,6 +855,32 @@ describe('AppShell agent sheet peek', () => {
     await waitFor(() => expect(canvas?.closest('[inert]')).not.toBeNull());
   });
 
+  it('publishes the inset for the manual strip too, instead of exempting it by name', async () => {
+    // D3-3: the manual Ask strip is `fixed` over the same bottom corner as the
+    // sheet's peek, and this shell used to zero its inset purely because the
+    // presentation was not called a sheet — so at 375 px it buried the zoom bar
+    // and the bell. Whether the strip REACHES that corner is the Shell's
+    // question, answered by measuring; whose strip it is, is this one.
+    setViewportWidth(720);
+    useEditorStore.setState({ hubOpen: false, zenMode: false });
+    useAgentWorkspaceStore.setState({ editorPanelsVisible: true, open: true });
+    render(<AppShell />);
+
+    const shell = await screen.findByTestId('mock-agent-workspace-shell');
+    expect(shell.dataset.editorPanels).toBe('true');
+    const chrome = document.querySelector<HTMLElement>('.app-chrome');
+    expect(chrome?.style.getPropertyValue('--agent-canvas-reply-peek-inset')).toBe('0px');
+
+    fireEvent.click(harnessButton(shell, 'Request peek'));
+    await waitFor(() => {
+      expect(chrome?.style.getPropertyValue('--agent-canvas-reply-peek-inset')).toBe('72px');
+    });
+    // The modal question is a separate one and the manual strip never answers
+    // it: the editor stays operable behind the panels presentation.
+    expect(document.querySelector('[data-agent-workspace-modal-layer="backdrop"]')).toBeNull();
+    expect(document.querySelector<HTMLElement>('#canvas-workspace')?.closest('[inert]')).toBeNull();
+  });
+
   it('ignores a standing peek request on a wide viewport and clears the inset', async () => {
     setViewportWidth(720);
     useEditorStore.setState({ hubOpen: false, zenMode: false });

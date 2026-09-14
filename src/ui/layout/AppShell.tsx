@@ -434,7 +434,17 @@ export function AppShell() {
     agentWorkspaceActive && !agentManualPanelsActive && agentWorkspacePresentation === 'sheet';
   const effectiveAgentSheetMode: AgentWorkspaceSheetMode =
     agentSheetPresentationActive && agentSheetMode.mode === 'peek' ? 'peek' : 'review';
-  const agentPeekInsetPx = effectiveAgentSheetMode === 'peek' ? agentSheetMode.insetPx : 0;
+  // D3-3 — every Ask strip that floats over the canvas owes the avoidance
+  // inset, not only the one presented as a sheet: the manual strip is `fixed`
+  // over the same corner and was silently exempted here, so at 375 px it buried
+  // the zoom bar and the bell. Which floating strip is on screen is this
+  // shell's question; whether that strip actually reaches the corner is the
+  // Shell's, and it reports `0` for the widths where it does not. The MODAL
+  // question is a third one and stays with the sheet alone.
+  const agentFloatingStripActive =
+    agentWorkspaceActive && (agentManualPanelsActive || agentWorkspacePresentation === 'sheet');
+  const agentPeekInsetPx =
+    agentFloatingStripActive && agentSheetMode.mode === 'peek' ? agentSheetMode.insetPx : 0;
   const agentWorkspaceModalActive =
     agentSheetPresentationActive && effectiveAgentSheetMode === 'review';
   const agentWorkspaceInColumn =
