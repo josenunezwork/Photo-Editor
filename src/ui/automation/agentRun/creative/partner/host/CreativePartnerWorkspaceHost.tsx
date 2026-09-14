@@ -170,6 +170,12 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
   const [regionReview, setRegionReview] = useState<CreativePartnerRegionReviewV1 | null>(null);
   const [checking, setChecking] = useState(false);
   const checkingRef = useRef(false);
+  /**
+   * One reading of “a photo is open that Ask has not captured yet”, for the
+   * column and the canvas strip alike. Read twice it drifted once already: the
+   * strip kept announcing a missing document while the document was on screen.
+   */
+  const canAdmitCurrentPhoto = currentDocumentName !== null && !checking;
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const mounted = useRef(true);
   const startSequence = useRef(0);
@@ -380,7 +386,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
       {failure || checking ? <p role="status" className="px-3 py-2 text-[12px] leading-5 text-secondary">{checking ? COPY.sourceChecking : failure}</p> : null}
       <AskExperience view={view} draft={draft} onDraftChange={changeDraft} onInput={onInput}
         progressive={progressive}
-        canAdmitCurrentPhoto={currentDocumentName !== null && !checking}
+        canAdmitCurrentPhoto={canAdmitCurrentPhoto}
         onKeep={async review => {
           const live = sessionRef.current;
           if (!live) return;
@@ -455,7 +461,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
         } : undefined, advanced: <div className="grid gap-3">{session ? <CreativePartnerProviderControls controls={session.provider} assignment={view}
           sourceLabel={sourceLabel.current} mode="setup" onCancel={() => undefined} /> : null}<button type="button" className={ASK_CONTROL_CLASS} disabled={view.publication === 'committing' || view.publication === 'uncertain'}
           title={view.publication === 'committing' || view.publication === 'uncertain' ? COPY.legacyUnavailable : undefined} onClick={endAndOpenLegacy}>{COPY.legacy}</button></div> }} />
-      {compact && peek.peekHost ? createPortal(<AskCanvasStatus view={view} onInput={onInput} onRequestReview={requestReview} />, peek.peekHost) : null}
+      {compact && peek.peekHost ? createPortal(<AskCanvasStatus view={view} onInput={onInput} onRequestReview={requestReview} canAdmitCurrentPhoto={canAdmitCurrentPhoto} />, peek.peekHost) : null}
     </>}
   </div>;
 }

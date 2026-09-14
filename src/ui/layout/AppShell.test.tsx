@@ -855,6 +855,32 @@ describe('AppShell agent sheet peek', () => {
     await waitFor(() => expect(canvas?.closest('[inert]')).not.toBeNull());
   });
 
+  it('publishes the inset for the manual strip too, instead of exempting it by name', async () => {
+    // D3-3: the manual Ask strip is `fixed` over the same bottom corner as the
+    // sheet's peek, and this shell used to zero its inset purely because the
+    // presentation was not called a sheet — so at 375 px it buried the zoom bar
+    // and the bell. Whether the strip REACHES that corner is the Shell's
+    // question, answered by measuring; whose strip it is, is this one.
+    setViewportWidth(720);
+    useEditorStore.setState({ hubOpen: false, zenMode: false });
+    useAgentWorkspaceStore.setState({ editorPanelsVisible: true, open: true });
+    render(<AppShell />);
+
+    const shell = await screen.findByTestId('mock-agent-workspace-shell');
+    expect(shell.dataset.editorPanels).toBe('true');
+    const chrome = document.querySelector<HTMLElement>('.app-chrome');
+    expect(chrome?.style.getPropertyValue('--agent-canvas-reply-peek-inset')).toBe('0px');
+
+    fireEvent.click(harnessButton(shell, 'Request peek'));
+    await waitFor(() => {
+      expect(chrome?.style.getPropertyValue('--agent-canvas-reply-peek-inset')).toBe('72px');
+    });
+    // The modal question is a separate one and the manual strip never answers
+    // it: the editor stays operable behind the panels presentation.
+    expect(document.querySelector('[data-agent-workspace-modal-layer="backdrop"]')).toBeNull();
+    expect(document.querySelector<HTMLElement>('#canvas-workspace')?.closest('[inert]')).toBeNull();
+  });
+
   it('ignores a standing peek request on a wide viewport and clears the inset', async () => {
     setViewportWidth(720);
     useEditorStore.setState({ hubOpen: false, zenMode: false });
@@ -869,6 +895,135 @@ describe('AppShell agent sheet peek', () => {
     await waitFor(() => expect(shell.dataset.sheetMode).toBe('review'));
     const chrome = document.querySelector<HTMLElement>('.app-chrome');
     expect(chrome?.style.getPropertyValue('--agent-canvas-reply-peek-inset')).toBe('0px');
+  });
+});
+
+/**
+ * D5-2 — the floating dock buttons and the document tab strip share `<main>`'s
+ * top-right corner. Pinned as a class because jsdom has no layout: what the
+ * browser canary then proves is that a press at the New-tab button's own centre
+ * reaches the New-tab button.
+ */
+describe('AppShell floating dock buttons clear the document tab strip', () => {
+  const dockDefaults = {
+    panelWidth: useEditorStore.getState().panelWidth,
+    showPanels: useEditorStore.getState().showPanels,
+  };
+  afterEach(() => { useEditorStore.setState(dockDefaults); });
+
+  /** The wrapper is the direct child of `<main>` that holds the control. */
+  const stageWrapperOf = (control: HTMLElement): HTMLElement => {
+    const main = control.closest('main');
+    const wrapper = Array.from(main?.children ?? []).find((child) => child.contains(control));
+    expect(wrapper, 'the control should hang off a positioned stage wrapper').toBeTruthy();
+    return wrapper as HTMLElement;
+  };
+
+  const expectClearsTheStrip = (wrapper: HTMLElement) => {
+    // 44 px, below the strip's own 32 px. `top-3` was the defect.
+    expect(wrapper.className).toContain('top-11');
+    expect(wrapper.className).not.toMatch(/(^|\s)top-3(\s|$)/);
+    expect(wrapper.className).toContain('right-2');
+  };
+
+  it('seats Show panels below the strip', () => {
+    setViewportWidth(1280);
+    useEditorStore.setState({ hubOpen: false, showPanels: false, zenMode: false });
+    render(<AppShell />);
+
+    expectClearsTheStrip(stageWrapperOf(screen.getByRole('button', { name: 'Show panels' })));
+  });
+
+  it('seats the narrow Inspector trigger below the strip, open or closed', async () => {
+    setViewportWidth(480);
+    useEditorStore.setState({ hubOpen: false, showPanels: true, zenMode: false });
+    render(<AppShell />);
+
+    const trigger = await screen.findByRole('button', { name: 'Open Inspector drawer' });
+    const wrapper = stageWrapperOf(trigger);
+    expectClearsTheStrip(wrapper);
+
+    // The hidden branch is a separate class string and drifted on its own once.
+    fireEvent.click(trigger);
+    await waitFor(() => { expect(wrapper.className).toContain('invisible'); });
+    expectClearsTheStrip(wrapper);
+  });
+});
+
+/**
+ * D3-2 — the stage's own gutters, published for `fixed` chrome that must not
+ * stand on somebody else's content. Each case below is one branch of the grid
+ * template these variables mirror; if the template gains a branch and this does
+ * not, a floating overlay lands inside a dock again.
+ */
+describe('AppShell editor stage gutters', () => {
+  // These cases drive dock state the shared `afterEach` does not own, so they
+  // restore it themselves rather than leaking a hidden dock into later suites.
+  const dockDefaults = {
+    panelWidth: useEditorStore.getState().panelWidth,
+    showPanels: useEditorStore.getState().showPanels,
+  };
+  const agentWidthDefault = useAgentWorkspaceStore.getState().width;
+  afterEach(() => {
+    useEditorStore.setState(dockDefaults);
+    useAgentWorkspaceStore.setState({ width: agentWidthDefault });
+  });
+
+  const gutters = () => {
+    const chrome = document.querySelector<HTMLElement>('.app-chrome');
+    return {
+      bottom: chrome?.style.getPropertyValue('--editor-bottom-gutter'),
+      right: chrome?.style.getPropertyValue('--editor-right-gutter'),
+    };
+  };
+
+  it('subtracts the panel dock and the status bar in the ordinary editor', () => {
+    setViewportWidth(1280);
+    useEditorStore.setState({ hubOpen: false, panelWidth: 288, showPanels: true, zenMode: false });
+    render(<AppShell />);
+
+    // 288 px of dock plus its 4 px resize handle — the same two terms the grid
+    // template spends on that column.
+    expect(gutters()).toEqual({ bottom: 'var(--statusbar-h)', right: '292px' });
+  });
+
+  it('keeps the right gutter at zero when the dock is hidden or is a narrow sheet', () => {
+    setViewportWidth(1280);
+    useEditorStore.setState({ hubOpen: false, panelWidth: 288, showPanels: false, zenMode: false });
+    const hidden = render(<AppShell />);
+    expect(gutters()).toEqual({ bottom: 'var(--statusbar-h)', right: '0px' });
+    hidden.unmount();
+
+    // Below the narrow threshold the dock is a temporary sheet, so the template
+    // draws no right column at all even while `showPanels` is set: an overlay
+    // inset by a dock that is not there would float in the middle of the photo.
+    setViewportWidth(375);
+    useEditorStore.setState({ showPanels: true });
+    render(<AppShell />);
+    expect(gutters()).toEqual({ bottom: 'var(--statusbar-h)', right: '0px' });
+  });
+
+  it('subtracts the Ask column while the agent holds the right column', async () => {
+    setViewportWidth(1280);
+    useEditorStore.setState({ hubOpen: false, showPanels: false, zenMode: false });
+    useAgentWorkspaceStore.setState({ editorPanelsVisible: false, open: true, width: 460 });
+    render(<AppShell />);
+
+    const shell = await screen.findByTestId('mock-agent-workspace-shell');
+    expect(shell.dataset.editorPanels).toBe('false');
+    expect(gutters()).toEqual({ bottom: 'var(--statusbar-h)', right: '464px' });
+  });
+
+  it('draws neither gutter in Zen or in the Hub, where the stage draws neither row', () => {
+    setViewportWidth(1280);
+    useEditorStore.setState({ hubOpen: false, panelWidth: 288, showPanels: true, zenMode: true });
+    const zen = render(<AppShell />);
+    expect(gutters()).toEqual({ bottom: '0px', right: '0px' });
+    zen.unmount();
+
+    useEditorStore.setState({ hubOpen: true, zenMode: false });
+    render(<AppShell />);
+    expect(gutters()).toEqual({ bottom: '0px', right: '0px' });
   });
 });
 

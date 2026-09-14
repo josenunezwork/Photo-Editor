@@ -409,6 +409,15 @@ export function AgentWorkspaceShell({
    * wrap at 200% zoom or a future padding change must move the canvas
    * avoidance inset with it. AppShell publishes the value; nothing hard-codes
    * a strip height anywhere.
+   *
+   * D3-3 — and the height is reported only where the strip actually stands on
+   * the corner it asks the canvas to give up. The sheet's peek is `right-0`, so
+   * it always spans; the manual strip is pinned to the toolbar edge and capped
+   * at 420 px, so it reaches the viewport's right edge only at the narrow
+   * widths where it genuinely buries the zoom bar and the bell. Anywhere wider
+   * it sits beside that corner with room to spare, and lifting the canvas for
+   * it would move controls that nothing is covering. Geometry answers this, not
+   * the name of the presentation.
    */
   useEffect(() => {
     const request = onRequestSheetMode;
@@ -419,7 +428,10 @@ export function AgentWorkspaceShell({
     }
     const host = peekHostRef.current;
     if (!host) return;
-    const publish = () => request({ mode: 'peek', insetPx: Math.ceil(host.getBoundingClientRect().height) });
+    const publish = () => {
+      const rect = host.getBoundingClientRect();
+      request({ mode: 'peek', insetPx: rect.right >= window.innerWidth - 1 ? Math.ceil(rect.height) : 0 });
+    };
     publish();
     if (typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(publish);

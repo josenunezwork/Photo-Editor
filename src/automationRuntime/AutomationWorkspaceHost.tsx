@@ -2,10 +2,8 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 
 import { BriefcaseBusiness, Loader2 } from 'lucide-react';
 
-import { agentWorkspaceUsesSheet, useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { openProjectHub } from '@/lib/shell/projectHub';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
-import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 
 import { useAutomationJobCoordinator } from '@/automationRuntime/AutomationJobCoordinatorProvider';
@@ -16,79 +14,25 @@ import { openJobProjectDestination } from '@/ui/automation/shared/automationWork
 
 export const AUTOMATION_JOBS_LAUNCHER_BASE_CLASS = 'focus-ring fixed z-40 inline-flex min-h-11 items-center gap-2 rounded border border-border bg-panel-raised px-3 text-[12px] font-medium text-primary shadow-xl shadow-black/30 transition-colors hover:bg-hover';
 
-/** What decides whether Ask, rather than the canvas, owns the lower-right corner. */
-export interface AutomationJobsLauncherBandInputV1 {
-  readonly workspaceOpen: boolean;
-  readonly surface: 'legacy' | 'ask';
-  readonly editorPanelsVisible: boolean;
-  readonly narrowViewport: boolean;
-  readonly hubOpen: boolean;
-  readonly zenMode: boolean;
-}
-
 /**
- * True while the Ask column occupies the app's lower-right corner.
+ * The launcher sits in the EDITOR STAGE's bottom-right corner, not the raw
+ * viewport's. AppShell publishes `--editor-right-gutter` (whatever right dock
+ * column the stage draws — the panel dock, or the Ask column, plus its handle)
+ * and `--editor-bottom-gutter` (the status bar), so this button can never
+ * enter a dock, the Ask column, or the status row at any width, and it lifts
+ * with the measured phone-peek strip exactly as the canvas overlays do. It is
+ * the THIRD tier of the canvas's own bottom-right stack, above the
+ * notification bell at 3.5rem and the zoom/view bar at 0.75rem.
  *
- * Only the DESKTOP COLUMN counts. Below the 899 px agent breakpoint Ask is a
- * `z-50` modal sheet: it already stands over this `z-40` launcher, so nothing
- * of Ask's is covered and moving the launcher would only take it somewhere else
- * behind the same sheet. Hub, Zen and the restored editor panels all hand the
- * column back, so none of them holds the corner either.
+ * A live treatment surface owns that lower corner for progress and its canary
+ * comparison, so until the run is dismissed the launcher takes the upper escape
+ * instead — below the options bar, clear of the top bar's read-only document
+ * chip, and inset by the same right gutter.
  */
-export function automationJobsLauncherAskColumnBandV1(input: AutomationJobsLauncherBandInputV1): boolean {
-  return input.workspaceOpen && input.surface === 'ask' && !input.editorPanelsVisible
-    && !input.narrowViewport && !input.hubOpen && !input.zenMode;
-}
-
-/**
- * A live treatment surface owns the lower corner for progress and its canary
- * comparison. Keep Jobs available, but move it to the opposite edge until the
- * run is dismissed so neither phone nor desktop controls cover that feedback.
- *
- * CP1 §3 / §12 — the Ask column owns that same corner, and it puts its SUBMIT
- * there. Measured in Chromium on 2026-09-06 at 1440 × 900 and 900 × 900:
- * `document.elementFromPoint` at the send control's own centre returned this
- * launcher, so the composer's primary action could not be pressed at either
- * laptop height. Ask yields nothing here — the launcher takes the same upper
- * escape it already takes for a live treatment, which is the one corner that is
- * free of controls at every width (the top bar's rightmost seat is the
- * read-only document chip, and the column itself starts below the options bar,
- * so this escape never depends on how wide the person has dragged Ask).
- */
-export function automationJobsLauncherPositionClass(aiTreatmentVisible: boolean, askColumnBand = false): string {
-  return aiTreatmentVisible || askColumnBand
-    ? 'top-3 right-3 sm:top-4 sm:right-4'
-    : 'bottom-3 right-3 sm:bottom-4 sm:right-4';
-}
-
-/**
- * Mirrors AppShell's own agent presentation reading — both axes (R72/R95); presentation only.
- * The band this feeds is owed only while Ask is the desktop column; a sheet chosen for a short
- * viewport covers the corner exactly as one chosen for a narrow viewport does.
- */
-function useAgentSheetViewport(): boolean {
-  const [sheet, setSheet] = useState(
-    () => typeof window !== 'undefined' && agentWorkspaceUsesSheet(window.innerWidth, window.innerHeight),
-  );
-  useEffect(() => {
-    const update = () => setSheet(agentWorkspaceUsesSheet(window.innerWidth, window.innerHeight));
-    update();
-    window.addEventListener('resize', update);
-    return () => window.removeEventListener('resize', update);
-  }, []);
-  return sheet;
-}
-
-function useAutomationJobsLauncherAskColumnBand(): boolean {
-  const workspaceOpen = useAgentWorkspaceStore((state) => state.open);
-  const surface = useAgentWorkspaceStore((state) => state.surface);
-  const editorPanelsVisible = useAgentWorkspaceStore((state) => state.editorPanelsVisible);
-  const hubOpen = useEditorStore((state) => state.hubOpen);
-  const zenMode = useEditorStore((state) => state.zenMode);
-  const narrowViewport = useAgentSheetViewport();
-  return automationJobsLauncherAskColumnBandV1({
-    editorPanelsVisible, hubOpen, narrowViewport, surface, workspaceOpen, zenMode,
-  });
+export function automationJobsLauncherPositionClass(aiTreatmentVisible: boolean): string {
+  return aiTreatmentVisible
+    ? 'right-[calc(var(--editor-right-gutter,0px)+0.75rem)] top-[calc(var(--topbar-h)+var(--optionsbar-h)+0.75rem)]'
+    : 'bottom-[calc(var(--editor-bottom-gutter,0px)+6.5rem+var(--agent-canvas-reply-peek-inset,0px))] right-[calc(var(--editor-right-gutter,0px)+0.75rem)]';
 }
 
 export interface AutomationJobsLauncherSummary {
@@ -221,7 +165,6 @@ export function AutomationWorkspaceHost() {
   const [jobsOpen, setJobsOpen] = useState(false);
   const [focusJobsAttention, setFocusJobsAttention] = useState(false);
   const [aiTreatmentVisible, setAiTreatmentVisible] = useState(false);
-  const askColumnBand = useAutomationJobsLauncherAskColumnBand();
   const jobsLauncherRef = useRef<HTMLButtonElement | null>(null);
   const jobsFocusReturnRef = useRef<JobsFocusReturn | null>(null);
 
@@ -339,7 +282,7 @@ export function AutomationWorkspaceHost() {
       {hasHistory || hydrationState === 'ready' || hydrationState === 'error' ? (
         <button
           aria-label={launcherSummary.ariaLabel}
-          className={`${AUTOMATION_JOBS_LAUNCHER_BASE_CLASS} ${automationJobsLauncherPositionClass(aiTreatmentVisible, askColumnBand)}`}
+          className={`${AUTOMATION_JOBS_LAUNCHER_BASE_CLASS} ${automationJobsLauncherPositionClass(aiTreatmentVisible)}`}
           data-automation-jobs-launcher="true"
           onClick={openLauncherJobs}
           ref={jobsLauncherRef}
@@ -353,7 +296,7 @@ export function AutomationWorkspaceHost() {
           {launcherSummary.badge === 'active' ? <span aria-hidden="true" className="rounded-full border border-accent bg-accent-surface px-1.5 py-0.5 text-[10px] font-semibold text-primary">{launcherSummary.activeCount}</span> : null}
         </button>
       ) : hydrationState === 'loading' ? (
-        <span aria-label="Loading automation jobs" className={`fixed z-40 inline-flex h-11 w-11 items-center justify-center rounded border border-border bg-panel-raised text-muted shadow-xl shadow-black/30 ${automationJobsLauncherPositionClass(aiTreatmentVisible, askColumnBand)}`}><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /></span>
+        <span aria-label="Loading automation jobs" className={`fixed z-40 inline-flex h-11 w-11 items-center justify-center rounded border border-border bg-panel-raised text-muted shadow-xl shadow-black/30 ${automationJobsLauncherPositionClass(aiTreatmentVisible)}`}><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /></span>
       ) : null}
       {jobsOpen ? (
         <Suspense fallback={null}>

@@ -434,11 +434,39 @@ export function AppShell() {
     agentWorkspaceActive && !agentManualPanelsActive && agentWorkspacePresentation === 'sheet';
   const effectiveAgentSheetMode: AgentWorkspaceSheetMode =
     agentSheetPresentationActive && agentSheetMode.mode === 'peek' ? 'peek' : 'review';
-  const agentPeekInsetPx = effectiveAgentSheetMode === 'peek' ? agentSheetMode.insetPx : 0;
+  // D3-3 — every Ask strip that floats over the canvas owes the avoidance
+  // inset, not only the one presented as a sheet: the manual strip is `fixed`
+  // over the same corner and was silently exempted here, so at 375 px it buried
+  // the zoom bar and the bell. Which floating strip is on screen is this
+  // shell's question; whether that strip actually reaches the corner is the
+  // Shell's, and it reports `0` for the widths where it does not. The MODAL
+  // question is a third one and stays with the sheet alone.
+  const agentFloatingStripActive =
+    agentWorkspaceActive && (agentManualPanelsActive || agentWorkspacePresentation === 'sheet');
+  const agentPeekInsetPx =
+    agentFloatingStripActive && agentSheetMode.mode === 'peek' ? agentSheetMode.insetPx : 0;
   const agentWorkspaceModalActive =
     agentSheetPresentationActive && effectiveAgentSheetMode === 'review';
   const agentWorkspaceInColumn =
     agentWorkspaceActive && !agentManualPanelsActive && agentWorkspacePresentation === 'column';
+  /**
+   * The editor stage's own gutters, published so `fixed` chrome can take a seat
+   * inside the canvas instead of in the raw viewport corner. The right gutter
+   * MIRRORS the grid template below branch for branch — whatever right dock
+   * column that template draws, plus its 4 px handle — so a fixed overlay
+   * inset by it can never enter the dock or the Ask column. The bottom gutter
+   * is the status-bar row. Zen and Hub draw neither, so both are `0px` there.
+   */
+  const editorRightGutterPx =
+    zenMode || hubOpen
+      ? 0
+      : agentWorkspaceInColumn
+        ? agentWorkspaceWidth + 4
+        : narrowWorkspace || (agentWorkspaceActive && !agentManualPanelsActive)
+          ? 0
+          : showPanels || agentManualPanelsActive
+            ? panelWidth + 4
+            : 0;
   const [narrowPanelSheetOpen, setNarrowPanelSheetOpen] = useState(false);
   const [narrowPanelSheetContext, setNarrowPanelSheetContext] = useState<
     'automation' | 'inspector'
@@ -672,7 +700,11 @@ export function AppShell() {
                 // CR1 — the measured phone-peek strip height, published once
                 // for every canvas overlay that owns a bottom corner. `0px`
                 // outside peek, so nothing moves in the ordinary case.
-                ...({ '--agent-canvas-reply-peek-inset': `${agentPeekInsetPx}px` } as CSSProperties),
+                ...({
+                  '--agent-canvas-reply-peek-inset': `${agentPeekInsetPx}px`,
+                  '--editor-bottom-gutter': zenMode || hubOpen ? '0px' : 'var(--statusbar-h)',
+                  '--editor-right-gutter': `${editorRightGutterPx.toString()}px`,
+                } as CSSProperties),
                 // Hub takes precedence over zen: MenuBar stays as the one global header
                 // (topbar row), everything else collapses to the full-bleed workspace.
                 gridTemplateRows: hubOpen
@@ -1466,6 +1498,19 @@ function NarrowPanelDockSheet({
 
 // ── 8. Dock Resize and Restore Controls ───────────────────────────────────────
 
+/**
+ * D5-2 — the stage's floating buttons sit BELOW the document tab strip, never
+ * on it. `<main>` is their positioned ancestor and the `h-8` strip is its first
+ * row, so the `top-3` these wrappers used to carry put a `min-h-11` trigger's
+ * lower half over the strip at `z-30`: a press at the New-tab button's own
+ * centre landed on the floating button instead, and at 375 and 480 the whole
+ * right end of the tab row — the overflow chevron included — was unreachable.
+ * 44 px clears the 32 px strip outright. Nothing else occupies that band: the
+ * zoom readout is centred at `top-12` and the selection HUD is left-anchored at
+ * `top-14`, and all three surfaces are suppressed together in Zen and the Hub.
+ */
+const STAGE_FLOATING_BUTTON_CLASS = 'absolute right-2 top-11 z-30';
+
 function NarrowPanelDockOpenButton({
   buttonRef,
   onClick,
@@ -1479,8 +1524,8 @@ function NarrowPanelDockOpenButton({
     <div
       className={
         open
-          ? 'pointer-events-none invisible absolute right-2 top-3 z-30'
-          : 'absolute right-2 top-3 z-30'
+          ? `pointer-events-none invisible ${STAGE_FLOATING_BUTTON_CLASS}`
+          : STAGE_FLOATING_BUTTON_CLASS
       }
     >
       <Tooltip content="Open the Inspector as a temporary drawer" side="left">
@@ -1619,7 +1664,7 @@ function PanelDockRestoreButton({ onClick }: { onClick: () => void }) {
   const experienceMode = useEditorStore((state) => state.experienceMode);
 
   return (
-    <div className="absolute right-2 top-3 z-30">
+    <div className={STAGE_FLOATING_BUTTON_CLASS}>
       <Tooltip content={panelDockRestoreTooltip(experienceMode)} side="left">
         <IconButton
           className="border-border bg-panel shadow-xl shadow-black/20 backdrop-blur-sm"
