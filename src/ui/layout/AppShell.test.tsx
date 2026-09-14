@@ -20,8 +20,11 @@ vi.stubGlobal(
   },
 );
 
+// `tabIndex={-1}` mirrors the real section at CanvasView.tsx:9752-9753; without
+// it `.focus()` on the workspace is a no-op in jsdom and the focus-handoff cases
+// below would pass for the wrong reason.
 vi.mock('@/ui/canvas/CanvasView', () => ({
-  CanvasView: () => <div id="canvas-workspace" />,
+  CanvasView: () => <div id="canvas-workspace" tabIndex={-1} />,
 }));
 vi.mock('@/ui/canvas/CanvasActionsContext', () => ({
   CanvasActionsProvider: ({ children }: { children: React.ReactNode }) => (
@@ -1132,5 +1135,92 @@ describe('AppShell service-worker update notice', () => {
       markServiceWorkerUpdateReady(vi.fn());
     });
     expect(screen.queryByText('A new version of GIMPshop Web is available.')).toBeNull();
+  });
+});
+
+describe('AppShell focus handoff', () => {
+  // Opening a document from the Project Hub unmounts the card that was
+  // activated, and entering Zen mode unmounts the whole chrome row; neither
+  // handed focus on, so the first gesture of every keyboard session ended with
+  // `document.activeElement === document.body`. jsdom runs a real frame loop
+  // under vitest's `pretendToBeVisual`, so the deferred restore is awaited
+  // rather than stubbed.
+  async function flushFrames(): Promise<void> {
+    await act(async () => {
+      await new Promise<void>((resolve) => {
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => resolve());
+        });
+      });
+    });
+  }
+
+  it('focuses the canvas workspace when leaving the hub drops focus on body', async () => {
+    setViewportWidth(1440);
+    useEditorStore.setState({ hubOpen: true, showPanels: true, zenMode: false });
+    render(<AppShell />);
+    expect(document.activeElement).toBe(document.body);
+
+    act(() => {
+      useEditorStore.setState({ hubOpen: false });
+    });
+    await flushFrames();
+
+    expect(document.activeElement?.id).toBe('canvas-workspace');
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it('leaves a still-connected element alone when the hub closes', async () => {
+    setViewportWidth(1440);
+    useEditorStore.setState({ hubOpen: true, showPanels: true, zenMode: false });
+    render(<AppShell />);
+
+    const holder = document.createElement('button');
+    holder.textContent = 'Held by the user';
+    document.body.append(holder);
+    holder.focus();
+
+    act(() => {
+      useEditorStore.setState({ hubOpen: false });
+    });
+    await flushFrames();
+
+    expect(document.activeElement).toBe(holder);
+    holder.remove();
+  });
+
+  it('focuses the canvas workspace when entering Zen mode drops focus', async () => {
+    setViewportWidth(1440);
+    useEditorStore.setState({ hubOpen: false, showPanels: true, zenMode: false });
+    render(<AppShell />);
+    expect(document.activeElement).toBe(document.body);
+
+    act(() => {
+      useEditorStore.setState({ zenMode: true });
+    });
+    await flushFrames();
+
+    expect(document.activeElement?.id).toBe('canvas-workspace');
+  });
+
+  it('does not fire on the reverse transitions', async () => {
+    setViewportWidth(1440);
+    useEditorStore.setState({ hubOpen: false, showPanels: true, zenMode: true });
+    render(<AppShell />);
+    expect(document.activeElement).toBe(document.body);
+
+    // Entering the hub is the user going somewhere deliberately, and leaving
+    // Zen mode restores the chrome the user already had; neither is a hole.
+    act(() => {
+      useEditorStore.setState({ hubOpen: true });
+    });
+    await flushFrames();
+    expect(document.activeElement).toBe(document.body);
+
+    act(() => {
+      useEditorStore.setState({ zenMode: false });
+    });
+    await flushFrames();
+    expect(document.activeElement).toBe(document.body);
   });
 });

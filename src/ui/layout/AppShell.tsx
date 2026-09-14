@@ -716,6 +716,35 @@ export function AppShell() {
     window.requestAnimationFrame(() => document.getElementById('canvas-workspace')?.focus({ preventScroll: true }));
   };
 
+  const previousHubOpenRef = useRef(hubOpen);
+  const previousZenModeRef = useRef(zenMode);
+
+  /*
+   * The hub and the Zen toggle both unmount the surface that holds focus —
+   * ProjectHub's subtree, or the whole chrome row — and neither hands focus on.
+   * Focus is state: filling the hole with the canvas workspace announces the
+   * document that just opened and keeps the Tab walk where the user was.
+   *
+   * Gated on focus already being lost, so this can only ever fill a hole and
+   * never steal from a surface that placed focus deliberately
+   * (AgentProjectBriefEditor and AgentReviewInboxPanel both close the hub from
+   * inside their own surfaces).
+   */
+  useEffect(() => {
+    const hubClosed = previousHubOpenRef.current && !hubOpen;
+    const zenEntered = !previousZenModeRef.current && zenMode;
+    previousHubOpenRef.current = hubOpen;
+    previousZenModeRef.current = zenMode;
+    if (!hubClosed && !zenEntered) return;
+    const active = document.activeElement;
+    const focusIsLost =
+      active === document.body || !(active instanceof HTMLElement) || !active.isConnected;
+    if (!focusIsLost) return;
+    window.requestAnimationFrame(() => {
+      document.getElementById('canvas-workspace')?.focus({ preventScroll: true });
+    });
+  }, [hubOpen, zenMode]);
+
   useEffect(() => {
     if (!agentWorkspaceModalActive || !agentWorkspaceHostRef.current) return;
     return isolateAgentWorkspaceModalBackground(agentWorkspaceHostRef.current);
