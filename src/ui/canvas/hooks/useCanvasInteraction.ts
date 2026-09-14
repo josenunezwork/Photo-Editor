@@ -50,6 +50,7 @@ import {
   reconcileAnchorRef,
 } from '@/lib/vector/vectorPathEdit';
 import { hitTestProjectedVectorAnchors, projectVectorAnchors } from '@/lib/vector/vectorPathProjection';
+import { QUICK_MASK_REFUSAL_HINT } from '@/lib/shell/toolHints';
 import { viewportForPinch } from '@/lib/shell/touchGesture';
 import { clampSizedRectWithinBounds, fixedSizeRect, moveRectWithinBounds, resizeRectFromHandle } from '@/lib/rect';
 import type { PixelBuffer as ExportPixelBuffer } from '@/lib/export/encode';
@@ -2657,7 +2658,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
 
     quickMaskToastShownRef.current = true;
-    showToast('Quick mask is on: brush, pencil, and eraser paint the selection mask. Leave quick mask (Shift+Q) to use this tool.', 'info');
+    showToast(QUICK_MASK_REFUSAL_HINT, 'info');
   }, [showToast]);
 
   // Re-armed with the live-content flag below; see the effect beside it.
