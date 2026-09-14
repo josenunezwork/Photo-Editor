@@ -500,6 +500,34 @@ describe('LayersPanel document and row presentation', () => {
     expect(dialog.textContent).toContain('This can be undone from History.');
   });
 
+  it('names the whole selection in the Labels items', async () => {
+    const fixture = installStandardDocument();
+    renderPanel();
+
+    // A single selection keeps the tick, which is truthful about one row.
+    await openContextMenu('Hero Glow');
+    await openContextSubmenu('Labels');
+    expect(screen.getByRole('menuitem', { name: '✓ Label: Red' })).toBeTruthy();
+    expect(screen.getByRole('menuitem', { name: 'Label: Blue' })).toBeTruthy();
+    cleanup();
+
+    installStandardDocument();
+    renderPanel();
+    act(() => {
+      useEditorStore.setState({ selectedLayerIds: [fixture.hero.id, fixture.base.id, fixture.group.id] });
+    });
+
+    await openContextMenu('Hero Glow');
+    await openContextSubmenu('Labels');
+    expect(screen.getByRole('menuitem', { name: 'Label 3 Selected Layers: Red' })).toBeTruthy();
+    expect(screen.getByRole('menuitem', { name: 'Label 3 Selected Layers: Blue' })).toBeTruthy();
+
+    // The tick would claim a state for three layers on the evidence of one.
+    for (const item of screen.getAllByRole('menuitem')) {
+      expect(item.textContent?.startsWith('✓ Label:')).toBe(false);
+    }
+  });
+
   it('sizes the layer context menu to the space its anchor actually has', async () => {
     installStandardDocument();
     renderPanel();

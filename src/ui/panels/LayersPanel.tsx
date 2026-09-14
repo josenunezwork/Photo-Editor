@@ -686,7 +686,15 @@ function contextMenuItems(
     },
     { label: '-' },
     ...layerColorOptions.map((option) => ({
-      label: (layer.colorLabel === option.value ? '✓ ' : '') + 'Label: ' + option.label,
+      // Every neighbouring family in this menu already names the selection.
+      // The tick is suppressed under a multi-selection on purpose: this
+      // component is handed `selectedLayerCount` but not `selectedLayerIds`, so
+      // "every selected layer already carries this label" cannot be computed
+      // truthfully here, and a tick derived from the right-clicked row alone
+      // would claim a state for five layers on the evidence of one.
+      label: batchSelection
+        ? 'Label ' + selectedLayerCountLabel + ': ' + option.label
+        : (layer.colorLabel === option.value ? '✓ ' : '') + 'Label: ' + option.label,
       action: layerColorAction(option.value),
     })),
     { label: '-' },
