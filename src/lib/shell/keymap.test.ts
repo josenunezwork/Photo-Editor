@@ -25,6 +25,7 @@ import {
   type HubKeymapEvent,
 } from './keymap';
 import { CULL_SHORTCUT_HINTS } from './cullKeys';
+import { COMMAND_PALETTE_SHORTCUT_HINTS } from '@/lib/command/commandPaletteCopy';
 import { BRUSH_SIZE_MAX, BRUSH_SIZE_MIN, toolSliderMeta } from './toolStatus';
 // Not restated here: a hand-copied ToolId list is exactly the kind of second registry
 // IMP53 removed, and it would go stale the next time a tool is added.
@@ -256,6 +257,17 @@ describe('KEYBOARD_SHORTCUT_SECTIONS', () => {
     expect(general?.rows.some((row) => row.shortcut === SHORTCUTS.keyboardShortcuts)).toBe(true);
   });
 
+  it('publishes the Esc row against everything the canvas actually cancels', () => {
+    const canvas = KEYBOARD_SHORTCUT_SECTIONS.find((section) => section.title === 'Canvas and Pointer');
+
+    expect(canvas?.rows).toContainEqual({ action: 'Cancel a crop, transform, path, or lasso', shortcut: 'Esc' });
+    // `filterShortcutSections` matches published action and shortcut text only,
+    // so the widened action string is what makes the row findable at all.
+    const lasso = filterShortcutSections(KEYBOARD_SHORTCUT_SECTIONS, 'lasso').flatMap((section) => section.rows);
+
+    expect(lasso.some((row) => row.shortcut === 'Esc')).toBe(true);
+  });
+
   it('finds a canvas key for the words a user would search', () => {
     // The user-visible symptom: these queries returned an empty cheat sheet.
     for (const query of ['pan', 'space', 'escape', 'alt', 'nudge', 'f1', 'crop', 'zen']) {
@@ -274,6 +286,46 @@ describe('KEYBOARD_SHORTCUT_SECTIONS', () => {
     expect(filterShortcutSections(KEYBOARD_SHORTCUT_SECTIONS, 'Option').flatMap((section) => section.rows)).toEqual(
       filterShortcutSections(KEYBOARD_SHORTCUT_SECTIONS, 'alt').flatMap((section) => section.rows),
     );
+  });
+
+  it('sources the Command Palette section from the palette key hints', () => {
+    const palette = KEYBOARD_SHORTCUT_SECTIONS.find((section) => section.title === 'Command Palette');
+
+    expect(palette).toBeDefined();
+    expect(palette?.rows).toHaveLength(COMMAND_PALETTE_SHORTCUT_HINTS.length);
+    expect(palette?.rows.map((row) => row.action)).toEqual(
+      COMMAND_PALETTE_SHORTCUT_HINTS.map((hint) => hint.action),
+    );
+    expect(palette?.rows.map((row) => row.shortcut)).toEqual(
+      COMMAND_PALETTE_SHORTCUT_HINTS.map((hint) => shortcutDisplayLabel(hint.shortcut)),
+    );
+  });
+
+  it('finds a palette key for the words a user would search', () => {
+    // The symptom: searching the sheet for 'pin', 'favorite' or 'result' returned
+    // nothing, because these five keys lived only in the palette's own footer.
+    const pin = filterShortcutSections(KEYBOARD_SHORTCUT_SECTIONS, 'pin').flatMap((section) => section.rows);
+
+    expect(pin.some((row) => row.shortcut.includes('Alt+S'))).toBe(true);
+
+    for (const query of ['result', 'palette']) {
+      expect(filterShortcutSections(KEYBOARD_SHORTCUT_SECTIONS, query).flatMap((section) => section.rows).length, query)
+        .toBeGreaterThan(0);
+    }
+  });
+
+  it('publishes the modified Home/End chord, never the bare one', () => {
+    // Bare Home/End belong to the text caret under the WAI-ARIA combobox pattern,
+    // so a bare row here would publish a binding the palette does not have. The
+    // Project Hub's own 'Home / End' row is a different surface and stays.
+    const palette = KEYBOARD_SHORTCUT_SECTIONS.find((section) => section.title === 'Command Palette');
+
+    expect(palette?.rows.some((row) => row.shortcut === 'Home / End')).toBe(false);
+    expect(palette?.rows.some((row) => row.action === 'Jump to first or last result' && row.shortcut.includes('+Home'))).toBe(true);
+
+    const hub = KEYBOARD_SHORTCUT_SECTIONS.find((section) => section.title === 'Project Hub');
+
+    expect(hub?.rows).toContainEqual({ action: 'Jump to first or last section', shortcut: 'Home / End' });
   });
 
   it('sources the Cull Mode section from the cull key hints', () => {

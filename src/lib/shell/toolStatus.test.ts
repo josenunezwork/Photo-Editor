@@ -7,6 +7,7 @@ import type { ToolOptionsState } from '@/model/EditorValueTypes';
 import type { VectorContent } from '@/model/VectorContent';
 import { SPOT_HEAL_AUTOMATIC_MAX_RADIUS } from '@/tools/paint/spotHeal';
 import { HEAL_AUTOMATIC_MAX_DIAMETER, HEAL_MAX_DIAMETER } from '@/lib/shell/healReadout';
+import { TEXT_FONT_OPTIONS } from '@/lib/text/textOptions';
 import {
   BRUSH_SIZE_MAX,
   BRUSH_SIZE_MIN,
@@ -713,10 +714,18 @@ describe('paintToolStatusText', () => {
   });
 
   it('summarizes tonal modes and keeps smudge controls honest', () => {
-    expect(paintToolStatusText('dodgeBurn', { ...paintOptions, dodgeBurnMode: 'burn', dodgeBurnRange: 'shadows', dodgeBurnExposure: 60 })).toContain('Burn · shadows · Exp 60%');
+    expect(paintToolStatusText('dodgeBurn', { ...paintOptions, dodgeBurnMode: 'burn', dodgeBurnRange: 'shadows', dodgeBurnExposure: 60 })).toContain('Burn · Shadows · Exp 60%');
     expect(paintToolStatusText('sponge', { ...paintOptions, spongeMode: 'desaturate', spongeRate: 40 })).toContain('Desaturate · Rate 40%');
     expect(paintToolStatusText('blurSharpen', { ...paintOptions, blurSharpenMode: 'sharpen', blurSharpenRate: 70 })).toContain('Sharpen · Rate 70%');
     expect(paintToolStatusText('smudge', { ...paintOptions, smudgeRate: 80 })).toBe('Smudge · Rate 80% · Size 48 px · Hard 80% · Spc 10%');
+  });
+
+  it('names the tonal range in the words its own toggle renders', () => {
+    // The chip and the pill both used to print the stored enum, so a Dodge user
+    // read `highlights` beside a ToggleGroup that says `Highlights`.
+    expect(paintToolStatusText('dodgeBurn', { ...paintOptions, dodgeBurnMode: 'dodge', dodgeBurnRange: 'highlights', dodgeBurnExposure: 50 })).toContain('Dodge · Highlights · Exp 50%');
+    expect(paintToolGuideText('dodgeBurn', { ...paintOptions, dodgeBurnMode: 'dodge', dodgeBurnRange: 'highlights', dodgeBurnExposure: 50 })).toContain('Dodge · Highlights · Exp 50%');
+    expect(paintToolStatusText('dodgeBurn', { ...paintOptions, dodgeBurnMode: 'dodge', dodgeBurnRange: 'highlights', dodgeBurnExposure: 50 })).not.toContain('highlights');
   });
 
   it('returns null for tools that do not use brush settings', () => {
@@ -848,7 +857,7 @@ describe('paintToolGuideText', () => {
   });
 
   it('summarizes each tonal and effect brush recipe', () => {
-    expect(paintToolGuideText('dodgeBurn', { ...paintOptions, dodgeBurnMode: 'dodge', dodgeBurnRange: 'midtones', dodgeBurnExposure: 50 })).toContain('Dodge · midtones · Exp 50%');
+    expect(paintToolGuideText('dodgeBurn', { ...paintOptions, dodgeBurnMode: 'dodge', dodgeBurnRange: 'midtones', dodgeBurnExposure: 50 })).toContain('Dodge · Midtones · Exp 50%');
     expect(paintToolGuideText('sponge', { ...paintOptions, spongeMode: 'saturate', spongeRate: 50 })).toContain('Saturate · Rate 50%');
     expect(paintToolGuideText('blurSharpen', { ...paintOptions, blurSharpenMode: 'blur', blurSharpenRate: 50 })).toContain('Blur · Rate 50%');
     expect(paintToolGuideText('smudge', { ...paintOptions, smudgeRate: 50 })).toContain('Smudge · Rate 50%');
@@ -1215,6 +1224,30 @@ describe('textToolGuideText', () => {
       textLineHeight: 1.255,
     })).toBe('Source Serif 4 · 48 px · Bold Italic · Center · Line 1.25 · Track 1.25');
   });
+
+  it('reads a shipped font stack in product language, not CSS', () => {
+    expect(textToolGuideText({
+      textAlign: 'left',
+      textBold: false,
+      textFontFamily: TEXT_FONT_OPTIONS[0]?.value ?? '',
+      textFontSize: 28,
+      textItalic: false,
+      textLetterSpacing: 0,
+      textLineHeight: 1.2,
+    })).toBe('Sans (Inter) · 28 px · Regular · Left · Line 1.2 · Track 0');
+  });
+
+  it('falls back to the first family of an unknown stack', () => {
+    expect(textToolGuideText({
+      textAlign: 'left',
+      textBold: false,
+      textFontFamily: 'Helvetica Neue, Arial, sans-serif',
+      textFontSize: 28,
+      textItalic: false,
+      textLetterSpacing: 0,
+      textLineHeight: 1.2,
+    })).toBe('Helvetica Neue · 28 px · Regular · Left · Line 1.2 · Track 0');
+  });
 });
 
 describe('geometryToolGuideText', () => {
@@ -1263,6 +1296,58 @@ describe('geometryToolGuideText', () => {
   it('returns null for tools without geometry controls', () => {
     expect(geometryToolGuideText('brush', null)).toBeNull();
   });
+
+  // A Smart Object is `type: 'raster'` carrying the placed-source marker, so it
+  // reaches every branch a plain raster does. The Layers panel one panel away
+  // has said `Smart Object layer` since round 5; this pill said `raster`.
+  it('names a placed Smart Object in the move and transform pill', () => {
+    const placed = {
+      locked: false,
+      name: 'Retouch',
+      offset: { x: 12.4, y: -3.6 },
+      rotation: Math.PI / 8,
+      size: { h: 480, w: 640 },
+      smartObject: { version: 1, name: 'hero.psd' },
+      type: 'raster',
+    } as const;
+
+    expect(geometryToolGuideText('move', placed)).toBe('Move Smart Object · Retouch · x 12, y -4 · 640 x 480 px');
+    expect(geometryToolGuideText('transform', placed)).toBe('Transform Smart Object · Retouch · x 12, y -4 · 640 x 480 px · Angle 22.5 deg');
+  });
+
+  it('names a locked Smart Object without calling it raster', () => {
+    const locked = geometryToolGuideText('transform', {
+      locked: true,
+      name: 'Locked plate',
+      offset: { x: 0, y: 0 },
+      rotation: 0,
+      size: { h: 100, w: 100 },
+      smartObject: { version: 1, name: 'plate.psd' },
+      type: 'raster',
+    });
+
+    expect(locked).toBe('Transform · Locked Smart Object layer · Locked plate');
+    expect(locked).not.toContain('raster');
+  });
+
+  it('still calls a plain raster layer a raster layer', () => {
+    expect(geometryToolGuideText('move', {
+      locked: false,
+      name: 'Retouch',
+      offset: { x: 12.4, y: -3.6 },
+      rotation: Math.PI / 8,
+      size: { h: 480, w: 640 },
+      type: 'raster',
+    })).toContain('Move raster');
+    expect(geometryToolGuideText('transform', {
+      locked: true,
+      name: 'Locked plate',
+      offset: { x: 0, y: 0 },
+      rotation: 0,
+      size: { h: 100, w: 100 },
+      type: 'raster',
+    })).toBe('Transform · Locked raster layer · Locked plate');
+  });
 });
 
 describe('geometryControlMeta', () => {
@@ -1310,6 +1395,35 @@ describe('geometryControlMeta', () => {
       ariaLabel: 'Set rotation angle for Retouch',
       tooltip: 'Set rotation angle for Retouch.',
     });
+  });
+
+  // The pill was the only geometry surface that named the layer's kind, so it
+  // was the only one that could contradict the Layers panel. These sentences
+  // name the layer, never its kind -- which is why a Smart Object never hears
+  // the word `raster` from them, locked or not.
+  it('never tells a Smart Object user to select a raster layer', () => {
+    const placed = {
+      locked: false,
+      name: 'Retouch',
+      offset: { x: 0, y: 0 },
+      rotation: 0,
+      size: { h: 100, w: 100 },
+      smartObject: { version: 1, name: 'hero.psd' },
+      type: 'raster',
+    } as const;
+
+    expect(geometryControlMeta('x', placed)).toEqual({
+      ariaLabel: 'Set X position for Retouch',
+      tooltip: 'Set X position for Retouch.',
+    });
+    expect(geometryControlMeta('angle', { ...placed, locked: true })).toEqual({
+      ariaLabel: 'Unlock Retouch to edit rotation angle',
+      tooltip: 'Unlock Retouch to edit rotation angle.',
+    });
+    for (const meta of [geometryControlMeta('x', placed), geometryControlMeta('angle', { ...placed, locked: true })]) {
+      expect(meta.ariaLabel).not.toContain('raster');
+      expect(meta.tooltip).not.toContain('raster');
+    }
   });
 });
 
@@ -1518,6 +1632,14 @@ describe('status-bar field density', () => {
       expect(Number(/min-\[(\d+)px\]:/.exec(meta.className)?.[1])).toBe(meta.minWidth);
       expect(statusBarFieldClass(id)).toBe(meta.className);
     }
+  });
+
+  // The selection label grew a word when the percentage was named for what it
+  // measures. It is gated at 1536 px into a 220 px truncating cell, so a longer
+  // string truncates into its own tooltip rather than crowding a neighbour --
+  // but only while this gate is where it is.
+  it('keeps the selection field gated where a longer label cannot crowd a neighbour', () => {
+    expect(statusBarFieldMeta('selection')).toMatchObject({ minWidth: 1536, rank: 7 });
   });
 
   it('never asks a more important field for a wider window', () => {

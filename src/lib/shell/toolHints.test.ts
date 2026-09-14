@@ -39,6 +39,23 @@ describe('toolHintText', () => {
     expect(toolHintText('eraser', { ...rasterContext, editingMask: true })).toBe('Drag to paint mask; [/] changes brush size.');
   });
 
+  // Escape is the only exit from a half-drawn boundary and every surface that
+  // described the gesture stopped at Backspace and Enter.
+  it('tells a magnetic lasso user the way out of a half-drawn trace', () => {
+    expect(toolHintText('magneticLasso', rasterContext)).toBe(
+      'Click to drop anchors that snap to edges; Backspace removes the last, Enter closes, Esc cancels.',
+    );
+    expect(toolHintText('magneticLasso', rasterContext)).toContain('Esc cancels');
+  });
+
+  // The generic selection branch covers marquee, lasso and wand together, and a
+  // marquee drag is not Esc-cancellable. Claiming otherwise would be a new false
+  // sentence, so this guard stops a later round reaching into that branch.
+  it('leaves the generic selection hint free of an Esc claim', () => {
+    expect(toolHintText('marquee', rasterContext)).not.toContain('Esc');
+    expect(toolHintText('wand', rasterContext)).not.toContain('Esc');
+  });
+
   it('explains clone source setup before painting', () => {
     expect(toolHintText('clone', rasterContext)).toBe('Alt-click or Set source pins the clone source, then drag to paint pixels.');
   });
