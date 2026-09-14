@@ -175,22 +175,27 @@ export function AgentLocalPlannerPresentation({
 }
 
 export interface AgentRunPrepareGuidanceProps {
+  /**
+   * True when another mounted surface already states the refusal — today the
+   * connection banner. The reason is printed here in every other case, so the
+   * Prepare button's `aria-describedby` always resolves to something rendered.
+   */
+  readonly describedElsewhere: boolean;
   readonly reason: string | null;
   readonly rendererRecoveryRequired: boolean;
-  readonly runSourceReady: boolean;
   readonly teachingVisible: boolean;
 }
 
 /** Disabled-reason and first-preview guidance below the Prepare action. */
 export function AgentRunPrepareGuidance({
+  describedElsewhere,
   reason,
   rendererRecoveryRequired,
-  runSourceReady,
   teachingVisible,
 }: AgentRunPrepareGuidanceProps) {
   return (
     <>
-      {reason && runSourceReady ? (
+      {reason && !describedElsewhere ? (
         <p
           className="mt-1 text-[11px] leading-4 text-muted"
           id="agent-run-prepare-reason"

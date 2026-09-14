@@ -585,9 +585,9 @@ export function AgentRunIntakeRegion({
             </button>
           ) : null}
           <AgentRunPrepareGuidance
+            describedElsewhere={!companionReady && activeRunSource === 'gemini'}
             reason={prepareReason}
             rendererRecoveryRequired={rendererRecoveryRequired}
-            runSourceReady={runSourceReady}
             teachingVisible={prepareTeachingVisible}
           />
           {/*
