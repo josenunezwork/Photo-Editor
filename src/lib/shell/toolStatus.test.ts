@@ -4,6 +4,8 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 import type { ToolOptionsState } from '@/model/EditorValueTypes';
+import { SPOT_HEAL_AUTOMATIC_MAX_RADIUS } from '@/tools/paint/spotHeal';
+import { HEAL_AUTOMATIC_MAX_DIAMETER, HEAL_MAX_DIAMETER } from '@/lib/shell/healReadout';
 import {
   bucketConnectivityToggleItems,
   bucketEdgeToggleItems,
@@ -15,6 +17,7 @@ import {
   compactToolNumberMeta,
   cloneToolGuideText,
   cropToolGuideText,
+  healToolGuideText,
   geometryControlMeta,
   geometryToolGuideText,
   gradientBlendSpaceToggleItems,
@@ -674,6 +677,29 @@ describe('paintToolStatusText', () => {
     );
   });
 
+  // Heal used to ride clone's branch and inherited four readouts it does not
+  // have: Flow and Spacing (hidden in the Heal bar) and the alignment toggle
+  // (never rendered there, never read by the bounded-spot path).
+  it('gives heal its own chip without clone’s alignment, flow or spacing', () => {
+    expect(paintToolStatusText('heal', { ...paintOptions, cloneAligned: true, cloneSampleMerged: true })).toBe(
+      'Size 48 px · Hard 80% · Opac 100% · Merged',
+    );
+    expect(paintToolStatusText('heal', { ...paintOptions, cloneAligned: true })).toBe(
+      'Size 48 px · Hard 80% · Opac 100% · Layer',
+    );
+    expect(paintToolStatusText('heal', paintOptions)).not.toBe(paintToolStatusText('clone', paintOptions));
+  });
+
+  it('states the diameter heal repairs, not the one the size slider is parked on', () => {
+    expect(paintToolStatusText('heal', { ...paintOptions, brushSize: HEAL_MAX_DIAMETER })).toContain(
+      'Size ' + HEAL_MAX_DIAMETER.toString() + ' px',
+    );
+    expect(paintToolStatusText('heal', { ...paintOptions, brushSize: 256 })).toContain(
+      'Size ' + HEAL_MAX_DIAMETER.toString() + ' px',
+    );
+    expect(paintToolStatusText('brush', { ...paintOptions, brushSize: 256 })).toContain('Size 256 px');
+  });
+
   it('summarizes tonal modes and keeps smudge controls honest', () => {
     expect(paintToolStatusText('dodgeBurn', { ...paintOptions, dodgeBurnMode: 'burn', dodgeBurnRange: 'shadows', dodgeBurnExposure: 60 })).toContain('Burn · shadows · Exp 60%');
     expect(paintToolStatusText('sponge', { ...paintOptions, spongeMode: 'desaturate', spongeRate: 40 })).toContain('Desaturate · Rate 40%');
@@ -747,6 +773,41 @@ describe('cloneToolGuideText', () => {
       cloneAligned: true,
       cloneSampleMerged: true,
     })).toBe('Alt-click source · Aligned source · Merged sample · 18 px · Hard 35% · Opac 64% · Flow 72% · Spc 24%');
+  });
+});
+
+describe('healToolGuideText', () => {
+  // The pill was a copy of clone's. Aligned/Fixed is a toggle the Heal bar never
+  // renders and the heal path never reads; Flow and Spc are two controls the
+  // Heal bar deliberately hides. All three described a stroke heal has no code
+  // for — its begin handler applies one bounded spot and returns 'handled'.
+  it('states nothing heal does not read', () => {
+    for (const options of [paintOptions, { ...paintOptions, cloneAligned: true, cloneSampleMerged: true }]) {
+      const text = healToolGuideText(options);
+
+      expect(text).not.toContain('Aligned');
+      expect(text).not.toContain('Fixed');
+      expect(text).not.toContain('Flow');
+      expect(text).not.toContain('Spc');
+    }
+  });
+
+  it('says whether this brush size finds its own source', () => {
+    expect(healToolGuideText({ ...paintOptions, brushSize: HEAL_AUTOMATIC_MAX_DIAMETER })).toContain('Finds its own source');
+    expect(healToolGuideText({ ...paintOptions, brushSize: HEAL_AUTOMATIC_MAX_DIAMETER + 1 })).toContain('Alt-click source');
+  });
+
+  // The threshold and the cap belong to the heal tool, not to this string: the
+  // assertions read the shared constants so a change in `spotHeal.ts` reaches
+  // the pill through `healReadout.test.ts` rather than silently disagreeing.
+  it('derives its threshold and its diameter from heal’s own limits', () => {
+    expect(HEAL_AUTOMATIC_MAX_DIAMETER).toBe(SPOT_HEAL_AUTOMATIC_MAX_RADIUS * 2);
+    expect(healToolGuideText({ ...paintOptions, brushSize: 12 })).toBe(
+      'Finds its own source · Layer sample · Blends texture · 12 px · Hard 80% · Opac 100%',
+    );
+    expect(healToolGuideText({ ...paintOptions, brushSize: 256, cloneSampleMerged: true })).toBe(
+      'Alt-click source · Merged sample · Blends texture · ' + HEAL_MAX_DIAMETER.toString() + ' px · Hard 80% · Opac 100%',
+    );
   });
 });
 

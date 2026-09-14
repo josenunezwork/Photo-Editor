@@ -1,5 +1,6 @@
 import type { ToolId, ToolOptionsState } from '@/model/EditorValueTypes';
 import { toolHasFamily, toolPaintChipLabel } from '@/model/toolRegistry';
+import { HEAL_AUTOMATIC_MAX_DIAMETER, healEffectiveDiameter } from '@/lib/shell/healReadout';
 
 type PaintToolOptions = Pick<
   ToolOptionsState,
@@ -890,8 +891,11 @@ export function paintToolStatusText(activeTool: ToolId, options: PaintToolOption
   }
 
   const hardness = activeTool === 'pencil' ? 100 : Math.round(options.brushHardness);
+  // Heal repairs at most `HEAL_MAX_DIAMETER`, so the chip states the footprint
+  // the click reaches rather than the number the Size slider is parked on.
+  const statedSize = activeTool === 'heal' ? healEffectiveDiameter(options.brushSize) : options.brushSize;
   const parts = [
-    'Size ' + Math.round(options.brushSize).toString() + ' px',
+    'Size ' + Math.round(statedSize).toString() + ' px',
     (activeTool === 'brush' && options.brushTipId) || (activeTool === 'eraser' && options.eraserTipId) ? 'Image tip' : 'Hard ' + hardness.toString() + '%',
     'Opac ' + roundedPercent(options.brushOpacity),
     'Flow ' + roundedPercent(options.brushFlow),
@@ -906,7 +910,16 @@ export function paintToolStatusText(activeTool: ToolId, options: PaintToolOption
     parts.unshift('Smudge', 'Rate ' + roundedPercent(options.smudgeRate ?? 50));
   }
 
-  if (activeTool === 'clone' || activeTool === 'heal') {
+  // Heal shared clone's branch and inherited two readouts it does not have: the
+  // alignment toggle the Heal bar never renders, and the Flow and Spacing the
+  // Heal bar hides. Its own branch keeps the sample source, which heal really
+  // reads before it looks for a bounded source.
+  if (activeTool === 'heal') {
+    parts.splice(3, 2);
+    parts.push(options.cloneSampleMerged ? 'Merged' : 'Layer');
+  }
+
+  if (activeTool === 'clone') {
     parts.push(options.cloneAligned ? 'Aligned' : 'Fixed');
     parts.push(options.cloneSampleMerged ? 'Merged' : 'Layer');
   }
@@ -1056,17 +1069,24 @@ export function cloneToolGuideText(options: PaintToolOptions): string {
   ].join(' · ');
 }
 
+/**
+ * Heal's guide pill states only what a heal click reads.
+ *
+ * It used to be a copy of the clone pill: it advertised Aligned/Fixed source —
+ * a toggle the Heal bar never renders and the bounded-spot path never reads —
+ * plus Flow and Spc, two controls the Heal bar deliberately hides. All three
+ * described a drag stroke the tool does not have. What is left is true: whether
+ * this brush size finds its own source, the diameter the repair actually
+ * reaches, and the three options heal really consumes.
+ */
 export function healToolGuideText(options: PaintToolOptions): string {
   return [
-    'Alt-click source',
-    options.cloneAligned ? 'Aligned source' : 'Fixed source',
+    options.brushSize <= HEAL_AUTOMATIC_MAX_DIAMETER ? 'Finds its own source' : 'Alt-click source',
     options.cloneSampleMerged ? 'Merged sample' : 'Layer sample',
     'Blends texture',
-    roundedInteger(options.brushSize) + ' px',
+    roundedInteger(healEffectiveDiameter(options.brushSize)) + ' px',
     'Hard ' + roundedPercent(options.brushHardness),
     'Opac ' + roundedPercent(options.brushOpacity),
-    'Flow ' + roundedPercent(options.brushFlow),
-    'Spc ' + roundedPercent(options.brushSpacing),
   ].join(' · ');
 }
 

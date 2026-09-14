@@ -29,6 +29,18 @@ export interface ToolHintStatusMeta {
   tooltip: string;
 }
 
+/**
+ * The Healing Brush has no drag stroke to describe.
+ *
+ * Its begin handler returns `{ kind: 'handled' }` after applying one bounded
+ * spot, so no paint session is created and continue/finish never run: after the
+ * press point, dragging does nothing. The hint used to promise "Alt-click to set
+ * the heal source, then drag to blend texture into pixels", which is a gesture
+ * the tool does not have. This is the sentence `docs/manual/painting.md` already
+ * publishes as the tool hint, quoted here verbatim so the two agree.
+ */
+export const HEAL_TOOL_HINT = 'Click once to repair one bounded spot; Alt-click sets that spot’s source manually.';
+
 function canEditRasterLayer(context: ToolHintContext): boolean {
   return context.activeLayer?.type === 'raster' && !context.activeLayer.locked;
 }
@@ -74,7 +86,7 @@ export function toolHintText(activeTool: ToolId, context: ToolHintContext): stri
       return 'Select an unlocked raster layer to heal.';
     }
 
-    return 'Alt-click to set the heal source, then drag to blend texture into ' + targetName(context) + '.';
+    return HEAL_TOOL_HINT;
   }
 
   if (activeTool === 'liquify') {
