@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -77,7 +77,7 @@ describe('StatusBar', () => {
     expect(footer.textContent).toContain('No document');
     expect(footer.textContent).toContain('Open, paste, or create a document to start editing.');
     expect(screen.getByLabelText('Active tool: Brush, shortcut B').textContent).toBe('Brush (B)');
-    expect(footer.textContent).not.toContain('Mem ');
+    expect(footer.textContent).not.toContain('Mem:');
   });
 
   it('composes the Essentials zoom, save, tool, hint, and selection readouts and follows store updates', () => {
@@ -177,6 +177,31 @@ describe('StatusBar', () => {
     expect(screen.getByLabelText(documentMemoryStatusMeta(document, nextHistory).ariaLabel)).not.toBeNull();
     expect(screen.getByLabelText(/^Viewport zoom 200%/)).not.toBeNull();
     expect(footer.textContent).toContain('x -, y -');
+  });
+
+  it('spells every status key one way and keeps the Hint anchor off the state hues', () => {
+    const document = createBlankDocument(20, 10, 'Keys', 300);
+    useEditorStore.setState({ document, experienceMode: 'pro' });
+    const pro = render(<StatusBar />);
+
+    const proFooter = screen.getByRole('contentinfo', { name: 'Editor status' });
+    // The memory key was the one readout in the row without a colon.
+    expect(proFooter.textContent).toContain('Mem:');
+    // The Hint is a sentence, not a value, so it takes the micro-label rather
+    // than a key -- and the same one Essentials uses.
+    expect(proFooter.textContent).not.toContain('Hint:');
+    const proHintKeyClass = within(proFooter).getByText('Hint').className;
+    pro.unmount();
+
+    useEditorStore.setState({ experienceMode: 'essentials' });
+    render(<StatusBar />);
+
+    const essentialsFooter = screen.getByRole('contentinfo', { name: 'Editor status' });
+    expect(within(essentialsFooter).getByText('Hint').className).toBe(proHintKeyClass);
+    // A state hue on label text is what AGENTS.md reserves for a border, an
+    // icon or a fill; the Essentials key used to wear the accent.
+    expect(proHintKeyClass).toContain('text-muted');
+    expect(proHintKeyClass).not.toContain('accent');
   });
 
   it('shows Quick Mask as the live paint target ahead of the active layer target', () => {

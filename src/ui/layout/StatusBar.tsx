@@ -24,6 +24,16 @@ import { Tooltip } from '@/ui/primitives';
 import { AutosaveProtectionIndicator } from '@/ui/layout/AutosaveProtectionIndicator';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 
+/**
+ * The row has two kinds of label. Seven key/value readouts spell their key as
+ * `State:`, `Layer:`, `Mem:`, `Target:`, `Geom:`, `Tool:` and `Selection:`. The
+ * Hint is the one field that is a sentence rather than a value, so it takes a
+ * micro-label instead of a key -- the same one in Essentials and in Pro. It is
+ * `text-muted` in both: the accent it used to wear in Essentials put a state
+ * hue on label text, which AGENTS.md reserves for a border, an icon or a fill.
+ */
+const STATUS_BAR_HINT_KEY_CLASS = 'shrink-0 text-[10px] font-medium uppercase tracking-normal text-muted';
+
 function StatusValue({ className, meta }: { className?: string; meta: StatusBarMeta }) {
   return (
     <Tooltip content={meta.tooltip} side="top">
@@ -154,7 +164,7 @@ export function StatusBar() {
           Tool: <StatusValue className="text-secondary" meta={toolMeta} />
         </span>
         <div className="hidden min-w-0 max-w-[640px] flex-[3_1_0%] items-center gap-2 border-l border-border pl-2 min-[760px]:flex">
-          <span className="shrink-0 text-[10px] font-medium uppercase tracking-normal text-accent-hover">Hint</span>
+          <span className={STATUS_BAR_HINT_KEY_CLASS}>Hint</span>
           <StatusValue className="truncate text-secondary" meta={hintMeta} />
         </div>
         {hasSelection ? (
@@ -195,7 +205,7 @@ export function StatusBar() {
       <span className={statusBarFieldClass('document-size')}>{document.width.toString() + ' x ' + document.height.toString() + ' px'}</span>
       <span className={statusBarFieldClass('document-dpi')}>{document.dpi.toString() + ' dpi'}</span>
       <span className={statusBarFieldClass('structure') + ' min-w-0 max-w-[280px] shrink items-center'}><StatusValue meta={documentStructureMeta} /></span>
-      <span className={statusBarFieldClass('memory')}>Mem <StatusValue className="text-secondary" meta={memoryMeta} /></span>
+      <span className={statusBarFieldClass('memory')}>Mem: <StatusValue className="text-secondary" meta={memoryMeta} /></span>
       <span className={statusBarFieldClass('layer') + ' min-w-0 max-w-[220px] shrink items-center gap-1'}>
         <span className="shrink-0">Layer:</span>
         <StatusValue meta={layerMeta} />
@@ -229,7 +239,7 @@ export function StatusBar() {
           breakpoint (1024 px) arrives before every field that used to crowd
           it; the 640 px cap hands the surplus back once the sentence fits. */}
       <span className={statusBarFieldClass('hint') + ' min-w-[380px] max-w-[640px] flex-[3_1_0%] items-center gap-1'}>
-        <span className="shrink-0">Hint:</span>
+        <span className={STATUS_BAR_HINT_KEY_CLASS}>Hint</span>
         <StatusValue meta={hintMeta} />
       </span>
       <span className={statusBarFieldClass('cursor')}>{cursor ? 'x ' + cursor.x.toString() + ', y ' + cursor.y.toString() : 'x -, y -'}</span>

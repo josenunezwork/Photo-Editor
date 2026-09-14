@@ -949,7 +949,13 @@ export function paintToolStatusLabel(activeTool: ToolId): string | null {
  * selection) plus the Hint's minimum slot and the document name's floor must
  * still fit inside the bar, which leaves the shrinkable key/value fields
  * (layer, stack composition, geometry) to truncate into their tooltips
- * instead of overflowing. Cursor and geometry rank last on purpose: they are
+ * instead of overflowing. 1280 is where that budget first breaks: the colour
+ * pipeline and the paint target both arrive there as shrink-0 fields that
+ * cannot give way, and the Hint -- the one field with a floor rather than a
+ * ceiling -- is what yields, so the sentence is cut mid-word on the commonest
+ * laptop width. Both are expert readouts ('RGB/Linear F16', 'Target: Pixels')
+ * that the Layers panel and the Hint itself already state, so they wait for
+ * 1440 and the sentence finishes. Cursor and geometry rank last on purpose: they are
  * the two readouts the canvas, rulers and Inspector already answer, so they
  * are the cheapest to defer to a wider window. Nothing is removed — every
  * field still renders, with its full text and accessible name, once the bar
@@ -982,7 +988,7 @@ export interface StatusBarFieldMeta {
 }
 
 const STATUS_BAR_FIELD_META: Record<StatusBarFieldId, StatusBarFieldMeta> = {
-  'color-pipeline': { className: 'hidden shrink-0 min-[1280px]:inline', minWidth: 1280, rank: 6 },
+  'color-pipeline': { className: 'hidden shrink-0 min-[1440px]:inline', minWidth: 1440, rank: 6 },
   cursor: { className: 'hidden shrink-0 min-[1920px]:inline', minWidth: 1920, rank: 15 },
   'document-dpi': { className: 'hidden shrink-0 min-[1536px]:inline', minWidth: 1536, rank: 9 },
   'document-size': { className: 'hidden shrink-0 min-[1536px]:inline', minWidth: 1536, rank: 8 },
@@ -995,7 +1001,7 @@ const STATUS_BAR_FIELD_META: Record<StatusBarFieldId, StatusBarFieldMeta> = {
   picker: { className: 'hidden min-[1536px]:flex', minWidth: 1536, rank: 10 },
   selection: { className: 'hidden min-[1536px]:flex', minWidth: 1536, rank: 7 },
   structure: { className: 'hidden min-[1760px]:flex', minWidth: 1760, rank: 12 },
-  target: { className: 'hidden shrink-0 min-[1280px]:inline', minWidth: 1280, rank: 5 },
+  target: { className: 'hidden shrink-0 min-[1440px]:inline', minWidth: 1440, rank: 5 },
   tool: { className: 'hidden shrink-0 min-[540px]:inline', minWidth: 540, rank: 1 },
 };
 
