@@ -1,0 +1,75 @@
+/**
+ * Copy and the control contract for a multi-file Export for Web run.
+ *
+ * A responsive size queue can hold eight targets, and each one is a full
+ * composite render followed by a main-thread encode. Before round 5 the whole
+ * queue reported a flat "Encoding…", every exit was closed for its duration,
+ * and a run that ended early never said how many files had been written.
+ *
+ * Two rules are encoded here and must stay encoded here:
+ *
+ *  1. **Stopping is honest at the file boundary, never at the pixel.** A single
+ *     encode cannot be interrupted, so the abort signal is checked between
+ *     targets and is never handed to the encoder. "Stop" therefore means "write
+ *     no further files", which is exactly what the label promises.
+ *  2. **A run that ends early reports its count.** A stopped or part-way-failed
+ *     batch leads with `Saved N of M files.` so the number on screen matches the
+ *     number on disk; a deliberate stop adds nothing after it, and a failure
+ *     appends the reason.
+ *
+ * Sentences live here and are interpolated at the render site so tests import
+ * the constant or the template rather than quoting the string.
+ */
+
+/** Handed to `onSubmit` so the queue can report where it is and be stopped between files. */
+export interface ExportBatchControls {
+  /** Called with the number of files already written, before each file and once at the end. */
+  onProgress: (completed: number, total: number) => void;
+  /** Aborted by Stop. Checked at the file boundary only — an encode in flight always finishes. */
+  signal: AbortSignal;
+}
+
+/** A single-file export keeps the flat label it has always had. */
+export const EXPORT_BATCH_ENCODING_LABEL = 'Encoding…';
+
+/** Ends the queue between files. Title Case, like every other action in this footer. */
+export const EXPORT_BATCH_STOP_LABEL = 'Stop';
+
+/**
+ * Sentence case, no terminal period: single-sentence tooltips. The Stop text
+ * names the boundary out loud, because a user who stops a queue and then sees
+ * one more file appear has been told something untrue by the button alone.
+ */
+export const EXPORT_BATCH_STOP_TOOLTIP = 'Stop after the file being encoded now';
+export const EXPORT_BATCH_CANCEL_TOOLTIP = 'Close without exporting';
+
+/**
+ * The submit button while a run is in flight. A queue names the file it is on,
+ * counting from one; a single file keeps `Encoding…`.
+ */
+export function exportBatchEncodingLabel(completed: number, total: number): string {
+  if (total <= 1) {
+    return EXPORT_BATCH_ENCODING_LABEL;
+  }
+
+  // `completed` is files already written, so the file in flight is the next one
+  // — clamped, because the final report arrives with the whole queue complete.
+  const current = Math.min(Math.max(completed, 0) + 1, total);
+
+  return 'Encoding ' + current.toString() + ' of ' + total.toString() + '…';
+}
+
+/** The count a stopped or failed batch leads with. A standalone sentence, so it takes a period. */
+export function exportBatchSavedSummary(saved: number, total: number): string {
+  return 'Saved ' + saved.toString() + ' of ' + total.toString() + ' files.';
+}
+
+/**
+ * What the footer's alert strip says when a run ends before the queue does.
+ * A deliberate stop says only the count; a failure names the reason after it.
+ */
+export function exportBatchOutcomeMessage(saved: number, total: number, reason?: string): string {
+  const summary = exportBatchSavedSummary(saved, total);
+
+  return reason ? summary + ' ' + reason : summary;
+}

@@ -16,6 +16,9 @@ import { editorHandoffDownloadFilename, editorHandoffLauncherMeta, editorHandoff
 import { exportExtension, saveTextFile, type ExportFormat } from '@/lib/export/encode';
 import type { ExportMetadata } from '@/lib/export/metadata';
 import { type ExportDownloadTarget } from '@/lib/export/workspace';
+// Type-only: erased at build time, so the lazy ExportDialog chunk boundary and
+// the entry-chunk budget are both untouched by naming its submit contract here.
+import type { ExportBatchControls } from '@/ui/dialogs/exportBatchCopy';
 import { flattenImageSummary } from '@/lib/flattenImage';
 import { effectComparisonControlMeta } from '@/lib/effect/effectComparison';
 import { groupCollapseActionMeta } from '@/lib/shell/groupCollapse';
@@ -3593,6 +3596,7 @@ export function MenuBar() {
     scope: ExportScope,
     metadata: ExportMetadata | undefined,
     bitDepth: 8 | 16,
+    controls: ExportBatchControls,
   ) => {
     if (!actions) {
       throw new Error('The canvas export engine is still starting. Try again in a moment.');
@@ -3602,7 +3606,18 @@ export function MenuBar() {
       ? 'white'
       : exportBackground;
 
+    let completed = 0;
+
     for (const target of targets) {
+      // Stopping is checked here and nowhere deeper. A single composite render
+      // plus its encode is not interruptible, and `exportCompositeWithMetadata`
+      // is deliberately NOT given the signal: a Stop that could orphan a
+      // half-written file would make the count this reports a lie.
+      if (controls.signal.aborted) {
+        break;
+      }
+
+      controls.onProgress(completed, targets.length);
       await actions.exportCompositeWithMetadata({
         background,
         bitDepth,
@@ -3613,7 +3628,10 @@ export function MenuBar() {
         scale: target.scale,
         scope,
       });
+      completed += 1;
     }
+
+    controls.onProgress(completed, targets.length);
   };
 
   const changeExportFormat = (format: ExportFormat) => {

@@ -41,6 +41,14 @@ import {
   type ExportSizeTarget,
   type ExportWorkspacePreset,
 } from '@/lib/export/workspace';
+import {
+  EXPORT_BATCH_CANCEL_TOOLTIP,
+  EXPORT_BATCH_STOP_LABEL,
+  EXPORT_BATCH_STOP_TOOLTIP,
+  exportBatchEncodingLabel,
+  exportBatchOutcomeMessage,
+  type ExportBatchControls,
+} from '@/ui/dialogs/exportBatchCopy';
 import { DraftNumberInput, IconButton, Select, Slider, ToggleGroup, Tooltip } from '@/ui/primitives';
 import { DIALOG_HEADER_CLASS, DIALOG_TITLE_CLASS, dialogSurfaceClass } from '@/ui/primitives/dialogLayout';
 import { escapeBelongsToActiveDraft } from '@/ui/primitives/draftInput';
@@ -125,11 +133,17 @@ interface ExportDialogProps {
   onFormatChange: (format: ExportFormat) => void;
   onOpenChange: (open: boolean) => void;
   onQualityChange: (quality: number) => void;
+  /**
+   * Writes the queue. `controls` is how a run that takes longer than a moment
+   * reports where it is and how it is stopped: the host calls `onProgress`
+   * around each file and checks `controls.signal` at the file boundary.
+   */
   onSubmit: (
     targets: ExportDownloadTarget[],
     scope: ExportScope,
     metadata: ExportMetadata | undefined,
     bitDepth: 8 | 16,
+    controls: ExportBatchControls,
   ) => Promise<void>;
   open: boolean;
 }
@@ -201,6 +215,11 @@ export function ExportDialog({
   const [presetName, setPresetName] = useState('');
   const [presetStatus, setPresetStatus] = useState('');
   const [exporting, setExporting] = useState(false);
+  // Files already written and how many were queued. Null while idle, so the
+  // footer's single-file wording is decided by the run, not by a queue the user
+  // may have edited since — and so a stopped batch keeps counting the files it
+  // actually started with.
+  const [exportProgress, setExportProgress] = useState<{ completed: number; total: number } | null>(null);
   const [exportMetadata, setExportMetadata] = useState<ExportMetadata>(EMPTY_EXPORT_METADATA);
   const [metadataOpen, setMetadataOpen] = useState(false);
   const [metadataStatusMessage, setMetadataStatusMessage] = useState('');
@@ -213,6 +232,11 @@ export function ExportDialog({
   const previewRequestRef = useRef(0);
   const snapshotCacheRef = useRef<{ key: string; snapshot: CompositeSnapshot } | null>(null);
   const scaleInputRef = useRef<HTMLInputElement>(null);
+  // The count is read back synchronously the moment a run ends, before the
+  // `exportProgress` state update has been applied, so the ref is the source of
+  // truth for "Saved N of M files." and the state is only what renders.
+  const exportCompletedRef = useRef(0);
+  const exportAbortRef = useRef<AbortController | null>(null);
   const deepColorAvailable = actions?.deepColorExportAvailable() ?? false;
   // 16-bit is TIFF-only (ADR 0017); on other formats the stored choice is inert.
   const deepColor = exportFormat === 'tiff' && bitDepth === 16;
@@ -338,6 +362,8 @@ export function ExportDialog({
       snapshotCacheRef.current = null;
       setPreview(INITIAL_EXPORT_PREVIEW_STATE);
       setExporting(false);
+      setExportProgress(null);
+      exportAbortRef.current = null;
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- Defaults seed only on the closed-to-open edge; the following effect handles live scope availability without resetting other form state.
   }, [open]);
@@ -623,18 +649,51 @@ export function ExportDialog({
       return;
     }
 
+    const total = downloadTargets.length;
+    const controller = new AbortController();
+
+    exportAbortRef.current = controller;
+    exportCompletedRef.current = 0;
     setExporting(true);
     setExportError(null);
+    setExportProgress({ completed: 0, total });
 
     try {
-      await onSubmit(downloadTargets, exportScope, metadataForFormat, deepColor ? 16 : 8);
+      await onSubmit(downloadTargets, exportScope, metadataForFormat, deepColor ? 16 : 8, {
+        onProgress: (completed, count) => {
+          exportCompletedRef.current = completed;
+          setExportProgress({ completed, total: count });
+        },
+        signal: controller.signal,
+      });
+
+      // A stopped batch has already written files; it must report how many and
+      // leave the queue on screen rather than vanishing with a half-done job.
+      if (controller.signal.aborted) {
+        setExportError(exportBatchOutcomeMessage(exportCompletedRef.current, total));
+
+        return;
+      }
+
       onOpenChange(false);
     } catch (error) {
-      setExportError(errorMessage(error, 'Export could not start.'));
+      const reason = errorMessage(error, 'Export could not start.');
+
+      // A single-file refusal says only why. A queue that failed part-way says
+      // how many files it wrote first — the number on screen has to match the
+      // number on disk.
+      setExportError(total > 1 && exportCompletedRef.current > 0
+        ? exportBatchOutcomeMessage(exportCompletedRef.current, total, reason)
+        : reason);
     } finally {
+      exportAbortRef.current = null;
       setExporting(false);
+      setExportProgress(null);
     }
   };
+  // Only a queue can be stopped: a single file is one uninterruptible encode, so
+  // offering Stop there would name a boundary that does not exist.
+  const canStopExportBatch = exporting && (exportProgress?.total ?? 0) > 1;
   const backdropStyle = previewBackdrop === 'transparent'
     ? {
         backgroundColor: '#f7f7f8',
@@ -1258,14 +1317,29 @@ export function ExportDialog({
                 {exportError ? <div className="mt-0.5 line-clamp-3 rounded border border-danger bg-danger-surface px-1.5 py-0.5 text-[10px] leading-4 text-primary" role="alert">{exportError}</div> : null}
               </div>
               <div className="flex shrink-0 gap-2">
-                <button
-                  className="focus-ring min-h-11 md:min-h-8 rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
-                  disabled={exporting}
-                  onClick={() => onOpenChange(false)}
-                  type="button"
-                >
-                  Cancel
-                </button>
+                {/* f1 — a queue of up to eight composites closed every exit for
+                    its whole duration. Stopping is offered at the file boundary,
+                    which is the only boundary at which it is honest: the encode
+                    in flight always finishes, and the header close stays shut so
+                    a half-written batch cannot vanish before it reports. */}
+                <Tooltip content={canStopExportBatch ? EXPORT_BATCH_STOP_TOOLTIP : EXPORT_BATCH_CANCEL_TOOLTIP} side="top">
+                  <button
+                    className="focus-ring min-h-11 md:min-h-8 rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+                    disabled={exporting && !canStopExportBatch}
+                    onClick={() => {
+                      if (canStopExportBatch) {
+                        exportAbortRef.current?.abort();
+
+                        return;
+                      }
+
+                      onOpenChange(false);
+                    }}
+                    type="button"
+                  >
+                    {canStopExportBatch ? EXPORT_BATCH_STOP_LABEL : 'Cancel'}
+                  </button>
+                </Tooltip>
                 <button
                   className="focus-ring inline-flex min-h-11 items-center gap-1.5 rounded md:min-h-8 border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
                   disabled={exporting || Boolean(queueError) || downloadTargets.length === 0}
@@ -1273,7 +1347,7 @@ export function ExportDialog({
                 >
                   {exporting ? <LoaderCircle aria-hidden="true" className="h-4 w-4 animate-spin" /> : <Download aria-hidden="true" className="h-4 w-4" />}
                   {exporting
-                    ? 'Encoding…'
+                    ? exportBatchEncodingLabel(exportProgress?.completed ?? 0, exportProgress?.total ?? downloadTargets.length)
                     : downloadTargets.length > 1
                       ? 'Export ' + downloadTargets.length.toString() + ' files'
                       : 'Export file'}
