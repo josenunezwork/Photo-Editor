@@ -32,6 +32,10 @@
  *     declares. This is rule 5's general case: `bg-bg-panel`,
  *     `text-text-primary` and `bg-surface` emit no CSS for the same reason a
  *     modifier on a bare `var()` does — Tailwind has nothing to compile.
+ * 11. An accessible name never rides on a host that may not carry one. ARIA 1.2
+ *     maps a roleless `div`/`span`/`p`/`pre` (and the other pure-phrasing
+ *     intrinsics) to `role=generic`, where naming is PROHIBITED: the browser
+ *     discards `aria-label` outright. See `prohibitedNamingHostViolations`.
  */
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
@@ -707,6 +711,120 @@ export function deadColorUtilityViolations(
   return violations;
 }
 
+/**
+ * Intrinsics ARIA 1.2 maps to `role=generic`, where naming is PROHIBITED.
+ *
+ * Every name in this set is an element with no native semantics of its own: a
+ * generic container (`div`, `span`) or a pure phrasing wrapper (`b`, `em`,
+ * `code`, `time`, `abbr`, …). A user agent exposes each as `role=generic`, and
+ * the ARIA 1.2 name-prohibition means the accessibility layer DISCARDS any
+ * `aria-label` or `aria-labelledby` on it. The element is exposed unnamed.
+ *
+ * The set is deliberately narrower than "everything without a role". Anything
+ * whose native role permits naming stays out of it, because for those elements
+ * an `aria-label` is correct and common:
+ *   - list and description structures — `ul`, `ol`, `li`, `dl`, `dt`, `dd`;
+ *   - landmarks and sections — `section`, `header`, `footer`, `nav`, `aside`,
+ *     `main`, `form`, `figure`, `table`;
+ *   - graphics and embeds — `canvas`, `img`, `svg`, `video`, `audio`, `iframe`;
+ *   - every interactive element — `button`, `a`, `input`, `select`,
+ *     `textarea`, `summary`, `dialog`.
+ * `figcaption` IS in the set: it is `role=generic` like the rest, even though
+ * `figure` around it is not.
+ */
+export const NAME_PROHIBITED_INTRINSICS: ReadonlySet<string> = new Set([
+  'div', 'span', 'p', 'pre', 'b', 'i', 'em', 'strong', 'code', 'small', 'sub',
+  'sup', 'mark', 'time', 'var', 'samp', 'kbd', 'q', 'abbr', 'bdi', 'bdo',
+  'data', 'ins', 'del', 'figcaption',
+]);
+
+export const PROHIBITED_NAMING_HOST_RULE =
+  'this accessible name rides on a host that may not carry one. ARIA 1.2 maps a roleless '
+  + 'div/span/p/pre to role=generic, where naming is PROHIBITED, so the browser discards the '
+  + 'aria-label and exposes the element unnamed — jsdom does not implement the prohibition, so '
+  + 'a getByLabelText passes on exactly the markup that fails in a browser. Give the host a role '
+  + 'that permits naming (`role="group"` for a named container, `role="img"` for a glyph), or '
+  + 'adopt the StatusBar pattern: aria-hidden the abbreviated readout and put the sentence in a '
+  + 'sibling `<span className="sr-only">`, which no role prohibits.';
+
+/**
+ * Rule 11 — accessible names on hosts that cannot carry them.
+ *
+ * This is the naming counterpart of rules 5 and 10: an attribute that reads
+ * perfectly in review and reaches no user. The tree had accumulated 48 of
+ * them, including a focusable Tab stop in the Layers panel whose every child
+ * was `aria-hidden`, so a keyboard user landed on a stop that announced
+ * nothing at all.
+ *
+ * SCOPE: `.tsx` only, and only an element whose tag is a lowercase intrinsic in
+ * {@link NAME_PROHIBITED_INTRINSICS}. A capitalised tag is a component, whose
+ * props are not DOM attributes; a tag outside the set has a native role that
+ * permits naming.
+ *
+ * TWO DELIBERATE SKIPS, both in service of this script's standing
+ * zero-known-false-positives bar:
+ *   - an element that already carries a `role` attribute, whatever its value —
+ *     the author has made a choice and only they know whether it is the right
+ *     one; and
+ *   - an element carrying a `{...spread}`, because the spread may itself supply
+ *     the role and this rule does not do dataflow.
+ *
+ * WHY IT CANNOT FIRE ON ITS OWN DOCUMENTATION. Rules 5 and 9 needed
+ * `skipComments`/{@link blankBlockComments} because a line regex cannot tell a
+ * banned class in prose from one in a `className`. This rule needs no such
+ * escape: it is an AST rule, so the parser classifies commented-out markup as
+ * trivia and no JSX node is ever created for it. It still reads
+ * `blankBlockComments(source)` so its reported line numbers line up with the
+ * two sibling className rules on a file that mixes both. And `walk()` scans
+ * only `src/**` excluding tests, so this rule's own comment — which lives in
+ * `scripts/` — is outside its population by construction.
+ */
+export function prohibitedNamingHostViolations(
+  files: ReadonlyArray<{ file: string; source: string }>,
+): Violation[] {
+  const violations: Violation[] = [];
+
+  for (const { file, source } of files) {
+    if (!file.endsWith('.tsx')) continue;
+    const scannable = blankBlockComments(source);
+    const sourceFile = ts.createSourceFile(file, scannable, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+    const visit = (node: ts.Node): void => {
+      if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
+        const tag = node.tagName.getText(sourceFile);
+        if (NAME_PROHIBITED_INTRINSICS.has(tag)) {
+          let named: ts.JsxAttribute | null = null;
+          let excused = false;
+          for (const property of node.attributes.properties) {
+            if (ts.isJsxSpreadAttribute(property)) {
+              excused = true;
+              continue;
+            }
+            if (!ts.isJsxAttribute(property) || !ts.isIdentifier(property.name)) continue;
+            if (property.name.text === 'role') excused = true;
+            if (property.name.text === 'aria-label' || property.name.text === 'aria-labelledby') {
+              named = property;
+            }
+          }
+          if (named && !excused) {
+            const start = sourceFile.getLineAndCharacterOfPosition(named.getStart(sourceFile));
+            const text = source.split('\n')[start.line]?.trim() ?? `<${tag}>`;
+            violations.push({
+              file,
+              line: start.line + 1,
+              rule: PROHIBITED_NAMING_HOST_RULE,
+              excerpt: `<${tag}> — ${text.slice(0, 100)}`,
+            });
+          }
+        }
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(sourceFile);
+  }
+
+  return violations;
+}
+
 export function collectUiContractViolations(
   rules: readonly Rule[],
   files: ReadonlyArray<{ file: string; source: string }>,
@@ -716,6 +834,7 @@ export function collectUiContractViolations(
     ...collectViolations(rules, files),
     ...semanticActionFillViolations(files),
     ...deadColorUtilityViolations(files, configSource),
+    ...prohibitedNamingHostViolations(files),
   ];
   const seen = new Set<string>();
   return combined.filter((violation) => {
@@ -777,7 +896,7 @@ function run(): void {
   }
 
   console.log(
-    `check-ui-contract: clean (${rules.length} line rules plus the two className rules `
+    `check-ui-contract: clean (${rules.length} line rules plus the three AST rules `
     + 'over src/**/*.{ts,tsx,css}, tests excluded)',
   );
 }

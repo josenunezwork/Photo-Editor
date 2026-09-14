@@ -1213,7 +1213,7 @@ function JobRow({
         </p>
       ) : null}
       <ArtifactList job={job} />
-      <div className="mt-3 flex flex-wrap gap-2" aria-label="Job actions">
+      <div className="mt-3 flex flex-wrap gap-2" aria-label="Job actions" role="group">
         {job.status === 'queued' && job.notBeforeAt !== undefined ? (
           <button
             aria-busy={pending === 'not-before'}

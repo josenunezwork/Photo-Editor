@@ -120,13 +120,17 @@ export function SyncBadge({ state, label, title }: { state: SyncState; label: st
   const Icon = meta.Icon;
   return (
     <span
-      aria-label={'Cloud backup: ' + label}
       className="inline-flex max-w-full items-center gap-1 rounded border border-border bg-input px-1.5 py-0.5 text-[10px] font-medium text-secondary"
       data-sync-state={state}
       title={title ?? label}
     >
       <Icon aria-hidden="true" className={'h-3 w-3 shrink-0 ' + meta.className + ' ' + (meta.spin ? 'animate-spin' : '')} />
-      <span className="truncate">{label}</span>
+      {/* The StatusBar pattern: a bare span is role=generic, where ARIA 1.2 prohibits
+          naming, so `Cloud backup: …` was dropped. The abbreviation is hidden and the
+          sentence sits beside it as content — which also keeps it in the enclosing
+          project card's name-from-content. Visible text is unchanged. */}
+      <span aria-hidden="true" className="truncate">{label}</span>
+      <span className="sr-only">{'Cloud backup: ' + label}</span>
     </span>
   );
 }

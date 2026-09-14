@@ -822,6 +822,7 @@ export function AgentCapabilityBrowserContents({
           aria-label={
             view === 'starters' ? 'Guided starters' : 'Agent capabilities'
           }
+          role="group"
         >
           {view === 'capabilities' && readyGroups.length > 0 ? (
             <section aria-labelledby="agent-capability-ready-heading">

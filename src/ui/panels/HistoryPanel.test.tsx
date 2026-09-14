@@ -478,3 +478,42 @@ describe('CR4 — the row-annotation slot', () => {
     });
   });
 });
+
+describe('HistoryPanel accessible names', () => {
+  /**
+   * ARIA 1.2 maps a roleless div/span/p/pre to role=generic, where naming is
+   * PROHIBITED: the browser discards the label and exposes the element unnamed.
+   * jsdom does not implement the prohibition, so a `getByLabelText` passes on
+   * exactly the markup that fails in a browser — the guard has to be structural.
+   *
+   * Narrowed to those four tags: a blanket `[aria-label]:not([role])` would
+   * report every icon button and every history row in this panel, all of which
+   * have a native or explicit role that permits naming.
+   */
+  const PROHIBITED_NAMING_HOSTS =
+    'div[aria-label]:not([role]), span[aria-label]:not([role]), '
+    + 'p[aria-label]:not([role]), pre[aria-label]:not([role])';
+
+  it('lands the filter, statistics and memory names on hosts a browser will honour', () => {
+    const document = createBlankDocument(8, 8, 'Naming hosts');
+    useEditorStore.getState().setDocument(document);
+    useEditorStore.getState().commitCompletedResourceCommand('Paint stroke', () => undefined, () => undefined);
+
+    const view = render(
+      <CanvasActionsProvider>
+        <TooltipProvider><HistoryPanel /></TooltipProvider>
+      </CanvasActionsProvider>,
+    );
+
+    expect(screen.getByLabelText('History kind filters').getAttribute('role')).toBe('group');
+    expect(screen.getByLabelText('History statistics').getAttribute('role')).toBe('group');
+
+    // The memory stat is a Tab stop, so it has to be identifiable: a focus stop
+    // that announces nothing is the failure this whole class produces.
+    const memory = screen.getByLabelText(/^History memory/);
+    expect(memory.getAttribute('role')).toBe('group');
+    expect(memory.getAttribute('tabindex')).toBe('0');
+
+    expect(Array.from(view.container.querySelectorAll(PROHIBITED_NAMING_HOSTS))).toEqual([]);
+  });
+});

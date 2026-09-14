@@ -485,6 +485,7 @@ export function CommandPalette({
             <div
               aria-label="Command palette favorite commands"
               className="flex flex-wrap items-center gap-1.5 border-b border-border bg-panel px-3 py-2"
+              role="group"
             >
               <span className="mr-1 inline-flex items-center gap-1 text-[10px] uppercase tracking-normal text-muted">
                 <Star aria-hidden="true" className="h-3 w-3 fill-accent-hover text-accent-hover" />
@@ -520,6 +521,7 @@ export function CommandPalette({
             <div
               aria-label="Command palette recent commands"
               className="flex flex-wrap items-center gap-1.5 border-b border-border bg-panel px-3 py-2"
+              role="group"
             >
               <span className="mr-1 text-[10px] uppercase tracking-normal text-muted">Recent</span>
               {recentQuickActions.map((item) => (
@@ -565,6 +567,7 @@ export function CommandPalette({
             <div
               aria-label="Command palette suggested searches"
               className="flex flex-wrap items-center gap-1.5 border-b border-border bg-panel px-3 py-2"
+              role="group"
             >
               {suggestedQueries.map((item) => (
                 <button
@@ -771,7 +774,7 @@ export function CommandPalette({
               {/* The rail deliberately maps the base matches: the appended
                   agent-offer row is always last and cannot be pinned, so the
                   per-row star column stays index-aligned with the list. */}
-              <div aria-label="Command result favorite controls" className="relative z-10 w-8 shrink-0 bg-panel">
+              <div aria-label="Command result favorite controls" className="relative z-10 w-8 shrink-0 bg-panel" role="group">
                 {matches.map((match, index) => {
                   const favorite = isFavoriteCommand(favoriteCommandIds, match.command.id);
 

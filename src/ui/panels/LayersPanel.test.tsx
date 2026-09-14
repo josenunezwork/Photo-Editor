@@ -1007,3 +1007,42 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     expect(dropGuide('Retouch Group')).toBeNull();
   });
 });
+
+describe('LayersPanel accessible names', () => {
+  /**
+   * ARIA 1.2 maps a roleless div/span/p/pre to role=generic, where naming is
+   * PROHIBITED: the browser discards the label and exposes the element unnamed.
+   * jsdom does not implement the prohibition, so a `getByLabelText` passes on
+   * exactly the markup that fails in a browser — the guard has to be structural.
+   *
+   * Narrowed to those four tags on purpose: a blanket `[aria-label]:not([role])`
+   * would report every icon button in this panel, and a `<button>` has a native
+   * role that permits naming even with no `role` ATTRIBUTE.
+   *
+   * Scoped to the status cluster for the same reason round 3 scoped its
+   * ToolOptionsBar assertion: Radix's Slider renders its root as a roleless
+   * `<span>` and copies our `aria-label` onto it as well as onto the
+   * `role="slider"` thumb, so the name does reach the user and the root's copy
+   * is a harmless duplicate this lane does not own. The source-wide guard is
+   * `scripts/check-ui-contract.ts` rule 11.
+   */
+  const PROHIBITED_NAMING_HOSTS =
+    'div[aria-label]:not([role]), span[aria-label]:not([role]), '
+    + 'p[aria-label]:not([role]), pre[aria-label]:not([role])';
+
+  it('gives the stack-status Tab stop a name a browser will honour', () => {
+    installStandardDocument();
+    renderPanel();
+
+    // The worst case in the tree: a focus stop whose every child is aria-hidden,
+    // so without a role that permits naming it announced nothing at all.
+    const status = screen.getByLabelText(/^Layer stack status:/);
+    expect(status.getAttribute('role')).toBe('group');
+    expect(status.getAttribute('tabindex')).toBe('0');
+
+    expect(Array.from(status.querySelectorAll(PROHIBITED_NAMING_HOSTS))).toEqual([]);
+    expect(status.querySelectorAll(':scope > [aria-hidden="true"]')).toHaveLength(
+      status.children.length,
+    );
+  });
+});

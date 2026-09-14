@@ -35,6 +35,7 @@ export function PlanPreviewConsentChip({
       }
       className="mt-2 flex min-h-11 items-center justify-between gap-2 rounded border border-accent bg-accent-surface px-2 text-[11px] text-primary"
       data-testid="agent-run-plan-preview-consent-chip"
+      role="group"
     >
       <span>
         {runSource === 'local-planner'
@@ -81,6 +82,7 @@ export function SegmentPreviewConsentChip({
       aria-label={agentRunSegmentConsentChipLabelV1(localPlanner, remaining)}
       className="mt-2 flex min-h-11 items-center justify-between gap-2 rounded border border-accent bg-accent-surface px-2 text-[11px] text-primary"
       data-testid="agent-run-segment-preview-consent-chip"
+      role="group"
     >
       <span>
         {agentRunSegmentConsentChipCopyV1(localPlanner, remaining)}

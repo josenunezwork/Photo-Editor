@@ -1728,9 +1728,13 @@ export function LayersPanel() {
       <div className="flex h-7 items-center gap-1 rounded border border-border bg-input px-1">
         {layerStackStatus ? (
           <Tooltip content={layerStackStatus.tooltip} side="bottom">
+            {/* Every chip below is aria-hidden, so without a role that permits naming
+                this Tab stop announced nothing: a roleless div is role=generic, where
+                ARIA 1.2 prohibits aria-label and the browser discards it. */}
             <div
               aria-label={layerStackStatus.ariaLabel}
               className="focus-ring flex min-w-0 items-center gap-1 px-0.5 text-[11px] text-secondary"
+              role="group"
               tabIndex={0}
             >
               {layerStackStatus.chips.map((chip) => {

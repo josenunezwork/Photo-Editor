@@ -109,3 +109,36 @@ describe('CommandPalette quick-action availability', () => {
     expect(runnableRun).toHaveBeenCalledOnce();
   });
 });
+
+describe('CommandPalette accessible names', () => {
+  /**
+   * ARIA 1.2 maps a roleless div/span/p/pre to role=generic, where naming is
+   * PROHIBITED: the browser discards the label and exposes the element unnamed.
+   * jsdom does not implement the prohibition, so a `getByLabelText` passes on
+   * exactly the markup that fails in a browser — the guard has to be structural.
+   *
+   * Narrowed to those four tags: the palette is made of named `<button>`s and
+   * a `role="listbox"`, all of which may carry a name.
+   */
+  const PROHIBITED_NAMING_HOSTS =
+    'div[aria-label]:not([role]), span[aria-label]:not([role]), '
+    + 'p[aria-label]:not([role]), pre[aria-label]:not([role])';
+
+  it('names the favorite, recent and result-rail groups on hosts a browser will honour', () => {
+    const { runnable } = commands();
+    localStorage.setItem(FAVORITE_COMMANDS_STORAGE_KEY, JSON.stringify([runnable.id]));
+    localStorage.setItem(RECENT_COMMANDS_STORAGE_KEY, JSON.stringify([runnable.id]));
+    renderPalette([runnable]);
+
+    for (const name of [
+      'Command palette favorite commands',
+      'Command palette recent commands',
+      'Command result favorite controls',
+    ]) {
+      expect(screen.getByLabelText(name).getAttribute('role')).toBe('group');
+    }
+
+    const dialog = screen.getByRole('dialog');
+    expect(Array.from(dialog.querySelectorAll(PROHIBITED_NAMING_HOSTS))).toEqual([]);
+  });
+});

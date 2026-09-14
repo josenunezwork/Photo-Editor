@@ -8,8 +8,11 @@ import {
   COLOR_FAMILY_KEYWORDS,
   DEAD_COLOR_UTILITY_RULE,
   DEAD_CONTROL_BORDER_RULE,
+  NAME_PROHIBITED_INTRINSICS,
+  PROHIBITED_NAMING_HOST_RULE,
   deadColorUtilityNames,
   deadColorUtilityViolations,
+  prohibitedNamingHostViolations,
   NON_CONFIG_ALPHA_UNSAFE_COLORS,
   bareVarColorTokens,
   blankBlockComments,
@@ -548,5 +551,122 @@ describe('dead colour utilities (rule 10)', () => {
       'outline', 'placeholder', 'ring', 'ring-offset', 'shadow', 'stroke', 'text',
       'to', 'via',
     ]);
+  });
+});
+
+/**
+ * Rule 11 is the naming counterpart of rule 5, and it fails the same way: the
+ * attribute reads perfectly in review and reaches no user, because ARIA 1.2
+ * maps a roleless div/span/p/pre to role=generic where naming is PROHIBITED.
+ * jsdom does not implement the prohibition and Playwright's `getByLabel`
+ * matches the attribute, so every existing assertion passed on markup Chromium
+ * drops — which is why the guard has to be structural rather than a label query.
+ */
+describe('prohibited naming hosts (rule 11)', () => {
+  const hosts = (source: string) =>
+    prohibitedNamingHostViolations([{ file: 'fixture.tsx', source }]);
+
+  it('flags a bare div that carries an accessible name', () => {
+    const violations = hosts('<div aria-label="History statistics">stats</div>');
+    expect(violations).toHaveLength(1);
+    expect(violations[0]?.line).toBe(1);
+    expect(violations[0]?.rule).toBe(PROHIBITED_NAMING_HOST_RULE);
+    expect(violations[0]?.excerpt.startsWith('<div>')).toBe(true);
+  });
+
+  it('flags aria-labelledby too, which role=generic prohibits identically', () => {
+    expect(hosts('<span aria-labelledby="heading-id">12</span>')).toHaveLength(1);
+  });
+
+  it('allows the repair: a role that permits naming', () => {
+    expect(hosts('<div aria-label="History statistics" role="group">stats</div>')).toEqual([]);
+    expect(hosts('<span aria-label="Loading automation jobs" role="img" />')).toEqual([]);
+  });
+
+  it('allows the other repair: aria-hidden abbreviation beside an sr-only sentence', () => {
+    const source = [
+      '<span className="numeric">',
+      '  <span aria-hidden="true">{records.length}</span>',
+      '  <span className="sr-only">{summary}</span>',
+      '</span>',
+    ].join('\n');
+    expect(hosts(source)).toEqual([]);
+  });
+
+  it('leaves every element whose native role permits naming alone', () => {
+    // These are correct markup, not violations, and a rule that reported them
+    // would be deleted rather than obeyed.
+    const source = [
+      '<section aria-label="Pinned picker readouts" />',
+      '<nav aria-label="Ask body navigation" />',
+      '<ul aria-label="Open documents" />',
+      '<li aria-label="Background layer" />',
+      '<dl aria-label="Document identity" />',
+      '<canvas aria-label="Navigator minimap" />',
+      '<img alt="" aria-label="Proposal overlay" />',
+      '<button aria-label="Pin Levels to favorites" />',
+      '<input aria-label="Search recent files" />',
+      '<figure aria-label="Before preview" />',
+      '<table aria-label="Channel statistics" />',
+    ].join('\n');
+    expect(hosts(source)).toEqual([]);
+  });
+
+  it('skips an element carrying a spread, because the spread may supply the role', () => {
+    // Deliberate: this rule does not do dataflow, and the standing bar for this
+    // script is zero known false positives.
+    expect(hosts('<div {...props} aria-label="Tool identity" />')).toEqual([]);
+    expect(hosts('<div aria-label="Tool identity" {...rest}>x</div>')).toEqual([]);
+  });
+
+  it('skips a component tag, whose props are not DOM attributes', () => {
+    expect(hosts('<Tooltip aria-label="Contrast" />')).toEqual([]);
+    expect(hosts('<Panel.Body aria-label="Contrast" />')).toEqual([]);
+  });
+
+  it('cannot fire on its own documentation, in either comment syntax', () => {
+    // The load-bearing case. An AST rule classifies commented markup as trivia,
+    // so no JSX node exists for it; `blankBlockComments` additionally keeps the
+    // reported line numbers aligned with the two sibling className rules.
+    const source = [
+      '/**',
+      ' * Never write `<div aria-label="Contrast">` — role=generic prohibits it.',
+      ' * <span aria-label="also not this" />',
+      ' */',
+      'function Example() {',
+      '  return <div role="group" aria-label="Contrast">',
+      '    {/* <p aria-label="nor this one">body</p> */}',
+      '    <span aria-hidden="true">4.6:1</span>',
+      '  </div>;',
+      '}',
+    ].join('\n');
+    expect(hosts(source)).toEqual([]);
+  });
+
+  it('reports the line the name sits on, not the line the tag opens on', () => {
+    const source = [
+      '<div',
+      '  className="grid gap-2"',
+      '  aria-label={overview.ariaLabel}',
+      '>',
+      '  {overview.countLabel}',
+      '</div>',
+    ].join('\n');
+    const violations = hosts(source);
+    expect(violations).toHaveLength(1);
+    expect(violations[0]?.line).toBe(3);
+  });
+
+  it('reads .tsx only, so a name in a .ts copy module is not a host', () => {
+    const source = "export const META = { ariaLabel: 'Foreground #000000 on background #ffffff' };";
+    expect(prohibitedNamingHostViolations([{ file: 'fixture.ts', source }])).toEqual([]);
+  });
+
+  it('keeps figcaption in the set and figure out of it', () => {
+    // `figure` has a native role that permits naming; the caption inside it is
+    // role=generic like every other phrasing wrapper.
+    expect(NAME_PROHIBITED_INTRINSICS.has('figcaption')).toBe(true);
+    expect(NAME_PROHIBITED_INTRINSICS.has('figure')).toBe(false);
+    expect(hosts('<figcaption aria-label="Before preview">Before</figcaption>')).toHaveLength(1);
   });
 });

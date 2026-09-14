@@ -72,7 +72,9 @@ export function AskHeader({ view, activeBody, onBodyChange, onInput, onShowEdito
           three short lines beside the close control, not three competing bands. */}
       <div className="min-w-0"><h2 id={titleId} className="text-[13px] font-semibold text-primary">{ASK_COPY.title}</h2>
         <p className="text-[11px] text-secondary">{!view.source && !canAdmitCurrentPhoto ? ASK_COPY.noPhoto : view.scope.kind === 'region' ? ASK_COPY.reviewedArea : ASK_COPY.wholePhoto}</p>
-        {sourceLabel ? <p className={`break-words text-[11px] text-secondary ${ASK_SHORT_CHROME.truncateSource}`} aria-label={ASK_COPY.source}>{sourceLabel}</p> : null}
+        {/* `role="group"` is load-bearing: a roleless <p> is role=generic, where ARIA
+            1.2 prohibits naming, so the browser dropped ASK_COPY.source entirely. */}
+        {sourceLabel ? <p className={`break-words text-[11px] text-secondary ${ASK_SHORT_CHROME.truncateSource}`} aria-label={ASK_COPY.source} role="group">{sourceLabel}</p> : null}
       </div>
       {view.scope.kind === 'region' ? <button type="button" className={ASK_CONTROL_CLASS}
         disabled={!view.actions['set-scope'].enabled || view.inputContext === null}

@@ -748,11 +748,14 @@ function PinnedColorReadouts({
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-1.5">
           <div className="text-[10px] uppercase tracking-normal text-muted" id={headingId}>Pinned picker readouts</div>
-          <span
-            aria-label={records.length.toString() + ' pinned picker ' + (records.length === 1 ? 'readout' : 'readouts')}
-            className="numeric rounded border border-border px-1.5 py-0.5 text-[10px] text-muted"
-          >
-            {records.length}
+          {/* The StatusBar pattern: a bare span is role=generic, where ARIA 1.2
+              prohibits naming, so the count sentence was dropped. Hide the
+              abbreviated readout and put the sentence beside it as content. */}
+          <span className="numeric rounded border border-border px-1.5 py-0.5 text-[10px] text-muted">
+            <span aria-hidden="true">{records.length}</span>
+            <span className="sr-only">
+              {records.length.toString() + ' pinned picker ' + (records.length === 1 ? 'readout' : 'readouts')}
+            </span>
           </span>
         </div>
         <div className="flex items-center gap-1">
@@ -785,8 +788,10 @@ function PinnedColorReadouts({
 
       {lastPickedColor ? (
         <div className="mt-2 flex items-center gap-2 rounded border border-border bg-panel px-2 py-1.5">
+          {/* Decorative: the hex this swatch shows is the visible readout beside it,
+              and a bare span is role=generic, where ARIA 1.2 prohibits naming. */}
           <span
-            aria-label={'Last picker color ' + lastPickedColor.hex}
+            aria-hidden="true"
             className="h-5 w-5 shrink-0 rounded border border-border"
             style={{ backgroundColor: lastPickedColor.hex }}
           />
@@ -870,8 +875,9 @@ function PinnedColorReadoutRow({
   return (
     <li className="rounded border border-border bg-panel p-2">
       <div className="flex items-center gap-2">
+        {/* Decorative: the hex is the visible readout in this same row. */}
         <span
-          aria-label={'Pinned color ' + record.hex}
+          aria-hidden="true"
           className="h-6 w-6 shrink-0 rounded border border-border"
           style={{ backgroundColor: record.hex }}
         />
@@ -1180,7 +1186,12 @@ function ContrastReadout({
   const savePairMeta = colorContrastSavePairMeta(foregroundColor, backgroundColor);
 
   return (
-    <div aria-label={meta.ariaLabel} className="flex h-8 items-center justify-between rounded border border-border bg-input px-2 text-[11px]">
+    // `role="group"` is load-bearing, not decoration: a roleless div is role=generic,
+    // where ARIA 1.2 prohibits naming, so the full sentence the manual documents
+    // ("Foreground … on background … contrast 4.6:1, AA") was discarded. The group
+    // role both restores that name and gives the four buttons inside it a named
+    // container to be entered from.
+    <div aria-label={meta.ariaLabel} className="flex h-8 items-center justify-between rounded border border-border bg-input px-2 text-[11px]" role="group">
       <Tooltip content={meta.tooltip} side="bottom">
         <div className="flex min-w-0 items-center gap-2">
           <span className="text-muted">Contrast</span>
@@ -1319,11 +1330,10 @@ function RecentColorGrid({
         <div className="flex min-w-0 items-center gap-1.5">
           <div className="text-[10px] uppercase tracking-normal text-muted">Recent</div>
           <Tooltip content={countMeta.tooltip} side="bottom">
-            <span
-              aria-label={countMeta.tooltip}
-              className="numeric rounded border border-border px-1.5 py-0.5 text-[10px] text-muted"
-            >
-              {countMeta.label}
+            {/* The StatusBar pattern; a bare span may not carry a name. */}
+            <span className="numeric rounded border border-border px-1.5 py-0.5 text-[10px] text-muted">
+              <span aria-hidden="true">{countMeta.label}</span>
+              <span className="sr-only">{countMeta.tooltip}</span>
             </span>
           </Tooltip>
         </div>
@@ -1429,14 +1439,15 @@ function SavedColorGrid({
         <div className="flex min-w-0 items-center gap-1.5">
           <div className="text-[10px] uppercase tracking-normal text-muted">Saved</div>
           <Tooltip content={capacityMeta.tooltip} side="bottom">
+            {/* The StatusBar pattern; a bare span may not carry a name. */}
             <span
-              aria-label={capacityMeta.tooltip}
               className={clsx(
                 'numeric rounded border px-1.5 py-0.5 text-[10px]',
                 capacityMeta.full ? 'border-accent-muted bg-accent-muted text-primary' : 'border-border text-muted',
               )}
             >
-              {capacityMeta.label}
+              <span aria-hidden="true">{capacityMeta.label}</span>
+              <span className="sr-only">{capacityMeta.tooltip}</span>
             </span>
           </Tooltip>
         </div>

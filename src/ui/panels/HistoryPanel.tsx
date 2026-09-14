@@ -544,7 +544,7 @@ export function HistoryPanel() {
       />
       {document && hasHistoryCommands ? (
         <div className="flex flex-wrap items-center gap-1">
-          <div aria-label="History kind filters" className="flex flex-wrap gap-1">
+          <div aria-label="History kind filters" className="flex flex-wrap gap-1" role="group">
             {HISTORY_KIND_FILTERS.map((filter) => {
               const active = historyKindFilter === filter.icon;
               const Icon = iconComponentForHistoryIcon(filter.icon);
@@ -600,7 +600,7 @@ export function HistoryPanel() {
         </div>
       ) : null}
       {document ? (
-        <div aria-label="History statistics" className="grid grid-cols-3 gap-2">
+        <div aria-label="History statistics" className="grid grid-cols-3 gap-2" role="group">
           <HistoryStat label="Undo" value={stats.undoCount.toString()} />
           <HistoryStat label="Redo" value={stats.redoCount.toString()} />
           <HistoryMemoryStat meta={memoryMeta} />
@@ -1016,9 +1016,12 @@ function HistoryStat({ label, value }: { label: string; value: string }) {
 function HistoryMemoryStat({ meta }: { meta: HistoryMemoryUsageMeta }) {
   return (
     <Tooltip content={meta.tooltip} side="left">
+      {/* A focus stop must be identifiable, and a roleless div is role=generic, where
+          ARIA 1.2 prohibits naming — so this Tab stop announced nothing at all. */}
       <div
         aria-label={meta.ariaLabel}
         className="focus-ring flex h-9 flex-col justify-center gap-1 rounded border border-border bg-input px-2 text-[11px]"
+        role="group"
         tabIndex={0}
       >
         <div className="flex min-w-0 items-center justify-between gap-2">

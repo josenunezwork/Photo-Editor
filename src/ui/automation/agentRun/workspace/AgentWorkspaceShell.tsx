@@ -696,7 +696,6 @@ export function AgentWorkspaceShell({
 
   return (
     <div
-      aria-label={undefined}
       className={
         manualPresentation
           ? 'fixed bottom-[var(--statusbar-h)] left-[var(--toolbar-w)] right-auto top-auto z-30 flex h-auto max-h-[35vh] w-[min(420px,calc(100vw-var(--toolbar-w)))] flex-col border border-strong bg-panel shadow-xl shadow-black/30 outline-none'

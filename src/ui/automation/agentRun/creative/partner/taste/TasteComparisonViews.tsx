@@ -16,7 +16,7 @@ export function TasteComparisonViews({ previews, axis, compact, viewedBranchId, 
     && Number.isFinite(viewport.panX) && Number.isFinite(viewport.panY);
   const transform = validViewport ? `translate(${viewport.panX}px, ${viewport.panY}px) scale(${viewport.zoom})` : undefined;
   return <div className="grid gap-2">
-    {compact && <div className="flex gap-2" aria-label={copy.description}>{previews.map((item, index) =>
+    {compact && <div className="flex gap-2" aria-label={copy.description} role="group">{previews.map((item, index) =>
       <button key={item.frame.branchId} className={TASTE_BUTTON} type="button" aria-pressed={viewed === item.frame.branchId}
         onClick={() => onView(item.frame.branchId)}>{index === 0 ? copy.a : copy.b}</button>)}</div>}
     <div className={compact ? 'grid min-w-0' : 'grid min-w-0 grid-cols-2 gap-2'}>
