@@ -29,6 +29,7 @@ import {
   formatExportBytes,
   loadExportWorkspacePresets,
   MAX_EXPORT_QUEUE_ITEMS,
+  nextFreeExportScale,
   persistExportWorkspacePresets,
   removeExportSizeTarget,
   removeExportWorkspacePreset,
@@ -951,7 +952,33 @@ export function ExportDialog({
                 <section className="space-y-2 rounded border border-border bg-input p-3">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[10px] font-semibold uppercase tracking-normal text-muted">Responsive size queue</span>
-                    <span className="numeric text-[10px] text-secondary">{sizeTargets.length}/{MAX_EXPORT_QUEUE_ITEMS}</span>
+                    <div className="flex items-center gap-2">
+                      <span className="numeric text-[10px] text-secondary">{sizeTargets.length}/{MAX_EXPORT_QUEUE_ITEMS}</span>
+                      {/* E4-3 — the counter promises eight slots, but the four
+                          quick-scale buttons each disable themselves once their
+                          scale is queued, so a 320/640/960/1280/1920 ladder dead
+                          ended at four with every add affordance greyed out. */}
+                      <Tooltip
+                        content={
+                          deepColor
+                            ? '16-bit TIFF locks the size queue'
+                            : sizeTargets.length >= MAX_EXPORT_QUEUE_ITEMS
+                              ? 'The export queue is full'
+                              : 'Queue another export size'
+                        }
+                        side="left"
+                      >
+                        <button
+                          className="focus-ring inline-flex h-6 items-center gap-1 rounded border border-border bg-panel px-2 text-[10px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+                          disabled={deepColor || sizeTargets.length >= MAX_EXPORT_QUEUE_ITEMS}
+                          onClick={() => addSizeTarget(nextFreeExportScale(sizeTargets))}
+                          type="button"
+                        >
+                          <Plus aria-hidden="true" className="h-3 w-3" />
+                          Add size
+                        </button>
+                      </Tooltip>
+                    </div>
                   </div>
                   {/* G1 — three columns inside the 330 px right track left each
                       dimension field ~99 px, so a four-digit document width

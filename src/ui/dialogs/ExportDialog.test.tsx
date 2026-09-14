@@ -483,6 +483,40 @@ describe('ExportDialog', () => {
     expect(onSubmit).not.toHaveBeenCalled();
   });
 
+  it('fills the eight queue slots it advertises rather than dead-ending at the four quick scales', async () => {
+    // E4-3 — the counter reads "1/8" on open, but the four quick-scale buttons
+    // each disable themselves once their scale is queued and the
+    // Scale/Width/Height fields edit the SELECTED target rather than creating
+    // one, so a 320/640/960/1280/1920 ladder stopped at four.
+    const user = userEvent.setup();
+    renderExportDialog();
+
+    const queueCount = () =>
+      screen.getByRole('list', { name: 'Queued export sizes' }).getAttribute('data-export-size-count');
+    const addSize = () => screen.getByRole('button', { name: 'Add size' }) as HTMLButtonElement;
+
+    for (const quickScale of ['50%', '200%', '300%']) {
+      await user.click(screen.getByRole('button', { name: quickScale }));
+    }
+
+    expect(queueCount()).toBe('4');
+    for (const quickScale of ['50%', '100%', '200%', '300%']) {
+      expect((screen.getByRole('button', { name: quickScale }) as HTMLButtonElement).disabled).toBe(true);
+    }
+
+    expect(addSize().disabled).toBe(false);
+    await user.click(addSize());
+    expect(queueCount()).toBe('5');
+    expect(screen.getByRole('button', { name: 'Edit export size 5, 300 by 200' }).getAttribute('aria-pressed')).toBe('true');
+
+    while (Number(queueCount()) < 8) {
+      await user.click(addSize());
+    }
+
+    expect(queueCount()).toBe('8');
+    expect(addSize().disabled).toBe(true);
+  });
+
   it('captures and submits the selected export scope rather than silently using the document', async () => {
     const user = userEvent.setup();
     const actions = createCanvasActions();
