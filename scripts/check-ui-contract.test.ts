@@ -10,9 +10,11 @@ import {
   DEAD_CONTROL_BORDER_RULE,
   NAME_PROHIBITED_INTRINSICS,
   PROHIBITED_NAMING_HOST_RULE,
+  TOOLTIP_OVER_DISABLED_RULE,
   deadColorUtilityNames,
   deadColorUtilityViolations,
   prohibitedNamingHostViolations,
+  tooltipOverDisabledViolations,
   NON_CONFIG_ALPHA_UNSAFE_COLORS,
   bareVarColorTokens,
   blankBlockComments,
@@ -668,5 +670,115 @@ describe('prohibited naming hosts (rule 11)', () => {
     expect(NAME_PROHIBITED_INTRINSICS.has('figcaption')).toBe(true);
     expect(NAME_PROHIBITED_INTRINSICS.has('figure')).toBe(false);
     expect(hosts('<figcaption aria-label="Before preview">Before</figcaption>')).toHaveLength(1);
+  });
+});
+
+describe('tooltips over disabled children (rule 12)', () => {
+  const refusals = (source: string, file = 'src/ui/fixture.tsx') =>
+    tooltipOverDisabledViolations([{ file, source }]);
+
+  it('flags a hand-rolled disabled button under a Tooltip', () => {
+    const violations = refusals(
+      '<Tooltip content={full ? "The export queue is full" : "Queue another size"}>\n'
+      + '  <button disabled={full}>Add size</button>\n'
+      + '</Tooltip>',
+    );
+    expect(violations).toHaveLength(1);
+    expect(violations[0]?.line).toBe(2);
+    expect(violations[0]?.rule).toBe(TOOLTIP_OVER_DISABLED_RULE);
+    expect(violations[0]?.excerpt.startsWith('<button disabled>')).toBe(true);
+  });
+
+  it('flags a disabled IconButton, which spreads disabled onto a native button', () => {
+    const violations = refusals(
+      '<Tooltip content={locked ? "16-bit TIFF locks the size queue" : "Remove this size"}>\n'
+      + '  <IconButton disabled={locked} label="Remove export size 1" />\n'
+      + '</Tooltip>',
+    );
+    expect(violations).toHaveLength(1);
+    expect(violations[0]?.excerpt.startsWith('<IconButton disabled>')).toBe(true);
+  });
+
+  it('allows disabled={false}, which is a literal non-refusal', () => {
+    expect(refusals('<Tooltip content={tip}>\n  <button disabled={false}>Go</button>\n</Tooltip>')).toEqual([]);
+  });
+
+  it('allows a child with no disabled attribute at all', () => {
+    expect(refusals('<Tooltip content={tip}>\n  <button>Go</button>\n</Tooltip>')).toEqual([]);
+  });
+
+  it('allows the repair: the reason rides the accessible name', () => {
+    // The name branches on the same signal the tooltip branches on, so the
+    // sentence the tooltip cannot deliver is already in the name.
+    expect(refusals(
+      '<Tooltip content={reason ?? "Queue another export size"}>\n'
+      + '  <button aria-label={reason ? "Add size. " + reason : undefined} disabled={full}>Add size</button>\n'
+      + '</Tooltip>',
+    )).toEqual([]);
+  });
+
+  it('still flags a name that ignores a signal the tooltip branches on', () => {
+    // Same markup as the repair above with `reason` dropped from the name: the
+    // refusal is computed, rendered into an unopenable tooltip, and lost.
+    expect(refusals(
+      '<Tooltip content={reason ?? "Queue another export size"}>\n'
+      + '  <button aria-label="Add size" disabled={full}>Add size</button>\n'
+      + '</Tooltip>',
+    )).toHaveLength(1);
+  });
+
+  it('never exempts a constant tooltip sentence, whatever the name says', () => {
+    // A string literal reads no signals, and the empty set is a subset of
+    // everything — so the exemption must exclude it explicitly or a fixed
+    // sentence over a disabled child would pass on any name at all.
+    expect(refusals(
+      '<Tooltip content="Save the current document as a new version">\n'
+      + '  <button aria-label={"Save a new version of " + ref.title} disabled={working} />\n'
+      + '</Tooltip>',
+    )).toHaveLength(1);
+  });
+
+  it('reads a property access as its root object, and exempts one meta on both sides', () => {
+    // This is the rule's documented false-NEGATIVE edge, pinned deliberately.
+    // Comparing `meta.tooltip` against `meta.label` as distinct signals would
+    // flag CanvasView's zoom controls, whose `viewportZoomActionLabel` already
+    // returns "Open a document to …" for the refused state — a false positive,
+    // which this script's header forbids outright. Collapsing to the root
+    // accepts the pair instead: one helper computed both strings from the same
+    // state, and whether the name repeats the tooltip's sentence is a review
+    // question, not a decidable one.
+    expect(refusals(
+      '<Tooltip content={meta.tooltip}>\n  <button aria-label={meta.label} disabled={!document} />\n</Tooltip>',
+    )).toEqual([]);
+    // A name built from a DIFFERENT object still fires: no shared signal at all.
+    expect(refusals(
+      '<Tooltip content={meta.tooltip}>\n  <button aria-label={other.label} disabled={!document} />\n</Tooltip>',
+    )).toHaveLength(1);
+  });
+
+  it('reads a method call on a signal as that signal', () => {
+    // `label.toLowerCase()` is the same signal as `label`; treating the call
+    // as a distinct one would flag every tooltip that lowercases a word.
+    expect(refusals(
+      '<Tooltip content={why ?? ("Turn " + label.toLowerCase() + " off")}>\n'
+      + '  <button aria-label={label + (why ? ". " + why : "")} disabled={off} />\n'
+      + '</Tooltip>',
+    )).toEqual([]);
+  });
+
+  it('skips TooltipIconButton, whose disabled branch is the repair itself', () => {
+    const source = '<Tooltip content={tooltip} side={side}>\n  <IconButton disabled={disabled} label={label} />\n</Tooltip>';
+    expect(refusals(source, 'src/ui/primitives/TooltipIconButton.tsx')).toEqual([]);
+    expect(refusals(source, 'src/ui/primitives/Other.tsx')).toHaveLength(1);
+  });
+
+  it('reads .tsx only, so a copy module naming a disabled state is not a site', () => {
+    const source = "export const META = { disabled: true, tooltip: 'The export queue is full' };";
+    expect(tooltipOverDisabledViolations([{ file: 'src/ui/fixture.ts', source }])).toEqual([]);
+  });
+
+  it('cannot fire on commented-out markup, because trivia makes no JSX node', () => {
+    const source = '/* <Tooltip content={tip}><button disabled={x} /></Tooltip> */\nconst ok = 1;';
+    expect(refusals(source)).toEqual([]);
   });
 });

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, getRoles, logRoles, render } from '@testing-library/react';
+import { cleanup, getRoles, logRoles, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createVectorFill, createVectorStroke } from '@/model/VectorContent';
@@ -196,5 +196,53 @@ describe('VectorSection accessible tree', () => {
         'button "Delete anchor" [aria-disabled=true]',
       ].join('\n'),
     );
+  });
+});
+
+/*
+ * Round 6, rule 12. `VectorStyleToggle` takes a parameter literally named
+ * `disabledReason` and handed it to a Radix tooltip over a `disabled` native
+ * button — which dispatches no pointer events and takes no focus, so the
+ * tooltip could never open by mouse, keyboard or touch. The sentence is
+ * computed once in `vectorSectionDisabledReason` and now rides the name too.
+ */
+describe('VectorSection names why a locked layer refuses its style toggles', () => {
+  it('appends the refusal to the toggle name, and drops it again once unlocked', () => {
+    useEditorStore.getState().newDocument(80, 60, 'transparent');
+    useEditorStore.getState().addShapeLayer('rect', { x: 10, y: 10, w: 20, h: 20 }, {
+      fill: createVectorFill({ color: '#ff0000' }),
+      stroke: createVectorStroke({ color: '#00ff00', width: 2, enabled: true }),
+    });
+
+    const layerId = useEditorStore.getState().document?.layers.at(-1)?.id ?? '';
+    useEditorStore.getState().setLayerLocked(layerId, true);
+
+    render(
+      <CanvasActionsProvider>
+        <TooltipProvider>
+          <PropertiesPanel />
+        </TooltipProvider>
+      </CanvasActionsProvider>,
+    );
+
+    expect(screen.getByRole('button', { name: /^Fill enabled/u }).getAttribute('aria-label'))
+      .toBe('Fill enabled. Unlock the vector layer to edit its fill and stroke');
+    expect(screen.getByRole('button', { name: /^Gradient disabled/u }).getAttribute('aria-label'))
+      .toBe('Gradient disabled. Unlock the vector layer to edit its fill and stroke');
+
+    cleanup();
+    useEditorStore.getState().setLayerLocked(layerId, false);
+
+    render(
+      <CanvasActionsProvider>
+        <TooltipProvider>
+          <PropertiesPanel />
+        </TooltipProvider>
+      </CanvasActionsProvider>,
+    );
+
+    // No refusal, no sentence: the name is the state alone.
+    expect(screen.getByRole('button', { name: 'Fill enabled' }).getAttribute('aria-label'))
+      .toBe('Fill enabled');
   });
 });

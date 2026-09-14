@@ -43,6 +43,7 @@ import {
 } from '@/lib/export/workspace';
 import {
   EXPORT_BATCH_CANCEL_TOOLTIP,
+  EXPORT_BATCH_SINGLE_FILE_REFUSAL,
   EXPORT_BATCH_STOP_LABEL,
   EXPORT_BATCH_STOP_TOOLTIP,
   exportBatchEncodingLabel,
@@ -53,7 +54,7 @@ import {
   EXPORT_DEEP_COLOR_TOOLTIP,
   EXPORT_DEEP_COLOR_UNAVAILABLE_TOOLTIP,
 } from '@/ui/dialogs/exportDeepColorCopy';
-import { DraftNumberInput, IconButton, Select, Slider, ToggleGroup, Tooltip } from '@/ui/primitives';
+import { DraftNumberInput, IconButton, Select, Slider, ToggleGroup, Tooltip, TooltipIconButton } from '@/ui/primitives';
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_HEADER_CLASS, DIALOG_TITLE_CLASS, dialogSurfaceClass } from '@/ui/primitives/dialogLayout';
 import { escapeBelongsToActiveDraft } from '@/ui/primitives/draftInput';
 import { useCanvasActions, type CompositeSnapshot, type ExportScope } from '@/ui/canvas/CanvasActionsContext';
@@ -698,6 +699,19 @@ export function ExportDialog({
   // Only a queue can be stopped: a single file is one uninterruptible encode, so
   // offering Stop there would name a boundary that does not exist.
   const canStopExportBatch = exporting && (exportProgress?.total ?? 0) > 1;
+  // A refusal is an answer. Each sentence is written once and then reaches the
+  // user twice: as the tooltip while the control is live, and inside the
+  // accessible name once `disabled` has killed every route into that tooltip.
+  const addSizeRefusal = deepColor
+    ? '16-bit TIFF locks the size queue'
+    : sizeTargets.length >= MAX_EXPORT_QUEUE_ITEMS
+      ? 'The export queue is full'
+      : null;
+  const removeSizeRefusal = deepColor
+    ? '16-bit TIFF locks the size queue'
+    : sizeTargets.length === 1
+      ? 'Keep at least one export size'
+      : null;
   const backdropStyle = previewBackdrop === 'transparent'
     ? {
         backgroundColor: '#f7f7f8',
@@ -1021,17 +1035,9 @@ export function ExportDialog({
                           quick-scale buttons each disable themselves once their
                           scale is queued, so a 320/640/960/1280/1920 ladder dead
                           ended at four with every add affordance greyed out. */}
-                      <Tooltip
-                        content={
-                          deepColor
-                            ? '16-bit TIFF locks the size queue'
-                            : sizeTargets.length >= MAX_EXPORT_QUEUE_ITEMS
-                              ? 'The export queue is full'
-                              : 'Queue another export size'
-                        }
-                        side="left"
-                      >
+                      <Tooltip content={addSizeRefusal ?? 'Queue another export size'} side="left">
                         <button
+                          aria-label={addSizeRefusal ? 'Add size. ' + addSizeRefusal : undefined}
                           className="focus-ring inline-flex h-6 items-center gap-1 rounded border border-border bg-panel px-2 text-[10px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
                           disabled={deepColor || sizeTargets.length >= MAX_EXPORT_QUEUE_ITEMS}
                           onClick={() => addSizeTarget(nextFreeExportScale(sizeTargets))}
@@ -1147,16 +1153,20 @@ export function ExportDialog({
                           placeholder={suggestedExportSuffix(target.scale)}
                           value={effectiveSizeTargets[index]?.suffix ?? ''}
                         />
-                        <Tooltip content={deepColor ? '16-bit TIFF locks the size queue' : sizeTargets.length === 1 ? 'Keep at least one export size' : 'Remove this export size'} side="left">
-                          <IconButton
-                            disabled={deepColor || sizeTargets.length === 1}
-                            label={'Remove export size ' + (index + 1).toString()}
-                            onClick={() => deleteSizeTarget(index)}
-                            size="sm"
-                          >
-                            <Trash2 aria-hidden="true" className="h-3 w-3" />
-                          </IconButton>
-                        </Tooltip>
+                        <TooltipIconButton
+                          disabled={deepColor || sizeTargets.length === 1}
+                          label={
+                            removeSizeRefusal
+                              ? 'Remove export size ' + (index + 1).toString() + '. ' + removeSizeRefusal
+                              : 'Remove export size ' + (index + 1).toString()
+                          }
+                          onClick={() => deleteSizeTarget(index)}
+                          side="left"
+                          size="sm"
+                          tooltip={removeSizeRefusal ?? 'Remove this export size'}
+                        >
+                          <Trash2 aria-hidden="true" className="h-3 w-3" />
+                        </TooltipIconButton>
                       </div>
                     ))}
                   </div>
@@ -1266,16 +1276,16 @@ export function ExportDialog({
                       options={presetOptions}
                       value={selectedPresetName}
                     />
-                    <Tooltip content={selectedPresetName === EXPORT_PRESET_NONE ? 'Choose a saved preset to delete' : 'Delete ' + selectedPresetName} side="bottom">
-                      <IconButton
-                        disabled={selectedPresetName === EXPORT_PRESET_NONE}
-                        label={selectedPresetName === EXPORT_PRESET_NONE ? 'Delete saved export preset' : 'Delete ' + selectedPresetName}
-                        onClick={deletePreset}
-                        size="sm"
-                      >
-                        <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
-                      </IconButton>
-                    </Tooltip>
+                    <TooltipIconButton
+                      disabled={selectedPresetName === EXPORT_PRESET_NONE}
+                      label={selectedPresetName === EXPORT_PRESET_NONE ? 'Delete saved export preset. Choose a saved preset to delete' : 'Delete ' + selectedPresetName}
+                      onClick={deletePreset}
+                      side="bottom"
+                      size="sm"
+                      tooltip={selectedPresetName === EXPORT_PRESET_NONE ? 'Choose a saved preset to delete' : 'Delete ' + selectedPresetName}
+                    >
+                      <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
+                    </TooltipIconButton>
                   </div>
                   <div className="mt-2 grid grid-cols-[minmax(0,1fr)_auto] gap-1">
                     <input
@@ -1326,7 +1336,16 @@ export function ExportDialog({
                     which is the only boundary at which it is honest: the encode
                     in flight always finishes, and the header close stays shut so
                     a half-written batch cannot vanish before it reports. */}
-                <Tooltip content={canStopExportBatch ? EXPORT_BATCH_STOP_TOOLTIP : EXPORT_BATCH_CANCEL_TOOLTIP} side="top">
+                <Tooltip
+                  content={
+                    exporting && !canStopExportBatch
+                      ? EXPORT_BATCH_SINGLE_FILE_REFUSAL
+                      : canStopExportBatch
+                        ? EXPORT_BATCH_STOP_TOOLTIP
+                        : EXPORT_BATCH_CANCEL_TOOLTIP
+                  }
+                  side="top"
+                >
                   <button
                     className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40`}
                     disabled={exporting && !canStopExportBatch}

@@ -405,7 +405,7 @@ function VectorStyleToggle({
   return (
     <Tooltip content={disabledReason ?? (checked ? 'Turn ' + label.toLowerCase() + ' off' : 'Turn ' + label.toLowerCase() + ' on')} side="bottom">
       <button
-        aria-label={label + (checked ? ' enabled' : ' disabled')}
+        aria-label={label + (checked ? ' enabled' : ' disabled') + (disabled && disabledReason ? '. ' + disabledReason : '')}
         aria-pressed={checked}
         className={clsx(
           'focus-ring flex h-7 items-center justify-between rounded border px-2 text-[11px] transition-colors duration-150 ease-pro',

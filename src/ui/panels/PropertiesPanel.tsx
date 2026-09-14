@@ -3831,20 +3831,20 @@ function EffectRow({ active, canMoveDown, canMoveUp, dragging, dropIndicator, no
           <ArrowDown aria-hidden="true" className="h-3.5 w-3.5" />
         </IconButton>
       </Tooltip>
-      <Tooltip content={unavailable ? 'This LUT asset is unavailable' : (node.enabled ? 'Disable ' : 'Enable ') + definition.label + ' effect'} side="left">
-        <IconButton
-          active={!node.enabled}
-          disabled={unavailable}
-          label={unavailable ? definition.label + ' effect unavailable' : (node.enabled ? 'Disable ' : 'Enable ') + definition.label + ' effect'}
-          onClick={(event) => {
-            event.stopPropagation();
-            onToggle();
-          }}
-          size="sm"
-        >
-          <VisibilityIcon aria-hidden="true" className="h-3.5 w-3.5" />
-        </IconButton>
-      </Tooltip>
+      <TooltipIconButton
+        active={!node.enabled}
+        disabled={unavailable}
+        label={unavailable ? definition.label + ' effect unavailable' : (node.enabled ? 'Disable ' : 'Enable ') + definition.label + ' effect'}
+        onClick={(event) => {
+          event.stopPropagation();
+          onToggle();
+        }}
+        side="left"
+        size="sm"
+        tooltip={unavailable ? 'This LUT asset is unavailable' : (node.enabled ? 'Disable ' : 'Enable ') + definition.label + ' effect'}
+      >
+        <VisibilityIcon aria-hidden="true" className="h-3.5 w-3.5" />
+      </TooltipIconButton>
       <Tooltip content={duplicateLabel} side="left">
         <IconButton
           label={duplicateLabel}

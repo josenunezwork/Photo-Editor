@@ -44,6 +44,14 @@ export const EXPORT_BATCH_STOP_TOOLTIP = 'Stop after the file being encoded now'
 export const EXPORT_BATCH_CANCEL_TOOLTIP = 'Close without exporting';
 
 /**
+ * Why the footer's exit is refused mid-run. Rule 1 above is the reason: a single
+ * file is one uninterruptible encode, so there is no boundary to stop at and no
+ * honest exit to offer until it finishes. The control is `disabled`, which kills
+ * every route into its tooltip, so this sentence rides the accessible name.
+ */
+export const EXPORT_BATCH_SINGLE_FILE_REFUSAL = 'A single file cannot be stopped once it is encoding';
+
+/**
  * The submit button while a run is in flight. A queue names the file it is on,
  * counting from one; a single file keeps `Encoding…`.
  */
