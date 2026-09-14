@@ -5,6 +5,8 @@ import { ArrowLeft, ChevronDown, ChevronRight, Copy, Download, ExternalLink, Eye
 
 import { downloadBlob, uint8ArrayToArrayBuffer } from '@/lib/export/encode';
 import {
+  DIRECTORY_SCAN_MAX_DEPTH,
+  DIRECTORY_SCAN_MAX_FILES,
   ensureReadPermission,
   listOpenableFilesInDirectory,
   pickDirectory,
@@ -62,6 +64,7 @@ import { CLOUD_BACKUP_CHECKING } from './syncCopy';
 import { PROJECT_CLEANUP_COPY } from './projectCleanupCopy';
 import { PROJECT_CONTEXT_RETURN_COPY } from './projectContextReturnCopy';
 import { projectDeleteConfirmationBody } from './projectDeleteCopy';
+import { addFolderTooltip, folderScanLimitNotice, folderScanWasTruncated } from './folderScanCopy';
 import { ProjectArchiveResultDialog } from './ProjectArchiveResultDialog';
 import { ProjectRejectRemovalResultDialog } from './ProjectRejectRemovalResultDialog';
 import { ProjectSnapshotFallbackDialog } from './ProjectSnapshotFallbackDialog';
@@ -801,12 +804,17 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
       }
       const { isIngestableFileName } = await import('@/lib/library/bulkIngest');
       const entries = await listOpenableFilesInDirectory(directory, isIngestableFileName, {
-        maxDepth: 2,
-        maxFiles: 200,
+        maxDepth: DIRECTORY_SCAN_MAX_DEPTH,
+        maxFiles: DIRECTORY_SCAN_MAX_FILES,
       });
       if (entries.length === 0) {
         actions?.showToast('No supported images found in that folder.', 'info');
         return;
+      }
+      // The walk stops at the cap without enumerating what is past it, so the
+      // ingest summary cannot report those files even as skipped. Say so here.
+      if (folderScanWasTruncated(entries.length)) {
+        actions?.showToast(folderScanLimitNotice('ingest'), 'info');
       }
       await runIngest(entries.map((entry) => ({ file: entry.file, handle: entry.handle })));
     } catch (error) {
@@ -828,9 +836,14 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
       const handlePromises = Array.from(event.dataTransfer.items ?? [])
         .filter((item) => item.kind === 'file')
         .map((item) => getHandleFromDataTransferItem(item));
-      void resolveDropSources(files, handlePromises).then((sources) => runIngest(sources));
+      void resolveDropSources(files, handlePromises).then(({ sources, truncated }) => {
+        if (truncated) {
+          actions?.showToast(folderScanLimitNotice('ingest'), 'info');
+        }
+        return runIngest(sources);
+      });
     },
-    [runIngest],
+    [actions, runIngest],
   );
 
   // Hidden-input fallback change handler: no handles, so every file takes the
@@ -1098,7 +1111,7 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
               Add files…
             </button>}
           </Tooltip>
-          <Tooltip content={ingestBusy ? 'Finish adding files before adding a folder.' : canPickFolder ? 'Add every image in a folder' : 'Folder import needs a Chromium browser'} side="left">
+          <Tooltip content={ingestBusy ? 'Finish adding files before adding a folder.' : canPickFolder ? addFolderTooltip() : 'Folder import needs a Chromium browser'} side="left">
             {ingestBusy || !canPickFolder ? <DisabledProjectAction
               ariaLabel="Add folder"
               className="focus-ring inline-flex h-7 items-center gap-1.5 rounded border border-border bg-input px-2.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro"
@@ -1883,19 +1896,30 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
   );
 }
 
+/** Dropped ingest sources, plus whether a dropped folder hit the scan cap. */
+export interface ResolvedDropSources {
+  sources: IngestSource[];
+  /**
+   * True when at least one dropped directory filled its scan cap, so the files
+   * past it were never enumerated and the ingest summary cannot mention them.
+   */
+  truncated: boolean;
+}
+
 /**
  * Turns dropped files + their (async) handle promises into ingest sources. On
  * Chromium at least one `getAsFileSystemHandle()` resolves: build handle sources
- * from files and enumerate any dropped directories (depth 2 / 200 files cap). On
- * Safari/Firefox every handle is null, so fall back to plain-File snapshot
- * sources. Stale file handles are skipped rather than aborting the batch.
+ * from files and enumerate any dropped directories (bounded by
+ * `DIRECTORY_SCAN_MAX_DEPTH` / `DIRECTORY_SCAN_MAX_FILES`). On Safari/Firefox
+ * every handle is null, so fall back to plain-File snapshot sources. Stale file
+ * handles are skipped rather than aborting the batch.
  */
 // ── 4. Ingest and Filename Helpers ────────────────────────────────────────────
 
 async function resolveDropSources(
   files: File[],
   handlePromises: Array<Promise<FileSystemFileHandle | FileSystemDirectoryHandle | null>>,
-): Promise<IngestSource[]> {
+): Promise<ResolvedDropSources> {
   const handles = await Promise.all(handlePromises);
   const fileHandles = handles.filter(
     (handle): handle is FileSystemFileHandle => handle?.kind === 'file',
@@ -1906,10 +1930,11 @@ async function resolveDropSources(
 
   if (fileHandles.length === 0 && dirHandles.length === 0) {
     // No File System Access handles (Safari/Firefox) → snapshot path per file.
-    return files.map((file) => ({ file }));
+    return { sources: files.map((file) => ({ file })), truncated: false };
   }
 
   const sources: IngestSource[] = [];
+  let truncated = false;
 
   for (const handle of fileHandles) {
     try {
@@ -1923,16 +1948,17 @@ async function resolveDropSources(
     const { isIngestableFileName } = await import('@/lib/library/bulkIngest');
     for (const dir of dirHandles) {
       const entries = await listOpenableFilesInDirectory(dir, isIngestableFileName, {
-        maxDepth: 2,
-        maxFiles: 200,
+        maxDepth: DIRECTORY_SCAN_MAX_DEPTH,
+        maxFiles: DIRECTORY_SCAN_MAX_FILES,
       });
+      truncated = truncated || folderScanWasTruncated(entries.length);
       for (const entry of entries) {
         sources.push({ file: entry.file, handle: entry.handle });
       }
     }
   }
 
-  return sources;
+  return { sources, truncated };
 }
 
 /** Local mirror of gimpshop's `sanitizeFileName` — avoids pulling the heavy parser into this chunk. */

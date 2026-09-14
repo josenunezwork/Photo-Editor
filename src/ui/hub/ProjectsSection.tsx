@@ -2,7 +2,12 @@ import { Suspense, lazy, useEffect, useRef, useState, type DragEvent } from 'rea
 
 import { Cloud, FolderKanban, FolderPlus } from 'lucide-react';
 
-import { getHandleFromDataTransferItem, listOpenableFilesInDirectory } from '@/lib/platform/fsAccess';
+import {
+  DIRECTORY_SCAN_MAX_DEPTH,
+  DIRECTORY_SCAN_MAX_FILES,
+  getHandleFromDataTransferItem,
+  listOpenableFilesInDirectory,
+} from '@/lib/platform/fsAccess';
 import type { IngestSource } from '@/lib/library/bulkIngest';
 import type { ProjectColorTag } from '@/lib/library/types';
 import { useLibraryStore } from '@/state/libraryStore';
@@ -13,6 +18,7 @@ import { usedProjectColorTags } from '@/ui/projects/projectColor';
 import { BrowserRefreshButton, RemoteProjectActions } from '@/ui/projects/SyncControls';
 import { CLOUD_PROJECT_CONTENT_UNAVAILABLE_LABEL } from '@/ui/projects/syncCopy';
 import { filterProjectsByColor, sortProjects, type ProjectSortOrder } from '@/ui/projects/browserModel';
+import { folderScanLimitNotice, folderScanWasTruncated } from '@/ui/projects/folderScanCopy';
 import { PROJECTS_SECTION_COPY } from './projectsSectionCopy';
 
 /** Drop color selections whose tags no longer exist in the current Library. */
@@ -240,9 +246,14 @@ export function ProjectsSection() {
           }
         } else if (handle.kind === 'directory') {
           const entries = await listOpenableFilesInDirectory(handle, isIngestableFileName, {
-            maxDepth: 2,
-            maxFiles: 200,
+            maxDepth: DIRECTORY_SCAN_MAX_DEPTH,
+            maxFiles: DIRECTORY_SCAN_MAX_FILES,
           });
+          // The walk stops at the cap without enumerating what is past it, so
+          // the ingest summary cannot report those files even as skipped.
+          if (folderScanWasTruncated(entries.length)) {
+            actions?.showToast(folderScanLimitNotice('ingest'), 'info');
+          }
           for (const entry of entries) {
             sources.push({ file: entry.file, handle: entry.handle });
             handledNames.add(entry.file.name);

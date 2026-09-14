@@ -16,6 +16,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { Tooltip } from '@/ui/primitives';
 import { ProjectCleanupNotice } from '@/ui/projects/ProjectCleanupNotice';
+import { importFolderTooltip } from '@/ui/projects/folderScanCopy';
 import type { DocumentTabSummary } from '@/lib/document/documentTabs';
 import type { MatchRange } from '@/lib/command/commandPaletteCore';
 import { hubSearchResultId, searchLibrary, type HubSearchResult } from '@/lib/library/hubSearch';
@@ -599,7 +600,7 @@ export function ProjectHub(props: ProjectHubProps) {
               <span className="max-[479px]:sr-only">Open</span>
             </button>
           </Tooltip>
-          <Tooltip content="Open every supported image in a folder as its own tab" side="bottom">
+          <Tooltip content={importFolderTooltip()} side="bottom">
             <button
               aria-label="Import folder"
               className="focus-ring inline-flex h-7 items-center gap-1.5 rounded border border-border bg-input px-2.5 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:min-w-10"

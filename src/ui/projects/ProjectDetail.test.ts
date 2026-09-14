@@ -112,6 +112,24 @@ describe('ProjectDetail empty-state and culling affordances', () => {
     expect(EMPTY_PROJECT_SECONDARY_MESSAGE).toBe('You can also use Add Current Document.');
   });
 
+  it('says a folder scan stopped at its cap, on both the picker and the drop path', () => {
+    // The walk never enumerates the files past the cap, so bulkIngest's summary
+    // cannot count them even as skipped; this toast is the only place the user
+    // can learn the folder was larger than the import.
+    const notices = PROJECT_DETAIL_SOURCE.match(/folderScanLimitNotice\('ingest'\)/g) ?? [];
+    expect(notices).toHaveLength(2);
+    expect(PROJECT_DETAIL_SOURCE).toContain('folderScanWasTruncated(entries.length)');
+    // Both scan sites read the shared caps rather than repeating the literals
+    // the tooltips must agree with.
+    expect(PROJECT_DETAIL_SOURCE).not.toMatch(/maxFiles:\s*200/u);
+    expect(PROJECT_DETAIL_SOURCE).not.toMatch(/maxDepth:\s*2\b/u);
+    expect(PROJECT_DETAIL_SOURCE).toContain('maxFiles: DIRECTORY_SCAN_MAX_FILES');
+    expect(PROJECT_DETAIL_SOURCE).toContain('maxDepth: DIRECTORY_SCAN_MAX_DEPTH');
+    // The tooltip is derived, so it cannot promise "every image" again.
+    expect(PROJECT_DETAIL_SOURCE).toContain('canPickFolder ? addFolderTooltip()');
+    expect(PROJECT_DETAIL_SOURCE).not.toContain('Add every image in a folder');
+  });
+
   it('clears a filter that would hide a search-jumped tile before scrolling to it', () => {
     // The hub sets the flash id without changing `project.id`, so nothing else
     // can re-run the per-project filter reset; without this the querySelector
