@@ -12,12 +12,26 @@ import {
   layerStyleAddOptions,
   layerStyleMetaText,
   layerStyleOpacityPercent,
+  layerStyleParamCoalesceKey,
   layerStylePresetSaveMeta,
   layerStylePresetSearchEmptyState,
   layerStyleSearchEmptyState,
   layerStyleStackToggleMeta,
   type LayerStylePresetSearchPreset,
 } from './layerStyleMeta';
+
+describe('layerStyleParamCoalesceKey', () => {
+  it('is stable within one gesture and distinct across styles, params and gestures', () => {
+    expect(layerStyleParamCoalesceKey('s1', 'distance', 1)).toBe(layerStyleParamCoalesceKey('s1', 'distance', 1));
+    expect(layerStyleParamCoalesceKey('s1', 'distance', 1)).not.toBe(layerStyleParamCoalesceKey('s1', 'distance', 2));
+    expect(layerStyleParamCoalesceKey('s1', 'distance', 1)).not.toBe(layerStyleParamCoalesceKey('s1', 'angle', 1));
+    expect(layerStyleParamCoalesceKey('s1', 'distance', 1)).not.toBe(layerStyleParamCoalesceKey('s2', 'distance', 1));
+  });
+
+  it('cannot collide with the Blend If keys that share the history stack', () => {
+    expect(layerStyleParamCoalesceKey('s1', 'distance', 1).startsWith('layer-style-param:')).toBe(true);
+  });
+});
 
 describe('LAYER_STYLE_LABELS', () => {
   it('exposes human labels for layer style types', () => {

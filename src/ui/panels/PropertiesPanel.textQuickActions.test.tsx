@@ -84,6 +84,23 @@ function quickAction(name: string): HTMLElement {
   return screen.getByRole('button', { name });
 }
 
+/** The Digital layout card. It renders in exactly one position, never both. */
+function layoutSection(): HTMLElement {
+  const sections = globalThis.document.querySelectorAll('[data-layout-frame-controls]');
+
+  if (sections.length !== 1) {
+    throw new Error('Expected exactly one layout frame section, saw ' + sections.length.toString());
+  }
+
+  const section = sections[0];
+
+  if (!(section instanceof HTMLElement)) {
+    throw new Error('Expected an element');
+  }
+
+  return section;
+}
+
 beforeEach(() => {
   restoreCanvas = stubCanvas2D();
   useEditorStore.getState().setDocument(null);
@@ -104,10 +121,16 @@ describe('Inspector text quick actions', () => {
     useEditorStore.getState().newDocument(120, 60, 'transparent');
     useEditorStore.getState().deleteActiveLayer();
     render(<CanvasActionsProvider><TooltipProvider><PropertiesPanel /></TooltipProvider></CanvasActionsProvider>);
+    // A document with no frame is not using the feature, so the section sits under the panel's
+    // own empty state rather than in front of it — and stays reachable there.
+    expect(layoutSection()).toBe(layoutSection().parentElement?.lastElementChild);
     const add = screen.getByRole('button', { name: 'Add frame' });
     add.focus();
     expect(globalThis.document.activeElement).toBe(add);
-    fireEvent.click(add); fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    fireEvent.click(add);
+    // Once the document HAS a frame it is the first thing the Inspector shows.
+    expect(layoutSection()).toBe(layoutSection().parentElement?.firstElementChild);
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
     expect(useEditorStore.getState().document?.layoutFrames).toHaveLength(2);
     fireEvent.click(screen.getByRole('button', { name: 'Digital layout 2' }));
     fireEvent.change(screen.getByLabelText('Columns'), { target: { value: '6' } });
@@ -119,6 +142,17 @@ describe('Inspector text quick actions', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
     expect(useEditorStore.getState().document?.layoutFrames).toHaveLength(1);
   });
+  it('puts the selected layer ahead of an unused digital layout frame', () => {
+    renderInspectorWithTextLayer();
+
+    // Ground truth G3: every opened photo used to open on "DIGITAL LAYOUT / No layout frame".
+    expect(layoutSection()).toBe(layoutSection().parentElement?.lastElementChild);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add frame' }));
+
+    expect(layoutSection()).toBe(layoutSection().parentElement?.firstElementChild);
+  });
+
   it('shows each action name on screen, not only to assistive tech', () => {
     renderInspectorWithTextLayer();
 

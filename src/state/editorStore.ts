@@ -1071,7 +1071,17 @@ interface EditorState extends AlphaSelectionSlice, AnnotationSlice, BrushTipLibr
   duplicateLayerStyle: (styleId: string) => void;
   setLayerStylesEnabled: (layerId: string, enabled: boolean) => void;
   reorderLayerStyle: (layerId: string, styleId: string, targetStyleId: string, position?: EffectDropPosition) => void;
-  setLayerStyleParam: (styleId: string, param: string, value: number | string | boolean) => void;
+  /**
+   * Model-only, like Blend If: a live slider drag coalesces through `coalesceKey` +
+   * `undoDocument` rather than needing its own draft state, so the gesture is one entry
+   * whose undo returns to the pre-drag look.
+   */
+  setLayerStyleParam: (
+    styleId: string,
+    param: string,
+    value: number | string | boolean,
+    options?: Pick<DocumentMutationOptions, 'coalesceKey' | 'undoDocument'>,
+  ) => void;
   resetLayerStyleParams: (layerId: string, styleId: string) => void;
   deleteLayerStyle: (styleId: string) => void;
   applyLayerStylePreset: (presetId: string, options?: DocumentMutationOptions) => void;
@@ -5018,19 +5028,31 @@ export const useEditorStore = create<EditorState>((set, get) => {
         reorderLayerStyle(document, layerId, styleId, targetStyleId, position),
       );
     },
-    setLayerStyleParam: (styleId, param, value) => {
-      runDocumentCommand('Change layer style', (document) => {
-        const layer = activeLayerOf(document);
+    setLayerStyleParam: (styleId, param, value, options) => {
+      runDocumentCommand(
+        'Change layer style',
+        (document) => {
+          const layer = activeLayerOf(document);
 
-        if (!layer) {
-          return document;
-        }
+          if (!layer) {
+            return document;
+          }
 
-        return updateLayer(document, layer.id, (current) => ({
-          ...current,
-          styles: current.styles.map((style) => (style.id === styleId ? { ...style, params: { ...style.params, [param]: value } } : style)),
-        }));
-      });
+          return updateLayer(document, layer.id, (current) => ({
+            ...current,
+            styles: current.styles.map((style) => (style.id === styleId ? { ...style, params: { ...style.params, [param]: value } } : style)),
+          }));
+        },
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        // Model-only, like Blend If: a whole slider drag collapses to one entry whose undo
+        // returns to the retained pre-drag document rather than to the penultimate step.
+        options?.coalesceKey
+          ? { coalesceKey: options.coalesceKey, undoDocument: options.undoDocument }
+          : undefined,
+      );
     },
     resetLayerStyleParams: (layerId, styleId) => {
       const document = get().document;

@@ -85,6 +85,7 @@ import {
   firstLayerStyleOption,
   layerStyleAddOptions,
   layerStyleMetaText,
+  layerStyleParamCoalesceKey,
   layerStylePresetSaveMeta,
   layerStylePresetSearchEmptyState,
   layerStyleSearchEmptyState,
@@ -132,6 +133,7 @@ import type { Document } from '@/model/Document';
 import type { EffectDropPosition } from '@/model/EditorValueTypes';
 import {
   useEditorStore,
+  type DocumentMutationOptions,
   type LayerAlignKind,
   type LayerAlignTarget,
   type LayerAnchor,
@@ -631,10 +633,16 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
 
   if (!activeLayer) {
     const state = emptyState ?? propertiesPanelEmptyState(Boolean(document));
+    // Digital layout is guide metadata for a feature most sessions never open, so it leads the
+    // Inspector only when this document actually has a frame; otherwise it sits under the panel's
+    // own content. Exactly one position renders, so the section never mounts twice and the DOM
+    // order is the visual order.
+    const layoutFrames = document ? <LayoutFramesSection document={document} onChange={setLayoutFrames} /> : null;
+    const layoutFramesLead = (document?.layoutFrames.length ?? 0) > 0;
 
     return (
       <div className="space-y-3 p-3">
-        {document ? <LayoutFramesSection document={document} onChange={setLayoutFrames} /> : null}
+        {layoutFramesLead ? layoutFrames : null}
         <div className="rounded border border-dashed border-border bg-input px-3 py-5 text-center">
           <SlidersHorizontal aria-hidden="true" className="mx-auto mb-2 h-5 w-5 text-muted" />
           <div className="text-[12px] font-medium text-secondary">{state.title}</div>
@@ -654,6 +662,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
             ))}
           </div>
         </div>
+        {layoutFramesLead ? null : layoutFrames}
       </div>
     );
   }
@@ -821,9 +830,13 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
     );
   };
 
+  // See the empty branch: the layout frame leads only when the document has one.
+  const layoutFrames = document ? <LayoutFramesSection document={document} onChange={setLayoutFrames} /> : null;
+  const layoutFramesLead = (document?.layoutFrames.length ?? 0) > 0;
+
   return (
     <div className="flex min-h-0 flex-col gap-3 p-3">
-      {document ? <LayoutFramesSection document={document} onChange={setLayoutFrames} /> : null}
+      {layoutFramesLead ? layoutFrames : null}
       {activeLayer.text ? (
         <TextEditorSection
           layer={activeLayer}
@@ -1036,11 +1049,17 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
             </AddPopover>
           </div>
         </div>
+        {/*
+          * The Solo button's own tooltip and accessible name already carry both facts per state,
+          * so this line is a standing two-line paragraph at panel width for a control that is
+          * usually idle. It stays in the accessibility tree at all times — it is the button's
+          * `aria-describedby` target — but it only takes space while Solo is on, which is the
+          * moment "press Esc to restore" is an actual escape route.
+          */}
         <p
-          className={clsx(
-            'border-b border-border bg-panel px-3 py-1.5 text-[10px] leading-4',
-            effectSoloActive ? 'text-accent-hover' : 'text-muted',
-          )}
+          className={effectSoloActive
+            ? 'border-b border-border bg-panel px-3 py-1.5 text-[10px] leading-4 text-accent-hover'
+            : 'sr-only'}
           id={EFFECT_SOLO_HELP_ID}
         >
           Solo previews the selected effect without changing the document · tap again or press Esc to restore
@@ -1280,11 +1299,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
           setEffectOpacity={setEffectOpacity}
           setEffectParam={setEffectParam}
         />
-      ) : activeLayer.text ? null : (
-        <div className="rounded border border-dashed border-border bg-input px-3 py-5 text-center text-[12px] text-muted">
-          Select or add an adjustment node
-        </div>
-      )}
+      ) : null}
 
       <InspectorDisclosure
         id="position"
@@ -1347,6 +1362,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
           <LayerStylesSection layer={activeLayer} />
         </InspectorDisclosure>
       ) : null}
+      {layoutFramesLead ? null : layoutFrames}
       <SaveLookDialog
         name={saveLookName}
         nodeCount={activeLayer.effects.length}
@@ -1382,7 +1398,7 @@ function RasterSourceDetails({ layer }: { layer: Layer }) {
 
   if (!provenance) {
     return (
-      <div aria-label="Raster source provenance" data-source-link-state="not-linked">
+      <div aria-label="Raster source provenance" data-source-link-state="not-linked" role="group">
         <div className="flex items-center gap-1.5 px-3 pt-2 text-[10px] uppercase tracking-normal text-muted">
           <FileImage aria-hidden="true" className="h-3.5 w-3.5" />
           No original-file metadata
@@ -1403,6 +1419,7 @@ function RasterSourceDetails({ layer }: { layer: Layer }) {
     <div
       aria-label="Raster source provenance"
       data-source-link-state={provenance.capabilities.linkedFile}
+      role="group"
     >
       <div className="flex items-center gap-1 px-3 pt-2">
         <span className="rounded border border-accent-muted bg-accent-muted px-1.5 py-0.5 text-[9px] uppercase tracking-normal text-primary">
@@ -2061,6 +2078,7 @@ function LayerPositionSection({
           <pre
             aria-label="Layer position handoff preview"
             className="max-h-28 overflow-auto whitespace-pre-wrap break-words border border-border bg-panel-raised p-2 font-mono text-[10px] leading-4 text-secondary"
+            role="group"
           >
             {handoffPayload.text}
           </pre>
@@ -2092,7 +2110,7 @@ function LayoutFramesSection({ document, onChange }: { document: Document; onCha
         <div><p className="text-[10px] uppercase tracking-normal text-muted">Digital layout</p><p className="text-[11px] text-secondary">{frame ? frame.name : 'No layout frame'}</p></div>
         {frame ? <div className="flex gap-1"><button className="focus-ring h-6 rounded border border-border px-2 text-[10px] text-secondary hover:bg-hover hover:text-primary" onClick={installFrame} type="button">Add</button><button className="focus-ring h-6 rounded border border-border px-2 text-[10px] text-secondary hover:bg-hover hover:text-primary" onClick={() => onChange(document.layoutFrames.filter((candidate) => candidate.id !== frame.id))} type="button">Remove</button></div> : <button className="focus-ring h-6 rounded border border-border px-2 text-[10px] text-secondary hover:bg-hover hover:text-primary" onClick={installFrame} type="button">Add frame</button>}
       </div>
-      {document.layoutFrames.length > 1 ? <div className="mt-2 flex flex-wrap gap-1" aria-label="Layout frames">{document.layoutFrames.map((candidate) => <button aria-pressed={candidate.id === frame?.id} className="focus-ring h-6 rounded border border-border px-2 text-[10px] text-secondary hover:bg-hover hover:text-primary aria-pressed:bg-active" key={candidate.id} onClick={() => setSelectedFrameId(candidate.id)} type="button">{candidate.name}</button>)}</div> : null}
+      {document.layoutFrames.length > 1 ? <div className="mt-2 flex flex-wrap gap-1" aria-label="Layout frames" role="group">{document.layoutFrames.map((candidate) => <button aria-pressed={candidate.id === frame?.id} className="focus-ring h-6 rounded border border-border px-2 text-[10px] text-secondary hover:bg-hover hover:text-primary aria-pressed:bg-active" key={candidate.id} onClick={() => setSelectedFrameId(candidate.id)} type="button">{candidate.name}</button>)}</div> : null}
       {frame ? <div className="mt-2 grid grid-cols-3 gap-1.5">
         <NumberInput label="Columns" max={24} min={1} onChange={(event) => update({ columns: event.currentTarget.valueAsNumber })} step={1} value={frame.columns} />
         <NumberInput label="Gutter" max={frame.width} min={0} onChange={(event) => update({ gutter: event.currentTarget.valueAsNumber })} step={1} value={frame.gutter} />
@@ -2745,6 +2763,7 @@ function TextEditorSection({
           <pre
             aria-label="Text handoff preview"
             className="max-h-28 overflow-auto whitespace-pre-wrap break-words border border-border bg-panel-raised p-2 font-mono text-[10px] leading-4 text-secondary"
+            role="group"
           >
             {handoffPayload.text}
           </pre>
@@ -3065,46 +3084,91 @@ const STYLE_PARAM_SPECS: Record<LayerStyleType, StyleParamSpec[]> = {
   ],
 };
 
+type LayerStyleParamGestureOptions = Pick<DocumentMutationOptions, 'coalesceKey' | 'undoDocument'>;
+
 interface LayerStyleSliderControlProps {
   spec: StyleParamSpec;
+  styleId: string;
   value: number;
   defaultValue?: number;
-  onSet: (value: number) => void;
+  onSet: (value: number, options?: LayerStyleParamGestureOptions) => void;
 }
 
 /** Themed numeric row for a layer-style param, mirroring the Effect node editor's ScalarSliderControl. */
-function LayerStyleSliderControl({ spec, value, defaultValue, onSet }: LayerStyleSliderControlProps) {
+function LayerStyleSliderControl({ spec, styleId, value, defaultValue, onSet }: LayerStyleSliderControlProps) {
   const min = spec.min ?? 0;
   const max = spec.max ?? 100;
   const step = spec.step ?? 1;
-  const noop = () => {};
+  // The document as it was when this gesture began. `runDocumentCommand` retains it as the merged
+  // command's undo target, so a whole drag collapses to one history entry that returns to the
+  // pre-drag look rather than to the penultimate step. Copied from BlendIfWidget, the shipped
+  // answer for exactly this shape.
+  const gesture = useRef<{ key: string; undoDocument: Document } | null>(null);
+  const gestureId = useRef(0);
+
+  const write = useCallback((next: number) => {
+    if (!gesture.current) {
+      const document = useEditorStore.getState().document;
+
+      if (!document) {
+        return;
+      }
+
+      gestureId.current += 1;
+      gesture.current = {
+        key: layerStyleParamCoalesceKey(styleId, spec.name, gestureId.current),
+        undoDocument: document,
+      };
+    }
+
+    onSet(next, { coalesceKey: gesture.current.key, undoDocument: gesture.current.undoDocument });
+  }, [onSet, spec.name, styleId]);
+
+  // The ref IS the open gesture, so clearing it ends one. A new scrub must also close anything
+  // a cancelled pointer left open, which is why `begin` and `commit` are the same act here.
+  const endGesture = useCallback(() => {
+    gesture.current = null;
+  }, []);
 
   return (
     <div className="space-y-1">
       <div className="flex items-center justify-between text-[11px] text-muted">
         <span>{spec.label}</span>
         <ScrubValue
-          begin={noop}
+          begin={endGesture}
           className="-mr-1"
-          commit={noop}
+          commit={endGesture}
           defaultValue={defaultValue}
           format={formatNumber}
           label={spec.label}
           max={max}
           min={min}
-          preview={onSet}
+          preview={write}
           step={step}
           suffix=""
           value={value}
         />
       </div>
       <div className="grid grid-cols-[1fr_68px] items-center gap-2">
-        <Slider label={spec.label} max={max} min={min} onChange={onSet} step={step} value={value} />
+        <Slider
+          label={spec.label}
+          max={max}
+          min={min}
+          onChange={write}
+          onCommit={endGesture}
+          step={step}
+          value={value}
+        />
         <NumberInput
           label={spec.label}
           max={max}
           min={min}
-          onChange={(event) => onSet(clampFinite(Number(event.currentTarget.value), min, max))}
+          onChange={(event) => {
+            // A typed value is one event, not a gesture: close any open drag first so the two
+            // never merge into a single entry.
+            endGesture();
+            onSet(clampFinite(Number(event.currentTarget.value), min, max));
+          }}
           step={step}
           value={Number(value.toFixed(3))}
         />
@@ -3635,8 +3699,9 @@ function LayerStylesSection({ layer }: { layer: Layer }) {
                     <LayerStyleSliderControl
                       defaultValue={numericDefault}
                       key={spec.name}
-                      onSet={(next) => setLayerStyleParam(style.id, spec.name, next)}
+                      onSet={(next, options) => setLayerStyleParam(style.id, spec.name, next, options)}
                       spec={spec}
+                      styleId={style.id}
                       value={numeric}
                     />
                   );
@@ -3709,6 +3774,12 @@ function EffectRow({ active, canMoveDown, canMoveUp, dragging, dropIndicator, no
   const definition = known ? getOpDefinition(node.type) : { label: node.type };
   const rowMeta = known ? effectRowMetaText(node) : '';
   const rowMetaWithSolo = rowMeta + (soloing ? ' · Solo preview' : '');
+  // Both row actions run immediately, and Delete runs without a confirmation, so each one has to
+  // say which effect it acts on. Building the tooltip and the accessible name from one const is
+  // what keeps them from drifting — the same shape as `deleteStyleLabel` on the styles rows.
+  const selectLabel = 'Select ' + definition.label + ' effect';
+  const duplicateLabel = 'Duplicate ' + definition.label + ' effect';
+  const deleteLabel = 'Delete ' + definition.label + ' effect';
   const VisibilityIcon = node.enabled ? Eye : EyeOff;
   const unavailable = node.disabledReason === 'missing-lut-asset' && !node.enabled;
 
@@ -3738,7 +3809,7 @@ function EffectRow({ active, canMoveDown, canMoveUp, dragging, dropIndicator, no
         />
       ) : null}
       <GripVertical aria-hidden="true" className="h-4 w-4 text-muted" />
-      <button className="focus-ring min-w-0 rounded px-1 text-left" type="button">
+      <button aria-label={selectLabel} className="focus-ring min-w-0 rounded px-1 text-left" type="button">
         <span className="block truncate text-[12px] font-medium text-primary">{definition.label}</span>
         <span className={clsx('block truncate text-[10px]', soloing ? 'text-accent-hover' : 'text-muted')}>{rowMetaWithSolo}</span>
       </button>
@@ -3782,9 +3853,9 @@ function EffectRow({ active, canMoveDown, canMoveUp, dragging, dropIndicator, no
           <VisibilityIcon aria-hidden="true" className="h-3.5 w-3.5" />
         </IconButton>
       </Tooltip>
-      <Tooltip content="Duplicate node" side="left">
+      <Tooltip content={duplicateLabel} side="left">
         <IconButton
-          label="Duplicate node"
+          label={duplicateLabel}
           onClick={(event) => {
             event.stopPropagation();
             onDuplicate();
@@ -3794,9 +3865,9 @@ function EffectRow({ active, canMoveDown, canMoveUp, dragging, dropIndicator, no
           <Copy aria-hidden="true" className="h-3.5 w-3.5" />
         </IconButton>
       </Tooltip>
-      <Tooltip content="Delete node" side="left">
+      <Tooltip content={deleteLabel} side="left">
         <IconButton
-          label="Delete node"
+          label={deleteLabel}
           onClick={(event) => {
             event.stopPropagation();
             onDelete();

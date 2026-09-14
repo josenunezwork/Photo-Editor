@@ -4,7 +4,7 @@
  * tests drive its real controls and assert the resulting document state so a
  * disconnected button, inverted target, or render-only update fails loudly.
  */
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -201,9 +201,8 @@ describe('PropertiesPanel effect stack', () => {
 
   it('removes the selected node and recomputes both boundaries for the survivor', () => {
     const fixture = renderEffectStack();
-    const deleteButtons = screen.getAllByRole('button', { name: 'Delete node' });
 
-    fireEvent.click(deleteButtons[1] as HTMLButtonElement);
+    fireEvent.click(button('Delete Vibrance effect'));
 
     expect(effectIds()).toEqual([fixture.brightnessId]);
     expect(useEditorStore.getState().selectedEffectId).toBe(fixture.brightnessId);
@@ -211,6 +210,172 @@ describe('PropertiesPanel effect stack', () => {
     expect(button('Move Brightness-Contrast down').disabled).toBe(true);
     expect(screen.queryByRole('button', { name: 'Disable Vibrance effect' })).toBeNull();
     expect(lastHistoryLabel()).toBe('Delete effect');
+  });
+});
+
+describe('PropertiesPanel effect row actions', () => {
+  /**
+   * Duplicate and Delete shipped as bare 'Duplicate node' / 'Delete node', so a five-effect stack
+   * offered five identically named Delete buttons for an action that removes a node immediately,
+   * with no confirmation. Their siblings — Move, Enable/Disable — already name the effect. These
+   * assertions pin every row control to its own effect.
+   */
+  it('names the effect on every row control, so no two rows share a name', () => {
+    renderEffectStack();
+
+    for (const label of [
+      'Select Brightness-Contrast effect',
+      'Duplicate Brightness-Contrast effect',
+      'Delete Brightness-Contrast effect',
+      'Select Vibrance effect',
+      'Duplicate Vibrance effect',
+      'Delete Vibrance effect',
+    ]) {
+      expect(button(label)).toBeTruthy();
+    }
+
+    expect(screen.queryByRole('button', { name: 'Delete node' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Duplicate node' })).toBeNull();
+  });
+
+  it('duplicates the effect its own button names', () => {
+    const fixture = renderEffectStack();
+
+    fireEvent.click(button('Duplicate Brightness-Contrast effect'));
+
+    const types = activeLayer().effects.map((effect) => effect.type);
+    expect(types).toEqual(['brightness-contrast', 'brightness-contrast', 'vibrance']);
+    expect(effectIds()[0]).toBe(fixture.brightnessId);
+  });
+});
+
+describe('PropertiesPanel effects card copy', () => {
+  function soloControl(): HTMLElement {
+    const control = globalThis.document.querySelector('[data-effect-solo-control="true"]');
+
+    if (!(control instanceof HTMLElement)) {
+      throw new Error('Expected the Solo control');
+    }
+
+    return control;
+  }
+
+  /** The paragraph the Solo control points at — found through the wiring, not a literal id. */
+  function soloHelp(): HTMLElement {
+    const id = soloControl().getAttribute('aria-describedby');
+    const help = id ? globalThis.document.getElementById(id) : null;
+
+    if (!help) {
+      throw new Error('Expected the Solo control to describe an existing element');
+    }
+
+    return help;
+  }
+
+  /**
+   * Round 3's Stop rule — a control that describes an escape route appears only while there is
+   * something to escape from. The sentence must stay in the accessibility tree in both states,
+   * because it is the Solo button's description; only its footprint is conditional.
+   */
+  it('keeps the Solo help line announceable but off screen until Solo is on', () => {
+    const fixture = renderEffectStack();
+
+    expect(soloHelp().className).toContain('sr-only');
+    expect(soloHelp().textContent).toContain('press Esc to restore');
+
+    const documentId = useEditorStore.getState().document?.id;
+
+    act(() => {
+      useEditorStore.setState({
+        selectedEffectId: fixture.vibranceId,
+        effectSoloTarget: documentId
+          ? { documentId, layerId: fixture.layerId, nodeId: fixture.vibranceId }
+          : null,
+      });
+    });
+
+    expect(soloHelp().className).not.toContain('sr-only');
+    expect(soloHelp().className).toContain('text-accent-hover');
+    expect(soloHelp().textContent).toContain('press Esc to restore');
+  });
+
+  it('renders exactly one empty state for a layer with no effects', () => {
+    useEditorStore.getState().newDocument(160, 90, 'transparent');
+
+    render(
+      <CanvasActionsProvider>
+        <TooltipProvider>
+          <PropertiesPanel />
+        </TooltipProvider>
+      </CanvasActionsProvider>,
+    );
+
+    expect(screen.getByText('No adjustments or filters yet')).toBeTruthy();
+    // The dashed box that used to sit directly under the card's own empty state.
+    expect(screen.queryByText('Select or add an adjustment node')).toBeNull();
+  });
+});
+
+describe('PropertiesPanel effect solo target', () => {
+  /**
+   * The panel renders two readings of "the selected effect". `selectedNode` falls back to
+   * `effects[0]` so the stack always has a highlighted row and the node editor always has
+   * something to edit; the Solo control, `setEffectSoloTarget` (workspaceSlice.ts) and the
+   * canvas preview gate (CanvasView.tsx) all key on the store's `selectedEffectId`, which
+   * every layer selection clears. What keeps the two readings equal is the panel's own
+   * reconciliation effect: a null `selectedEffectId` is selected forward to `effects[0]`.
+   *
+   * Delete that effect and Solo says "Select an effect" about the effect the panel is
+   * visibly editing. Deriving Solo from the fallback instead would be worse: the store
+   * refuses a solo target whose node is not `selectedEffectId`, so the button would look
+   * live and do nothing. This pins the reconciliation, which is the only fix that works
+   * from inside this panel.
+   */
+  it('names the effect the panel is showing after a plain layer selection', () => {
+    useEditorStore.getState().newDocument(160, 90, 'transparent');
+    useEditorStore.getState().addEffectToActiveLayer('brightness-contrast');
+    useEditorStore.getState().addEffectToActiveLayer('vibrance');
+    const effectsLayerId = activeLayer().id;
+    const firstEffectId = activeLayer().effects[0]?.id;
+    useEditorStore.getState().addLayer();
+    useEditorStore.getState().setActiveLayer(effectsLayerId);
+
+    // The store clears the selection on every layer change, including this one.
+    expect(useEditorStore.getState().selectedEffectId).toBeNull();
+
+    render(
+      <CanvasActionsProvider>
+        <TooltipProvider>
+          <PropertiesPanel />
+        </TooltipProvider>
+      </CanvasActionsProvider>,
+    );
+
+    // The node editor is editing the first effect...
+    expect(screen.getByRole('slider', { name: 'Brightness' })).toBeTruthy();
+    // ...and Solo names that same effect rather than refusing to name one.
+    expect(button('Solo preview Brightness-Contrast effect')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Select an effect to use Solo preview' })).toBeNull();
+    // The two readings agree in the store as well, which is what the solo gates compare.
+    expect(useEditorStore.getState().selectedEffectId).toBe(firstEffectId);
+  });
+
+  it('keeps the store-side refusal when the shown effect is the only active one', () => {
+    useEditorStore.getState().newDocument(160, 90, 'transparent');
+    useEditorStore.getState().addEffectToActiveLayer('brightness-contrast');
+    const effectsLayerId = activeLayer().id;
+    useEditorStore.getState().addLayer();
+    useEditorStore.getState().setActiveLayer(effectsLayerId);
+
+    render(
+      <CanvasActionsProvider>
+        <TooltipProvider>
+          <PropertiesPanel />
+        </TooltipProvider>
+      </CanvasActionsProvider>,
+    );
+
+    expect(button('Brightness-Contrast is already the only active effect on Background')).toBeTruthy();
   });
 });
 

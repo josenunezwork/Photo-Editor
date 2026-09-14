@@ -2104,6 +2104,96 @@ describe('editorStore.resetEffectParams', () => {
   });
 });
 
+describe('editorStore.setLayerStyleParam coalescing', () => {
+  /**
+   * Layer styles are model-only, so a live slider drag collapses through `coalesceKey` +
+   * `undoDocument` instead of carrying its own draft state — the Blend If contract. Without a
+   * key every step is its own entry, which is what the Inspector shipped.
+   */
+  it('merges writes that share a key and undoes to the retained pre-gesture document', () => {
+    useEditorStore.getState().newDocument(100, 50, 'transparent');
+    useEditorStore.getState().addLayerStyle('drop-shadow');
+    const style = activeLayer().styles[0];
+
+    if (!style) {
+      throw new Error('Expected a layer style');
+    }
+
+    const before = useEditorStore.getState().document;
+
+    if (!before) {
+      throw new Error('Expected a document');
+    }
+
+    const depth = useEditorStore.getState().history.undoStack.length;
+    const gesture = { coalesceKey: 'layer-style-param:test:distance:1', undoDocument: before };
+
+    for (const value of [10, 20, 30, 40]) {
+      useEditorStore.getState().setLayerStyleParam(style.id, 'distance', value, gesture);
+    }
+
+    expect(activeLayer().styles[0]?.params.distance).toBe(40);
+    expect(useEditorStore.getState().history.undoStack.length).toBe(depth + 1);
+
+    useEditorStore.getState().undo();
+    expect(activeLayer().styles[0]?.params.distance).toBe(8);
+  });
+
+  it('keeps unkeyed writes as separate entries', () => {
+    useEditorStore.getState().newDocument(100, 50, 'transparent');
+    useEditorStore.getState().addLayerStyle('drop-shadow');
+    const style = activeLayer().styles[0];
+
+    if (!style) {
+      throw new Error('Expected a layer style');
+    }
+
+    const depth = useEditorStore.getState().history.undoStack.length;
+
+    for (const value of [10, 20, 30, 40]) {
+      useEditorStore.getState().setLayerStyleParam(style.id, 'distance', value);
+    }
+
+    expect(useEditorStore.getState().history.undoStack.length).toBe(depth + 4);
+  });
+
+  it('does not merge two gestures on the same parameter', () => {
+    useEditorStore.getState().newDocument(100, 50, 'transparent');
+    useEditorStore.getState().addLayerStyle('drop-shadow');
+    const style = activeLayer().styles[0];
+
+    if (!style) {
+      throw new Error('Expected a layer style');
+    }
+
+    const depth = useEditorStore.getState().history.undoStack.length;
+    const first = useEditorStore.getState().document;
+
+    if (!first) {
+      throw new Error('Expected a document');
+    }
+
+    useEditorStore.getState().setLayerStyleParam(style.id, 'distance', 10, {
+      coalesceKey: 'layer-style-param:test:distance:1',
+      undoDocument: first,
+    });
+    const second = useEditorStore.getState().document;
+
+    if (!second) {
+      throw new Error('Expected a document');
+    }
+
+    useEditorStore.getState().setLayerStyleParam(style.id, 'distance', 20, {
+      coalesceKey: 'layer-style-param:test:distance:2',
+      undoDocument: second,
+    });
+
+    expect(useEditorStore.getState().history.undoStack.length).toBe(depth + 2);
+    useEditorStore.getState().undo();
+    expect(activeLayer().styles[0]?.params.distance).toBe(10);
+  });
+});
+
 describe('editorStore.resetLayerStyleParams', () => {
   it('restores every parameter to preset defaults as one undoable command', () => {
     useEditorStore.getState().newDocument(100, 50, 'transparent');
