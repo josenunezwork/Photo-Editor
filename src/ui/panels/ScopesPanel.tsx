@@ -130,9 +130,15 @@ export function ScopesPanel() {
       {sampleMeta ? (
         <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-1">
           <Tooltip content={sampleMeta.tooltip} side="bottom">
+            {/*
+              role="group" is load-bearing, not decoration: this is a focus stop, and a roleless
+              div is role=generic, where ARIA 1.2 prohibits aria-label — Chromium drops the name
+              and a keyboard user Tabs onto a stop that announces only its two abbreviated spans.
+            */}
             <div
               aria-label={sampleMeta.ariaLabel}
               className="focus-ring flex h-7 items-center justify-between gap-2 rounded border border-border bg-input px-2 text-[11px] text-secondary"
+              role="group"
               tabIndex={0}
             >
               <span className="numeric truncate">{sampleMeta.label}</span>

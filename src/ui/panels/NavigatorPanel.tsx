@@ -391,11 +391,15 @@ export function NavigatorPanel() {
             >
               <ZoomOut aria-hidden="true" className="h-3.5 w-3.5" />
             </TooltipIconButton>
-            <span
-              aria-label={summary?.ariaLabel}
-              className="numeric min-w-[58px] rounded border border-border bg-input px-2 py-1 text-center text-[11px] text-primary"
-            >
-              {summary?.zoomLabel}
+            {/*
+              A roleless span is role=generic, where ARIA 1.2 PROHIBITS aria-label — Chromium
+              discards the name, so the sentence this readout carried never reached a screen
+              reader. StatusBar's shipped answer: hide the abbreviation and put the sentence
+              beside it as content, which no role prohibits. The visible text is unchanged.
+            */}
+            <span className="numeric min-w-[58px] rounded border border-border bg-input px-2 py-1 text-center text-[11px] text-primary">
+              <span aria-hidden="true">{summary?.zoomLabel}</span>
+              <span className="sr-only">{summary?.ariaLabel}</span>
             </span>
             <TooltipIconButton
               className="border-border bg-input hover:bg-hover"

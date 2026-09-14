@@ -157,6 +157,11 @@ describe('ScopesPanel', () => {
     render(<ScopesPanel />);
 
     const waveformMeta = await screen.findByLabelText('Luma waveform built from a 4 x 2 composite sample into a 256 x 168 scope output');
+    // The sample readout is a focus stop, so it needs a role that permits a name: a roleless div
+    // is role=generic, where ARIA 1.2 prohibits aria-label and Chromium drops it — leaving a Tab
+    // stop that announces only its two abbreviations.
+    expect(waveformMeta.getAttribute('role')).toBe('group');
+    expect(waveformMeta.getAttribute('tabindex')).toBe('0');
     expect(waveformMeta.textContent).toContain('Sample 4 x 2');
     expect(waveformMeta.textContent).toContain('Scope 256 x 168');
     expect(captureCompositeSample).toHaveBeenLastCalledWith(256);

@@ -207,6 +207,19 @@ describe('NavigatorPanel', () => {
     expect(screen.getByText('View 400 x 250 px')).not.toBeNull();
     expect(screen.getByText('6.3% visible')).not.toBeNull();
     expect(screen.getByText('x 100-500, y 50-300')).not.toBeNull();
+
+    // The zoom readout's sentence rides on content, not on an aria-label a roleless span would
+    // lose: ARIA 1.2 prohibits naming role=generic and Chromium discards it.
+    const zoomReadout = screen.getByText('200%');
+    expect(zoomReadout.getAttribute('aria-hidden')).toBe('true');
+    expect(zoomReadout.parentElement?.textContent).toContain(
+      'Navigator view at 200%; View 400 x 250 px; 6.3% visible; x 100-500, y 50-300; document 1600 x 1000 px',
+    );
+    expect(
+      window.document.body.querySelectorAll(
+        'div[aria-label]:not([role]), span[aria-label]:not([role]), p[aria-label]:not([role]), pre[aria-label]:not([role])',
+      ),
+    ).toHaveLength(0);
   });
 
   it('routes zoom buttons, the logarithmic slider, fit, and actual-size controls into viewport state', async () => {
