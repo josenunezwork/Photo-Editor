@@ -203,14 +203,14 @@ export function PreferencesDialog({
         </div>
         <div className={DIALOG_SPLIT_FOOTER_CLASS}>
           <button
-            className="focus-ring h-8 rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+            className="focus-ring min-h-11 md:min-h-8 rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
             onClick={onResetColors}
             type="button"
           >
             Reset Colors
           </button>
           <button
-            className="focus-ring h-8 rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+            className="focus-ring min-h-11 md:min-h-8 rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
             onClick={() => onOpenChange(false)}
             type="button"
           >

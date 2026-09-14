@@ -24,7 +24,11 @@ describe('CloseDocumentDialog', () => {
 
     expect(footer?.className).toContain('flex-wrap');
     expect(actions.map((action) => action.textContent)).toEqual(['Cancel', 'Save and Close', 'Close Without Saving']);
-    expect(actions.every((action) => action.className.includes('min-h-8'))).toBe(true);
+    // 44px below `md` and the shipped 32px above it, matching every other dialog
+    // footer. Asserted on both halves: 'min-h-8' alone is a substring of
+    // 'md:min-h-8', so it would pass whether or not the phone target exists.
+    expect(actions.every((action) => action.className.includes('min-h-11'))).toBe(true);
+    expect(actions.every((action) => action.className.includes('md:min-h-8'))).toBe(true);
     expect(actions.every((action) => action.className.includes('whitespace-nowrap'))).toBe(true);
 
     await user.click(actions[2]);

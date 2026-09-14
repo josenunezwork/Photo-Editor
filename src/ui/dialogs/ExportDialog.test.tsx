@@ -583,6 +583,16 @@ describe('ExportDialog', () => {
     expect(screen.getByRole('button', { name: 'Close Export for Web' }).className).toContain('h-11');
   });
 
+  it('gives its hand-rolled footer the same phone-sized targets as the shared one', () => {
+    renderExportDialog();
+
+    for (const name of ['Cancel', 'Export file']) {
+      const action = screen.getByRole('button', { name });
+      expect(action.className).toContain('min-h-11');
+      expect(action.className).toContain('md:min-h-8');
+    }
+  });
+
   it('lets an uncommitted size draft keep the workspace open on the first Escape', async () => {
     // Everything configured here — the size queue, the metadata, the scope —
     // lives in this one surface, so dismissing on the Escape that was meant to

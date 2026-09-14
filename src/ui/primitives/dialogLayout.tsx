@@ -39,6 +39,27 @@ export const DIALOG_FOOTER_CLASS =
 export const DIALOG_SPLIT_FOOTER_CLASS =
   'sticky bottom-0 z-10 -mx-4 -mb-4 flex shrink-0 justify-between gap-2 border-t border-border bg-panel px-4 py-3';
 
+/*
+ * Dialog action buttons are 44px below `md` and the shipped 32px above it.
+ *
+ * The same rounds that set 44px Home header targets and 44px ConfirmDialog
+ * actions left the everyday Create / Apply / Scale / Select buttons at 32 — so
+ * confirming a destructive action was comfortably pressable on a phone and the
+ * ordinary one was not, eight pixels below the dialog header right above it.
+ *
+ * `md:min-h-8`, not `md:h-8`: CSS resolves `min-height` after `height`, so a
+ * `min-h-11 md:h-8` pair would render 44px at every width and silently change
+ * desktop density. The sticky footer keeps the taller row visible inside the
+ * scrolling body.
+ */
+export const DIALOG_ACTION_HEIGHT_CLASS = 'min-h-11 md:min-h-8';
+
+export const DIALOG_CANCEL_BUTTON_CLASS =
+  `focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary`;
+
+export const DIALOG_SUBMIT_BUTTON_CLASS =
+  `focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white disabled:cursor-not-allowed disabled:opacity-40`;
+
 export function DialogButtons({
   actionLabel,
   disabled = false,
@@ -51,14 +72,14 @@ export function DialogButtons({
   return (
     <div className={DIALOG_FOOTER_CLASS}>
       <button
-        className="focus-ring h-8 rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+        className={DIALOG_CANCEL_BUTTON_CLASS}
         onClick={onCancel}
         type="button"
       >
         Cancel
       </button>
       <button
-        className="focus-ring h-8 rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+        className={DIALOG_SUBMIT_BUTTON_CLASS}
         disabled={disabled}
         type="submit"
       >

@@ -1213,7 +1213,7 @@ export function ExportDialog({
               </div>
               <div className="flex shrink-0 gap-2">
                 <button
-                  className="focus-ring h-8 rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+                  className="focus-ring min-h-11 md:min-h-8 rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
                   disabled={exporting}
                   onClick={() => onOpenChange(false)}
                   type="button"
@@ -1221,7 +1221,7 @@ export function ExportDialog({
                   Cancel
                 </button>
                 <button
-                  className="focus-ring inline-flex h-8 items-center gap-1.5 rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+                  className="focus-ring inline-flex min-h-11 items-center gap-1.5 rounded md:min-h-8 border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
                   disabled={exporting || Boolean(queueError) || downloadTargets.length === 0}
                   type="submit"
                 >
