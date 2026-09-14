@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -351,6 +351,47 @@ describe('ToolOptionsBar overflow navigation', () => {
     setTool('pencil');
     expect(viewport!.scrollLeft).toBe(0);
     expect((screen.getByRole('button', { name: toolOptionsBarCopy.previous }) as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
+describe('ToolOptionsBar identity block density', () => {
+  // jsdom applies no media queries, so the literal class text IS the guard:
+  // the two renderings of this block drifted precisely because only the one a
+  // user never sees was responsive.
+  it('hands the row back to the controls at phone widths, as the empty state already does', () => {
+    renderReadyBar('brush');
+
+    const identity = screen.getByLabelText(`Brush tool, shortcut ${TOOL_SHORTCUTS.brush}`);
+    const empty = identity.className;
+
+    expect(empty).toContain('min-w-0');
+    expect(empty).toContain('min-[640px]:min-w-[178px]');
+    // An unconditional floor is what cost the row its first control at 375.
+    expect(empty).not.toMatch(/(?<!:)min-w-\[178px\]/);
+    expect(within(identity).getByText(TOOL_LABELS.brush).className).toContain('truncate');
+
+    const chip = within(identity).getByText('Options');
+    expect(chip.className).toContain('hidden');
+    expect(chip.className).toContain('min-[440px]:inline');
+
+    const shortcut = within(identity).getByText(TOOL_SHORTCUTS.brush);
+    expect(shortcut.className).toContain('hidden');
+    expect(shortcut.className).toContain('min-[520px]:inline');
+  });
+
+  it('gates the block the same way whether or not a document is open', () => {
+    useEditorStore.getState().setActiveTool('brush');
+    const empty = renderBar();
+    const emptyIdentity = screen.getByLabelText(`Brush tool, shortcut ${TOOL_SHORTCUTS.brush}`);
+    const emptyChip = within(emptyIdentity).getByText('Options').className;
+    const emptyShortcut = within(emptyIdentity).getByText(TOOL_SHORTCUTS.brush).className;
+    empty.unmount();
+
+    renderReadyBar('brush');
+    const readyIdentity = screen.getByLabelText(`Brush tool, shortcut ${TOOL_SHORTCUTS.brush}`);
+
+    expect(within(readyIdentity).getByText('Options').className).toBe(emptyChip);
+    expect(within(readyIdentity).getByText(TOOL_SHORTCUTS.brush).className).toBe(emptyShortcut);
   });
 });
 

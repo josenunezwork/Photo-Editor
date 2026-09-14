@@ -384,17 +384,25 @@ export function ToolOptionsBar() {
         )}
         side="bottom"
       >
+        {/* The identity block sits inside the `min-w-max` scrolling content, so
+            its floor is ADDED to the scroll width rather than absorbed. At 375
+            the bar's content track is about 295 px after padding and the two
+            overflow arrows, and an unconditional 178 px floor plus a chip and a
+            kbd spent 60% of it restating the tool the rail already highlights
+            and the status bar already names. The alignment floor and the two
+            decorations therefore keep the breakpoints the same bar's
+            no-document branch has always used. */}
         <div
           aria-keyshortcuts={ariaKeyShortcut(activeToolMeta.shortcut)}
           aria-label={activeToolMeta.ariaLabel}
-          className="flex min-w-[178px] items-center gap-2"
+          className="flex min-w-0 shrink-0 items-center gap-2 min-[640px]:min-w-[178px]"
         >
-          <SlidersHorizontal aria-hidden="true" className="h-4 w-4 text-accent" />
-          <span className="text-[12px] font-medium text-primary">{activeToolMeta.label}</span>
-          <span className="rounded border border-border bg-input px-1.5 py-0.5 text-[10px] uppercase tracking-normal text-muted">
+          <SlidersHorizontal aria-hidden="true" className="h-4 w-4 shrink-0 text-accent" />
+          <span className="truncate text-[12px] font-medium text-primary">{activeToolMeta.label}</span>
+          <span className="hidden rounded border border-border bg-input px-1.5 py-0.5 text-[10px] uppercase tracking-normal text-muted min-[440px]:inline">
             Options
           </span>
-          <kbd className="numeric rounded border border-border bg-input px-1.5 py-0.5 text-[10px] font-normal text-muted">
+          <kbd className="numeric hidden rounded border border-border bg-input px-1.5 py-0.5 text-[10px] font-normal text-muted min-[520px]:inline">
             {activeToolMeta.shortcut}
           </kbd>
         </div>
