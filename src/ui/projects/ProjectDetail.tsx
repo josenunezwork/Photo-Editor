@@ -82,6 +82,7 @@ import {
   nextRatingForStarClick,
   notesDefaultOpen,
   ratingLabel,
+  searchHitNeedsFilterReset,
   shouldShowNotesCounter,
   shouldShowSourceBadge,
 } from './detailModel';
@@ -250,17 +251,6 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
   const closeCull = useLibraryStore((state) => state.closeCull);
   const openProjectAutomation = useLibraryStore((state) => state.openProjectAutomation);
   const searchHitRefId = useLibraryStore((state) => state.hubSearchHitRefId);
-
-  // Scroll the search-jumped tile into view while its flash is active (the hub
-  // sets hubSearchHitRefId on a document search hit and clears it after a beat).
-  useEffect(() => {
-    if (searchHitRefId === null) {
-      return;
-    }
-    window.document
-      .querySelector(`[data-project-doc-tile="${searchHitRefId}"]`)
-      ?.scrollIntoView({ block: 'center' });
-  }, [searchHitRefId]);
   const restoreDocumentVersion = useLibraryStore((state) => state.restoreDocumentVersion);
   const touchProjectOpened = useLibraryStore((state) => state.touchProjectOpened);
   const setHubOpen = useEditorStore((state) => state.setHubOpen);
@@ -331,6 +321,38 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
     () => sortDocuments(filterDocumentsByCull(project.documents, cullFilter), docSort),
     [project.documents, cullFilter, docSort],
   );
+  // Scroll the search-jumped tile into view while its flash is active (the hub
+  // sets hubSearchHitRefId on a document search hit and clears it after a beat).
+  //
+  // The hit can name a document the active cull filter is hiding: when the detail
+  // is already open on this project `project.id` never changes, so the effect that
+  // resets the filter cannot re-run, and the grid renders no tile for the hit —
+  // the querySelector finds nothing and the scroll and flash are silent no-ops.
+  // Clear the filter first (the chips show the change, so no extra copy) and
+  // scroll on the next frame, once the tile exists.
+  useEffect(() => {
+    if (searchHitRefId === null) {
+      return undefined;
+    }
+    const scrollToHit = () => {
+      window.document
+        .querySelector(`[data-project-doc-tile="${searchHitRefId}"]`)
+        ?.scrollIntoView({ block: 'center' });
+    };
+    if (!searchHitNeedsFilterReset(project.documents, cullFilter, searchHitRefId)) {
+      scrollToHit();
+      return undefined;
+    }
+    setCullFilter('all');
+    const frame = window.requestAnimationFrame(scrollToHit);
+    return () => window.cancelAnimationFrame(frame);
+    // Keyed on the hit alone, deliberately. `cullFilter` and `project.documents`
+    // are read at effect time, which is the state at the moment of the jump;
+    // listing them would re-run this during the 1.6s flash and snap a filter the
+    // user chose in that window back to All.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchHitRefId]);
+
   // Reject-flagged documents drive the "Remove rejects" batch action + its count.
   const rejectDocuments = useMemo(
     () => project.documents.filter((ref) => documentFlag(ref) === 'reject'),

@@ -112,6 +112,20 @@ describe('ProjectDetail empty-state and culling affordances', () => {
     expect(EMPTY_PROJECT_SECONDARY_MESSAGE).toBe('You can also use Add Current Document.');
   });
 
+  it('clears a filter that would hide a search-jumped tile before scrolling to it', () => {
+    // The hub sets the flash id without changing `project.id`, so nothing else
+    // can re-run the per-project filter reset; without this the querySelector
+    // matches nothing and both the scroll and the flash are silent no-ops.
+    expect(PROJECT_DETAIL_SOURCE).toContain(
+      'searchHitNeedsFilterReset(project.documents, cullFilter, searchHitRefId)',
+    );
+    expect(PROJECT_DETAIL_SOURCE).toContain('window.requestAnimationFrame(scrollToHit)');
+    expect(PROJECT_DETAIL_SOURCE).toContain('window.cancelAnimationFrame(frame)');
+    // A visible hit must keep behaving byte-identically: same selector, same
+    // scroll options, no deferral.
+    expect(PROJECT_DETAIL_SOURCE).toContain('?.scrollIntoView({ block: \'center\' });');
+  });
+
   it('hands Cull the documents the grid is showing, in the grid’s order', () => {
     // The lightbox is propless: it reads its set off the store request, so the
     // only place the visible order can be captured is this call. Passing

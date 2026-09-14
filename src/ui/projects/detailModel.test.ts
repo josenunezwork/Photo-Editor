@@ -19,6 +19,7 @@ import {
   NOTES_COUNTER_WINDOW,
   ratingLabel,
   relativeAbsoluteTime,
+  searchHitNeedsFilterReset,
   shouldShowNotesCounter,
   shouldShowSourceBadge,
 } from './detailModel';
@@ -173,6 +174,35 @@ describe('cullFilterEmptyMessage', () => {
     expect(cullFilterEmptyMessage('picks')).toBe('No picks yet.');
     expect(cullFilterEmptyMessage('rejects')).toBe('No rejects yet.');
     expect(cullFilterEmptyMessage(3)).toBe('No documents rated ★3 or higher.');
+  });
+});
+
+describe('searchHitNeedsFilterReset', () => {
+  const pick = makeRef({ id: 'pick', flag: 'pick' });
+  const reject = makeRef({ id: 'reject', flag: 'reject' });
+  const rated = makeRef({ id: 'rated', rating: 4 });
+  const documents = [pick, reject, rated];
+
+  it('is true when the hit belongs to the project but the filter hides it', () => {
+    expect(searchHitNeedsFilterReset(documents, 'picks', 'reject')).toBe(true);
+    expect(searchHitNeedsFilterReset(documents, 'rejects', 'pick')).toBe(true);
+    expect(searchHitNeedsFilterReset(documents, 5, 'rated')).toBe(true);
+  });
+
+  it('is false when the hit is already visible', () => {
+    expect(searchHitNeedsFilterReset(documents, 'picks', 'pick')).toBe(false);
+    expect(searchHitNeedsFilterReset(documents, 'rejects', 'reject')).toBe(false);
+    expect(searchHitNeedsFilterReset(documents, 4, 'rated')).toBe(false);
+  });
+
+  it('leaves an unfiltered grid alone', () => {
+    expect(searchHitNeedsFilterReset(documents, 'all', 'reject')).toBe(false);
+  });
+
+  it('is false for an id this project does not hold, and for no hit at all', () => {
+    expect(searchHitNeedsFilterReset(documents, 'picks', 'somewhere-else')).toBe(false);
+    expect(searchHitNeedsFilterReset(documents, 'picks', null)).toBe(false);
+    expect(searchHitNeedsFilterReset([], 'picks', 'pick')).toBe(false);
   });
 });
 

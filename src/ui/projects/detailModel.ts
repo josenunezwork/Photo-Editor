@@ -17,6 +17,7 @@ import {
   documentCapturedAt,
   documentFlag,
   documentRating,
+  filterDocumentsByCull,
   type DocumentCullFilter,
 } from './browserModel';
 
@@ -212,6 +213,35 @@ export function cullFilterEmptyMessage(cull: DocumentCullFilter): string {
     default:
       return `No documents rated ★${cull.toString()} or higher.`;
   }
+}
+
+/**
+ * Whether a hub search hit lands on a document the active cull filter is hiding,
+ * so the detail must clear the filter before it can show the hit.
+ *
+ * Activating a document result sets the section, selects the project and sets
+ * the flash id. When the detail is ALREADY open on that project, `project.id`
+ * does not change and the per-project effect that resets the filter never
+ * re-runs — so a hit the filter excludes renders no tile at all: the scroll
+ * finds nothing, the flash never appears, and the user, just told the document
+ * lives in this project, is left staring at a narrowed grid with no explanation.
+ *
+ * True only when the ref really belongs to this project and the filter is what
+ * is hiding it; a visible hit, an unfiltered grid, and an id from somewhere else
+ * all leave the filter alone.
+ */
+export function searchHitNeedsFilterReset(
+  documents: readonly LibraryDocumentRef[],
+  cull: DocumentCullFilter,
+  refId: string | null,
+): boolean {
+  if (refId === null || cull === 'all') {
+    return false;
+  }
+  if (!documents.some((ref) => ref.id === refId)) {
+    return false;
+  }
+  return !filterDocumentsByCull(documents, cull).some((ref) => ref.id === refId);
 }
 
 /**
