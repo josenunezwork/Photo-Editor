@@ -169,6 +169,28 @@ describe('PlanReviewCard', () => {
     );
   });
 
+  /*
+    R6-H item 5 — the repo's own CARRIES_PROSE table records `text-muted` on
+    `bg-panel-raised` at 4.27:1 and NOT admissible for prose in dark. The table
+    is a unit contract over token pairs and never asked a component which pair
+    it renders. These three nodes carry the qualifiers that stop an operator
+    over-trusting the predictions above them, on the surface that decides
+    whether an agent may change their picture; their nearest ancestor fill is
+    raised. Asserted on the rendered node, not on an import count.
+  */
+  it('carries its closing caveat in a token the raised card admits for prose', () => {
+    render(
+      <PlanReviewCard
+        onApprove={() => undefined}
+        onDecline={() => undefined}
+        view={planView()}
+      />,
+    );
+    const note = screen.getByTestId('agent-run-plan-prediction-note');
+    expect(note.className).toContain('text-secondary');
+    expect(note.className).not.toContain('text-muted');
+  });
+
   it('promises a later check instead of guessing when a mutation has no template', () => {
     render(
       <PlanReviewCard
@@ -619,6 +641,16 @@ describe('PlanReviewCard', () => {
     expect(reference.textContent).toContain(AGENT_PLAN_STEP_PRESET_REFERENCE_COPY);
     expect(reference.textContent).toContain('temperature 0.18');
     expect(reference.textContent).toContain('tint 0.04');
+    /*
+      R6-H item 5 — both of these sit inside the nested `bg-panel-raised`
+      preset box, where the repo's own CARRIES_PROSE table records `text-muted`
+      at 4.27:1 and NOT admissible for prose. Read off the rendered nodes.
+    */
+    expect(reference.className).toContain('text-secondary');
+    expect(reference.className).not.toContain('text-muted');
+    const releasedValues = screen.getByText(AGENT_PLAN_STEP_RELEASED_VALUES_COPY.trim());
+    expect(releasedValues.className).toContain('text-secondary');
+    expect(releasedValues.className).not.toContain('text-muted');
   });
 
   it('leaves every other step\u2019s preset row untouched when one step is released', () => {
@@ -810,6 +842,38 @@ describe('PlanModeToggle', () => {
       />,
     );
     expect(screen.getByText('Plan Mode is available only with Gemini')).toBeTruthy();
+  });
+
+  /*
+    R6-H item 3 — the two side effects a call site buys with `disabledReason`,
+    pinned so a later change to this component cannot silently restore or lose
+    them. The reason REPLACES the compact description rather than appending to
+    it, and it suppresses the "How plan review works" disclosure — guidance
+    about arming a control that cannot be armed. Both are intended; neither is
+    obvious from the prop's name or its doc comment.
+  */
+  it('replaces the compact description with the reason and drops the unreachable disclosure', () => {
+    const reason = 'A run is going, so this choice is locked.';
+    render(
+      <PlanModeToggle
+        armed={false}
+        disabled
+        disabledReason={reason}
+        onChange={() => undefined}
+      />,
+    );
+    const toggle = screen.getByTestId('agent-run-plan-mode-toggle');
+    const describedBy = toggle.getAttribute('aria-describedby');
+    expect(describedBy).not.toBeNull();
+    expect(window.document.getElementById(describedBy!)?.textContent).toBe(reason);
+    expect(screen.queryByText(AGENT_PLAN_MODE_COMPACT_DESCRIPTION_COPY)).toBeNull();
+    expect(screen.queryByText('How plan review works')).toBeNull();
+  });
+
+  it('keeps both when no reason is supplied', () => {
+    render(<PlanModeToggle armed={false} disabled={false} onChange={() => undefined} />);
+    expect(screen.getByText(AGENT_PLAN_MODE_COMPACT_DESCRIPTION_COPY)).toBeTruthy();
+    expect(screen.getByText('How plan review works')).toBeTruthy();
   });
 
   it('lists unserved clauses with honest reasons, and omits the block entirely without them (ADR 0024)', () => {

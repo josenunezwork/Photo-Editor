@@ -71,7 +71,21 @@ describe('AgentRunInsightsDisclosure', () => {
       .getByTestId('agent-run-insights')
       .querySelector('summary');
     expect(summary).toBeTruthy();
-    expect(summary?.getAttribute('aria-label')).toBe('Insights');
+    /*
+      Measured against the rendered tree rather than an attribute. The
+      `aria-label="Insights"` this used to assert REPLACED the computed name,
+      dropping the detail line — and with it the "this device only" claim —
+      from what assistive technology announces. The guard's stated intent, a
+      stable accessible name, survives: it is now read off the name the
+      browser actually computes.
+    */
+    expect(summary?.textContent).toContain('Insights');
+    expect(summary?.textContent).toContain('this device only');
+    expect(summary?.hasAttribute('aria-label')).toBe(false);
+    // And the claim is not clipped out of the visible half either.
+    const detail = summary?.querySelector('span > span:last-child');
+    expect(detail?.textContent).toContain('this device only');
+    expect(detail?.className).not.toContain('truncate');
     summary?.focus();
     expect(document.activeElement).toBe(summary);
   });

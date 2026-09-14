@@ -143,7 +143,7 @@ export function AgentRepairOfferCard({
             >
               {shortfall.map((entry) => (
                 <li
-                  className="numeric text-[10px] leading-4 text-muted"
+                  className="numeric text-[10px] leading-4 text-secondary"
                   key={entry.metric}
                 >
                   {entry.metric} · {entry.comparator} · {entry.observedBp ?? 0}{' '}
@@ -173,7 +173,7 @@ export function AgentRepairOfferCard({
         </p>
         {typeof outlook.distanceBp === 'number' ? (
           <p
-            className="numeric mt-1 text-[11px] leading-4 text-muted"
+            className="numeric mt-1 text-[11px] leading-4 text-secondary"
             data-testid="agent-run-repair-outlook-distance"
           >
             Measured {outlook.distanceBp} bp outside the expected band overall.
@@ -199,7 +199,7 @@ export function AgentRepairOfferCard({
             </p>
           );
         })}
-        <p className="mt-1 text-[11px] leading-4 text-muted">
+        <p className="mt-1 text-[11px] leading-4 text-secondary">
           {AGENT_REPAIR_NON_CONVERGENCE_STOP_COPY}
         </p>
       </div>

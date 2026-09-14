@@ -49,6 +49,7 @@ import {
   AGENT_LOOK_INELIGIBLE_COPY,
   AGENT_LOOK_STALE_COPY,
   AGENT_LOOK_UNAVAILABLE_COPY,
+  agentLookApplyingMessage,
   agentLookKeptMessage,
 } from './agentLookCopy';
 
@@ -369,6 +370,33 @@ describe('activation', () => {
     expect(after.revision).toBe(document.revision + 1);
     expect(after.layers[0]?.effects).toHaveLength(1);
     expect(useEditorStore.getState().history.undoStack[0]?.label).toBe('Auto Levels');
+    await screen.findByText(new RegExp(agentLookKeptMessage('editor.image.auto-levels')));
+  });
+
+  /**
+   * The commit runs a whole-layer operation and a 32,768-sample readback. For
+   * that whole duration the region's one `role="status"` line used to keep
+   * saying "Previewing … Press Enter or Space to Approve" — an instruction to
+   * start a gesture that had already started, next to a canvas `clearPreview()`
+   * had already reverted. `fireEvent` flushes React synchronously without
+   * draining the commit's own microtasks, so this reads the line mid-commit.
+   */
+  it('names the commit while it is running instead of leaving the audition sentence standing', async () => {
+    const user = userEvent.setup();
+    const document = installDocument();
+    const view = harness(document);
+    await renderLook(view);
+    const row = await screen.findByRole('button', { name: /Highlights are clipped/ });
+    await user.click(row);
+    await waitFor(() => { expect(view.previews.some((request) => request.kind === 'show')).toBe(true); });
+    const approve = await screen.findByRole('button', { name: 'Approve' });
+
+    fireEvent.click(approve);
+    const status = window.document.querySelector('[data-agent-look-status="true"]');
+    expect(status?.textContent).toBe(agentLookApplyingMessage('editor.image.auto-levels'));
+    expect(status?.textContent).not.toContain('Press Enter or Space to Approve');
+
+    await waitFor(() => { expect(useEditorStore.getState().history.undoStack).toHaveLength(1); });
     await screen.findByText(new RegExp(agentLookKeptMessage('editor.image.auto-levels')));
   });
 

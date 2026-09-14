@@ -32,13 +32,18 @@ export function AgentRunInsightsDisclosure({
       data-testid="agent-run-insights"
       onToggle={(event) => setExpanded(event.currentTarget.open)}
     >
+      {/*
+        No `aria-label` here: it REPLACES the computed name, and the name it
+        replaced dropped the privacy claim below. The title span already
+        supplies the short name, so the composed name now carries both.
+      */}
       <summary
-        aria-label="Insights"
         className="focus-ring flex min-h-11 cursor-pointer items-center justify-between gap-2 px-2 py-1.5 hover:bg-hover"
       >
         <span className="min-w-0">
           <span className="block font-medium text-primary">Insights</span>
-          <span className="block truncate text-[10px] text-muted">
+          {/* Wraps rather than truncating: the clipped half was the promise. */}
+          <span className="block text-[10px] text-muted">
             Outcomes, tools, and effort across stored runs · this device only
           </span>
         </span>

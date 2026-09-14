@@ -275,6 +275,31 @@ describe('the Look findings region', () => {
     expect(onApprove).not.toHaveBeenCalled();
   });
 
+  /**
+   * The phone twin one component away already gets `status={busy ? 'busy' : …}`.
+   * The desktop region carried the same `busy` prop and said nothing with it:
+   * no `aria-busy`, and rows that stayed pressable-looking while `disabled`.
+   */
+  it('marks the region busy and dims its rows while a commit is running', () => {
+    renderFindings({ activeFindingId: 'a', auditionReady: true, busy: true });
+    expect(
+      screen.getByRole('region', { name: AGENT_LOOK_REGION_NAME_COPY }).getAttribute('aria-busy'),
+    ).toBe('true');
+    const rows = window.document.querySelectorAll('[data-agent-look-finding-id]');
+    expect(rows).toHaveLength(FINDINGS.length);
+    for (const row of rows) {
+      expect(row.className).toContain('disabled:opacity-45');
+      expect(row.className).toContain('disabled:cursor-not-allowed');
+    }
+  });
+
+  it('reports the region at rest when no commit is running', () => {
+    renderFindings({ activeFindingId: 'a', auditionReady: true });
+    expect(
+      screen.getByRole('region', { name: AGENT_LOOK_REGION_NAME_COPY }).getAttribute('aria-busy'),
+    ).toBe('false');
+  });
+
   it('quotes no sentence of its own: every string comes from the copy module', () => {
     renderFindings({ activeFindingId: 'a', auditionReady: true });
     const region = screen.getByRole('region', { name: AGENT_LOOK_REGION_NAME_COPY });

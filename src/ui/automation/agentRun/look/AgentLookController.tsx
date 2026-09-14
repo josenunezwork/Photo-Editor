@@ -60,6 +60,7 @@ import {
   AGENT_LOOK_REGION_NAME_COPY,
   AGENT_LOOK_STALE_COPY,
   AGENT_LOOK_UNAVAILABLE_COPY,
+  agentLookApplyingMessage,
   agentLookAuditionMessage,
   agentLookFindingMessage,
   agentLookKeptMessage,
@@ -642,6 +643,7 @@ export function AgentLookController({ onDismiss, ports }: AgentLookControllerPro
     if (staged.finding.id !== findingId || activeFindingId !== findingId) return;
     if (status === 'committing') return;
     setStatus('committing');
+    setStatusMessage(agentLookApplyingMessage(staged.finding.actionId));
     const generation = generationRef.current;
 
     void (async () => {

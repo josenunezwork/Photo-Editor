@@ -9737,7 +9737,7 @@ export function AgentRunWorkspace({
   const prepareReason = milestoneReviewBlocking
     ? 'Keep or undo each deferred edit in the milestone review before starting a new run.'
     : !rendererRecoveryRequired && !runSourceReady
-      ? 'Connect Gemini before preparing a preview, or switch the run source to the local planner.'
+      ? `Connect ${providerRecipientLabel} before preparing a preview, or switch the run source to the local planner.`
       : browserProviderNeedsArming && renderedPreview
         ? `Approve sending this run to ${providerRecipientLabel} with your stored key — tick the box under Provider keys.`
       : !executionAvailable

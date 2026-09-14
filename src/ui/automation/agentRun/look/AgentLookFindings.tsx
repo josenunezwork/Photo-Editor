@@ -146,6 +146,7 @@ export function AgentLookFindings({
 
   return (
     <section
+      aria-busy={busy}
       aria-label={AGENT_LOOK_REGION_NAME_COPY}
       className="mt-2 rounded border border-border bg-panel p-2"
       data-agent-look-region="true"
@@ -195,7 +196,7 @@ export function AgentLookFindings({
                 <button
                   aria-pressed={active}
                   className={
-                    'focus-ring flex min-h-11 w-full items-start gap-2 rounded border px-2 py-1.5 text-left text-[11px] leading-4 '
+                    'focus-ring flex min-h-11 w-full items-start gap-2 rounded border px-2 py-1.5 text-left text-[11px] leading-4 disabled:cursor-not-allowed disabled:opacity-45 '
                     + (active ? 'border-accent bg-hover text-primary' : 'border-border bg-panel-raised text-secondary hover:bg-hover hover:text-primary')
                   }
                   data-agent-look-finding-active={active ? 'true' : 'false'}

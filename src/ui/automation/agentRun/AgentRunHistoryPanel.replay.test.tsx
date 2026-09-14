@@ -2,8 +2,9 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import type { ComponentProps } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { AgentRunHistoryEntryV1 } from '@/lib/automation/agent/run/agentRunHistoryStore';
@@ -13,6 +14,44 @@ import {
   AgentRunHistoryPanel,
   type AgentRunHistoryPanelStore,
 } from './AgentRunHistoryPanel';
+
+/*
+  R6-H item 4 — a hold on the replay dialog's own module, so the Suspense
+  boundary can be observed mid-load deterministically.
+
+  Ordering cannot be relied on here: the repo's serial runs are not
+  module-isolated, so React.lazy may already hold a resolved payload from
+  another file by the time this one starts. Suspending inside the mocked
+  component reproduces the cold-chunk render regardless, and releases into the
+  real dialog so every other case in this file is untouched.
+*/
+const replayGate = vi.hoisted(() => {
+  const state: { pending: Promise<void> | null; release: () => void } = {
+    pending: null,
+    release: () => undefined,
+  };
+  return {
+    hold(): void {
+      state.pending = new Promise<void>((resolve) => {
+        state.release = () => { state.pending = null; resolve(); };
+      });
+    },
+    release(): void { state.release(); },
+    suspendWhileHeld(): void { if (state.pending) throw state.pending; },
+  };
+});
+
+vi.mock('./AgentRunReplayDialog', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./AgentRunReplayDialog')>();
+  const Real = actual.AgentRunReplayDialog;
+  return {
+    ...actual,
+    AgentRunReplayDialog: (props: ComponentProps<typeof Real>) => {
+      replayGate.suspendWhileHeld();
+      return <Real {...props} />;
+    },
+  };
+});
 
 vi.stubGlobal(
   'ResizeObserver',
@@ -24,6 +63,9 @@ vi.stubGlobal(
 );
 
 afterEach(cleanup);
+// A case that fails before its own release must not leave the dialog
+// suspended for every case after it.
+afterEach(() => { replayGate.release(); });
 
 const NOW = 1_750_000_000_000;
 
@@ -130,6 +172,29 @@ async function openDetail(
 }
 
 describe('AgentRunHistoryPanel — replay action (IMP15 lane B)', () => {
+  /*
+    R6-H item 4. The boundary shipped `fallback={null}`: on the first press in
+    a session the chunk has not been fetched, so the press rendered literally
+    nothing — the button stayed enabled, no dialog appeared, and the panel's
+    own feedback region was never written. A cold connection reads as a dead
+    control and the operator presses again.
+  */
+  it('names what it is loading while the replay chunk is still in flight', async () => {
+    replayGate.hold();
+    const user = await openDetail([entry('run-one')]);
+    await user.click(screen.getByRole('button', { name: 'Replay Stored Run' }));
+
+    const loading = screen.getByText('Loading the run replay…');
+    // A transition, announced: not a silent gap and not a bare paragraph.
+    expect(loading.getAttribute('role')).toBe('status');
+    expect(screen.queryByRole('dialog', { name: 'Replay Stored Run' })).toBeNull();
+
+    // And it is replaced by the thing it promised, not left standing.
+    await act(async () => { replayGate.release(); await Promise.resolve(); });
+    await screen.findByRole('dialog', { name: 'Replay Stored Run' });
+    expect(screen.queryByText('Loading the run replay…')).toBeNull();
+  });
+
   it('offers Replay alongside the existing receipt actions on a stored run', async () => {
     await openDetail([entry('run-one')]);
 

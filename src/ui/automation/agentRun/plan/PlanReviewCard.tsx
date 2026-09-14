@@ -232,7 +232,7 @@ export function PlanReviewCard({
               >
                 <span className="block text-[11px] font-medium leading-4 text-primary">
                   {step.preset.label}
-                  <span className="font-normal text-muted">
+                  <span className="font-normal text-secondary">
                     {releasedStrength && releasedStrength.stepIndex === step.index
                       ? AGENT_PLAN_STEP_RELEASED_VALUES_COPY
                       : ' — shipped preset values'}
@@ -263,7 +263,7 @@ export function PlanReviewCard({
                 */}
                 {releasedStrength && releasedStrength.stepIndex === step.index ? (
                   <span
-                    className="mt-0.5 block text-[11px] leading-4 text-muted"
+                    className="mt-0.5 block text-[11px] leading-4 text-secondary"
                     data-testid="agent-run-plan-step-preset-reference"
                   >
                     {AGENT_PLAN_STEP_PRESET_REFERENCE_COPY}
@@ -300,7 +300,7 @@ export function PlanReviewCard({
         ))}
       </ol>
       <p
-        className="mt-2 text-[11px] leading-4 text-muted"
+        className="mt-2 text-[11px] leading-4 text-secondary"
         data-testid="agent-run-plan-prediction-note"
       >
         {AGENT_PLAN_PREDICTION_NOTE_COPY}

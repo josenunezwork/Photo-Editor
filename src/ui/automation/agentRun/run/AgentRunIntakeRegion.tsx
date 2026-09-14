@@ -47,6 +47,7 @@ import {
 } from '@/ui/automation/agentRun/provider/browserProviderTransport';
 import {
   AGENT_BROWSER_PROVIDER_KEY_FORGET_FAILED_COPY,
+  AGENT_GOAL_LOCKED_BY_LIVE_RUN_COPY,
   AGENT_INSTANT_EXIT_ACTION_COPY,
   AGENT_RUN_SEGMENT_SOURCE_CHANGED_COPY,
   CHECKPOINT_STATUS_COPY,
@@ -68,6 +69,9 @@ import type { PreparedPreview } from '@/ui/automation/agentRun/workspace/types';
 const AgentOutputWorkspace = lazy(async () => ({
   default: (await import('@/ui/automation/agentRun/AgentOutputWorkspace')).AgentOutputWorkspace,
 }));
+
+/** The one host for the live-run lock sentence, referenced by the controls it explains. */
+const AGENT_GOAL_LOCKED_REASON_ID = 'agent-run-goal-locked-reason';
 
 export interface AgentRunIntakeRegionProps {
   readonly activeRunBudget: Readonly<AgentRunBudgetV1>;
@@ -455,7 +459,18 @@ export function AgentRunIntakeRegion({
               : canRun || (!renderedPreview && canPrepare)
         }
         describedById={
-          spatialGoal ? 'agent-run-local-region-review-announcement' : undefined
+          /*
+            GoalComposer splices this into a space-joined `aria-describedby`
+            list, so the lock reason is appended rather than replacing the
+            spatial-goal announcement: overwriting it would delete a live
+            reference to fix a dangling one.
+          */
+          [
+            spatialGoal ? 'agent-run-local-region-review-announcement' : null,
+            goalLocked ? AGENT_GOAL_LOCKED_REASON_ID : null,
+          ]
+            .filter((id): id is string => id !== null)
+            .join(' ') || undefined
         }
         onChange={updateGoal}
         continuationSeed={continuationSeed}
@@ -492,6 +507,22 @@ export function AgentRunIntakeRegion({
         textareaRef={focus.bind<HTMLTextAreaElement>('goalInput')}
         value={goal}
       />
+      {/*
+        R6-H item 3 — the standing reason for the lock, rendered ONCE for the
+        whole column. `goalLocked` makes the goal read-only and disables Plan
+        Mode, the run-source fieldset, the provider control, the brief strip
+        and every chip; until now not one of them said why. One sentence with
+        one id, referenced by the controls, rather than a reason per control.
+      */}
+      {goalLocked ? (
+        <p
+          className="mt-1 text-[11px] leading-4 text-secondary"
+          id={AGENT_GOAL_LOCKED_REASON_ID}
+          role="status"
+        >
+          {AGENT_GOAL_LOCKED_BY_LIVE_RUN_COPY}
+        </p>
+      ) : null}
       <AgentBriefScopePill
         goalLocked={goalLocked}
         onDismissedFocus={() => {
@@ -585,9 +616,9 @@ export function AgentRunIntakeRegion({
             </button>
           ) : null}
           <AgentRunPrepareGuidance
+            describedElsewhere={!companionReady && activeRunSource === 'gemini'}
             reason={prepareReason}
             rendererRecoveryRequired={rendererRecoveryRequired}
-            runSourceReady={runSourceReady}
             teachingVisible={prepareTeachingVisible}
           />
           {/*
@@ -605,6 +636,7 @@ export function AgentRunIntakeRegion({
           <PlanModeToggle
             armed={planModeArmed}
             disabled={goalLocked}
+            disabledReason={goalLocked ? AGENT_GOAL_LOCKED_BY_LIVE_RUN_COPY : undefined}
             onChange={(next) => {
               planModeArmedRef.current = next;
               setPlanModeArmed(next);

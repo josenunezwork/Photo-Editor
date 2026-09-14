@@ -8,7 +8,10 @@ import {
   AgentRunIntakeRegion,
   type AgentRunIntakeRegionProps,
 } from './AgentRunIntakeRegion';
-import { AGENT_BROWSER_PROVIDER_KEY_FORGET_FAILED_COPY } from '@/ui/automation/agentRun/workspace/copy';
+import {
+  AGENT_BROWSER_PROVIDER_KEY_FORGET_FAILED_COPY,
+  AGENT_GOAL_LOCKED_BY_LIVE_RUN_COPY,
+} from '@/ui/automation/agentRun/workspace/copy';
 import {
   AGENT_LOOK_NO_DOCUMENT_COPY,
   AGENT_LOOK_TOOLTIP_COPY,
@@ -210,6 +213,139 @@ describe('Agent Run provider-key storage outcomes', () => {
     expect(setBrowserProviderArmed).toHaveBeenCalledOnce();
     expect(setBrowserProviderArmed).toHaveBeenCalledWith(false);
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+  });
+});
+
+/**
+ * R6-H item 3 — the standing reason for a live run's lock.
+ *
+ * `goalLocked` makes the goal read-only and disables Plan Mode, the run-source
+ * fieldset, the provider control, the brief strip and every chip. Not one of
+ * them carried a reason: no sentence, no describedby, no title. The sentence
+ * itself already existed in the checkpoint table as a transient reaction to a
+ * different gesture; it is now composed from one shared constant and stated
+ * once, where the locked controls are.
+ */
+describe('the Ask region says why it is locked', () => {
+  const LOCKED_REASON_ID = 'agent-run-goal-locked-reason';
+
+  it('says nothing about a lock that is not in force', () => {
+    renderIntake(intakeProps({ goalLocked: false }));
+    expect(window.document.getElementById(LOCKED_REASON_ID)).toBeNull();
+    expect(screen.queryByText(AGENT_GOAL_LOCKED_BY_LIVE_RUN_COPY)).toBeNull();
+  });
+
+  /*
+    Eight controls go inert under `goalLocked`. The sentence is rendered twice
+    and no more: the standing paragraph for the column, and Plan Mode's own
+    compact description — which `disabledReason` REPLACES rather than appends
+    to (PlanReviewCard.tsx:441-448), so that copy is the control's description,
+    not a second statement. A reason added to each chip would fail here.
+  */
+  it('states the reason for the column and for Plan Mode, and nowhere else', () => {
+    const { container } = renderIntake(intakeProps({ goalLocked: true }));
+    const spoken = screen.getAllByText(AGENT_GOAL_LOCKED_BY_LIVE_RUN_COPY);
+    expect(spoken).toHaveLength(2);
+    expect(container.querySelectorAll(`#${LOCKED_REASON_ID}`)).toHaveLength(1);
+    expect(
+      window.document.getElementById(LOCKED_REASON_ID)?.textContent,
+    ).toBe(AGENT_GOAL_LOCKED_BY_LIVE_RUN_COPY);
+  });
+
+  it('points the locked goal field at the sentence, keeping the references it already had', () => {
+    renderIntake(intakeProps({ goalLocked: true }));
+    const goal = window.document.getElementById('agent-run-goal');
+    expect(goal, 'the goal field did not render').not.toBeNull();
+    // A space-joined list, never a single id: asserting `toBe` here would
+    // silently pass the day a second reference is added and dropped.
+    const ids = (goal!.getAttribute('aria-describedby') ?? '').split(' ');
+    expect(ids).toContain(LOCKED_REASON_ID);
+    for (const id of ids) {
+      expect(window.document.getElementById(id), `dangling describedby: ${id}`).not.toBeNull();
+    }
+  });
+
+  it('gives Plan Mode the same reason while it is inert', () => {
+    renderIntake(intakeProps({ goalLocked: true }));
+    const toggle = screen.getByTestId('agent-run-plan-mode-toggle');
+    expect(toggle.hasAttribute('disabled')).toBe(true);
+    const describedBy = toggle.getAttribute('aria-describedby');
+    expect(describedBy).not.toBeNull();
+    expect(window.document.getElementById(describedBy!)?.textContent).toBe(
+      AGENT_GOAL_LOCKED_BY_LIVE_RUN_COPY,
+    );
+  });
+});
+
+/**
+ * R6-H item 2 — the Prepare refusal, and the id its button names.
+ *
+ * `AgentRunPrepareGuidance` used to render the reason only when
+ * `runSourceReady`, which is the exact condition under which the
+ * connection-outage arm of `prepareReason` does NOT fire. The one published
+ * sentence for an unready run source had therefore never been on screen, and
+ * the button's `aria-describedby` resolved to a paragraph the render condition
+ * suppressed. The gate is now "is this already described somewhere else", so
+ * every reference resolves to an element that is actually in the document.
+ */
+describe('the disabled Prepare action states its reason exactly once', () => {
+  const PREPARE_REASON_OPENAI =
+    'Connect OpenAI before preparing a preview, or switch the run source to the local planner.';
+
+  function prepareButton(): HTMLElement {
+    const button = window.document.querySelector<HTMLElement>(
+      '[data-agent-run-primary-action="true"]',
+    );
+    expect(button, 'the Prepare action did not render').not.toBeNull();
+    return button!;
+  }
+
+  it('prints the BYO-key refusal and resolves the button’s description to it', () => {
+    renderIntake(intakeProps({
+      companionReady: false,
+      prepareReason: PREPARE_REASON_OPENAI,
+      runSourceReady: false,
+    }));
+    expect(
+      window.document.getElementById('agent-run-prepare-reason')?.textContent,
+    ).toBe(PREPARE_REASON_OPENAI);
+    const describedBy = prepareButton().getAttribute('aria-describedby');
+    expect(describedBy).toBe('agent-run-prepare-reason');
+    expect(window.document.getElementById(describedBy!)).not.toBeNull();
+  });
+
+  it('names the provider the run source actually reaches, not a fixed vendor', () => {
+    renderIntake(intakeProps({
+      companionReady: false,
+      prepareReason: PREPARE_REASON_OPENAI,
+      runSourceReady: false,
+    }));
+    const reason = window.document.getElementById('agent-run-prepare-reason');
+    expect(reason?.textContent).toContain('OpenAI');
+    expect(reason?.textContent).not.toContain('Gemini');
+  });
+
+  it('defers to the connection banner on the Gemini companion outage, saying it once', () => {
+    render(
+      <AgentRunCoreContext.Provider value={{ ...core, activeRunSource: 'gemini' }}>
+        <AgentRunIntakeRegion
+          {...intakeProps({
+            companionReady: false,
+            prepareReason:
+              'Connect Google Gemini before preparing a preview, or switch the run source to the local planner.',
+            runSourceChoice: 'gemini',
+            runSourceLive: 'gemini',
+            runSourceReady: false,
+          })}
+        />
+      </AgentRunCoreContext.Provider>,
+    );
+    // Exactly one sentence: the banner owns this state, so the guidance
+    // paragraph must not duplicate it.
+    expect(window.document.getElementById('agent-run-prepare-reason')).toBeNull();
+    expect(prepareButton().getAttribute('aria-describedby')).toBe(
+      'agent-run-connection-status',
+    );
   });
 });
 

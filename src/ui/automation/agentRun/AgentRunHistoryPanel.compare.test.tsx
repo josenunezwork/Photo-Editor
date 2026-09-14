@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import type { ComponentProps } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { AgentRunHistoryEntryV1 } from '@/lib/automation/agent/run/agentRunHistoryStore';
@@ -10,6 +11,42 @@ import {
   AgentRunHistoryPanel,
   type AgentRunHistoryPanelStore,
 } from './AgentRunHistoryPanel';
+
+/*
+  R6-H item 4 — a hold on the compare dialog's own module, so the Suspense
+  boundary can be observed mid-load deterministically. Ordering cannot be
+  relied on: the repo's serial runs are not module-isolated, so React.lazy may
+  already hold a resolved payload from another file. Suspending inside the
+  mocked component reproduces the cold-chunk render regardless, and releases
+  into the real dialog so every other case here is untouched.
+*/
+const compareGate = vi.hoisted(() => {
+  const state: { pending: Promise<void> | null; release: () => void } = {
+    pending: null,
+    release: () => undefined,
+  };
+  return {
+    hold(): void {
+      state.pending = new Promise<void>((resolve) => {
+        state.release = () => { state.pending = null; resolve(); };
+      });
+    },
+    release(): void { state.release(); },
+    suspendWhileHeld(): void { if (state.pending) throw state.pending; },
+  };
+});
+
+vi.mock('./AgentRunCompareDialog', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./AgentRunCompareDialog')>();
+  const Real = actual.AgentRunCompareDialog;
+  return {
+    ...actual,
+    AgentRunCompareDialog: (props: ComponentProps<typeof Real>) => {
+      compareGate.suspendWhileHeld();
+      return <Real {...props} />;
+    },
+  };
+});
 
 // Radix's dialog chrome measures its trigger; jsdom has no ResizeObserver.
 vi.stubGlobal(
@@ -138,8 +175,35 @@ async function compareCheckboxes(): Promise<HTMLInputElement[]> {
 }
 
 afterEach(cleanup);
+// A case that fails before its own release must not leave the dialog
+// suspended for every case after it.
+afterEach(() => { compareGate.release(); });
 
 describe('AgentRunHistoryPanel — Compare mode', () => {
+  /*
+    R6-H item 4. The boundary shipped `fallback={null}`, so the first press in
+    a session rendered nothing at all while the chunk downloaded.
+  */
+  it('names what it is loading while the comparison chunk is still in flight', async () => {
+    compareGate.hold();
+    renderPanel(threeRuns());
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Compare Runs' }));
+    const checkboxes = await compareCheckboxes();
+    await user.click(checkboxes[0] as HTMLInputElement);
+    await user.click(checkboxes[2] as HTMLInputElement);
+    await user.click(screen.getByRole('button', { name: 'Compare Selected Runs' }));
+
+    const loading = screen.getByText('Loading the run comparison…');
+    // A transition, announced: not a silent gap and not a bare paragraph.
+    expect(loading.getAttribute('role')).toBe('status');
+    expect(screen.queryByRole('dialog', { name: 'Compare Two Agent Runs' })).toBeNull();
+
+    await act(async () => { compareGate.release(); await Promise.resolve(); });
+    await screen.findByRole('dialog', { name: 'Compare Two Agent Runs' });
+    expect(screen.queryByText('Loading the run comparison…')).toBeNull();
+  });
+
   it('hides every compare affordance until Compare mode is entered', async () => {
     renderPanel(threeRuns());
     await screen.findByRole('list', { name: 'Stored Agent Runs' });
