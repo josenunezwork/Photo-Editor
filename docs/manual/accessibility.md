@@ -592,8 +592,21 @@ thread once the turn ends.
 are 36×36 px, and the small variant is 28×28 px. That clears WCAG 2.2 SC 2.5.8's 24×24 minimum but not
 the 44 px target the automation surfaces use. Dialog close buttons are the exception at 44×44 px, and
 dialog action buttons — **Cancel** and the primary action, in the shared footer and in the Close
-Document, Save Project As, Preferences and Export for Web footers — are at least 44 px high below the
-768 px breakpoint, returning to the 32 px desktop density above it.
+Document, Save Project As, Preferences, Open Recent and Export for Web footers — are at least 44 px
+high whenever the device reports a coarse pointer, and below the 768 px breakpoint on any device.
+A tablet in landscape is a coarse pointer at desktop width, so it keeps the 44 px targets; a mouse
+above the breakpoint still gets the 32 px desktop density.
+
+**Controls that a hover would reveal are not hidden from a finger.** The Remove badge on a saved
+colour, a layer row's actions, a project card's menu and the cull ratings are all drawn at full
+opacity on a coarse-pointer device, and appear on keyboard focus, rather than waiting for a hover a
+touch screen cannot give.
+
+**The canvas says when it is working.** While a named job runs — a whole-layer filter, a geometry
+command, a heavy adjustment — the canvas workspace carries `aria-busy="true"` and a polite live
+region announces the job by name, for example *Denoise (Non-Local Means)…*. The region is mounted
+empty and always present rather than created together with its text, which is what makes a screen
+reader read it; it empties and `aria-busy` returns to `false` when the job ends.
 
 **Recent Notifications sits before its own trigger in DOM order.** Entry is fixed: opening the panel
 moves focus into it, the bell exposes `aria-controls` while it is open, and **Esc** closes the panel

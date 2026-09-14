@@ -206,6 +206,11 @@ from the account dialog.**
 When Stripe sends you back, the app appears with a small notice strip near the top of the
 window, with a **Dismiss** button. The wording tells you exactly which thing happened:
 
+When a blocking screen is up instead — sign-in, the free-capacity screen, or **Workspace access
+needs attention** — the same notice is shown inside that screen and carries no **Dismiss** button,
+because the screen itself is what you have to get past. A user whose payment went through and whose
+admission claim then failed is told the payment arrived, rather than seeing only the error.
+
 | Notice | What it means |
 | --- | --- |
 | **Payment received. Confirming your subscription…** | Checkout succeeded. The app is now waiting for the signed payment confirmation to reach the server. |
@@ -343,9 +348,9 @@ out with erase** if you want both.
 
 ## "Workspace access needs attention"
 
-This is the gate's general error screen: a heading, the specific message, **Try again**, **Sign
-out**, and — when the server supplied one — **Support request ID: …** plus a **Contact support**
-link.
+This is the gate's general error screen: a heading, the billing notice when you arrived here
+straight from checkout, the specific message, **Try again**, **Sign out**, and — when the server
+supplied one — **Support request ID: …** plus a **Contact support** link.
 
 The message is the useful part. These are the ones the app itself produces:
 

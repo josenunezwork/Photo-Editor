@@ -48,6 +48,11 @@ list is the layer painted last.
 | Text | Editable type metadata plus its rendered pixels | Internally a raster layer carrying a text sidecar |
 | Vector (shape / path) | Live Bézier geometry plus its rasterized pixels | Internally a raster layer carrying a vector sidecar |
 
+A **Smart Object** is the same pattern again: a raster layer carrying a placed-document sidecar. It
+is named by its kind wherever the panel names a layer — the row tooltip, the copyable stack summary,
+the copyable active-layer status, the Properties header, the status bar and the Rename Layer dialog
+all read *Smart Object layer* rather than *Raster layer*.
+
 Text and vector layers are raster layers with an extra sidecar, which is why they accept raster
 operations (transform, mask, style). **Rasterize text** and **Rasterize vector layer** keep the
 rendered pixels and stop treating the layer as editable type or geometry; both remain undoable from
@@ -63,6 +68,9 @@ rendering; clearing it restores the previous affine transform.
 Each row is a five-cell grid:
 
 1. **Eye** — visibility toggle. Its tooltip reads `Hide <name> (Option-click: show only this layer)`.
+   A group that is hidden, or held at 0% opacity, stops every layer inside it reaching the canvas
+   whatever those layers' own eyes say. Such a row is marked **Group off**, its eye is dimmed, and
+   the tooltip names the group that is keeping it off screen.
 2. **Thumbnail** — a thumbnail of the layer's own pixels, and the button that makes those pixels the
    edit target. Group rows show a folder icon; adjustment layers, which have no pixels of their own,
    show a placeholder icon. When it is the active target the border turns accent-coloured and the

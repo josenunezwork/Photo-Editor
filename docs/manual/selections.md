@@ -270,6 +270,16 @@ refusals are reported as toasts rather than silence:
 
 History records `Alpha to selection`.
 
+**Mask to Selection** and **Luminosity** refuse an empty result rather than committing it. A fully
+black layer mask, a layer with no light pixels, or a layer that falls entirely outside the canvas
+each leave your current selection and your History untouched and say so:
+
+- "This layer mask is fully black — there is nothing to select."
+- "This layer has no light pixels to select."
+
+Each also has its own unavailable sentence for a layer that cannot supply the source at all, rather
+than the generic *unavailable* every greyed command used to share.
+
 ### Color Range…
 
 **Select ▸ Color Range…** selects every matching pixel in the merged image, not just the region
@@ -365,6 +375,13 @@ dialog in three modes.
 Enter a **Name** and press **Save**. An empty name is auto-numbered `Selection 1`, `Selection 2`, and
 so on, skipping names already taken. Saving under a name that already exists replaces that entry
 rather than adding a duplicate.
+
+The dialog says so before it happens. It lists what the document already has, with the count against
+the eight-per-document cap; it names the slot a repeated name would replace and calls the action
+**Replace** rather than **Save**; and it names the auto-number an empty field will take. Stored
+selections live beside History rather than inside it, so a replacement cannot be undone — which is
+why the warning is shown before the press rather than reported after it. **Load** and **Delete**
+open with the keyboard on the **Source** picker, the control those modes exist to use.
 
 The item is disabled without a selection ("Make a selection before saving it").
 

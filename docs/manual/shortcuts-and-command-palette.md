@@ -94,8 +94,11 @@ Each command is matched against three things, in this order of preference:
 2. **Its group** — the owning menu, or one of the synthetic groups: `Tools`, `Tool Options`,
    `Look Presets`, `Layer Effects Presets`, `Type Style Presets`.
 3. **Its hidden aliases.** A curated synonym table maps command titles to words people actually type:
-   `resize` reaches Image Size, `grayscale` reaches Black & White and Desaturate, `mirror` reaches
-   Flip Horizontal, `negative` reaches Invert, `demo` reaches the Try Sample commands. When a match
+   `resize` reaches Image Size, `grayscale` reaches Black & White and Desaturate, `black and white`
+   reaches Black & White, `brightness and contrast` reaches Brightness-Contrast, `mirror` reaches
+   Flip Horizontal, `negative` reaches Invert, `demo` reaches the Try Sample commands. The word
+   *and* is read as the ampersand and the slash the menu titles use, so typing a command's name the
+   way you say it finds it. When a match
    came from an alias rather than the visible label, the row shows a badge reading **Alias: <word>**
    so you can see why it surfaced. Alias matching is token-aware: a precise multi-word query such
    as `css handoff` or `isolated group mode` matches the curated phrase rather than scattering its
@@ -452,6 +455,11 @@ contenteditable element. That includes **Cmd/Ctrl+K**: the palette shortcut is g
 `menuitem`, `listbox`, `option`, `treegrid`, `row`, or any `combobox` are treated the same way —
 those surfaces run their own key models. (The combobox does not have to be open: the boundary is the
 role, not its expanded state.)
+
+The Layers list is the one qualified case. It keeps the single-letter tool shortcuts to itself — a
+focused row runs its own model for bare keys — but **command chords** now cross the boundary, so
+**Cmd/Ctrl+Z**, **Cmd/Ctrl+K** and **Cmd/Ctrl+S** work with a layer row focused. Selecting a layer
+used to disarm every chord until you clicked the canvas again.
 
 **The Project Hub is open.** The editor surface is unmounted, so hub-focused keystrokes cannot flip
 zen mode, swap colors, pick a tool, or set a layer's opacity behind the hub. Only four things stay

@@ -90,7 +90,6 @@ and a full-height sheet over the canvas on a narrow one. It always has the same 
 1. **The header.** The title **Ask**; underneath it the scope — **This Photo**, **Reviewed Area**
    or **No Photo Yet** — and the name of the photo this assignment is bound to (labelled
    *Assignment photo*). When the scope is an area, **Use Whole Photo** returns it to the whole
-   photo. **Close Ask** sits at the end of the row.
 
    Below that: the view switcher (**Conversation**, **Context**, **Activity**), the escapes
    **Show Editor Panels** and, where Ask is a sheet over the canvas, **View Photo**, and the
@@ -109,7 +108,8 @@ and a full-height sheet over the canvas on a narrow one. It always has the same 
 
 ### Getting back to the editor without losing anything
 
-**Show Editor Panels** and **Close Ask** only return you to the editor panels. Neither discards or
+**Show Editor Panels** is the header's one escape, and it only returns you to the editor panels.
+It does not discard or
 keeps a draft, ends the assignment, or changes your document. Your draft, exchange, unsent words,
 and caret position remain available when you reopen Ask. While the editor panels are showing, a
 short strip stays over the canvas with the current stage text, an **Open Ask** button to come back,

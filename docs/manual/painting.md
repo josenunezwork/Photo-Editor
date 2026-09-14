@@ -37,8 +37,10 @@ that layer's mask when a mask edit target is active. The rules are:
 ### Painting into one channel
 
 In the Pro workspace, selecting a channel row in **Window ▸ Panels ▸ Channels** makes that channel
-the paint target: Brush, Pencil, Eraser, and fill strokes then write only that channel and leave the
-others exactly as they were, whether or not the canvas is showing the single-channel greyscale view.
+the paint target: Brush, Pencil, Eraser, Bucket Fill, Dodge / Burn and Sponge then write only that
+channel and leave the others exactly as they were, whether or not the canvas is showing the
+single-channel greyscale view. Gradient, Clone, Healing Brush, Blur / Sharpen, Smudge and Liquify are
+not restricted by the paint target and write every colour channel.
 Strokes on a layer mask or in Quick Mask are never restricted, because those already have a single
 channel. See [The Channels panel](color-management.md#the-channels-panel-pro).
 
@@ -151,6 +153,7 @@ naming the fixed behavior:
 | **Erases alpha** | Eraser | Eraser removes layer alpha instead of applying a paint blend mode. |
 | **Iterative pickup** | Smudge | Smudge uses a persistent pickup buffer; opacity and paint flow do not apply. |
 | **Tip-defined edge** | Brush or Eraser with an image tip selected (replaces Hardness) | Image brush tips define their own edge; hardness applies only to the procedural round tip. |
+| **Set source** | Clone Stamp or Healing Brush | Arms the next canvas press to set the source point; releases itself once that press lands. |
 
 ### Defaults
 
@@ -242,8 +245,9 @@ growing and keeps showing the area the click will actually change.
 ## Brush tips
 
 Brush and Eraser can stamp an **image tip** instead of the procedural round dab. Open the picker from
-the Tool Options bar — the button is labelled with the current tip's name and its accessible name is
-**Brush tip**. The popover is headed **Brush Tips** and shows how many custom slots are used, for
+the Tool Options bar — the button is labelled with the current tip's name, and its accessible name carries that
+name too — **Brush tip: Rough Round** — so a voice-control user can activate the control
+by saying what they can read (WCAG 2.5.3 Label in Name). The popover is headed **Brush Tips** and shows how many custom slots are used, for
 example `3/24 custom`.
 
 The list is:
@@ -453,8 +457,10 @@ A stroke commits as **Clone stamp**.
 ## Healing Brush
 
 Healing Brush (`J`) repairs one bounded spot per click. Alt-click to set that spot's explicit source
-(**Heal source set**), then click the target; without an Alt-click source, the tool searches locally
-for one source before applying the spot.
+(**Heal source set**), then click the target; without an explicit source, the tool searches locally
+for one source before applying the spot. **Set source** in Tool Options arms the same gesture for a
+pointer, so a brush above the 32 px automatic-search threshold can be given its source on a device
+with no Alt key.
 
 Clone copies the source verbatim. Heal keeps the source's **texture** (its gradients) while blending
 its **tone** into the surrounding destination pixels, so the patch has no visible seam. This is a
@@ -692,7 +698,8 @@ use this tool."** A raster-writing tool was used while Quick Mask was active. Th
 before anything is written. This toast is shown once per Quick Mask session and re-arms when you leave
 and re-enter.
 
-**"Alt-click the canvas to set the clone source."** No clone source is set yet.
+**"Set the clone source first — Alt-click the canvas or press “Set source” in Tool
+Options."** No clone source is set yet.
 
 **“<name>” has live text or shape content… / “<name>” is a Smart Object, so its pixels are
 protected…** A pixel tool was aimed at a layer whose pixels are re-rendered from its text, its

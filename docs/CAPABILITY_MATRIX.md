@@ -90,8 +90,10 @@ stacks. See [ADR 0045](adr/0045-smart-objects.md).
 **Status:** shipped
 
 **What works:** The Pro **Channels** panel lists RGB, Red, Green, Blue, and composite Alpha.
-Selecting RGB channels shows greyscale and restricts brush, eraser, and fill writes to that channel;
-independent eyeballs can keep the composite visible. Alpha displays greyscale coverage.
+Selecting an RGB channel shows greyscale and restricts the six coverage-path tools — Brush, Pencil,
+Eraser, Bucket Fill, Dodge / Burn and Sponge — to that channel; Gradient, Clone, Healing Brush,
+Blur / Sharpen, Smudge and Liquify are unrestricted and write every colour channel. The panel names
+both halves, derived from the tool registry. Independent eyeballs can keep the composite visible. Alpha displays greyscale coverage.
 
 **Boundary:** Channel view never reaches readback: export, clipboard, thumbnails, Histogram,
 Scopes, Navigator, clone/heal sources, and agent inspection use the true composite. Alpha is

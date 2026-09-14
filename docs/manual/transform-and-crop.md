@@ -292,12 +292,21 @@ number fields plus two buttons: **Apply crop** (tooltip *"Apply crop
 (Enter)"*) and **Cancel crop** (tooltip *"Cancel crop (Esc)"*). Typing into the fields updates the
 live preview.
 
+On a touch device both buttons grow to 44 px so a finger can finish a crop without a keyboard; under
+a mouse they stay at their compact size. **Enter** and **Esc** are the only other ways out of a crop,
+so on a tablet these two buttons are the whole exit.
+
 **What applying a crop actually does** (history label **Crop**):
 
 - The document width and height become the crop box, rounded to whole pixels.
 - Every layer's offset shifts by the crop origin, so content keeps its position relative to the image.
 - **Layer pixels are not discarded.** Content that falls outside the new canvas stays in its layer and
   reappears if you enlarge the canvas again or move the layer.
+
+Every geometry command reports itself by name when it finishes, fails, or cannot be undone — *Crop
+applied.*, *Rotate 90° CW applied.*, *Flip Vertical applied.*, *Scale image applied.*, *Canvas size
+applied.* Crop, Scale Image, Canvas Size, both flips and both rotations previously shared one
+sentence, *Geometry change applied.*, which named none of them.
 - Guides are re-mapped into the new canvas.
 - The active selection is cleared.
 

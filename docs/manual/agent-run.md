@@ -196,7 +196,7 @@ Autopilot reports one factual outcome:
 | Unsupported | The requested work is outside the typed task boundary or the selected route cannot perform it. **Edit Request** retains the original prompt so you can revise it. |
 | Stopped | You stopped the task. An output remains only if it had already been safely created or committed. **Edit Request** retains the original prompt. |
 | Budget reached | A fixed allowance was spent; Autopilot does not continue, reset counters, or ask for a second approval. **Edit Request** retains the original prompt. |
-| Uncertain | The app cannot prove a publication or cleanup outcome. It retains and quarantines possible output rather than retrying or deleting it. |
+| Uncertain | The app cannot prove a publication or cleanup outcome. It retains and quarantines possible output rather than retrying or deleting it. **Agent Run** in the header returns you to the reviewed workspace. |
 | Failed | A local or configured-route failure ended the task. It does not fall back to another provider or request credentials mid-run. **Edit Request** retains the original prompt. |
 
 If a task settles while native output publication is still resolving, its counts-only history waits

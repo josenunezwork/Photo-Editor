@@ -145,7 +145,7 @@ with that layer's font, size, weight, width, style, tracking, line height, align
 color, scaled by the current zoom. Its footer reads:
 
 ```
-Esc cancels · ⌘Enter commits
+Esc cancels · ⌘/Ctrl+Enter commits
 ```
 
 - **Esc** discards the edit; nothing is written to the document and no History entry is

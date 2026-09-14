@@ -433,6 +433,14 @@ is there to look at: selecting it does not re-aim the brush, because
 transparency is edited with the eraser and with masks rather than by painting a
 channel.
 
+The restriction reaches six tools — **Brush**, **Pencil**, **Eraser**, **Bucket
+Fill**, **Dodge / Burn** and **Sponge** — the ones that write through the paint
+coverage pass, which is where the channel write mask lives. Six others do not:
+**Gradient**, **Clone**, **Healing Brush**, **Blur / Sharpen**, **Smudge** and
+**Liquify** write every colour channel whatever is targeted here. The panel says
+both halves on screen, and reads them from the tool registry rather than from a
+list someone has to remember to update.
+
 Two boundaries worth knowing. The channel view is strictly a **view** — exports,
 copied pixels, layer thumbnails, the Histogram, Scopes, the Navigator, and
 anything a clone or heal stroke samples all keep the real composite, so you can
