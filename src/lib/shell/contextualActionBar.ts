@@ -183,13 +183,25 @@ export function contextualActionBarMoreActionsMeta(
   };
 }
 
-export function contextualActionBarDisclosureMeta(collapsed: boolean): ContextualActionBarDisclosureMeta {
+/**
+ * WCAG 2.5.3, Label in Name: the words printed on each control must appear in
+ * its accessible name, or a speech-input user saying what they can see operates
+ * nothing and a screen-reader user hears a name their sighted colleague is not
+ * using. Both labels were previously dead — the collapsed pill rendered the
+ * suggestion count while being named "Show contextual actions", and the
+ * expanded control rendered a literal "Hide" while being named "Collapse
+ * contextual actions" — so the count comes in as a parameter and each `label`
+ * is now the visible text, quoted inside its own `ariaLabel`.
+ */
+export function contextualActionBarDisclosureMeta(collapsed: boolean, suggestionCount: number): ContextualActionBarDisclosureMeta {
   if (collapsed) {
+    const countLabel = contextualActionBarSuggestionCountLabel(suggestionCount);
+
     return {
       ariaExpanded: false,
-      ariaLabel: 'Show contextual actions',
+      ariaLabel: 'Show contextual actions, ' + countLabel,
       collapsed: true,
-      label: 'Show actions',
+      label: countLabel,
       nextCollapsed: false,
       tooltip: 'Show suggested actions for the current document',
     };
@@ -197,9 +209,9 @@ export function contextualActionBarDisclosureMeta(collapsed: boolean): Contextua
 
   return {
     ariaExpanded: true,
-    ariaLabel: 'Collapse contextual actions',
+    ariaLabel: 'Hide contextual actions',
     collapsed: false,
-    label: 'Collapse',
+    label: 'Hide',
     nextCollapsed: true,
     tooltip: 'Collapse suggested actions to a compact control',
   };

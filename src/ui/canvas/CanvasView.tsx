@@ -16,7 +16,7 @@ import type { RegionReviewControllerV1 } from '@/lib/automation/agent/creativePa
 import type { RegionNavigationGestureV1 } from '@/ui/automation/agentRun/creative/partner/regions/RegionMaskOverlay';
 import { fitViewport } from '@/state/slices/viewportSlice';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
-import { Component, Suspense, lazy, useCallback, useEffect, useId, useMemo, useRef, useState, type ComponentType, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject, type SetStateAction } from 'react';
+import { Component, Suspense, lazy, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject, type SetStateAction } from 'react';
 
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { Blend, Check, Columns2, Copy, Grid3X3, GripVertical, Maximize2, Ruler, Scan, Sparkles, X, ZoomIn, ZoomOut } from 'lucide-react';
@@ -83,6 +83,7 @@ import {
   type StoredSession,
   type StoredTiledSession,
 } from '@/lib/platform/sessionRecovery';
+import { autosaveProtectionMeta, autosaveProtectionSnapshot, subscribeAutosaveProtection } from '@/lib/platform/autosaveStatus';
 import {
   canvasHudToggleLabel,
   canvasHudToggleTooltip,
@@ -167,7 +168,7 @@ import { isCompositeChannelView } from '@/model/EditorValueTypes';
 import { openProjectHub } from '@/lib/shell/projectHub';
 import { useEditorCommandRegistry } from '@/ui/automation/shared/EditorCommandRegistry';
 import { ConfirmDialog, Dialog, IconButton, Tooltip, TooltipIconButton } from '@/ui/primitives';
-import { DIALOG_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
+import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
 import type { ArchiveResultItem } from '@/ui/projects/projectArchiveResultModel';
 import { buildRulerTicks } from '@/lib/shell/rulers';
 import {
@@ -405,6 +406,7 @@ import {
   drawVectorEditAnchors,
   eraseCoverageForTarget,
   guideAccessibleLabel,
+  guidePositionAnnouncement,
   guideStrokeStyle,
   guidesWithDraft,
   pickerSampleSizeShortLabel,
@@ -4719,6 +4721,38 @@ export function CanvasView() {
     dismissDocumentByteAdmissionWarning();
   }, [dismissDocumentByteAdmissionWarning, documentByteAdmissionWarning, showToast]);
 
+  /*
+    The one condition where the user's work is genuinely unprotected.
+
+    The status-bar chip states it in two words and parks the consequence and the
+    remedy in a hover tooltip on an unfocusable span — which a phone cannot
+    hover and a keyboard cannot reach — and nothing entered Recent
+    notifications, so there was nothing to review later either. This raises the
+    tooltip's own sentence, not a second one: the chip is the persistent state,
+    this is the one-time announcement, and `'error'` is required because an
+    error toast does not auto-dismiss and stays in the notification history.
+
+    The store republishes only on a real transition, so a sibling ref keyed on
+    the code is all the de-duplication a one-shot consumer needs.
+  */
+  const autosaveProtection = useSyncExternalStore(subscribeAutosaveProtection, autosaveProtectionSnapshot, autosaveProtectionSnapshot);
+  const autosaveProtectionToastedRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (autosaveProtection.code === 'protected') {
+      // Protection returning is not news the user has to act on: the chip
+      // disappearing says it, and the store already recorded the diagnostic.
+      autosaveProtectionToastedRef.current = null;
+      return;
+    }
+
+    if (autosaveProtection.code === autosaveProtectionToastedRef.current) {
+      return;
+    }
+
+    autosaveProtectionToastedRef.current = autosaveProtection.code;
+    showToast(autosaveProtectionMeta(autosaveProtection)?.tooltip ?? '', 'error');
+  }, [autosaveProtection, showToast]);
+
   const clearNotificationHistory = useCallback(() => {
     setNotificationHistory([]);
   }, []);
@@ -5226,6 +5260,7 @@ export function CanvasView() {
 
   const restoreSessions = useCallback(async (sessions: StoredSession[]) => {
     setRecoverySessions([]);
+    const failedSessions: StoredSession[] = [];
     let restored = 0;
 
     for (const session of sessions) {
@@ -5248,12 +5283,17 @@ export function CanvasView() {
       if (opened) {
         restored += 1;
         void clearRecoverySession(session.tabId ?? 'current');
+      } else {
+        failedSessions.push(session);
       }
     }
 
     // `clearRecoverySession` runs only inside `if (opened)`, so a tab that
-    // failed still has its checkpoint on disk — and the prompt arms once per
-    // load, so the summary is the only place that can say so.
+    // failed still has its checkpoint on disk. Put those rows back on the offer
+    // list — the render guard re-shows the prompt whenever no document is open,
+    // so the work is reachable in this session rather than after a relaunch.
+    // A restored tab is deliberately not re-offered: its bytes are already gone.
+    setRecoverySessions(failedSessions);
     const outcome = recoveryRestoreOutcome(restored, sessions.length);
     showToast(outcome.message, outcome.tone);
   }, [openProject, restoreTiledSession, runAsNewDocumentTab, showToast]);
@@ -8781,6 +8821,8 @@ export function CanvasView() {
       after,
       () => compositorRef.current?.uploadPixelsToLayer(layer.id, pixels.width, pixels.height, pixels.data),
       () => compositorRef.current?.invalidate(),
+      undefined,
+      pixels.data.byteLength,
     );
     showToast('Image flattened', 'success');
   }, [commitCompletedDocumentResourceCommand, showToast]);
@@ -8823,6 +8865,8 @@ export function CanvasView() {
       after,
       () => compositorRef.current?.uploadPixelsToLayer(layer.id, pixels.width, pixels.height, pixels.data),
       () => compositorRef.current?.invalidate(),
+      undefined,
+      pixels.data.byteLength,
     );
     showToast('Stamped visible composite', 'success');
   }, [commitCompletedDocumentResourceCommand, showToast]);
@@ -8888,7 +8932,7 @@ export function CanvasView() {
       () => compositorRef.current?.uploadPixelsToLayer(mergedLayer.id, pixels.width, pixels.height, pixels.data),
       () => compositorRef.current?.invalidate(),
       undefined,
-      undefined,
+      pixels.data.byteLength,
       { selectedLayerIdsAfter },
     );
     showToast('Merged layer down', 'success');
@@ -9531,6 +9575,43 @@ export function CanvasView() {
     : [];
   const selectionBounds = document?.selection?.bounds ?? null;
   const selectedGuide = document?.guides.find((guide) => guide.id === selectedGuideId) ?? null;
+  /*
+    A guide's live region carries the MOVE, never the identity.
+
+    Focusing the strip is what selects the guide, so a region keyed off the
+    selection repeated the button's own name the instant it was read — and that
+    name is twenty-five words of instruction manual, so holding Arrow to nudge
+    replayed the manual once per keypress with the one fact that changed
+    arriving last. The name and the description already say what a guide is and
+    which keys move it; this says only where it went.
+
+    Rounded positions are compared because the sentence prints a rounded pixel:
+    two sub-pixel commits that render the same number must not re-announce.
+  */
+  const announcedGuideRef = useRef<{ id: string; position: number } | null>(null);
+  const [guideMoveAnnouncement, setGuideMoveAnnouncement] = useState('');
+  useEffect(() => {
+    if (!selectedGuide) {
+      announcedGuideRef.current = null;
+      setGuideMoveAnnouncement('');
+      return;
+    }
+
+    const position = Math.round(selectedGuide.position);
+    const announced = announcedGuideRef.current;
+
+    if (!announced || announced.id !== selectedGuide.id) {
+      // Arrival, not movement: the button's name is being read right now.
+      announcedGuideRef.current = { id: selectedGuide.id, position };
+      setGuideMoveAnnouncement('');
+      return;
+    }
+
+    if (announced.position !== position) {
+      announcedGuideRef.current = { id: selectedGuide.id, position };
+      setGuideMoveAnnouncement(guidePositionAnnouncement(selectedGuide));
+    }
+  }, [selectedGuide]);
   const hasDocument = Boolean(document);
   const comparisonSummary = effectComparisonSummary(document);
   const comparisonMeta = effectComparisonControlMeta(document, compareEffectsEnabled, SHORTCUTS.compareEffects);
@@ -9799,7 +9880,7 @@ export function CanvasView() {
         {hubOpen ? '' : CANVAS_GUIDE_INSTRUCTIONS}
       </p>
       <div aria-live="polite" className="sr-only">
-        {selectedGuide ? guideAccessibleLabel(selectedGuide) : ''}
+        {guideMoveAnnouncement}
       </div>
       <div aria-live="polite" className="sr-only">
         {comparisonActive
@@ -10357,10 +10438,10 @@ export function CanvasView() {
             ))}
           </ul>
           <div className={DIALOG_FOOTER_CLASS + ' mt-4'}>
-            <button className="focus-ring h-8 rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary" onClick={() => setArchiveImportResult(null)} type="button">
+            <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={() => setArchiveImportResult(null)} type="button">
               Open Empty Project
             </button>
-            <button className="focus-ring-danger h-8 rounded border border-danger bg-danger-action ring-1 ring-inset ring-danger px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-danger-action-hover" onClick={() => setConfirmDeleteEmptyImport(true)} type="button">
+            <button className={`focus-ring-danger ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-danger bg-danger-action ring-1 ring-inset ring-danger px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-danger-action-hover`} onClick={() => setConfirmDeleteEmptyImport(true)} type="button">
               Delete Empty Project
             </button>
           </div>
@@ -10386,7 +10467,7 @@ export function CanvasView() {
           }}
           open
           showCloseButton={!recoveryDiscardPending}
-          title="Restore previous tabs?"
+          title="Restore Previous Tabs?"
         >
           <div className="space-y-4">
             <div className="rounded border border-border bg-input px-3 py-2.5 text-[12px] leading-5 text-secondary">
@@ -10405,7 +10486,7 @@ export function CanvasView() {
                 <p className="mr-auto text-[12px] text-secondary" role="alert">{recoveryDiscardError}</p>
               ) : null}
               <button
-                className="focus-ring h-8 rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+                className={DIALOG_CANCEL_BUTTON_CLASS}
                 disabled={recoveryDiscardPending}
                 onClick={() => void discardRecoverySessions()}
                 type="button"
@@ -10413,7 +10494,7 @@ export function CanvasView() {
                 {recoveryDiscardPending ? recoveryDiscardPendingLabel : recoveryDiscardError ? recoveryDiscardRetryLabel : 'Discard'}
               </button>
               <button
-                className="focus-ring h-8 rounded border border-action-border bg-action ring-1 ring-inset ring-action-border px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-action-hover"
+                className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-action-border bg-action ring-1 ring-inset ring-action-border px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-action-hover`}
                 disabled={recoveryDiscardPending}
                 onClick={() => {
                   if (!recoveryDiscardPendingRef.current) void restoreSessions(recoverySessions);
@@ -10744,9 +10825,9 @@ export function CanvasView() {
       >
         <p className="text-[12px] leading-5 text-secondary">Keep the reviewed Subject visible on the active pixel layer and hide everything outside it with a new layer mask?</p>
         <div className={DIALOG_FOOTER_CLASS}>
-          <button className="focus-ring h-8 rounded border border-border bg-input px-3 text-[12px] text-secondary hover:bg-hover hover:text-primary" onClick={() => setRemoveBackgroundReview(null)} type="button">Cancel</button>
+          <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={() => setRemoveBackgroundReview(null)} type="button">Cancel</button>
           <button
-            className="focus-ring h-8 rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary hover:bg-action hover:text-white"
+            className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary hover:bg-action hover:text-white`}
             onClick={() => {
               const binding = removeBackgroundReview;
               const state = useEditorStore.getState();
@@ -10800,7 +10881,7 @@ export function CanvasView() {
           </p>
           <div className={DIALOG_FOOTER_CLASS}>
             <button
-              className="focus-ring h-8 rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+              className={DIALOG_CANCEL_BUTTON_CLASS}
               onClick={() => {
                 confirmDiscard?.resolve(false);
                 setConfirmDiscard(null);
@@ -10810,7 +10891,7 @@ export function CanvasView() {
               Cancel
             </button>
             <button
-              className="focus-ring h-8 rounded border border-danger bg-danger-surface-strong px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-danger-action hover:text-white"
+              className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-danger bg-danger-surface-strong px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-danger-action hover:text-white`}
               onClick={() => {
                 confirmDiscard?.resolve(true);
                 setConfirmDiscard(null);

@@ -96,14 +96,26 @@ describe('recovery-session dismissal boundary', () => {
     expect(summary).toContain('showToast(outcome.message, outcome.tone);');
     expect(summary).not.toContain('No recovery tabs could be restored.');
 
+    // A checkpoint that did not open goes back on the offer list, so the
+    // sentence below can name a surface the user can still reach.
+    expect(summary).toContain('const failedSessions: StoredSession[] = [];');
+    expect(summary).toContain('setRecoverySessions(failedSessions);');
+    // A restored tab's checkpoint is already deleted; re-offering the whole
+    // input list would present a row whose bytes are gone.
+    expect(summary).not.toContain('setRecoverySessions(sessions)');
+    // The push must sit in the failure half, or a successful restore is re-offered.
+    expect(summary).toMatch(/if \(opened\) \{[\s\S]*?\} else \{\s*failedSessions\.push\(session\);\s*\}/u);
+
     const partial = recoveryRestoreOutcome(1, 3);
     expect(partial.tone).toBe('info');
     expect(partial.message).toContain('Recovered 1 of 3 dirty tabs');
     expect(partial.message).toContain('2 checkpoints were kept');
-    expect(partial.message).toContain('the next time GIMPshop Web opens with no document');
+    expect(partial.message).toContain('Restore Previous Tabs offers them again whenever no document is open');
+    // The relaunch promise is the defect; it must not come back.
+    expect(partial.message).not.toContain('the next time');
 
     const one = recoveryRestoreOutcome(1, 2);
-    expect(one.message).toContain('1 checkpoint was kept, and it is offered again');
+    expect(one.message).toContain('1 checkpoint was kept, and Restore Previous Tabs offers it again whenever no document is open');
 
     // Nothing restored keeps today's error tone, and still names the survivors.
     const none = recoveryRestoreOutcome(0, 2);

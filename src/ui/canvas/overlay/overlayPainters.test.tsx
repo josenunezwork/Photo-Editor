@@ -16,6 +16,7 @@ import {
   drawVectorEditAnchors,
   eraseCoverageForTarget,
   guideAccessibleLabel,
+  guidePositionAnnouncement,
   guideStrokeStyle,
   guidesWithDraft,
   pickerSampleSizeShortLabel,
@@ -534,5 +535,13 @@ describe('guide overlays', () => {
     expect(guideAccessibleLabel({ id: 'h', orientation: 'horizontal', position: 12.6 })).toBe(
       'Horizontal guide at 13 pixels. Use the Move tool to drag it, Up and Down arrows to nudge, Shift for 10 pixels, or Delete to remove.',
     );
+  });
+
+  it('announces a guide move as position alone, with no instruction manual', () => {
+    expect(guidePositionAnnouncement({ id: 'v', orientation: 'vertical', position: 12.4 })).toBe('Vertical guide at 12 pixels.');
+    expect(guidePositionAnnouncement({ id: 'h', orientation: 'horizontal', position: 12.6 })).toBe('Horizontal guide at 13 pixels.');
+    // The keys a guide answers to belong to its name and its description, which
+    // are read once. A nudge repeats only what the nudge changed.
+    expect(guidePositionAnnouncement({ id: 'v', orientation: 'vertical', position: 311 })).not.toContain('Move tool');
   });
 });

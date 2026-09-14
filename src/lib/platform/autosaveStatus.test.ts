@@ -138,7 +138,23 @@ describe('autosaveProtectionMeta', () => {
       expect(meta?.ariaLabel.length).toBeGreaterThan(0);
       // House copy convention: a single-sentence tooltip takes no trailing period.
       expect(meta?.tooltip.endsWith('.')).toBe(false);
+      // The remedy belongs in the NAME, not only in a hover tooltip on a span
+      // a phone cannot hover and a keyboard cannot focus. This is the assertion
+      // that would have caught four accessible names offering four words each.
+      expect(meta?.ariaLabel, code).toContain('save the project to keep your work');
+      expect(meta?.ariaLabel.endsWith('.'), code).toBe(false);
     }
+  });
+
+  it('publishes one transition per real change, so a one-shot consumer cannot flood', () => {
+    const seen: string[] = [];
+    const stop = subscribeAutosaveProtection(() => { seen.push(autosaveProtectionSnapshot().code); });
+    reportAutosaveOutcome('tab-1', 'quota');
+    reportAutosaveOutcome('tab-1', 'quota');
+    reportAutosaveOutcome('tab-1', 'saved');
+    reportAutosaveOutcome('tab-1', 'quota');
+    stop();
+    expect(seen).toEqual(['quota', 'protected', 'quota']);
   });
 
   it('pluralizes the tab scope', () => {
