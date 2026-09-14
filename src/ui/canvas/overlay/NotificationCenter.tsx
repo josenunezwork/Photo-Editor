@@ -25,7 +25,7 @@ const TOAST_OVERFLOW_CLASS = 'flex animate-slide-up-fade items-center justify-ce
 const TOAST_TONE_CLASS: Record<EditorNotification['tone'], string> = {
   error: 'border-danger bg-danger-surface-strong font-medium',
   info: 'border-border bg-panel',
-  success: 'border-accent-muted bg-accent-muted',
+  success: 'border-success-border bg-success-surface',
 };
 
 async function exportDiagnostics(): Promise<void> {
@@ -66,7 +66,7 @@ function toneIcon(tone: EditorNotification['tone']) {
   }
 
   if (tone === 'success') {
-    return <CheckCircle2 aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-accent-hover" />;
+    return <CheckCircle2 aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-success" />;
   }
 
   return <Info aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-secondary" />;
