@@ -492,6 +492,15 @@ This is the final round of the programme, so this list is a handover rather than
   History panel's render cost and the undeclared Flatten/Stamp/Merge buffers, which is the part
   that had a proven code path; the 84 MB → 590 MB session growth itself was never measured
   against a baseline and remains a lead, not a finding.
+- **Nine e2e spec files still hard-code `name: 'Restore previous tabs?'`** — eleven occurrences,
+  against the one spec that uses the Title Case form the product now emits. They pass, because
+  Playwright's `name` option is a case-insensitive substring without `exact: true`, so this is not a
+  gate risk; but the suites assert a literal the product does not produce, and
+  `docs/agents/e2e-discipline.md` now teaches the other spelling. Renaming them would cost a full
+  gate cycle for no user-visible gain, so it is recorded rather than done.
+- **Two Layers labels print in Title Case in the manual and sentence case in the product** —
+  "Hide 3 Selected Layers" and "Lock 3 Selected Layers" against `'Hide ' + n + ' selected layers'`.
+  Pre-existing, not caused by this round, and no entry covered it.
 - **R6-H recorded a live one-way door** it found while writing its own invariant guard: an
   Autopilot terminal outcome of `uncertain` with no output renders no enabled control. The guard
   now covers every terminal outcome and records this one as a known gap rather than hiding it.
