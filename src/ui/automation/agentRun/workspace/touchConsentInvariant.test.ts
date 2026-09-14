@@ -268,6 +268,9 @@ const ALLOWED_HANDLERS: Readonly<Record<string, readonly string[]>> = {
     'onLegacy=',
     'onOpenChange=',
     'onRequestSheetMode=',
+    // ADR 0087 — the Autopilot "View Output" callback the shell has carried since
+    // the Autopilot round; a press callback like `onClose=`, not gesture vocabulary.
+    'onViewAutopilotOutput=',
   ],
   // CR4: the frame group binds NO JSX handler at all — it returns null and
   // hands descriptors to CR1's host. The empty list is the assertion.
@@ -907,8 +910,9 @@ describe('the touch-consent invariant (clause 14: the reviewed-region strip)', (
   it('keeps every control a 44 px labelled button', () => {
     const buttons = strip.match(/type="button"/gu) ?? [];
     expect(buttons.length).toBeGreaterThanOrEqual(3);
-    // One `min-h-[44px]` per rendered control, the unavailable state included.
-    expect((strip.match(/min-h-\[44px\]/gu) ?? []).length).toBe(buttons.length);
+    // One 44 px floor per rendered control, the unavailable state included — in
+    // either spelling Tailwind renders identically (`min-h-11` is the 44 px step).
+    expect((strip.match(/min-h-(?:\[44px\]|11)(?![\w-])/gu) ?? []).length).toBe(buttons.length);
   });
 });
 
