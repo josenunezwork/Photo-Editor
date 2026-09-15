@@ -29,7 +29,6 @@ import {
   gradientBlendSpaceToggleItems,
   gradientDitherToggleItems,
   gradientReverseToggleItems,
-  gradientToolGuideText,
   lassoModeToggleItems,
   marqueeShapeToggleItems,
   marqueeStyleToggleItems,
@@ -1174,30 +1173,6 @@ describe('bucketToolGuideText', () => {
       bucketSampleMerged: false,
       bucketThreshold: 9,
     })).toBe('Fill All similar · Value <= 9 · Layer · Smooth');
-  });
-});
-
-describe('gradientToolGuideText', () => {
-  it('summarizes the default gradient recipe', () => {
-    expect(gradientToolGuideText({
-      fillOpacity: 100,
-      gradientBlendSpace: 'perceptual',
-      gradientColorMode: 'fg-bg',
-      gradientDither: true,
-      gradientReverse: false,
-      gradientShape: 'linear',
-    })).toBe('Linear · FG to BG · sRGB · Normal · Dither · Opac 100%');
-  });
-
-  it('summarizes reversed linear-light transparent gradients', () => {
-    expect(gradientToolGuideText({
-      fillOpacity: 62,
-      gradientBlendSpace: 'linear',
-      gradientColorMode: 'fg-transparent',
-      gradientDither: false,
-      gradientReverse: true,
-      gradientShape: 'radial',
-    })).toBe('Radial · FG to transparent · Linear light · Reverse · Clean · Opac 62%');
   });
 });
 

@@ -664,6 +664,33 @@ describe('Direct Selection guide pill', () => {
   });
 });
 
+describe('the Gradient bar labels its controls instead of echoing them', () => {
+  // Five controls, none labelled, then a 230 px chip reading their six values
+  // back in order -- so "Linear" was on screen twice, 200 px apart, meaning the
+  // gradient shape in one place and the blend space in the other. Each visible
+  // label is the last word of its control's own accessible name, which is what
+  // keeps Label in Name (WCAG 2.5.3) true.
+  it('shows Shape, Color and Space beside their controls and echoes no values', () => {
+    renderReadyBar('gradient');
+
+    for (const [visible, accessibleName] of [
+      ['Shape', 'Gradient shape'],
+      ['Color', 'Gradient color'],
+      ['Space', 'Gradient blend space'],
+    ] as const) {
+      const label = screen.getByText(visible);
+
+      expect(label.className).toContain('text-secondary');
+      expect(accessibleName.endsWith(visible.toLowerCase())).toBe(true);
+    }
+
+    expect(screen.getByRole('combobox', { name: 'Gradient shape' })).not.toBeNull();
+    expect(screen.getByLabelText('Gradient color')).not.toBeNull();
+    expect(screen.getByLabelText('Gradient blend space')).not.toBeNull();
+    expect(screen.queryByText(/Opac 100%$/)).toBeNull();
+  });
+});
+
 describe('the Crop bar leaves the gesture to the Hint', () => {
   // The bar's 360 px chip could only telegraph the sentence the status bar's
   // Hint says whole 26 px below -- "Draw crop · Free ratio · Resize

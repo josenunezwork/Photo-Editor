@@ -48,10 +48,6 @@ type BucketToolOptions = Pick<
   ToolOptionsState,
   'bucketAntialias' | 'bucketContiguous' | 'bucketCriterion' | 'bucketDiagonal' | 'bucketSampleMerged' | 'bucketThreshold'
 >;
-type GradientToolOptions = Pick<
-  ToolOptionsState,
-  'fillOpacity' | 'gradientBlendSpace' | 'gradientColorMode' | 'gradientDither' | 'gradientReverse' | 'gradientShape'
->;
 type TextToolOptions = Pick<ToolOptionsState, 'textAlign' | 'textBold' | 'textFontFamily' | 'textFontSize' | 'textItalic' | 'textLetterSpacing' | 'textLineHeight'>;
 type VectorToolOptions = Pick<
   ToolOptionsState,
@@ -220,21 +216,6 @@ const ASPECT_RATIO_STATUS_LABELS: Record<SelectionToolOptions['marqueeAspectRati
   '3:2': '3:2',
   '4:3': '4:3',
   free: 'Free ratio',
-};
-const GRADIENT_SHAPE_STATUS_LABELS: Record<GradientToolOptions['gradientShape'], string> = {
-  conical: 'Conical',
-  linear: 'Linear',
-  radial: 'Radial',
-  reflected: 'Reflected',
-};
-const GRADIENT_COLOR_STATUS_LABELS: Record<GradientToolOptions['gradientColorMode'], string> = {
-  custom: 'Custom ramp',
-  'fg-bg': 'FG to BG',
-  'fg-transparent': 'FG to transparent',
-};
-const GRADIENT_BLEND_SPACE_STATUS_LABELS: Record<GradientToolOptions['gradientBlendSpace'], string> = {
-  linear: 'Linear light',
-  perceptual: 'sRGB',
 };
 const TEXT_ALIGN_STATUS_LABELS: Record<TextToolOptions['textAlign'], string> = {
   center: 'Center',
@@ -1362,17 +1343,6 @@ export function bucketToolGuideText(options: BucketToolOptions): string {
     similarityLabel(options.bucketCriterion, options.bucketThreshold),
     sampleSourceLabel(options.bucketSampleMerged),
     edgeLabel(options.bucketAntialias),
-  ].join(' · ');
-}
-
-export function gradientToolGuideText(options: GradientToolOptions): string {
-  return [
-    GRADIENT_SHAPE_STATUS_LABELS[options.gradientShape],
-    GRADIENT_COLOR_STATUS_LABELS[options.gradientColorMode],
-    GRADIENT_BLEND_SPACE_STATUS_LABELS[options.gradientBlendSpace],
-    options.gradientReverse ? 'Reverse' : 'Normal',
-    options.gradientDither ? 'Dither' : 'Clean',
-    'Opac ' + roundedPercent(options.fillOpacity),
   ].join(' · ');
 }
 

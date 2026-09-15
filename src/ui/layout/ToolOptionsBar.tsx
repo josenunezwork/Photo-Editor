@@ -36,7 +36,6 @@ import {
   gradientBlendSpaceToggleItems,
   gradientDitherToggleItems,
   gradientReverseToggleItems,
-  gradientToolGuideText,
   lassoModeToggleItems,
   LIQUIFY_MODE_LABELS,
   marqueeShapeToggleItems,
@@ -911,30 +910,36 @@ export function ToolOptionsBar() {
 
       {activeTool === 'gradient' ? (
         <>
-          <div className="w-[132px]">
-            <Select
-              label="Gradient shape"
-              onChange={(value) => updateToolOptions({ gradientShape: value as GradientShape })}
-              options={[
-                { value: 'linear', label: 'Linear' },
-                { value: 'radial', label: 'Radial' },
-                { value: 'conical', label: 'Conical' },
-                { value: 'reflected', label: 'Reflected' },
-              ]}
-              value={options.gradientShape}
-            />
+          <div className="flex w-[172px] items-center gap-2">
+            <span className="text-[11px] text-secondary">Shape</span>
+            <div className="min-w-0 flex-1">
+              <Select
+                label="Gradient shape"
+                onChange={(value) => updateToolOptions({ gradientShape: value as GradientShape })}
+                options={[
+                  { value: 'linear', label: 'Linear' },
+                  { value: 'radial', label: 'Radial' },
+                  { value: 'conical', label: 'Conical' },
+                  { value: 'reflected', label: 'Reflected' },
+                ]}
+                value={options.gradientShape}
+              />
+            </div>
           </div>
-          <div className="w-[142px]">
-            <Select
-              label="Gradient color"
-              onChange={(value) => updateToolOptions({ gradientColorMode: value as GradientColorMode })}
-              options={[
-                { value: 'fg-bg', label: 'FG to BG' },
-                { value: 'fg-transparent', label: 'FG to transparent' },
-                { value: 'custom', label: 'Custom ramp' },
-              ]}
-              value={options.gradientColorMode}
-            />
+          <div className="flex w-[182px] items-center gap-2">
+            <span className="text-[11px] text-secondary">Color</span>
+            <div className="min-w-0 flex-1">
+              <Select
+                label="Gradient color"
+                onChange={(value) => updateToolOptions({ gradientColorMode: value as GradientColorMode })}
+                options={[
+                  { value: 'fg-bg', label: 'FG to BG' },
+                  { value: 'fg-transparent', label: 'FG to transparent' },
+                  { value: 'custom', label: 'Custom ramp' },
+                ]}
+                value={options.gradientColorMode}
+              />
+            </div>
           </div>
           {options.gradientColorMode === 'custom' ? (
             <GradientRampEditor
@@ -942,12 +947,15 @@ export function ToolOptionsBar() {
               stops={options.gradientStops}
             />
           ) : null}
-          <ToggleGroup
-            items={gradientBlendSpaceToggleItems()}
-            label="Gradient blend space"
-            onValueChange={(value) => updateToolOptions({ gradientBlendSpace: value as GradientBlendSpace })}
-            value={options.gradientBlendSpace}
-          />
+          <div className="flex items-center gap-2">
+            <span className="text-[11px] text-secondary">Space</span>
+            <ToggleGroup
+              items={gradientBlendSpaceToggleItems()}
+              label="Gradient blend space"
+              onValueChange={(value) => updateToolOptions({ gradientBlendSpace: value as GradientBlendSpace })}
+              value={options.gradientBlendSpace}
+            />
+          </div>
           <ToggleGroup
             items={gradientReverseToggleItems()}
             label="Reverse gradient"
@@ -961,10 +969,6 @@ export function ToolOptionsBar() {
             value={options.gradientDither ? 'on' : 'off'}
           />
           <SliderField {...toolSliderMeta('fill-opacity')} value={options.fillOpacity} onChange={(fillOpacity) => updateToolOptions({ fillOpacity })} />
-          <ToolGuidePill
-            content="Current shape, color ramp, blend space, direction, dither, and opacity."
-            text={gradientToolGuideText(options)}
-          />
         </>
       ) : null}
 
