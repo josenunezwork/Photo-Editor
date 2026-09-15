@@ -105,6 +105,26 @@ function footerClassName(): string {
   return (match as RegExpExecArray)[1];
 }
 
+describe('the filter row\'s two largest controls have a target height', () => {
+  // jsdom lays nothing out, so this is a source contract rather than a measurement.
+  // Both controls live in an `h-7 items-center` row, which centres them at their
+  // own content height: the tour measured the stack-status group at 118x15 and the
+  // filters disclosure at 102x15 on a fine pointer, both under the 24px WCAG 2.2
+  // SC 2.5.8 floor and both unspaced (round 7, G14). `h-6` is the whole fix; the
+  // row stays `h-7` and nothing moves, because both already declare `items-center`.
+  it('gives the stack-status group 24px', () => {
+    const group = /aria-label=\{layerStackStatus\.ariaLabel\}[\s\S]{0,700}?className="([^"]+)"/.exec(SOURCE);
+    expect(group, 'the stack-status group is still findable').not.toBeNull();
+    expect((group as RegExpExecArray)[1]).toContain('h-6');
+  });
+
+  it('gives the label-filters disclosure 24px', () => {
+    const disclosure = /aria-label=\{filterDisclosureMeta\.ariaLabel\}[\s\S]{0,700}?'(focus-ring inline-flex[^']+)'/.exec(SOURCE);
+    expect(disclosure, 'the filters disclosure is still findable').not.toBeNull();
+    expect((disclosure as RegExpExecArray)[1]).toContain('h-6');
+  });
+});
+
 describe('the footer stays reachable', () => {
   it('pins itself to the bottom of the group it scrolls with', () => {
     // In Pro this panel is rendered inside PanelDock's ScrollArea.Viewport, so the

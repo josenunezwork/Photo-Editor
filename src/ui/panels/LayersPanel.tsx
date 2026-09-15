@@ -1809,7 +1809,13 @@ export function LayersPanel() {
                 ARIA 1.2 prohibits aria-label and the browser discards it. */}
             <div
               aria-label={layerStackStatus.ariaLabel}
-              className="focus-ring flex min-w-0 items-center gap-1 px-0.5 text-[11px] text-secondary"
+              // `h-6`, because this row is `h-7 items-center`: without a height of
+              // its own the group collapsed to its 15px content and measured
+              // 118x15 on a fine pointer, under the 24px WCAG 2.2 SC 2.5.8 floor,
+              // with a 13px dead band above and below where the press lands on the
+              // container instead. It already declares `items-center`, so the
+              // chips do not move. Same fix as Panel.tsx's section header.
+              className="focus-ring flex h-6 min-w-0 items-center gap-1 px-0.5 text-[11px] text-secondary"
               role="group"
               tabIndex={0}
             >
@@ -1836,7 +1842,10 @@ export function LayersPanel() {
           aria-expanded={layerFiltersExpanded}
           aria-label={filterDisclosureMeta.ariaLabel}
           className={clsx(
-            'focus-ring inline-flex min-w-0 flex-1 items-center gap-1 rounded px-1 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40',
+            // 102x15 on a fine pointer before `h-6` (round 7, G14): see the
+            // stack-status group above for why the `h-7 items-center` row alone
+            // does not give either control a target height.
+            'focus-ring inline-flex h-6 min-w-0 flex-1 items-center gap-1 rounded px-1 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40',
             activeLabelFilterCount > 0 && 'bg-accent-surface text-primary',
           )}
           disabled={!document}
