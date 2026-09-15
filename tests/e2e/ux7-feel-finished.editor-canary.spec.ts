@@ -736,67 +736,6 @@ test.describe('UX7 at 375 x 812 with real touch', () => {
     browserErrors.assertClean();
   });
 
-  test('a Free Transform started by touch shows Apply and Cancel at the touch floor, and shows neither at rest', async ({ page }) => {
-    const browserErrors = collectBrowserErrors(page);
-    await openFreshEditor(page);
-    await openLayeredSample(page);
-    const { snapshot } = await settledCorner(page);
-    const launcher = required(snapshot.launcher, 'the Jobs launcher');
-    const workspace = required(snapshot.workspace, 'the canvas workspace');
-
-    const apply = page.getByRole('button', { exact: true, name: 'Apply transform' });
-    const cancel = page.getByRole('button', { exact: true, name: 'Cancel transform' });
-    await expect(apply, 'no transform is in progress, so the pair must not exist').toHaveCount(0);
-    await expect(cancel).toHaveCount(0);
-
-    const transform = page.getByRole('button', { name: /^Free Transform tool/ });
-    await expectHitTarget(transform);
-    await transform.click();
-    await expect.poll(async () => (await getStatus(page)).activeTool).toBe('transform');
-
-    const before = (await getStatus(page)).history;
-    const start = { x: workspace.x + workspace.width / 2, y: workspace.y + workspace.height / 2 };
-
-    // A body press with the Free Transform tool opens the interaction that
-    // mounts the strip; the press is the product's own entry point. Escape
-    // below is the transform's own cancel, so the document is left untouched.
-    await page.mouse.move(start.x, start.y);
-    await page.mouse.down();
-    await page.mouse.move(start.x + 24, start.y + 18, { steps: 4 });
-
-    try {
-      await expect(apply, 'the transform strip mounts while a transform interaction exists').toHaveCount(1);
-      const applyBox = await boxOf(apply, 'Apply transform');
-      const cancelBox = await boxOf(cancel, 'Cancel transform');
-
-      // The transform strip's measured boxes, for the record.
-      console.log('UX7_TRANSFORM ' + JSON.stringify({
-        apply: fmt(applyBox),
-        cancel: fmt(cancelBox),
-        launcher: fmt(launcher),
-      }));
-
-      for (const [name, box] of [['Apply transform', applyBox], ['Cancel transform', cancelBox]] as const) {
-        expect(box.width, `${name} (${fmt(box)}) meets the coarse-pointer floor`).toBeGreaterThanOrEqual(TOUCH_TARGET_FLOOR);
-        expect(box.height, `${name} (${fmt(box)}) meets the coarse-pointer floor`).toBeGreaterThanOrEqual(TOUCH_TARGET_FLOOR);
-      }
-
-      expectDisjoint({ box: applyBox, name: 'Apply transform' }, { box: launcher, name: 'the Jobs launcher' });
-      expectDisjoint({ box: cancelBox, name: 'Cancel transform' }, { box: launcher, name: 'the Jobs launcher' });
-    } finally {
-      await page.keyboard.press('Escape');
-      await page.mouse.up();
-    }
-
-    await expect(apply).toHaveCount(0);
-    expect((await getStatus(page)).history, 'a cancelled transform costs no history').toEqual(before);
-    browserErrors.assertClean();
-  });
-});
-
-test.describe('UX7 at 1024 x 768 with a coarse pointer', () => {
-  test.use({ hasTouch: true, viewport: { height: 768, width: 1024 } });
-
   test('the tablet corner clears the bell, and every control it stacks meets the touch floor', async ({ page }) => {
     const browserErrors = collectBrowserErrors(page);
     await openFreshEditor(page);

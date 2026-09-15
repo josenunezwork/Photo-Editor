@@ -9568,9 +9568,7 @@ export function CanvasView() {
     zoomAtPoint,
   });
   const {
-    cancelActiveTransform,
     clearPointerCursor,
-    commitActiveTransform,
     commitCrop,
     cursorClass,
     endPointer,
@@ -9856,22 +9854,6 @@ export function CanvasView() {
     ? (() => {
         const rect = cropPreview.rect;
         const boxWidth = 420;
-        const boxHeight = 38;
-        const right = viewport.panX + (rect.x + rect.w) * viewport.zoom;
-        const bottom = viewport.panY + (rect.y + rect.h) * viewport.zoom;
-
-        return {
-          x: clampNumber(right - boxWidth, 6, Math.max(6, canvasSize.width - boxWidth - 6)),
-          y: clampNumber(bottom + 10, 6, Math.max(6, canvasSize.height - boxHeight - 6)),
-        };
-      })()
-    : null;
-  // The transform strip carries two controls to the crop strip's six, so its box
-  // is narrower; the arithmetic that keeps it on the canvas is the same.
-  const transformActionPosition = interaction?.type === 'transform'
-    ? (() => {
-        const rect = interaction.rect;
-        const boxWidth = 96;
         const boxHeight = 38;
         const right = viewport.panX + (rect.x + rect.w) * viewport.zoom;
         const bottom = viewport.panY + (rect.y + rect.h) * viewport.zoom;
@@ -10330,43 +10312,6 @@ export function CanvasView() {
             Performance diagnostics are unavailable offline. <button className="rounded px-1 text-secondary hover:bg-hover focus-visible:ring-2 focus-visible:ring-accent" onClick={() => { setPerfHudUnavailable(false); setPerfHudAttempt((attempt) => attempt + 1); }} type="button">Retry</button>
           </div>
         ) : PerfHud ? <PerfHud /> : <div aria-live="polite" className="sr-only">Loading performance diagnostics…</div>
-      ) : null}
-      {interaction?.type === 'transform' && transformActionPosition ? (
-        <div
-          className="absolute z-20 flex max-w-[calc(100%-12px)] items-center gap-2 overflow-x-auto rounded border border-border bg-panel p-1 shadow-xl shadow-black/30"
-          onClick={(event) => event.stopPropagation()}
-          onPointerDown={(event) => event.stopPropagation()}
-          onPointerUp={(event) => event.stopPropagation()}
-          style={{ left: transformActionPosition.x, top: transformActionPosition.y }}
-        >
-          {/*
-            The crop pair's twin, for the same reason: a transform starts by
-            touch and, before this, ended only at a keyboard — Enter commits and
-            Escape cancels, and a tablet has neither. The three stopPropagation
-            handlers above are the proven guard against an overlay over the
-            canvas swallowing the handle drags underneath it.
-          */}
-          <Tooltip content="Apply transform (Enter)" side="top">
-            <IconButton
-              className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
-              label="Apply transform"
-              onClick={() => commitActiveTransform(interaction)}
-              size="sm"
-            >
-              <Check aria-hidden="true" className="h-3.5 w-3.5" />
-            </IconButton>
-          </Tooltip>
-          <Tooltip content="Cancel transform (Esc)" side="top">
-            <IconButton
-              className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
-              label="Cancel transform"
-              onClick={() => cancelActiveTransform(interaction)}
-              size="sm"
-            >
-              <X aria-hidden="true" className="h-3.5 w-3.5" />
-            </IconButton>
-          </Tooltip>
-        </div>
       ) : null}
       {cropPreview && cropActionPosition ? (
         <div
