@@ -105,6 +105,31 @@ function footerClassName(): string {
   return (match as RegExpExecArray)[1];
 }
 
+describe('the colour-label stripe clears the active row marker', () => {
+  it('starts outboard of the accent inset the active row paints', () => {
+    // Two things claim the row's left edge: the active row's accent marker, a
+    // box-shadow inset on the row itself, and the colour-label stripe, an
+    // absolutely positioned 4px child. Flush at `left-0` the stripe covered the
+    // marker completely, so a Gray-labelled active row read #8b8b96 where it
+    // should read accent — the newer meaning losing to the older one.
+    const stripe = /className="(pointer-events-none absolute bottom-[^"]+)"/.exec(SOURCE);
+    expect(stripe, 'the colour-label stripe is still findable').not.toBeNull();
+
+    const left = /(?:^|\s)left-(\d+)(?:\s|$)/.exec((stripe as RegExpExecArray)[1]);
+    expect(left, 'the stripe still declares a left offset').not.toBeNull();
+    // Tailwind's spacing scale is 0.25rem per step, so `left-1` is 4px.
+    const stripeLeftPx = Number.parseInt((left as RegExpExecArray)[1], 10) * 4;
+
+    const marker = /active && 'bg-accent-muted text-primary shadow-\[inset_(\d+)px_0_0_var\(--accent\)\]'/.exec(SOURCE);
+    expect(marker, 'the active row marker is still findable').not.toBeNull();
+    const markerWidthPx = Number.parseInt((marker as RegExpExecArray)[1], 10);
+
+    // 4px >= 3px: the stripe begins where the marker ends. The row's `px-2`
+    // reserves 8px on this edge, so the offset stripe still clears the eye cell.
+    expect(stripeLeftPx).toBeGreaterThanOrEqual(markerWidthPx);
+  });
+});
+
 describe('the filter row\'s two largest controls have a target height', () => {
   // jsdom lays nothing out, so this is a source contract rather than a measurement.
   // Both controls live in an `h-7 items-center` row, which centres them at their

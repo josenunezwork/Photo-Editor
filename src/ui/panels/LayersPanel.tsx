@@ -2462,7 +2462,16 @@ function LayerRow({
           {colorLabel?.color ? (
             <span
               aria-label={'Color label ' + colorLabel.label}
-              className="pointer-events-none absolute bottom-1.5 left-0 top-1.5 w-1 rounded-r"
+              // `left-1`, not `left-0`: the active row's accent marker is painted
+              // by the row's own `inset_3px` box-shadow at the same left edge, so
+              // a flush 4px stripe covered it completely and a Gray-labelled
+              // active row read `#8b8b96` where it should read accent — two
+              // meanings over four pixels, and the newer one lost. Offset by 4px
+              // the active row reads accent-then-colour and a resting row reads
+              // colour with a gutter; the row's `px-2` reserves 8px, so the
+              // stripe still clears the eye column. `rounded`, because it is no
+              // longer flush with the row's edge.
+              className="pointer-events-none absolute bottom-1.5 left-1 top-1.5 w-1 rounded"
               role="img"
               style={{ backgroundColor: colorLabel.color }}
             />
