@@ -337,8 +337,21 @@ export function Toolbar() {
             </Tooltip>
           );
         })}
+        {/*
+          Pinned, not appended: at 1280x720 Essentials has 525px of rail in a
+          472px column, and the one thing below the fold was the route to the
+          other fourteen tools. The Dropdown stays the scroller's last DOM child
+          and the roving model reads the `stops` array, not DOM order, so
+          nothing in toolbarNav moves. The wash matches the aside so the tools
+          scrolling underneath do not show through.
+        */}
         {experienceMode === 'essentials' ? (
-          <>
+          <div
+            className={clsx(
+              'sticky bottom-0 z-10 flex shrink-0 flex-col items-center gap-1 pb-0.5 pt-1',
+              document ? 'bg-panel' : 'bg-app',
+            )}
+          >
             <span aria-hidden="true" className="my-0.5 h-px w-7 shrink-0 bg-border" />
             <Dropdown
               items={moreTools.map((tool) => {
@@ -370,7 +383,7 @@ export function Toolbar() {
               triggerTooltip={moreToolsTooltip}
               triggerTooltipSide="right"
             />
-          </>
+          </div>
         ) : null}
       </div>
       {overflow.present ? (

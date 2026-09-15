@@ -218,6 +218,40 @@ describe('Toolbar', () => {
     expect(more.getAttribute('aria-pressed')).toBe('true');
   });
 
+  it('pins the Essentials More-tools trigger to the bottom of the scrolling rail', () => {
+    // At 1280x720 Essentials is 525px of rail in a 472px column, and the one
+    // thing below the fold was the separator and the route to the other
+    // fourteen tools. jsdom has no layout, so the guard is on the class that
+    // does the pinning -- and on the two things a sticky wrapper could break:
+    // the Dropdown staying the scroller's last child, and the roving ring still
+    // reaching it from the last direct tool.
+    useEditorStore.setState({
+      document: createBlankDocument(64, 48, 'Essentials rail pin'),
+      experienceMode: 'essentials',
+    });
+    render(<Toolbar />);
+
+    const toolbar = screen.getByRole('toolbar', { name: 'Editor tools' });
+    const trigger = screen.getByRole('button', { name: 'More tools' });
+    const pinned = trigger.closest('div.sticky');
+
+    expect(pinned).not.toBeNull();
+    expect(pinned?.className).toContain('sticky');
+    expect(pinned?.className).toContain('bottom-0');
+    expect(pinned?.querySelector('span[aria-hidden="true"].bg-border')).not.toBeNull();
+    expect(toolbar.lastElementChild).toBe(pinned);
+
+    const directTools = within(toolbar).getAllByRole('button').filter((button) => (
+      button.getAttribute('aria-label')?.includes(' tool, shortcut ') ?? false
+    ));
+
+    // The roving anchor is the selected stop, so select the last direct tool
+    // first; one ArrowDown from there must still land on the pinned trigger.
+    fireEvent.click(directTools[directTools.length - 1]);
+    fireEvent.keyDown(toolbar, { key: 'ArrowDown' });
+    expect(globalThis.document.activeElement).toBe(trigger);
+  });
+
   it('cues its own vertical overflow, and shows nothing when the column fits', () => {
     useEditorStore.setState({ document: createBlankDocument(64, 48, 'Toolbar overflow') });
     render(<Toolbar />);
