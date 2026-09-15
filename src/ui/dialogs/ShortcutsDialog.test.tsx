@@ -94,28 +94,20 @@ describe('ShortcutsDialog shows its own sentences', () => {
 });
 
 /*
- * The search row, which is still hand-rolled.
+ * The search row, now the `SearchInput` primitive.
  *
- * dialogs-and-forms-6 would replace it with the `SearchInput` primitive, but
- * that primitive exposes no ref at this base and R7-A owns the file, so a swap
- * here would silently drop the initial-focus fix above and adopt a 20px input
- * inside a 28px frame — the defect the swap exists to escape. The item's own
- * fallback therefore ships only the tablet floor, on the row as it stands.
+ * dialogs-and-forms-6 swapped the hand-rolled row for it once R7-A had landed
+ * `inputRef`, so the initial-focus fix still reaches the field and the 24px
+ * field inside a 32px frame is gone. The height assertions this describe used
+ * to carry moved WITH the floor: `dialogActionTargets.test.tsx` now reads
+ * `[@media(pointer:coarse)]:h-11` off the primitive's frame in both dialogs and
+ * proves neither of them spells a height of its own.
  *
  * The behaviour case below is deliberately markup-agnostic: it finds the field
- * by its accessible name and the clear button by its, so it survives the swap
- * unchanged and is the receipt root can re-run after merging R7-A.
+ * by its accessible name and the clear button by its, so it survived the swap
+ * unchanged and is the receipt for it.
  */
 describe('ShortcutsDialog search row', () => {
-  it('gives the field and its frame a coarse-pointer height', () => {
-    renderShortcuts();
-
-    const field = screen.getByRole('searchbox', { name: 'Search keyboard shortcuts' });
-
-    expect(field.className).toContain('[@media(pointer:coarse)]:h-9');
-    expect(field.closest('div')?.className).toContain('[@media(pointer:coarse)]:h-11');
-  });
-
   it('filters the sheet and puts every row back when the search is cleared', async () => {
     const user = userEvent.setup();
     const dialog = renderShortcuts();

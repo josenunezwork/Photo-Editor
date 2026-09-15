@@ -26,6 +26,7 @@ import { ProjectRejectRemovalResultDialog } from '@/ui/projects/ProjectRejectRem
 import { CloseDocumentDialog } from './CloseDocumentDialog';
 import { EditorHandoffFallbackDialog } from './EditorHandoffFallbackDialog';
 import { RecentFilesDialog } from './RecentFilesDialog';
+import { ShortcutsDialog } from './ShortcutsDialog';
 
 // Radix measures its own tooltip/scroll chrome; jsdom ships no ResizeObserver.
 class ResizeObserverMock {
@@ -37,6 +38,26 @@ class ResizeObserverMock {
 vi.stubGlobal('ResizeObserver', ResizeObserverMock);
 
 afterEach(cleanup);
+
+/**
+ * A height utility under any variant prefix: `[@media(pointer:coarse)]:h-11`
+ * is one, `md:min-h-8` is not.
+ */
+const HEIGHT_UTILITY = /^(?:.*:)?h-/u;
+
+/**
+ * The height utilities on the `SearchInput` frame a dialog rendered, in source
+ * order. The primitive is the only author of both: a dialog that passes its own
+ * through `className` appends a third, which reads in review as a per-dialog
+ * floor and drifts the moment the primitive's own floor moves.
+ */
+function searchFrameHeights(name: string): string[] {
+  const frame = screen.getByRole('searchbox', { name }).closest('label');
+
+  expect(frame).not.toBeNull();
+
+  return (frame?.className ?? '').split(/\s+/u).filter((token) => HEIGHT_UTILITY.test(token));
+}
 
 function expectPressableByEveryHand(names: readonly string[]): void {
   for (const name of names) {
@@ -68,11 +89,12 @@ describe('dialog actions reach the 44px floor on every device', () => {
     expectPressableByEveryHand(['Clear Recent', 'Close', 'Open…']);
   });
 
-  it('gives Open Recent\'s search row the same coarse floor as its actions', () => {
-    // The row is hand-rolled rather than the `SearchInput` primitive: a 24px
-    // field, the shortest in any dialog, sitting beside a 44px Clear Recent on
-    // the touch tablet. The swap to the primitive is blocked on R7-A exposing a
-    // ref, so the floor lands on the row as it stands.
+  // Both rows were hand-rolled: an `h-8` frame around a 24px field, the
+  // shortest in any dialog, sitting beside a 44px Clear Recent on the touch
+  // tablet. They are the `SearchInput` primitive now, so the floor is ITS —
+  // these two cases read it off the rendered frame and prove neither dialog
+  // spells a height of its own, which is what the swap bought.
+  it('gives Open Recent\'s search row the primitive\'s coarse floor and no height of its own', () => {
     render(
       <TooltipProvider>
         <RecentFilesDialog
@@ -86,10 +108,17 @@ describe('dialog actions reach the 44px floor on every device', () => {
       </TooltipProvider>,
     );
 
-    const field = screen.getByRole('searchbox', { name: 'Search recent files' });
+    expect(searchFrameHeights('Search recent files')).toEqual(['h-7', '[@media(pointer:coarse)]:h-11']);
+  });
 
-    expect(field.className).toContain('[@media(pointer:coarse)]:h-9');
-    expect(field.closest('div')?.className).toContain('[@media(pointer:coarse)]:h-11');
+  it('gives Keyboard Shortcuts\' search row the primitive\'s coarse floor and no height of its own', () => {
+    render(
+      <TooltipProvider>
+        <ShortcutsDialog onOpenChange={vi.fn()} open />
+      </TooltipProvider>,
+    );
+
+    expect(searchFrameHeights('Search keyboard shortcuts')).toEqual(['h-7', '[@media(pointer:coarse)]:h-11']);
   });
 
   it('gives the editor handoff pack its three actions at a pressable size', () => {
