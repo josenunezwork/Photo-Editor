@@ -58,8 +58,9 @@ describe('Dropdown unavailable-reason chip', () => {
     const chip = screen.getByText(LONG_REASON);
 
     expect(chip.getAttribute('title')).toBe(LONG_REASON);
-    expect(chip.className).toContain('truncate');
-    expect(chip.className).toContain('max-w-[200px]');
+    expect(chip.className).not.toContain('truncate');
+    expect(chip.className).not.toContain('max-w-[200px]');
+    expect(chip.className).toContain('whitespace-normal');
   });
 
   it('keeps the reason announced once, with the reveal on an inner span', async () => {
@@ -78,6 +79,37 @@ describe('Dropdown unavailable-reason chip', () => {
     await openMenu([{ label: 'Merge Down' }]);
 
     expect(screen.getByRole('menuitem', { name: 'Merge Down' }).getAttribute('title')).toBeNull();
+  });
+
+  it('gives the reason its own row under the label instead of a peer beside it', async () => {
+    // The worst pair in the menu tree: a 39-character label whose own name was drawn at 178 of
+    // the 240px it needs, because a `shrink-0` chip beside it took 198px first. About 33
+    // characters fit in that chip, so 30 of the tree's 33 visible reasons were cut mid-word.
+    const label = 'Merge Selected as HDR (Exposure Fusion)';
+    const reason = 'Select 2 to 8 visible raster layers before merging them to one HDR';
+    expect(label).toHaveLength(39);
+    expect(reason).toHaveLength(66);
+
+    await openMenu([{ disabled: true, disabledReason: reason, label }]);
+
+    const chip = screen.getByText(reason);
+    const column = chip.parentElement;
+    const dimmedLabel = screen.getByText(label).parentElement;
+
+    // The sentence wraps in the menu's own width rather than being cut at 200px.
+    expect(chip.className).not.toContain('truncate');
+    expect(chip.className).not.toContain('max-w-[200px]');
+    expect(chip.getAttribute('title')).toBe(reason);
+
+    // A row under the label, not a flex peer of it: the column is the growing half of the row,
+    // and the right-hand cluster it left is the one that still refuses to shrink.
+    expect(column?.className).toContain('flex-col');
+    expect(column?.className).not.toContain('shrink-0');
+    expect(chip.previousElementSibling).toBe(dimmedLabel);
+
+    // Round 3's finding survives the move: dimming the reason composited it to about 2.74.
+    expect(dimmedLabel?.className).toContain('group-data-[disabled]:opacity-55');
+    expect(dimmedLabel?.contains(chip)).toBe(false);
   });
 });
 
