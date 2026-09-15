@@ -12,7 +12,6 @@ import {
   experienceModeSummary,
   type ExperienceMode,
 } from '@/lib/shell/experienceMode';
-import { preferencesSummary } from '@/lib/platform/preferences';
 import { Dialog, Tooltip } from '@/ui/primitives';
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_SPLIT_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
 
@@ -59,23 +58,9 @@ export function PreferencesDialog({
   showPixelGrid: boolean;
   showRulers: boolean;
 }) {
-  const summary = preferencesSummary({
-    backgroundColor,
-    canResetWorkspace,
-    experienceMode,
-    foregroundColor,
-    showPanels,
-    showPixelGrid,
-    showRulers,
-  });
-
   return (
     <Dialog open={open} onOpenChange={onOpenChange} title="Preferences">
       <div className="space-y-4">
-        <div className="rounded border border-border bg-input px-3 py-2 text-[11px] leading-5 text-secondary">
-          <div className="text-muted">Current preferences</div>
-          <div className="numeric break-words text-primary">{summary}</div>
-        </div>
         <section aria-labelledby="preferences-experience-heading" className="space-y-2">
           <div className="flex items-center justify-between gap-3">
             <div className="text-[10px] uppercase tracking-normal text-muted" id="preferences-experience-heading">Workspace experience</div>

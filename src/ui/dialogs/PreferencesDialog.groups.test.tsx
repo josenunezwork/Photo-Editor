@@ -96,6 +96,20 @@ describe('PreferencesDialog groups', () => {
     expect(screen.queryByRole('group', { name: 'Workspace experience' })).toBeNull();
   });
 
+  it('opens straight into the first section, with nothing restating the dialog above it', () => {
+    // The deleted "Current preferences" card printed six facts in 11px text
+    // and every one of them was a live control in this same dialog, below it.
+    // Structural rather than textual: the pin is that NOTHING precedes the
+    // first section, so any future restatement of the dialog fails here too.
+    renderPreferences();
+
+    const experience = screen.getByRole('region', { name: 'Workspace experience' });
+    const body = experience.parentElement;
+
+    expect(body).not.toBeNull();
+    expect(body?.firstElementChild).toBe(experience);
+  });
+
   it('keeps the theme and accent controls inside the Appearance region', () => {
     renderPreferences();
 
