@@ -538,8 +538,14 @@ test('refresh the canonical documentation screenshots', async ({ page }, testInf
   if (!(await layersTreegrid.isVisible())) {
     await libraryApi(page).runEditorCommand('editor.window.focus-layers-panel');
   }
+  // The scrub readout beside the Slider no longer publishes a second slider
+  // identity: h4-3 (round 6, `3753bc80`) gave it `pointerOnly`, because the pair
+  // announced one name from two adjacent tab stops. That commit followed the
+  // rename through seven e2e locators and missed this one — this suite is not
+  // part of the browser gate, so nothing caught it. The Slider itself is the
+  // control, and `Opacity for layer <name>` is the name it publishes.
   const opacityValue = page.getByRole('slider', {
-    name: 'Opacity for layer Editable headline text value',
+    name: 'Opacity for layer Editable headline text',
     exact: true,
   });
   await expect(opacityValue).toBeVisible();

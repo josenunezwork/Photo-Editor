@@ -161,6 +161,18 @@ test('Essentials and Pro stay usable without viewport overflow at a narrow deskt
   await assertNoViewportOverflow(page);
 
   await openLayeredSample(page);
+  // The editor's chrome — tool rail, options bar, dock, status bar — arrives in
+  // ONE lazy chunk behind `Suspense fallback={null}` (AppShell.tsx:134-146), and
+  // until it resolves the stage grid gives `#canvas-workspace` no area: measured
+  // here at 52 x 38 against its settled 376 x 760, which made the Essentials
+  // crop a 31 x 19 thumbnail and the Pro crop the real 225 x 380 picture. The
+  // document is open by then, so nothing in `openLayeredSample` waits for it.
+  // Reproduced 6/6 in a checkout carrying the round's thirteen lane worktrees
+  // under `.claude/worktrees/` and 0/3 in a clean one at the same commit, so it
+  // is a boot-timing window, not a layout defect — but a comparison of two crops
+  // has to take both of them from the same editor. `data-document-state` is the
+  // chrome's own published fact; three of its elements carry it.
+  await expect(page.locator('[data-document-state="ready"]').first()).toBeVisible();
   const essentials = await canvasArtifact(page, testInfo, 'narrow-essentials');
   expect((await getStatus(page)).experienceMode).toBe('essentials');
   await assertNoViewportOverflow(page);
