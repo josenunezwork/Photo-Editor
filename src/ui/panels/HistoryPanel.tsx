@@ -1234,7 +1234,11 @@ function HistoryRowBase({
         tabIndex={focusable ? 0 : -1}
         type="button"
       >
-        <span className="numeric w-5 text-[10px] text-muted">{index + 2}</span>
+        {/* The step number belongs to the row it numbers. On `bg-active` `text-muted` measures
+            3.09 — the only leaf text in the Essentials editor that fails AA, and it failed it on
+            the one row the user is standing on. The glyph below stays muted: 3.09 clears the 3:1
+            a non-text icon is held to. */}
+        <span className={clsx('numeric w-5 text-[10px]', current ? 'text-primary' : 'text-muted')}>{index + 2}</span>
         <HistoryThumbnail thumbnail={thumbnail} status={thumbnailStatus} />
         <Icon aria-hidden="true" className="h-3.5 w-3.5 text-muted" />
         <span className="min-w-0 flex-1 truncate text-[12px]">{label}</span>

@@ -15,6 +15,7 @@ import {
   installHistoryRowAnnotationSourceV1,
 } from './HistoryPanel';
 import { HISTORY_SNAPSHOT_CREATE_LABEL } from './historyPanelCopy';
+import { inadmissibleProseTokens } from '@/theme/proseAdmission';
 import { TooltipProvider } from '@/ui/primitives';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
@@ -717,5 +718,67 @@ describe('HistoryPanel accessible names', () => {
     expect(memory.getAttribute('tabindex')).toBe('0');
 
     expect(Array.from(view.container.querySelectorAll(PROHIBITED_NAMING_HOSTS))).toEqual([]);
+  });
+});
+
+describe('the current history row can show its own step number', () => {
+  /**
+   * Every row printed its index in a hardcoded `text-muted` span. The current row swaps its own
+   * background to `bg-active` and its own text to `text-primary`; the number did not follow, and
+   * landed at 3.09 — the one leaf text in the Essentials editor that failed AA, on the one row the
+   * user is standing on.
+   *
+   * The floor is read from `proseAdmission.ts` rather than restated here, so retuning `--bg-active`
+   * past the floor drops the ban and this test the same day.
+   */
+  function renderRow(index: number, currentIndex: number) {
+    return render(
+      <TooltipProvider>
+        <HistoryRow
+          annotation={null}
+          command={null}
+          currentIndex={currentIndex}
+          focusable
+          index={index}
+          label="Brightness"
+          onJump={() => undefined}
+          onFocus={() => undefined}
+          onKeyDown={() => undefined}
+          onPreview={() => undefined}
+          onPreviewClear={() => undefined}
+          onRequestThumbnail={() => undefined}
+          thumbnail={null}
+          thumbnailKey={'row-' + index.toString()}
+          thumbnailStatus="placeholder"
+        />
+      </TooltipProvider>,
+    );
+  }
+
+  function indexSpan(container: HTMLElement): HTMLElement {
+    const span = container.querySelector<HTMLElement>('span.numeric');
+    if (!span) throw new Error('Expected the row to render its step number');
+    return span;
+  }
+
+  it('keeps no inadmissible prose token on the current row’s index', () => {
+    const view = renderRow(0, 0);
+    const row = screen.getByRole('option');
+
+    // The row really is the `bg-active` case the admission table is consulted for.
+    expect(row.className).toContain('bg-active');
+
+    const className = indexSpan(view.container).className;
+    for (const token of inadmissibleProseTokens('bg-active')) {
+      expect(className, token).not.toContain(token);
+    }
+    expect(inadmissibleProseTokens('bg-active').length).toBeGreaterThan(0);
+  });
+
+  it('leaves every other row’s index muted', () => {
+    // The fix is the current row inheriting its row, not a blanket brightening: an index that
+    // out-shouts its own label on every row would trade one defect for another.
+    const view = renderRow(1, 0);
+    expect(indexSpan(view.container).className).toContain('text-muted');
   });
 });
