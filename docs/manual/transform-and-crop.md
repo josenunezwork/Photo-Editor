@@ -147,8 +147,6 @@ plain box, a rotated layer, and a perspective-warped layer all present the same 
 
 - **Enter** commits the current transform.
 - **Esc** cancels and restores the exact pre-drag state.
-- **Apply transform** and **Cancel transform** on the floating bar beside the layer do the same two
-  things with a tap; see *The floating crop and transform bars* below.
 - Releasing the pointer also commits. A drag that ends where it started commits nothing.
 
 Every one of these edits is non-destructive: the stored pixels are never resampled, and the preview
@@ -300,11 +298,6 @@ live preview.
 On a touch device both buttons grow to 44 px so a finger can finish a crop without a keyboard; under
 a mouse they stay at their compact size. **Enter** and **Esc** are the only other ways out of a crop,
 so on a tablet these two buttons are the whole exit.
-
-A live **Free Transform** shows the same pair beside the layer you are transforming — **Apply
-transform** (tooltip *"Apply transform (Enter)"*) and **Cancel transform** (tooltip *"Cancel
-transform (Esc)"*) — in place of the **Enter** and **Escape** keys, and both grow to a 44 px target
-on a touch pointer, exactly as the crop pair does.
 
 **What applying a crop actually does** (history label **Crop**):
 

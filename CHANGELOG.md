@@ -57,7 +57,6 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - **The canvas corner is one measured stack.** The notification bell, the Jobs launcher and the suggestion strip sit on the published height of the canvas view bar, which no longer wraps: the launcher and the strip stopped overlapping at phone width, the bell stopped covering the strip at tablet width, and the strip takes its inset from the editor stage's own gutter, so it stays clear of the Ask column as well as the panel dock.
 - **A short confirmation is no longer stretched into a 556 px slab across the picture.** Each canvas toast is as wide as its own sentence and sits clear of the image.
 - **The canvas view bar and the notification bell reach the 44 px touch target** the rest of the product uses on a coarse pointer.
-- **Free Transform has on-canvas Apply and Cancel buttons**, so a transform started by touch can be finished without a keyboard.
 - **The Actual size button is named with the percentage it prints** — on the canvas view bar, in the Navigator and in the tool options bar — so speech input can operate it by the text on screen.
 - **The canvas size readout stays out of the corner the floating controls occupy**, so the live width and height stay visible while you drag.
 - **The notification history's timestamps** moved off 9 px muted text, which failed AA on the panel they render on.

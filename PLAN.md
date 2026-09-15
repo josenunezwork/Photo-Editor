@@ -856,10 +856,12 @@ and the rail's swap, reset and colour swatches are reachable by finger and visib
 no longer wraps, and the notification bell, the Jobs launcher and the suggestion strip stack on
 that measurement instead of on four private constants — no overlap at phone width, no bell over the
 strip at tablet width, and the strip's inset taken from the editor stage's own gutter so it clears
-the Ask column as well as the dock. A toast is as wide as its sentence. Free Transform gets the
-on-canvas Apply and Cancel the crop bar already had, so a transform begun by touch can be finished
-without a keyboard, and `viewportActualSizeButtonLabel` names the Actual size control with the
-percentage it prints at all three of its sites.
+the Ask column as well as the dock. A toast is as wide as its sentence, and
+`viewportActualSizeButtonLabel` names the Actual size control with the percentage it prints at
+all three of its sites. The lane's on-canvas Apply and Cancel for Free Transform did not ship:
+the e2e pass proved every transform mode already commits on pointer release, so the strip
+existed only while the finger was down and could never be reached by it (see the round record's
+integration section).
 
 **The hub and the first-hour column.** The hub's first sentences move off a token measuring 4.27
 against their card; Review answers an empty inbox with the card its siblings use and announces
