@@ -53,7 +53,6 @@ type GradientToolOptions = Pick<
   'fillOpacity' | 'gradientBlendSpace' | 'gradientColorMode' | 'gradientDither' | 'gradientReverse' | 'gradientShape'
 >;
 type TextToolOptions = Pick<ToolOptionsState, 'textAlign' | 'textBold' | 'textFontFamily' | 'textFontSize' | 'textItalic' | 'textLetterSpacing' | 'textLineHeight'>;
-type CropToolOptions = Pick<ToolOptionsState, 'cropAspectRatio'>;
 type VectorToolOptions = Pick<
   ToolOptionsState,
   'shapeCornerRadius' | 'shapeKind' | 'shapeSides' | 'vectorFillEnabled' | 'vectorStrokeEnabled' | 'vectorStrokeWidth'
@@ -1582,12 +1581,3 @@ export function vectorToolGuideText(activeTool: ToolId, options: VectorToolOptio
   return null;
 }
 
-export function cropToolGuideText(options: CropToolOptions): string {
-  return [
-    'Draw crop',
-    ASPECT_RATIO_STATUS_LABELS[options.cropAspectRatio],
-    'Resize handles/fields',
-    'Enter apply',
-    'Esc cancel',
-  ].join(' · ');
-}

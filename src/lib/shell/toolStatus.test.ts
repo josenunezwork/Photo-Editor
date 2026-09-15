@@ -22,7 +22,6 @@ import {
   cloneSampleSourceToggleItems,
   compactToolNumberMeta,
   cloneToolGuideText,
-  cropToolGuideText,
   directSelectToolGuideText,
   healToolGuideText,
   geometryControlMeta,
@@ -1455,16 +1454,6 @@ describe('geometryControlMeta', () => {
       expect(meta.ariaLabel).not.toContain('raster');
       expect(meta.tooltip).not.toContain('raster');
     }
-  });
-});
-
-describe('cropToolGuideText', () => {
-  it('summarizes free-ratio crop workflow gestures', () => {
-    expect(cropToolGuideText({ cropAspectRatio: 'free' })).toBe('Draw crop · Free ratio · Resize handles/fields · Enter apply · Esc cancel');
-  });
-
-  it('summarizes fixed-ratio crop workflow gestures', () => {
-    expect(cropToolGuideText({ cropAspectRatio: '16:9' })).toBe('Draw crop · 16:9 · Resize handles/fields · Enter apply · Esc cancel');
   });
 });
 

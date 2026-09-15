@@ -664,6 +664,20 @@ describe('Direct Selection guide pill', () => {
   });
 });
 
+describe('the Crop bar leaves the gesture to the Hint', () => {
+  // The bar's 360 px chip could only telegraph the sentence the status bar's
+  // Hint says whole 26 px below -- "Draw crop · Free ratio · Resize
+  // handles/fields · Enter apply · Esc…", cut mid-word. One sentence, once.
+  it('renders the aspect ratio control and no fragment of the crop gesture', () => {
+    renderReadyBar('crop');
+
+    expect(screen.getByRole('combobox', { name: 'Crop aspect ratio' })).not.toBeNull();
+    for (const fragment of ['Enter apply', 'Esc cancel', 'Draw crop', 'Resize handles/fields']) {
+      expect(screen.queryByText(new RegExp(fragment))).toBeNull();
+    }
+  });
+});
+
 describe('selection and fill controls', () => {
   it('switches marquee modes, clamps exact dimensions, and reflects store changes back into controls', async () => {
     const user = userEvent.setup();

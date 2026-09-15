@@ -30,7 +30,6 @@ import {
   cloneToolGuideText,
   healToolGuideText,
   compactToolNumberMeta,
-  cropToolGuideText,
   directSelectToolGuideText,
   geometryControlMeta,
   geometryToolGuideText,
@@ -1084,18 +1083,18 @@ export function ToolOptionsBar() {
         </>
       ) : null}
 
+      {/*
+        No guide pill here: the status bar's Hint says the whole sentence 26 px
+        below, and the 360 px chip could only telegraph it in fragments -- "Enter
+        apply · Esc…", cut mid-word. Below 1024 the Hint is hidden and the
+        gesture is carried by the crop HUD's own 44 px Apply/Cancel buttons.
+      */}
       {activeTool === 'crop' ? (
-        <>
-          <AspectRatioSelect
-            label="Crop aspect ratio"
-            onChange={(cropAspectRatio) => updateToolOptions({ cropAspectRatio })}
-            value={options.cropAspectRatio}
-          />
-          <ToolGuidePill
-            content="Draw a crop box, refine it with handles or fields, then apply or cancel."
-            text={cropToolGuideText(options)}
-          />
-        </>
+        <AspectRatioSelect
+          label="Crop aspect ratio"
+          onChange={(cropAspectRatio) => updateToolOptions({ cropAspectRatio })}
+          value={options.cropAspectRatio}
+        />
       ) : null}
 
       {activeTool === 'shape' || activeTool === 'pen' ? (
