@@ -95,6 +95,8 @@
     "automation:ai-companion:live": "\"$HOME/.config/ai-keys/run.zsh\" npm run automation:ai-companion",
     "automation:agent-companion:live": "\"$HOME/.config/ai-keys/run.zsh\" npm run automation:agent-companion",
     "ui:contract:check": "vite-node scripts/check-ui-contract.ts",
+    "ui:census": "node scripts/ui-census.mjs",
+    "ui:census:update": "node scripts/ui-census.mjs --update",
     "agent:parity:check": "vite-node scripts/check-agent-parity.ts",
     "test:fast": "vitest run --changed"
   },

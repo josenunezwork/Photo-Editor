@@ -10,6 +10,9 @@ ai-treatment-runs/
 /.artifacts/test-results/
 /.artifacts/playwright-report/
 /.artifacts/ai-treatment-runs/
+# The UI census writes its report and diagnostic screenshots here; the committed
+# artifact is the platform baseline under scripts/, never a run's output.
+/.artifacts/ui-census/
 .tmp/
 # Scratch artifacts a handoff run drops beside its spec (logs, vitest JSON).
 # Only the .md specs themselves are ever committed under .codex/.
