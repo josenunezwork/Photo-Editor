@@ -637,6 +637,27 @@ describe('ColorPanel saved, recent, and generated palettes', () => {
     expect(swatch.className).toContain('h-6');
   });
 
+  it('gives the hue rail a coarse-pointer height without moving the desktop one', () => {
+    // The rail is the ONLY way to change hue on a touch device with no keyboard, and it shipped
+    // 161x12 on the 1024 tablet — the same 44px floor the delete badge above was raised to never
+    // reached it. Same shape as that case: jsdom does no layout, so this is a class pin.
+    useEditorStore.setState({ foregroundColor: '#336699', recentColors: [] });
+    renderPanel();
+
+    const rail = screen.getByRole('slider', { name: /^Set hue\./ });
+    const thumb = rail.querySelector('span');
+
+    expect(rail.className).toContain('[@media(pointer:coarse)]:h-6');
+    // A 24px rail under a 16px thumb is a target that cannot be seen to move.
+    expect(thumb?.className).toContain('[@media(pointer:coarse)]:h-7');
+    expect(thumb?.className).toContain('[@media(pointer:coarse)]:w-2');
+    // The fine-pointer rail is deliberately unchanged: 12px in a 288px dock is the desktop
+    // density the picker above it was designed at.
+    expect(rail.className).toContain('h-3');
+    expect(thumb?.className).toContain('h-4');
+    expect(thumb?.className).toContain('w-1.5');
+  });
+
   it('selects, copies, saves, clears, and restores recent colors through the store', async () => {
     useEditorStore.setState({
       foregroundColor: '#abcdef',

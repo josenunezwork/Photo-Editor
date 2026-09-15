@@ -1124,7 +1124,7 @@ function ColorSpectrumControl({ hsv, onChange }: { hsv: HsvColor; onChange: (nex
           aria-valuemin={0}
           aria-valuenow={hue}
           aria-valuetext={hue.toString() + ' degrees'}
-          className="focus-ring relative mt-2 h-3 w-full cursor-ew-resize rounded border border-strong bg-[linear-gradient(90deg,#ff0000,#ffff00,#00ff00,#00ffff,#0000ff,#ff00ff,#ff0000)] touch-none"
+          className="focus-ring relative mt-2 h-3 w-full cursor-ew-resize rounded border border-strong bg-[linear-gradient(90deg,#ff0000,#ffff00,#00ff00,#00ffff,#0000ff,#ff00ff,#ff0000)] touch-none [@media(pointer:coarse)]:h-6"
           onKeyDown={adjustHueWithKeyboard}
           onPointerDown={beginHueDrag}
           onPointerMove={updateCapturedHueDrag}
@@ -1132,9 +1132,13 @@ function ColorSpectrumControl({ hsv, onChange }: { hsv: HsvColor; onChange: (nex
           role="slider"
           type="button"
         >
+          {/* The rail is the only keyboard-free way to set hue, and it shipped 161x12 on the
+              1024 touch tablet — the 44px coarse floor this file already honours for the saved
+              swatch's delete badge never reached it. The fine-pointer path is byte-identical;
+              only the coarse clauses are new. */}
           <span
             aria-hidden="true"
-            className="pointer-events-none absolute top-1/2 h-4 w-1.5 rounded-full border border-white"
+            className="pointer-events-none absolute top-1/2 h-4 w-1.5 rounded-full border border-white [@media(pointer:coarse)]:h-7 [@media(pointer:coarse)]:w-2"
             style={{
               backgroundColor: hueColor,
               boxShadow: '0 0 0 1px rgba(0,0,0,0.85)',
