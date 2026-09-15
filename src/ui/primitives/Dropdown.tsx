@@ -92,28 +92,40 @@ function DropdownItemContent({ item }: { item: DropdownItem }) {
 
   return (
     <>
-      <span className="flex min-w-0 items-center gap-2 group-data-[disabled]:opacity-55">
-        {typeof item.checked === 'boolean' ? (
-          <span aria-hidden="true" className="grid h-3.5 w-3.5 shrink-0 place-items-center text-accent-hover">
-            {item.checked ? <Check className="h-3.5 w-3.5" /> : null}
-          </span>
-        ) : null}
-        <span className="min-w-0 truncate">{item.label}</span>
-      </span>
-      <span className="flex shrink-0 items-center gap-2">
+      {/*
+        The reason is a row under the label, not a chip beside it. As a `shrink-0`
+        peer in the right-hand cluster it won the width fight against the command's
+        own name: 30 of the menu tree's 33 visible reasons were cut mid-word inside
+        198px, and "Merge Selected as HDR (Exposure Fusion)" was drawn at 178 of the
+        240px it needs. A column gives the sentence the menu's own width, which the
+        420px content cap already bounds. MENU_ITEM_CLASS stays `items-center`: it
+        centres this column and the chord against each other, and `items-start`
+        would un-centre every enabled single-line row in all nine menus.
+      */}
+      <span className="flex min-w-0 flex-1 flex-col items-start gap-0.5">
+        <span className="flex min-w-0 items-center gap-2 group-data-[disabled]:opacity-55">
+          {typeof item.checked === 'boolean' ? (
+            <span aria-hidden="true" className="grid h-3.5 w-3.5 shrink-0 place-items-center text-accent-hover">
+              {item.checked ? <Check className="h-3.5 w-3.5" /> : null}
+            </span>
+          ) : null}
+          <span className="min-w-0 truncate">{item.label}</span>
+        </span>
         {disabledMeta.reasonLabel ? (
-          // The reason runs up to 75 characters and about 33 of them fit, so the
-          // sighted reader saw a fragment of the sentence assistive technology
-          // already gets in full from the item's aria-label. A native title is
-          // the reveal the command palette uses for the identical chip; a Radix
-          // tooltip inside an open menu fights the menu's own focus layer.
+          // The full sentence already reaches assistive technology through the
+          // item's aria-label. A native title is the reveal the command palette
+          // uses for the identical chip; a Radix tooltip inside an open menu
+          // fights the menu's own focus layer. It stays here now as the reveal
+          // for the rare reason still wider than the menu.
           <span
-            className="max-w-[200px] truncate rounded border border-border bg-input px-1.5 py-0.5 text-[10px] leading-none text-secondary"
+            className="max-w-full whitespace-normal rounded border border-border bg-input px-1.5 py-0.5 text-[10px] leading-4 text-secondary"
             title={disabledMeta.reasonLabel}
           >
             {disabledMeta.reasonLabel}
           </span>
         ) : null}
+      </span>
+      <span className="flex shrink-0 items-center gap-2">
         {item.shortcut ? <span className="numeric text-[11px] text-secondary group-data-[disabled]:opacity-55">{item.shortcut}</span> : null}
         {item.children?.length ? <ChevronRight aria-hidden="true" className="h-3.5 w-3.5 text-muted" /> : null}
       </span>

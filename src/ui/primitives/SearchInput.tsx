@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { ReactNode, Ref } from 'react';
 
 import { Search, X } from 'lucide-react';
 
@@ -12,6 +12,12 @@ interface SearchInputProps {
   disabled?: boolean;
   disabledLabel?: string;
   disabledTooltip?: ReactNode;
+  /**
+   * Lands on the `<input>` itself, so a dialog can open on this field: the
+   * frame is a `<label>`, and a label is not focusable, so handing a dialog's
+   * `initialFocusRef` anything else calls `.focus()` on nothing.
+   */
+  inputRef?: Ref<HTMLInputElement>;
   label: string;
   onChange: (value: string) => void;
   onClear?: () => void;
@@ -20,8 +26,13 @@ interface SearchInputProps {
   value: string;
 }
 
+/**
+ * The frame owns the coarse-pointer floor, so no caller passes a height through
+ * `className`: a 28px frame is below the 44px touch target the rest of the
+ * product meets, and the field inside it fills the frame at both pointers.
+ */
 const searchInputFrameClassName =
-  'focus-ring-within flex h-7 items-center gap-2 rounded border border-control bg-input px-2 text-secondary transition-[background,border,box-shadow] duration-150 ease-pro';
+  'focus-ring-within flex h-7 items-center gap-2 rounded border border-control bg-input px-2 text-secondary transition-[background,border,box-shadow] duration-150 ease-pro [@media(pointer:coarse)]:h-11';
 
 export function SearchInput({
   className,
@@ -31,6 +42,7 @@ export function SearchInput({
   disabled = false,
   disabledLabel,
   disabledTooltip,
+  inputRef,
   label,
   onChange,
   onClear,
@@ -57,14 +69,20 @@ export function SearchInput({
     );
   }
 
+  // A <label> rather than a <div>: the frame's padding and its magnifier are
+  // 4px and 14px of the control that focused nothing, on every pointer. The
+  // `aria-label` below still names the field, so the count span inside this
+  // frame can never become its accessible name. The disabled branch above stays
+  // a <div role="searchbox"> — there is no control for a label to point at.
   return (
-    <div className={frameClassName}>
+    <label className={frameClassName}>
       <Search aria-hidden="true" className="h-3.5 w-3.5 text-muted" />
       <input
         aria-label={label}
-        className="h-5 min-w-0 flex-1 rounded bg-transparent px-1 text-[12px] text-primary outline-none placeholder:text-muted"
+        className="h-full min-w-0 flex-1 rounded bg-transparent px-1 text-[12px] text-primary outline-none placeholder:text-muted"
         onChange={(event) => onChange(event.currentTarget.value)}
         placeholder={placeholder}
+        ref={inputRef}
         type="search"
         value={value}
       />
@@ -87,6 +105,6 @@ export function SearchInput({
       ) : countLabel ? (
         <span className="numeric min-w-10 text-right text-[10px] text-muted">{countLabel}</span>
       ) : null}
-    </div>
+    </label>
   );
 }

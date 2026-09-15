@@ -107,6 +107,28 @@
   }
 
   /*
+   * Chromium reserves ~14px of a number field's content box for a spin button.
+   * At the 288px dock that is the whole difference between "242" and "2·" (G2)
+   * and between "0" and an empty box (G1). Arrow/Page stepping, min/max and the
+   * spinbutton role are untouched; only the painted buttons go.
+   *
+   * Scoped to `input.numeric[type='number']` rather than bare `.numeric`: the
+   * same class is on ~20 <span>/<kbd> chord readouts (CommandPalette, StatusBar,
+   * MenuBar, PanelDock) for its tabular-nums alone.
+   */
+  input.numeric[type='number']::-webkit-inner-spin-button,
+  input.numeric[type='number']::-webkit-outer-spin-button {
+    appearance: none;
+    -webkit-appearance: none;
+    margin: 0;
+  }
+
+  input.numeric[type='number'] {
+    appearance: textfield;
+    -moz-appearance: textfield;
+  }
+
+  /*
    * Container-query grid helpers for surfaces mounted inside the resizable
    * Agent Run column (380–640px wide beside the canvas).
    *

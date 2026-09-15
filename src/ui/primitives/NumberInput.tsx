@@ -46,7 +46,11 @@ export const NumberInput = forwardRef<HTMLLabelElement, NumberInputProps>(functi
   // Two Inspector cells pass `label=""` because the row above already prints
   // the label. An empty span plus its gap still spent 40px of a 56px or 68px
   // grid track, which is what truncated the value the field exists to state.
-  const labelSpan = label ? <span className="w-8 shrink-0 text-muted">{label}</span> : null;
+  // A present label now sizes to its own text above a 24px floor instead of a
+  // hard 32px: "R" stops spending 39% of an 82px Color cell, and "Width %"
+  // stops wrapping onto a second line in the Inspector. The floor keeps
+  // single-character labels in a column across a mixed X / Y / Deg row.
+  const labelSpan = label ? <span className="min-w-[24px] shrink-0 whitespace-nowrap text-muted">{label}</span> : null;
 
   if (disabled && disabledTooltipContent) {
     const displayValue = numberInputDisplayValue(props.value, props.placeholder);
@@ -63,7 +67,14 @@ export const NumberInput = forwardRef<HTMLLabelElement, NumberInputProps>(functi
           tabIndex={0}
         >
           {labelSpan}
-          <span className={inputClassName}>{displayValue}</span>
+          {/*
+            The refusal pattern swaps the disabled control for a focusable span carrying the same
+            class. `h-7 w-full` are inert on an inline box, so the stand-in collapsed to
+            shrink-wrapped text where the live field is a 28px box: it has to declare its own box.
+            The utilities go here rather than into `inputClassName`, which the live <input> at the
+            bottom of this file shares — `display: flex` on an <input> is not a no-op in Chromium.
+          */}
+          <span className={clsx(inputClassName, 'flex items-center justify-end')}>{displayValue}</span>
         </label>
       </Tooltip>
     );

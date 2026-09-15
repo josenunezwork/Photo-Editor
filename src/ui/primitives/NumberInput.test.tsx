@@ -31,14 +31,15 @@ describe('NumberInput visible label', () => {
     expect(labelRowOf(input).textContent).toBe('');
   });
 
-  it('keeps the fixed-width span for a visible label and stops it shrinking', () => {
+  it('sizes the visible label to its text without letting it shrink', () => {
     render(<NumberInput label="W" readOnly value={1600} />);
     const input = screen.getByRole('spinbutton', { name: 'W' });
     const span = labelRowOf(input).querySelector('span');
 
     expect(span?.textContent).toBe('W');
-    expect(span?.className).toContain('w-8');
+    expect(span?.className).toContain('min-w-[24px]');
     expect(span?.className).toContain('shrink-0');
+    expect(span?.className).toContain('whitespace-nowrap');
   });
 
   it('lets both the row and the input shrink inside a fixed grid track', () => {
@@ -75,5 +76,32 @@ describe('NumberInput disabled readout', () => {
 
     expect(readout.querySelectorAll('span')).toHaveLength(2);
     expect(readout.textContent).toBe('W1600');
+  });
+
+  it('gives the readout span its own box instead of letting it collapse to inline text', () => {
+    render(
+      <TooltipProvider>
+        <NumberInput aria-label="Exposure value" disabled disabledTooltip="Select an effect first." label="" value={2} />
+      </TooltipProvider>,
+    );
+    const standIn = screen
+      .getByRole('spinbutton', { name: 'Exposure value: 2' })
+      .querySelector('span');
+
+    // The stand-in carries the live field's class, but `h-7 w-full` are inert on an inline box:
+    // without a display utility the refusal shrink-wraps its digits where the live field is a
+    // 28px box, and the two states of the same control stop looking like the same control.
+    expect(standIn?.className).toContain('flex');
+    expect(standIn?.className).toContain('justify-end');
+  });
+
+  it('keeps those display utilities off the live input, which shares the same class string', () => {
+    render(<NumberInput label="W" readOnly value={1600} />);
+    const input = screen.getByRole('spinbutton', { name: 'W' });
+
+    // `display: flex` on an <input> is not a no-op in Chromium, which is why the utilities are
+    // applied at the stand-in rather than added to the shared class.
+    expect(input.className).not.toContain('flex');
+    expect(input.className).not.toContain('justify-end');
   });
 });

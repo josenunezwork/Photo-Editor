@@ -39,7 +39,12 @@ export function Slider({
   valueText,
 }: SliderProps) {
   const disabledTooltipContent = disabledTooltip ?? tooltip;
-  const rootClassName = 'relative flex h-5 w-full touch-none select-none items-center data-[disabled]:cursor-not-allowed data-[disabled]:opacity-40';
+  // Layer opacity is the most-dragged control in the product and measured 14x14
+  // in a 20px band on the touch tablet, failing the coarse target floor even
+  // with the spacing exception. Radix's Root takes pointer-down anywhere in the
+  // band, so the 40px band is the real target and the 24px thumb is what the
+  // finger aims at. Fine-pointer rendering is untouched.
+  const rootClassName = 'relative flex h-5 w-full touch-none select-none items-center data-[disabled]:cursor-not-allowed data-[disabled]:opacity-40 [@media(pointer:coarse)]:h-10';
   const displayValue = valueText ?? sliderValueText(value);
 
   if (disabled && disabledTooltipContent) {
@@ -64,7 +69,7 @@ export function Slider({
           </span>
           <span
             aria-hidden="true"
-            className="pointer-events-none absolute top-1/2 block h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border border-border bg-primary shadow-sm"
+            className="pointer-events-none absolute top-1/2 block h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border border-border bg-primary shadow-sm [@media(pointer:coarse)]:h-6 [@media(pointer:coarse)]:w-6"
             style={{ left: fillPercent.toString() + '%' }}
           />
         </span>
@@ -110,7 +115,7 @@ export function Slider({
       <SliderPrimitive.Thumb
         aria-label={ariaLabel ?? label}
         aria-valuetext={displayValue}
-        className="focus-ring block h-3.5 w-3.5 rounded-full border border-border bg-primary shadow-sm transition-transform duration-150 ease-pro hover:scale-110 data-[disabled]:hover:scale-100"
+        className="focus-ring block h-3.5 w-3.5 rounded-full border border-border bg-primary shadow-sm transition-transform duration-150 ease-pro hover:scale-110 data-[disabled]:hover:scale-100 [@media(pointer:coarse)]:h-6 [@media(pointer:coarse)]:w-6"
       />
     </SliderPrimitive.Root>
   );
