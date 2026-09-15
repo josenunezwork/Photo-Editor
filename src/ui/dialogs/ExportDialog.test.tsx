@@ -1035,3 +1035,68 @@ describe('Export for Web keeps the preview it promises in view', () => {
     expect(preview.className).toContain(variant + ':self-start');
   });
 });
+
+/*
+ * Round 7, motion-feedback-loading-3. Pressing Export disabled the focused
+ * control and then mutated that disabled element's text, so the only progress a
+ * queue reported lived somewhere no screen reader visits and no keyboard can
+ * reach — while the footer's other action was simultaneously refused. The count
+ * now has a region of its own, mounted at rest so its arrival is a change, and a
+ * determinate bar that owns no interactive child.
+ */
+describe('Export for Web speaks its queue progress instead of writing it on the button it disabled', () => {
+  it('mounts the region empty at rest, counts the file in flight, and falls silent when a refusal speaks', async () => {
+    const user = userEvent.setup();
+    let release: (() => void) | undefined;
+    const paused = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const onSubmit = vi.fn(async (
+      targets: ExportDownloadTargetList,
+      _scope: unknown,
+      _metadata: unknown,
+      _bitDepth: unknown,
+      controls: ExportBatchControls,
+    ) => {
+      controls.onProgress(1, targets.length);
+      await paused;
+
+      throw new Error('Disk access was denied.');
+    });
+
+    renderExportDialog({ onSubmit });
+    await fillExportQueue(user, 2);
+
+    // Queried by the data hook, not by role: the dialog already renders a
+    // conditional role="status" for the scope fallback.
+    const region = document.querySelector('[data-export-progress]');
+    expect(region).not.toBeNull();
+    expect(region?.getAttribute('role')).toBe('status');
+    expect(region?.getAttribute('aria-live')).toBe('polite');
+    expect(region?.textContent).toBe('');
+
+    await clickWhenEnabled(user, screen.getByRole('button', { name: 'Export 2 files' }));
+    await waitFor(() => expect(region?.textContent).toBe(exportBatchEncodingLabel(1, 2)));
+
+    const bar = screen.getByRole('progressbar');
+    expect(bar.getAttribute('aria-valuemin')).toBe('0');
+    expect(bar.getAttribute('aria-valuemax')).toBe('2');
+    expect(bar.getAttribute('aria-valuenow')).toBe('1');
+    expect(bar.getAttribute('aria-valuetext')).toBe(exportBatchEncodingLabel(1, 2));
+    // Stop and Export are siblings of the bar, never its children.
+    expect(bar.querySelector('button')).toBeNull();
+
+    await act(async () => {
+      release?.();
+      await paused;
+    });
+
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(
+      exportBatchOutcomeMessage(1, 2, 'Disk access was denied.'),
+    ));
+    // The refusal speaks through role="alert"; the polite region goes quiet so the
+    // two never talk over each other.
+    expect(region?.textContent).toBe('');
+    expect(screen.queryByRole('progressbar')).toBeNull();
+  });
+});

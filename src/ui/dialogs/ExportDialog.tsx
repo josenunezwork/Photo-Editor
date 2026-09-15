@@ -693,6 +693,25 @@ export function ExportDialog({
   // offering Stop there would name a boundary that does not exist.
   const canStopExportBatch = exporting && (exportProgress?.total ?? 0) > 1;
   const exportFooterAction = exportFooterActionMeta(exporting, canStopExportBatch);
+  /*
+   * motion-feedback-loading-3 — the only progress signal a run had was the label
+   * of the button the same expression had just disabled, so the count rode an
+   * element that is neither focusable nor announced. `exportEncodingLabel` is
+   * written once and reaches the user twice: on that button, and through the
+   * polite region mounted in the footer's action group. `exportBatchProgress` is
+   * the determinate, visible half — a single file has no honest progress to draw,
+   * because one encode is one uninterruptible step, so it keeps the spinner alone.
+   */
+  const exportBatchTotal = exportProgress?.total ?? downloadTargets.length;
+  const exportBatchCompleted = exportProgress?.completed ?? 0;
+  const exportEncodingLabel = exportBatchEncodingLabel(exportBatchCompleted, exportBatchTotal);
+  const exportBatchProgress = exporting && exportBatchTotal > 1
+    ? {
+        completed: exportBatchCompleted,
+        percent: Math.round((exportBatchCompleted / exportBatchTotal) * 100),
+        total: exportBatchTotal,
+      }
+    : null;
   useDialogFocusRestore(open);
   // A refusal is an answer. Each sentence is written once and then reaches the
   // user twice: as the tooltip while the control is live, and inside the
@@ -1320,10 +1339,32 @@ export function ExportDialog({
 
             <footer className="flex shrink-0 items-center justify-between gap-3 border-t border-border bg-panel-raised px-4 py-3">
               <div className="min-w-0 flex-1">
-                <div className="truncate text-[11px] text-secondary">
-                  {downloadTargets.length === 1
-                    ? '1 file · ' + (downloadTargets[0]?.fileName ?? fileNamePreview.downloadName)
-                    : downloadTargets.length.toString() + ' files with responsive suffixes'}
+                {/* The summary line is what the bar measures, so the bar wraps it
+                    rather than replacing it. `role="progressbar"` may own no
+                    interactive child, which is why Stop and Export stay siblings
+                    in the group beside this one. */}
+                <div
+                  aria-busy={exportBatchProgress ? true : undefined}
+                  aria-valuemax={exportBatchProgress?.total}
+                  aria-valuemin={exportBatchProgress ? 0 : undefined}
+                  aria-valuenow={exportBatchProgress?.completed}
+                  aria-valuetext={exportBatchProgress ? exportEncodingLabel : undefined}
+                  className="min-w-0"
+                  role={exportBatchProgress ? 'progressbar' : undefined}
+                >
+                  <div className="truncate text-[11px] text-secondary">
+                    {downloadTargets.length === 1
+                      ? '1 file · ' + (downloadTargets[0]?.fileName ?? fileNamePreview.downloadName)
+                      : downloadTargets.length.toString() + ' files with responsive suffixes'}
+                  </div>
+                  {exportBatchProgress ? (
+                    <div className="mt-1 h-px w-full overflow-hidden rounded-full bg-input">
+                      <div
+                        className="h-full rounded-full bg-accent transition-[width] duration-150 ease-pro"
+                        style={{ width: `${exportBatchProgress.percent}%` }}
+                      />
+                    </div>
+                  ) : null}
                 </div>
                 {/* E4-5 — a refusal reason is the one string in this footer the
                     user has to read in full; `truncate` cut it to a handful of
@@ -1332,6 +1373,20 @@ export function ExportDialog({
                 {exportError ? <div className="mt-0.5 line-clamp-3 rounded border border-danger bg-danger-surface px-1.5 py-0.5 text-[10px] leading-4 text-primary" role="alert">{exportError}</div> : null}
               </div>
               <div className="flex shrink-0 gap-2">
+                {/* The run's spoken channel, mounted whether or not an export is
+                    running. A live region created together with its text is
+                    announced by nothing, so this one is present and empty at rest
+                    and the arrival of a count is the change a screen reader reads.
+                    It is silent outside a run, which is what keeps it from talking
+                    over the `role="alert"` that carries a refusal. `aria-busy` on
+                    the form is the machine-readable half of the same fact.
+
+                    The `data-export-progress` hook exists because this dialog
+                    already renders a conditional `role="status"` for the scope
+                    fallback, so a role query alone is ambiguous. */}
+                <span aria-atomic="true" aria-live="polite" className="sr-only" data-export-progress role="status">
+                  {exporting ? exportEncodingLabel : ''}
+                </span>
                 {/* f1 — a queue of up to eight composites closed every exit for
                     its whole duration. Stopping is offered at the file boundary,
                     which is the only boundary at which it is honest: the encode
@@ -1363,7 +1418,7 @@ export function ExportDialog({
                 >
                   {exporting ? <LoaderCircle aria-hidden="true" className="h-4 w-4 animate-spin" /> : <Download aria-hidden="true" className="h-4 w-4" />}
                   {exporting
-                    ? exportBatchEncodingLabel(exportProgress?.completed ?? 0, exportProgress?.total ?? downloadTargets.length)
+                    ? exportEncodingLabel
                     : downloadTargets.length > 1
                       ? 'Export ' + downloadTargets.length.toString() + ' files'
                       : 'Export file'}
