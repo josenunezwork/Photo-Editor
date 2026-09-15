@@ -450,24 +450,47 @@ describe('LayersPanel document and row presentation', () => {
 
     expect(screen.getByRole('button', { name: 'Move layer Hero Glow up' }).getAttribute('aria-disabled')).toBeNull();
     expect(screen.getByRole('button', { name: 'Move layer Hero Glow down' }).getAttribute('aria-disabled')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Move layer Hero Glow to top' }).getAttribute('aria-disabled')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Move layer Hero Glow to bottom' }).getAttribute('aria-disabled')).toBeNull();
 
     await user.click(screen.getByRole('button', { name: 'Show layer label filters' }));
     await user.click(screen.getByRole('button', { name: 'Filter red labeled layers, 1 layer' }));
 
     // The arrange buttons act on the unfiltered stack, so under a filter they
     // moved a layer somewhere the user could not see it. The drag path already
-    // refused with this sentence; these four now reuse it rather than inventing
+    // refused with this sentence; these two now reuse it rather than inventing
     // a second one, and carry it as their accessible NAME, not only a tooltip.
+    // Two, not four: the boundary moves left the footer with round 7's
+    // layers-panel-1 and live at Layer ▸ Move to Boundary.
     const refused = screen.getAllByRole('button', { name: 'Clear filters to reorder layers' });
-    expect(refused).toHaveLength(4);
+    expect(refused).toHaveLength(2);
 
     for (const button of refused) {
       expect(button.getAttribute('aria-disabled')).toBe('true');
       // A refusal a keyboard user cannot reach is a refusal nobody hears.
       expect(button.tabIndex).toBe(0);
     }
+  });
+
+  it('keeps the footer to the seven controls that fit the dock', () => {
+    installStandardDocument();
+    renderPanel();
+
+    // The footer's content box is 288 (the default dock) - 16 (the panel root's
+    // p-2) - 2 (this border) - 8 (its p-1) = 262px. Nine 28px boxes with seven
+    // 4px gaps need 280, so the ninth was sliced by the dock edge at every desktop
+    // viewport (round 7, G3) and justify-between had nothing left to distribute.
+    // Seven fit as two groups: 5x28 + 4x4 = 156 and 2x28 + 4 = 60, 216 in 262.
+    // Counted as laid-out boxes, not as role=button nodes: a disabled Dropdown
+    // trigger nests its stand-in span around its button and would count twice.
+    const footer = screen.getByRole('button', { name: 'Add raster layer' }).closest('div.justify-between');
+    expect(footer, 'the footer is still findable from its first button').not.toBeNull();
+
+    const groups = Array.from((footer as HTMLElement).children);
+    expect(groups, 'the footer still splits into two justified groups').toHaveLength(2);
+    expect(groups.flatMap((group) => Array.from(group.children))).toHaveLength(7);
+
+    // The two boundary moves live at Layer > Move to Boundary now, and nowhere in
+    // this panel: a name still ending in "to top" or "to bottom" is the regression.
+    expect(screen.queryAllByRole('button', { name: /to (top|bottom)$/u })).toHaveLength(0);
   });
 
   it('carries the clipping consequence into the multi-selection delete dialog', async () => {
@@ -990,7 +1013,12 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     expect(useEditorStore.getState().activeLayerId).toBe(clone?.id);
     expect(lastHistoryLabel()).toBe('Duplicate layer');
 
-    await user.click(screen.getByRole('button', { name: 'Move layer Hero Glow copy to bottom' }));
+    // The footer no longer carries a to-bottom button (round 7, layers-panel-1);
+    // Layer ▸ Move to Boundary drives this store action, so the history label is
+    // pinned through the action rather than through a control that is gone.
+    act(() => {
+      useEditorStore.getState().moveActiveLayerToBoundary(-1);
+    });
     expect(useEditorStore.getState().document?.layers[0]?.id).toBe(clone?.id);
     expect(lastHistoryLabel()).toBe('Move layer to bottom');
   });

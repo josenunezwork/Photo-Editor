@@ -1034,9 +1034,9 @@ describe('layer panel footer action metadata', () => {
       ariaLabel: 'Delete layer Retouch',
       tooltip: 'Delete Retouch',
     });
-    expect(layerPanelFooterActionMeta('move-top', { activeLayer, hasDocument: true })).toEqual({
-      ariaLabel: 'Move layer Retouch to top',
-      tooltip: 'Move Retouch to the top of its stack',
+    expect(layerPanelFooterActionMeta('move-up', { activeLayer, hasDocument: true })).toEqual({
+      ariaLabel: 'Move layer Retouch up',
+      tooltip: 'Move Retouch one step up',
     });
     expect(layerPanelFooterActionMeta('move-down', { activeLayer, hasDocument: true })).toEqual({
       ariaLabel: 'Move layer Retouch down',
@@ -1049,9 +1049,9 @@ describe('layer panel footer action metadata', () => {
       ariaLabel: 'Select a layer to duplicate',
       tooltip: 'Select a layer to duplicate',
     });
-    expect(layerPanelFooterActionMeta('move-bottom', { activeLayer: null, hasDocument: true })).toEqual({
-      ariaLabel: 'Select a layer to move to bottom',
-      tooltip: 'Select a layer to move to bottom',
+    expect(layerPanelFooterActionMeta('move-down', { activeLayer: null, hasDocument: true })).toEqual({
+      ariaLabel: 'Select a layer to move down',
+      tooltip: 'Select a layer to move down',
     });
   });
 });

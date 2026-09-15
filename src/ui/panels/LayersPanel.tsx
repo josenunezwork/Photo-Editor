@@ -4,9 +4,7 @@ import * as ContextMenu from '@radix-ui/react-context-menu';
 import { clsx } from 'clsx';
 import {
   ArrowDown,
-  ArrowDownToLine,
   ArrowUp,
-  ArrowUpToLine,
   ChevronDown,
   ChevronRight,
   Copy,
@@ -854,7 +852,6 @@ export function LayersPanel() {
   const duplicateActiveLayer = useEditorStore((state) => state.duplicateActiveLayer);
   const deleteActiveLayer = useEditorStore((state) => state.deleteActiveLayer);
   const moveActiveLayer = useEditorStore((state) => state.moveActiveLayer);
-  const moveActiveLayerToBoundary = useEditorStore((state) => state.moveActiveLayerToBoundary);
   const reorderLayer = useEditorStore((state) => state.reorderLayer);
   const setLayerVisibility = useEditorStore((state) => state.setLayerVisibility);
   const isolateLayerVisibility = useEditorStore((state) => state.isolateLayerVisibility);
@@ -1146,10 +1143,8 @@ export function LayersPanel() {
         tooltip: 'Delete ' + selectionCount.toString() + ' selected layers in one step',
       }
     : layerPanelFooterActionMeta('delete', footerActionContext);
-  const moveLayerBottomMeta = layerPanelFooterActionMeta('move-bottom', footerActionContext);
   const moveLayerDownMeta = layerPanelFooterActionMeta('move-down', footerActionContext);
   const moveLayerUpMeta = layerPanelFooterActionMeta('move-up', footerActionContext);
-  const moveLayerTopMeta = layerPanelFooterActionMeta('move-top', footerActionContext);
 
   const visibleRange = (anchorId: string, endpointId: string): string[] => {
     const anchorIndex = visibleLayerIds.indexOf(anchorId);
@@ -2142,10 +2137,8 @@ export function LayersPanel() {
           <PanelButton disabled={!activeLayer} icon={Trash2} label={deleteLayerMeta.ariaLabel} onClick={() => activeLayer && requestDeleteLayer(activeLayer)} tooltip={deleteLayerMeta.tooltip} />
         </div>
         <div className="flex items-center gap-1">
-          <PanelButton disabled={!activeLayer || layerFilterActive} icon={ArrowDownToLine} label={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : moveLayerBottomMeta.ariaLabel} onClick={() => moveActiveLayerToBoundary(-1)} tooltip={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : moveLayerBottomMeta.tooltip} />
           <PanelButton disabled={!activeLayer || layerFilterActive} icon={ArrowDown} label={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : moveLayerDownMeta.ariaLabel} onClick={() => moveActiveLayer(-1)} tooltip={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : moveLayerDownMeta.tooltip} />
           <PanelButton disabled={!activeLayer || layerFilterActive} icon={ArrowUp} label={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : moveLayerUpMeta.ariaLabel} onClick={() => moveActiveLayer(1)} tooltip={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : moveLayerUpMeta.tooltip} />
-          <PanelButton disabled={!activeLayer || layerFilterActive} icon={ArrowUpToLine} label={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : moveLayerTopMeta.ariaLabel} onClick={() => moveActiveLayerToBoundary(1)} tooltip={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : moveLayerTopMeta.tooltip} />
         </div>
       </div>
       {pendingDelete ? (

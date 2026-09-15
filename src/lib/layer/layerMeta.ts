@@ -50,9 +50,7 @@ export type LayerPanelFooterAction =
   | 'add-mask'
   | 'delete'
   | 'duplicate'
-  | 'move-bottom'
   | 'move-down'
-  | 'move-top'
   | 'move-up';
 export type LayerPanelHeaderControl = 'blend-mode' | 'opacity';
 export type LayerGroupCompositingContextMode = 'normal' | 'pass-through';
@@ -865,9 +863,7 @@ export function layerPanelFooterActionMeta(
     const fallback: Record<Exclude<LayerPanelFooterAction, 'add-group' | 'add-layer' | 'add-mask'>, string> = {
       delete: 'delete',
       duplicate: 'duplicate',
-      'move-bottom': 'move to bottom',
       'move-down': 'move down',
-      'move-top': 'move to top',
       'move-up': 'move up',
     };
 
@@ -891,13 +887,6 @@ export function layerPanelFooterActionMeta(
     };
   }
 
-  if (action === 'move-bottom') {
-    return {
-      ariaLabel: 'Move layer ' + activeLayer.name + ' to bottom',
-      tooltip: 'Move ' + activeLayer.name + ' to the bottom of its stack',
-    };
-  }
-
   if (action === 'move-down') {
     return {
       ariaLabel: 'Move layer ' + activeLayer.name + ' down',
@@ -905,15 +894,8 @@ export function layerPanelFooterActionMeta(
     };
   }
 
-  if (action === 'move-up') {
-    return {
-      ariaLabel: 'Move layer ' + activeLayer.name + ' up',
-      tooltip: 'Move ' + activeLayer.name + ' one step up',
-    };
-  }
-
   return {
-    ariaLabel: 'Move layer ' + activeLayer.name + ' to top',
-    tooltip: 'Move ' + activeLayer.name + ' to the top of its stack',
+    ariaLabel: 'Move layer ' + activeLayer.name + ' up',
+    tooltip: 'Move ' + activeLayer.name + ' one step up',
   };
 }
