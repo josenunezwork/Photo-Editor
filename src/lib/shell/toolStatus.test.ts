@@ -5,6 +5,8 @@ import { describe, expect, it } from 'vitest';
 
 import type { ToolOptionsState } from '@/model/EditorValueTypes';
 import type { VectorContent } from '@/model/VectorContent';
+import { createTextContent } from '@/model/Layer';
+import { layerTypeLabel } from '@/lib/layer/layerMeta';
 import { SPOT_HEAL_AUTOMATIC_MAX_RADIUS } from '@/tools/paint/spotHeal';
 import { HEAL_AUTOMATIC_MAX_DIAMETER, HEAL_MAX_DIAMETER } from '@/lib/shell/healReadout';
 import { TEXT_FONT_OPTIONS } from '@/lib/text/textOptions';
@@ -1259,7 +1261,7 @@ describe('geometryToolGuideText', () => {
       rotation: Math.PI / 8,
       size: { h: 480, w: 640 },
       type: 'raster',
-    })).toBe('Move raster · Retouch · x 12, y -4 · 640 x 480 px');
+    })).toBe('Move · Raster layer · Retouch · x 12, y -4 · 640 x 480 px');
   });
 
   it('summarizes editable transform geometry with rotation', () => {
@@ -1270,7 +1272,7 @@ describe('geometryToolGuideText', () => {
       rotation: Math.PI / 6,
       size: { h: 200, w: 300 },
       type: 'raster',
-    })).toBe('Transform raster · Hero · x 10, y 20 · 300 x 200 px · Angle 30 deg');
+    })).toBe('Transform · Raster layer · Hero · x 10, y 20 · 300 x 200 px · Angle 30 deg');
   });
 
   it('explains disabled geometry targets', () => {
@@ -1282,7 +1284,7 @@ describe('geometryToolGuideText', () => {
       rotation: 0,
       size: { h: 100, w: 100 },
       type: 'raster',
-    })).toBe('Transform · Locked raster layer · Locked plate');
+    })).toBe('Transform · Locked Raster layer · Locked plate');
     expect(geometryToolGuideText('move', {
       locked: false,
       name: 'Look',
@@ -1299,7 +1301,8 @@ describe('geometryToolGuideText', () => {
 
   // A Smart Object is `type: 'raster'` carrying the placed-source marker, so it
   // reaches every branch a plain raster does. The Layers panel one panel away
-  // has said `Smart Object layer` since round 5; this pill said `raster`.
+  // has said `Smart Object layer` since round 5; this pill said `raster`. Both
+  // now read the one ladder, `layerTypeLabel`.
   it('names a placed Smart Object in the move and transform pill', () => {
     const placed = {
       locked: false,
@@ -1311,8 +1314,8 @@ describe('geometryToolGuideText', () => {
       type: 'raster',
     } as const;
 
-    expect(geometryToolGuideText('move', placed)).toBe('Move Smart Object · Retouch · x 12, y -4 · 640 x 480 px');
-    expect(geometryToolGuideText('transform', placed)).toBe('Transform Smart Object · Retouch · x 12, y -4 · 640 x 480 px · Angle 22.5 deg');
+    expect(geometryToolGuideText('move', placed)).toBe('Move · Smart Object layer · Retouch · x 12, y -4 · 640 x 480 px');
+    expect(geometryToolGuideText('transform', placed)).toBe('Transform · Smart Object layer · Retouch · x 12, y -4 · 640 x 480 px · Angle 22.5 deg');
   });
 
   it('names a locked Smart Object without calling it raster', () => {
@@ -1338,7 +1341,7 @@ describe('geometryToolGuideText', () => {
       rotation: Math.PI / 8,
       size: { h: 480, w: 640 },
       type: 'raster',
-    })).toContain('Move raster');
+    })).toContain('Move · Raster layer');
     expect(geometryToolGuideText('transform', {
       locked: true,
       name: 'Locked plate',
@@ -1346,7 +1349,35 @@ describe('geometryToolGuideText', () => {
       rotation: 0,
       size: { h: 100, w: 100 },
       type: 'raster',
-    })).toBe('Transform · Locked raster layer · Locked plate');
+    })).toBe('Transform · Locked Raster layer · Locked plate');
+  });
+
+  // A text layer and a vector layer are both `type: 'raster'` carrying content,
+  // so the pill used to call them "raster" while the status bar 830 px away
+  // called the same layer a "Text layer". One ladder, `layerTypeLabel`, now
+  // answers for both surfaces: assert the token against the function rather
+  // than against a literal, so a change to the ladder cannot desynchronize them.
+  it('names a text layer and a vector layer through the single type ladder', () => {
+    const geometry = { locked: false, offset: { x: 0, y: 0 }, rotation: 0, size: { h: 100, w: 100 } } as const;
+    const shape: VectorContent = {
+      shapes: [{
+        id: 'shape-1',
+        path: { subpaths: [{ closed: true, anchors: [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }] }] },
+        fill: { color: '#ff0000', alpha: 1, enabled: true },
+        stroke: { color: '#00ff00', alpha: 1, width: 2, enabled: false },
+      }],
+    };
+    const cases = [
+      { ...geometry, name: 'Editable headline text', text: createTextContent(1600, 1000), type: 'raster' },
+      { ...geometry, name: 'Badge', vector: shape, type: 'raster' },
+    ] as const;
+
+    for (const layer of cases) {
+      const pill = geometryToolGuideText('move', layer);
+
+      expect(pill?.split(' · ')[1]).toBe(layerTypeLabel(layer));
+      expect(pill).not.toContain('raster');
+    }
   });
 });
 
