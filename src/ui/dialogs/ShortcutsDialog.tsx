@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 
-import { Search, X } from 'lucide-react';
+import { Search } from 'lucide-react';
 
 import {
   KEYBOARD_SHORTCUT_SECTIONS,
@@ -8,7 +8,7 @@ import {
   filterShortcutSections,
   shortcutSearchEmptyState,
 } from '@/lib/shell/keymap';
-import { Dialog } from '@/ui/primitives';
+import { Dialog, SearchInput } from '@/ui/primitives';
 
 export function ShortcutsDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const [shortcutSearch, setShortcutSearch] = useState('');
@@ -22,7 +22,6 @@ export function ShortcutsDialog({ open, onOpenChange }: { open: boolean; onOpenC
   );
   const visibleShortcutCount = countShortcutRows(filteredSections);
   const totalShortcutCount = countShortcutRows(KEYBOARD_SHORTCUT_SECTIONS);
-  const searching = shortcutSearch.trim().length > 0;
   const emptyState = filteredSections.length === 0 ? shortcutSearchEmptyState(shortcutSearch) : null;
 
   useEffect(() => {
@@ -45,31 +44,20 @@ export function ShortcutsDialog({ open, onOpenChange }: { open: boolean; onOpenC
           two-up in ~180px columns and the sheet could not print its own
           sentences. */}
       <div className="cq-inline space-y-3">
-        <div className="flex h-8 items-center gap-2 rounded border border-border bg-input px-2 text-secondary [@media(pointer:coarse)]:h-11">
-          <Search aria-hidden="true" className="h-3.5 w-3.5 text-muted" />
-          <input
-            aria-label="Search keyboard shortcuts"
-            className="focus-ring h-6 min-w-0 flex-1 rounded bg-transparent px-1 text-[12px] text-primary placeholder:text-muted [@media(pointer:coarse)]:h-9"
-            onChange={(event) => setShortcutSearch(event.currentTarget.value)}
-            placeholder="Search shortcuts"
-            ref={searchRef}
-            type="search"
-            value={shortcutSearch}
-          />
-          <span className="numeric shrink-0 text-[10px] text-muted">
-            {visibleShortcutCount}/{totalShortcutCount}
-          </span>
-          {searching ? (
-            <button
-              aria-label="Clear shortcut search"
-              className="focus-ring grid h-5 w-5 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-              onClick={() => setShortcutSearch('')}
-              type="button"
-            >
-              <X aria-hidden="true" className="h-3 w-3" />
-            </button>
-          ) : null}
-        </div>
+        {/* The primitive, not a hand-rolled copy of it: it owns the frame, the
+            field that fills the frame, the named clear button and the
+            coarse-pointer floor, so no height is passed through `className`. */}
+        <SearchInput
+          clearLabel="Clear shortcut search"
+          countLabel={visibleShortcutCount.toString() + '/' + totalShortcutCount.toString()}
+          countTooltip="Shortcuts matching your search, of the full map"
+          inputRef={searchRef}
+          label="Search keyboard shortcuts"
+          onChange={setShortcutSearch}
+          onClear={() => setShortcutSearch('')}
+          placeholder="Search shortcuts"
+          value={shortcutSearch}
+        />
         {emptyState ? (
           <div className="rounded border border-dashed border-border bg-input px-3 py-8 text-center">
             <Search aria-hidden="true" className="mx-auto mb-2 h-5 w-5 text-muted" />

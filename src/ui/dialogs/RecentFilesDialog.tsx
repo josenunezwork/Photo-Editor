@@ -19,7 +19,7 @@
 
 import { useEffect, useMemo, useRef, useState, type Ref } from 'react';
 
-import { Box, FileUp, RotateCcw, Search, X } from 'lucide-react';
+import { Box, FileUp, RotateCcw, Search } from 'lucide-react';
 
 import { ensureReadPermission, supportsFileSystemAccess } from '@/lib/platform/fsAccess';
 import { recentAssetId } from '@/lib/library/libraryDb';
@@ -33,7 +33,7 @@ import {
   type RecentFilesEmptyState,
 } from '@/lib/recent/recent';
 import { useLibraryStore } from '@/state/libraryStore';
-import { Dialog, Tooltip } from '@/ui/primitives';
+import { Dialog, SearchInput, Tooltip } from '@/ui/primitives';
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SPLIT_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
 
 export function RecentFilesDialog({
@@ -66,7 +66,6 @@ export function RecentFilesDialog({
   const filteredEntries = useMemo(() => filterRecentFiles(entries, recentSearch), [entries, recentSearch]);
   const overview = useMemo(() => recentFilesOverviewMeta(entries), [entries]);
   const fsAccess = useMemo(() => supportsFileSystemAccess(), []);
-  const searching = recentSearch.trim().length > 0;
   const emptyState = entries.length === 0 || filteredEntries.length === 0
     ? recentFilesEmptyState({ hasEntries: entries.length > 0, query: recentSearch })
     : null;
@@ -129,32 +128,21 @@ export function RecentFilesDialog({
             </div>
           </Tooltip>
         ) : null}
+        {/* The primitive, not a hand-rolled copy of it: it owns the frame, the
+            field that fills the frame, the named clear button and the
+            coarse-pointer floor, so no height is passed through `className`. */}
         {entries.length > 0 ? (
-          <div className="flex h-8 items-center gap-2 rounded border border-border bg-input px-2 text-secondary [@media(pointer:coarse)]:h-11">
-            <Search aria-hidden="true" className="h-3.5 w-3.5 text-muted" />
-            <input
-              aria-label="Search recent files"
-              className="focus-ring h-6 min-w-0 flex-1 rounded bg-transparent px-1 text-[12px] text-primary placeholder:text-muted [@media(pointer:coarse)]:h-9"
-              onChange={(event) => setRecentSearch(event.currentTarget.value)}
-              placeholder="Search recent files"
-              ref={searchRef}
-              type="search"
-              value={recentSearch}
-            />
-            <span className="numeric shrink-0 text-[10px] text-muted">
-              {filteredEntries.length}/{entries.length}
-            </span>
-            {searching ? (
-              <button
-                aria-label="Clear recent search"
-                className="focus-ring grid h-5 w-5 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-                onClick={() => setRecentSearch('')}
-                type="button"
-              >
-                <X aria-hidden="true" className="h-3 w-3" />
-              </button>
-            ) : null}
-          </div>
+          <SearchInput
+            clearLabel="Clear recent search"
+            countLabel={filteredEntries.length.toString() + '/' + entries.length.toString()}
+            countTooltip="Recent files matching your search"
+            inputRef={searchRef}
+            label="Search recent files"
+            onChange={setRecentSearch}
+            onClear={() => setRecentSearch('')}
+            placeholder="Search recent files"
+            value={recentSearch}
+          />
         ) : null}
         {emptyState ? (
           <RecentFilesEmptyStateView
