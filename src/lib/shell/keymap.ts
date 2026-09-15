@@ -212,6 +212,13 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       { action: 'Set the clone or heal source', shortcut: 'Alt+click' },
       { action: 'Sample the opposite color target', shortcut: 'Alt+click' },
       { action: 'Zoom out with the Zoom tool', shortcut: 'Alt+click' },
+      // The canvas has honoured pinch-zoom and two-finger pan since
+      // `viewportForPinch`, and no user-facing string in the product said so:
+      // a phone opens the sample at 13% with a 28px zoom stepper as the only
+      // visible way out. This section already publishes pointer-only gestures
+      // (`Space+drag`, the three `Alt+click` rows), so the gesture goes here
+      // rather than into a second section the sheet would have to grow.
+      { action: 'Zoom and pan the canvas by touch', shortcut: 'Pinch or drag with two fingers' },
       // Not folded into General's 'Keyboard shortcuts' row: that row is pinned
       // to `SHORTCUTS.keyboardShortcuts` byte-for-byte, and '? or F1' would
       // break the invariant that every published chord is a real record value.

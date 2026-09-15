@@ -268,6 +268,21 @@ describe('KEYBOARD_SHORTCUT_SECTIONS', () => {
     expect(lasso.some((row) => row.shortcut === 'Esc')).toBe(true);
   });
 
+  it('publishes the two-finger gesture the canvas already honours', () => {
+    // `viewportForPinch` has been armed on the canvas for as long as touch has
+    // worked, and a grep of src and tests for "two fingers" or "pinch to" found
+    // only comments: the one way out of a 13% phone view was unnamed.
+    const canvas = KEYBOARD_SHORTCUT_SECTIONS.find((section) => section.title === 'Canvas and Pointer');
+
+    expect(canvas?.rows.some((row) => row.shortcut.toLowerCase().includes('two fingers'))).toBe(true);
+
+    // Findable by the word a user would actually type, which is the only way a
+    // row in a sheet of 60 is worth publishing at all.
+    const pinch = filterShortcutSections(KEYBOARD_SHORTCUT_SECTIONS, 'pinch').flatMap((section) => section.rows);
+
+    expect(pinch.some((row) => row.shortcut.toLowerCase().includes('two fingers'))).toBe(true);
+  });
+
   it('finds a canvas key for the words a user would search', () => {
     // The user-visible symptom: these queries returned an empty cheat sheet.
     for (const query of ['pan', 'space', 'escape', 'alt', 'nudge', 'f1', 'crop', 'zen']) {
