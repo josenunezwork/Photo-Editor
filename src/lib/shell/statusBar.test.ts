@@ -184,6 +184,22 @@ describe('statusBarLayerMeta', () => {
     });
   });
 
+  it('spends the printed segment on what is unusual and announces the whole of it', () => {
+    const ordinary = createRasterLayer({ height: 100, name: 'Editable headline text', width: 100 });
+    const meta = statusBarLayerMeta(ordinary);
+
+    // The Pro status bar renders this segment at 346px into a 184px box, and
+    // `100%` and `Normal` are roughly 79px of it saying the layer is ordinary.
+    // What is PRINTED drops them; what is SPOKEN has no width to run out of and
+    // keeps them, which is only true while ariaLabel is built from the full
+    // string rather than from the shortened one.
+    expect(meta.label).toBe('Editable headline text · Raster layer · Normal');
+    expect(meta.label).not.toContain('100% · Normal');
+    expect(meta.ariaLabel).toContain('100% · Normal');
+    expect(meta.ariaLabel).toBe('Active layer: Editable headline text · Raster layer · 100% · Normal, visible, unlocked');
+    expect(meta.tooltip).toContain('100% · Normal');
+  });
+
   it('adds detailed group compositing guidance to active-layer status metadata', () => {
     const layer = createGroupLayer({
       height: 100,

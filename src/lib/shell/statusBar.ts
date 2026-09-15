@@ -166,15 +166,25 @@ export function statusBarLayerMeta(layer: Layer | null, groupChildCount?: number
 
   const kind = layerTypeLabel(layer);
   const rowMeta = layerRowMetaText(layer, groupChildCount);
+  // What the Pro status bar PRINTS. Its layer segment renders 346px of text into
+  // 184px of box, and two of the six tokens are `100%` and `Normal` — roughly
+  // 79px spent saying a layer is ordinary. The Layers row has passed
+  // `omitDefaults` for rounds; this was the one place the tokens were
+  // unconditional. `rowMeta` above stays whole for what is SPOKEN and what the
+  // tooltip shows, which are never truncated.
+  const visibleMeta = layerRowMetaText(layer, groupChildCount, { omitDefaults: true });
   const groupDetail = layer.type === 'group' ? layerRowMetaTooltip(layer, groupChildCount) : null;
   const visibility = layer.visible ? 'visible' : 'hidden';
   const lockState = layer.locked ? 'locked' : 'unlocked';
-  const label = layer.name + ' · ' + kind + ' · ' + rowMeta;
+  const fullLabel = layer.name + ' · ' + kind + ' · ' + rowMeta;
+  const label = layer.name + ' · ' + kind + ' · ' + visibleMeta;
   const detailAriaSuffix = groupDetail ? ', ' + groupDetail : '';
   const detailTooltipSuffix = groupDetail ? ' - ' + groupDetail : '';
 
   return {
-    ariaLabel: 'Active layer: ' + label + ', ' + visibility + ', ' + lockState + detailAriaSuffix,
+    // From `fullLabel`, not `label`: the announcement has no width to run out of,
+    // and building it from the shortened label would silently shorten it too.
+    ariaLabel: 'Active layer: ' + fullLabel + ', ' + visibility + ', ' + lockState + detailAriaSuffix,
     label,
     tooltip: 'Active layer ' + layer.name + ' - ' + kind + ' - ' + rowMeta + ' - ' + visibility + ' - ' + lockState + detailTooltipSuffix,
   };

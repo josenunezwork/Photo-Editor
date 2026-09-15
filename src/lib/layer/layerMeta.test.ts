@@ -477,6 +477,28 @@ describe('layerRowMetaText', () => {
     expect(layerRowMetaText(styled, undefined, { omitDefaults: false })).toBe('100% · Normal · 2 styles · Green');
   });
 
+  it('drops only the colour word when asked, and leaves the tooltip saying it', () => {
+    const labelled = createRasterLayer({
+      blendMode: 'multiply',
+      colorLabel: 'red',
+      height: 10,
+      name: 'Hero Glow',
+      opacity: 0.42,
+      width: 10,
+    });
+
+    // The Layers row draws the colour twice: a 4px full-height stripe named
+    // `Color label Red`, and the word at the end of the one 10px line that
+    // truncates. Only the word goes; only for the caller that asks.
+    expect(layerRowMetaText(labelled, undefined, { omitDefaults: true })).toBe('42% · Multiply · Red');
+    expect(layerRowMetaText(labelled, undefined, { omitDefaults: true, omitLabeledColor: true })).toBe('42% · Multiply');
+    expect(layerRowMetaText(labelled, undefined, { omitLabeledColor: true })).toBe('42% · Multiply');
+
+    // The fact survives where nothing truncates. A tooltip routed through the
+    // option would take the colour off the row's last remaining home for it.
+    expect(layerRowMetaTooltip(labelled, undefined, { omitLabeledColor: true })).toContain('Red');
+  });
+
   it('keeps a non-default opacity or blend mode when omitting defaults', () => {
     const fadedSoftLight = createRasterLayer({
       blendMode: 'soft-light',

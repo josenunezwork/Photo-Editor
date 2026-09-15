@@ -2395,7 +2395,7 @@ function LayerRow({
   // closed-eye case already reads correctly, so only an open eye is annotated.
   const blockingGroupName = layerRowBlockingAncestorName(treeIndex, layer.id);
   const blockedByGroup = layer.visible && blockingGroupName !== null;
-  const rowMeta = layerRowMetaText(layer, groupChildCount, { blockedByGroup, omitDefaults: true });
+  const rowMeta = layerRowMetaText(layer, groupChildCount, { blockedByGroup, omitDefaults: true, omitLabeledColor: true });
   const rowMetaTooltip = layerRowMetaTooltip(layer, groupChildCount, { blockedByGroup });
   const visibilityMeta = layerVisibilityActionMeta(layer, { blockedByGroupName: blockedByGroup ? blockingGroupName : null });
   const batchVisibilityMeta = selected && selectedLayerCount > 1

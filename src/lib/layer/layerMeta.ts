@@ -418,6 +418,15 @@ export interface LayerRowMetaTextOptions {
    * ordinary row's one truncating line is byte-unchanged.
    */
   blockedByGroup?: boolean;
+  /**
+   * Drop the colour-label word. A labelled row already draws its colour as a
+   * 4px full-height stripe named `Color label <name>`, so the word at the end
+   * of the row's one 10px line repeats the only token a reader can take in
+   * without reading text — on the line that truncates at 208px in 165. Kept
+   * off the tooltip and the copyable stack summary, where nothing is truncated
+   * and the stripe is not there to say it.
+   */
+  omitLabeledColor?: boolean;
 }
 
 export function layerRowMetaText(
@@ -500,7 +509,7 @@ export function layerRowMetaText(
     parts.push(styleSummary);
   }
 
-  if (layer.colorLabel !== 'none') {
+  if (layer.colorLabel !== 'none' && options?.omitLabeledColor !== true) {
     parts.push(layerColorLabelName(layer.colorLabel));
   }
 

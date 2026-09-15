@@ -280,7 +280,7 @@ describe('LayersPanel document and row presentation', () => {
     expect(row('Retouch Group').getAttribute('aria-expanded')).toBe('true');
     expect(row('Group Child').getAttribute('aria-level')).toBe('2');
     expect(row('Hero Glow').getAttribute('aria-selected')).toBe('true');
-    expect(within(row('Hero Glow')).getByText('42% · Multiply · Mask off · Red')).toBeTruthy();
+    expect(within(row('Hero Glow')).getByText('42% · Multiply · Mask off')).toBeTruthy();
     expect(screen.getByText('Hero Glow', { selector: '[data-selected-layer-strip] span' })).toBeTruthy();
     expect(screen.getByRole('combobox', { name: 'Blend mode for layer Hero Glow' }).textContent).toContain('Multiply');
     expect(screen.getByRole('slider', { name: 'Opacity for layer Hero Glow' }).getAttribute('aria-valuetext')).toBe('42%');
@@ -292,9 +292,12 @@ describe('LayersPanel document and row presentation', () => {
 
     // The 10px meta line truncates at the 288px dock width, so an ordinary
     // layer's "100% · Normal" would eat the tokens that actually distinguish it.
+    // The colour-label word goes the same way: the row already draws the colour
+    // as a 4px stripe named `Color label Red`, and the word was the one token a
+    // reader could take in without reading text.
     expect(within(row('Background Plate')).queryByText('100% · Normal')).toBeNull();
     const plainMeta = within(row('Background Plate')).getByText('Normal');
-    expect(within(row('Hero Glow')).getByText('42% · Multiply · Mask off · Red')).toBeTruthy();
+    expect(within(row('Hero Glow')).getByText('42% · Multiply · Mask off')).toBeTruthy();
 
     fireEvent.pointerMove(plainMeta);
     const tooltip = await screen.findByRole('tooltip');
@@ -1366,7 +1369,7 @@ describe('LayersPanel rows inside a group the compositor skips', () => {
     // an icon and stays under the 4.5:1 a label would need.
     expect(eye.className).toContain('text-muted');
     expect(eye.className).not.toContain('text-secondary');
-    expect(within(childRow).getByText('Group off · 75% · Screen · Blue')).toBeTruthy();
+    expect(within(childRow).getByText('Group off · 75% · Screen')).toBeTruthy();
 
     fireEvent.pointerMove(eye);
     const tooltip = await screen.findByRole('tooltip');
@@ -1392,7 +1395,7 @@ describe('LayersPanel rows inside a group the compositor skips', () => {
     const unblocked = within(row('Group Child')).getByRole('button', { name: /^Hide layer Group Child/ });
     expect(unblocked.getAttribute('aria-label')).toBe('Hide layer Group Child. Option-click to show only this layer.');
     expect(unblocked.className).toContain('text-secondary');
-    expect(within(row('Group Child')).getByText('75% · Screen · Blue')).toBeTruthy();
+    expect(within(row('Group Child')).getByText('75% · Screen')).toBeTruthy();
 
     act(() => {
       useEditorStore.getState().setLayerVisibility(group.id, false);
