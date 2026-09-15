@@ -62,6 +62,7 @@ import { EXPORT_DEEP_COLOR_TOOLTIP } from './exportDeepColorCopy';
 import { EXPORT_BATCH_ENCODING_LABEL, EXPORT_BATCH_SINGLE_FILE_REFUSAL, EXPORT_BATCH_STOP_LABEL, exportBatchEncodingLabel, exportBatchOutcomeMessage, exportBatchSavedSummary, type ExportBatchControls } from './exportBatchCopy';
 import type { EncodeOptions, PixelBuffer } from '@/lib/export/encode';
 import type { ExportBackground } from '@/lib/export/summary';
+import { inadmissibleProseTokens } from '@/theme/proseAdmission';
 import {
   CanvasActionsProvider,
   type CanvasActions,
@@ -951,5 +952,151 @@ describe('Export for Web names the reason a queue control is refused', () => {
 
     expect(remove.getAttribute('aria-label')).toBe('Delete saved export preset. Choose a saved preset to delete');
     expect(remove.getAttribute('aria-disabled')).toBe('true');
+  });
+});
+
+/*
+ * Round 7, dialogs-and-forms-3. The only dialog subtitle in the app renders
+ * inside DIALOG_HEADER_CLASS, which paints `bg-panel-raised` from an imported
+ * constant — and rule 13 of the UI contract expands className INITIALIZERS only,
+ * so it has never seen this node. The admission table is the one the rule reads;
+ * asserting against the table rather than against a copied token list is what
+ * keeps the two in step the day a surface is retuned.
+ */
+describe('Export for Web keeps its header sentence on a token that carries prose', () => {
+  it('emits no text token the raised header it renders on fails', () => {
+    renderExportDialog();
+
+    const banned = inadmissibleProseTokens('bg-panel-raised');
+    // Guards the loop below against a table that stops banning anything.
+    expect(banned.length).toBeGreaterThan(0);
+
+    const description = document.getElementById('export-workspace-description');
+    expect(description).not.toBeNull();
+    // The subtitle is also the dialog's description, so it is read aloud on open.
+    expect(screen.getByRole('dialog').getAttribute('aria-describedby')).toBe('export-workspace-description');
+
+    const emitted = (description?.className ?? '').split(/\s+/u);
+    for (const token of banned) {
+      expect(emitted).not.toContain(token);
+    }
+  });
+});
+
+/*
+ * Round 7, dialogs-and-forms-4 (Export's half). G14/G26 measured Cancel and
+ * Export at 44px on the 1024 touch tablet while the chips that build the size
+ * queue stayed at 24 — in the same dialog, three inches apart. jsdom resolves no
+ * media query, so the emitted class is the assertable fact; the arbitrary variant
+ * is Tailwind's last `height` declaration, which is what makes it win on a wide
+ * touch screen without touching fine-pointer density.
+ */
+describe('Export for Web gives its size chips the coarse-pointer floor its footer already has', () => {
+  it('raises Add size and every quick scale on a touch pointer', () => {
+    renderExportDialog();
+
+    const chips = [
+      screen.getByRole('button', { name: /^Add size/u }),
+      ...['50%', '100%', '200%', '300%'].map((label) => screen.getByRole('button', { name: label })),
+    ];
+
+    expect(chips).toHaveLength(5);
+    for (const chip of chips) {
+      // The fine-pointer height is unchanged; the coarse rule is additive.
+      expect(chip.className).toContain('h-6');
+      expect(chip.className).toContain('[@media(pointer:coarse)]:h-9');
+    }
+  });
+});
+
+/*
+ * Round 7, dialogs-and-forms-5. One scroller holds both columns, so reaching
+ * Format, the queue or Metadata scrolls the live preview — the thing the
+ * subtitle promises — off the top of the dialog. The preview sticks instead of
+ * a section moving.
+ *
+ * The height half of the gate is arithmetic, not taste: the scrollport is
+ * viewportH minus 24 (surface inset) minus 44 (header) minus ~57 (footer) minus
+ * 32 (p-4), so a 420px preview needs ~609px of viewport. At 1280x560 the port is
+ * ~403px and a stuck preview would hide its own bottom with nothing left to
+ * scroll — which is why the variant carries a min-height and not just `md:`.
+ */
+describe('Export for Web keeps the preview it promises in view', () => {
+  it('sticks the preview above the viewport height at which sticking would trap it', () => {
+    renderExportDialog();
+
+    const preview = screen.getByRole('region', { name: 'Live export preview' });
+    const variant = '[@media(min-width:768px)_and_(min-height:640px)]';
+
+    expect(preview.className).toContain(variant + ':sticky');
+    expect(preview.className).toContain(variant + ':top-0');
+    // `self-start` is load-bearing: a stretched grid item fills its grid area, and
+    // a sticky box with no travel inside its container never moves.
+    expect(preview.className).toContain(variant + ':self-start');
+  });
+});
+
+/*
+ * Round 7, motion-feedback-loading-3. Pressing Export disabled the focused
+ * control and then mutated that disabled element's text, so the only progress a
+ * queue reported lived somewhere no screen reader visits and no keyboard can
+ * reach — while the footer's other action was simultaneously refused. The count
+ * now has a region of its own, mounted at rest so its arrival is a change, and a
+ * determinate bar that owns no interactive child.
+ */
+describe('Export for Web speaks its queue progress instead of writing it on the button it disabled', () => {
+  it('mounts the region empty at rest, counts the file in flight, and falls silent when a refusal speaks', async () => {
+    const user = userEvent.setup();
+    let release: (() => void) | undefined;
+    const paused = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const onSubmit = vi.fn(async (
+      targets: ExportDownloadTargetList,
+      _scope: unknown,
+      _metadata: unknown,
+      _bitDepth: unknown,
+      controls: ExportBatchControls,
+    ) => {
+      controls.onProgress(1, targets.length);
+      await paused;
+
+      throw new Error('Disk access was denied.');
+    });
+
+    renderExportDialog({ onSubmit });
+    await fillExportQueue(user, 2);
+
+    // Queried by the data hook, not by role: the dialog already renders a
+    // conditional role="status" for the scope fallback.
+    const region = document.querySelector('[data-export-progress]');
+    expect(region).not.toBeNull();
+    expect(region?.getAttribute('role')).toBe('status');
+    expect(region?.getAttribute('aria-live')).toBe('polite');
+    expect(region?.textContent).toBe('');
+
+    await clickWhenEnabled(user, screen.getByRole('button', { name: 'Export 2 files' }));
+    await waitFor(() => expect(region?.textContent).toBe(exportBatchEncodingLabel(1, 2)));
+
+    const bar = screen.getByRole('progressbar');
+    expect(bar.getAttribute('aria-valuemin')).toBe('0');
+    expect(bar.getAttribute('aria-valuemax')).toBe('2');
+    expect(bar.getAttribute('aria-valuenow')).toBe('1');
+    expect(bar.getAttribute('aria-valuetext')).toBe(exportBatchEncodingLabel(1, 2));
+    // Stop and Export are siblings of the bar, never its children.
+    expect(bar.querySelector('button')).toBeNull();
+
+    await act(async () => {
+      release?.();
+      await paused;
+    });
+
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(
+      exportBatchOutcomeMessage(1, 2, 'Disk access was denied.'),
+    ));
+    // The refusal speaks through role="alert"; the polite region goes quiet so the
+    // two never talk over each other.
+    expect(region?.textContent).toBe('');
+    expect(screen.queryByRole('progressbar')).toBeNull();
   });
 });
