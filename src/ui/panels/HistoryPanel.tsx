@@ -100,8 +100,12 @@ import {
 
 /** Shared by the enabled button and the refused span so the accessible name cannot drift. */
 const RECIPE_RECORDER_LABEL = 'Save These Steps as a Recipe…';
+// A `<span role="button">` is inline: `h-7 w-full` names a box an inline box does not take, so the
+// refused control collapsed to 184x15 while the enabled `<button>` beside it drew 264x28. Naming
+// the display mode gives the refusal the same box as the thing it refuses — the enabled button
+// takes `flex` unchanged and still centres its own label.
 const RECIPE_RECORDER_CLASS =
-  'focus-ring h-7 w-full rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary';
+  'focus-ring flex h-7 w-full items-center justify-center rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary';
 
 interface HistoryBookmarkPanelState {
   documentId: string | null;

@@ -518,6 +518,10 @@ describe('h1 — the recipe refusal stays reachable', () => {
     expect(control.hasAttribute('disabled')).toBe(false);
     expect(control.getAttribute('aria-disabled')).toBe('true');
     expect(control.tabIndex).toBe(0);
+    // A refusal a user cannot see is not reachable either. `h-7 w-full` names a box an INLINE box
+    // does not take, so the stand-in rendered 184x15 against the enabled button's 264x28 until the
+    // shared class named its display mode.
+    expect(control.className).toContain('flex');
     control.focus();
     expect(globalThis.document.activeElement).toBe(control);
   });
