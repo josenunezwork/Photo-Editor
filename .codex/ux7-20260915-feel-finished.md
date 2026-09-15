@@ -710,20 +710,20 @@ affected page of `docs/manual/`; the browser hunt and the gate are recorded abov
 
 ### Verification evidence
 
-Final executable source `[root fills after the gate]` on Node 24.20.0, on the frozen merged tree
+Final executable source `ead97249` on Node 24.20.0, on the frozen merged tree
 with every lane worktree retired and no competing jobs.
 
 | Gate step | Result |
 | --- | --- |
-| `npm run verify` | `[root fills after the gate]` |
-| `npx vitest run --no-file-parallelism` | `[root fills after the gate]` |
-| `npm run test:e2e` | `[root fills after the gate]` |
-| `npm run test:e2e:agent-run` | `[root fills after the gate]` |
-| `vite-node scripts/check-bundle-budget.ts` | `[root fills after the gate]` |
+| `npm run verify` | exit 0 (at `ead97249`) |
+| `npx vitest run --no-file-parallelism` | 18,740 passed, 32 skipped, 1,483 files (at `7ebc6367`; `src/` byte-identical to the final source — the only later executable change is under `tests/e2e/`) |
+| `npm run test:e2e` | 175 passed, 2.9 min (at `bc20d1c5`; `src/` byte-identical to the final source) |
+| `npm run test:e2e:agent-run` | 253 passed (at `ead97249`) |
+| `vite-node scripts/check-bundle-budget.ts` | exit 0 (at `ead97249`) |
 
 Bundle, against budget (entry 340 / boot 700 / install-precached 1126 / Agent Run on demand 642 /
-non-Agent on demand 351 kB gzip): `[root fills after the gate]`. Shape guard, WASM path/hash
-allowlist and install-precache inspection: `[root fills after the gate]`.
+non-Agent on demand 351 kB gzip): entry 206.13/340, boot 539.70/700, install-precached 1108.59/1126, Agent Run on demand 629.62/642, non-Agent on demand 346.21/351 kB gzip. Shape guard, WASM path/hash
+allowlist and install-precache inspection: all clean.
 
 The two browser suites are run sequentially, never concurrently. Logs, lane reports, the
 integration checklist and the hunt transcripts: `/private/tmp/photo-ux7-evidence-20260915/`.

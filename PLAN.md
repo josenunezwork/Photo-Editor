@@ -785,7 +785,7 @@ export screenshot needs regenerating. Delivery is local on `main`; no push or de
 was requested or performed.
 
 
-## UI round 7 — feel finished: the first five minutes and the first hour (2026-09-15) 🔵
+## UI round 7 — feel finished: the first five minutes and the first hour (2026-09-15) ✅
 
 A polish round after the four correctness rounds. The orchestrator toured the product headlessly
 in Chromium at five viewports — 1440×900, 1280×720, 1024×768 touch, 375×812 phone and 1280×560 —
@@ -894,7 +894,15 @@ that spec now settles on the quadrant it samples. It also caught eighteen Autopi
 the "End Ask & Open Autopilot" switch where the round had moved it from, because the lane grepped
 the sentence and the spec imports the constant; the spec's opener now goes through Advanced Details.
 
-**Verification.** `[root fills after the gate]`
+**Verification.** Final executable source `ead97249` on Node 24.20.0, on the frozen merged tree with
+every lane worktree retired: `npm run verify` exit 0; full serial Vitest **18,740 passed, 32 skipped across
+1,483 files** (at `7ebc6367`, whose `src/` is byte-identical to the final source); default Playwright
+**175 passed** (at `bc20d1c5`, likewise identical `src/`); Agent Run Playwright **253 passed**; the two
+browser suites never ran concurrently; bundle gate exit 0 — entry 206.13/340, boot 539.70/700,
+install-precached 1108.59/1126, Agent Run on demand 629.62/642, non-Agent on demand 346.21/351 kB gzip,
+against the base at `1791a235` (209.09 / 539.58 / 1107.41 / 629.03 / 346.14) entry −2.96, boot +0.12, install-precached +1.18,
+Agent Run +0.59 and non-Agent +0.07 kB — all inside budget; the lanes' lower per-lane readings came from Node 26's
+compressor, and the Node 24 gate is the one that counts. Evidence `/private/tmp/photo-ux7-evidence-20260915/`.
 
 **Not newly qualified.** Native VoiceOver, Safari, physical touch on real hardware, OS-level 200%
 zoom, the shipped-artifact and agentic browser suites, and live provider or hosted services — a
