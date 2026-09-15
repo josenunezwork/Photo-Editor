@@ -198,6 +198,21 @@ jobs:
         if: steps.browser-proof.outputs.run != 'false'
         run: npm run test:e2e:agent-run
 
+      # UX8: the five-viewport UI census. Round 7's two regressions — the view bar's
+      # zoom field at x = -9 at 375 px, and the Edit menu growing past the fold at
+      # 1280x720 — were geometry no unit test or Playwright spec looked at, and were
+      # caught only by a hand-run tour. This is that tour, gated against
+      # `scripts/ui-census.baseline.<platform>.json`. It starts its own Vite server on
+      # 4299, so it cannot collide with either suite above; it carries the same `if:`
+      # because it needs the same browser install those steps set up. Deliberately NOT
+      # registered in `scripts/ci-browser-proof.ts`'s BROWSER_STEPS (that helper is
+      # digest-pinned) and deliberately has no step id: the outcome recorder below
+      # reports the four suites, not this census. Until a Linux baseline is committed
+      # from this job's first artifact, the script prints a `::warning::` and exits 0.
+      - name: UI census
+        if: steps.browser-proof.outputs.run != 'false'
+        run: npm run ui:census
+
       # The counts themselves are gated by `npm run docs:check` above, which derives
       # them from OP_DEFINITIONS/BLEND_MODES and fails on any doc drift. This step
       # prints the live table into the build log for humans.
@@ -274,6 +289,7 @@ jobs:
           path: |
             .artifacts/playwright-report
             .artifacts/test-results
+            .artifacts/ui-census
 
       - name: Record actual browser step outcomes
         if: always()

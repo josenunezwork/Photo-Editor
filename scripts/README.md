@@ -54,6 +54,7 @@ wrappers. They have no same-named file under `scripts/`, but remain supported en
 | `check-project-mission-boundary.ts` | *(from `vite build`)* | Keeps Project Mission code out of the eager graph. |
 | `check-segmentation-lazy-boundary.ts` | *(from `vite build`)* | Keeps the local-segmentation model lazy. |
 | `check-ui-contract.ts` | `ui:contract:check` | UI copy and design-token contract gate. |
+| `ui-census.mjs` | `ui:census`, `ui:census:update` | The five-viewport UI regression census: starts its own Vite server on 4299, tours hub, editor, panels, menus, dialogs, palette, Ask and Pro at five viewports, and fails when a counter rises against `ui-census.baseline.<platform>.json` (committed for `darwin`; a missing platform baseline warns and passes). `:update` rewrites that baseline — only in the commit that earned the decrease. Method: `docs/agents/ui-census.md`. CI step. |
 | `check-agent-parity.ts` | `agent:parity:check` | Agent-command parity between manifest, runtime, and transports. |
 | `stats.ts` | `stats` | Prints live feature counts from the registries (`-- --json` for JSON). |
 | `sw-build.ts` | *(imported by `vite.config.ts`)* | Service-worker build helpers. |
