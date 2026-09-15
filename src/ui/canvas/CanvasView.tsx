@@ -10556,10 +10556,20 @@ export function CanvasView() {
         {busyLabel ? busyWorkAnnouncement(busyLabel) : ''}
       </span>
       {/*
-        Corner ownership (keep new widgets a deliberate choice):
-        - bottom-right: the zoom/view bar lives at bottom-3; the notification bell
-          stacks above it at bottom-14 (NotificationCenter) — the same offset idiom
-          the selection HUD uses so the two never collide at any width.
+        Corner ownership (keep new widgets a deliberate choice). The bottom-right
+        is a FOUR-seat stack, and every seat is the one below it plus a control
+        and its air — so a widget added without a seat lands on another one:
+        - 0.75rem: the zoom/view bar, here, one row at every width.
+        - 3.5rem fine / 4.5rem coarse: the notification bell (NotificationCenter).
+        - 6.5rem fine / 8.25rem coarse: the Jobs launcher, which renders OUTSIDE
+          `.app-chrome` (AutomationWorkspaceHost) and so takes its own inset from
+          AppShell's published gutters rather than from anything declared here.
+        - 96px fine / 11.5rem: the contextual suggestion strip (ContextualActionBar).
+        The comment this replaces asserted the first two "never collide at any
+        width". The round-7 tour falsified it at two of five viewports: the bar
+        wrapped to two rows past the bell's fixed offset, and the launcher landed
+        in the strip's phone band. The coarse tiers exist because the bar's and
+        the bell's controls take the 44px floor on a touch pointer.
         - bottom-left: the contextual suggestion strip / selection HUD.
       */}
       {notificationCenterMounted ? <Suspense fallback={null}><NotificationCenterLazy
@@ -10657,10 +10667,13 @@ export function CanvasView() {
         </div>
       ) : null}
       <div
-        className="absolute right-3 z-20 flex max-w-[calc(100%-24px)] flex-wrap items-center justify-end gap-1 rounded border border-border bg-panel p-1 shadow-xl shadow-black/20"
-        // The lowest, widest piece of the canvas's own bottom chrome: it wraps
-        // to two rows at phone width and its top is where the reachable
-        // photograph ends once the peek strip has lifted it.
+        className="absolute right-3 z-20 flex max-w-[calc(100%-24px)] flex-nowrap items-center justify-end gap-1 overflow-x-auto rounded border border-border bg-panel p-1 shadow-xl shadow-black/20"
+        // The lowest, widest piece of the canvas's own bottom chrome, and the
+        // first seat of the bottom-right stack. It stays ONE row at every width
+        // and scrolls instead — the crop strip's own shipped answer a few
+        // hundred lines above. Wrapping grew the bar upward past the bell's
+        // fixed offset and swallowed Compare at phone width, and it is what
+        // makes the seats above it a fixed arithmetic rather than a guess.
         data-canvas-bottom-controls="true"
         onPointerDown={(event) => event.stopPropagation()}
         style={CANVAS_BOTTOM_INSET_STYLE}

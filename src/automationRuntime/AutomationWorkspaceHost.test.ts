@@ -75,8 +75,14 @@ describe('openJobProjectDestination', () => {
     // so the launcher can no longer enter a dock, Ask, or the status row — and
     // the peek term lifts it with the phone strip, exactly as the canvas
     // overlays do. No raw `bottom-3`/`right-3` viewport seat survives.
+    //
+    // The coarse tier is the same seat re-measured for a touch pointer: the
+    // view bar and the notification bell below both take the product's 44px
+    // floor there, which moves the bell's top from 56px to 72px and this
+    // button's own seat from 6.5rem to 8.25rem. Without it the launcher is
+    // painted on the bell it is supposed to stack above.
     expect(automationJobsLauncherPositionClass(false)).toBe(
-      'bottom-[calc(var(--editor-bottom-gutter,0px)+6.5rem+var(--agent-canvas-reply-peek-inset,0px))] right-[calc(var(--editor-right-gutter,0px)+0.75rem)]',
+      'bottom-[calc(var(--editor-bottom-gutter,0px)+6.5rem+var(--agent-canvas-reply-peek-inset,0px))] right-[calc(var(--editor-right-gutter,0px)+0.75rem)] [@media(pointer:coarse)]:bottom-[calc(var(--editor-bottom-gutter,0px)+8.25rem+var(--agent-canvas-reply-peek-inset,0px))]',
     );
     expect(automationJobsLauncherPositionClass(true)).toBe(
       'right-[calc(var(--editor-right-gutter,0px)+0.75rem)] top-[calc(var(--topbar-h)+var(--optionsbar-h)+0.75rem)]',

@@ -32,6 +32,16 @@ function bottomControlsBar(): string {
   return CANVAS_VIEW.slice(start, end);
 }
 
+/** The bar's own opening tag, which `bottomControlsBar()` starts just after. */
+function bottomControlsBarOpeningTag(): string {
+  const attribute = CANVAS_VIEW.indexOf('\n        data-canvas-bottom-controls="true"');
+  expect(attribute).toBeGreaterThan(-1);
+  const start = CANVAS_VIEW.lastIndexOf('<div', attribute);
+  expect(start).toBeGreaterThan(-1);
+
+  return CANVAS_VIEW.slice(start, attribute);
+}
+
 describe('canvas bottom-right view bar', () => {
   it('names the Actual size control with the 100% it prints, keeping the shared label inside it', () => {
     const bar = bottomControlsBar();
@@ -53,6 +63,22 @@ describe('canvas bottom-right view bar', () => {
     // The label itself is still the one the Navigator and the menu share.
     expect(canvasHudZoomActionLabel('actual-size', true)).toBe('Actual size');
     expect(viewportActualSizeButtonLabel(true)).toContain(canvasHudZoomActionLabel('actual-size', true));
+  });
+
+  it('stays one row at every width instead of growing up into the bell', () => {
+    // The bar is the first seat of a four-seat bottom-right stack whose upper
+    // seats are fixed offsets. `flex-wrap` made its HEIGHT a function of the
+    // viewport: at 375 it became two rows, passed the bell's 3.5rem and
+    // swallowed Compare. One row that scrolls is the crop strip's own shipped
+    // answer two hundred lines above, and it is what makes the seats above it
+    // arithmetic rather than a guess.
+    const tag = bottomControlsBarOpeningTag();
+
+    expect(tag).toContain('flex-nowrap');
+    expect(tag).toContain('overflow-x-auto');
+    expect(tag).not.toContain('flex-wrap');
+    // The bar still never spans the canvas it floats over.
+    expect(tag).toContain('max-w-[calc(100%-24px)]');
   });
 
   it('gives no two controls in the bar the same lucide glyph', () => {

@@ -14,8 +14,15 @@ import { liveNotificationSlice } from './notificationCenterMount';
  * from CanvasView's zoom bar, so it has to honour the same measured phone-peek
  * inset. Outside peek the variable is `0px` and this is the position it has
  * always had.
+ *
+ * It is the SECOND seat of the canvas's bottom-right stack: 0.75rem for the
+ * view bar's own inset, plus the bar (2rem fine, 2.75rem once its controls take
+ * the 44px coarse floor), plus air — 3.5rem with a mouse, 4.5rem with a finger.
+ * The tier is a class rather than an inline style because a media query cannot
+ * live in one, and the Jobs launcher above reads the same two tiers to find its
+ * own seat.
  */
-const NOTIFICATION_TRIGGER_INSET_STYLE = { bottom: 'calc(3.5rem + var(--agent-canvas-reply-peek-inset, 0px))' } as const;
+const NOTIFICATION_TRIGGER_INSET_CLASS = 'bottom-[calc(3.5rem+var(--agent-canvas-reply-peek-inset,0px))] [@media(pointer:coarse)]:bottom-[calc(4.5rem+var(--agent-canvas-reply-peek-inset,0px))]';
 
 // The toast arrives with the same 220ms motion as the Zen hint, the panel sheet
 // and the Continue strip. The global reduced-motion cap in `index.css` flattens
@@ -146,7 +153,7 @@ export function NotificationCenter({ active, history, onClearHistory, onDismiss 
       ) : null}
 
       {history.length > 0 ? (
-        <div className="absolute right-3 z-30" style={NOTIFICATION_TRIGGER_INSET_STYLE}>
+        <div className={'absolute right-3 z-30 ' + NOTIFICATION_TRIGGER_INSET_CLASS}>
           {open ? (
             <div
               aria-label="Recent notifications"

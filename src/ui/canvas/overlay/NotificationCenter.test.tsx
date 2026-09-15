@@ -62,11 +62,17 @@ describe('NotificationCenter history row', () => {
 });
 
 describe('NotificationCenter phone-peek inset', () => {
-  it('offsets its bottom trigger by the measured peek inset', () => {
+  it('offsets its bottom trigger by the measured peek inset, in both pointer tiers', () => {
+    // The bell is the second seat of the canvas's bottom-right stack. The fine
+    // tier is byte-for-byte the offset it has always had; the coarse tier is
+    // one 44px control taller, because that is what the view bar below it
+    // becomes on a touch pointer. A media query cannot live in an inline
+    // style, which is why this stopped being one.
     expect(source).toContain(
-      "const NOTIFICATION_TRIGGER_INSET_STYLE = { bottom: 'calc(3.5rem + var(--agent-canvas-reply-peek-inset, 0px))' } as const;",
+      "const NOTIFICATION_TRIGGER_INSET_CLASS = 'bottom-[calc(3.5rem+var(--agent-canvas-reply-peek-inset,0px))] [@media(pointer:coarse)]:bottom-[calc(4.5rem+var(--agent-canvas-reply-peek-inset,0px))]';",
     );
-    expect(source).toContain('style={NOTIFICATION_TRIGGER_INSET_STYLE}');
+    expect(source).toContain("className={'absolute right-3 z-30 ' + NOTIFICATION_TRIGGER_INSET_CLASS}");
+    expect(source).not.toContain('NOTIFICATION_TRIGGER_INSET_STYLE');
   });
 
   it('keeps the panel anchored to its own trigger, not to the viewport', () => {
