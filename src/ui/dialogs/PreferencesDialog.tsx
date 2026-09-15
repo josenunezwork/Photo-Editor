@@ -11,6 +11,7 @@ import {
 } from '@/lib/platform/appearance';
 import {
   EXPERIENCE_MODE_OPTIONS,
+  EXPERIENCE_MODE_PARITY_NOTE,
   experienceModeSummary,
   type ExperienceMode,
 } from '@/lib/shell/experienceMode';
@@ -102,9 +103,7 @@ export function PreferencesDialog({
               );
             })}
           </div>
-          <p className="text-[10px] leading-4 text-muted">
-            Both workspaces use the same document, history, shortcuts, and file format. Only direct controls change.
-          </p>
+          <p className="text-[10px] leading-4 text-muted">{EXPERIENCE_MODE_PARITY_NOTE}</p>
         </section>
         <section aria-labelledby="preferences-appearance-heading" className="space-y-2">
           <div className="flex items-center justify-between">
