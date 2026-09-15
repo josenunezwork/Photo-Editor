@@ -4,8 +4,14 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { basename, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { resolveE2EPorts } from './playwright.ports.mjs';
+
 const helperPath = fileURLToPath(import.meta.url);
 const root = dirname(helperPath);
+// The same band both configs read, so a slot's baseURL always names the process
+// started for it. The forked children inherit E2E_PORT_BASE through process.env,
+// so the identity check in runServer() resolves the identical array.
+const e2ePorts = resolveE2EPorts();
 // Closed server kinds keep hosted configuration out of ordinary and Agent slots.
 const defaultEnvironment = {
   GIMPSHOP_LOCAL_AI: '0', GIMPSHOP_AGENT_RUNS: '1', GIMPSHOP_MCP: '0',
@@ -13,12 +19,12 @@ const defaultEnvironment = {
 };
 const serverKinds = {
   agent: {
-    label: 'Agent', ports: [4193, 4194, 4195, 4196],
+    label: 'Agent', ports: e2ePorts.agent,
     cacheRoot: resolve(root, 'node_modules/.cache/agent-browser'),
     env: { GIMPSHOP_LOCAL_AI: '1', GIMPSHOP_AGENT_RUNS: '1', GIMPSHOP_MCP: '1' },
   },
   plain: {
-    label: 'Default plain', ports: [4179, 4181, 4182],
+    label: 'Default plain', ports: e2ePorts.plain,
     cacheRoot: resolve(root, 'node_modules/.cache/default-browser-plain'),
     env: {
       ...defaultEnvironment, VITE_HOSTED_ACCESS_ENABLED: 'false',
@@ -27,7 +33,7 @@ const serverKinds = {
     },
   },
   hosted: {
-    label: 'Default hosted', ports: [4187, 4188, 4189],
+    label: 'Default hosted', ports: e2ePorts.hosted,
     cacheRoot: resolve(root, 'node_modules/.cache/default-browser-hosted'),
     env: {
       ...defaultEnvironment,
@@ -77,8 +83,8 @@ async function startBrowserServers(config, kinds, label) {
   const count = config.workers;
   if (!Number.isInteger(count) || count < 1 || count > 4) {
     throw new Error(label === 'Agent'
-      ? 'Agent browser isolation supports 1–4 workers (ports 4193–4196).'
-      : 'Default browser isolation supports 1–3 workers (plain 4179/4181/4182, hosted 4187–4189).');
+      ? `Agent browser isolation supports 1–4 workers (ports ${e2ePorts.agent.join('/')}).`
+      : `Default browser isolation supports 1–3 workers (plain ${e2ePorts.plain.join('/')}, hosted ${e2ePorts.hosted.join('/')}).`);
   }
   const headedOrDebug = Boolean(process.env.PWDEBUG)
     || config.projects.some(project => project.use.headless === false);
