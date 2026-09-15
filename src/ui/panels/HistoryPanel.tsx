@@ -649,9 +649,15 @@ export function HistoryPanel() {
         </div>
       ) : null}
       {hasDocument ? (
-        <div aria-label="History statistics" className="grid grid-cols-3 gap-2" role="group">
-          <HistoryStat label="Undo" value={stats.undoCount.toString()} />
-          <HistoryStat label="Redo" value={stats.redoCount.toString()} />
+        <div aria-label="History statistics" className="grid gap-2" role="group">
+          {/* Undo and Redo each print a digit; Memory prints a word, a byte figure, a bar and a
+              percentage. Sharing a three-up row gave all four of those 82px, so the one number
+              that explains why history was trimmed rendered "43 KB" in 14px of box. The counters
+              keep the row; the memory card takes the full width beneath it. */}
+          <div className="grid grid-cols-2 gap-2">
+            <HistoryStat label="Undo" value={stats.undoCount.toString()} />
+            <HistoryStat label="Redo" value={stats.redoCount.toString()} />
+          </div>
           <HistoryMemoryStat meta={memoryMeta} />
         </div>
       ) : null}

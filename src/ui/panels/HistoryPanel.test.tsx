@@ -719,6 +719,33 @@ describe('HistoryPanel accessible names', () => {
 
     expect(Array.from(view.container.querySelectorAll(PROHIBITED_NAMING_HOSTS))).toEqual([]);
   });
+
+  it('gives the memory figure its own full-width row inside the statistics group', () => {
+    // Undo and Redo print a digit each; Memory prints a word, a byte figure, a bar and a
+    // percentage. In the shipped three-up grid all four shared 82px and "43 KB" rendered as two
+    // characters at every desktop viewport. jsdom does no layout, so the guard is structural: the
+    // counters share one row, and the memory card is a sibling of that row, not a cell in it.
+    const document = createBlankDocument(8, 8, 'Memory row');
+    useEditorStore.getState().setDocument(document);
+    useEditorStore.getState().commitCompletedResourceCommand('Paint stroke', () => undefined, () => undefined);
+
+    render(
+      <CanvasActionsProvider>
+        <TooltipProvider><HistoryPanel /></TooltipProvider>
+      </CanvasActionsProvider>,
+    );
+
+    const group = screen.getByLabelText('History statistics');
+    const memory = screen.getByLabelText(/^History memory/);
+
+    expect(group.children).toHaveLength(2);
+    expect(group.children[0]?.children).toHaveLength(2);
+    expect(within(group.children[0] as HTMLElement).getByText('Undo')).toBeTruthy();
+    expect(within(group.children[0] as HTMLElement).getByText('Redo')).toBeTruthy();
+    // A Tooltip clones its child, so compare by containment rather than by identity.
+    expect(group.children[1]?.contains(memory) || group.children[1] === memory).toBe(true);
+    expect((group.children[0] as HTMLElement).contains(memory)).toBe(false);
+  });
 });
 
 describe('the current history row can show its own step number', () => {
