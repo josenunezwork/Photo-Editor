@@ -413,12 +413,20 @@ export function Toolbar() {
             target="foreground"
           />
         </div>
-        <div className="flex items-center gap-1">
+        {/*
+          44px is the product's coarse floor (the crop strip's Apply/Cancel set
+          it); the options bar's 40 is a row-height ceiling, not a target. Two
+          44px squares cannot sit side by side in a 52px rail, so on a coarse
+          pointer the pair stacks instead of wrapping -- this container is a
+          max-content flex item, and a wrapped row would grow to 92px and
+          overhang the rail.
+        */}
+        <div className="flex items-center gap-1 [@media(pointer:coarse)]:flex-col">
           <Tooltip content={toolbarSwapColorsTooltip(foregroundColor, backgroundColor, SHORTCUTS.swapColors)} side="right">
             <button
               aria-keyshortcuts={ariaKeyShortcut(SHORTCUTS.swapColors)}
               aria-label={toolbarSwapColorsAriaLabel(SHORTCUTS.swapColors)}
-              className="focus-ring grid h-5 w-5 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+              className="focus-ring grid h-5 w-5 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
               onClick={swapColors}
               type="button"
             >
@@ -429,7 +437,7 @@ export function Toolbar() {
             <button
               aria-keyshortcuts={ariaKeyShortcut(SHORTCUTS.defaultColors)}
               aria-label={toolbarResetColorsAriaLabel(SHORTCUTS.defaultColors)}
-              className="focus-ring grid h-5 w-5 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+              className="focus-ring grid h-5 w-5 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
               onClick={resetColors}
               type="button"
             >

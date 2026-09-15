@@ -377,6 +377,30 @@ describe('Toolbar', () => {
     expect(useEditorStore.getState().backgroundColor).toBe(DEFAULT_BACKGROUND_COLOR);
   });
 
+  // On the 1024x768 touch tablet both rail colour actions measured 20x20, 4px
+  // apart -- under the product's 44px coarse floor with no spacing exception to
+  // fall back on. The floor is the crop strip's, and it is the only number the
+  // rest of the product uses for a coarse target.
+  it('raises the swap and reset colour actions to the coarse-pointer floor', () => {
+    render(<Toolbar />);
+
+    const actions = [
+      screen.getByRole('button', { name: toolbarSwapColorsAriaLabel(SHORTCUTS.swapColors) }),
+      screen.getByRole('button', { name: toolbarResetColorsAriaLabel(SHORTCUTS.defaultColors) }),
+    ];
+
+    for (const action of actions) {
+      expect(action.className).toContain('[@media(pointer:coarse)]:h-11');
+      expect(action.className).toContain('[@media(pointer:coarse)]:w-11');
+    }
+
+    // Two 44px squares do not fit side by side in the 52px rail, so the pair
+    // stacks on a coarse pointer instead of wrapping out over the canvas.
+    const row = actions[0]?.closest('div');
+    expect(row?.className).toContain('[@media(pointer:coarse)]:flex-col');
+    expect(row?.className).not.toContain('flex-wrap');
+  });
+
   // The rail's tooltip carries the same hint the status bar reads, and a shape
   // or path layer is `type: 'raster'` with a sidecar, so `ToolHintLayer.type`
   // cannot see it. Without the sidecar the rail states Direct Selection's
