@@ -11,8 +11,10 @@ import {
   parseAgentProposalV1,
 } from '@/lib/automation/agent/agentRunProtocol';
 import {
+  askHost,
   canvasArtifact,
   collectBrowserErrors,
+  expectHitTarget,
   expectStableAcrossFrames,
   openFreshEditor,
   openLayeredSample,
@@ -21,6 +23,7 @@ import {
 } from './helpers';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { AUTOPILOT_COPY } from '@/ui/automation/agentRun/autopilot/autopilotCopy';
+import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 
 const AGENT_STATUS_PATH = '/__gimpshop/local-ai/agent/status';
 const PLANNING_STATUS_PATH = '/__gimpshop/local-ai/status';
@@ -191,8 +194,14 @@ async function installAutopilotModel(
 async function openAutopilot(page: Page): Promise<ReturnType<Page['locator']>> {
   if (await page.locator('[data-agent-run-topbar-shortcut]').count()) await openAskFromTopBar(page);
   else await page.getByRole('button', { name: ASK_ENTRY_COPY.open, exact: true }).click();
-  // The public switch belongs to the Ask shell header, beside its host.
-  const entry = page.locator('[data-agent-workspace-column]').getByRole('button', { name: AUTOPILOT_COPY.openWorkspace, exact: true });
+  // Since UI round 7 the public switch sits inside Ask's Advanced Details,
+  // beside End Ask & Open Agent Run (the same route `endAskAndOpenLegacyAgentRun`
+  // takes); the disclosure is closed until a person opens it.
+  const host = askHost(page);
+  const advanced = host.getByText(ASK_COPY.advanced, { exact: true });
+  await expectHitTarget(advanced);
+  await advanced.click();
+  const entry = host.getByRole('button', { name: AUTOPILOT_COPY.openWorkspace, exact: true });
   await expect(entry).toBeVisible();
   await entry.click();
   const panel = page.locator('[data-autopilot-panel="true"]');
