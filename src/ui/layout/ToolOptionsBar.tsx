@@ -30,14 +30,12 @@ import {
   cloneToolGuideText,
   healToolGuideText,
   compactToolNumberMeta,
-  cropToolGuideText,
   directSelectToolGuideText,
   geometryControlMeta,
   geometryToolGuideText,
   gradientBlendSpaceToggleItems,
   gradientDitherToggleItems,
   gradientReverseToggleItems,
-  gradientToolGuideText,
   lassoModeToggleItems,
   LIQUIFY_MODE_LABELS,
   marqueeShapeToggleItems,
@@ -912,30 +910,36 @@ export function ToolOptionsBar() {
 
       {activeTool === 'gradient' ? (
         <>
-          <div className="w-[132px]">
-            <Select
-              label="Gradient shape"
-              onChange={(value) => updateToolOptions({ gradientShape: value as GradientShape })}
-              options={[
-                { value: 'linear', label: 'Linear' },
-                { value: 'radial', label: 'Radial' },
-                { value: 'conical', label: 'Conical' },
-                { value: 'reflected', label: 'Reflected' },
-              ]}
-              value={options.gradientShape}
-            />
+          <div className="flex w-[172px] items-center gap-2">
+            <span className="text-[11px] text-secondary">Shape</span>
+            <div className="min-w-0 flex-1">
+              <Select
+                label="Gradient shape"
+                onChange={(value) => updateToolOptions({ gradientShape: value as GradientShape })}
+                options={[
+                  { value: 'linear', label: 'Linear' },
+                  { value: 'radial', label: 'Radial' },
+                  { value: 'conical', label: 'Conical' },
+                  { value: 'reflected', label: 'Reflected' },
+                ]}
+                value={options.gradientShape}
+              />
+            </div>
           </div>
-          <div className="w-[142px]">
-            <Select
-              label="Gradient color"
-              onChange={(value) => updateToolOptions({ gradientColorMode: value as GradientColorMode })}
-              options={[
-                { value: 'fg-bg', label: 'FG to BG' },
-                { value: 'fg-transparent', label: 'FG to transparent' },
-                { value: 'custom', label: 'Custom ramp' },
-              ]}
-              value={options.gradientColorMode}
-            />
+          <div className="flex w-[182px] items-center gap-2">
+            <span className="text-[11px] text-secondary">Color</span>
+            <div className="min-w-0 flex-1">
+              <Select
+                label="Gradient color"
+                onChange={(value) => updateToolOptions({ gradientColorMode: value as GradientColorMode })}
+                options={[
+                  { value: 'fg-bg', label: 'FG to BG' },
+                  { value: 'fg-transparent', label: 'FG to transparent' },
+                  { value: 'custom', label: 'Custom ramp' },
+                ]}
+                value={options.gradientColorMode}
+              />
+            </div>
           </div>
           {options.gradientColorMode === 'custom' ? (
             <GradientRampEditor
@@ -943,12 +947,15 @@ export function ToolOptionsBar() {
               stops={options.gradientStops}
             />
           ) : null}
-          <ToggleGroup
-            items={gradientBlendSpaceToggleItems()}
-            label="Gradient blend space"
-            onValueChange={(value) => updateToolOptions({ gradientBlendSpace: value as GradientBlendSpace })}
-            value={options.gradientBlendSpace}
-          />
+          <div className="flex items-center gap-2">
+            <span className="text-[11px] text-secondary">Space</span>
+            <ToggleGroup
+              items={gradientBlendSpaceToggleItems()}
+              label="Gradient blend space"
+              onValueChange={(value) => updateToolOptions({ gradientBlendSpace: value as GradientBlendSpace })}
+              value={options.gradientBlendSpace}
+            />
+          </div>
           <ToggleGroup
             items={gradientReverseToggleItems()}
             label="Reverse gradient"
@@ -962,26 +969,25 @@ export function ToolOptionsBar() {
             value={options.gradientDither ? 'on' : 'off'}
           />
           <SliderField {...toolSliderMeta('fill-opacity')} value={options.fillOpacity} onChange={(fillOpacity) => updateToolOptions({ fillOpacity })} />
-          <ToolGuidePill
-            content="Current shape, color ramp, blend space, direction, dither, and opacity."
-            text={gradientToolGuideText(options)}
-          />
         </>
       ) : null}
 
       {activeTool === 'move' || activeTool === 'transform' ? (
         <>
           {activeTool === 'move' ? (
-            <ToggleGroup
-              items={[
-                { label: 'Off', value: 'off' },
-                { label: 'Layer', value: 'layer' },
-                { label: 'Group', value: 'group' },
-              ]}
-              label="Move auto-select"
-              onValueChange={(moveAutoSelect) => updateToolOptions({ moveAutoSelect: moveAutoSelect as MoveAutoSelect })}
-              value={options.moveAutoSelect}
-            />
+            <div className="flex items-center gap-2">
+              <span className="text-[11px] text-secondary">Auto-select</span>
+              <ToggleGroup
+                items={[
+                  { label: 'Off', value: 'off' },
+                  { label: 'Layer', value: 'layer' },
+                  { label: 'Group', value: 'group' },
+                ]}
+                label="Move auto-select"
+                onValueChange={(moveAutoSelect) => updateToolOptions({ moveAutoSelect: moveAutoSelect as MoveAutoSelect })}
+                value={options.moveAutoSelect}
+              />
+            </div>
           ) : null}
           <LayerPositionControls
             disabled={!canPositionLayer}
@@ -1084,18 +1090,18 @@ export function ToolOptionsBar() {
         </>
       ) : null}
 
+      {/*
+        No guide pill here: the status bar's Hint says the whole sentence 26 px
+        below, and the 360 px chip could only telegraph it in fragments -- "Enter
+        apply · Esc…", cut mid-word. Below 1024 the Hint is hidden and the
+        gesture is carried by the crop HUD's own 44 px Apply/Cancel buttons.
+      */}
       {activeTool === 'crop' ? (
-        <>
-          <AspectRatioSelect
-            label="Crop aspect ratio"
-            onChange={(cropAspectRatio) => updateToolOptions({ cropAspectRatio })}
-            value={options.cropAspectRatio}
-          />
-          <ToolGuidePill
-            content="Draw a crop box, refine it with handles or fields, then apply or cancel."
-            text={cropToolGuideText(options)}
-          />
-        </>
+        <AspectRatioSelect
+          label="Crop aspect ratio"
+          onChange={(cropAspectRatio) => updateToolOptions({ cropAspectRatio })}
+          value={options.cropAspectRatio}
+        />
       ) : null}
 
       {activeTool === 'shape' || activeTool === 'pen' ? (
@@ -1164,7 +1170,7 @@ export function ToolOptionsBar() {
           />
           <ToolGuidePill
             content={activeTool === 'shape'
-              ? 'Drag on the canvas to add a shape layer. New shapes are fill-only by default: fill uses the foreground swatch, and turning stroke on uses the background swatch. Both are captured at creation and editable afterwards in Properties.'
+              ? 'Drag on the canvas to add a shape layer. New shapes are fill-only by default: fill uses the foreground swatch, and turning stroke on uses the background swatch. Both are captured at creation and editable afterwards in the Inspector.'
               : 'Click to drop corner anchors, drag to pull symmetric handles, and click the first anchor to close. An open path is always stroked so it is visible. Enter commits the path as a new layer, Backspace removes the last anchor, Esc cancels.'}
             text={vectorToolGuideText(activeTool, options) ?? ''}
           />
@@ -2136,7 +2142,7 @@ function ToolGuidePill({ content, text }: { content: string; text: string }) {
 /**
  * Names the two swatches a new vector layer actually samples, so the options bar
  * never implies the tool owns its own colors: fill = foreground, stroke = background,
- * captured at creation time and editable afterwards in Properties.
+ * captured at creation time and editable afterwards in the Inspector.
  */
 // ── 8. Vector Color and Numeric Primitives ─────────────────────────────────────
 
@@ -2162,7 +2168,7 @@ function VectorColorPill({
   const spoken = 'New vector layer colors: ' + detail;
 
   return (
-    <Tooltip content={'New vector layers take ' + detail + ' at creation. Change them later in Properties.'} side="bottom">
+    <Tooltip content={'New vector layers take ' + detail + ' at creation. Change them later in the Inspector.'} side="bottom">
       <div className="flex items-center gap-1.5 rounded border border-border bg-input px-2 py-1 text-[11px] text-secondary">
         {fillEnabled ? (
           <span

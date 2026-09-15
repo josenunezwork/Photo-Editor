@@ -337,8 +337,21 @@ export function Toolbar() {
             </Tooltip>
           );
         })}
+        {/*
+          Pinned, not appended: at 1280x720 Essentials has 525px of rail in a
+          472px column, and the one thing below the fold was the route to the
+          other fourteen tools. The Dropdown stays the scroller's last DOM child
+          and the roving model reads the `stops` array, not DOM order, so
+          nothing in toolbarNav moves. The wash matches the aside so the tools
+          scrolling underneath do not show through.
+        */}
         {experienceMode === 'essentials' ? (
-          <>
+          <div
+            className={clsx(
+              'sticky bottom-0 z-10 flex shrink-0 flex-col items-center gap-1 pb-0.5 pt-1',
+              document ? 'bg-panel' : 'bg-app',
+            )}
+          >
             <span aria-hidden="true" className="my-0.5 h-px w-7 shrink-0 bg-border" />
             <Dropdown
               items={moreTools.map((tool) => {
@@ -370,7 +383,7 @@ export function Toolbar() {
               triggerTooltip={moreToolsTooltip}
               triggerTooltipSide="right"
             />
-          </>
+          </div>
         ) : null}
       </div>
       {overflow.present ? (
@@ -388,24 +401,32 @@ export function Toolbar() {
       <div className={clsx('mb-1 mt-2 flex flex-col items-center gap-1 transition-opacity duration-150 ease-pro', !document && 'opacity-55')}>
         <div className="relative h-10 w-10">
           <ToolbarColorSwatch
-            className="focus-ring absolute bottom-0 right-0 h-6 w-6 overflow-hidden rounded border border-strong shadow-sm"
+            className="focus-ring-within absolute bottom-0 right-0 h-6 w-6 overflow-hidden rounded border border-strong shadow-sm transition-[border-color,box-shadow] duration-150 ease-pro hover:border-accent-hover"
             color={backgroundColor}
             onChange={setBackgroundColor}
             target="background"
           />
           <ToolbarColorSwatch
-            className="focus-ring absolute left-0 top-0 h-7 w-7 overflow-hidden rounded border border-primary shadow-sm"
+            className="focus-ring-within absolute left-0 top-0 h-7 w-7 overflow-hidden rounded border border-primary shadow-sm transition-[border-color,box-shadow] duration-150 ease-pro hover:border-accent-hover"
             color={foregroundColor}
             onChange={setForegroundColor}
             target="foreground"
           />
         </div>
-        <div className="flex items-center gap-1">
+        {/*
+          44px is the product's coarse floor (the crop strip's Apply/Cancel set
+          it); the options bar's 40 is a row-height ceiling, not a target. Two
+          44px squares cannot sit side by side in a 52px rail, so on a coarse
+          pointer the pair stacks instead of wrapping -- this container is a
+          max-content flex item, and a wrapped row would grow to 92px and
+          overhang the rail.
+        */}
+        <div className="flex items-center gap-1 [@media(pointer:coarse)]:flex-col">
           <Tooltip content={toolbarSwapColorsTooltip(foregroundColor, backgroundColor, SHORTCUTS.swapColors)} side="right">
             <button
               aria-keyshortcuts={ariaKeyShortcut(SHORTCUTS.swapColors)}
               aria-label={toolbarSwapColorsAriaLabel(SHORTCUTS.swapColors)}
-              className="focus-ring grid h-5 w-5 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+              className="focus-ring grid h-5 w-5 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
               onClick={swapColors}
               type="button"
             >
@@ -416,7 +437,7 @@ export function Toolbar() {
             <button
               aria-keyshortcuts={ariaKeyShortcut(SHORTCUTS.defaultColors)}
               aria-label={toolbarResetColorsAriaLabel(SHORTCUTS.defaultColors)}
-              className="focus-ring grid h-5 w-5 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+              className="focus-ring grid h-5 w-5 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
               onClick={resetColors}
               type="button"
             >

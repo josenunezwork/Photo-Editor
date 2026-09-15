@@ -1,7 +1,7 @@
 import type { DodgeBurnRange, LiquifyMode, ToolId, ToolOptionsState } from '@/model/EditorValueTypes';
 import { toolHasFamily, toolPaintChipLabel } from '@/model/toolRegistry';
 import type { Layer } from '@/model/Layer';
-import { isSmartObjectLayer } from '@/model/Layer';
+import { layerTypeLabel } from '@/lib/layer/layerMeta';
 import { textFontLabel } from '@/lib/text/textOptions';
 import { HEAL_AUTOMATIC_MAX_DIAMETER, healEffectiveDiameter } from '@/lib/shell/healReadout';
 import { CLONE_SOURCE_ROUTES_BRIEF } from '@/lib/shell/cloneSourceRoutes';
@@ -48,12 +48,7 @@ type BucketToolOptions = Pick<
   ToolOptionsState,
   'bucketAntialias' | 'bucketContiguous' | 'bucketCriterion' | 'bucketDiagonal' | 'bucketSampleMerged' | 'bucketThreshold'
 >;
-type GradientToolOptions = Pick<
-  ToolOptionsState,
-  'fillOpacity' | 'gradientBlendSpace' | 'gradientColorMode' | 'gradientDither' | 'gradientReverse' | 'gradientShape'
->;
 type TextToolOptions = Pick<ToolOptionsState, 'textAlign' | 'textBold' | 'textFontFamily' | 'textFontSize' | 'textItalic' | 'textLetterSpacing' | 'textLineHeight'>;
-type CropToolOptions = Pick<ToolOptionsState, 'cropAspectRatio'>;
 type VectorToolOptions = Pick<
   ToolOptionsState,
   'shapeCornerRadius' | 'shapeKind' | 'shapeSides' | 'vectorFillEnabled' | 'vectorStrokeEnabled' | 'vectorStrokeWidth'
@@ -68,9 +63,14 @@ type GeometryGuideLayer = {
   /**
    * A Smart Object is a `raster` layer carrying the placed-source marker, so the
    * geometry pill cannot tell one from a plain raster without it. Optional, so
-   * every caller that hands over a full `Layer` supplies it for free.
+   * every caller that hands over a full `Layer` supplies it for free. The same
+   * is true of `text` and `vector`: both ride on a `raster` layer, and
+   * `layerTypeLabel` needs all three to name the layer the way the status bar
+   * and the Layers panel already do.
    */
   smartObject?: Layer['smartObject'];
+  text?: Layer['text'];
+  vector?: Layer['vector'];
 };
 type DirectSelectGuideLayer = Pick<Layer, 'locked' | 'name' | 'vector'>;
 type SelectCriterion = WandToolOptions['wandCriterion'];
@@ -217,31 +217,11 @@ const ASPECT_RATIO_STATUS_LABELS: Record<SelectionToolOptions['marqueeAspectRati
   '4:3': '4:3',
   free: 'Free ratio',
 };
-const GRADIENT_SHAPE_STATUS_LABELS: Record<GradientToolOptions['gradientShape'], string> = {
-  conical: 'Conical',
-  linear: 'Linear',
-  radial: 'Radial',
-  reflected: 'Reflected',
-};
-const GRADIENT_COLOR_STATUS_LABELS: Record<GradientToolOptions['gradientColorMode'], string> = {
-  custom: 'Custom ramp',
-  'fg-bg': 'FG to BG',
-  'fg-transparent': 'FG to transparent',
-};
-const GRADIENT_BLEND_SPACE_STATUS_LABELS: Record<GradientToolOptions['gradientBlendSpace'], string> = {
-  linear: 'Linear light',
-  perceptual: 'sRGB',
-};
 const TEXT_ALIGN_STATUS_LABELS: Record<TextToolOptions['textAlign'], string> = {
   center: 'Center',
   justify: 'Justify',
   left: 'Left',
   right: 'Right',
-};
-const LAYER_TYPE_STATUS_LABELS: Record<GeometryGuideLayer['type'], string> = {
-  adjustment: 'Adjustment layer',
-  group: 'Group layer',
-  raster: 'Raster layer',
 };
 const GEOMETRY_CONTROL_LABELS: Record<GeometryControlField, string> = {
   angle: 'rotation angle',
@@ -1366,17 +1346,6 @@ export function bucketToolGuideText(options: BucketToolOptions): string {
   ].join(' · ');
 }
 
-export function gradientToolGuideText(options: GradientToolOptions): string {
-  return [
-    GRADIENT_SHAPE_STATUS_LABELS[options.gradientShape],
-    GRADIENT_COLOR_STATUS_LABELS[options.gradientColorMode],
-    GRADIENT_BLEND_SPACE_STATUS_LABELS[options.gradientBlendSpace],
-    options.gradientReverse ? 'Reverse' : 'Normal',
-    options.gradientDither ? 'Dither' : 'Clean',
-    'Opac ' + roundedPercent(options.fillOpacity),
-  ].join(' · ');
-}
-
 export function textToolGuideText(options: TextToolOptions): string {
   return [
     textFontLabel(options.textFontFamily),
@@ -1402,20 +1371,15 @@ export function geometryToolGuideText(activeTool: ToolId, layer: GeometryGuideLa
   }
 
   if (layer.type !== 'raster') {
-    return action + ' · ' + LAYER_TYPE_STATUS_LABELS[layer.type] + ' · numeric controls unavailable';
+    return action + ' · ' + layerTypeLabel(layer) + ' · numeric controls unavailable';
   }
 
-  // A Smart Object IS `type: 'raster'` carrying a marker, so it reaches both
-  // branches below. Widening only the unlocked one would leave the locked pill
-  // still calling it a raster layer.
-  const kind = isSmartObjectLayer(layer) ? 'Smart Object' : 'raster';
-
   if (layer.locked) {
-    return action + ' · Locked ' + kind + ' layer · ' + layer.name;
+    return action + ' · Locked ' + layerTypeLabel(layer) + ' · ' + layer.name;
   }
 
   return [
-    action + ' ' + kind,
+    action + ' · ' + layerTypeLabel(layer),
     layer.name,
     geometryLabel(layer, activeTool === 'transform'),
   ].join(' · ');
@@ -1495,7 +1459,7 @@ export function vectorStrokeToggleItems(): ToolToggleOptionMeta[] {
  * and their stroke from the **background** swatch at creation time. Stroke is off
  * by default, so the default layer is fill-only — the chip says that rather than
  * leaving the user to discover it. Editing an existing layer's colors happens in
- * Properties, not here.
+ * the Inspector, not here.
  */
 export function vectorStyleGuideText(options: VectorToolOptions): string {
   if (options.vectorFillEnabled && !options.vectorStrokeEnabled) {
@@ -1587,12 +1551,3 @@ export function vectorToolGuideText(activeTool: ToolId, options: VectorToolOptio
   return null;
 }
 
-export function cropToolGuideText(options: CropToolOptions): string {
-  return [
-    'Draw crop',
-    ASPECT_RATIO_STATUS_LABELS[options.cropAspectRatio],
-    'Resize handles/fields',
-    'Enter apply',
-    'Esc cancel',
-  ].join(' · ');
-}

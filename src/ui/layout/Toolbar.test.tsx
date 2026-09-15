@@ -218,6 +218,40 @@ describe('Toolbar', () => {
     expect(more.getAttribute('aria-pressed')).toBe('true');
   });
 
+  it('pins the Essentials More-tools trigger to the bottom of the scrolling rail', () => {
+    // At 1280x720 Essentials is 525px of rail in a 472px column, and the one
+    // thing below the fold was the separator and the route to the other
+    // fourteen tools. jsdom has no layout, so the guard is on the class that
+    // does the pinning -- and on the two things a sticky wrapper could break:
+    // the Dropdown staying the scroller's last child, and the roving ring still
+    // reaching it from the last direct tool.
+    useEditorStore.setState({
+      document: createBlankDocument(64, 48, 'Essentials rail pin'),
+      experienceMode: 'essentials',
+    });
+    render(<Toolbar />);
+
+    const toolbar = screen.getByRole('toolbar', { name: 'Editor tools' });
+    const trigger = screen.getByRole('button', { name: 'More tools' });
+    const pinned = trigger.closest('div.sticky');
+
+    expect(pinned).not.toBeNull();
+    expect(pinned?.className).toContain('sticky');
+    expect(pinned?.className).toContain('bottom-0');
+    expect(pinned?.querySelector('span[aria-hidden="true"].bg-border')).not.toBeNull();
+    expect(toolbar.lastElementChild).toBe(pinned);
+
+    const directTools = within(toolbar).getAllByRole('button').filter((button) => (
+      button.getAttribute('aria-label')?.includes(' tool, shortcut ') ?? false
+    ));
+
+    // The roving anchor is the selected stop, so select the last direct tool
+    // first; one ArrowDown from there must still land on the pinned trigger.
+    fireEvent.click(directTools[directTools.length - 1]);
+    fireEvent.keyDown(toolbar, { key: 'ArrowDown' });
+    expect(globalThis.document.activeElement).toBe(trigger);
+  });
+
   it('cues its own vertical overflow, and shows nothing when the column fits', () => {
     useEditorStore.setState({ document: createBlankDocument(64, 48, 'Toolbar overflow') });
     render(<Toolbar />);
@@ -341,6 +375,49 @@ describe('Toolbar', () => {
     await user.click(screen.getByRole('button', { name: toolbarResetColorsAriaLabel(SHORTCUTS.defaultColors) }));
     expect(useEditorStore.getState().foregroundColor).toBe(DEFAULT_FOREGROUND_COLOR);
     expect(useEditorStore.getState().backgroundColor).toBe(DEFAULT_BACKGROUND_COLOR);
+  });
+
+  // `.focus-ring` matches `:focus-visible` on the focused element, and the
+  // focusable element here is the `opacity-0` <input type="color"> inside the
+  // label -- a <label> is never focusable, so tabbing into either swatch painted
+  // nothing at all. `.focus-ring-within` is the shipped token for exactly this
+  // shape, with a forced-colors fallback of its own.
+  it('paints focus and hover on the colour swatch frames the eye can actually see', () => {
+    const { container } = render(<Toolbar />);
+
+    for (const target of ['Foreground color', 'Background color']) {
+      const input = container.querySelector<HTMLInputElement>(`input[aria-label^="${target}"]`);
+      const frame = input?.closest('label');
+
+      expect(frame, target).not.toBeNull();
+      expect(frame?.className, target).toContain('focus-ring-within');
+      expect(frame?.className, target).not.toMatch(/(?:^|\s)focus-ring(?:\s|$)/);
+      expect(frame?.className, target).toContain('hover:border-accent-hover');
+    }
+  });
+
+  // On the 1024x768 touch tablet both rail colour actions measured 20x20, 4px
+  // apart -- under the product's 44px coarse floor with no spacing exception to
+  // fall back on. The floor is the crop strip's, and it is the only number the
+  // rest of the product uses for a coarse target.
+  it('raises the swap and reset colour actions to the coarse-pointer floor', () => {
+    render(<Toolbar />);
+
+    const actions = [
+      screen.getByRole('button', { name: toolbarSwapColorsAriaLabel(SHORTCUTS.swapColors) }),
+      screen.getByRole('button', { name: toolbarResetColorsAriaLabel(SHORTCUTS.defaultColors) }),
+    ];
+
+    for (const action of actions) {
+      expect(action.className).toContain('[@media(pointer:coarse)]:h-11');
+      expect(action.className).toContain('[@media(pointer:coarse)]:w-11');
+    }
+
+    // Two 44px squares do not fit side by side in the 52px rail, so the pair
+    // stacks on a coarse pointer instead of wrapping out over the canvas.
+    const row = actions[0]?.closest('div');
+    expect(row?.className).toContain('[@media(pointer:coarse)]:flex-col');
+    expect(row?.className).not.toContain('flex-wrap');
   });
 
   // The rail's tooltip carries the same hint the status bar reads, and a shape

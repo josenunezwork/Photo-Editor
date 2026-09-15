@@ -664,6 +664,64 @@ describe('Direct Selection guide pill', () => {
   });
 });
 
+describe('the Move bar asks the question its toggle answers', () => {
+  // The first options bar a new user sees offered one real control: three
+  // buttons reading Off / Layer / Group, answers to a question the bar never
+  // asked. The words were already in the manual and in the aria-label; only the
+  // eye was left out.
+  it('renders a visible "Auto-select" label beside the group that carries the name', () => {
+    renderReadyBar('move');
+
+    const group = screen.getByLabelText('Move auto-select');
+    const label = screen.getByText('Auto-select');
+
+    expect(label.className).toContain('text-secondary');
+    expect(label.nextElementSibling).toBe(group);
+    expect(group.getAttribute('aria-label')).toBe('Move auto-select');
+  });
+});
+
+describe('the Gradient bar labels its controls instead of echoing them', () => {
+  // Five controls, none labelled, then a 230 px chip reading their six values
+  // back in order -- so "Linear" was on screen twice, 200 px apart, meaning the
+  // gradient shape in one place and the blend space in the other. Each visible
+  // label is the last word of its control's own accessible name, which is what
+  // keeps Label in Name (WCAG 2.5.3) true.
+  it('shows Shape, Color and Space beside their controls and echoes no values', () => {
+    renderReadyBar('gradient');
+
+    for (const [visible, accessibleName] of [
+      ['Shape', 'Gradient shape'],
+      ['Color', 'Gradient color'],
+      ['Space', 'Gradient blend space'],
+    ] as const) {
+      const label = screen.getByText(visible);
+
+      expect(label.className).toContain('text-secondary');
+      expect(accessibleName.endsWith(visible.toLowerCase())).toBe(true);
+    }
+
+    expect(screen.getByRole('combobox', { name: 'Gradient shape' })).not.toBeNull();
+    expect(screen.getByLabelText('Gradient color')).not.toBeNull();
+    expect(screen.getByLabelText('Gradient blend space')).not.toBeNull();
+    expect(screen.queryByText(/Opac 100%$/)).toBeNull();
+  });
+});
+
+describe('the Crop bar leaves the gesture to the Hint', () => {
+  // The bar's 360 px chip could only telegraph the sentence the status bar's
+  // Hint says whole 26 px below -- "Draw crop · Free ratio · Resize
+  // handles/fields · Enter apply · Esc…", cut mid-word. One sentence, once.
+  it('renders the aspect ratio control and no fragment of the crop gesture', () => {
+    renderReadyBar('crop');
+
+    expect(screen.getByRole('combobox', { name: 'Crop aspect ratio' })).not.toBeNull();
+    for (const fragment of ['Enter apply', 'Esc cancel', 'Draw crop', 'Resize handles/fields']) {
+      expect(screen.queryByText(new RegExp(fragment))).toBeNull();
+    }
+  });
+});
+
 describe('selection and fill controls', () => {
   it('switches marquee modes, clamps exact dimensions, and reflects store changes back into controls', async () => {
     const user = userEvent.setup();

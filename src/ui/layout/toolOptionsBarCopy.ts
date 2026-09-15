@@ -29,6 +29,6 @@ export const toolOptionsBarCopy = {
   /** The bounded local search ran and came back empty. */
   healBoundedSourceRefusal: `Spot Heal found no bounded source here — ${CLONE_SOURCE_ROUTES}.`,
 
-  cloneRecipeTooltip: `Clone recipe: ${CLONE_SOURCE_ROUTES} to set the source; Fixed repeats from the original point, Aligned follows brush movement.`,
+  cloneRecipeTooltip: `Clone setup: ${CLONE_SOURCE_ROUTES} to set the source; Fixed repeats from the original point, Aligned follows brush movement.`,
   healRecipeTooltip: `Spot Heal finds a bounded local source from the click; ${CLONE_SOURCE_ROUTES} to pin one. The brush copies source texture but blends its tone into the surrounding pixels for a seamless repair.`,
 } as const;

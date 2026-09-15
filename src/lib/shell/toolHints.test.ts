@@ -178,6 +178,16 @@ describe('toolHintText in quick mask', () => {
     ).toBeNull();
   });
 
+  // "Recipe" is a defined automation term (docs/GLOSSARY.md): a saved, replayable
+  // procedure. A gradient drag is none of those, so the word sent a first-hour
+  // reader looking for something the editor does not have here.
+  it('never borrows the automation word "recipe" for a tool gesture', () => {
+    const source = readFileSync(fileURLToPath(new URL('./toolHints.ts', import.meta.url)), 'utf8');
+    const literals = source.match(/'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\.)*`/g) ?? [];
+
+    expect(literals.filter((literal) => /recipe/i.test(literal))).toEqual([]);
+  });
+
   it('leaves the tools quick mask does not touch alone', () => {
     for (const tool of ['marquee', 'move', 'crop', 'text', 'pen', 'shape', 'picker', 'zoom', 'hand'] as const) {
       expect(toolHintText(tool, quickMaskContext), tool).toBe(toolHintText(tool, rasterContext));

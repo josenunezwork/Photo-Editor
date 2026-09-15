@@ -196,7 +196,7 @@ export function toolHintText(activeTool: ToolId, context: ToolHintContext): stri
   }
 
   if (activeTool === 'gradient') {
-    return 'Drag from start to end to place the gradient recipe.';
+    return 'Drag from where the gradient should start to where it should end.';
   }
 
   if (activeTool === 'text') {
