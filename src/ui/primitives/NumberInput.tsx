@@ -67,7 +67,14 @@ export const NumberInput = forwardRef<HTMLLabelElement, NumberInputProps>(functi
           tabIndex={0}
         >
           {labelSpan}
-          <span className={inputClassName}>{displayValue}</span>
+          {/*
+            The refusal pattern swaps the disabled control for a focusable span carrying the same
+            class. `h-7 w-full` are inert on an inline box, so the stand-in collapsed to
+            shrink-wrapped text where the live field is a 28px box: it has to declare its own box.
+            The utilities go here rather than into `inputClassName`, which the live <input> at the
+            bottom of this file shares — `display: flex` on an <input> is not a no-op in Chromium.
+          */}
+          <span className={clsx(inputClassName, 'flex items-center justify-end')}>{displayValue}</span>
         </label>
       </Tooltip>
     );
