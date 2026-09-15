@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { commandPaletteRecentCommandItems, type PaletteCommand } from '@/lib/command/commandPalette';
+import { type ContextualCommandSuggestion } from '@/lib/shell/contextualCommands';
 import { COMMAND_PALETTE_SHORTCUT_HINTS, commandPaletteFavoriteCommandAriaLabel } from '@/lib/command/commandPaletteCopy';
 import { shortcutDisplayLabel } from '@/lib/shell/keymap';
 import { RECENT_COMMANDS_STORAGE_KEY } from '@/lib/recent/recentCommands';
@@ -28,6 +29,28 @@ function renderPalette(commands: PaletteCommand[]) {
     </TooltipProvider>,
   );
   return { onOpenChange };
+}
+
+/**
+ * The ordinary Essentials editor state: a document open and the contextual home
+ * populated. `renderPalette` above is Pro with no suggestions, which is the
+ * surface on which the Favorites and Recent strips always rendered — and why
+ * their being hidden on exactly this home went unnoticed.
+ */
+function renderEssentialsHome(commands: PaletteCommand[], contextualSuggestions: ContextualCommandSuggestion[]) {
+  render(
+    <TooltipProvider>
+      <CommandPalette
+        commands={commands}
+        contextualSuggestions={contextualSuggestions}
+        experienceMode="essentials"
+        hasDocument
+        isFreshBlankCanvas={false}
+        onOpenChange={vi.fn()}
+        open
+      />
+    </TooltipProvider>,
+  );
 }
 
 function commands() {
@@ -108,6 +131,48 @@ describe('CommandPalette quick-action availability', () => {
     expect(onOpenChange).toHaveBeenCalledWith(false);
     act(() => vi.runAllTimers());
     expect(runnableRun).toHaveBeenCalledOnce();
+  });
+});
+
+describe('CommandPalette Essentials contextual home', () => {
+  it('reads the pinned and recent sets back on the home a first-hour user opens', () => {
+    // Both strips were gated on `!showContextualHome`, which is false in the
+    // ordinary Essentials state with a document open: a user pinned from the
+    // results list, reopened the palette, and the pinned set was not there.
+    // The suggested-searches strip below them already gated on the starter
+    // home; these two now match it.
+    const { runnable } = commands();
+    localStorage.setItem(FAVORITE_COMMANDS_STORAGE_KEY, JSON.stringify([runnable.id]));
+    localStorage.setItem(RECENT_COMMANDS_STORAGE_KEY, JSON.stringify([runnable.id]));
+    renderEssentialsHome([runnable], [{ command: runnable, rationale: 'Pick up where you left off.' }]);
+
+    expect(screen.getByRole('dialog').querySelector('[data-command-center-home]')).not.toBeNull();
+    expect(screen.getByLabelText('Command palette favorite commands')).toBeTruthy();
+    expect(screen.getByLabelText('Command palette recent commands')).toBeTruthy();
+  });
+
+  it('keeps both strips off the document-less starter home', () => {
+    // The starter home is the one surface where they must not render: it is a
+    // first-run screen whose whole job is the three opening moves.
+    const { runnable } = commands();
+    localStorage.setItem(FAVORITE_COMMANDS_STORAGE_KEY, JSON.stringify([runnable.id]));
+    localStorage.setItem(RECENT_COMMANDS_STORAGE_KEY, JSON.stringify([runnable.id]));
+    render(
+      <TooltipProvider>
+        <CommandPalette
+          commands={[runnable]}
+          contextualSuggestions={[{ command: runnable, rationale: 'Open or create a document to begin.' }]}
+          experienceMode="essentials"
+          hasDocument={false}
+          isFreshBlankCanvas={false}
+          onOpenChange={vi.fn()}
+          open
+        />
+      </TooltipProvider>,
+    );
+
+    expect(screen.queryByLabelText('Command palette favorite commands')).toBeNull();
+    expect(screen.queryByLabelText('Command palette recent commands')).toBeNull();
   });
 });
 

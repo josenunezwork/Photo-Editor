@@ -488,7 +488,7 @@ export function CommandPalette({
                 </section>
               ) : null}
 
-          {!hasQuery && !showContextualHome && favoriteQuickActions.length > 0 ? (
+          {!hasQuery && !showStarterHome && favoriteQuickActions.length > 0 ? (
             <div
               aria-label="Command palette favorite commands"
               className="flex flex-wrap items-center gap-1.5 border-b border-border bg-panel px-3 py-2"
@@ -524,7 +524,7 @@ export function CommandPalette({
             </div>
           ) : null}
 
-          {!hasQuery && !showContextualHome && recentQuickActions.length > 0 ? (
+          {!hasQuery && !showStarterHome && recentQuickActions.length > 0 ? (
             <div
               aria-label="Command palette recent commands"
               className="flex flex-wrap items-center gap-1.5 border-b border-border bg-panel px-3 py-2"
