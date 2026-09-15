@@ -188,6 +188,22 @@ export async function openLayeredSample(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Open the layered sample document' }).click();
   await expect.poll(async () => (await getStatus(page)).structure.layerCount).toBe(7);
   await expect.poll(async () => (await getStatus(page)).structure.maskCount).toBe(1);
+  // U4: the document is open by here, but the editor CHROME is not. The tool
+  // options bar, tool rail, tab strip, panel dock and status bar all arrive in
+  // ONE lazy chunk behind `Suspense fallback={null}` in `src/ui/layout/AppShell.tsx`,
+  // and until it resolves the stage grid gives `#canvas-workspace` no area —
+  // measured at 52 x 38, with the WebGL canvas sized to match. That state is
+  // *stable*, so `settleRender` and every pixel-resample below it would settle
+  // on the wrong geometry instead of waiting for the real one; thirteen live
+  // lane worktrees under the repository widened the window enough to fail
+  // canvas-parity cases 6/6. `data-document-state` is the chrome's own
+  // published fact (`src/ui/layout/Toolbar.tsx`; the options bar and status bar
+  // publish it too, and all three come out of that one chunk, so the first is
+  // proof). Gate on it before settling, never after.
+  await expect(
+    page.locator('[data-document-state="ready"]').first(),
+    'the editor chrome chunk has resolved',
+  ).toBeVisible();
   await settleRender(page);
 }
 
@@ -217,6 +233,18 @@ export async function canvasArtifact(
   // Capture a stable center crop through the page compositor. A direct WebGL
   // element screenshot can observe a discarded default framebuffer, while the
   // outer quarters contain timing-dependent toasts, rulers, and action HUDs.
+  // That crop is also what makes the settle loop below terminate at all: the
+  // canvas's bottom-right corner is a four-seat stack of floating chrome
+  // (view bar 0.75rem, notification bell 3.5rem fine, Jobs launcher 6.5rem
+  // fine, contextual strip above it — CanvasView.tsx's corner-ownership note),
+  // and its right-anchored, fractionally positioned icons are rasterised at
+  // alternating sub-pixel phases almost every frame, so a whole-canvas hash
+  // only matched when two captures happened to land on the same phase (UX8
+  // ground truth U3). The tallest fine-pointer seat tops out ~150 px above the
+  // canvas's bottom edge, inside the quarter this clip drops at every viewport
+  // that calls this helper (the narrowest is 720 x 900); a caller at a coarse
+  // pointer or a much shorter workspace must re-check that arithmetic rather
+  // than assume it.
   // Hide presentation-only overlays just for the screenshot so selections,
   // guides, cursors, and a tall stack of transient notification toasts do not
   // become false document-pixel differences.

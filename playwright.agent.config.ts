@@ -1,5 +1,7 @@
 import { defineConfig } from '@playwright/test';
 
+import { resolveE2EPorts } from './playwright.ports.mjs';
+
 // Playwright reloads this config after assigning the worker's stable slot.
 // The coordinator keeps the parent outputDir so it cleans every worker once.
 const slot = process.env.TEST_PARALLEL_INDEX;
@@ -7,7 +9,10 @@ const parallelIndex = Number(slot ?? '0');
 if (!Number.isInteger(parallelIndex) || parallelIndex < 0 || parallelIndex > 3) {
   throw new Error('Agent browser worker index must be between zero and three.');
 }
-const port = 4193 + parallelIndex;
+// The Agent band of the shared E2E_PORT_BASE (default 4179 → 4193–4196, the
+// literals this replaced). playwright.agent.servers.mjs derives the ports it
+// binds from the same module, so the two cannot disagree.
+const port = resolveE2EPorts().agent[parallelIndex];
 // Headed browsers share the native clipboard. CI keeps its two-core serial lane.
 const singleWorkerMode = Boolean(process.env.CI)
   || Boolean(process.env.PWDEBUG)

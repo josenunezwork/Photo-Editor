@@ -10,8 +10,8 @@ The root Playwright configs and their project names below are the supported rout
 
 | Command | Config | Project name(s) | Server | Port(s) |
 |---|---|---|---|---|
-| `npm run test:e2e` | [`playwright.config.ts`](../../playwright.config.ts) | `chromium-desktop`, `chromium-narrow`, `chromium-hosted` | `playwright.default.servers.mjs`: private plain/hosted Vite pairs | plain 4179/4181/4182, hosted 4187–4189 |
-| `npm run test:e2e:agent-run` | [`playwright.agent.config.ts`](../../playwright.agent.config.ts) | `chromium-agent-run` | `playwright.agent.servers.mjs`: private Vite/MCP instances | 4193–4196 |
+| `npm run test:e2e` | [`playwright.config.ts`](../../playwright.config.ts) | `chromium-desktop`, `chromium-narrow`, `chromium-hosted` | `playwright.default.servers.mjs`: private plain/hosted Vite pairs | plain 4179/4181/4182, hosted 4187–4189 — `E2E_PORT_BASE` + 0/2/3 and + 8…10, base 4179 by default (§1c) |
+| `npm run test:e2e:agent-run` | [`playwright.agent.config.ts`](../../playwright.agent.config.ts) | `chromium-agent-run` | `playwright.agent.servers.mjs`: private Vite/MCP instances | 4193–4196 — `E2E_PORT_BASE` + 14…17 (§1c) |
 | `npm run test:e2e:agent-run:shipped` | [`playwright.shipped-agent-run.config.ts`](../../playwright.shipped-agent-run.config.ts) | `chromium-shipped-agent-run` | `npm run build && npm run preview` | 4294 |
 | `npm run test:e2e:agent-run:agentic` | [`playwright.agentic.config.ts`](../../playwright.agentic.config.ts) | `chromium-agentic` | agentic `npm run build && npm run preview` (`dist-agentic`) | 4295 |
 | `node scripts/run-agent-colocation-canary.mjs` | [`playwright.agent-colocation.config.ts`](../../playwright.agent-colocation.config.ts) | `chromium-agent-colocation` | Runner builds and previews an isolated Agentic output before Playwright starts | 4296 |
@@ -55,8 +55,8 @@ The root Playwright configs and their project names below are the supported rout
 - `fullyParallel: false` preserves case order within files. BR1 makes Agent Run the bounded
   exception to one worker: local headless runs default to three, while CI, headed and debug
   runs retain one. Its dev-server entry above is implemented by `playwright.agent.servers.mjs`,
-  which starts one independent Vite/MCP/inbox process per resolved worker, using strict ports
-  4193–4196, a private temporary Vite cache and `test-results/agent-run/worker-N` artifacts.
+  which starts one independent Vite/MCP/inbox process per resolved worker, using the strict Agent
+  band (`E2E_PORT_BASE` + 14…17, so 4193–4196 by default), a private temporary Vite cache and `test-results/agent-run/worker-N` artifacts.
   Caches are removed after their server closes; browser contexts still start fresh per test.
   Never raise workers against a shared server, edit the tree during a run, or trade retries,
   case ordering or timeouts for speed. Headless overrides support one through four workers;
@@ -64,7 +64,7 @@ The root Playwright configs and their project names below are the supported rout
   `npm run test:e2e:agent-run -- --workers=2` for memory headroom. Record suite wall-clock,
   CPU, sampled process-tree RSS and identical outcomes before accepting a count change.
   BR2 applies the same lifecycle to the default suite through `playwright.default.servers.mjs`:
-  every slot owns both a plain server (4179/4181/4182) and a hosted server (4187–4189),
+  every slot owns both a plain server (4179/4181/4182 by default) and a hosted server (4187–4189),
   each with its own process and temporary cache. Desktop/narrow projects select their slot's
   plain origin; the hosted project selects its slot's hosted origin. Child environments explicitly
   set the hosted mode and disable companion/MCP and agentic transports, and readiness checks the
@@ -197,6 +197,45 @@ every read are dead branches Rollup drops. Prove that before shipping any change
 `vite build` must carry no `__gimpshopSeriesRunnerHold` (a `window` property, so no minifier renames
 it), while a `NODE_ENV=development vite build` carries it in one chunk. Nothing else may use the
 hold; a spec that reaches for it to paper over a missing signal is using it wrong.
+
+### 1c. Running one file from a lane
+
+Every port the two dev-server suites bind is an offset from `E2E_PORT_BASE`
+([`playwright.ports.mjs`](../../playwright.ports.mjs) owns the band; both configs and
+`playwright.agent.servers.mjs` read it). With the variable unset the ports are byte-for-byte the
+historical literals the table above lists. Setting it moves a whole run's band at once, which is
+what lets a lane prove one spec from its own worktree without touching the root's ports:
+
+```bash
+# A default-suite file.
+E2E_PORT_BASE=5300 npx playwright test tests/e2e/<file> --project=chromium-desktop
+
+# An Agent Run file: the config that owns it, and a band of its own.
+E2E_PORT_BASE=5400 npx playwright test tests/e2e/<file>.agent-run.browser.spec.ts \
+  --config=playwright.agent.config.ts
+```
+
+Run it from inside the worktree, against that worktree's own `node_modules` (§4) — never through a
+server attached to the main checkout.
+
+The rules, and none of them is negotiable for a speed-up:
+
+- **One file, never a suite.** A lane proves the scenario it changed. `npm run test:e2e` and
+  `npm run test:e2e:agent-run` belong to the landing gate, which still runs both once each,
+  sequentially, on the frozen root with `E2E_PORT_BASE` unset. A lane run is evidence about one
+  spec and nothing else.
+- **Never while the root's gate is running, and never two browser runs at once** — a private port
+  band separates the servers, not the machine. Both suites are memory-bound (four default workers
+  exceeded the measured 16 GB ceiling), and a second browser run turns the gate's failures into
+  noise nobody can attribute. Check that no gate is in flight before you start.
+- **Pick a base nothing else holds, and do not hunt for a free one.** A base is refused by name,
+  before any server binds, when it is not an integer in 1024–65000 or when one of its derived
+  ports would land on another config's server (docs 4180, live 4197, shipped 4294, agentic 4295).
+  5300 and 5400 are clear of all four. If a port in your band is already listening, report it — a
+  stray server is somebody's live run, and quietly stepping around it is how two runs end up
+  sharing a machine.
+- `--list` starts no server and takes no port lock, so collection proofs need no base at all
+  (§1a).
 
 ## 2. Waiting: the non-negotiables
 
