@@ -176,6 +176,34 @@ describe('CommandPalette Essentials contextual home', () => {
   });
 });
 
+describe('CommandPalette unavailable-reason chip', () => {
+  it('dims the title, the group and the chord without dimming the reason', () => {
+    // The palette twin of Dropdown's split. A disabled row set `opacity-55` on
+    // the whole `<li>`, compositing the chip that explains the refusal down
+    // with everything else - the exact defect the menu fixed and documented at
+    // Dropdown.tsx:70-74.
+    const { disabled } = commands();
+    renderPalette([disabled]);
+
+    const row = screen.getByRole('option', { name: /Delete Layer/ });
+    const chip = screen.getByText(disabled.disabledReason ?? '');
+    const title = screen.getByText(disabled.title);
+    const group = screen.getByText(disabled.group);
+    const shortcut = screen.getByText(disabled.shortcut ?? '');
+
+    expect(row.className).not.toContain('opacity-55');
+    expect(row.className).toContain('cursor-not-allowed');
+    for (const dimmed of [title, group, shortcut]) {
+      expect(dimmed.className).toContain('opacity-55');
+    }
+    expect(chip.className).not.toContain('opacity-55');
+    expect(chip.className).not.toContain('text-muted');
+    expect(chip.className).toContain('text-secondary');
+    expect(chip.className).toContain('max-w-[156px]');
+    expect(chip.className).toContain('truncate');
+  });
+});
+
 describe('CommandPalette footer key strip', () => {
   // The strip used to be a hard-coded literal carrying two macOS glyphs, shown
   // to every viewer: a Windows or Linux user was told `⌥S` for a chord their

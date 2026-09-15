@@ -729,7 +729,13 @@ export function CommandPalette({
                     className={clsx(
                       'flex min-h-9 items-center rounded transition-colors duration-150 ease-pro',
                       active && 'bg-active',
-                      command.enabled ? 'cursor-pointer' : 'cursor-not-allowed opacity-55',
+                      // Dropdown.tsx:70-74: dimming the whole row composited the
+                      // unavailable-reason chip down to about 2.74 against the
+                      // surface behind it, making the explanation of why a
+                      // command is unavailable the least legible thing on the
+                      // row. The title, the group and the chord dim below; the
+                      // explanation does not.
+                      command.enabled ? 'cursor-pointer' : 'cursor-not-allowed',
                     )}
                     data-active={active}
                     id={`command-option-${index}`}
@@ -753,7 +759,7 @@ export function CommandPalette({
                         active ? 'text-primary' : 'text-secondary',
                       )}
                     >
-                      <span className="min-w-0 truncate text-[13px]">{highlightTitle(command.title, match.ranges)}</span>
+                      <span className={clsx('min-w-0 truncate text-[13px]', !command.enabled && 'opacity-55')}>{highlightTitle(command.title, match.ranges)}</span>
                       <span className="flex max-w-[300px] shrink-0 items-center gap-2">
                         {match.recent ? (
                           <span className="whitespace-nowrap rounded border border-border bg-input px-1.5 py-0.5 text-[10px] leading-none text-muted">
@@ -766,12 +772,12 @@ export function CommandPalette({
                           </span>
                         ) : null}
                         {disabledReasonLabel ? (
-                          <span className="max-w-[156px] truncate rounded border border-border bg-input px-1.5 py-0.5 text-[10px] leading-none text-muted">
+                          <span className="max-w-[156px] truncate rounded border border-border bg-input px-1.5 py-0.5 text-[10px] leading-none text-secondary">
                             {disabledReasonLabel}
                           </span>
                         ) : null}
-                        <span className="max-w-[90px] truncate text-[11px] text-muted">{command.group}</span>
-                        {command.shortcut ? <span className="numeric text-[11px] text-muted">{command.shortcut}</span> : null}
+                        <span className={clsx('max-w-[90px] truncate text-[11px] text-muted', !command.enabled && 'opacity-55')}>{command.group}</span>
+                        {command.shortcut ? <span className={clsx('numeric text-[11px] text-muted', !command.enabled && 'opacity-55')}>{command.shortcut}</span> : null}
                       </span>
                     </div>
                   </li>
