@@ -588,6 +588,15 @@ Two more defects, both in the round's own work and both invisible to unit tests:
    live, far from the floating chrome. The same probabilistic shape exists in other
    `canvasArtifact` callers and is recorded as a follow-up for the e2e discipline playbook.
 
+3. **Eighteen Autopilot cases reached a switch the round had moved.** R7-J's ask-and-agent-3 moved
+   **End Ask & Open Autopilot** from the Ask shell header into Ask's Advanced Details, and reported
+   "no e2e referenced it" after grepping the literal — but `autopilot.agent-run.browser.spec.ts`
+   reads the copy constant (`AUTOPILOT_COPY.openWorkspace`), exactly as the house rule asks, so
+   the grep could not see it and every one of its eighteen cases failed to find the button inside
+   the closed disclosure. Fixed in the spec's opener (`ead97249`): it now opens Advanced Details
+   first, the route the legacy Agent Run helper already takes. The lesson for the playbook is the
+   round-4 one restated: a rename or move is found by the constant's IMPORTERS, not by the string.
+
 ### Cross-lane hunt
 
 The eight contradictions this spec named, each a place two lanes could ship a coherent half and an

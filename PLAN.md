@@ -890,7 +890,9 @@ round's new browser spec ran its tablet cases at phone width, and a pre-existing
 settle in the theme canvas spec — two identical whole-canvas frames inside ten seconds, on a region
 where the floating view bar's fractionally placed icons re-rasterise almost every frame at the
 base commit as much as after the round — timed out three runs in five under a full suite's load;
-that spec now settles on the quadrant it samples.
+that spec now settles on the quadrant it samples. It also caught eighteen Autopilot cases reaching
+the "End Ask & Open Autopilot" switch where the round had moved it from, because the lane grepped
+the sentence and the spec imports the constant; the spec's opener now goes through Advanced Details.
 
 **Verification.** `[root fills after the gate]`
 
