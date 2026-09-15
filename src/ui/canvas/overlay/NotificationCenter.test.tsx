@@ -40,6 +40,20 @@ describe('NotificationCenter toast card', () => {
   });
 });
 
+describe('NotificationCenter history row', () => {
+  it('keeps the age line readable on the surfaces the panel actually paints', () => {
+    // The panel is `bg-panel-raised` and each row washes to `bg-hover`, where
+    // `src/theme/proseAdmission.ts` measures dark `--text-muted` at 4.27 and
+    // 3.91 — both under the 4.5 AA floor. 9px was also the smallest type in the
+    // product, on the one line that says how old a message is.
+    const ageLine = source.slice(source.indexOf('{notificationAgeLabel(notification.createdAt)}') - 120, source.indexOf('{notificationAgeLabel(notification.createdAt)}'));
+
+    expect(ageLine).toContain('text-secondary');
+    expect(ageLine).not.toContain('text-muted');
+    expect(ageLine).not.toContain('text-[9px]');
+  });
+});
+
 describe('NotificationCenter phone-peek inset', () => {
   it('offsets its bottom trigger by the measured peek inset', () => {
     expect(source).toContain(

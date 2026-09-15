@@ -186,7 +186,7 @@ export function NotificationCenter({ active, history, onClearHistory, onDismiss 
                     {toneIcon(notification.tone)}
                     <div className="min-w-0 flex-1">
                       <div className="break-words text-[11px] leading-4 text-secondary">{notification.message}</div>
-                      <div className="mt-0.5 text-[9px] text-muted">{notificationAgeLabel(notification.createdAt)}</div>
+                      <div className="mt-0.5 text-[10px] text-secondary">{notificationAgeLabel(notification.createdAt)}</div>
                     </div>
                     {notification.action ? (
                       <button
