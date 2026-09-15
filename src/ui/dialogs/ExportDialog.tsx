@@ -1039,7 +1039,7 @@ export function ExportDialog({
                       <Tooltip content={addSizeRefusal ?? 'Queue another export size'} side="left">
                         <button
                           aria-label={addSizeRefusal ? 'Add size. ' + addSizeRefusal : undefined}
-                          className="focus-ring inline-flex h-6 items-center gap-1 rounded border border-border bg-panel px-2 text-[10px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+                          className="focus-ring inline-flex h-6 items-center gap-1 rounded border border-border bg-panel px-2 text-[10px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:h-9"
                           disabled={deepColor || sizeTargets.length >= MAX_EXPORT_QUEUE_ITEMS}
                           onClick={() => addSizeTarget(nextFreeExportScale(sizeTargets))}
                           type="button"
@@ -1102,7 +1102,7 @@ export function ExportDialog({
 
                       return (
                         <button
-                          className="focus-ring inline-flex h-6 items-center gap-1 rounded border border-border bg-panel px-2 text-[10px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+                          className="focus-ring inline-flex h-6 items-center gap-1 rounded border border-border bg-panel px-2 text-[10px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:h-9"
                           disabled={deepColor || exists || sizeTargets.length >= MAX_EXPORT_QUEUE_ITEMS}
                           key={scale}
                           onClick={() => addSizeTarget(scale)}
