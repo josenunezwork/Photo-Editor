@@ -286,6 +286,17 @@ describe('Ask controlled continuity and admission', () => {
     expect(input.onKeep).not.toHaveBeenCalled();
   });
 
+  it('states the missing document once and points the composer at the sentence already on screen', () => {
+    // G18: the hub's Ask entry lands in an editor with no document, and the column printed the
+    // same sentence twice — once as the stage line, once as the composer's own reason.
+    const input = props({ view: noSource() });
+    render(<AskExperience {...input} />);
+    expect(screen.getAllByText(ASK_COPY.noSource)).toHaveLength(1);
+    const described = screen.getByRole('textbox').getAttribute('aria-describedby')?.split(' ') ?? [];
+    const reason = described[described.length - 1]!;
+    expect(document.getElementById(reason)?.textContent).toBe(ASK_COPY.noSource);
+  });
+
   it('gives context invalidation its own reason and renders any blocking reason exactly once', () => {
     const base = creativeAssignmentViewFixtureV1();
     // R31: this reason is about the withdrawn draft, not about words written against an older view.

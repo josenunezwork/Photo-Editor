@@ -94,7 +94,13 @@ export function AskExperience(props: AskExperienceProps) {
   // sentence the shared status region is already announcing, the composer points at that
   // region through `aria-describedby` instead of printing the same words a second time.
   const statusId = `${id}-status`;
-  const duplicateReason = disabledReason !== null && disabledReason === currentFailure;
+  const stageId = `${id}-stage`;
+  // The stage line is the panel's other standing statement, and with no document it is the very
+  // sentence the composer's reason carries, so the column printed "Open or create a document to
+  // preview an edit" twice (G18). The composer points at whichever site already says it;
+  // `currentFailure` keeps priority because the live region is the runtime's own statement.
+  const stageLine = unboundAdmission ? ASK_COPY.readyToAdmit : showProgressive ? ASK_COPY.checkingDraft : askStageCopy(view);
+  const duplicateReason = disabledReason !== null && (disabledReason === currentFailure || disabledReason === stageLine);
   const headingLabels = { conversation: ASK_COPY.conversation, context: ASK_COPY.context, activity: ASK_COPY.activity, series: ASK_COPY.series };
 
   return <AskWorkspaceFrame presentation={presentation} titleId={`${id}-title`}
@@ -104,7 +110,7 @@ export function AskExperience(props: AskExperienceProps) {
       titleId={`${id}-title`} bodyId={`${id}-body`} conversationButtonRef={conversationButtonRef} />}
     body={<>
       <div className={`grid shrink-0 gap-2 px-3 pt-3 ${ASK_SHORT_CHROME.stackGap} ${ASK_SHORT_CHROME.padTop}`}>
-        <p className="text-[12px] leading-5 text-secondary">{unboundAdmission ? ASK_COPY.readyToAdmit : showProgressive ? ASK_COPY.checkingDraft : askStageCopy(view)}</p>
+        <p id={stageId} className="text-[12px] leading-5 text-secondary">{stageLine}</p>
         {showProgressive ? <p data-ask-draft-label="true" className="w-fit rounded border border-border px-2 py-1 text-[11px] leading-4 text-secondary">{ASK_COPY.draftPreview}</p> : null}
         {/* The one live status source for this workspace (CP1 §12). Everything else that
             needs to state a reason references this region rather than repeating it. */}
@@ -161,7 +167,8 @@ export function AskExperience(props: AskExperienceProps) {
       headingRef={decisionHeadingRef}
       onUseCurrentPhoto={() => emit({ type: 'dismiss-preview' })} onReply={() => inputRef.current?.focus({ preventScroll: true })} />}
     composer={<AskComposer text={draft.text} continuation={view.brief !== null} canSubmit={canSubmit}
-      disabledReason={duplicateReason ? null : disabledReason} reasonId={duplicateReason ? statusId : undefined}
+      disabledReason={duplicateReason ? null : disabledReason}
+      reasonId={duplicateReason ? (disabledReason === currentFailure ? statusId : stageId) : undefined}
       primary={view.decision === null && view.publicationReview === null}
       submitLabel={view.decision?.kind === 'clarification' || view.decision?.kind === 'constraint' ? ASK_COPY.answer : action === 'steer' ? ASK_COPY.steer : ASK_COPY.submit}
       onChange={text => onDraftChange({ text, context: text.length === 0 ? null : draft.text.length > 0 ? draft.context : view.inputContext })}
