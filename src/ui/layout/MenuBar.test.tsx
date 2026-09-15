@@ -7,6 +7,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const CONTEXTUAL_ACTION_BAR_PORTAL_TEST_ID = vi.hoisted(() => 'test-contextual-actions');
 
+// The palette registration MenuBar hands the command registry: the one place
+// a command's `group` is observable, and `group` is the top-level menu label
+// regardless of how deeply the row is nested.
+const registeredCommands = vi.hoisted(() => ({
+  current: [] as Array<{ group: string; id: string; title: string }>,
+}));
+
 const canvasActionsMock = vi.hoisted(() => ({
   current: null as null | {
     copyCompositeToClipboard?: (scale?: number) => Promise<void>;
@@ -141,7 +148,10 @@ vi.mock('@/ui/automation/shared/EditorCommandRegistry', () => ({
     clearCommands: vi.fn(),
     getCommands: () => [],
     getSnapshot: () => ({ commands: [], state: 'unpopulated', surfaceScope: null }),
-    registerCommands: vi.fn(() => ({ release: vi.fn() })),
+    registerCommands: vi.fn((commands: ReadonlyArray<{ group: string; id: string; title: string }>) => {
+      registeredCommands.current.push(...commands);
+      return { release: vi.fn() };
+    }),
   }),
 }));
 vi.mock('@/ui/layout/CommandPalette', () => ({
@@ -193,6 +203,7 @@ import { useCreativeStudioLayoutStore } from '@/lib/automation/studio/creativeSt
 import { createBlankDocument, createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { layerMaskCreateOptions } from '@/lib/layer/layerMaskActions';
+import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
 import { MENU_BAR_SELECTION_COPY } from './menuBarSelectionCopy';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 import { geometryEditNotReadyMessage } from '@/ui/canvas/geometryEditCopy';
@@ -201,6 +212,7 @@ import { MENU_BAR_COPY } from './menuBarCopy';
 
 afterEach(() => {
   capturedMenus.clear();
+  registeredCommands.current = [];
   canvasActionsMock.current = null;
   useAgentWorkspaceStore.setState({ open: false });
   useCreativeStudioLayoutStore.setState({ open: false, returnFocus: null });
@@ -276,6 +288,40 @@ describe('explicit panel focus commands', () => {
   });
 });
 
+describe('Window panel commands under the Essentials focus dock', () => {
+  it('refuses Collapse All Panels and Expand All Panels with one byte-identical sentence', () => {
+    // Both rows are disabled by the same `essentialsFocusDock` boolean and used
+    // to state it in two vocabularies, 210px and 230px against Dropdown's 200px
+    // chip - the only two truncations in the Window menu.
+    const previous = useEditorStore.getState();
+    useEditorStore.setState({
+      document: createBlankDocument(16, 8, 'Focus dock'),
+      experienceMode: 'essentials',
+      hubOpen: false,
+    });
+    render(<MenuBar />);
+
+    try {
+      const window = capturedMenu('Window');
+      const collapse = window.find((item) => item.label === 'Collapse All Panels');
+      const expand = window.find((item) => item.label === 'Expand All Panels');
+
+      expect(collapse?.disabled).toBe(true);
+      expect(expand?.disabled).toBe(true);
+      expect(collapse?.disabledReason).toBe(menuCommandsCopy.essentialsFocusesOnePanel);
+      expect(expand?.disabledReason).toBe(collapse?.disabledReason);
+      expect(menuCommandsCopy.essentialsFocusesOnePanel.length).toBeLessThanOrEqual(33);
+    } finally {
+      cleanup();
+      useEditorStore.setState({
+        document: previous.document,
+        experienceMode: previous.experienceMode,
+        hubOpen: previous.hubOpen,
+      });
+    }
+  });
+});
+
 describe('lazy command palette launcher', () => {
   it('opens synchronously from Cmd/Ctrl+K, focuses the loaded search, and restores the launcher on close', async () => {
     useEditorStore.setState({ document: createBlankDocument(64, 48, 'Palette'), hubOpen: false });
@@ -309,6 +355,31 @@ describe('app title button', () => {
     // Playwright's default case-insensitive substring match; keeping the clause
     // is what keeps them matching.
     expect(name.toLowerCase()).toContain('open the project hub');
+  });
+
+  it('stops promising to open the Project Hub while the user is standing in it', () => {
+    // On the hub the wordmark is the one disabled control on the landing with
+    // no reason attached, and it kept offering the destination the reader is
+    // already at. `aria-current` states where they are instead.
+    useEditorStore.setState({ document: null, hubOpen: true });
+    render(<MenuBar />);
+
+    const hub = screen.getByText('GIMPshop Web').closest('button');
+
+    expect(hub?.getAttribute('aria-disabled')).toBe('true');
+    expect(hub?.getAttribute('aria-current')).toBe('page');
+    expect(hub?.getAttribute('aria-label')).toBe('GIMPshop Web, Project Hub');
+
+    cleanup();
+    useEditorStore.setState({ document: createBlankDocument(64, 48, 'Titled'), hubOpen: false });
+    render(<MenuBar />);
+
+    const editorHub = screen.getByText('GIMPshop Web').closest('button');
+
+    // Six Playwright call sites click this button from the editor by the
+    // hub-closed sentence, and `aria-current` is the hub state only.
+    expect(editorHub?.getAttribute('aria-label')).toBe('GIMPshop Web, open the Project Hub');
+    expect(editorHub?.getAttribute('aria-current')).toBeNull();
   });
 });
 
@@ -377,6 +448,85 @@ describe('layer multi-selection command compatibility', () => {
     await user.click(batchVisibility);
     expect(useEditorStore.getState().document?.layers.find((layer) => layer.id === top.id)?.visible).toBe(false);
     expect(useEditorStore.getState().document?.layers.find((layer) => layer.id === middle.id)?.visible).toBe(false);
+  });
+
+  it('refuses every multi-selection command with one shared sentence the reason chip can show whole', () => {
+    // Five commands share `selectedLayerIds.length <= 1` and used to explain it
+    // in five different 52-59 character sentences; four of them are adjacent
+    // rows, so the truncated half was the only half that differed.
+    const only = createRasterLayer({ id: 'only', name: 'Only', width: 16, height: 12 });
+    const document = createDocument({
+      name: 'Single selection', width: 16, height: 12, layers: [only], activeLayerId: only.id,
+    });
+    useEditorStore.setState({
+      activeLayerId: only.id,
+      document,
+      hubOpen: false,
+      selectedLayerIds: [only.id],
+    });
+    render(<MenuBar />);
+
+    const rowsByCommandId = new Map<string, TestDropdownItem>();
+    const collect = (items: readonly TestDropdownItem[]): void => {
+      for (const item of items) {
+        if (item.commandId) rowsByCommandId.set(item.commandId, item);
+        if (item.children) collect(item.children);
+      }
+    };
+    collect(capturedMenu('Layer'));
+
+    const multiSelectionCommandIds = [
+      'editor.layer.duplicate-selected-layers',
+      'editor.layer.delete-selected-layers',
+      'editor.layer.toggle-selected-layers',
+      'editor.layer.toggle-selected-layer-locks',
+      'editor.layer.group-selected-layers',
+    ] as const;
+
+    for (const commandId of multiSelectionCommandIds) {
+      const row = rowsByCommandId.get(commandId);
+
+      expect(row?.disabled).toBe(true);
+      expect(row?.disabledReason).toBe(menuCommandsCopy.selectMultipleLayers);
+    }
+
+    // Dropdown.tsx:105-111 sizes the reason chip at max-w-[200px] truncate,
+    // which shows about 33 characters; a longer sentence cannot be read whole.
+    expect(menuCommandsCopy.selectMultipleLayers.length).toBeLessThanOrEqual(33);
+  });
+
+  it('keeps the Selected Layers submenu inside the Layer group for the palette and for agents', () => {
+    // `group` is the top-level menu label (`group: menu.label`, fed by
+    // `forEachDropdownLeaf`, which descends into children), so nesting the six
+    // multi-selection commands must not re-key or re-group any of them. The
+    // first and last of the six are the ones that moved furthest.
+    const only = createRasterLayer({ id: 'only', name: 'Only', width: 16, height: 12 });
+    const document = createDocument({
+      name: 'Nested selection', width: 16, height: 12, layers: [only], activeLayerId: only.id,
+    });
+    useEditorStore.setState({ activeLayerId: only.id, document, hubOpen: false, selectedLayerIds: [only.id] });
+    render(<MenuBar />);
+
+    const selectedLayers = capturedMenu('Layer').find((item) => item.label === 'Selected Layers');
+
+    expect(selectedLayers?.children?.map((child) => child.commandId)).toEqual([
+      'editor.layer.duplicate-selected-layers',
+      'editor.layer.delete-selected-layers',
+      'editor.layer.toggle-selected-layers',
+      'editor.layer.toggle-selected-layer-locks',
+      'editor.layer.merge-exposure-fusion',
+      'editor.layer.focus-stack',
+    ]);
+    expect(selectedLayers?.onSelect).toBeUndefined();
+
+    for (const id of ['editor.layer.duplicate-selected-layers', 'editor.layer.focus-stack']) {
+      const registered = registeredCommands.current.filter((command) => command.id === id);
+
+      // MenuBar re-registers the whole catalog whenever the memo re-runs, so
+      // what is pinned here is the group every registration carries, not a count.
+      expect(registered.length).toBeGreaterThan(0);
+      expect([...new Set(registered.map((command) => command.group))]).toEqual(['Layer']);
+    }
   });
 });
 

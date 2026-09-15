@@ -29,6 +29,14 @@ export const EXPERIENCE_MODE_OPTIONS: readonly ExperienceModeOption[] = [
   },
 ];
 
+/**
+ * What switching workspaces does NOT cost. It shipped as an inline literal in
+ * PreferencesDialog, so the top-bar toggle - the only in-editor route between
+ * the two workspaces, and the place the question is actually asked - could not
+ * reuse it. Same D9-4 gap as `nextDescription` below, one surface later.
+ */
+export const EXPERIENCE_MODE_PARITY_NOTE = 'Both workspaces use the same document, history, shortcuts, and file format. Only direct controls change.';
+
 export interface ExperienceModeToggleMeta {
   ariaLabel: string;
   currentLabel: string;
