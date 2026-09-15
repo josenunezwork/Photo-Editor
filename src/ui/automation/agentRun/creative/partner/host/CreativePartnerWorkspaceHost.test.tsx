@@ -10,6 +10,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { publishAskWorkspaceDraft, useAskWorkspaceDraftStore } from '@/lib/shell/askWorkspaceDraft';
 import { useAgentWorkspaceStore, openAgentWorkspace } from '@/lib/shell/agentWorkspaceLayout';
 import { publishProjectContextHandoffV1, useProjectContextHandoffStore } from '@/lib/shell/projectContextHandoff';
+import { AUTOPILOT_COPY } from '@/ui/automation/agentRun/autopilot/autopilotCopy';
 import { CREATIVE_PARTNER_HOST_COPY as HOST_COPY } from './creativePartnerHostCopy';
 import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { creativeAssignmentSourceFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
@@ -443,6 +444,62 @@ describe('Ask production workspace host', () => {
     act(openAgentWorkspace);
     expect(session.dispose).toHaveBeenCalledOnce(); expect(onLegacy).toHaveBeenCalledOnce();
     expect(useAgentWorkspaceStore.getState().surface).toBe('legacy');
+  });
+
+  /**
+   * The exit into Autopilot led the column — first in reading order, first in tab order, the
+   * whole top band on the phone — for a surface the manual never named, while its sibling exit
+   * already sat in Advanced Details. Both now stand there together, in reading order, with the
+   * guard, the navigation and the refusal sentence carried over unchanged.
+   */
+  it('carries both exits out of Ask in Advanced Details, behind the same disclosure', async () => {
+    sessionFixture();
+    useAgentWorkspaceStore.setState({ surface: 'ask', open: true });
+    const { container } = render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />);
+    await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
+
+    const pilot = screen.getByRole('button', { name: AUTOPILOT_COPY.openWorkspace });
+    const legacy = screen.getByRole('button', { name: HOST_COPY.legacy });
+    expect(pilot.compareDocumentPosition(legacy) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // Neither is on the panel's surface: both are inside the same closed disclosure.
+    const disclosure = pilot.closest('details');
+    expect(disclosure).not.toBeNull();
+    expect(legacy.closest('details')).toBe(disclosure);
+    expect(disclosure!.open).toBe(false);
+    expect(within(disclosure!).getByText(ASK_COPY.advanced)).not.toBeNull();
+    // With the shell's header seat gone, the column opens on its own body switcher.
+    const focusable = container.querySelectorAll<HTMLElement>('button, [href], input, select, textarea, summary, [tabindex]:not([tabindex="-1"])');
+    expect(focusable[0]?.textContent).toBe(ASK_COPY.conversation);
+  });
+
+  it('routes the public Ask surface through its safe exit into the Autopilot workspace', async () => {
+    const { session } = sessionFixture();
+    const onLegacy = vi.fn();
+    useAgentWorkspaceStore.setState({ surface: 'ask', open: true });
+    render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={onLegacy} />);
+    await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
+    fireEvent.click(screen.getByRole('button', { name: AUTOPILOT_COPY.openWorkspace }));
+    expect(session.dispose).toHaveBeenCalledOnce();
+    expect(onLegacy).toHaveBeenCalledOnce();
+    expect(useAgentWorkspaceStore.getState().surface).toBe('legacy');
+    expect(useAgentWorkspaceStore.getState().agentRunPosture).toBe('autopilot');
+    expect(screen.queryByText(AUTOPILOT_COPY.askExitUnavailable)).toBeNull();
+  });
+
+  it('keeps Ask open and explains a refused Autopilot exit', async () => {
+    const { session } = sessionFixture();
+    const onLegacy = vi.fn();
+    useAgentWorkspaceStore.setState({ surface: 'ask', open: true });
+    render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={onLegacy} />);
+    await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
+    const original = session.client.getView();
+    vi.spyOn(session.client, 'getView').mockReturnValue({ ...original, publication: 'committing' });
+    fireEvent.click(screen.getByRole('button', { name: AUTOPILOT_COPY.openWorkspace }));
+    expect(session.dispose).not.toHaveBeenCalled();
+    expect(onLegacy).not.toHaveBeenCalled();
+    expect(useAgentWorkspaceStore.getState().surface).toBe('ask');
+    const notice = screen.getByText(AUTOPILOT_COPY.askExitUnavailable);
+    expect(notice.getAttribute('role')).toBe('status');
   });
 
   it('does no source admission on open or file change and admits once on an explicit request', async () => {
