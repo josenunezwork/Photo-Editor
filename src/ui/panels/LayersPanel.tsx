@@ -2526,7 +2526,7 @@ function LayerRow({
             depth is encoded here: 0/12/24/36, capped so the deepest name keeps
             the width budget LayersPanel.rowWidth.test.ts pins.
           */}
-          <div className="min-w-0" role="gridcell" style={{ paddingLeft: Math.min(depth, 3) * 12 }}>
+          <div className="min-w-0" role="gridcell" style={{ paddingLeft: Math.min(depth, 3) * 10 }}>
             {renaming ? (
               <input
                 autoFocus

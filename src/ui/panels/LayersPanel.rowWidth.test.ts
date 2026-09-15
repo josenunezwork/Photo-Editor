@@ -32,9 +32,14 @@ function rowGridTemplate(): string {
 }
 
 const DOCK_DEFAULT_WIDTH = 288;
+const PANEL_PADDING = 16; // `p-2` on the panel root (LayersPanel.tsx, the returned <div>)
+const LIST_BORDER = 2; // the scrolling list container's `border` (LayersPanel.tsx, the drop target)
 const ROW_PADDING = 16; // px-2 on both sides
 const GAP = 8; // gap-2
 const GAPS = 4; // five tracks
+
+/** What a row actually gets inside a default dock: 288 - 16 - 2 = 270px, not 288. */
+const ROW_WIDTH = DOCK_DEFAULT_WIDTH - PANEL_PADDING - LIST_BORDER;
 
 describe('layer row grid template', () => {
   it('has five tracks, one per treegrid cell', () => {
@@ -52,23 +57,32 @@ describe('layer row grid template', () => {
     expect(lock, 'lock track').toBe('auto');
   });
 
-  it('gives the name 184px on a default-width dock when mask and lock are absent', () => {
+  it('gives the name 166px on a default-width dock when mask and lock are absent', () => {
     const [gutter, thumb, name] = rowGridTemplate().split('_');
     expect(name).toBe('minmax(0,1fr)');
 
     const fixed = Number.parseInt(gutter, 10) + Number.parseInt(thumb, 10);
-    const nameWidth = DOCK_DEFAULT_WIDTH - ROW_PADDING - fixed - GAP * GAPS;
+    const nameWidth = ROW_WIDTH - ROW_PADDING - fixed - GAP * GAPS;
 
-    // 132px before (the 34px and 18px tracks were fixed), 184px now: the two track widths come
-    // back, but the four 8px gaps do not — a collapsed grid track still has gaps on both sides.
-    // So the real gain is +52px / +39%, not the +68px a naive reading of the template suggests.
-    expect(nameWidth).toBe(184);
+    // 132px before (the 34px and 18px tracks were fixed): the two track widths come back, but the
+    // four 8px gaps do not — a collapsed grid track still has gaps on both sides.
+    //
+    // This asserted 184px until round 7, which was 18px optimistic: it started from the dock's
+    // 288px and never subtracted the panel root's `p-2` or the list container's `border`, so it
+    // measured a row 18px wider than the one that renders. The browser tour settles it — the
+    // name button measures 141px and the rename pencil's box 20px, 141 + 4 (the row gap) + 20 =
+    // 165 against the 166 this computes. Take the arithmetic from ROW_WIDTH, not the dock.
+    expect(nameWidth).toBe(166);
   });
 
   it('keeps the deepest indented name above the 132px the panel was fixed to escape', () => {
     // 132px is the shipped defect this file's header describes: the width the name had while the
     // mask and lock tracks were fixed. The tree indent spends from the same budget, so it has to
     // be counted here or the guard measures something adjacent to the rule it exists to hold.
+    //
+    // Corrected to the real 270px row, a 3 x 12px indent left 130px here — under the clamp. The
+    // indent step went to 10px rather than the clamp going to 130: three levels still read as
+    // three, and the deepest name keeps 136px.
     expect(SOURCE).not.toContain('paddingLeft: 8 + depth * 14');
 
     const indent = /role="gridcell"\s+style=\{\{ paddingLeft: Math\.min\(depth, (\d+)\) \* (\d+) \}\}/.exec(SOURCE);
@@ -78,7 +92,7 @@ describe('layer row grid template', () => {
     const step = Number.parseInt((indent as RegExpExecArray)[2], 10);
     const [gutter, thumb] = rowGridTemplate().split('_');
     const fixed = Number.parseInt(gutter, 10) + Number.parseInt(thumb, 10);
-    const worst = DOCK_DEFAULT_WIDTH - ROW_PADDING - fixed - GAP * GAPS - maxDepth * step;
+    const worst = ROW_WIDTH - ROW_PADDING - fixed - GAP * GAPS - maxDepth * step;
 
     expect(worst).toBeGreaterThan(132);
   });

@@ -361,7 +361,7 @@ describe('LayersPanel document and row presentation', () => {
     expect(row('Group Child').style.paddingLeft).toBe('');
     expect(row('Background Plate').style.paddingLeft).toBe('');
 
-    expect(nameCell('Group Child').style.paddingLeft).toBe('12px');
+    expect(nameCell('Group Child').style.paddingLeft).toBe('10px');
     expect(nameCell('Background Plate').style.paddingLeft).toBe('0px');
   });
 
