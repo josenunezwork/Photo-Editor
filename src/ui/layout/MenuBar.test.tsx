@@ -356,6 +356,31 @@ describe('app title button', () => {
     // is what keeps them matching.
     expect(name.toLowerCase()).toContain('open the project hub');
   });
+
+  it('stops promising to open the Project Hub while the user is standing in it', () => {
+    // On the hub the wordmark is the one disabled control on the landing with
+    // no reason attached, and it kept offering the destination the reader is
+    // already at. `aria-current` states where they are instead.
+    useEditorStore.setState({ document: null, hubOpen: true });
+    render(<MenuBar />);
+
+    const hub = screen.getByText('GIMPshop Web').closest('button');
+
+    expect(hub?.getAttribute('aria-disabled')).toBe('true');
+    expect(hub?.getAttribute('aria-current')).toBe('page');
+    expect(hub?.getAttribute('aria-label')).toBe('GIMPshop Web, Project Hub');
+
+    cleanup();
+    useEditorStore.setState({ document: createBlankDocument(64, 48, 'Titled'), hubOpen: false });
+    render(<MenuBar />);
+
+    const editorHub = screen.getByText('GIMPshop Web').closest('button');
+
+    // Six Playwright call sites click this button from the editor by the
+    // hub-closed sentence, and `aria-current` is the hub state only.
+    expect(editorHub?.getAttribute('aria-label')).toBe('GIMPshop Web, open the Project Hub');
+    expect(editorHub?.getAttribute('aria-current')).toBeNull();
+  });
 });
 
 describe('layer multi-selection command compatibility', () => {
