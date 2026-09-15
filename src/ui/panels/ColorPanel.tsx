@@ -1198,17 +1198,24 @@ function ContrastReadout({
     // ("Foreground … on background … contrast 4.6:1, AA") was discarded. The group
     // role both restores that name and gives the four buttons inside it a named
     // container to be entered from.
-    <div aria-label={meta.ariaLabel} className="flex h-8 items-center justify-between rounded border border-border bg-input px-2 text-[11px]" role="group">
+    // A fixed `h-8` row held ~200px of content against 248px of panel, and nothing in it could
+    // give: the chip pair has two fixed 12px children and every action is `shrink-0`. So the four
+    // buttons were drawn ON the two chips that say which pair is being measured. The row now wraps
+    // instead of overlapping, and the readout it exists to state — label, chips, ratio, rating —
+    // stays together on the first line while the actions take the second.
+    <div aria-label={meta.ariaLabel} className="flex min-h-8 flex-wrap items-center justify-between gap-y-1 rounded border border-border bg-input px-2 py-1 text-[11px]" role="group">
       <Tooltip content={meta.tooltip} side="bottom">
         <div className="flex min-w-0 items-center gap-2">
-          <span className="text-muted">Contrast</span>
-          <span aria-hidden="true" className="inline-flex overflow-hidden rounded border border-border">
+          <span className="truncate text-muted">Contrast</span>
+          <span aria-hidden="true" className="inline-flex shrink-0 overflow-hidden rounded border border-border">
             <span className="h-3 w-3" style={{ backgroundColor: foregroundColor }} />
             <span className="h-3 w-3" style={{ backgroundColor }} />
           </span>
+          <span className="numeric shrink-0 text-primary">{ratioText}</span>
+          <span className={clsx('shrink-0 rounded border px-1.5 py-0.5 text-[10px]', contrastRatingClass(rating))}>{rating}</span>
         </div>
       </Tooltip>
-      <div className="flex items-center gap-1.5">
+      <div className="ml-auto flex items-center gap-1.5">
         <TooltipIconButton
           className="border-border bg-panel hover:bg-hover"
           label={copyMeta.ariaLabel}
@@ -1249,8 +1256,6 @@ function ContrastReadout({
         >
           <Sparkles aria-hidden="true" className="h-3.5 w-3.5" />
         </TooltipIconButton>
-        <span className="numeric text-primary">{ratioText}</span>
-        <span className={clsx('rounded border px-1.5 py-0.5 text-[10px]', contrastRatingClass(rating))}>{rating}</span>
       </div>
     </div>
   );

@@ -31,6 +31,7 @@ vi.mock('@/lib/platform/eyeDropper', async (importOriginal) => ({
 }));
 
 import { hexToRgba, hsvToRgb, rgbToHsv, rgbaToHex } from '@/lib/color/color';
+import { colorContrastReadoutMeta, colorContrastSummary } from '@/lib/color/colorContrast';
 import { colorHarmonySwatches } from '@/lib/color/colorHarmony';
 import { hueFromUnit, hueToUnit } from '@/lib/color/colorPickerControls';
 import { savedPaletteCssTokensText } from '@/lib/shell/savedColors';
@@ -824,6 +825,13 @@ describe('ColorPanel accessible names', () => {
     // documents, and it now reaches the browser because the host takes a role.
     const contrast = screen.getByRole('group', { name: /^Foreground #777777 on background #FFFFFF contrast/ });
     expect(contrast.getAttribute('role')).toBe('group');
+
+    // The row wraps its four actions onto a second line, which changes the order a screen reader
+    // walks its children in. The NAME is what carries the whole sentence, so it has to be
+    // byte-identical across that move — built from the meta helper, never retyped here.
+    const summary = colorContrastSummary('#777777', '#ffffff');
+    const readout = colorContrastReadoutMeta('#777777', '#ffffff', summary.ratioText, summary.rating);
+    expect(contrast.getAttribute('aria-label')).toBe(readout.ariaLabel);
 
     // The count sentence survives as content rather than as a dropped label.
     expect(screen.getByText('1 pinned picker readout').className).toContain('sr-only');
