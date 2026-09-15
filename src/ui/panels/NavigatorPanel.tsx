@@ -16,7 +16,7 @@ import {
   type NavigatorPanDirection,
   type NavigatorRect,
 } from '@/lib/shell/navigator';
-import { nextZoomPercent, viewportZoomActionLabel, viewportZoomActionTooltip } from '@/lib/shell/viewportZoom';
+import { nextZoomPercent, viewportActualSizeButtonLabel, viewportZoomActionLabel, viewportZoomActionTooltip } from '@/lib/shell/viewportZoom';
 import { sliderPositionToZoom, zoomToSliderPosition } from '@/lib/shell/zoomSlider';
 import { activeLayerOf } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
@@ -112,7 +112,8 @@ export function NavigatorPanel() {
     tooltip: viewportZoomActionTooltip('fit', hasDocument),
   };
   const actualSizeMeta = {
-    label: viewportZoomActionLabel('actual-size', hasDocument),
+    // Speech input needs the "100%" the button prints (UX7 floating-chrome-3).
+    label: viewportActualSizeButtonLabel(hasDocument),
     tooltip: viewportZoomActionTooltip('actual-size', hasDocument),
   };
   const copyMeta = navigatorViewCopyMeta(hasDocument);

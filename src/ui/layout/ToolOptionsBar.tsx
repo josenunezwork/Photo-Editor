@@ -16,7 +16,7 @@ import { ariaKeyShortcut } from '@/lib/shell/keymap';
 import { TEXT_FONT_OPTIONS } from '@/lib/text/textOptions';
 import { TEXT_STYLE_PRESETS, textStylePatchMatchesToolOptions, textStylePatchToToolOptions, type TextStylePreset } from '@/lib/text/textStylePresets';
 import { toolTooltipMeta } from '@/lib/shell/toolHints';
-import { nextZoomPercent, viewportZoomActionLabel, viewportZoomActionTooltip, viewportZoomInputMeta } from '@/lib/shell/viewportZoom';
+import { nextZoomPercent, viewportActualSizeButtonLabel, viewportZoomActionLabel, viewportZoomActionTooltip, viewportZoomInputMeta } from '@/lib/shell/viewportZoom';
 import {
   bucketConnectivityToggleItems,
   bucketEdgeToggleItems,
@@ -1583,7 +1583,8 @@ function ViewportZoomControls({
     tooltip: viewportZoomActionTooltip('fit', hasDocument),
   };
   const actualSizeMeta = {
-    label: viewportZoomActionLabel('actual-size', hasDocument),
+    // Speech input needs the "100%" the button prints (UX7 floating-chrome-3).
+    label: viewportActualSizeButtonLabel(hasDocument),
     tooltip: viewportZoomActionTooltip('actual-size', hasDocument),
   };
   const zoomInputMeta = viewportZoomInputMeta(hasDocument);

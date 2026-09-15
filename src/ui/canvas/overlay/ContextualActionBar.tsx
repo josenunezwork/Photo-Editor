@@ -20,11 +20,6 @@ interface ContextualActionBarProps {
   onCollapsedChange: (collapsed: boolean) => void;
   onMoreActions: () => void;
   onRun: (suggestion: ContextualCommandSuggestion) => void;
-  /**
-   * @deprecated Unused since UX7: the inset is AppShell's `--editor-right-gutter`.
-   * R7-F removes the call site.
-   */
-  panelOffset?: number;
   suggestions: readonly ContextualCommandSuggestion[];
 }
 

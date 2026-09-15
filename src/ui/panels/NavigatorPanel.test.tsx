@@ -246,7 +246,7 @@ describe('NavigatorPanel', () => {
     await user.click(screen.getByRole('button', { name: 'Fit on screen' }));
     expect(useEditorStore.getState().viewport).toEqual({ panX: 56, panY: 56, zoom: 0.388 });
 
-    await user.click(screen.getByRole('button', { name: 'Actual size' }));
+    await user.click(screen.getByRole('button', { name: 'Actual size, 100%' }));
     expect(useEditorStore.getState().viewport).toEqual({ panX: -250, panY: -250, zoom: 1 });
   });
 

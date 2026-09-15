@@ -79,7 +79,6 @@ import {
   essentialPanelDockPanelLabel,
   isAutomationPanelVisibilityEventDetail,
   isEssentialPanelDockPanelId,
-  isNarrowPanelDockWorkspace,
   loadAutomationPanelCollapsed,
   visiblePanelDockPanelIds,
 } from '@/lib/shell/panelDock';
@@ -326,24 +325,6 @@ function menuCommandTitle(item: DropdownItem): string {
   return stripMenuCommandTitle(item.label);
 }
 
-// Mirrors AppShell's panel-dock breakpoint watcher so the contextual action bar
-// can drop its phantom panel offset below 700px, where the dock is a sheet and
-// no longer reserves inline width.
-function useNarrowPanelDockWorkspace(): boolean {
-  const [narrow, setNarrow] = useState(() => (
-    typeof window !== 'undefined' && isNarrowPanelDockWorkspace(window.innerWidth)
-  ));
-
-  useEffect(() => {
-    const update = () => setNarrow(isNarrowPanelDockWorkspace(window.innerWidth));
-    update();
-    window.addEventListener('resize', update);
-    return () => window.removeEventListener('resize', update);
-  }, []);
-
-  return narrow;
-}
-
 function mapDropdownItems(
   items: DropdownItem[],
   transform: (item: DropdownItem) => DropdownItem,
@@ -503,7 +484,6 @@ export function MenuBar() {
   const showPixelGrid = useEditorStore((state) => state.showPixelGrid);
   const quickMaskActive = useEditorStore((state) => state.quickMaskActive);
   const showPanels = useEditorStore((state) => state.showPanels);
-  const narrowWorkspace = useNarrowPanelDockWorkspace();
   const showPerfHud = useEditorStore((state) => state.showPerfHud);
   const foregroundColor = useEditorStore((state) => state.foregroundColor);
   const backgroundColor = useEditorStore((state) => state.backgroundColor);
@@ -3662,10 +3642,6 @@ export function MenuBar() {
     suggestionCount: contextualSuggestions.length,
     zenMode,
   }).visible;
-  // Below the panel-dock breakpoint the dock is a slide-over sheet, so it no
-  // longer reserves inline width — reserving panelWidth here would push the
-  // suggestion strip off ~300px of phantom space at narrow widths.
-  const contextualActionBarPanelOffset = showPanels && !narrowWorkspace ? panelWidth + 16 : 12;
 
   const runContextualAction = (suggestion: (typeof contextualSuggestions)[number]) => {
     runContextualActionBarSuggestion(suggestion);
@@ -3837,7 +3813,6 @@ export function MenuBar() {
               }}
               onMoreActions={() => setCommandPaletteOpen(true)}
               onRun={runContextualAction}
-              panelOffset={contextualActionBarPanelOffset}
               suggestions={contextualSuggestions}
             />,
             contextualActionBarPortal,
