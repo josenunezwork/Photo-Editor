@@ -1447,7 +1447,12 @@ function SavedColorGrid({
 
   return (
     <div className="rounded border border-border bg-input p-2">
-      <div className="mb-2 flex items-center justify-between gap-2">
+      {/* Seven 28px actions and six 4px gaps are 220px; the SAVED eyebrow and the capacity badge
+          are ~80 more, against 246px of card. Every IconButton is `shrink-0`, so nothing gave and
+          the eyebrow was drawn on the extract-palette icon. Flex decides wrapping BEFORE it
+          decides shrinking, so the action group drops to a second line here (220 <= 246) and
+          `ml-auto` keeps it right-aligned there — and identical on one line at a widened dock. */}
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-1.5">
           <div className="text-[10px] uppercase tracking-normal text-muted">Saved</div>
           <Tooltip content={capacityMeta.tooltip} side="bottom">
@@ -1463,7 +1468,7 @@ function SavedColorGrid({
             </span>
           </Tooltip>
         </div>
-        <div className="flex items-center gap-1">
+        <div className="ml-auto flex items-center gap-1">
           <TooltipIconButton
             disabled={!canExtract}
             label="Extract palette from image"
