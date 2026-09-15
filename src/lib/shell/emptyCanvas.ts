@@ -43,7 +43,7 @@ const DEFAULT_FILL: DocumentSetupFill = 'transparent';
  * `emptyCanvasActionMeta('sample')` aria-label read from one definition and stay
  * honest about the plain-open behavior (no guided tour, just open the sample).
  */
-export const SAMPLE_QUICK_OPEN_LABEL = 'Open the sample document';
+export const SAMPLE_QUICK_OPEN_LABEL = 'Open Sample Document';
 
 const SAMPLE_TOUR_ITEMS: EmptyCanvasSampleTourItem[] = [
   {

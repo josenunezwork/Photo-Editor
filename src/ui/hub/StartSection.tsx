@@ -165,7 +165,7 @@ export function StartSection({
               type="button"
             >
               <ClipboardPaste aria-hidden="true" className="h-4 w-4 shrink-0 text-accent" />
-              <span className="leading-tight">{START_SECTION_COPY.pasteImage}</span>
+              <span className="leading-tight">{pasteMeta.label}</span>
             </button>
             <button
               aria-label={sampleMeta.ariaLabel}
