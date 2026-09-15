@@ -51,6 +51,16 @@ describe('Project Hub Ask entry', () => {
   });
 });
 
+describe('Project Hub nav rail', () => {
+  it('draws each of the four sections with its own glyph', () => {
+    const { container } = render(<TooltipProvider><ProjectHub {...props()} /></TooltipProvider>);
+    const glyphs = [...container.querySelectorAll('[data-hub-nav] svg')].map((svg) => svg.innerHTML);
+
+    expect(glyphs).toHaveLength(4);
+    expect(new Set(glyphs).size).toBe(4);
+  });
+});
+
 describe('Project Hub search', () => {
   it('keeps same-name recents as distinct rows and activates the roving selection through the existing reopen callback', () => {
     const entry: RecentFileEntry = { id: 'image:Beach.psd', name: 'Beach.psd', kind: 'image', timestamp: 1_000 };

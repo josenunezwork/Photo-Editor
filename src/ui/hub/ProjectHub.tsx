@@ -10,7 +10,7 @@ import {
 } from 'react';
 
 import { clsx } from 'clsx';
-import { FilePlus2, FolderInput, FolderKanban, FolderOpen, History, Search, Sparkles, X } from 'lucide-react';
+import { FilePlus2, FolderInput, FolderKanban, FolderOpen, History, Inbox, Search, Sparkles, X } from 'lucide-react';
 
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
@@ -42,7 +42,7 @@ const sectionIcons: readonly (typeof FolderKanban)[] = [
   FolderKanban,
   History,
   Sparkles,
-  History,
+  Inbox,
 ];
 
 const AgentReviewInboxPanel = lazy(
