@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { Search, X } from 'lucide-react';
 
@@ -12,6 +12,10 @@ import { Dialog } from '@/ui/primitives';
 
 export function ShortcutsDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const [shortcutSearch, setShortcutSearch] = useState('');
+  // The sheet's own search field, not the header's close button: Radix's
+  // open-autofocus takes the first tabbable candidate, which is the X, so the
+  // first Enter after opening the shortcut map dismissed it.
+  const searchRef = useRef<HTMLInputElement>(null);
   const filteredSections = useMemo(
     () => filterShortcutSections(KEYBOARD_SHORTCUT_SECTIONS, shortcutSearch),
     [shortcutSearch],
@@ -28,16 +32,16 @@ export function ShortcutsDialog({ open, onOpenChange }: { open: boolean; onOpenC
   }, [open]);
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} title="Keyboard Shortcuts">
+    <Dialog initialFocusRef={searchRef} open={open} onOpenChange={onOpenChange} title="Keyboard Shortcuts">
       <div className="space-y-3">
         <div className="flex h-8 items-center gap-2 rounded border border-border bg-input px-2 text-secondary">
           <Search aria-hidden="true" className="h-3.5 w-3.5 text-muted" />
           <input
             aria-label="Search keyboard shortcuts"
-            autoFocus
             className="focus-ring h-6 min-w-0 flex-1 rounded bg-transparent px-1 text-[12px] text-primary placeholder:text-muted"
             onChange={(event) => setShortcutSearch(event.currentTarget.value)}
             placeholder="Search shortcuts"
+            ref={searchRef}
             type="search"
             value={shortcutSearch}
           />

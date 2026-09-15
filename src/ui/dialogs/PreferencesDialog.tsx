@@ -1,3 +1,5 @@
+import { useRef } from 'react';
+
 import { Check, SlidersHorizontal, Sparkles } from 'lucide-react';
 import { clsx } from 'clsx';
 
@@ -58,10 +60,15 @@ export function PreferencesDialog({
   showPixelGrid: boolean;
   showRulers: boolean;
 }) {
+  // The first section, not the header's close button and not the workspace
+  // cards inside it: Preferences scrolls, and Space on a focused workspace card
+  // would switch workspaces before the user has read the section it sits in.
+  const experienceSectionRef = useRef<HTMLElement>(null);
+
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} title="Preferences">
+    <Dialog initialFocusRef={experienceSectionRef} open={open} onOpenChange={onOpenChange} title="Preferences">
       <div className="space-y-4">
-        <section aria-labelledby="preferences-experience-heading" className="space-y-2">
+        <section aria-labelledby="preferences-experience-heading" className="space-y-2" ref={experienceSectionRef} tabIndex={-1}>
           <div className="flex items-center justify-between gap-3">
             <div className="text-[10px] uppercase tracking-normal text-muted" id="preferences-experience-heading">Workspace experience</div>
             <div className="numeric truncate text-[10px] text-muted">{experienceModeSummary(experienceMode)}</div>
