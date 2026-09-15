@@ -1008,3 +1008,30 @@ describe('Export for Web gives its size chips the coarse-pointer floor its foote
     }
   });
 });
+
+/*
+ * Round 7, dialogs-and-forms-5. One scroller holds both columns, so reaching
+ * Format, the queue or Metadata scrolls the live preview — the thing the
+ * subtitle promises — off the top of the dialog. The preview sticks instead of
+ * a section moving.
+ *
+ * The height half of the gate is arithmetic, not taste: the scrollport is
+ * viewportH minus 24 (surface inset) minus 44 (header) minus ~57 (footer) minus
+ * 32 (p-4), so a 420px preview needs ~609px of viewport. At 1280x560 the port is
+ * ~403px and a stuck preview would hide its own bottom with nothing left to
+ * scroll — which is why the variant carries a min-height and not just `md:`.
+ */
+describe('Export for Web keeps the preview it promises in view', () => {
+  it('sticks the preview above the viewport height at which sticking would trap it', () => {
+    renderExportDialog();
+
+    const preview = screen.getByRole('region', { name: 'Live export preview' });
+    const variant = '[@media(min-width:768px)_and_(min-height:640px)]';
+
+    expect(preview.className).toContain(variant + ':sticky');
+    expect(preview.className).toContain(variant + ':top-0');
+    // `self-start` is load-bearing: a stretched grid item fills its grid area, and
+    // a sticky box with no travel inside its container never moves.
+    expect(preview.className).toContain(variant + ':self-start');
+  });
+});

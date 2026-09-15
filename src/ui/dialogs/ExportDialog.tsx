@@ -791,7 +791,7 @@ export function ExportDialog({
             <div className="grid min-h-0 flex-1 gap-4 overflow-y-auto p-4 md:grid-cols-[minmax(0,1fr)_330px]">
               <section
                 aria-label="Live export preview"
-                className="flex min-h-[420px] min-w-0 flex-col overflow-hidden rounded border border-border bg-input"
+                className="flex min-h-[420px] min-w-0 flex-col overflow-hidden rounded border border-border bg-input [@media(min-width:768px)_and_(min-height:640px)]:sticky [@media(min-width:768px)_and_(min-height:640px)]:top-0 [@media(min-width:768px)_and_(min-height:640px)]:self-start"
                 data-export-preview={preview.status}
               >
                 <header className="flex h-10 shrink-0 items-center justify-between gap-3 border-b border-border bg-panel-raised px-3">
