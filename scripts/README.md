@@ -21,9 +21,10 @@ wrappers. They have no same-named file under `scripts/`, but remain supported en
 |---|---|---|
 | *(aggregate)* | `verify` | Runs the ordered type, lint, documentation, UI, automation, hosted, and build gates; the orchestrator runs test suites separately. |
 | *(full acceptance)* | `verify:full` | Runs `verify`, full unit coverage, default and Agent Run browser suites, then standalone privacy and bundle checks; stops at the first failure. |
+| *(per-commit fast tier)* | `verify:quick` | Runs `typecheck`, `lint:cached`, and `test:fast`: the gate for every coherent change and every commit. It proves the uncommitted change only; the complete corpus and browser suites run once at the landing gate. |
 | *(Vite)* | `dev`, `build`, `preview` | Starts Vite, creates the production artifact, or previews that artifact. |
 | *(TypeScript)* | `typecheck`, `typecheck:scripts` | Checks the application project or the strict scripts-and-tests companion project. |
-| *(ESLint)* | `lint`, `lint:fix` | Reports repository lint findings or applies the configured safe fixes. |
+| *(ESLint)* | `lint`, `lint:fix`, `lint:cached` | Reports repository lint findings, applies the configured safe fixes, or reports findings using the on-disk result cache under `node_modules/.cache/eslint/` so an unchanged file is not re-linted (`verify:quick` uses this; `lint` and CI stay uncached). |
 | *(Vitest)* | `test`, `test:watch`, `test:coverage`, `test:fast` | Runs the unit suite, watch mode, serialized coverage, or changed-file fast path. |
 | *(qualified Vitest concurrency)* | `test:parallel` | Runs the complete corpus with the qualified fresh-source-worker count from `tests/runner/dependency-qualification.json` and exclusive process-boundary tests, with unchanged test discovery. Coverage can be requested through the same CLI, but has no newly accepted speed claim. |
 | `tests/runner/qualify.mjs` | `test:runner:qualify` | Checks fresh Node/DOM worker isolation and native-load refusal for a candidate runner runtime (add `-- --two-source-workers` for the concurrent isolation probe); does not replace full-suite or coverage acceptance. |

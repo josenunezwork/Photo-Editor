@@ -46,13 +46,32 @@ are separate numbering schemes.
   ordering, strings, roles, labels, and test IDs where they carry behavior.
 - Run one milestone at a time. Independent lanes may work in separate worktrees within a
   milestone; integrate their commits serially, with no source edits during a gate run.
-- Write the milestone specification before implementation and index it in `.codex/README.md`.
-  The integration owner updates PLAN and the changelog after reviewing the combined work.
+- Write a `.codex/` specification before implementation when the work is a milestone, a
+  multi-lane round, new agent authority (which also needs an ADR), a new subsystem, or a source
+  move; index it in `.codex/README.md`. A bounded fix — a handful of files, an existing or added
+  covering test, no new authority or contract — needs no spec: its commit message and its test are
+  the record. The integration owner updates PLAN and the changelog after reviewing the combined
+  work.
+
+## Verify while working
+
+Run the fast tier after each coherent change and before each commit:
+
+```bash
+npm run verify:quick
+```
+
+It runs `typecheck`, a cached `lint`, and `test:fast` — the unit tests Vitest attributes to your
+uncommitted changes — in seconds on a warm tree. It proves your change; it says nothing about
+files you did not touch, so the complete corpus still runs once at the landing gate below. Run the
+complete corpus earlier only when your change touches shared state, a test runner, a store, or a
+contract that other tests read.
 
 ## Verify a completed slice
 
-Lanes run their focused checks. The integration owner runs the final gate once on
-the combined, frozen tree, after checking that no competing heavy jobs are running:
+Lanes run the fast tier above plus the focused suites their change touches. The integration
+owner runs the final gate once on the combined, frozen tree, after checking that no competing
+heavy jobs are running:
 
 ```bash
 npm run verify

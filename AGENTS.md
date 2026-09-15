@@ -450,24 +450,36 @@ copy constants or template functions; they never quote the sentence.
 - Releases: production deploys are cut by `.github/workflows/deploy.yml`, which stamps a
   `release-YYYYMMDD-<sha>` git tag on each verified deploy (rollback = redeploy an earlier such tag).
 
-## Verification (run after each milestone)
+## Verification (two tiers)
+
+**While working — after each coherent change and before each commit:**
+```
+npm run verify:quick   # typecheck + cached lint + the unit tests for your uncommitted changes
+```
+`verify:quick` is the per-commit gate and takes seconds on a warm tree. `test:fast` runs only the
+tests Vitest can attribute to uncommitted changes, so a red result is your change; it is not
+evidence about files you did not touch — that is what the landing gate is for.
+
+**Before landing — once, on the combined and frozen tree:**
 ```
 npm install
-npm run lint         # eslint . — must be clean of errors
-npm run build        # must pass tsc + vite build with no errors
-npm run dev          # app boots at the printed localhost URL
+npm run verify                          # type, lint, docs, UI, automation, hosted, and build gates
+npx vitest run --no-file-parallelism    # the complete unit corpus (or a complete `test:coverage`)
+npm run test:e2e                        # then the two browser suites, sequentially
+npm run test:e2e:agent-run
+npm run dev                             # app boots at the printed localhost URL
 ```
 `npm run typecheck` (and the `tsc -b` inside `npm run build`) proves the code is well-typed;
-**`npm run lint` (IMP56) proves it is written the way the rest of the repo is written.** Both must be
-clean. Manual smoke-test acceptance criteria for closed milestones live in `docs/plan/`; the
-current round's criteria live in `PLAN.md`'s "Recent rounds".
+`npm run lint` proves it is written the way the rest of the repo is written. Both must be clean.
+Manual smoke-test acceptance criteria for closed milestones live in `docs/plan/`; the current
+round's criteria live in `PLAN.md`'s "Recent rounds".
 
-The lint tier is deliberately small and deliberately **not** type-aware — see
-`eslint.config.js`, whose comments carry the reasoning. Three things about it are binding:
+The lint tier is deliberately small and deliberately **not** type-aware — see `eslint.config.js`,
+whose comments carry the reasoning. These rules are binding; the dated evidence behind each one is
+in [`docs/plan/16-agents-md-decision-history.md`](docs/plan/16-agents-md-decision-history.md):
 
-- **A full Prettier reflow was considered and rejected**, because reformatting ~311k lines would
-  destroy `git blame` repo-wide and put the byte-exact surface pins at risk for no behavioural gain.
-  Do not add one casually; it is its own milestone with its own pin evidence.
+- **No repo-wide Prettier reflow.** It is its own milestone with its own pin evidence, never a
+  casual addition.
 - **Never delete an `eslint-disable` comment to make a run clean.** Several carry hand-written
   justifications and are load-bearing documentation. `reportUnusedDisableDirectives` is explicitly
   set to `'off'` for this reason — ESLint 9 defaults it *on*, and `--fix` then deletes the
@@ -477,35 +489,15 @@ The lint tier is deliberately small and deliberately **not** type-aware — see
 - **Never declare a local record guard.** `no-restricted-syntax` bans local `isRecord` /
   `isPlainRecord` / `isExactDataRecord` / `isPlainObject` / `isPlainRecordContainer` / `ownRecord`
   across `src/**` and `scripts/**`. Import `isRecord` from `@/lib/guards`, or `isPlainRecord` /
-  `isExactDataRecord` from `@/lib/automation/guards`. IMP56 found ~29 copies that had drifted into
-  six semantics, including three functions *named* `isPlainRecord` that performed no prototype
-  check; this rule is what stops copy 30. If yours is deliberately **stricter** than the shared
-  tier, keep it and disable-with-reason stating exactly how it differs — a stricter guard must never
-  be folded into a weaker one. `src/lib/automation/guards.lint.test.ts` proves the rule fails closed.
-
-`react-hooks/exhaustive-deps` is an **error** (GR1, 2026-09-10). It was a warning while the backlog
-was being retired, and the repo reached **0 warnings / 0 errors on 2026-09-01** (QR1a + QR1a-b; down
-from 134 → 33 → 0) — but this paragraph then told contributors a new warning was a build break while
-nothing enforced that. `npm run lint` is plain `eslint .` with no `--max-warnings`, so a new
-hook-dependency warning left `lint`, `npm run verify` and CI's lint step all green. Raising the
-severity in `eslint.config.js` closes the gap without adding a command anyone has to remember: the
-documented gate and the applied gate are now the same thing. Flipping it surfaced **zero**
-pre-existing violations, so nothing was silenced to get there, and the five hand-written
-`eslint-disable-next-line react-hooks/exhaustive-deps` justifications are untouched.
-
-The backlog was retired honestly, not silenced. Every one of the final 33 was classified and
-handled individually: identity-stable dependencies were **added** with an adjacent comment naming
-why the identity is stable; behaviour-bearing ones got a **mutation-proven pin first**, then either
-a restructure or a retained omission carrying a hand-written justification; and dependencies ESLint
-called "unnecessary" that were actually load-bearing (lazy remint tokens, telemetry refresh tokens)
-were **consumed explicitly** rather than deleted — deleting them would have broken bounded retry
-and refresh. Deliberately narrowed dependency arrays (a fingerprint instead of a whole object, an
-id instead of an identity) are legitimate and are protected by pins: widening them resets user
-state. See the QR1a/QR1a-b DEVIATION records in `.codex/qr1-quality-round.md` for the full
-classification and the pin inventory.
-
-If you must leave a dependency out, write the justification. An unexplained warning is not
-acceptable; a justified `eslint-disable-next-line` is.
+  `isExactDataRecord` from `@/lib/automation/guards`. If yours is deliberately **stricter** than
+  the shared tier, keep it and disable-with-reason stating exactly how it differs — a stricter
+  guard must never be folded into a weaker one. `src/lib/automation/guards.lint.test.ts` proves
+  the rule fails closed.
+- **`react-hooks/exhaustive-deps` is an error.** If you must leave a dependency out, write the
+  justification: an unexplained warning is not acceptable; a justified
+  `eslint-disable-next-line` is. Deliberately narrowed dependency arrays (a fingerprint instead
+  of a whole object, an id instead of an identity) are legitimate and are protected by pins —
+  widening them resets user state.
 
 Hosted-control-plane changes additionally require:
 ```
@@ -515,13 +507,15 @@ supabase test db      # from a running local Supabase stack
 ```
 
 ## Session hygiene (binding for every coding agent — Codex, Claude, or other)
-- **Never end a session with `main` red.** `npm run typecheck` must be clean and
-  `npx vitest run --no-file-parallelism` green before you stop. If you cannot get green,
-  say so explicitly in your final message — do not leave it silently broken.
-  A complete `npm run test:coverage` or qualified `npm run test:parallel -- --coverage` executes
-  the same test corpus and also satisfies this
-  unit-test gate. Do not repeat the ordinary pass solely for acceptance after full coverage;
-  run both when comparing runner performance or investigating instrumentation-sensitive behavior.
+- **Never end a session with `main` red.** `npm run verify:quick` must be green before you
+  stop — typecheck, lint, and the unit tests Vitest attributes to your uncommitted changes. The
+  complete unit corpus (`npx vitest run --no-file-parallelism`, or an equivalent complete
+  `npm run test:coverage` / qualified `npm run test:parallel -- --coverage`) and the browser
+  suites run **once, at the landing gate**, on the combined frozen tree — not per session and
+  not per lane (owner decision, 2026-09-05; see "Verification" above). Run the full corpus
+  earlier only when your change touches shared state, a test runner, a store, or a contract
+  that other tests read. If you cannot get green, say so explicitly in your final message —
+  do not leave it silently broken.
 - **Commit early, in coherent chunks.** Do not accumulate hundreds of uncommitted files;
   land each verified slice. The last known-good state is tagged (`baseline-green-*`,
   `release-*`) — never rewrite or delete those tags.
@@ -626,34 +620,24 @@ future agent at once.
   the Project Hub and owns the WebGL2 compositor lifecycle.
 - **A new heavy or optional surface ships on-demand, not eager.** Anything Pro-only, rarely opened,
   or large goes behind an on-demand segment (`PRECACHE_ON_DEMAND_PATH_SEGMENTS`) rather than into
-  an eager import with a raised fence. This is already how the app carries ~5.7 MB gzip of reachable
-  LiteRT WASM plus a 16.4 MB segmentation model, and Agent Run's ~225 kB at **zero** install-time cost — more
-  weight than every precached chunk combined. The converse also holds and is now precedent: a graph
-  already behind an `await import()` still lands in `assets/` — and so in every install — unless a
-  reserved root routes it out, which is how the whole-layer filters (2026-09-03), the project
-  automation workspace and the OpenAI provider seat (2026-09-05, ~103 kB gzip) were evicted; the
-  price each time is that a cold *first* use with no network degrades until the browser has been
-  online once. Do NOT exempt a feature category from the budgets
-  instead ("Pro does not count"): that is a hole that widens, because every feature eventually
-  finds a reason to be optional. Boot-critical is the gate to defend hardest — it is what a user
-  waits for before first paint, so raising it slows the app for people who never open the feature
-  that needed the room.
+  an eager import with a raised fence; that is how the LiteRT WASM runtime, the segmentation
+  model, and Agent Run ship at zero install-time cost. A graph already behind an `await import()`
+  still lands in `assets/` — and so in every install — unless a reserved root routes it out; the
+  price of routing it out is that a cold *first* use with no network degrades until the browser
+  has been online once (the dated evictions are in [`docs/plan/16-agents-md-decision-history.md`](docs/plan/16-agents-md-decision-history.md)). Do NOT exempt a feature category from the
+  budgets instead ("Pro does not count"): that is a hole that widens, because every feature
+  eventually finds a reason to be optional. Boot-critical is the gate to defend hardest — it is
+  what a user waits for before first paint, so raising it slows the app for people who never open
+  the feature that needed the room.
 - **Dormant code does not get boot bytes, and "it fits now" is not a reason to spend them.** A
   module nobody can reach — substrate shipped ahead of its consumer, a panel behind an unwired
   prop, a lane landed before the lane that mounts it — must be lazy or must wait. Every user pays
   boot on every cold load; charging them for a feature that does nothing yet is the worst
-  byte-for-value trade the repo can make. This rule exists because the AX program broke it: on
-  2026-08-28 boot was repriced 522 → 524 kB and **~85% of that day's boot growth (+0.77 of
-  +0.90 kB) was AX15a, a brief-persistence layer whose only consumer, AX15b, is deferred.** The
-  reprice one turn earlier was defensible — install-precache had eroded to 0.03 kB of headroom
-  through pure chunk-hash churn across 25 merges, which is maintenance. Raising a second fence so
-  unreachable code could land is the thing the bullet above already warned against, done anyway.
-  The test to apply before any reprice: **can a user reach the bytes you are about to charge
-  them for?** If not, make it lazy, defer it, or drop it — do not move the fence. And when a
-  reprice is genuinely warranted, compare it against the last boot raise (2026-08-20), which
-  bought undo accounting that stopped a 512 MB budget under-counting a 96 MB array and an exact
-  PNG writer that stopped `.gimpshop` saves quantizing alpha. That is the bar: user-visible
-  correctness, not scheduling convenience.
+  byte-for-value trade the repo can make. The test to apply before any reprice: **can a user
+  reach the bytes you are about to charge them for?** If not, make it lazy, defer it, or drop it —
+  do not move the fence. A reprice that is genuinely warranted buys user-visible correctness, not
+  scheduling convenience; the AX15a reprice that broke this rule and the undo-accounting raise
+  that met the bar are recorded in [`docs/plan/16-agents-md-decision-history.md`](docs/plan/16-agents-md-decision-history.md).
 - Do NOT reintroduce a GitHub Pages publisher: **Cloudflare Pages is the canonical hosted static
   target** for both the free/offline build (`deploy-static.yml`) and the hosted control plane
   (`deploy.yml`); the legacy GitHub Pages publisher is retired.

@@ -5,6 +5,11 @@ much to trust one. Specs are committed `.codex/<id>-<slug>.md` records and are i
 `.codex/README.md`; `npm run docs:check` enforces the index. State the checkout, ownership, and
 verification sequence explicitly, then verify one lane before handing off the next.
 
+**Not every change needs a spec.** A spec is required for a milestone, a multi-lane round, new
+agent authority, a new subsystem, or a source move. A bounded fix — a handful of files, a covering
+test, no new authority or contract — is recorded by its commit and its test;
+[`CLAUDE.md`](../../CLAUDE.md) carries the threshold.
+
 ## 1. Anatomy of a spec that works
 
 1. **READ FIRST header** — always `AGENTS.md` then `PLAN.md`. `PLAN.md` is short by design; if the
