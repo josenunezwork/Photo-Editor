@@ -885,7 +885,11 @@ could never be reached by it; the strip was removed. It also isolated a pre-exis
 flake (one run in five at the base commit as well), a chrome-less first paint while the editor's
 lazy chunk resolves, and the mechanism behind canvas-parity failures on this machine — thirteen
 live lane worktrees under the repository widen the mount window — which is why the spec's rule to
-retire every worktree before the gate is load-bearing.
+retire every worktree before the gate is load-bearing. The gate itself then found two more: the
+round's new browser spec ran its tablet cases at phone width, and the canvas view bar's new
+horizontal scroll container made Chromium rasterise its icons at alternating sub-pixel phases under
+load, which defeated the suites' two-identical-frames canvas checks three runs in five; the bar is
+now a scroll container only below the `sm` breakpoint, where it can actually overflow.
 
 **Verification.** `[root fills after the gate]`
 

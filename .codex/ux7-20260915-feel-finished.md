@@ -564,6 +564,25 @@ R7-I still merged last, which is what its backlog re-derivation required.
    dimension strings, the Edit Text suggestion's new name, the canvas Actual size rename, and the
    assertion on the deleted Preferences card.
 
+### What the gate found
+
+Two more defects, both in the round's own work and both invisible to unit tests:
+
+1. **The round's new browser spec ran its two tablet cases at phone width.** They sat inside the
+   375 × 812 describe; the Layers tab they press does not exist at that width (the dock is a sheet),
+   so the case passed only by the accident of worker order in the targeted run and failed in the
+   full suite. Fixed by giving the tablet its own `1024 × 768, hasTouch` describe (`d67d852b`) —
+   the same context the tour measured.
+2. **R7-E's `overflow-x-auto` on the canvas view bar made it a scroll container at every width, and
+   Chromium composited that layer at a fractional x.** The bar is right-anchored to a fractional
+   content width, so its icons sit at fractional positions; under the load of a full suite the
+   compositor rasterised the zoom-in icon's edge at alternating sub-pixel phases — four pixels
+   toggling every frame, measured by an instrumented settle helper — which defeated
+   `theme-appearance.spec.ts`'s two-identical-frames canvas check 3 runs in 5 at HEAD against 0 in 5
+   at the base commit, and would have made every canvas-parity case in the suites intermittent.
+   Above `sm` the bar never overflows, so `sm:overflow-x-clip` keeps the clip without the scroll
+   container and the phone keeps its scroll (`d7228aaf`; contract test extended).
+
 ### Cross-lane hunt
 
 The eight contradictions this spec named, each a place two lanes could ship a coherent half and an
