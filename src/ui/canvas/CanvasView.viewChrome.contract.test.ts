@@ -81,6 +81,25 @@ describe('canvas bottom-right view bar', () => {
     expect(tag).toContain('max-w-[calc(100%-24px)]');
   });
 
+  it('keeps its overflow reachable: right-aligned by an auto margin, never by justify-end', () => {
+    // A flex container that overflows under `justify-content: flex-end` spills
+    // the overflow off its START edge, where no scroll position can reach it.
+    // At 375 px that hid Zoom out and the zoom field to the left of the
+    // viewport (measured: the field's box at x = -9). The first control's
+    // `ml-auto` right-aligns the row when there is slack and collapses to zero
+    // when there is not, so the row scrolls from its first control.
+    const tag = bottomControlsBarOpeningTag();
+    const className = /className="([^"]*)"/u.exec(tag)?.[1] ?? '';
+    expect(className).toContain('flex');
+    expect(className).not.toContain('justify-end');
+
+    const attribute = CANVAS_VIEW.indexOf('\n        data-canvas-bottom-controls="true"');
+    const firstControl = CANVAS_VIEW.indexOf('<TooltipIconButton', attribute);
+    expect(firstControl).toBeGreaterThan(attribute);
+    const firstControlTag = CANVAS_VIEW.slice(firstControl, CANVAS_VIEW.indexOf('>', firstControl));
+    expect(firstControlTag).toContain('className="ml-auto ');
+  });
+
   it('gives every interactive control in the bar the 44 px coarse floor', () => {
     // On a tablet this bar is the only zoom, fit, compare, rulers and pixel-grid
     // route in the product, and every control in it shipped at 28x28 or 32x32.
