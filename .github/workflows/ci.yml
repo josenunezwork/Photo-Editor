@@ -211,7 +211,10 @@ jobs:
       # from this job's first artifact, the script prints a `::warning::` and exits 0.
       - name: UI census
         if: steps.browser-proof.outputs.run != 'false'
-        run: npm run ui:census
+        # `--shots key` keeps one screenshot per context (~2 MB) out of the ~77 MB a full
+        # tour writes; a FAIL names its surface and rects in report.json, and the full
+        # tour reproduces locally in four minutes (`npm run ui:census`).
+        run: npm run ui:census -- --shots key
 
       # The counts themselves are gated by `npm run docs:check` above, which derives
       # them from OP_DEFINITIONS/BLEND_MODES and fails on any doc drift. This step

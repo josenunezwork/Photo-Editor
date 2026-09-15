@@ -43,6 +43,7 @@ describe('clean script', () => {
       '.artifacts/test-results',
       '.artifacts/playwright-report',
       '.artifacts/ai-treatment-runs',
+      '.artifacts/ui-census',
     ];
     for (const name of artifactNames) {
       mkdirSync(join(root, name), { recursive: true });

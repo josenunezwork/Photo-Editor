@@ -19,6 +19,7 @@ const artifactDirectories = [
   'test-results',
   'playwright-report',
   'ai-treatment-runs',
+  'ui-census',
 ];
 
 function isDirectChild(parent, target) {

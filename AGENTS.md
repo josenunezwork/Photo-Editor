@@ -567,6 +567,9 @@ playbooks are authoritative; the wrappers add nothing but tool grants and a repo
 - `docs/agents/automation-contracts.md` — change recipes and a review checklist for
   `src/lib/automation` and the command surface (manifest single-source, id/sideEffect integrity,
   regenerate-never-hand-edit, ADR-first authority).
+- `docs/agents/ui-census.md` — the five-viewport UI census: what it counts, how to read a FAIL,
+  how to lower its baseline honestly, and how a lane runs one Playwright file on a private port band
+  (`docs/agents/e2e-discipline.md` §1c).
 
 When a round teaches a new durable rule, amend the playbook — that is the upgrade path for every
 future agent at once.

@@ -545,7 +545,7 @@ and `automation:agent-gemini-browser-eval` = `test:e2e:agent-run:live`.
 Run `npm run clean` after stopping builds, previews, and test or AI Treatment runs. The command
 is exactly `node scripts/clean.mjs`: it removes `dist/`, `dist-agentic/`, `coverage/`,
 `test-results/`, `playwright-report/`, and `ai-treatment-runs/`, plus the coverage, test-results,
-playwright-report, and ai-treatment-runs children of `.artifacts/`. Save any run evidence you
+playwright-report, ai-treatment-runs, and ui-census children of `.artifacts/`. Save any run evidence you
 want to retain first. Missing directories are a no-op. The command accepts no path arguments,
 uses this checkout's script location regardless of the calling directory, and preserves
 `node_modules/`, source files, custom output destinations, and unrelated `.artifacts/` children.

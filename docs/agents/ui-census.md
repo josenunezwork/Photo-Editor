@@ -7,7 +7,8 @@ baseline. It is the gate that UI round 7's regressions escaped.
 - Script: `scripts/ui-census.mjs` (plain ESM, `node`, Playwright from `node_modules`).
 - Baseline: `scripts/ui-census.baseline.<platform>.json` — `darwin` is committed; Linux is not yet.
 - Output: `.artifacts/ui-census/report.json` and `.artifacts/ui-census/shots/*.png` (git-ignored).
-- CI: one step after the Agent Run browser canary, with the same `if:`; `.artifacts/ui-census`
+- CI: one step after the Agent Run browser canary, with the same `if:`, run with `--shots key` (one
+  screenshot per context; the counters and the verdict are unaffected); `.artifacts/ui-census`
   rides along in the `browser-canary-diagnostics` upload.
 
 ## Why it exists
