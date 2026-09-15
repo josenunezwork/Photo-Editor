@@ -79,6 +79,19 @@ describe('canvasResizeSummary', () => {
       width: 1280,
     })).toBe('Unknown size -> 1280 x 720 px · Delta unknown · Anchor Top left');
   });
+
+  it('states a resize that changes nothing instead of measuring it', () => {
+    // The Canvas Size dialog opens on this summary with the document's own size
+    // in the fields, so the first thing it said was "0 W, 0 H" — a delta of zero
+    // written as a measurement.
+    expect(canvasResizeSummary({
+      anchor: 'center',
+      height: 1000,
+      sourceHeight: 1000,
+      sourceWidth: 1600,
+      width: 1600,
+    })).toBe('1600 x 1000 px -> 1600 x 1000 px · No change · Anchor Center');
+  });
 });
 
 describe('imageScaleSummary', () => {

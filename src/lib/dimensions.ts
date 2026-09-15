@@ -160,7 +160,19 @@ export function canvasResizeSummary({
 }): string {
   const widthDelta = deltaText(sourceWidth, width, 'W');
   const heightDelta = deltaText(sourceHeight, height, 'H');
-  const deltaPart = widthDelta && heightDelta ? widthDelta + ', ' + heightDelta : 'Delta unknown';
+  const measuredDelta = widthDelta && heightDelta ? widthDelta + ', ' + heightDelta : 'Delta unknown';
+  /*
+   * A resize that changes nothing says so. The dialog opens on this summary, so
+   * the first thing it used to state was "0 W, 0 H" — a delta of zero written as
+   * a measurement, asking the reader to compare two numbers before learning that
+   * nothing had happened yet. Equality is taken on the SAME rounded values the
+   * deltas are taken on, so the sentence can never disagree with them; a null
+   * source cannot compare equal to a numeric target, which leaves 'Delta unknown'
+   * exactly where it was.
+   */
+  const unchanged = roundedDimension(sourceWidth) === roundedDimension(width)
+    && roundedDimension(sourceHeight) === roundedDimension(height);
+  const deltaPart = unchanged ? 'No change' : measuredDelta;
 
   return [
     sizeText(sourceWidth, sourceHeight) + ' -> ' + sizeText(width, height),

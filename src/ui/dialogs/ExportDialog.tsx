@@ -879,7 +879,7 @@ export function ExportDialog({
                     <div className="rounded border border-border bg-input px-3 py-2">
                       <div className="text-[10px] uppercase tracking-normal text-muted">Source capture</div>
                       <div className="numeric mt-1 text-[15px] font-semibold text-primary">
-                        {preview.width && preview.height ? preview.width.toString() + ' × ' + preview.height.toString() : '—'}
+                        {preview.width && preview.height ? preview.width.toString() + ' x ' + preview.height.toString() : '—'}
                       </div>
                       <div className="mt-1 text-[10px] leading-4 text-muted">{summary.alphaText}</div>
                     </div>
@@ -1155,7 +1155,7 @@ export function ExportDialog({
                           onClick={() => selectSizeTarget(index)}
                           type="button"
                         >
-                          <span className="numeric block truncate text-[11px] text-primary">{target.width} × {target.height}</span>
+                          <span className="numeric block truncate text-[11px] text-primary">{target.width} x {target.height}</span>
                           <span className="block truncate text-[9px] text-muted">{exportScaleLabel(target.scale)} · {target.fileName}</span>
                         </button>
                         <input
