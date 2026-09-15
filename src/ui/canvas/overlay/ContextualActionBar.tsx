@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type CSSProperties } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 
 import { ChevronDown, MoreHorizontal, Sparkles } from 'lucide-react';
 import { clsx } from 'clsx';
@@ -20,13 +20,34 @@ interface ContextualActionBarProps {
   onCollapsedChange: (collapsed: boolean) => void;
   onMoreActions: () => void;
   onRun: (suggestion: ContextualCommandSuggestion) => void;
-  panelOffset: number;
+  /**
+   * @deprecated Unused since UX7: the inset is AppShell's `--editor-right-gutter`.
+   * R7-F removes the call site.
+   */
+  panelOffset?: number;
   suggestions: readonly ContextualCommandSuggestion[];
 }
 
-type ContextualActionBarStyle = CSSProperties & {
-  '--contextual-action-right': string;
-};
+/**
+ * Where the strip sits, in both disclosure states.
+ *
+ * It used to take its right inset from a private `panelWidth + 16` computed in
+ * MenuBar, which knew about the panel dock and nothing else — so with Ask in
+ * column presentation the strip ran underneath the Ask column. AppShell already
+ * publishes `--editor-right-gutter`, which mirrors the stage's grid template
+ * branch for branch, and `gutter + 0.75rem` reproduces the old arithmetic
+ * exactly (the gutter is `panelWidth + 4`). The extra 2.5rem on top of that
+ * reserves the notification bell's own column, which is the 1024 collision:
+ * the bell was painted on the bar's "Hide".
+ *
+ * The phone tier is the fourth seat of the canvas's bottom-right stack: the
+ * view bar at 0.75rem, the bell at 4.5rem, the Jobs launcher at 8.25rem, this
+ * at 11.5rem — each the one below it plus a 44 px control and its air.
+ *
+ * Both states MUST carry the identical string; a test pins that, because the
+ * strip visibly jumps when they drift.
+ */
+const CONTEXTUAL_ACTION_BAR_PLACEMENT_CLASS = 'pointer-events-none fixed bottom-[calc(var(--statusbar-h)+11.5rem)] left-3 right-3 z-30 flex justify-center sm:absolute sm:bottom-12 sm:left-[calc(var(--toolbar-w)+12px)] sm:right-[calc(var(--editor-right-gutter,0px)+3.25rem)] sm:[@media(pointer:coarse)]:right-[calc(var(--editor-right-gutter,0px)+4rem)]';
 
 export function ContextualActionBar({
   collapsed,
@@ -34,7 +55,6 @@ export function ContextualActionBar({
   onCollapsedChange,
   onMoreActions,
   onRun,
-  panelOffset,
   suggestions,
 }: ContextualActionBarProps) {
   const collapsedDisclosureRef = useRef<HTMLButtonElement>(null);
@@ -43,9 +63,6 @@ export function ContextualActionBar({
   const actionMetas = contextualActionBarItemMetas(suggestions);
   const disclosureMeta = contextualActionBarDisclosureMeta(collapsed, actionMetas.length);
   const moreActionsMeta = contextualActionBarMoreActionsMeta(commandCount, SHORTCUTS.commandPalette);
-  const placementStyle: ContextualActionBarStyle = {
-    '--contextual-action-right': panelOffset.toString() + 'px',
-  };
 
   useLayoutEffect(() => {
     if (previousCollapsedRef.current === collapsed) {
@@ -58,10 +75,7 @@ export function ContextualActionBar({
 
   if (collapsed) {
     return (
-      <div
-        className="pointer-events-none fixed bottom-[calc(var(--statusbar-h)+96px)] left-3 right-3 z-30 flex justify-center sm:absolute sm:bottom-12 sm:left-[calc(var(--toolbar-w)+12px)] sm:right-[var(--contextual-action-right)]"
-        style={placementStyle}
-      >
+      <div className={CONTEXTUAL_ACTION_BAR_PLACEMENT_CLASS}>
         <Tooltip content={disclosureMeta.tooltip} side="top">
           <button
             aria-expanded={disclosureMeta.ariaExpanded}
@@ -81,10 +95,7 @@ export function ContextualActionBar({
   }
 
   return (
-    <div
-      className="pointer-events-none fixed bottom-[calc(var(--statusbar-h)+96px)] left-3 right-3 z-30 flex justify-center sm:absolute sm:bottom-12 sm:left-[calc(var(--toolbar-w)+12px)] sm:right-[var(--contextual-action-right)]"
-      style={placementStyle}
-    >
+    <div className={CONTEXTUAL_ACTION_BAR_PLACEMENT_CLASS}>
       <section
         aria-label="Suggested canvas actions"
         className="pointer-events-auto flex min-w-0 max-w-[760px] flex-1 items-stretch gap-1 rounded-lg border border-border bg-panel p-1.5 shadow-xl shadow-black/25 backdrop-blur-md"

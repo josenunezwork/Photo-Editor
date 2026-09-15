@@ -188,7 +188,7 @@ import {
 import { recordDiagnostic } from '@/lib/platform/errorLog';
 import { brushCursorMetrics } from '@/lib/shell/brushCursor';
 import { toolHasFamily } from '@/model/toolRegistry';
-import { formatZoomPercent, nextZoomPercent, parseZoomPercentInput, type ZoomStepDirection } from '@/lib/shell/viewportZoom';
+import { formatZoomPercent, nextZoomPercent, parseZoomPercentInput, viewportActualSizeButtonLabel, type ZoomStepDirection } from '@/lib/shell/viewportZoom';
 import { strokeDirtyRect } from '@/tools/paint/brush';
 import { rasterizeQuickMaskTint, refreshQuickMaskTintRegion, type QuickMaskTint } from './overlay/quickMaskOverlay';
 /*
@@ -1175,6 +1175,72 @@ export function overlayRepaintIsRedundant(
     && painted.canvasMarks === live.canvasMarks
     && painted.quickMaskSession === live.quickMaskSession
     && painted.quickMaskRevision === live.quickMaskRevision;
+}
+
+export interface RectMeasurementBox {
+  readonly height: number;
+  readonly width: number;
+}
+
+/**
+ * Where the "1600 x 1000 px" chip goes, in canvas-surface pixels.
+ *
+ * It is painted 8 px past the rect's bottom-right and flips to the other side
+ * of an edge only when it would otherwise leave the BITMAP. That is the whole
+ * of what it knew: the bitmap. The floating chrome over the same corner is DOM,
+ * painted on top of this canvas and invisible to it, so with Free Transform on
+ * a fit-to-window raster the chip landed underneath the Jobs launcher — the
+ * user's only live readout of the size they are dragging, hidden behind a
+ * button.
+ *
+ * The reserve is deliberately narrow. It applies ONLY when the chip would land
+ * in the bottom-right corner on BOTH axes, which is the only place the stack
+ * lives; every other input returns the position it returned before. A reserve
+ * on one axis alone would send the chip wandering away from the corner it is
+ * measuring, which is worse than the collision.
+ */
+export function rectMeasurementPlacement(
+  anchor: { readonly x: number; readonly y: number },
+  size: RectMeasurementBox,
+  box: RectMeasurementBox,
+  canvasSize: RectMeasurementBox,
+): { x: number; y: number } {
+  // The launcher's ~78px card plus its 0.75rem inset and air; its tier top at
+  // 148 plus air. Both are the fine-pointer seats, which are the wider ones on
+  // the horizontal and the shorter ones on the vertical, so a coarse pointer
+  // reserves at least as much as it needs on the axis that matters.
+  const RESERVED_RIGHT = 112;
+  const RESERVED_BOTTOM = 160;
+  const flippedX = anchor.x - box.width - 8;
+  const flippedY = anchor.y - box.height - 8;
+  let x = anchor.x + size.width + 8;
+  let y = anchor.y + size.height + 8;
+
+  if (x + box.width > canvasSize.width - 8 && flippedX >= 8) {
+    x = flippedX;
+  }
+
+  if (y + box.height > canvasSize.height - 8 && flippedY >= 8) {
+    y = flippedY;
+  }
+
+  if (
+    x + box.width > canvasSize.width - RESERVED_RIGHT
+    && y + box.height > canvasSize.height - RESERVED_BOTTOM
+  ) {
+    if (flippedX >= 8) {
+      x = flippedX;
+    }
+
+    if (flippedY >= 8) {
+      y = flippedY;
+    }
+  }
+
+  return {
+    x: Math.min(Math.max(8, canvasSize.width - box.width - 8), Math.max(8, x)),
+    y: Math.min(Math.max(8, canvasSize.height - box.height - 8), Math.max(8, y)),
+  };
 }
 
 /**
@@ -3556,19 +3622,7 @@ export function CanvasView() {
       context.textBaseline = 'middle';
 
       const width = Math.ceil(context.measureText(label).width) + padX * 2;
-      let x = a.x + w + 8;
-      let y = a.y + h + 8;
-
-      if (x + width > canvasSize.width - 8 && a.x - width - 8 >= 8) {
-        x = a.x - width - 8;
-      }
-
-      if (y + height > canvasSize.height - 8 && a.y - height - 8 >= 8) {
-        y = a.y - height - 8;
-      }
-
-      x = Math.min(Math.max(8, canvasSize.width - width - 8), Math.max(8, x));
-      y = Math.min(Math.max(8, canvasSize.height - height - 8), Math.max(8, y));
+      const { x, y } = rectMeasurementPlacement(a, { height: h, width: w }, { height, width }, canvasSize);
 
       context.setLineDash([]);
       context.fillStyle = 'rgba(31,31,34,0.94)';
@@ -9514,7 +9568,9 @@ export function CanvasView() {
     zoomAtPoint,
   });
   const {
+    cancelActiveTransform,
     clearPointerCursor,
+    commitActiveTransform,
     commitCrop,
     cursorClass,
     endPointer,
@@ -9774,7 +9830,11 @@ export function CanvasView() {
   };
   const enginePanel = engineError ? engineErrorPresentation(engineError.kind) : null;
   const actualSizeMeta = {
-    label: canvasHudZoomActionLabel('actual-size', hasDocument),
+    // WCAG 2.5.3: this control's only visible text is `100%`, so the shared
+    // zoom label alone left "click one hundred percent" operating nothing. The
+    // name stays on the meta because rule 12's exemption compares the signals
+    // the name reads against the signals the tooltip reads.
+    label: viewportActualSizeButtonLabel(hasDocument),
     tooltip: canvasHudZoomActionTooltip('actual-size', hasDocument, SHORTCUTS.actualSize),
   };
   const zoomInputMeta = canvasHudZoomInputMeta(hasDocument);
@@ -9796,6 +9856,22 @@ export function CanvasView() {
     ? (() => {
         const rect = cropPreview.rect;
         const boxWidth = 420;
+        const boxHeight = 38;
+        const right = viewport.panX + (rect.x + rect.w) * viewport.zoom;
+        const bottom = viewport.panY + (rect.y + rect.h) * viewport.zoom;
+
+        return {
+          x: clampNumber(right - boxWidth, 6, Math.max(6, canvasSize.width - boxWidth - 6)),
+          y: clampNumber(bottom + 10, 6, Math.max(6, canvasSize.height - boxHeight - 6)),
+        };
+      })()
+    : null;
+  // The transform strip carries two controls to the crop strip's six, so its box
+  // is narrower; the arithmetic that keeps it on the canvas is the same.
+  const transformActionPosition = interaction?.type === 'transform'
+    ? (() => {
+        const rect = interaction.rect;
+        const boxWidth = 96;
         const boxHeight = 38;
         const right = viewport.panX + (rect.x + rect.w) * viewport.zoom;
         const bottom = viewport.panY + (rect.y + rect.h) * viewport.zoom;
@@ -10255,6 +10331,43 @@ export function CanvasView() {
           </div>
         ) : PerfHud ? <PerfHud /> : <div aria-live="polite" className="sr-only">Loading performance diagnostics…</div>
       ) : null}
+      {interaction?.type === 'transform' && transformActionPosition ? (
+        <div
+          className="absolute z-20 flex max-w-[calc(100%-12px)] items-center gap-2 overflow-x-auto rounded border border-border bg-panel p-1 shadow-xl shadow-black/30"
+          onClick={(event) => event.stopPropagation()}
+          onPointerDown={(event) => event.stopPropagation()}
+          onPointerUp={(event) => event.stopPropagation()}
+          style={{ left: transformActionPosition.x, top: transformActionPosition.y }}
+        >
+          {/*
+            The crop pair's twin, for the same reason: a transform starts by
+            touch and, before this, ended only at a keyboard — Enter commits and
+            Escape cancels, and a tablet has neither. The three stopPropagation
+            handlers above are the proven guard against an overlay over the
+            canvas swallowing the handle drags underneath it.
+          */}
+          <Tooltip content="Apply transform (Enter)" side="top">
+            <IconButton
+              className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+              label="Apply transform"
+              onClick={() => commitActiveTransform(interaction)}
+              size="sm"
+            >
+              <Check aria-hidden="true" className="h-3.5 w-3.5" />
+            </IconButton>
+          </Tooltip>
+          <Tooltip content="Cancel transform (Esc)" side="top">
+            <IconButton
+              className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+              label="Cancel transform"
+              onClick={() => cancelActiveTransform(interaction)}
+              size="sm"
+            >
+              <X aria-hidden="true" className="h-3.5 w-3.5" />
+            </IconButton>
+          </Tooltip>
+        </div>
+      ) : null}
       {cropPreview && cropActionPosition ? (
         <div
           className="absolute z-20 flex max-w-[calc(100%-12px)] items-center gap-2 overflow-x-auto rounded border border-border bg-panel p-1 shadow-xl shadow-black/30"
@@ -10552,10 +10665,20 @@ export function CanvasView() {
         {busyLabel ? busyWorkAnnouncement(busyLabel) : ''}
       </span>
       {/*
-        Corner ownership (keep new widgets a deliberate choice):
-        - bottom-right: the zoom/view bar lives at bottom-3; the notification bell
-          stacks above it at bottom-14 (NotificationCenter) — the same offset idiom
-          the selection HUD uses so the two never collide at any width.
+        Corner ownership (keep new widgets a deliberate choice). The bottom-right
+        is a FOUR-seat stack, and every seat is the one below it plus a control
+        and its air — so a widget added without a seat lands on another one:
+        - 0.75rem: the zoom/view bar, here, one row at every width.
+        - 3.5rem fine / 4.5rem coarse: the notification bell (NotificationCenter).
+        - 6.5rem fine / 8.25rem coarse: the Jobs launcher, which renders OUTSIDE
+          `.app-chrome` (AutomationWorkspaceHost) and so takes its own inset from
+          AppShell's published gutters rather than from anything declared here.
+        - 96px fine / 11.5rem: the contextual suggestion strip (ContextualActionBar).
+        The comment this replaces asserted the first two "never collide at any
+        width". The round-7 tour falsified it at two of five viewports: the bar
+        wrapped to two rows past the bell's fixed offset, and the launcher landed
+        in the strip's phone band. The coarse tiers exist because the bar's and
+        the bell's controls take the 44px floor on a touch pointer.
         - bottom-left: the contextual suggestion strip / selection HUD.
       */}
       {notificationCenterMounted ? <Suspense fallback={null}><NotificationCenterLazy
@@ -10653,15 +10776,24 @@ export function CanvasView() {
         </div>
       ) : null}
       <div
-        className="absolute right-3 z-20 flex max-w-[calc(100%-24px)] flex-wrap items-center justify-end gap-1 rounded border border-border bg-panel p-1 shadow-xl shadow-black/20"
-        // The lowest, widest piece of the canvas's own bottom chrome: it wraps
-        // to two rows at phone width and its top is where the reachable
-        // photograph ends once the peek strip has lifted it.
+        className="absolute right-3 z-20 flex max-w-[calc(100%-24px)] flex-nowrap items-center justify-end gap-1 overflow-x-auto rounded border border-border bg-panel p-1 shadow-xl shadow-black/20"
+        // Every interactive control in here carries the product's 44 px coarse
+        // floor, byte for byte the strings the crop pair already uses: on a
+        // tablet this bar is the only zoom, fit, compare and rulers route
+        // there is, and every one of them was 28 px. The two text controls
+        // take the height only — their widths are their own readouts.
+        //
+        // The lowest, widest piece of the canvas's own bottom chrome, and the
+        // first seat of the bottom-right stack. It stays ONE row at every width
+        // and scrolls instead — the crop strip's own shipped answer a few
+        // hundred lines above. Wrapping grew the bar upward past the bell's
+        // fixed offset and swallowed Compare at phone width, and it is what
+        // makes the seats above it a fixed arithmetic rather than a guess.
         data-canvas-bottom-controls="true"
         onPointerDown={(event) => event.stopPropagation()}
         style={CANVAS_BOTTOM_INSET_STYLE}
       >
-        <TooltipIconButton disabled={!document} label={zoomOutMeta.label} onClick={() => stepViewportZoom('out')} side="top" size="sm" tooltip={zoomOutMeta.tooltip}>
+        <TooltipIconButton className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" disabled={!document} label={zoomOutMeta.label} onClick={() => stepViewportZoom('out')} side="top" size="sm" tooltip={zoomOutMeta.tooltip}>
           <ZoomOut aria-hidden="true" className="h-3.5 w-3.5" />
         </TooltipIconButton>
         <Tooltip content={zoomInputMeta.tooltip} side="top">
@@ -10669,7 +10801,7 @@ export function CanvasView() {
             aria-disabled={!document || undefined}
             aria-label={!document ? zoomInputMeta.ariaLabel : undefined}
             aria-valuetext={!document ? '--' : undefined}
-            className="focus-ring relative h-7 w-[58px] shrink-0 rounded border border-border bg-input"
+            className="focus-ring relative h-7 w-[58px] shrink-0 rounded border border-border bg-input [@media(pointer:coarse)]:h-11"
             role={!document ? 'spinbutton' : undefined}
             tabIndex={!document ? 0 : undefined}
           >
@@ -10706,11 +10838,11 @@ export function CanvasView() {
             </span>
           </div>
         </Tooltip>
-        <TooltipIconButton disabled={!document} label={zoomInMeta.label} onClick={() => stepViewportZoom('in')} side="top" size="sm" tooltip={zoomInMeta.tooltip}>
+        <TooltipIconButton className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" disabled={!document} label={zoomInMeta.label} onClick={() => stepViewportZoom('in')} side="top" size="sm" tooltip={zoomInMeta.tooltip}>
           <ZoomIn aria-hidden="true" className="h-3.5 w-3.5" />
         </TooltipIconButton>
         <div aria-hidden="true" className="mx-0.5 h-5 w-px bg-border" />
-        <TooltipIconButton disabled={!document} label={fitMeta.label} onClick={fitToWindow} side="top" size="sm" tooltip={fitMeta.tooltip}>
+        <TooltipIconButton className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" disabled={!document} label={fitMeta.label} onClick={fitToWindow} side="top" size="sm" tooltip={fitMeta.tooltip}>
           <Maximize2 aria-hidden="true" className="h-3.5 w-3.5" />
         </TooltipIconButton>
         {/*
@@ -10724,7 +10856,7 @@ export function CanvasView() {
         <Tooltip content={actualSizeMeta.tooltip} side="top">
           <button
             aria-label={actualSizeMeta.label}
-            className="focus-ring numeric h-7 shrink-0 rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-input disabled:hover:text-secondary"
+            className="focus-ring numeric h-7 shrink-0 rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-input disabled:hover:text-secondary [@media(pointer:coarse)]:h-11"
             disabled={!document}
             onClick={() => {
               actualSize();
@@ -10739,6 +10871,7 @@ export function CanvasView() {
         <TooltipIconButton
           active={comparisonActive}
           aria-keyshortcuts={compareEffectsPeek ? undefined : SHORTCUTS.compareEffects}
+          className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
           disabled={comparisonMeta.disabled}
           label={compareEffectsPeek ? 'Release Before-effects peek' : comparisonMeta.hudLabel}
           onClick={() => {
@@ -10756,10 +10889,10 @@ export function CanvasView() {
         >
           <Columns2 aria-hidden="true" className="h-3.5 w-3.5" />
         </TooltipIconButton>
-        <TooltipIconButton active={showRulers} disabled={!document} label={rulersMeta.label} onClick={toggleRulers} side="top" size="sm" tooltip={rulersMeta.tooltip}>
+        <TooltipIconButton active={showRulers} className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" disabled={!document} label={rulersMeta.label} onClick={toggleRulers} side="top" size="sm" tooltip={rulersMeta.tooltip}>
           <Ruler aria-hidden="true" className="h-3.5 w-3.5" />
         </TooltipIconButton>
-        <TooltipIconButton active={showPixelGrid} disabled={!document} label={pixelGridMeta.label} onClick={togglePixelGrid} side="top" size="sm" tooltip={pixelGridMeta.tooltip}>
+        <TooltipIconButton active={showPixelGrid} className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" disabled={!document} label={pixelGridMeta.label} onClick={togglePixelGrid} side="top" size="sm" tooltip={pixelGridMeta.tooltip}>
           <Grid3X3 aria-hidden="true" className="h-3.5 w-3.5" />
         </TooltipIconButton>
       </div>

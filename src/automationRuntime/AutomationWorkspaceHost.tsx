@@ -25,6 +25,12 @@ export const AUTOMATION_JOBS_LAUNCHER_BASE_CLASS = 'focus-ring fixed z-40 inline
  * the THIRD tier of the canvas's own bottom-right stack, above the
  * notification bell at 3.5rem and the zoom/view bar at 0.75rem.
  *
+ * On a coarse pointer every seat below it grows by one 44px control: the view
+ * bar and the bell both take the product's touch floor, so the bell's top moves
+ * from 56px to 72px and this button's own seat from 6.5rem to 8.25rem
+ * (72 + 44 + 16 of air). Without that second tier the launcher is painted on
+ * the bell it is supposed to stack above.
+ *
  * A live treatment surface owns that lower corner for progress and its canary
  * comparison, so until the run is dismissed the launcher takes the upper escape
  * instead — below the options bar, clear of the top bar's read-only document
@@ -38,7 +44,7 @@ export function automationJobsLauncherPositionClass(aiTreatmentVisible: boolean,
   }
   return aiTreatmentVisible
     ? 'right-[calc(var(--editor-right-gutter,0px)+0.75rem)] top-[calc(var(--topbar-h)+var(--optionsbar-h)+0.75rem)]'
-    : 'bottom-[calc(var(--editor-bottom-gutter,0px)+6.5rem+var(--agent-canvas-reply-peek-inset,0px))] right-[calc(var(--editor-right-gutter,0px)+0.75rem)]';
+    : 'bottom-[calc(var(--editor-bottom-gutter,0px)+6.5rem+var(--agent-canvas-reply-peek-inset,0px))] right-[calc(var(--editor-right-gutter,0px)+0.75rem)] [@media(pointer:coarse)]:bottom-[calc(var(--editor-bottom-gutter,0px)+8.25rem+var(--agent-canvas-reply-peek-inset,0px))]';
 }
 
 export interface AutomationJobsLauncherSummary {

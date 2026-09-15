@@ -14,8 +14,15 @@ import { liveNotificationSlice } from './notificationCenterMount';
  * from CanvasView's zoom bar, so it has to honour the same measured phone-peek
  * inset. Outside peek the variable is `0px` and this is the position it has
  * always had.
+ *
+ * It is the SECOND seat of the canvas's bottom-right stack: 0.75rem for the
+ * view bar's own inset, plus the bar (2rem fine, 2.75rem once its controls take
+ * the 44px coarse floor), plus air — 3.5rem with a mouse, 4.5rem with a finger.
+ * The tier is a class rather than an inline style because a media query cannot
+ * live in one, and the Jobs launcher above reads the same two tiers to find its
+ * own seat.
  */
-const NOTIFICATION_TRIGGER_INSET_STYLE = { bottom: 'calc(3.5rem + var(--agent-canvas-reply-peek-inset, 0px))' } as const;
+const NOTIFICATION_TRIGGER_INSET_CLASS = 'bottom-[calc(3.5rem+var(--agent-canvas-reply-peek-inset,0px))] [@media(pointer:coarse)]:bottom-[calc(4.5rem+var(--agent-canvas-reply-peek-inset,0px))]';
 
 // The toast arrives with the same 220ms motion as the Zen hint, the panel sheet
 // and the Continue strip. The global reduced-motion cap in `index.css` flattens
@@ -123,15 +130,15 @@ export function NotificationCenter({ active, history, onClearHistory, onDismiss 
     <>
       {active.length > 0 ? (
         <div
-          className="pointer-events-none absolute left-1/2 top-24 z-30 flex w-[min(560px,calc(100%-24px))] -translate-x-1/2 flex-col gap-2"
+          className="pointer-events-none absolute left-1/2 top-3 z-30 flex w-[min(560px,calc(100%-24px))] -translate-x-1/2 flex-col items-center gap-2"
           data-canvas-toast-stack="true"
         >
-          <div aria-live="assertive" className="flex flex-col gap-2 empty:hidden" role="alert">
+          <div aria-live="assertive" className="flex flex-col items-center gap-2 empty:hidden" role="alert">
             {live.shown.filter((notification) => notification.tone === 'error').map((notification) => (
               <NotificationToast key={notification.id} notification={notification} onDismiss={onDismiss} />
             ))}
           </div>
-          <div aria-live="polite" className="flex flex-col gap-2 empty:hidden" role="status">
+          <div aria-live="polite" className="flex flex-col items-center gap-2 empty:hidden" role="status">
             {live.shown.filter((notification) => notification.tone !== 'error').map((notification) => (
               <NotificationToast key={notification.id} notification={notification} onDismiss={onDismiss} />
             ))}
@@ -146,7 +153,7 @@ export function NotificationCenter({ active, history, onClearHistory, onDismiss 
       ) : null}
 
       {history.length > 0 ? (
-        <div className="absolute right-3 z-30" style={NOTIFICATION_TRIGGER_INSET_STYLE}>
+        <div className={'absolute right-3 z-30 ' + NOTIFICATION_TRIGGER_INSET_CLASS}>
           {open ? (
             <div
               aria-label="Recent notifications"
@@ -186,7 +193,7 @@ export function NotificationCenter({ active, history, onClearHistory, onDismiss 
                     {toneIcon(notification.tone)}
                     <div className="min-w-0 flex-1">
                       <div className="break-words text-[11px] leading-4 text-secondary">{notification.message}</div>
-                      <div className="mt-0.5 text-[9px] text-muted">{notificationAgeLabel(notification.createdAt)}</div>
+                      <div className="mt-0.5 text-[10px] text-secondary">{notificationAgeLabel(notification.createdAt)}</div>
                     </div>
                     {notification.action ? (
                       <button
@@ -207,7 +214,7 @@ export function NotificationCenter({ active, history, onClearHistory, onDismiss 
               aria-controls={open ? panelId : undefined}
               aria-expanded={open}
               aria-label={'Recent notifications, ' + history.length.toString() + ' total' + (errorCount > 0 ? ', ' + errorCount.toString() + ' errors' : '')}
-              className="focus-ring relative grid h-8 w-8 place-items-center rounded-full border border-border bg-panel text-secondary shadow-xl shadow-black/30 backdrop-blur-sm transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+              className="focus-ring relative grid h-8 w-8 place-items-center rounded-full border border-border bg-panel text-secondary shadow-xl shadow-black/30 backdrop-blur-sm transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
               onClick={() => setOpen((current) => !current)}
               ref={triggerRef}
               type="button"
