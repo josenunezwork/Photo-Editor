@@ -490,7 +490,14 @@ function ColorPanelBody() {
       <div
         className={clsx(
           'grid items-center gap-2 text-[11px] text-secondary',
-          supportsEyeDropper ? 'grid-cols-[42px_1fr_auto_auto_auto_auto]' : 'grid-cols-[42px_1fr_auto_auto_auto]',
+          // `1fr` is `minmax(auto,1fr)`: the track refuses to go below the input's intrinsic
+          // ~146px, so the row measured ~340px inside a 264px dock and drew its last two actions
+          // past the edge. The dock cannot scroll sideways to reach them (index.css:94-103), so
+          // Copy hex and Copy CSS token did not exist for the user. `minmax(0,…)` lets the value
+          // field pay for the row instead of the actions.
+          supportsEyeDropper
+            ? 'grid-cols-[42px_minmax(0,1fr)_auto_auto_auto_auto]'
+            : 'grid-cols-[42px_minmax(0,1fr)_auto_auto_auto]',
         )}
       >
         <label className="text-muted" htmlFor="color-panel-active-hex">{hexInputMeta.label}</label>
@@ -500,7 +507,7 @@ function ColorPanelBody() {
             aria-invalid={hexInvalid || undefined}
             aria-label={hexInputMeta.ariaLabel}
             className={clsx(
-              'focus-ring numeric h-7 rounded border bg-input px-2 text-right text-[12px] transition-colors duration-150 ease-pro hover:bg-hover',
+              'focus-ring numeric h-7 min-w-0 w-full rounded border bg-input px-2 text-right text-[12px] transition-colors duration-150 ease-pro hover:bg-hover',
               // The invalid state rides the border (3:1 floor), never the typed
               // value: `--danger` is 4.00:1 on panel / 3.28:1 on hover, under
               // the 4.5:1 text floor. `aria-invalid` plus the described-by
