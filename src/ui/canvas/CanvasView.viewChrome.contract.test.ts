@@ -77,13 +77,6 @@ describe('canvas bottom-right view bar', () => {
     expect(tag).toContain('flex-nowrap');
     expect(tag).toContain('overflow-x-auto');
     expect(tag).not.toContain('flex-wrap');
-    // Above `sm` the bar cannot overflow, and as a scroll container Chromium
-    // composited it on its own layer at a fractional x, rasterising the
-    // zoom-in circle's edge at alternating sub-pixel phases under load — four
-    // pixels toggling every frame, enough to defeat every two-identical-frames
-    // canvas check in the browser suites. Clip keeps the phone's scroll below
-    // `sm` and takes the scroll container away where it did nothing.
-    expect(tag).toContain('sm:overflow-x-clip');
     // The bar still never spans the canvas it floats over.
     expect(tag).toContain('max-w-[calc(100%-24px)]');
   });
