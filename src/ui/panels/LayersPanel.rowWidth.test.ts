@@ -122,6 +122,18 @@ describe('the rename affordance does not spend name width', () => {
     expect(className).toContain('[@media(pointer:coarse)]:opacity-100');
   });
 
+  it('takes the invisible pencil out of the name row\'s flow', () => {
+    const button = /aria-label=\{'Rename ' \+ layer\.name\}[\s\S]{0,700}?className="([^"]+)"/.exec(SOURCE);
+    expect(button, 'the rename button is still findable').not.toBeNull();
+    const className = (button as RegExpExecArray)[1];
+
+    // `opacity-0` hides pixels, not layout: as an in-flow `shrink-0` box the
+    // pencil held 20px plus the row's 4px gap open inside every name cell, on
+    // every row, for a control nobody could see. Out of flow it costs nothing.
+    expect(className).toContain('absolute');
+    expect(className).not.toContain('shrink-0');
+  });
+
   it('keeps the row a hover group, which the reveal depends on', () => {
     expect(SOURCE).toContain("'group focus-ring relative grid min-h-[48px]");
   });
