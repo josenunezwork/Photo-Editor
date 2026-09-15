@@ -1737,10 +1737,10 @@ test('PSD opens as a layered document tab and exports the truthful common subset
   await expect(scopedHeight).toHaveValue('1');
   await scopedWidth.fill('4');
   await expect(scopedHeight).toHaveValue('1');
-  await expect(exportDialog.getByRole('list', { name: 'Queued export sizes' })).toContainText('2 × 1');
+  await expect(exportDialog.getByRole('list', { name: 'Queued export sizes' })).toContainText('2 x 1');
   await scopedWidth.press('Enter');
   await expect(scopedHeight).toHaveValue('2');
-  await expect(exportDialog.getByRole('list', { name: 'Queued export sizes' })).toContainText('4 × 2');
+  await expect(exportDialog.getByRole('list', { name: 'Queued export sizes' })).toContainText('4 x 2');
   await exportDialog.getByRole('radio', { name: 'Black', exact: true }).click();
   const metadataDisclosure = exportDialog.getByRole('button', { name: /Metadata.*Optional/i });
   await expect(metadataDisclosure).toHaveAttribute('aria-expanded', 'false');
@@ -2209,6 +2209,8 @@ test('exposure fusion merges the multi-selected raster layers into one new layer
   const labelsBefore = await layerLabels();
 
   await page.getByRole('button', { name: 'Layer', exact: true }).click();
+  // UX7 (R7-F) nested the six multi-selection commands under Selected Layers.
+  await page.getByRole('menuitem', { name: 'Selected Layers', exact: true }).click();
   const fusionItem = page.getByRole('menuitem', { name: 'Merge Selected as HDR (Exposure Fusion)', exact: true });
   // Enabled is itself the assertion that two eligible raster layers are selected.
   await expect(fusionItem).toBeEnabled();

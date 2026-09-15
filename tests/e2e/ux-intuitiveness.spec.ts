@@ -83,7 +83,7 @@ test('editable text prioritizes its Inspector editing path in contextual actions
   const firstAction = contextualBar.locator('[data-contextual-action]').first();
   await expect(firstAction).toHaveAttribute('data-contextual-action', 'editor.window.focus-properties-panel');
   await expect(firstAction).toHaveAccessibleName(
-    'Run Edit Text. Open text properties to edit content, type, and color.',
+    'Run Edit Text. Edit the text, its font, and its color in the Inspector.',
   );
 
   await firstAction.click();

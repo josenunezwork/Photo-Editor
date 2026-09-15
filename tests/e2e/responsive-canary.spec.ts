@@ -678,10 +678,11 @@ test('the tool rail cues its own vertical overflow, and shows nothing when the c
   page,
 }) => {
   const browserErrors = collectBrowserErrors(page);
-  // 1280 x 900, not 720: the Essentials column measures 525px (12 tools, the
-  // separator and the More trigger), which does NOT fit the 472px box a 720px
-  // window leaves it. The negative half needs a window where the column really
-  // does fit, or it asserts the affordance away at a size that needs it.
+  // 1280 x 900, not 720: the Essentials column measures ~527px (12 tools, plus
+  // the separator and the More trigger, which UX7 pinned to the bottom of the
+  // scroller), which does NOT fit the 472px box a 720px window leaves it. The
+  // negative half needs a window where the column really does fit, or it
+  // asserts the affordance away at a size that needs it.
   await page.setViewportSize({ width: 1280, height: 900 });
   await openFreshEditor(page);
   await openLayeredSample(page);

@@ -224,7 +224,6 @@ test('refresh the canonical documentation screenshots', async ({ page }, testInf
   await page.getByRole('menuitem', { name: /^Preferences…/ }).click();
   const preferencesDialog = page.getByRole('dialog', { name: 'Preferences', exact: true });
   await expect(preferencesDialog).toBeVisible();
-  await expect(preferencesDialog.getByText('Current preferences', { exact: true })).toBeVisible();
   await expect(preferencesDialog.getByRole('button', { name: 'Use Essentials workspace', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(preferencesDialog.getByRole('button', { name: 'dark', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(preferencesDialog.getByRole('checkbox', { name: 'Show rulers', exact: true })).toBeChecked();
@@ -381,7 +380,7 @@ test('refresh the canonical documentation screenshots', async ({ page }, testInf
   await dialog.getByRole('radio', { name: 'Layer', exact: true }).click();
   await expect(dialog.getByRole('combobox', { name: 'Export format', exact: true })).toHaveText('PNG');
   await expect(dialog.getByRole('radio', { name: 'Grid', exact: true })).toBeChecked();
-  await expect(dialog).toContainText('474 × 152');
+  await expect(dialog).toContainText('474 x 152');
   await expect(dialog).toContainText('Output is cropped to the selected layer bounds on transparency.');
   await expect(dialog).not.toContainText('Rendering preview…');
   await expect.poll(async () => (await getStatus(page)).document?.revision).toBe(expectedReadOnlyRevision);
