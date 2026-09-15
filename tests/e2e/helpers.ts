@@ -233,6 +233,18 @@ export async function canvasArtifact(
   // Capture a stable center crop through the page compositor. A direct WebGL
   // element screenshot can observe a discarded default framebuffer, while the
   // outer quarters contain timing-dependent toasts, rulers, and action HUDs.
+  // That crop is also what makes the settle loop below terminate at all: the
+  // canvas's bottom-right corner is a four-seat stack of floating chrome
+  // (view bar 0.75rem, notification bell 3.5rem fine, Jobs launcher 6.5rem
+  // fine, contextual strip above it — CanvasView.tsx's corner-ownership note),
+  // and its right-anchored, fractionally positioned icons are rasterised at
+  // alternating sub-pixel phases almost every frame, so a whole-canvas hash
+  // only matched when two captures happened to land on the same phase (UX8
+  // ground truth U3). The tallest fine-pointer seat tops out ~150 px above the
+  // canvas's bottom edge, inside the quarter this clip drops at every viewport
+  // that calls this helper (the narrowest is 720 x 900); a caller at a coarse
+  // pointer or a much shorter workspace must re-check that arithmetic rather
+  // than assume it.
   // Hide presentation-only overlays just for the screenshot so selections,
   // guides, cursors, and a tall stack of transient notification toasts do not
   // become false document-pixel differences.
