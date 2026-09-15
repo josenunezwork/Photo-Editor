@@ -166,9 +166,12 @@ export function AutopilotPanel({
     setSubmitting(false);
     onStop();
   };
+  // An uncertain run that left an output has View Output to go to; one that left nothing had
+  // neither, so the action row rendered empty and the only focusable thing left was the
+  // disclosure summary. Editing the request only re-arms this form — it starts nothing.
   const recoveryAction = terminal?.outcome === 'created' || terminal?.outcome === 'partial'
     ? { clearPrompt: true, label: AUTOPILOT_COPY.makeAnother }
-    : terminal && terminal.outcome !== 'uncertain'
+    : terminal && (terminal.outcome !== 'uncertain' || !terminal.outputAvailable)
     ? { clearPrompt: false, label: AUTOPILOT_COPY.editRequest }
     : null;
 
