@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useId, useState, useSyncExternalStore } from 'react';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import type { CreativePartnerProviderControlsV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
 import type { AgentBrowserProviderSourceV1 } from '@/lib/automation/agent/local/agentLocalPlanner';
@@ -45,6 +45,7 @@ export function CreativePartnerProviderControls({ controls, assignment, sourceLa
   readonly onCancel: () => void;
 }) {
   const view = useSyncExternalStore(controls.subscribe, controls.getView, controls.getView);
+  const id = useId();
   const [stored, setStored] = useState<readonly AgentBrowserProviderSourceV1[]>([]);
   const [keyFailure, setKeyFailure] = useState<ProviderKeyFailureV1 | null>(null);
   useEffect(() => {
@@ -96,7 +97,10 @@ export function CreativePartnerProviderControls({ controls, assignment, sourceLa
   return <section aria-label={COPY.route} className="grid gap-2">
     <div className="flex flex-wrap gap-2">
       <button type="button" className={ASK_CONTROL_CLASS} aria-pressed={view.route === 'local'} disabled={disabled} onClick={() => controls.setRoute('local')}>{COPY.local}</button>
-      <button type="button" className={ASK_CONTROL_CLASS} aria-pressed={view.route === 'model'} disabled={disabled || !view.available} onClick={() => controls.setRoute('model')}>{COPY.model}</button>
+      {/* The sentence explaining an unavailable model route already renders below; it is
+          named here so the greyed control states its own reason instead of standing mute. */}
+      <button type="button" className={ASK_CONTROL_CLASS} aria-pressed={view.route === 'model'} disabled={disabled || !view.available}
+        aria-describedby={!view.available ? `${id}-model-reason` : undefined} onClick={() => controls.setRoute('model')}>{COPY.model}</button>
     </div>
     {view.available ? <>
       <label className="grid gap-1 text-[12px] text-secondary">{COPY.provider}<select className={ASK_CONTROL_CLASS} disabled={disabled} value={view.provider}
@@ -109,6 +113,6 @@ export function CreativePartnerProviderControls({ controls, assignment, sourceLa
         storedSources={stored} onSaveKey={(source, value) => { void saveKey(source, value); }} onForgetKey={source => { void forgetKey(source); }} />
       {keyFailure ? <p role="alert" data-testid={`creative-partner-provider-key-${keyFailure}-failed`}
         className="rounded border border-danger bg-danger-surface p-2 text-[12px] leading-4 text-primary">{PROVIDER_KEY_FAILURE_COPY[keyFailure]}</p> : null}
-    </> : <p className="text-[12px] text-secondary">{COPY.modelUnavailable}</p>}
+    </> : <p id={`${id}-model-reason`} className="text-[12px] text-secondary">{COPY.modelUnavailable}</p>}
   </section>;
 }
