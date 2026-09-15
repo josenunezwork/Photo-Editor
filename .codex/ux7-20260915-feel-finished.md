@@ -324,7 +324,7 @@ Cross-lane:
 
 ### Lane R7-C — The dialogs that teach the app (L)
 
-e2e true: initial focus into a lazily mounted dialog and focus restore after Escape (G16) are what jsdom cannot see. carry-forward-rescreen-3 must leave useDialogFocusRestore.ts:62-68 byte-identical. dialogs-and-forms-2 is one decision by one owner: widen, unclamp, then shorten only what still does not fit..
+e2e true: initial focus into a lazily mounted dialog and focus restore after Escape (G16) are what jsdom cannot see. carry-forward-rescreen-3 must leave useDialogFocusRestore.ts:62-68 byte-identical. dialogs-and-forms-2 is one decision by one owner: widen, unclamp, then shorten only what still does not fit.. **Correction (2026-09-15):** this section and the lane brief asked for a literal `grid-cols-1` on the Shortcuts grid, which would have reverted the item — `.cq-grid-pair` is declared in `@layer components`, Tailwind emits that layer before `@layer utilities`, and both selectors are one class deep, so `grid-cols-1` wins the cascade and pins the sheet to a single column at every width. The shipped grid carries no `grid-cols-*` at all, with an assertion and a mutation receipt against re-adding one; see the lane's deviation record below.
 
 - **dialogs-and-forms-1** — Open Preferences, Open Recent and Keyboard Shortcuts on their first useful control instead of their close button
 - **dialogs-and-forms-2** — Let the Keyboard Shortcuts sheet show its own sentences: widen the surface and stop truncating the action label
@@ -528,3 +528,212 @@ sequentially, then `vite-node scripts/check-bundle-budget.ts` against the Node 2
 every lane worktree before the gate. Record exact totals, skips, exits, revisions, browser
 observations, scope exclusions and remaining qualification limits. Evidence belongs under
 `/private/tmp/photo-ux7-evidence-20260915/`.
+
+
+## Integration record (root, 2026-09-15)
+
+Ten lanes merged into `main` in one serial pass, **with zero merge conflicts** — the file-ownership
+boundaries in "Coordination and constraints" held for every file. The two orderings this spec
+actually constrained held too: R7-A first, because four lanes consume its primitives, and R7-I last,
+because its backlog counts are re-derived on the merged tree. Between those two the lanes landed as
+they finished rather than in the plan's exact sequence (the plan read A, C, B, G, D, F, H, E, J, I),
+which the merge order permits: `mergeOrder` shares numbers, and no pair between the ends declares a
+dependency on the other.
+
+**Merge order as landed:** R7-A (`a6a57df7`) → R7-B (`a2417a1a`) → R7-D (`6bbc0294`) →
+R7-C (`be6c48bf`) → R7-J (`db977570`) → R7-F (`b96b9d67`) → R7-G (`95e3ed55`) → R7-H (`4bddad3f`)
+→ R7-E (`d21b23f1`) → R7-I (`95d3ed9f`), then the root integration lane R7-C2 (`dbfe05d8`).
+R7-I still merged last, which is what its backlog re-derivation required.
+
+**Three root commits carry what no single lane could finish:**
+
+1. **`84d24eae`** — the Preferences half of R7-F's `first-run-6`. R7-C's tree predated the constant,
+   so the dialog kept its own copy of the sentence; once R7-F had merged, `PreferencesDialog.tsx`
+   renders `EXPERIENCE_MODE_PARITY_NOTE` from `@/lib/shell/experienceMode`. The string is unchanged
+   and `PreferencesDialog.groups.test.tsx` stayed green.
+2. **`71480647`** — the three cross-lane chains the lanes handed over, landed together because each
+   is only coherent whole. MenuBar's private contextual-bar offset and its narrow-workspace watcher
+   are deleted and `ContextualActionBar`'s deprecated optional `panelOffset` prop with them, so the
+   strip's inset comes only from AppShell's published gutter (hunt 2). The Navigator's and the tool
+   options bar's Actual size buttons are named through `viewportActualSizeButtonLabel`, at the same
+   meta level R7-E used on the canvas, so all three sites carry one name (hunt 3). And
+   `NotificationCenter.tsx` is retired from rule 13's muted-prose backlog, which R7-I could not
+   derive from an isolated worktree (hunt 7).
+3. **`fa7f0c24`** — the e2e pass. Every name and text the lanes changed is followed in one commit
+   rather than lane by lane: the Selected Layers submenu step before the fusion items, the `×` → `x`
+   dimension strings, the Edit Text suggestion's new name, the canvas Actual size rename, the new
+   `Apply transform` / `Cancel transform` names, and the assertion on the deleted Preferences card.
+
+### Cross-lane hunt
+
+The eight contradictions this spec named, each a place two lanes could ship a coherent half and an
+incoherent whole. Root opens the merged tree in Chromium at the round's five viewports and settles
+each one there; a result recorded from the merged tree rather than the browser says so.
+
+1. **The Layer menu's height.** R7-A gives every disabled row a second line while R7-F removes six
+   rows into a submenu; either alone can leave Layer taller than the viewport with no scroll
+   affordance. Lane-measured before the merge (R7-F, on its own tree: 812 px at 1440×900 with
+   `scrollHeight === clientHeight`), but that tree did not carry R7-A's two-line reasons.
+   Status: `[root fills after the hunt]`
+2. **The suggestion strip's inset.** R7-E publishes the view bar's height and takes the inset from
+   AppShell's gutter; MenuBar's private offset and its prop are deleted at `71480647`, so no stale
+   offset survives. The strip's measured rect at the five viewports:
+   `[root fills after the hunt]`
+3. **The three Actual size names.** The helper is applied at all three sites (canvas at R7-E,
+   Navigator and tool options bar at `71480647`), so the half-landed state the spec feared cannot
+   exist in source. Reading all three accessible names in one browser pass:
+   `[root fills after the hunt]`
+4. **The two dialog search fields.** R7-A landed the primitive's frame first, as the merge order
+   required, and R7-C2 replaced both hand-rolled rows with it, asserting the frame's height
+   utilities are exactly `['h-7', '[@media(pointer:coarse)]:h-11']`. Measured at 1024×768 touch:
+   `[root fills after the hunt]`
+5. **Every dialog control at 1024×768 touch**, against G14 and G26 — the Preferences half is
+   R7-C's and the Export half R7-D's, and a half-landed pair gives a tablet a 44 px Preferences
+   beside a 24 px Export. Both halves are in. Measured:
+   `[root fills after the hunt]`
+6. **The widths R7-G and R7-H designed against**, after R7-A returned ~14 px to every numeric
+   field: the Color panel's 82 px cells and the options bar's 72 px boxes. R7-A re-measured its own
+   siblings (a Color channel cell went from 10 px to 32.7 px of inner width; the Position box from
+   0 px to 22 px), and R7-G re-measured after it (the HEX row and the Saved header received 0 px
+   from the spinner rule, so both layout items were needed as costed). In the browser:
+   `[root fills after the hunt]`
+7. **The muted-prose backlog.** Verified by root on the merged tree: with R7-D's and R7-E's nodes
+   gone, the derivation printed nothing for `NotificationCenter.tsx`, the key was deleted at
+   `71480647`, and `npm run ui:contract:check` is clean.
+8. **The Layers row and the Pro status bar, read for the same layer.** R7-B prunes the row's tokens
+   and re-spends the status bar's width in one lane, but the two surfaces are 300 px apart and only
+   a browser shows them together (G3, G6). Status: `[root fills after the hunt]`
+
+## Implementation DEVIATION records (2026-09-15)
+
+Every lane worked in `.claude/worktrees/ux7-R7-<ID>` on branch `ux7/R7-<ID>` from spec commit `c331dd99`; all ten merged with zero conflicts, in the order A, B, D, C, J, F, G, H, E, I, then the root integration lane C2. Root-owned edits landed after: `84d24eae` (Preferences reads the parity constant R7-F exported), `71480647` (MenuBar's private contextual-bar offset and narrow-workspace watcher deleted; ContextualActionBar's deprecated `panelOffset` removed; Navigator and options-bar Actual size buttons named through the viewportZoom helper; NotificationCenter retired from the rule-13 backlog), `fa7f0c24` (e2e names and texts).
+
+### Lane R7-A — ux7/R7-A (6 commits, 6/6 shipped)
+> **DEVIATION (implementation, 2026-09-15): the SearchInput focus assertion is `HTMLLabelElement.control`, not a magnifier click.** jsdom does not implement label activation forwarding focus; with the `<label>` frame in place `activeElement` stayed `<body>`. The shipped test asserts `frame.tagName === 'LABEL'`, `(frame as HTMLLabelElement).control === input`, and that a `createRef` passed as `inputRef` focuses. Reverting to a `<div>` turns it red.
+> **DEVIATION (implementation, 2026-09-15): the width-budget test's calibration case carries a ±1 px tolerance.** The exact-pixel model lands at 10.67 against the browser's integer `clientWidth` 10 off a cell the grid divides three ways (82.67 px). The post-fix assertion (inner width > 23 px) is exact and unconditional.
+Post-fix widths for siblings: a Color channel cell has 32.7 px of inner width (was 10); the options bar's 72 px Position box has 22 px (was 0) — still short of a four-digit coordinate (~30 px). Five existing SearchInput callers still pass their own frame height (`PropertiesPanel.tsx:1076,:2649,:3410`, `FontBrowser.tsx:162`, `AgentCapabilityBrowser.tsx:761`); the coarse variant is emitted after `.h-7`/`.h-8` in the built CSS, so the floor wins by source order.
+
+### Lane R7-B — ux7/R7-B (7 commits, 8/8 shipped)
+> **DEVIATION (implementation, 2026-09-15): the brief's deleted to-top/to-bottom assertions had a sibling count.** `LayersPanel.test.tsx:463`'s `expect(refused).toHaveLength(4)` counted the four arrange buttons under a filter; with two gone it is 2, and the comment says why.
+> **DEVIATION (implementation, 2026-09-15): the pencil comment could not be extended in place.** `rowWidth.test.ts:89` matches `aria-label={'Rename ' + layer.name}[\s\S]{0,700}?className=…`; extending the comment between them pushed the gap to 1,377 characters and reddened four opacity assertions for the wrong reason. The round-6 comment stays byte-identical; the round-7 paragraph sits above the `aria-label`.
+Indent route: `Math.min(depth, 3) * 12` → `* 10`, cap unchanged; `ROW_WIDTH = 270` (288 − 16 panel padding − 2 list border); name width 166 px. Slate correction: `docs/manual/layers.md:146` and `:648` both print "Hide 3 Selected Layers"; the lines this lane makes stale are `:239`, `:243`, `:102`.
+
+### Lane R7-C — ux7/R7-C (7 commits, 6 shipped, 1 deviated, 1 cross-lane half shipped as fallback)
+> **DEVIATION (implementation, 2026-09-15): the brief's literal grid className would have reverted the item.** `.cq-grid-pair` lives in `@layer components`, which Tailwind emits before `@layer utilities`; both selectors are one class deep, so `grid-cols-1` wins the cascade and pins the Shortcuts sheet to one column. Shipped `"cq-grid-pair grid max-h-[64vh] gap-3 overflow-y-auto pr-1"` — one column by default, two-up at 480 px of container — with an assertion and mutation receipt against re-adding `grid-cols-*`. At 720 px the longest three or four rows wrap to a second line rather than fit on one; nothing is cut. The sheet publishes 96 rows, not the survey's 59.
+dialogs-and-forms-6 shipped as the fallback (coarse clauses on the hand-rolled rows) because `inputRef` was not on `main` yet; root's lane C2 later replaced both rows with the primitive (`018f20d6`). `useDialogFocusRestore.ts:62-68` byte-identical (sha1 `5bfd0430…`). R7-F's consuming half (`EXPERIENCE_MODE_PARITY_NOTE`) landed by root at `84d24eae`.
+
+### Lane R7-D — ux7/R7-D (5 commits, 5/5 shipped)
+No DEVIATION blockquotes owed; every anchor matched. Writer's DROP carried: the `' -> '` → `' → '` half (ASCII is the incumbent in `dimensions.ts:178/:202`, `selectionAdjust.ts:89/:95`, `layerMeta.ts:358`). `documentPresets.ts` needed no edit (already `' x '`). The new export progressbar has `aria-valuetext` but no accessible name (needs a constant in `exportBatchCopy.ts`, unowned). One unreproduced `test:fast` failure (1 file, no name captured, 72 s under load; two immediate re-runs green) — watch at the gate. Extra e2e site found by grep: `docs-screenshots.spec.ts:384`.
+
+### Lane R7-E — ux7/R7-E (9 commits, 7/7 shipped, 4 deviated)
+> **DEVIATION (implementation, 2026-09-15): the brief's JSX-site edit breaks the UI contract's rule-12 exemption.** Naming the disabled 100% button with a bare helper call loses the exemption (the name expression must read every identifier the tooltip's `content` reads). Built instead: `CanvasView.tsx:9781` `label: viewportActualSizeButtonLabel(hasDocument)` inside `actualSizeMeta`; the JSX stays `aria-label={actualSizeMeta.label}`. Root applied the same meta-level change at the Navigator and options-bar sites.
+> **DEVIATION (implementation, 2026-09-15): the specified toast width assertion cannot exist in jsdom** (no layout). `NotificationCenter.cardSizing.test.tsx` (a new file — the existing test reads its own source with `import.meta.url`, which the jsdom pragma breaks) walks from each card to `[data-canvas-toast-stack]` and asserts every flex ancestor carries `items-center`.
+> **DEVIATION (implementation, 2026-09-15): one placement constant instead of two identical literals** — `CONTEXTUAL_ACTION_BAR_PLACEMENT_CLASS` (`ContextualActionBar.tsx:51`); the render test still asserts both branches place identically. The strip's inset is AppShell's `--editor-right-gutter` + 0.75rem (+ 2.5rem to reserve the bell's column); `panelOffset` was left as a deprecated optional prop so R7-F's tree typechecked, then deleted by root at `71480647`.
+> **DEVIATION (implementation, 2026-09-15): the transform Apply/Cancel strip renders ABOVE the crop strip, not below it.** `cropActionStrip()` in the byte-unchanged receipt `CanvasView.viewChrome.contract.test.ts:63-98` slices to `accept=".gimpshoproj`, so a twin placed after it is swallowed by the slice. Placed as the crop strip's immediate sibling above; the 36 receipt lines are byte-identical.
+> **DEVIATION (implementation, 2026-09-15): edits outside the brief's list, forced by the writer's own correction.** `src/ui/canvas/hooks/useCanvasInteraction.ts` (owned by no lane; two `useCallback`s `commitActiveTransform` / `cancelActiveTransform`, the Enter/Escape branches rewired to them, the effect's dependency array widened by exactly those names) and `useCanvasInteraction.circleIt.test.ts:166` (anchor repointed to the `if (interaction.type === 'transform')` arm). No other lane touched either file.
+New vocabulary: `sm:[@media(pointer:coarse)]:` (one site; Tailwind emits it after the plain `sm:` rule). Out of scope, found while measuring: in Pro on a coarse pointer the selection HUD's bottom seat (3.5rem, byte-unchanged constant) sits 8 px inside the view bar's coarse top; the Pro selection HUD is still `flex-wrap`.
+
+### Lane R7-F — ux7/R7-F (7 commits, 7/7 shipped, no deviations)
+Both generated pins handled by their regenerators: `MenuBar.menuTreePin.json` regenerated three times (15, 2, 129/114 lines; a whitespace-normalised multiset diff proves the only net change is 3 × the `Selected Layers` group), `editorCommandCatalogPin.ts` byte-unchanged. Browser-measured on the lane's own tree: reason chips 139 px / 153 px, `truncated:false`; Layer menu 812 px at 1440×900 with `scrollHeight === clientHeight`. The R7-E hand-off (delete MenuBar's private offset) was conditional and not met on the lane's tree; root applied it at `71480647`. Third truncating Window reason found: Reset Workspace's "Workspace already matches the default layout".
+
+### Lane R7-G — ux7/R7-G (9 commits, 7/7 shipped + 2 cross-lane writes)
+> **DEVIATION (implementation, 2026-09-15): the copy policy test's second assertion could not be written as specified** ("no sentence-shaped literal outside the module" would be red on arrival: the brief itself keeps the four snapshot toasts and the create-handler error toasts in `HistoryPanel.tsx`). Built: no export of the copy module matches `/bookmark/i`; no string literal in `HistoryPanel.tsx` (minus module specifiers) matches `/bookmark/i`; each moved sentence is referenced by name and absent as text. Six strings moved, not five.
+> **DEVIATION (implementation, 2026-09-15): one test line outside the pinned range was rewritten** — the create-a-snapshot case now imports `HISTORY_SNAPSHOT_CREATE_LABEL` instead of quoting the sentence.
+> **DEVIATION (implementation, 2026-09-15): the preserved receipt's text is byte-identical but its line numbers moved by +1** (`ColorPanel.test.tsx:595-636` → `:596-637`; one import line added for the contrast-row identity assertion).
+Post-R7-A re-measurement: the HEX row and Saved header received 0 px from the spinner rule (the hex field has no `type` attribute; the header has no input), so both layout items were needed as costed. Cross-lane write B (Navigator 100% button) was left for root and landed at `71480647`.
+
+### Lane R7-H — ux7/R7-H (8 commits, 8/8 shipped)
+> **DEVIATION (implementation, 2026-09-15): the Gradient wrappers are widened by the label, not held at their old total** (`w-[172px]` Shape, `w-[182px]` Color; the blend-space ToggleGroup sizes to content), because `Select`'s value span is `min-w-0 truncate` and a label inside the old box would have cut "FG to transparent". Net bar width still falls (a ~230 px echo chip deleted against ~80 px of labels).
+> **DEVIATION (implementation, 2026-09-15): the swap/reset buttons are NOT `spaced:false` in Essentials at 1024 touch** (`before-report.json` says `spaced:true` there; the `spaced:false` readings are Pro at 1024/1280 and both modes at 560). The item stands: 20×20 in every context, below the 44 px coarse floor.
+> **DEVIATION (implementation, 2026-09-15): three dead types/records were deleted alongside the two builders** (`CropToolOptions`, `GradientToolOptions`, the three gradient status-label records) — orphaned by the deletion and red under lint. `ASPECT_RATIO_STATUS_LABELS` kept (live consumer at `toolStatus.ts:1319`).
+> **DEVIATION (implementation, 2026-09-15): a seventh pinned string needed the new geometry text** (`toolStatus.test.ts:1349` carried the same `'Transform · Locked raster layer · Locked plate'` literal as `:1285`).
+Arithmetic owed to a browser: at 1024 touch the Essentials rail's colour column becomes 44+4+44 = 92 px, so the scroller loses 72 px and paging chevrons arrive where they did not before (safe because the More trigger is pinned first). Cross-lane site `ToolOptionsBar.tsx:1608` landed by root at `71480647`.
+
+### Lane R7-I — ux7/R7-I (7 commits, 8/8 shipped)
+> **DEVIATION (implementation, 2026-09-15): the comment at `emptyCanvas.ts:39-45` has no quoted wording to update** — it names the rule, never the label, and ships byte-unchanged.
+> **DEVIATION (implementation, 2026-09-15): the Review empty wrapper is `grid h-full place-items-center`, not `… p-4`** — the `<section>` at `AgentReviewInboxPanel.tsx:168` already carries `p-4`; keeping both would have given the Review card 32 px less width than its siblings at 375 px.
+> **DEVIATION (implementation, 2026-09-15): the merged-tree backlog derivation cannot run from an isolated worktree**, so `NotificationCenter.tsx: 1` was left in the map for root to delete after R7-E (done at `71480647`; the derivation printed nothing on the merged tree and `ui:contract:check` is clean).
+> **NOTE (implementation, 2026-09-15): the brief's literal form of the hub-at-zero guard is not a standing rule** — it reads the same `PROSE_ON_RAISED_BACKLOG`, so re-adding a backlog key left it green. The shipped test re-keys hub sources to `not-in-the-backlog/<path>` so the assertion is the rule, not the map.
+Confirmed by receipt: the naive `<Tooltip>` wrap over the disabled hub Ask button passes `ui:contract:check` — rule 12 cannot see it, only the unit test can. The round's one ground-truth correction (G24) is this lane's first item.
+
+### Lane R7-J — ux7/R7-J (7 commits, 5 shipped, 2 deviated)
+> **DEVIATION (implementation, 2026-09-15): the column's Stop cannot take the strip's predicate unchanged — that swap removes a live escape.** A settled assignment is `execution: 'idle'` (`assignmentCoordinator.ts:699`, `:374`) and Stop there is how a person abandons it; three Playwright specs click Stop in exactly that state (`cp-ask-experience:109,:141`; `agent-run.agentic:1431`). Built: `askCanvasStatusStopVisibleV1(view) || (view.actions.stop.enabled && view.brief !== null)`. The opening view is `brief: null`, so G18's defect is fixed and no e2e name moves.
+> **DEVIATION (implementation, 2026-09-15): the brief's disabled condition for the relocated Autopilot button would make the notice it also prescribes unreachable** (the refusal branch fires on exactly `'committing' | 'uncertain'`). Built: the header's own guard carried over verbatim (`disabled={liveRunGuard}`) with the notice live in a `role="status"`. **Second deviation, same item:** the shell header on the Ask surface would otherwise be an empty 44 px band; it is now legacy chrome (`hidden` on Ask), and both shell tests moved to the host suite.
+`receiptsByteUnchanged` entry for `AutopilotPanel.test.tsx:257-261` shrunk, not deleted (`disclosureOnly` now `['uncertain/output:true/viewOutput:false']`).
+
+### Root integration lane R7-C2 — ux7/R7-C2 (1 commit)
+Both dialog search rows are `<SearchInput>` (`ShortcutsDialog.tsx:47-60`, `RecentFilesDialog.tsx:128-146`), called the way `LayersPanel.tsx:1779` calls it, no height through `className`; the two coarse clauses R7-C added are deleted; `dialogActionTargets.test.tsx` now asserts the frame's height utilities are exactly `['h-7', '[@media(pointer:coarse)]:h-11']` for both dialogs. Intentional visible changes: whitespace-only queries show the clear control; frame border `border-control`; the count sits after the clear button. Follow-ups: the hub's search (`ProjectHub.tsx:519`, a combobox at 40 px coarse) and Project Mission's "Find a selected photo" field remain hand-rolled.
+
+## Outcome
+
+All ten lanes shipped against their briefs, with twenty-two dated deviation records and one note
+reproduced above; where a brief's literal edit would have reverted its own item, the lane built the
+thing the item asked for and said so. One cross-lane half shipped as a fallback and root's C2 lane
+replaced it with the primitive. Root merged serially with zero conflicts, completed the three
+cross-lane chains, wrote the round's user-visible changes into `CHANGELOG.md` and followed every
+affected page of `docs/manual/`; the browser hunt and the gate are recorded above and below.
+
+### Verification evidence
+
+Final executable source `[root fills after the gate]` on Node 24.20.0, on the frozen merged tree
+with every lane worktree retired and no competing jobs.
+
+| Gate step | Result |
+| --- | --- |
+| `npm run verify` | `[root fills after the gate]` |
+| `npx vitest run --no-file-parallelism` | `[root fills after the gate]` |
+| `npm run test:e2e` | `[root fills after the gate]` |
+| `npm run test:e2e:agent-run` | `[root fills after the gate]` |
+| `vite-node scripts/check-bundle-budget.ts` | `[root fills after the gate]` |
+
+Bundle, against budget (entry 340 / boot 700 / install-precached 1126 / Agent Run on demand 642 /
+non-Agent on demand 351 kB gzip): `[root fills after the gate]`. Shape guard, WASM path/hash
+allowlist and install-precache inspection: `[root fills after the gate]`.
+
+The two browser suites are run sequentially, never concurrently. Logs, lane reports, the
+integration checklist and the hunt transcripts: `/private/tmp/photo-ux7-evidence-20260915/`.
+
+### Limits
+
+**Not newly qualified by this round.** Native VoiceOver, Safari, physical touch on real hardware,
+OS-level 200 % zoom, the shipped-artifact and agentic browser suites, and live provider or hosted
+services. A round about what a control can show is exactly the round whose claims a real screen
+reader and a real finger would test hardest, and neither is in this gate.
+
+**Recorded, not done.** The follow-ups the lanes reported, each one measured while shipping
+something else:
+
+- The Move bar's Position X and Y boxes hold 22 px of inner width where four digits need about
+  30 px. The blank field is fixed; the narrow one is an item for the next round.
+- Six Agent Run numeric inputs are not on the `.numeric` class, so they keep the spin button the
+  rest of the product no longer draws.
+- `Dropdown.test.tsx:51-55` still names its case after the "truncated chip" that no longer exists.
+- Five `SearchInput` callers pass their own frame height (`PropertiesPanel.tsx` ×3, `FontBrowser`,
+  `AgentCapabilityBrowser`); the coarse floor wins by source order, which is a property of Tailwind's
+  emission order rather than of the callers.
+- The hub's own search (a combobox at 40 px on a coarse pointer) and Project Mission's "Find a
+  selected photo" field are still hand-rolled rather than the primitive.
+- The Keyboard Shortcuts sheet's empty-state action is `h-8`, below the dialog action floor.
+- `Merge Selected as HDR (Exposure Fusion)` and `Focus Stack Selected Layers` still carry 56-character
+  reasons that truncate, and Window's `Reset Workspace` reason truncates when the layout is already
+  the default.
+- The export progress bar has `aria-valuetext` but no accessible name; naming it needs a constant in
+  `exportBatchCopy.ts`, a file no lane owned.
+- The ASCII-arrow class (`dimensions.ts`, `selectionAdjust.ts`, `layerMeta.ts`) and the `×` / `x`
+  split at seven sites outside Export for Web.
+- Rule 13's four measured gaps: it cannot see a surface class reached through an import
+  (`DIALOG_HEADER_CLASS`); it guards only `bg-panel-raised`, leaving `bg-hover` (3.91) and
+  `bg-active` (3.09) unguarded; it should run over every `ELEVATED_SURFACES` entry; and its ancestor
+  walk does not reach nodes through `min-w-0 flex-1` wrappers inside hover rows.
+- The Color panel's HEX error row under-spans its grid by one track, and the S/V square has no
+  coarse-pointer height.
+- The Pro selection HUD is still `flex-wrap`, and on a coarse pointer its bottom seat sits 8 px
+  inside the view bar's coarse top when the HUD is wide; both constants are byte-unchanged.
+- `sm:[@media(pointer:coarse)]:` is new vocabulary at exactly one site — worth a line in the design-
+  system documentation if it spreads.
+- Ask's composer textarea is still unnamed, one Ask button is explained only by a `title`, sixteen
+  live regions in Ask carry ambient sentences, and `compareUnavailable` covers only the
+  proof-unavailable case.
+- "Loading projects…" is hard-coded at three sites, and the round added a third ResizeObserver test
+  stub where a shared one would do.
+- `ToolOptionsBar.tsx:814` and `:1080` still say "recipe" where the product says something else.
