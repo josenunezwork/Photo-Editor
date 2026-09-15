@@ -2209,12 +2209,12 @@
           {
             "label": "Collapse All Panels",
             "disabled": true,
-            "disabledReason": "Essentials keeps one focused panel open"
+            "disabledReason": "Essentials focuses one panel"
           },
           {
             "label": "Expand All Panels",
             "disabled": true,
-            "disabledReason": "Essentials shows one focused panel at a time"
+            "disabledReason": "Essentials focuses one panel"
           },
           {
             "label": "Copy Workspace Summary",

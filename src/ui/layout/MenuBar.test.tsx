@@ -277,6 +277,40 @@ describe('explicit panel focus commands', () => {
   });
 });
 
+describe('Window panel commands under the Essentials focus dock', () => {
+  it('refuses Collapse All Panels and Expand All Panels with one byte-identical sentence', () => {
+    // Both rows are disabled by the same `essentialsFocusDock` boolean and used
+    // to state it in two vocabularies, 210px and 230px against Dropdown's 200px
+    // chip - the only two truncations in the Window menu.
+    const previous = useEditorStore.getState();
+    useEditorStore.setState({
+      document: createBlankDocument(16, 8, 'Focus dock'),
+      experienceMode: 'essentials',
+      hubOpen: false,
+    });
+    render(<MenuBar />);
+
+    try {
+      const window = capturedMenu('Window');
+      const collapse = window.find((item) => item.label === 'Collapse All Panels');
+      const expand = window.find((item) => item.label === 'Expand All Panels');
+
+      expect(collapse?.disabled).toBe(true);
+      expect(expand?.disabled).toBe(true);
+      expect(collapse?.disabledReason).toBe(menuCommandsCopy.essentialsFocusesOnePanel);
+      expect(expand?.disabledReason).toBe(collapse?.disabledReason);
+      expect(menuCommandsCopy.essentialsFocusesOnePanel.length).toBeLessThanOrEqual(33);
+    } finally {
+      cleanup();
+      useEditorStore.setState({
+        document: previous.document,
+        experienceMode: previous.experienceMode,
+        hubOpen: previous.hubOpen,
+      });
+    }
+  });
+});
+
 describe('lazy command palette launcher', () => {
   it('opens synchronously from Cmd/Ctrl+K, focuses the loaded search, and restores the launcher on close', async () => {
     useEditorStore.setState({ document: createBlankDocument(64, 48, 'Palette'), hubOpen: false });

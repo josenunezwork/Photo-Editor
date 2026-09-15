@@ -3408,13 +3408,13 @@ export function MenuBar() {
           {
             label: 'Collapse All Panels',
             disabled: essentialsFocusDock || allPanelsCollapsed,
-            disabledReason: essentialsFocusDock ? 'Essentials keeps one focused panel open' : undefined,
+            disabledReason: essentialsFocusDock ? menuCommandsCopy.essentialsFocusesOnePanel : undefined,
             onSelect: () => setAllProPanelsCollapsed(true),
           },
           {
             label: 'Expand All Panels',
             disabled: essentialsFocusDock || allPanelsExpanded,
-            disabledReason: essentialsFocusDock ? 'Essentials shows one focused panel at a time' : undefined,
+            disabledReason: essentialsFocusDock ? menuCommandsCopy.essentialsFocusesOnePanel : undefined,
             onSelect: () => setAllProPanelsCollapsed(false),
           },
           { label: 'Copy Workspace Summary', sideEffect: 'external', onSelect: copyWorkspaceSummary },
