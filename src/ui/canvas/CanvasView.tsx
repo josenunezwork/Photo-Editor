@@ -10721,7 +10721,7 @@ export function CanvasView() {
         </div>
       ) : null}
       <div
-        className="absolute right-3 z-20 flex max-w-[calc(100%-24px)] flex-nowrap items-center gap-1 overflow-x-auto rounded border border-border bg-panel p-1 shadow-xl shadow-black/20"
+        className="absolute right-3 z-20 flex max-w-[calc(100%-24px)] flex-nowrap items-center gap-1 overflow-x-auto rounded border border-border bg-panel p-1 shadow-xl shadow-black/20 sm:overflow-x-clip"
         // Every interactive control in here carries the product's 44 px coarse
         // floor, byte for byte the strings the crop pair already uses: on a
         // tablet this bar is the only zoom, fit, compare and rulers route
@@ -10742,6 +10742,16 @@ export function CanvasView() {
         // viewport. An auto margin gives the same right alignment when there is
         // slack and collapses to zero when there is not, so the row scrolls
         // from its first control.
+        //
+        // A scroll container only below `sm`, where the row can actually
+        // overflow. Above it the bar never overflows, and `overflow-x-auto`
+        // alone still makes it a scroll container that Chromium composites on
+        // its own layer: right-anchored to a fractional width, its icons sat
+        // at fractional x and were rasterised at alternating sub-pixel phases
+        // under load (measured: four pixels on the zoom-in circle's edge
+        // toggling every frame), which defeated every "two identical frames"
+        // canvas-parity check. `overflow-x-clip` keeps the clip without the
+        // scroll container, so the desktop bar rasterises with its parent.
         data-canvas-bottom-controls="true"
         onPointerDown={(event) => event.stopPropagation()}
         style={CANVAS_BOTTOM_INSET_STYLE}
