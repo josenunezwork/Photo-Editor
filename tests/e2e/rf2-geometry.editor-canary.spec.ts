@@ -53,6 +53,14 @@ async function fullCanvasArtifact(page: Page, testInfo: TestInfo, name: string):
       clip,
       style: [
         '#canvas-workspace > canvas.pointer-events-none',
+        // UX8: the four floating seats in the canvas's bottom-right corner (view
+        // bar, notification bell, Jobs launcher, contextual strip) rasterise at
+        // alternating sub-pixel phases, so a whole-canvas hash that keeps them in
+        // frame only settles by luck. The assertions read document pixels, never
+        // the chrome, so hiding the chrome is the region the assertions sample.
+        '#canvas-workspace > [data-canvas-bottom-controls="true"]',
+        '#canvas-workspace [aria-label^="Recent notifications"]',
+        '[data-automation-workspace-host="true"]',
         '#canvas-workspace [data-canvas-toast-stack="true"]',
         '#canvas-workspace > div > [aria-live="assertive"][role="alert"]',
         '#canvas-workspace > div > [aria-live="polite"][role="status"]',
@@ -62,7 +70,9 @@ async function fullCanvasArtifact(page: Page, testInfo: TestInfo, name: string):
   };
   let previous = await capture();
   let identicalRuns = 0;
+  const deadline = Date.now() + 10_000;
   while (identicalRuns < 2) {
+    if (Date.now() > deadline) throw new Error(`The full canvas never settled while capturing "${name}".`);
     await page.evaluate(() => new Promise<void>((resolve) => {
       window.requestAnimationFrame(() => window.requestAnimationFrame(() => resolve()));
     }));

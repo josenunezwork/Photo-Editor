@@ -31,8 +31,9 @@ function expectRgb(actual: Rgb, expected: Rgb, tolerance = 0): void {
 
 /**
  * The settle hash covers only the top-left quadrant of the canvas — the region
- * every assertion below samples (the fixture sits at the origin; `outside` is
- * just past it). The canvas's own bottom-right corner hosts the floating view
+ * every assertion below samples (the fixture sits at the origin; `outside`
+ * reads the flat backdrop at 70 % x 55 %, past the settled quadrant but stable
+ * once the theme applies). The canvas's own bottom-right corner hosts the floating view
  * bar, whose right-anchored, fractionally positioned icons Chromium rasterises
  * at alternating sub-pixel phases almost every frame (measured at the round-7
  * base commit `1791a235` as well as after it: four pixels on the zoom-in

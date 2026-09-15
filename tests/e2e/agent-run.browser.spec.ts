@@ -8192,7 +8192,8 @@ test('a whole Look, up to and including the applied edit, issues no provider req
    * neither goal nor pixels. A turn, a plan, a region suggestion or an inbox
    * poll on that prefix is a provider request and fails this test.
    */
-  const appOrigin = new URL(baseURL ?? 'http://127.0.0.1:4193').origin;
+  if (!baseURL) throw new Error('The Agent Run config always sets baseURL; a missing one means the wrong config is running.');
+  const appOrigin = new URL(baseURL).origin;
   const outbound: string[] = [];
   page.on('request', (request) => {
     const url = new URL(request.url());

@@ -119,6 +119,11 @@ async function fullDocumentCanvasArtifact(page: Page, testInfo: TestInfo, name: 
   const style = [
     '#canvas-workspace > canvas.pointer-events-none',
     '#canvas-workspace > [data-canvas-bottom-controls="true"]',
+    // UX8: the other floating corner seats and the toast stack's parent (its
+    // "N more in Recent notifications" overflow line is outside the live regions).
+    '#canvas-workspace [aria-label^="Recent notifications"]',
+    '[data-automation-workspace-host="true"]',
+    '#canvas-workspace [data-canvas-toast-stack="true"]',
     '#canvas-workspace > div > [aria-live="assertive"][role="alert"]',
     '#canvas-workspace > div > [aria-live="polite"][role="status"]',
   ].join(', ') + ' { visibility: hidden !important; }';
