@@ -411,10 +411,22 @@ export function ProjectsSection() {
         <div
           aria-busy="true"
           aria-live="polite"
-          className="grid min-h-0 flex-1 place-items-center p-4"
+          className="min-h-0 flex-1 overflow-y-auto p-4"
           data-projects-loading="true"
         >
-          <p className="text-[12px] text-muted">Loading projects…</p>
+          {/* The sentence still carries the announcement; the tiles carry the
+              wait. A centred line on an empty pane drew the eye to the middle
+              and back for the ~200 ms before hydration, then snapped to this
+              grid — so the wait now has the shape of what it becomes. */}
+          <p className="sr-only">Loading projects…</p>
+          <div
+            className="grid gap-3"
+            style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))' }}
+          >
+            {[0, 1, 2, 3, 4, 5].map((index) => (
+              <div aria-hidden="true" className="aspect-[4/3] animate-pulse rounded bg-panel-raised" key={index} />
+            ))}
+          </div>
         </div>
       ) : hydrationStatus === 'error' ? (
         <div

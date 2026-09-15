@@ -83,6 +83,47 @@ beforeEach(() => {
 
 afterEach(cleanup);
 
+describe('what the Projects pane shows while the library loads', () => {
+  it('keeps the announcement for AT and draws the grid it is about to become', () => {
+    useLibraryStore.setState({
+      hydrated: false,
+      hydrationStatus: 'loading',
+      hydrationFailure: null,
+      projects: [],
+      remoteProjects: [],
+      hubProjectId: null,
+    });
+    const { container } = renderSection();
+
+    const loading = container.querySelector('[data-projects-loading="true"]');
+    expect(loading).not.toBeNull();
+    expect(loading?.getAttribute('aria-busy')).toBe('true');
+    expect(loading?.getAttribute('aria-live')).toBe('polite');
+
+    // The sentence is still announced; it is simply no longer the only thing on
+    // the pane. Deleting it silences the wait for a screen reader.
+    const announcement = loading?.querySelector('p');
+    expect(announcement?.className).toBe('sr-only');
+    expect(announcement?.textContent?.trim().length ?? 0).toBeGreaterThan(0);
+
+    const tiles = [...(loading?.querySelectorAll('.animate-pulse') ?? [])];
+    expect(tiles.length).toBeGreaterThan(0);
+    tiles.forEach((tile) => {
+      expect(tile.getAttribute('aria-hidden')).toBe('true');
+    });
+  });
+
+  it('retires the skeleton once the library has hydrated', async () => {
+    seed([project({ id: 'p1', name: 'Yosemite' })]);
+    const { container } = renderSection();
+
+    await waitFor(() => {
+      expect(container.querySelector('[data-project-count]')).not.toBeNull();
+    });
+    expect(container.querySelector('[data-projects-loading="true"]')).toBeNull();
+  });
+});
+
 describe('what the Library says about its own storage', () => {
   it('says the browser can clear the Library when persistence was never granted', async () => {
     persistedMock.mockResolvedValue(false);
