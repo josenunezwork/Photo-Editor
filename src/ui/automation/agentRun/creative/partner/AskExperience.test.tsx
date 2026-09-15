@@ -239,6 +239,28 @@ describe('Ask controlled continuity and admission', () => {
     expect(input.onInput).toHaveBeenCalledExactlyOnceWith({ type: 'stop' });
   });
 
+  it('withholds the column Stop before an assignment exists and keeps it for a settled one', () => {
+    // G18: on first open the column offered an enabled Stop beside a correctly greyed Mark
+    // Area. The opening view is idle with no brief, so there was nothing to stop; once an
+    // assignment exists Stop is also how it is abandoned, so the column keeps it there.
+    const opening = creativeAssignmentViewFixtureV1({ brief: null });
+    expect(opening.execution).toBe('idle');
+    expect(opening.actions.stop.enabled).toBe(true);
+    const input = props({ view: opening });
+    const rendered = render(<AskExperience {...input} />);
+    expect(screen.queryByRole('button', { name: ASK_COPY.stop })).toBeNull();
+
+    // A settled assignment is idle too, and Stop there revokes Keep and leaves the draft unkept.
+    const settled = creativeAssignmentViewFixtureV1();
+    expect(settled.brief).not.toBeNull();
+    rendered.rerender(<AskExperience {...input} view={settled} />);
+    expect(screen.getByRole('button', { name: ASK_COPY.stop })).not.toBeNull();
+
+    rendered.rerender(<AskExperience {...input} view={{ ...opening, execution: 'rendering' }} />);
+    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.stop }));
+    expect(input.onInput).toHaveBeenCalledExactlyOnceWith({ type: 'stop' });
+  });
+
   it('labels a displayed progressive draft, announces it politely once, and flips on the exact frame', async () => {
     const checked = await creativeAssignmentCheckedViewFixtureV1();
     const draft = checked.currentDraft!;

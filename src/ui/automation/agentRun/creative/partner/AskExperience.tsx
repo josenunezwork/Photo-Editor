@@ -1,6 +1,7 @@
 import { useCallback, useId, useLayoutEffect, useRef, useState, type Ref } from 'react';
 import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
 import type { CreativeAssignmentInputContextV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import { askCanvasStatusStopVisibleV1 } from './AskCanvasStatus';
 import { AskComposer } from './AskComposer';
 import { AskConversation } from './AskConversation';
 import { AskDecisionSlot } from './AskDecisionSlot';
@@ -76,6 +77,13 @@ export function AskExperience(props: AskExperienceProps) {
   const showMarkArea = Boolean(onMarkArea) && view.decision?.kind !== 'target';
   const markedEligible = view.execution === 'idle' && view.sourceStatus === 'current' && view.presentation === 'exact-draft'
     && view.displayedFrame?.quality === 'exact' && view.publication !== 'committing' && view.publication !== 'uncertain';
+  // D9-1 in the column. The strip's predicate is the floor — work actually in flight — and the
+  // column adds the one thing the strip cannot show: a settled assignment, which Stop abandons
+  // (it revokes Keep and leaves the draft unkept). Before the first words there is no brief, no
+  // draft and nothing to stop, so the button sat live beside a correctly greyed Mark Area and
+  // taught that grey means unavailable while offering to stop nothing. Presentation only: no
+  // availability is widened and `assignmentLifecycle` is untouched.
+  const stopVisible = askCanvasStatusStopVisibleV1(view) || (view.actions.stop.enabled && view.brief !== null);
   const currentFailure = view.refusal ? ASK_REFUSAL_COPY[view.refusal] : failure?.revision === view.viewRevision ? failure.message : null;
   // The label flips on the exact frame itself: the same draft, displayed at exact quality.
   const settled = progressive !== null && view.displayedFrame?.quality === 'exact'
@@ -117,7 +125,7 @@ export function AskExperience(props: AskExperienceProps) {
           disabled={!view.actions['reconcile-source'].enabled} onClick={onReconcileSource}>{ASK_COPY.reconcile}</button> : null}
         {slots?.sourceActions}
         <div className="flex flex-wrap gap-3">
-          {view.actions.stop.enabled ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => emit({ type: 'stop' })}>{ASK_COPY.stop}</button> : null}
+          {stopVisible ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => emit({ type: 'stop' })}>{ASK_COPY.stop}</button> : null}
           {view.actions.continue.enabled ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => emit({ type: 'continue' })}>{ASK_COPY.resume}</button> : null}
           {showMarkArea ? <button type="button" className={ASK_CONTROL_CLASS} disabled={!markedEligible}
             aria-describedby={!markedEligible ? `${id}-mark-reason` : undefined} onClick={onMarkArea}>{ASK_COPY.markArea}</button> : null}
