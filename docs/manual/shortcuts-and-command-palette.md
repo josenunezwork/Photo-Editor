@@ -260,6 +260,7 @@ These are exactly the sections the cheat sheet publishes.
 | Set the clone or heal source | Alt+click |
 | Sample the opposite color target | Alt+click |
 | Zoom out with the Zoom tool | Alt+click |
+| Zoom and pan the canvas by touch | Pinch or drag with two fingers |
 | Keyboard shortcuts (alternate) | F1 |
 
 ### Project Hub

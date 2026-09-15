@@ -61,11 +61,11 @@ There are four direct entry points, and all four do exactly one thing — open *
 Ask is a surface in its own right, and it has its own chapter — [Ask](ask.md). Read that one
 unless you specifically need what is below.
 
-This specialized workspace is one explicit step further in. The Ask shell header carries **End Ask
-& Open Agent Run** for the ordinary reviewed workflow and **End Ask & Open Autopilot** for the
-one-prompt workflow below. Either choice disposes the Ask session and does not carry its draft
-across, which is why the buttons refuse while a Keep is still settling ("Wait for this Keep to
-settle before ending Ask").
+This specialized workspace is one explicit step further in. Ask's **Advanced Details** carries
+**End Ask & Open Agent Run** for the ordinary reviewed workflow and **End Ask & Open Autopilot**
+for the one-prompt workflow below. Either choice disposes the Ask session and does not carry its
+draft across, which is why the buttons refuse while a Keep is still settling ("Wait for this Keep
+to settle before ending Ask").
 
 There is a fifth, indirect route into Ask: the **Automation** panel keeps an **Open Ask** button
 ("Describe a change, then review the draft on your photo") so the surface stays findable from the
@@ -113,7 +113,7 @@ to the editor or your device.
 
 ### Start one task
 
-1. Open **Ask** and choose **End Ask & Open Autopilot** in the Ask shell header.
+1. Open **Ask** and choose **Advanced Details ▸ End Ask & Open Autopilot**.
 2. Enter the complete task in the Autopilot prompt. This is the only task wording it uses; it does
    not pause for routine clarification questions.
 3. Read the inline disclosure, then choose **Make It**.

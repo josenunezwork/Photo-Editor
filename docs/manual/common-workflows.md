@@ -16,7 +16,7 @@ need every option or failure state.
 
 **Outcome:** get an image on screen and preserve its layers and live effects.
 
-1. From the **Project Hub**, choose **New Canvas**, **Open File**, or **Open the sample document**.
+1. From the **Project Hub**, choose **New Canvas**, **Open File**, or **Open Sample Document**.
 2. Edit in the document tab that opens. Other tabs keep their own document, view, and History.
 3. Before a major change, choose **File ▸ Save Project As…** and save a `.gimpshop` file.
 4. If the tab limit is reached, save and close one document before opening another.
@@ -105,8 +105,9 @@ See [Text and vector layers](text-and-vector.md) and
 apply, resume, or alter the item by itself.
 
 **Boundary:** **Waiting on You** is a partial, read-only projection. It can show parked assignments
-and Automation Jobs needing attention; deferred Agent Run decisions and repair offers are explicitly
-not included yet.
+and Automation Jobs needing attention; deferred decisions and repair offers are explicitly not
+included yet. With nothing waiting the section says **Nothing is waiting on you** and names what
+will appear there.
 
 See [The Project Hub](project-hub.md), [Agent Run](agent-run.md), and
 [Automation recipes](automation-recipes.md).

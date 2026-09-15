@@ -329,7 +329,7 @@ never moves focus off what you were doing.
 
 ### Panels and dialogs
 
-The History panel announces its own notices politely. The Properties panel announces look-preset
+The History panel announces its own notices politely. The Inspector announces look-preset
 auditions. Turning a layer's visibility on or off is announced: the Layers panel states the result —
 including how many selected layers changed, and whether a group above is still keeping the layer off
 the canvas. Lazy panels announce their loading state (*Loading automation…*, *Loading projects…*). The
@@ -625,7 +625,10 @@ dialog action buttons — **Cancel** and the primary action, in the shared foote
 Document, Save Project As, Preferences, Open Recent and Export for Web footers — are at least 44 px
 high whenever the device reports a coarse pointer, and below the 768 px breakpoint on any device.
 A tablet in landscape is a coarse pointer at desktop width, so it keeps the 44 px targets; a mouse
-above the breakpoint still gets the 32 px desktop density.
+above the breakpoint still gets the 32 px desktop density. The smaller controls beneath that family
+follow on a coarse pointer too: Canvas Size's anchor cells and Preferences' accent swatches, theme
+toggles and workspace rows reach the floor, and Export for Web's Add-size and quick-scale chips
+grow to 36 px beside the dialog's 44 px actions.
 
 **Controls that a hover would reveal are not hidden from a finger.** The Remove badge on a saved
 colour, a layer row's actions, a project card's menu and the cull ratings are all drawn at full

@@ -77,9 +77,10 @@ Each row is a five-cell grid:
    tooltip reads "Layer pixels selected: <name>". Thumbnails refresh when an edit commits, not
    during a live slider or scrub drag.
 3. **Name** — click to select, double-click (or press **F2** with the name focused) to rename.
-   A pencil button beside it starts the same rename; it appears when you hover the row or focus it
-   from the keyboard, so it does not spend width on a name that needs it. On a touch device, where
-   there is no hover, it stays visible. Under the name is a metadata line.
+   A pencil button at the right end of the row starts the same rename; it appears when you hover
+   the row or focus it from the keyboard, and it is drawn over the row rather than in it, so it
+   spends no width on a name that needs it. On a touch device, where there is no hover, it stays
+   visible. Under the name is a metadata line.
 4. **Mask thumbnail** — present only when the layer has a mask. Click to edit the mask; **Shift-click**
    to enable or disable it. A disabled mask draws with a danger-coloured border at reduced opacity.
 5. **Lock indicator** — a padlock glyph, shown only when the layer is locked.
@@ -99,7 +100,8 @@ the group.
 The small grey line under the layer name summarises the state that matters when scanning a stack.
 For a non-group layer it lists opacity percentage and blend-mode label only when they are not the
 defaults, then any of: `Clipped`, `Mask` or `Mask off`, `N fx` or `fx off`, `N styles` or
-`styles off`, and the colour-label name. A layer with nothing unusual to report reads `Normal`.
+`styles off`. It does not name the colour label: the stripe down the row's left edge already shows
+it, and the row tooltip still spells it out. A layer with nothing unusual to report reads `Normal`.
 Hover the line for the full detail, which always includes opacity and blend mode.
 Adjustment layers are prefixed `Adjustment` and, when scoped, `Parent group` or `Clipping base`.
 
@@ -142,8 +144,8 @@ layer is active.
 
 The header strip above the list reads either the active layer's name, or
 `3 layers selected · Sky active` when more than one row is selected. Row and context-menu actions
-rename themselves when they will act on a batch — for example **Duplicate 3 Selected Layers** and
-**Hide 3 Selected Layers**.
+rename themselves when they will act on a batch — for example **Duplicate 3 selected layers** and
+**Hide 3 selected layers**.
 
 The short version of what acts on the whole selection: visibility, lock, opacity, blend mode,
 delete, duplicate, group, and drag-reorder are **set-aware**; rename, merge down, ungroup, move
@@ -206,8 +208,8 @@ From the **Layer** menu, with more options:
   Those two are the adjustment-layer kinds the menu creates.
 - **Layer ▸ Duplicate Layer…** opens a naming dialog. It carries no shortcut: **Cmd/Ctrl+J** duplicates
   straight away with no dialog, and is set-aware. **Duplicate Selected Layers** duplicates a whole
-  selection in one step and is disabled with the reason "Select multiple layers before duplicating the
-  selection" when only one row is selected.
+  selection in one step and is disabled with the reason "Select multiple layers first" when only one
+  row is selected.
 
 When the layer list is empty the panel shows **No layers yet** — "Add a raster layer or group to
 start building the stack." — with **Add layer** and **Add group** buttons. With no document open it
@@ -236,11 +238,12 @@ one of its own descendants — the move is simply refused.
 The footer's right-hand button group moves the active layer only, and only within its own parent's
 list of siblings:
 
-- **Move layer to bottom** / **Move layer down** / **Move layer up** / **Move layer to top**.
+- **Move layer down** / **Move layer up**.
 - The same actions are **Layer ▸ Move Layer Up**, **Move Layer Down**, and
-  **Layer ▸ Move to Boundary ▸ Move Layer to Top / Move Layer to Bottom**.
+  **Layer ▸ Move to Boundary ▸ Move Layer to Top / Move Layer to Bottom**. The two boundary moves
+  are on that menu only; the footer carries the one-step moves.
 
-To move a layer out of a group, drag it; the boundary buttons will not carry it across parents.
+To move a layer out of a group, drag it.
 
 While a layer filter is on, the arrange buttons are unavailable: reordering would move a layer
 somewhere the filtered list cannot show it. Clear the filters to reorder.
@@ -625,9 +628,10 @@ visible.
 
 **Photographic merges** take 2–8 selected visible raster layers:
 
-- **Layer ▸ Merge Selected as HDR (Exposure Fusion)** combines an exposure bracket into one
-  well-exposed frame.
-- **Layer ▸ Focus Stack Selected Layers** combines a focus bracket into one frame sharp throughout.
+- **Layer ▸ Selected Layers ▸ Merge Selected as HDR (Exposure Fusion)** combines an exposure
+  bracket into one well-exposed frame.
+- **Layer ▸ Selected Layers ▸ Focus Stack Selected Layers** combines a focus bracket into one frame
+  sharp throughout.
 
 Both read their inputs exactly as they render — offsets, rotations, masks, and live effects included
 — and write one new raster layer above the topmost input. Source layers are never changed or
@@ -645,7 +649,7 @@ document with many inputs is refused with a memory estimate rather than attempte
   fitted, flipped, rotated, or reset; those commands report "Unlock the layer first". Tool hints say
   things like "Select an unlocked raster layer to paint."
 - Both visibility and lock are set-aware: with several rows selected the labels become
-  **Hide 3 Selected Layers** / **Lock 3 Selected Layers** and the change is one history step.
+  **Hide 3 selected layers** / **Lock 3 selected layers** and the change is one history step.
 - **Colour labels** are set from **Layer ▸ Labels** or the **Labels** submenu of the row context
   menu (`Label: Red`, `Label: Blue`, and so on, with a ✓ on the current one). The eight values are
   None, Red, Orange, Yellow, Green, Blue, Purple, and Gray. Choosing a colour label applies it to

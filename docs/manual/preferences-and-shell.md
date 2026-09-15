@@ -31,22 +31,7 @@ The dialog is titled **Preferences**. Close it with the **Done** button, the **�
 
 <sub>Preferences over the layered sample · current workspace, appearance, and workspace controls · click for full resolution</sub>
 
-### The "Current preferences" line
-
-The first thing in the dialog is a read-only block labelled **Current preferences** with a single
-summary line, for example:
-
-```
-Essentials workspace · Rulers on · Pixel grid off · Panels shown · FG #000000 / BG #FFFFFF · Workspace default
-```
-
-Six fields, always in that order: the workspace, rulers, pixel grid, the panel dock, the two colour
-swatches as normalised uppercase hex, and finally either **Workspace default** or **Reset
-available**. **Reset available** means the workspace has drifted from its defaults and the **Reset
-Workspace** button below is live.
-
-A colour that cannot be parsed as hex reads **Invalid** rather than breaking the line — for
-example *FG Invalid / BG Invalid*.
+Preferences opens on Workspace experience, the first of its four sections.
 
 ### Workspace experience
 
@@ -395,7 +380,7 @@ contains no document pixels or layer contents. Nothing is uploaded automatically
 ## What can go wrong
 
 **"Reset Workspace is greyed out."** Nothing has drifted from the defaults, so there is nothing to
-reset. The **Current preferences** line says the same thing in words: **Workspace default**.
+reset.
 
 **"Preferences says FG Invalid."** The stored colour is not parseable as hex. Pick a colour in either
 well, or press **Reset Colors**, to get back to a valid value.

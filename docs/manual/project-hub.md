@@ -32,8 +32,9 @@ first-run profile the layered sample stays one click away on **Start**.)
 
 Four ways to return to the hub from the editor, all of which keep every open tab:
 
-- The **wordmark button** at the far left of the menu bar (accessible name **Open the
-  Project Hub**). It is inert while the hub is already showing.
+- The **wordmark button** at the far left of the menu bar (accessible name **GIMPshop Web, open
+  the Project Hub**). It is inert while the hub is already showing, and names the page you are on
+  instead: **GIMPshop Web, Project Hub**, marked as the current page.
 - **Window ▸ Project Hub**, or press **Cmd/Ctrl+Shift+P**.
 - The **Home button** at the left of the document tab strip (**Back to the Project Hub**).
 - Close the last open document — with nothing left open, the hub returns automatically and
@@ -90,9 +91,11 @@ Automation Jobs that need attention. Each row states what is waiting, how long i
 what remains unchanged until you act. **Open in Agent Run** and **Open in Jobs** take you to the
 existing decision surface; opening a row does not approve, apply, resume, or alter it.
 
-This is intentionally not a complete inbox. Its empty state says **No waiting items are currently
-available here** and explains that deferred Agent Run decisions and repair offers are not included
-yet. The list shows at most 50 rows and reports any additional waiting count separately.
+This is intentionally not a complete inbox. Its empty state is the card its Projects and Recents
+siblings use: **Nothing is waiting on you**, over *"Agent Run decisions and Jobs that need attention
+appear here. Deferred decisions and repair offers are not included yet."* The landmark is still
+named **Waiting on You**. The list shows at most 50 rows and reports any additional waiting count
+separately.
 
 ## Recents
 
@@ -204,7 +207,9 @@ local, so it can never double-count against a hosted project cap.
 state) opens the **New Project** dialog with one **Name** field, placeholder *"Untitled
 project"*. **Create** makes the project and opens its detail view straight away.
 
-**States you may see instead of the grid.** While the library loads: *"Loading projects…"*.
+**States you may see instead of the grid.** While the library loads the pane draws a skeleton of
+project cards; *"Loading projects…"* is announced to assistive technology rather than printed as a
+line that flashes and vanishes.
 With nothing at all: *"No projects yet — Projects are named collections of your documents, saved in
 this browser on this device. Your browser can clear that storage if space runs low, so keep a file
 copy of anything you cannot lose."* When this browser has agreed to keep that storage, the second
