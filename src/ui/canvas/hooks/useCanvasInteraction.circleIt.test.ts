@@ -163,7 +163,9 @@ describe('Creative Session detached ring cancellation', () => {
     const cancelled = sliceRequired(source, 'if (cancelled && interaction)', '} else if (interaction?.type');
     expect(cancelled).toContain('onRingCancelled?.()');
     expect(ringPointerUpBranch()).toContain('onRingCancelled?.()');
-    const escape = sliceRequired(source, "if (event.key === 'Escape' && (interaction?.type === 'crop'", "if (interaction.type === 'transform' && interaction.mode !== 'scale')");
+    // The transform arm now delegates to `cancelActiveTransform`, which owns the
+    // `mode !== 'scale'` restore; the anchor is the arm itself, not its body.
+    const escape = sliceRequired(source, "if (event.key === 'Escape' && (interaction?.type === 'crop'", "if (interaction.type === 'transform')");
     expect(escape).toContain('onRingCancelled?.()');
     const staged = sliceRequired(ringPointerUpBranch(), 'if (staged.length >= 3)', '} else {');
     expect(staged).not.toContain('onRingCancelled');

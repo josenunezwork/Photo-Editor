@@ -1383,6 +1383,14 @@ export interface CanvasInteractionResult {
   readonly onWheel: (event: WheelEvent<HTMLElement>) => void;
   readonly clearPointerCursor: () => void;
   readonly commitCrop: (rect: RectShape) => void;
+  /**
+   * Finish or abandon a Free Transform without a keyboard. Enter and Escape
+   * were the only routes, and the three commits and the cancel restore are all
+   * private to this hook, so the on-canvas touch strip has to be handed the
+   * same two functions the key handler calls rather than a reconstruction.
+   */
+  readonly commitActiveTransform: (draft: TransformInteraction) => void;
+  readonly cancelActiveTransform: (draft: TransformInteraction) => void;
   readonly updateCropPreviewRect: (rect: RectShape) => void;
 }
 
@@ -4234,6 +4242,42 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     [claimDragPreviewForCommit, commitDocumentChange, setInteraction],
   );
 
+  /**
+   * Finish a Free Transform, whatever kind it is.
+   *
+   * Enter was the only route in, and a tablet has no Enter. The three commits
+   * are private to this hook and the choice between them is not a detail a
+   * caller should re-derive — a strip that picked `commitTransform` for a quad
+   * drag would bake the wrong geometry — so the fork lives here and both the
+   * key handler and the on-canvas strip call the same function.
+   */
+  const commitActiveTransform = useCallback(
+    (draft: TransformInteraction) => {
+      if (draft.startCorners) {
+        commitQuadTransform(draft);
+      } else if (draft.mode === 'rotate') {
+        commitRotation(draft);
+      } else {
+        commitTransform(draft.rect);
+      }
+    },
+    [commitQuadTransform, commitRotation, commitTransform],
+  );
+
+  /** Abandon a Free Transform. Escape was likewise the only route out. */
+  const cancelActiveTransform = useCallback(
+    (draft: TransformInteraction) => {
+      if (draft.mode !== 'scale') {
+        // Rotate and every quad drag preview live, so cancelling must replay the
+        // pre-drag document; a box-scale drag never published a preview.
+        restoreDragStartDocument(draft.before);
+      }
+
+      setInteraction(null);
+    },
+    [restoreDragStartDocument, setInteraction],
+  );
+
   const startGuideDrag = (
     pointerId: number,
     orientation: GuideOrientation,
@@ -5850,13 +5894,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           circleItRingRef.current?.onRingCleared();
           circleItRingRef.current?.onRingCancelled?.();
         }
-        if (interaction.type === 'transform' && interaction.mode !== 'scale') {
-          // Rotate and every quad drag preview live, so cancelling must replay the
-          // pre-drag document; a box-scale drag never published a preview.
-          restoreDragStartDocument(interaction.before);
+        if (interaction.type === 'transform') {
+          cancelActiveTransform(interaction);
+        } else {
+          setInteraction(null);
         }
 
-        setInteraction(null);
         event.preventDefault();
         return;
       }
@@ -5896,14 +5939,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
 
       if (event.key === 'Enter' && interaction?.type === 'transform') {
-        if (interaction.startCorners) {
-          commitQuadTransform(interaction);
-        } else if (interaction.mode === 'rotate') {
-          commitRotation(interaction);
-        } else {
-          commitTransform(interaction.rect);
-        }
-
+        commitActiveTransform(interaction);
         event.preventDefault();
         return;
       }
@@ -6006,7 +6042,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     // `nudgeListenerPhase.test.ts`.
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeTool, applySelection, clearWandPreview, commitCrop, commitDocumentChange, commitMagneticLasso, commitPenPath, commitQuadTransform, commitRotation, commitTransform, deleteGuide, interaction, layerPicker, moveGuide, releaseMagneticSession, restoreDragStartDocument, selectedGuideId, setCropHoverTarget, setInteraction, setLayerPicker, setSelectedGuideId, toolOptions.featherRadius, toolOptions.selectionMode]);
+  }, [activeTool, applySelection, cancelActiveTransform, clearWandPreview, commitActiveTransform, commitCrop, commitDocumentChange, commitMagneticLasso, commitPenPath, commitQuadTransform, commitRotation, commitTransform, deleteGuide, interaction, layerPicker, moveGuide, releaseMagneticSession, restoreDragStartDocument, selectedGuideId, setCropHoverTarget, setInteraction, setLayerPicker, setSelectedGuideId, toolOptions.featherRadius, toolOptions.selectionMode]);
 
   const onWheel = (event: WheelEvent<HTMLElement>) => {
     if (!document) {
@@ -6074,7 +6110,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   }, [document, setInteraction]);
 
   return {
+    cancelActiveTransform,
     clearPointerCursor,
+    commitActiveTransform,
     commitCrop,
     cursorClass,
     endPointer,

@@ -156,6 +156,59 @@ describe('crop commit controls', () => {
   });
 });
 
+function transformActionStrip(): string {
+  const start = CANVAS_VIEW.indexOf("{interaction?.type === 'transform' && transformActionPosition ? (");
+  expect(start).toBeGreaterThan(-1);
+  // The transform strip is the crop strip's immediate sibling ABOVE it: the
+  // crop slice at :63-98 is a byte-unchanged receipt that runs to the file
+  // input, so a twin placed after it would be swallowed by that slice.
+  const end = CANVAS_VIEW.indexOf('{cropPreview && cropActionPosition ? (', start);
+  expect(end).toBeGreaterThan(start);
+
+  return CANVAS_VIEW.slice(start, end);
+}
+
+/**
+ * The crop strip's twin, and for the same reason. A Free Transform starts by
+ * touch and ended only at a keyboard: Enter commits, Escape cancels, and the
+ * status bar says so. Nothing in the options bar renders an action for the
+ * transform tool, so on a tablet a started transform had no exit at all.
+ */
+describe('transform commit controls', () => {
+  it('gives Free Transform the same two touch exits the crop already has', () => {
+    const strip = transformActionStrip();
+
+    expect(strip).toContain('label="Apply transform"');
+    expect(strip).toContain('label="Cancel transform"');
+    // One per control, height and width, and nothing else in the strip grew.
+    expect(strip.match(/\[@media\(pointer:coarse\)\]:h-11(?![\w-])/gu) ?? []).toHaveLength(2);
+    expect(strip.match(/\[@media\(pointer:coarse\)\]:w-11(?![\w-])/gu) ?? []).toHaveLength(2);
+    expect(strip.match(/size="sm"/gu) ?? []).toHaveLength(2);
+  });
+
+  it('routes both exits through the hook that owns the commit fork', () => {
+    const strip = transformActionStrip();
+
+    // The three commits and the cancel restore are private to
+    // `useCanvasInteraction`; picking between them at the call site would bake
+    // the wrong geometry for a quad drag and would skip the live-preview
+    // restore on a cancelled rotate.
+    expect(strip).toContain('onClick={() => commitActiveTransform(interaction)}');
+    expect(strip).toContain('onClick={() => cancelActiveTransform(interaction)}');
+    expect(strip).not.toContain('setInteraction(null)');
+  });
+
+  it('keeps the three stopPropagation guards that protect the handles under it', () => {
+    const strip = transformActionStrip();
+
+    expect(strip).toContain('onClick={(event) => event.stopPropagation()}');
+    expect(strip).toContain('onPointerDown={(event) => event.stopPropagation()}');
+    expect(strip).toContain('onPointerUp={(event) => event.stopPropagation()}');
+    expect(strip).toContain('max-w-[calc(100%-12px)]');
+    expect(strip).toContain('overflow-x-auto');
+  });
+});
+
 describe('canvas guide hit strip', () => {
   it('shows a focus ring instead of suppressing the outline', () => {
     const start = CANVAS_VIEW.indexOf('className={vertical\n              ?');
