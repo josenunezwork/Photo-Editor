@@ -10776,7 +10776,7 @@ export function CanvasView() {
         </div>
       ) : null}
       <div
-        className="absolute right-3 z-20 flex max-w-[calc(100%-24px)] flex-nowrap items-center justify-end gap-1 overflow-x-auto rounded border border-border bg-panel p-1 shadow-xl shadow-black/20"
+        className="absolute right-3 z-20 flex max-w-[calc(100%-24px)] flex-nowrap items-center gap-1 overflow-x-auto rounded border border-border bg-panel p-1 shadow-xl shadow-black/20"
         // Every interactive control in here carries the product's 44 px coarse
         // floor, byte for byte the strings the crop pair already uses: on a
         // tablet this bar is the only zoom, fit, compare and rulers route
@@ -10789,11 +10789,19 @@ export function CanvasView() {
         // hundred lines above. Wrapping grew the bar upward past the bell's
         // fixed offset and swallowed Compare at phone width, and it is what
         // makes the seats above it a fixed arithmetic rather than a guess.
+        //
+        // Right-aligned by the first control's `ml-auto`, NOT by `justify-end`:
+        // a flex container that overflows with `justify-content: flex-end`
+        // spills the overflow off its START edge, where no scroll can reach it
+        // — at 375 px that hid Zoom out and the zoom field to the left of the
+        // viewport. An auto margin gives the same right alignment when there is
+        // slack and collapses to zero when there is not, so the row scrolls
+        // from its first control.
         data-canvas-bottom-controls="true"
         onPointerDown={(event) => event.stopPropagation()}
         style={CANVAS_BOTTOM_INSET_STYLE}
       >
-        <TooltipIconButton className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" disabled={!document} label={zoomOutMeta.label} onClick={() => stepViewportZoom('out')} side="top" size="sm" tooltip={zoomOutMeta.tooltip}>
+        <TooltipIconButton className="ml-auto [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" disabled={!document} label={zoomOutMeta.label} onClick={() => stepViewportZoom('out')} side="top" size="sm" tooltip={zoomOutMeta.tooltip}>
           <ZoomOut aria-hidden="true" className="h-3.5 w-3.5" />
         </TooltipIconButton>
         <Tooltip content={zoomInputMeta.tooltip} side="top">
