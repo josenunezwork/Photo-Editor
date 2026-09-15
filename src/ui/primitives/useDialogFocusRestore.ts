@@ -24,12 +24,27 @@ import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
  * from a MENU is not: Radix focuses the menu's own content `<div role="menu">`, and that
  * node unmounts with the menu, so capturing it means restoring to a disconnected element
  * and falling through to the canvas. The menu's trigger is the control the user actually
- * pressed and it survives, so it is the honest opener — and while the menu is open Radix
- * marks exactly one, `[aria-expanded="true"][aria-haspopup]`.
+ * pressed and it survives, so it is the honest opener.
+ *
+ * It is asked for by NAME first. The `[aria-expanded="true"]` query below is true only
+ * while the menu is still open, and Radix flips the trigger to `false` the instant the menu
+ * closes while keeping the menu content mounted through its exit animation — so a dialog
+ * that mounts lazily (Export for Web) captured the content div, which then unmounted, and
+ * Escape landed the user on the canvas workspace instead of `File`. Radix also sets
+ * `aria-labelledby: triggerId` on the content and that same `id` on the trigger, so the
+ * opener is addressable from the closing menu and outlives it. The `closest('[role="menu"]')`
+ * guard keeps a SUBMENU's trigger out of the result: that one is itself a menu item and
+ * unmounts with its parent, which is the defect in a different shape.
  */
 function openerFor(active: Element | null): HTMLElement | null {
   if (!(active instanceof HTMLElement)) return null;
-  if (active.closest('[role="menu"], [data-radix-menu-content]') === null) return active;
+
+  const menu = active.closest('[role="menu"], [data-radix-menu-content]');
+  if (menu === null) return active;
+
+  const labelledBy = menu.getAttribute('aria-labelledby');
+  const named = labelledBy === null ? null : globalThis.document.getElementById(labelledBy);
+  if (named instanceof HTMLElement && named.closest('[role="menu"]') === null) return named;
 
   const trigger = globalThis.document.querySelector('[aria-expanded="true"][aria-haspopup]');
 

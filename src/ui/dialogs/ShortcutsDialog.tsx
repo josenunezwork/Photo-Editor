@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { Search, X } from 'lucide-react';
 
@@ -12,6 +12,10 @@ import { Dialog } from '@/ui/primitives';
 
 export function ShortcutsDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const [shortcutSearch, setShortcutSearch] = useState('');
+  // The sheet's own search field, not the header's close button: Radix's
+  // open-autofocus takes the first tabbable candidate, which is the X, so the
+  // first Enter after opening the shortcut map dismissed it.
+  const searchRef = useRef<HTMLInputElement>(null);
   const filteredSections = useMemo(
     () => filterShortcutSections(KEYBOARD_SHORTCUT_SECTIONS, shortcutSearch),
     [shortcutSearch],
@@ -28,16 +32,27 @@ export function ShortcutsDialog({ open, onOpenChange }: { open: boolean; onOpenC
   }, [open]);
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} title="Keyboard Shortcuts">
-      <div className="space-y-3">
-        <div className="flex h-8 items-center gap-2 rounded border border-border bg-input px-2 text-secondary">
+    <Dialog
+      initialFocusRef={searchRef}
+      onOpenChange={onOpenChange}
+      open={open}
+      surfaceWidthClass="w-[min(720px,calc(100vw-24px))]"
+      title="Keyboard Shortcuts"
+    >
+      {/* `cq-inline` makes the grid below branch on the width this body really
+          has. The sheet used `sm:`, a VIEWPORT breakpoint that is true on every
+          desktop however narrow the 420px surface was, so 59 rows rendered
+          two-up in ~180px columns and the sheet could not print its own
+          sentences. */}
+      <div className="cq-inline space-y-3">
+        <div className="flex h-8 items-center gap-2 rounded border border-border bg-input px-2 text-secondary [@media(pointer:coarse)]:h-11">
           <Search aria-hidden="true" className="h-3.5 w-3.5 text-muted" />
           <input
             aria-label="Search keyboard shortcuts"
-            autoFocus
-            className="focus-ring h-6 min-w-0 flex-1 rounded bg-transparent px-1 text-[12px] text-primary placeholder:text-muted"
+            className="focus-ring h-6 min-w-0 flex-1 rounded bg-transparent px-1 text-[12px] text-primary placeholder:text-muted [@media(pointer:coarse)]:h-9"
             onChange={(event) => setShortcutSearch(event.currentTarget.value)}
             placeholder="Search shortcuts"
+            ref={searchRef}
             type="search"
             value={shortcutSearch}
           />
@@ -69,14 +84,14 @@ export function ShortcutsDialog({ open, onOpenChange }: { open: boolean; onOpenC
             </button>
           </div>
         ) : (
-          <div className="grid max-h-[64vh] gap-3 overflow-y-auto pr-1 sm:grid-cols-2">
+          <div className="cq-grid-pair grid max-h-[64vh] gap-3 overflow-y-auto pr-1">
             {filteredSections.map((section) => (
               <div className="rounded border border-border bg-input px-3 py-2" key={section.title}>
                 <div className="text-[12px] font-medium text-primary">{section.title}</div>
                 <div className="mt-2 space-y-1">
                   {section.rows.map((row) => (
                     <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 text-[11px]" key={row.action}>
-                      <span className="min-w-0 truncate text-secondary">{row.action}</span>
+                      <span className="min-w-0 leading-4 text-secondary">{row.action}</span>
                       <kbd className="numeric rounded border border-border bg-panel px-1.5 py-0.5 text-[10px] text-primary">{row.shortcut}</kbd>
                     </div>
                   ))}

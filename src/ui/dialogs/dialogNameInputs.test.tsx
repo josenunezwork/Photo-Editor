@@ -3,6 +3,9 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { DEFAULT_APPEARANCE } from '@/lib/platform/appearance';
+import { recentFilesEmptyState } from '@/lib/recent/recent';
+import { dialogCloseMeta } from '@/lib/shell/dialogMeta';
 import { createDocument } from '@/model/Document';
 import { createSelectionFromMask } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
@@ -15,10 +18,13 @@ import { NewGroupDialog } from './NewGroupDialog';
 import { NewGuideDialog } from './NewGuideDialog';
 import { NewLayerDialog } from './NewLayerDialog';
 import { PhotoActionDialog } from './PhotoActionDialog';
+import { PreferencesDialog } from './PreferencesDialog';
+import { RecentFilesDialog } from './RecentFilesDialog';
 import { RenameLayerDialog } from './RenameLayerDialog';
 import { SaveProjectAsDialog } from './SaveProjectAsDialog';
 import { SavedSelectionDialog } from './SavedSelectionDialog';
 import { SelectionAdjustDialog } from './SelectionAdjustDialog';
+import { ShortcutsDialog } from './ShortcutsDialog';
 import { SizeOnlyDialog } from './SizeOnlyDialog';
 import { TextLayerDialog } from './TextLayerDialog';
 import { TEXT_LAYER_DIALOG_COPY } from './TextLayerDialog.copy';
@@ -315,5 +321,108 @@ describe('dialog initial focus for numeric and parameter dialogs', () => {
 
     // The slider thumb itself, so the arrow keys that drive it work immediately.
     await expectControlToReceiveFocus(screen.getByRole('slider', { name: 'radius' }));
+  });
+});
+
+/*
+ * The three dialogs that opened on the control that dismisses them.
+ *
+ * Preferences, Open Recent and Keyboard Shortcuts reported
+ * `initialFocus: "BUTTON Close … dialog"` at every measured viewport: Radix's
+ * open-autofocus takes the first tabbable candidate and that is the header X,
+ * eight pixels above the dialog's own first row, so the first Enter after
+ * opening closed what had just been opened. `ShortcutsDialog` even declared
+ * `autoFocus` on its search input — a second, losing claim, since Radix's
+ * `onOpenAutoFocus` runs after it.
+ *
+ * `expectNamedInputToReceiveFocus` above is deliberately NOT reused: it also
+ * asserts a pre-filled, selected value, and every field here starts empty.
+ * Each case names the close button it must NOT be on, so a regression that
+ * simply drops `initialFocusRef` cannot pass by landing anywhere plausible.
+ */
+async function expectInitialFocus(control: HTMLElement, dialogTitle: string): Promise<void> {
+  await waitFor(() => expect(document.activeElement).toBe(control));
+  expect(document.activeElement).not.toBe(
+    screen.getByRole('button', { name: dialogCloseMeta(dialogTitle).ariaLabel }),
+  );
+}
+
+describe('dialog initial focus for the dialogs that teach the app', () => {
+  const recentProps = {
+    onClear: vi.fn(),
+    onOpenChange: vi.fn(),
+    onOpenFile: vi.fn(),
+    onPickFile: vi.fn(),
+    open: true,
+  };
+
+  it('opens Keyboard Shortcuts on its own search field', async () => {
+    renderDialog(<ShortcutsDialog onOpenChange={vi.fn()} open />);
+
+    await expectInitialFocus(
+      screen.getByRole('searchbox', { name: 'Search keyboard shortcuts' }),
+      'Keyboard Shortcuts',
+    );
+  });
+
+  it('opens Open Recent on its search field when there is something to search', async () => {
+    renderDialog(
+      <RecentFilesDialog
+        {...recentProps}
+        entries={[{ id: 'recent-1', kind: 'image', name: 'Beach.jpg', timestamp: 1_600_000_000_000 }]}
+      />,
+    );
+
+    await expectInitialFocus(
+      screen.getByRole('searchbox', { name: 'Search recent files' }),
+      'Open Recent',
+    );
+  });
+
+  it('opens an empty Open Recent on the one action it offers', async () => {
+    // The search row is not rendered at all without entries, so a ref pinned to
+    // it would focus nothing and let focus escape the dialog.
+    const emptyState = recentFilesEmptyState({ hasEntries: false, query: '' });
+
+    renderDialog(<RecentFilesDialog {...recentProps} entries={[]} />);
+
+    await expectInitialFocus(
+      screen.getByRole('button', { name: emptyState?.actionLabel ?? '' }),
+      'Open Recent',
+    );
+  });
+
+  it('opens Preferences on its first section, not on a card that would switch workspaces', async () => {
+    // Not "Use Essentials workspace": the dialog scrolls, and Space on a focused
+    // workspace card changes the workspace before anything has been read.
+    renderDialog(
+      <PreferencesDialog
+        appearance={DEFAULT_APPEARANCE}
+        backgroundColor="#ffffff"
+        canResetWorkspace
+        experienceMode="essentials"
+        foregroundColor="#000000"
+        onAccentChange={vi.fn()}
+        onBackgroundChange={vi.fn()}
+        onExperienceModeChange={vi.fn()}
+        onForegroundChange={vi.fn()}
+        onOpenChange={vi.fn()}
+        onResetColors={vi.fn()}
+        onResetWorkspace={vi.fn()}
+        onThemeChange={vi.fn()}
+        onTogglePanels={vi.fn()}
+        onTogglePixelGrid={vi.fn()}
+        onToggleRulers={vi.fn()}
+        open
+        showPanels
+        showPixelGrid={false}
+        showRulers
+      />,
+    );
+
+    await expectInitialFocus(
+      screen.getByRole('region', { name: 'Workspace experience' }),
+      'Preferences',
+    );
   });
 });

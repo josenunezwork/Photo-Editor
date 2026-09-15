@@ -17,7 +17,7 @@
 // side-table keyed by recentAssetId); the localStorage MRU stays the ordered
 // source of truth for the entries prop.
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type Ref } from 'react';
 
 import { Box, FileUp, RotateCcw, Search, X } from 'lucide-react';
 
@@ -54,6 +54,12 @@ export function RecentFilesDialog({
   open: boolean;
 }) {
   const [recentSearch, setRecentSearch] = useState('');
+  // Whichever of the two the dialog is actually offering: with recents it is
+  // the search field, and with none it is the empty state's "Open File". Radix
+  // otherwise autofocuses the header's close button — the one control that
+  // throws away the reason the dialog was opened.
+  const searchRef = useRef<HTMLInputElement>(null);
+  const emptyActionRef = useRef<HTMLButtonElement>(null);
   const recentAssets = useLibraryStore((state) => state.recentAssets);
   const hydrated = useLibraryStore((state) => state.hydrated);
   const hydrateLibrary = useLibraryStore((state) => state.hydrateLibrary);
@@ -100,7 +106,7 @@ export function RecentFilesDialog({
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} title="Open Recent">
+    <Dialog initialFocusRef={entries.length > 0 ? searchRef : emptyActionRef} open={open} onOpenChange={onOpenChange} title="Open Recent">
       <div className="space-y-4">
         {fsAccess ? null : (
           <div className="rounded border border-border bg-input px-3 py-2 text-[12px] leading-5 text-secondary">
@@ -124,13 +130,14 @@ export function RecentFilesDialog({
           </Tooltip>
         ) : null}
         {entries.length > 0 ? (
-          <div className="flex h-8 items-center gap-2 rounded border border-border bg-input px-2 text-secondary">
+          <div className="flex h-8 items-center gap-2 rounded border border-border bg-input px-2 text-secondary [@media(pointer:coarse)]:h-11">
             <Search aria-hidden="true" className="h-3.5 w-3.5 text-muted" />
             <input
               aria-label="Search recent files"
-              className="focus-ring h-6 min-w-0 flex-1 rounded bg-transparent px-1 text-[12px] text-primary placeholder:text-muted"
+              className="focus-ring h-6 min-w-0 flex-1 rounded bg-transparent px-1 text-[12px] text-primary placeholder:text-muted [@media(pointer:coarse)]:h-9"
               onChange={(event) => setRecentSearch(event.currentTarget.value)}
               placeholder="Search recent files"
+              ref={searchRef}
               type="search"
               value={recentSearch}
             />
@@ -151,6 +158,7 @@ export function RecentFilesDialog({
         ) : null}
         {emptyState ? (
           <RecentFilesEmptyStateView
+            actionRef={emptyActionRef}
             onAction={() => {
               if (emptyState.kind === 'clear-search') {
                 setRecentSearch('');
@@ -253,9 +261,12 @@ export function RecentFilesDialog({
 }
 
 function RecentFilesEmptyStateView({
+  actionRef,
   onAction,
   state,
 }: {
+  /** Lands initial focus here when the dialog has no recents to search. */
+  actionRef?: Ref<HTMLButtonElement>;
   onAction: () => void;
   state: RecentFilesEmptyState;
 }) {
@@ -269,6 +280,7 @@ function RecentFilesEmptyStateView({
       <button
         className={`focus-ring mt-3 ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-border bg-panel px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary`}
         onClick={onAction}
+        ref={actionRef}
         type="button"
       >
         {state.actionLabel}
