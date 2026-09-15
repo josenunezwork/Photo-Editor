@@ -10668,6 +10668,12 @@ export function CanvasView() {
       ) : null}
       <div
         className="absolute right-3 z-20 flex max-w-[calc(100%-24px)] flex-nowrap items-center justify-end gap-1 overflow-x-auto rounded border border-border bg-panel p-1 shadow-xl shadow-black/20"
+        // Every interactive control in here carries the product's 44 px coarse
+        // floor, byte for byte the strings the crop pair already uses: on a
+        // tablet this bar is the only zoom, fit, compare and rulers route
+        // there is, and every one of them was 28 px. The two text controls
+        // take the height only — their widths are their own readouts.
+        //
         // The lowest, widest piece of the canvas's own bottom chrome, and the
         // first seat of the bottom-right stack. It stays ONE row at every width
         // and scrolls instead — the crop strip's own shipped answer a few
@@ -10678,7 +10684,7 @@ export function CanvasView() {
         onPointerDown={(event) => event.stopPropagation()}
         style={CANVAS_BOTTOM_INSET_STYLE}
       >
-        <TooltipIconButton disabled={!document} label={zoomOutMeta.label} onClick={() => stepViewportZoom('out')} side="top" size="sm" tooltip={zoomOutMeta.tooltip}>
+        <TooltipIconButton className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" disabled={!document} label={zoomOutMeta.label} onClick={() => stepViewportZoom('out')} side="top" size="sm" tooltip={zoomOutMeta.tooltip}>
           <ZoomOut aria-hidden="true" className="h-3.5 w-3.5" />
         </TooltipIconButton>
         <Tooltip content={zoomInputMeta.tooltip} side="top">
@@ -10686,7 +10692,7 @@ export function CanvasView() {
             aria-disabled={!document || undefined}
             aria-label={!document ? zoomInputMeta.ariaLabel : undefined}
             aria-valuetext={!document ? '--' : undefined}
-            className="focus-ring relative h-7 w-[58px] shrink-0 rounded border border-border bg-input"
+            className="focus-ring relative h-7 w-[58px] shrink-0 rounded border border-border bg-input [@media(pointer:coarse)]:h-11"
             role={!document ? 'spinbutton' : undefined}
             tabIndex={!document ? 0 : undefined}
           >
@@ -10723,11 +10729,11 @@ export function CanvasView() {
             </span>
           </div>
         </Tooltip>
-        <TooltipIconButton disabled={!document} label={zoomInMeta.label} onClick={() => stepViewportZoom('in')} side="top" size="sm" tooltip={zoomInMeta.tooltip}>
+        <TooltipIconButton className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" disabled={!document} label={zoomInMeta.label} onClick={() => stepViewportZoom('in')} side="top" size="sm" tooltip={zoomInMeta.tooltip}>
           <ZoomIn aria-hidden="true" className="h-3.5 w-3.5" />
         </TooltipIconButton>
         <div aria-hidden="true" className="mx-0.5 h-5 w-px bg-border" />
-        <TooltipIconButton disabled={!document} label={fitMeta.label} onClick={fitToWindow} side="top" size="sm" tooltip={fitMeta.tooltip}>
+        <TooltipIconButton className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" disabled={!document} label={fitMeta.label} onClick={fitToWindow} side="top" size="sm" tooltip={fitMeta.tooltip}>
           <Maximize2 aria-hidden="true" className="h-3.5 w-3.5" />
         </TooltipIconButton>
         {/*
@@ -10741,7 +10747,7 @@ export function CanvasView() {
         <Tooltip content={actualSizeMeta.tooltip} side="top">
           <button
             aria-label={actualSizeMeta.label}
-            className="focus-ring numeric h-7 shrink-0 rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-input disabled:hover:text-secondary"
+            className="focus-ring numeric h-7 shrink-0 rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-input disabled:hover:text-secondary [@media(pointer:coarse)]:h-11"
             disabled={!document}
             onClick={() => {
               actualSize();
@@ -10756,6 +10762,7 @@ export function CanvasView() {
         <TooltipIconButton
           active={comparisonActive}
           aria-keyshortcuts={compareEffectsPeek ? undefined : SHORTCUTS.compareEffects}
+          className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
           disabled={comparisonMeta.disabled}
           label={compareEffectsPeek ? 'Release Before-effects peek' : comparisonMeta.hudLabel}
           onClick={() => {
@@ -10773,10 +10780,10 @@ export function CanvasView() {
         >
           <Columns2 aria-hidden="true" className="h-3.5 w-3.5" />
         </TooltipIconButton>
-        <TooltipIconButton active={showRulers} disabled={!document} label={rulersMeta.label} onClick={toggleRulers} side="top" size="sm" tooltip={rulersMeta.tooltip}>
+        <TooltipIconButton active={showRulers} className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" disabled={!document} label={rulersMeta.label} onClick={toggleRulers} side="top" size="sm" tooltip={rulersMeta.tooltip}>
           <Ruler aria-hidden="true" className="h-3.5 w-3.5" />
         </TooltipIconButton>
-        <TooltipIconButton active={showPixelGrid} disabled={!document} label={pixelGridMeta.label} onClick={togglePixelGrid} side="top" size="sm" tooltip={pixelGridMeta.tooltip}>
+        <TooltipIconButton active={showPixelGrid} className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" disabled={!document} label={pixelGridMeta.label} onClick={togglePixelGrid} side="top" size="sm" tooltip={pixelGridMeta.tooltip}>
           <Grid3X3 aria-hidden="true" className="h-3.5 w-3.5" />
         </TooltipIconButton>
       </div>

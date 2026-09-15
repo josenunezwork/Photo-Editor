@@ -47,6 +47,22 @@ describe('NotificationCenter toast card', () => {
   });
 });
 
+describe('NotificationCenter bell', () => {
+  it('takes the product\'s 44px floor on a coarse pointer', () => {
+    // On a tablet the bell is the only route back to a message that has
+    // already auto-dismissed, and it shipped at 32x32. The pair of classes is
+    // byte for byte the one the crop strip and the canvas view bar use, and
+    // the bell's own 4.5rem coarse seat is measured against this height.
+    const trigger = source.slice(
+      source.indexOf('focus-ring relative grid h-8 w-8'),
+      source.indexOf('<Bell aria-hidden="true" className="h-3.5 w-3.5" />'),
+    );
+
+    expect(trigger).toContain('[@media(pointer:coarse)]:h-11');
+    expect(trigger).toContain('[@media(pointer:coarse)]:w-11');
+  });
+});
+
 describe('NotificationCenter history row', () => {
   it('keeps the age line readable on the surfaces the panel actually paints', () => {
     // The panel is `bg-panel-raised` and each row washes to `bg-hover`, where

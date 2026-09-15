@@ -81,6 +81,32 @@ describe('canvas bottom-right view bar', () => {
     expect(tag).toContain('max-w-[calc(100%-24px)]');
   });
 
+  it('gives every interactive control in the bar the 44 px coarse floor', () => {
+    // On a tablet this bar is the only zoom, fit, compare, rulers and pixel-grid
+    // route in the product, and every control in it shipped at 28x28 or 32x32.
+    // The strings are byte for byte the crop pair's two hundred lines above.
+    //
+    // This is a COUNT, not a spot check: it pairs every interactive opener in
+    // the block with a coarse height, so the next control added without one
+    // fails here rather than on a tablet. The two text controls take the height
+    // only — their widths are their own readouts, not a square glyph.
+    const bar = bottomControlsBar();
+    const openers = (bar.match(/<TooltipIconButton(?![\w-])/gu) ?? []).length
+      + (bar.match(/<button(?![\w-])/gu) ?? []).length
+      // The zoom field's wrapper is the focusable stand-in when disabled.
+      + (bar.match(/role=\{!document \? 'spinbutton' : undefined\}/gu) ?? []).length;
+
+    expect(openers).toBe(8);
+    expect(bar.match(/\[@media\(pointer:coarse\)\]:h-11(?![\w-])/gu) ?? []).toHaveLength(openers);
+    // Six square icon buttons; the zoom field and the 100% button are not square.
+    expect(bar.match(/\[@media\(pointer:coarse\)\]:w-11(?![\w-])/gu) ?? []).toHaveLength(6);
+    // The one input fills its already-sized wrapper rather than sizing itself.
+    expect(bar.match(/<input(?![\w-])/gu) ?? []).toHaveLength(1);
+    expect(bar).toContain('h-full w-full rounded bg-transparent');
+    // Fine-pointer density is untouched: still the 28 px step.
+    expect(bar.match(/size="sm"/gu) ?? []).toHaveLength(6);
+  });
+
   it('gives no two controls in the bar the same lucide glyph', () => {
     const bar = bottomControlsBar();
     const glyphs = [...bar.matchAll(/<([A-Z][A-Za-z0-9]*) aria-hidden="true" className=/g)].map((match) => match[1]);

@@ -214,7 +214,7 @@ export function NotificationCenter({ active, history, onClearHistory, onDismiss 
               aria-controls={open ? panelId : undefined}
               aria-expanded={open}
               aria-label={'Recent notifications, ' + history.length.toString() + ' total' + (errorCount > 0 ? ', ' + errorCount.toString() + ' errors' : '')}
-              className="focus-ring relative grid h-8 w-8 place-items-center rounded-full border border-border bg-panel text-secondary shadow-xl shadow-black/30 backdrop-blur-sm transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+              className="focus-ring relative grid h-8 w-8 place-items-center rounded-full border border-border bg-panel text-secondary shadow-xl shadow-black/30 backdrop-blur-sm transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
               onClick={() => setOpen((current) => !current)}
               ref={triggerRef}
               type="button"
