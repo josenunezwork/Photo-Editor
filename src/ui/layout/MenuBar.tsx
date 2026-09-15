@@ -85,6 +85,7 @@ import {
 } from '@/lib/shell/panelDock';
 import { resolveThemeMode } from '@/lib/platform/appearance';
 import {
+  EXPERIENCE_MODE_PARITY_NOTE,
   experienceModeOption,
   experienceModeToggleMeta,
   type ExperienceMode,
@@ -3927,6 +3928,7 @@ export function MenuBar() {
                     without ever saying what the other workspace adds. The
                     sentence is Preferences' own, so the two cannot disagree. */}
                 <span className="mt-1 block leading-4 text-muted">{experienceToggle.nextDescription}</span>
+                <span className="mt-1 block leading-4 text-muted">{EXPERIENCE_MODE_PARITY_NOTE}</span>
               </span>
             )}
             side="bottom"

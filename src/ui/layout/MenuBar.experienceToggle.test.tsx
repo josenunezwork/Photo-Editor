@@ -1,4 +1,7 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -36,8 +39,12 @@ vi.mock('@/ui/automation/shared/EditorCommandRegistry', () => ({
 
 import { MenuBar } from './MenuBar';
 import { documentTopbarStatusMeta } from '@/lib/document/documentStats';
-import { experienceModeOption, experienceModeToggleMeta } from '@/lib/shell/experienceMode';
+import { EXPERIENCE_MODE_PARITY_NOTE, experienceModeOption, experienceModeToggleMeta } from '@/lib/shell/experienceMode';
 import { useEditorStore } from '@/state/editorStore';
+
+// jsdom's `import.meta.url` is not a file URL, so the source is resolved from
+// the repo root the way MenuBar.menuTreePin.test.tsx resolves its pin.
+const MENU_BAR_SOURCE = readFileSync(resolve(process.cwd(), 'src/ui/layout/MenuBar.tsx'), 'utf8');
 
 const initialHubOpen = useEditorStore.getState().hubOpen;
 
@@ -68,7 +75,30 @@ describe('MenuBar workspace toggle', () => {
       meta.label,
       meta.tooltip,
       experienceModeOption('pro').description,
+      EXPERIENCE_MODE_PARITY_NOTE,
     ]);
+  });
+
+  it('answers "will I lose anything?" at the switch, from the shared constant', () => {
+    // The sentence that answers it shipped only inside Preferences, as an
+    // inline literal, so the toggle - the only in-editor route between the two
+    // workspaces - could not reuse it. The assertion reads the exported
+    // constant, so inlining the sentence back into the span is a failure.
+    render(<MenuBar />);
+
+    const meta = experienceModeToggleMeta('essentials');
+    const toggle = screen.getByRole('button', { name: meta.ariaLabel });
+    const lines = Array.from(toggle.nextElementSibling?.firstElementChild?.children ?? []);
+    const parity = lines[3];
+
+    expect(lines).toHaveLength(4);
+    expect(parity?.textContent).toBe(EXPERIENCE_MODE_PARITY_NOTE);
+    expect(parity?.textContent).not.toBe(experienceModeOption('pro').description);
+    // The rendered tree cannot tell a constant from a copy of its text, so the
+    // source is read too: a second copy of the sentence is exactly the drift
+    // that kept it out of the toggle in the first place.
+    expect(MENU_BAR_SOURCE).toContain('EXPERIENCE_MODE_PARITY_NOTE');
+    expect(MENU_BAR_SOURCE).not.toContain(EXPERIENCE_MODE_PARITY_NOTE);
   });
 });
 
