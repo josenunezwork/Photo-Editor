@@ -64,8 +64,9 @@ function protectionFixture(overrides: Partial<ReturnType<CreativePartnerProtecti
     proposeUpdate: vi.fn(async () => false), acceptUpdate: vi.fn(async () => false), cancelUpdate: vi.fn(), release: vi.fn(() => false) };
 }
 
-function sessionFixture(consumed: ReturnType<CreativePartnerCanvasSessionV1['context']['getConsumed']> = null) {
-  const view = unboundView();
+function sessionFixture(consumed: ReturnType<CreativePartnerCanvasSessionV1['context']['getConsumed']> = null,
+  viewOverrides: Partial<CreativeAssignmentViewV1> = {}) {
+  const view: CreativeAssignmentViewV1 = { ...unboundView(), ...viewOverrides };
   const dispatch = vi.fn(() => ({ code: 'accepted' as const }));
   const admitSource = vi.fn<CreativePartnerCanvasSessionV1['admitSource']>(async () => ({ code: 'admitted' }));
   const providerView = { route: 'local' as const, provider: 'openai' as const, model: 'test', available: false, status: 'idle' as const, failure: null, review: null };
@@ -354,6 +355,40 @@ describe('Ask production workspace host', () => {
     expect(escapes).toHaveLength(1);
     fireEvent.click(escapes[0]!);
     expect(useAgentWorkspaceStore.getState().editorPanelsVisible).toBe(true);
+  });
+
+  /**
+   * G18 — Compare Two Treatments sat greyed and silent beside Mark Area, which is greyed and
+   * explained. Same card, same missing checked draft, so it now carries the same shape of
+   * reason: a named sibling paragraph, never a tooltip over a disabled child.
+   */
+  it('explains the greyed Compare Two Treatments the way its greyed sibling does', async () => {
+    sessionFixture();
+    const mounted = render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />);
+    const compare = await screen.findByRole('button', { name: HOST_COPY.compareTaste }) as HTMLButtonElement;
+    expect(compare.disabled).toBe(true);
+    const reason = compare.getAttribute('aria-describedby');
+    expect(reason).not.toBeNull();
+    expect(document.getElementById(reason!)?.textContent).toBe(HOST_COPY.compareUnavailable);
+    mounted.unmount();
+
+    // Available again, the sentence and its idref both go: nothing explains an offered control.
+    sessionFixture(null, { actions: { ...unboundView().actions, 'start-taste': { enabled: true } } });
+    render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />);
+    const offered = await screen.findByRole('button', { name: HOST_COPY.compareTaste }) as HTMLButtonElement;
+    expect(offered.disabled).toBe(false);
+    expect(offered.getAttribute('aria-describedby')).toBeNull();
+    expect(screen.queryByText(HOST_COPY.compareUnavailable)).toBeNull();
+  });
+
+  it('gives every mounted host its own Compare reason id', async () => {
+    sessionFixture();
+    render(<><CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />
+      <CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} /></>);
+    await waitFor(() => { expect(screen.getAllByRole('button', { name: HOST_COPY.compareTaste })).toHaveLength(2); });
+    const ids = screen.getAllByRole('button', { name: HOST_COPY.compareTaste }).map(node => node.getAttribute('aria-describedby'));
+    expect(new Set(ids).size).toBe(2);
+    for (const id of ids) expect(document.getElementById(id!)?.textContent).toBe(HOST_COPY.compareUnavailable);
   });
 
   it('consumes an Ask-only draft once on activation without admission or execution', async () => {
