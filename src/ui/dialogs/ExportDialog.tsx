@@ -767,7 +767,7 @@ export function ExportDialog({
           <div className={DIALOG_HEADER_CLASS}>
             <div className="min-w-0 flex-1">
               <DialogPrimitive.Title className={DIALOG_TITLE_CLASS}>Export for Web</DialogPrimitive.Title>
-              <DialogPrimitive.Description className="truncate text-[10px] text-muted" id="export-workspace-description">
+              <DialogPrimitive.Description className="truncate text-[11px] text-secondary" id="export-workspace-description">
                 Preview, measure, and queue responsive document exports without changing the canvas.
               </DialogPrimitive.Description>
             </div>

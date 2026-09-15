@@ -62,6 +62,7 @@ import { EXPORT_DEEP_COLOR_TOOLTIP } from './exportDeepColorCopy';
 import { EXPORT_BATCH_ENCODING_LABEL, EXPORT_BATCH_SINGLE_FILE_REFUSAL, EXPORT_BATCH_STOP_LABEL, exportBatchEncodingLabel, exportBatchOutcomeMessage, exportBatchSavedSummary, type ExportBatchControls } from './exportBatchCopy';
 import type { EncodeOptions, PixelBuffer } from '@/lib/export/encode';
 import type { ExportBackground } from '@/lib/export/summary';
+import { inadmissibleProseTokens } from '@/theme/proseAdmission';
 import {
   CanvasActionsProvider,
   type CanvasActions,
@@ -951,5 +952,33 @@ describe('Export for Web names the reason a queue control is refused', () => {
 
     expect(remove.getAttribute('aria-label')).toBe('Delete saved export preset. Choose a saved preset to delete');
     expect(remove.getAttribute('aria-disabled')).toBe('true');
+  });
+});
+
+/*
+ * Round 7, dialogs-and-forms-3. The only dialog subtitle in the app renders
+ * inside DIALOG_HEADER_CLASS, which paints `bg-panel-raised` from an imported
+ * constant — and rule 13 of the UI contract expands className INITIALIZERS only,
+ * so it has never seen this node. The admission table is the one the rule reads;
+ * asserting against the table rather than against a copied token list is what
+ * keeps the two in step the day a surface is retuned.
+ */
+describe('Export for Web keeps its header sentence on a token that carries prose', () => {
+  it('emits no text token the raised header it renders on fails', () => {
+    renderExportDialog();
+
+    const banned = inadmissibleProseTokens('bg-panel-raised');
+    // Guards the loop below against a table that stops banning anything.
+    expect(banned.length).toBeGreaterThan(0);
+
+    const description = document.getElementById('export-workspace-description');
+    expect(description).not.toBeNull();
+    // The subtitle is also the dialog's description, so it is read aloud on open.
+    expect(screen.getByRole('dialog').getAttribute('aria-describedby')).toBe('export-workspace-description');
+
+    const emitted = (description?.className ?? '').split(/\s+/u);
+    for (const token of banned) {
+      expect(emitted).not.toContain(token);
+    }
   });
 });
