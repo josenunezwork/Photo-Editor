@@ -1495,7 +1495,7 @@ export function vectorStrokeToggleItems(): ToolToggleOptionMeta[] {
  * and their stroke from the **background** swatch at creation time. Stroke is off
  * by default, so the default layer is fill-only — the chip says that rather than
  * leaving the user to discover it. Editing an existing layer's colors happens in
- * Properties, not here.
+ * the Inspector, not here.
  */
 export function vectorStyleGuideText(options: VectorToolOptions): string {
   if (options.vectorFillEnabled && !options.vectorStrokeEnabled) {

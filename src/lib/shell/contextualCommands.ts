@@ -135,7 +135,7 @@ const TEXT_LAYER: readonly Candidate[] = [
   {
     id: 'editor.window.focus-properties-panel',
     label: 'Edit Text',
-    rationale: 'Open text properties to edit content, type, and color.',
+    rationale: 'Edit the text, its font, and its color in the Inspector.',
   },
   {
     id: 'editor.layer.fit-text-to-canvas',
