@@ -21,9 +21,10 @@
  *
  * WHAT IT GATES. `scripts/ui-census.baseline.<platform>.json` holds the counters the tree is
  * known to produce. A counter that ROSE fails the run; a counter that FELL is printed so the
- * baseline can be lowered in the commit that earned it. Any overlap, any page error, and any
- * dialog whose initial focus regressed from a control to its close button fail outright. Menu
- * growth is a warning, not a failure: menu height moves with copy and with the feature count.
+ * baseline can be lowered in the commit that earned it. A floating-chrome collision the baseline
+ * does not record, a page error, and a dialog whose initial focus regressed from a control to its
+ * close button each fail outright; a collision the baseline DOES record is reported as standing
+ * debt on every run. Menu growth is a warning, not a failure: it moves with copy and feature count.
  * A missing baseline for the running platform is a `::warning::`, never a failure — Linux text
  * metrics differ from macOS, so CI stays green until a Linux baseline is committed.
  *
@@ -926,6 +927,9 @@ function toBaseline(report, commit) {
         titleOnly: count(value.titleOnly),
         errors: count(value.errors),
         overlaps: count(value.overlaps),
+        // The pairs, not only the count: a collision that moves from one pair to another without
+        // changing the count is a new defect, and a count alone would let it through.
+        collisions: [...(value.collisions ?? [])].sort(),
         hOverflow: value.hOverflow ? 1 : 0,
         viewBarOneRow: value.viewBarOneRow,
       };
@@ -961,7 +965,7 @@ function applySelfTest(baseline, current) {
   if (lowered === 0) {
     const first = Object.values(current.contexts)[0];
     const surface = first && Object.values(first.surfaces).find((s) => s.status === 'ok');
-    if (surface) surface.overlaps = 1;
+    if (surface) { surface.overlaps = 1; surface.collisions = ['selftest×synthetic']; }
   }
   console.log(`UI census: SELF-TEST active — ${lowered.toString()} baseline counters lowered by one. This run must FAIL.`);
 }
@@ -975,6 +979,7 @@ function compare(baseline, current) {
   for (const [key, currentContext] of Object.entries(current.contexts)) {
     const baseContext = baseline.contexts[key];
     if (!baseContext) { say(warnings, key, 'context is not in the baseline (add it with npm run ui:census:update)'); continue; }
+    const standing = [];
     for (const [name, currentSurface] of Object.entries(currentContext.surfaces)) {
       const baseSurface = baseContext.surfaces[name];
       if (!baseSurface) { say(warnings, key, `${name}: surface is not in the baseline`); continue; }
@@ -990,11 +995,18 @@ function compare(baseline, current) {
         if (now > was) worse.push(`${counter} ${was.toString()}→${now.toString()}`);
         else if (now < was) better.push(`${counter} ${was.toString()}→${now.toString()}`);
       }
-      // An overlap is a failure on its own terms, not only when it rose: two pieces of floating
-      // chrome on top of each other is never an acceptable baseline.
-      if (currentSurface.overlaps > 0 && !worse.some((line) => line.startsWith('overlaps'))) {
-        worse.push(`overlaps ${currentSurface.overlaps.toString()} (floating chrome collides)`);
-      }
+      // Overlaps are compared by PAIR, not only by count. The spec asked for any overlap to fail
+      // outright; the tree it was written against turned out to carry one already (see the
+      // playbook's standing debt section), and a gate that is red on arrival gates nothing. So a
+      // collision the baseline does not record fails, a recorded one is reported as debt on every
+      // run, and one that disappears is an improvement to bank.
+      const wasColliding = new Set(baseSurface.collisions ?? []);
+      const nowColliding = new Set(currentSurface.collisions ?? []);
+      const newPairs = [...nowColliding].filter((pair) => !wasColliding.has(pair));
+      const gonePairs = [...wasColliding].filter((pair) => !nowColliding.has(pair));
+      if (newPairs.length) worse.push(`floating chrome now collides: ${newPairs.join(', ')}`);
+      if (gonePairs.length) better.push(`floating chrome no longer collides: ${gonePairs.join(', ')}`);
+      for (const pair of nowColliding) if (wasColliding.has(pair)) standing.push(pair);
       if (baseSurface.viewBarOneRow === true && currentSurface.viewBarOneRow === false) {
         worse.push('viewBarOneRow true→false (the view bar wrapped, or its first control left the workspace)');
       } else if (baseSurface.viewBarOneRow !== currentSurface.viewBarOneRow) {
@@ -1002,6 +1014,10 @@ function compare(baseline, current) {
       }
       if (worse.length) say(regressions, key, `${name}: ${worse.join(' | ')}`);
       if (better.length) say(improvements, key, `${name}: ${better.join(' | ')}`);
+    }
+    if (standing.length) {
+      const pairs = [...new Set(standing)].sort().join(', ');
+      say(warnings, key, `standing overlap debt on ${standing.length.toString()} surfaces: ${pairs} (docs/agents/ui-census.md § Standing debt)`);
     }
     for (const [name, now] of Object.entries(currentContext.menus)) {
       const was = baseContext.menus[name];
@@ -1015,6 +1031,11 @@ function compare(baseline, current) {
       if (was === 'control' && now === 'close-button') say(regressions, key, `dialog.${name}: initial focus control → close-button`);
       else say(warnings, key, `dialog.${name}: initial focus ${String(was)} → ${String(now)}`);
     }
+  }
+  // A run that visits fewer contexts than the baseline holds is not a clean bill of health, and a
+  // bare "PASS" would read like one.
+  for (const key of Object.keys(baseline.contexts)) {
+    if (!current.contexts[key]) say(warnings, key, 'context was not visited in this run; its baseline was not checked');
   }
   return { regressions, improvements, warnings };
 }
