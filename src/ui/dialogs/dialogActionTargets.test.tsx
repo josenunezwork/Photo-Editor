@@ -68,6 +68,30 @@ describe('dialog actions reach the 44px floor on every device', () => {
     expectPressableByEveryHand(['Clear Recent', 'Close', 'Open…']);
   });
 
+  it('gives Open Recent\'s search row the same coarse floor as its actions', () => {
+    // The row is hand-rolled rather than the `SearchInput` primitive: a 24px
+    // field, the shortest in any dialog, sitting beside a 44px Clear Recent on
+    // the touch tablet. The swap to the primitive is blocked on R7-A exposing a
+    // ref, so the floor lands on the row as it stands.
+    render(
+      <TooltipProvider>
+        <RecentFilesDialog
+          entries={[{ id: 'recent-1', kind: 'image', name: 'Beach.jpg', timestamp: 1_600_000_000_000 }]}
+          onClear={vi.fn()}
+          onOpenChange={vi.fn()}
+          onOpenFile={vi.fn()}
+          onPickFile={vi.fn()}
+          open
+        />
+      </TooltipProvider>,
+    );
+
+    const field = screen.getByRole('searchbox', { name: 'Search recent files' });
+
+    expect(field.className).toContain('[@media(pointer:coarse)]:h-9');
+    expect(field.closest('div')?.className).toContain('[@media(pointer:coarse)]:h-11');
+  });
+
   it('gives the editor handoff pack its three actions at a pressable size', () => {
     render(
       <TooltipProvider>

@@ -21,6 +21,7 @@
 // silently reverting the item while looking like it implemented it. The three
 // shipped `.cq-grid-pair` sites in Agent Run spell it the same way.
 import { cleanup, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { TooltipProvider } from '@/ui/primitives';
@@ -89,5 +90,43 @@ describe('ShortcutsDialog shows its own sentences', () => {
       // A wrapped second line needs its own line box to stay legible.
       expect(span.className).toContain('leading-4');
     }
+  });
+});
+
+/*
+ * The search row, which is still hand-rolled.
+ *
+ * dialogs-and-forms-6 would replace it with the `SearchInput` primitive, but
+ * that primitive exposes no ref at this base and R7-A owns the file, so a swap
+ * here would silently drop the initial-focus fix above and adopt a 20px input
+ * inside a 28px frame — the defect the swap exists to escape. The item's own
+ * fallback therefore ships only the tablet floor, on the row as it stands.
+ *
+ * The behaviour case below is deliberately markup-agnostic: it finds the field
+ * by its accessible name and the clear button by its, so it survives the swap
+ * unchanged and is the receipt root can re-run after merging R7-A.
+ */
+describe('ShortcutsDialog search row', () => {
+  it('gives the field and its frame a coarse-pointer height', () => {
+    renderShortcuts();
+
+    const field = screen.getByRole('searchbox', { name: 'Search keyboard shortcuts' });
+
+    expect(field.className).toContain('[@media(pointer:coarse)]:h-9');
+    expect(field.closest('div')?.className).toContain('[@media(pointer:coarse)]:h-11');
+  });
+
+  it('filters the sheet and puts every row back when the search is cleared', async () => {
+    const user = userEvent.setup();
+    const dialog = renderShortcuts();
+    const published = actionSpans(dialog).length;
+
+    await user.type(screen.getByRole('searchbox', { name: 'Search keyboard shortcuts' }), 'pinch');
+
+    expect(actionSpans(dialog).length).toBeLessThan(published);
+
+    await user.click(screen.getByRole('button', { name: 'Clear shortcut search' }));
+
+    expect(actionSpans(dialog).length).toBe(published);
   });
 });

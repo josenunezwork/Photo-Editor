@@ -45,11 +45,11 @@ export function ShortcutsDialog({ open, onOpenChange }: { open: boolean; onOpenC
           two-up in ~180px columns and the sheet could not print its own
           sentences. */}
       <div className="cq-inline space-y-3">
-        <div className="flex h-8 items-center gap-2 rounded border border-border bg-input px-2 text-secondary">
+        <div className="flex h-8 items-center gap-2 rounded border border-border bg-input px-2 text-secondary [@media(pointer:coarse)]:h-11">
           <Search aria-hidden="true" className="h-3.5 w-3.5 text-muted" />
           <input
             aria-label="Search keyboard shortcuts"
-            className="focus-ring h-6 min-w-0 flex-1 rounded bg-transparent px-1 text-[12px] text-primary placeholder:text-muted"
+            className="focus-ring h-6 min-w-0 flex-1 rounded bg-transparent px-1 text-[12px] text-primary placeholder:text-muted [@media(pointer:coarse)]:h-9"
             onChange={(event) => setShortcutSearch(event.currentTarget.value)}
             placeholder="Search shortcuts"
             ref={searchRef}

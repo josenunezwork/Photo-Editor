@@ -130,11 +130,11 @@ export function RecentFilesDialog({
           </Tooltip>
         ) : null}
         {entries.length > 0 ? (
-          <div className="flex h-8 items-center gap-2 rounded border border-border bg-input px-2 text-secondary">
+          <div className="flex h-8 items-center gap-2 rounded border border-border bg-input px-2 text-secondary [@media(pointer:coarse)]:h-11">
             <Search aria-hidden="true" className="h-3.5 w-3.5 text-muted" />
             <input
               aria-label="Search recent files"
-              className="focus-ring h-6 min-w-0 flex-1 rounded bg-transparent px-1 text-[12px] text-primary placeholder:text-muted"
+              className="focus-ring h-6 min-w-0 flex-1 rounded bg-transparent px-1 text-[12px] text-primary placeholder:text-muted [@media(pointer:coarse)]:h-9"
               onChange={(event) => setRecentSearch(event.currentTarget.value)}
               placeholder="Search recent files"
               ref={searchRef}
