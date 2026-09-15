@@ -14,6 +14,7 @@ import {
   historySnapshotRenamedToast,
   installHistoryRowAnnotationSourceV1,
 } from './HistoryPanel';
+import { HISTORY_SNAPSHOT_CREATE_LABEL } from './historyPanelCopy';
 import { TooltipProvider } from '@/ui/primitives';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
@@ -669,7 +670,7 @@ describe('HistoryPanel snapshot toast copy', () => {
       </CanvasActionsProvider>,
     );
 
-    await user.click(screen.getByLabelText('Create named snapshot at the current history state'));
+    await user.click(screen.getByLabelText(HISTORY_SNAPSHOT_CREATE_LABEL));
     const nameField = screen.getByLabelText('History snapshot name');
     await user.clear(nameField);
     await user.type(nameField, 'Sky tone');

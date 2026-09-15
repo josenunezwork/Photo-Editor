@@ -1,0 +1,41 @@
+/**
+ * History panel copy. Sentences live here and are interpolated at the render site so a test can
+ * import the constant instead of quoting the sentence.
+ *
+ * The feature is **Snapshots** — in its heading, its create button, its empty state, both dialog
+ * titles and all four toasts. Three sentences still called the same thing a "bookmark", including
+ * the explainer directly under the heading, so the panel taught one name and the chrome used
+ * another. The internal vocabulary is deliberately left alone: `HistoryBookmark`,
+ * `MAX_HISTORY_BOOKMARKS`, the `Bookmark` icon and the persisted store key are identifiers, not
+ * sentences, and renaming them would migrate stored data to fix a wording problem.
+ *
+ * The four snapshot toasts stay in `HistoryPanel.tsx` beside the panel that raises them, where
+ * `HistoryPanel.test.tsx` already imports them from.
+ */
+
+/** The explainer under the Snapshots heading. Present tense: it describes what a snapshot is. */
+export const HISTORY_SNAPSHOT_EXPLAINER =
+  'A snapshot marks a retained undo state; it does not store a separate copy of the pixels.';
+
+/** The empty state under the Snapshots heading when none has been created yet. */
+export const HISTORY_SNAPSHOT_EMPTY_BODY =
+  'No named snapshots. Create one to return to a retained timeline state quickly.';
+
+/** The create button's name, and the tooltip above it, while another snapshot may still be made. */
+export const HISTORY_SNAPSHOT_CREATE_LABEL = 'Create named snapshot at the current history state';
+
+/** The boundary card inside the create/rename dialog: what a snapshot is, and when it disappears. */
+export const HISTORY_SNAPSHOT_BOUNDARY =
+  'This marks a state on the retained undo timeline, not a separate raster copy.'
+  + ' If that state is trimmed or its branch is discarded, the snapshot is removed.';
+
+/** The live notice after reconciliation drops snapshots whose marked state is gone. */
+export function historyStaleSnapshotNotice(count: number): string {
+  return 'Removed ' + count.toString() + ' history ' + (count === 1 ? 'snapshot' : 'snapshots')
+    + ' because the marked state is no longer retained.';
+}
+
+/** The create button's name once the panel is holding as many snapshots as it will keep. */
+export function historySnapshotLimitLabel(max: number): string {
+  return 'History snapshot limit reached (' + max.toString() + ')';
+}
