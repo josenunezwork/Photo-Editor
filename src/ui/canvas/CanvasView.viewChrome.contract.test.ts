@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 import { canvasHudZoomActionLabel } from '@/lib/shell/canvasHud';
+import { viewportActualSizeButtonLabel } from '@/lib/shell/viewportZoom';
 
 /**
  * Invariants about the canvas's own chrome, pinned on source: the controls live
@@ -32,14 +33,16 @@ function bottomControlsBar(): string {
 }
 
 describe('canvas bottom-right view bar', () => {
-  it('renders Actual size as the literal 100%, keeping the shared accessible name', () => {
+  it('names the Actual size control with the 100% it prints, keeping the shared label inside it', () => {
     const bar = bottomControlsBar();
     const control = bar.slice(
       bar.indexOf('<Tooltip content={actualSizeMeta.tooltip} side="top">'),
       bar.indexOf('</Tooltip>', bar.indexOf('<Tooltip content={actualSizeMeta.tooltip} side="top">')),
     );
 
-    expect(control).toContain('aria-label={actualSizeMeta.label}');
+    // WCAG 2.5.3: the accessible name has to contain the visible text, or
+    // "click one hundred percent" operates nothing.
+    expect(control).toContain('aria-label={viewportActualSizeButtonLabel(hasDocument)}');
     expect(control).toContain('100%');
     expect(control).toContain('disabled={!document}');
     // The click still does both halves of the shipped action.
@@ -47,6 +50,7 @@ describe('canvas bottom-right view bar', () => {
     expect(control).toContain('showZoomReadout(1);');
     // The label itself is still the one the Navigator and the menu share.
     expect(canvasHudZoomActionLabel('actual-size', true)).toBe('Actual size');
+    expect(viewportActualSizeButtonLabel(true)).toContain(canvasHudZoomActionLabel('actual-size', true));
   });
 
   it('gives no two controls in the bar the same lucide glyph', () => {

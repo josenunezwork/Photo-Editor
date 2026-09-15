@@ -91,6 +91,17 @@ export function viewportZoomActionTooltip(action: ViewportZoomAction, hasDocumen
   return meta.label + shortcutSuffix(shortcut);
 }
 
+/**
+ * The canvas, Navigator and options-bar Actual size controls all print the
+ * literal `100%` and were named "Actual size", which WCAG 2.5.3 (Label in Name)
+ * refuses: a speech-input user saying "click one hundred percent" operated
+ * nothing. The visible text joins the shared label rather than replacing it, so
+ * the menu command and the button still answer to the same words.
+ */
+export function viewportActualSizeButtonLabel(hasDocument: boolean): string {
+  return viewportZoomActionLabel('actual-size', hasDocument) + ', 100%';
+}
+
 export function viewportZoomInputMeta(hasDocument: boolean): ViewportZoomInputMeta {
   if (!hasDocument) {
     return {

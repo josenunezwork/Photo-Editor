@@ -188,7 +188,7 @@ import {
 import { recordDiagnostic } from '@/lib/platform/errorLog';
 import { brushCursorMetrics } from '@/lib/shell/brushCursor';
 import { toolHasFamily } from '@/model/toolRegistry';
-import { formatZoomPercent, nextZoomPercent, parseZoomPercentInput, type ZoomStepDirection } from '@/lib/shell/viewportZoom';
+import { formatZoomPercent, nextZoomPercent, parseZoomPercentInput, viewportActualSizeButtonLabel, type ZoomStepDirection } from '@/lib/shell/viewportZoom';
 import { strokeDirtyRect } from '@/tools/paint/brush';
 import { rasterizeQuickMaskTint, refreshQuickMaskTintRegion, type QuickMaskTint } from './overlay/quickMaskOverlay';
 /*
@@ -10723,7 +10723,7 @@ export function CanvasView() {
         */}
         <Tooltip content={actualSizeMeta.tooltip} side="top">
           <button
-            aria-label={actualSizeMeta.label}
+            aria-label={viewportActualSizeButtonLabel(hasDocument)}
             className="focus-ring numeric h-7 shrink-0 rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-input disabled:hover:text-secondary"
             disabled={!document}
             onClick={() => {

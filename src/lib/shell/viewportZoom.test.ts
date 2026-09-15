@@ -5,6 +5,7 @@ import {
   formatZoomPercent,
   nextZoomPercent,
   parseZoomPercentInput,
+  viewportActualSizeButtonLabel,
   viewportZoomActionLabel,
   viewportZoomActionTooltip,
   viewportZoomInputMeta,
@@ -78,6 +79,15 @@ describe('viewport zoom control metadata', () => {
     expect(viewportZoomActionLabel('zoom-in', false)).toBe('Open a document to zoom in');
     expect(viewportZoomActionTooltip('fit', false, 'Cmd+0')).toBe('Open a document to fit on screen');
     expect(viewportZoomActionTooltip('actual-size', false, 'Cmd+1')).toBe('Open a document to view actual size');
+  });
+
+  it('carries the Actual size button\'s visible 100% into its accessible name', () => {
+    // WCAG 2.5.3 Label in Name: the control prints `100%` and nothing else, so
+    // the name has to contain that string whether or not a document is open.
+    expect(viewportActualSizeButtonLabel(true)).toBe('Actual size, 100%');
+    expect(viewportActualSizeButtonLabel(true)).toContain('100%');
+    expect(viewportActualSizeButtonLabel(false)).toBe('Open a document to view actual size, 100%');
+    expect(viewportActualSizeButtonLabel(false)).toContain('100%');
   });
 
   it('builds input metadata for enabled and disabled zoom fields', () => {
