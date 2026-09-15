@@ -138,3 +138,118 @@ describe('Dialog focus restore', () => {
     expect(document.activeElement).toBe(opener);
   });
 });
+
+/*
+ * A dialog opened from a MENU, which is a different opener problem.
+ *
+ * Radix focuses the menu's own `<div role="menu">`, and that node unmounts with
+ * the menu, so capturing it restores to a disconnected element and falls through
+ * to the canvas. `openerFor` used to answer that by asking the document for the
+ * one trigger marked `[aria-expanded="true"][aria-haspopup]` — but Radix flips
+ * that attribute to `false` the moment the menu closes while the content stays
+ * mounted for its exit animation, so a lazily mounted dialog (Export for Web)
+ * asked at exactly the wrong instant, found nothing, and kept the dying menu.
+ * Escaping out of it landed on `SECTION Canvas workspace` at all four measured
+ * viewports while the five eagerly mounted form dialogs returned to `BUTTON
+ * File`.
+ *
+ * The host below reproduces that instant literally: the trigger already reports
+ * `aria-expanded="false"` when the dialog opens, so only the menu's own
+ * `aria-labelledby` can name the honest opener.
+ */
+function MenuOpenerHost({
+  menuMounted = true,
+  open,
+}: {
+  readonly menuMounted?: boolean;
+  readonly open: boolean;
+}) {
+  const [, setClosed] = useState(false);
+
+  return (
+    <TooltipProvider>
+      <div id="canvas-workspace" tabIndex={-1} />
+      {/* Already collapsed: the menu is closing, its content is still up. */}
+      <button aria-expanded="false" aria-haspopup="menu" id="file-menu-trigger" type="button">
+        File
+      </button>
+      {menuMounted ? (
+        <div aria-labelledby="file-menu-trigger" id="file-menu-content" role="menu" tabIndex={-1}>
+          <button role="menuitem" type="button">
+            Export for Web…
+          </button>
+        </div>
+      ) : null}
+      <Dialog onOpenChange={() => setClosed(true)} open={open} title="Export for Web">
+        <p>Body</p>
+      </Dialog>
+    </TooltipProvider>
+  );
+}
+
+describe('Dialog focus restore from a menu', () => {
+  it('returns focus to the menu trigger the closing menu names, not to the canvas', async () => {
+    const view = render(<MenuOpenerHost open={false} />);
+    const menu = document.getElementById('file-menu-content');
+
+    expect(menu).not.toBeNull();
+    menu?.focus();
+    expect(document.activeElement).toBe(menu);
+
+    // The dialog mounts while focus is still inside the dying menu.
+    view.rerender(<MenuOpenerHost open />);
+    await settle();
+
+    // The menu finishes its exit animation and unmounts under the dialog.
+    view.rerender(<MenuOpenerHost menuMounted={false} open />);
+    await settle();
+
+    view.rerender(<MenuOpenerHost menuMounted={false} open={false} />);
+    await settle();
+
+    expect(document.activeElement?.id).toBe('file-menu-trigger');
+    expect(document.activeElement?.id).not.toBe('canvas-workspace');
+  });
+
+  it('does not answer with a submenu trigger, which unmounts with its own parent', async () => {
+    // A submenu's content is labelled by an item INSIDE the parent menu. That
+    // item dies with the menu, so naming it would reintroduce the same defect
+    // one level down; the fall-through keeps the surviving outer trigger.
+    function SubmenuHost({ open }: { readonly open: boolean }) {
+      const [, setClosed] = useState(false);
+
+      return (
+        <TooltipProvider>
+          <div id="canvas-workspace" tabIndex={-1} />
+          <button aria-expanded="true" aria-haspopup="menu" id="layer-menu-trigger" type="button">
+            Layer
+          </button>
+          <div aria-labelledby="layer-menu-trigger" role="menu">
+            <button id="transform-item" role="menuitem" type="button">
+              Transform
+            </button>
+            <div aria-labelledby="transform-item" id="transform-submenu" role="menu" tabIndex={-1}>
+              <button role="menuitem" type="button">
+                Rotate 90° CW
+              </button>
+            </div>
+          </div>
+          <Dialog onOpenChange={() => setClosed(true)} open={open} title="Rotate">
+            <p>Body</p>
+          </Dialog>
+        </TooltipProvider>
+      );
+    }
+
+    const view = render(<SubmenuHost open={false} />);
+    document.getElementById('transform-submenu')?.focus();
+
+    view.rerender(<SubmenuHost open />);
+    await settle();
+
+    view.rerender(<SubmenuHost open={false} />);
+    await settle();
+
+    expect(document.activeElement?.id).toBe('layer-menu-trigger');
+  });
+});
