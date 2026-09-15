@@ -12,7 +12,7 @@ import { describe, expect, it } from 'vitest';
 const source = readFileSync(new URL('./NotificationCenter.tsx', import.meta.url), 'utf8');
 
 describe('NotificationCenter top-of-canvas band', () => {
-  it('anchors the live toast column below the surfaces that already own the top band', () => {
+  it('keeps the live toast column out of the picture and off the controls below it', () => {
     // Three overlays share the canvas top band. The Essentials selection HUD is
     // a persistent control (`absolute left-3 top-14` in CanvasView; Pro
     // bottom-stacks it instead) and the zoom readout sits at `top-12`. A 560px
@@ -21,11 +21,18 @@ describe('NotificationCenter top-of-canvas band', () => {
     // because each card is `pointer-events-auto`, for the 4.2-5.2s the toast is
     // up. Error toasts never auto-dismiss at all.
     //
-    // The transient surface moves, not the persistent control: 96px clears the
-    // HUD band (56 + ~36) and the zoom-readout band (48 + ~30) together, which
-    // is why the offset is `top-24` and not a new token or a magic pixel.
-    expect(source).toContain('absolute left-1/2 top-24 z-30 flex w-[min(560px,calc(100%-24px))]');
+    // Round 3 moved the column down to `top-24` to clear them. That traded one
+    // collision for another: a fixed-width column with no `items-*` stretched a
+    // 29-character confirmation into a 556x45 slab and parked it 96px below the
+    // canvas top, across the optical centre of the first picture a user opens.
+    //
+    // The transient surface still moves rather than the persistent control, but
+    // it moves the other way: `items-center` lets every card size to its own
+    // sentence, and a card that is only as wide as its words clears the HUD's
+    // left column at `top-3` without covering the photograph at all.
+    expect(source).toContain('absolute left-1/2 top-3 z-30 flex w-[min(560px,calc(100%-24px))] -translate-x-1/2 flex-col items-center gap-2');
     expect(source).not.toContain('top-14');
+    expect(source).not.toContain('top-24');
   });
 });
 

@@ -123,15 +123,15 @@ export function NotificationCenter({ active, history, onClearHistory, onDismiss 
     <>
       {active.length > 0 ? (
         <div
-          className="pointer-events-none absolute left-1/2 top-24 z-30 flex w-[min(560px,calc(100%-24px))] -translate-x-1/2 flex-col gap-2"
+          className="pointer-events-none absolute left-1/2 top-3 z-30 flex w-[min(560px,calc(100%-24px))] -translate-x-1/2 flex-col items-center gap-2"
           data-canvas-toast-stack="true"
         >
-          <div aria-live="assertive" className="flex flex-col gap-2 empty:hidden" role="alert">
+          <div aria-live="assertive" className="flex flex-col items-center gap-2 empty:hidden" role="alert">
             {live.shown.filter((notification) => notification.tone === 'error').map((notification) => (
               <NotificationToast key={notification.id} notification={notification} onDismiss={onDismiss} />
             ))}
           </div>
-          <div aria-live="polite" className="flex flex-col gap-2 empty:hidden" role="status">
+          <div aria-live="polite" className="flex flex-col items-center gap-2 empty:hidden" role="status">
             {live.shown.filter((notification) => notification.tone !== 'error').map((notification) => (
               <NotificationToast key={notification.id} notification={notification} onDismiss={onDismiss} />
             ))}
