@@ -664,6 +664,23 @@ describe('Direct Selection guide pill', () => {
   });
 });
 
+describe('the Move bar asks the question its toggle answers', () => {
+  // The first options bar a new user sees offered one real control: three
+  // buttons reading Off / Layer / Group, answers to a question the bar never
+  // asked. The words were already in the manual and in the aria-label; only the
+  // eye was left out.
+  it('renders a visible "Auto-select" label beside the group that carries the name', () => {
+    renderReadyBar('move');
+
+    const group = screen.getByLabelText('Move auto-select');
+    const label = screen.getByText('Auto-select');
+
+    expect(label.className).toContain('text-secondary');
+    expect(label.nextElementSibling).toBe(group);
+    expect(group.getAttribute('aria-label')).toBe('Move auto-select');
+  });
+});
+
 describe('the Gradient bar labels its controls instead of echoing them', () => {
   // Five controls, none labelled, then a 230 px chip reading their six values
   // back in order -- so "Linear" was on screen twice, 200 px apart, meaning the

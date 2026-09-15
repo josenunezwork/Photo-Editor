@@ -975,16 +975,19 @@ export function ToolOptionsBar() {
       {activeTool === 'move' || activeTool === 'transform' ? (
         <>
           {activeTool === 'move' ? (
-            <ToggleGroup
-              items={[
-                { label: 'Off', value: 'off' },
-                { label: 'Layer', value: 'layer' },
-                { label: 'Group', value: 'group' },
-              ]}
-              label="Move auto-select"
-              onValueChange={(moveAutoSelect) => updateToolOptions({ moveAutoSelect: moveAutoSelect as MoveAutoSelect })}
-              value={options.moveAutoSelect}
-            />
+            <div className="flex items-center gap-2">
+              <span className="text-[11px] text-secondary">Auto-select</span>
+              <ToggleGroup
+                items={[
+                  { label: 'Off', value: 'off' },
+                  { label: 'Layer', value: 'layer' },
+                  { label: 'Group', value: 'group' },
+                ]}
+                label="Move auto-select"
+                onValueChange={(moveAutoSelect) => updateToolOptions({ moveAutoSelect: moveAutoSelect as MoveAutoSelect })}
+                value={options.moveAutoSelect}
+              />
+            </div>
           ) : null}
           <LayerPositionControls
             disabled={!canPositionLayer}
