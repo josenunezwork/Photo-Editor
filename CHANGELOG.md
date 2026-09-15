@@ -13,6 +13,66 @@ or tool, a workflow or shortcut change, a file-format change, or a fixed bug tha
 altered behavior. Internal refactors, tests, and docs-only changes don't need one.
 
 ## [Unreleased]
+- **Numeric fields show the value they exist to show.** Chromium's spin button silently took about 14 px from every field and a fixed 32 px label column took more, so the Move tool's Position X and Y rendered blank and the Color panel printed “242” as “2”. The spinner is hidden, a label sizes to its own text, and the Inspector's Box W, Box H and Width % stopped wrapping.
+- **A numeric field that is unavailable draws the same box as the live field**, instead of collapsing to bare text.
+- **Sliders got a 40 px hit band and a 24 px thumb on a touch device.** Density under a mouse is unchanged.
+- **A search field fills its own frame.** Clicking anywhere in the box focuses the field, and the frame reaches 44 px on a coarse pointer — in the Layers panel, and in the Keyboard Shortcuts and Open Recent dialogs, which had each hand-rolled a row of their own.
+- **An unavailable command explains itself in full.** A menu row's reason prints on its own line under the command's name rather than in a 200 px chip cut mid-word, and a command palette row that is unavailable no longer dims the sentence explaining why.
+- **Refusals that used to differ now agree.** The Layer menu's five multi-selection commands give one short reason, “Select multiple layers first”, in place of four sentences cut off mid-word, and Collapse All Panels and Expand All Panels give the same reason for being unavailable in Essentials.
+- **Layer's six multi-selection commands moved into a Selected Layers submenu**, so Groups, Labels and Masks fit on screen.
+- **The GIMPshop Web wordmark names the Project Hub as the page you are on**, instead of offering to open the hub you are already in.
+- **The workspace toggle's tooltip says what switching keeps** — your document, history, shortcuts and file format.
+- **The command palette's Favorites and Recent strips appear on the Essentials home**, so a pinned command is there when you reopen the palette.
+- **Preferences no longer opens with a card restating the settings shown beneath it.**
+- **Preferences, Open Recent and Keyboard Shortcuts open on their first useful control** instead of the close button, so the first Enter no longer dismisses them.
+- **The Keyboard Shortcuts sheet is wide enough to print its own sentences**, and a long action wraps instead of being cut off.
+- **The shortcut sheet lists pinch-zoom and two-finger pan**, which the canvas has always honoured.
+- **Closing a dialog opened from a menu returns focus to that menu's trigger** instead of dropping it on the canvas.
+- **Dialog controls below the action buttons reach the touch floor.** Canvas Size's anchor cells, Preferences' accent swatches, theme toggles and workspace rows, and Export for Web's Add-size and quick-scale chips all grow on a coarse pointer, so a tablet no longer gets a 44 px Preferences beside a 24 px Export.
+- **Export for Web keeps its live preview in view while the settings column scrolls**, on viewports at least 768 px wide and 640 px tall.
+- **Export for Web's header sentence** renders at 11 px in the secondary text colour, clearing the contrast floor on the raised header it sits on.
+- **A multi-file export announces the file it is encoding** through a live region and draws a progress bar, instead of writing the count on the button it had just disabled.
+- **Export for Web spells image dimensions with the same “ x ” as the rest of the product.**
+- **The Canvas Size summary says “No change”** when a resize would change neither dimension.
+- **The Layers panel footer fits, and stays put.** Nine icon buttons became seven — the two boundary moves live only at Layer ▸ Move to Boundary, and the ninth button had been sliced by the dock edge at every desktop width — and the footer is pinned to the bottom of the stack group instead of scrolling out of reach in the Pro dock.
+- **Every layer name got 24 px of width back.** The invisible rename pencil is out of the row's flow, and the pencil itself is now a 24 px touch target.
+- **The Layers row stopped repeating the colour-label word its own stripe already shows.**
+- **The Pro status bar's active-layer segment is shorter**: it no longer prints a layer's default opacity and blend, and a screen reader still hears both.
+- **The Layers filter row's stack-status chips and its label-filters disclosure are 24 px tall.**
+- **The colour-label stripe no longer paints over the active row's accent marker.**
+- **Copy hex and Copy CSS token are drawn inside the Color panel**, not past the edge of the panel dock.
+- **The Color panel stopped drawing its actions over its own readouts.** The Saved palette header no longer prints SAVED and its capacity badge on top of its buttons, and the Contrast readout no longer covers the two swatches that name the measured pair.
+- **The Color panel's hue rail and its handle are taller on a touch device.**
+- **The History panel's memory figure has a full-width row of its own**, so “43 KB” is shown in full instead of clipped to two characters.
+- **The History panel calls a saved timeline marker a snapshot in every sentence.**
+- **The current step's number in the History timeline** takes its row's colour and meets the AA contrast floor.
+- **The History panel's refused Save These Steps as a Recipe… control** fills the same box as the enabled button instead of collapsing to a sliver.
+- **The tool options bar names a text layer a text layer.** The Move and Free Transform readout reads the same type ladder as the Layers panel and the status bar, so text, shape, path and Smart Object layers are never called “raster”.
+- **The Edit Text suggestion and the two vector colour tooltips send you to the Inspector by its own name**, instead of to “Properties”.
+- **The Crop options bar no longer repeats in fragments the sentence the status bar already says whole.**
+- **The Gradient options bar labels its Shape, Color and Space controls** and drops the chip that read their values back.
+- **The Move tool's Off / Layer / Group buttons carry the visible label “Auto-select”.**
+- **In Essentials the More tools button is pinned to the bottom of the tool rail**, so the route to the hidden tools stays on screen in a short window.
+- **The rail's colour controls work by touch and show focus.** Swap and reset are 44 px on a coarse pointer, stacked so they stay inside the rail, and the foreground and background swatches draw a focus ring when tabbed to, and a hover state under a pointer.
+- **The canvas corner is one measured stack.** The notification bell, the Jobs launcher and the suggestion strip sit on the published height of the canvas view bar, which no longer wraps: the launcher and the strip stopped overlapping at phone width, the bell stopped covering the strip at tablet width, and the strip takes its inset from the editor stage's own gutter, so it stays clear of the Ask column as well as the panel dock.
+- **A short confirmation is no longer stretched into a 556 px slab across the picture.** Each canvas toast is as wide as its own sentence and sits clear of the image.
+- **The canvas view bar and the notification bell reach the 44 px touch target** the rest of the product uses on a coarse pointer.
+- **Free Transform has on-canvas Apply and Cancel buttons**, so a transform started by touch can be finished without a keyboard.
+- **The Actual size button is named with the percentage it prints** — on the canvas view bar, in the Navigator and in the tool options bar — so speech input can operate it by the text on screen.
+- **The canvas size readout stays out of the corner the floating controls occupy**, so the live width and height stay visible while you drag.
+- **The notification history's timestamps** moved off 9 px muted text, which failed AA on the panel they render on.
+- **The hub's first sentences are legible.** The Projects and Recents empty-state text, the project load-error explanation and the remote project-card meta line moved off a token that measured 4.27 against their card, below the AA floor.
+- **The hub's Review section answers an empty inbox with the card its Projects and Recents siblings use**, saying what will appear there rather than what will not, and announces waiting work as it arrives instead of re-reading its own empty-state text on every visit.
+- **The hub's navigation rail draws Review with an icon of its own**; Recents and Review were identical clocks.
+- **The hub's Ask button explains itself and where it leads** in a tooltip a keyboard can reach, and states why it is unavailable during a live Agent Run to screen readers as well as on hover.
+- **The hub's Projects pane shows a card skeleton while the library loads**, instead of a centred line that flashed and vanished.
+- **Start reads as one set of actions.** The six Start actions share one capitalisation, Paste Image reads its label from the constant the empty-canvas surface uses, and the sample-tour cards show their full description at a readable size instead of two clamped 10 px lines.
+- **Ask no longer offers Stop before there is an assignment to stop.**
+- **Ask says “Open or create a document to preview an edit” once** instead of twice when no document is open.
+- **Ask's refusals reach the screen.** Compare Two Treatments says why it is unavailable, like Mark Area beside it, and the sentence explaining an unavailable model route is announced with the Use a Model button.
+- **Ask's Conversation opens with a short summary of what Ask can change** and one example request.
+- **An Autopilot run that finishes uncertain with no output offers Edit Request**, instead of leaving the panel with nothing to do.
+- **End Ask & Open Autopilot moved out of the Ask header into Advanced Details**, beside End Ask & Open Agent Run.
 - **Search Commands failing to load no longer holds your document hostage.** The notice offers **Later** beside **Reload App**, and says what is still true: the menus run every command, your document stays open, and reloading would discard unsaved work. Its only exit used to be the reload.
 - **Close Document explains why Save and Close is missing** and points at **Save Project As…**. It was offered only for a `.gimpshop` file opened through the File System Access API, so every document in Firefox and Safari got two buttons and no explanation.
 - **Save Project As says, before the gesture, that a copy is a download** and that Save stops updating the file you opened. A project saved as a download now reports that it was sent to your browser's downloads and asks you to check that it arrived, instead of claiming a save the app cannot observe.
