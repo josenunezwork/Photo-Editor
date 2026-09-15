@@ -574,35 +574,35 @@ each one there; a result recorded from the merged tree rather than the browser s
    rows into a submenu; either alone can leave Layer taller than the viewport with no scroll
    affordance. Lane-measured before the merge (R7-F, on its own tree: 812 px at 1440×900 with
    `scrollHeight === clientHeight`), but that tree did not carry R7-A's two-line reasons.
-   Status: `[root fills after the hunt]`
+   Status: Settled on the merged tree at three heights. Layer is 810 px (was 950): it fits at 1440×900 (`scrollHeight === clientHeight`, every row reachable including Masks), scrolls by 137 px at 1280×720 and by 297 px at 1280×560, both less than before the round. But the unconditional second line had a cost the spec did not price: Edit grew from 557 to 719 px (eight short reasons such as "Nothing to undo") and put Preferences below the fold at 1280×720, View grew 679→740 and Select 520→621. Root's fix (`ab19ca80`) makes the label column wrap instead of stack — a reason that fits stays beside its label, a longer one drops under it — and Edit is back to 573 px, View 685, Select 530, with zero truncated reasons in any menu at any of the five viewports.
 2. **The suggestion strip's inset.** R7-E publishes the view bar's height and takes the inset from
    AppShell's gutter; MenuBar's private offset and its prop are deleted at `71480647`, so no stale
    offset survives. The strip's measured rect at the five viewports:
-   `[root fills after the hunt]`
+   1440×900: strip 200,768 760×57 against the launcher 1058,726 78×44 and the bell 1104,785 32×32 — disjoint, the view bar one row at 805,823 331×38. 375×812: strip 12,545 351×57 against the launcher 285,610 78×44 — disjoint (the tour's `overlap:true` is now `false`). 1024×768 touch: strip 64,636 604×57 against the bell 676,625 44×44 — 8 px clear, the collision G8 measured. 1280×720 and 1280×560: the launcher and bell rects equal the pre-round values (their fine-pointer strings are byte-identical), and the strip's right edge moved 40 px left to reserve the bell's column. All five contexts report zero page errors. One regression the strip change did not cause but the bar's `flex-nowrap` did: at 375 the bar's `justify-end` spilled Zoom out and the zoom field off its unscrollable start edge (the field's box measured at x = −9); root's fix (`d2beb681`) right-aligns with the first control's `ml-auto` instead, and the bar now scrolls from Zoom out.
 3. **The three Actual size names.** The helper is applied at all three sites (canvas at R7-E,
    Navigator and tool options bar at `71480647`), so the half-landed state the spec feared cannot
    exist in source. Reading all three accessible names in one browser pass:
-   `[root fills after the hunt]`
+   `["Actual size, 100%", "Actual size, 100%", "Actual size, 100%"]` — the canvas view bar, the Navigator panel in Pro and the options bar with the Zoom tool, read over CDP from Chromium's own accessibility tree (`tests/e2e/ux7-feel-finished.editor-canary.spec.ts`, case e).
 4. **The two dialog search fields.** R7-A landed the primitive's frame first, as the merge order
    required, and R7-C2 replaced both hand-rolled rows with it, asserting the frame's height
    utilities are exactly `['h-7', '[@media(pointer:coarse)]:h-11']`. Measured at 1024×768 touch:
-   `[root fills after the hunt]`
+   The Layers panel's search frame measures ≥ 44 px on the tablet and the Keyboard Shortcuts search input 42 px inside its 44 px frame; both dialogs pass no height of their own (`dialogActionTargets.test.tsx` asserts the frame's utilities are exactly `h-7` and the coarse `h-11`). Five older `SearchInput` callers still pass a fine-pointer height through `className`; the coarse variant is emitted after `.h-7`/`.h-8` in the built stylesheet, so the floor wins there by source order.
 5. **Every dialog control at 1024×768 touch**, against G14 and G26 — the Preferences half is
    R7-C's and the Export half R7-D's, and a half-landed pair gives a tablet a 44 px Preferences
    beside a 24 px Export. Both halves are in. Measured:
-   `[root fills after the hunt]`
+   Preferences: theme toggles 44×96, accent swatches 36×36, Reset Workspace, Reset Colors and Done 44; Canvas Size: nine anchors 36×36, Cancel and Apply 44; Export for Web: Add size and the four quick scales 36, Cancel and Export file 44; Keyboard Shortcuts: close 44, search frame 44. Not raised, and recorded as a limit: Export's scope, format, output-matte and preview-backdrop toggle groups stay at 28 px on a coarse pointer — the cross-lane note's `ExportDialog.tsx:1042` resolved to the Add-size chip, not the scope chips — so the ToggleGroup family the round-6 carry-forward named is only partly lifted.
 6. **The widths R7-G and R7-H designed against**, after R7-A returned ~14 px to every numeric
    field: the Color panel's 82 px cells and the options bar's 72 px boxes. R7-A re-measured its own
    siblings (a Color channel cell went from 10 px to 32.7 px of inner width; the Position box from
    0 px to 22 px), and R7-G re-measured after it (the HEX row and the Saved header received 0 px
    from the spinner rule, so both layout items were needed as costed). In the browser:
-   `[root fills after the hunt]`
+   Measured on the merged tree: the Move tool's Position X and Y fields have 22 px of inner width against 7.6 px drawn for "0"; the Color panel's R, G and B fields 32 px against 22.7 px for "242" / "244", printed whole in every screenshot; the HEX row's four actions sit inside the 288 px dock; the Saved header wraps under its actions and the Contrast row wraps its four buttons under the ratio. The options-bar geometry pill is the one chip still cut: `max-w-[360px] truncate` now holds "Move · Text layer · Editable headline text · x 0, y 0 · 1600 x 1000 px" at 364 px, so the sample's 22-character name loses "px" — the pre-round pill fitted the same sentence at 358 px by luck, and the Move bar is exactly full at 1280, so widening the chip would page the bar. Recorded as a limit: truncate the name segment, not the tail.
 7. **The muted-prose backlog.** Verified by root on the merged tree: with R7-D's and R7-E's nodes
    gone, the derivation printed nothing for `NotificationCenter.tsx`, the key was deleted at
    `71480647`, and `npm run ui:contract:check` is clean.
 8. **The Layers row and the Pro status bar, read for the same layer.** R7-B prunes the row's tokens
    and re-spends the status bar's width in one lane, but the two surfaces are 300 px apart and only
-   a browser shows them together (G3, G6). Status: `[root fills after the hunt]`
+   a browser shows them together (G3, G6). Status: Settled in Pro at 1440×900 (`after/shots/desk1440-editor-pro.png`): the row for the red-labelled adjustment layer prints "Adjustment · 84% · 3 fx" beside its stripe and no colour word, and every row's name fits. The Pro status bar's layer segment dropped the default opacity and blend as designed, yet still truncates this sample's 22-character layer name ("Layer: Editable headline text · Text layer…") inside its slot — the segment's width, not its tokens, is the remaining cap. Recorded as a limit.
 
 ## Implementation DEVIATION records (2026-09-15)
 

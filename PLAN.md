@@ -874,7 +874,18 @@ with what Ask can change and one example, an Autopilot run that finishes uncerta
 offers Edit Request, and the Autopilot exit moved out of the header into Advanced Details beside
 the Agent Run exit.
 
-**Found by the hunt.** `[root fills]`
+**Found by the hunt.** Two regressions the round itself introduced, both fixed by root before the
+gate: the canvas view bar, now one row that scrolls, right-aligned itself with `justify-end`, which
+spills a flex row's overflow off its unscrollable start edge — at phone width the Zoom out button
+and the zoom field sat off-screen — and the menus' unconditional second line for an unavailable
+command's reason grew Edit from 557 to 719 px, putting Preferences below the fold at 1280 × 720.
+The e2e pass then proved one lane's premise false: every Free Transform mode already commits on
+pointer release, so the new on-canvas Apply and Cancel existed only while the finger was down and
+could never be reached by it; the strip was removed. It also isolated a pre-existing Export for Web
+flake (one run in five at the base commit as well), a chrome-less first paint while the editor's
+lazy chunk resolves, and the mechanism behind canvas-parity failures on this machine — thirteen
+live lane worktrees under the repository widen the mount window — which is why the spec's rule to
+retire every worktree before the gate is load-bearing.
 
 **Verification.** `[root fills after the gate]`
 
