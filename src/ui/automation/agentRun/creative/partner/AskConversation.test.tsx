@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { creativeAssignmentAttemptFixtureV1, creativeAssignmentCheckedViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
+import { creativeAssignmentAttemptFixtureV1, creativeAssignmentCheckedViewFixtureV1, creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import { AskConversation } from './AskConversation';
 import { ASK_COPY, ASK_SUPPORT_COPY, askWithdrawLabel } from './askCopy';
@@ -88,5 +88,26 @@ describe('Ask conversation clause withdrawal', () => {
     rendered.rerender(<AskConversation view={{ ...view, actions: { ...view.actions, 'withdraw-clause': { enabled: false, reason: 'busy' } } }}
       onWithdrawClause={vi.fn()} />);
     expect((screen.getByRole('button', { name: askWithdrawLabel('Give it a vintage film look') }) as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
+describe('Ask conversation first-run body', () => {
+  it('says what Ask can change while the conversation is empty, and steps aside once it is not', async () => {
+    const view = creativeAssignmentViewFixtureV1({ brief: null });
+    const rendered = render(<AskConversation view={view} />);
+    expect(screen.getByText(ASK_COPY.conversationEmptyTitle)).not.toBeNull();
+    expect(screen.getByText(ASK_COPY.conversationEmptyBody)).not.toBeNull();
+    expect(screen.getByText(ASK_COPY.conversationEmptyExample)).not.toBeNull();
+
+    // A brief is a conversation, and so is a message: neither shares the band with the primer.
+    const briefed = await creativeAssignmentCheckedViewFixtureV1();
+    rendered.rerender(<AskConversation view={briefed} />);
+    expect(screen.queryByText(ASK_COPY.conversationEmptyTitle)).toBeNull();
+    expect(screen.queryByText(ASK_COPY.conversationEmptyBody)).toBeNull();
+    expect(screen.queryByText(ASK_COPY.conversationEmptyExample)).toBeNull();
+
+    rendered.rerender(<AskConversation view={view} messages={[{ id: 'message-1', role: 'user', text: 'Make it warmer' }]} />);
+    expect(screen.queryByText(ASK_COPY.conversationEmptyTitle)).toBeNull();
+    expect(screen.getByText('Make it warmer')).not.toBeNull();
   });
 });

@@ -163,6 +163,22 @@ describe('AutopilotPanel', () => {
     expect(screen.queryByRole('button', { name: AUTOPILOT_COPY.editRequest })).toBeNull();
   });
 
+  it('offers Edit Request when an uncertain run left no output to view', async () => {
+    // The terminal branch replaces the composer, so an uncertain run with no output and no
+    // View Output route rendered an empty action row: the operator was told the outcome could
+    // not be confirmed and given nothing to do but the disclosure. Editing re-arms the form
+    // with the words intact; nothing is re-submitted and no run is started.
+    const user = userEvent.setup();
+    const reset = vi.fn();
+    const { rerender } = render(<AutopilotPanel availability={available} onStartAnother={reset} onStop={vi.fn()} onSubmit={vi.fn()} run={{ kind: 'idle' }} />);
+    await user.type(screen.getByRole('textbox', { name: AUTOPILOT_COPY.promptLabel }), 'Tidy this scan');
+    rerender(<AutopilotPanel availability={available} onStartAnother={reset} onStop={vi.fn()} onSubmit={vi.fn()} run={{ kind: 'terminal', outcome: 'uncertain', outputAvailable: false }} />);
+    expect(screen.queryByRole('button', { name: AUTOPILOT_COPY.viewOutput })).toBeNull();
+    await user.click(screen.getByRole('button', { name: AUTOPILOT_COPY.editRequest }));
+    expect(reset).toHaveBeenCalledOnce();
+    expect((screen.getByRole('textbox', { name: AUTOPILOT_COPY.promptLabel }) as HTMLTextAreaElement).value).toBe('Tidy this scan');
+  });
+
   /*
     R6-H item 7 (cf-r5-autopilot) — the invariant R5-F could not write because
     AutopilotPanel sat outside that lane's ownership: no terminal outcome may
@@ -248,16 +264,15 @@ describe('AutopilotPanel', () => {
       }
     }
     /*
-      The shipped shape, pinned so it cannot silently grow. `uncertain` is the
-      one outcome with no recovery action, and View Output needs BOTH an
-      available output and a host handler — so all three of the combinations
-      that lack one of those fall through to the disclosure. Every other
-      outcome offers Make Another or Edit Request.
+      The shipped shape, pinned so it cannot silently grow. One combination is
+      left: an uncertain run that DID leave an output, in a host that binds no
+      View Output handler — the panel then has an output it cannot offer, and
+      the request stands rather than being re-armed over it. An uncertain run
+      that left nothing now offers Edit Request, and every other outcome offers
+      Make Another or Edit Request.
     */
     expect(disclosureOnly).toEqual([
       'uncertain/output:true/viewOutput:false',
-      'uncertain/output:false/viewOutput:true',
-      'uncertain/output:false/viewOutput:false',
     ]);
   });
 

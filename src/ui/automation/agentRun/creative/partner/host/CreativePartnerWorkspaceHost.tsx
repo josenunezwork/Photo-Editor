@@ -1,13 +1,13 @@
 import { ProjectContextWorkspaceMount } from '@/ui/automation/agentRun/creative/partner/context/ProjectContextWorkspaceAdapter';
 import { useProjectContextHandoffStore, claimProjectContextHandoffV1, setProjectContextAssignmentOccupiedV1, type ProjectContextHandoffV1 } from '@/lib/shell/projectContextHandoff';
 import { DemonstrationHistoryPanel } from '@/ui/automation/agentRun/creative/partner/demonstration/DemonstrationHistoryPanel';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
 import type { CreativeAssignmentRefusalV1, ProjectContextManifestV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import { useAskWorkspaceDraftStore, consumeAskWorkspaceDraft, setAskWorkspaceComposerOccupied } from '@/lib/shell/askWorkspaceDraft';
-import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
+import { openAutopilotWorkspace, useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import type { CreativePartnerCanvasSessionV1, CreativePartnerRegionReviewV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
@@ -17,6 +17,7 @@ import { ProtectedAreaControls } from '@/ui/automation/agentRun/creative/partner
 import { ActivityPanel } from '@/ui/automation/agentRun/creative/partner/activity/ActivityPanel';
 import { projectAssignmentActivity } from '@/ui/automation/agentRun/creative/partner/activity/activityProjection';
 import { AskCanvasStatus } from '@/ui/automation/agentRun/creative/partner/AskCanvasStatus';
+import { AUTOPILOT_COPY } from '@/ui/automation/agentRun/autopilot/autopilotCopy';
 import { ASK_CONTROL_CLASS, ASK_REFUSAL_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import type { AskBodyView, AskDraft, AskMessage, AskPresentation, AskProgressiveDisplay } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
 import type { CreativePartnerCanvasSessionWithProgressiveV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasHost';
@@ -133,6 +134,9 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
   const showEditorPanels = useAgentWorkspaceStore(state => state.showEditorPanels);
   const returnToWorkspace = useAgentWorkspaceStore(state => state.returnToWorkspace);
   const peek = useAgentWorkspacePeek();
+  const liveRunGuard = useAgentWorkspaceStore(state => state.liveRunGuard);
+  const askIds = useId();
+  const [askExitNotice, setAskExitNotice] = useState<string | null>(null);
   const [session, setSession] = useState<CreativePartnerCanvasSessionV1 | null>(null);
   const sessionRef = useRef<CreativePartnerCanvasSessionV1 | null>(null);
   const [view, setView] = useState<CreativeAssignmentViewV1 | null>(null);
@@ -424,7 +428,12 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
             onUseWrittenIntentionForEdit={useWrittenIntentionForEdit}
             onReturnToConversation={() => setBody('conversation')} /></> : undefined, sourceActions: <>{session ? <ProtectedAreaControls controls={session.protection} /> : null}{session && <DemonstrationHistoryPanel controller={session.demonstration}
           onDirectionReady={() => { adoptDemonstratedDirection(session); }} />}<button type="button" className={ASK_CONTROL_CLASS} disabled={!view.actions['start-taste'].enabled}
+          aria-describedby={!view.actions['start-taste'].enabled ? `${askIds}-compare-reason` : undefined}
           onClick={() => { const context = sessionRef.current?.client.getView().inputContext; if (context) onInput({ type: 'start-taste', context }); }}>{COPY.compareTaste}</button>
+          {/* Mark Area's greyed-control + named-reason pattern, one card over: adjacent controls
+              refused for the same missing checked draft now teach the same thing. */}
+          {!view.actions['start-taste'].enabled
+            ? <p id={`${askIds}-compare-reason`} className="text-[11px] leading-4 text-secondary">{COPY.compareUnavailable}</p> : null}
           {view.publication === 'committed' ? <div className="grid gap-1">
             <button type="button" className={ASK_CONTROL_CLASS} onClick={openSeriesReview}>{COPY.seriesFromKept}</button>
             <p className="text-[11px] leading-4 text-secondary">{COPY.seriesFromKeptMeaning}</p></div> : null}</>,
@@ -466,7 +475,16 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
           content: <CreativePartnerProviderControls controls={session.provider} assignment={view} sourceLabel={sourceLabel.current} mode="review"
             onCancel={() => { session.provider.cancel(); onInput({ type: 'stop' }); }} />,
         } : undefined, advanced: <div className="grid gap-3">{session ? <CreativePartnerProviderControls controls={session.provider} assignment={view}
-          sourceLabel={sourceLabel.current} mode="setup" onCancel={() => undefined} /> : null}<button type="button" className={ASK_CONTROL_CLASS} disabled={view.publication === 'committing' || view.publication === 'uncertain'}
+          sourceLabel={sourceLabel.current} mode="setup" onCancel={() => undefined} /> : null}
+          {/* Both doors out of Ask, in one place. This one led the column in reading order,
+              first in tab order and the whole top band on the phone, for a surface the manual
+              never named — while its sibling already lived here. Seat only: the same guard,
+              the same navigation and the same refusal sentence come with it. */}
+          <button type="button" className={ASK_CONTROL_CLASS} disabled={liveRunGuard}
+            title={liveRunGuard ? COPY.pilotUnavailable : undefined}
+            onClick={() => { setAskExitNotice(openAutopilotWorkspace() ? null : AUTOPILOT_COPY.askExitUnavailable); }}>{AUTOPILOT_COPY.openWorkspace}</button>
+          {askExitNotice ? <p role="status" className="text-[11px] leading-4 text-secondary">{askExitNotice}</p> : null}
+          <button type="button" className={ASK_CONTROL_CLASS} disabled={view.publication === 'committing' || view.publication === 'uncertain'}
           title={view.publication === 'committing' || view.publication === 'uncertain' ? COPY.legacyUnavailable : undefined} onClick={endAndOpenLegacy}>{COPY.legacy}</button></div> }} />
       {compact && peek.peekHost ? createPortal(<AskCanvasStatus view={view} onInput={onInput} onRequestReview={requestReview} canAdmitCurrentPhoto={canAdmitCurrentPhoto} />, peek.peekHost) : null}
     </>}

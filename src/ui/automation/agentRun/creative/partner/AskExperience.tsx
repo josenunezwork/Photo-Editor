@@ -1,6 +1,7 @@
 import { useCallback, useId, useLayoutEffect, useRef, useState, type Ref } from 'react';
 import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
 import type { CreativeAssignmentInputContextV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import { askCanvasStatusStopVisibleV1 } from './AskCanvasStatus';
 import { AskComposer } from './AskComposer';
 import { AskConversation } from './AskConversation';
 import { AskDecisionSlot } from './AskDecisionSlot';
@@ -76,6 +77,13 @@ export function AskExperience(props: AskExperienceProps) {
   const showMarkArea = Boolean(onMarkArea) && view.decision?.kind !== 'target';
   const markedEligible = view.execution === 'idle' && view.sourceStatus === 'current' && view.presentation === 'exact-draft'
     && view.displayedFrame?.quality === 'exact' && view.publication !== 'committing' && view.publication !== 'uncertain';
+  // D9-1 in the column. The strip's predicate is the floor — work actually in flight — and the
+  // column adds the one thing the strip cannot show: a settled assignment, which Stop abandons
+  // (it revokes Keep and leaves the draft unkept). Before the first words there is no brief, no
+  // draft and nothing to stop, so the button sat live beside a correctly greyed Mark Area and
+  // taught that grey means unavailable while offering to stop nothing. Presentation only: no
+  // availability is widened and `assignmentLifecycle` is untouched.
+  const stopVisible = askCanvasStatusStopVisibleV1(view) || (view.actions.stop.enabled && view.brief !== null);
   const currentFailure = view.refusal ? ASK_REFUSAL_COPY[view.refusal] : failure?.revision === view.viewRevision ? failure.message : null;
   // The label flips on the exact frame itself: the same draft, displayed at exact quality.
   const settled = progressive !== null && view.displayedFrame?.quality === 'exact'
@@ -86,7 +94,13 @@ export function AskExperience(props: AskExperienceProps) {
   // sentence the shared status region is already announcing, the composer points at that
   // region through `aria-describedby` instead of printing the same words a second time.
   const statusId = `${id}-status`;
-  const duplicateReason = disabledReason !== null && disabledReason === currentFailure;
+  const stageId = `${id}-stage`;
+  // The stage line is the panel's other standing statement, and with no document it is the very
+  // sentence the composer's reason carries, so the column printed "Open or create a document to
+  // preview an edit" twice (G18). The composer points at whichever site already says it;
+  // `currentFailure` keeps priority because the live region is the runtime's own statement.
+  const stageLine = unboundAdmission ? ASK_COPY.readyToAdmit : showProgressive ? ASK_COPY.checkingDraft : askStageCopy(view);
+  const duplicateReason = disabledReason !== null && (disabledReason === currentFailure || disabledReason === stageLine);
   const headingLabels = { conversation: ASK_COPY.conversation, context: ASK_COPY.context, activity: ASK_COPY.activity, series: ASK_COPY.series };
 
   return <AskWorkspaceFrame presentation={presentation} titleId={`${id}-title`}
@@ -96,7 +110,7 @@ export function AskExperience(props: AskExperienceProps) {
       titleId={`${id}-title`} bodyId={`${id}-body`} conversationButtonRef={conversationButtonRef} />}
     body={<>
       <div className={`grid shrink-0 gap-2 px-3 pt-3 ${ASK_SHORT_CHROME.stackGap} ${ASK_SHORT_CHROME.padTop}`}>
-        <p className="text-[12px] leading-5 text-secondary">{unboundAdmission ? ASK_COPY.readyToAdmit : showProgressive ? ASK_COPY.checkingDraft : askStageCopy(view)}</p>
+        <p id={stageId} className="text-[12px] leading-5 text-secondary">{stageLine}</p>
         {showProgressive ? <p data-ask-draft-label="true" className="w-fit rounded border border-border px-2 py-1 text-[11px] leading-4 text-secondary">{ASK_COPY.draftPreview}</p> : null}
         {/* The one live status source for this workspace (CP1 §12). Everything else that
             needs to state a reason references this region rather than repeating it. */}
@@ -117,7 +131,7 @@ export function AskExperience(props: AskExperienceProps) {
           disabled={!view.actions['reconcile-source'].enabled} onClick={onReconcileSource}>{ASK_COPY.reconcile}</button> : null}
         {slots?.sourceActions}
         <div className="flex flex-wrap gap-3">
-          {view.actions.stop.enabled ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => emit({ type: 'stop' })}>{ASK_COPY.stop}</button> : null}
+          {stopVisible ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => emit({ type: 'stop' })}>{ASK_COPY.stop}</button> : null}
           {view.actions.continue.enabled ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => emit({ type: 'continue' })}>{ASK_COPY.resume}</button> : null}
           {showMarkArea ? <button type="button" className={ASK_CONTROL_CLASS} disabled={!markedEligible}
             aria-describedby={!markedEligible ? `${id}-mark-reason` : undefined} onClick={onMarkArea}>{ASK_COPY.markArea}</button> : null}
@@ -153,7 +167,8 @@ export function AskExperience(props: AskExperienceProps) {
       headingRef={decisionHeadingRef}
       onUseCurrentPhoto={() => emit({ type: 'dismiss-preview' })} onReply={() => inputRef.current?.focus({ preventScroll: true })} />}
     composer={<AskComposer text={draft.text} continuation={view.brief !== null} canSubmit={canSubmit}
-      disabledReason={duplicateReason ? null : disabledReason} reasonId={duplicateReason ? statusId : undefined}
+      disabledReason={duplicateReason ? null : disabledReason}
+      reasonId={duplicateReason ? (disabledReason === currentFailure ? statusId : stageId) : undefined}
       primary={view.decision === null && view.publicationReview === null}
       submitLabel={view.decision?.kind === 'clarification' || view.decision?.kind === 'constraint' ? ASK_COPY.answer : action === 'steer' ? ASK_COPY.steer : ASK_COPY.submit}
       onChange={text => onDraftChange({ text, context: text.length === 0 ? null : draft.text.length > 0 ? draft.context : view.inputContext })}

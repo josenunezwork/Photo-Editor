@@ -277,31 +277,23 @@ describe('AgentWorkspaceShell Autopilot return', () => {
 });
 
 describe('AgentWorkspaceShell close guard', () => {
-  it('routes the public Ask surface through its safe exit into the Autopilot workspace', async () => {
-    const user = userEvent.setup();
+  /*
+    Both doors out of Ask now stand together in the panel's Advanced Details — the exit
+    into Autopilot moved to join the one into Agent Run, which already lived there. The
+    shell's header is legacy chrome again, so on Ask it offers nothing at all; the two
+    navigation cases those clicks used to prove are pinned on the host that now owns them
+    (`CreativePartnerWorkspaceHost.test.tsx`).
+  */
+  it('leaves the Ask surface no header chrome of its own', () => {
     const safeAskExit = vi.fn(() => true);
     useAgentWorkspaceStore.setState({ askLegacyNavigation: safeAskExit, open: true, surface: 'ask' });
     renderShell();
     expect(screen.getByTestId('creative-partner-workspace')).not.toBeNull();
     expect(screen.queryByTestId('agent-workspace-ledger-toggle')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Close the Agent workspace' })).toBeNull();
-    await user.click(screen.getByRole('button', { name: AUTOPILOT_COPY.openWorkspace }));
-    expect(safeAskExit).toHaveBeenCalledOnce();
-    expect(useAgentWorkspaceStore.getState().surface).toBe('legacy');
-    expect(useAgentWorkspaceStore.getState().agentRunPosture).toBe('autopilot');
-    expect(screen.queryByTestId('agent-workspace-ledger-toggle')).toBeNull();
-    expect(screen.getByRole('textbox', { name: 'Mock Agent Run goal' })).not.toBeNull();
-  });
-
-  it('keeps Ask open and explains a refused Autopilot exit', async () => {
-    const user = userEvent.setup();
-    const refusedAskExit = vi.fn(() => false);
-    useAgentWorkspaceStore.setState({ askLegacyNavigation: refusedAskExit, open: true, surface: 'ask' });
-    renderShell();
-    await user.click(screen.getByRole('button', { name: AUTOPILOT_COPY.openWorkspace }));
-    expect(refusedAskExit).toHaveBeenCalledOnce();
-    expect(useAgentWorkspaceStore.getState().surface).toBe('ask');
-    expect(screen.getByRole('status').textContent).toContain(AUTOPILOT_COPY.askExitUnavailable);
+    expect(headerControls()).toEqual([]);
+    expect(screen.queryByRole('button', { hidden: true, name: AUTOPILOT_COPY.openWorkspace })).toBeNull();
+    expect(safeAskExit).not.toHaveBeenCalled();
   });
 
   it('preserves the same live run subtree across column and sheet presentations', async () => {

@@ -53,9 +53,23 @@ describe('Ask provider presentation', () => {
 
   it('withholds model route and key lookup in an unavailable artifact', () => {
     const { controls } = fixture(false);
-    render(<CreativePartnerProviderControls controls={controls} assignment={creativeAssignmentViewFixtureV1({ execution: 'idle' })}
+    const mounted = render(<CreativePartnerProviderControls controls={controls} assignment={creativeAssignmentViewFixtureV1({ execution: 'idle' })}
       sourceLabel="Photo" mode="setup" onCancel={vi.fn()} />);
-    expect((screen.getByRole('button', { name: COPY.model }) as HTMLButtonElement).disabled).toBe(true);
+    const model = screen.getByRole('button', { name: COPY.model }) as HTMLButtonElement;
+    expect(model.disabled).toBe(true);
     expect(keys.list).not.toHaveBeenCalled();
+    // G18: the explaining sentence rendered four lines below, bound to nothing.
+    const reason = model.getAttribute('aria-describedby');
+    expect(reason).not.toBeNull();
+    expect(document.getElementById(reason!)?.textContent).toBe(COPY.modelUnavailable);
+    // Presentation only: an unavailable route is still never selected.
+    expect(controls.setRoute).not.toHaveBeenCalled();
+
+    mounted.unmount();
+    const available = fixture(true);
+    render(<CreativePartnerProviderControls controls={available.controls} assignment={creativeAssignmentViewFixtureV1({ execution: 'idle' })}
+      sourceLabel="Photo" mode="setup" onCancel={vi.fn()} />);
+    expect(screen.getByRole('button', { name: COPY.model }).getAttribute('aria-describedby')).toBeNull();
+    expect(screen.queryByText(COPY.modelUnavailable)).toBeNull();
   });
 });

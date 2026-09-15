@@ -368,9 +368,7 @@ export function AgentWorkspaceShell({
   const showEditorPanels = useAgentWorkspaceStore((state) => state.showEditorPanels);
   const setSurface = useAgentWorkspaceStore((state) => state.setSurface);
   const [askMounted, setAskMounted] = useState(surface === 'ask');
-  const [askExitNotice, setAskExitNotice] = useState<string | null>(null);
   useEffect(() => { if (surface === 'ask') setAskMounted(true); }, [surface]);
-  useEffect(() => { if (surface !== 'ask') setAskExitNotice(null); }, [surface]);
   const [confirmingClose, setConfirmingClose] = useState(false);
   const bodyRef = useRef<HTMLDivElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -609,19 +607,19 @@ export function AgentWorkspaceShell({
         carry their own 44 px targets, and at 390 × 720 every pixel above the
         goal field competes with the primary action for the first screen.
       */}
-      <header className="flex min-h-11 shrink-0 flex-wrap items-center justify-end gap-2 border-b border-strong bg-app px-4">
+      {/* Legacy chrome only. Ask carries its own header immediately below, and both of its
+          exits now sit together in Advanced Details, so this bar has nothing to hold there. */}
+      <header className={surface === 'legacy'
+        ? 'flex min-h-11 shrink-0 flex-wrap items-center justify-end gap-2 border-b border-strong bg-app px-4' : 'hidden'}>
+        {surface === 'legacy' ? <>
         <button type="button" className="focus-ring mr-auto min-h-11 rounded border border-border px-3 text-[12px] text-primary hover:bg-hover"
           disabled={liveRunGuard} title={liveRunGuard ? CREATIVE_PARTNER_HOST_COPY.pilotUnavailable : undefined}
           onClick={() => {
             if (useAgentWorkspaceStore.getState().liveRunGuard) return;
-            if (surface === 'ask') {
-              if (!openAutopilotWorkspace()) setAskExitNotice(AUTOPILOT_COPY.askExitUnavailable);
-            } else setSurface('ask');
+            setSurface('ask');
           }}>
-          {surface === 'ask' ? AUTOPILOT_COPY.openWorkspace : CREATIVE_PARTNER_HOST_COPY.openPilot}
+          {CREATIVE_PARTNER_HOST_COPY.openPilot}
         </button>
-        {surface === 'ask' && askExitNotice ? <p className="w-full pb-2 text-[11px] leading-4 text-secondary" role="status">{askExitNotice}</p> : null}
-        {surface === 'legacy' ? <>
           {/* F6-2 — one seat, both directions. Autopilot replaces the reviewed
               workspace whole (the pre-run chrome, the mode tabs and the run regions
               all give way to `AutopilotPanel`), and this header withdraws the ledger
