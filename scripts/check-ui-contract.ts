@@ -1031,8 +1031,6 @@ const PROSE_ON_RAISED_BACKLOG: Readonly<Record<string, number>> = {
   'src/ui/automation/jobs/AutomationJobsDialog.tsx': 3,
   'src/ui/automation/projectMission/ProjectAutomationWorkspace.tsx': 5,
   'src/ui/canvas/overlay/NotificationCenter.tsx': 1,
-  'src/ui/hub/ProjectsSection.tsx': 3,
-  'src/ui/hub/RecentsSection.tsx': 1,
   'src/ui/layout/CommandPalette.tsx': 1,
   'src/ui/layout/DocumentTabStrip.tsx': 2,
   'src/ui/layout/ToolOptionsBar.tsx': 2,

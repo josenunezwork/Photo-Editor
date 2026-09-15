@@ -446,7 +446,7 @@ export function ProjectsSection() {
             <p className="text-[13px] font-medium text-primary" id={LOAD_ERROR_TITLE_ID}>
               {PROJECTS_SECTION_COPY.loadErrorTitle}
             </p>
-            <p className="mt-1 text-[12px] text-muted">
+            <p className="mt-1 text-[12px] text-secondary">
               {PROJECTS_SECTION_COPY.loadErrorBody(loadErrorCause)}
             </p>
             {canRetryLoad ? (
@@ -585,7 +585,7 @@ export function ProjectsSection() {
                 >
                   <FolderKanban aria-hidden="true" className="mx-auto h-8 w-8 text-muted" />
                   <p className="mt-3 text-[13px] font-medium text-primary">No projects yet</p>
-                  <p className="mt-1 text-[12px] text-muted">
+                  <p className="mt-1 text-[12px] text-secondary">
                     {persisted === true ? LIBRARY_STORAGE_COPY.persisted : LIBRARY_STORAGE_COPY.bestEffort}
                   </p>
                   <button
@@ -678,7 +678,7 @@ export function ProjectsSection() {
                             ) : null}
                             <span className="truncate text-[13px] font-medium text-primary">{remote.name}</span>
                           </div>
-                          <div className="numeric flex items-center justify-between gap-2 text-[11px] text-muted">
+                          <div className="numeric flex items-center justify-between gap-2 text-[11px] text-secondary">
                             <span>{remote.status === 'readable'
                               ? (remote.documentCount === 1
                                   ? '1 document'

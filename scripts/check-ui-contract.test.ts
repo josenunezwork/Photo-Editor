@@ -878,6 +878,28 @@ describe('prose on an elevated surface (rule 13)', () => {
     expect(CARRIES_PROSE.dark['bg-panel-raised']['text-secondary']).toBe(true);
   });
 
+  // A standing rule, not another number in the map: the hub's four sections are
+  // the first product a new user reads, and two of their empty-state bodies
+  // measured 4.27 on bg-panel-raised in all five viewport captures. Both files
+  // are now at zero and out of PROSE_ON_RAISED_BACKLOG.
+  //
+  // The sources are re-keyed to a path the backlog cannot contain, so this
+  // asserts the RULE and not the map: adding a hub file back to
+  // PROSE_ON_RAISED_BACKLOG would quietly re-grandfather it for the gate and
+  // for the whole-tree guard above, and must not quietly re-grandfather it here.
+  it('holds the whole hub at zero, where no backlog entry can grandfather it back', () => {
+    const hub = readShippingSources()
+      .filter(({ file }) => file.startsWith('src/ui/hub/'))
+      .map(({ file, source }) => ({ file: `not-in-the-backlog/${file}`, source }));
+
+    expect(hub.length).toBeGreaterThan(0);
+    expect(
+      elevatedProseViolations(hub).map(
+        (violation) => `${violation.file.replace('not-in-the-backlog/', '')}:${violation.line}`,
+      ),
+    ).toEqual([]);
+  });
+
   describe('the backlog ratchet', () => {
     it('allows exactly the recorded count in a backlogged file, and no more', () => {
       const one = '<div className="bg-panel-raised">\n  <p className="text-muted">a</p>\n</div>';
