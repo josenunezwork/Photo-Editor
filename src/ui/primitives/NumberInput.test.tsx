@@ -31,14 +31,15 @@ describe('NumberInput visible label', () => {
     expect(labelRowOf(input).textContent).toBe('');
   });
 
-  it('keeps the fixed-width span for a visible label and stops it shrinking', () => {
+  it('sizes the visible label to its text without letting it shrink', () => {
     render(<NumberInput label="W" readOnly value={1600} />);
     const input = screen.getByRole('spinbutton', { name: 'W' });
     const span = labelRowOf(input).querySelector('span');
 
     expect(span?.textContent).toBe('W');
-    expect(span?.className).toContain('w-8');
+    expect(span?.className).toContain('min-w-[24px]');
     expect(span?.className).toContain('shrink-0');
+    expect(span?.className).toContain('whitespace-nowrap');
   });
 
   it('lets both the row and the input shrink inside a fixed grid track', () => {

@@ -46,7 +46,11 @@ export const NumberInput = forwardRef<HTMLLabelElement, NumberInputProps>(functi
   // Two Inspector cells pass `label=""` because the row above already prints
   // the label. An empty span plus its gap still spent 40px of a 56px or 68px
   // grid track, which is what truncated the value the field exists to state.
-  const labelSpan = label ? <span className="w-8 shrink-0 text-muted">{label}</span> : null;
+  // A present label now sizes to its own text above a 24px floor instead of a
+  // hard 32px: "R" stops spending 39% of an 82px Color cell, and "Width %"
+  // stops wrapping onto a second line in the Inspector. The floor keeps
+  // single-character labels in a column across a mixed X / Y / Deg row.
+  const labelSpan = label ? <span className="min-w-[24px] shrink-0 whitespace-nowrap text-muted">{label}</span> : null;
 
   if (disabled && disabledTooltipContent) {
     const displayValue = numberInputDisplayValue(props.value, props.placeholder);
