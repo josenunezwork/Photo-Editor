@@ -736,6 +736,15 @@ test.describe('UX7 at 375 x 812 with real touch', () => {
     browserErrors.assertClean();
   });
 
+});
+
+test.describe('UX7 at 1024 x 768 with a coarse pointer', () => {
+  // A touch tablet at a desktop width: `hasTouch` alone makes `(pointer: coarse)`
+  // true while the Essentials dock keeps its tab strip, which a 375 px phone
+  // replaces with a sheet — the round's tour measured this context separately,
+  // and the Layers tab these cases press does not exist at phone width.
+  test.use({ hasTouch: true, viewport: { height: 768, width: 1024 } });
+
   test('the tablet corner clears the bell, and every control it stacks meets the touch floor', async ({ page }) => {
     const browserErrors = collectBrowserErrors(page);
     await openFreshEditor(page);
