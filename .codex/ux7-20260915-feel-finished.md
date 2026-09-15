@@ -573,15 +573,20 @@ Two more defects, both in the round's own work and both invisible to unit tests:
    so the case passed only by the accident of worker order in the targeted run and failed in the
    full suite. Fixed by giving the tablet its own `1024 × 768, hasTouch` describe (`d67d852b`) —
    the same context the tour measured.
-2. **R7-E's `overflow-x-auto` on the canvas view bar made it a scroll container at every width, and
-   Chromium composited that layer at a fractional x.** The bar is right-anchored to a fractional
-   content width, so its icons sit at fractional positions; under the load of a full suite the
-   compositor rasterised the zoom-in icon's edge at alternating sub-pixel phases — four pixels
-   toggling every frame, measured by an instrumented settle helper — which defeated
-   `theme-appearance.spec.ts`'s two-identical-frames canvas check 3 runs in 5 at HEAD against 0 in 5
-   at the base commit, and would have made every canvas-parity case in the suites intermittent.
-   Above `sm` the bar never overflows, so `sm:overflow-x-clip` keeps the clip without the scroll
-   container and the phone keeps its scroll (`d7228aaf`; contract test extended).
+2. **A pre-existing, probabilistic canvas settle.** `theme-appearance.spec.ts` captured the whole
+   canvas region until two consecutive frames hashed identically, inside 10 s. Instrumenting the
+   helper showed that almost every frame differs — four pixels on the zoom-in icon's edge, an
+   SVG the right-anchored view bar places at a fractional x (804.77) and Chromium rasterises at
+   alternating sub-pixel phases — and that the loop ends only when two captures happen to land on
+   the same phase. The rhythm is identical at the base commit `1791a235` (its passing runs took up
+   to 90 frames) and after the round; under a full suite's load the match sometimes never came,
+   and the case failed 3 runs in 5 at HEAD against 0 in 5 at the base by luck of timing rather
+   than by any change of the round's. The first hypothesis — R7-E's `overflow-x-auto` making the
+   bar a scroll container — was tried as `sm:overflow-x-clip` (`d7228aaf`), measured at the same
+   failure rate, and reverted (`5ddd55e7`). The fix is in the spec: the settle now hashes only the
+   top-left quadrant every assertion samples (`e34fb2b5`), where the fixture and the backdrop
+   live, far from the floating chrome. The same probabilistic shape exists in other
+   `canvasArtifact` callers and is recorded as a follow-up for the e2e discipline playbook.
 
 ### Cross-lane hunt
 

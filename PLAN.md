@@ -886,10 +886,11 @@ flake (one run in five at the base commit as well), a chrome-less first paint wh
 lazy chunk resolves, and the mechanism behind canvas-parity failures on this machine — thirteen
 live lane worktrees under the repository widen the mount window — which is why the spec's rule to
 retire every worktree before the gate is load-bearing. The gate itself then found two more: the
-round's new browser spec ran its tablet cases at phone width, and the canvas view bar's new
-horizontal scroll container made Chromium rasterise its icons at alternating sub-pixel phases under
-load, which defeated the suites' two-identical-frames canvas checks three runs in five; the bar is
-now a scroll container only below the `sm` breakpoint, where it can actually overflow.
+round's new browser spec ran its tablet cases at phone width, and a pre-existing probabilistic
+settle in the theme canvas spec — two identical whole-canvas frames inside ten seconds, on a region
+where the floating view bar's fractionally placed icons re-rasterise almost every frame at the
+base commit as much as after the round — timed out three runs in five under a full suite's load;
+that spec now settles on the quadrant it samples.
 
 **Verification.** `[root fills after the gate]`
 
