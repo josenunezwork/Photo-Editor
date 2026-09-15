@@ -193,6 +193,7 @@ import { useCreativeStudioLayoutStore } from '@/lib/automation/studio/creativeSt
 import { createBlankDocument, createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { layerMaskCreateOptions } from '@/lib/layer/layerMaskActions';
+import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
 import { MENU_BAR_SELECTION_COPY } from './menuBarSelectionCopy';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 import { geometryEditNotReadyMessage } from '@/ui/canvas/geometryEditCopy';
@@ -377,6 +378,51 @@ describe('layer multi-selection command compatibility', () => {
     await user.click(batchVisibility);
     expect(useEditorStore.getState().document?.layers.find((layer) => layer.id === top.id)?.visible).toBe(false);
     expect(useEditorStore.getState().document?.layers.find((layer) => layer.id === middle.id)?.visible).toBe(false);
+  });
+
+  it('refuses every multi-selection command with one shared sentence the reason chip can show whole', () => {
+    // Five commands share `selectedLayerIds.length <= 1` and used to explain it
+    // in five different 52-59 character sentences; four of them are adjacent
+    // rows, so the truncated half was the only half that differed.
+    const only = createRasterLayer({ id: 'only', name: 'Only', width: 16, height: 12 });
+    const document = createDocument({
+      name: 'Single selection', width: 16, height: 12, layers: [only], activeLayerId: only.id,
+    });
+    useEditorStore.setState({
+      activeLayerId: only.id,
+      document,
+      hubOpen: false,
+      selectedLayerIds: [only.id],
+    });
+    render(<MenuBar />);
+
+    const rowsByCommandId = new Map<string, TestDropdownItem>();
+    const collect = (items: readonly TestDropdownItem[]): void => {
+      for (const item of items) {
+        if (item.commandId) rowsByCommandId.set(item.commandId, item);
+        if (item.children) collect(item.children);
+      }
+    };
+    collect(capturedMenu('Layer'));
+
+    const multiSelectionCommandIds = [
+      'editor.layer.duplicate-selected-layers',
+      'editor.layer.delete-selected-layers',
+      'editor.layer.toggle-selected-layers',
+      'editor.layer.toggle-selected-layer-locks',
+      'editor.layer.group-selected-layers',
+    ] as const;
+
+    for (const commandId of multiSelectionCommandIds) {
+      const row = rowsByCommandId.get(commandId);
+
+      expect(row?.disabled).toBe(true);
+      expect(row?.disabledReason).toBe(menuCommandsCopy.selectMultipleLayers);
+    }
+
+    // Dropdown.tsx:105-111 sizes the reason chip at max-w-[200px] truncate,
+    // which shows about 33 characters; a longer sentence cannot be read whole.
+    expect(menuCommandsCopy.selectMultipleLayers.length).toBeLessThanOrEqual(33);
   });
 });
 

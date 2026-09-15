@@ -875,7 +875,7 @@
           {
             "label": "Duplicate Selected Layers",
             "disabled": true,
-            "disabledReason": "Select multiple layers before duplicating the selection",
+            "disabledReason": "Select multiple layers first",
             "commandId": "editor.layer.duplicate-selected-layers"
           },
           {
@@ -887,7 +887,7 @@
           {
             "label": "Delete Selected Layers",
             "disabled": true,
-            "disabledReason": "Select multiple layers before deleting the selection",
+            "disabledReason": "Select multiple layers first",
             "commandId": "editor.layer.delete-selected-layers",
             "sideEffect": "destructive"
           },
@@ -907,7 +907,7 @@
           {
             "label": "Hide Selected Layers",
             "disabled": true,
-            "disabledReason": "Select multiple layers before changing selection visibility",
+            "disabledReason": "Select multiple layers first",
             "commandId": "editor.layer.toggle-selected-layers",
             "sideEffect": "reversible-edit"
           },
@@ -934,7 +934,7 @@
           {
             "label": "Lock Selected Layers",
             "disabled": true,
-            "disabledReason": "Select multiple layers before changing selection locks",
+            "disabledReason": "Select multiple layers first",
             "commandId": "editor.layer.toggle-selected-layer-locks"
           },
           {
@@ -1477,7 +1477,7 @@
                 "label": "Group Selected Layers",
                 "shortcut": "Ctrl+G",
                 "disabled": true,
-                "disabledReason": "Select multiple layers before grouping the selection",
+                "disabledReason": "Select multiple layers first",
                 "commandId": "editor.layer.group-selected-layers"
               },
               {
@@ -3123,7 +3123,7 @@
           {
             "label": "Duplicate Selected Layers",
             "disabled": true,
-            "disabledReason": "Select multiple layers before duplicating the selection",
+            "disabledReason": "Select multiple layers first",
             "commandId": "editor.layer.duplicate-selected-layers"
           },
           {
@@ -3135,7 +3135,7 @@
           {
             "label": "Delete Selected Layers",
             "disabled": true,
-            "disabledReason": "Select multiple layers before deleting the selection",
+            "disabledReason": "Select multiple layers first",
             "commandId": "editor.layer.delete-selected-layers",
             "sideEffect": "destructive"
           },
@@ -3155,7 +3155,7 @@
           {
             "label": "Hide Selected Layers",
             "disabled": true,
-            "disabledReason": "Select multiple layers before changing selection visibility",
+            "disabledReason": "Select multiple layers first",
             "commandId": "editor.layer.toggle-selected-layers",
             "sideEffect": "reversible-edit"
           },
@@ -3182,7 +3182,7 @@
           {
             "label": "Lock Selected Layers",
             "disabled": true,
-            "disabledReason": "Select multiple layers before changing selection locks",
+            "disabledReason": "Select multiple layers first",
             "commandId": "editor.layer.toggle-selected-layer-locks"
           },
           {
@@ -3725,7 +3725,7 @@
                 "label": "Group Selected Layers",
                 "shortcut": "Ctrl+G",
                 "disabled": true,
-                "disabledReason": "Select multiple layers before grouping the selection",
+                "disabledReason": "Select multiple layers first",
                 "commandId": "editor.layer.group-selected-layers"
               },
               {
@@ -5334,7 +5334,7 @@
           {
             "label": "Duplicate Selected Layers",
             "disabled": true,
-            "disabledReason": "Select multiple layers before duplicating the selection",
+            "disabledReason": "Select multiple layers first",
             "commandId": "editor.layer.duplicate-selected-layers"
           },
           {
@@ -5346,7 +5346,7 @@
           {
             "label": "Delete Selected Layers",
             "disabled": true,
-            "disabledReason": "Select multiple layers before deleting the selection",
+            "disabledReason": "Select multiple layers first",
             "commandId": "editor.layer.delete-selected-layers",
             "sideEffect": "destructive"
           },
@@ -5366,7 +5366,7 @@
           {
             "label": "Hide Selected Layers",
             "disabled": true,
-            "disabledReason": "Select multiple layers before changing selection visibility",
+            "disabledReason": "Select multiple layers first",
             "commandId": "editor.layer.toggle-selected-layers",
             "sideEffect": "reversible-edit"
           },
@@ -5392,7 +5392,7 @@
           {
             "label": "Lock Selected Layers",
             "disabled": true,
-            "disabledReason": "Select multiple layers before changing selection locks",
+            "disabledReason": "Select multiple layers first",
             "commandId": "editor.layer.toggle-selected-layer-locks"
           },
           {
@@ -5935,7 +5935,7 @@
                 "label": "Group Selected Layers",
                 "shortcut": "Ctrl+G",
                 "disabled": true,
-                "disabledReason": "Select multiple layers before grouping the selection",
+                "disabledReason": "Select multiple layers first",
                 "commandId": "editor.layer.group-selected-layers"
               },
               {

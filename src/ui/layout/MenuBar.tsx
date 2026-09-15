@@ -90,6 +90,7 @@ import {
   type ExperienceMode,
 } from '@/lib/shell/experienceMode';
 import { hubPaletteCommandAvailability, isHubFileMenuCommandTitle, menuItemRequiresInput, stripMenuCommandTitle } from '@/lib/shell/menuCommands';
+import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
 import { layerStylePresetPaletteCommandMeta, lookPresetPaletteCommandMeta, textStylePresetPaletteCommandMeta } from '@/lib/shell/presetPaletteCommands';
 import { recentFilesClearSummary } from '@/lib/recent/recent';
 import { RECENT_FILES_COPY } from '@/ui/layout/menuBar/recentFilesCopy';
@@ -2644,7 +2645,7 @@ export function MenuBar() {
             commandId: 'editor.layer.duplicate-selected-layers',
             label: 'Duplicate Selected Layers',
             disabled: selectedLayerIds.length <= 1,
-            disabledReason: 'Select multiple layers before duplicating the selection',
+            disabledReason: menuCommandsCopy.selectMultipleLayers,
             onSelect: () => duplicateActiveLayer(),
           },
           { label: 'Delete Layer', sideEffect: 'destructive', disabled: !hasActiveLayer, onSelect: openDeleteLayerDialog },
@@ -2653,7 +2654,7 @@ export function MenuBar() {
             label: 'Delete Selected Layers',
             sideEffect: 'destructive',
             disabled: selectedLayerIds.length <= 1,
-            disabledReason: 'Select multiple layers before deleting the selection',
+            disabledReason: menuCommandsCopy.selectMultipleLayers,
             onSelect: openDeleteSelectedLayersDialog,
           },
           { label: 'Rename Layer…', opensDialog: true, disabled: !hasActiveLayer, onSelect: openRenameLayerDialog },
@@ -2673,7 +2674,7 @@ export function MenuBar() {
             label: activeLayer?.visible === false ? 'Show Selected Layers' : 'Hide Selected Layers',
             sideEffect: 'reversible-edit',
             disabled: selectedLayerIds.length <= 1,
-            disabledReason: 'Select multiple layers before changing selection visibility',
+            disabledReason: menuCommandsCopy.selectMultipleLayers,
             onSelect: () => activeLayer && setLayerVisibility(activeLayer.id, !activeLayer.visible),
           },
           { commandId: 'editor.layer.toggle-only-this-layer', label: 'Show Only This Layer', sideEffect: 'reversible-edit', disabled: !hasActiveLayer, onSelect: () => activeLayer && isolateLayerVisibility(activeLayer.id) },
@@ -2688,7 +2689,7 @@ export function MenuBar() {
             commandId: 'editor.layer.toggle-selected-layer-locks',
             label: activeLayer?.locked ? 'Unlock Selected Layers' : 'Lock Selected Layers',
             disabled: selectedLayerIds.length <= 1,
-            disabledReason: 'Select multiple layers before changing selection locks',
+            disabledReason: menuCommandsCopy.selectMultipleLayers,
             onSelect: () => activeLayer && setLayerLocked(activeLayer.id, !activeLayer.locked),
           },
           { label: 'Move Layer Up', disabled: !hasActiveLayer, onSelect: () => moveActiveLayer(1) },
@@ -3048,7 +3049,7 @@ export function MenuBar() {
                 label: 'Group Selected Layers',
                 shortcut: SHORTCUTS.groupLayer,
                 disabled: selectedLayerIds.length <= 1,
-                disabledReason: 'Select multiple layers before grouping the selection',
+                disabledReason: menuCommandsCopy.selectMultipleLayers,
                 onSelect: () => groupActiveLayer(),
               },
               { label: 'Ungroup Layer', disabled: activeLayer?.type !== 'group', onSelect: () => activeLayer && ungroupLayer(activeLayer.id) },
