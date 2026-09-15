@@ -144,8 +144,9 @@ layer is active.
 
 The header strip above the list reads either the active layer's name, or
 `3 layers selected · Sky active` when more than one row is selected. Row and context-menu actions
-rename themselves when they will act on a batch — for example **Duplicate 3 selected layers** and
-**Hide 3 selected layers**.
+rename themselves when they will act on a batch. The two registers differ, deliberately: the
+context menu is Title Case, **Duplicate 3 Selected Layers**, while a row's own controls are named in
+sentence case for the screen reader that reads them, *Hide 3 selected layers*.
 
 The short version of what acts on the whole selection: visibility, lock, opacity, blend mode,
 delete, duplicate, group, and drag-reorder are **set-aware**; rename, merge down, ungroup, move
@@ -648,8 +649,9 @@ document with many inputs is refused with a memory estimate rather than attempte
   **Lock** / **Unlock** in the context menu. A locked layer cannot be painted, transformed, cropped,
   fitted, flipped, rotated, or reset; those commands report "Unlock the layer first". Tool hints say
   things like "Select an unlocked raster layer to paint."
-- Both visibility and lock are set-aware: with several rows selected the labels become
-  **Hide 3 selected layers** / **Lock 3 selected layers** and the change is one history step.
+- Both visibility and lock are set-aware: with several rows selected the row controls are named
+  *Hide 3 selected layers* / *Lock 3 selected layers*, the context menu reads **Hide 3 Selected
+  Layers** / **Lock 3 Selected Layers**, and the change is one history step.
 - **Colour labels** are set from **Layer ▸ Labels** or the **Labels** submenu of the row context
   menu (`Label: Red`, `Label: Blue`, and so on, with a ✓ on the current one). The eight values are
   None, Red, Orange, Yellow, Green, Blue, Purple, and Gray. Choosing a colour label applies it to
