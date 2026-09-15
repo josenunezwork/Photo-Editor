@@ -239,26 +239,26 @@ edits will appear as undoable states.*
 
 ---
 
-## Named snapshots (history bookmarks)
+## Named snapshots
 
 The **Snapshots** section sits between the statistics row and the timeline. It is a way to name a
 point in the timeline and come back to it, and the panel is direct about what that means:
 
-> Bookmarks retained undo states; they do not store independent pixel copies.
+> A snapshot marks a retained undo state; it does not store a separate copy of the pixels.
 
 A snapshot is a pointer into the undo timeline. If that state is trimmed out by the depth or memory
 budget, or its branch is discarded by a divergent edit, the snapshot goes with it.
 
 ### How do I create one?
 
-1. Get to the state you want to mark — it is always the **current** state that gets bookmarked.
+1. Get to the state you want to mark — it is always the **current** state that gets marked.
 2. Press **New** in the Snapshots header. The tooltip reads *Create named snapshot at the current
    history state*.
 3. The **Create History Snapshot** dialog opens with a pre-filled name such as `Snapshot 3` (it
    skips names already in use). Edit the **Name** field and press **Create Snapshot**.
 
-The dialog repeats the boundary in full: *This creates a bookmark to the retained undo timeline, not
-a separate raster copy. If that history state is trimmed or its branch is discarded, the snapshot is
+The dialog repeats the boundary in full: *This marks a state on the retained undo timeline, not a
+separate raster copy. If that state is trimmed or its branch is discarded, the snapshot is
 removed.*
 
 On success a toast confirms: *Created history snapshot “Before regrade”.*
@@ -286,9 +286,9 @@ one to return to a retained timeline state quickly.*
 Snapshots are reconciled against the live timeline continuously. When one can no longer be resolved,
 it is removed and a status line appears in the Snapshots section:
 
-> Removed 2 history snapshots because the bookmarked state is no longer retained.
+> Removed 2 history snapshots because the marked state is no longer retained.
 
-This happens when the bookmarked command was trimmed away, when its branch was discarded by a new
+This happens when the marked command was trimmed away, when its branch was discarded by a new
 edit from an earlier state, when history was cleared, and — importantly — **after a page reload**.
 Snapshot records are written to browser local storage under `gimpshop.historyBookmarks.v1`, keeping
 the 24 most recently updated documents and ignoring any stored payload larger than 256 KB. Each
@@ -472,8 +472,8 @@ unavailable*). Jump to the state instead; once it is current, a fresh capture is
 row gets its picture.
 
 **Snapshots vanished after a reload.**
-Expected. Commands do not survive a page reload, so the stored bookmarks cannot resolve and are
-pruned with the notice *Removed N history snapshots because the bookmarked state is no longer
+Expected. Commands do not survive a page reload, so the stored snapshots cannot resolve and are
+pruned with the notice *Removed N history snapshots because the marked state is no longer
 retained.*
 
 **Undo history is missing after a crash restart.**

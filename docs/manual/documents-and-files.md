@@ -58,12 +58,12 @@ The same three presets appear in the Project Hub's Start section, in a **Canvas 
 **More starting options** disclosure. Each tile's tooltip spells out the full setup, for example
 `Create HD canvas - 1920 x 1080 px · 72 DPI · Transparent background`.
 
-### Quick canvas and the new-tab button
+### Quick Canvas and the new-tab button
 
 Two paths skip the dialog and create a **1600 × 1000 px, 72 DPI, transparent** document
 immediately:
 
-- **Quick canvas** in the Project Hub's Start section (accessible name: "Create a quick 1600 by
+- **Quick Canvas** in the Project Hub's Start section (accessible name: "Create a quick 1600 by
   1000 pixel transparent canvas").
 - The **+** button at the right end of the document tab strip ("Create a new blank document tab",
   tooltip **New blank document tab**).
@@ -78,7 +78,7 @@ offers three tiles in both workspaces. **Open File** comes first and is the prim
 - **Import Folder** — "Open supported images in a folder". On browsers without a directory picker
   this tile becomes **Select Multiple Images**, "Open supported images with a multi-file picker".
 
-Both workspaces put **Paste image**, **Open the sample document**, and **Quick canvas** in a
+Both workspaces put **Paste Image**, **Open Sample Document**, and **Quick Canvas** in a
 compact secondary group below the tiles. These actions remain available without opening a
 disclosure. At phone widths the group adapts so action names stay readable.
 
@@ -540,7 +540,8 @@ command also answers to the alias **Export As** (`editor.file.export-as`).
 
 The dialog has a live preview on the left (with a **Preview backdrop** choice of **Grid**, **White**,
 or **Black**, an **Encoded size** readout, and a **Source capture** readout) and the controls on the
-right.
+right. On a viewport at least 768 px wide and 640 px tall the preview stays in view while the
+settings column scrolls, so the picture you are judging does not leave the screen.
 
 **Export scope.** The first choice the panel asks for, because the Width and Height of every queued
 size are measured from it. **Document** (the visible composite), **Selection**, or **Layer**. If a

@@ -78,7 +78,8 @@ history command labelled **Move layer** (or **Move group** when the target is a 
 
 **Tool options bar (Move):**
 
-- **Move auto-select** — `Off` / `Layer` / `Group`.
+- **Auto-select** — `Off` / `Layer` / `Group`, under that visible label; assistive technology hears
+  the group as **Move auto-select**.
   - `Off` — the drag always moves the currently active layer, regardless of what is under the pointer.
   - `Layer` — the topmost visible, unlocked raster layer under the pointer becomes active and moves.
   - `Group` — the same hit test, but the drag moves the hit layer's nearest enclosing group as a unit.
@@ -146,6 +147,8 @@ plain box, a rotated layer, and a perspective-warped layer all present the same 
 
 - **Enter** commits the current transform.
 - **Esc** cancels and restores the exact pre-drag state.
+- **Apply transform** and **Cancel transform** on the floating bar beside the layer do the same two
+  things with a tap; see *The floating crop and transform bars* below.
 - Releasing the pointer also commits. A drag that ends where it started commits nothing.
 
 Every one of these edits is non-destructive: the stored pixels are never resampled, and the preview
@@ -181,9 +184,11 @@ Two surfaces expose exact numbers.
 
 **Tool options bar** — with Move or Free Transform selected you get **X** and **Y** fields; Free
 Transform adds a rotation control. A guide pill next to them reports the current target, for example
-`Transform raster · Sky · x 120, y 64 · 1600 x 1000 px · Angle 12 deg`. When the target cannot take
-numeric geometry, the pill says so instead: `Transform · No active layer`,
-`Transform · Locked raster layer · Sky`, or `Move · Group layer · numeric controls unavailable`.
+`Transform · Raster layer · Sky · x 120, y 64 · 1600 x 1000 px · Angle 12 deg`. It names the layer's
+kind from the same type ladder as the Layers panel and the status bar, so a text or Smart Object
+layer is never called a raster one. When the target cannot take numeric geometry, the pill says so
+instead: `Transform · No active layer`, `Transform · Locked Raster layer · Sky`, or
+`Move · Group layer · numeric controls unavailable`.
 
 **Inspector ▸ Position & transform** (Focus Dock in Essentials, right dock in Pro). Its collapsed
 summary shows `x, y · w×h`. Expanded, it offers:
@@ -275,8 +280,8 @@ Both require an unlocked raster layer.
 3. Apply.
 
 **Tool options bar (Crop):** a **Crop aspect ratio** select with `Free`, `Square`, `4:3`, `3:2`,
-`16:9`, plus a guide pill reading e.g. `Draw crop · Free ratio · Resize handles/fields · Enter apply ·
-Esc cancel`.
+`16:9`. The bar carries no guide pill: the status bar's Hint states the gesture whole, a few pixels
+below, and the bar used to echo it in fragments cut mid-word.
 
 **Modifiers and keys:**
 
@@ -286,7 +291,7 @@ Esc cancel`.
 - **Arrow keys** move the box by 1 px, **Shift+Arrow** by 10 px, clamped to the document.
 - **Enter** applies the crop. **Esc** cancels it.
 
-**The floating crop bar.** As soon as the crop box has area — during the first drag, not only after
+**The floating crop and transform bars.** As soon as the crop box has area — during the first drag, not only after
 you release the pointer — a small bar appears beside the box with **X**, **Y**, **W**, and **H**
 number fields plus two buttons: **Apply crop** (tooltip *"Apply crop
 (Enter)"*) and **Cancel crop** (tooltip *"Cancel crop (Esc)"*). Typing into the fields updates the
@@ -295,6 +300,11 @@ live preview.
 On a touch device both buttons grow to 44 px so a finger can finish a crop without a keyboard; under
 a mouse they stay at their compact size. **Enter** and **Esc** are the only other ways out of a crop,
 so on a tablet these two buttons are the whole exit.
+
+A live **Free Transform** shows the same pair beside the layer you are transforming — **Apply
+transform** (tooltip *"Apply transform (Enter)"*) and **Cancel transform** (tooltip *"Cancel
+transform (Esc)"*) — in place of the **Enter** and **Escape** keys, and both grow to a 44 px target
+on a touch pointer, exactly as the crop pair does.
 
 **What applying a crop actually does** (history label **Crop**):
 
@@ -349,7 +359,9 @@ and leaves the dialog open; a second **Escape** closes the dialog.
   right). The default is **Center**. The anchor decides where the existing content sits inside the new
   frame.
 - A **Canvas change** summary line, for example
-  `1600 x 1000 px -> 1920 x 1080 px · +320 W, +80 H · Anchor Center`.
+  `1600 x 1000 px -> 1920 x 1080 px · +320 W, +80 H · Anchor Center`. When the values would change
+  neither dimension the middle part reads `No change`, rather than stating a delta of zero as a
+  measurement.
 
 On apply (history label **Canvas size**), a toast reads `Canvas resized to <W> x <H>px`. Ordinary
 layers keep their pixels and shift by the anchor offset; group and adjustment layers are re-fitted to

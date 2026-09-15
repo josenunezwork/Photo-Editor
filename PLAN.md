@@ -783,3 +783,106 @@ hosted services. One theme canary reported an unsettled WebGL frame under two-wo
 load, passed alone and on rerun, and is recorded rather than filed as a flake. The
 export screenshot needs regenerating. Delivery is local on `main`; no push or deployment
 was requested or performed.
+
+
+## UI round 7 — feel finished: the first five minutes and the first hour (2026-09-15) 🔵
+
+A polish round after the four correctness rounds. The orchestrator toured the product headlessly
+in Chromium at five viewports — 1440×900, 1280×720, 1024×768 touch, 375×812 phone and 1280×560 —
+on a fresh profile, opening the layered sample, every panel, every menu, nine dialogs, the command
+palette, Ask and the Pro workspace: 210 screenshots and a per-surface census of target sizes,
+truncation, clipping, tight inputs, contrast, live regions and the accessibility tree. Twelve
+read-only Opus reviewers then surveyed one dimension each against that ground truth, returning 188
+proposals; a designer-judge screened them against the shipping tree, dropped 85, merged 34 into the
+items that carry them, and bucketed 69 into ten lanes with strict file ownership. Full scope, the
+28 numbered ground-truth results, the anchors re-verified in source, 22 dated deviation records,
+the cross-lane hunt and the integration record: [UI round 7
+record](.codex/ux7-20260915-feel-finished.md).
+
+**The round's rule.** "A control must be able to show the thing it exists to show — its own value,
+its own sentence, its own reason — once, whole, and clear of whatever floats over it." Three defect
+classes ran through all twelve surveys. The value is squeezed out of the control that exists to
+state it: a native spin button and a fixed label column take 46 of an 82 px cell before a digit is
+drawn, so the Move tool's Position fields rendered blank and the Color panel printed "242" as "2".
+The chrome says one thing twice in two vocabularies and nothing where it matters: a text layer is a
+text layer in the status bar and "raster" in the options bar, the Inspector is "Properties" in three
+sentences, four adjacent Layer commands refuse in four wordings, and Ask offers a live Stop with
+nothing running. And four widgets float over one corner from four private constants with no shared
+reserve, so a narrowed viewport lands them on each other and a 556 px toast slab sits across the
+first image a user opens.
+
+**Primitives, where one rule paid for four lanes.** Suppressing the WebKit inner spin button is one
+CSS rule and the single root cause behind both blank-field findings; `NumberInput`'s label column
+now sizes to its own text, and its disabled stand-in draws the live field's box instead of
+collapsing to bare text. `SearchInput`'s frame is a label the whole field fills, so clicking
+anywhere in it focuses the input and it meets the coarse-pointer floor, and `Slider` gets a 40 px
+hit band and a 24 px thumb on touch. Four lanes were designed against the widths this hands back,
+which is why it merged first.
+
+**Menus, the palette and the dialogs that teach the app.** A menu row's unavailable reason prints
+on its own line instead of a 200 px chip cut mid-word; five Layer commands collapse to one short
+reason, six move into a Selected Layers submenu so Groups, Labels and Masks fit on screen, and a
+palette row that is unavailable stops dimming the sentence explaining why. The wordmark names the
+Project Hub as the page you are on rather than offering to open it. Preferences no longer opens
+with a card restating the settings beneath it; Preferences, Open Recent and Keyboard Shortcuts open
+on their first useful control; the shortcut sheet is wide enough to print its own sentences and
+publishes the pinch and two-finger gestures the canvas has always honoured; a dialog opened from a
+menu returns focus to that menu's trigger; and the controls below the action family — Canvas Size's
+anchor cells, Preferences' swatches and toggles, Export for Web's chips — reach the touch floor
+together, which is the half-landing this round's hunt existed to prevent. Export for Web keeps its
+preview in view while the settings column scrolls, announces the file it is encoding through a live
+region with a progress bar, and spells a dimension the way the rest of the product does.
+
+**The Layers panel and the precision panels.** The footer went from nine icon buttons to seven,
+with the two boundary moves living only on the Layer menu, and is pinned to the bottom of its
+stack group; the rename pencil is drawn over the row rather than in it, returning 24 px to every
+name; `layerRowMetaText` stops printing the colour-label word the row's stripe already shows, and
+the status bar stops printing a layer's default opacity and blend while still speaking both. In
+the Color panel the HEX actions, the Saved header and the Contrast readout stop drawing over their
+own content, and the hue rail is taller on touch. The History panel gives its memory figure a row
+of its own, names a marked state a snapshot in every sentence through `historyPanelCopy`, and draws
+its refused recipe action as a button rather than a sliver.
+
+**The tool rail, the options bar and the status line.** The Move and Free Transform readout reads
+`layerTypeLabel`, the one type ladder the Layers panel and status bar already share, so a text,
+shape, path or Smart Object layer is never called a raster one; three sentences that said
+"Properties" now say Inspector; the Crop bar drops the fragmentary echo of the sentence the Hint
+says whole; Gradient labels its Shape, Color and Space controls and deletes the chip that read them
+back; the Move tool's toggle carries a visible Auto-select label; the Essentials More-tools trigger
+is pinned to the bottom of its scroller so the route to the hidden tools survives a short window;
+and the rail's swap, reset and colour swatches are reachable by finger and visible to a keyboard.
+
+**The canvas's floating chrome, as one measured corner.** The view bar publishes its own height and
+no longer wraps, and the notification bell, the Jobs launcher and the suggestion strip stack on
+that measurement instead of on four private constants — no overlap at phone width, no bell over the
+strip at tablet width, and the strip's inset taken from the editor stage's own gutter so it clears
+the Ask column as well as the dock. A toast is as wide as its sentence. Free Transform gets the
+on-canvas Apply and Cancel the crop bar already had, so a transform begun by touch can be finished
+without a keyboard, and `viewportActualSizeButtonLabel` names the Actual size control with the
+percentage it prints at all three of its sites.
+
+**The hub and the first-hour column.** The hub's first sentences move off a token measuring 4.27
+against their card; Review answers an empty inbox with the card its siblings use and announces
+waiting work as it arrives rather than re-reading its own empty state; the rail draws Review with
+an icon of its own; Projects shows a card skeleton while the library loads; and the Start actions
+share one capitalisation, reading their labels from the constants the empty-canvas surface uses.
+In Ask, Stop appears only once there is an assignment to stop, the no-document sentence appears
+once rather than twice, Compare Two Treatments says why it is unavailable, the Conversation opens
+with what Ask can change and one example, an Autopilot run that finishes uncertain with no output
+offers Edit Request, and the Autopilot exit moved out of the header into Advanced Details beside
+the Agent Run exit.
+
+**Found by the hunt.** `[root fills]`
+
+**Verification.** `[root fills after the gate]`
+
+**Not newly qualified.** Native VoiceOver, Safari, physical touch on real hardware, OS-level 200%
+zoom, the shipped-artifact and agentic browser suites, and live provider or hosted services — a
+round about what a control can show is exactly the round a real screen reader and a real finger
+would test hardest, and neither is in this gate. Recorded rather than done: the Move bar's Position
+boxes are still too narrow for four digits, six Agent Run numeric inputs keep their spinner, the
+hub's own search and one Project Mission field are still hand-rolled, two menu reasons and one
+Window reason still truncate, the export progress bar has no accessible name, the ASCII-arrow and
+×/x spellings outside Export for Web are unreconciled, rule 13 has four measured gaps, the Pro
+selection HUD still wraps, and four items in Ask's naming and live-region discipline remain open.
+The round record's *Limits* carries the full list.

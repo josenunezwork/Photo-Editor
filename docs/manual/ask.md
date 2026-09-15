@@ -553,13 +553,14 @@ Stop, so you can go on correcting *that* draft rather than starting over.
 ## Advanced Details, and the specialized workspace
 
 **Advanced Details** is a collapsed section at the bottom of the conversation. It holds the
-**Editing Method** controls described above and one navigation button:
-**End Ask & Open Agent Run**.
+**Editing Method** controls described above and both ways out of Ask:
+**End Ask & Open Agent Run** and **End Ask & Open Autopilot**.
 
-That button ends the Ask session — its draft is not carried across — and opens the older
+The first ends the Ask session — its draft is not carried across — and opens the older
 [Agent Run](agent-run.md) workspace with its **Ask / Watch / Decide** regions, Ledger drawer, trust
-dial and Reviewed Procedures. It refuses while a Keep is still settling: *Wait for this Keep to
-settle before ending Ask*.
+dial and Reviewed Procedures. The second ends it the same way and opens
+[Autopilot](agent-run.md), the one-prompt workflow. Both refuse while a Keep is still settling:
+*Wait for this Keep to settle before ending Ask*.
 
 If Ask itself cannot load, it says so without touching your work — *Ask could not load. Your
 current photo and edits are unchanged.* — and offers **Try Again** alongside the same

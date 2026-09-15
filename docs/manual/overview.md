@@ -68,10 +68,10 @@ afterwards.
    opens on **Projects**.
 2. **Get an image on screen.** On **Start**, **Open File** is the highlighted first action for an
    image or `.gimpshop` project from disk. **New Canvas** lets you choose size, DPI, and fill;
-   the adjacent folder import tile opens several images. Below them sit compact actions for **Paste image**, **Open the
-   sample document**, and **Quick canvas** (a ready-to-edit 1600 × 1000 transparent document).
-   If you want to look around before committing your own photo, **Open the sample document** loads a
-   layered demo with groups, a mask, live effects, layer styles, and editable text.
+   the adjacent folder import tile opens several images. Below them sit compact actions for **Paste
+   Image**, **Open Sample Document**, and **Quick Canvas** (a ready-to-edit 1600 × 1000 transparent
+   document). If you want to look around before committing your own photo, **Open Sample Document**
+   loads a layered demo with groups, a mask, live effects, layer styles, and editable text.
 3. **Notice which workspace you are in.** Look at the top-right of the menu bar: a control reads
    **Essentials** or **Pro** (it compacts to a sparkle or sliders icon on narrower windows). A fresh
    browser profile starts in **Essentials**. Click it to switch; nothing about your document
@@ -91,7 +91,8 @@ afterwards.
    version.
 7. **Get back to the hub.** Click the **GIMPshop Web** wordmark button at the far left of the menu
    bar (its accessible name is **GIMPshop Web, open the Project Hub** — it opens with the words
-   printed on the button, so you can say them aloud to Voice Control), or press **Cmd+Shift+P**.
+   printed on the button, so you can say them aloud to Voice Control; on the hub itself it names
+   the page you are on, **GIMPshop Web, Project Hub**), or press **Cmd+Shift+P**.
    Your open tabs, pixels, layers, history, and view are all preserved.
 
 [![Essentials workspace with the Focus Dock and contextual next-action strip](../screenshots/essentials-workspace.jpg)](../screenshots/essentials-workspace.jpg)
@@ -112,8 +113,9 @@ A left navigation rail (a segmented row on narrow screens) switches four section
 - **Start** — the New / Open / Import tiles, guided sample tours, quick canvas, paste, and canvas
   presets described above.
 - **Review** — a read-only **Waiting on You** projection that routes parked assignments and Jobs
-  needing attention back to their existing decision surfaces. Deferred Agent Run decisions and
-  repair offers are not included yet.
+  needing attention back to their existing decision surfaces. With nothing waiting it says
+  **Nothing is waiting on you** and names what will appear there; deferred decisions and repair
+  offers are not included yet.
 
 A **Continue editing** strip appears above the active section whenever at least one document is
 open, with one card per tab in a single horizontally scrollable row. Scroll or use Tab to reach
@@ -122,7 +124,8 @@ the remaining documents without pushing the active Home section down the page.
 Four ways back to the hub. The first three preserve every open tab; the fourth is simply what
 closing your last document does:
 
-- the wordmark button at the far left of the menu bar (**GIMPshop Web, open the Project Hub**);
+- the wordmark button at the far left of the menu bar (**GIMPshop Web, open the Project Hub**,
+  which reads **GIMPshop Web, Project Hub** once you are there);
 - **Window ▸ Project Hub**, or **Cmd+Shift+P**;
 - the Home button at the left of the document tab strip (**Back to the Project Hub**);
 - closing the last open tab.

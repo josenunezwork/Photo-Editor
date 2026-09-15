@@ -377,7 +377,8 @@ written and nothing enters History.
 ## Gradient
 
 Gradient (`G`) is a drag: press where the ramp should start, release where it should end. Tool hint:
-*"Drag from start to end to place the gradient recipe."* One drag commits one **Gradient fill** step.
+*"Drag from where the gradient should start to where it should end."* One drag commits one
+**Gradient fill** step.
 
 - **Gradient shape** — **Linear**, **Radial**, **Conical**, or **Reflected**. Linear projects onto the
   drag axis; Radial uses distance from the start point; Conical sweeps the angle around the start
