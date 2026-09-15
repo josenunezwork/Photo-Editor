@@ -101,9 +101,12 @@ describe('Dropdown unavailable-reason chip', () => {
     expect(chip.className).not.toContain('max-w-[200px]');
     expect(chip.getAttribute('title')).toBe(reason);
 
-    // A row under the label, not a flex peer of it: the column is the growing half of the row,
-    // and the right-hand cluster it left is the one that still refuses to shrink.
-    expect(column?.className).toContain('flex-col');
+    // In the label's column, not the right-hand cluster: the column is the growing half of the
+    // row, and the cluster it left is the one that still refuses to shrink. The column wraps —
+    // a short reason sits beside its label, a long one drops under it — rather than stacking
+    // unconditionally, which grew Edit from 557 to 719 px and hid Preferences at 1280×720.
+    expect(column?.className).toContain('flex-wrap');
+    expect(column?.className).not.toContain('flex-col');
     expect(column?.className).not.toContain('shrink-0');
     expect(chip.previousElementSibling).toBe(dimmedLabel);
 

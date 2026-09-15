@@ -101,8 +101,13 @@ function DropdownItemContent({ item }: { item: DropdownItem }) {
         420px content cap already bounds. MENU_ITEM_CLASS stays `items-center`: it
         centres this column and the chord against each other, and `items-start`
         would un-centre every enabled single-line row in all nine menus.
+
+        `flex-wrap`, not `flex-col`: a reason that fits beside its label stays on
+        the label's line and only a longer one drops under it. An unconditional
+        second line grew Edit from 557 to 719 px — eight short reasons such as
+        "Nothing to undo" — and put Preferences below the fold at 1280×720.
       */}
-      <span className="flex min-w-0 flex-1 flex-col items-start gap-0.5">
+      <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5">
         <span className="flex min-w-0 items-center gap-2 group-data-[disabled]:opacity-55">
           {typeof item.checked === 'boolean' ? (
             <span aria-hidden="true" className="grid h-3.5 w-3.5 shrink-0 place-items-center text-accent-hover">
