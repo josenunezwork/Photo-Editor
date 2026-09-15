@@ -41,8 +41,10 @@ describe('canvas bottom-right view bar', () => {
     );
 
     // WCAG 2.5.3: the accessible name has to contain the visible text, or
-    // "click one hundred percent" operates nothing.
-    expect(control).toContain('aria-label={viewportActualSizeButtonLabel(hasDocument)}');
+    // "click one hundred percent" operates nothing. The name rides the meta so
+    // that rule 12's exemption still sees the tooltip's own signal on it.
+    expect(control).toContain('aria-label={actualSizeMeta.label}');
+    expect(CANVAS_VIEW).toContain('label: viewportActualSizeButtonLabel(hasDocument),');
     expect(control).toContain('100%');
     expect(control).toContain('disabled={!document}');
     // The click still does both halves of the shipped action.

@@ -9774,7 +9774,11 @@ export function CanvasView() {
   };
   const enginePanel = engineError ? engineErrorPresentation(engineError.kind) : null;
   const actualSizeMeta = {
-    label: canvasHudZoomActionLabel('actual-size', hasDocument),
+    // WCAG 2.5.3: this control's only visible text is `100%`, so the shared
+    // zoom label alone left "click one hundred percent" operating nothing. The
+    // name stays on the meta because rule 12's exemption compares the signals
+    // the name reads against the signals the tooltip reads.
+    label: viewportActualSizeButtonLabel(hasDocument),
     tooltip: canvasHudZoomActionTooltip('actual-size', hasDocument, SHORTCUTS.actualSize),
   };
   const zoomInputMeta = canvasHudZoomInputMeta(hasDocument);
@@ -10723,7 +10727,7 @@ export function CanvasView() {
         */}
         <Tooltip content={actualSizeMeta.tooltip} side="top">
           <button
-            aria-label={viewportActualSizeButtonLabel(hasDocument)}
+            aria-label={actualSizeMeta.label}
             className="focus-ring numeric h-7 shrink-0 rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-input disabled:hover:text-secondary"
             disabled={!document}
             onClick={() => {
