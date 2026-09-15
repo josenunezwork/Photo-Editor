@@ -50,9 +50,7 @@ export type LayerPanelFooterAction =
   | 'add-mask'
   | 'delete'
   | 'duplicate'
-  | 'move-bottom'
   | 'move-down'
-  | 'move-top'
   | 'move-up';
 export type LayerPanelHeaderControl = 'blend-mode' | 'opacity';
 export type LayerGroupCompositingContextMode = 'normal' | 'pass-through';
@@ -420,6 +418,15 @@ export interface LayerRowMetaTextOptions {
    * ordinary row's one truncating line is byte-unchanged.
    */
   blockedByGroup?: boolean;
+  /**
+   * Drop the colour-label word. A labelled row already draws its colour as a
+   * 4px full-height stripe named `Color label <name>`, so the word at the end
+   * of the row's one 10px line repeats the only token a reader can take in
+   * without reading text — on the line that truncates at 208px in 165. Kept
+   * off the tooltip and the copyable stack summary, where nothing is truncated
+   * and the stripe is not there to say it.
+   */
+  omitLabeledColor?: boolean;
 }
 
 export function layerRowMetaText(
@@ -502,7 +509,7 @@ export function layerRowMetaText(
     parts.push(styleSummary);
   }
 
-  if (layer.colorLabel !== 'none') {
+  if (layer.colorLabel !== 'none' && options?.omitLabeledColor !== true) {
     parts.push(layerColorLabelName(layer.colorLabel));
   }
 
@@ -865,9 +872,7 @@ export function layerPanelFooterActionMeta(
     const fallback: Record<Exclude<LayerPanelFooterAction, 'add-group' | 'add-layer' | 'add-mask'>, string> = {
       delete: 'delete',
       duplicate: 'duplicate',
-      'move-bottom': 'move to bottom',
       'move-down': 'move down',
-      'move-top': 'move to top',
       'move-up': 'move up',
     };
 
@@ -891,13 +896,6 @@ export function layerPanelFooterActionMeta(
     };
   }
 
-  if (action === 'move-bottom') {
-    return {
-      ariaLabel: 'Move layer ' + activeLayer.name + ' to bottom',
-      tooltip: 'Move ' + activeLayer.name + ' to the bottom of its stack',
-    };
-  }
-
   if (action === 'move-down') {
     return {
       ariaLabel: 'Move layer ' + activeLayer.name + ' down',
@@ -905,15 +903,8 @@ export function layerPanelFooterActionMeta(
     };
   }
 
-  if (action === 'move-up') {
-    return {
-      ariaLabel: 'Move layer ' + activeLayer.name + ' up',
-      tooltip: 'Move ' + activeLayer.name + ' one step up',
-    };
-  }
-
   return {
-    ariaLabel: 'Move layer ' + activeLayer.name + ' to top',
-    tooltip: 'Move ' + activeLayer.name + ' to the top of its stack',
+    ariaLabel: 'Move layer ' + activeLayer.name + ' up',
+    tooltip: 'Move ' + activeLayer.name + ' one step up',
   };
 }

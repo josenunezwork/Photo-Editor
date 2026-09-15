@@ -32,9 +32,14 @@ function rowGridTemplate(): string {
 }
 
 const DOCK_DEFAULT_WIDTH = 288;
+const PANEL_PADDING = 16; // `p-2` on the panel root (LayersPanel.tsx, the returned <div>)
+const LIST_BORDER = 2; // the scrolling list container's `border` (LayersPanel.tsx, the drop target)
 const ROW_PADDING = 16; // px-2 on both sides
 const GAP = 8; // gap-2
 const GAPS = 4; // five tracks
+
+/** What a row actually gets inside a default dock: 288 - 16 - 2 = 270px, not 288. */
+const ROW_WIDTH = DOCK_DEFAULT_WIDTH - PANEL_PADDING - LIST_BORDER;
 
 describe('layer row grid template', () => {
   it('has five tracks, one per treegrid cell', () => {
@@ -52,23 +57,32 @@ describe('layer row grid template', () => {
     expect(lock, 'lock track').toBe('auto');
   });
 
-  it('gives the name 184px on a default-width dock when mask and lock are absent', () => {
+  it('gives the name 166px on a default-width dock when mask and lock are absent', () => {
     const [gutter, thumb, name] = rowGridTemplate().split('_');
     expect(name).toBe('minmax(0,1fr)');
 
     const fixed = Number.parseInt(gutter, 10) + Number.parseInt(thumb, 10);
-    const nameWidth = DOCK_DEFAULT_WIDTH - ROW_PADDING - fixed - GAP * GAPS;
+    const nameWidth = ROW_WIDTH - ROW_PADDING - fixed - GAP * GAPS;
 
-    // 132px before (the 34px and 18px tracks were fixed), 184px now: the two track widths come
-    // back, but the four 8px gaps do not — a collapsed grid track still has gaps on both sides.
-    // So the real gain is +52px / +39%, not the +68px a naive reading of the template suggests.
-    expect(nameWidth).toBe(184);
+    // 132px before (the 34px and 18px tracks were fixed): the two track widths come back, but the
+    // four 8px gaps do not — a collapsed grid track still has gaps on both sides.
+    //
+    // This asserted 184px until round 7, which was 18px optimistic: it started from the dock's
+    // 288px and never subtracted the panel root's `p-2` or the list container's `border`, so it
+    // measured a row 18px wider than the one that renders. The browser tour settles it — the
+    // name button measures 141px and the rename pencil's box 20px, 141 + 4 (the row gap) + 20 =
+    // 165 against the 166 this computes. Take the arithmetic from ROW_WIDTH, not the dock.
+    expect(nameWidth).toBe(166);
   });
 
   it('keeps the deepest indented name above the 132px the panel was fixed to escape', () => {
     // 132px is the shipped defect this file's header describes: the width the name had while the
     // mask and lock tracks were fixed. The tree indent spends from the same budget, so it has to
     // be counted here or the guard measures something adjacent to the rule it exists to hold.
+    //
+    // Corrected to the real 270px row, a 3 x 12px indent left 130px here — under the clamp. The
+    // indent step went to 10px rather than the clamp going to 130: three levels still read as
+    // three, and the deepest name keeps 136px.
     expect(SOURCE).not.toContain('paddingLeft: 8 + depth * 14');
 
     const indent = /role="gridcell"\s+style=\{\{ paddingLeft: Math\.min\(depth, (\d+)\) \* (\d+) \}\}/.exec(SOURCE);
@@ -78,9 +92,78 @@ describe('layer row grid template', () => {
     const step = Number.parseInt((indent as RegExpExecArray)[2], 10);
     const [gutter, thumb] = rowGridTemplate().split('_');
     const fixed = Number.parseInt(gutter, 10) + Number.parseInt(thumb, 10);
-    const worst = DOCK_DEFAULT_WIDTH - ROW_PADDING - fixed - GAP * GAPS - maxDepth * step;
+    const worst = ROW_WIDTH - ROW_PADDING - fixed - GAP * GAPS - maxDepth * step;
 
     expect(worst).toBeGreaterThan(132);
+  });
+});
+
+/** The footer container's class string, read from the component rather than restated. */
+function footerClassName(): string {
+  const match = /<div className="([^"]*justify-between[^"]*p-1)">/.exec(SOURCE);
+  expect(match, 'the layers footer container is still findable').not.toBeNull();
+  return (match as RegExpExecArray)[1];
+}
+
+describe('the colour-label stripe clears the active row marker', () => {
+  it('starts outboard of the accent inset the active row paints', () => {
+    // Two things claim the row's left edge: the active row's accent marker, a
+    // box-shadow inset on the row itself, and the colour-label stripe, an
+    // absolutely positioned 4px child. Flush at `left-0` the stripe covered the
+    // marker completely, so a Gray-labelled active row read #8b8b96 where it
+    // should read accent — the newer meaning losing to the older one.
+    const stripe = /className="(pointer-events-none absolute bottom-[^"]+)"/.exec(SOURCE);
+    expect(stripe, 'the colour-label stripe is still findable').not.toBeNull();
+
+    const left = /(?:^|\s)left-(\d+)(?:\s|$)/.exec((stripe as RegExpExecArray)[1]);
+    expect(left, 'the stripe still declares a left offset').not.toBeNull();
+    // Tailwind's spacing scale is 0.25rem per step, so `left-1` is 4px.
+    const stripeLeftPx = Number.parseInt((left as RegExpExecArray)[1], 10) * 4;
+
+    const marker = /active && 'bg-accent-muted text-primary shadow-\[inset_(\d+)px_0_0_var\(--accent\)\]'/.exec(SOURCE);
+    expect(marker, 'the active row marker is still findable').not.toBeNull();
+    const markerWidthPx = Number.parseInt((marker as RegExpExecArray)[1], 10);
+
+    // 4px >= 3px: the stripe begins where the marker ends. The row's `px-2`
+    // reserves 8px on this edge, so the offset stripe still clears the eye cell.
+    expect(stripeLeftPx).toBeGreaterThanOrEqual(markerWidthPx);
+  });
+});
+
+describe('the filter row\'s two largest controls have a target height', () => {
+  // jsdom lays nothing out, so this is a source contract rather than a measurement.
+  // Both controls live in an `h-7 items-center` row, which centres them at their
+  // own content height: the tour measured the stack-status group at 118x15 and the
+  // filters disclosure at 102x15 on a fine pointer, both under the 24px WCAG 2.2
+  // SC 2.5.8 floor and both unspaced (round 7, G14). `h-6` is the whole fix; the
+  // row stays `h-7` and nothing moves, because both already declare `items-center`.
+  it('gives the stack-status group 24px', () => {
+    const group = /aria-label=\{layerStackStatus\.ariaLabel\}[\s\S]{0,700}?className="([^"]+)"/.exec(SOURCE);
+    expect(group, 'the stack-status group is still findable').not.toBeNull();
+    expect((group as RegExpExecArray)[1]).toContain('h-6');
+  });
+
+  it('gives the label-filters disclosure 24px', () => {
+    const disclosure = /aria-label=\{filterDisclosureMeta\.ariaLabel\}[\s\S]{0,700}?'(focus-ring inline-flex[^']+)'/.exec(SOURCE);
+    expect(disclosure, 'the filters disclosure is still findable').not.toBeNull();
+    expect((disclosure as RegExpExecArray)[1]).toContain('h-6');
+  });
+});
+
+describe('the footer stays reachable', () => {
+  it('pins itself to the bottom of the group it scrolls with', () => {
+    // In Pro this panel is rendered inside PanelDock's ScrollArea.Viewport, so the
+    // stack group scrolls and the footer sat entirely below the fold with only a
+    // hairline scrollbar to say so. PRO_DOCK_STACK_CHROME_PX enumerates the chrome
+    // above the list and counts this ~38px footer not at all; sticky is the fix
+    // that does not reach into the dock's constant.
+    expect(footerClassName()).toContain('sticky bottom-0');
+  });
+
+  it('paints on an opaque token, so the rows scroll under it and not through it', () => {
+    // A translucent footer would let the row it overlays read through it, which is
+    // worse than the fold it replaces. `bg-input` is a flat colour, not a wash.
+    expect(footerClassName()).toContain('bg-input');
   });
 });
 
@@ -96,6 +179,18 @@ describe('the rename affordance does not spend name width', () => {
     expect(className).toContain('focus-visible:opacity-100');
     // A coarse pointer has no hover at all, so on touch it stays visible or it is simply gone.
     expect(className).toContain('[@media(pointer:coarse)]:opacity-100');
+  });
+
+  it('takes the invisible pencil out of the name row\'s flow', () => {
+    const button = /aria-label=\{'Rename ' \+ layer\.name\}[\s\S]{0,700}?className="([^"]+)"/.exec(SOURCE);
+    expect(button, 'the rename button is still findable').not.toBeNull();
+    const className = (button as RegExpExecArray)[1];
+
+    // `opacity-0` hides pixels, not layout: as an in-flow `shrink-0` box the
+    // pencil held 20px plus the row's 4px gap open inside every name cell, on
+    // every row, for a control nobody could see. Out of flow it costs nothing.
+    expect(className).toContain('absolute');
+    expect(className).not.toContain('shrink-0');
   });
 
   it('keeps the row a hover group, which the reveal depends on', () => {

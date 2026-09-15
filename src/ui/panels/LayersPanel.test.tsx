@@ -280,7 +280,7 @@ describe('LayersPanel document and row presentation', () => {
     expect(row('Retouch Group').getAttribute('aria-expanded')).toBe('true');
     expect(row('Group Child').getAttribute('aria-level')).toBe('2');
     expect(row('Hero Glow').getAttribute('aria-selected')).toBe('true');
-    expect(within(row('Hero Glow')).getByText('42% · Multiply · Mask off · Red')).toBeTruthy();
+    expect(within(row('Hero Glow')).getByText('42% · Multiply · Mask off')).toBeTruthy();
     expect(screen.getByText('Hero Glow', { selector: '[data-selected-layer-strip] span' })).toBeTruthy();
     expect(screen.getByRole('combobox', { name: 'Blend mode for layer Hero Glow' }).textContent).toContain('Multiply');
     expect(screen.getByRole('slider', { name: 'Opacity for layer Hero Glow' }).getAttribute('aria-valuetext')).toBe('42%');
@@ -292,9 +292,12 @@ describe('LayersPanel document and row presentation', () => {
 
     // The 10px meta line truncates at the 288px dock width, so an ordinary
     // layer's "100% · Normal" would eat the tokens that actually distinguish it.
+    // The colour-label word goes the same way: the row already draws the colour
+    // as a 4px stripe named `Color label Red`, and the word was the one token a
+    // reader could take in without reading text.
     expect(within(row('Background Plate')).queryByText('100% · Normal')).toBeNull();
     const plainMeta = within(row('Background Plate')).getByText('Normal');
-    expect(within(row('Hero Glow')).getByText('42% · Multiply · Mask off · Red')).toBeTruthy();
+    expect(within(row('Hero Glow')).getByText('42% · Multiply · Mask off')).toBeTruthy();
 
     fireEvent.pointerMove(plainMeta);
     const tooltip = await screen.findByRole('tooltip');
@@ -361,7 +364,7 @@ describe('LayersPanel document and row presentation', () => {
     expect(row('Group Child').style.paddingLeft).toBe('');
     expect(row('Background Plate').style.paddingLeft).toBe('');
 
-    expect(nameCell('Group Child').style.paddingLeft).toBe('12px');
+    expect(nameCell('Group Child').style.paddingLeft).toBe('10px');
     expect(nameCell('Background Plate').style.paddingLeft).toBe('0px');
   });
 
@@ -450,24 +453,47 @@ describe('LayersPanel document and row presentation', () => {
 
     expect(screen.getByRole('button', { name: 'Move layer Hero Glow up' }).getAttribute('aria-disabled')).toBeNull();
     expect(screen.getByRole('button', { name: 'Move layer Hero Glow down' }).getAttribute('aria-disabled')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Move layer Hero Glow to top' }).getAttribute('aria-disabled')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Move layer Hero Glow to bottom' }).getAttribute('aria-disabled')).toBeNull();
 
     await user.click(screen.getByRole('button', { name: 'Show layer label filters' }));
     await user.click(screen.getByRole('button', { name: 'Filter red labeled layers, 1 layer' }));
 
     // The arrange buttons act on the unfiltered stack, so under a filter they
     // moved a layer somewhere the user could not see it. The drag path already
-    // refused with this sentence; these four now reuse it rather than inventing
+    // refused with this sentence; these two now reuse it rather than inventing
     // a second one, and carry it as their accessible NAME, not only a tooltip.
+    // Two, not four: the boundary moves left the footer with round 7's
+    // layers-panel-1 and live at Layer ▸ Move to Boundary.
     const refused = screen.getAllByRole('button', { name: 'Clear filters to reorder layers' });
-    expect(refused).toHaveLength(4);
+    expect(refused).toHaveLength(2);
 
     for (const button of refused) {
       expect(button.getAttribute('aria-disabled')).toBe('true');
       // A refusal a keyboard user cannot reach is a refusal nobody hears.
       expect(button.tabIndex).toBe(0);
     }
+  });
+
+  it('keeps the footer to the seven controls that fit the dock', () => {
+    installStandardDocument();
+    renderPanel();
+
+    // The footer's content box is 288 (the default dock) - 16 (the panel root's
+    // p-2) - 2 (this border) - 8 (its p-1) = 262px. Nine 28px boxes with seven
+    // 4px gaps need 280, so the ninth was sliced by the dock edge at every desktop
+    // viewport (round 7, G3) and justify-between had nothing left to distribute.
+    // Seven fit as two groups: 5x28 + 4x4 = 156 and 2x28 + 4 = 60, 216 in 262.
+    // Counted as laid-out boxes, not as role=button nodes: a disabled Dropdown
+    // trigger nests its stand-in span around its button and would count twice.
+    const footer = screen.getByRole('button', { name: 'Add raster layer' }).closest('div.justify-between');
+    expect(footer, 'the footer is still findable from its first button').not.toBeNull();
+
+    const groups = Array.from((footer as HTMLElement).children);
+    expect(groups, 'the footer still splits into two justified groups').toHaveLength(2);
+    expect(groups.flatMap((group) => Array.from(group.children))).toHaveLength(7);
+
+    // The two boundary moves live at Layer > Move to Boundary now, and nowhere in
+    // this panel: a name still ending in "to top" or "to bottom" is the regression.
+    expect(screen.queryAllByRole('button', { name: /to (top|bottom)$/u })).toHaveLength(0);
   });
 
   it('carries the clipping consequence into the multi-selection delete dialog', async () => {
@@ -990,7 +1016,12 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     expect(useEditorStore.getState().activeLayerId).toBe(clone?.id);
     expect(lastHistoryLabel()).toBe('Duplicate layer');
 
-    await user.click(screen.getByRole('button', { name: 'Move layer Hero Glow copy to bottom' }));
+    // The footer no longer carries a to-bottom button (round 7, layers-panel-1);
+    // Layer ▸ Move to Boundary drives this store action, so the history label is
+    // pinned through the action rather than through a control that is gone.
+    act(() => {
+      useEditorStore.getState().moveActiveLayerToBoundary(-1);
+    });
     expect(useEditorStore.getState().document?.layers[0]?.id).toBe(clone?.id);
     expect(lastHistoryLabel()).toBe('Move layer to bottom');
   });
@@ -1338,7 +1369,7 @@ describe('LayersPanel rows inside a group the compositor skips', () => {
     // an icon and stays under the 4.5:1 a label would need.
     expect(eye.className).toContain('text-muted');
     expect(eye.className).not.toContain('text-secondary');
-    expect(within(childRow).getByText('Group off · 75% · Screen · Blue')).toBeTruthy();
+    expect(within(childRow).getByText('Group off · 75% · Screen')).toBeTruthy();
 
     fireEvent.pointerMove(eye);
     const tooltip = await screen.findByRole('tooltip');
@@ -1364,7 +1395,7 @@ describe('LayersPanel rows inside a group the compositor skips', () => {
     const unblocked = within(row('Group Child')).getByRole('button', { name: /^Hide layer Group Child/ });
     expect(unblocked.getAttribute('aria-label')).toBe('Hide layer Group Child. Option-click to show only this layer.');
     expect(unblocked.className).toContain('text-secondary');
-    expect(within(row('Group Child')).getByText('75% · Screen · Blue')).toBeTruthy();
+    expect(within(row('Group Child')).getByText('75% · Screen')).toBeTruthy();
 
     act(() => {
       useEditorStore.getState().setLayerVisibility(group.id, false);

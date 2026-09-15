@@ -477,6 +477,28 @@ describe('layerRowMetaText', () => {
     expect(layerRowMetaText(styled, undefined, { omitDefaults: false })).toBe('100% · Normal · 2 styles · Green');
   });
 
+  it('drops only the colour word when asked, and leaves the tooltip saying it', () => {
+    const labelled = createRasterLayer({
+      blendMode: 'multiply',
+      colorLabel: 'red',
+      height: 10,
+      name: 'Hero Glow',
+      opacity: 0.42,
+      width: 10,
+    });
+
+    // The Layers row draws the colour twice: a 4px full-height stripe named
+    // `Color label Red`, and the word at the end of the one 10px line that
+    // truncates. Only the word goes; only for the caller that asks.
+    expect(layerRowMetaText(labelled, undefined, { omitDefaults: true })).toBe('42% · Multiply · Red');
+    expect(layerRowMetaText(labelled, undefined, { omitDefaults: true, omitLabeledColor: true })).toBe('42% · Multiply');
+    expect(layerRowMetaText(labelled, undefined, { omitLabeledColor: true })).toBe('42% · Multiply');
+
+    // The fact survives where nothing truncates. A tooltip routed through the
+    // option would take the colour off the row's last remaining home for it.
+    expect(layerRowMetaTooltip(labelled, undefined, { omitLabeledColor: true })).toContain('Red');
+  });
+
   it('keeps a non-default opacity or blend mode when omitting defaults', () => {
     const fadedSoftLight = createRasterLayer({
       blendMode: 'soft-light',
@@ -1034,9 +1056,9 @@ describe('layer panel footer action metadata', () => {
       ariaLabel: 'Delete layer Retouch',
       tooltip: 'Delete Retouch',
     });
-    expect(layerPanelFooterActionMeta('move-top', { activeLayer, hasDocument: true })).toEqual({
-      ariaLabel: 'Move layer Retouch to top',
-      tooltip: 'Move Retouch to the top of its stack',
+    expect(layerPanelFooterActionMeta('move-up', { activeLayer, hasDocument: true })).toEqual({
+      ariaLabel: 'Move layer Retouch up',
+      tooltip: 'Move Retouch one step up',
     });
     expect(layerPanelFooterActionMeta('move-down', { activeLayer, hasDocument: true })).toEqual({
       ariaLabel: 'Move layer Retouch down',
@@ -1049,9 +1071,9 @@ describe('layer panel footer action metadata', () => {
       ariaLabel: 'Select a layer to duplicate',
       tooltip: 'Select a layer to duplicate',
     });
-    expect(layerPanelFooterActionMeta('move-bottom', { activeLayer: null, hasDocument: true })).toEqual({
-      ariaLabel: 'Select a layer to move to bottom',
-      tooltip: 'Select a layer to move to bottom',
+    expect(layerPanelFooterActionMeta('move-down', { activeLayer: null, hasDocument: true })).toEqual({
+      ariaLabel: 'Select a layer to move down',
+      tooltip: 'Select a layer to move down',
     });
   });
 });

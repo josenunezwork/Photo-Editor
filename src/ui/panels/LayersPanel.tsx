@@ -4,9 +4,7 @@ import * as ContextMenu from '@radix-ui/react-context-menu';
 import { clsx } from 'clsx';
 import {
   ArrowDown,
-  ArrowDownToLine,
   ArrowUp,
-  ArrowUpToLine,
   ChevronDown,
   ChevronRight,
   Copy,
@@ -854,7 +852,6 @@ export function LayersPanel() {
   const duplicateActiveLayer = useEditorStore((state) => state.duplicateActiveLayer);
   const deleteActiveLayer = useEditorStore((state) => state.deleteActiveLayer);
   const moveActiveLayer = useEditorStore((state) => state.moveActiveLayer);
-  const moveActiveLayerToBoundary = useEditorStore((state) => state.moveActiveLayerToBoundary);
   const reorderLayer = useEditorStore((state) => state.reorderLayer);
   const setLayerVisibility = useEditorStore((state) => state.setLayerVisibility);
   const isolateLayerVisibility = useEditorStore((state) => state.isolateLayerVisibility);
@@ -1146,10 +1143,8 @@ export function LayersPanel() {
         tooltip: 'Delete ' + selectionCount.toString() + ' selected layers in one step',
       }
     : layerPanelFooterActionMeta('delete', footerActionContext);
-  const moveLayerBottomMeta = layerPanelFooterActionMeta('move-bottom', footerActionContext);
   const moveLayerDownMeta = layerPanelFooterActionMeta('move-down', footerActionContext);
   const moveLayerUpMeta = layerPanelFooterActionMeta('move-up', footerActionContext);
-  const moveLayerTopMeta = layerPanelFooterActionMeta('move-top', footerActionContext);
 
   const visibleRange = (anchorId: string, endpointId: string): string[] => {
     const anchorIndex = visibleLayerIds.indexOf(anchorId);
@@ -1814,7 +1809,13 @@ export function LayersPanel() {
                 ARIA 1.2 prohibits aria-label and the browser discards it. */}
             <div
               aria-label={layerStackStatus.ariaLabel}
-              className="focus-ring flex min-w-0 items-center gap-1 px-0.5 text-[11px] text-secondary"
+              // `h-6`, because this row is `h-7 items-center`: without a height of
+              // its own the group collapsed to its 15px content and measured
+              // 118x15 on a fine pointer, under the 24px WCAG 2.2 SC 2.5.8 floor,
+              // with a 13px dead band above and below where the press lands on the
+              // container instead. It already declares `items-center`, so the
+              // chips do not move. Same fix as Panel.tsx's section header.
+              className="focus-ring flex h-6 min-w-0 items-center gap-1 px-0.5 text-[11px] text-secondary"
               role="group"
               tabIndex={0}
             >
@@ -1841,7 +1842,10 @@ export function LayersPanel() {
           aria-expanded={layerFiltersExpanded}
           aria-label={filterDisclosureMeta.ariaLabel}
           className={clsx(
-            'focus-ring inline-flex min-w-0 flex-1 items-center gap-1 rounded px-1 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40',
+            // 102x15 on a fine pointer before `h-6` (round 7, G14): see the
+            // stack-status group above for why the `h-7 items-center` row alone
+            // does not give either control a target height.
+            'focus-ring inline-flex h-6 min-w-0 flex-1 items-center gap-1 rounded px-1 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40',
             activeLabelFilterCount > 0 && 'bg-accent-surface text-primary',
           )}
           disabled={!document}
@@ -2117,7 +2121,15 @@ export function LayersPanel() {
         )}
       </div>
 
-      <div className="flex items-center justify-between rounded border border-border bg-input p-1">
+      {/*
+        `sticky`, because in Pro this panel renders inside PanelDock's
+        ScrollArea.Viewport: the stack group scrolls and the whole footer sat
+        below the fold with only a hairline scrollbar to say so. The dock's
+        PRO_DOCK_STACK_CHROME_PX enumerates every piece of chrome above the list
+        and counts this ~38px footer not at all. `bg-input` is already opaque, so
+        the rows scroll under it; the declaration is inert while the panel fits.
+      */}
+      <div className="sticky bottom-0 z-10 flex items-center justify-between rounded border border-border bg-input p-1">
         <div className="flex items-center gap-1">
           <PanelButton disabled={!document} icon={Plus} label={addLayerMeta.ariaLabel} onClick={addLayer} tooltip={addLayerMeta.tooltip} />
           <PanelButton disabled={!document} icon={FolderPlus} label={addGroupMeta.ariaLabel} onClick={addGroup} tooltip={addGroupMeta.tooltip} />
@@ -2142,10 +2154,8 @@ export function LayersPanel() {
           <PanelButton disabled={!activeLayer} icon={Trash2} label={deleteLayerMeta.ariaLabel} onClick={() => activeLayer && requestDeleteLayer(activeLayer)} tooltip={deleteLayerMeta.tooltip} />
         </div>
         <div className="flex items-center gap-1">
-          <PanelButton disabled={!activeLayer || layerFilterActive} icon={ArrowDownToLine} label={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : moveLayerBottomMeta.ariaLabel} onClick={() => moveActiveLayerToBoundary(-1)} tooltip={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : moveLayerBottomMeta.tooltip} />
           <PanelButton disabled={!activeLayer || layerFilterActive} icon={ArrowDown} label={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : moveLayerDownMeta.ariaLabel} onClick={() => moveActiveLayer(-1)} tooltip={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : moveLayerDownMeta.tooltip} />
           <PanelButton disabled={!activeLayer || layerFilterActive} icon={ArrowUp} label={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : moveLayerUpMeta.ariaLabel} onClick={() => moveActiveLayer(1)} tooltip={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : moveLayerUpMeta.tooltip} />
-          <PanelButton disabled={!activeLayer || layerFilterActive} icon={ArrowUpToLine} label={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : moveLayerTopMeta.ariaLabel} onClick={() => moveActiveLayerToBoundary(1)} tooltip={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : moveLayerTopMeta.tooltip} />
         </div>
       </div>
       {pendingDelete ? (
@@ -2394,7 +2404,7 @@ function LayerRow({
   // closed-eye case already reads correctly, so only an open eye is annotated.
   const blockingGroupName = layerRowBlockingAncestorName(treeIndex, layer.id);
   const blockedByGroup = layer.visible && blockingGroupName !== null;
-  const rowMeta = layerRowMetaText(layer, groupChildCount, { blockedByGroup, omitDefaults: true });
+  const rowMeta = layerRowMetaText(layer, groupChildCount, { blockedByGroup, omitDefaults: true, omitLabeledColor: true });
   const rowMetaTooltip = layerRowMetaTooltip(layer, groupChildCount, { blockedByGroup });
   const visibilityMeta = layerVisibilityActionMeta(layer, { blockedByGroupName: blockedByGroup ? blockingGroupName : null });
   const batchVisibilityMeta = selected && selectedLayerCount > 1
@@ -2452,7 +2462,16 @@ function LayerRow({
           {colorLabel?.color ? (
             <span
               aria-label={'Color label ' + colorLabel.label}
-              className="pointer-events-none absolute bottom-1.5 left-0 top-1.5 w-1 rounded-r"
+              // `left-1`, not `left-0`: the active row's accent marker is painted
+              // by the row's own `inset_3px` box-shadow at the same left edge, so
+              // a flush 4px stripe covered it completely and a Gray-labelled
+              // active row read `#8b8b96` where it should read accent — two
+              // meanings over four pixels, and the newer one lost. Offset by 4px
+              // the active row reads accent-then-colour and a resting row reads
+              // colour with a gutter; the row's `px-2` reserves 8px, so the
+              // stripe still clears the eye column. `rounded`, because it is no
+              // longer flush with the row's edge.
+              className="pointer-events-none absolute bottom-1.5 left-1 top-1.5 w-1 rounded"
               role="img"
               style={{ backgroundColor: colorLabel.color }}
             />
@@ -2525,7 +2544,7 @@ function LayerRow({
             depth is encoded here: 0/12/24/36, capped so the deepest name keeps
             the width budget LayersPanel.rowWidth.test.ts pins.
           */}
-          <div className="min-w-0" role="gridcell" style={{ paddingLeft: Math.min(depth, 3) * 12 }}>
+          <div className="min-w-0" role="gridcell" style={{ paddingLeft: Math.min(depth, 3) * 10 }}>
             {renaming ? (
               <input
                 autoFocus
@@ -2539,7 +2558,7 @@ function LayerRow({
                 value={renameValue}
               />
             ) : (
-              <div className="flex min-w-0 items-center gap-1">
+              <div className="relative flex min-w-0 items-center gap-1">
                 {layer.clipToBelow ? (
                   <Tooltip content={'Clipped to ' + (clippingBase?.name ?? 'the sibling below')} side="left">
                     <span
@@ -2597,13 +2616,21 @@ function LayerRow({
                 </Tooltip>
                 <Tooltip content="Rename layer" side="left">
                   <button
+                    // Round 7: `opacity-0` hides pixels, not layout. While this was `shrink-0` inside
+                    // the name row's flex, 24px of a ~166px name cell was held open for a control
+                    // nobody could see, on every row, always — which is why "Editable headline text"
+                    // needed 133px and got 129 (G3). `absolute`, against the container's `relative`,
+                    // takes it out of flow and returns that width to the name; `bg-hover` gives the
+                    // revealed pencil an opaque backing over whatever it now overlays, and `h-6 w-6`
+                    // clears the 24px SC 2.5.8 floor the 20px box failed on a tablet (G14). It keeps
+                    // a non-zero box, which `w-0` or `hidden` would not — e2e clicks this by name.
                     aria-label={'Rename ' + layer.name}
                     // Revealed on row hover or keyboard focus. Double-click and F2 already rename, so a
                     // permanently visible pencil was spending scarce name width on a third way to do it.
                     // `opacity-0` keeps it focusable and clickable, so the keyboard path is unchanged.
                     // A coarse pointer has no hover at all, so touch keeps it permanently visible —
                     // otherwise the affordance would simply vanish on a tablet.
-                    className="focus-ring grid h-5 w-5 shrink-0 place-items-center rounded text-muted opacity-0 transition-[color,background-color,opacity] duration-150 ease-pro hover:bg-hover hover:text-primary focus-visible:opacity-100 group-hover:opacity-100 [@media(pointer:coarse)]:opacity-100"
+                    className="focus-ring absolute right-0 top-1/2 grid h-6 w-6 -translate-y-1/2 place-items-center rounded bg-hover text-muted opacity-0 transition-[color,background-color,opacity] duration-150 ease-pro hover:bg-hover hover:text-primary focus-visible:opacity-100 group-hover:opacity-100 [@media(pointer:coarse)]:opacity-100"
                     onClick={(event) => {
                       event.stopPropagation();
                       onRenameStart();
