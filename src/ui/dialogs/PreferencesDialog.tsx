@@ -118,7 +118,7 @@ export function PreferencesDialog({
                 <button
                   aria-pressed={appearance.theme === mode}
                   className={clsx(
-                    'focus-ring h-7 flex-1 px-3 text-[12px] capitalize transition-colors duration-150 ease-pro',
+                    'focus-ring h-7 flex-1 px-3 text-[12px] capitalize transition-colors duration-150 ease-pro [@media(pointer:coarse)]:h-11',
                     appearance.theme === mode
                       ? 'bg-active text-primary'
                       : 'text-secondary hover:bg-hover hover:text-primary',
@@ -144,7 +144,7 @@ export function PreferencesDialog({
                       aria-label={'Accent ' + preset.name}
                       aria-pressed={active}
                       className={clsx(
-                        'focus-ring grid h-6 w-6 place-items-center rounded-full border transition-transform duration-150 ease-pro hover:scale-110',
+                        'focus-ring grid h-6 w-6 place-items-center rounded-full border transition-transform duration-150 ease-pro [@media(pointer:coarse)]:h-9 [@media(pointer:coarse)]:w-9',
                         active ? 'border-primary' : 'border-border',
                       )}
                       onClick={() => onAccentChange(preset.value)}
@@ -226,7 +226,7 @@ function PreferenceCheck({
   onChange: () => void;
 }) {
   return (
-    <label className="flex min-h-8 cursor-pointer items-center gap-2 rounded border border-border bg-input px-2 py-1.5 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary focus-within:border-accent">
+    <label className="flex min-h-8 cursor-pointer items-center gap-2 rounded border border-border bg-input px-2 py-1.5 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary focus-within:border-accent [@media(pointer:coarse)]:min-h-11">
       <input checked={checked} className="h-3.5 w-3.5 accent-[var(--accent)]" onChange={onChange} type="checkbox" />
       <span className="min-w-0">
         <span className="block leading-4">{label}</span>

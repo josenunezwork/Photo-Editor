@@ -71,13 +71,20 @@ export function SizeOnlyDialog({
         {anchor && onAnchorChange ? (
           <div className="grid grid-cols-[72px_1fr] items-center gap-2">
             <span className="text-[11px] text-muted">Anchor</span>
-            <div className="grid h-[82px] w-[82px] grid-cols-3 grid-rows-3 gap-1 rounded border border-border bg-input p-1">
+            {/*
+              * The pad sizes to its own cells: 3 buttons + 2 gaps + 2 paddings.
+              * At 82px it could not hold them — 24px buttons in 22px of cell —
+              * so the declared 4px gutter was eaten by the overflow.
+              *   fine:   3x24 + 2x4 + 2x4 =  88
+              *   coarse: 3x36 + 2x4 + 2x4 = 124
+              */}
+            <div className="grid h-[88px] w-[88px] grid-cols-3 grid-rows-3 gap-1 rounded border border-border bg-input p-1 [@media(pointer:coarse)]:h-[124px] [@media(pointer:coarse)]:w-[124px]">
               {canvasAnchorOptions.map((option) => (
                 <Tooltip content={option.label} key={option.value} side="bottom">
                   <button
                     aria-label={'Anchor ' + option.label}
                     className={[
-                      'focus-ring grid h-6 w-6 place-items-center rounded border transition-colors duration-150 ease-pro',
+                      'focus-ring grid h-6 w-6 place-items-center rounded border transition-colors duration-150 ease-pro [@media(pointer:coarse)]:h-9 [@media(pointer:coarse)]:w-9',
                       option.value === anchor
                         ? 'border-accent-muted bg-accent-muted text-accent-hover'
                         : 'border-border bg-panel text-muted hover:bg-hover hover:text-primary',
@@ -93,7 +100,7 @@ export function SizeOnlyDialog({
           </div>
         ) : null}
         {aspectLocked !== undefined && onAspectLockedChange ? (
-          <label className="focus-ring-within flex h-8 cursor-pointer items-center justify-between gap-3 rounded border border-border bg-input px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary">
+          <label className="focus-ring-within flex min-h-8 cursor-pointer items-center justify-between gap-3 rounded border border-border bg-input px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:min-h-11">
             <span>Constrain proportions</span>
             <input
               checked={aspectLocked}
