@@ -121,6 +121,20 @@ describe('StartSection', () => {
     expect(labels[5]).toBe(START_SECTION_COPY.quickCanvas);
   });
 
+  it('lets every sample-tour card show its whole explanation', () => {
+    const input = props({ experienceMode: 'pro' });
+    const { container } = renderStart(input);
+
+    expect(input.sampleTourItems.length).toBeGreaterThan(0);
+    input.sampleTourItems.forEach((item) => {
+      const card = container.querySelector(`[aria-label="${item.actionLabel}"]`);
+      const body = [...(card?.querySelectorAll('span') ?? [])].find((span) => span.textContent === item.body);
+
+      expect(body?.textContent).toBe(item.body);
+      expect(body?.className).not.toContain('line-clamp');
+    });
+  });
+
   it('keeps Essentials disclosure closed until requested and leaves Pro tours and presets available', async () => {
     const essentials = renderStart();
     expect(essentials.container.querySelector('#empty-start-more-options')?.className).toContain('hidden');

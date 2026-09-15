@@ -236,7 +236,7 @@ export function StartSection({
                         </span>
                       </span>
                       <span aria-hidden="true" className="block truncate text-[11px] font-medium text-primary">{item.label}</span>
-                      <span className="mt-1 line-clamp-2 block text-[10px] leading-3 text-muted">{item.body}</span>
+                      <span className="mt-1 block text-[11px] leading-4 text-secondary">{item.body}</span>
                     </button>
                   </Tooltip>
                 </div>
