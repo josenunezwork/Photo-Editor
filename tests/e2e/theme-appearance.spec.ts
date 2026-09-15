@@ -29,7 +29,29 @@ function expectRgb(actual: Rgb, expected: Rgb, tolerance = 0): void {
   }
 }
 
-/** Captures until the mounted WebGL canvas has presented the same frame twice. */
+/**
+ * The settle hash covers only the top-left quadrant of the canvas — the region
+ * every assertion below samples (the fixture sits at the origin; `outside` is
+ * just past it). The canvas's own bottom-right corner hosts the floating view
+ * bar, whose right-anchored, fractionally positioned icons Chromium rasterises
+ * at alternating sub-pixel phases almost every frame (measured at the round-7
+ * base commit `1791a235` as well as after it: four pixels on the zoom-in
+ * circle's edge), so a whole-canvas hash only settled when two captures
+ * happened to land on the same phase — under a full suite's load, sometimes
+ * never inside the deadline.
+ */
+function settleRegionHash(png: Buffer): string {
+  const decoded = PNG.sync.read(png);
+  const width = Math.floor(decoded.width / 2);
+  const height = Math.floor(decoded.height / 2);
+  const region = Buffer.alloc(width * height * 4);
+  for (let y = 0; y < height; y += 1) {
+    decoded.data.copy(region, y * width * 4, y * decoded.width * 4, y * decoded.width * 4 + width * 4);
+  }
+  return hash(region);
+}
+
+/** Captures until the mounted WebGL canvas has presented the same sampled region twice. */
 async function stableCanvasRaster(page: Page): Promise<CanvasRaster> {
   const box = await mainCanvas(page).boundingBox();
   if (!box) throw new Error('The WebGL canvas has no visible bounds.');
@@ -53,7 +75,7 @@ async function stableCanvasRaster(page: Page): Promise<CanvasRaster> {
       requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
     }));
     const current = await capture();
-    identicalFrames = hash(current) === hash(previous) ? identicalFrames + 1 : 0;
+    identicalFrames = settleRegionHash(current) === settleRegionHash(previous) ? identicalFrames + 1 : 0;
     previous = current;
   }
 
