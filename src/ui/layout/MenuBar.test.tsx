@@ -7,6 +7,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const CONTEXTUAL_ACTION_BAR_PORTAL_TEST_ID = vi.hoisted(() => 'test-contextual-actions');
 
+// The palette registration MenuBar hands the command registry: the one place
+// a command's `group` is observable, and `group` is the top-level menu label
+// regardless of how deeply the row is nested.
+const registeredCommands = vi.hoisted(() => ({
+  current: [] as Array<{ group: string; id: string; title: string }>,
+}));
+
 const canvasActionsMock = vi.hoisted(() => ({
   current: null as null | {
     copyCompositeToClipboard?: (scale?: number) => Promise<void>;
@@ -141,7 +148,10 @@ vi.mock('@/ui/automation/shared/EditorCommandRegistry', () => ({
     clearCommands: vi.fn(),
     getCommands: () => [],
     getSnapshot: () => ({ commands: [], state: 'unpopulated', surfaceScope: null }),
-    registerCommands: vi.fn(() => ({ release: vi.fn() })),
+    registerCommands: vi.fn((commands: ReadonlyArray<{ group: string; id: string; title: string }>) => {
+      registeredCommands.current.push(...commands);
+      return { release: vi.fn() };
+    }),
   }),
 }));
 vi.mock('@/ui/layout/CommandPalette', () => ({
@@ -202,6 +212,7 @@ import { MENU_BAR_COPY } from './menuBarCopy';
 
 afterEach(() => {
   capturedMenus.clear();
+  registeredCommands.current = [];
   canvasActionsMock.current = null;
   useAgentWorkspaceStore.setState({ open: false });
   useCreativeStudioLayoutStore.setState({ open: false, returnFocus: null });
@@ -457,6 +468,40 @@ describe('layer multi-selection command compatibility', () => {
     // Dropdown.tsx:105-111 sizes the reason chip at max-w-[200px] truncate,
     // which shows about 33 characters; a longer sentence cannot be read whole.
     expect(menuCommandsCopy.selectMultipleLayers.length).toBeLessThanOrEqual(33);
+  });
+
+  it('keeps the Selected Layers submenu inside the Layer group for the palette and for agents', () => {
+    // `group` is the top-level menu label (`group: menu.label`, fed by
+    // `forEachDropdownLeaf`, which descends into children), so nesting the six
+    // multi-selection commands must not re-key or re-group any of them. The
+    // first and last of the six are the ones that moved furthest.
+    const only = createRasterLayer({ id: 'only', name: 'Only', width: 16, height: 12 });
+    const document = createDocument({
+      name: 'Nested selection', width: 16, height: 12, layers: [only], activeLayerId: only.id,
+    });
+    useEditorStore.setState({ activeLayerId: only.id, document, hubOpen: false, selectedLayerIds: [only.id] });
+    render(<MenuBar />);
+
+    const selectedLayers = capturedMenu('Layer').find((item) => item.label === 'Selected Layers');
+
+    expect(selectedLayers?.children?.map((child) => child.commandId)).toEqual([
+      'editor.layer.duplicate-selected-layers',
+      'editor.layer.delete-selected-layers',
+      'editor.layer.toggle-selected-layers',
+      'editor.layer.toggle-selected-layer-locks',
+      'editor.layer.merge-exposure-fusion',
+      'editor.layer.focus-stack',
+    ]);
+    expect(selectedLayers?.onSelect).toBeUndefined();
+
+    for (const id of ['editor.layer.duplicate-selected-layers', 'editor.layer.focus-stack']) {
+      const registered = registeredCommands.current.filter((command) => command.id === id);
+
+      // MenuBar re-registers the whole catalog whenever the memo re-runs, so
+      // what is pinned here is the group every registration carries, not a count.
+      expect(registered.length).toBeGreaterThan(0);
+      expect([...new Set(registered.map((command) => command.group))]).toEqual(['Layer']);
+    }
   });
 });
 

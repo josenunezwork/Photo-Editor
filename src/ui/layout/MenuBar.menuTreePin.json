@@ -873,22 +873,9 @@
             "opensDialog": true
           },
           {
-            "label": "Duplicate Selected Layers",
-            "disabled": true,
-            "disabledReason": "Select multiple layers first",
-            "commandId": "editor.layer.duplicate-selected-layers"
-          },
-          {
             "label": "Delete Layer",
             "disabled": true,
             "disabledReason": "Select a layer first",
-            "sideEffect": "destructive"
-          },
-          {
-            "label": "Delete Selected Layers",
-            "disabled": true,
-            "disabledReason": "Select multiple layers first",
-            "commandId": "editor.layer.delete-selected-layers",
             "sideEffect": "destructive"
           },
           {
@@ -902,13 +889,6 @@
             "disabled": true,
             "disabledReason": "Select a layer first",
             "commandId": "editor.layer.toggle-layer",
-            "sideEffect": "reversible-edit"
-          },
-          {
-            "label": "Hide Selected Layers",
-            "disabled": true,
-            "disabledReason": "Select multiple layers first",
-            "commandId": "editor.layer.toggle-selected-layers",
             "sideEffect": "reversible-edit"
           },
           {
@@ -932,10 +912,49 @@
             "commandId": "editor.layer.toggle-layer-lock"
           },
           {
-            "label": "Lock Selected Layers",
-            "disabled": true,
-            "disabledReason": "Select multiple layers first",
-            "commandId": "editor.layer.toggle-selected-layer-locks"
+            "label": "Selected Layers",
+            "children": [
+              {
+                "label": "Duplicate Selected Layers",
+                "disabled": true,
+                "disabledReason": "Select multiple layers first",
+                "commandId": "editor.layer.duplicate-selected-layers"
+              },
+              {
+                "label": "Delete Selected Layers",
+                "disabled": true,
+                "disabledReason": "Select multiple layers first",
+                "commandId": "editor.layer.delete-selected-layers",
+                "sideEffect": "destructive"
+              },
+              {
+                "label": "Hide Selected Layers",
+                "disabled": true,
+                "disabledReason": "Select multiple layers first",
+                "commandId": "editor.layer.toggle-selected-layers",
+                "sideEffect": "reversible-edit"
+              },
+              {
+                "label": "Lock Selected Layers",
+                "disabled": true,
+                "disabledReason": "Select multiple layers first",
+                "commandId": "editor.layer.toggle-selected-layer-locks"
+              },
+              {
+                "label": "Merge Selected as HDR (Exposure Fusion)",
+                "disabled": true,
+                "disabledReason": "Open or create a document before merging layers",
+                "commandId": "editor.layer.merge-exposure-fusion",
+                "sideEffect": "reversible-edit"
+              },
+              {
+                "label": "Focus Stack Selected Layers",
+                "disabled": true,
+                "disabledReason": "Open or create a document before merging layers",
+                "commandId": "editor.layer.focus-stack",
+                "sideEffect": "reversible-edit"
+              }
+            ]
           },
           {
             "label": "Move Layer Up",
@@ -973,20 +992,6 @@
             "label": "Stamp Visible",
             "disabled": true,
             "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Merge Selected as HDR (Exposure Fusion)",
-            "disabled": true,
-            "disabledReason": "Open or create a document before merging layers",
-            "commandId": "editor.layer.merge-exposure-fusion",
-            "sideEffect": "reversible-edit"
-          },
-          {
-            "label": "Focus Stack Selected Layers",
-            "disabled": true,
-            "disabledReason": "Open or create a document before merging layers",
-            "commandId": "editor.layer.focus-stack",
-            "sideEffect": "reversible-edit"
           },
           {
             "label": "-"
@@ -3121,22 +3126,9 @@
             "opensDialog": true
           },
           {
-            "label": "Duplicate Selected Layers",
-            "disabled": true,
-            "disabledReason": "Select multiple layers first",
-            "commandId": "editor.layer.duplicate-selected-layers"
-          },
-          {
             "label": "Delete Layer",
             "disabled": true,
             "disabledReason": "Select a layer first",
-            "sideEffect": "destructive"
-          },
-          {
-            "label": "Delete Selected Layers",
-            "disabled": true,
-            "disabledReason": "Select multiple layers first",
-            "commandId": "editor.layer.delete-selected-layers",
             "sideEffect": "destructive"
           },
           {
@@ -3150,13 +3142,6 @@
             "disabled": true,
             "disabledReason": "Select a layer first",
             "commandId": "editor.layer.toggle-layer",
-            "sideEffect": "reversible-edit"
-          },
-          {
-            "label": "Hide Selected Layers",
-            "disabled": true,
-            "disabledReason": "Select multiple layers first",
-            "commandId": "editor.layer.toggle-selected-layers",
             "sideEffect": "reversible-edit"
           },
           {
@@ -3180,10 +3165,49 @@
             "commandId": "editor.layer.toggle-layer-lock"
           },
           {
-            "label": "Lock Selected Layers",
-            "disabled": true,
-            "disabledReason": "Select multiple layers first",
-            "commandId": "editor.layer.toggle-selected-layer-locks"
+            "label": "Selected Layers",
+            "children": [
+              {
+                "label": "Duplicate Selected Layers",
+                "disabled": true,
+                "disabledReason": "Select multiple layers first",
+                "commandId": "editor.layer.duplicate-selected-layers"
+              },
+              {
+                "label": "Delete Selected Layers",
+                "disabled": true,
+                "disabledReason": "Select multiple layers first",
+                "commandId": "editor.layer.delete-selected-layers",
+                "sideEffect": "destructive"
+              },
+              {
+                "label": "Hide Selected Layers",
+                "disabled": true,
+                "disabledReason": "Select multiple layers first",
+                "commandId": "editor.layer.toggle-selected-layers",
+                "sideEffect": "reversible-edit"
+              },
+              {
+                "label": "Lock Selected Layers",
+                "disabled": true,
+                "disabledReason": "Select multiple layers first",
+                "commandId": "editor.layer.toggle-selected-layer-locks"
+              },
+              {
+                "label": "Merge Selected as HDR (Exposure Fusion)",
+                "disabled": true,
+                "disabledReason": "Open or create a document before merging layers",
+                "commandId": "editor.layer.merge-exposure-fusion",
+                "sideEffect": "reversible-edit"
+              },
+              {
+                "label": "Focus Stack Selected Layers",
+                "disabled": true,
+                "disabledReason": "Open or create a document before merging layers",
+                "commandId": "editor.layer.focus-stack",
+                "sideEffect": "reversible-edit"
+              }
+            ]
           },
           {
             "label": "Move Layer Up",
@@ -3221,20 +3245,6 @@
             "label": "Stamp Visible",
             "disabled": true,
             "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Merge Selected as HDR (Exposure Fusion)",
-            "disabled": true,
-            "disabledReason": "Open or create a document before merging layers",
-            "commandId": "editor.layer.merge-exposure-fusion",
-            "sideEffect": "reversible-edit"
-          },
-          {
-            "label": "Focus Stack Selected Layers",
-            "disabled": true,
-            "disabledReason": "Open or create a document before merging layers",
-            "commandId": "editor.layer.focus-stack",
-            "sideEffect": "reversible-edit"
           },
           {
             "label": "-"
@@ -5332,22 +5342,9 @@
             "opensDialog": true
           },
           {
-            "label": "Duplicate Selected Layers",
-            "disabled": true,
-            "disabledReason": "Select multiple layers first",
-            "commandId": "editor.layer.duplicate-selected-layers"
-          },
-          {
             "label": "Delete Layer",
             "disabled": true,
             "disabledReason": "Select a layer first",
-            "sideEffect": "destructive"
-          },
-          {
-            "label": "Delete Selected Layers",
-            "disabled": true,
-            "disabledReason": "Select multiple layers first",
-            "commandId": "editor.layer.delete-selected-layers",
             "sideEffect": "destructive"
           },
           {
@@ -5361,13 +5358,6 @@
             "disabled": true,
             "disabledReason": "Select a layer first",
             "commandId": "editor.layer.toggle-layer",
-            "sideEffect": "reversible-edit"
-          },
-          {
-            "label": "Hide Selected Layers",
-            "disabled": true,
-            "disabledReason": "Select multiple layers first",
-            "commandId": "editor.layer.toggle-selected-layers",
             "sideEffect": "reversible-edit"
           },
           {
@@ -5390,10 +5380,49 @@
             "commandId": "editor.layer.toggle-layer-lock"
           },
           {
-            "label": "Lock Selected Layers",
-            "disabled": true,
-            "disabledReason": "Select multiple layers first",
-            "commandId": "editor.layer.toggle-selected-layer-locks"
+            "label": "Selected Layers",
+            "children": [
+              {
+                "label": "Duplicate Selected Layers",
+                "disabled": true,
+                "disabledReason": "Select multiple layers first",
+                "commandId": "editor.layer.duplicate-selected-layers"
+              },
+              {
+                "label": "Delete Selected Layers",
+                "disabled": true,
+                "disabledReason": "Select multiple layers first",
+                "commandId": "editor.layer.delete-selected-layers",
+                "sideEffect": "destructive"
+              },
+              {
+                "label": "Hide Selected Layers",
+                "disabled": true,
+                "disabledReason": "Select multiple layers first",
+                "commandId": "editor.layer.toggle-selected-layers",
+                "sideEffect": "reversible-edit"
+              },
+              {
+                "label": "Lock Selected Layers",
+                "disabled": true,
+                "disabledReason": "Select multiple layers first",
+                "commandId": "editor.layer.toggle-selected-layer-locks"
+              },
+              {
+                "label": "Merge Selected as HDR (Exposure Fusion)",
+                "disabled": true,
+                "disabledReason": "Select 2 to 8 visible raster layers to merge (0 selected)",
+                "commandId": "editor.layer.merge-exposure-fusion",
+                "sideEffect": "reversible-edit"
+              },
+              {
+                "label": "Focus Stack Selected Layers",
+                "disabled": true,
+                "disabledReason": "Select 2 to 8 visible raster layers to merge (0 selected)",
+                "commandId": "editor.layer.focus-stack",
+                "sideEffect": "reversible-edit"
+              }
+            ]
           },
           {
             "label": "Move Layer Up",
@@ -5431,20 +5460,6 @@
             "label": "Stamp Visible",
             "disabled": true,
             "disabledReason": "Show at least one layer first"
-          },
-          {
-            "label": "Merge Selected as HDR (Exposure Fusion)",
-            "disabled": true,
-            "disabledReason": "Select 2 to 8 visible raster layers to merge (0 selected)",
-            "commandId": "editor.layer.merge-exposure-fusion",
-            "sideEffect": "reversible-edit"
-          },
-          {
-            "label": "Focus Stack Selected Layers",
-            "disabled": true,
-            "disabledReason": "Select 2 to 8 visible raster layers to merge (0 selected)",
-            "commandId": "editor.layer.focus-stack",
-            "sideEffect": "reversible-edit"
           },
           {
             "label": "-"

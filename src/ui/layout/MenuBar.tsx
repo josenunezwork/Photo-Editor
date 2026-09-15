@@ -2641,22 +2641,7 @@ export function MenuBar() {
           },
           { label: '-' },
           { label: 'Duplicate Layer…', opensDialog: true, disabled: !hasActiveLayer, onSelect: openDuplicateLayerDialog },
-          {
-            commandId: 'editor.layer.duplicate-selected-layers',
-            label: 'Duplicate Selected Layers',
-            disabled: selectedLayerIds.length <= 1,
-            disabledReason: menuCommandsCopy.selectMultipleLayers,
-            onSelect: () => duplicateActiveLayer(),
-          },
           { label: 'Delete Layer', sideEffect: 'destructive', disabled: !hasActiveLayer, onSelect: openDeleteLayerDialog },
-          {
-            commandId: 'editor.layer.delete-selected-layers',
-            label: 'Delete Selected Layers',
-            sideEffect: 'destructive',
-            disabled: selectedLayerIds.length <= 1,
-            disabledReason: menuCommandsCopy.selectMultipleLayers,
-            onSelect: openDeleteSelectedLayersDialog,
-          },
           { label: 'Rename Layer…', opensDialog: true, disabled: !hasActiveLayer, onSelect: openRenameLayerDialog },
           // Layer visibility is document state: these run through
           // runDocumentCommand, land on the undo stack, and change what exports.
@@ -2669,14 +2654,6 @@ export function MenuBar() {
             disabled: !hasActiveLayer,
             onSelect: () => activeLayer && setLayerVisibility(activeLayer.id, !activeLayer.visible, false),
           },
-          {
-            commandId: 'editor.layer.toggle-selected-layers',
-            label: activeLayer?.visible === false ? 'Show Selected Layers' : 'Hide Selected Layers',
-            sideEffect: 'reversible-edit',
-            disabled: selectedLayerIds.length <= 1,
-            disabledReason: menuCommandsCopy.selectMultipleLayers,
-            onSelect: () => activeLayer && setLayerVisibility(activeLayer.id, !activeLayer.visible),
-          },
           { commandId: 'editor.layer.toggle-only-this-layer', label: 'Show Only This Layer', sideEffect: 'reversible-edit', disabled: !hasActiveLayer, onSelect: () => activeLayer && isolateLayerVisibility(activeLayer.id) },
           { commandId: 'editor.layer.toggle-all-layers', label: 'Show All Layers', sideEffect: 'reversible-edit', disabled: !hasDocument, onSelect: showAllLayers },
           {
@@ -2685,12 +2662,60 @@ export function MenuBar() {
             disabled: !hasActiveLayer,
             onSelect: () => activeLayer && setLayerLocked(activeLayer.id, !activeLayer.locked, false),
           },
+          // Layer ran to 33 top-level rows and ~950px against 853/673/513px of
+          // viewport, and Radix's DropdownMenu paints no scroll affordance, so
+          // Groups, Labels and Masks did not exist for the reader. The six
+          // commands that act on a multi-layer selection nest here unchanged.
           {
-            commandId: 'editor.layer.toggle-selected-layer-locks',
-            label: activeLayer?.locked ? 'Unlock Selected Layers' : 'Lock Selected Layers',
-            disabled: selectedLayerIds.length <= 1,
-            disabledReason: menuCommandsCopy.selectMultipleLayers,
-            onSelect: () => activeLayer && setLayerLocked(activeLayer.id, !activeLayer.locked),
+            label: 'Selected Layers',
+            children: [
+              {
+                commandId: 'editor.layer.duplicate-selected-layers',
+                label: 'Duplicate Selected Layers',
+                disabled: selectedLayerIds.length <= 1,
+                disabledReason: menuCommandsCopy.selectMultipleLayers,
+                onSelect: () => duplicateActiveLayer(),
+              },
+              {
+                commandId: 'editor.layer.delete-selected-layers',
+                label: 'Delete Selected Layers',
+                sideEffect: 'destructive',
+                disabled: selectedLayerIds.length <= 1,
+                disabledReason: menuCommandsCopy.selectMultipleLayers,
+                onSelect: openDeleteSelectedLayersDialog,
+              },
+              {
+                commandId: 'editor.layer.toggle-selected-layers',
+                label: activeLayer?.visible === false ? 'Show Selected Layers' : 'Hide Selected Layers',
+                sideEffect: 'reversible-edit',
+                disabled: selectedLayerIds.length <= 1,
+                disabledReason: menuCommandsCopy.selectMultipleLayers,
+                onSelect: () => activeLayer && setLayerVisibility(activeLayer.id, !activeLayer.visible),
+              },
+              {
+                commandId: 'editor.layer.toggle-selected-layer-locks',
+                label: activeLayer?.locked ? 'Unlock Selected Layers' : 'Lock Selected Layers',
+                disabled: selectedLayerIds.length <= 1,
+                disabledReason: menuCommandsCopy.selectMultipleLayers,
+                onSelect: () => activeLayer && setLayerLocked(activeLayer.id, !activeLayer.locked),
+              },
+              {
+                commandId: 'editor.layer.merge-exposure-fusion',
+                label: exposureFusionMeta.label,
+                sideEffect: 'reversible-edit',
+                disabled: exposureFusionMeta.disabled,
+                disabledReason: exposureFusionMeta.disabledReason,
+                onSelect: () => void actions?.runMultiLayerMerge('exposure-fusion'),
+              },
+              {
+                commandId: 'editor.layer.focus-stack',
+                label: focusStackMeta.label,
+                sideEffect: 'reversible-edit',
+                disabled: focusStackMeta.disabled,
+                disabledReason: focusStackMeta.disabledReason,
+                onSelect: () => void actions?.runMultiLayerMerge('focus-stack'),
+              },
+            ],
           },
           { label: 'Move Layer Up', disabled: !hasActiveLayer, onSelect: () => moveActiveLayer(1) },
           { label: 'Move Layer Down', disabled: !hasActiveLayer, onSelect: () => moveActiveLayer(-1) },
@@ -2714,22 +2739,6 @@ export function MenuBar() {
             disabled: !canStampVisible,
             disabledReason: stampVisibleMeta.disabledReason,
             onSelect: () => actions?.stampVisible(),
-          },
-          {
-            commandId: 'editor.layer.merge-exposure-fusion',
-            label: exposureFusionMeta.label,
-            sideEffect: 'reversible-edit',
-            disabled: exposureFusionMeta.disabled,
-            disabledReason: exposureFusionMeta.disabledReason,
-            onSelect: () => void actions?.runMultiLayerMerge('exposure-fusion'),
-          },
-          {
-            commandId: 'editor.layer.focus-stack',
-            label: focusStackMeta.label,
-            sideEffect: 'reversible-edit',
-            disabled: focusStackMeta.disabled,
-            disabledReason: focusStackMeta.disabledReason,
-            onSelect: () => void actions?.runMultiLayerMerge('focus-stack'),
           },
           { label: '-' },
           {
