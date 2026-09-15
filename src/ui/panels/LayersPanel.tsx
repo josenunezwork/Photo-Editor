@@ -2112,7 +2112,15 @@ export function LayersPanel() {
         )}
       </div>
 
-      <div className="flex items-center justify-between rounded border border-border bg-input p-1">
+      {/*
+        `sticky`, because in Pro this panel renders inside PanelDock's
+        ScrollArea.Viewport: the stack group scrolls and the whole footer sat
+        below the fold with only a hairline scrollbar to say so. The dock's
+        PRO_DOCK_STACK_CHROME_PX enumerates every piece of chrome above the list
+        and counts this ~38px footer not at all. `bg-input` is already opaque, so
+        the rows scroll under it; the declaration is inert while the panel fits.
+      */}
+      <div className="sticky bottom-0 z-10 flex items-center justify-between rounded border border-border bg-input p-1">
         <div className="flex items-center gap-1">
           <PanelButton disabled={!document} icon={Plus} label={addLayerMeta.ariaLabel} onClick={addLayer} tooltip={addLayerMeta.tooltip} />
           <PanelButton disabled={!document} icon={FolderPlus} label={addGroupMeta.ariaLabel} onClick={addGroup} tooltip={addGroupMeta.tooltip} />

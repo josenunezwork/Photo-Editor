@@ -84,6 +84,30 @@ describe('layer row grid template', () => {
   });
 });
 
+/** The footer container's class string, read from the component rather than restated. */
+function footerClassName(): string {
+  const match = /<div className="([^"]*justify-between[^"]*p-1)">/.exec(SOURCE);
+  expect(match, 'the layers footer container is still findable').not.toBeNull();
+  return (match as RegExpExecArray)[1];
+}
+
+describe('the footer stays reachable', () => {
+  it('pins itself to the bottom of the group it scrolls with', () => {
+    // In Pro this panel is rendered inside PanelDock's ScrollArea.Viewport, so the
+    // stack group scrolls and the footer sat entirely below the fold with only a
+    // hairline scrollbar to say so. PRO_DOCK_STACK_CHROME_PX enumerates the chrome
+    // above the list and counts this ~38px footer not at all; sticky is the fix
+    // that does not reach into the dock's constant.
+    expect(footerClassName()).toContain('sticky bottom-0');
+  });
+
+  it('paints on an opaque token, so the rows scroll under it and not through it', () => {
+    // A translucent footer would let the row it overlays read through it, which is
+    // worse than the fold it replaces. `bg-input` is a flat colour, not a wash.
+    expect(footerClassName()).toContain('bg-input');
+  });
+});
+
 describe('the rename affordance does not spend name width', () => {
   it('reveals the rename button on hover and keyboard focus rather than always', () => {
     const button = /aria-label=\{'Rename ' \+ layer\.name\}[\s\S]{0,700}?className="([^"]+)"/.exec(SOURCE);
