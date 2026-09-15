@@ -1,0 +1,530 @@
+# UI round 7 — feel finished: the first five minutes and the first hour
+
+**Status:** specification. Committed before implementation, as the playbook requires.
+**Date:** 2026-09-15. **Base:** `1791a235` (`main`; UI rounds 3–6 closed at `ba5e1b5d`, process docs at `1791a235`).
+**Programme:** the UI programme's polish round, after four correctness rounds recorded in
+`.codex/ux3-20260913-editor-chrome.md`, `.codex/ux4-20260914-name-the-thing.md`,
+`.codex/ux5-20260914-finish-what-you-start.md` and `.codex/ux6-20260914-check-the-thing-itself.md`.
+**Implementer:** Opus lanes, on the owner's session instruction ("use Opus as implementor"); the
+orchestrator plans, judges, integrates and verifies. `CLAUDE.md` still records the Codex default;
+the live instruction governs this round.
+
+## Read first
+
+`AGENTS.md` (§Design system, §Copy conventions, §Verification, §Session hygiene, §Guardrails),
+`PLAN.md` §Working agreement, `docs/agents/spec-authoring.md` §2, then this spec's lane section
+and the lane brief at `/private/tmp/photo-ux7-evidence-20260915/lanes/lane-<ID>.md`.
+
+## How this round was found
+
+The orchestrator toured the product headlessly in Chromium at five viewports (1440×900, 1280×720,
+1024×768 touch, 375×812 phone, 1280×560) on a fresh profile, opening the layered sample, every
+panel, every menu, nine dialogs, the command palette, Ask, and the Pro workspace: 210 screenshots
+and a JSON report with target-size, truncation, clipping, tight-input, contrast, live-region and
+accessibility-tree censuses per surface. Twelve read-only Opus reviewers then surveyed one dimension
+each against that ground truth, forced to cite file:line, an absence check, tests and bytes. A
+designer-judge screened, deduped, verified anchors in source, ranked and bucketed the survivors into
+lanes with strict file ownership; one writer per lane expanded its brief.
+
+## Baseline and request
+
+Owner's instruction this session: "improve UI UX; use Opus as implementor". Baseline gate at
+`1791a235` on Node 24.20.0: `Bundle-size budget OK: entry 209.09 kB, boot 539.58 kB,
+install-precached 1107.41 kB, on-demand Agent Run 629.03 kB, non-Agent on-demand 346.14 kB gzip`
+(budgets 340 / 700 / 1126 / 642 / 351); shape guard clean. Headroom: 18.6 kB install-precached,
+4.9 kB non-Agent on-demand.
+
+## Ground truth
+
+
+Measured with Playwright against the dev server at five viewports: `desk1440` (1440×900),
+`desk1280` (1280×720), `tablet1024touch` (1024×768, `hasTouch`, coarse pointer), `phone375`
+(375×812, mobile + touch), `short1280x560` (1280×560). Fresh profile (localStorage cleared),
+the layered sample document (7 layers, 1 group, 1 mask) opened from Start, Essentials then Pro.
+Raw numbers: `/private/tmp/photo-ux7-evidence-20260915/before-report.json`. Screenshots:
+`/private/tmp/photo-ux7-evidence-20260915/shots/<context>-<surface>.png` (210 files).
+Cite by number. NEGATIVE results are settled — do not re-propose them.
+
+### Fields that cannot show their value
+
+**G1 — The Move tool's Position X and Y fields render blank at every viewport.** They are
+`<input type="number">` 32 px wide with `padding: 0 8px`, so the value has 0 px of inner width
+(`editor.positionFields`: `value:"0"`, `w:32`, `padding:"0px 8px"`; `tightInputs` innerW 0 vs text
+8). The Free Transform bar's rotation field has 6 px for an 8 px "0". Screenshot
+`desk1440-editor-essentials.png` (two empty boxes after "Position X … Y"). The same fields are
+legible in the Inspector ("X 226 / Y 220").
+
+**G2 — The Color panel's R, G, B, H and V fields truncate three-digit values at the 288 px dock.**
+Inner width 10 px against 22–23 px of text: "242" renders as "2·" (`panel.color.tightInputs`, five
+fields; `desk1440-panel-color.png`). Only S ("1") fits.
+
+### Truncation and clipping (the censuses)
+
+**G3 — Layers panel at 288 px** (`editor.essentials.truncated`, `desk1440-panel-layers.png`):
+"Group · 4 children · Isolated · 1 fx · Purple" (208 px in 165), "Editable headline text"
+(133 in 129), "Screen light blooms" (123 in 97, beside the mask thumbnail), "72% · Screen · Mask ·
+1 fx · Orange" (176 in 121). The meta line is `text-[10px] text-secondary`. The footer's ninth icon
+button, "Move layer … to top", is clipped by the dock edge at every desktop viewport
+(`clipped`: rect right edge 6 px past the viewport at 1440). In the Pro accordion the Inspector's
+"Fit text to canvas" is clipped by its group's bottom (`editor.pro.clipped`).
+
+**G4 — The Layer menu scrolls at every viewport tested**: 33 items, 13 submenus, scrollHeight
+950 against 853 (900 tall), 673 (720), 513 (560). Seven leaf texts truncate inside it: the
+disabled-reason chips are capped at 198 px and cut mid-word ("Select multiple layers before
+duplicating the selection" needs 271; "Select 2 to 8 visible raster layers to merge (1 selected)"
+276) and the label "Merge Selected as HDR (Exposure Fusion)" itself (240 in 178). View (1 chip) and
+Window (2 chips: "Essentials keeps one focused panel open") truncate the same way. File in
+Essentials carries four sample rows at top level ("Try Sample", "Try Sample: Editable Type", "…
+Live Stack", "… Handoff"). Menus are byte-identical between Essentials and Pro except Window.
+`desk1440-ess-menu-layer.png`, `desk1440-ess-menu-file.png`.
+
+**G5 — The Keyboard Shortcuts dialog cannot show its own sentences.** 420 px wide, two columns;
+"Hold to pan…", "Nudge the …", "Constrain m…", "Set the clone…", "Open or cl…", "Jump to firs…",
+"Ju… Cmd+Home / Cmd+End" (`desk1440-dialog-keyboardshortcutssho.png`). Its search field is 24 px
+tall. It opens on its close button.
+
+**G6 — Text that truncates in the status bar and the options bar with Ask open:** the Pro status
+bar's layer segment "Editable headline text · Text layer · 100% · Normal · 2 styles · GrayA" (346 in
+184) and the options chip "Transform raster · Editable headline text · x 0, y 0 · 1600 x 1000 px"
+(436 in 358). `desk1440-editor-pro.png`, `desk1440-editor-ask.png`.
+
+**G7 — The contextual action bar's secondary line is 9 px and truncates**: "Open text properties
+to edit content, type, and color." at `text-[9px] leading-3 text-muted`, 232 px in 196. This and
+four History-dock numerics are the only 9 px text in the editor.
+
+### Floating chrome
+
+**G8 — Bottom-right stack.** Rects at 1440×900: Jobs launcher 1058–1136 × 726–770, contextual bar's
+disclosure 915–973 × 775–818, zoom HUD 842–900 × 828–856, canvas 52–1148 × 113–873. No rect overlap
+on desktop; at **375×812 the Jobs launcher overlaps the contextual bar** (`overlap:true`, Jobs
+285–363 × 638–682 vs bar 298–356 × 640–683). At 1024×768 the bar's "Hide" disclosure and the
+notification bell visibly collide (`tablet1024touch-editor-essentials.png`: "H" under the bell).
+In `desk1440-editor-ask.png` (Free Transform active) a readout pill is hidden behind the Jobs
+launcher at ≈880×757 — verify which readout.
+
+**G9 — The success toast sits on the picture.** "Opened layered sample project" renders at
+322–878 × 210–255 over the top of the image at 1440 (`desk1440-editor-essentials.png`), and the
+workspace-switch toast "Pro workspace enabled. Full tools, precision panels, and automation." covers
+the Start heading on the hub (`desk1440-editor-pro.png` was captured on the hub after the switch).
+
+**G10 — Three zoom readouts and two title readouts.** Menu bar right end "Layered sample project @
+62%"; status bar "62% | Layered sample project" (plus a hidden "Viewport zoom 62%, 100% visible"
+label); zoom HUD field "62%". Pro status bar text: "62% | RGB/Linear F16 | Layered sample project |
+State: No unsaved changes | Layer: … | Target: Pixels | Tool: Move (V) | HINT …".
+
+### Rail, options bar, dock
+
+**G11 — The Pro tool rail folds at every viewport** (30 buttons: 7 below the fold at 900, 12 at
+720, 11 at 768, 16 at 560) with "Show previous tools" / "Show more tools" paging buttons of 36×20.
+Essentials (15 buttons) fits at 900/768/720 but at 720 the Hand tool and at 560 Gradient, Text and
+Zoom are clipped (`clipped`). The swap and reset colour buttons are 20×20 (spaced at 1440, unspaced
+at 560).
+
+**G12 — Essentials Move options bar does not overflow** (915 px content at 1440/1280/1024). The
+Brush bar at 1440 shows a paging arrow after "Flow" (`desk1440-pro-tool-brush.png`); the per-tool
+probe did not resolve the bar element, so measure before claiming a number.
+
+**G13 — Type scale in the Essentials editor**: 9 px ×2, **10 px ×31**, 11 px ×16, 12 px ×23, 13 px
+×1. Ten-pixel text is the most common size in the editor chrome (Layers meta lines, dock badges,
+the NEXT eyebrow, options-bar chips, section eyebrows). Hub: 18 ×1, 13 ×8, 12 ×8, 11 ×13, 10 ×4, 9 ×1.
+
+**G14 — Small targets that fail the spacing exception on a fine pointer at 1440** (`small` with
+`spaced:false`): the dock resize handle 4×792; the Layers opacity slider thumb 14×14; "Search
+layers" 195×20; the stack-status group 118×15; "Show layer label filters" 102×15; every layer NAME
+button 129–141×16 (the row is 48 px tall, the button is not); "Collapse group" 20×20. On the
+1024 touch tablet the same set plus seven "Rename <layer>" buttons at 20×20 (22 small, 20 unspaced).
+Dialog actions are 44 on coarse and 32 on fine (round 5's rule holds); dialog INPUTS stay 28/32/24
+on coarse; Preferences' theme toggles 28 and accent swatches 24, Canvas Size anchors 24, Export scope
+/ format 28 and size chips 24 on coarse (the round-6 carry-forward, confirmed).
+
+**G15 — Contrast**: the options bar's "X" and "Y" labels are `text-muted` on `bg-panel-raised`
+(4.27) — single glyphs, outside rule 13's prose scope; the History index "1" is 3.09 on `bg-active`.
+No other leaf text fails AA in the hub or the Essentials editor.
+
+### Dialogs
+
+**G16 — Initial focus**: Preferences, Open Recent and Keyboard Shortcuts open on their close
+button; Canvas Size, Image Size, New Document, New Layer, Save Project As and Export for Web open on
+an input (Export selects the Scale field's "100"). Focus after Escape: Image/Canvas Size, New
+Layer, New Document and Save As return to the menu trigger (`after: BUTTON Image` etc.); Export for
+Web lands on the canvas workspace (carry-forward); Preferences, Open Recent and Shortcuts still
+report the close button 400 ms after Escape — re-measure with a longer settle before claiming.
+
+**G17 — Preferences**: 420×864 at 1440, a "Current preferences" summary card restating the
+dialog, section eyebrows with right-aligned truncated summaries, 17 actions (8 accent swatches at
+24 px, theme toggles 28), "Reset Workspace" disabled (`desk1440-dialog-preferences.png`).
+**Export for Web**: 860×876, scrolls at 720, 21 actions, opens on Scale (`…-exportforweb.png`).
+**New Document** 420×406 opens on W with the value selected; **Image Size** and **Canvas Size**
+share the layout (`…-newnewdocument.png`, `…-imagesize.png`, `…-canvassize.png`).
+
+### Ask, Jobs, Review
+
+**G18 — Clicking "Ask" on the hub leaves the hub** (`hub.askLeftHub: true` at every viewport) for
+an editor with "No document" and the Ask column (`desk1440-hub-ask.png`); "Open or create a
+document to preview an edit" renders twice. With a document (`desk1440-editor-ask.png`) the column
+stacks 64 focusables; **"Stop" is enabled with nothing running** (it is absent from the `disabled`
+list while "Compare Two Treatments", "Use a Model" and "Show Me" are disabled without a reason). The
+composer `<textarea>` has **no accessible name** (`unnamed`: `data-ask-composer`) and one button is
+explained by `title` only ("Check this photo locally for clipping, color cast, and low contrast").
+Sixteen live regions are mounted in the Ask editor; several carry ambient sentences at rest ("Paste
+a reviewed procedure JSON. No data is sent to Gemini or saved to Jobs.", "Local only. Saved skills
+never retain review or execution authority.", "Add this document to a Library project to use
+Instant — a restore point needs somewhere to be saved.", "Agent Run is idle."). At 1024×768 the
+page scrolls horizontally with Ask open (`hOverflow: true`), the only horizontal overflow found.
+
+**G19 — Hub**: a fresh profile lands on Start; `hubMs` 206–266 ms, `openSampleMs` 179–204 ms.
+Projects and Recents empty states are centred cards with an icon and a primary action; Review's is a
+top-aligned sentence pair with no icon or action ("No waiting items are currently available here /
+Deferred Agent Run decisions and repair offers are not included yet."). The Jobs launcher floats on
+every hub section with zero jobs. `desk1440-hub-{projects,recents,review,start}.png`.
+
+### Phone and tablet
+
+**G20 — 375×812**: no dock tabs (panel tab clicks fail; a floating "Inspector" chip appears at the
+top right), the menubar scrolls horizontally with "Image" clipped, the Position X field clipped, the
+zoom HUD wraps to two rows, Jobs overlaps the contextual bar, the picture fits at 13 %
+(`phone375-editor-essentials.png`). The hub becomes a single column with a segmented section strip
+(`phone375-hub-landing.png`). No page-level horizontal overflow.
+
+### Negative results (settled)
+
+- **G21 — Zero page errors** in every context and every surface, including Ask and Pro.
+- **G22 — Zero duplicate accessible names** among focusables (Chromium AX tree) in the hub and the
+  Essentials editor; zero unnamed focusables there (the one unnamed control is the Ask composer,
+  G18).
+- **G23 — Zero `title`-only explanations** in the hub and the editor (one in Ask, G18).
+- **G24 — CORRECTED.** As first written: no leaf text fails AA in the hub or the Essentials editor
+  beyond the three glyphs in G15. The judge caught the error against the report itself: the hub's
+  Start and landing captures have zero failures, but the Projects and Recents empty-state bodies
+  measure `--text-muted` on `--bg-panel-raised` at 4.27 (12 px) in all five contexts
+  (`hub.Projects.lowContrast`, `hub.Recents.lowContrast`). Two hub sentences fail AA; the editor
+  claim stands (the round-6 sweep held there).
+- **G25 — The Essentials tool rail is not clipped at 900 or 768** and the Move options bar does
+  not overflow at any desktop width.
+- **G26 — Dialog action buttons meet the 44 px coarse-pointer floor** in every dialog measured on
+  the touch tablet, and 32 px on a fine pointer.
+- **G27 — No dialog overflows the viewport** at any tested size; Preferences and Export scroll
+  internally at 720 and 560.
+- **G28 — The hub and the editor have no horizontal page overflow** at 375, 1024, 1280 or 1440.
+
+## The round's rule
+
+Round 7 — "A control must be able to show the thing it exists to show - its own value, its own sentence, its own reason - once, whole, and clear of whatever floats over it."
+
+Three defect classes run through all twelve surveys. First, the value is squeezed out of the control that exists to state it: a native spin button and a fixed 32px label column take 46 of an 82px cell before a digit is drawn, so Position X and Y render as empty boxes and the Color panel prints "242" as "2." (precision-panels-1, precision-panels-8; G1, G2), and the same arithmetic truncates the Keyboard Shortcuts sheet's own sentences, the menu's 200px reason chip and every Layers row's meta line (dialogs-and-forms-2, menus-and-palette-1, layers-panel-2; G3-G5). Second, the chrome says one thing twice in two vocabularies and says nothing where it matters: a text layer is "Text layer" in the status bar and "raster" in the options bar, the Inspector is "Properties" in three sentences, four adjacent Layer commands refuse in four wordings, and the Layers row prints "Orange", "Mask" and "Clipped" beside the stripe, thumbnail and glyph that already say them - while Ask offers a live "Stop" with nothing running and greys "Compare Two Treatments" with no reason (copy-and-jargon-2, copy-and-jargon-1, copy-and-jargon-5, layers-panel-3, ask-and-agent-1, ask-and-agent-6). Third, four widgets float over one corner from four private constants with no shared reserve, so a narrowed viewport lands them on each other and a 556px toast slab sits across the centre of the first image a user opens (floating-chrome-1, motion-feedback-loading-2; G8, G9, G20). A fourth class cuts across all three: prose in text-muted on bg-panel-raised measures 4.27 and sub-10px text survives in five places, including the two hub sentences a new user reads first (first-run-1, dialogs-and-forms-3, motion-feedback-loading-6, precision-panels-9). Eighty-five cited anchors were opened at HEAD 1791a235 and all matched, so nothing is demoted for a wrong citation; the one ground-truth contradiction carrying file:line evidence (first-run-1 vs G24) is confirmed by before-report.json and kept.
+
+### The anchors
+
+Re-verified by the orchestrator in source at `1791a235` after the judge: sixteen of seventeen
+matched line for line; the seventeenth (precision-panels-9) cites the History row index as 9 px
+where `HistoryPanel.tsx:1232` reads `text-[10px]` — the measured 3.09 contrast on `bg-active`
+stands, the size does not, and the four 9 px nodes the tour counted in the History dock are its
+neighbours. A lane may cite these without re-proving them; a lane that contradicts one must say
+so with evidence.
+
+1. **precision-panels-1** — Every numeric field is <input type="number">, so Chromium's spin button takes ~14px of a (`src/ui/primitives/NumberInput.tsx:78`).
+2. **precision-panels-8** — The label is a hard `w-8 shrink-0` span: 32px of an 82px Color cell spent on the character (`src/ui/primitives/NumberInput.tsx:49`).
+3. **menus-and-palette-1** — The reason chip is `max-w-[200px] truncate` (~38 chars) against reasons running to 75 (G4) (`src/ui/primitives/Dropdown.tsx:111`).
+4. **dialogs-and-forms-2** — 59 rows render as `sm:grid-cols-2` in the shared 420px surface, each label `truncate` at (`src/ui/dialogs/ShortcutsDialog.tsx:72`).
+5. **dialogs-and-forms-1** — `autoFocus` is declared on the search input and Radix overrides it, so the dialog opens on (`src/ui/dialogs/ShortcutsDialog.tsx:37`).
+6. **layers-panel-1** — Nine footer PanelButtons; the ninth is sliced by the dock edge at every desktop viewport (`src/ui/panels/LayersPanel.tsx:2148`).
+7. **layers-panel-2** — The rename pencil is `grid h-5 w-5 shrink-0` with `opacity-0` - invisible but still (`src/ui/panels/LayersPanel.tsx:2606`).
+8. **layers-panel-3** — layerRowMetaText pushes the colour word onto the row's one 10px line while the stripe at (`src/lib/layer/layerMeta.ts:506`).
+9. **first-run-1** — Both hub empty-state bodies are 12px text-muted on bg-panel-raised; before-report.json (`src/ui/hub/RecentsSection.tsx:59`).
+10. **ask-and-agent-1** — The column gates Stop on `view.actions.stop.enabled` alone; the canvas strip's (`src/ui/automation/agentRun/creative/partner/AskExperience.tsx:120`).
+11. **floating-chrome-1** — The view bar is flex-wrap and grows upward while the bell and the Jobs launcher are pinned (`src/ui/canvas/CanvasView.tsx:10656`).
+12. **motion-feedback-loading-2** — A fixed w-[min(560px,...)] column 96px below the canvas top, so a 29-character toast (`src/ui/canvas/overlay/NotificationCenter.tsx:126`).
+13. **copy-and-jargon-2** — `isSmartObjectLayer(layer) ? 'Smart Object' : 'raster'` - a second type ladder beside (`src/lib/shell/toolStatus.ts:1411`).
+14. **tool-options-and-status-2** — The More-tools Dropdown is the last child of the scrolling rail, so at 1280x720 the route (`src/ui/layout/Toolbar.tsx:343`).
+15. **first-run-4** — The wordmark is aria-disabled={hubOpen} yet still named 'GIMPshop Web, open the Project (`src/ui/layout/MenuBar.tsx:3838`).
+16. **precision-panels-9** — Each history row's index is a hardcoded 9px text-muted span; on bg-active it measures (`src/ui/panels/HistoryPanel.tsx:1232`).
+
+## Coordination and constraints
+
+Each lane runs in its own isolated worktree with cloned dependencies and the file ownership in
+its brief. Root owns this spec, its index, `CHANGELOG.md`, `docs/manual/*`, `PLAN.md`,
+`tests/e2e/**`, serial integration, the landing gate and browser verification.
+
+1. Preserve what rounds 3–6 shipped unless a verified problem requires a bounded correction; the
+   receipts listed under "Integration order" stay byte-unchanged.
+2. Retain theme tokens, the Essentials/Pro distinction, and every copy convention in
+   `AGENTS.md`. No lane needs a token this round; a lane that thinks it does has a defect in its
+   plan and must stop and report.
+3. Keep document, history and resource semantics, command ids, consent and execution gates
+   unchanged. Presentation grants no file, provider or agent authority.
+4. Do not alter image algorithms, dependency versions, npm scripts, lazy routing or bundle
+   limits.
+5. One writer per checkout; hot single-writer files have exactly one lane each (listed per
+   lane); every other lane carries them in its forbidden list.
+6. Lanes run `npm run verify:quick` per commit, scoped Vitest, scoped ESLint, `ui:contract:check`
+   and `docs:check` where their brief says, and one `npm run build`; they do not run Playwright.
+   New or changed browser specs are root's, driven by the e2e names the lanes report.
+7. Root integrates serially in the merge order below, hunts cross-lane contradictions in the
+   browser, then freezes executable source for the shared final checks.
+8. The lane preamble at `/private/tmp/photo-ux7-evidence-20260915/lane-preamble.md` is binding
+   (git via the Command Line Tools binary, `cp -Rc node_modules`, commit per item, dated DEVIATION
+   records, mutation receipts for new guards only).
+
+## Selected implementation
+
+Sixty-nine items across ten lanes, from 188 proposals: 34 merged into siblings, 85 dropped with
+the judge's reason recorded in `slate.json`. Each lane's implementer brief, with the exact edit
+per item, the pinning tests, the regression test to add and the mutation that turns it red, is at
+`/private/tmp/photo-ux7-evidence-20260915/lanes/lane-<ID>.md`; the lane's section here is the
+contract of record.
+
+| Lane | Size | Items | e2e | Merge | Scope |
+| --- | --- | --- | --- | --- | --- |
+| **R7-A** | M | 6 | no | 1 | Primitives: a field can show its own value |
+| **R7-B** | L | 8 | no | 4 | The Layers row, its footer, and the words the row already draws |
+| **R7-C** | L | 7 | yes | 2 | The dialogs that teach the app |
+| **R7-D** | S | 4 | no | 5 | Export for Web: the longest wait in the first hour |
+| **R7-E** | L | 7 | yes | 8 | The canvas's floating chrome: one measured corner |
+| **R7-F** | L | 7 | yes | 6 | MenuBar, the nine menus and the command palette |
+| **R7-G** | L | 7 | no | 4 | Precision panels: Color, History, Navigator |
+| **R7-H** | L | 8 | yes | 7 | The tool rail, the options bar and the tool status line |
+| **R7-I** | L | 8 | no | 10 | The hub: the first five minutes |
+| **R7-J** | L | 7 | no | 9 | Ask and Autopilot: the first-hour column |
+
+### Lane R7-A — Primitives: a field can show its own value (M)
+
+Merges FIRST: four lanes consume these primitives. precision-panels-1 is one CSS rule suppressing the webkit inner spin button (~0.15 kB entry) and is the single root cause behind G1 and G2. menus-and-palette-1 makes disabled menu rows two lines tall - see crossLaneHunt 1. No root-owned edits owed.
+
+- **precision-panels-1** — Hide the native number spinner so every numeric field gets back the 14 px it silently reserves
+- **menus-and-palette-1** — Render a menu item's unavailable reason on its own line instead of a 200 px right-hand chip
+- **precision-panels-3** — Give the disabled stand-in spans a display utility so they stop collapsing to bare inline text
+- **precision-panels-8** — Let NumberInput's label column size to its text instead of a hard 32 px
+- **mobile-and-touch-2** — Raise the Slider primitive's hit band and thumb on a coarse pointer
+- **layers-panel-9** — Let the "Search layers" field fill its own 28 px frame instead of being a 20 px strip inside it
+
+Owns: `src/index.css`, `src/ui/primitives/NumberInput.tsx`, `src/ui/primitives/SearchInput.tsx`, `src/ui/primitives/Slider.tsx`, `src/ui/primitives/Dropdown.tsx`.
+
+Cross-lane:
+- R7-G owns HistoryPanel.tsx. precision-panels-3's body is the primitive stand-in at NumberInput.tsx:66; if a second collapsing stand-in is found at HistoryPanel.tsx:553 or :1053, R7-G writes that one line and R7-A writes none of it.
+- R7-C adopts SearchInput in two dialogs (dialogs-and-forms-6). R7-A must land layers-panel-9's full-height input first, or those dialogs adopt the 20px-in-28px defect they were adopting the primitive to escape.
+
+### Lane R7-B — The Layers row, its footer, and the words the row already draws (L)
+
+layers-panel-5 must take the sticky route; PanelDock.tsx:145 is out of bounds. layers-panel-7 rewrites LayersPanel.rowWidth.test.ts on purpose - the receipt starts from 288px instead of the rendered 270px, so items 1/2/3 cannot be proved against it unchanged. Root-owned edit owed: docs/manual/layers.md:146 and :648.
+
+- **layers-panel-1** — Cut the Layers footer from nine icon buttons to seven so the row stops running off the dock edge
+- **layers-panel-2** — Take the rename pencil out of flow — it holds 24 px of every layer name open while invisible
+- **layers-panel-3** — Stop printing the colour-label word in the row meta line — the 4 px stripe beside it already says it
+- **layers-panel-4** — Give the Filters disclosure and the stack-status chips a 24 px height inside the 28 px glyph row
+- **layers-panel-5** — Pin the Layers footer to the bottom of the Pro stack group — today it is entirely below the fold
+- **layers-panel-6** — Stop the colour-label stripe from painting over the active row's accent marker
+- **layers-panel-7** — Extend the row-width receipt to the dock's real 270 px, not the 288 px it assumes
+- **copy-and-jargon-4** — Stop the status bar spending its truncating segment on default opacity and blend
+
+Owns: `src/ui/panels/LayersPanel.tsx`, `src/ui/panels/LayersPanel.rowWidth.test.ts`, `src/lib/layer/layerMeta.ts`, `src/lib/shell/statusBar.ts`.
+
+Cross-lane:
+- R7-B owns src/lib/layer/layerMeta.ts outright. R7-D's dialogs-and-forms-8 must NOT touch layerMeta.ts:279 - the layer meta's dimension punctuation stays as it ships.
+- layers-panel-3 prunes tokens from layerRowMetaText, which statusBar.ts:168 renders into the Pro status bar, and copy-and-jargon-4 re-spends the freed width. Both files are this lane's; land the two items in one commit or the status.
+
+### Lane R7-C — The dialogs that teach the app (L)
+
+e2e true: initial focus into a lazily mounted dialog and focus restore after Escape (G16) are what jsdom cannot see. carry-forward-rescreen-3 must leave useDialogFocusRestore.ts:62-68 byte-identical. dialogs-and-forms-2 is one decision by one owner: widen, unclamp, then shorten only what still does not fit..
+
+- **dialogs-and-forms-1** — Open Preferences, Open Recent and Keyboard Shortcuts on their first useful control instead of their close button
+- **dialogs-and-forms-2** — Let the Keyboard Shortcuts sheet show its own sentences: widen the surface and stop truncating the action label
+- **dialogs-and-forms-4** — Raise the sub-32 px dialog controls to the coarse-pointer floor the action buttons already meet
+- **carry-forward-rescreen-3** — Resolve a menu-opened dialog's opener from the menu's own aria-labelledby, so a lazily mounted dialog stops landing on the canvas
+- **mobile-and-touch-5** — Publish the canvas's two-finger gesture in the shortcut sheet's Canvas and Pointer section
+- **dialogs-and-forms-6** — Replace the two hand-rolled dialog search rows with the SearchInput primitive
+- **copy-and-jargon-10** — Delete the Preferences dialog's summary of the Preferences dialog
+
+Owns: `src/ui/dialogs/ShortcutsDialog.tsx`, `src/ui/dialogs/RecentFilesDialog.tsx`, `src/ui/dialogs/PreferencesDialog.tsx`, `src/ui/dialogs/SizeOnlyDialog.tsx`, `src/lib/shell/keymap.ts`, `src/ui/primitives/useDialogFocusRestore.ts`, `src/lib/platform/preferences.ts`.
+
+Cross-lane:
+- dialogs-and-forms-4: Export's own scope/format chips (ExportDialog.tsx:1042) and size chips (:1105) are written by R7-D, not here. Neither half ships alone or the tablet gets a 44px Preferences beside a 24px Export.
+- R7-F's first-run-6 adds the 'switching loses nothing' constant in experienceMode.ts and its MenuBar.tsx:3918 call site. THIS lane writes the consuming swap at PreferencesDialog.tsx:113-114.
+- R7-A lands SearchInput's frame/input fix first (mergeOrder 1); dialogs-and-forms-6 imports the primitive afterwards.
+
+### Lane R7-D — Export for Web: the longest wait in the first hour (S)
+
+Must not re-order Export's right column (ExportDialog.test.tsx:844); dialogs-and-forms-5 makes the preview sticky, it moves no section. motion-feedback-loading-3's live region is sr-only (~0); the optional progressbar is the +0.2 kB and lands on the non-Agent on-demand fence (~4.9 kB free) - re-run the bundle gate.
+
+- **dialogs-and-forms-3** — Fix the Export for Web header sentence, which is 10 px muted prose on the one surface the contrast table forbids it on
+- **motion-feedback-loading-3** — Give Export for Web's file counter a live region instead of riding the button it just disabled
+- **dialogs-and-forms-5** — Keep the export preview in view while the settings column scrolls
+- **dialogs-and-forms-8** — Make the size-summary cards speak the product's own punctuation, and stop saying "0 W, 0 H" when nothing changed
+
+Owns: `src/ui/dialogs/ExportDialog.tsx`, `src/lib/dimensions.ts`, `src/lib/document/documentPresets.ts`.
+
+Cross-lane:
+- This lane writes ExportDialog.tsx:1042 and :1105 for R7-C's dialogs-and-forms-4; R7-C writes the Preferences and size-dialog halves.
+- dialogs-and-forms-8 is scoped to dimensions.ts, documentPresets.ts and ExportDialog.tsx: EXPORT adopts the house ' x '. Do not change layerMeta.ts, toolStatus.ts or statusBar.ts, which other lanes own.
+
+### Lane R7-E — The canvas's floating chrome: one measured corner (L)
+
+e2e true: the corner stack is pure geometry (G8, G20). mobile-and-touch-1 is whole inside CanvasView - a touch Apply/Cancel strip beside the crop strip at ~:10258, copying the pattern CanvasView.viewChrome.contract.test.ts:63-98 pins. floating-chrome-4 depends on floating-chrome-1's band constant; that order. Bytes:.
+
+- **mobile-and-touch-1** — Give Free Transform the same touch-reachable Apply and Cancel the crop already has
+- **floating-chrome-1** — Stack the notification bell and the Jobs launcher on the measured height of the canvas view bar, not on 3.5rem and 6.5rem
+- **floating-chrome-3** — Name the 100% button with the text it prints
+- **motion-feedback-loading-2** — Stop the canvas toast stack rendering a 556 px slab across the optical centre of the picture
+- **floating-chrome-4** — Keep the canvas-painted size chip out of the floating-chrome corner
+- **floating-chrome-7** — Give the canvas view bar and the notification bell the product's 44 px coarse-pointer floor
+- **motion-feedback-loading-6** — Raise the notification history timestamps off 9 px text-muted, which fails AA on the panel they render on
+
+Owns: `src/ui/canvas/CanvasView.tsx`, `src/ui/canvas/overlay/NotificationCenter.tsx`, `src/ui/canvas/overlay/ContextualActionBar.tsx`, `src/automationRuntime/AutomationWorkspaceHost.tsx`, `src/lib/shell/contextualActionBar.ts`, `src/lib/shell/viewportZoom.ts`, `src/lib/shell/canvasHud.ts`.
+
+Cross-lane:
+- floating-chrome-1 (which absorbed floating-chrome-6) replaces MenuBar's private inset with AppShell's --editor-right-gutter. R7-F deletes `const contextualActionBarPanelOffset` at MenuBar.tsx:3657 with its :3654-3656 comment, and the.
+- floating-chrome-3 puts '100%' into the accessible name via a new viewportZoom helper. R7-G writes NavigatorPanel.tsx:426 and R7-H writes ToolOptionsBar.tsx:1608, both aria-label={actualSizeMeta.label} -> the helper. Three sites or none.
+- AppShell.tsx is owned by NO lane. floating-chrome-1 may READ --editor-right-gutter / --editor-bottom-gutter but must not edit AppShell.tsx:532-548.
+
+### Lane R7-F — MenuBar, the nine menus and the command palette (L)
+
+menus-and-palette-8 re-brackets the Layer items array (MenuBar.tsx:2643-2732). MenuBar.menuTreePin.json and editorCommandCatalogPin.ts must be REGENERATED by the project's generator and the diff read line by line - never hand-edited, never both regenerated to make a change pass. Explicit commandId/sideEffect at each.
+
+- **menus-and-palette-2** — Show the palette's Favorites and Recent strips under the Essentials contextual home
+- **first-run-4** — Stop the wordmark button promising to open the Project Hub while the user is standing in it
+- **menus-and-palette-3** — Stop the palette's row-level opacity from dimming the reason a command is unavailable
+- **copy-and-jargon-5** — Collapse the Layer menu's four "Select multiple layers before …" chips into one sentence that fits
+- **first-run-6** — Put the "switching loses nothing" sentence where the workspace switch actually is
+- **copy-and-jargon-7** — Give the Window menu's two disabled panel commands one reason instead of two
+- **menus-and-palette-8** — Nest the Layer menu's six multi-selection commands under one Selected Layers submenu
+
+Owns: `src/ui/layout/MenuBar.tsx`, `src/lib/shell/menuCommandsCopy.ts`, `src/ui/layout/CommandPalette.tsx`, `src/lib/shell/experienceMode.ts`, `src/ui/layout/MenuBar.menuTreePin.json`, `src/lib/automation/recipe/editorCommandCatalogPin.ts`.
+
+Cross-lane:
+- This lane deletes MenuBar.tsx:3657 (with its :3654-3656 comment) and the panelOffset prop at :3829 for R7-E's floating-chrome-1. Grep confirms those are the only two readers.
+- first-run-6's constant lives in experienceMode.ts and its call site is one added <span> in the Tooltip content at MenuBar.tsx:3918 - both this lane's, and they must land together or the build breaks. R7-C writes.
+
+### Lane R7-G — Precision panels: Color, History, Navigator (L)
+
+precision-panels-6 moves three renamed sentences into historyPanelCopy.ts - they move, they do not duplicate. Root-owned edit owed: docs/manual/history-and-undo.md still says 'bookmark'. ColorPanel.test.tsx:595-636 pins the fine-pointer swatch path byte-for-byte, so precision-panels-10 adds only coarse clauses.
+
+- **precision-panels-2** — Stop the Color panel's HEX row overflowing the dock — Copy hex and Copy CSS token render off-screen
+- **precision-panels-4** — Unpack the Saved palette header — seven icon buttons, an eyebrow and a badge do not fit 246 px
+- **precision-panels-5** — Let the History memory stat have its own row so it stops rendering "43 KB" as "4…"
+- **precision-panels-6** — Call them Snapshots everywhere — three History sentences still say "bookmark"
+- **precision-panels-7** — Stop the Contrast readout drawing its action buttons over its own foreground/background swatches
+- **precision-panels-9** — Let the History row index inherit its row's colour so the current step's number clears AA
+- **precision-panels-10** — Give the Color panel's hue rail a coarse-pointer height — 12 px is not a touch target
+
+Owns: `src/ui/panels/ColorPanel.tsx`, `src/ui/panels/HistoryPanel.tsx`, `src/ui/panels/historyPanelCopy.ts`, `src/ui/panels/NavigatorPanel.tsx`, `src/lib/shell/savedColors.ts`.
+
+Cross-lane:
+- This lane writes NavigatorPanel.tsx:426 for R7-E's floating-chrome-3; R7-E owns the viewportZoom helper.
+- R7-A's precision-panels-1 returns ~14px to every numeric field. precision-panels-2 and -4 must be re-measured at the 288px dock AFTER R7-A merges - the HEX row and the Saved palette header may need less surgery than costed.
+
+### Lane R7-H — The tool rail, the options bar and the tool status line (L)
+
+e2e true: tool-options-and-status-2's defect is the More-tools trigger below the fold at 1280x720 (G11); responsive-canary.spec.ts:682 reasons about that exact box and its comment must be updated, not deleted. Do NOT re-open the demotion ladder (toolStatus.ts:1088-1103) or demote the identity block's role="status".
+
+- **tool-options-and-status-2** — Pin the Essentials rail's More tools trigger to the bottom of its scroller so it stops falling below the fold at 1280x720
+- **motion-feedback-loading-1** — Give the foreground/background colour swatches a focus ring that can actually render, and a hover state
+- **copy-and-jargon-1** — Name the Inspector "Inspector" in the three strings that still call it Properties
+- **tool-options-and-status-3** — Give the Move tool's Off / Layer / Group toggle a visible "Auto-select" label
+- **copy-and-jargon-2** — Stop the options bar calling a text layer "raster" — reuse layerTypeLabel in the geometry pill
+- **tool-options-and-status-4** — Delete the Crop bar's guide chip: it telegraphs, and truncates, the sentence the status bar's Hint already says whole
+- **tool-options-and-status-7** — Raise the tool rail's swap and reset colour buttons to the product's coarse-pointer floor
+- **tool-options-and-status-5** — Label the Gradient bar's controls and drop its echo chip - the word "Linear" appears twice in one bar with two different meanings and neither instance is labelled
+
+Owns: `src/ui/layout/Toolbar.tsx`, `src/ui/layout/toolbarCopy.ts`, `src/ui/layout/ToolOptionsBar.tsx`, `src/ui/layout/toolOptionsBarCopy.ts`, `src/lib/shell/toolStatus.ts`, `src/lib/shell/toolHints.ts`, `src/lib/shell/contextualCommands.ts`.
+
+Cross-lane:
+- This lane writes ToolOptionsBar.tsx:1608 for R7-E's floating-chrome-3; R7-E owns the helper.
+- copy-and-jargon-1 renames Properties -> Inspector at contextualCommands.ts:138 and ToolOptionsBar.tsx:1167 and :2165 - all three this lane's files. R7-E owns the component that renders that rationale; this lane changes only the string.
+
+### Lane R7-I — The hub: the first five minutes (L)
+
+MERGES LAST: the only lane writing scripts/check-ui-contract.ts. It carries the round's one evidence-backed ground-truth correction - G24 says no hub leaf text fails AA, but before-report.json records both hub empty-state bodies at 12px / 4.27 on bg-panel-raised at all five viewports (first-run-1); the tour sampled.
+
+- **first-run-1** — Lift the Projects and Recents empty-state bodies off `text-muted`; they measure 4.27 on `bg-panel-raised` at every viewport
+- **first-run-2** — Give Review the empty-state card its two siblings already use, and say what will appear there instead of what will not
+- **first-run-3** — Stop the hub nav rail from drawing Recents and Review with the identical `History` glyph
+- **first-run-5** — Give the hub's Ask button the Tooltip primitive instead of a raw `title`, and say where the click goes
+- **first-run-7** — Announce Review's empty state instead of publishing it as a live update every time the section is opened
+- **first-run-8** — Replace the hub's bare "Loading projects…" line with the card-grid skeleton the same file already ships
+- **copy-and-jargon-9** — Give the six Start cards one case, and stop shipping two constants for "Paste Image"
+- **first-run-11** — Let the sample-tour cards be readable: they are 10 px on `leading-3` and clamped to two lines
+
+Owns: `src/ui/hub/ProjectsSection.tsx`, `src/ui/hub/RecentsSection.tsx`, `src/ui/hub/ProjectHub.tsx`, `src/ui/hub/StartSection.tsx`, `src/ui/hub/startSectionCopy.ts`, `src/lib/shell/emptyCanvas.ts`, `src/lib/shell/askEntryCopy.ts`, `src/ui/automation/agentRun/AgentReviewInboxPanel.tsx`, `src/ui/automation/agentRun/agentReviewInboxCopy.ts`, `scripts/check-ui-contract.ts`.
+
+Cross-lane:
+- first-run-1 edits the muted-prose allowlist at check-ui-contract.ts:1034-1035 while R7-D (dialogs-and-forms-3) and R7-E (motion-feedback-loading-6) remove muted-prose nodes elsewhere. This lane merges LAST and re-derives every count.
+
+### Lane R7-J — Ask and Autopilot: the first-hour column (L)
+
+Presentation only: nothing here may touch consent, provider, execution or file authority. ask-and-agent-1 reuses askCanvasStatusStopVisibleV1 rather than writing a second predicate; -6 and -10 copy Mark Area's greyed-control + aria-describedby + named-reason pattern and must NOT use a Tooltip over a disabled child.
+
+- **ask-and-agent-1** — Hide the Ask column's Stop button when there is nothing to stop, using the predicate the canvas strip already exports
+- **ask-and-agent-4** — Give the Conversation body a first-run empty state that says what Ask can change and shows one example sentence
+- **ask-and-agent-2** — Render the no-document sentence once in the Ask column, not once as the stage line and once as the composer's reason
+- **ask-and-agent-6** — Give "Compare Two Treatments" the refusal sentence its disabled sibling already has
+- **carry-forward-rescreen-2** — Give Autopilot's uncertain-without-output terminal state the Edit Request it already has copy for
+- **ask-and-agent-3** — Move "End Ask & Open Autopilot" out of the Ask header into Advanced Details beside its sibling exit
+- **ask-and-agent-10** — Associate "Model requests are unavailable in this build." with the disabled "Use a Model" button
+
+Owns: `src/ui/automation/agentRun/creative/partner/AskExperience.tsx`, `src/ui/automation/agentRun/creative/partner/AskCanvasStatus.tsx`, `src/ui/automation/agentRun/creative/partner/AskConversation.tsx`, `src/ui/automation/agentRun/creative/partner/askCopy.ts`, `src/ui/automation/agentRun/creative/partner/host/CreativePartnerWorkspaceHost.tsx`, `src/ui/automation/agentRun/creative/partner/host/creativePartnerHostCopy.ts`, `src/ui/automation/agentRun/creative/partner/host/CreativePartnerProviderControls.tsx`, `src/ui/automation/agentRun/workspace/AgentWorkspaceShell.tsx`, `src/ui/automation/agentRun/autopilot/AutopilotPanel.tsx`.
+
+Cross-lane:
+- R7-I owns AgentReviewInboxPanel.tsx and agentReviewInboxCopy.ts (the hub's Review section); ask-and-agent-5 and -13 were merged into R7-I's first-run-2 and first-run-7. This lane must not touch either file.
+- R7-I owns ProjectHub.tsx and askEntryCopy.ts: the hub's Ask entry button is first-run-5's. This lane owns everything that button opens.
+
+### Dropped and merged
+
+Thirty-four proposals merged into the item that carries them (`slate.json` → `merged`). Eighty-five dropped; the reasons cluster as: below the 70-item ceiling after ranking by value × confidence (the largest group), a chain into a hot file no lane owns this round (`AppShell.tsx`, `PanelDock.tsx`, `PropertiesPanel.tsx`, `dialogLayout.tsx`), a root-owned surface (`tests/e2e/**`, `docs/manual/*`), or a change of behaviour rather than presentation (the palette ranker, cross-menu keyboard traversal, a remembered preference's initial state). Four real defects dropped for lane capacity are worth naming for the next round: layers-panel-8 ("1 groups, 1 text layers" pluralisation), ask-and-agent-15 (the only horizontal overflow in the tour, Ask at 1024×768), menus-and-palette-5 (subsequence noise in the palette ranker — "Label: Purple" for "blur"), and floating-chrome-9 (the Jobs launcher on an empty hub).
+
+
+## Integration order and the contradiction hunt
+
+**Sequencing.** Merge in `mergeOrder`: R7-A (1) → R7-C (2) → R7-B (4) → R7-G (4) → R7-D (5) → R7-F (6) → R7-H (7) → R7-E (8) → R7-J (9) → R7-I (10). R7-A first because four lanes consume its primitives; R7-I last because it is the only writer of `scripts/check-ui-contract.ts` and its muted-prose backlog counts are re-derived on the merged tree. Typecheck and `verify:quick` between merges; run `ui:contract:check` after R7-I only.
+
+**Cross-lane contradictions to hunt in the merged tree** (each is a place two lanes could ship a coherent half and an incoherent whole):
+
+1. R7-A's menus-and-palette-1 gives every disabled menu row a second line; R7-F's menus-and-palette-8 removes six rows from Layer. Either alone can leave Layer taller than the viewport with no scroll affordance (G4: 950px against 853/673/513). Root opens File, Layer.
+2. R7-E's floating-chrome-1 publishes the view bar's height and takes the strip's inset from AppShell's gutter; R7-F deletes MenuBar's private offset (:3657) and its prop (:3829). Half-landed, the strip keeps a stale offset or loses its inset. Root checks for rect.
+3. R7-E's floating-chrome-3 renames the 100% control through a new helper; R7-G writes NavigatorPanel.tsx:426 and R7-H writes ToolOptionsBar.tsx:1608. Half-landed leaves two named 'Actual size' and one '100%'. Root reads all three accessible names in one pass.
+4. R7-A's layers-panel-9 changes SearchInput's frame and input; R7-C's dialogs-and-forms-6 adopts that primitive. If R7-A lands second the dialogs adopt the defect they were escaping - hence mergeOrder 1. Root re-measures both dialog search fields on the 1024 touch.
+5. R7-C's dialogs-and-forms-4 raises the family's sub-32px controls but Export's chips are R7-D's. Half-landed, the tablet gets a 44px Preferences beside a 24px Export. Root measures every dialog control at 1024x768 touch against G14/G26.
+6. R7-A's precision-panels-1 returns ~14px to every numeric field, changing what fits in the Color panel's 82px cells and the options bar's 72px boxes - the widths R7-G's precision-panels-2/4 and R7-H's tool-options-and-status-3 are designed against. Root.
+7. R7-I edits the muted-prose allowlist in check-ui-contract.ts while R7-D and R7-E remove muted-prose nodes elsewhere; counts taken from the survey rather than the merged tree fail the gate on an unrelated lane. R7-I merges last and re-derives them.
+8. R7-B prunes layerMeta's row tokens and re-spends the status bar's width in one lane, but the two surfaces are 300px apart and only a browser shows them together. Root opens the sample in Pro at 1440x900 and reads both for the same layer (G3, G6).
+
+**Receipts that must pass byte-unchanged:**
+
+- src/ui/canvas/CanvasView.busyOverlay.contract.test.ts - pins the role="status" span mounted outside the busyLabel branch and empty at rest, the.
+- src/ui/canvas/CanvasView.viewChrome.contract.test.ts:63-98 - the crop strip's coarse Apply/Cancel is the template mobile-and-touch-1 copies; if this.
+- src/ui/dialogs/dialogNameInputs.test.tsx:43-52 - the six dialogs already opening on an input with the value selected; dialogs-and-forms-1 extends,.
+- src/ui/panels/ColorPanel.test.tsx:595-636 - the fine-pointer swatch path pinned byte-for-byte; precision-panels-10 adds only coarse clauses.
+- src/ui/layout/MenuBar.test.tsx:969-972 - a disabledReason never ends in a period; copy-and-jargon-5 and -7 collapse seven reasons into shared.
+- src/ui/primitives/Dropdown.test.tsx - label and chord dim, the reason does not, and the item element stays untitled so AT hears it once.
+- src/ui/automation/agentRun/autopilot/AutopilotPanel.test.tsx:257-261 - the disclosureOnly list is the record of a known gap;.
+- src/ui/dialogs/ExportDialog.test.tsx:795-807 and :844 - that ExportDialog builds from dialogSurfaceClass, and round 4's right-column order.
+- src/ui/panels/LayersPanel.rowWidth.test.ts's `auto` mask and lock track assertions and its five-track count - layers-panel-7 corrects 288 -> 270 and.
+
+**Preserve** (reviewers flagged as right; no lane may touch):
+
+- Ask: askCopy.ts as a frozen table and the duplicateReason/reasonId pair (AskExperience.tsx:89, :156) that makes a refusal appear once; askCanvasStatusLine and askCanvasStatusStopVisibleV1; Mark Area's greyed-control + aria-describedby + named-reason pattern (:122-125); 899 and 820 as two separate thresholds; ASK_SHORT_CHROME.
+- Dialogs: useDialogFocusRestore.ts:62-68's `claimed` block including its closest('[data-state="closed"]') clause; Dialog.tsx:110-120's initialFocusRef contract including .select(); one SizeFields behind the three size dialogs; the generated KEYBOARD_SHORTCUT_SECTIONS table; the 44x44 close IconButton with dialogCloseMeta;.
+- Layers: the five-cell row with `auto` mask and lock tracks (:2427); the active row's bg-accent-muted + inset_3px against a multi-selected row's bg-active + inset_1px (:2433-2434), shipped reversed once in round 6; layerRowMetaTooltip keeping the full un-omitted string (layerMeta.ts:576ff), where layers-panel-3's elided tokens.
+- Refusals: TooltipIconButton's disabled branch (a named role="button" span) and the stand-ins at HistoryPanel.tsx:551-562, NumberInput.tsx:51-69, Slider.tsx:45-72, inspectorPrimitives.tsx:60-76. precision-panels-3 fixes a stand-in's BOX and must never turn one back into a disabled button (rule 12).
+- Panels: the `numeric` tabular-nums class on every field (index.css:105), which precision-panels-1 extends and must not drop an input from; ChannelsPanel's and ScopesPanel's no-document behaviour; the non-live Navigator summary and its comment (NavigatorPanel.tsx:466-470); role="group" at ColorPanel.tsx:1194 and.
+- Status and options: the demotion ladder (toolStatus.ts:1088-1103); the Hint's floor-not-ceiling slot with STATUS_BAR_HINT_KEY_CLASS staying text-muted; StatusValue's aria-hidden-abbreviation + sr-only-sentence pattern (rule 11); the identity block's role="status" (ToolOptionsBar.tsx:397-430); toolStatusLabel diverging from.
+- Floating chrome: AppShell's published gutters (:532-548) mirroring the grid template branch for branch; CANVAS_PEEK_INSET_VARIABLE and the geometry test at AgentWorkspaceShell.tsx:447; the strip's remembered dismissal defaulting to expanded on anything but an explicit 'true'; the disclosure's Label-in-Name fix;.
+- Shell and motion: the reserved-seat sizing at AppShell.tsx:826-834; the busy overlay's three-part live-region discipline (CanvasView.tsx:10550-10552); HistoryTransitionAnnouncer's command-identity guard (:1279-1292); IconButton as the single owner of hover/active/focus/disabled; the .focus-ring family (index.css:167-229) with.
+- Menus and palette: every disabled row carrying a reason at all; Dropdown.tsx:70-75 (label and chord dim, the explanation does not); dropdownItemDisabledMeta keeping the full sentence on aria-label with the item itself untitled; explicit sideEffect and commandId at every definition site; MenuBar.menuTreePin.json and.
+- Copy and hub: layerTypeLabel (layerMeta.ts:534) as the single type ladder with the comment at :528-533; the 'Open or create a document' two-register split (rule 8); curly quotes, of which src holds no violation; MenuBar.test.tsx:969-972's no-trailing-period rule; the Start hierarchy of three tiles then a three-up quick row;.
+- Mobile and export: STAGE_FLOATING_BUTTON_CLASS's offset; the narrow sheet's focus containment, inert toggling and Escape restore (AppShell.tsx:1524-1666); the 44px dock tabs (PanelDock.tsx:902); the crop strip's coarse Apply/Cancel (CanvasView.tsx:10292-10316) and its contract test; the rename pencil's coarse opacity-100; the.
+- Unowned this round, read-only for all ten lanes: AppShell.tsx, PanelDock.tsx, PropertiesPanel.tsx, editorStore.ts, primitives/dialogLayout.tsx, primitives/Dialog.tsx, primitives/IconButton.tsx.
+
+**Mutation audit** (new guards only, per the landing rule): every lane records, for each NEW test it adds, the mutation, the red line and the byte-identical restore; root does not repeat them for acceptance and audits only guards the spec names as contract rules (R7-I's backlog re-derivation, R7-A's width-budget test, R7-E's corner-stack geometry spec).
+
+**Budget.** Headroom at base: install-precached 18.6 kB, non-Agent on-demand 4.9 kB. Items priced above ~0 by their surveys: floating-chrome-1 (+0.2 kB boot), mobile-and-touch-1 (+0.3 kB install), motion-feedback-loading-3's optional progressbar (+0.2 kB on the non-Agent on-demand fence — R7-D must re-run the bundle gate), carry-forward-rescreen-3 (+0.1 kB boot). Expect a small net reduction elsewhere (layers-panel-1 and the copy de-duplications delete code). Run the shape guard and `check-bundle-budget` on the merged tree, not per lane.
+
+**Root-owned writes owed by lanes:** every lane reports its CHANGELOG lines; R7-B owes `docs/manual/layers.md:146` and `:648` (the two Title Case labels), R7-G owes `docs/manual/history-and-undo.md` ("bookmark"), and any lane that renames an accessible name reports the `tests/e2e/**` sites so root consolidates them into one e2e pass.
+
+
+## Verification
+
+On the integrated source run, on Node 24.20.0 (`npx -y -p node@24.20.0 …`), `npm run verify`,
+`npx vitest run --no-file-parallelism`, then the default and Agent Run Playwright suites
+sequentially, then `vite-node scripts/check-bundle-budget.ts` against the Node 24 build. Retire
+every lane worktree before the gate. Record exact totals, skips, exits, revisions, browser
+observations, scope exclusions and remaining qualification limits. Evidence belongs under
+`/private/tmp/photo-ux7-evidence-20260915/`.
