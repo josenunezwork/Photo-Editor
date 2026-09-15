@@ -56,7 +56,7 @@ export function RecentsSection({
         >
           <History aria-hidden="true" className="mx-auto h-8 w-8 text-muted" />
           <p className="mt-3 text-[13px] font-medium text-primary">No recent files yet</p>
-          <p className="mt-1 text-[12px] text-muted">
+          <p className="mt-1 text-[12px] text-secondary">
             Files you open or export show up here so you can jump back into them.
           </p>
           <button

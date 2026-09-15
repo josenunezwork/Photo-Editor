@@ -165,7 +165,7 @@ export function StartSection({
               type="button"
             >
               <ClipboardPaste aria-hidden="true" className="h-4 w-4 shrink-0 text-accent" />
-              <span className="leading-tight">{START_SECTION_COPY.pasteImage}</span>
+              <span className="leading-tight">{pasteMeta.label}</span>
             </button>
             <button
               aria-label={sampleMeta.ariaLabel}
@@ -236,7 +236,7 @@ export function StartSection({
                         </span>
                       </span>
                       <span aria-hidden="true" className="block truncate text-[11px] font-medium text-primary">{item.label}</span>
-                      <span className="mt-1 line-clamp-2 block text-[10px] leading-3 text-muted">{item.body}</span>
+                      <span className="mt-1 block text-[11px] leading-4 text-secondary">{item.body}</span>
                     </button>
                   </Tooltip>
                 </div>

@@ -11,6 +11,18 @@ import { TooltipProvider } from '@/ui/primitives';
 import { ProjectHub, type ProjectHubProps } from './ProjectHub';
 import { PROJECT_HUB_SEARCH_COPY } from './projectHubSearchCopy';
 
+// Radix positions the Ask Tooltip's portalled content with a ResizeObserver;
+// jsdom ships none, and without it the tooltip cannot be opened in a test.
+class ResizeObserverMock {
+  disconnect() {}
+
+  observe() {}
+
+  unobserve() {}
+}
+
+vi.stubGlobal('ResizeObserver', ResizeObserverMock);
+
 function props(): ProjectHubProps {
   return { projectsSlot: null, continueTabs: [], onActivateTab: vi.fn(), hasLiveDocument: false,
     experienceMode: 'essentials', newMeta: emptyCanvasActionMeta('new'), openMeta: emptyCanvasActionMeta('open'),
@@ -48,6 +60,40 @@ describe('Project Hub Ask entry', () => {
     fireEvent.click(entry);
     expect(useEditorStore.getState().hubOpen).toBe(true);
     expect(useAgentWorkspaceStore.getState().surface).toBe('legacy');
+  });
+});
+
+describe('Project Hub Ask entry explanation', () => {
+  it('explains the live Ask button through the Tooltip primitive, not a native title', async () => {
+    render(<TooltipProvider><ProjectHub {...props()} /></TooltipProvider>);
+    const entry = screen.getByRole('button', { name: ASK_ENTRY_COPY.open }) as HTMLButtonElement;
+
+    expect(entry.disabled).toBe(false);
+    expect(entry.getAttribute('title')).toBeNull();
+    fireEvent.focus(entry);
+    expect((await screen.findAllByText(ASK_ENTRY_COPY.description)).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText(ASK_ENTRY_COPY.hubDestination)).length).toBeGreaterThan(0);
+  });
+
+  it('keeps the refusal reachable on the button a live run disables', () => {
+    useAgentWorkspaceStore.setState({ open: true, liveRunGuard: true });
+    const { container } = render(<TooltipProvider><ProjectHub {...props()} /></TooltipProvider>);
+    const entry = screen.getByRole('button', { name: ASK_ENTRY_COPY.open }) as HTMLButtonElement;
+
+    expect(entry.disabled).toBe(true);
+    expect(entry.getAttribute('title')).toBe(ASK_ENTRY_COPY.legacyBusy);
+    const describedBy = entry.getAttribute('aria-describedby') ?? '';
+    expect(container.querySelector(`#${describedBy}`)?.textContent).toBe(ASK_ENTRY_COPY.legacyBusy);
+  });
+});
+
+describe('Project Hub nav rail', () => {
+  it('draws each of the four sections with its own glyph', () => {
+    const { container } = render(<TooltipProvider><ProjectHub {...props()} /></TooltipProvider>);
+    const glyphs = [...container.querySelectorAll('[data-hub-nav] svg')].map((svg) => svg.innerHTML);
+
+    expect(glyphs).toHaveLength(4);
+    expect(new Set(glyphs).size).toBe(4);
   });
 });
 

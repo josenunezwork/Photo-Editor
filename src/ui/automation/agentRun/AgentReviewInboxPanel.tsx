@@ -1,3 +1,4 @@
+import { Inbox } from 'lucide-react';
 import { useEffect, useSyncExternalStore } from 'react';
 
 import {
@@ -19,6 +20,10 @@ import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import { openAgentWorkspace } from '@/lib/shell/agentWorkspaceLayout';
 import { useEditorStore } from '@/state/editorStore';
 
+import {
+  AGENT_REVIEW_INBOX_EMPTY_COPY,
+  agentReviewInboxCountAnnouncement,
+} from './agentReviewInboxCopy';
 import { openAgentReviewInboxDestination } from './agentReviewInboxNavigation';
 
 function destinationLabel(
@@ -161,19 +166,31 @@ export default function AgentReviewInboxPanel() {
   return (
     <section
       aria-label="Waiting on You"
-      aria-live="polite"
       className="min-h-0 flex-1 overflow-y-auto p-4"
     >
+      {/* The section is no longer the live region. `aria-live` on the scroller
+          announced its own static body every time Review was opened; this span
+          mounts empty and carries only the arrival of waiting work. */}
+      <span aria-live="polite" className="sr-only" data-review-announcement role="status">
+        {agentReviewInboxCountAnnouncement(projected.rows.length)}
+      </span>
+
       {!projected.rows.length ? (
-        <div
-          className="p-6 text-center"
-        >
-          <p className="text-[13px] font-medium text-primary">
-            No waiting items are currently available here
-          </p>
-          <p className="mt-1 text-[12px] text-secondary">
-            Deferred Agent Run decisions and repair offers are not included yet.
-          </p>
+        <div className="grid h-full place-items-center">
+          <div
+            className="max-w-sm rounded border border-border bg-panel-raised p-6 text-center"
+            data-review-empty="true"
+          >
+            <Inbox aria-hidden="true" className="mx-auto h-8 w-8 text-muted" />
+            <p className="mt-3 text-[13px] font-medium text-primary">
+              {AGENT_REVIEW_INBOX_EMPTY_COPY.title}
+            </p>
+            {/* text-secondary, not text-muted: this card puts bg-panel-raised on
+                the ancestor, where the contrast table measures muted at 4.27. */}
+            <p className="mt-1 text-[12px] text-secondary">
+              {AGENT_REVIEW_INBOX_EMPTY_COPY.body}
+            </p>
+          </div>
         </div>
       ) : null}
 

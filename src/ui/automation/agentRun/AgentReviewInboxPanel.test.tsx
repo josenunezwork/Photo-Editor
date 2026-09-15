@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -24,6 +24,10 @@ import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 
 import AgentReviewInboxPanel from './AgentReviewInboxPanel';
+import {
+  AGENT_REVIEW_INBOX_EMPTY_COPY,
+  agentReviewInboxCountAnnouncement,
+} from './agentReviewInboxCopy';
 
 function jobRow(
   overrides: Partial<AgentReviewInboxRowV1> = {},
@@ -153,12 +157,10 @@ describe('AgentReviewInboxPanel', () => {
     render(<AgentReviewInboxPanel />);
 
     expect(
-      await screen.findByText('No waiting items are currently available here'),
+      await screen.findByText(AGENT_REVIEW_INBOX_EMPTY_COPY.title),
     ).toBeTruthy();
     expect(
-      screen.getByText(
-        'Deferred Agent Run decisions and repair offers are not included yet.',
-      ),
+      screen.getByText(AGENT_REVIEW_INBOX_EMPTY_COPY.body),
     ).toBeTruthy();
     expect(screen.queryAllByRole('button')).toHaveLength(0);
   });
@@ -243,7 +245,7 @@ describe('AgentReviewInboxPanel', () => {
     render(<AgentReviewInboxPanel />);
 
     expect(
-      await screen.findByText('No waiting items are currently available here'),
+      await screen.findByText(AGENT_REVIEW_INBOX_EMPTY_COPY.title),
     ).toBeTruthy();
   });
 
@@ -257,7 +259,7 @@ describe('AgentReviewInboxPanel', () => {
     render(<AgentReviewInboxPanel />);
 
     expect(
-      await screen.findByText('No waiting items are currently available here'),
+      await screen.findByText(AGENT_REVIEW_INBOX_EMPTY_COPY.title),
     ).toBeTruthy();
   });
 
@@ -337,6 +339,58 @@ describe('AgentReviewInboxPanel', () => {
         (item) => item.key === 'run-decision:retained',
       ),
     ).toBe(true);
+  });
+
+  it('answers emptiness with the card its two hub siblings use', async () => {
+    const { container } = render(<AgentReviewInboxPanel />);
+
+    const card = await waitFor(() => {
+      const found = container.querySelector('[data-review-empty="true"]');
+      if (!found) throw new Error('expected the Review empty card');
+      return found;
+    });
+    expect(card.textContent).toContain(AGENT_REVIEW_INBOX_EMPTY_COPY.title);
+    expect(card.textContent).toContain(AGENT_REVIEW_INBOX_EMPTY_COPY.body);
+    expect(card.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
+  });
+
+  it('drops the empty card as soon as something is waiting', async () => {
+    useAutomationJobsStore.setState({ jobs: [attentionJob()] });
+
+    const { container } = render(<AgentReviewInboxPanel />);
+
+    expect(await screen.findByText('Spring catalog')).toBeTruthy();
+    expect(container.querySelector('[data-review-empty="true"]')).toBeNull();
+  });
+
+  it('announces arriving rows instead of publishing its own body on every visit', async () => {
+    const { container } = render(<AgentReviewInboxPanel />);
+
+    const section = container.querySelector('section');
+    expect(section?.getAttribute('aria-live')).toBeNull();
+    const announcement = container.querySelector('[data-review-announcement]');
+    expect(announcement?.getAttribute('aria-live')).toBe('polite');
+    expect(announcement?.getAttribute('role')).toBe('status');
+    await waitFor(() => {
+      expect(announcement?.textContent).toBe('');
+    });
+
+    act(() => {
+      publishAgentReviewInboxRows('run-decision', [
+        jobRow({
+          key: 'run-decision:arriving',
+          source: 'run-decision',
+          waitingOn: 'run-decision',
+          destination: { kind: 'agent-run-decision' },
+        }),
+      ]);
+    });
+
+    await waitFor(() => {
+      expect(announcement?.textContent).toBe(agentReviewInboxCountAnnouncement(1));
+    });
+    expect(agentReviewInboxCountAnnouncement(1)).not.toBe('');
+    expect(container.querySelectorAll('[aria-live]')).toHaveLength(1);
   });
 
   it('renders a session pixel-check notification as available work, not waiting work', async () => {

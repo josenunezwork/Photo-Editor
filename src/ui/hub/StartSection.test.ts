@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { createElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { emptyCanvasActionMeta, emptyCanvasSampleTourItems } from '@/lib/shell/emptyCanvas';
+import { emptyCanvasActionMeta, emptyCanvasSampleTourItems, SAMPLE_QUICK_OPEN_LABEL } from '@/lib/shell/emptyCanvas';
 import { importFolderTooltip } from '@/ui/projects/folderScanCopy';
 import { TooltipProvider } from '@/ui/primitives';
 import { StartSection, type StartSectionProps } from './StartSection';
@@ -12,6 +12,16 @@ import { folderImportMeta } from './StartSection';
 import { START_SECTION_COPY } from './startSectionCopy';
 
 afterEach(cleanup);
+
+/** Title Case: every word of a card label starts with a capital. */
+const TITLE_CASE_LABEL = /^[A-Z][^\s]*(?: [A-Z][^\s]*)*$/;
+
+/** The visible label of a Start card: its first leaf span, ignoring subtitle wrappers. */
+function visibleLabel(button: Element): string {
+  const spans = [...button.querySelectorAll('span')];
+
+  return spans.find((span) => span.childElementCount === 0)?.textContent?.trim() ?? '';
+}
 
 function props(overrides: Partial<StartSectionProps> = {}): StartSectionProps {
   return {
@@ -95,7 +105,34 @@ describe('StartSection', () => {
     expect(quickCanvas.className).toContain('min-h-10');
     expect(quickCanvas.textContent).toContain(START_SECTION_COPY.quickCanvas);
     expect(quickCanvas.textContent).toContain(START_SECTION_COPY.quickCanvasSummary);
-    expect(container.querySelector('[aria-label="Paste an image from the clipboard"]')?.textContent).toContain(START_SECTION_COPY.pasteImage);
+    expect(container.querySelector('[aria-label="Paste an image from the clipboard"]')?.textContent).toContain(emptyCanvasActionMeta('paste').label);
+  });
+
+  it('gives the six Start cards one Title Case label and one constant for the paste action', () => {
+    const { container } = renderStart();
+    const labels = [...container.querySelectorAll('button')].slice(0, 6).map(visibleLabel);
+
+    expect(labels).toHaveLength(6);
+    labels.forEach((label) => {
+      expect(label).toMatch(TITLE_CASE_LABEL);
+    });
+    expect(labels[3]).toBe(emptyCanvasActionMeta('paste').label);
+    expect(labels[4]).toBe(SAMPLE_QUICK_OPEN_LABEL);
+    expect(labels[5]).toBe(START_SECTION_COPY.quickCanvas);
+  });
+
+  it('lets every sample-tour card show its whole explanation', () => {
+    const input = props({ experienceMode: 'pro' });
+    const { container } = renderStart(input);
+
+    expect(input.sampleTourItems.length).toBeGreaterThan(0);
+    input.sampleTourItems.forEach((item) => {
+      const card = container.querySelector(`[aria-label="${item.actionLabel}"]`);
+      const body = [...(card?.querySelectorAll('span') ?? [])].find((span) => span.textContent === item.body);
+
+      expect(body?.textContent).toBe(item.body);
+      expect(body?.className).not.toContain('line-clamp');
+    });
   });
 
   it('keeps Essentials disclosure closed until requested and leaves Pro tours and presets available', async () => {

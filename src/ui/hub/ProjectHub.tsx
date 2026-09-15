@@ -10,7 +10,7 @@ import {
 } from 'react';
 
 import { clsx } from 'clsx';
-import { FilePlus2, FolderInput, FolderKanban, FolderOpen, History, Search, Sparkles, X } from 'lucide-react';
+import { FilePlus2, FolderInput, FolderKanban, FolderOpen, History, Inbox, Search, Sparkles, X } from 'lucide-react';
 
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
@@ -42,8 +42,11 @@ const sectionIcons: readonly (typeof FolderKanban)[] = [
   FolderKanban,
   History,
   Sparkles,
-  History,
+  Inbox,
 ];
+
+/** Ties the refused Ask button to the sr-only sentence naming what is blocking it. */
+const ASK_ENTRY_BUSY_DESCRIPTION_ID = 'project-hub-ask-busy';
 
 const AgentReviewInboxPanel = lazy(
   () => import('@/ui/automation/agentRun/AgentReviewInboxPanel'),
@@ -455,6 +458,7 @@ export function ProjectHub(props: ProjectHubProps) {
   const activeMeta =
     HUB_SECTION_METAS.find((meta) => meta.section === hubSection) ??
     HUB_SECTION_METAS[0];
+  const askEntryClass = clsx('focus-ring inline-flex min-h-11 shrink-0 items-center rounded border border-accent-muted bg-accent-surface px-3 text-[12px] font-medium text-primary hover:bg-hover disabled:opacity-50', mobileSearchOpen && 'max-sm:hidden');
 
   return (
     <section
@@ -473,10 +477,35 @@ export function ProjectHub(props: ProjectHubProps) {
           {activeMeta.label}
         </h1>
 
-        {__AGENT_RUNS__ ? <button type="button" aria-label={ASK_ENTRY_COPY.open} data-hub-open-ask
-          className={clsx('focus-ring inline-flex min-h-11 shrink-0 items-center rounded border border-accent-muted bg-accent-surface px-3 text-[12px] font-medium text-primary hover:bg-hover disabled:opacity-50', mobileSearchOpen && 'max-sm:hidden')}
-          disabled={legacyRunActive} title={legacyRunActive ? ASK_ENTRY_COPY.legacyBusy : ASK_ENTRY_COPY.description}
-          onClick={() => { if (openAskEntry(__AGENT_RUNS__)) useEditorStore.getState().leaveHubForAsk(); }}>{ASK_ENTRY_COPY.label}</button> : null}
+        {/* Two explicit branches, not one button with `disabled={legacyRunActive}`:
+            a disabled native button fires no pointer events and takes no focus,
+            so a Tooltip wrapped around it would open for nobody. The refusal
+            keeps the native `title` AND rides an sr-only description; the live
+            button drops `title` for the Tooltip primitive this header already
+            uses, and says where the click goes. */}
+        {__AGENT_RUNS__ ? (legacyRunActive ? (
+          <>
+            <button type="button" aria-describedby={ASK_ENTRY_BUSY_DESCRIPTION_ID} aria-label={ASK_ENTRY_COPY.open} data-hub-open-ask
+              className={askEntryClass}
+              disabled title={ASK_ENTRY_COPY.legacyBusy}
+              onClick={() => { if (openAskEntry(__AGENT_RUNS__)) useEditorStore.getState().leaveHubForAsk(); }}>{ASK_ENTRY_COPY.label}</button>
+            <p className="sr-only" id={ASK_ENTRY_BUSY_DESCRIPTION_ID}>{ASK_ENTRY_COPY.legacyBusy}</p>
+          </>
+        ) : (
+          <Tooltip
+            content={(
+              <span className="block max-w-[230px]">
+                <span className="block font-medium">{ASK_ENTRY_COPY.description}</span>
+                <span className="mt-1 block leading-4 text-secondary">{ASK_ENTRY_COPY.hubDestination}</span>
+              </span>
+            )}
+            side="bottom"
+          >
+            <button type="button" aria-label={ASK_ENTRY_COPY.open} data-hub-open-ask
+              className={askEntryClass}
+              onClick={() => { if (openAskEntry(__AGENT_RUNS__)) useEditorStore.getState().leaveHubForAsk(); }}>{ASK_ENTRY_COPY.label}</button>
+          </Tooltip>
+        )) : null}
 
         {/* Hub-wide search — gated on the library having content to search (empty
             profiles show no search affordance). Below sm it collapses to an
