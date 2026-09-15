@@ -131,6 +131,9 @@ vi.mock('@/ui/automation/agentRun/workspace/AgentWorkspaceShell', () => ({
   },
 }));
 
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import { ASK_WORKSPACE_LOAD_COPY } from './askWorkspaceLoadCopy';
 import { AgentWorkspaceModalFrame } from './AgentWorkspaceModalFrame';
 import {
@@ -1366,5 +1369,73 @@ describe('AppShell history announcer', () => {
     });
 
     expect(spoken()).toBe('');
+  });
+});
+
+/**
+ * UX8 U8-C — the editor chrome's five Suspense seats.
+ *
+ * A source contract rather than a render one, and deliberately so: the thing
+ * under test is a fallback, which a passing jsdom render never shows. These
+ * assertions are what stands between the tree and a silent return to
+ * `fallback={null}` — the state round 7's e2e caught as `#canvas-workspace`
+ * measuring 52 × 38 (`--toolbar-w` by `--optionsbar-h` less `<main>`'s 2px
+ * `border-y`) until the chunk resolved. The tracks were never missing: a `null`
+ * fallback renders no grid item, so every sibling after it slid one track
+ * earlier and the canvas stage landed in the tool rail's column.
+ */
+describe('AppShell editor-chrome Suspense seats', () => {
+  const APP_SHELL_SOURCE = readFileSync(
+    resolve(import.meta.dirname, 'AppShell.tsx'),
+    'utf8',
+  );
+  const EDITOR_CHROME_SOURCE = readFileSync(
+    resolve(import.meta.dirname, 'EditorChrome.tsx'),
+    'utf8',
+  );
+
+  const CHROME_SEATS = [
+    { component: 'ToolOptionsBar', seat: 'options' },
+    { component: 'Toolbar', seat: 'rail' },
+    { component: 'DocumentTabStrip', seat: 'tabs' },
+    { component: 'PanelDock', seat: 'dock' },
+    { component: 'StatusBar', seat: 'status' },
+  ] as const;
+
+  it.each(CHROME_SEATS)(
+    'gives $component a $seat skeleton to hold its seat while the chunk loads',
+    ({ component, seat }) => {
+      expect(APP_SHELL_SOURCE).toMatch(
+        new RegExp(
+          `<Suspense fallback=\\{<EditorChromeSkeleton seat="${seat}" />\\}>\\s*\\n\\s*<${component} />`,
+        ),
+      );
+    },
+  );
+
+  it('leaves no null fallback anywhere between the menu bar and the status bar', () => {
+    const chromeStart = APP_SHELL_SOURCE.indexOf('<MenuBar />');
+    const chromeEnd = APP_SHELL_SOURCE.indexOf('<StatusBar />');
+
+    expect(chromeStart).toBeGreaterThan(-1);
+    expect(chromeEnd).toBeGreaterThan(chromeStart);
+    // Bounded on purpose. `AutomationRoot` above this span and
+    // `AutomationWorkspaceHost` below it render no visible surface and seat
+    // nothing, so `null` is the honest fallback there and stays allowed; so does
+    // the narrow dock drawer's own boundary further down, which U8-C does not own.
+    expect(APP_SHELL_SOURCE.slice(chromeStart, chromeEnd)).not.toContain(
+      'fallback={null}',
+    );
+  });
+
+  it('keeps the skeleton in the boot chunk instead of behind the chunk it covers', () => {
+    // A Suspense fallback cannot be lazy: it has to be resident before the
+    // boundary suspends. Importing it from the `EditorChrome` barrel would pull
+    // the whole chrome graph — the panel graph included — back into every cold
+    // boot, which is the exact cost that barrel exists to avoid.
+    expect(APP_SHELL_SOURCE).toContain(
+      "import { EditorChromeSkeleton } from '@/ui/layout/EditorChromeSkeleton';",
+    );
+    expect(EDITOR_CHROME_SOURCE).not.toContain('EditorChromeSkeleton');
   });
 });

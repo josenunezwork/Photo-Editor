@@ -25,6 +25,7 @@ import type {
 import { MenuBar } from '@/ui/layout/MenuBar';
 import { AskWorkspaceLoadBoundary } from '@/ui/layout/AskWorkspaceLoadBoundary';
 import { AgentWorkspaceModalFrame } from '@/ui/layout/AgentWorkspaceModalFrame';
+import { EditorChromeSkeleton } from '@/ui/layout/EditorChromeSkeleton';
 import {
   ConfirmDialog,
   Dialog,
@@ -861,7 +862,7 @@ export function AppShell() {
                 <MenuBar />
               </div>
               {zenMode || hubOpen ? null : (
-                <Suspense fallback={null}>
+                <Suspense fallback={<EditorChromeSkeleton seat="options" />}>
                   <ToolOptionsBar />
                 </Suspense>
               )}
@@ -897,13 +898,13 @@ export function AppShell() {
                 }}
               >
                 {creativeStudioOpen ? null : zenMode || hubOpen ? null : (
-                  <Suspense fallback={null}>
+                  <Suspense fallback={<EditorChromeSkeleton seat="rail" />}>
                     <Toolbar />
                   </Suspense>
                 )}
                 <div aria-hidden={creativeStudioOpen || undefined} className={creativeStudioOpen ? 'hidden' : 'flex min-h-0 min-w-0 flex-col overflow-hidden'} ref={canvasStageRef}>
                   {zenMode || hubOpen ? null : (
-                    <Suspense fallback={null}>
+                    <Suspense fallback={<EditorChromeSkeleton seat="tabs" />}>
                       <DocumentTabStrip />
                     </Suspense>
                   )}
@@ -1005,7 +1006,7 @@ export function AppShell() {
                       onWidthChange={setPanelWidth}
                       panelWidth={panelWidth}
                     />
-                    <Suspense fallback={null}>
+                    <Suspense fallback={<EditorChromeSkeleton seat="dock" />}>
                       <PanelDock />
                     </Suspense>
                   </>
@@ -1014,7 +1015,7 @@ export function AppShell() {
                 )}
               </main>
               {zenMode || hubOpen ? null : (
-                <Suspense fallback={null}>
+                <Suspense fallback={<EditorChromeSkeleton seat="status" />}>
                   <StatusBar />
                 </Suspense>
               )}
