@@ -31,6 +31,7 @@ vi.mock('@/lib/platform/eyeDropper', async (importOriginal) => ({
 }));
 
 import { hexToRgba, hsvToRgb, rgbToHsv, rgbaToHex } from '@/lib/color/color';
+import { colorContrastReadoutMeta, colorContrastSummary } from '@/lib/color/colorContrast';
 import { colorHarmonySwatches } from '@/lib/color/colorHarmony';
 import { hueFromUnit, hueToUnit } from '@/lib/color/colorPickerControls';
 import { savedPaletteCssTokensText } from '@/lib/shell/savedColors';
@@ -636,6 +637,27 @@ describe('ColorPanel saved, recent, and generated palettes', () => {
     expect(swatch.className).toContain('h-6');
   });
 
+  it('gives the hue rail a coarse-pointer height without moving the desktop one', () => {
+    // The rail is the ONLY way to change hue on a touch device with no keyboard, and it shipped
+    // 161x12 on the 1024 tablet — the same 44px floor the delete badge above was raised to never
+    // reached it. Same shape as that case: jsdom does no layout, so this is a class pin.
+    useEditorStore.setState({ foregroundColor: '#336699', recentColors: [] });
+    renderPanel();
+
+    const rail = screen.getByRole('slider', { name: /^Set hue\./ });
+    const thumb = rail.querySelector('span');
+
+    expect(rail.className).toContain('[@media(pointer:coarse)]:h-6');
+    // A 24px rail under a 16px thumb is a target that cannot be seen to move.
+    expect(thumb?.className).toContain('[@media(pointer:coarse)]:h-7');
+    expect(thumb?.className).toContain('[@media(pointer:coarse)]:w-2');
+    // The fine-pointer rail is deliberately unchanged: 12px in a 288px dock is the desktop
+    // density the picker above it was designed at.
+    expect(rail.className).toContain('h-3');
+    expect(thumb?.className).toContain('h-4');
+    expect(thumb?.className).toContain('w-1.5');
+  });
+
   it('selects, copies, saves, clears, and restores recent colors through the store', async () => {
     useEditorStore.setState({
       foregroundColor: '#abcdef',
@@ -824,6 +846,13 @@ describe('ColorPanel accessible names', () => {
     // documents, and it now reaches the browser because the host takes a role.
     const contrast = screen.getByRole('group', { name: /^Foreground #777777 on background #FFFFFF contrast/ });
     expect(contrast.getAttribute('role')).toBe('group');
+
+    // The row wraps its four actions onto a second line, which changes the order a screen reader
+    // walks its children in. The NAME is what carries the whole sentence, so it has to be
+    // byte-identical across that move — built from the meta helper, never retyped here.
+    const summary = colorContrastSummary('#777777', '#ffffff');
+    const readout = colorContrastReadoutMeta('#777777', '#ffffff', summary.ratioText, summary.rating);
+    expect(contrast.getAttribute('aria-label')).toBe(readout.ariaLabel);
 
     // The count sentence survives as content rather than as a dropped label.
     expect(screen.getByText('1 pinned picker readout').className).toContain('sr-only');

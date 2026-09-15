@@ -490,7 +490,14 @@ function ColorPanelBody() {
       <div
         className={clsx(
           'grid items-center gap-2 text-[11px] text-secondary',
-          supportsEyeDropper ? 'grid-cols-[42px_1fr_auto_auto_auto_auto]' : 'grid-cols-[42px_1fr_auto_auto_auto]',
+          // `1fr` is `minmax(auto,1fr)`: the track refuses to go below the input's intrinsic
+          // ~146px, so the row measured ~340px inside a 264px dock and drew its last two actions
+          // past the edge. The dock cannot scroll sideways to reach them (index.css:94-103), so
+          // Copy hex and Copy CSS token did not exist for the user. `minmax(0,…)` lets the value
+          // field pay for the row instead of the actions.
+          supportsEyeDropper
+            ? 'grid-cols-[42px_minmax(0,1fr)_auto_auto_auto_auto]'
+            : 'grid-cols-[42px_minmax(0,1fr)_auto_auto_auto]',
         )}
       >
         <label className="text-muted" htmlFor="color-panel-active-hex">{hexInputMeta.label}</label>
@@ -500,7 +507,7 @@ function ColorPanelBody() {
             aria-invalid={hexInvalid || undefined}
             aria-label={hexInputMeta.ariaLabel}
             className={clsx(
-              'focus-ring numeric h-7 rounded border bg-input px-2 text-right text-[12px] transition-colors duration-150 ease-pro hover:bg-hover',
+              'focus-ring numeric h-7 min-w-0 w-full rounded border bg-input px-2 text-right text-[12px] transition-colors duration-150 ease-pro hover:bg-hover',
               // The invalid state rides the border (3:1 floor), never the typed
               // value: `--danger` is 4.00:1 on panel / 3.28:1 on hover, under
               // the 4.5:1 text floor. `aria-invalid` plus the described-by
@@ -1117,7 +1124,7 @@ function ColorSpectrumControl({ hsv, onChange }: { hsv: HsvColor; onChange: (nex
           aria-valuemin={0}
           aria-valuenow={hue}
           aria-valuetext={hue.toString() + ' degrees'}
-          className="focus-ring relative mt-2 h-3 w-full cursor-ew-resize rounded border border-strong bg-[linear-gradient(90deg,#ff0000,#ffff00,#00ff00,#00ffff,#0000ff,#ff00ff,#ff0000)] touch-none"
+          className="focus-ring relative mt-2 h-3 w-full cursor-ew-resize rounded border border-strong bg-[linear-gradient(90deg,#ff0000,#ffff00,#00ff00,#00ffff,#0000ff,#ff00ff,#ff0000)] touch-none [@media(pointer:coarse)]:h-6"
           onKeyDown={adjustHueWithKeyboard}
           onPointerDown={beginHueDrag}
           onPointerMove={updateCapturedHueDrag}
@@ -1125,9 +1132,13 @@ function ColorSpectrumControl({ hsv, onChange }: { hsv: HsvColor; onChange: (nex
           role="slider"
           type="button"
         >
+          {/* The rail is the only keyboard-free way to set hue, and it shipped 161x12 on the
+              1024 touch tablet — the 44px coarse floor this file already honours for the saved
+              swatch's delete badge never reached it. The fine-pointer path is byte-identical;
+              only the coarse clauses are new. */}
           <span
             aria-hidden="true"
-            className="pointer-events-none absolute top-1/2 h-4 w-1.5 rounded-full border border-white"
+            className="pointer-events-none absolute top-1/2 h-4 w-1.5 rounded-full border border-white [@media(pointer:coarse)]:h-7 [@media(pointer:coarse)]:w-2"
             style={{
               backgroundColor: hueColor,
               boxShadow: '0 0 0 1px rgba(0,0,0,0.85)',
@@ -1191,17 +1202,24 @@ function ContrastReadout({
     // ("Foreground … on background … contrast 4.6:1, AA") was discarded. The group
     // role both restores that name and gives the four buttons inside it a named
     // container to be entered from.
-    <div aria-label={meta.ariaLabel} className="flex h-8 items-center justify-between rounded border border-border bg-input px-2 text-[11px]" role="group">
+    // A fixed `h-8` row held ~200px of content against 248px of panel, and nothing in it could
+    // give: the chip pair has two fixed 12px children and every action is `shrink-0`. So the four
+    // buttons were drawn ON the two chips that say which pair is being measured. The row now wraps
+    // instead of overlapping, and the readout it exists to state — label, chips, ratio, rating —
+    // stays together on the first line while the actions take the second.
+    <div aria-label={meta.ariaLabel} className="flex min-h-8 flex-wrap items-center justify-between gap-y-1 rounded border border-border bg-input px-2 py-1 text-[11px]" role="group">
       <Tooltip content={meta.tooltip} side="bottom">
         <div className="flex min-w-0 items-center gap-2">
-          <span className="text-muted">Contrast</span>
-          <span aria-hidden="true" className="inline-flex overflow-hidden rounded border border-border">
+          <span className="truncate text-muted">Contrast</span>
+          <span aria-hidden="true" className="inline-flex shrink-0 overflow-hidden rounded border border-border">
             <span className="h-3 w-3" style={{ backgroundColor: foregroundColor }} />
             <span className="h-3 w-3" style={{ backgroundColor }} />
           </span>
+          <span className="numeric shrink-0 text-primary">{ratioText}</span>
+          <span className={clsx('shrink-0 rounded border px-1.5 py-0.5 text-[10px]', contrastRatingClass(rating))}>{rating}</span>
         </div>
       </Tooltip>
-      <div className="flex items-center gap-1.5">
+      <div className="ml-auto flex items-center gap-1.5">
         <TooltipIconButton
           className="border-border bg-panel hover:bg-hover"
           label={copyMeta.ariaLabel}
@@ -1242,8 +1260,6 @@ function ContrastReadout({
         >
           <Sparkles aria-hidden="true" className="h-3.5 w-3.5" />
         </TooltipIconButton>
-        <span className="numeric text-primary">{ratioText}</span>
-        <span className={clsx('rounded border px-1.5 py-0.5 text-[10px]', contrastRatingClass(rating))}>{rating}</span>
       </div>
     </div>
   );
@@ -1435,7 +1451,12 @@ function SavedColorGrid({
 
   return (
     <div className="rounded border border-border bg-input p-2">
-      <div className="mb-2 flex items-center justify-between gap-2">
+      {/* Seven 28px actions and six 4px gaps are 220px; the SAVED eyebrow and the capacity badge
+          are ~80 more, against 246px of card. Every IconButton is `shrink-0`, so nothing gave and
+          the eyebrow was drawn on the extract-palette icon. Flex decides wrapping BEFORE it
+          decides shrinking, so the action group drops to a second line here (220 <= 246) and
+          `ml-auto` keeps it right-aligned there — and identical on one line at a widened dock. */}
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-1.5">
           <div className="text-[10px] uppercase tracking-normal text-muted">Saved</div>
           <Tooltip content={capacityMeta.tooltip} side="bottom">
@@ -1451,7 +1472,7 @@ function SavedColorGrid({
             </span>
           </Tooltip>
         </div>
-        <div className="flex items-center gap-1">
+        <div className="ml-auto flex items-center gap-1">
           <TooltipIconButton
             disabled={!canExtract}
             label="Extract palette from image"

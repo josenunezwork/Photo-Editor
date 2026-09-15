@@ -89,10 +89,23 @@ const HistoryRecipeRecorderDialog = lazy(async () => {
 import { ConfirmDialog, Dialog, SearchInput, Tooltip } from '@/ui/primitives';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 
+import {
+  HISTORY_SNAPSHOT_BOUNDARY,
+  HISTORY_SNAPSHOT_CREATE_LABEL,
+  HISTORY_SNAPSHOT_EMPTY_BODY,
+  HISTORY_SNAPSHOT_EXPLAINER,
+  historySnapshotLimitLabel,
+  historyStaleSnapshotNotice,
+} from './historyPanelCopy';
+
 /** Shared by the enabled button and the refused span so the accessible name cannot drift. */
 const RECIPE_RECORDER_LABEL = 'Save These Steps as a Recipe…';
+// A `<span role="button">` is inline: `h-7 w-full` names a box an inline box does not take, so the
+// refused control collapsed to 184x15 while the enabled `<button>` beside it drew 264x28. Naming
+// the display mode gives the refusal the same box as the thing it refuses — the enabled button
+// takes `flex` unchanged and still centres its own label.
 const RECIPE_RECORDER_CLASS =
-  'focus-ring h-7 w-full rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary';
+  'focus-ring flex h-7 w-full items-center justify-center rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary';
 
 interface HistoryBookmarkPanelState {
   documentId: string | null;
@@ -391,7 +404,7 @@ export function HistoryPanel() {
     setBookmarkState({ documentId, bookmarks: reconciliation.bookmarks });
     setBookmarkDialog(null);
     setBookmarkNotice(reconciliation.prunedCount > 0
-      ? staleBookmarkNotice(reconciliation.prunedCount)
+      ? historyStaleSnapshotNotice(reconciliation.prunedCount)
       : null);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- Initial bookmark load is document-id scoped; the following effect owns reconciliation for later history changes.
   }, [documentId]);
@@ -411,7 +424,7 @@ export function HistoryPanel() {
     setBookmarkState({ documentId, bookmarks: reconciliation.bookmarks });
 
     if (reconciliation.prunedCount > 0) {
-      setBookmarkNotice(staleBookmarkNotice(reconciliation.prunedCount));
+      setBookmarkNotice(historyStaleSnapshotNotice(reconciliation.prunedCount));
     }
   }, [bookmarkState, documentId, history]);
 
@@ -479,7 +492,7 @@ export function HistoryPanel() {
     if (!resolved) {
       const reconciliation = reconcileHistoryBookmarks(activeBookmarks, history);
       commitBookmarks(reconciliation.bookmarks);
-      setBookmarkNotice(staleBookmarkNotice(Math.max(1, reconciliation.prunedCount)));
+      setBookmarkNotice(historyStaleSnapshotNotice(Math.max(1, reconciliation.prunedCount)));
       return;
     }
 
@@ -640,9 +653,15 @@ export function HistoryPanel() {
         </div>
       ) : null}
       {hasDocument ? (
-        <div aria-label="History statistics" className="grid grid-cols-3 gap-2" role="group">
-          <HistoryStat label="Undo" value={stats.undoCount.toString()} />
-          <HistoryStat label="Redo" value={stats.redoCount.toString()} />
+        <div aria-label="History statistics" className="grid gap-2" role="group">
+          {/* Undo and Redo each print a digit; Memory prints a word, a byte figure, a bar and a
+              percentage. Sharing a three-up row gave all four of those 82px, so the one number
+              that explains why history was trimmed rendered "43 KB" in 14px of box. The counters
+              keep the row; the memory card takes the full width beneath it. */}
+          <div className="grid grid-cols-2 gap-2">
+            <HistoryStat label="Undo" value={stats.undoCount.toString()} />
+            <HistoryStat label="Redo" value={stats.redoCount.toString()} />
+          </div>
           <HistoryMemoryStat meta={memoryMeta} />
         </div>
       ) : null}
@@ -750,11 +769,6 @@ export function HistoryPanel() {
   );
 }
 
-function staleBookmarkNotice(count: number): string {
-  return 'Removed ' + count.toString() + ' history ' + (count === 1 ? 'snapshot' : 'snapshots')
-    + ' because the bookmarked state is no longer retained.';
-}
-
 // ---------------------------------------------------------------------------
 // Snapshot toasts
 //
@@ -762,8 +776,9 @@ function staleBookmarkNotice(count: number): string {
 // quotes are used for every quoted name — the same file's recipe toast already
 // ships the correct form — and a user-facing sentence lives in a named helper
 // that tests import, rather than being retyped inside an assertion where a
-// punctuation change cannot be caught. `staleBookmarkNotice` above is the
-// pattern; these four now sit beside it.
+// punctuation change cannot be caught. `historyStaleSnapshotNotice`, now in
+// `historyPanelCopy.ts`, is the same pattern; these four stay here because the
+// panel raises them and `HistoryPanel.test.tsx` imports them from this module.
 // ---------------------------------------------------------------------------
 
 /** Toast after the panel writes a new named snapshot of the current state. */
@@ -806,8 +821,8 @@ function HistoryBookmarks({
   onRename: (bookmark: HistoryBookmark) => void;
 }) {
   const createLabel = createDisabled
-    ? 'History snapshot limit reached (' + MAX_HISTORY_BOOKMARKS.toString() + ')'
-    : 'Create named snapshot at the current history state';
+    ? historySnapshotLimitLabel(MAX_HISTORY_BOOKMARKS)
+    : HISTORY_SNAPSHOT_CREATE_LABEL;
   const createButtonClass = clsx(
     'focus-ring inline-flex h-7 items-center gap-1 rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary',
     createDisabled && 'cursor-not-allowed opacity-40 hover:bg-input hover:text-secondary',
@@ -842,7 +857,7 @@ function HistoryBookmarks({
         </Tooltip>
       </div>
       <p className="px-2 pb-1.5 pt-1 text-[10px] leading-4 text-muted">
-        Bookmarks retained undo states; they do not store independent pixel copies.
+        {HISTORY_SNAPSHOT_EXPLAINER}
       </p>
       {notice ? (
         <p aria-live="polite" className="border-t border-border px-2 py-1.5 text-[10px] leading-4 text-secondary" role="status">
@@ -851,7 +866,7 @@ function HistoryBookmarks({
       ) : null}
       {bookmarks.length === 0 ? (
         <div className="border-t border-border px-2 py-2 text-[10px] leading-4 text-muted">
-          No named snapshots. Create one to return to a retained timeline state quickly.
+          {HISTORY_SNAPSHOT_EMPTY_BODY}
         </div>
       ) : (
         <ul aria-label="Named history snapshots" className="max-h-[144px] overflow-y-auto border-t border-border">
@@ -977,7 +992,7 @@ function HistoryBookmarkNameDialog({
           />
         </label>
         <div className="rounded border border-border bg-input px-3 py-2 text-[11px] leading-5 text-secondary">
-          This creates a bookmark to the retained undo timeline, not a separate raster copy. If that history state is trimmed or its branch is discarded, the snapshot is removed.
+          {HISTORY_SNAPSHOT_BOUNDARY}
         </div>
         <div className="flex justify-end gap-2 border-t border-border pt-3">
           <button
@@ -1229,7 +1244,11 @@ function HistoryRowBase({
         tabIndex={focusable ? 0 : -1}
         type="button"
       >
-        <span className="numeric w-5 text-[10px] text-muted">{index + 2}</span>
+        {/* The step number belongs to the row it numbers. On `bg-active` `text-muted` measures
+            3.09 — the only leaf text in the Essentials editor that fails AA, and it failed it on
+            the one row the user is standing on. The glyph below stays muted: 3.09 clears the 3:1
+            a non-text icon is held to. */}
+        <span className={clsx('numeric w-5 text-[10px]', current ? 'text-primary' : 'text-muted')}>{index + 2}</span>
         <HistoryThumbnail thumbnail={thumbnail} status={thumbnailStatus} />
         <Icon aria-hidden="true" className="h-3.5 w-3.5 text-muted" />
         <span className="min-w-0 flex-1 truncate text-[12px]">{label}</span>

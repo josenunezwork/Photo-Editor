@@ -14,6 +14,8 @@ import {
   historySnapshotRenamedToast,
   installHistoryRowAnnotationSourceV1,
 } from './HistoryPanel';
+import { HISTORY_SNAPSHOT_CREATE_LABEL } from './historyPanelCopy';
+import { inadmissibleProseTokens } from '@/theme/proseAdmission';
 import { TooltipProvider } from '@/ui/primitives';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
@@ -516,6 +518,10 @@ describe('h1 — the recipe refusal stays reachable', () => {
     expect(control.hasAttribute('disabled')).toBe(false);
     expect(control.getAttribute('aria-disabled')).toBe('true');
     expect(control.tabIndex).toBe(0);
+    // A refusal a user cannot see is not reachable either. `h-7 w-full` names a box an INLINE box
+    // does not take, so the stand-in rendered 184x15 against the enabled button's 264x28 until the
+    // shared class named its display mode.
+    expect(control.className).toContain('flex');
     control.focus();
     expect(globalThis.document.activeElement).toBe(control);
   });
@@ -669,7 +675,7 @@ describe('HistoryPanel snapshot toast copy', () => {
       </CanvasActionsProvider>,
     );
 
-    await user.click(screen.getByLabelText('Create named snapshot at the current history state'));
+    await user.click(screen.getByLabelText(HISTORY_SNAPSHOT_CREATE_LABEL));
     const nameField = screen.getByLabelText('History snapshot name');
     await user.clear(nameField);
     await user.type(nameField, 'Sky tone');
@@ -716,5 +722,94 @@ describe('HistoryPanel accessible names', () => {
     expect(memory.getAttribute('tabindex')).toBe('0');
 
     expect(Array.from(view.container.querySelectorAll(PROHIBITED_NAMING_HOSTS))).toEqual([]);
+  });
+
+  it('gives the memory figure its own full-width row inside the statistics group', () => {
+    // Undo and Redo print a digit each; Memory prints a word, a byte figure, a bar and a
+    // percentage. In the shipped three-up grid all four shared 82px and "43 KB" rendered as two
+    // characters at every desktop viewport. jsdom does no layout, so the guard is structural: the
+    // counters share one row, and the memory card is a sibling of that row, not a cell in it.
+    const document = createBlankDocument(8, 8, 'Memory row');
+    useEditorStore.getState().setDocument(document);
+    useEditorStore.getState().commitCompletedResourceCommand('Paint stroke', () => undefined, () => undefined);
+
+    render(
+      <CanvasActionsProvider>
+        <TooltipProvider><HistoryPanel /></TooltipProvider>
+      </CanvasActionsProvider>,
+    );
+
+    const group = screen.getByLabelText('History statistics');
+    const memory = screen.getByLabelText(/^History memory/);
+
+    expect(group.children).toHaveLength(2);
+    expect(group.children[0]?.children).toHaveLength(2);
+    expect(within(group.children[0] as HTMLElement).getByText('Undo')).toBeTruthy();
+    expect(within(group.children[0] as HTMLElement).getByText('Redo')).toBeTruthy();
+    // A Tooltip clones its child, so compare by containment rather than by identity.
+    expect(group.children[1]?.contains(memory) || group.children[1] === memory).toBe(true);
+    expect((group.children[0] as HTMLElement).contains(memory)).toBe(false);
+  });
+});
+
+describe('the current history row can show its own step number', () => {
+  /**
+   * Every row printed its index in a hardcoded `text-muted` span. The current row swaps its own
+   * background to `bg-active` and its own text to `text-primary`; the number did not follow, and
+   * landed at 3.09 — the one leaf text in the Essentials editor that failed AA, on the one row the
+   * user is standing on.
+   *
+   * The floor is read from `proseAdmission.ts` rather than restated here, so retuning `--bg-active`
+   * past the floor drops the ban and this test the same day.
+   */
+  function renderRow(index: number, currentIndex: number) {
+    return render(
+      <TooltipProvider>
+        <HistoryRow
+          annotation={null}
+          command={null}
+          currentIndex={currentIndex}
+          focusable
+          index={index}
+          label="Brightness"
+          onJump={() => undefined}
+          onFocus={() => undefined}
+          onKeyDown={() => undefined}
+          onPreview={() => undefined}
+          onPreviewClear={() => undefined}
+          onRequestThumbnail={() => undefined}
+          thumbnail={null}
+          thumbnailKey={'row-' + index.toString()}
+          thumbnailStatus="placeholder"
+        />
+      </TooltipProvider>,
+    );
+  }
+
+  function indexSpan(container: HTMLElement): HTMLElement {
+    const span = container.querySelector<HTMLElement>('span.numeric');
+    if (!span) throw new Error('Expected the row to render its step number');
+    return span;
+  }
+
+  it('keeps no inadmissible prose token on the current row’s index', () => {
+    const view = renderRow(0, 0);
+    const row = screen.getByRole('option');
+
+    // The row really is the `bg-active` case the admission table is consulted for.
+    expect(row.className).toContain('bg-active');
+
+    const className = indexSpan(view.container).className;
+    for (const token of inadmissibleProseTokens('bg-active')) {
+      expect(className, token).not.toContain(token);
+    }
+    expect(inadmissibleProseTokens('bg-active').length).toBeGreaterThan(0);
+  });
+
+  it('leaves every other row’s index muted', () => {
+    // The fix is the current row inheriting its row, not a blanket brightening: an index that
+    // out-shouts its own label on every row would trade one defect for another.
+    const view = renderRow(1, 0);
+    expect(indexSpan(view.container).className).toContain('text-muted');
   });
 });
