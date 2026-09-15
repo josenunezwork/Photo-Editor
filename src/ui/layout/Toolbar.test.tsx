@@ -377,6 +377,25 @@ describe('Toolbar', () => {
     expect(useEditorStore.getState().backgroundColor).toBe(DEFAULT_BACKGROUND_COLOR);
   });
 
+  // `.focus-ring` matches `:focus-visible` on the focused element, and the
+  // focusable element here is the `opacity-0` <input type="color"> inside the
+  // label -- a <label> is never focusable, so tabbing into either swatch painted
+  // nothing at all. `.focus-ring-within` is the shipped token for exactly this
+  // shape, with a forced-colors fallback of its own.
+  it('paints focus and hover on the colour swatch frames the eye can actually see', () => {
+    const { container } = render(<Toolbar />);
+
+    for (const target of ['Foreground color', 'Background color']) {
+      const input = container.querySelector<HTMLInputElement>(`input[aria-label^="${target}"]`);
+      const frame = input?.closest('label');
+
+      expect(frame, target).not.toBeNull();
+      expect(frame?.className, target).toContain('focus-ring-within');
+      expect(frame?.className, target).not.toMatch(/(?:^|\s)focus-ring(?:\s|$)/);
+      expect(frame?.className, target).toContain('hover:border-accent-hover');
+    }
+  });
+
   // On the 1024x768 touch tablet both rail colour actions measured 20x20, 4px
   // apart -- under the product's 44px coarse floor with no spacing exception to
   // fall back on. The floor is the crop strip's, and it is the only number the
