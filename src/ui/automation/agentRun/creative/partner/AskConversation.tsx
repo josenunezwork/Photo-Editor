@@ -36,6 +36,13 @@ export function AskConversation({ view, messages = [], onWithdrawClause }: AskCo
   const context = view.inputContext;
   const withdrawable = onWithdrawClause !== undefined && context !== null;
   return <div className="grid gap-3 text-[12px] leading-5 text-primary">
+    {/* Conversation is the default body and the largest band, and before the first request it
+        rendered nothing at all: the panel explained itself only in the manual. */}
+    {messages.length === 0 && view.brief === null ? <div className="grid gap-2 rounded border border-border p-3">
+      <p className="text-[12px] font-medium text-primary">{ASK_COPY.conversationEmptyTitle}</p>
+      <p className="text-[12px] leading-5 text-secondary">{ASK_COPY.conversationEmptyBody}</p>
+      <p className="text-[12px] leading-5 text-secondary">{ASK_COPY.conversationEmptyExample}</p>
+    </div> : null}
     {messages.length ? <ol className="grid gap-3">{messages.map(message => <li key={message.id}
       className={message.role === 'user' ? 'rounded border border-border bg-input p-3' : 'px-1 py-2'}>
       <p className="mb-1 text-[11px] font-medium text-secondary">{message.role === 'user' ? ASK_COPY.user : ASK_COPY.assistant}</p>

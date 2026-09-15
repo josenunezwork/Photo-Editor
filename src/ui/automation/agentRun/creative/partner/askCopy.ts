@@ -1,8 +1,20 @@
-import type { CreativeAssignmentAssessmentV1, CreativeAssignmentClauseV1, CreativeAssignmentDecisionKindV1, CreativeAssignmentInvolvementV1, CreativeAssignmentRefusalV1, CreativeAssignmentSupportV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import type { CreativeAssignmentAssessmentV1, CreativeAssignmentClauseV1, CreativeAssignmentDecisionKindV1, CreativeAssignmentInvolvementV1, CreativeAssignmentOperationValueV1, CreativeAssignmentRefusalV1, CreativeAssignmentSupportV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 
 export const ASK_CONTROL_CLASS = 'focus-ring inline-flex min-h-11 min-w-11 items-center justify-center rounded border border-border bg-panel px-3 py-2 text-[12px] text-primary transition-colors duration-150 hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50';
 export const ASK_PRIMARY_CLASS = 'focus-ring inline-flex min-h-11 min-w-11 items-center justify-center rounded border border-action-border bg-action px-3 py-2 text-[12px] font-medium text-white transition-colors duration-150 hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-50';
+
+/**
+ * What Ask can actually change, in a person's words. Keyed by the runtime's own operation union,
+ * so a treatment added to or removed from the workflow fails `tsc` here rather than leaving the
+ * first-run explanation quietly over- or under-promising.
+ */
+export const ASK_TREATMENT_COPY: Readonly<Record<CreativeAssignmentOperationValueV1['kind'], string>> = {
+  exposure: 'exposure', temperature: 'warmth and tint', 'brightness-contrast': 'brightness and contrast',
+  vibrance: 'vibrance and saturation', clarity: 'clarity', 'gaussian-blur': 'blur', sharpen: 'sharpening',
+};
+const ASK_TREATMENTS = Object.values(ASK_TREATMENT_COPY);
+const ASK_TREATMENT_LIST = `${ASK_TREATMENTS.slice(0, -1).join(', ')}, and ${ASK_TREATMENTS.at(-1) ?? ''}`;
 
 export const ASK_COPY = Object.freeze({
   title: 'Ask', conversation: 'Conversation', context: 'Context', activity: 'Activity', series: 'Series',
@@ -48,6 +60,9 @@ export const ASK_COPY = Object.freeze({
   failedAction: 'That action could not be completed. Your words are retained; review the current state before trying again.',
   staleDraft: 'These words refer to an earlier view. Review their context before sending.',
   copyOnly: 'Your draft is preserved while this action is unavailable.',
+  conversationEmptyTitle: 'What Ask Can Change',
+  conversationEmptyBody: `Ask works with ${ASK_TREATMENT_LIST}. It prepares a draft on your photo and checks it; nothing changes your document until you choose Keep.`,
+  conversationEmptyExample: 'For example: “warm this up and lift the shadows a little.”',
 });
 
 export const ASK_MODE_COPY: Readonly<Record<CreativeAssignmentInvolvementV1, Readonly<{ label: string; description: string }>>> = {
