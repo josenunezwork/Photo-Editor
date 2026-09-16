@@ -48,6 +48,25 @@ import { GEMINI_AGENT_RUN_MODEL } from '@/lib/automation/provider/providerDefaul
 import { AGENT_AUTOPILOT_SETTLEMENT_VERSION_V1, AGENT_AUTOPILOT_AUTHORIZATION_BASIS_V1, projectAgentAutopilotSettlementV1 } from '@/lib/automation/agent/run/agentAutopilotSettlement';
 import { createAgentAutopilotSettlementLatchV1 } from '@/lib/automation/agent/run/agentAutopilotSettlementPublication';
 import { AUTOPILOT_COPY, autopilotProviderLabel } from '@/ui/automation/agentRun/autopilot/autopilotCopy';
+import { useRegionPause } from '@/ui/automation/agentRun/hooks/useRegionPause';
+
+/**
+ * OAS M2 (ADR 0088) — the region pause's satellite, reached only by a gesture
+ * (a spatial goal in a run, or an AI Treatment entry). It stays a first-use
+ * dynamic import so the eager Agent Run graph never carries the mask stores,
+ * the segmentation panel or the four spatial receipt exporters.
+ */
+const LazyRegionPauseWorkspace = lazy(() =>
+  import(
+    '@/ui/automation/agentRun/autopilot/regions/LocalRegionCleanupWorkspace'
+  ).then((module) => ({ default: module.LocalRegionCleanupWorkspace })),
+);
+
+/** The Library identity a region pause was opened on; it carries no authority. */
+interface RegionPauseTarget {
+  readonly documentRefIds: readonly string[];
+  readonly projectId: string;
+}
 
 /** Supplied by the IMP24 build flag split (lane A). */
 declare const __LOCAL_AI_COMPANION__: boolean;
@@ -1170,6 +1189,32 @@ export function AgentRunWorkspace({
   const [visuals, setVisuals] = useState(0);
   const [handoffProjectId, setHandoffProjectId] = useState('');
   const [handoffBusy, setHandoffBusy] = useState(false);
+  /*
+   * OAS M2 (ADR 0088) — the region pause. A spatial goal used to end an
+   * Autopilot run `unsupported`; it now pauses the run in place. The pause
+   * holds no counter, grant or limit of its own, so the run's identity, its
+   * 24 / 2 / 8 / 12 ceilings and its task grant are the same objects before
+   * and after it. The one-use mask capability the pause needs is minted and
+   * consumed inside the satellite through the reviewed-mask canvas actions,
+   * beside the grant and never widening it.
+   */
+  const regionPause = useRegionPause({
+    onCancelled: () => {
+      addTimeline('local-region-review-required', 'ok');
+    },
+    onSettled: () => {
+      addTimeline('local-region-review-required', 'ok');
+    },
+  });
+  const [regionPauseProject, setRegionPauseProject] =
+    useState<RegionPauseTarget | null>(null);
+  /*
+   * The opener is declared beside the other Library handoffs, far below the
+   * run controllers that call it. Reaching it through a ref keeps those
+   * controllers' dependency arrays — which `qr1ExhaustiveDeps.behavior.test.ts`
+   * pins — unchanged, and a ref read cannot make the pause a render input.
+   */
+  const openRegionPauseRef = useRef<(() => Promise<void>) | null>(null);
   const [rendererRecoveryRequired, setRendererRecoveryRequired] =
     useState(false);
   const [receiptFeedback, setReceiptFeedback] = useState<string | null>(null);
@@ -3536,8 +3581,12 @@ export function AgentRunWorkspace({
 
       if (agentGoalRequiresLocalRegionReview(runGoal)) {
         if (autopilotTaskRef.current !== null) {
-          settleAutopilot('unsupported');
-          return 'finish';
+          // ADR 0088: the run pauses in place instead of settling. Nothing is
+          // spent here — no turn, request, observation or mutation attempt —
+          // and the task grant is neither revoked nor widened.
+          void openRegionPauseRef.current?.();
+          setStage('paused');
+          return 'pause';
         }
         journalRef.current = appendJournal(
           journalRef.current,
@@ -4743,7 +4792,14 @@ export function AgentRunWorkspace({
     // provider proposal can bypass the region and treatment authority boundary.
     if (agentGoalRequiresLocalRegionReview(runGoal)) {
       if (autopilotActive) {
-        settleThisAutopilot('unsupported');
+        // ADR 0088: pause in place before any provider dispatch. The run is
+        // not settled, so its counters and grant survive the pause.
+        void openRegionPauseRef.current?.();
+        previewPendingRef.current = false;
+        setPreviewTransferState('local-only');
+        setConsented(false);
+        addTimeline('local-region-review-required', 'ok');
+        setStage('paused');
         return;
       }
       previewPendingRef.current = false;
@@ -9031,6 +9087,51 @@ export function AgentRunWorkspace({
     addTimeline('local-region-review-opened', 'ok');
   };
 
+  /**
+   * OAS M2 (ADR 0088) — open the region pause on the document this run is
+   * working on. It reuses the handoff path the "Continue in Local Region
+   * Review" affordance already used (add the current document to a local
+   * project), but it stops one step short of leaving: instead of
+   * `openProjectAutomation`, the satellite mounts here, inside this run.
+   *
+   * Everything this touches is Library state and display-only advice. It
+   * never reads or writes a turn, request, observation or mutation counter,
+   * never revokes or re-mints the task grant, and never settles the run.
+   */
+  const openRegionPauseForCurrentDocument = async (): Promise<void> => {
+    if (!currentDocument || !actions || handoffBusy) return;
+    const reviewedGoal = goal.trim();
+    setHandoffBusy(true);
+    try {
+      const library = useLibraryStore.getState();
+      const project = handoffProjectId
+        ? (library.projects.find(
+            (candidate) => candidate.id === handoffProjectId,
+          ) ?? null)
+        : await library.createProject(
+            (currentDocument.name.trim() || 'Untitled') + ' Local Review',
+          );
+      if (!project) throw new Error('project-unavailable');
+      const documentRef = await addCurrentDocument({
+        actions,
+        addDocumentToProject: useLibraryStore.getState().addDocumentToProject,
+        document: currentDocument,
+        projectId: project.id,
+      });
+      setRegionPauseProject({
+        documentRefIds: [documentRef.id],
+        projectId: project.id,
+      });
+      regionPause.openPause({ reviewedGoal: reviewedGoal || null });
+      addTimeline('local-region-review-opened', 'ok');
+    } catch {
+      addTimeline('local-review-project-add-failed', 'failed');
+    } finally {
+      setHandoffBusy(false);
+    }
+  };
+  openRegionPauseRef.current = openRegionPauseForCurrentDocument;
+
   const addCurrentToProjectAndOpen = async (projectId: string | null) => {
     if (!currentDocument || !actions || handoffBusy) return;
     // Bind the local handoff to the exact goal visible at this click. An old
@@ -12622,6 +12723,34 @@ export function AgentRunWorkspace({
     stage,
     statusCode,
   };
+
+  /*
+   * OAS M2 (ADR 0088) — the pause renders in place of the run's own chrome,
+   * and only that. The run is not unmounted: its refs, counters, grant and
+   * controller are the same objects when the pause settles or is cancelled.
+   */
+  const regionPauseProjectRecord = regionPauseProject
+    ? (libraryProjects.find(
+        (candidate) => candidate.id === regionPauseProject.projectId,
+      ) ?? null)
+    : null;
+  if (regionPause.open && regionPauseProjectRecord) {
+    return (
+      <Suspense fallback={null}>
+        <LazyRegionPauseWorkspace
+          advisoryTreatment={regionPause.advice.advisoryTreatment}
+          initialRegionSuggestionQuery={regionPause.advice.suggestionQuery}
+          initialSuggestedRegion={regionPause.advice.suggestedRegion}
+          onPauseCancelled={regionPause.cancelPause}
+          onPauseSettled={regionPause.settlePause}
+          project={regionPauseProjectRecord}
+          reviewedLocalGoal={regionPause.advice.reviewedGoal}
+          selectedDocumentRefIds={regionPauseProject?.documentRefIds ?? []}
+          settleLabel="Return to This Run"
+        />
+      </Suspense>
+    );
+  }
 
   return (
     <section
