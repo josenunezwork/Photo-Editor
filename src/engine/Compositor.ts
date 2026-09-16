@@ -2072,11 +2072,10 @@ export class Compositor {
    *
    * A MASK is edited as a single-component drawable, and the alpha channel view is an inspection
    * rather than a paint target, so both keep the ordinary all-ones mask — restricting them would
-   * make the brush silently do nothing.
+   * make the brush silently do nothing. Quick Mask routes strokes to a mask drawable and lands
+   * here too.
    */
   private paintChannelWrite(kind: DrawableKind): [number, number, number, number] {
-    // A mask is a single-component drawable, so a colour restriction there would make the brush
-    // silently do nothing. Quick Mask routes strokes to a mask drawable and lands here too.
     return kind === 'mask' ? [1, 1, 1, 1] : channelWriteMask(this.channelTarget);
   }
 

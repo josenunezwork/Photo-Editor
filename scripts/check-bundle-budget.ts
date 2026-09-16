@@ -958,14 +958,9 @@ export const BOOT_FORBIDDEN_SOURCE_PREFIXES = [
   // before deciding whether to fetch a codec at all.
   'src/lib/project/gimpshop.',
   'src/lib/project/openRaster.',
-  // CS3a-1 bundle repair: the 22 whole-layer CPU filters (CLAHE, non-local
-  // means, SLIC, low-poly, anisotropic Kuwahara, …) moved behind the first-use
-  // `await import()` in wholeLayerFilterActions.ts. The registry is the single
-  // door to all 21 exclusively-owned filter modules, so banning it here is what
-  // keeps the eviction from being silently undone: CanvasView still imports the
-  // module for `WholeLayerFilterSpec`, and turning that `import type` into a
-  // value import would put 11.99 kB gzip of pixel math back into every cold
-  // boot while staying well under the byte fences.
+  // The whole-layer CPU filter registry, for the same reason as the ENTRY list
+  // above — and boot-level is strictly stronger, so the entry ban alone would
+  // not hold it.
   'src/ui/canvas/pixelOps/wholeLayerFilterRegistry.',
   // cr-precache-evict (2026-09-05, north-star §11.38): the project automation
   // workspace moved out of install precache into `project-automation-lazy/`.
@@ -1118,22 +1113,12 @@ export const BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES = [
 // dist/precache-manifest.json is re-downloaded by every client on every deploy
 // whether or not that client ever uses the feature.
 //
-// These asset classes are therefore on-demand by decision, not by accident:
-//   • `raw-wasm/` — the specialist RAW decoder (ADR 0011).
-//   • `litert-wasm/` + the `.tflite` model — the LiteRT local-segmentation
-//     payload, ~35.6 MB raw in the shipped static set behind Local Region Treatment, which
-//     the shipped docs already describe as downloaded on first use.
-//   • `agent-lazy/` — Agent Run's provider-free local planner (ADR 0024),
-//     shipped but downloaded only after a visitor opens it.
-//   • `lut-lazy/` — the local `.cube` parser behind a human file-picker
-//     gesture. Existing LUT documents use the normal offline renderer.
-//   • `provenance-lazy/` — the explicit Pixel Provenance inspector/evaluator.
-//   • `segmentation-lazy/` — the local candidate host and LiteRT JavaScript
-//     runtime; model and WASM already have their own reviewed paths.
-//   • `project-mission-lazy/` — the local Batch Treatment matcher, loaded only
-//     after the operator chooses Start Batch Treatment.
-// The worker's stale-while-revalidate fetch handler still caches each root after
-// their first real use, so offline-after-first-use is preserved.
+// Every segment below is on-demand by decision, not by accident. What each root
+// holds, and why it earned an exemption, is the JSDoc on its own predicate in
+// `scripts/sw-build.ts`; this list is only the set of segments the gate expects
+// to find missing from the manifest. The worker's stale-while-revalidate fetch
+// handler still caches each root after its first real use, so
+// offline-after-first-use is preserved.
 // `scripts/sw-build.ts` does the filtering; this gate proves it stayed done.
 export const PRECACHE_ON_DEMAND_PATH_SEGMENTS = [
   'raw-wasm/',

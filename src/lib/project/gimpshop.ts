@@ -86,12 +86,9 @@ const RICH_TEXT_PROJECT_VERSION = 3;
  * style, a justified alignment, paragraph spacing or indent, or one of the four
  * new character fields (baseline shift, underline, strikethrough, caps).
  *
- * Same reasoning as V3, same answer: `parseTextContent` rebuilds `TextContent`
- * field by field and drops what it does not name, so a pre-DT6a build opening a
- * justified, paragraph-spaced document would paint it flat and destroy the
- * typography on its next save. The bump is conditional for the same reason too —
- * the entire existing corpus keeps writing V2/V3 byte-identically and every
- * older build keeps opening it.
+ * Conditional for the same reason V3 is, stated in full above: the entire
+ * existing corpus keeps writing V2/V3 byte-identically and every older build
+ * keeps opening it.
  *
  * There is deliberately NO migration from V2/V3 to V4. Absent means pre-DT6a
  * semantics for every field this version adds, which is exactly what an old
