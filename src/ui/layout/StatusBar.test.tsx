@@ -242,6 +242,33 @@ describe('StatusBar', () => {
     expect(proHintKeyClass).not.toContain('accent');
   });
 
+  /*
+    G2: the Pro Hint field's 380 px floor made the DOCUMENT scroll sideways at
+    1024 px with a long hint active — measured 2026-09-16 at 1024x768 coarse
+    with the transform tool: the row's min-content came to 1041 px against a
+    1024 px viewport, and the census counted `hOverflow` on both Ask surfaces.
+    jsdom lays nothing out, so the guard is on the class string: a floor the
+    row cannot honour must not exist below the width where it fits.
+  */
+  it('floors the Pro Hint field only from the width the whole row fits at', () => {
+    const document = createBlankDocument(20, 10, 'Hint floor', 300);
+    useEditorStore.setState({ activeTool: 'transform', document, experienceMode: 'pro' });
+    render(<StatusBar />);
+
+    const footer = screen.getByRole('contentinfo', { name: 'Editor status' });
+    const hint = within(footer).getByText('Hint').parentElement!;
+
+    // Below 1280 the sentence truncates like every other field...
+    expect(hint.className).toContain('min-w-0');
+    // ...and from 1280 up the floor that keeps a typical hint whole returns.
+    expect(hint.className).toContain('min-[1280px]:min-w-[380px]');
+    // An ungated 380 px floor is the defect itself; it must not come back.
+    expect(hint.className).not.toMatch(/(?:^| )min-w-\[380px\]/u);
+    // The rest of the field is unchanged: three grow shares and the 640 cap.
+    expect(hint.className).toContain('flex-[3_1_0%]');
+    expect(hint.className).toContain('max-w-[640px]');
+  });
+
   it('lands every readout sentence on a host that is allowed to carry it', () => {
     const selection = rasterizeRectangle(
       { x: 1, y: 2, w: 4, h: 2 },
