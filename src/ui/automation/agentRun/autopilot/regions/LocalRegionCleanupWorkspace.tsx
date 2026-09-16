@@ -311,8 +311,25 @@ export interface LocalRegionCleanupWorkspaceProps {
   initialRegionSuggestionQuery?: string | null;
   /** Display-only Agent Run rectangle; only an explicit click can add a local draft. */
   initialSuggestedRegion?: Readonly<{ rect: Readonly<{ x: number; y: number; width: number; height: number }>; selectionMutation: false }> | null;
-  onClose: () => void;
+  /**
+   * OAS M2 (ADR 0088): the rung is a pause, not a takeover. Settlement is the
+   * lane reaching its completion screen and the person leaving it deliberately;
+   * cancellation is the discard path. The host — Agent Run's region pause or AI
+   * Treatment's entry — decides what a settled or cancelled pause means to it.
+   * Neither callback carries mask, treatment, approval or execution authority:
+   * those stay inside this workspace, exactly as they did under `onClose`.
+   */
+  onPauseSettled: (settlement: LocalRegionPauseSettlement) => void;
+  onPauseCancelled: () => void;
+  /** The settlement button's label; hosts name their own return destination. */
+  settleLabel?: string;
   onStateChange?: (state: LocalRegionCleanupWorkspaceState) => void;
+}
+
+/** What a settled region pause reports back: counts only, never pixels or authority. */
+export interface LocalRegionPauseSettlement {
+  readonly completedCount: number;
+  readonly skippedCount: number;
 }
 
 /** Whether this dev-only local lane currently exposes a separately consented remote preview option. */
@@ -497,8 +514,10 @@ export function LocalRegionCleanupWorkspace({
   reviewedLocalGoal = null,
   initialRegionSuggestionQuery = null,
   initialSuggestedRegion = null,
-  onClose,
+  onPauseCancelled,
+  onPauseSettled,
   onStateChange,
+  settleLabel = 'Return to AI Treatment',
 }: LocalRegionCleanupWorkspaceProps) {
   const actions = useCanvasActions();
   const reviewedGoalHandoff = reviewedLocalGoalSuggestionHandoff(reviewedLocalGoal);
@@ -1714,7 +1733,7 @@ export function LocalRegionCleanupWorkspace({
       setCloseConfirmOpen(true);
       return;
     }
-    onClose();
+    onPauseCancelled();
   };
   const commitField = (
     region: LocalRegionCleanupRect,
@@ -1792,10 +1811,15 @@ export function LocalRegionCleanupWorkspace({
         <button
           className="focus-ring mt-3 min-h-11 rounded border border-border px-3 hover:bg-hover"
           disabled={busy}
-          onClick={onClose}
+          onClick={() =>
+            onPauseSettled({
+              completedCount: completedIds.size,
+              skippedCount: skippedIds.size,
+            })
+          }
           type="button"
         >
-          Return to AI Treatment
+          {settleLabel}
         </button>
       </section>
     );
@@ -2550,7 +2574,7 @@ export function LocalRegionCleanupWorkspace({
         body="This discards the current local regions, proposals, and reviewed result. Downloaded copies are unchanged. Content already sent for an optional suggestion cannot be retracted."
         cancelLabel="Keep Editing"
         confirmLabel="Discard Local Work"
-        onConfirm={onClose}
+        onConfirm={onPauseCancelled}
         onOpenChange={setCloseConfirmOpen}
         open={closeConfirmOpen}
         title="Discard Local Work?"

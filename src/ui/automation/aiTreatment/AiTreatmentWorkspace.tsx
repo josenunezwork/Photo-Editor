@@ -61,11 +61,11 @@ import { AiTreatmentPlanChangesCard } from './AiTreatmentPlanChangesCard';
 import {
   LocalRegionCleanupWorkspace,
   type LocalRegionCleanupWorkspaceState,
-} from '@/ui/automation/localRegion/LocalRegionCleanupWorkspace';
+} from '@/ui/automation/agentRun/autopilot/regions/LocalRegionCleanupWorkspace';
 import {
   reviewedGoalCarryoverQuery,
   validRegionSuggestionQuery,
-} from '@/ui/automation/localRegion/regionSuggestionUiModel';
+} from '@/ui/automation/agentRun/autopilot/regions/regionSuggestionUiModel';
 import {
   aiTreatmentComposeIssues,
   aiTreatmentGenerationBlockerCopy,
@@ -2669,6 +2669,19 @@ export function AiTreatmentWorkspace({
     setCapabilityGapProfile(null);
     setStage('choose');
   };
+  // OAS M2 (ADR 0088): both pause outcomes return to the same AI Treatment
+  // screen and the same focus anchor. A settled pause and a discarded one
+  // differ in what the workspace already did, never in what this host clears.
+  const closeLocalRegionCleanup = () => {
+    setLocalRegionCleanupOpen(false);
+    setLocalRegionCleanupAdvisory(null);
+    setLocalRegionCleanupReviewedGoal(null);
+    setLocalRegionCleanupInitialSuggestionQuery(null);
+    setLocalRegionCleanupSuggestedRegion(null);
+    window.requestAnimationFrame(() =>
+      localRegionCleanupButtonRef.current?.focus(),
+    );
+  };
   const openLocalRegionCleanup = (
     advisoryTreatment: LocalSpatialTreatment | null,
   ) => {
@@ -2720,16 +2733,8 @@ export function AiTreatmentWorkspace({
   if (localRegionCleanupOpen) {
     return (
       <LocalRegionCleanupWorkspace
-        onClose={() => {
-          setLocalRegionCleanupOpen(false);
-          setLocalRegionCleanupAdvisory(null);
-          setLocalRegionCleanupReviewedGoal(null);
-          setLocalRegionCleanupInitialSuggestionQuery(null);
-          setLocalRegionCleanupSuggestedRegion(null);
-          window.requestAnimationFrame(() =>
-            localRegionCleanupButtonRef.current?.focus(),
-          );
-        }}
+        onPauseCancelled={closeLocalRegionCleanup}
+        onPauseSettled={closeLocalRegionCleanup}
         advisoryTreatment={localRegionCleanupAdvisory}
         initialRegionSuggestionQuery={localRegionCleanupInitialSuggestionQuery}
         initialSuggestedRegion={localRegionCleanupSuggestedRegion}

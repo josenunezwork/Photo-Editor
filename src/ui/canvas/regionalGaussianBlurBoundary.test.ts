@@ -29,7 +29,7 @@ describe('regional Gaussian blur first-use boundary', () => {
   it('keeps the fixed source bound off the boot path by leaving the blur module its only eager importer there', async () => {
     const [blur, workspace] = await Promise.all([
       readFile(resolve(root, 'src/ui/canvas/pixelOps/spatialRegionalGaussianBlur.ts'), 'utf8'),
-      readFile(resolve(root, 'src/ui/automation/localRegion/LocalRegionCleanupWorkspace.tsx'), 'utf8'),
+      readFile(resolve(root, 'src/ui/automation/agentRun/autopilot/regions/LocalRegionCleanupWorkspace.tsx'), 'utf8'),
     ]);
     expect(blur).toContain("from '@/lib/automation/spatial/regionalBlurSourceBound'");
     expect(workspace).toContain("from '@/lib/automation/spatial/regionalBlurSourceBound'");

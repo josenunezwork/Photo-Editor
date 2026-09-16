@@ -16,7 +16,7 @@ const LOCAL_SEGMENTATION_SOURCES = [
   'src/ui/canvas/segmentation-lazy/LocalSegmentationSelectionHost.tsx',
   'src/ui/canvas/segmentation-lazy/LocalSegmentationSelectionDialog.tsx',
   'src/ui/canvas/segmentation-lazy/localSegmentationRuntime.ts',
-  'src/ui/automation/localRegion/LocalSegmentationMaskPanel.tsx',
+  'src/ui/automation/agentRun/autopilot/regions/LocalSegmentationMaskPanel.tsx',
   'src/lib/automation/spatial/localSegmentation.ts',
   // CR7 Cut 2 — the ring assist's review surface. It enters this existing root
   // through `LocalSegmentationSelectionHost.tsx`'s static ownership, not a new

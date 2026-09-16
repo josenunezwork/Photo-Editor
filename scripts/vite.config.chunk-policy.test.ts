@@ -602,6 +602,15 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/pixelOps/stipple.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/totalVariation.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/xdog.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
+  // OAS M2 (ADR 0088): the region pause is a satellite under `agentRun/`, so
+  // its four `project-automation` pins and the one `local-segmentation` pin
+  // now sit inside the `agent-run` prefix. The exact pins are declared first
+  // and keep winning, so the shipped routing of the moved files is unchanged.
+  'src/ui/automation/agentRun/autopilot/regions/LocalRegionCleanupWorkspace.tsx': ['project-automation', 'agent-run'],
+  'src/ui/automation/agentRun/autopilot/regions/LocalRegionSuggestionPanel.tsx': ['project-automation', 'agent-run'],
+  'src/ui/automation/agentRun/autopilot/regions/LocalSegmentationMaskPanel.tsx': ['local-segmentation', 'agent-run'],
+  'src/ui/automation/agentRun/autopilot/regions/localRegionCleanupModel.ts': ['project-automation', 'agent-run'],
+  'src/ui/automation/agentRun/autopilot/regions/regionSuggestionUiModel.ts': ['project-automation', 'agent-run'],
   'src/ui/automation/agentRun/ghost/AgentGhostStoryboard.tsx': ['agent-learn', 'agent-run'],
   'src/ui/automation/agentRun/look/AgentLookController.tsx': ['agent-look', 'agent-run'],
   'src/ui/automation/agentRun/look/AgentLookFindings.tsx': ['agent-look', 'agent-run'],
@@ -701,10 +710,10 @@ const PROJECT_AUTOMATION_SOURCES: readonly string[] = [
   'src/ui/automation/aiTreatment/aiTreatmentComposeIssues.ts',
   'src/ui/automation/aiTreatment/aiTreatmentPlanChanges.ts',
   'src/ui/automation/aiTreatment/aiTreatmentWorkspaceModel.ts',
-  'src/ui/automation/localRegion/LocalRegionCleanupWorkspace.tsx',
-  'src/ui/automation/localRegion/LocalRegionSuggestionPanel.tsx',
-  'src/ui/automation/localRegion/localRegionCleanupModel.ts',
-  'src/ui/automation/localRegion/regionSuggestionUiModel.ts',
+  'src/ui/automation/agentRun/autopilot/regions/LocalRegionCleanupWorkspace.tsx',
+  'src/ui/automation/agentRun/autopilot/regions/LocalRegionSuggestionPanel.tsx',
+  'src/ui/automation/agentRun/autopilot/regions/localRegionCleanupModel.ts',
+  'src/ui/automation/agentRun/autopilot/regions/regionSuggestionUiModel.ts',
   'src/ui/automation/jobs/AdaptiveBatchWorkspace.tsx',
   'src/ui/automation/jobs/AutomationCurrentRun.tsx',
   'src/lib/automation/project/projectIntentTreatmentHandoff.ts',

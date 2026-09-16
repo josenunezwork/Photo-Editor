@@ -219,7 +219,8 @@ describe('LocalRegionCleanupWorkspace safety model', () => {
         ActionsRegistrar,
         { actions },
         createElement(LocalRegionCleanupWorkspace, {
-          onClose: () => undefined,
+          onPauseCancelled: () => undefined,
+          onPauseSettled: () => undefined,
           project,
           selectedDocumentRefIds: [target.id],
         }),
@@ -337,7 +338,8 @@ describe('LocalRegionCleanupWorkspace safety model', () => {
         ActionsRegistrar,
         { actions },
         createElement(LocalRegionCleanupWorkspace, {
-          onClose: () => undefined,
+          onPauseCancelled: () => undefined,
+          onPauseSettled: () => undefined,
           project,
           selectedDocumentRefIds: [target.id],
         }),

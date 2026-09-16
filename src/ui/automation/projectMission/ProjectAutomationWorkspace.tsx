@@ -32,7 +32,7 @@ import {
 
 import { AiTreatmentWorkspace } from '@/ui/automation/aiTreatment/AiTreatmentWorkspace';
 import type { ProjectAiTreatmentCanaryRequest } from '@/ui/automation/aiTreatment/aiTreatmentWorkspaceModel';
-import type { LocalRegionCleanupWorkspaceState } from '@/ui/automation/localRegion/LocalRegionCleanupWorkspace';
+import type { LocalRegionCleanupWorkspaceState } from '@/ui/automation/agentRun/autopilot/regions/LocalRegionCleanupWorkspace';
 import { FullProjectRequestWorkspace } from './FullProjectRequestWorkspace';
 import { AutomationCurrentRun } from '@/ui/automation/jobs/AutomationCurrentRun';
 import { AdaptiveBatchWorkspace } from '@/ui/automation/jobs/AdaptiveBatchWorkspace';
