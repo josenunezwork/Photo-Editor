@@ -121,6 +121,9 @@ jobs:
       - name: Validate UI copy/token contract
         run: npm run ui:contract:check
 
+      - name: Validate comment conventions
+        run: npm run comments:check
+
       - name: Validate agent-command parity
         run: npm run agent:parity:check
 

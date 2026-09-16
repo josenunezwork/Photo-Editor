@@ -972,6 +972,201 @@ const glossarySource = await readFile(resolve(root, 'docs/GLOSSARY.md'), 'utf8')
 const glossaryPaths = glossaryReferencePaths(glossarySource);
 assertGlossaryPathsExist(await missingGlossaryPaths(root, glossaryPaths));
 
+// ---------------------------------------------------------------------------
+// Source citations from the specification and decision record into the tree.
+//
+// `.codex/`, `docs/adr/` and `docs/plan/` cite source by `path/file.ts:NNN` as
+// a binding written position, and nothing checked either half:
+// `assertSourcePinTargetsExist` verifies DECLARED pin paths only. The TRIM1
+// audit found 123 cited paths that no longer exist at all — a reader following
+// one lands nowhere, and an ADR that cites a moved file states a policy about
+// a file the tree does not have.
+//
+// The PATH is checked and the line number is not. A line number cannot be
+// verified without re-reading history, and a citation into the right file is
+// still useful when the block has drifted a few lines; a citation into a path
+// that no longer exists is not useful at all. Comment-side citations are the
+// other half of the same defect and are gated by `comments:check` rule 1.
+//
+// The backlog is per document and ratcheted BOTH ways, like the UI contract's
+// rule 13: a document that gains a dangling citation fails, and one that drops
+// below its recorded number fails until the entry is lowered in the same
+// commit. Repointing a citation is a documentation edit, so the list shrinks
+// by ordinary work rather than by a sweep.
+// ---------------------------------------------------------------------------
+const CITING_DOCUMENT_ROOTS = ['.codex', 'docs/adr', 'docs/plan'] as const;
+
+export const SOURCE_CITATION_PATTERN =
+  /\b((?:src|scripts|tests|supabase)\/[\w./-]+\.(?:ts|tsx|mjs|js|sql)):\d+/gu;
+
+/** Every `path/file.ts:NNN` target cited by one document, in order, duplicates kept. */
+export function citedSourcePaths(markdown: string): string[] {
+  return [...markdown.matchAll(SOURCE_CITATION_PATTERN)].map((match) => match[1] ?? '');
+}
+
+/**
+ * Dangling citations per document, measured on the tree TRIM1 landed on.
+ * Every entry is a path that no longer exists; repoint it and lower the number
+ * in the same commit. ADR 0068's and ADR 0058's rows are the ones the audit
+ * verified by hand: both cite `AgentRunWorkspace.tsx` at its pre-move path.
+ */
+export const DANGLING_SOURCE_CITATION_BACKLOG: Readonly<Record<string, number>> = {
+  '.codex/ax11-decision-surfaces.md': 1,
+  '.codex/ax13-reference-attachments.md': 7,
+  '.codex/ax14-region-briefs.md': 2,
+  '.codex/ax15-standing-project-brief.md': 5,
+  '.codex/ax16-scope-pill.md': 7,
+  '.codex/ax17-project-fanout.md': 4,
+  '.codex/ax18-review-inbox.md': 11,
+  '.codex/ax2-region-seam.md': 1,
+  '.codex/ax20-overnight-shift.md': 1,
+  '.codex/ax22-numeric-verification.md': 1,
+  '.codex/ax23-segment-consent.md': 2,
+  '.codex/ax25-informed-repair.md': 1,
+  '.codex/ax29-ghost-run.md': 1,
+  '.codex/ax30-critic-bench.md': 1,
+  '.codex/ax32-procedure-provenance.md': 2,
+  '.codex/ax33-touch-review.md': 1,
+  '.codex/ax4-authority-round.md': 7,
+  '.codex/ax5-brief-object-and-queue.md': 2,
+  '.codex/ax6-assignment-record.md': 2,
+  '.codex/ax7-trust-track-record.md': 1,
+  '.codex/ax8-cost-disclosure.md': 6,
+  '.codex/ax9-park-and-resume.md': 2,
+  '.codex/fa1a-deadline.md': 3,
+  '.codex/fa7-task-success-benchmark.md': 1,
+  '.codex/fa7a-benchmark.md': 4,
+  '.codex/imp13-a-automation-unpin.md': 1,
+  '.codex/imp13-c-retinex-surround.md': 1,
+  '.codex/imp16-a-tonal-brushes.md': 1,
+  '.codex/imp16-b-brush-engine.md': 1,
+  '.codex/imp16-e-vector-paths.md': 1,
+  '.codex/imp17-a-green-loop.md': 2,
+  '.codex/imp17-e-print-metadata.md': 1,
+  '.codex/imp17-sweep-brief.md': 1,
+  '.codex/imp18-a-parity-gate.md': 3,
+  '.codex/imp18-d-checkpoint-rewind.md': 2,
+  '.codex/imp18-e-structured-params.md': 2,
+  '.codex/imp18-f-agent-policy.md': 4,
+  '.codex/imp18-g-mcp-companion.md': 1,
+  '.codex/imp19-a-incremental-compositing.md': 1,
+  '.codex/imp19-b-color-managed-tiff.md': 3,
+  '.codex/imp19-c-human-byte-admission.md': 5,
+  '.codex/imp19-d-quick-mask.md': 2,
+  '.codex/imp19-e-structure-hygiene.md': 11,
+  '.codex/imp20-f-carried-debt.md': 1,
+  '.codex/imp28-pixel-provenance-inspector.md': 1,
+  '.codex/imp32-photo-action-parameters.md': 1,
+  '.codex/imp33-editable-pen-anchors.md': 5,
+  '.codex/imp48-blend-if.md': 1,
+  '.codex/imp53-tool-registry.md': 2,
+  '.codex/imp55-audit-remainder.md': 1,
+  '.codex/imp57-on-device-cognition-and-autonomy.md': 2,
+  '.codex/imp59-the-remainder.md': 1,
+  '.codex/imp60b-budget.md': 11,
+  '.codex/imp60d-blur.md': 11,
+  '.codex/imp61b-plan-observation-budget.md': 9,
+  '.codex/imp61c-undo-net-scale.md': 6,
+  '.codex/imp61e-provider-cliffs.md': 10,
+  '.codex/imp61f-proposal-identity-and-grammar.md': 8,
+  '.codex/j1-response-plan.md': 8,
+  '.codex/north-star-ux-agent-improvements.md': 30,
+  '.codex/tsp5-source-worker-scaling-and-browser-hardware.md': 1,
+  'docs/adr/0056-bounded-transport-retry-on-rate-limit.md': 4,
+  'docs/adr/0058-agent-assignment-record.md': 5,
+  'docs/adr/0060-per-document-interactive-review.md': 1,
+  'docs/adr/0061-segment-scoped-preview-consent.md': 2,
+  'docs/adr/0062-preauthorized-repair-default-posture.md': 1,
+  'docs/adr/0065-durable-trust-graduation.md': 3,
+  'docs/adr/0066-centaur-turn-human-step.md': 2,
+  'docs/adr/0067-numeric-verification-evidence.md': 2,
+  'docs/plan/08-creative-studio-and-designer-team.md': 1,
+  'docs/plan/17-comment-audit-2026-09-16.md': 1,
+};
+
+export interface DanglingCitation {
+  document: string;
+  target: string;
+}
+
+export function danglingCitationCounts(
+  citations: readonly DanglingCitation[],
+): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const { document } of citations) counts.set(document, (counts.get(document) ?? 0) + 1);
+  return counts;
+}
+
+export function danglingCitationFailures(
+  citations: readonly DanglingCitation[],
+  documents: readonly string[],
+  backlog: Readonly<Record<string, number>> = DANGLING_SOURCE_CITATION_BACKLOG,
+): string[] {
+  const counts = danglingCitationCounts(citations);
+  const failures: string[] = [];
+  for (const [document, found] of [...counts].sort(([a], [b]) => a.localeCompare(b))) {
+    const allowed = backlog[document] ?? 0;
+    if (found <= allowed) continue;
+    const targets = citations
+      .filter((citation) => citation.document === document)
+      .map(({ target }) => target);
+    failures.push(
+      `  - ${document}: ${found.toString()} dangling citation(s), ${allowed.toString()} recorded. `
+      + `Repoint: ${[...new Set(targets)].join(', ')}`,
+    );
+  }
+  for (const [document, allowed] of Object.entries(backlog).sort(([a], [b]) => a.localeCompare(b))) {
+    if (!documents.includes(document)) {
+      failures.push(`  - ${document}: recorded in the backlog and no longer a cited document. Delete the entry.`);
+      continue;
+    }
+    const found = counts.get(document) ?? 0;
+    if (found >= allowed) continue;
+    failures.push(
+      `  - ${document}: ${allowed.toString()} recorded and ${found.toString()} remain. `
+      + `Lower that entry to ${found.toString()} (or delete it at zero) in the same commit that repointed them.`,
+    );
+  }
+  return failures;
+}
+
+const citingDocuments: string[] = [];
+for (const directory of CITING_DOCUMENT_ROOTS) {
+  const entries = await readdir(resolve(root, directory), { encoding: 'utf8', recursive: true });
+  for (const entry of entries) {
+    const path = `${directory}/${entry.split(sep).join('/')}`;
+    if (!(await stat(resolve(root, path))).isFile()) continue;
+    citingDocuments.push(path);
+  }
+}
+citingDocuments.sort();
+
+const danglingCitations: DanglingCitation[] = [];
+let citedSourceCount = 0;
+const citationTargetExists = new Map<string, boolean>();
+for (const document of citingDocuments) {
+  for (const target of citedSourcePaths(await readFile(resolve(root, document), 'utf8'))) {
+    citedSourceCount += 1;
+    let exists = citationTargetExists.get(target);
+    if (exists === undefined) {
+      exists = await stat(resolve(root, target)).then(() => true, () => false);
+      citationTargetExists.set(target, exists);
+    }
+    if (!exists) danglingCitations.push({ document, target });
+  }
+}
+
+const citationFailures = danglingCitationFailures(danglingCitations, citingDocuments);
+if (citationFailures.length > 0) {
+  throw new Error(
+    [
+      'Source citations from .codex/, docs/adr/ and docs/plan/ no longer resolve.',
+      'A cited path must exist; the line number is not checked.',
+      ...citationFailures,
+    ].join('\n'),
+  );
+}
+
 console.log(
-  `Documentation checks passed: ${markdownFiles.length.toString()} Markdown files, ${canonicalScreenshotNames.length.toString()} canonical screenshots, ${liveEvidenceFrameCount.toString()} dated live-evidence frames, the social card, ${declaredTokens.length.toString()} mirrored design tokens, ${documentedDirectoryCount.toString()} documented source directories, ${indexedEntryCount.toString()} entries across ${DOCUMENTATION_INDEXES.length.toString()} indexes, ${glossaryPaths.length.toString()} verified glossary paths, and ${derivedClaims.length.toString()} registry-derived feature counts (${featureCounts.operations.toString()} ops / ${featureCounts.blendModes.toString()} blend modes).`,
+  `Documentation checks passed: ${markdownFiles.length.toString()} Markdown files, ${canonicalScreenshotNames.length.toString()} canonical screenshots, ${liveEvidenceFrameCount.toString()} dated live-evidence frames, the social card, ${declaredTokens.length.toString()} mirrored design tokens, ${documentedDirectoryCount.toString()} documented source directories, ${indexedEntryCount.toString()} entries across ${DOCUMENTATION_INDEXES.length.toString()} indexes, ${glossaryPaths.length.toString()} verified glossary paths, ${citedSourceCount.toString()} checked source citations across ${citingDocuments.length.toString()} specification and decision documents, and ${derivedClaims.length.toString()} registry-derived feature counts (${featureCounts.operations.toString()} ops / ${featureCounts.blendModes.toString()} blend modes).`,
 );

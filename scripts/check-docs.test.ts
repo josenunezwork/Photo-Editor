@@ -9,7 +9,10 @@ import {
   GUIDE_CATALOG_COUNT,
   GUIDE_OPERATION_COUNT,
   MAINTAINED_ROOT_GUIDES,
+  DANGLING_SOURCE_CITATION_BACKLOG,
   checkMarkdownReferences,
+  citedSourcePaths,
+  danglingCitationFailures,
   markdownFiles,
   assertSourceDirectoryLayout,
   guideOperationCountClaims,
@@ -179,6 +182,51 @@ describe('Markdown link-check inventory', () => {
       ).rejects.toThrow(/Missing documentation target/);
     } finally {
       await rm(fixtureRoot, { force: true, recursive: true });
+    }
+  });
+});
+
+describe('source citations from .codex, docs/adr and docs/plan', () => {
+  it('reads a path citation and ignores a bare filename or a plain path', () => {
+    expect(citedSourcePaths('see `src/model/Layer.ts:1351` and `AgentRunWorkspace.tsx:7762`'))
+      .toEqual(['src/model/Layer.ts']);
+    expect(citedSourcePaths('see `src/model/Layer.ts` for the shape')).toEqual([]);
+    expect(citedSourcePaths('`supabase/functions/admit.sql:12` and `scripts/check-docs.ts:5`'))
+      .toEqual(['supabase/functions/admit.sql', 'scripts/check-docs.ts']);
+  });
+
+  it('fails a document that gains a dangling citation', () => {
+    const failures = danglingCitationFailures(
+      [{ document: '.codex/fixture.md', target: 'src/gone.ts' }],
+      ['.codex/fixture.md'],
+      {},
+    );
+    expect(failures).toHaveLength(1);
+    expect(failures[0]).toMatch(/1 dangling citation\(s\), 0 recorded.*src\/gone\.ts/u);
+  });
+
+  it('fails a document that drops below its entry until the entry is lowered', () => {
+    const failures = danglingCitationFailures([], ['.codex/fixture.md'], { '.codex/fixture.md': 1 });
+    expect(failures).toHaveLength(1);
+    expect(failures[0]).toMatch(/1 recorded and 0 remain/u);
+  });
+
+  it('accepts exactly the recorded count', () => {
+    expect(danglingCitationFailures(
+      [{ document: '.codex/fixture.md', target: 'src/gone.ts' }],
+      ['.codex/fixture.md'],
+      { '.codex/fixture.md': 1 },
+    )).toEqual([]);
+  });
+
+  it('fails an entry whose document is gone', () => {
+    expect(danglingCitationFailures([], [], { '.codex/fixture.md': 1 })[0])
+      .toMatch(/no longer a cited document/u);
+  });
+
+  it('records a backlog only for documents under the three cited roots', () => {
+    for (const document of Object.keys(DANGLING_SOURCE_CITATION_BACKLOG)) {
+      expect(document, document).toMatch(/^(?:\.codex|docs\/adr|docs\/plan)\//u);
     }
   });
 });
