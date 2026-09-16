@@ -1,0 +1,160 @@
+/**
+ * Direct coverage for the gesture geometry helpers.
+ *
+ * ADR 0068 §2 recorded that this maths could not be covered because "jsdom
+ * can't drive the gestures". That was true while the functions were private to
+ * the 6,126-line coordinator; they are module scope in `gestureGeometry.ts`
+ * now, and a guide radius, a hit-test order or a group's offset capture is a
+ * total function of its arguments. These are the arguments.
+ */
+import { describe, expect, it } from 'vitest';
+
+import { DEFAULT_GUIDE_SNAP_THRESHOLD_PX } from '@/lib/shell/guides';
+import { createDocument } from '@/model/Document';
+import type { Guide } from '@/model/Guide';
+import { createGroupLayer, createRasterLayer } from '@/model/Layer';
+
+import { layersAtDocumentPoint, moveTargetOffsets, nearestGuideAtPoint } from './gestureGeometry';
+
+function guide(id: string, orientation: Guide['orientation'], position: number): Guide {
+  return { id, orientation, position };
+}
+
+describe('nearestGuideAtPoint', () => {
+  it('returns the nearest guide inside the snap radius, not merely the first', () => {
+    const guides = [guide('far', 'vertical', 104), guide('near', 'vertical', 101)];
+
+    expect(nearestGuideAtPoint(guides, { x: 100, y: 0 }, 1)?.id).toBe('near');
+  });
+
+  it('keeps the earlier guide when two are exactly as close', () => {
+    // Strictly-less-than comparison: a later guide never displaces an equal one,
+    // so a stack of coincident guides always grabs the same member.
+    const guides = [guide('first', 'horizontal', 48), guide('second', 'horizontal', 52)];
+
+    expect(nearestGuideAtPoint(guides, { x: 0, y: 50 }, 1)?.id).toBe('first');
+  });
+
+  it('measures each guide on its own axis', () => {
+    const guides = [guide('vertical', 'vertical', 50), guide('horizontal', 'horizontal', 10)];
+
+    expect(nearestGuideAtPoint(guides, { x: 200, y: 12 }, 1)?.id).toBe('horizontal');
+  });
+
+  it('returns null when nothing is within the radius', () => {
+    const guides = [guide('only', 'vertical', 100)];
+    const justOutside = 100 + DEFAULT_GUIDE_SNAP_THRESHOLD_PX + 1;
+
+    expect(nearestGuideAtPoint(guides, { x: justOutside, y: 0 }, 1)).toBeNull();
+    expect(nearestGuideAtPoint([], { x: 100, y: 0 }, 1)).toBeNull();
+  });
+
+  it('measures the radius in screen pixels, so zooming in narrows it in document space', () => {
+    const guides = [guide('only', 'vertical', 100)];
+
+    // 4 document px away: 4 screen px at 1x (inside 6), 16 screen px at 4x.
+    expect(nearestGuideAtPoint(guides, { x: 104, y: 0 }, 1)?.id).toBe('only');
+    expect(nearestGuideAtPoint(guides, { x: 104, y: 0 }, 4)).toBeNull();
+  });
+});
+
+describe('layersAtDocumentPoint', () => {
+  const hit = { x: 10, y: 10 };
+
+  function documentOf(...layers: ReturnType<typeof createRasterLayer>[]) {
+    return createDocument({ name: 'hit test', width: 64, height: 64, layers });
+  }
+
+  it('returns the layers under the point topmost first', () => {
+    const bottom = createRasterLayer({ id: 'bottom', name: 'Bottom', width: 32, height: 32 });
+    const top = createRasterLayer({ id: 'top', name: 'Top', width: 32, height: 32 });
+
+    expect(layersAtDocumentPoint(documentOf(bottom, top), hit).map((layer) => layer.id))
+      .toEqual(['top', 'bottom']);
+  });
+
+  it('skips a layer the point misses', () => {
+    const away = createRasterLayer({
+      id: 'away', name: 'Away', width: 8, height: 8, offset: { x: 40, y: 40 },
+    });
+    const under = createRasterLayer({ id: 'under', name: 'Under', width: 32, height: 32 });
+
+    expect(layersAtDocumentPoint(documentOf(under, away), hit).map((layer) => layer.id))
+      .toEqual(['under']);
+  });
+
+  it('skips a hidden layer and a layer inside a hidden group', () => {
+    const hiddenGroup = createGroupLayer({ id: 'group', name: 'Group', width: 64, height: 64, visible: false });
+    const inGroup = createRasterLayer({
+      id: 'in-group', name: 'In group', width: 32, height: 32, parentId: 'group',
+    });
+    const hidden = createRasterLayer({
+      id: 'hidden', name: 'Hidden', width: 32, height: 32, visible: false,
+    });
+    const shown = createRasterLayer({ id: 'shown', name: 'Shown', width: 32, height: 32 });
+
+    expect(layersAtDocumentPoint(documentOf(hiddenGroup, inGroup, hidden, shown), hit).map((layer) => layer.id))
+      .toEqual(['shown']);
+  });
+
+  it('keeps a locked layer, because the refusal belongs to the caller', () => {
+    // moveTargetLayer filters the locked ones; the text lookups want them, so
+    // a locked headline over an editable caption can still be reported.
+    const locked = createRasterLayer({ id: 'locked', name: 'Locked', width: 32, height: 32, locked: true });
+
+    expect(layersAtDocumentPoint(documentOf(locked), hit).map((layer) => layer.id)).toEqual(['locked']);
+  });
+
+  it('returns only raster layers, so a group is never its own hit', () => {
+    const group = createGroupLayer({ id: 'group', name: 'Group', width: 64, height: 64 });
+    const child = createRasterLayer({
+      id: 'child', name: 'Child', width: 32, height: 32, parentId: 'group',
+    });
+
+    expect(layersAtDocumentPoint(documentOf(group, child), hit).map((layer) => layer.id)).toEqual(['child']);
+  });
+});
+
+describe('moveTargetOffsets', () => {
+  it('captures only the target layer for a raster target', () => {
+    const one = createRasterLayer({ id: 'one', name: 'One', width: 8, height: 8, offset: { x: 3, y: 4 } });
+    const two = createRasterLayer({ id: 'two', name: 'Two', width: 8, height: 8, offset: { x: 9, y: 9 } });
+    const document = createDocument({ name: 'move', width: 32, height: 32, layers: [one, two] });
+
+    expect(moveTargetOffsets(document, one)).toEqual({ one: { x: 3, y: 4 } });
+  });
+
+  it('captures the whole subtree for a group target', () => {
+    const group = createGroupLayer({ id: 'group', name: 'Group', width: 32, height: 32 });
+    const nested = createGroupLayer({
+      id: 'nested', name: 'Nested', width: 16, height: 16, parentId: 'group',
+    });
+    const child = createRasterLayer({
+      id: 'child', name: 'Child', width: 8, height: 8, offset: { x: 1, y: 2 }, parentId: 'group',
+    });
+    const grandchild = createRasterLayer({
+      id: 'grandchild', name: 'Grandchild', width: 8, height: 8, offset: { x: 5, y: 6 }, parentId: 'nested',
+    });
+    const outside = createRasterLayer({ id: 'outside', name: 'Outside', width: 8, height: 8 });
+    const document = createDocument({
+      name: 'move', width: 32, height: 32, layers: [group, nested, child, grandchild, outside],
+    });
+
+    expect(moveTargetOffsets(document, group)).toEqual({
+      group: { x: 0, y: 0 },
+      nested: { x: 0, y: 0 },
+      child: { x: 1, y: 2 },
+      grandchild: { x: 5, y: 6 },
+    });
+  });
+
+  it('copies the offsets, so the drag-start capture cannot alias live layer state', () => {
+    const layer = createRasterLayer({ id: 'one', name: 'One', width: 8, height: 8, offset: { x: 3, y: 4 } });
+    const document = createDocument({ name: 'move', width: 32, height: 32, layers: [layer] });
+
+    const captured = moveTargetOffsets(document, layer);
+    captured.one!.x = 999;
+
+    expect(layer.offset).toEqual({ x: 3, y: 4 });
+  });
+});
