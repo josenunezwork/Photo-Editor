@@ -22,12 +22,21 @@ import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
  *
  * The slot exists to carry a menu trigger across the gap between the menu item's
  * handler and the dialog's first commit. For an eagerly mounted dialog that gap is
- * one commit; for a lazy one it is a dynamic `import()` of the dialog chunk, which
- * on a cold cache over a slow link is the only part that can take real time. Three
- * seconds covers that and still expires long before the user could open an
- * unrelated dialog by some other route and collect a stale trigger.
+ * one commit; for a lazy one it is a dynamic `import()` of the whole `menuBarDialogs`
+ * chunk, and that is not a formality: a cold `Edit › Preferences` measured 4.2 s
+ * between the item's activation and the dialog taking focus (1280×720, dev server,
+ * 2026-09-16) — a three-second window expired mid-load and dropped the user on the
+ * canvas exactly as before. Fifteen seconds clears a cold chunk on a slow link with
+ * room to spare.
+ *
+ * The window can be generous because it is not the only guard, and because the worst
+ * case it admits is benign. The slot is consumed on read, refilled or emptied by the
+ * next dialog-opening gesture, and validated with `isConnected` — so to misapply it a
+ * user would have to activate a dialog-opening menu item and then, within fifteen
+ * seconds, open a DIFFERENT dialog by a non-menu route that mounts first, and would
+ * then be returned to the menu button they had just pressed themselves.
  */
-const PENDING_DIALOG_OPENER_TTL_MS = 3000;
+const PENDING_DIALOG_OPENER_TTL_MS = 15000;
 
 let pendingDialogOpener: HTMLElement | null = null;
 let pendingDialogOpenerTimer: ReturnType<typeof setTimeout> | undefined;
@@ -108,6 +117,15 @@ function consumePendingDialogOpener(): HTMLElement | null {
  */
 function openerFor(active: Element | null): HTMLElement | null {
   if (!(active instanceof HTMLElement)) return null;
+  /*
+   * `<body>` is not an opener, it is the absence of one — the very state this hook
+   * exists to prevent — and it is what holds focus at the first commit of a dialog
+   * that mounts open. Answering with it made the restore focus `<body>` on purpose
+   * and skip the canvas fallback: measured on `Preferences` opened from the command
+   * palette, which landed on `BODY` where the tree before this change reached
+   * `SECTION Canvas workspace`.
+   */
+  if (active === globalThis.document.body || active === globalThis.document.documentElement) return null;
 
   const menu = active.closest('[role="menu"], [data-radix-menu-content]');
   if (menu === null) return active;
@@ -127,9 +145,7 @@ export function useDialogFocusRestore(open: boolean): void {
   // demand would otherwise never record an opener at all.
   const openRef = useRef(false);
 
-  const restoreFocus = useCallback(() => {
-    const target = restoreRef.current;
-    restoreRef.current = null;
+  const restoreFocus = useCallback((target: HTMLElement | null) => {
     window.requestAnimationFrame(() => {
       /*
        * Only rescue focus that fell on the floor. Some closing flows hand focus somewhere
@@ -165,14 +181,34 @@ export function useDialogFocusRestore(open: boolean): void {
   useLayoutEffect(() => {
     const wasOpen = openRef.current;
     openRef.current = open;
-    if (open === wasOpen) return;
-    if (open) {
-      // The remembered opener wins: it was captured while the menu was still open,
-      // which is strictly better evidence than whatever holds focus now.
-      restoreRef.current = consumePendingDialogOpener() ?? openerFor(globalThis.document.activeElement);
+
+    if (!open) {
+      if (!wasOpen) return;
+      const target = restoreRef.current;
+      restoreRef.current = null;
+      restoreFocus(target);
       return;
     }
-    restoreFocus();
+
+    /*
+     * Capture on the open transition — and on any later commit that finds us holding
+     * no opener, which is how this survives StrictMode.
+     *
+     * The dev build runs setup → cleanup → setup on mount. The cleanup below is the
+     * unmount restore, so on a dialog that MOUNTS open (every lazy one: its chunk
+     * resolves and it commits already open) the sequence was capture, discard, and
+     * then a second setup that saw `open === wasOpen` and captured nothing — leaving
+     * the opener null and Escape on the canvas. Measured on the first `Edit ›
+     * Preferences` of a session at 1280×720; the second open, no longer a mount,
+     * restored to `BUTTON Edit` correctly, which is what made it look like a
+     * cold-chunk problem rather than a mount one. The cleanup now leaves the ref
+     * alone, so the second setup simply keeps what the first one captured.
+     */
+    if (wasOpen) return;
+
+    // The remembered opener wins: it was captured while the menu was still open,
+    // which is strictly better evidence than whatever holds focus now.
+    restoreRef.current = consumePendingDialogOpener() ?? openerFor(globalThis.document.activeElement);
   }, [open, restoreFocus]);
 
   /*
@@ -182,7 +218,10 @@ export function useDialogFocusRestore(open: boolean): void {
    */
   useEffect(
     () => () => {
-      if (openRef.current) restoreFocus();
+      // Deliberately leaves `restoreRef` intact: under StrictMode this cleanup is
+      // followed by a second setup on the same refs, and clearing it there is exactly
+      // what used to lose the opener.
+      if (openRef.current) restoreFocus(restoreRef.current);
     },
     [restoreFocus],
   );
