@@ -6,7 +6,24 @@ import ts from 'typescript';
 
 import { MANUAL_CHUNK_SOURCE_PINS } from '../vite.config';
 
-export type SourcePinMatch = 'exact' | 'prefix';
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Inventory Types and Dependents          — The pin kinds, their dependents, and the inventory shapes every reader below produces.
+//   2. Scope and Binding Resolution            — One TypeScript parse plus lexical scoping: which declaration a name in a test actually means.
+//   3. Static Value Evaluation                 — The decidable subset of JavaScript a path expression may use — literals, joins, module URLs, lists and objects.
+//   4. Pin Tables and Path Literals            — The SHA attestation tables, boundary-script constants and check-docs literals that name a path without reading it.
+//   5. Reader Calls and Local Helpers          — Which calls read a file or a directory, whether the read is guarded, and the per-file helper a test wraps them in.
+//   6. Enumeration Frames and the Reader Walk  — Loop and callback frames, anchored directories, and the walk that turns all of it into paths plus an honest unresolved bucket.
+//   7. Helper, Browser and Filesystem Adapters — src/test helper propagation, literal browser imports, and the directory walk that feeds the inventory.
+//   8. Inventory Build, Validation and CLI     — Assembling every dependent into one table, failing closed on a dangling pin, and the filter/format/CLI surface.
+// Search for "── N." to jump. Readers that parse this file as text: none.
+
+// `optional` is an exact path a test reads inside a `try`/`catch` — a read
+// that is allowed to find nothing (an authorised extraction target that has
+// not been extracted yet contributes zero occurrences). It is a real
+// dependency to rewrite before a move, but it is not an existence claim, so
+// `danglingSourcePinEntries` does not require the file.
+// ── 1. Inventory Types and Dependents ────────────────────────────────────────
+export type SourcePinMatch = 'exact' | 'optional' | 'prefix';
 
 export type SourcePinDependent =
   | 'boundary-script'
@@ -43,6 +60,15 @@ export interface ParsedSourcePin {
 }
 
 export interface ParsedSourceReaders {
+  /**
+   * Repository directories the test enumerates with `readdir`/`readdirSync`.
+   * These become prefix pins: a Class A walker (ADR 0068 §1.3) reads whatever
+   * is under its root, so every file below it depends on that test even though
+   * no literal names it.
+   */
+  readonly directories: readonly string[];
+  /** Paths read inside a `try` block: present in the inventory, not asserted to exist. */
+  readonly optionalPaths: readonly string[];
   readonly paths: readonly string[];
   readonly unresolved: readonly UnresolvedSourceReader[];
 }
@@ -89,9 +115,29 @@ interface StaticRepositoryPath {
   readonly kind: 'repository-path';
 }
 
-type StaticValue = StaticRepositoryPath | StaticString;
-type StaticSubstitutions = ReadonlyMap<ts.ParameterDeclaration, StaticValue>;
+interface StaticObjectValue {
+  readonly kind: 'object';
+  readonly properties: ReadonlyMap<string, StaticValue>;
+}
 
+interface StaticListValue {
+  readonly kind: 'list';
+  readonly items: readonly StaticValue[];
+}
+
+type StaticValue =
+  | StaticListValue
+  | StaticObjectValue
+  | StaticRepositoryPath
+  | StaticString;
+
+// Keyed by the declaration a name resolves to — a parameter of a local reader
+// helper, or the loop variable of a `for…of`/array-callback frame. A
+// destructuring declaration holds one object or list value for the whole
+// pattern; `substitutedBindingValue` picks the element the name stands for.
+type StaticSubstitutions = ReadonlyMap<ts.Node, StaticValue>;
+
+// ── 2. Scope and Binding Resolution ──────────────────────────────────────────
 function scriptKind(fileName: string): ts.ScriptKind {
   return fileName.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
 }
@@ -304,6 +350,53 @@ function calledName(expression: ts.LeftHandSideExpression): string | null {
   return null;
 }
 
+// ── 3. Static Value Evaluation ───────────────────────────────────────────────
+function declaredBindingName(declaration: ts.Node): ts.BindingName | null {
+  if (ts.isVariableDeclaration(declaration) || ts.isParameter(declaration)) {
+    return declaration.name;
+  }
+  return null;
+}
+
+/**
+ * The value a single name takes when its whole declaration was substituted.
+ *
+ * `for (const { label, url } of SOURCES)` binds two names through one
+ * declaration, so the frame carries the element and this resolves `url`
+ * against the object's properties. A plain identifier binding takes the
+ * element itself.
+ */
+function substitutedBindingValue(
+  declaration: ts.Node,
+  name: string,
+  value: StaticValue,
+): StaticValue | null {
+  const bindingName = declaredBindingName(declaration);
+  if (!bindingName || ts.isIdentifier(bindingName)) return value;
+  if (ts.isObjectBindingPattern(bindingName)) {
+    if (value.kind !== 'object') return null;
+    for (const element of bindingName.elements) {
+      if (element.dotDotDotToken || !ts.isIdentifier(element.name)) continue;
+      if (element.name.text !== name) continue;
+      const property = element.propertyName;
+      const key = property
+        ? (ts.isIdentifier(property) || ts.isStringLiteral(property) || ts.isNumericLiteral(property)
+          ? property.text
+          : null)
+        : element.name.text;
+      return key === null ? null : value.properties.get(key) ?? null;
+    }
+    return null;
+  }
+  if (value.kind !== 'list') return null;
+  for (const [index, element] of bindingName.elements.entries()) {
+    if (ts.isOmittedExpression(element) || element.dotDotDotToken) continue;
+    if (!ts.isIdentifier(element.name) || element.name.text !== name) continue;
+    return value.items[index] ?? null;
+  }
+  return null;
+}
+
 function evaluateStaticValue(
   expression: ts.Expression,
   context: ParseContext,
@@ -333,10 +426,12 @@ function evaluateStaticValue(
 
   if (ts.isIdentifier(node)) {
     const visibleBinding = bindingForNameUse(node, context);
-    const substituted = visibleBinding && ts.isParameter(visibleBinding.declaration)
+    const substituted = visibleBinding
       ? substitutions.get(visibleBinding.declaration)
       : undefined;
-    if (substituted) return substituted;
+    if (substituted) {
+      return substitutedBindingValue(visibleBinding!.declaration, node.text, substituted);
+    }
     if (node.text === '__dirname') {
       return repositoryPath(
         posix.join(REPOSITORY_SENTINEL, posix.dirname(context.testPath)),
@@ -371,16 +466,71 @@ function evaluateStaticValue(
     return evaluateStaticValue(node.expression, context, seenBindings, substitutions);
   }
 
+  if (ts.isArrayLiteralExpression(node)) {
+    const items: StaticValue[] = [];
+    for (const element of node.elements) {
+      if (ts.isOmittedExpression(element) || ts.isSpreadElement(element)) return null;
+      const value = evaluateStaticValue(element, context, seenBindings, substitutions);
+      if (!value) return null;
+      items.push(value);
+    }
+    return { items, kind: 'list' };
+  }
+
+  if (ts.isObjectLiteralExpression(node)) {
+    const properties = new Map<string, StaticValue>();
+    for (const member of node.properties) {
+      // A spread hides the shape, so the whole literal stops being decidable.
+      if (ts.isSpreadAssignment(member)) return null;
+      if (ts.isPropertyAssignment(member)) {
+        const key = propertyName(member.name, context);
+        const value = evaluateStaticValue(
+          member.initializer,
+          context,
+          seenBindings,
+          substitutions,
+        );
+        // A non-static member is simply absent: a lookup of it returns null.
+        if (key !== null && value) properties.set(key, value);
+        continue;
+      }
+      if (ts.isShorthandPropertyAssignment(member)) {
+        const value = evaluateStaticValue(member.name, context, seenBindings, substitutions);
+        if (value) properties.set(member.name.text, value);
+      }
+    }
+    return { kind: 'object', properties };
+  }
+
+  if (ts.isPropertyAccessExpression(node)) {
+    const target = evaluateStaticValue(node.expression, context, seenBindings, substitutions);
+    return target?.kind === 'object' ? target.properties.get(node.name.text) ?? null : null;
+  }
+
+  if (ts.isElementAccessExpression(node)) {
+    const target = evaluateStaticValue(node.expression, context, seenBindings, substitutions);
+    if (!target) return null;
+    const index = unwrapExpression(node.argumentExpression);
+    if (target.kind === 'list' && ts.isNumericLiteral(index)) {
+      return target.items[Number(index.text)] ?? null;
+    }
+    if (target.kind !== 'object') return null;
+    const key = evaluateStaticValue(node.argumentExpression, context, seenBindings, substitutions);
+    return key?.kind === 'string' ? target.properties.get(key.value) ?? null : null;
+  }
+
   if (ts.isBinaryExpression(node)) {
     if (node.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken) {
       const left = evaluateStaticValue(node.left, context, seenBindings, substitutions);
       const right = evaluateStaticValue(node.right, context, seenBindings, substitutions);
       if (!left || !right) return null;
+      if (left.kind === 'string' && right.kind === 'string' && left.value === right.value) {
+        return left;
+      }
       if (
-        left.kind === right.kind
-        && (left.kind === 'string'
-          ? left.value === (right as StaticString).value
-          : left.absolute === (right as StaticRepositoryPath).absolute)
+        left.kind === 'repository-path'
+        && right.kind === 'repository-path'
+        && left.absolute === right.absolute
       ) {
         return left;
       }
@@ -495,6 +645,7 @@ function evaluateStaticValue(
 function repositoryRelativePath(value: StaticValue): string | null {
   // Node filesystem calls resolve bare strings from process.cwd(). Values
   // built from import.meta.url are already anchored to the test module above.
+  if (value.kind !== 'string' && value.kind !== 'repository-path') return null;
   const absolute = value.kind === 'string'
     ? posix.resolve(REPOSITORY_SENTINEL, value.value)
     : value.absolute;
@@ -503,6 +654,7 @@ function repositoryRelativePath(value: StaticValue): string | null {
   return relative;
 }
 
+// ── 4. Pin Tables and Path Literals ──────────────────────────────────────────
 function pathLiteral(value: string): boolean {
   return /^(?:scripts|src)\/(?:[A-Za-z0-9_@.-]+\/?)+$/u.test(value);
 }
@@ -623,9 +775,36 @@ export function parseDocsCheckPathLiterals(
   return collectPathLiterals(source, fileName, new Set(Object.keys(SHA_TABLE_DEPENDENTS)));
 }
 
+// A cheap pre-filter before the parse: the file must mention one of the calls
+// the walk understands.
+// ── 5. Reader Calls and Local Helpers ────────────────────────────────────────
+function sourceAddressesFiles(source: string): boolean {
+  return source.includes('readFile(')
+    || source.includes('readFileSync(')
+    || source.includes('readdir(')
+    || source.includes('readdirSync(');
+}
+
 function readerCallName(expression: ts.LeftHandSideExpression): string | null {
   const name = calledName(expression);
   return name === 'readFile' || name === 'readFileSync' ? name : null;
+}
+
+/** True when the node sits inside the `try` block of a `try`/`catch`. */
+function insideTryBlock(node: ts.Node): boolean {
+  let child: ts.Node = node;
+  let current: ts.Node | undefined = node.parent;
+  while (current && !ts.isSourceFile(current)) {
+    if (ts.isTryStatement(current) && child === current.tryBlock) return true;
+    child = current;
+    current = current.parent;
+  }
+  return false;
+}
+
+function directoryCallName(expression: ts.LeftHandSideExpression): string | null {
+  const name = calledName(expression);
+  return name === 'readdir' || name === 'readdirSync' ? name : null;
 }
 
 function normalizedExpression(expression: ts.Expression, sourceFile: ts.SourceFile): string {
@@ -735,12 +914,147 @@ function localHelperUsages(
   };
 }
 
+/**
+ * The repository directory a computed reader is anchored to, if any.
+ *
+ * `readFileSync(resolve(src, file))` cannot name its file, but it can never
+ * read outside `src/` — so the directory is a prefix dependency even though
+ * the exact path stays in the unresolved bucket. The repository root and the
+ * test's own directory are rejected: neither states a dependency.
+ */
+// ── 6. Enumeration Frames and the Reader Walk ────────────────────────────────
+function anchoredRepositoryDirectory(
+  expression: ts.Expression,
+  context: ParseContext,
+  substitutions: StaticSubstitutions,
+): string | null {
+  const node = unwrapExpression(expression);
+  let anchor: ts.Expression | null = null;
+  // A `join`/`resolve` head is already a directory; a `new URL` base is the
+  // module file the relative part is resolved against.
+  let takeParent = false;
+  if (ts.isCallExpression(node)) {
+    const name = calledName(node.expression);
+    if ((name === 'join' || name === 'resolve') && node.arguments.length > 1) {
+      anchor = node.arguments[0]!;
+    }
+  } else if (
+    ts.isNewExpression(node)
+    && calledName(node.expression) === 'URL'
+    && node.arguments?.length === 2
+  ) {
+    anchor = node.arguments[1]!;
+    takeParent = true;
+  }
+  if (!anchor) return null;
+  const value = evaluateStaticValue(anchor, context, new Set(), substitutions);
+  if (value?.kind !== 'repository-path') return null;
+  const absolute = takeParent && !value.directory
+    ? posix.dirname(value.absolute)
+    : value.absolute;
+  const directory = repositoryRelativePath(repositoryPath(absolute, true));
+  // The repository root states nothing, and the test's own directory states
+  // only where the test already lives — neither is a dependency worth listing.
+  if (!directory || directory === posix.dirname(context.testPath)) return null;
+  return directory;
+}
+
+const ENUMERABLE_ARRAY_METHODS = new Set([
+  'every',
+  'filter',
+  'find',
+  'flatMap',
+  'forEach',
+  'map',
+  'some',
+]);
+
+const MAXIMUM_ENUMERATED_COMBINATIONS = 64;
+
+interface EnumerationFrame {
+  readonly declaration: ts.Node;
+  readonly expression: ts.Expression;
+}
+
+/**
+ * The `for…of` and array-callback frames a node sits inside, outermost first.
+ *
+ * Tests overwhelmingly address several source files by listing them once and
+ * looping — `for (const path of ['a.ts', 'b.ts'])`, `SOURCES.filter((entry) =>
+ * … readFileSync(entry.url))`. The loop variable is not a literal, so the
+ * evaluator alone reports `computed`; the frame supplies the value it takes.
+ */
+function enumerationFrames(node: ts.Node): EnumerationFrame[] {
+  const frames: EnumerationFrame[] = [];
+  let child: ts.Node = node;
+  let current: ts.Node | undefined = node.parent;
+  while (current && !ts.isSourceFile(current)) {
+    if (
+      ts.isForOfStatement(current)
+      && child === current.statement
+      && ts.isVariableDeclarationList(current.initializer)
+      && current.initializer.declarations.length === 1
+    ) {
+      frames.push({
+        declaration: current.initializer.declarations[0]!,
+        expression: current.expression,
+      });
+    } else if (
+      (ts.isArrowFunction(current) || ts.isFunctionExpression(current))
+      && ts.isCallExpression(current.parent)
+      && current.parent.arguments[0] === current
+      && current.parameters.length > 0
+      && ts.isPropertyAccessExpression(current.parent.expression)
+      && ENUMERABLE_ARRAY_METHODS.has(current.parent.expression.name.text)
+    ) {
+      frames.push({
+        declaration: current.parameters[0]!,
+        expression: current.parent.expression.expression,
+      });
+    }
+    child = current;
+    current = current.parent;
+  }
+  return frames.reverse();
+}
+
+/**
+ * Every substitution the enclosing frames admit, or `null` when there is no
+ * decidable frame — the caller then evaluates once, as before.
+ */
+function enumeratedSubstitutions(
+  node: ts.Node,
+  context: ParseContext,
+  base: StaticSubstitutions,
+): StaticSubstitutions[] | null {
+  const frames = enumerationFrames(node);
+  if (frames.length === 0) return null;
+  let combinations: StaticSubstitutions[] = [base];
+  for (const frame of frames) {
+    const next: StaticSubstitutions[] = [];
+    for (const combination of combinations) {
+      const value = evaluateStaticValue(frame.expression, context, new Set(), combination);
+      if (value?.kind !== 'list') return null;
+      for (const item of value.items) {
+        const substitution = new Map(combination);
+        substitution.set(frame.declaration, item);
+        next.push(substitution);
+      }
+      if (next.length > MAXIMUM_ENUMERATED_COMBINATIONS) return null;
+    }
+    combinations = next;
+  }
+  return combinations;
+}
+
 export function parseSourceReaderTest(
   testPath: string,
   source: string,
 ): ParsedSourceReaders {
   const context = parseContext(source, testPath);
   const paths = new Set<string>();
+  const optionalPaths = new Set<string>();
+  const directories = new Set<string>();
   const unresolved = new Map<string, UnresolvedSourceReader>();
 
   const addUnresolved = (
@@ -762,33 +1076,48 @@ export function parseSourceReaderTest(
   const resolveLocalHelperCalls = (
     readerArgument: ts.Expression,
     helper: LocalReaderHelper,
+    sink: Set<string> = paths,
+    reportUnresolved = true,
   ): boolean => {
     const usages = localHelperUsages(helper, context);
     if (usages.calls.length === 0) return false;
 
     for (const call of usages.calls) {
-      const substitutions = new Map<ts.ParameterDeclaration, StaticValue>();
-      for (const [index, parameter] of helper.parameters.entries()) {
-        if (!ts.isIdentifier(parameter.name)) continue;
-        const argument = call.arguments[index] ?? parameter.initializer;
-        if (!argument) continue;
-        const value = evaluateStaticValue(argument, context);
-        if (value) substitutions.set(parameter, value);
-      }
-      const value = evaluateStaticValue(
-        readerArgument,
-        context,
-        new Set(),
-        substitutions,
-      );
-      const path = value ? repositoryRelativePath(value) : null;
-      if (path) {
-        paths.add(path);
-      } else {
-        addUnresolved(call, value);
+      // The call site may itself sit in a loop over a listed set of paths, so
+      // the helper's parameter is bound once per element of that frame.
+      const outerCombinations = enumeratedSubstitutions(call, context, new Map())
+        ?? [new Map<ts.Node, StaticValue>()];
+      for (const outer of outerCombinations) {
+        const substitutions = new Map<ts.Node, StaticValue>(outer);
+        for (const [index, parameter] of helper.parameters.entries()) {
+          const argument = call.arguments[index] ?? parameter.initializer;
+          if (!argument) continue;
+          const value = evaluateStaticValue(argument, context, new Set(), substitutions);
+          if (value) substitutions.set(parameter, value);
+        }
+        const value = evaluateStaticValue(
+          readerArgument,
+          context,
+          new Set(),
+          substitutions,
+        );
+        const path = value ? repositoryRelativePath(value) : null;
+        if (path) {
+          sink.add(path);
+        } else {
+          // The anchor may sit in the call's argument rather than in the
+          // reader's: `parse(resolve(src, file))` reads under `src/`.
+          for (const expression of [readerArgument, ...call.arguments]) {
+            const anchor = anchoredRepositoryDirectory(expression, context, substitutions);
+            if (anchor) directories.add(anchor);
+          }
+          if (reportUnresolved) addUnresolved(call, value);
+        }
       }
     }
-    if (usages.hasUnsupportedReference) addUnresolved(readerArgument, null);
+    if (usages.hasUnsupportedReference && reportUnresolved) {
+      addUnresolved(readerArgument, null);
+    }
     return true;
   };
 
@@ -796,15 +1125,56 @@ export function parseSourceReaderTest(
     if (ts.isCallExpression(node) && readerCallName(node.expression)) {
       const argument = node.arguments[0];
       if (argument) {
-        const value = evaluateStaticValue(argument, context);
-        const path = value ? repositoryRelativePath(value) : null;
-        if (path) {
-          paths.add(path);
-        } else {
-          const helper = value ? null : localReaderHelper(node);
-          if (!helper || !resolveLocalHelperCalls(argument, helper)) {
-            addUnresolved(argument, value);
+        // With no enclosing frame this is one evaluation, exactly as before.
+        const combinations = enumeratedSubstitutions(node, context, new Map())
+          ?? [new Map<ts.Node, StaticValue>()];
+        const sink = insideTryBlock(node) ? optionalPaths : paths;
+        let resolvedCount = 0;
+        let firstUnresolved: StaticValue | null = null;
+        let hasUnresolved = false;
+        for (const substitutions of combinations) {
+          const value = evaluateStaticValue(argument, context, new Set(), substitutions);
+          const path = value ? repositoryRelativePath(value) : null;
+          if (path) {
+            sink.add(path);
+            resolvedCount += 1;
+          } else {
+            const anchor = anchoredRepositoryDirectory(argument, context, substitutions);
+            if (anchor) directories.add(anchor);
+            if (!hasUnresolved) firstUnresolved = value;
+            hasUnresolved = true;
           }
+        }
+        if (hasUnresolved) {
+          const helper = resolvedCount === 0 && !firstUnresolved
+            ? localReaderHelper(node)
+            : null;
+          if (!helper || !resolveLocalHelperCalls(argument, helper, sink)) {
+            addUnresolved(argument, firstUnresolved);
+          }
+        }
+      }
+    }
+    if (ts.isCallExpression(node) && directoryCallName(node.expression)) {
+      const argument = node.arguments[0];
+      if (argument) {
+        // A walker's root is a dependency of everything beneath it. An
+        // undecidable root stays silent: the unresolved bucket is the contract
+        // for text READERS, and a scratch-directory listing is not one.
+        const combinations = enumeratedSubstitutions(node, context, new Map())
+          ?? [new Map<ts.Node, StaticValue>()];
+        let resolved = false;
+        for (const substitutions of combinations) {
+          const value = evaluateStaticValue(argument, context, new Set(), substitutions);
+          const directory = value ? repositoryRelativePath(value) : null;
+          if (directory) {
+            directories.add(directory);
+            resolved = true;
+          }
+        }
+        if (!resolved) {
+          const helper = localReaderHelper(node);
+          if (helper) resolveLocalHelperCalls(argument, helper, directories, false);
         }
       }
     }
@@ -813,12 +1183,17 @@ export function parseSourceReaderTest(
   visit(context.sourceFile);
 
   return {
+    directories: [...directories].sort(compareText),
+    optionalPaths: [...optionalPaths]
+      .filter((path) => !paths.has(path))
+      .sort(compareText),
     paths: [...paths].sort(compareText),
     unresolved: [...unresolved.values()].sort((left, right) =>
       left.line - right.line || compareText(left.expression, right.expression)),
   };
 }
 
+// ── 7. Helper, Browser and Filesystem Adapters ───────────────────────────────
 const TEST_FILE_PATTERN = /\.test\.tsx?$/u;
 const BROWSER_SPEC_PATTERN = /^tests\/e2e\/.*\.spec\.tsx?$/u;
 const SOURCE_TEST_HELPER_PATTERN = /^src\/test\/.*\.tsx?$/u;
@@ -956,6 +1331,7 @@ function finalizedEntries(entries: Map<string, MutableSourcePinEntry>): SourcePi
     .sort((left, right) => compareText(left.path, right.path));
 }
 
+// ── 8. Inventory Build, Validation and CLI ───────────────────────────────────
 export async function buildSourcePinInventory(
   repositoryRoot = DEFAULT_REPOSITORY_ROOT,
 ): Promise<SourcePinInventory> {
@@ -993,9 +1369,7 @@ export async function buildSourcePinInventory(
   const helperSources = new Map<string, string>();
   for (const helperPath of allHelperPaths) {
     const source = await readFile(resolveFileSystemPath(repositoryRoot, helperPath), 'utf8');
-    if (source.includes('readFile(') || source.includes('readFileSync(')) {
-      helperSources.set(helperPath, source);
-    }
+    if (sourceAddressesFiles(source)) helperSources.set(helperPath, source);
   }
   const helperConsumers = new Map<string, string[]>();
   for (const testPath of testFiles) {
@@ -1008,9 +1382,15 @@ export async function buildSourcePinInventory(
   }
   for (const [helperPath, source] of helperSources) {
     const parsed = parseSourceReaderTest(helperPath, source);
-    for (const path of parsed.paths) {
-      for (const consumer of helperConsumers.get(helperPath) ?? []) {
+    for (const consumer of helperConsumers.get(helperPath) ?? []) {
+      for (const path of parsed.paths) {
         addPin(entries, { dependent: `source-reader:${consumer}`, match: 'exact', path });
+      }
+      for (const path of parsed.optionalPaths) {
+        addPin(entries, { dependent: `source-reader:${consumer}`, match: 'optional', path });
+      }
+      for (const path of parsed.directories) {
+        addPin(entries, { dependent: `source-reader:${consumer}`, match: 'prefix', path });
       }
     }
     unresolved.push(...parsed.unresolved);
@@ -1018,12 +1398,26 @@ export async function buildSourcePinInventory(
 
   for (const testPath of testFiles) {
     const source = await readFile(resolveFileSystemPath(repositoryRoot, testPath), 'utf8');
-    if (!source.includes('readFile(') && !source.includes('readFileSync(')) continue;
+    if (!sourceAddressesFiles(source)) continue;
     const parsed = parseSourceReaderTest(testPath, source);
     for (const path of parsed.paths) {
       addPin(entries, {
         dependent: `source-reader:${testPath}`,
         match: 'exact',
+        path,
+      });
+    }
+    for (const path of parsed.optionalPaths) {
+      addPin(entries, {
+        dependent: `source-reader:${testPath}`,
+        match: 'optional',
+        path,
+      });
+    }
+    for (const path of parsed.directories) {
+      addPin(entries, {
+        dependent: `source-reader:${testPath}`,
+        match: 'prefix',
         path,
       });
     }

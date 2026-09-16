@@ -102,6 +102,8 @@ describe('source-pin parsers', () => {
     ].join('\n');
 
     expect(parseSourceReaderTest('src/feature/reader.test.ts', source)).toEqual({
+      directories: [],
+      optionalPaths: [],
       paths: [
         'src/Shared.ts',
         'src/feature/Sibling.ts',
@@ -149,6 +151,8 @@ describe('source-pin parsers', () => {
     ].join('\n');
 
     expect(parseSourceReaderTest('src/feature/reader.test.ts', source)).toEqual({
+      directories: [],
+      optionalPaths: [],
       paths: [
         'src/HelperTwo.ts',
         'src/feature/HelperOne.ts',
@@ -179,6 +183,8 @@ describe('source-pin parsers', () => {
     ].join('\n');
 
     expect(parseSourceReaderTest('src/feature/reader.test.ts', source)).toEqual({
+      directories: [],
+      optionalPaths: [],
       paths: ['src/feature/Real.ts'],
       unresolved: [],
     });
@@ -194,6 +200,8 @@ describe('source-pin parsers', () => {
     ].join('\n');
 
     expect(parseSourceReaderTest('src/feature/reader.test.ts', source)).toEqual({
+      directories: [],
+      optionalPaths: [],
       paths: [],
       unresolved: [{
         expression: 'source(dynamicPath)',
@@ -213,6 +221,8 @@ describe('source-pin parsers', () => {
     ].join('\n');
 
     expect(parseSourceReaderTest('src/feature/reader.test.ts', source)).toEqual({
+      directories: [],
+      optionalPaths: [],
       paths: ['src/feature/Sibling.ts'],
       unresolved: [{
         expression: "resolve(runtimeRoot, 'src/Runtime.ts')",
@@ -221,6 +231,126 @@ describe('source-pin parsers', () => {
         test: 'src/feature/reader.test.ts',
       }],
     });
+  });
+
+  // FIX1 lane SCAN, 2026-09-16 — the forms the 51 source-reading tests
+  // actually use. Before this, only a reader whose whole path expression was
+  // decidable on its own was named; the repository addresses most of its
+  // source files by listing them once and looping.
+  it('enumerates for-of, destructured and array-callback frames over listed paths', () => {
+    const source = [
+      'const SOURCES = [',
+      "  { label: 'one', url: new URL('./One.ts', import.meta.url) },",
+      "  { label: 'two', url: new URL('./Two.ts', import.meta.url) },",
+      '];',
+      "const PLAIN = ['src/Plain.ts'];",
+      'for (const { url } of SOURCES) {',
+      "  readFileSync(url, 'utf8');",
+      '}',
+      "for (const path of ['src/Loop.ts', 'src/LoopTwo.ts']) {",
+      "  readFileSync(path, 'utf8');",
+      '}',
+      "const offenders = PLAIN.filter((path) => readFileSync(path, 'utf8').length > 0);",
+      "readFileSync(SOURCES[0].url, 'utf8');",
+    ].join('\n');
+
+    expect(parseSourceReaderTest('src/feature/reader.test.ts', source)).toEqual({
+      directories: [],
+      optionalPaths: [],
+      paths: [
+        'src/Loop.ts',
+        'src/LoopTwo.ts',
+        'src/Plain.ts',
+        'src/feature/One.ts',
+        'src/feature/Two.ts',
+      ],
+      unresolved: [],
+    });
+  });
+
+  it('binds a local reader helper once per element of the loop that calls it', () => {
+    const source = [
+      "const source = (path: string) => readFileSync(resolve(process.cwd(), path), 'utf8');",
+      "for (const path of ['src/A.ts', 'src/B.ts']) {",
+      '  expect(source(path)).toBeTruthy();',
+      '}',
+    ].join('\n');
+
+    expect(parseSourceReaderTest('src/feature/reader.test.ts', source)).toEqual({
+      directories: [],
+      optionalPaths: [],
+      paths: ['src/A.ts', 'src/B.ts'],
+      unresolved: [],
+    });
+  });
+
+  it('records a walker root as a prefix dependency', () => {
+    const source = [
+      "const SRC_ROOT = resolve(process.cwd(), 'src');",
+      'for (const name of readdirSync(SRC_ROOT)) {',
+      '  expect(name).toBeTruthy();',
+      '}',
+    ].join('\n');
+
+    // A Class A walker (ADR 0068 §1.3) names no file and reads every one of
+    // them, which is exactly what a prefix pin says.
+    expect(parseSourceReaderTest('src/feature/reader.test.ts', source)).toEqual({
+      directories: ['src'],
+      optionalPaths: [],
+      paths: [],
+      unresolved: [],
+    });
+  });
+
+  it('records the anchor of a computed reader and still reports it unresolved', () => {
+    const source = [
+      "const SRC_ROOT = resolve(process.cwd(), 'src');",
+      "readFileSync(join(SRC_ROOT, runtimeName), 'utf8');",
+      "readFileSync(resolve(process.cwd(), runtimeName), 'utf8');",
+    ].join('\n');
+
+    const parsed = parseSourceReaderTest('src/feature/reader.test.ts', source);
+
+    // The first read cannot leave `src/`; the second is anchored at the
+    // repository root, which states nothing. Neither becomes a named path.
+    expect(parsed.directories).toEqual(['src']);
+    expect(parsed.paths).toEqual([]);
+    expect(parsed.unresolved.map((entry) => entry.line)).toEqual([2, 3]);
+  });
+
+  it('keeps a try-guarded read out of the existence claim', () => {
+    const source = [
+      "for (const path of ['src/Present.ts', 'src/NotYetExtracted.ts']) {",
+      '  try {',
+      "    readFileSync(join(process.cwd(), path), 'utf8');",
+      '  } catch {',
+      '    expect(path).toBeTruthy();',
+      '  }',
+      '}',
+    ].join('\n');
+
+    expect(parseSourceReaderTest('src/feature/reader.test.ts', source)).toEqual({
+      directories: [],
+      optionalPaths: ['src/NotYetExtracted.ts', 'src/Present.ts'],
+      paths: [],
+      unresolved: [],
+    });
+  });
+
+  it('refuses to enumerate a frame whose elements are not all decidable', () => {
+    const source = [
+      "const MIXED = ['src/Known.ts', runtimeName];",
+      'for (const path of MIXED) {',
+      "  readFileSync(path, 'utf8');",
+      '}',
+    ].join('\n');
+
+    const parsed = parseSourceReaderTest('src/feature/reader.test.ts', source);
+
+    // Half an enumeration would be a claim the source does not support: the
+    // whole frame falls back to the unresolved bucket.
+    expect(parsed.paths).toEqual([]);
+    expect(parsed.unresolved.map((entry) => entry.expression)).toEqual(['path']);
   });
 });
 
