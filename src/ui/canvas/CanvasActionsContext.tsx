@@ -548,11 +548,11 @@ export interface CanvasActions extends AutomationCanvasActions {
   /** Opens the human-reviewed, local-only segmentation selection workflow. */
   openLocalSegmentationSelection: (kind?: 'subject' | 'background' | 'sky-estimate') => void;
   /*
-   * CR7 Cut 2 / Cut 3 — one agent-agnostic door onto the local candidate
-   * review. It is the ONLY thing that crosses into the canvas for Circle It,
-   * and it is deliberately not an agent surface: the Agent Run composer is one
-   * caller, the editor could be another, and nothing about the call names a
-   * provider, a run, or a capability.
+   * CR7 Cut 2 / Cut 3 — the single entry point into the local candidate
+   * review, and the ONLY thing that crosses into the canvas for Circle It. It
+   * is deliberately not an agent surface: the Agent Run composer is one caller,
+   * the editor could be another, and nothing about the call names a provider,
+   * a run, or a capability.
    *
    * What it can do: arm the ring, or offer the current selection to the local
    * matcher, and mount the already-lazy candidate host. What it cannot do:
