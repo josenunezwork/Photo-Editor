@@ -409,6 +409,7 @@ Single investigations and repairs that did not belong to a numbered series.
 | [`ux6-20260914-check-the-thing-itself.md`](ux6-20260914-check-the-thing-itself.md) | UI round 6 — check the thing itself, and never spend the user's work in silence (2026-09-14) |
 | [`ux7-20260915-feel-finished.md`](ux7-20260915-feel-finished.md) | UI round 7 — feel finished: the first five minutes and the first hour (2026-09-15) |
 | [`ux8-20260915-census-gate-and-suite-hardening.md`](ux8-20260915-census-gate-and-suite-hardening.md) | UX8 — the tour becomes a gate, and the browser suites stop being probabilistic (2026-09-15) |
+| [`shape1-20260915-owned-seams-and-copy-sweep.md`](shape1-20260915-owned-seams-and-copy-sweep.md) | SHAPE1 — two owned seams in the canvas chrome (view bar + corner seats, contextual-strip mount) and one copy sweep (×, →, plurals) (2026-09-15) |
 
 ## AUTOPILOT — one-prompt AI workflows
 
