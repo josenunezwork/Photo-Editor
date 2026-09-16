@@ -13,8 +13,6 @@
 
 /** The labelled Lasso option that arms the ring. Title Case: it names a mode. */
 export const CIRCLE_IT_RING_OPTION_LABEL = 'Circle Region';
-/** Sentence case, no terminal period — it is a tooltip. */
-export const CIRCLE_IT_RING_OPTION_TOOLTIP = 'Draw a ring around the area to match it locally';
 
 /**
  * Busy state. "Instant" is never said about the model — cr7 § 3.5 reserves it
