@@ -8,7 +8,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useEffect, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -55,6 +55,25 @@ vi.mock('@/lib/automation/provider/agentCompanion', async (importOriginal) => ({
 
 vi.mock('@/lib/automation/agent/local/agentLocalToolExecution', () => ({
   executeAgentLocalToolV1: localExecution.execute,
+}));
+
+/*
+ * The CR9b seam, stubbed so the witness this workspace publishes is readable
+ * from the DOM. The real control renders the ADR 0028 bridge for every case in
+ * this file (no Assignment, no minted recipe), so nothing else here changes.
+ */
+vi.mock('@/ui/automation/agentRun/workspace/ApplyRunToProject', () => ({
+  ApplyRunToProject: ({
+    keptCanaryWitness,
+  }: {
+    readonly keptCanaryWitness?: string | null;
+  }) => (
+    <span
+      data-kept-canary-witness={keptCanaryWitness ?? ''}
+      data-testid="cr9b-apply-seam"
+      hidden
+    />
+  ),
 }));
 
 vi.mock('@/automationRuntime/proposalPreviewCoordinator', async (importOriginal) => ({
@@ -379,6 +398,22 @@ async function typeGoalAndPrepare(
   await user.click(prepare);
   await user.click(
     await screen.findByTestId('agent-run-interactive-s-consent'),
+  );
+}
+
+function runStatusCode(): string | null {
+  return (
+    window.document
+      .querySelector('[data-agent-run-activity][data-agent-run-status-code]')
+      ?.getAttribute('data-agent-run-status-code') ?? null
+  );
+}
+
+function keptCanaryWitnessAtSeam(): string {
+  return (
+    window.document
+      .querySelector('[data-testid="cr9b-apply-seam"]')
+      ?.getAttribute('data-kept-canary-witness') ?? ''
   );
 }
 
@@ -1589,6 +1624,67 @@ describe('Agent Run local planner wiring', () => {
       window.document.querySelector('[data-agent-canvas-reply-controls="true"]'),
     ).toBeNull();
   });
+
+  /**
+   * FIX1 lane FLAKEFIX — the mount route probe must not overwrite a terminal
+   * run status.
+   *
+   * `checkCompanion` writes the same `statusCode` the run itself writes, and
+   * the CR9b kept-canary witness is derived from that one code. Under load the
+   * probe's terminal write lands after an explicit Keep, which revokes a
+   * witness by an event ADR 0075 Decision 3 does not list and leaves the
+   * "apply this to the rest" gate closed for the rest of the session.
+   */
+  it('keeps the kept-canary witness when the route probe answers after Keep', async () => {
+    installDocument();
+    installLocalToolExecution();
+    // The probe hangs on its first await until this run has been kept, which
+    // is the load-induced ordering reproduced 8 times in 60 browser runs.
+    let answerRouteProbe = () => {};
+    companion.getStatus.mockReturnValue(
+      new Promise((resolve) => {
+        answerRouteProbe = () => resolve({ ready: false });
+      }),
+    );
+    renderWorkspace();
+    const user = userEvent.setup();
+    await user.click(screen.getByTestId('agent-run-source-local-planner'));
+    await typeGoalAndPrepare(user, 'Set the active layer opacity to 50%.');
+    await user.click(
+      screen.getByRole('button', { name: /Ask Local Planner For A Proposal/ }),
+    );
+    await user.click(
+      await screen.findByRole('button', { name: 'Approve' }, { timeout: 4000 }),
+    );
+    await screen.findByRole('heading', { name: 'Applied — Review Result' });
+    await user.click(
+      await screen.findByRole(
+        'button',
+        { name: 'Keep Result' },
+        { timeout: 4000 },
+      ),
+    );
+    await waitFor(() => expect(runStatusCode()).toBe('result-kept'));
+    expect(keptCanaryWitnessAtSeam()).toContain('result-kept');
+
+    await act(async () => {
+      answerRouteProbe();
+      await Promise.resolve();
+    });
+    // The probe has answered in full: the companion is unavailable, and the
+    // provider-facing surface says so.
+    await waitFor(() =>
+      expect(
+        window.document
+          .querySelector('[data-agent-run]')
+          ?.getAttribute('data-agent-run'),
+      ).toBe('unavailable'),
+    );
+    // Nothing about the kept result changed, so neither the run status nor the
+    // witness the rollout gate reads may change either.
+    expect(runStatusCode()).toBe('result-kept');
+    expect(keptCanaryWitnessAtSeam()).toContain('result-kept');
+  }, 20000);
 });
 
 /*
