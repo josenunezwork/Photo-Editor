@@ -31,6 +31,7 @@ import {
 } from '@/lib/automation/provider/localPlanningFailure';
 import { inspectPlanningGoalSafety } from '@/lib/automation/core/planningGoalSafety';
 import { fingerprintProjectTargetCriteriaV1 } from '@/lib/automation/project/projectTargetCriteria';
+import { countNoun } from '@/lib/shell/copyFormat';
 import {
   validateProjectMissionScopeV1,
   type ProjectMissionScopeV1,
@@ -4776,7 +4777,7 @@ export function AiTreatmentWorkspace({
       {stage === 'canary-running' ? (
         <p className="rounded border border-border bg-input p-4 text-[12px] text-secondary">
           The disposable canary is finishing and cannot be canceled. The
-          remaining {Math.max(0, rolloutTargetIds.length - 1)} targets are held.
+          remaining {countNoun(Math.max(0, rolloutTargetIds.length - 1), 'target')} {rolloutTargetIds.length === 2 ? 'is' : 'are'} held.
         </p>
       ) : null}
       {stage === 'review' && canary && artifact ? (

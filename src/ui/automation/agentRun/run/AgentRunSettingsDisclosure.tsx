@@ -158,7 +158,7 @@ export function AgentRunSettingsDisclosure({
         meta={
           authorityProfile === 'interactive-s' ? (
             <span className="text-[11px] numeric text-muted">
-              {turns}/{budget.maxTurns} turns
+              {turns}/{countNoun(budget.maxTurns, 'turn')}
             </span>
           ) : null
         }

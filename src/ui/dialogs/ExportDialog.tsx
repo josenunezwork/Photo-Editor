@@ -1156,7 +1156,7 @@ export function ExportDialog({
                           onClick={() => selectSizeTarget(index)}
                           type="button"
                         >
-                          <span className="numeric block truncate text-[11px] text-primary">{target.width} x {target.height}</span>
+                          <span className="numeric block truncate text-[11px] text-primary">{dimensionText(target.width, target.height, '')}</span>
                           <span className="block truncate text-[9px] text-muted">{exportScaleLabel(target.scale)} · {target.fileName}</span>
                         </button>
                         <input

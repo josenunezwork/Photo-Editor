@@ -1,3 +1,5 @@
+import { countNoun } from '@/lib/shell/copyFormat';
+
 export type BatchTreatmentJourneyStep = 'scope' | 'plan' | 'test' | 'run';
 
 export interface BatchTreatmentJourneyProps {
@@ -104,7 +106,7 @@ export function BatchTreatmentJourney({
       {adaptiveEnvelope ? (
         <aside className="mt-3 rounded border border-accent-muted bg-accent-surface p-2 text-[11px] leading-5 text-secondary" aria-label="Adaptive Goal Envelope">
           <p className="font-medium text-primary">Adaptive Goal Envelope</p>
-          <p>Local-only resolution: {adaptiveEnvelope.operations.join(', ')}. Up to {adaptiveEnvelope.maxTargets.toLocaleString()} targets and {adaptiveEnvelope.maxMutationsPerTarget} mutations per target.</p>
+          <p>Local-only resolution: {adaptiveEnvelope.operations.join(', ')}. Up to {countNoun(adaptiveEnvelope.maxTargets, 'target')} and {countNoun(adaptiveEnvelope.maxMutationsPerTarget, 'mutation')} per target.</p>
           <p>Reviewed canary, bounded measurements, resolved parameters, and postconditions are recorded before any target side effect.</p>
         </aside>
       ) : null}

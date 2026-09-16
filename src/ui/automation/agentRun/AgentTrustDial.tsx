@@ -22,6 +22,7 @@ import {
   type AgentTrustPolicyChangeV1,
 } from '@/lib/automation/agent/trust/agentTrustPolicy';
 import { AGENT_RUN_OPERATIONAL_BUDGET } from '@/lib/automation/agent/agentRunBudget';
+import { countNoun } from '@/lib/shell/copyFormat';
 
 import {
   AGENT_TRUST_DIAL_ALLOWLIST_CLASS_COPY_V1 as ALLOWLIST_CLASS_COPY,
@@ -377,7 +378,7 @@ export function AgentTrustDial({
           </p>
         </div>
         <span className="shrink-0 rounded border border-border bg-input px-2 py-1 text-[11px] tabular-nums text-secondary">
-          Interactive S: {AGENT_RUN_OPERATIONAL_BUDGET.maxTurns} turns · {AGENT_RUN_OPERATIONAL_BUDGET.maxMutations} edits
+          Interactive S: {countNoun(AGENT_RUN_OPERATIONAL_BUDGET.maxTurns, 'turn')} · {countNoun(AGENT_RUN_OPERATIONAL_BUDGET.maxMutations, 'edit')}
         </span>
       </div>
 

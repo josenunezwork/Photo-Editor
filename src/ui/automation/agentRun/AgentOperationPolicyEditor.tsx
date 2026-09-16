@@ -19,6 +19,7 @@ import {
 } from '@/lib/automation/agent/operation/agentOperationPolicy';
 import type { AgentOperationPolicyWriteResultV1 } from '@/lib/automation/agent/operation/agentOperationPolicyStore';
 import { AGENT_STEP_TOOL_CLASS_V1 } from '@/lib/automation/agent/capability/agentStepExplanation';
+import { countNoun } from '@/lib/shell/copyFormat';
 import { Dialog, ToggleGroup } from '@/ui/primitives';
 
 import { INTENT_LABELS, INTENT_ORDER } from './AgentCapabilityBrowser';
@@ -363,7 +364,7 @@ export function AgentOperationPolicyEditor({
           <p className="mt-1 text-[11px] leading-4 text-muted">
             {/* Derived, not written: the literal said 21 while the catalog held 22, so a
                 statement about what leaves the device understated it by one. */}
-            The exported text is {AGENT_OPERATION_CLASS_IDS_V1.length} settings and a
+            The exported text is {countNoun(AGENT_OPERATION_CLASS_IDS_V1.length, 'setting')} and a
             checksum. It carries no goal text, no file names, and no run data, and it never
             leaves this device on its own.
           </p>
