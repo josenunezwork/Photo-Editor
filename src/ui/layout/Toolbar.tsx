@@ -285,7 +285,7 @@ export function Toolbar() {
       {overflow.present ? (
         <button
           aria-label={TOOLBAR_COPY.previous}
-          className="focus-ring mb-1 grid h-5 w-9 shrink-0 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+          className="focus-ring mb-1 grid h-6 w-9 shrink-0 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
           disabled={overflow.atStart}
           onClick={() => moveTools('previous')}
           title={TOOLBAR_COPY.previous}
@@ -389,7 +389,7 @@ export function Toolbar() {
       {overflow.present ? (
         <button
           aria-label={TOOLBAR_COPY.next}
-          className="focus-ring mt-1 grid h-5 w-9 shrink-0 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+          className="focus-ring mt-1 grid h-6 w-9 shrink-0 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
           disabled={overflow.atEnd}
           onClick={() => moveTools('next')}
           title={TOOLBAR_COPY.next}
@@ -421,12 +421,18 @@ export function Toolbar() {
           max-content flex item, and a wrapped row would grow to 92px and
           overhang the rail.
         */}
-        <div className="flex items-center gap-1 [@media(pointer:coarse)]:flex-col">
+        {/*
+          UX9 G4 class 5: both buttons shipped 20x20 on a fine pointer, under the 24px floor and
+          `unspaced` on the Pro surface. 24 + 24 + the old 4px gap is 52px, which is the rail's
+          whole width (`--toolbar-w`) and would overhang its 1px right border, so the fine gap
+          drops to 2px. The coarse column keeps its 4px gap between two 44px squares.
+        */}
+        <div className="flex items-center gap-0.5 [@media(pointer:coarse)]:flex-col [@media(pointer:coarse)]:gap-1">
           <Tooltip content={toolbarSwapColorsTooltip(foregroundColor, backgroundColor, SHORTCUTS.swapColors)} side="right">
             <button
               aria-keyshortcuts={ariaKeyShortcut(SHORTCUTS.swapColors)}
               aria-label={toolbarSwapColorsAriaLabel(SHORTCUTS.swapColors)}
-              className="focus-ring grid h-5 w-5 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+              className="focus-ring grid h-6 w-6 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
               onClick={swapColors}
               type="button"
             >
@@ -437,7 +443,7 @@ export function Toolbar() {
             <button
               aria-keyshortcuts={ariaKeyShortcut(SHORTCUTS.defaultColors)}
               aria-label={toolbarResetColorsAriaLabel(SHORTCUTS.defaultColors)}
-              className="focus-ring grid h-5 w-5 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+              className="focus-ring grid h-6 w-6 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
               onClick={resetColors}
               type="button"
             >
