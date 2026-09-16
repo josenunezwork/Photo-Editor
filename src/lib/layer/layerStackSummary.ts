@@ -96,12 +96,12 @@ export function layerStackStatusMeta(layers: readonly Layer[]): LayerStackStatus
     return {
       ariaLabel: 'Layer stack status: no layers',
       chips: [
-        { id: 'visible', label: 'Visible', tooltip: 'No visible layers.', value: '0/0' },
-        { id: 'hidden', label: 'Hidden', tooltip: 'No hidden layers.', value: '0' },
-        { id: 'groups', label: 'Groups', tooltip: 'No groups.', value: '0' },
-        { id: 'text', label: 'Text', tooltip: 'No text layers.', value: '0' },
+        { id: 'visible', label: 'Visible', tooltip: 'No visible layers', value: '0/0' },
+        { id: 'hidden', label: 'Hidden', tooltip: 'No hidden layers', value: '0' },
+        { id: 'groups', label: 'Groups', tooltip: 'No groups', value: '0' },
+        { id: 'text', label: 'Text', tooltip: 'No text layers', value: '0' },
       ],
-      tooltip: 'No layers in this document.',
+      tooltip: 'No layers in this document',
     };
   }
 

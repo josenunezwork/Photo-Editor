@@ -773,7 +773,7 @@ export function ToolOptionsBar() {
           {activeTool === 'pencil' && paintFixedBehavior ? (
             <FixedBehaviorPill behavior={paintFixedBehavior} />
           ) : (activeTool === 'brush' && options.brushTipId) || (activeTool === 'eraser' && options.eraserTipId) ? (
-            <FixedBehaviorPill behavior={{ label: 'Tip-defined edge', tooltip: 'Image brush tips define their own edge; hardness applies only to the procedural round tip.' }} />
+            <FixedBehaviorPill behavior={{ label: 'Tip-defined edge', tooltip: 'Image brush tips define their own edge; hardness applies only to the procedural round tip' }} />
           ) : (
             <SliderField {...toolSliderMeta('brush-hardness')} value={options.brushHardness} onChange={(brushHardness) => updateToolOptions({ brushHardness })} />
           )}
@@ -823,10 +823,10 @@ export function ToolOptionsBar() {
         <>
           <ToggleGroup
             items={[
-              { value: 'push', label: 'Push', tooltip: 'Shove pixels in the drag direction.' },
-              { value: 'grow', label: 'Grow', tooltip: 'Bulge pixels outward from the brush center.' },
-              { value: 'shrink', label: 'Shrink', tooltip: 'Pinch pixels inward toward the brush center.' },
-              { value: 'twirl', label: 'Twirl', tooltip: 'Swirl pixels around the brush center.' },
+              { value: 'push', label: 'Push', tooltip: 'Shove pixels in the drag direction' },
+              { value: 'grow', label: 'Grow', tooltip: 'Bulge pixels outward from the brush center' },
+              { value: 'shrink', label: 'Shrink', tooltip: 'Pinch pixels inward toward the brush center' },
+              { value: 'twirl', label: 'Twirl', tooltip: 'Swirl pixels around the brush center' },
             ]}
             label="Liquify mode"
             onValueChange={(value) => updateToolOptions({ liquifyMode: value as LiquifyMode })}

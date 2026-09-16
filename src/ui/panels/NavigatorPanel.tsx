@@ -122,7 +122,7 @@ export function NavigatorPanel() {
   const fitSelectionMeta = canFitSelection
     ? {
       label: 'Fit Navigator view to selection',
-      tooltip: 'Fit the canvas view to the active selection.',
+      tooltip: 'Fit the canvas view to the active selection',
     }
     : {
       label: 'Make a selection to fit Navigator view to selection',
@@ -131,7 +131,7 @@ export function NavigatorPanel() {
   const fitLayerMeta = canFitLayer
     ? {
       label: 'Fit Navigator view to active layer',
-      tooltip: 'Fit the canvas view to the active layer bounds.',
+      tooltip: 'Fit the canvas view to the active layer bounds',
     }
     : {
       label: 'Select a non-group layer to fit Navigator view to layer',

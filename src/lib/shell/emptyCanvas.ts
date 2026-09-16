@@ -54,7 +54,7 @@ const SAMPLE_TOUR_ITEMS: EmptyCanvasSampleTourItem[] = [
     id: 'editable-type',
     label: 'Editable type',
     targetPanel: 'properties',
-    tooltip: 'Open the sample with the editable headline selected and Inspector focused.',
+    tooltip: 'Open the sample with the editable headline selected and Inspector focused',
   },
   {
     actionLabel: 'Open layered sample and focus the live layer stack',
@@ -64,7 +64,7 @@ const SAMPLE_TOUR_ITEMS: EmptyCanvasSampleTourItem[] = [
     id: 'live-stack',
     label: 'Live stack',
     targetPanel: 'layers',
-    tooltip: 'Open the sample and focus Layers to inspect groups, masks, effects, and styles.',
+    tooltip: 'Open the sample and focus Layers to inspect groups, masks, effects, and styles',
   },
   {
     actionLabel: 'Open layered sample and focus text handoff preview',
@@ -74,7 +74,7 @@ const SAMPLE_TOUR_ITEMS: EmptyCanvasSampleTourItem[] = [
     id: 'handoff',
     label: 'Handoff ready',
     targetPanel: 'properties',
-    tooltip: 'Open the sample and focus Inspector for CSS, HTML, and SVG text handoff.',
+    tooltip: 'Open the sample and focus Inspector for CSS, HTML, and SVG text handoff',
   },
 ];
 
