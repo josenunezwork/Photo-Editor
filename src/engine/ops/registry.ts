@@ -68,7 +68,6 @@ export interface OpDefinition {
 }
 
 export const CURVE_CHANNELS: CurveChannel[] = ['value', 'red', 'green', 'blue', 'alpha'];
-export const COLOR_CURVE_CHANNELS: CurveChannel[] = ['value', 'red', 'green', 'blue'];
 export const LEVELS_CHANNELS: LevelsChannel[] = ['value', 'red', 'green', 'blue', 'alpha'];
 
 export const CHANNEL_LABELS: Record<CurveChannel, string> = {
