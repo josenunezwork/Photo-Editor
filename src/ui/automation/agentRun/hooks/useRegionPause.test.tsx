@@ -293,6 +293,78 @@ describe('the region pause (ADR 0088)', () => {
     expect(result.current.advice).toEqual(EMPTY_REGION_PAUSE_ADVICE);
   });
 
+
+  it('carries every handoff field base retained into a later button-opened pause', () => {
+    // The exact shape base was found in: the handoff document is NOT eligible,
+    // so no pause is staged; base still held the reviewed goal, the suggestion
+    // query and the suggested region in its own state, and a pause opened
+    // later from one of the four buttons received all three.
+    const suggestion = Object.freeze({
+      rect: Object.freeze({ height: 40, width: 30, x: 10, y: 20 }),
+      selectionMutation: false as const,
+    });
+    const { result } = renderHook(() =>
+      useRegionPause({
+        initiallyOpen: false,
+        retainedAdvice: {
+          reviewedGoal: 'remove the sign from the wall',
+          suggestedRegion: suggestion,
+          suggestionQuery: 'the sign',
+        },
+      }),
+    );
+    expect(result.current.open).toBe(false);
+
+    act(() => {
+      result.current.openPause({ advisoryTreatment: 'opaque-cover' });
+    });
+    expect(result.current.open).toBe(true);
+    expect(result.current.advice.reviewedGoal).toBe(
+      'remove the sign from the wall',
+    );
+    expect(result.current.advice.suggestedRegion).toEqual({
+      rect: { height: 40, width: 30, x: 10, y: 20 },
+      selectionMutation: false,
+    });
+    expect(result.current.advice.suggestedRegion?.selectionMutation).toBe(false);
+    expect(result.current.advice.suggestionQuery).toBe('the sign');
+    expect(result.current.advice.advisoryTreatment).toBe('opaque-cover');
+
+    // A button that names a field still overrides the retention for it, as
+    // base's setter overwrote that state on every button open.
+    act(() => {
+      result.current.openPause({ suggestionQuery: null });
+    });
+    expect(result.current.advice.suggestionQuery).toBeNull();
+    expect(result.current.advice.suggestedRegion).not.toBeNull();
+
+    // Closing drops all of it, exactly where base's `onClose` dropped it.
+    act(() => {
+      result.current.cancelPause();
+    });
+    act(() => {
+      result.current.openPause();
+    });
+    expect(result.current.advice).toEqual(EMPTY_REGION_PAUSE_ADVICE);
+  });
+
+  it('retains the handoff suggestion in the AI Treatment host, not per button', () => {
+    const treatment = source(
+      'src/ui/automation/aiTreatment/AiTreatmentWorkspace.tsx',
+    );
+    const retained =
+      /retainedAdvice: \{\n([\s\S]*?)\n {4}\},/u.exec(treatment)?.[1] ?? '';
+    expect(retained).toContain(
+      'reviewedGoal: initialAgentLocalRegionHandoff?.reviewedGoal ?? null,',
+    );
+    expect(retained).toContain(
+      'suggestedRegion: initialAgentLocalRegionHandoff?.suggestion ?? null,',
+    );
+    expect(retained).toContain('suggestionQuery:');
+    // Nothing base initialised from the handoff may be left as initial-only.
+    expect(treatment).not.toContain('initialAdvice: {');
+  });
+
   it('reaches execution only through the reviewed-mask doors the takeover used', () => {
     // ADR 0088 invariant 1: the pause mints an EXISTING one-use capability and
     // never a new door. The satellite is the only place those canvas actions

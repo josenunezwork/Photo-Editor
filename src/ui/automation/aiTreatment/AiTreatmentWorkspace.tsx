@@ -646,15 +646,18 @@ export function AiTreatmentWorkspace({
         initialAgentLocalRegionHandoff.documentRefId,
       ),
     /*
-     * The handoff's reviewed goal is RETAINED, not merely initial: base kept
-     * it in its own state, so a handoff whose document was not eligible for
-     * the staged open still carried that goal into a pause opened later from
-     * one of the four buttons, and only closing the surface cleared it.
+     * Every field base initialised from the handoff is RETAINED, not merely
+     * initial. Base held the reviewed goal, the suggestion query and the
+     * suggested region in its own state and cleared all three only in the
+     * surface's `onClose`, so a handoff whose document was not eligible for
+     * the staged open still carried them into a pause opened later from one
+     * of the four buttons. `advisoryTreatment` is absent because base never
+     * initialised it from the handoff: it starts null and each button sets it.
+     * A button's own `openPause` argument still overrides what it names —
+     * `suggestionQuery` — exactly as base's setter overwrote that state.
      */
     retainedAdvice: {
       reviewedGoal: initialAgentLocalRegionHandoff?.reviewedGoal ?? null,
-    },
-    initialAdvice: {
       suggestedRegion: initialAgentLocalRegionHandoff?.suggestion ?? null,
       suggestionQuery:
         initialAgentLocalRegionHandoff &&
