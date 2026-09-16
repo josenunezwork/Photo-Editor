@@ -237,6 +237,14 @@ for became reachable when AX15b shipped (docs/plan/10-agent-experience-ax.md § 
 Two rules govern the whole table: **match by phrase, never by line**, and **a rewriter can go red by
 ADDING a word** — six modules carry negative regexes over their *whole source, comments included*.
 
+> **2026-09-16, after FIX1 lane NARROW:** the negative bans in the `agentEditCritic`, `agentPlanScorecard`,
+> `agentCriticCalibrationV1`, `agentPlanEdit`, `agentTrustGraduation`, `agentBriefScopeDraft`, the review
+> surfaces' `swipe`, the `AgentRunHeaderControls` colour-class, and the eager-shell half of the
+> `agentLookBoundary` rows now read `codeOnly(source)` (`src/test/sourceText.ts`): comments are exempt,
+> code is still banned. The two positive `toEqual` lists in `agentLookBoundary.contract.test.ts` (:64–65,
+> :107/:120) still read raw text — `agentLookEntry` and `look/AgentLookController` in a comment there
+> still fail them; `agentLook`, `AgentLook` and `AgentLookController` are free.
+
 | File(s) | Pin | What it pins | Rule |
 | --- | --- | --- | --- |
 | `src/ui/automation/AgentOutputWorkspace.tsx:108` | `src/ui/automation/shared/qr1ExhaustiveDeps.behavior.test.ts:43` | the literal `// A new route is a new human-review boundary.` as a `sourceRegion` startMarker [J verified] | byte-exact; rewording throws `Missing start marker` |

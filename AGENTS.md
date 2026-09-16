@@ -432,7 +432,8 @@ proven by a pair from the tree in `docs/plan/17-comment-audit-2026-09-16.md` § 
 
 A module header says what the module is, the one contract a reader cannot infer, the fail direction,
 and one pointer — about 24 lines. A measurement lives in the spec or the e2e file that re-measures it,
-not beside the constant it produced. Comments some tests read as text, `SECTION MAP` banners,
+not beside the constant it produced. A negative ban over a whole module reads `codeOnly(source)` (`src/test/sourceText.ts`), so comments
+are exempt from it. Comments some tests read as text, `SECTION MAP` banners,
 `eslint-disable … -- reason` lines and the `pixelOps` algorithm headers are load-bearing: see
 `docs/plan/17-comment-audit-2026-09-16.md` § 4 before editing one.
 

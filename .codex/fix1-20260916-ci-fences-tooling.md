@@ -22,6 +22,14 @@ agents as needed."
   `docker` is installed on this Mac; the pgTAP fix is proven by dispatching CI on the lane's branch
   (`workflow_dispatch` is enabled; root pushes the branch and dispatches). The Linux UI-census baseline
   UX9 was waiting on has never been produced because `build-and-test` never reaches it.
+  > **Measured by lane CI (2026-09-16, cold, `tsconfig.tsbuildinfo` removed each run).** `npm run
+  > typecheck`: peak RSS 2.93 GB; `--max-old-space-size` 2048 and 2560 fail (exit 134), 2816 and 3072
+  > pass; shipped ceiling 4096 on the Type-check step only. `typecheck:scripts`: peak 1.25 GB, passes at
+  > 1536 — no ceiling added. The split option: 1,437 of the 2,880 `src` files in the program (49.9 %) are
+  > colocated tests; a tests-free `src` project peaks 1.69 GB and passes at 1536, but those tests then
+  > join `tsconfig.scripts.json` and push it past its 1.25 GB — not applied. The pgTAP fix's expected
+  > signal is `project_sync.test.sql .. ok` and roughly 178 tests, not 156 (156 was the aborted total).
+
 - **G2 Three bundle fences have almost no headroom** (Node 24 gate at `26e76785`): non-Agent on-demand
   **346.27 / 351 kB** (0.73 kB), install-precached **1110.73 / 1126** (15.3), Agent Run on-demand
   **629.72 / 642** (12.3); entry 207.28 / 340 and boot 541.30 / 700 have room. Constants:
