@@ -151,7 +151,7 @@ import {
 import { ProjectHub } from '@/ui/hub/ProjectHub';
 import { ProjectsSection } from '@/ui/hub/ProjectsSection';
 import { CloseDocumentDialog, type CloseDocumentRequest } from '@/ui/dialogs/CloseDocumentDialog';
-import { commandPublishedForDocument, commandPublishedForWitness, normalizeLayerOperationIds, useEditorStore, type CompletedResourceCommandOptions, type DocumentCommitWitness, type DocumentIsolationToken, type DocumentTransitionToken, type LayerResourceBridge, type LayerThumbnail } from '@/state/editorStore';
+import { commandPublishedForDocument, commandPublishedForWitness, useEditorStore, type CompletedResourceCommandOptions, type DocumentCommitWitness, type DocumentIsolationToken, type DocumentTransitionToken, type LayerResourceBridge, type LayerThumbnail } from '@/state/editorStore';
 import { currentHistoryIndex, historyTimelineEntries } from '@/state/history';
 import { historyThumbnailKey } from '@/lib/history/historyVisuals';
 import { activeTabSavepointMatches, useDocumentTabsStore } from '@/state/documentTabsStore';
@@ -169,7 +169,6 @@ import {
   scaleGuides,
 } from '@/lib/shell/guides';
 import { selectionHudActionLabel, selectionHudActionTooltip, selectionHudSummary, selectionStatusCopyText } from '@/lib/selection/selectionHud';
-import { stampVisibleSummary } from '@/lib/stampVisible';
 import { isAutomationWorkspaceTarget, SHORTCUTS, isLocalShortcutBoundary } from '@/lib/shell/keymap';
 import { estimateAgentCanvasCapability } from '@/lib/automation/agent/execution/agentCanvasCapability';
 import {
@@ -208,8 +207,7 @@ import {
 } from './pixelOps/localSegmentationRemoveBackground';
 import { clonePreviewSourcePoint } from '@/tools/paint/clone';
 import { copyImageBlobToClipboard, encodePixelsToBlob, uint8ArrayToArrayBuffer } from '@/lib/export/encode';
-import { MAX_RGBA8_BUFFER_BYTES, checkedRgba8BufferByteLength, formatBytes } from '@/lib/dimensions';
-import { MULTI_LAYER_MERGE_MAX_WORKING_SET_BYTES, estimateMultiLayerMergeBytes, multiLayerMergeActionMeta, multiLayerMergeSummary, type MultiLayerMergeKind } from '@/lib/multiLayerMerge';
+import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { automationExecutionGate } from '@/lib/automation/recipe/executionGate';
 import type { CarveImage } from '@/lib/seamCarving';
@@ -228,6 +226,7 @@ import type { WholeLayerFilterWorkerHost } from './pixelOps/wholeLayerFilterWork
 import { useAgentCanvasGateway, type AgentCanvasGatewayCommands } from './hooks/useAgentCanvasGateway';
 import { useCanvasInteraction, useCanvasInteractionState } from './hooks/useCanvasInteraction';
 import { useCompositeExport } from './hooks/useCompositeExport';
+import { useLayerMergeActions } from './hooks/useLayerMergeActions';
 import type { InlineTextEditState, LayerPickerState } from './hooks/interactionTypes';
 import { useDocumentIO, useDocumentLifecycle } from './hooks/useDocumentIO';
 import {
@@ -8511,296 +8510,19 @@ export function CanvasView() {
     dirtyRef.current = true;
   }, []);
 
-  const cropToSelection = useCallback(() => {
-    const currentDocument = useEditorStore.getState().document;
-    const bounds = currentDocument?.selection?.bounds;
-
-    if (!currentDocument || !bounds) {
-      showToast('No active selection to crop.', 'error');
-      return;
-    }
-
-    commitCropRef.current?.({ x: bounds.x, y: bounds.y, w: bounds.w, h: bounds.h });
-  }, [commitCropRef, showToast]);
-
-  const flattenImage = useCallback(() => {
-    const compositor = compositorRef.current;
-    const currentDocument = useEditorStore.getState().document;
-
-    if (!compositor || !currentDocument) {
-      return;
-    }
-
-    compositor.invalidate();
-    const pixels = readPixelOnlyDocumentOutput('flatten', currentDocument, (target) => compositor.readCompositePixelsSrgb(target));
-    const layer = createRasterLayer({
-      name: 'Background',
-      width: currentDocument.width,
-      height: currentDocument.height,
-    });
-    compositor.uploadPixelsToLayer(layer.id, pixels.width, pixels.height, pixels.data);
-    const after = replaceLayers({ ...currentDocument, selection: null }, [layer], layer.id);
-
-    commitCompletedDocumentResourceCommand(
-      'Flatten image',
-      currentDocument,
-      after,
-      () => compositorRef.current?.uploadPixelsToLayer(layer.id, pixels.width, pixels.height, pixels.data),
-      () => compositorRef.current?.invalidate(),
-      undefined,
-      pixels.data.byteLength,
-    );
-    showToast('Image flattened', 'success');
-  }, [commitCompletedDocumentResourceCommand, showToast]);
-
-  const stampVisible = useCallback(() => {
-    const compositor = compositorRef.current;
-    const currentDocument = useEditorStore.getState().document;
-
-    if (!compositor || !currentDocument) {
-      return;
-    }
-
-    const summary = stampVisibleSummary(currentDocument);
-
-    if (!summary) {
-      showToast('Show at least one layer before stamping visible.', 'error');
-      return;
-    }
-
-    compositor.invalidate();
-    const pixels = readPixelOnlyDocumentOutput(
-      'flatten',
-      currentDocument,
-      (target) => compositor.readCompositePixelsSrgb(target),
-    );
-    const layer = createRasterLayer({
-      name: summary.layerName,
-      width: currentDocument.width,
-      height: currentDocument.height,
-    });
-    compositor.uploadPixelsToLayer(layer.id, pixels.width, pixels.height, pixels.data);
-
-    const afterLayers = [...currentDocument.layers];
-    afterLayers.splice(summary.insertIndex, 0, layer);
-    const after = replaceLayers(currentDocument, afterLayers, layer.id);
-
-    commitCompletedDocumentResourceCommand(
-      'Stamp visible',
-      currentDocument,
-      after,
-      () => compositorRef.current?.uploadPixelsToLayer(layer.id, pixels.width, pixels.height, pixels.data),
-      () => compositorRef.current?.invalidate(),
-      undefined,
-      pixels.data.byteLength,
-    );
-    showToast('Stamped visible composite', 'success');
-  }, [commitCompletedDocumentResourceCommand, showToast]);
-
-  const mergeDown = useCallback(() => {
-    const compositor = compositorRef.current;
-    const currentState = useEditorStore.getState();
-    const currentDocument = currentState.document;
-
-    if (!compositor || !currentDocument?.activeLayerId) {
-      return;
-    }
-
-    const activeIndex = currentDocument.layers.findIndex((layer) => layer.id === currentDocument.activeLayerId);
-    const active = currentDocument.layers[activeIndex] ?? null;
-    const lowerIndex = active
-      ? currentDocument.layers
-          .slice(0, activeIndex)
-          .map((layer, index) => ({ layer, index }))
-          .reverse()
-          .find((entry) => entry.layer.parentId === active.parentId)?.index ?? -1
-      : -1;
-    const lower = lowerIndex >= 0 ? currentDocument.layers[lowerIndex] ?? null : null;
-
-    if (!active || !lower || active.type === 'group' || lower.type === 'group') {
-      showToast('Merge Down is available for raster or adjustment layers above a non-group layer.', 'error');
-      return;
-    }
-
-    compositor.invalidate();
-    const previewDocument = {
-      ...currentDocument,
-      layers: [lower, active],
-      activeLayerId: active.id,
-      selection: null,
-      revision: currentDocument.revision + 1000003,
-    };
-    const pixels = readPixelOnlyDocumentOutput(
-      'flatten',
-      previewDocument,
-      (target) => compositor.readCompositePixelsSrgb(target),
-    );
-    const mergedLayer = createRasterLayer({
-      name: lower.name + ' merged',
-      width: currentDocument.width,
-      height: currentDocument.height,
-      parentId: lower.parentId,
-    });
-    compositor.uploadPixelsToLayer(mergedLayer.id, pixels.width, pixels.height, pixels.data);
-
-    const afterLayers = currentDocument.layers.filter((_, index) => index !== lowerIndex && index !== activeIndex);
-    afterLayers.splice(lowerIndex, 0, mergedLayer);
-    const after = replaceLayers(currentDocument, afterLayers, mergedLayer.id);
-    const selectedLayerIdsAfter = [
-      ...currentState.selectedLayerIds.filter((layerId) => layerId !== active.id && layerId !== lower.id),
-      mergedLayer.id,
-    ];
-
-    commitCompletedDocumentResourceCommand(
-      'Merge down',
-      currentDocument,
-      after,
-      () => compositorRef.current?.uploadPixelsToLayer(mergedLayer.id, pixels.width, pixels.height, pixels.data),
-      () => compositorRef.current?.invalidate(),
-      undefined,
-      pixels.data.byteLength,
-      { selectedLayerIdsAfter },
-    );
-    showToast('Merged layer down', 'success');
-  }, [commitCompletedDocumentResourceCommand, showToast]);
-
-  /**
-   * Exposure Fusion / Focus Stacking over the multi-select set (GIMP_ALGORITHMS.md §8).
-   *
-   * The two merges differ only in how they weight their inputs, so they share this whole
-   * callback: normalize the selection, read every input layer *rendered alone in document
-   * space* (so offsets, rotations, masks, and effect stacks are already baked in and every
-   * frame is document-sized), run the shared Laplacian-pyramid blend, and commit one new
-   * raster layer above the topmost input. Source layers are never mutated or reordered.
-   *
-   * The pyramid algorithms are dynamically imported here on purpose: `src/lib` is reachable
-   * from `CanvasView`, which is on the eager entry path, so a static import would pull
-   * hundreds of lines of float-pyramid code into the hub's cold boot for a command most
-   * sessions never run. `scripts/check-bundle-budget.ts` enforces that.
-   */
-  const runMultiLayerMerge = useCallback(async (kind: MultiLayerMergeKind): Promise<void> => {
-    const compositor = compositorRef.current;
-    const currentState = useEditorStore.getState();
-    const currentDocument = currentState.document;
-
-    if (!compositor || !currentDocument) {
-      return;
-    }
-
-    const normalizedIds = normalizeLayerOperationIds(currentDocument, currentState.selectedLayerIds, 'property');
-    const summary = multiLayerMergeSummary(currentDocument, normalizedIds, kind);
-
-    if (!summary) {
-      showToast(
-        multiLayerMergeActionMeta(currentDocument, normalizedIds, kind).disabledReason
-          ?? 'Select 2 to 8 visible raster layers to merge.',
-        'error',
-      );
-      return;
-    }
-
-    // Two fences, because the input count alone does not bound memory: every input is a
-    // document-sized RGBA readback and they are all resident at once, on top of the float
-    // pyramids. Refuse politely rather than letting the allocation take the tab down —
-    // there is no mid-flight cancel to escape a merge that was started too big.
-    const inputBytes = summary.layerIds.length * currentDocument.width * currentDocument.height * 4;
-    const workingSetBytes = estimateMultiLayerMergeBytes(
-      summary.layerIds.length,
-      currentDocument.width,
-      currentDocument.height,
-    );
-
-    if (inputBytes > MAX_RGBA8_BUFFER_BYTES || workingSetBytes > MULTI_LAYER_MERGE_MAX_WORKING_SET_BYTES) {
-      showToast(
-        'Merging ' + countNoun(summary.layerIds.length, 'layer') + ' at '
-        + dimensionText(currentDocument.width, currentDocument.height)
-        + ' needs about ' + formatBytes(workingSetBytes)
-        + ' of memory. Select fewer layers or scale the image down.',
-        'error',
-      );
-      return;
-    }
-
-    const merge = kind === 'exposure-fusion'
-      ? (await import('@/lib/pixelOps/exposureFusion')).fuseExposures
-      : (await import('@/lib/pixelOps/focusStack')).focusStack;
-
-    try {
-      await deferHeavyWork(summary.busyLabel, () => {
-        const liveDocument = useEditorStore.getState().document;
-
-        // The dynamic import above yielded to the event loop; anything could have
-        // happened to the document while it resolved.
-        if (!liveDocument || liveDocument.id !== currentDocument.id || liveDocument.revision !== currentDocument.revision) {
-          showToast('The document changed before the merge could start.', 'error');
-          return;
-        }
-
-        compositor.invalidate();
-
-        const inputs = summary.layerIds.map((layerId, index) => {
-          const layer = findLayerById(currentDocument.layers, layerId);
-
-          if (!layer) {
-            throw new Error('A selected merge input disappeared.');
-          }
-
-          const isolated: EditorDocument = {
-            ...currentDocument,
-            // Clipping against a base that is not in the synthetic document is dangling
-            // metadata, and the selection must not crop what the merge reads.
-            layers: [{ ...layer, clipToBelow: false }],
-            activeLayerId: layer.id,
-            selection: null,
-            // Distinct per input: the compositor caches by document id + revision.
-            revision: currentDocument.revision + 1000003 + index,
-          };
-          const readback = readPixelOnlyDocumentOutput(
-            'flatten',
-            isolated,
-            (target) => compositor.readCompositePixelsSrgb(target),
-          );
-
-          return {
-            width: readback.width,
-            height: readback.height,
-            data: new Uint8ClampedArray(readback.data.buffer, readback.data.byteOffset, readback.data.length),
-          };
-        });
-
-        const output = merge(inputs);
-        const outputPixels = new Uint8Array(output.data.buffer, output.data.byteOffset, output.data.length);
-        const mergedLayer = createRasterLayer({
-          name: summary.layerName,
-          width: output.width,
-          height: output.height,
-          parentId: summary.parentId,
-        });
-        compositor.uploadPixelsToLayer(mergedLayer.id, output.width, output.height, outputPixels);
-
-        const afterLayers = [...currentDocument.layers];
-        afterLayers.splice(summary.insertIndex, 0, mergedLayer);
-        const after = replaceLayers(currentDocument, afterLayers, mergedLayer.id);
-
-        commitCompletedDocumentResourceCommand(
-          summary.historyLabel,
-          currentDocument,
-          after,
-          () => compositorRef.current?.uploadPixelsToLayer(mergedLayer.id, output.width, output.height, outputPixels),
-          () => compositorRef.current?.invalidate(),
-          undefined,
-          outputPixels.byteLength,
-          { selectedLayerIdsAfter: [mergedLayer.id] },
-        );
-        showToast(
-          summary.historyLabel + ' of ' + countNoun(summary.layerIds.length, 'layer'),
-          'success',
-        );
-      });
-    } catch (error) {
-      showToast(error instanceof Error ? error.message : 'The merge could not be completed.', 'error');
-    }
-  }, [commitCompletedDocumentResourceCommand, deferHeavyWork, showToast]);
+  const {
+    cropToSelection,
+    flattenImage,
+    mergeDown,
+    runMultiLayerMerge,
+    stampVisible,
+  } = useLayerMergeActions({
+    commitCompletedDocumentResourceCommand,
+    commitCropRef,
+    compositorRef,
+    deferHeavyWork,
+    showToast,
+  });
 
   // Route a `.gimpshoproj` portable project into the Library as a fresh Local
   // project — NEVER a document tab and NEVER the compositor. Parsing +

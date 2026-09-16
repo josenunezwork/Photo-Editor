@@ -4,6 +4,13 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 const CANVAS_VIEW = readFileSync(fileURLToPath(new URL('./CanvasView.tsx', import.meta.url)), 'utf8');
+/**
+ * The five merge actions moved to their own hook on 2026-09-16 (ADR 0068 §4,
+ * SHAPE2 lane A). The retained-buffer accounting below is single-file locality
+ * for whichever file declares them, so it follows them; the guide-announcement
+ * and autosave-protection assertions above stay pointed at CanvasView.
+ */
+const LAYER_MERGE_ACTIONS = readFileSync(fileURLToPath(new URL('./hooks/useLayerMergeActions.ts', import.meta.url)), 'utf8');
 
 function sourceSlice(source: string, label: string, startAnchor: string, endAnchor: string): string {
   const start = source.indexOf(startAnchor);
@@ -97,7 +104,7 @@ describe('retained pixel-buffer accounting', () => {
       ['const stampVisible = useCallback', 'const mergeDown = useCallback'],
       ['const mergeDown = useCallback', 'Exposure Fusion / Focus Stacking'],
     ] as const) {
-      const body = sourceSlice(CANVAS_VIEW, startAnchor, startAnchor, endAnchor);
+      const body = sourceSlice(LAYER_MERGE_ACTIONS, startAnchor, startAnchor, endAnchor);
 
       // `memoryBytes` is the 7th positional parameter of
       // `commitCompletedDocumentResourceCommand`; an omitted one is charged as
