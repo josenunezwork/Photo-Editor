@@ -260,8 +260,6 @@ export const ALL_CHANNELS_VISIBLE: ChannelView = Object.freeze({
 
 export type ColorChannelId = 'red' | 'green' | 'blue' | 'alpha';
 
-export const COLOR_CHANNEL_IDS: readonly ColorChannelId[] = ['red', 'green', 'blue', 'alpha'];
-
 /** True when the view is the ordinary composite and no channel work is needed. */
 export function isCompositeChannelView(view: ChannelView): boolean {
   return view.red && view.green && view.blue && !view.alpha;
