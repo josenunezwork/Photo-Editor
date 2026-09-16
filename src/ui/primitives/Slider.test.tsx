@@ -58,6 +58,16 @@ describe('Slider', () => {
     expect(thumb.className).toContain('w-6');
     expect(dot?.className).toContain('h-3.5');
     expect(dot?.className).toContain('w-3.5');
+    // Radix's Root ignores a pointer-down on a thumb (it starts a drag) and jumps the value for
+    // any other target. A hittable dot made a click on the thumb set a new value: 7.3 where 8 was,
+    // measured at Exposure's maximum in `levels-slider.editor-canary.spec.ts`.
+    expect(dot?.className).toContain('pointer-events-none');
+    // Radix rests a thumb inset from the track's ends by its own width, so widening the box moved
+    // the paint. The dot gives that width back: (box - dot) * (fraction - 0.5), zero at the middle
+    // and 5px at either end, and zero on a coarse pointer where box and dot are the same size.
+    expect(dot?.getAttribute('style')).toContain('translateX(calc(var(--slider-dot-shift) * 0.2200))');
+    expect(dot?.className).toContain('[--slider-dot-shift:10px]');
+    expect(dot?.className).toContain('[@media(pointer:coarse)]:[--slider-dot-shift:0px]');
 
     enabled.unmount();
 
