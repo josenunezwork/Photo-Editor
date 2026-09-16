@@ -465,7 +465,17 @@ export async function parseGimpshopProject(file: File): Promise<ParsedGimpshopPr
     throw new Error('This .gimpshop file is missing manifest.json.');
   }
 
-  const parsed: unknown = JSON.parse(strFromU8(manifestBytes));
+  let parsed: unknown;
+
+  try {
+    parsed = JSON.parse(strFromU8(manifestBytes));
+  } catch {
+    // Every other malformed-archive path in this module throws product prose,
+    // and `errorMessage` puts an Error's own message straight into the open
+    // toast — so an unguarded parse would surface a raw JSON SyntaxError.
+    throw new Error('This .gimpshop file has a damaged manifest.json.');
+  }
+
   const manifest = parseManifest(parsed);
   const profileAsset = manifest.document.embeddedColorProfileAsset;
   const files = limitedUnzipSync(archive, archiveLabel, {}, {

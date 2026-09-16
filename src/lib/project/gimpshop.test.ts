@@ -227,6 +227,11 @@ describe('.gimpshop archive safety', () => {
       'This .gimpshop file is missing manifest.json.',
     );
 
+    // A truncated archive must not toast the raw JSON SyntaxError.
+    await expect(parseGimpshopProject(projectFile(zipSync({ 'manifest.json': strToU8('{ not json') })))).rejects.toThrow(
+      'This .gimpshop file has a damaged manifest.json.',
+    );
+
     const parsed = await parseGimpshopProject(projectFile(await simpleProjectArchive()));
     expect(() => projectAssetBlob(parsed, 'missing.png')).toThrow('Project asset "missing.png" is missing.');
     expect(projectAssetBlob(parsed, 'manifest.json', 'application/json').type).toBe('application/json');
