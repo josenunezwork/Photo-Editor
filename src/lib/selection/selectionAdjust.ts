@@ -1,5 +1,5 @@
 import type { SelectionBounds } from '@/model/Selection';
-import { dimensionText } from '@/lib/shell/copyFormat';
+import { arrowText, dimensionText } from '@/lib/shell/copyFormat';
 
 export type SelectionAdjustKind = 'border' | 'feather' | 'grow' | 'shrink';
 
@@ -81,17 +81,17 @@ export function selectionAdjustSummary({
   const current = boundPart(selectionBounds);
 
   if (amount === 0) {
-    return current + ' -> unchanged · ' + action;
+    return arrowText(current, 'unchanged') + ' · ' + action;
   }
 
   if (kind === 'shrink') {
     const target = shrunkBounds(selectionBounds, amount);
 
-    return current + ' -> ' + (target ? boundPart(target) : 'may empty selection') + ' · ' + action;
+    return arrowText(current, target ? boundPart(target) : 'may empty selection') + ' · ' + action;
   }
 
   const outer = expandedBounds(selectionBounds, amount, documentWidth, documentHeight);
   const targetLabel = kind === 'grow' ? boundPart(outer) : 'outer guide ' + boundPart(outer);
 
-  return current + ' -> ' + targetLabel + ' · ' + action;
+  return arrowText(current, targetLabel) + ' · ' + action;
 }

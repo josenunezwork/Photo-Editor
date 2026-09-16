@@ -280,7 +280,7 @@ describe('renameLayerSetupSummary', () => {
     const layer = createRasterLayer({ height: 100, name: 'Retouch', width: 100 });
 
     expect(renameLayerSetupSummary(layer, 'Cleanup')).toBe(
-      'Retouch -> Cleanup · Raster layer · Rename only',
+      'Retouch → Cleanup · Raster layer · Rename only',
     );
   });
 
@@ -301,7 +301,7 @@ describe('renameLayerSetupSummary', () => {
     placed.smartObject = createSmartObjectContent('hero.psd');
 
     expect(renameLayerSetupSummary(placed, 'Hero')).toBe(
-      'Placed art -> Hero · Smart Object layer · Rename only',
+      'Placed art → Hero · Smart Object layer · Rename only',
     );
   });
 
@@ -311,7 +311,7 @@ describe('renameLayerSetupSummary', () => {
     headline.text = createTextContent(800, 600);
 
     expect(renameLayerSetupSummary(headline, 'Title')).toBe(
-      'Headline -> Title · Text layer · Rename only',
+      'Headline → Title · Text layer · Rename only',
     );
   });
 });

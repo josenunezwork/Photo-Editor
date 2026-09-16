@@ -24,7 +24,7 @@ import {
 // re-exported from here — a re-export would let a precached consumer pull this
 // whole graph back into install precache while every byte fence stayed green.
 import { OPENAI_AUTOMATION_DEFAULT_MODEL } from './providerDefaults';
-import { dimensionText } from '@/lib/shell/copyFormat';
+import { arrowText, dimensionText } from '@/lib/shell/copyFormat';
 export const OPENAI_AUTOMATION_DEFAULT_MAX_OUTPUT_TOKENS = 4096;
 export const OPENAI_AUTOMATION_MIN_MAX_OUTPUT_TOKENS = 256;
 export const OPENAI_AUTOMATION_MAX_MAX_OUTPUT_TOKENS = 4096;
@@ -1414,7 +1414,7 @@ export function openAiAutomationRunSummaryText(result: OpenAiAutomationRunResult
     const proof = mutationProofs[index];
 
     lines.push('');
-    lines.push((index + 1).toString() + '. ' + summary.tool + ' -> ' + summary.command);
+    lines.push((index + 1).toString() + '. ' + arrowText(summary.tool, summary.command));
 
     summary.stepLabels.forEach((label, stepIndex) => {
       lines.push('   ' + (stepIndex + 1).toString() + '. ' + label);
@@ -1439,7 +1439,7 @@ export function openAiAutomationRunSummaryText(result: OpenAiAutomationRunResult
       }
 
       if (proof.documentRevisionBefore !== null && proof.documentRevisionAfter !== null) {
-        proofParts.push('revision ' + proof.documentRevisionBefore.toString() + ' -> ' + proof.documentRevisionAfter.toString());
+        proofParts.push('revision ' + arrowText(proof.documentRevisionBefore.toString(), proof.documentRevisionAfter.toString()));
       }
 
       if (proof.exportFiles.length > 0) {

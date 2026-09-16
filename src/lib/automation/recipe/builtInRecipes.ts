@@ -44,7 +44,7 @@ export const BUILT_IN_AUTOMATION_RECIPES: AutomationRecipe[] = [
       { type: 'apply-photo-action', action: 'adaptive-equalize' },
       { type: 'apply-photo-action', action: 'denoise' },
       { type: 'set-background-color', color: '#ffffff' },
-      { type: 'operator-note', note: 'Use Select > Crop to Selection first when the product needs tighter framing.' },
+      { type: 'operator-note', note: 'Use Select → Crop to Selection first when the product needs tighter framing.' },
       { type: 'export', export: { fileSuffix: 'marketplace-white', format: 'jpeg', quality: 0.92, scale: 1, background: 'white' } },
       { type: 'export', export: { fileSuffix: 'transparent-source', format: 'png', scale: 1, background: 'transparent' } },
     ],

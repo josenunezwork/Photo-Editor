@@ -6,7 +6,7 @@ import {
 } from '@/engine/groupCompositing';
 import { isSmartObjectLayer, type Layer, type LayerColorLabel } from '@/model/Layer';
 import { vectorLayerKindLabel } from '@/lib/vector/vectorLayer';
-import { dimensionText } from '@/lib/shell/copyFormat';
+import { arrowText, dimensionText } from '@/lib/shell/copyFormat';
 
 const colorLabelNames: Record<LayerColorLabel, string> = {
   none: 'None',
@@ -354,7 +354,7 @@ export function renameLayerSetupSummary(sourceLayer: (Pick<Layer, 'name'> & Laye
     ? 'Name required'
     : trimmed === sourceLayer.name
       ? 'Name unchanged'
-      : sourceLayer.name + ' -> ' + trimmed;
+      : arrowText(sourceLayer.name, trimmed);
 
   return [
     action,

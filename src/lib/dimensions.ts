@@ -1,4 +1,4 @@
-import { dimensionText } from '@/lib/shell/copyFormat';
+import { arrowText, dimensionText } from '@/lib/shell/copyFormat';
 
 export const MAX_PROJECT_DIMENSION = 16_384;
 export const MAX_IMAGE_DATA_DIMENSION = 32_767;
@@ -173,7 +173,7 @@ export function canvasResizeSummary({
   const deltaPart = unchanged ? 'No change' : measuredDelta;
 
   return [
-    sizeText(sourceWidth, sourceHeight) + ' -> ' + sizeText(width, height),
+    arrowText(sizeText(sourceWidth, sourceHeight), sizeText(width, height)),
     deltaPart,
     'Anchor ' + ANCHOR_LABELS[anchor],
   ].join(' · ');
@@ -197,7 +197,7 @@ export function imageScaleSummary({
   const scalePart = widthScale && heightScale ? dimensionText(widthScale, heightScale, '') : 'Scale unknown';
 
   return [
-    sizeText(sourceWidth, sourceHeight) + ' -> ' + sizeText(width, height),
+    arrowText(sizeText(sourceWidth, sourceHeight), sizeText(width, height)),
     scalePart,
     aspectLocked ? 'Locked ratio' : 'Free ratio',
   ].join(' · ');
