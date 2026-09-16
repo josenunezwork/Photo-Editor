@@ -1,0 +1,149 @@
+# TRIM1 — comments that are wrong, duplicated or chronicled leave; a standard and six gates stop them coming back
+
+**Status:** planned 2026-09-16 (Fable decided and planned from the six-reader audit and its judge; Opus lanes
+implement). **Base:** `26e76785` (the SHAPE2 landing, gated). **Owner instruction:** "have some opus agents
+… looking for code blocks with too many comments — I'd think our codebase is oversized by the amount of
+overly verbose or poorly worded/explained comments" → after the audit: "make best decision for me on
+comments and push the lanes work."
+
+## The decision, and the evidence it rests on
+
+The audit (six read-only Opus readers over every non-test file with ≥ 100 comment lines or a run of ≥ 20,
+one judge; full record in [`docs/plan/17-comment-audit-2026-09-16.md`](../docs/plan/17-comment-audit-2026-09-16.md))
+found that the tree is **not** oversized by comments: 63,875 comment lines are 13.7 % of 467,633
+(vendored bundle excluded); everything six readers could propose is ≈ 5,800 lines, 1.24 % of the tree,
+and comments that restate the code are about six lines in 1,546 files. What it found instead is
+specific: five comments that are **wrong** today (JSDoc drifted onto the wrong symbol, citations to
+lines that now hold other code, a section-map reader line that says "none" where two exist), one
+contract restated at up to eight sites, superseded budget arguments stacked six deep, 2,544 lines of
+round-and-lane chronicle, 2,102 lines on eleven house terms the glossary never defined, and 1,821
+`file:line` citations from docs into source that nothing checks.
+
+So the round is run **for correctness and for regeneration, not for size**:
+
+1. Every HIGH-confidence finding lands: wrong comments fixed, orphaned JSDoc moved to its declaration,
+   duplicated contracts stated once, dead paths and chronicle removed where the fact already lives in
+   git, PLAN.md or a `.codex` spec (cite where, in the commit message).
+2. Judgement rewrites are limited to the two classes with a defined form: **module headers** over 30
+   lines go to the four-part header (what the module is; the one contract a reader cannot infer; the
+   fail direction; one pointer — about 24 lines), and **measurement tables** move to the spec or e2e
+   file the comment already names. A lane never rewrites to hit a number; when in doubt it keeps.
+3. **Fence history** (`scripts/check-bundle-budget.ts`, four constants carrying 4–6 stacked reprice
+   arguments under the stated policy "a fence carries every reprice it has had") moves to
+   `docs/plan/18-bundle-fence-history.md`; each constant keeps its current argument plus one lineage
+   line naming that archive. AGENTS.md asks for *a* written justification, singular.
+4. The **standard** (seven rules, below) goes into `AGENTS.md` under "Comment conventions", the
+   **eleven glossary rows** go into `docs/GLOSSARY.md`, and **six cheap gates** ship last, on the
+   fully merged tree, with two-way per-file backlogs in the `check-ui-contract` rule-13 shape.
+5. No comment-density ceiling. It would reward deletion over explanation and flag the best-commented
+   files in the tree (`healReadout.ts`, the `pixelOps` algorithm headers).
+
+## Read first
+
+`AGENTS.md` §Session hygiene, §Copy conventions (the shape the new section follows);
+`docs/plan/17-comment-audit-2026-09-16.md` (the judge: §2 classes, §3 standard with verified pairs,
+**§4 traps — binding**, §5 gates, §6 lanes, §7 corrections); your reader report(s) under the evidence
+directory; `docs/agents/moving-files.md` §1–§2 (source-text readers, and the probe/inventory union).
+
+## The standard (verbatim for AGENTS.md; root pastes it at closeout)
+
+1. Say what a reader cannot infer: the mechanism, and the wrong edit it prevents.
+2. Present tense, present code. Never narrate the defect the code already fixes.
+3. Name the module, the ADR or the doc — never the lane, the round or a date.
+4. Cite by symbol or by quoted phrase, never by line number.
+5. State a contract once, at its declaration. A sibling gets one sentence and a pointer — and never a
+   restatement in front of a pointer that is already there.
+6. A house term is either a row in `docs/GLOSSARY.md` or spelled out on first use in the file.
+7. Open work lives in PLAN.md. A comment states what is true now, and what fails if it stops being true.
+
+## Rules for every trim lane
+
+- **Comment-only edits.** The only code change a lane may make is moving a JSDoc block to the
+  declaration it describes, or deleting a comment line. No renames, no "while I'm here" fixes.
+  History labels, copy, class strings and test IDs are never inside a comment edit's blast radius —
+  if they are, stop.
+- **Traps are looked up before every file is opened.** The judge's §4 table, the file's readers from
+  `npm run docs:source-pins -- <file>`, and a grep of `src/**/*.test.*`, `tests/**`, `scripts/**/*.test.*`
+  for the file's basename. A comment phrase a test anchors on is byte-exact. A file with a
+  whole-source negative regex (`agentEditCritic`, `agentCriticCalibrationV1`, `agentPlanScorecard`,
+  `agentPlanEdit`, `agentTrustGraduation`, `agentBriefScopeDraft`, the eager shell's `agentLook` ban,
+  the review surfaces' `swipe` ban) is edited with that test open, and the test is run after.
+- **Section maps are gated** (`scripts/check-section-maps.ts`: header, terminator, entry count, entry
+  titles). Never renumber, retitle or drop a banner; the "Readers that parse this file as text" clause
+  is edited only to become true.
+- **Never delete rationale that lives nowhere else.** A B/C deletion names the doc, spec or plan
+  section that holds the fact, in the commit message. `eslint-disable … -- reason` lines are never
+  deleted. `src/lib/pixelOps/*` algorithm headers and `src/lib/text/text.ts:206–235` stay.
+- **Never widen a rewrite into a sweep.** "Strip the CR tag" would delete two test anchors; the
+  bare-tag rule (gate 4) is the only mechanical form.
+- **Verification per commit:** `npm run verify:quick`; every reader `docs:source-pins` names for each
+  edited file; the trap tests for that file; `npm run docs:check` when a section map or a doc changed;
+  `npm run build` once at the end (bundle unchanged — comments are not bytes; quote the line).
+  `toolStatus.ts:1009–1022` is the one file where Tailwind reads class literals inside a comment —
+  build proves it.
+- **Report:** per finding `FIXED` / `KEPT (why)` / `MOVED (to where)`; lines removed at HIGH and at
+  MEDIUM, counted with the audit's `comment-metrics.py` before and after; the readers and trap tests
+  run with their last line; dated DEVIATION blockquotes where the judge or a reader was wrong.
+
+## Lanes
+
+### Wave 1 (parallel, two worktrees cut from the base)
+
+- **L1 — scripts and core.** Owns `scripts/**` (not `check-section-maps.ts` itself), `supabase/**`
+  (not `vendor/`), `src/{lib,engine,model,state,theme,tools,automationRuntime}/**` excluding
+  `src/lib/automation/**` and `src/state/editorStore.ts`; writes `docs/plan/18-bundle-fence-history.md`
+  (root indexes it). Closes judge §6 L1 (reader b6 F1–F21, reader b5 F1–F10, the 66-site "used to"
+  sweep). HIGH ≈ 480, MEDIUM ≈ 1,260.
+- **L3 — editor UI.** Owns `src/ui/**` excluding `src/ui/automation/**`, `src/ui/canvas/CanvasView.tsx`
+  and `src/ui/canvas/hooks/useCanvasInteraction.ts`. Closes judge §6 L3 (reader b4 §3–§6): the five
+  confirmed-wrong comments first. HIGH ≈ 250, MEDIUM ≈ 750.
+
+### Wave 2 (parallel, four worktrees cut from the wave-1 merge)
+
+- **L2 — automation library, rest.** `src/lib/automation/**` excluding `agent/`. Judge §6 L2 (reader
+  b3 §1–§3, the ~69 headers). HIGH ≈ 230, MEDIUM ≈ 1,065. Six spec-cited blocks stay at their lines.
+- **L4 — agent library.** `src/lib/automation/agent/**`. Judge §6 L4 (reader b2 F1–F14). HIGH ≈ 225,
+  MEDIUM ≈ 470. Six whole-source negative regexes; three CR7 mutation-guard markers byte-exact.
+- **L5 — automation UI.** `src/ui/automation/**` excluding `agentRun/AgentRunWorkspace.tsx`. Judge §6
+  L5 (reader b1 F1, F3–F8, F11). HIGH ≈ 90, MEDIUM ≈ 490.
+- **L6 — the four SHAPE2 files.** `CanvasView.tsx`, `useCanvasInteraction.ts`, `AgentRunWorkspace.tsx`,
+  `editorStore.ts` only, on the landed tree. Judge §6 L6 (reader b1 F2, F4, F9; reader b4 §3–§7 for
+  CanvasView). HIGH ≈ 105, MEDIUM ≈ 485. Four comment-phrase anchors; the `AgentRunRegion` occurrence
+  count; both section maps.
+
+### Wave 3 (serial, one worktree cut from the wave-2 merge)
+
+- **LG — the gates.** New `scripts/check-comment-conventions.ts` + `npm run comments:check`
+  (`scripts/README.md` row; appended to `verify`'s chain and one CI step, additive only), with a
+  two-way per-file backlog per rule in the rule-13 shape and a mutation receipt per rule:
+  (1) `file.ts:NNN` inside a source comment; (2) `/tmp` and `/private/tmp` paths; (3) orphaned JSDoc
+  (`*/` followed by `/**` with no declaration between); (4) a bare round tag as a comment line's whole
+  content; (5) present-perfect defect narration (`has been rendering|had been|it used to be|Before
+  (IMP|CR|AX|UX)\d+`); (6) a glossary term used in a source comment without a row (reads
+  `docs/GLOSSARY.md`). Plus, in `scripts/check-docs.ts`: (7) citations from `.codex`, `docs/adr`,
+  `docs/plan` into `src|scripts|tests|supabase` resolve to existing paths (122 dangle today; a
+  backlog list, ratcheted). Attempt (8), a truth check on each section map's reader line in
+  `check-section-maps.ts`; if the terminator-line coupling makes it awkward, record why and stop.
+  Run against the fully merged tree; the backlog maps hold what the trim left.
+
+## Root (closeout)
+
+Glossary rows for fence, mint, seat, seam, lease, audition, peek, speculative, plane, carrier,
+quarantine (a fourth table, "Mechanical vocabulary", same five columns); `AGENTS.md` §Comment
+conventions (the seven rules); PLAN.md archive rows for 17 and 18 and the round entry; CHANGELOG (one
+line: the standard and the gate); the audit's evidence copied into `docs/plan/17-*`; the landing gate;
+push.
+
+## Verification (root, merged frozen tree, Node 24.20.0, worktrees retired)
+
+`npm run verify` (now including `comments:check`), `npx vitest run --no-file-parallelism`,
+`npm run test:e2e`, `npm run test:e2e:agent-run`, `npm run ui:census`, the bundle gate (unchanged
+bytes), and `comment-metrics.py` before/after for the round's own number — reported, never targeted.
+
+## Integration record
+
+_(root writes this as waves land)_
+
+## Outcome
+
+_(root writes this at closeout)_

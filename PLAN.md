@@ -53,6 +53,7 @@ remainder is tracked elsewhere or was superseded — the entry's *Status note* s
 | [APS1, TSP1–4, Creative Continuity and Creative Partner](docs/plan/14-tsp-creative-continuity-and-creative-partner.md) | 9 | 2026-09-05 → 2026-09-07: Pure Agent Run plan staging, the four test-suite performance rounds, and the Creative Continuity and Creative Partner programs from planning to delivery. |
 | [Refactor, test performance, and quality rounds](docs/plan/15-september-08-10-quality-and-performance.md) | 12 | 2026-09-08–10: RF1–RF3, TSP5, process isolation, parity measurements, Metal blur, browser sharding, CI proof reuse, consent ordering, and GR1–GR2. |
 | [Decision history behind AGENTS.md rules](docs/plan/16-agents-md-decision-history.md) | 5 | The dated measurements behind rules that `AGENTS.md` now states without narrating: the Prettier rejection, the IMP56 record guards, the GR1/QR1a hook-dependency backlog, the on-demand evictions and the AX15a boot reprice, and the 2026-09-15 two-tier verification decision. |
+| [Comment audit (2026-09-16)](docs/plan/17-comment-audit-2026-09-16.md) | 8 | The read-only comment audit that preceded TRIM1: six Opus readers over every non-test file with ≥ 100 comment lines, one judge; the verdict (13.7 % of lines are comments, ≈ 1.24 % of the tree removable, six lines restate code), the seven defect classes, the seven-rule standard with verified pairs, the test-pinned traps, the gates, and the six lanes. |
 
 ## Open work
 
@@ -979,3 +980,41 @@ Window reason still truncate, the export progress bar has no accessible name, th
 ×/x spellings outside Export for Web are unreconciled, rule 13 has four measured gaps, the Pro
 selection HUD still wraps, and four items in Ask's naming and live-region discipline remain open.
 The round record's *Limits* carries the full list.
+
+## SHAPE2 — owned seams in the four largest files, priced under ADR 0068 §4 (2026-09-16) ✅
+
+Spec `.codex/shape2-20260916-four-owned-seams.md` (planned by root under ADR 0068 §4 from direct
+reconnaissance; four Opus lanes in manual worktrees, one wave, zero merge conflicts). Owner instruction:
+"would you break apart largest non-test files … draft plans and get opus agents to do this in lanes."
+The round did not revisit ADR 0068's verdict that the files work better big; it ran under the ADR's own
+§4 with one added rule — a seam moves only if the extracted code reads at most twelve identifiers from
+its enclosing closure after the refs it exclusively owns move with it, and anything over that is priced
+and recorded instead.
+
+**What landed.** CanvasView's export/clipboard family (nine callbacks, 5 ports) and merge family (5
+ports) are `hooks/useCompositeExport.ts` and `hooks/useLayerMergeActions.ts`; inline text (10 ports, but
+only two of its seven refs exclusive), the whole-image family (19) and recovery (51) were priced and
+left. useCanvasInteraction's §5 pure helpers are `pixelOps/strokeSamples.ts` and `hooks/gestureGeometry.ts`
+and its three input sub-hooks have their own files, all at 0–1 closure reads, with 25 direct tests on
+helpers the ADR said jsdom could not cover; `circleItRingGestureFinishedV1` stayed because a spec
+records its mutation guard at that path. editorStore's layer-style (7 actions) and layer-placement (9)
+groups are slices at 2 ports each, with the store's 294-key public surface pinned by a fixture committed
+before anything moved. AgentRunWorkspace's four component seams measured 39–52 residual ports and none
+was extracted; its §1 module scope (eleven types, five `run/` modules) moved out with nine re-exports,
+and ADR 0068 §2 now carries every price. Reader sets were found empirically — 53, 38, 38 and 493 files
+against the inventory's 33, 14, 13 and 1 — and the round recorded the probe's blind spot (a reader that
+also imports the file fails at import, so its text assertion never runs) in `moving-files.md` §1 and ADR
+0068 §4.2. Hook-call sequences: CanvasView lost exactly the fourteen moved `useCallback`s, the other
+three files are identical before and after.
+
+**Verification.** Gated source `26e76785` on Node 24.20.0, worktrees retired: `npm run verify` exit 0;
+serial Vitest 18,940 passed / 32 skipped / 1,497 files; default Playwright 175; Agent Run 253; census
+PASS; bundle entry 207.28 / boot 541.30 / install-precached 1110.73 / Agent Run 629.72 / non-Agent
+346.27 kB gzip — boot +1.42 kB against UX9's base, the seams' own indirection, inside budget. Evidence
+`/private/tmp/photo-shape2-evidence-20260916/`. No CHANGELOG line: every string, label, history label and
+public surface is byte-identical.
+
+**Not newly qualified.** Native VoiceOver, Safari, physical touch, OS-level zoom, the shipped-artifact
+and agentic suites, live providers. Carried forward (in the spec's Outcome): inline text once its refs
+have one owner; `useDocumentIO`'s ~28 ports; the session-machine dedup; the instant window's twelve
+owned refs; a narrow `executeCommand` port for the two priced store actions (an ADR).

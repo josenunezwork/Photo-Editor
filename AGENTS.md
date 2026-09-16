@@ -416,6 +416,26 @@ copy constants or template functions; they never quote the sentence.
 - **Arrows** — before-and-after and menu paths use `→` through `arrowText`; never `->` or `>`.
 - **Counts** — counts go through `countNoun`; a bare plural after a number is a defect.
 
+### Comment conventions (binding for every source comment; TRIM1's `comments:check` gates the mechanical rules once its wave 3 lands)
+Comments explain mechanism; git, PLAN.md and the `.codex/` specs hold history. The seven rules, each
+proven by a pair from the tree in `docs/plan/17-comment-audit-2026-09-16.md` § 3:
+
+1. Say what a reader cannot infer: the mechanism, and the wrong edit it prevents.
+2. Present tense, present code. Never narrate the defect the code already fixes.
+3. Name the module, the ADR or the doc — never the lane, the round or a date.
+4. Cite by symbol or by quoted phrase, never by line number.
+5. State a contract once, at its declaration. A sibling gets one sentence and a pointer — and never a
+   restatement in front of a pointer that is already there.
+6. A house term is either a row in `docs/GLOSSARY.md` (§ Mechanical vocabulary) or spelled out on
+   first use in the file.
+7. Open work lives in PLAN.md. A comment states what is true now, and what fails if it stops being true.
+
+A module header says what the module is, the one contract a reader cannot infer, the fail direction,
+and one pointer — about 24 lines. A measurement lives in the spec or the e2e file that re-measures it,
+not beside the constant it produced. Comments some tests read as text, `SECTION MAP` banners,
+`eslint-disable … -- reason` lines and the `pixelOps` algorithm headers are load-bearing: see
+`docs/plan/17-comment-audit-2026-09-16.md` § 4 before editing one.
+
 ## Conventions
 - TypeScript strict; no `any` in committed code (use precise types/`unknown`+narrowing).
 - **Imports.** Keep sibling-local `./` specifiers. Within `src/`, use the `@/` alias for any import

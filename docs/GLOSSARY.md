@@ -68,6 +68,25 @@ These repeated names sit at different architectural layers; the full path is the
 | `database.ts` | `src/lib/automation/project/jobs/`, `src/lib/automation/project/memory/`, `src/lib/referenceImages/` | The three databases persist, respectively, job queues/events/items and interactive checkpoints; procedure skills and outcome exemplars; and generated-reference objects, candidates, and receipts. |
 | `types.ts` | `src/lib/automation/project/jobs/`, `src/lib/automation/project/memory/`, `src/lib/hosted/`, `src/lib/library/`, `src/lib/referenceImages/`, `src/model/`, `src/ui/automation/agentRun/workspace/` | In order, these files define metadata-only job ledgers; procedure-skill and outcome-memory records; hosted access/API DTOs; local Library project and recent records; generated-reference codecs; core editor blend/layer/geometry types; and Agent Run UI stage and review state. |
 
+## Mechanical vocabulary
+
+The words the source is written in. A comment may use any of these without defining it; a term not
+in this table is spelled out on first use in the file (AGENTS.md § Comment conventions).
+
+| Term | One-sentence definition | Owning source directory | Owning manual chapter | Contract doc/ADR |
+| --- | --- | --- | --- | --- |
+| Fence | A fence is a fail-closed check at a boundary — publication, admission, budget — that refuses the operation when the fact it guards (a revision, an identity, a byte count) no longer holds, instead of proceeding on stale state. | `src/state/` | — Not covered in the current user manual | [ADR 0068 § 1](adr/0068-deliberate-largeness.md) |
+| Mint | Minting is the closure-private creation of a capability, token or witness by its owner; a value that was not minted there is refused, so authority cannot be forged from outside the owning module. | `src/state/` | — Not covered in the current user manual | [ADR 0030](adr/0030-mint-only-recipe-steps.md), [ADR 0068 § 1](adr/0068-deliberate-largeness.md) |
+| Lease | A lease is exclusive, revocable use of one shared slot — the speculative canvas frame, a document transition — held under an owner token; the slot's owner mints the lease and may refuse or revoke it. | `src/ui/canvas/` | `docs/manual/agent-run.md` | [ADR 0004](adr/0004-agent-runs.md) |
+| Speculative | Speculative describes a frame or render admitted to the canvas as a proposal only: presented under a lease, never committed to the document or its history, and revoked when the offer that produced it ends. | `src/ui/canvas/` | `docs/manual/agent-run.md` | [ADR 0004](adr/0004-agent-runs.md) |
+| Plane | A plane is one stacked rendering surface over the canvas — the transient resource plane, the inline text editor plane — with its own install and release lifecycle, drawn above the document without mutating it. | `src/ui/canvas/overlay/` | `docs/manual/canvas-and-view.md` | [ADR 0068 § 2](adr/0068-deliberate-largeness.md) |
+| Carrier | A carrier is the installed raster that carries a reference's or proposal's bytes into the compositor, built from the retained source bytes, accounted against the byte budget, and released with the plane it belongs to. | `src/ui/canvas/` | — Not covered in the current user manual | [ADR 0008](adr/0008-graduated-agent-authority.md) |
+| Audition | An audition is a candidate result shown on the live canvas before any commit — a look, a preset, an instant edit — that the person keeps or releases; nothing reaches history until it is kept. | `src/ui/panels/` | `docs/manual/presets-and-looks.md` | [ADR 0004](adr/0004-agent-runs.md) |
+| Peek | A peek is a transient hold-to-see view — the canvas behind the agent workspace on a phone, the before state behind a comparison — that reverts on release and changes nothing. | `src/ui/canvas/overlay/` | `docs/manual/canvas-and-view.md` | [ADR 0068 § 2](adr/0068-deliberate-largeness.md) |
+| Seat | A seat is a floating control's fixed placement in the canvas chrome — its inset and stacking order — declared as a constant so that each surface clears the one below it on both pointer tiers. | `src/ui/canvas/overlay/` | `docs/manual/canvas-and-view.md` | [ADR 0068 § 2](adr/0068-deliberate-largeness.md) |
+| Seam | A seam is an explicit hand-off boundary between two owners — a small typed surface such as a ports object, a component or a slice — through which one module reaches another, so a lane can own one side without owning the other. | `src/ui/canvas/hooks/` | — Not covered in the current user manual | [ADR 0068 § 4](adr/0068-deliberate-largeness.md) |
+| Quarantine | A quarantine is a fail-closed hold placed on a command, transition or replay whose verification failed; the quarantined thing stays unusable and reported until an explicit recovery path clears it. | `src/state/` | — Not covered in the current user manual | [ADR 0068 § 2](adr/0068-deliberate-largeness.md) |
+
 ## Terminology limits
 
 - Procedure V3 names a source language; Procedure M names an execution profile. They are related but not synonyms.
