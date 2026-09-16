@@ -144,9 +144,76 @@ never a full suite; report in the preamble's format. Ownership is strict; a need
 Push each lane branch that CI must prove and dispatch CI on it; merge serially; the PLAN item for G10;
 PLAN rows; CHANGELOG lines the lanes owe; the landing gate; push.
 
-## Integration record
+## Integration record (root, 2026-09-16)
 
-_(root writes this as lanes land)_
+**Base** `9fe658e5` (the TRIM1 wave-1 merge plus this spec). **Wave 1** ran as one Workflow of eight
+Opus lanes in manual worktrees, each followed by an Opus auditor with a structured verdict: eight
+accepts (six with notes), zero rejects, zero ownership violations beyond one authorized cross-lane
+edit. Merged serially with typecheck and cached lint after each — CI, BUNDLE, NARROW, SCAN, DEPSA
+clean; SMALL with one hand-resolved conflict in `librarySummaries.ts` (its colour-tag copy left while
+trim lane L5 was rewriting the comment that described it — the import won); MASK squash-merged at
+`748be708` because a duplicated agent process had split the repair into two commits one second apart
+(root's own fault: answering the lane's ruling request by message while it was still running forked
+it; recorded as `[[workflow-lane-sendmessage-fork]]` and in the lanes' briefs as "return with
+`needs-ruling` instead"). FLAKE shipped no code by design.
+
+What each lane found, against the spec's ground truth:
+
+- **CI** — the OOM reproduced at 2048 and 2560 MB and passed at 2816; the step got 4096. The pgTAP
+  bypass is the storage project's own `storage.allow_delete_query` GUC (`0055-prevent-direct-deletes.sql`),
+  `set local`-scoped around the one delete; proven locally on an ephemeral PostgreSQL 15 with the
+  trigger reconstructed. G1's third item was false: the census already fails open without a platform
+  baseline and already uploads its report. Root pushed `fix1/CI` and dispatched CI on it
+  (run 35139293215).
+- **BUNDLE** — attribution on Node 24: non-Agent 346.23 / 351, install 1110.54 / 1126, Agent 629.71 /
+  642. No reduction provable (no duplicate dependency; nothing dev-only ships; terser passes and ecma
+  targets within churn; splitting relocates). Wrote the reprice justification; the owner took it
+  (`7f7c8964`: 351 → 356 kB, argument on the constant, superseded arguments to `docs/plan/18` § 4).
+- **NARROW** — the ten named assertions were fifteen sites in nine files; `src/test/sourceText.ts`
+  `codeOnly()` ported from the UI-contract blanking (the scripts import crossed a layer); sixteen
+  two-direction receipts. The look boundary's two positive `toEqual` lists still read raw text.
+- **SCAN** — the inventory now resolves loop and array-callback frames, one-hop reader helpers,
+  `readdir` roots and computed anchors: CanvasView 33 → 48 (probe 47), editorStore 1 → 15,
+  useCanvasInteraction and AgentRunWorkspace to the probe's counts. `measure-closure-ports.ts`
+  reproduces SHAPE2's accepted numbers. ADR 0068 §4 rule 6 (the satellite rule), one AGENTS.md bullet,
+  one moving-files.md sentence.
+- **DEPSA** — 26 directives in 16 files, not the ~30 the spec estimated: 4 dead directives removed
+  (proven unused with `--report-unused-disable-directives` on the base), 1 REF, 2 FIXED, 19 KEPT with
+  their mechanism stated; the last reason-less directive in the repo is in AgentRunWorkspace, handed
+  to DEPS-B.
+- **SMALL** — six copies became `src/model/projectColorTags.ts` (five imports; `projectSync` keeps a
+  migration-shaped copy under an equality test). G9 was false: the bundle's own banner, `deno.json`'s
+  `bundle:agent-provider-turn` task, ADR 0029 and `docs/HOSTED_DEPLOYMENT.md` all name its origin —
+  what was missing was the digest pin, now `scripts/check-vendor-bundle-digest.ts` (Deno's
+  `--allow-read` kept it out of `vendor.test.ts`).
+- **MASK** — the repair reads back left 32 / right 0 on an 8×8 left-half selection; undo frees the
+  plane, redo restores the same bytes; three receipts. The benchmark harness had been executing
+  layer-mask tasks in a mode the native editor refuses — it now seeds a bridge, the scoreboard
+  constant unchanged.
+- **FLAKE** — HUNT1's case is `canvas-reply-project-rollout.agent-run.browser.spec.ts`, not the three
+  "series" specs the spec named. Reproduced 8 times in 60 runs; attributed to the product: the
+  mount-time companion route probe writes the single shared `statusCode` 600–850 ms after
+  `result-kept`, and `keptCanaryWitnessV1` is derived from it, so `rolloutGateOpen` goes idle. Its
+  probe left ten CPU spinners running for an hour; root killed them.
+
+**Wave 2a (FLAKEFIX)**, cut from `d0e1e6a0`: a regression case red on the base
+(`expected 'companion-unavailable' to be 'result-kept'`), one guarded writer inside `checkCompanion`
+with a frozen kept-code list read by both the guard and the witness, no dependency array changed,
+72 of 72 browser repetitions green under the same CPU load that failed 3 of 12 before. Auditor:
+accept with four low notes carried as follow-ups — no test reads the witness for a revoking code;
+the guard also holds `source-changed-recapture-required` after a Keep; a manual "Recheck Connection"
+after a Keep no longer shows `checking-companion` in the run status; the new module-level mock of
+`ApplyRunToProject` covers all 51 cases in that test file.
+
+**The easy-fix hunt** (owner: "for the next 30 minutes use more opus agents to look for easy to fix
+stuff, propose to you, then they fix if you agree"): ten read-only finders, one dimension each,
+returned 92 proposals with file:line, fix, verify and an absence list; root approved 63 and deferred
+29 (22 in files a running lane owned, 6 design or larger refactors, 1 for root); four fixer lanes
+with auditors shipped 59 (three deviations recorded, one deferred to DEPS-B). Decisions and the
+proposal set: evidence directory `fix1/hunt-decisions.md`, `fix1/hunt-proposals.json`. Merged
+serially at `a51cd66f` with FLAKEFIX; 139 files, +1,283 / −999.
+
+**Wave 3** (LG gates, DEPS-B) runs on `a51cd66f`; its record follows.
 
 ## Outcome
 

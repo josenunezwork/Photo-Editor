@@ -14,6 +14,28 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### FIX1 — CI, the tight fences, the source-text idiom and four standing defects (2026-09-16)
+
+- An agent's add-mask-from-selection now produces a mask with real selection-derived pixels: the layer mask is allocated, uploaded and composited like one added from the Layers panel, instead of being recorded as metadata the canvas ignored; undo and redo restore the exact resources. The agent's layer-mask operations refuse with a clear code when no canvas backing store is available, rather than reporting success for a mask that could never render.
+- A kept Agent Run result no longer loses its "do this to the rest" gate when the provider route check answers after the result was kept — the intermittent 120-second timeout in the series rollout was this race.
+- CI's type-check step runs with its own 4 GB Node heap ceiling, so `tsc --noEmit` reports type errors instead of dying with an out-of-memory crash on the GitHub runner; the hosted pgTAP suite deletes its cleanup fixture through the Storage schema's own sanctioned bypass, so `project_sync.test.sql` runs to completion again.
+- Tests that ban a word, an API or an import across a whole module now read the module's code with its comments blanked, so a comment that explains the ban no longer fails it; the ban still fires on identifiers, calls, imports and string literals.
+- The source-pin inventory (`npm run docs:source-pins`) resolves the reader forms tests actually use, naming 48 readers of `CanvasView.tsx` where it named 33 and 15 of `editorStore.ts` where it named 1; `scripts/measure-closure-ports.ts` prices a candidate hook, region or slice against ADR 0068's new §4.6 budget of twelve ports.
+- The eight project colour tags are declared once, in `src/model/projectColorTags.ts`, instead of six times; the vendored hosted provider-turn bundle carries its origin, its regeneration command and a sha256 pin.
+- Every retained `react-hooks/exhaustive-deps` disable outside the four largest files now states its mechanism; four unused directives left, one effect reads through a ref, two dependency lists were completed.
+- The non-Agent on-demand JavaScript fence is 356 kB (was 351) — a measured reprice with 4.77 kB of headroom and no provable reduction left in the aggregate; the superseded arguments live in `docs/plan/18-bundle-fence-history.md`.
+
+### Easy-fix hunt — 63 small fixes from ten read-only finders (2026-09-16)
+
+- Importing a Photoshop file no longer stores a text layer's font family unescaped: a family name that is not a plain CSS identifier is quoted and escaped, so a name containing `}`, `;`, `"` or a backslash cannot break the CSS or HTML the editor puts on the clipboard.
+- An imported custom brush tip can be re-selected in a built artifact again, and oversized Library thumbnails are downsized again: both decoded a data URL through `fetch`, which the shipped `connect-src 'self'` policy refuses; they now decode it directly.
+- Opening a `.gimpshop` project whose `manifest.json` is damaged reports "This .gimpshop file has a damaged manifest.json." instead of a raw JSON parse error.
+- Creating, renaming or duplicating a project, or removing a document from one, reports a storage failure as an error toast instead of closing the dialog as if it had worked.
+- Single-sentence tool and panel tooltips no longer end in a period, per the copy convention; the Text Layer dialog's setup summary echoes the layer's text in curly quotes with a real ellipsis.
+- Screen readers and voice control: the Essentials panel dock landmark, the project create and rename fields, and the inline layer-rename field have accessible names; the update notice's Later button answers to its visible word; collapsed inspector and provenance disclosures no longer point `aria-controls` at content that is not in the document.
+- The numeric field unit labels (X, Y, degrees, px, %) and the primary contextual action's rationale line meet the AA contrast floor; on a touch screen the Text Layer dialog's alignment group and the five panel toggle groups take the 44 px target floor.
+- Seven never-referenced exports, three duplicated helpers, one pasted GLSL block, five copies of the PNG signature and one duplicated warning-summary budget were removed or declared once; `@types/node` and `playwright` are declared dependencies instead of transitive hoists; `netlify.toml` pins the Node major.
+
 ### UX9 — close what the census left open (2026-09-16)
 
 - The status bar can no longer push the page wider than the window: the Pro hint field takes its 380 px floor only from 1280 px, and every readout's screen-reader sentence now stays inside its own field.
