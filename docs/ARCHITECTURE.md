@@ -568,16 +568,16 @@ segmentation path.
 
 ### How big automation actually is, and what that costs
 
-Measured 2026-08-19 (IMP55), non-test and test files together:
+Measured 2026-09-16, non-test and test files together:
 
 | directory | files | lines |
 |---|---:|---:|
-| `src/ui/**` | 475 | 163,881 |
-| `src/ui/automation/**` | 228 | 84,900 |
-| `src/ui/canvas/**` | 91 | 31,065 |
-| `src/lib/automation/**` | 556 | 168,223 |
+| `src/ui/**` | 1,120 | 306,955 |
+| `src/ui/automation/**` | 569 | 160,519 |
+| `src/ui/canvas/**` | 253 | 66,987 |
+| `src/lib/automation/**` | 963 | 249,882 |
 
-Automation is **51.8% of `src/ui` and 2.7× the canvas directory**. Treat it as its
+Automation is **52.3% of `src/ui` and 2.4× the canvas directory**. Treat it as its
 own application with its own contract, not as a feature panel — that is what the
 UI-neutrality rule above, the manifest single-source rule, and the ADR-first
 authority rule are all defending.
