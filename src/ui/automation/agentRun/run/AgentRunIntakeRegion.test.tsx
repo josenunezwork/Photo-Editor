@@ -411,14 +411,38 @@ describe('the CR6 Look door', () => {
     expect(screen.queryByTestId('agent-look-door')).toBeNull();
   });
 
-  it('explains itself, and refuses with a reason when no document is open', () => {
+  /**
+   * UX9 G12 — the explanation is visible and described, never a `title`.
+   *
+   * A `title` reaches neither a touch pointer nor most assistive technology,
+   * so the sentence is a rendered line that `aria-describedby` points at. The
+   * "what it does" sentence and the "why it is refused" reason are separate
+   * descriptions, and an open document must not take the first one away.
+   */
+  it('explains itself visibly, and refuses with a reason when no document is open', () => {
     renderKeyless({ lookDocumentOpen: false });
     const door = screen.getByTestId('agent-look-door');
     expect(door.hasAttribute('disabled')).toBe(true);
-    expect(door.getAttribute('title')).toBe(AGENT_LOOK_TOOLTIP_COPY);
-    const reason = door.getAttribute('aria-describedby');
-    expect(reason).not.toBeNull();
-    expect(window.document.getElementById(reason!)?.textContent).toBe(AGENT_LOOK_NO_DOCUMENT_COPY);
+    expect(door.hasAttribute('title')).toBe(false);
+    const described = (door.getAttribute('aria-describedby') ?? '').split(' ').filter(Boolean);
+    const texts = described.map((id) => window.document.getElementById(id)?.textContent);
+    expect(texts).toContain(AGENT_LOOK_TOOLTIP_COPY);
+    expect(texts).toContain(AGENT_LOOK_NO_DOCUMENT_COPY);
+    // Visible, not `sr-only`: a sighted touch user reads the same sentence.
+    const explanation = screen.getByText(AGENT_LOOK_TOOLTIP_COPY);
+    expect(explanation.className).not.toContain('sr-only');
+    expect(described).toContain(explanation.id);
+  });
+
+  it('keeps the visible explanation when a document is open and the door can run', () => {
+    renderKeyless({ lookDocumentOpen: true });
+    const door = screen.getByTestId('agent-look-door');
+    expect(door.hasAttribute('disabled')).toBe(false);
+    expect(door.hasAttribute('title')).toBe(false);
+    const described = (door.getAttribute('aria-describedby') ?? '').split(' ').filter(Boolean);
+    const explanation = screen.getByText(AGENT_LOOK_TOOLTIP_COPY);
+    expect(described).toEqual([explanation.id]);
+    expect(screen.queryByText(AGENT_LOOK_NO_DOCUMENT_COPY)).toBeNull();
   });
 
   it('fetches nothing until the button is pressed, then exactly one scheduled import', () => {

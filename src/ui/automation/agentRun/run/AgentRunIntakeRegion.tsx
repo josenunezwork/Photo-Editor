@@ -240,18 +240,32 @@ function AgentLookDoor({ documentOpen }: { readonly documentOpen: boolean }) {
         />
       ) : (
         <button
-          aria-describedby={documentOpen ? undefined : 'agent-look-door-reason'}
+          aria-describedby={documentOpen ? 'agent-look-door-explanation' : 'agent-look-door-explanation agent-look-door-reason'}
           className="focus-ring mt-2 inline-flex min-h-11 w-full items-center justify-center rounded border border-border bg-panel px-2 text-[12px] font-medium text-secondary hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45"
           data-agent-look-door="true"
           data-testid="agent-look-door"
           disabled={!documentOpen || pending}
           onClick={open}
           ref={buttonRef}
-          title={AGENT_LOOK_TOOLTIP_COPY}
           type="button"
         >
           {AGENT_LOOK_BUTTON_COPY}
         </button>
+      )}
+      {/*
+        UX9 G12 — what Look does is SHOWN, not hidden in a `title`.
+
+        A `title` reaches neither a touch pointer nor most assistive
+        technology, so the door's one explanatory sentence is a visible line
+        under the button and the button's own `aria-describedby` points at it.
+        One constant, two readers: the sentence a person reads is the sentence
+        a screen reader announces. It stays mounted whether or not a document
+        is open, because the explanation of what the button does does not
+        depend on whether it can run right now — that is the separate
+        `agent-look-door-reason`.
+      */}
+      {LookController ? null : (
+        <p className="mt-1 text-[11px] leading-4 text-secondary" id="agent-look-door-explanation">{AGENT_LOOK_TOOLTIP_COPY}</p>
       )}
       {!documentOpen ? (
         <p className="sr-only" id="agent-look-door-reason">{AGENT_LOOK_NO_DOCUMENT_COPY}</p>
