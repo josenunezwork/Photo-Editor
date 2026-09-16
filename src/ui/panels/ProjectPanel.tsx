@@ -171,7 +171,9 @@ export function ProjectPanel() {
     if (!canCreate) {
       return;
     }
-    void createProject(trimmedCreateName);
+    void createProject(trimmedCreateName).catch((error: unknown) => {
+      actions?.showToast(error instanceof Error ? error.message : 'Could not create the project.', 'error');
+    });
     setCreateOpen(false);
   };
   const openRename = (project: LibraryProject) => {
@@ -182,7 +184,9 @@ export function ProjectPanel() {
     if (!renameTarget || !canRename) {
       return;
     }
-    void renameProject(renameTarget.id, trimmedRenameName);
+    void renameProject(renameTarget.id, trimmedRenameName).catch((error: unknown) => {
+      actions?.showToast(error instanceof Error ? error.message : 'Could not rename the project.', 'error');
+    });
     setRenameTarget(null);
   };
   const confirmDelete = async () => {
@@ -196,7 +200,9 @@ export function ProjectPanel() {
     if (!removeTarget) {
       return;
     }
-    void removeDocumentFromProject(removeTarget.project.id, removeTarget.ref.id);
+    void removeDocumentFromProject(removeTarget.project.id, removeTarget.ref.id).catch((error: unknown) => {
+      actions?.showToast(error instanceof Error ? error.message : 'Could not remove the document from the project.', 'error');
+    });
     setRemoveTarget(null);
   };
 
