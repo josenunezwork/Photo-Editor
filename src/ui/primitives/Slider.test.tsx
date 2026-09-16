@@ -45,13 +45,19 @@ describe('Slider', () => {
     // Radix wraps the thumb in an unclassed positioning span, so the band is the rendered root.
     const root = enabled.container.firstElementChild;
 
+    const dot = thumb.querySelector('span');
+
     expect(root?.className).toContain('[@media(pointer:coarse)]:h-10');
-    expect(thumb.className).toContain('[@media(pointer:coarse)]:h-6');
-    expect(thumb.className).toContain('[@media(pointer:coarse)]:w-6');
-    // The fine-pointer path is deliberately unchanged: a 14px thumb in a 20px band is the
+    expect(dot?.className).toContain('[@media(pointer:coarse)]:h-6');
+    expect(dot?.className).toContain('[@media(pointer:coarse)]:w-6');
+    // UX9 G4 class 3: the thumb's own box is the target the census measures, and 14px failed the
+    // 24px floor on a fine pointer. The box takes the floor; the dot inside it keeps the 14px
     // desktop density every panel in the product was laid out at.
     expect(root?.className).toContain('h-5');
-    expect(thumb.className).toContain('h-3.5');
+    expect(thumb.className).toContain('h-6');
+    expect(thumb.className).toContain('w-6');
+    expect(dot?.className).toContain('h-3.5');
+    expect(dot?.className).toContain('w-3.5');
 
     enabled.unmount();
 
@@ -71,9 +77,12 @@ describe('Slider', () => {
     const standIn = container.querySelector('[role="slider"]');
     const standInThumb = standIn?.querySelector('[aria-hidden="true"]');
 
+    const standInDot = standInThumb?.querySelector('span');
+
     expect(standIn?.className).toContain('[@media(pointer:coarse)]:h-10');
-    expect(standInThumb?.className).toContain('[@media(pointer:coarse)]:h-6');
-    expect(standInThumb?.className).toContain('[@media(pointer:coarse)]:w-6');
-    expect(standInThumb?.className).toContain('h-3.5');
+    expect(standInDot?.className).toContain('[@media(pointer:coarse)]:h-6');
+    expect(standInDot?.className).toContain('[@media(pointer:coarse)]:w-6');
+    expect(standInThumb?.className).toContain('h-6');
+    expect(standInDot?.className).toContain('h-3.5');
   });
 });

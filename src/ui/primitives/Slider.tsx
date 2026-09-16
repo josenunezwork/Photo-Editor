@@ -22,6 +22,15 @@ interface SliderProps {
   valueText?: string;
 }
 
+// UX9 G4 class 3: the thumb IS the element the census names `Opacity for layer …`, and it
+// measured 14x14 on a fine pointer — under the 24px target floor, and `unspaced` on every
+// desktop context because the layer rows crowd it. The box and the dot are now two elements:
+// the box is the target (24px, the floor) and the dot is the paint (14px, the density the
+// panels were laid out at). On a coarse pointer both are 24, so touch renders byte-identically
+// to what shipped — the coarse band (`h-10` on the root) is still the finger's real target.
+const THUMB_BOX_CLASS = 'grid h-6 w-6 place-items-center rounded-full';
+const THUMB_DOT_CLASS = 'block h-3.5 w-3.5 rounded-full border border-border bg-primary shadow-sm [@media(pointer:coarse)]:h-6 [@media(pointer:coarse)]:w-6';
+
 export function Slider({
   value,
   min = 0,
@@ -69,9 +78,11 @@ export function Slider({
           </span>
           <span
             aria-hidden="true"
-            className="pointer-events-none absolute top-1/2 block h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border border-border bg-primary shadow-sm [@media(pointer:coarse)]:h-6 [@media(pointer:coarse)]:w-6"
+            className={THUMB_BOX_CLASS + ' pointer-events-none absolute top-1/2 -translate-x-1/2 -translate-y-1/2'}
             style={{ left: fillPercent.toString() + '%' }}
-          />
+          >
+            <span className={THUMB_DOT_CLASS} />
+          </span>
         </span>
       </Tooltip>
     );
@@ -115,8 +126,10 @@ export function Slider({
       <SliderPrimitive.Thumb
         aria-label={ariaLabel ?? label}
         aria-valuetext={displayValue}
-        className="focus-ring block h-3.5 w-3.5 rounded-full border border-border bg-primary shadow-sm transition-transform duration-150 ease-pro hover:scale-110 data-[disabled]:hover:scale-100 [@media(pointer:coarse)]:h-6 [@media(pointer:coarse)]:w-6"
-      />
+        className={THUMB_BOX_CLASS + ' focus-ring transition-transform duration-150 ease-pro hover:scale-110 data-[disabled]:hover:scale-100'}
+      >
+        <span aria-hidden="true" className={THUMB_DOT_CLASS} />
+      </SliderPrimitive.Thumb>
     </SliderPrimitive.Root>
   );
 
