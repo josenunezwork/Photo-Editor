@@ -320,6 +320,9 @@ describe('ProjectPanel', () => {
     const renameDialog = screen.getByRole('dialog', { name: 'Rename Project' });
     const renameInput = renameDialog.querySelector<HTMLInputElement>('input[data-project-rename-name="true"]');
     expect(renameInput?.value).toBe('Campaign');
+    // `autoFocus` puts the caret straight into this field, so it has to carry a
+    // name: a bare <span> beside it is not a label.
+    expect(within(renameDialog).getByLabelText('Name')).toBe(renameInput);
     const renameButton = within(renameDialog).getByRole('button', { name: 'Rename' });
     expect((renameButton as HTMLButtonElement).disabled).toBe(true);
     await user.clear(renameInput as HTMLInputElement);

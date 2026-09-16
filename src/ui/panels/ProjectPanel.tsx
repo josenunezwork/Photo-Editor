@@ -609,11 +609,12 @@ export function ProjectPanel() {
           }}
         >
           <div className="grid grid-cols-[72px_1fr] items-center gap-2">
-            <span className="text-[11px] text-muted">Name</span>
+            <label className="text-[11px] text-muted" htmlFor="project-panel-create-name">Name</label>
             <input
               autoFocus
               className="focus-ring h-8 rounded border border-border bg-input px-2 text-[12px] text-primary"
               data-project-create-name="true"
+              id="project-panel-create-name"
               onChange={(event) => setCreateName(event.currentTarget.value)}
               placeholder="Untitled project"
               value={createName}
@@ -640,11 +641,12 @@ export function ProjectPanel() {
           }}
         >
           <div className="grid grid-cols-[72px_1fr] items-center gap-2">
-            <span className="text-[11px] text-muted">Name</span>
+            <label className="text-[11px] text-muted" htmlFor="project-panel-rename-name">Name</label>
             <input
               autoFocus
               className="focus-ring h-8 rounded border border-border bg-input px-2 text-[12px] text-primary"
               data-project-rename-name="true"
+              id="project-panel-rename-name"
               onChange={(event) => setRenameName(event.currentTarget.value)}
               value={renameName}
             />
